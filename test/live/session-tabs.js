@@ -9,11 +9,11 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep, evalAt } = require('./rig.js');
+const { launch, checker, sleep, evalAt, match } = require('./rig.js');
+const { page } = require('./support/site.js');
 
 const { check, done } = checker();
 
-const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 const PAGES = {
   '/a.html': page('Page A', '<h1>Session A</h1>'),
   '/b.html': page('Page B', '<h1>Session B</h1>'),
@@ -102,10 +102,6 @@ const pngSize = (file) => {
     await openSession(A);
     const mock = app.mock;
     const ids = ['bg_nav', 'bg_read', 'bg_shot', 'bg_click', 'bg_type', 'bg_pop'];
-    const afterTool = (prev) => (p) => {
-      const m = p.messages?.[p.messages.length - 1];
-      return Boolean(m && m.role === 'tool' && m.tool_call_id === prev);
-    };
     const steps = [
       { id: 'bg_nav', name: 'browser_navigate', args: { url: `${site.base}/form.html` } },
       { id: 'bg_read', name: 'browser_read_page', args: {} },
@@ -119,10 +115,10 @@ const pngSize = (file) => {
         content: '',
         toolCalls: [{ id: s.id, name: s.name, args: s.args }],
         // The first waits, so that B is in front before the agent starts
-        ...(i === 0 ? { delayMs: 2500, when: (p) => JSON.stringify(p.messages?.[p.messages.length - 1] ?? '').includes('Work behind') } : { when: afterTool(steps[i - 1].id) }),
+        ...(i === 0 ? { delayMs: 2500, when: (p) => JSON.stringify(p.messages?.[p.messages.length - 1] ?? '').includes('Work behind') } : { when: match.afterTool(steps[i - 1].id) }),
       }),
     );
-    mock.state.replies.push({ content: 'BG DONE', when: afterTool('bg_pop') });
+    mock.state.replies.push({ content: 'BG DONE', when: match.afterTool('bg_pop') });
     await app.send('Work behind');
     await app.waitFor(`Boolean(document.querySelector('.session-item.running'))`, 10_000, 'A to run');
     await openSession(B);

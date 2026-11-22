@@ -294,15 +294,56 @@ async function launch(opts = {}) {
       await waitFor(`Boolean(document.querySelector(${q(selector)}))`, 10_000, `element ${selector}`);
       await evaluate(`(() => { const e = document.querySelector(${q(selector)}); e.focus(); const proto = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : e instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, ${JSON.stringify(String(value))}); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     },
-    /** A real key press in the page, e.g. key('Escape') or key('k', { meta: true }). */
+    /** A real key press in the page, e.g. key('Escape') or key('k', { meta: true }); Enter and Space with their text, as a keyboard sends them (what activates a button). */
     async key(key, mods = {}) {
       const modifiers = (mods.alt ? 1 : 0) | (mods.ctrl ? 2 : 0) | (mods.meta ? 4 : 0) | (mods.shift ? 8 : 0);
       const codes = { Enter: 13, Escape: 27, Tab: 9, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Backspace: 8 };
-      const base = { key, modifiers, windowsVirtualKeyCode: codes[key] ?? key.toUpperCase().charCodeAt(0), code: key.length === 1 ? `Key${key.toUpperCase()}` : key };
+      const base = { key, modifiers, windowsVirtualKeyCode: codes[key] ?? key.toUpperCase().charCodeAt(0), code: key === ' ' ? 'Space' : key.length === 1 ? `Key${key.toUpperCase()}` : key };
+      const text = key === 'Enter' ? '\r' : key.length === 1 ? key : '';
       await cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
-      if (key.length === 1 && !mods.meta && !mods.ctrl) await cdp('Input.dispatchKeyEvent', { type: 'char', text: key, ...base });
+      if (text && !mods.meta && !mods.ctrl) await cdp('Input.dispatchKeyEvent', { type: 'char', text, ...base });
       await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
     },
+    /**
+     * A real left click (the mouse moved there, pressed, released 60 ms later) at a point { x, y }, or on the element a
+     * page expression gives: at its centre once scrolled into view, or `dx` px in from its left edge where it is.
+     * `pause` ms to wait after it.
+     */
+    async realClick(target, { dx, pause = 0 } = {}) {
+      const p = typeof target === 'string' ? await evaluate(`(() => { const e = ${target}; ${dx === undefined ? "e.scrollIntoView({ block: 'center' }); " : ''}const r = e.getBoundingClientRect(); return { x: r.x + ${dx === undefined ? 'r.width / 2' : dx}, y: r.y + r.height / 2 }; })()`) : target;
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
+      await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: p.x, y: p.y, button: 'left', clickCount: 1 });
+      await sleep(60);
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p.x, y: p.y, button: 'left', clickCount: 1 });
+      if (pause) await sleep(pause);
+    },
+    /** Sets the theme as the Appearance setting does (saved, and on the page at once), then settle(). */
+    async setTheme(scheme) {
+      await evaluate(`(async () => { const c = await window.oc.getConfig(); c.theme = ${q(scheme)}; await window.oc.setConfig(c); document.documentElement.dataset.theme = ${q(scheme)}; })()`);
+      await api.settle();
+    },
+    /**
+     * Screenshots in the light and the dark theme, `${base}-light.png` and `${base}-dark.png`: of the window, or of the
+     * element `selector` with `margin`. The page's theme is put back as it was.
+     */
+    async screenshotThemes(base, selector, margin = 0) {
+      const was = await evaluate('document.documentElement.dataset.theme ?? null');
+      for (const theme of ['light', 'dark']) {
+        await evaluate(`document.documentElement.dataset.theme = ${q(theme)}`);
+        await api.settle();
+        if (selector) await api.screenshotOf(`${base}-${theme}.png`, selector, margin);
+        else await api.screenshot(`${base}-${theme}.png`);
+      }
+      await evaluate(was === null ? 'delete document.documentElement.dataset.theme' : `document.documentElement.dataset.theme = ${q(was)}`);
+    },
+    /** Opens Settings at a section as a person does (the gear, then the section in its list), and waits until it is shown. */
+    async openSettings(section) {
+      await evaluate(`(() => { if (!document.querySelector('#settings').open) document.querySelector('#settings-btn').click(); document.querySelector('#sp-nav-${section}')?.click(); })()`);
+      await waitFor(`(() => { const s = window.__oc_debug.settings.state(); return s.open && s.section === ${q(section)}; })()`, 5000, `Settings → ${section}`).catch(() => {});
+      await api.settle();
+    },
+    /** The page's console errors and uncaught exceptions so far. */
+    errors: () => consoleLines.filter((l) => /^\[(error|exception)\]/.test(l)),
     /** Types a message into the composer and sends it. */
     async send(text) {
       await api.fill('#input', text);
@@ -378,6 +419,45 @@ async function launch(opts = {}) {
       await api.settle();
       return content;
     },
+    /**
+     * callTool() that answers the approval cards it brings up: `onCard(i, n)` is called for the n-th new card, i its
+     * index in window.__cards (every approval card the transcript has drawn, kept after it goes), and answers it; what
+     * it returns is collected. Resolves with { result, cards }.
+     */
+    async callToolWithCards(name, args, onCard) {
+      await evaluate(`(() => {
+        if (window.__cards) return true;
+        window.__cards = [];
+        new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.matches('.approval.prompt-card')) window.__cards.push(n); })
+          .observe(document.querySelector('#messages'), { childList: true, subtree: true });
+        return true;
+      })()`);
+      const seen = await evaluate('window.__cards.length');
+      let result;
+      let settled = false;
+      const pending = api.callTool(name, args).then((r) => {
+        result = r;
+        settled = true;
+      });
+      const cards = [];
+      while (!settled) {
+        if ((await evaluate('window.__cards.length')) > seen + cards.length) {
+          await sleep(100);
+          cards.push(await onCard(seen + cards.length, cards.length));
+        }
+        await sleep(80);
+      }
+      await pending;
+      return { result, cards };
+    },
+    /** The result of tool call `id` as the mock model was sent it (undefined before then). */
+    toolResult: (id) => mock.state.requests.flatMap((r) => r.payload?.messages ?? []).find((m) => m.role === 'tool' && m.tool_call_id === id)?.content,
+    /** Evaluates in a mod frame (an out-of-process iframe target) whose URL contains `part`; null when it cannot be reached or throws. */
+    async frameEval(part, expression) {
+      const t = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((x) => x.type === 'iframe' && x.url.includes(part));
+      if (!t || !t.webSocketDebuggerUrl) return null;
+      return (await cdpAt(t.webSocketDebuggerUrl, 'Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, 4000)).result?.value ?? null;
+    },
     /** Opens every folded turn (its "Worked for 53s" header), so the process under it is on screen again. */
     unfold: () => evaluate(`[...document.querySelectorAll('#messages > .turn-head.folded button')].forEach((b) => b.click())`),
     /** The last assistant reply's text. */
@@ -432,12 +512,8 @@ async function launch(opts = {}) {
   return api;
 }
 
-/**
- * Whether a PNG screenshot is its own top-left quarter repeated 2 × 2 (a stale surface of a hidden window). Decodes
- * the PNG (8-bit RGB or RGBA, as CDP writes them) and compares sample points across the four quarters; a real page
- * agrees at nearly none of them.
- */
-function looksTiled(png) {
+/** Decodes a PNG (8-bit RGB or RGBA, as CDP writes them) to its unfiltered pixels: { w, h, bpp, raw }. */
+function decodePng(png) {
   const zlib = require('node:zlib');
   let i = 8;
   let w = 0;
@@ -455,7 +531,6 @@ function looksTiled(png) {
     if (type === 'IDAT') idat.push(png.subarray(i + 8, i + 8 + len));
     i += 12 + len;
   }
-  if (w < 64 || h < 64 || w % 2 || h % 2) return false;
   const d = zlib.inflateSync(Buffer.concat(idat));
   const stride = w * bpp;
   const raw = Buffer.alloc(stride * h);
@@ -480,6 +555,34 @@ function looksTiled(png) {
       raw[y * stride + x] = o & 255;
     }
   }
+  return { w, h, bpp, raw };
+}
+
+/** How many pixels differ (in colour) between two screenshot files of the same size; `maxX` (CSS px, 2x shots) limits it to the part left of that line. */
+function pixelDiff(fileA, fileB, maxX = Infinity) {
+  const a = decodePng(fs.readFileSync(fileA));
+  const b = decodePng(fs.readFileSync(fileB));
+  if (a.w !== b.w || a.h !== b.h || a.bpp !== b.bpp) return Infinity;
+  const lim = Math.min(a.w, maxX * 2);
+  let n = 0;
+  for (let y = 0; y < a.h; y++) {
+    for (let x = 0; x < lim; x++) {
+      const i = (y * a.w + x) * a.bpp;
+      if (a.raw[i] !== b.raw[i] || a.raw[i + 1] !== b.raw[i + 1] || a.raw[i + 2] !== b.raw[i + 2]) n++;
+    }
+  }
+  return n;
+}
+
+/**
+ * Whether a PNG screenshot is its own top-left quarter repeated 2 × 2 (a stale surface of a hidden window): sample
+ * points across the four quarters are compared; a real page agrees at nearly none of them.
+ */
+function looksTiled(png) {
+  const w0 = png.readUInt32BE(16);
+  const h0 = png.readUInt32BE(20);
+  if (w0 < 64 || h0 < 64 || w0 % 2 || h0 % 2) return false;
+  const { w, h, bpp, raw } = decodePng(png);
   let same = 0;
   let n = 0;
   const varied = new Set();
@@ -537,6 +640,48 @@ async function cdpAt(wsUrl, method, params = {}, timeoutMs = 15_000) {
   return res;
 }
 
+/** Polls `fn` (sync or async) until it gives a truthy value or `ms` passes; returns its last value (a throw counts as null). */
+async function until(fn, ms = 8000) {
+  for (const end = Date.now() + ms; ; await sleep(120)) {
+    let v = null;
+    try {
+      v = await fn();
+    } catch {
+      /* not yet */
+    }
+    if (v || Date.now() > end) return v;
+  }
+}
+
+const lastMessage = (p) => p.messages?.[p.messages.length - 1];
+/** Predicates on a request to the mock model (as a reply's `when` gets it): what its last message is. */
+const match = {
+  /** The user's, and its text contains `text` */
+  userSays: (text) => (p) => {
+    const m = lastMessage(p);
+    return m?.role === 'user' && (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).includes(text);
+  },
+  /** A tool result: any, or call `id`'s */
+  afterTool: (id) => (p) => {
+    const m = lastMessage(p);
+    return m?.role === 'tool' && (id === undefined || m.tool_call_id === id);
+  },
+  /** A tool result, once call `id` has its result among the messages (calls made together answer in one request) */
+  answered: (id) => (p) => lastMessage(p)?.role === 'tool' && (p.messages ?? []).some((x) => x.role === 'tool' && x.tool_call_id === id),
+};
+
+/** Writes a mod into a mods folder: its mod.json (protocol 1, version 0.1.0, `manifest` over them) and `files` by name; returns its folder. */
+function writeMod(root, id, manifest, files) {
+  const dir = path.join(root, id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'mod.json'), JSON.stringify({ protocol: 1, id, version: '0.1.0', ...manifest }, null, 2));
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+  return dir;
+}
+
+/** A mod page on the harness kit (its CSS and script), with `script` after it when given. */
+const modPage = (body, script) => `<!doctype html>\n<link rel="stylesheet" href="/@harness/harness.css">\n${body}\n<script src="/@harness/harness.js"></script>${script === undefined ? '' : `\n<script>${script}</script>`}`;
+
 /** A small check helper in the style of test/support/check.js, for live scripts. */
 function checker() {
   let failures = 0;
@@ -552,4 +697,4 @@ function checker() {
   };
 }
 
-module.exports = { launch, checker, sleep, evalAt, cdpAt, LIVE_MODEL, liveSource };
+module.exports = { launch, checker, sleep, until, match, evalAt, cdpAt, decodePng, pixelDiff, writeMod, modPage, LIVE_MODEL, liveSource };

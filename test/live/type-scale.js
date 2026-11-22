@@ -149,7 +149,7 @@ const allowed = (e) => e.tag === 'kbd' || /xterm/.test(e.cls);
     const envId = (await app.evaluate(`window.__oc_debug.mods.views().map((v) => v.key)`)).find((k) => k.startsWith('environment')) ? 'environment' : null;
     let mod = null;
     for (let i = 0; i < 20 && !mod; i++) {
-      mod = await frameEvalPage(app, 'environment', `(() => { const r = document.querySelector('.info'); if (!r || !r.offsetHeight) return null; const s = getComputedStyle(r); return { fs: s.fontSize, lh: s.lineHeight, h: r.getBoundingClientRect().height, token: getComputedStyle(document.documentElement).getPropertyValue('--fs-ui').trim(), ...Object.fromEntries(['--fs-body', '--lh-body', '--fs-title'].map((n) => [n, getComputedStyle(document.documentElement).getPropertyValue(n).trim()])) }; })()`);
+      mod = await app.frameEval('environment', `(() => { const r = document.querySelector('.info'); if (!r || !r.offsetHeight) return null; const s = getComputedStyle(r); return { fs: s.fontSize, lh: s.lineHeight, h: r.getBoundingClientRect().height, token: getComputedStyle(document.documentElement).getPropertyValue('--fs-ui').trim(), ...Object.fromEntries(['--fs-body', '--lh-body', '--fs-title'].map((n) => [n, getComputedStyle(document.documentElement).getPropertyValue(n).trim()])) }; })()`);
       if (!mod) await sleep(300);
     }
     check('a mod panel row is 14 px through harness.css, on a 32 px row, with the kit\'s --fs-ui', envId && mod && mod.fs === '14px' && mod.lh === '20px' && mod.h === 32 && mod.token === '14px', mod);
@@ -203,25 +203,3 @@ const allowed = (e) => e.tag === 'kbd' || /xterm/.test(e.cls);
   }
   process.exit(done() ? 1 : 0);
 })();
-
-/** Evaluates in a mod frame whose URL contains `part` (mod frames are their own targets) */
-async function frameEvalPage(app, part, expression) {
-  const list = await (await fetch(`http://127.0.0.1:${app.port}/json/list`)).json();
-  const t = list.find((x) => x.type === 'iframe' && x.url.includes(part));
-  if (!t || !t.webSocketDebuggerUrl) return null;
-  const ws = new WebSocket(t.webSocketDebuggerUrl);
-  await new Promise((r, j) => {
-    ws.addEventListener('open', r, { once: true });
-    ws.addEventListener('error', j, { once: true });
-  });
-  const res = await new Promise((resolve) => {
-    ws.addEventListener('message', (ev) => {
-      const msg = JSON.parse(String(ev.data));
-      if (msg.id === 1) resolve(msg.result?.result?.value ?? null);
-    });
-    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
-    setTimeout(() => resolve(null), 4000);
-  });
-  ws.close();
-  return res;
-}

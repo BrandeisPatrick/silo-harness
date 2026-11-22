@@ -40,14 +40,7 @@ async function runTurn(app, mode, shots) {
   const tag = (s) => `[${mode}] ${s}`;
   const replies = app.mock.state.replies;
   const nothingRuns = `(async () => (await oc.sessions.list()).every((m) => !m.status?.running))()`;
-  const realClick = async (js) => {
-    const p = await app.evaluate(`(() => { const e = ${js}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: p.x, y: p.y, button: 'left', clickCount: 1 });
-    await sleep(60);
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p.x, y: p.y, button: 'left', clickCount: 1 });
-    await sleep(250);
-  };
+  const realClick = (js) => app.realClick(js, { pause: 250 });
   const HEAD = `[...document.querySelectorAll('#messages > .turn-head .turn-head-btn')].pop()`;
   replies.push({ content: T1, toolCalls: [{ id: 'r1', name: 'read_file', args: { path: 'README.md' } }, { id: 'r2', name: 'bash', args: { command: 'sleep 1; wc -l README.md' } }] });
   replies.push({ content: T2, toolCalls: [{ id: 'r3', name: 'bash', args: { command: 'sleep 3; node test/demo.test.js' } }], delayMs: 300 });
@@ -132,7 +125,7 @@ async function runTurn(app, mode, shots) {
     await app.click('#new-session-btn');
     await app.waitFor(`document.querySelector('#empty-state') && !document.querySelector('#empty-state').hidden`, 10_000, 'a new session');
     await runTurn(app, 'all', shots);
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
   } finally {
     await app.close();

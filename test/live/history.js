@@ -42,12 +42,7 @@ const { launch, checker, sleep } = require('./rig.js');
     check('the user message is there', /sleep 5|Hello there/.test(texts), items.map((i) => i.cls));
     if (app.live) check('the tool call is there, marked interrupted', items.some((i) => /\btool\b/.test(i.cls) && /bash|sleep/.test(i.text)) && /interrupted/i.test(JSON.stringify(await app.evaluate(`oc.rpc('sessions.transcript', ${JSON.stringify(id)})`))));
     check('the notice is shown once', items.filter((i) => /restored after the app closed unexpectedly/.test(i.text)).length === 1);
-    await app.evaluate(`document.documentElement.dataset.theme = 'light'`);
-    await sleep(200);
-    await app.screenshot(path.join(shots, 'history-2-restored-light.png'));
-    await app.evaluate(`document.documentElement.dataset.theme = 'dark'`);
-    await sleep(200);
-    await app.screenshot(path.join(shots, 'history-2-restored-dark.png'));
+    await app.screenshotThemes(path.join(shots, 'history-2-restored'));
     await app.evaluate(`document.documentElement.dataset.theme = 'light'`);
 
     await app.send('Reply with just the word OK.');
@@ -73,7 +68,7 @@ const { launch, checker, sleep } = require('./rig.js');
     const after = (await app.evaluate(`oc.rpc('sessions.transcript', ${JSON.stringify(id)})`)).length;
     check('with its messages', after === before && (await app.count('.msg.user')) >= 2, { before, after });
     await app.screenshot(path.join(shots, 'history-4-restored-from-trash.png'));
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

@@ -27,14 +27,7 @@ const REPLY_B = 'README.md has 7 lines.';
   const last = (p) => p.messages?.[p.messages.length - 1];
   const text = (m) => (typeof m?.content === 'string' ? m.content : JSON.stringify(m?.content ?? ''));
   const firstUser = (p) => (p.messages || []).find((m) => m.role === 'user' && !String(m.content).startsWith('[Session context]'));
-  const shot = async (name, selector, margin = 24) => {
-    for (const theme of ['light', 'dark']) {
-      await app.evaluate(`document.documentElement.dataset.theme = ${q(theme)}`);
-      await sleep(200);
-      await app.screenshotOf(path.join(shots, `${name}-${theme}.png`), selector, margin);
-    }
-    await app.evaluate(`document.documentElement.dataset.theme = ''`);
-  };
+  const shot = (name, selector, margin = 24) => app.screenshotThemes(path.join(shots, name), selector, margin);
   try {
     // ---- B: the session the app opened with, named "stars" ----
     st.replies.push({ content: 'Ready.', when: (p) => last(p)?.role === 'user' && text(last(p)).includes('[B-start]') });
@@ -148,7 +141,7 @@ const REPLY_B = 'README.md has 7 lines.';
     check('A rendered from its stored transcript still shows "Messaged stars" linked', (await app.evaluate(`document.querySelector('#messages .session-msg.sent > summary').innerText.trim()`)) === 'Messaged stars' && (await app.evaluate(`document.querySelector('#messages .session-msg.sent .session-msg-link')?.dataset.session`)) === B);
     await app.screenshot(path.join(shots, '5-sender-window.png'));
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

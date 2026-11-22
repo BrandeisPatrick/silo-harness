@@ -100,7 +100,7 @@ const ROWS = `[...document.querySelectorAll('#messages > *')].filter((e) => e.id
     check('A joined mid-run shows the same rows as A rendered afresh (none missing, none doubled)', !differ, differ);
     check('no unread or attention dots left', (await app.count('.status-dot')) === 0);
     await shot('5-a-fresh');
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

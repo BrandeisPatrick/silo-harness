@@ -13,16 +13,9 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, match } = require('./rig.js');
 
 const { check, done } = checker();
-
-/** Matches a request whose last message is the user's and contains `marker` (the scripted reply answers only that). */
-const lastUserHas = (marker) => (payload) => {
-  const m = payload.messages?.[payload.messages.length - 1];
-  if (!m || m.role !== 'user') return false;
-  return (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).includes(marker);
-};
 
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
@@ -62,7 +55,7 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
    */
   async function step(name, args, { answer, shot } = {}) {
     const marker = `Rows ${mode} ${++callN} ${name.replace(/_/g, ' ')}`;
-    app.mock.state.replies.push({ content: '', toolCalls: [{ id: `call_${callN}`, name, args }], when: lastUserHas(marker) });
+    app.mock.state.replies.push({ content: '', toolCalls: [{ id: `call_${callN}`, name, args }], when: match.userSays(marker) });
     await app.send(marker);
     let card = null;
     if (answer) {
@@ -237,7 +230,7 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
     check(tag('schedule_create still asks, with its card; the answer is in the row'), s.card.title === 'Schedule “Weekly report”?' && s.card.decided === 'Allowed once' && s.row.arg === 'Weekly report · every 2 hours' && /^created\b/.test(s.row.meta), { card: s.card, row: s.row });
     record('schedule_create', s.row, s.card);
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
   } finally {
     await app.close();

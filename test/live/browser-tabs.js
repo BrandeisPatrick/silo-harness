@@ -160,7 +160,7 @@ const { check, done } = checker();
     const popupTargets = await app.pageTargets(site.base);
     check('the closed tabs\' pages are gone', popupTargets.length === 0, popupTargets.map((t) => t.url));
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

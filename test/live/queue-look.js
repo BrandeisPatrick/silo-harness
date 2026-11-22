@@ -19,10 +19,6 @@ const rpc = (app, method, ...args) => app.evaluate(`window.oc.rpc(${JSON.stringi
   const app = await launch({ mode: 'bypass', mock: true, size: { width: 1200, height: 800 }, config: { theme: 'light' } });
   const replies = app.mock.state.replies;
   const nothingRuns = `(async () => (await oc.sessions.list()).every((m) => !m.status?.running))()`;
-  const setTheme = async (scheme) => {
-    await app.evaluate(`(async () => { const c = await window.oc.getConfig(); c.theme = ${JSON.stringify(scheme)}; await window.oc.setConfig(c); document.documentElement.dataset.theme = ${JSON.stringify(scheme)}; })()`);
-    await app.settle();
-  };
   /** What the bands and the transcript's foot paint */
   const look = () =>
     app.evaluate(`(() => {
@@ -39,9 +35,7 @@ const rpc = (app, method, ...args) => app.evaluate(`window.oc.rpc(${JSON.stringi
     await app.evaluate(`document.querySelector('#jump-latest').hidden = false`);
     await app.settle();
     const r = await app.evaluate(`(() => { const b = document.querySelector('#jump-latest'); const r = b.getBoundingClientRect(); const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { onTop: Boolean(at && at.closest('#jump-latest')), x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width }; })()`);
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r.x, y: r.y });
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', clickCount: 1 });
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+    await app.realClick(r);
     const down = `(() => { const m = document.querySelector('#messages'); return m.scrollHeight - m.scrollTop - m.clientHeight < 64 && document.querySelector('#jump-latest').hidden; })()`;
     r.wentDown = await app.waitFor(down, 3000, 'the jump to the latest').catch(() => false);
     return r;
@@ -72,7 +66,7 @@ const rpc = (app, method, ...args) => app.evaluate(`window.oc.rpc(${JSON.stringi
     check('no background: the transcript has no mask', before.mask === 'none', before.mask);
 
     for (const scheme of ['light', 'dark']) {
-      await setTheme(scheme);
+      await app.setTheme(scheme);
       for (const bg of [null, 'aurora']) {
         await rpc(app, 'mods.setLayout', { background: bg ? `backgrounds/${bg}` : null, backgroundDim: 0.6 });
         await app.waitFor(bg ? `window.__oc_debug.mods.views().find((v) => v.key === 'backgrounds/${bg}')?.hello` : `!document.documentElement.classList.contains('mod-bg')`, 8000, bg ? 'the background' : 'the background to go').catch(() => {});
@@ -98,7 +92,7 @@ const rpc = (app, method, ...args) => app.evaluate(`window.oc.rpc(${JSON.stringi
       }
     }
     await rpc(app, 'mods.setLayout', { background: null });
-    await setTheme('light');
+    await app.setTheme('light');
     const after = await look();
     check('background off again: the same computed styles as before it was on', JSON.stringify(after) === JSON.stringify(before), { before, after });
 
@@ -112,7 +106,7 @@ const rpc = (app, method, ...args) => app.evaluate(`window.oc.rpc(${JSON.stringi
     check('with a background and nothing running or queued, the transcript has no mask', idle.mask === 'none', idle);
     await rpc(app, 'mods.setLayout', { background: null });
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
   } finally {
     await app.close();

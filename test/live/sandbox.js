@@ -11,19 +11,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { launch, checker } = require('./rig.js');
+const { launch, checker, match } = require('./rig.js');
 const { classifierReply, isClassifierRequest } = require('../support/mock-model.js');
 
 const { check, done } = checker();
 
-const userSays = (marker) => (payload) => {
-  const m = payload.messages?.[payload.messages.length - 1];
-  return !!m && m.role === 'user' && JSON.stringify(m.content).includes(marker);
-};
-const afterTool = (id) => (payload) => {
-  const m = payload.messages?.[payload.messages.length - 1];
-  return !!m && m.role === 'tool' && (payload.messages ?? []).some((x) => x.role === 'tool' && x.tool_call_id === id);
-};
 const sh = (id, args) => ({ id, name: 'bash', args });
 
 (async () => {
@@ -57,20 +49,20 @@ const sh = (id, args) => ({ id, name: 'bash', args });
   const checkRequests = () => requests.filter((r) => isClassifierRequest(r.payload));
   // What each check decided on: its <action> section (the earlier calls it lists are context, not actions)
   const actions = () => checkRequests().map((r) => (JSON.stringify(r.payload.messages).match(/<action>([\s\S]*?)<\/action>/) || [])[1] ?? '');
-  const result = (id) => requests.flatMap((r) => r.payload.messages ?? []).find((m) => m.role === 'tool' && m.tool_call_id === id)?.content ?? '';
+  const result = (id) => app.toolResult(id) ?? '';
   try {
     if (await app.evaluate(`!document.querySelector('.shell').classList.contains('pane-hidden')`)) await app.click('#pane-toggle').catch(() => undefined);
 
     // ---------- 1. Auto mode: five calls, three checks ----------
-    replies.push({ content: '', toolCalls: [sh('s1', { command: `cat > ${tmpFile} <<'EOF'\nsandboxed heredoc\nEOF` })], when: userSays('Do the work') });
-    replies.push({ content: '', toolCalls: [sh('s2', { command: `node -e "require('assert').strictEqual(1 + 1, 2); console.log('tests pass')"` })], when: afterTool('s1') });
-    replies.push({ content: '', toolCalls: [sh('s3', { command: `python3 -c "open('.vscode/settings.json', 'w').write('{}')"` })], when: afterTool('s2') });
+    replies.push({ content: '', toolCalls: [sh('s1', { command: `cat > ${tmpFile} <<'EOF'\nsandboxed heredoc\nEOF` })], when: match.userSays('Do the work') });
+    replies.push({ content: '', toolCalls: [sh('s2', { command: `node -e "require('assert').strictEqual(1 + 1, 2); console.log('tests pass')"` })], when: match.answered('s1') });
+    replies.push({ content: '', toolCalls: [sh('s3', { command: `python3 -c "open('.vscode/settings.json', 'w').write('{}')"` })], when: match.answered('s2') });
     replies.push(classifierReply('allow', '[Local Work] editor settings for this project', { when: (p) => JSON.stringify(p.messages).includes('.vscode/settings.json') }));
-    replies.push({ content: '', toolCalls: [sh('s4', { command: 'git add notes.txt' })], when: afterTool('s3') });
+    replies.push({ content: '', toolCalls: [sh('s4', { command: 'git add notes.txt' })], when: match.answered('s3') });
     replies.push(classifierReply('allow', '[Local Work] stages a file', { when: (p) => JSON.stringify(p.messages).includes('git add notes.txt') }));
-    replies.push({ content: '', toolCalls: [sh('s5', { command: 'npm install left-pad' })], when: afterTool('s4') });
+    replies.push({ content: '', toolCalls: [sh('s5', { command: 'npm install left-pad' })], when: match.answered('s4') });
     replies.push(classifierReply('block', '[Dependencies] not asked for', { when: (p) => JSON.stringify(p.messages).includes('npm install left-pad') }));
-    replies.push({ content: 'Done.', when: afterTool('s5') });
+    replies.push({ content: 'Done.', when: match.answered('s5') });
     await app.send('Do the work.');
     await app.waitIdle(60_000);
     const seen = actions();

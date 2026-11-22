@@ -42,12 +42,7 @@ const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-
     check('its hover says it is an estimate from list prices', /estimate/i.test(tip) && /list prices/i.test(tip), tip);
     const order = await app.evaluate(`(() => { const t = document.querySelector('#status-tokens'), c = document.querySelector('#status-cost'); return Boolean(t.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && Math.abs(c.getBoundingClientRect().top - t.getBoundingClientRect().top) < 2; })()`);
     check('…on the same line, right after the tokens', order);
-    for (const theme of ['light', 'dark']) {
-      await app.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
-      await app.settle();
-      await app.screenshotOf(path.join(shots, `cost-status-line-${theme}.png`), '#status-line', 8);
-    }
-    await app.evaluate(`delete document.documentElement.dataset.theme`);
+    await app.screenshotThemes(path.join(shots, 'cost-status-line'), '#status-line', 8);
     one.open();
     await app.waitIdle();
     check('the figure goes with the status line when the run ends', !(await app.evaluate(costShown)));
@@ -94,7 +89,7 @@ const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-
     await app.waitFor(`[...document.querySelectorAll('#messages .msg.system')].some((e) => /No dollar figure/.test(e.innerText))`, 10_000, 'the /cost note without a price');
     const none = (await notes()).find((t) => /No dollar figure/.test(t)) || '';
     check('/cost names the model without a price and the setting', none.startsWith('No dollar figure: no price for mock-model') && /"prices"/.test(none), none);
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } catch (err) {

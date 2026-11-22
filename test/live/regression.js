@@ -141,7 +141,7 @@ const { launch, checker, sleep } = require('./rig.js');
     await app.waitFor(`document.querySelector('.session-item.active')?.dataset.id === ${JSON.stringify(bg)}`, 5000, 'the session on screen');
     check('unread: opening it clears the dot and shows the reply', !(await app.evaluate(`Boolean(document.querySelector('.status-dot.unread'))`)) && /BACKGROUND/.test(await app.lastReply()));
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

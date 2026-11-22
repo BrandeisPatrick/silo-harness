@@ -11,11 +11,11 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { launch, checker, sleep, evalAt } = require('./rig.js');
+const { page } = require('./support/site.js');
 
 const { check, done } = checker();
 
 const NOTICE = "Passkeys don't work here yet. Choose another way to sign in.";
-const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 const PAGES = {
   // Sign-in pages fire a conditional request on load, for autofill, and abort it before a modal one
   '/signin.html': page('Sign in', `<h1>Sign in</h1><input autocomplete="username webauthn"><script>window.__condAbort = new AbortController(); window.__cond = navigator.credentials.get({ mediation: 'conditional', signal: window.__condAbort.signal, publicKey: { challenge: new Uint8Array(32), rpId: 'localhost' } }).then(() => 'resolved', (e) => e.name);</script>`),

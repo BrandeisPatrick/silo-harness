@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { launch, checker, sleep, LIVE_MODEL } = require('./rig.js');
+const { launch, checker, until, sleep, LIVE_MODEL } = require('./rig.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const KEY = 'mock-live-key-0123456789';
@@ -51,19 +51,7 @@ const KEY = 'mock-live-key-0123456789';
     const mock = app.mock;
     const mockURL = `http://127.0.0.1:${mock.port}/v1`;
     const cfg = () => app.evaluate('window.oc.getConfig()');
-    const open = async (section) => {
-      await app.evaluate(`(() => { if (!document.querySelector('#settings').open) document.querySelector('#settings-btn').click(); document.querySelector('#sp-nav-${section}')?.click(); })()`);
-      await sleep(400);
-    };
     const closeSettings = () => app.evaluate(`(() => { const d = document.querySelector('#settings'); if (d.open) d.close(); })()`);
-    const until = async (fn, ms = 5000) => {
-      const end = Date.now() + ms;
-      for (;;) {
-        const v = await fn();
-        if (v || Date.now() > end) return v;
-        await sleep(120);
-      }
-    };
 
     // The rig's own setup is the gateway block: the backward-compatibility path.
     let c = await cfg();
@@ -118,7 +106,7 @@ const KEY = 'mock-live-key-0123456789';
     mock.state.apiKey = undefined;
 
     // --- Settings → Models with several providers; the one in use is chosen in settings.json by the command ---
-    await open('model');
+    await app.openSettings('model');
     const status = () => app.evaluate(`document.querySelector('#sp-row-provider .sp-status')?.innerText.trim() ?? ''`);
     const visible = (id) => app.evaluate(`(() => { const e = document.querySelector('#sp-row-${id}'); return Boolean(e && e.offsetParent); })()`);
     const pickerLabel = (id) => app.evaluate(`document.querySelector('#${id} .sp-picker-label')?.textContent ?? ''`);
@@ -178,7 +166,7 @@ const KEY = 'mock-live-key-0123456789';
     await sleep(500);
     const strip = await app.evaluate(`document.querySelector('#setup-strip')?.innerText || ''`);
     check('the setup strip says the key is missing, with Settings at hand', /Groq needs a key/.test(strip) && /Open settings/.test(strip), strip);
-    await open('model');
+    await app.openSettings('model');
     await pick('provider', 'OpenRouter');
     await until(async () => (await cfg()).provider === 'openrouter');
     // Back to a file-owned choice for the screenshot
@@ -187,7 +175,7 @@ const KEY = 'mock-live-key-0123456789';
     await app.screenshot(path.join(shots, 'settings-model-owned-by-settings-json.png'));
 
     // --- The Command line tool row ---
-    await open('developer');
+    await app.openSettings('developer');
     const cliDesc = await app.text('#sp-row-cli .sp-row-desc');
     const cliTip = await app.evaluate(`document.querySelector('#sp-row-cli .sp-row-desc').title`);
     check('the Command line tool row (Developer → This Mac) says where it links, the command’s full path on hover', cliDesc === `Links silo in ${linkDir}` && /bin\/silo$/.test(cliTip || ''), { cliDesc, cliTip });

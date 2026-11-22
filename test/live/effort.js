@@ -40,12 +40,6 @@ const { startMock } = require('../support/mock-model.js');
       await app.waitFor(`document.querySelector('#model-btn').dataset.tip.startsWith(${JSON.stringify(label)})`, 5_000, `${label} in use`);
       await sleep(200);
     };
-    const enter = async () => {
-      const k = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
-      await app.cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...k });
-      await app.cdp('Input.dispatchKeyEvent', { type: 'char', text: '\r', ...k });
-      await app.cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...k });
-    };
     const menuItems = () => app.evaluate(`[...document.querySelectorAll('.popover[role=menu] button')].map((b) => ({ text: b.innerText.replace(/\\s+/g, ' ').trim(), checked: b.getAttribute('aria-checked') === 'true' || b.classList.contains('checked') || !!b.querySelector('.check, [data-icon=check]'), active: b.classList.contains('active') }))`);
 
     await app.waitFor(`!document.querySelector('#effort-btn').hidden`, 15_000, 'the effort pill');
@@ -54,7 +48,7 @@ const { startMock } = require('../support/mock-model.js');
 
     // --- Keyboard: focus, Enter opens, arrows move, Enter chooses ---
     await app.evaluate(`document.querySelector('#effort-btn').focus()`);
-    await enter();
+    await app.key('Enter');
     await app.waitFor(`Boolean(document.querySelector('.popover[role=menu]'))`, 5_000, 'the effort menu');
     let items = await menuItems();
     check('Enter on the focused pill opens its menu: Low … Max, the default marked', items.map((i) => i.text.split(' ')[0]).join(',') === 'Low,Medium,High,Extra,Max' && items.some((i) => /Medium/.test(i.text) && /default/.test(i.text)), items);
@@ -62,7 +56,7 @@ const { startMock } = require('../support/mock-model.js');
     await app.key('ArrowDown');
     items = await menuItems();
     const active = items.find((i) => i.active)?.text;
-    await enter();
+    await app.key('Enter');
     const chosenWord = active?.split(' ')[0];
     await app.waitFor(`document.querySelector('#effort-btn').innerText.trim() === ${JSON.stringify(chosenWord === 'Extra' ? 'Extra high' : chosenWord)}`, 5_000, 'the pill to follow the choice');
     let c = await cfg();
@@ -153,7 +147,7 @@ const { startMock } = require('../support/mock-model.js');
     p = await pill();
     check('hidden for LM Studio', p.hidden, p);
 
-    const errors = app.console.filter((l) => /\[exception\]|\[error\]/.test(l));
+    const errors = app.errors();
     check('no errors in the window', !errors.length, errors.slice(0, 5));
   } catch (err) {
     check(`no crash: ${err.message}`, false);

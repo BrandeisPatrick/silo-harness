@@ -11,11 +11,10 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { launch, checker, sleep, evalAt, cdpAt } = require('./rig.js');
+const { page } = require('./support/site.js');
 
 const { check, done } = checker();
 const HOSTS = ['--host-resolver-rules=MAP *.example 127.0.0.1'];
-
-const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 
 /** Every page of the fixture server, by path; `hits` records each request's path. */
 function fixtures(P) {

@@ -135,7 +135,7 @@ const { check, done } = checker();
     await waitPopups(0, 'the cards to go with their tab');
     check('closing the tab closes its remaining popups', left === 3 && (await popups()).length === 0 && !(await dbg()).tabs.some((t) => t.id === opener), left);
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

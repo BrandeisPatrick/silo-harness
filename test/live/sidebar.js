@@ -69,15 +69,9 @@ function seed(profile) {
   let app = null;
   const state = () => app.evaluate('window.__oc_debug.sidebar.state()');
   const sessionsOf = async () => (await state()).rows.filter((r) => r.kind === 'session');
-  const theme = (t) => app.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(t)}`);
   const shot = async (name, selector, margin = 0) => {
-    for (const t of ['light', 'dark']) {
-      await theme(t);
-      await sleep(120);
-      if (selector) await app.screenshotOf(path.join(SHOTS, `${name}-${t}.png`), selector, margin);
-      else await app.screenshot(path.join(SHOTS, `${name}-${t}.png`));
-    }
-    await theme('light');
+    await app.screenshotThemes(path.join(SHOTS, name), selector, margin);
+    await app.evaluate(`document.documentElement.dataset.theme = 'light'`);
   };
   const menuItem = async (rowSelector, label) => {
     await app.evaluate(`document.querySelector(${JSON.stringify(rowSelector + ' .row-more')}).click()`);
@@ -306,7 +300,7 @@ function seed(profile) {
     await app.waitIdle();
     check('the run ended and the row stopped spinning', !(await app.exists('.session-item.running')) && /OK/i.test(await app.lastReply()), await app.lastReply());
 
-    const errors = app.console.filter((l) => /\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no errors in the console', errors.length === 0, errors.slice(0, 5));
   } catch (err) {
     check(`crashed: ${err.message}`, false);

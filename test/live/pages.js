@@ -18,28 +18,6 @@ const { check, done } = checker();
 const js = (v) => JSON.stringify(v);
 const isTaskReq = (name) => (p) => (p.messages || []).some((m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes(`Scheduled task "${name}"`));
 
-/** Evaluates in a mod's frame (its own DevTools target) */
-async function frameEval(app, part, expression) {
-  const list = await (await fetch(`http://127.0.0.1:${app.port}/json/list`)).json();
-  const t = list.find((x) => x.type === 'iframe' && x.url.includes(part));
-  if (!t || !t.webSocketDebuggerUrl) return null;
-  const ws = new WebSocket(t.webSocketDebuggerUrl);
-  await new Promise((r, j) => {
-    ws.addEventListener('open', r, { once: true });
-    ws.addEventListener('error', j, { once: true });
-  });
-  const res = await new Promise((resolve) => {
-    ws.addEventListener('message', (ev) => {
-      const m = JSON.parse(String(ev.data));
-      if (m.id === 1) resolve(m.result?.result?.value ?? null);
-    });
-    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }));
-    setTimeout(() => resolve(null), 4000);
-  });
-  ws.close();
-  return res;
-}
-
 (async () => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-pages-profile-'));
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-pages-project-'));
@@ -295,7 +273,7 @@ async function frameEval(app, part, expression) {
       // Opened as the ⋯ menu or harness.ui.open would: its tab joins the strip, in front
       await app.evaluate(`window.__oc_debug.mods.open('scheduled/main')`);
       await sleep(1500);
-      const clicked = await frameEval(app, 'scheduled', `(() => { const b = document.getElementById('new'); if (!b || b.hidden) return 'no button'; b.click(); return 'ok'; })()`);
+      const clicked = await app.frameEval('scheduled', `(() => { const b = document.getElementById('new'); if (!b || b.hidden) return 'no button'; b.click(); return 'ok'; })()`);
       await app.waitFor(`!!document.querySelector('#task-dialog[open]')`, 5000, 'the form').catch(() => {});
       st = await pages();
       check("the mod tab's New scheduled task opens the New task form on the page", clicked === 'ok' && st.open && st.route.page === 'scheduled' && (await app.exists('#task-dialog[open]')), { clicked, st });
@@ -304,19 +282,19 @@ async function frameEval(app, part, expression) {
       await sleep(200);
       await app.click('.mod-pane-tab[data-view="scheduled/main"]');
       await sleep(500);
-      const toPage = await frameEval(app, 'scheduled', `(() => { const b = document.getElementById('page'); if (!b) return 'no button'; b.click(); return 'ok'; })()`);
+      const toPage = await app.frameEval('scheduled', `(() => { const b = document.getElementById('page'); if (!b) return 'no button'; b.click(); return 'ok'; })()`);
       await sleep(400);
       check('… and Open page opens the Scheduled tasks page', toPage === 'ok' && (await pages()).route?.page === 'scheduled', toPage);
       await app.click(`.session-item[data-id="${onScreen}"]`);
       await sleep(200);
       await app.click('.mod-pane-tab[data-view="scheduled/main"]');
       await sleep(500);
-      const old = await frameEval(app, 'scheduled', `harness.ui.openSettings('dreaming').then(() => 'ok', (e) => e.message)`);
+      const old = await app.frameEval('scheduled', `harness.ui.openSettings('dreaming').then(() => 'ok', (e) => e.message)`);
       await sleep(400);
       check('a mod asking for Settings → Dreaming (an old section) gets the Dreaming page', old === 'ok' && (await pages()).route?.page === 'dreaming' && !(await app.evaluate(`document.querySelector('#settings').open`)), old);
     } else check('the Scheduled mod tab is there', false);
 
-    const errs = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errs = app.errors();
     check('no renderer errors', errs.length === 0, errs.slice(0, 4));
   } catch (err) {
     check('no crash', false, String(err && err.stack ? err.stack : err));

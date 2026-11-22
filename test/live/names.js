@@ -117,7 +117,7 @@ const { launch, checker, sleep } = require('./rig.js');
       check('the tool row reads as words', await app.evaluate(`[...document.querySelectorAll('.tool')].some((e) => /Rename session/.test(e.innerText) && !/session_rename/.test(e.innerText))`));
       await app.screenshot(path.join(shots, '2-found-by-name.png'));
     }
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

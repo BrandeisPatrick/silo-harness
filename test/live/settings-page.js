@@ -52,11 +52,6 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
   const { LEGACY_SECTIONS, ROW_MOVES } = await import(pathToFileURL(copy).href);
   fs.rmSync(path.dirname(copy), { recursive: true, force: true });
 
-  const open = async (app, section) => {
-    await app.evaluate(`(() => { if (!document.querySelector('#settings').open) document.querySelector('#settings-btn').click(); document.querySelector('#sp-nav-${section}')?.click(); })()`);
-    await app.waitFor(`(() => { const s = window.__oc_debug.settings.state(); return s.open && s.section === ${js(section)}; })()`, 5000, `Settings → ${section}`).catch(() => {});
-    await app.settle();
-  };
   const isOpen = (app) => app.evaluate(`document.querySelector('#settings').open`);
   /** Waits for what the next check reads (a timeout is left for the check to report) */
   const until = (app, expression, ms = 3000) => app.waitFor(expression, ms).catch(() => false);
@@ -81,18 +76,17 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     for (const size of [{ width: 1440, height: 900 }, { width: 1000, height: 640 }]) {
       await app.cdp('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: false });
       for (const theme of ['light', 'dark']) {
-        await app.evaluate(`(async () => { const c = await window.oc.getConfig(); c.theme = ${js(theme)}; await window.oc.setConfig(c); document.documentElement.dataset.theme = ${js(theme)}; })()`);
-        await app.settle();
+        await app.setTheme(theme);
         if (SWEEP) {
           for (const s of SECTIONS) {
-            await open(app, s);
+            await app.openSettings(s);
             if (s === 'mods') await expandMod();
             await app.settle();
             await app.screenshot(path.join(shots, `${size.width}-${theme}-${s}.png`));
           }
         }
         // Layout: the controls on screen sit in one column at the right, nothing overflows the page horizontally.
-        await open(app, 'general');
+        await app.openSettings('general');
         const layout = await app.evaluate(`(() => {
           const body = document.querySelector('#settings-body');
           const rights = [...document.querySelectorAll('.sp-section.current .sp-row:not(.full) .sp-row-control')].filter((c) => c.offsetParent).map((c) => Math.round(c.getBoundingClientRect().right));
@@ -102,12 +96,12 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
         check(`${size.width}/${theme}: controls align at the right`, layout.rights.length >= 4 && new Set(layout.rights).size === 1, layout.rights);
         check(`${size.width}/${theme}: no horizontal overflow`, layout.overflow <= 0, layout);
         check(`${size.width}/${theme}: General's Advanced is closed at first`, !(await app.evaluate(`document.querySelector(${js(advancedOf('general'))}).classList.contains('open')`)) && !(await app.evaluate(`Boolean(document.querySelector('#maxTurns').offsetParent)`)));
-        await open(app, 'mods');
+        await app.openSettings('mods');
         await expandMod();
         await app.settle();
         const modRights = await app.evaluate(`[...document.querySelectorAll('.sp-section.current .sp-row .sp-row-control')].filter((c) => c.offsetParent).map((c) => Math.round(c.getBoundingClientRect().right))`);
         check(`${size.width}/${theme}: mod switches align with the other controls`, new Set(modRights).size === 1, modRights);
-        const errs = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+        const errs = app.errors();
         check(`${size.width}/${theme}: no renderer errors`, errs.length === 0, errs.slice(0, 3));
       }
     }
@@ -143,7 +137,7 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     await app.evaluate(`document.querySelector('#settings').close()`);
 
     // One control of each kind, applied at once
-    await open(app, 'general');
+    await app.openSettings('general');
     const before = await cfg(app);
     await app.click('#sp-row-notifications input.switch');
     await app.evaluate(`[...document.querySelectorAll('#sp-row-keepAwake input')].find((i) => i.value === 'always').click()`);
@@ -151,7 +145,7 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     check("General → Advanced opens on a click and shows Max tool turns", await app.evaluate(`Boolean(document.querySelector('#maxTurns').offsetParent)`));
     await app.fill('#maxTurns', '25');
     await app.evaluate(`document.querySelector('#maxTurns').blur()`);
-    await open(app, 'model');
+    await app.openSettings('model');
     await disclose(app, advancedOf('model'));
     await app.fill('#compactThreshold', '0.65');
     await disclose(app, '#sp-sec-model .sp-connection');
@@ -167,7 +161,7 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     check('the Saved tick showed', await app.exists('#sp-row-portkey-contextWindow .sp-saved.show'));
 
     // Rejected values: nothing saved, the problem inline
-    await open(app, 'general');
+    await app.openSettings('general');
     await app.fill('#maxTurns', '0');
     await app.evaluate(`document.querySelector('#maxTurns').blur()`);
     await until(app, `/from 1 to 500/.test(document.querySelector('#sp-row-maxTurns .sp-problem')?.innerText ?? '')`);
@@ -178,7 +172,7 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     await app.evaluate(`document.querySelector('#maxTurns').blur()`);
     await until(app, `window.oc.getConfig().then((c) => c.maxTurns === 30)`);
     check('a valid value clears the problem and saves', (await cfg(app)).maxTurns === 30 && !(await app.exists('#sp-row-maxTurns.invalid')));
-    await open(app, 'model');
+    await app.openSettings('model');
     // The Ollama rows show only for Ollama: choose it in the Provider picker to edit one, then back to the gateway
     const pickProvider = async (label) => {
       await app.click('#provider');
@@ -217,7 +211,7 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
 
     // An owned field (the main-process side is absent here: through the mock)
     await app.evaluate(`window.__oc_debug.settings.mock(${js(MOCK)})`);
-    await open(app, 'general');
+    await app.openSettings('general');
     await until(app, `document.querySelector('#maxTurns').disabled`);
     check('a field settings.json owns is disabled', await app.evaluate(`document.querySelector('#maxTurns').disabled`));
     const lock = await app.evaluate(`(() => { const l = document.querySelector('#sp-row-maxTurns .sp-lock'); return l ? { title: l.title, label: l.getAttribute('aria-label') } : null; })()`);
@@ -324,14 +318,14 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     await app.settle();
 
     // History through the mock: restore one
-    await open(app, 'history');
+    await app.openSettings('history');
     await app.evaluate(`[...document.querySelectorAll('#sp-row-trash-t2 button')].find((b) => /Restore/.test(b.innerText)).click()`);
     await until(app, `!document.querySelector('#sp-row-trash-t2')`);
     check('Restore takes it out of the trash', !(await app.exists('#sp-row-trash-t2')) && (await app.exists('#sp-row-trash-t1')));
 
     // MCP panel (debug mock): add, then remove a server
     await app.evaluate(`window.__oc_debug.mcp.mock([])`);
-    await open(app, 'mcp');
+    await app.openSettings('mcp');
     await app.click('#mcp-add-open');
     await app.fill('#mcp-name', 'files');
     await app.fill('#mcp-spec', 'npx -y @modelcontextprotocol/server-filesystem /tmp');
@@ -349,7 +343,7 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
 
     // Rules panel (debug mock): remove a rule
     await app.evaluate(`window.__oc_debug.rules.mock({ cwd: ${js(project)}, allow: [{ text: 'Bash(git:*)' }, { text: 'Bash(npm:*)' }], ask: [], deny: [], reasons: [] })`);
-    await open(app, 'permissions');
+    await app.openSettings('permissions');
     await until(app, `document.querySelectorAll('#rules-allow .rule-chip').length === 2`);
     const chips = await app.count('#rules-allow .rule-chip');
     await app.click('#rules-allow .rule-remove');
@@ -358,7 +352,7 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     await app.evaluate(`window.__oc_debug.rules.mock(null)`);
 
     // Mods (real backend). The built-in mods that restyle the app start off, so this follows one mod that is on.
-    await open(app, 'mods');
+    await app.openSettings('mods');
     check('the bundled mods are listed, one line each', (await app.count('#sp-sec-mods .sp-mod')) >= 7);
     check('… but not a mod that is only looks (Hyperspace: its looks are on Appearance)', !(await app.exists('#sp-row-mod-hyperspace')));
     const modKey = await app.evaluate(`document.querySelector('#sp-sec-mods .sp-mod input.switch:checked').dataset.focusKey.split('|')[0]`);
@@ -433,7 +427,7 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     const layoutNow = async () => (await cfg(app)).mods.layout;
     const looks = (t) => app.evaluate(`window.__oc_debug.looks.state(${js(t)})`);
     const tabTo = async (t) => {
-      if ((await st()).section !== 'appearance') await open(app, 'appearance');
+      if ((await st()).section !== 'appearance') await app.openSettings('appearance');
       await app.click(`#sp-modtab-${t}`);
       await until(app, stateIs(`s.tab === ${js(t)}`));
     };
@@ -446,7 +440,7 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
       await until(app, `window.__oc_debug.looks.state(${js(t)})?.current === ${js(ref)}`);
     };
     const LOOK_TABS = ['backgrounds', 'chat-bar', 'conversation'];
-    await open(app, 'appearance');
+    await app.openSettings('appearance');
     check('Appearance: the colour scheme as three pictures, Light, Dark, System', (await app.evaluate(`[...document.querySelectorAll('#sp-row-theme input')].map((i) => i.value).join()`)) === 'light,dark,system' && (await app.count('#sp-row-theme .sp-scheme svg')) === 3);
     check('… then the tab strip Background, Chat bar, Conversation (no Mods, no Theme)', (await app.evaluate(`[...document.querySelectorAll('#sp-sec-appearance [role=tablist] [role=tab]')].map((b) => b.textContent).join()`)) === 'Background,Chat bar,Conversation' && !(await app.exists('#sp-modtab-themes')) && !(await app.exists('#sp-modtab-mods')));
     await app.screenshot(path.join(shots, 'appearance.png'));
@@ -581,15 +575,15 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     } else check('the chat card of a new background appears', false);
 
     // General's Advanced left open, for the relaunch
-    await open(app, 'general');
+    await app.openSettings('general');
     await disclose(app, advancedOf('general'));
     // Theme through the page applies to the window
-    await open(app, 'appearance');
+    await app.openSettings('appearance');
     await app.evaluate(`[...document.querySelectorAll('#sp-row-theme input')].find((i) => i.value === 'dark').click()`);
     await until(app, `document.documentElement.dataset.theme === 'dark' && window.oc.getConfig().then((c) => c.theme === 'dark')`);
     check('Theme applies to the window at once', (await app.evaluate(`document.documentElement.dataset.theme`)) === 'dark' && (await cfg(app)).theme === 'dark');
 
-    const errs = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errs = app.errors();
     check('no renderer errors', errs.length === 0, errs.slice(0, 3));
     await app.close();
     app = null;

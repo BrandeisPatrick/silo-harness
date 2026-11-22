@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { launch, checker, sleep, evalAt } = require('./rig.js');
+const { launch, checker, sleep, evalAt, decodePng, pixelDiff } = require('./rig.js');
 const { gate } = require('../support/mock-model.js');
 
 const SHOTS = process.env.SHOTS || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-look-shots-'));
@@ -26,8 +26,7 @@ const view = async (app, key) => (await views(app)).find((v) => v.key === key);
 const rpc = (app, method, ...args) => app.evaluate(`window.oc.rpc(${JSON.stringify(method)}, ...${JSON.stringify(args)})`);
 
 async function setTheme(app, scheme) {
-  await app.evaluate(`(async () => { const c = await window.oc.getConfig(); c.theme = ${JSON.stringify(scheme)}; await window.oc.setConfig(c); document.documentElement.dataset.theme = ${JSON.stringify(scheme)}; })()`);
-  await app.settle();
+  await app.setTheme(scheme);
   await framesFollow(app);
 }
 
@@ -81,76 +80,6 @@ async function cpuOver(app, seconds = CPU_WINDOW) {
   return cpuSeconds(app.child.pid) - a;
 }
 
-/** Decodes a PNG screenshot to RGBA pixels (CDP's screenshots are 8-bit RGB, colour type 2; RGBA is type 6). */
-function pixels(f) {
-  const zlib = require('node:zlib');
-  const b = fs.readFileSync(f);
-  let i = 8;
-  let w = 0;
-  let h = 0;
-  let ctype = 6;
-  const idat = [];
-  while (i < b.length) {
-    const len = b.readUInt32BE(i);
-    const type = b.toString('ascii', i + 4, i + 8);
-    if (type === 'IHDR') {
-      w = b.readUInt32BE(i + 8);
-      h = b.readUInt32BE(i + 12);
-      ctype = b[i + 17];
-    }
-    if (type === 'IDAT') idat.push(b.subarray(i + 8, i + 8 + len));
-    i += 12 + len;
-  }
-  const d = zlib.inflateSync(Buffer.concat(idat));
-  const bpp = ctype === 2 ? 3 : 4;
-  const stride = w * bpp + 1;
-  const raw = Buffer.alloc(w * h * bpp);
-  for (let y = 0; y < h; y++) {
-    const ft = d[y * stride];
-    for (let x = 0; x < w * bpp; x++) {
-      const r = d[y * stride + 1 + x];
-      const a = x >= bpp ? raw[y * w * bpp + x - bpp] : 0;
-      const up = y ? raw[(y - 1) * w * bpp + x] : 0;
-      const c = x >= bpp && y ? raw[(y - 1) * w * bpp + x - bpp] : 0;
-      let v = r;
-      if (ft === 1) v = r + a;
-      else if (ft === 2) v = r + up;
-      else if (ft === 3) v = r + ((a + up) >> 1);
-      else if (ft === 4) {
-        const p = a + up - c;
-        const pa = Math.abs(p - a);
-        const pb = Math.abs(p - up);
-        const pc = Math.abs(p - c);
-        v = r + (pa <= pb && pa <= pc ? a : pb <= pc ? up : c);
-      }
-      raw[y * w * bpp + x] = v & 255;
-    }
-  }
-  if (bpp === 4) return { w, h, out: raw };
-  const out = Buffer.alloc(w * h * 4);
-  for (let p = 0, q = 0; p < raw.length; p += 3, q += 4) {
-    out[q] = raw[p];
-    out[q + 1] = raw[p + 1];
-    out[q + 2] = raw[p + 2];
-    out[q + 3] = 255;
-  }
-  return { w, h, out };
-}
-
-/** Pixels that differ between two screenshots; `maxX` (CSS px) limits it to the part left of that line. */
-function pixelDiff(fa, fb, maxX = Infinity) {
-  const a = pixels(fa);
-  const b = pixels(fb);
-  if (a.w !== b.w || a.h !== b.h) return Infinity;
-  const lim = Math.min(a.w, maxX * 2);
-  let n = 0;
-  for (let y = 0; y < a.h; y++) for (let x = 0; x < lim; x++) {
-    const i = (y * a.w + x) * 4;
-    if (a.out[i] !== b.out[i] || a.out[i + 1] !== b.out[i + 1] || a.out[i + 2] !== b.out[i + 2]) n++;
-  }
-  return n;
-}
-
 const lin = (c) => {
   c /= 255;
   return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -175,10 +104,10 @@ async function readability(app, png) {
     const inner = document.querySelector('#messages > *:not([hidden])')?.getBoundingClientRect() || col;
     return { t100: rgb(cs.getPropertyValue('--text-100')), t400: rgb(cs.getPropertyValue('--text-400')), main: { x: main.x, y: main.y, r: main.right, b: comp.top }, col: { x: Math.min(comp.left, inner.left), r: Math.max(comp.right, inner.right) }, side: side && { x: side.x, r: side.right, y: side.bottom - 120, b: side.bottom - 70 } };
   })()`);
-  const { w, out } = pixels(png);
+  const { w, bpp, raw } = decodePng(fs.readFileSync(png));
   const px = (x, y) => {
-    const i = (Math.round(y * 2) * w + Math.round(x * 2)) * 4;
-    return [out[i], out[i + 1], out[i + 2]];
+    const i = (Math.round(y * 2) * w + Math.round(x * 2)) * bpp;
+    return [raw[i], raw[i + 1], raw[i + 2]];
   };
   let worst100 = Infinity;
   let worst400 = Infinity;
@@ -195,32 +124,10 @@ async function readability(app, png) {
   return { text: Number(worst100.toFixed(2)), muted: Number(worst400.toFixed(2)) };
 }
 
-/** Evaluates in a mod frame (an out-of-process iframe target) whose URL contains `part`; null when it cannot be reached. */
-async function frameEval(app, part, expression) {
-  const list = await (await fetch(`http://127.0.0.1:${app.port}/json/list`)).json();
-  const t = list.find((x) => x.type === 'iframe' && x.url.includes(part));
-  if (!t || !t.webSocketDebuggerUrl) return null;
-  const ws = new WebSocket(t.webSocketDebuggerUrl);
-  await new Promise((r, j) => {
-    ws.addEventListener('open', r, { once: true });
-    ws.addEventListener('error', j, { once: true });
-  });
-  const res = await new Promise((resolve) => {
-    ws.addEventListener('message', (ev) => {
-      const m = JSON.parse(String(ev.data));
-      if (m.id === 1) resolve(m.result?.result?.value ?? null);
-    });
-    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }));
-    setTimeout(() => resolve(null), 4000);
-  });
-  ws.close();
-  return res;
-}
-
 /** Polls frameEval until it gives a truthy value (or `timeoutMs` passes); returns the last value. */
 async function frameUntil(app, part, expression, timeoutMs = 5000) {
   let v = null;
-  for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(100)) if ((v = await frameEval(app, part, expression))) break;
+  for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(100)) if ((v = await app.frameEval(part, expression))) break;
   return v;
 }
 
@@ -277,7 +184,7 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
     const ok = (id) => list.find((m) => m.id === id)?.approved === true;
     check('bundled looks: backgrounds available and off until used, nothing shown; no theme mods are bundled', st('backgrounds') === 'off' && ok('backgrounds') && !list.some((m) => /^theme-/.test(m.id)) && !(await app.evaluate(`document.documentElement.classList.contains('mod-bg') || !!document.querySelector('style[data-mod]')`)), { b: st('backgrounds'), ids: list.map((m) => m.id) });
     const stale = list.filter((m) => m.id === 'composer-pill');
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l) && /composer-pill|mod/i.test(l));
+    const errors = app.errors().filter((l) => /composer-pill|mod/i.test(l));
     check('a stale composer-pill entry from an older profile: no such mod, no styles, no error', stale.length === 0 && !(await app.exists('style[data-mod="composer-pill"]')) && errors.length === 0, { stale, errors });
     const tokens = (await dbg(app, 'theme()')).tokens;
     check('the tokens sent to mods include the Markdown ones', ['--code-bg', '--code-hover', '--bubble', '--tok-kw', '--tok-str', '--tok-com', '--tok-num', '--tok-pun'].every((k) => tokens[k]), Object.keys(tokens).filter((k) => /code|bubble|tok/.test(k)));
@@ -338,22 +245,22 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
         // Other work on the machine only ever adds to the figure: one over the budget is measured again, the lower counts.
         if (cpu[id] - cpu.none >= 0.1 * CPU_WINDOW) cpu[id] = Math.min(cpu[id], await cpuOver(app));
       }
-      const vis = await frameEval(app, 'backgrounds', 'document.visibilityState');
+      const vis = await app.frameEval('backgrounds', 'document.visibilityState');
       console.log(`CPU seconds over ${CPU_WINDOW} s (all app processes): ${Object.entries(cpu).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ')}; background frame visibilityState: ${vis}`);
       check('backgrounds: an animating background costs under 0.1 s of CPU per second over none', BGS.every((id) => cpu[id] - cpu.none < 0.1 * CPU_WINDOW), { seconds: CPU_WINDOW, ...cpu });
       // Reduced motion: a still frame. Media emulation does not reach the out-of-process background frame, so the
       // frame's own query object is switched to "reduce" and told so (the change event the page listens for).
       await rpc(app, 'mods.setLayout', { background: 'backgrounds/aurora' });
       await bgReady(app, 'aurora', 0.82);
-      const switched = await frameEval(app, 'backgrounds', `(() => { Object.defineProperty(reduced, 'matches', { value: true, configurable: true }); reduced.dispatchEvent(new Event('change')); return reduced.matches; })()`);
+      const switched = await app.frameEval('backgrounds', `(() => { Object.defineProperty(reduced, 'matches', { value: true, configurable: true }); reduced.dispatchEvent(new Event('change')); return reduced.matches; })()`);
       // The still frame is drawn at once; two frames later it is on screen
-      await frameEval(app, 'backgrounds', `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
+      await app.frameEval('backgrounds', `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
       await shot(app, 'reduced-a');
       await sleep(1500);
       await shot(app, 'reduced-b');
       const still = pixelDiff(file('reduced-a'), file('reduced-b'), 1080);
       check('backgrounds: reduced motion holds a still frame', switched === true && still < 200, `${still} pixels changed (switched: ${switched})`);
-      await frameEval(app, 'backgrounds', `(() => { delete reduced.matches; reduced.dispatchEvent(new Event('change')); return reduced.matches; })()`);
+      await app.frameEval('backgrounds', `(() => { delete reduced.matches; reduced.dispatchEvent(new Event('change')); return reduced.matches; })()`);
       // Settings: vivid, and slow
       await rpc(app, 'mods.setSetting', 'backgrounds', 'intensity', 'vivid');
       await rpc(app, 'mods.setLayout', { background: 'backgrounds/aurora', backgroundDim: 0.6 });
@@ -546,7 +453,7 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
         if (scheme === 'dark') check('scheme: the rail mods were told (theme.changed)', rail.every((k) => reached.has(k)), [...reached]);
         // The rail page's accent, once it is the app's (or what it still is after 5 s)
         const accentJs = `getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()`;
-        const railAccent = (await frameUntil(app, 'context', `${accentJs} === ${JSON.stringify(values[scheme].accent)} && ${accentJs}`)) || (await frameEval(app, 'context', accentJs));
+        const railAccent = (await frameUntil(app, 'context', `${accentJs} === ${JSON.stringify(values[scheme].accent)} && ${accentJs}`)) || (await app.frameEval('context', accentJs));
         check(`scheme (${scheme}): a rail mod page uses the app's accent`, railAccent === values[scheme].accent, { railAccent, app: values[scheme].accent });
         await app.evaluate(`document.querySelector('.approval')?.scrollIntoView({ block: 'center' })`);
         await app.settle(); // colour transitions settle
@@ -615,15 +522,15 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       // A link inside the frame (through the frame's own DevTools target). Only a relative one is clicked: an http(s)
       // link would open the real default browser, and Copy would overwrite the real clipboard; test/modkit.js covers both.
       // The chat's Markdown renders no relative link (http(s) and mailto only), so one is put in the .h-md element.
-      const before = await frameEval(app, 'md-tab', `(() => { const a = document.createElement('a'); a.href = 'notes.html'; a.textContent = 'notes'; document.querySelector('.h-md').append(a); a.click(); return location.href; })()`);
+      const before = await app.frameEval('md-tab', `(() => { const a = document.createElement('a'); a.href = 'notes.html'; a.textContent = 'notes'; document.querySelector('.h-md').append(a); a.click(); return location.href; })()`);
       await sleep(500);
-      const after = await frameEval(app, 'md-tab', 'location.href');
+      const after = await app.frameEval('md-tab', 'location.href');
       check('h-md in the app: a link click does not navigate the frame', before !== null && after === before, { before, after });
     }
   } catch (err) {
     check('no exception', false, String((err && err.stack) || err));
   } finally {
-    const lines = app.console.filter((l) => /\[(error|exception)\]/.test(l));
+    const lines = app.errors();
     if (lines.length) console.log('console:\n' + lines.slice(-15).join('\n'));
     await app.close();
   }

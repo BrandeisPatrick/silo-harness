@@ -159,7 +159,7 @@ async function shoot(app, name, topJs) {
     await app.evaluate(`[...document.querySelectorAll('#messages > .msg.system.notice.card')].pop().scrollIntoView({ block: 'end' })`);
     await shoot(app, 'report', `[...document.querySelectorAll('#messages > .msg.system.notice.card')].pop()`);
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no console errors', errors.length === 0, errors.slice(-5));
     console.log(`screenshots: ${shots}`);
   } catch (err) {

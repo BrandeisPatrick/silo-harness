@@ -130,10 +130,7 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
       const focused = document.activeElement === s;
       return { focused, tag: s.tagName, label: s.getAttribute('aria-label'), tabbable: s.tabIndex >= 0 };
     })()`);
-    // Enter as a keyboard sends it (with its text, which is what activates a <summary>)
-    const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' };
-    await app.cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...enter });
-    await app.cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
+    await app.key('Enter');
     await sleep(100);
     const closed = await app.evaluate(`!document.querySelector('#messages > .tool-group').open`);
     check('the line is a focusable <summary> with a label that says what it holds', kb.focused && kb.tag === 'SUMMARY' && kb.tabbable && /Read 3 files, edited 2 files, ran 2 commands/.test(kb.label) && /1 failed/.test(kb.label), kb);
@@ -266,7 +263,7 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
     await reopen();
     check('after /compact the lines are the same, before and after opening the session again', hasDivider && JSON.stringify(lines(await groups())) === JSON.stringify(lines(compacted)) && JSON.stringify(lines(compacted)) === JSON.stringify(lines(rewound)), { hasDivider, now: await groups(), compacted, shape: await shape() });
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

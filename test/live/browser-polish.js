@@ -236,7 +236,7 @@ const REFUSAL = 'Not permitted: passwords, one-time codes and card details are f
     const stored = fs.existsSync(sessionsDir) ? fs.readdirSync(sessionsDir).filter((f) => f.endsWith('.json')).map((f) => fs.readFileSync(path.join(sessionsDir, f), 'utf8')).join('\n') : '';
     check('… and the stored call hides the text', stored.length > 0 && !stored.includes(SECRET), { bytes: stored.length });
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

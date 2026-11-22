@@ -30,18 +30,9 @@ const { check, done } = checker();
   const liveWith = (n) => `(() => { const g = ${G}; return Boolean(g && g.classList.contains('live') && g.querySelectorAll(':scope > .group-body > .tool').length === ${n}); })()`;
 
   /** A real left click 40px into an element (on its words), as the mouse gives it */
-  async function realClick(js) {
-    const p = await app.evaluate(`(() => { const e = ${js}; const r = e.getBoundingClientRect(); return { x: r.x + 40, y: r.y + r.height / 2 }; })()`);
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: p.x, y: p.y, button: 'left', clickCount: 1 });
-    await sleep(60);
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p.x, y: p.y, button: 'left', clickCount: 1 });
-    await sleep(150);
-  }
+  const realClick = (js) => app.realClick(js, { dx: 40, pause: 150 });
   const press = async (key) => {
-    const k = key === 'Enter' ? { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' } : key === ' ' ? { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' } : { key, code: `Key${key.toUpperCase()}`, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0), text: key };
-    await app.cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...k });
-    await app.cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...k, text: undefined });
+    await app.key(key);
     await sleep(150);
   };
   const state = () =>
@@ -235,7 +226,7 @@ const { check, done } = checker();
     w = await words();
     check('7: after the run, "Ran 2 commands" in the past, still open', w.open && !w.live && w.line === 'Ran 2 commands' && w.aria === 'Ran 2 commands', w);
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
   } finally {
     await app.close();

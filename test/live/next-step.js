@@ -22,14 +22,7 @@ const CARD = { recap: 'The importer resumes after a crash and its tests pass. No
   const app = await launch({ mode: 'bypass', mock: true, project, size: { width: 1200, height: 900 } });
   const replies = app.mock.state.replies;
   const nothingRuns = `(async () => (await oc.sessions.list()).every((m) => !m.status?.running))()`;
-  const realClick = async (js) => {
-    const p = await app.evaluate(`(() => { const e = ${js}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: p.x, y: p.y, button: 'left', clickCount: 1 });
-    await sleep(60);
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p.x, y: p.y, button: 'left', clickCount: 1 });
-    await sleep(250);
-  };
+  const realClick = (js) => app.realClick(js, { pause: 250 });
   /** The cards on screen: where each is, what it says, its buttons */
   const cards = () =>
     app.evaluate(`[...document.querySelectorAll('#messages .next-step')].map((c) => ({
@@ -198,7 +191,7 @@ const CARD = { recap: 'The importer resumes after a crash and its tests pass. No
     const sentImages = app.mock.state.requests.filter((q) => q.url === '/v1/chat/completions').pop()?.payload.messages.filter((m) => m.role === 'user').pop()?.content;
     check('10: the pick sent "Stop here" alone: no image with it, the draft and the image left where they were', pick.text === 'Stop here' && pick.images === 0 && pick.draft === 'my draft' && pick.tray === 1 && !JSON.stringify(sentImages ?? '').includes('image_url'), { pick, sentImages });
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
   } finally {
     await app.close();

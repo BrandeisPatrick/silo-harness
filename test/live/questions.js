@@ -9,7 +9,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, match } = require('./rig.js');
 const { askUserReply } = require('../support/mock-model.js');
 
 const { check, done } = checker();
@@ -17,8 +17,6 @@ const { check, done } = checker();
 const LIB = { question: 'Which chart library should the dashboard use?', header: 'Library', options: [{ label: 'Chart.js (Recommended)', description: 'Small and canvas-based; enough for bars and lines' }, { label: 'D3', description: 'Anything is possible, at the cost of more code' }, { label: 'Recharts', description: 'React components, if the dashboard moves to React' }], multiSelect: false };
 const FEAT = { question: 'Which features should ship first?', header: 'Features', options: [{ label: 'Export', description: 'CSV and PNG downloads' }, { label: 'Filters', description: 'By date range and team' }, { label: 'Sharing', description: 'A read-only link' }], multiSelect: true };
 const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', options: [{ label: 'Every minute', description: 'Live, more load' }, { label: 'Every hour', description: 'Cheap; fine for reviews' }], multiSelect: false };
-
-const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
 
 (async () => {
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-questions-'));
@@ -57,7 +55,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
 
     // ---------- 1. One question: a click picks, a number key picks, ⌘↵ submits ----------
     replies.push(askUserReply([LIB]));
-    replies.push({ content: 'Chart.js it is.', when: afterTool });
+    replies.push({ content: 'Chart.js it is.', when: match.afterTool() });
     await app.send('Plan the dashboard charts.');
     await card();
     await sleep(200);
@@ -108,7 +106,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
 
     // ---------- 2. Other: the user's own words replace the options ----------
     replies.push(askUserReply([LIB]));
-    replies.push({ content: 'Recharts then.', when: afterTool });
+    replies.push({ content: 'Recharts then.', when: match.afterTool() });
     await app.send('Ask me again.');
     await card();
     await app.evaluate(`${opts}[0].click()`);
@@ -123,7 +121,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
 
     // ---------- 3. Esc skips ----------
     replies.push(askUserReply([LIB]));
-    replies.push({ content: 'I will go with Chart.js.', when: afterTool });
+    replies.push({ content: 'I will go with Chart.js.', when: match.afterTool() });
     await app.send('Ask once more.');
     await card();
     await app.key('Escape');
@@ -135,7 +133,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
 
     // ---------- 4. Several questions: one at a time, Next and Back, checkboxes ----------
     replies.push(askUserReply([LIB, FEAT, WHEN]));
-    replies.push({ content: 'D3, export and filters, hourly.', when: afterTool });
+    replies.push({ content: 'D3, export and filters, hourly.', when: match.afterTool() });
     await app.send('Settle the details.');
     await card();
     const chip = () => app.evaluate(`document.querySelector('.question-card .q-chip').textContent`);
@@ -168,7 +166,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     await setConfig({ permissionMode: 'plan' });
     await app.waitFor(`document.querySelector('#mode-btn').dataset.mode === 'plan'`, 5000, 'plan mode');
     replies.push(askUserReply([WHEN]));
-    replies.push({ content: 'Hourly, noted for the plan.', when: afterTool });
+    replies.push({ content: 'Hourly, noted for the plan.', when: match.afterTool() });
     await app.send('Plan the refresh.');
     await card();
     const id = await app.evaluate(`document.querySelector('.session-item.active')?.dataset.id`);
@@ -187,7 +185,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
 
     // ---------- 6. The approval card: its parts, the scope menu, Esc denies, ⌘↵ allows once, A for the session ----------
     replies.push({ content: '', toolCalls: [{ id: 'b1', name: 'bash', args: { command: 'touch a.txt', description: 'Create an empty file named a.txt' } }] });
-    replies.push({ content: 'Not made, as you said.', when: afterTool });
+    replies.push({ content: 'Not made, as you said.', when: match.afterTool() });
     await app.send('Make a.txt.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the approval card');
     await sleep(200);
@@ -229,7 +227,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     check('…no line of its own: the call folds to "Denied a command", the row says Denied', line.words === 'Denied a command' && line.decision === 'Denied' && line.rowMeta.startsWith('denied') && !(await app.exists('.approval')), line);
 
     replies.push({ content: '', toolCalls: [{ id: 'b2', name: 'bash', args: { command: 'touch b.txt' } }] });
-    replies.push({ content: 'Made b.txt.', when: afterTool });
+    replies.push({ content: 'Made b.txt.', when: match.afterTool() });
     await app.send('Make b.txt.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the second card');
     check('without a description the body is the command alone', (await app.count('.approval.prompt-card .prompt-text')) === 0);
@@ -239,8 +237,8 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     check('⌘↵ allowed it once: it ran, "Ran a command", "Allowed once" in its row', fs.existsSync(path.join(project, 'b.txt')) && line.words === 'Ran a command' && line.decision === 'Allowed once', line);
 
     replies.push({ content: '', toolCalls: [{ id: 'b3', name: 'bash', args: { command: 'touch c.txt' } }] });
-    replies.push({ content: '', toolCalls: [{ id: 'b4', name: 'bash', args: { command: 'touch d.txt' } }], when: afterTool });
-    replies.push({ content: 'Made c and d.', when: afterTool });
+    replies.push({ content: '', toolCalls: [{ id: 'b4', name: 'bash', args: { command: 'touch d.txt' } }], when: match.afterTool() });
+    replies.push({ content: 'Made c and d.', when: match.afterTool() });
     await app.send('Make c.txt and d.txt.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the third card');
     await app.evaluate(`document.getElementById('input').focus()`);
@@ -253,7 +251,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     await setConfig({ permissionMode: 'auto' });
     await app.waitFor(`document.querySelector('#mode-btn').dataset.mode === 'auto'`, 5000, 'auto mode');
     replies.push({ content: '', toolCalls: [{ id: 'b5', name: 'bash', args: { command: 'sudo -n true', description: 'Check for sudo access' } }] });
-    replies.push({ content: 'Left it to you.', when: afterTool });
+    replies.push({ content: 'Left it to you.', when: match.afterTool() });
     await app.send('Check sudo.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the paused card');
     const auto = await app.evaluate(`(() => { const c = document.querySelector('.approval.prompt-card'); return { texts: [...c.querySelectorAll('.prompt-text')].map((e) => e.textContent), color: getComputedStyle(c.querySelector('.prompt-note')).color, muted: (() => { const p = document.createElement('span'); p.style.color = 'var(--text-400)'; document.body.append(p); const v = getComputedStyle(p).color; p.remove(); return v; })(), svg: c.querySelectorAll('.prompt-body svg').length }; })()`);
@@ -266,7 +264,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     await app.evaluate(`document.getElementById('messages').scrollTop = 1e9`);
     await sleep(200);
     await app.screenshot(path.join(shots, 'transcript-folded.png'));
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

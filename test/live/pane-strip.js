@@ -329,7 +329,7 @@ const js = (v) => JSON.stringify(v);
     d = await dbg();
     check('a profile saved before the strip opens with its saved tool (Terminal) in front and no other tool', js(d.tools) === js(['terminal']) && d.tab === 'terminal', { tools: d.tools, tab: d.tab });
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } catch (err) {

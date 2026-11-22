@@ -209,7 +209,7 @@ echo "unknown command" >&2; exit 1
     await app.evaluate(`document.querySelector('.doc-card').scrollIntoView({ block: 'center' })`);
     await app.screenshotOf(path.join(shots, 'doc-cards-dark.png'), '.doc-card', 24);
     await app.screenshot(path.join(shots, 'window-dark.png'));
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no errors in the window', errors.length === 0, errors);
     console.log(`screenshots: ${shots}`);
   } catch (err) {

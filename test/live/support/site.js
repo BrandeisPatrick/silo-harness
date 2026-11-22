@@ -14,6 +14,7 @@ const path = require('node:path');
 
 const FIXTURES = path.join(__dirname, '..', 'fixtures');
 
+/** A whole HTML page with a title */
 const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 
 /** The pages, by path. `other` is the second server's base, for the redirect. */
@@ -170,4 +171,4 @@ async function httpsServer() {
   return { base: `https://localhost:${server.address().port}`, ip: `https://127.0.0.1:${server.address().port}`, close: () => server.close() };
 }
 
-module.exports = { startSite, httpsServer, pages };
+module.exports = { startSite, httpsServer, pages, page };

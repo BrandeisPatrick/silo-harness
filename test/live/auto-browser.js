@@ -19,15 +19,6 @@ const { check, done } = checker();
 const DENIED = 'Not permitted: the user denied this action. Do not retry it; explain what you would have done and continue or stop.';
 const HOSTS = ['--host-resolver-rules=MAP fixture.example 127.0.0.1, MAP *.fixture.example 127.0.0.1'];
 
-/** Records every approval card the transcript draws, so a card that comes and goes (answered) is still seen. */
-const WATCH = `(() => {
-  if (window.__cards) return true;
-  window.__cards = [];
-  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.matches('.approval.prompt-card')) window.__cards.push(n); })
-    .observe(document.querySelector('#messages'), { childList: true, subtree: true });
-  return true;
-})()`;
-
 (async () => {
   const site = await startSite();
   const P = new URL(site.base).port;
@@ -39,32 +30,14 @@ const WATCH = `(() => {
   const checkTexts = () => requests.filter((r) => isClassifierRequest(r.payload)).map((r) => JSON.stringify(r.payload.messages));
   const checks = () => checkTexts().length;
   const lastCheck = () => checkTexts().at(-1) ?? '';
-  await app.evaluate(WATCH);
 
   /** One tool call; each card that comes up is read and answered with the next of `answers` ('once', 'deny'). */
-  async function call(name, args, answers = []) {
-    const seen = await app.evaluate('window.__cards.length');
-    let result;
-    let settled = false;
-    const pending = app.callTool(name, args).then((r) => {
-      result = r;
-      settled = true;
+  const call = (name, args, answers = []) =>
+    app.callToolWithCards(name, args, async (i, n) => {
+      const card = await app.evaluate(`({ title: window.__cards[${i}].querySelector('.title')?.textContent ?? '', buttons: [...window.__cards[${i}].querySelectorAll('.prompt-foot .btn')].map((b) => (b.getAttribute('aria-label') || b.textContent).trim()) })`);
+      await app.evaluate(`window.__cards[${i}].querySelector(${JSON.stringify((answers[n] ?? 'deny') === 'once' ? '.btn.allow' : '.btn.deny')}).click()`);
+      return card;
     });
-    const cards = [];
-    while (!settled) {
-      const count = await app.evaluate('window.__cards.length');
-      if (count > seen + cards.length) {
-        const i = seen + cards.length;
-        await sleep(100);
-        cards.push(await app.evaluate(`({ title: window.__cards[${i}].querySelector('.title')?.textContent ?? '', buttons: [...window.__cards[${i}].querySelectorAll('.prompt-foot .btn')].map((b) => (b.getAttribute('aria-label') || b.textContent).trim()) })`));
-        const answer = answers[cards.length - 1] ?? 'deny';
-        await app.evaluate(`window.__cards[${i}].querySelector(${JSON.stringify(answer === 'once' ? '.btn.allow' : '.btn.deny')}).click()`);
-      }
-      await sleep(80);
-    }
-    await pending;
-    return { result, cards };
-  }
   const quietLines = () => app.evaluate(`[...document.querySelectorAll('#messages .auto-blocked')].map((e) => { const t = (s) => (e.querySelector(s)?.textContent ?? '').replace(/\\s+/g, ' ').trim(); return [t('.tool-verb'), t('.auto-blocked-what')].join(' ') + (e.querySelector('.auto-blocked-allow') ? ' · Allow' : ''); })`);
   const has = (text) => (p) => JSON.stringify(p.messages ?? []).includes(text);
 
@@ -140,7 +113,7 @@ const WATCH = `(() => {
     await app.waitFor(`window.oc.getConfig().then((c) => c.autoMode && c.autoMode.learn === false)`, 5000, 'learning off');
     const cfgOn = JSON.parse(fs.readFileSync(path.join(app.profile, 'config.json'), 'utf8'));
     check('off: saved, and the rest of autoMode kept', cfgOn.autoMode?.learn === false && cfgOn.autoMode.model === '', cfgOn.autoMode);
-    const errors = app.console.filter((x) => /^\[(error|exception)\]/.test(x));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
   } finally {
     await app.close();

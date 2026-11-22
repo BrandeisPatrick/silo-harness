@@ -8,25 +8,17 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, writeMod, modPage } = require('./rig.js');
 
 const js = (v) => JSON.stringify(v);
 const TINT = '#2b6cb0';
-
-function writeMod(root, id, manifest, files) {
-  const dir = path.join(root, id);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'mod.json'), js({ protocol: 1, id, version: '0.1.0', ...manifest }));
-  for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), text);
-}
-const page = (body) => `<!doctype html>\n<link rel="stylesheet" href="/@harness/harness.css">\n${body}\n<script src="/@harness/harness.js"></script>`;
 
 (async () => {
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-shots-'));
   const { check, done } = checker();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-profile-'));
   const userMods = path.join(profile, 'home-config', 'mods');
-  writeMod(userMods, 'hello', { name: 'Hello', contributes: { views: [{ id: 'main', title: 'Hello', entry: 'panel.html', seat: 'rail', order: 15 }] } }, { 'panel.html': page('<div class="h-row"><span class="h-label">Hello</span></div>') });
+  writeMod(userMods, 'hello', { name: 'Hello', contributes: { views: [{ id: 'main', title: 'Hello', entry: 'panel.html', seat: 'rail', order: 15 }] } }, { 'panel.html': modPage('<div class="h-row"><span class="h-label">Hello</span></div>') });
   writeMod(userMods, 'tint', { name: 'Tint', contributes: { looks: [{ id: 'main', title: 'Tint', target: 'conversation', styles: ['look.css'] }] } }, { 'look.css': `:scope { --tint: ${TINT}; }` });
 
   const app = await launch({ profile, mock: true, mode: 'bypass', config: { theme: 'light' } });
@@ -171,7 +163,7 @@ const page = (body) => `<!doctype html>\n<link rel="stylesheet" href="/@harness/
     await shotOf('delete-6-after-mods', '#settings');
     await openSettings('mods');
     check('the Mods page has no row of yours', !(await app.exists('#sp-row-mod-hello')));
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
   } finally {
     await app.close();

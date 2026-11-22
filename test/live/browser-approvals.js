@@ -9,7 +9,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep, evalAt } = require('./rig.js');
+const { launch, checker, evalAt } = require('./rig.js');
 const { startSite } = require('./support/site.js');
 
 const { check, done } = checker();
@@ -17,15 +17,6 @@ const { check, done } = checker();
 const DENIED = 'Not permitted: the user denied this action. Do not retry it; explain what you would have done and continue or stop.';
 const HOSTS = ['--host-resolver-rules=MAP fixture.example 127.0.0.1, MAP *.fixture.example 127.0.0.1'];
 const SECRET = 'Live-Approvals-Pw-42';
-
-/** Records every approval card the transcript draws, so a card that comes and goes (answered) is still seen. */
-const WATCH = `(() => {
-  if (window.__cards) return true;
-  window.__cards = [];
-  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.matches('.approval.prompt-card')) window.__cards.push(n); })
-    .observe(document.querySelector('#messages'), { childList: true, subtree: true });
-  return true;
-})()`;
 
 /** What card `i` shows, read while it is on screen; colours as computed, with the grey and the amber of the theme to compare. */
 const describe = (i) => `(() => {
@@ -55,7 +46,6 @@ const describe = (i) => `(() => {
   fs.writeFileSync(outsideFile, '<!doctype html><title>Notes</title><p>Private notes.</p>');
 
   const app = await launch({ mode: 'ask', mock: true, args: HOSTS });
-  await app.evaluate(WATCH);
 
   /**
    * One tool call through the mock model; each card that comes up is described and answered with the next of
@@ -63,29 +53,14 @@ const describe = (i) => `(() => {
    * result the model got and the cards.
    */
   async function call(name, args, answers = []) {
-    const seen = await app.evaluate('window.__cards.length');
-    let result;
-    let settled = false;
-    const pending = app.callTool(name, args).then((r) => {
-      result = r;
-      settled = true;
+    const { result, cards } = await app.callToolWithCards(name, args, async (i, n) => {
+      const card = await app.evaluate(describe(i));
+      const answer = answers[n] ?? 'deny';
+      // A picture of the card (the hidden window may not have played its short fade-in yet: it can come out pale)
+      if (answer === 'shot') await app.screenshotOf(path.join(shots, `card-${i}.png`), '#messages .approval.prompt-card:not(.done)', 8);
+      await answerCard(i, answer, card);
+      return card;
     });
-    const cards = [];
-    while (!settled) {
-      const count = await app.evaluate('window.__cards.length');
-      if (count > seen + cards.length) {
-        const i = seen + cards.length;
-        await sleep(100);
-        const card = await app.evaluate(describe(i));
-        cards.push(card);
-        const answer = answers[cards.length - 1] ?? 'deny';
-        // A picture of the card (the hidden window may not have played its short fade-in yet: it can come out pale)
-        if (answer === 'shot') await app.screenshotOf(path.join(shots, `card-${i}.png`), '#messages .approval.prompt-card:not(.done)', 8);
-        await answerCard(i, answer, card);
-      }
-      await sleep(80);
-    }
-    await pending;
     return { result, cards, card: cards[0] };
   }
 
@@ -180,7 +155,7 @@ const describe = (i) => `(() => {
     const saved = JSON.parse(fs.readFileSync(path.join(app.profile, 'config.json'), 'utf8'));
     check('… saved on disk', saved.browser?.alwaysAllowed?.includes(`http://always.fixture.example:${P}`), saved.browser);
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

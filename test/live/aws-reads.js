@@ -8,16 +8,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { launch, checker } = require('./rig.js');
+const { launch, checker, match } = require('./rig.js');
 
 const { check, done } = checker();
-
-const lastMsg = (p) => p.messages?.[p.messages.length - 1];
-const afterTool = (p) => lastMsg(p)?.role === 'tool';
-const userSays = (text) => (p) => {
-  const m = lastMsg(p);
-  return m?.role === 'user' && JSON.stringify(m.content).includes(text);
-};
 
 (async () => {
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-aws-'));
@@ -41,12 +34,11 @@ const userSays = (text) => (p) => {
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-aws-project-'));
   const app = await launch({ mode: 'ask', mock: true, project, env });
   try {
-    const { replies, requests } = app.mock.state;
-    const toolResult = (id) => requests.flatMap((r) => r.payload.messages ?? []).find((m) => m.role === 'tool' && m.tool_call_id === id)?.content;
+    const { replies } = app.mock.state;
     const card = () => app.evaluate(`(() => { const c = [...document.querySelectorAll('.approval')].filter((e) => !e.classList.contains('decided')).pop(); return c ? { text: c.innerText.replace(/\\s+/g, ' ').trim(), flagged: c.classList.contains('flagged') } : null; })()`);
 
-    replies.push({ content: '', toolCalls: [{ id: 'a1', name: 'bash', args: { command: READ, description: 'Show the caller identity' } }], when: userSays('Who am I') });
-    replies.push({ content: 'Done.', when: afterTool });
+    replies.push({ content: '', toolCalls: [{ id: 'a1', name: 'bash', args: { command: READ, description: 'Show the caller identity' } }], when: match.userSays('Who am I') });
+    replies.push({ content: 'Done.', when: match.afterTool() });
     await app.send('Who am I in the cloud account?');
     await app.waitFor(`Boolean(document.querySelector('.approval:not(.decided) .btn'))`, 30_000, 'the card for the read');
     let c = await card();
@@ -55,18 +47,18 @@ const userSays = (text) => (p) => {
     await app.approve('allow');
     await app.waitIdle(30_000);
     // The only end-to-end proof that the app's shell gets the environment it was started with (ZDOTDIR): the stub ran
-    check('ask: allowed, the read ran in the app\'s shell, which found the stub through ZDOTDIR', /stub-aws sts get-caller-identity --output json --no-cli-pager/.test(toolResult('a1') ?? ''), toolResult('a1'));
+    check('ask: allowed, the read ran in the app\'s shell, which found the stub through ZDOTDIR', /stub-aws sts get-caller-identity --output json --no-cli-pager/.test(app.toolResult('a1') ?? ''), app.toolResult('a1'));
 
-    replies.push({ content: '', toolCalls: [{ id: 'a2', name: 'bash', args: { command: OTHER, description: 'Terminate the instance' } }], when: userSays('Terminate') });
-    replies.push({ content: 'Denied.', when: afterTool });
+    replies.push({ content: '', toolCalls: [{ id: 'a2', name: 'bash', args: { command: OTHER, description: 'Terminate the instance' } }], when: match.userSays('Terminate') });
+    replies.push({ content: 'Denied.', when: match.afterTool() });
     await app.send('Terminate the demo instance.');
     await app.waitFor(`Boolean(document.querySelector('.approval:not(.decided) .btn'))`, 30_000, 'the card for terminate-instances');
     c = await card();
     check('ask: an unrecognised aws command shows the cloud card', c && c.flagged && /cloud or infrastructure change/.test(c.text), c);
     await app.approve('deny');
     await app.waitIdle(30_000);
-    check('ask: denied, nothing ran', /^Not permitted: the user denied/.test(toolResult('a2') ?? ''), toolResult('a2'));
-    const errors = app.console.filter((x) => /^\[(error|exception)\]/.test(x));
+    check('ask: denied, nothing ran', /^Not permitted: the user denied/.test(app.toolResult('a2') ?? ''), app.toolResult('a2'));
+    const errors = app.errors();
     check('ask: no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

@@ -106,7 +106,7 @@ const js = (v) => JSON.stringify(v);
     check('… settings.json is gone, into the Trash with the rest; your skills and project stay', !fs.existsSync(userSettings) && third.length === 1 && ls(path.join(trash, third[0])).includes('your-settings.json') && fs.existsSync(skillFile) && fs.existsSync(projectFile), third.map((n) => ls(path.join(trash, n))));
     c = await app.evaluate('window.oc.getConfig()');
     check('… and the providers it held are gone from the app', !c.providers?.local, Object.keys(c.providers || {}));
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
   } catch (err) {
     check(`no crash: ${err.message}`, false, app?.logs?.slice(-20).join('\n'));

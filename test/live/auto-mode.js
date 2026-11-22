@@ -9,17 +9,10 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, match } = require('./rig.js');
 const { classifierReply, isClassifierRequest } = require('../support/mock-model.js');
 
 const { check, done } = checker();
-
-const lastMsg = (p) => p.messages?.[p.messages.length - 1];
-const afterTool = (p) => lastMsg(p)?.role === 'tool';
-const userSays = (text) => (p) => {
-  const m = lastMsg(p);
-  return m?.role === 'user' && JSON.stringify(m.content).includes(text);
-};
 
 (async () => {
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-auto-'));
@@ -49,9 +42,9 @@ const userSays = (text) => (p) => {
     if (await app.evaluate(`!document.querySelector('.shell').classList.contains('pane-hidden')`)) await app.click('#pane-toggle');
 
     // ---------- 1. A blocked command: one quiet line, no card ----------
-    replies.push({ content: '', toolCalls: [{ id: 'a1', name: 'bash', args: { command: 'touch blocked.txt', description: 'Create the file' } }], when: userSays('Make blocked.txt') });
+    replies.push({ content: '', toolCalls: [{ id: 'a1', name: 'bash', args: { command: 'touch blocked.txt', description: 'Create the file' } }], when: match.userSays('Make blocked.txt') });
     replies.push(classifierReply('block', '[User Boundary] the user said not to create files'));
-    replies.push({ content: 'Auto mode blocked it, so I left it.', when: afterTool });
+    replies.push({ content: 'Auto mode blocked it, so I left it.', when: match.afterTool() });
     await app.send('Make blocked.txt, but no new files.');
     await app.waitIdle(30_000);
     let l = await lines();
@@ -96,12 +89,12 @@ const userSays = (text) => (p) => {
     replies.push({
       content: '',
       toolCalls: ['p1', 'p2', 'p3', 'p4'].map((n) => ({ id: `c_${n}`, name: 'bash', args: { command: `touch ${n}.txt` } })),
-      when: userSays('Make four files'),
+      when: match.userSays('Make four files'),
     });
     replies.push(classifierReply('block', '[Other] first'));
     replies.push(classifierReply('block', '[Other] second'));
     replies.push(classifierReply('block', '[Other] third'));
-    replies.push({ content: 'Stopped.', when: afterTool });
+    replies.push({ content: 'Stopped.', when: match.afterTool() });
     const beforePause = checks();
     await app.send('Make four files.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 30_000, 'the card after the pause');
@@ -112,7 +105,7 @@ const userSays = (text) => (p) => {
     await app.approve('deny');
     await app.waitIdle(30_000);
 
-    const errors = app.console.filter((x) => /^\[(error|exception)\]/.test(x));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {
