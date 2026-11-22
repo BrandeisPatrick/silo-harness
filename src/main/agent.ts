@@ -2297,7 +2297,6 @@ export class Agent {
       }
       return { ok: false, error: error ?? 'Nothing to compact yet.' };
     }
-    const folded = dropped;
     const info = this.fold(dropAt, note, `${count} earlier message${count === 1 ? ' was' : 's were'} dropped because a summary could not be produced.`, { reason, before, pruned: pruned + hard, stage: 'dropped' });
     this.emit({ type: 'error', kind: 'notice', message: `${why}. Dropped the ${count} oldest message${count === 1 ? '' : 's'}.` });
     return { ok: true, info };

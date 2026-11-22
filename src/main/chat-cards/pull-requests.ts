@@ -43,7 +43,6 @@ export function ghArgs(ref: PullRequestRef): string[] {
   return ['pr', 'view', ref.url, '--json', GH_FIELDS.join(',')];
 }
 
-type Json = Record<string, unknown>;
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : undefined);
 const time = (v: unknown): number | undefined => {
   if (typeof v !== 'string' || !v) return undefined;

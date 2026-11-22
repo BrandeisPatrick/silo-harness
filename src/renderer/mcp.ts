@@ -2,13 +2,13 @@
 // "Add server" form. Changes go straight to oc.mcp (they are not part of the Settings form's Save).
 // Also: the /mcp notice card's markup and an in-memory stand-in for oc.mcp (the debug hook's mock).
 
-import type { McpApi, McpScope, McpServerConfig, McpServerInfo, McpStatus, McpToolInfo } from '../shared/types';
+import type { McpApi, McpScope, McpServerConfig, McpServerInfo } from '../shared/types';
 import type { ConfirmOptions } from './changes.js';
 import { escapeHtml } from './dom.js';
 import { icon, type IconName } from './icons.js';
 import { shortDir } from './home.js';
 import { noteMcpServers } from './mcp-labels.js';
-import { parseHeaders, suggestName, understood, toolGroups, type ToolEntry, hasSwitch, MENU_LABELS, menuActions, primaryAction, reasonLine, safeLines, serverSubtitle, STATUS_WORDS, statusText, statusTone, trustLines, unsetText, copyText, plural, type MenuKind } from './mcp-model.js';
+import { parseHeaders, suggestName, understood, toolGroups, type ToolEntry, hasSwitch, MENU_LABELS, menuActions, primaryAction, reasonLine, safeLines, serverSubtitle, STATUS_WORDS, statusText, statusTone, trustLines, unsetText, copyText, type MenuKind } from './mcp-model.js';
 import { openMenu, type MenuItem } from './popover.js';
 
 /** The status words (mcp-model.ts), kept under the old name for the debug hook and tests */

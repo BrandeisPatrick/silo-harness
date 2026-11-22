@@ -35,7 +35,7 @@ export function statusTone(status: McpStatus): StatusTone {
   }
 }
 
-export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** "Connected · 5 tools", "Failed", "Off" …: the status words, with the count for a connected server. */
 export function statusText(s: Pick<McpServerInfo, 'status' | 'tools'>): string {

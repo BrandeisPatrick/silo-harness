@@ -27,7 +27,6 @@ import type {
 } from '../shared/types';
 import { brandMark, hydrateIcons, icon, type IconName } from './icons.js';
 import { byId, cleanError, escapeHtml, isTextField, writeClipboard } from './dom.js';
-import { renderMarkdown } from './markdown.js';
 import { asArgs, inputProgressText, resetFileCache, statusVerb } from './tools.js';
 import { closeMenu, initTooltips, isMenuOpen } from './popover.js';
 import { MODES } from './modes.js';
@@ -165,7 +164,6 @@ const taskListEl = $('task-list');
 const lightbox = $<HTMLDialogElement>('lightbox');
 const lightboxImg = $<HTMLImageElement>('lightbox-img');
 const lightboxCaption = $('lightbox-caption');
-const setupEl = $('setup-strip');
 const statusFlash = $('status-flash');
 
 $('empty-mark').innerHTML = brandMark(40);
@@ -1758,7 +1756,7 @@ const header = createHeader({
   showError: showInlineError,
   cleanError,
 });
-const { currentMode, announceMode, setMode, toggleMode, applyConfigToUi } = header;
+const { currentMode, announceMode, toggleMode, applyConfigToUi } = header;
 
 // The effort pill next to the model (effort.ts)
 createEffortPill({
