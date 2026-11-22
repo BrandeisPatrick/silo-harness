@@ -109,11 +109,8 @@ function seed(profile) {
     check('the unread session has the blue dot', ss.find((r) => r.id === 'today-1')?.indicator === 'unread' && (await app.exists(`${row('today-1')} .status-dot.unread`)));
     check('a parent shows the fork glyph; a scheduled run the lightning in front of its title, nothing at the end', ss.find((r) => r.id === 'fam-a')?.indicator === 'family' && ss.find((r) => r.id === 'd5-1')?.lead === 'schedule' && ss.find((r) => r.id === 'd5-1')?.indicator === null && ss.find((r) => r.id === 'fam-a')?.lead === null);
     check('the long title ends in an ellipsis inside the row', await app.evaluate(`(() => { const l = document.querySelector('${row('today-2')} .label'); return l.scrollWidth > l.clientWidth && l.getBoundingClientRect().right <= document.querySelector('${row('today-2')}').getBoundingClientRect().right; })()`));
-    // The merge mark: sessions.merge (another feature) is what sets mergedInto; until it lands the meta does not carry
-    // it, so the debug overlay supplies it.
-    const mergedFromMain = ss.find((r) => r.id === 'fam-b-s2')?.merged;
-    if (!mergedFromMain) await app.evaluate(`window.__oc_debug.sidebar.mock({ metas: { 'fam-b-s2': { mergedInto: 'fam-b' } } })`);
-    check('the merged sub-session is dimmed with a tag', await app.waitFor(`Boolean(document.querySelector('${row('fam-b-s2')}.merged .merged-tag'))`, 3000), mergedFromMain ? 'from the main process' : 'through the debug overlay');
+    // The merge mark comes from the main process: the seeded file's mergedInto, carried in the session list
+    check('the merged sub-session is dimmed with a tag, its mark from the main process', ss.find((r) => r.id === 'fam-b-s2')?.merged && (await app.exists(`${row('fam-b-s2')}.merged .merged-tag`)), ss.find((r) => r.id === 'fam-b-s2'));
     const geo = await app.evaluate(`(() => { const r = document.querySelector('${row('fam-a-f1')}').getBoundingClientRect(); const p = document.querySelector('${row('fam-a')} .label').getBoundingClientRect(); const e = document.querySelector('${row('fam-a-f1')} .tree-line.elbow').getBoundingClientRect(); const l = document.querySelector('${row('fam-a-f1')} .label').getBoundingClientRect(); return { h: r.height, elbowX: e.left, parentText: p.left, childText: l.left, elbowRight: e.right, top: e.top, rowTop: r.top }; })()`);
     check('rows are 32 px with a 2 px gap; the elbow starts at the parent text and ends before the child text', geo.h === 32 && geo.elbowX >= geo.parentText && geo.elbowX <= geo.parentText + 8 && geo.elbowRight <= geo.childText && geo.top < geo.rowTop, geo);
     await shot('sidebar-full', '#sidebar');
@@ -138,7 +135,6 @@ function seed(profile) {
     await app.click(`${row('fam-a')} .tree-toggle`);
     await sleep(150);
     check('expanding shows them again', (await app.exists(row('fam-a-f1'))) && (await app.exists(row('fam-b'))));
-    if (!(await app.exists(`${row('fam-b-s2')}.merged`))) await app.evaluate(`window.__oc_debug.sidebar.mock({ metas: { 'fam-b-s2': { mergedInto: 'fam-b' } } })`);
 
     // ---- keyboard ----
     await app.evaluate(`document.querySelector('${row('fam-a-f1')}').focus()`);
@@ -170,7 +166,7 @@ function seed(profile) {
     const real = await state();
     let labels = await menuLabels(row('fam-a-f2'));
     check(`menu without the RPCs: ${labels.join(', ')}`, labels.includes('Rename') && labels.includes('Fork') && labels.includes('Delete') && labels.includes('Export…') === real.has.export && labels.some((l) => l.startsWith('Merge')) === real.has.merge, real.has);
-    await app.evaluate(`window.__oc_debug.sidebar.mock({ export: '/tmp/payment.md', merge: { ok: false, error: 'Stop the session first.' }, metas: { 'fam-b-s2': { mergedInto: 'fam-b' } } })`);
+    await app.evaluate(`window.__oc_debug.sidebar.mock({ export: '/tmp/payment.md', merge: { ok: false, error: 'Stop the session first.' } })`);
     labels = await menuLabels(row('fam-a-f2'));
     check('with the fakes the menu has Export… and Merge into "<parent>"', labels.includes('Export…') && labels.some((l) => /^Merge into "Refactor the payment/.test(l)), labels);
     labels = await menuLabels(row('fam-b-s2'));

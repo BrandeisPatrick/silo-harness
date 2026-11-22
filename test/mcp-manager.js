@@ -1,4 +1,4 @@
-// McpManager and its helpers against the scratch stdio server. Run: node test-manager.js <projectDir>
+// McpManager and its helpers against the scratch stdio server. Run: node test/mcp-manager.js [projectDir]
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');

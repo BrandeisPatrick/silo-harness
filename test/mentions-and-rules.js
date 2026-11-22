@@ -1,5 +1,5 @@
-// UX tick 1: the file index and fuzzy search, @-mention expansion, project approval rules and the approval
-// card's project scope, with the mock model. Run: node test-tick1.js <projectDir>
+// The file index and fuzzy search, @-mention expansion, project approval rules and the approval
+// card's project scope, with the mock model. Run: node test/mentions-and-rules.js [projectDir]
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');

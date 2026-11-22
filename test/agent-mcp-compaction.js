@@ -1,5 +1,5 @@
 // Agent + MCP tools (approval rules per mode), context compaction and project instructions, with mock models.
-// Run: node test-agent.js <projectDir>
+// Run: node test/agent-mcp-compaction.js [projectDir]
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');

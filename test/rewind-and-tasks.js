@@ -1,4 +1,4 @@
-// UX tick 2, part 1: turnSnapshot and rewindSession as pure functions. Run: node test-tick2.js <projectDir>
+// turnSnapshot and rewindSession as pure functions. Run: node test/rewind-and-tasks.js [projectDir]
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');

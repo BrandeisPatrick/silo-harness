@@ -71,10 +71,7 @@ function pages(other) {
     ),
     '/popup-stay.html': page('Stays open', '<h1>A popup that stays open</h1>'),
     '/landing.html': page('Landing', '<h1>Landing</h1><p>You made it.</p>'),
-    '/redirect.html': { status: 302, location: `${other}/other.html` },
     '/other.html': page('Another site', '<h1>Another site</h1>'),
-    '/download.html': page('Download', '<h1>Download</h1><p><a id="file" href="/report.txt">report.txt</a></p>'),
-    '/report.txt': { body: 'A small report.\n', headers: { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="report.txt"' } },
     '/camera.html': page(
       'Camera',
       `<h1>Camera test</h1>
