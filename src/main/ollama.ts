@@ -1,5 +1,6 @@
 import type OpenAI from 'openai';
 import { StreamDropped } from './agent/retry';
+import { parseArgs } from './json';
 import { pairToolResults, type Msg } from './sessions';
 
 export type ToolSpec = OpenAI.Chat.Completions.ChatCompletionTool;
@@ -52,18 +53,6 @@ async function httpError(res: Response): Promise<Error> {
   // httpStatus, not status: the message stays Ollama's own (providerErrorMessage words errors with a status), while the
   // retry loop (agent/retry.ts) still reads the code
   return Object.assign(new Error(`Ollama returned HTTP ${res.status}${detail ? `: ${detail}` : ''}`), { httpStatus: res.status });
-}
-
-function parseArgs(raw: unknown): Record<string, unknown> {
-  if (raw && typeof raw === 'object') return raw as Record<string, unknown>;
-  if (typeof raw === 'string' && raw.trim()) {
-    try {
-      return JSON.parse(raw) as Record<string, unknown>;
-    } catch {
-      return { _raw: raw };
-    }
-  }
-  return {};
 }
 
 /** Converts OpenAI-style history (what the app stores) into Ollama's native message shape. */

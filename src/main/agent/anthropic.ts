@@ -5,15 +5,14 @@
 // prefix are the bytes of the one before.
 
 import Anthropic from '@anthropic-ai/sdk';
-import type { AgentEvent } from '../../shared/types';
+import type { EffortLevel } from '../../shared/types';
 import type { ToolCall, ToolSpec, Usage } from '../ollama';
 import type { Msg } from '../sessions';
+import { parseArgs } from '../json';
 import { foldedGroups, FOLDED_GROUPS_HEADING, groupOfSpec, LOAD_TOOLS, requestedGroups, type GroupId } from '../tools/groups';
-import { effortRefused, effortRefusedNotice, isEffortRefusal, nativeEffortFor, thinkingWithEffort } from './effort';
-import { idleWatch, StreamDropped } from './retry';
-import type { RequestTiming } from './perf';
-import type { StreamProgress } from './progress';
-import type { EffortLevel } from '../../shared/types';
+import type { CompletionHost, Reply } from './complete';
+import { dropEffort, effortRefused, isEffortRefusal, nativeEffortFor, thinkingWithEffort } from './effort';
+import { StreamDropped, watched, type IdleWatch } from './retry';
 
 type Block = Anthropic.ContentBlockParam;
 type MessageParam = Anthropic.MessageParam;
@@ -148,16 +147,6 @@ function contentBlocks(content: unknown): Block[] {
     }
   }
   return out;
-}
-
-function parseArgs(raw: string): Record<string, unknown> {
-  try {
-    const v = JSON.parse(raw || '{}');
-    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : { value: v };
-  } catch {
-    // What the model sent stays visible to it, though it was not JSON
-    return { _raw: raw };
-  }
 }
 
 /** Placeholders for turns the API would refuse empty. */
@@ -376,33 +365,8 @@ export function addCacheMarks(req: { tools?: Anthropic.Tool[]; system?: Anthropi
 
 // ---------- The call ----------
 
-/** What the agent lends this call (the same as complete.ts's CompletionHost, the part this path needs). */
-export interface NativeHost {
-  emit(ev: AgentEvent): void;
-  reportUsage(usage: Usage): void;
-  maxOutput(): number | undefined;
-  /** Per session: thinking before this index of the history is no longer sent (the API refused it once) */
-  thinking?: { stripBefore: number };
-  /** Where the request's time goes (agent/perf.ts) */
-  timing?: RequestTiming;
-  /** What the window is told as the request streams (agent/progress.ts) */
-  activity?: StreamProgress;
-  /** The reasoning effort chosen, read at each request (agent/effort.ts); undefined: send nothing */
-  effort?(): EffortLevel | undefined;
-  /** The thinking setting for this run (AppConfig.thinking); undefined: off, the request as before 0.20 */
-  thinkingMode?(): ThinkingMode;
-}
-
-export interface NativeReply {
-  text: string;
-  toolCalls: ToolCall[];
-  /** The reply's thinking blocks, for the stored message (THINKING_KEY) */
-  thinking?: ThinkingBlock[];
-  /** stop_reason "max_tokens" (or "model_context_window_exceeded"): the reply stopped at the output limit */
-  cut?: boolean;
-  /** stop_reason "refusal": the model declined the request */
-  refused?: boolean;
-}
+/** What the agent lends this call: complete.ts's CompletionHost, the part this path needs, with the effort for this provider. */
+type NativeHost = Pick<CompletionHost, 'emit' | 'reportUsage' | 'maxOutput' | 'thinking' | 'timing' | 'activity' | 'thinkingMode'> & { effort?(): EffortLevel | undefined };
 
 /** Usage of a Messages response in our terms: the prompt is the whole input, cached tokens included. */
 export function nativeUsage(u: { input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_creation?: { ephemeral_1h_input_tokens?: number | null } | null }): Usage {
@@ -458,12 +422,13 @@ function isThinkingRefusal(err: unknown): boolean {
  * One streamed model call. Emits text_delta and thinking_delta as they come and reports the usage; returns the reply
  * in the shape the OpenAI path returns, with its thinking blocks.
  */
-export async function completeAnthropic(host: NativeHost, client: Anthropic, model: string, history: Msg[], specs: ToolSpec[], signal: AbortSignal, turn: number): Promise<NativeReply> {
+export async function completeAnthropic(host: NativeHost, client: Anthropic, model: string, history: Msg[], specs: ToolSpec[], signal: AbortSignal, turn: number): Promise<Reply> {
   const maxTokens = host.maxOutput() ?? defaultMaxTokens(model);
   const endpoint = `${client.baseURL}|${model}`;
   const effort = effortRefused.has(endpoint) ? undefined : nativeEffortFor(model, host.effort?.());
   const mode = host.thinkingMode?.() ?? 'off';
-  const attempt = (strip: number) => stream(host, client, nativeRequest(model, history, specs, maxTokens, strip, effort, mode), signal, turn);
+  // A stream with no event for STREAM_IDLE_MS is a dropped connection (agent/retry.ts)
+  const attempt = (strip: number) => watched(signal, host.activity, (watch) => readEvents(host, client, nativeRequest(model, history, specs, maxTokens, strip, effort, mode), watch, turn));
   const strip = host.thinking?.stripBefore ?? 0;
   try {
     return await attempt(strip);
@@ -478,10 +443,7 @@ export async function completeAnthropic(host: NativeHost, client: Anthropic, mod
     }
     // A service that refuses the effort field gets the request without it, now and for the rest of the process
     if (!signal.aborted && effort && isEffortRefusal(err)) {
-      effortRefused.add(endpoint);
-      console.warn(`[anthropic] ${model} refused the effort field; sending without it:`, err.message);
-      host.timing?.fallback('no_effort');
-      host.emit({ type: 'error', kind: 'notice', message: effortRefusedNotice(model) });
+      dropEffort(host, endpoint, model, err);
       return completeAnthropic(host, client, model, history, specs, signal, turn);
     }
     if (signal.aborted || !isThinkingRefusal(err) || !history.slice(strip).some((m) => thinkingOf(m))) throw err;
@@ -496,21 +458,7 @@ export async function completeAnthropic(host: NativeHost, client: Anthropic, mod
   }
 }
 
-async function stream(host: NativeHost, client: Anthropic, req: Anthropic.MessageCreateParamsStreaming, signal: AbortSignal, turn: number): Promise<NativeReply> {
-  // A stream with no event for STREAM_IDLE_MS is a dropped connection (agent/retry.ts)
-  const watch = idleWatch(signal);
-  host.activity?.dropAfter(watch.ms);
-  try {
-    return await readEvents(host, client, req, watch, turn);
-  } catch (err) {
-    if (watch.idled()) throw new StreamDropped(`No data from the provider for ${Math.round(watch.ms / 1000)} s.`, true);
-    throw err;
-  } finally {
-    watch.done();
-  }
-}
-
-async function readEvents(host: NativeHost, client: Anthropic, req: Anthropic.MessageCreateParamsStreaming, watch: ReturnType<typeof idleWatch>, turn: number): Promise<NativeReply> {
+async function readEvents(host: NativeHost, client: Anthropic, req: Anthropic.MessageCreateParamsStreaming, watch: IdleWatch, turn: number): Promise<Reply> {
   const events = await client.messages.create(req, { signal: watch.signal, maxRetries: 0 });
   let text = '';
   const calls: ToolCall[] = [];
@@ -598,7 +546,7 @@ async function readEvents(host: NativeHost, client: Anthropic, req: Anthropic.Me
   // A tool call without arguments streams none
   for (const c of calls) if (!c.function.arguments) c.function.arguments = '{}';
   if (usage) host.reportUsage(usage);
-  const out: NativeReply = thinking.length ? { text, toolCalls: calls, thinking } : { text, toolCalls: calls };
+  const out: Reply = thinking.length ? { text, toolCalls: calls, thinking } : { text, toolCalls: calls };
   if (stop === 'max_tokens' || stop === 'model_context_window_exceeded') out.cut = true;
   if (stop === 'refusal') out.refused = true;
   return out;

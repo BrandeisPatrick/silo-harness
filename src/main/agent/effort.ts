@@ -16,6 +16,8 @@
 
 import type Anthropic from '@anthropic-ai/sdk';
 import type { EffortInfo, EffortLevel, ProviderType } from '../../shared/types';
+import { scrub } from '../secrets';
+import type { CompletionHost } from './complete';
 
 export const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 const ALL = EFFORT_LEVELS;
@@ -134,7 +136,10 @@ export function isEffortRefusal(err: unknown): boolean {
   return /reasoning_effort|output_config|\beffort\b|\breasoning\b/i.test(text);
 }
 
-/** The one notice when a service refused the field. */
-export function effortRefusedNotice(model: string): string {
-  return `${model} doesn't take an effort setting here; sent without it.`;
+/** After a service refused the field: not sent to `endpoint` again in this process, and one notice says so. */
+export function dropEffort(host: Pick<CompletionHost, 'emit' | 'timing'>, endpoint: string, model: string, err: unknown): void {
+  effortRefused.add(endpoint);
+  console.warn(`[agent] ${model} refused the effort field; sending without it:`, scrub(err instanceof Error ? err.message : String(err)));
+  host.timing?.fallback('no_effort');
+  host.emit({ type: 'error', kind: 'notice', message: `${model} doesn't take an effort setting here; sent without it.` });
 }

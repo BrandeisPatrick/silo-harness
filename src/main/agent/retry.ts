@@ -22,8 +22,8 @@ export const MAX_RETRY_AFTER_MS = 60_000;
 export const STREAM_IDLE_MS = 300_000;
 
 const RETRY_STATUS = new Set([408, 409, 429, 500, 502, 503, 504, 529]);
-const CONNECTION_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT']);
-const CONNECTION_TEXT = /fetch failed|socket hang up|\bterminated\b|other side closed|network error|premature close|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT/i;
+const CONNECTION_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT']);
+const CONNECTION_TEXT = /fetch failed|Connection error|socket hang up|getaddrinfo|\bterminated\b|other side closed|network error|premature close|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EPIPE|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT/i;
 /** Error types a provider sends in the body (or in a stream's error event, which has no status) for a passing fault */
 const BUSY_TYPES = new Set(['overloaded_error', 'rate_limit_error', 'api_error', 'server_error', 'timeout_error']);
 /** Out of credit: waiting does not help */
@@ -252,7 +252,7 @@ export async function withRetries<T>(attempt: (n: number) => Promise<T>, signal:
  * A signal for one attempt of a streamed call: aborted with the run's signal, or when no chunk came for
  * retryTiming.idleMs (then `idled()` is true and the caller throws StreamDropped). `touch()` on every chunk.
  */
-export function idleWatch(run: AbortSignal, idleMs = retryTiming.idleMs): { signal: AbortSignal; ms: number; touch(): void; idled(): boolean; done(): void } {
+export function idleWatch(run: AbortSignal, idleMs = retryTiming.idleMs): { signal: AbortSignal; ms: number; touch(): void; idled(): boolean; dropped(): StreamDropped; done(): void } {
   const ctl = new AbortController();
   let idled = false;
   let timer: NodeJS.Timeout | undefined;
@@ -272,9 +272,26 @@ export function idleWatch(run: AbortSignal, idleMs = retryTiming.idleMs): { sign
     ms: idleMs,
     touch: arm,
     idled: () => idled && !run.aborted,
+    dropped: () => new StreamDropped(`No data from the provider for ${Math.round(idleMs / 1000)} s.`, true),
     done: () => {
       if (timer) clearTimeout(timer);
       run.removeEventListener('abort', onRun);
     },
   };
+}
+
+export type IdleWatch = ReturnType<typeof idleWatch>;
+
+/** One streamed attempt under an idle watch: `read` gets the watch, and no data for its limit throws StreamDropped. */
+export async function watched<T>(run: AbortSignal, activity: { dropAfter(ms: number | undefined): void } | undefined, read: (watch: IdleWatch) => Promise<T>): Promise<T> {
+  const watch = idleWatch(run);
+  activity?.dropAfter(watch.ms);
+  try {
+    return await read(watch);
+  } catch (err) {
+    if (watch.idled()) throw watch.dropped();
+    throw err;
+  } finally {
+    watch.done();
+  }
 }

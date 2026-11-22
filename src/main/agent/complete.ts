@@ -11,10 +11,10 @@ import { contextSize, ollamaChat, type ToolCall, type ToolSpec, type Usage } fro
 import { ollamaOf, resolveProvider } from '../providers';
 import { WRITTEN_AT, type Msg } from '../sessions';
 import { completeAnthropic, withoutNative, type ThinkingBlock, type ThinkingMode } from './anthropic';
-import { compatEffortFields, effortRefused, effortRefusedNotice, isEffortRefusal } from './effort';
+import { compatEffortFields, dropEffort, effortRefused, isEffortRefusal } from './effort';
 import { cacheFields, cacheShape, isFieldRefusal, refusedCacheFields, type CacheShape } from './gateway-cache';
 import { errorMessage } from './errors';
-import { failureKind, idleWatch, isRetryable, StreamDropped, withRetries } from './retry';
+import { failureKind, isRetryable, StreamDropped, watched, withRetries, type IdleWatch } from './retry';
 import type { RequestTiming } from './perf';
 import { StreamActivity, type StreamProgress } from './progress';
 
@@ -62,7 +62,7 @@ export interface Reply {
   thinking?: ThinkingBlock[];
   /** The reply stopped at the output limit (finish_reason "length", stop_reason "max_tokens", done_reason "length") */
   cut?: boolean;
-  /** The model declined the request (Anthropic stop_reason "refusal") */
+  /** The model declined the request (Anthropic stop_reason "refusal", OpenAI finish_reason "content_filter") */
   refused?: boolean;
 }
 
@@ -286,10 +286,7 @@ async function completeAttempt(
       }
       // A service that refuses the effort field gets the request without it, now and for the rest of the process
       if (Object.keys(effortFields).length && isEffortRefusal(err)) {
-        console.warn('[agent] the provider refused the effort field; sending without it:', errorMessage(err));
-        effortRefused.add(endpoint);
-        host.timing?.fallback('no_effort');
-        host.emit({ type: 'error', kind: 'notice', message: effortRefusedNotice(model) });
+        dropEffort(host, endpoint, model, err);
         continue;
       }
       // A gateway that refuses the cache fields gets the request without them; when that one is answered, for the rest
@@ -323,16 +320,7 @@ async function completeStreaming(
 ): Promise<Reply> {
   const d = decorate(history, specs);
   // A stream with no chunk for STREAM_IDLE_MS is a dropped connection
-  const watch = idleWatch(signal);
-  host.activity?.dropAfter(watch.ms);
-  try {
-    return await readStream(host, client, model, d, includeUsage, onEmit, turn, watch);
-  } catch (err) {
-    if (watch.idled()) throw new StreamDropped(`No data from the provider for ${Math.round(watch.ms / 1000)} s.`, true);
-    throw err;
-  } finally {
-    watch.done();
-  }
+  return watched(signal, host.activity, (watch) => readStream(host, client, model, d, includeUsage, onEmit, turn, watch));
 }
 
 async function readStream(
@@ -343,7 +331,7 @@ async function readStream(
   includeUsage: boolean,
   onEmit: () => void,
   turn: number,
-  watch: ReturnType<typeof idleWatch>,
+  watch: IdleWatch,
 ): Promise<Reply> {
   const stream = await client.chat.completions.create(
     { model, messages: d.messages, tools: d.tools, stream: true, stream_options: includeUsage ? { include_usage: true } : undefined, ...(host.maxOutput() ? { max_tokens: host.maxOutput() } : {}), ...d.extra } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
@@ -429,15 +417,17 @@ async function readStream(
   // The idle limit ended the stream before the model finished: the OpenAI SDK ends an aborted stream quietly instead of
   // throwing, so without this a stall after the first chunk (a gateway's opening role chunk, or keep-alive comments)
   // would read as a finished, empty reply. A reply that did finish is kept, even if the connection stayed open after it.
-  if (watch.idled() && !finish) throw new StreamDropped(`No data from the provider for ${Math.round(watch.ms / 1000)} s.`, true);
+  if (watch.idled() && !finish) throw watch.dropped();
   // A reply that began and then ended without a finish reason (or the usage that comes after it) was cut off by the
   // connection, not by the model
   if (received && !finish && !usage) throw new StreamDropped();
   calls.forEach((c, i) => {
     if (!c.id) c.id = `call_${turn}_${i}`;
+    // A tool call without arguments streams none: {} as the native path keeps it
+    if (!c.function.arguments) c.function.arguments = '{}';
   });
   if (usage) host.reportUsage(usage);
-  return finish === 'length' ? { text, toolCalls: calls, cut: true } : { text, toolCalls: calls };
+  return ended(finish, text, calls);
 }
 
 async function completeOnce(
@@ -469,7 +459,14 @@ async function completeOnce(
       function: { name: tc.function.name, arguments: typeof args === 'string' ? args : JSON.stringify(args ?? {}) },
     });
   });
-  return res.choices?.[0]?.finish_reason === 'length' ? { text, toolCalls, cut: true } : { text, toolCalls };
+  return ended(res.choices?.[0]?.finish_reason, text, toolCalls);
+}
+
+/** The reply with what its finish reason says: "length" cut at the output limit, "content_filter" declined (as Anthropic's "refusal"). */
+function ended(finish: string | null | undefined, text: string, toolCalls: ToolCall[]): Reply {
+  if (finish === 'length') return { text, toolCalls, cut: true };
+  if (finish === 'content_filter') return { text, toolCalls, refused: true };
+  return { text, toolCalls };
 }
 
 /**

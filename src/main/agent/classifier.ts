@@ -418,10 +418,6 @@ export function classifierTarget(cfg: AppConfig, candidate: string = CHECK_MODEL
 }
 
 /** The provider could not be reached at all (as opposed to an error it answered with). */
-export function isConnectionError(err: unknown): boolean {
-  return /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|fetch failed|Connection error|socket hang up|getaddrinfo/i.test(errorMessage(err));
-}
-
 /**
  * One call of the check; resolves with the model's raw answer. Throws on a provider error or the timeout. `onUsage`
  * gets the tokens it used, when the provider reports them (the evals count them); `onCallUsage` gets them in the
