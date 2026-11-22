@@ -2,9 +2,10 @@
 // set to a temp folder: the user's own click on a download link (CDP into the page) saves the file at once under a
 // sanitised name (and " (2)" the second time), and the tray at the right of the browser bar lists it; a download the
 // agent starts pauses, stays out of the folder and shows the download bar; Allow completes it into the folder; Don't
-// allow (a second file) cancels it and nothing is written; the list is kept across launches. The agent's downloads
-// start with browser_eval (a click run in the page) and browser_navigate (straight to the file): browser_click sends
-// synthetic mouse events, which a hidden window's view never receives. All three are stamped by the same code.
+// allow (a second file) cancels it and nothing is written; the list is saved in downloads.json, names only (how it is
+// read back at launch: test/browser-downloads.js). The agent's downloads start with browser_eval (a click run in the
+// page) and browser_navigate (straight to the file): browser_click sends synthetic mouse events, which a hidden
+// window's view never receives. All three are stamped by the same code.
 // Run: npm run build && node test/live/browser-downloads.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -19,7 +20,7 @@ const { check, done } = checker();
   const site = await startSite();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-browser-downloads-'));
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-downloads-dir-')));
-  let app = await launch({ profile, mode: 'bypass', mock: true, config: { browser: { downloadsDir: dir } } });
+  const app = await launch({ profile, mode: 'bypass', mock: true, config: { browser: { downloadsDir: dir } } });
   const dbg = () => app.evaluate('window.__oc_debug.mods.browser()');
   const list = () => app.evaluate(`oc.rpc('browser.downloads')`);
   const files = () => fs.readdirSync(dir).sort();
@@ -94,13 +95,20 @@ const { check, done } = checker();
     check("… cancels it: nothing is written, in the folder or the staging folder, and it leaves the list", !files().some((f) => f.startsWith('agent-notes')) && stagedFiles().length === 0 && !(await list()).some((x) => x.url.endsWith('/agent-notes.txt')), { files: files(), staged: stagedFiles() });
     check('… and the bar goes', (await dbg()).safety.bars.length === 0);
 
-    // ---------- Kept across launches; Clear ----------
-    await app.close();
-    app = await app.relaunch();
-    l = await list();
-    check('the list is kept across launches (names, never contents)', l.length === 3 && l.every((x) => x.state === 'completed') && JSON.stringify(l.map((x) => x.filename)) === JSON.stringify(['agent-report.txt', 'report (2).txt', 'report.txt']), l.map((x) => `${x.filename}:${x.state}`));
-    const onDisk = fs.readFileSync(path.join(profile, 'browser', 'downloads.json'), 'utf8');
-    check('… downloads.json holds no file contents', !onDisk.includes('quarterly report.') && !onDisk.includes('agent fetched'));
+    // ---------- Saved for the next launch; Clear ----------
+    const savedFile = path.join(profile, 'browser', 'downloads.json');
+    const saved = () => {
+      try {
+        return JSON.parse(fs.readFileSync(savedFile, 'utf8'));
+      } catch {
+        return [];
+      }
+    };
+    for (let i = 0; i < 50 && saved().length !== 3; i++) await sleep(100);
+    const kept = saved();
+    check('the list is saved in downloads.json for the next launch: the three, finished, by name', kept.length === 3 && kept.every((x) => x.state === 'completed') && JSON.stringify(kept.map((x) => x.filename).sort()) === JSON.stringify(['agent-report.txt', 'report (2).txt', 'report.txt']), kept.map((x) => `${x.filename}:${x.state}`));
+    const onDisk = fs.readFileSync(savedFile, 'utf8');
+    check('… and holds no file contents', !onDisk.includes('quarterly report.') && !onDisk.includes('agent fetched'));
     l = await app.evaluate(`oc.rpc('browser.downloadAction', '', 'clear')`);
     check('Clear empties the list, and the files stay', l.length === 0 && files().length === 3, files());
   } finally {

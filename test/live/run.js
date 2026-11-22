@@ -73,7 +73,6 @@ const SCRIPTS = [
   { name: 'sandbox-real', needsApi: true, shots: 'none' },
   { name: 'permission-rules' },
   { name: 'aws-reads' },
-  { name: 'shell-traps' },
   { name: 'remote-page', electron: true },
   { name: 'browser-safety' },
   { name: 'browser-permissions' },

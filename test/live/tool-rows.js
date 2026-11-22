@@ -1,6 +1,7 @@
 // Live check of the tool rows for the agent's own tools in the real window, with the mock model scripted to call
 // them in a real session: a real sub-session is spawned, listed, read, messaged and merged; a real schedule is
-// created, listed, changed and deleted; two real mod folders are checked; and a second session messages the first.
+// created, listed, changed and deleted; two real mod folders are checked; a shell command that times out keeps its
+// exit line on its row (ask mode); and a second session messages the first.
 // Each row must read like the file and shell rows ("Sub-session Load-test the limiter … started"), never a raw tool
 // name with JSON; an answered approval card leaves no line of its own, its answer ("Allowed once", "Denied") is in the
 // call's row, and the call folds to one line that says what it did ("Started a sub-session").
@@ -187,6 +188,13 @@ async function runMode(mode, shots) {
     const probs = /^(\d+) problems?\b/.exec(s.row.meta);
     expectRow('mod_check (broken)', s.row, 'Check mod', 'bad-mod', probs && Number(probs[1]) > 0 ? probs[0] : '<n> problems');
     record('mod_check (broken)', s.row);
+
+    // ---- a shell command that times out: its row still says how it ended ----
+    if (asks) {
+      await step('bash', { command: 'sleep 5', timeout_ms: 1000 }, { answer: 'allow' });
+      const row = norm(await app.evaluate(`[...document.querySelectorAll('#messages .tool[data-tool="bash"]')].pop()?.textContent ?? ''`));
+      check(tag('bash timed out: the row still shows how the command ended'), /exit killed \(timeout after/.test(row), row);
+    }
 
     await light();
     // Each turn folded under its header and each call is one folded line; open both to show the rows

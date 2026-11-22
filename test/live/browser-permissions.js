@@ -1,10 +1,11 @@
 // Live check of the permission bar in the real app (hidden, a throwaway profile, the mock model) on the fixture site:
 // a camera request from a page shows the bar under the URL bar with the site and both devices, Chrome's three answers
 // in that order, and takes its height out of the view's slot; Don't allow rejects the page's promise with
-// NotAllowedError and is saved; Allow every time (notifications) is saved and a second launch on the same profile
-// does not ask; a request from a tab in the background waits until that tab is in front, Allow this time holds for
-// that tab until it leaves the site, and Escape on the bar answers Don't allow; the app's own window keeps its
-// permissions. Chromium's stand-in camera and microphone (--use-fake-device-for-media-stream) are used.
+// NotAllowedError and is saved; Allow every time (notifications) is saved; a request from a tab in the background
+// waits until that tab is in front, Allow this time holds for that tab until it leaves the site, and Escape on the bar
+// answers Don't allow; the app's own window keeps its permissions; Settings → Browser lists and resets the answers.
+// (A saved answer deciding the next request, and the file read back at launch: test/browser-permissions.js.)
+// Chromium's stand-in camera and microphone (--use-fake-device-for-media-stream) are used.
 // Run: npm run build && node test/live/browser-permissions.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -21,7 +22,7 @@ const { check, done } = checker();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-browser-permissions-'));
   const args = ['--use-fake-device-for-media-stream'];
   // A larger page than the default, so the pane can be made wide enough for the bar's one row
-  let app = await launch({ profile, mode: 'bypass', mock: true, args, size: { width: 1800, height: 1000 } });
+  const app = await launch({ profile, mode: 'bypass', mock: true, args, size: { width: 1800, height: 1000 } });
   const file = path.join(profile, 'browser', 'permissions.json');
   const saved = () => {
     try {
@@ -40,9 +41,9 @@ const { check, done } = checker();
 
   try {
     // ---------- The bar, Don't allow ----------
-    let r = await app.callTool('browser_navigate', { url: `${site.base}/camera.html` });
+    const r = await app.callTool('browser_navigate', { url: `${site.base}/camera.html` });
     check('setup: the camera page opens', /Camera/.test(r ?? ''), r);
-    let ws = await app.pageTarget(`${site.base}/camera.html`);
+    const ws = await app.pageTarget(`${site.base}/camera.html`);
     await sleep(300);
     const before = (await dbg()).bounds;
     await evalAt(ws, `(window.__cam = requestCamera(), 'asked')`);
@@ -83,9 +84,6 @@ const { check, done } = checker();
     await sleep(300);
     check('… the bar goes and the slot gets its height back', (await bars()).length === 0 && Math.round((await dbg()).bounds.height) === Math.round(before.height), (await dbg()).bounds);
     check('… saved for the site, per capability', saved()[site.base]?.camera === 'deny' && saved()[site.base]?.microphone === 'deny', saved());
-    const cam2 = await evalAt(ws, 'requestCamera()');
-    await sleep(200);
-    check('the next request is refused without a bar', cam2 === 'NotAllowedError' && (await bars()).length === 0, cam2);
 
     // ---------- Allow every time ----------
     await evalAt(ws, `(window.__n = Notification.requestPermission(), 'asked')`);
@@ -94,8 +92,6 @@ const { check, done } = checker();
     check('Allow every time answers it', await answer('Allow every time'));
     check('… the page gets them', (await evalAt(ws, 'window.__n')) === 'granted');
     check('… saved', saved()[site.base]?.notifications === 'allow', saved());
-    const n2 = await evalAt(ws, 'Promise.all([Notification.requestPermission(), Notification.permission])');
-    check('… no second question, and the page sees them granted', JSON.stringify(n2) === '["granted","granted"]' && (await bars()).length === 0, n2);
 
     // ---------- A tab in the background waits; Allow this time; Escape ----------
     const firstTab = (await dbg()).activeId;
@@ -138,15 +134,6 @@ const { check, done } = checker();
     const own = await app.evaluate(`(async () => ({ notif: await Notification.requestPermission(), current: Notification.permission, camera: (await navigator.permissions.query({ name: 'camera' })).state }))()`);
     check("the app's own page keeps its permissions, without a bar", own && own.notif === 'granted' && own.current === 'granted' && own.camera === 'granted' && (await bars()).length === 0, own);
     check('nothing was answered behind the user\'s back: the file holds only their answers', JSON.stringify(Object.keys(saved()).sort()) === JSON.stringify([site.base, site.other].sort()), saved());
-
-    // ---------- A second launch on the same profile ----------
-    await app.close();
-    app = await app.relaunch();
-    r = await app.callTool('browser_navigate', { url: `${site.base}/camera.html` });
-    ws = await app.pageTarget(`${site.base}/camera.html`);
-    const again = await evalAt(ws, 'Promise.all([Notification.permission, Notification.requestPermission(), requestCamera()])');
-    await sleep(300);
-    check('a second launch does not ask: notifications still granted, the camera still refused', JSON.stringify(again) === JSON.stringify(['granted', 'granted', 'NotAllowedError']) && (await bars()).length === 0, again);
 
     // ---------- Settings → Browser ----------
     await app.evaluate(`(() => { if (!document.querySelector('#settings').open) document.querySelector('#settings-btn').click(); document.querySelector('#sp-nav-browser').click(); })()`);

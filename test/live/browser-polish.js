@@ -2,10 +2,11 @@
 // fixture site from support/site.js: find in page (⌘F pressed inside the page through the main process's own input
 // path, "1 of 3", Enter, ⇧Enter, Esc; ⌘F in the pane's chrome; the composer's ⌘F still searching sessions; a new
 // page and a tab switch), zoom per site (⌘+ in the page and in the chrome, the chip, another site at 100 %, the level
-// kept across a relaunch, the chip resetting it), the blocked-popup strip and its Show and ×, a link from the chat with
+// kept in zoom.json, the chip resetting it), the blocked-popup strip and its Show and ×, a link from the chat with
 // the switch off and on, browser_type refused when the focus ends in a password field after its own click, and the
 // context menu a right click on a link builds. A hidden window's view takes no mouse input at all, so the right click
-// is the tab's own context-menu event with the params read from the page, and the menu's labels are read, not clicked.
+// is the tab's own context-menu event with the params read from the page, and the menu is read, not clicked.
+// (The menus' items, zoom steps and the zoom store read back at launch: test/browser-polish.js.)
 // Run: npm run build && node test/live/browser-polish.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -29,7 +30,7 @@ const REFUSAL = 'Not permitted: passwords, one-time codes and card details are f
   // its modules (the context menu's last template, shell.openExternal stubbed so no real browser opens)
   const inspectPort = 20000 + Math.floor(Math.random() * 20000);
   const opts = { profile, mode: 'bypass', mock: true, args: [`--inspect=${inspectPort}`, ...HOSTS] };
-  let app = await launch(opts);
+  const app = await launch(opts);
   const mainEval = async (expr) => evalAt((await (await fetch(`http://127.0.0.1:${inspectPort}/json/list`)).json())[0].webSocketDebuggerUrl, expr);
   const dbg = () => app.evaluate('window.__oc_debug.mods.browser()');
   const tabs = () => app.evaluate('oc.rpc("browser.tabs")');
@@ -147,12 +148,6 @@ const REFUSAL = 'Not permitted: passwords, one-time codes and card details are f
     await go(FIND);
     await app.waitFor(`window.__oc_debug.mods.browser().zoomChip === '125%'`, 5000, 'the level back').catch(() => undefined);
     check('back on the first site the level comes back', (await dbg()).zoomChip === '125%' && (await zoomOfPage(FIND)) === 125);
-    // A relaunch on the same profile keeps it
-    await app.close();
-    app = await launch(opts);
-    await go(FIND);
-    await app.waitFor(`window.__oc_debug.mods.browser().zoomChip === '125%'`, 5000, 'the level after a relaunch').catch(() => undefined);
-    check('after a relaunch the site opens at 125%, chip and page', (await dbg()).zoomChip === '125%' && (await zoomOfPage(FIND)) === 125, { chip: (await dbg()).zoomChip, page: await zoomOfPage(FIND) });
     await app.click('#zoom-chip');
     await app.waitFor(`window.__oc_debug.mods.browser().zoomChip === null`, 5000, 'the chip to go').catch(() => undefined);
     check('a click on the chip resets the page to 100%, the chip goes, the site is forgotten', (await dbg()).zoomChip === null && (await zoomOfPage(FIND)) === 100 && JSON.stringify(zoomFile()) === '{}', { chip: (await dbg()).zoomChip, file: zoomFile() });
@@ -211,11 +206,11 @@ const REFUSAL = 'Not permitted: passwords, one-time codes and card details are f
     const link = await centre(OPENER, '#plain');
     sent = await rightClick(link.x, link.y);
     let menu = await lastMenu();
-    check('a right click on a link builds the link\'s menu: Open Link in New Tab, Copy Link Address, Print…, Save as PDF…, Inspect Element', sent === 'sent' && menu && menu.params && menu.params.linkURL === `${site.base}/landing.html` && JSON.stringify(menu.labels) === JSON.stringify(['Open Link in New Tab', 'Copy Link Address', '-', 'Print…', 'Save as PDF…', '-', 'Inspect Element']), menu);
+    check('a right click on a link builds the link\'s menu from the page\'s params', sent === 'sent' && menu && menu.params && menu.params.linkURL === `${site.base}/landing.html` && menu.labels[0] === 'Open Link in New Tab', menu);
     const blank = await evalAt(await app.pageTarget(OPENER), '({ x: 24, y: innerHeight - 24 })');
     sent = await rightClick(blank.x, blank.y);
     menu = await lastMenu();
-    check('… and on the page itself: Back (enabled: the tab has history), Forward (disabled), Reload, …, Inspect Element last', sent === 'sent' && menu && !menu.params.linkURL && JSON.stringify(menu.labels.slice(0, 3)) === JSON.stringify(['Back', 'Forward', 'Reload']) && menu.enabled[0] === true && menu.enabled[1] === false && menu.labels.at(-1) === 'Inspect Element', menu);
+    check('… and on the page itself, with the tab\'s own history: Back enabled, Forward not', sent === 'sent' && menu && !menu.params.linkURL && menu.labels[0] === 'Back' && menu.enabled[0] === true && menu.enabled[1] === false, menu);
     const extra = await mainEval(`(() => { const { BrowserWindow, webContents } = process.mainModule.require('electron'); return { windows: BrowserWindow.getAllWindows().length, devtools: webContents.getAllWebContents().filter((w) => w.getURL().startsWith('devtools:')).length }; })()`);
     check('… nothing else opened (no DevTools, no other window)', extra && extra.windows === 1 && extra.devtools === 0, extra);
 

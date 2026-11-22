@@ -3,9 +3,9 @@
 // run go through with no check; a Python write to a protected path in the project (.vscode) hits the sandbox, goes to
 // the check, is allowed and runs again outside; git add and npm install go straight to the check (allowed, blocked),
 // with no sandboxed first run. Five calls, three checks. The rows that ran in the sandbox carry its mark, and the one
-// that ran twice shows both runs. In Plan mode a read runs in the read-only sandbox: a grep that reaches .env reads no
-// secret, and the agent is told why. Then, in a fresh window with the sandbox off: Settings → Permissions (its first card)
-// turns it on, shows Local ports and the folders, saves a folder, and is screenshotted in light and dark. Temp folders only.
+// that ran twice shows both runs. (Plan mode's read-only sandbox: test/sandbox.js.) Then, in a fresh window with the
+// sandbox off: Settings → Permissions (its first card) turns it on, shows Local ports and the folders, saves a folder,
+// and is screenshotted in light and dark. Temp folders only.
 // Run: npm run build && node test/live/sandbox.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -39,7 +39,6 @@ const sh = (id, args) => ({ id, name: 'bash', args });
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ sandbox: { enabled: true } }, null, 2));
   fs.mkdirSync(path.join(project, '.vscode'));
-  fs.writeFileSync(path.join(project, '.env'), 'LIVE_TOKEN=hunter4\n');
   fs.writeFileSync(path.join(project, 'notes.txt'), 'notes\n');
   execFileSync('/usr/bin/git', ['init', '-q'], { cwd: project });
   const tmpFile = path.join('/private/tmp', `silo-sandbox-live-${process.pid}.txt`);
@@ -59,7 +58,6 @@ const sh = (id, args) => ({ id, name: 'bash', args });
   // What each check decided on: its <action> section (the earlier calls it lists are context, not actions)
   const actions = () => checkRequests().map((r) => (JSON.stringify(r.payload.messages).match(/<action>([\s\S]*?)<\/action>/) || [])[1] ?? '');
   const result = (id) => requests.flatMap((r) => r.payload.messages ?? []).find((m) => m.role === 'tool' && m.tool_call_id === id)?.content ?? '';
-  const setConfig = (patch) => app.evaluate(`(async () => { const c = await window.oc.getConfig(); await window.oc.setConfig({ ...c, ...${JSON.stringify(patch)} }); })()`);
   try {
     if (await app.evaluate(`!document.querySelector('.shell').classList.contains('pane-hidden')`)) await app.click('#pane-toggle').catch(() => undefined);
 
@@ -95,22 +93,12 @@ const sh = (id, args) => ({ id, name: 'bash', args });
     await app.evaluate(`document.querySelector('#messages .tool[data-call-id="s1"]').open = true`);
     check('rows: a clean run says it ran in the sandbox', /Ran in the sandbox/.test((await app.text('#messages .tool[data-call-id="s1"] .tool-body')) ?? ''));
     await both(app, 'sandbox-row-two-runs', '#messages .tool[data-call-id="s3"]');
-
-    // ---------- 2. Plan mode: a read in the read-only sandbox ----------
-    await setConfig({ permissionMode: 'plan' });
-    await app.waitFor(`document.querySelector('#mode-btn').dataset.mode === 'plan'`, 5000, 'plan mode');
-    const before = checkRequests().length;
-    replies.push({ content: '', toolCalls: [sh('p1', { command: 'grep -r LIVE_TOKEN .' })], when: userSays('Find the token') });
-    replies.push({ content: 'It is in .env, which I cannot read here.', when: afterTool('p1') });
-    await app.send('Find the token.');
-    await app.waitIdle(60_000);
-    check('plan: the read ran read-only in the sandbox: no secret, a note, no check, no card', result('p1').includes('[sandbox: Plan mode runs commands read-only') && !result('p1').includes('hunter4') && checkRequests().length === before && !(await app.exists('.approval')), result('p1'));
   } finally {
     fs.rmSync(tmpFile, { force: true });
     await app.close();
   }
 
-  // ---------- 3. Settings → Permissions, the sandbox off at first ----------
+  // ---------- 2. Settings → Permissions, the sandbox off at first ----------
   const app2 = await launch({ mode: 'auto', mock: true, config: { theme: 'light' } });
   try {
     const cfg = () => app2.evaluate('window.oc.getConfig()');

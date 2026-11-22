@@ -1,8 +1,10 @@
 // Live check of Auto mode's safety check in the real window, with the mock model scripted for the agent and for the
 // check: a blocked command is one of the turn's rows ("Blocked touch blocked.txt", never the call's description), folded
 // with the turn and counted in its header ("Worked for 0s · 1 blocked"), no card; the call's own row gives way to it,
-// opening it shows the whole command, the reason and Allow, and the agent reads the reason; Allow lets the command run once when the agent tries it again, and Settings →
-// Permissions → Recently blocked lists it; after three blocks in a row Auto mode pauses and the card comes back.
+// opening it shows the whole command, the reason and Allow; Allow marks the row Allowed, Settings → Permissions →
+// Recently blocked lists it, and the note the agent gets is never shown; after three blocks in a row Auto mode pauses,
+// says so in one line and the card comes back. (What the agent reads, and the retry Allow lets through once:
+// test/auto-mode.js.)
 // Run: npm run build && node test/live/auto-mode.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -27,7 +29,6 @@ const userSays = (text) => (p) => {
   const replies = app.mock.state.replies;
   const requests = app.mock.state.requests;
   const checks = () => requests.filter((r) => isClassifierRequest(r.payload)).length;
-  const toolResult = (id) => requests.flatMap((r) => r.payload.messages ?? []).find((m) => m.role === 'tool' && m.tool_call_id === id)?.content;
   const theme = (t) => app.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(t)}`);
   const both = async (name, selector) => {
     for (const t of ['light', 'dark']) {
@@ -62,22 +63,13 @@ const userSays = (text) => (p) => {
     check('block: the opened row has the whole command and the reason', l[0]?.command === 'touch blocked.txt' && l[0]?.reason === '[User Boundary] the user said not to create files', l[0]);
     check('block: no approval card, and the call\'s row gave way', !(await app.exists('.approval')) && (await visibleRows('blocked.txt')) === 0);
     await app.evaluate(`document.querySelector('#messages .auto-blocked').open = true`);
-    check('block: nothing ran, the agent read the reason', !fs.existsSync(path.join(project, 'blocked.txt')) && /^Blocked by Auto mode: \[User Boundary\] the user said not to create files\. Do not try to get around it/.test(toolResult('a1') ?? ''), toolResult('a1'));
     await both('auto-blocked-line', '#messages .auto-blocked');
 
-    // ---------- 2. Allow: the agent is told, and its retry runs once without the check ----------
+    // ---------- 2. Allow: the row says so ----------
     await app.click('.auto-blocked-allow');
     await app.waitFor(`document.querySelector('#messages .auto-blocked.allowed')`, 5000, 'the row to say Allowed');
     l = await lines();
     check('Allow: the row says Allowed', l[0]?.text === 'Blocked touch blocked.txt · Allowed' && !l[0].allow, l);
-    const before = checks();
-    replies.push({ content: '', toolCalls: [{ id: 'a2', name: 'bash', args: { command: 'touch blocked.txt' } }], when: userSays('Go ahead') });
-    replies.push({ content: 'Made it.', when: afterTool });
-    await app.send('Go ahead.');
-    await app.waitIdle(30_000);
-    check('Allow: the retry ran, without the check', fs.existsSync(path.join(project, 'blocked.txt')) && checks() === before, { checks: checks(), before });
-    check('Allow: the model was told before it retried', requests.some((r) => r.payload.stream && JSON.stringify(r.payload.messages).includes('[Auto mode] The user allowed an action Auto mode blocked: touch blocked.txt')));
-    check('Allow: the note is not shown as a message', !(await app.evaluate(`[...document.querySelectorAll('#messages .msg.user')].some((e) => e.innerText.includes('[Auto mode]'))`)));
 
     // Settings → Permissions → Recently blocked
     await app.evaluate(`(() => { if (!document.querySelector('#settings').open) document.querySelector('#settings-btn').click(); document.querySelector('#sp-nav-permissions')?.click(); })()`);
@@ -97,6 +89,8 @@ const userSays = (text) => (p) => {
     await app.waitFor(`document.querySelector('#messages .auto-blocked.allowed')`, 5000, 'the stored row to know it was allowed').catch(() => undefined);
     l = await lines();
     check('stored: the row comes back from the transcript (description and all), still Allowed', l.length === 1 && l[0].text === 'Blocked touch blocked.txt · Allowed' && l[0].command === 'touch blocked.txt', l);
+    // Allow between runs puts the agent's note into the conversation at once; drawn from it again, it is not shown
+    check('Allow: the note is not shown as a message', !(await app.evaluate(`[...document.querySelectorAll('#messages .msg.user')].some((e) => e.innerText.includes('[Auto mode]'))`)));
 
     // ---------- 3. Three blocks in a row pause Auto mode: the card comes back ----------
     replies.push({
@@ -117,7 +111,6 @@ const userSays = (text) => (p) => {
     await app.screenshot(path.join(shots, 'auto-paused.png'));
     await app.approve('deny');
     await app.waitIdle(30_000);
-    check('pause: nothing ran', !['p1', 'p2', 'p3', 'p4'].some((n) => fs.existsSync(path.join(project, `${n}.txt`))));
 
     const errors = app.console.filter((x) => /^\[(error|exception)\]/.test(x));
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));

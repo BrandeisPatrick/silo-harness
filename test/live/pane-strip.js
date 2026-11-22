@@ -174,8 +174,9 @@ const js = (v) => JSON.stringify(v);
       await paint();
       return ev(STRIP_GEO);
     };
+    // A wide pane and the one with the details open; how the fit shares the width at the others: test/strip-fit.js
     const widths = {};
-    for (const px of [900, 700, 569, 480, 424, 360]) {
+    for (const px of [900, 424]) {
       const g = await atWidth(px);
       widths[px] = g;
       check(`a ${px} px pane: short titles whole, the active tab titled with its ×, cut titles keep six characters, quiet tools alike`, rules(g), g.tabs.map((t) => [t.tab, Math.round(t.width), t.shown, t.cut]));
@@ -186,7 +187,6 @@ const js = (v) => JSON.stringify(v);
     check('… the quiet tool tabs show no title, only their icon (Diff its count)', g424.tabs.filter((t) => t.tool && !t.active).every((t) => !t.shown && !t.close), g424.tabs);
     check('… "Diff" and "Terminal" are never cut, at any width', Object.values(widths).every((g) => g.tabs.filter((t) => t.text === 'Diff' || t.text === 'Terminal').every((t) => !t.shown || !t.cut)));
     check('… an icon-only tab keeps its full name for screen readers and its title in the tooltip', g424.tabs.filter((t) => !t.shown).every((t) => t.name.includes(t.text) && t.tip.includes(t.text)), g424.tabs.map((t) => [t.text, t.name, t.tip]));
-    check('the tabs shorten in order: pages titled while tools are icons at 569 px or less, pages icon-only only later', [569, 480, 424].every((px) => widths[px].tabs.filter((t) => !t.tool && !t.active).every((t) => t.shown) || widths[px].tabs.filter((t) => t.tool && !t.active).every((t) => !t.shown)), Object.fromEntries(Object.entries(widths).map(([k, g]) => [k, g.tabs.map((t) => t.shown)])));
 
     // Hovering a quiet titled tab shows its × over its title and moves nothing
     let g = await atWidth(700);

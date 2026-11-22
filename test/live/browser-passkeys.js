@@ -1,9 +1,10 @@
 // Live check of the notice the Browser pane shows when a page asks for a passkey, which cannot work until the app is
 // signed with a Developer ID: on local pages this script serves (localhost is a secure context), a modal
 // navigator.credentials.get or .create shows "Passkeys don't work here yet. …" once per page load, in the bar under the
-// URL bar, and the page's promise settles (NotAllowedError) instead of hanging; a conditional request (autofill), a
-// password request and an ordinary page show nothing; OK dismisses it for the rest of the load; a request from a tab
-// of a session that is not on screen shows nothing there and waits for that session.
+// URL bar, and the page's promise settles (NotAllowedError) instead of hanging, also when the page's own conditional
+// request is pending; an ordinary page shows nothing; OK dismisses it for the rest of the load; a request from a tab
+// of a session that is not on screen shows nothing there and waits for that session. (Conditional and password
+// requests raising nothing: test/browser-passkeys.js.)
 // Run: npm run build && node test/live/browser-passkeys.js [screenshot-dir]
 const fs = require('node:fs');
 const http = require('node:http');
@@ -46,12 +47,9 @@ const MODAL_CREATE = `navigator.credentials.create({ publicKey: { challenge: ${C
   };
 
   try {
-    // ---------- What shows nothing ----------
+    // ---------- A modal request while the page's conditional one is pending: Chromium refuses it at once ----------
     await app.callTool('browser_navigate', { url: `${base}/signin.html` });
     let ws = await app.pageTarget(`${base}/signin.html`);
-    await sleep(1500);
-    check('a sign-in page with a conditional request on load shows no notice', (await notices()).length === 0, await notices());
-    // A modal request while the page's own conditional one is still pending: Chromium refuses it at once
     let o = await ask(ws, MODAL_GET);
     await app.waitFor(`window.__oc_debug.mods.browser().safety.bars.some((b) => b.kind === 'passkey')`, 5000, 'the notice').catch(() => undefined);
     console.log(`     (a modal request while the page's conditional one is pending: ${o.r} after ${o.ms} ms)`);
@@ -61,12 +59,6 @@ const MODAL_CREATE = `navigator.credentials.create({ publicKey: { challenge: ${C
     ws = await app.pageTarget(`${base}/signin.html`);
     await sleep(800);
     await evalAt(ws, 'window.__condAbort.abort()');
-    o = await ask(ws, `navigator.credentials.get({ mediation: 'conditional', signal: (window.__c2 = new AbortController()).signal, publicKey: { challenge: ${CHALLENGE}, rpId: 'localhost' } })`, 2500);
-    check('a conditional request made later shows none either (and stays pending, as autofill does)', (await notices()).length === 0 && o.r === 'pending', o);
-    await evalAt(ws, 'window.__c2.abort()');
-    o = await ask(ws, `navigator.credentials.get({ password: true })`);
-    await sleep(300);
-    check('a password request shows none', (await notices()).length === 0 && o.r !== 'pending', o);
 
     // ---------- A modal request ----------
     o = await ask(ws, MODAL_GET);

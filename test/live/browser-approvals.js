@@ -4,7 +4,7 @@
 // the model's reason in grey; "for this session" from the menu and from the A key; a redirect to the second port
 // asking again; a local file outside the project asking with its path; browser_type into the password field refused,
 // the field left empty; the amber note on a sign-in page; a "Pay now" click asking with Allow and Deny only, and Deny
-// reaching the model as the DENIED text; "Always allow" saved in the config; and in plan mode browser_click refused.
+// reaching the model as the DENIED text; and "Always allow" saved in the config. (Plan mode: test/browser-approvals.js.)
 // Run: npm run build && node test/live/browser-approvals.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -54,7 +54,7 @@ const describe = (i) => `(() => {
   const outsideFile = path.join(outsideDir, 'notes.html');
   fs.writeFileSync(outsideFile, '<!doctype html><title>Notes</title><p>Private notes.</p>');
 
-  let app = await launch({ mode: 'ask', mock: true, args: HOSTS });
+  const app = await launch({ mode: 'ask', mock: true, args: HOSTS });
   await app.evaluate(WATCH);
 
   /**
@@ -182,20 +182,6 @@ const describe = (i) => `(() => {
 
     const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
-    await app.close();
-
-    // ---------- Plan mode ----------
-    app = await launch({ mode: 'plan', mock: true, args: HOSTS });
-    await app.evaluate(WATCH);
-    r = await call('browser_navigate', { url: `${A}/shop.html` }, ['once']);
-    check('plan mode: a navigation to a new site asks with the site card', r.cards.length === 1 && r.card.title === `Let the agent use fixture.example:${P}?` && /"Shop"/.test(r.result ?? ''), r.card);
-    // Changed on purpose: the browser tools are a tool group now, offered once the session loaded it (here by the
-    // navigation), so the request to look at is the latest one, not the first
-    const offered = ([...app.mock.state.requests].reverse().find((q) => q.payload?.stream)?.payload.tools ?? []).map((t) => t.function.name);
-    check('plan mode offers the reading browser tools, not browser_click', offered.includes('browser_read_page') && !offered.includes('browser_click') && !offered.includes('browser_type') && !offered.includes('browser_eval'), offered.filter((n) => n.startsWith('browser_')));
-    r = await call('browser_click', { text: 'Pay now' });
-    const planShop = await app.pageTarget(`${A}/shop.html`);
-    check('plan mode: browser_click is refused, no card, nothing clicked', r.cards.length === 0 && /^(Error: unknown tool "browser_click"|Not permitted)/.test(r.result ?? '') && (await evalAt(planShop, `document.body.dataset.paid || ''`)) === '', r.result);
     console.log(`screenshots: ${shots}`);
   } finally {
     await app.close();
