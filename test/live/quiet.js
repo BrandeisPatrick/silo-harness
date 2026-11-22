@@ -103,10 +103,11 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
       const chev = document.querySelector('.tool-group > summary .tool-chevron').getBoundingClientRect().left;
       const words = document.querySelector('.tool-group > summary .group-verb').getBoundingClientRect().right;
       const probe = document.createElement('span'); probe.style.color = 'var(--danger)'; document.body.append(probe); const danger = getComputedStyle(probe).color; probe.style.color = 'var(--git-add)'; const green = getComputedStyle(probe).color; probe.remove();
-      return { size: s.fontSize, height: s.height, color: s.color, statSize: stat.fontSize, failedColor: failed.color, danger, addColor: add.color, green, chevronAfter: chev > words };
+      const token = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      return { size: s.fontSize, act: token('--fs-act'), height: s.height, minHeight: s.minHeight, color: s.color, statSize: stat.fontSize, small: token('--fs-small'), failedColor: failed.color, danger, addColor: add.color, green, chevronAfter: chev > words };
     })()`);
-    check('the line is a tool row: 14px, a 36px row of the turn\'s card, muted', style.size === '14px' && style.height === '36px', style);
-    check('the counts are in the secondary size, the failed count in the danger colour, the additions green', style.statSize === '13px' && style.failedColor === style.danger && style.addColor === style.green, style);
+    check('the line is a tool row: in --fs-act, one line at the row height of the turn\'s card', style.size === style.act && style.height === style.minHeight, style);
+    check('the counts are in the secondary size (--fs-small), the failed count in the danger colour, the additions green', style.statSize === style.small && style.failedColor === style.danger && style.addColor === style.green, style);
     check('the chevron comes after the words', style.chevronAfter, style);
     await shot('quiet-folded-light');
     await theme('dark');
@@ -204,7 +205,10 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
     const all = await groups();
     const allShape = await shape();
     check('Every call: only the three reads fold, as they always did', all.length === 1 && all[0].words === 'Read 3 files' && all[0].rows === 3, all);
-    check('Every call: each other call is its own row, and the answers stay in their rows', allShape === 'ugttttattautttauta' && (await app.count('#messages > .tool .tool-decision')) === 2, allShape);
+    // The turns read as in Summary, each line now its calls' rows (but the reads still folded), no answer on a line of its own
+    const turns = (sh) => sh.replace(/[gt]+/g, '-');
+    const rowsIn = (gs) => gs.reduce((n, x) => n + x.rows, 0);
+    check('Every call: each other call is its own row, and the answers stay in their rows', turns(allShape) === turns(foldedShape) && rowsIn(all) < rowsIn(folded) && (allShape.match(/t/g) ?? []).length === rowsIn(folded) - rowsIn(all) && !/[cd]/.test(allShape) && (await app.count('#messages > .tool .tool-decision')) === 2, { allShape, foldedShape });
     await app.evaluate(`document.querySelector('#sp-row-toolActivity input[value="summary"]').click()`);
     await app.waitFor(`(async () => (await window.oc.getConfig()).toolActivity === 'summary')()`, 5000, 'the setting to save');
     await app.key('Escape');

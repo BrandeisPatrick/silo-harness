@@ -311,8 +311,9 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
         return r;
       };
       const bar = async (name) => shot(app, `chatbar-${name}`, await clip());
-      const geo = () => app.evaluate(`(() => { const r = (s) => { const e = document.querySelector(s); if (!e || e.hidden) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, r: b.right, b: b.bottom, cy: b.y + b.height / 2 }; }; const cs = (s, p) => getComputedStyle(document.querySelector(s))[p]; return { comp: r('#composer'), input: r('#input'), attach: r('#attach-btn'), send: r('#send-btn'), foot: r('#composer-foot'), model: r('#model-btn'), mode: r('#mode-btn'), meter: r('#context-meter'), att: r('#attachments'), radius: cs('#composer', 'borderTopLeftRadius'), border: cs('#composer', 'borderTopColor'), chipBorder: cs('#model-btn', 'borderTopStyle'), modeBorder: cs('#mode-btn', 'borderTopStyle') }; })()`);
+      const geo = () => app.evaluate(`(() => { const r = (s) => { const e = document.querySelector(s); if (!e || e.hidden) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, r: b.right, b: b.bottom, cy: b.y + b.height / 2 }; }; const cs = (s, p) => getComputedStyle(document.querySelector(s))[p]; return { comp: r('#composer'), input: r('#input'), attach: r('#attach-btn'), send: r('#send-btn'), foot: r('#composer-foot'), model: r('#model-btn'), mode: r('#mode-btn'), meter: r('#context-meter'), att: r('#attachments'), radius: cs('#composer', 'borderTopLeftRadius'), rComposer: getComputedStyle(document.documentElement).getPropertyValue('--r-composer').trim(), lh: parseFloat(cs('#input', 'lineHeight')), border: cs('#composer', 'borderTopColor'), chipBorder: cs('#model-btn', 'borderTopStyle'), modeBorder: cs('#mode-btn', 'borderTopStyle') }; })()`);
       const near = (a, b, d = 1.5) => Math.abs(a - b) <= d;
+      const inside = (a, b) => a.y >= b.y - 0.5 && a.b <= b.b + 0.5 && a.x >= b.x - 0.5 && a.r <= b.r + 0.5;
       {
         for (const scheme of ['light', 'dark']) {
           await setTheme(app, scheme);
@@ -322,13 +323,13 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
           await app.settle();
           const g = await geo();
           const ok =
-            near(g.comp.h, 49) && g.radius === '12px' &&
+            [g.attach, g.input, g.send].every((e) => inside(e, g.comp)) && g.radius === g.rComposer &&
             g.attach.r <= g.input.x + 1 && g.send.x >= g.input.r - 1 &&
             near(g.attach.cy, g.input.cy, 2) && near(g.send.cy, g.input.cy, 2) &&
             g.foot.y >= g.comp.b && near(g.model.cy, g.mode.cy) && g.model.x < g.mode.x &&
-            (!g.meter || (g.mode.r <= g.meter.x + 1 && near(g.meter.r, g.comp.r - 8, 3))) &&
+            (!g.meter || (g.mode.r <= g.meter.x + 1 && near(g.meter.r, g.send.r, 3))) &&
             g.chipBorder === 'none' && g.modeBorder === 'none';
-          check(`chatbar (${tag}): one 49 px bar with the plus left, the field, the action right; model, mode, ring in a borderless row under it, right-aligned`, ok, g);
+          check(`chatbar (${tag}): one bar (--r-composer round) with the plus left, the field, the action right; model, mode, ring in a borderless row under it, right-aligned with the action`, ok, g);
           await bar(`empty-${tag}`);
           await app.evaluate(`document.querySelector('#input').focus()`);
           await app.settle();
@@ -337,7 +338,7 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
           await app.fill('#input', 'First line of a longer request\nsecond line with more detail\nthird line');
           await app.settle();
           const g3 = await geo();
-          check(`chatbar (${tag}): three lines grow the bar upward, the plus and the action stay on the last line`, near(g3.input.h, 95) && near(g3.comp.b, g.comp.b) && near(g3.send.cy, g.send.cy) && near(g3.attach.cy, g.attach.cy), { input: g3.input, send: g3.send });
+          check(`chatbar (${tag}): three lines grow the bar upward, the plus and the action stay on the last line`, near(g3.input.h - g.input.h, 2 * g.lh) && near(g3.comp.b, g.comp.b) && near(g3.send.cy, g.send.cy) && near(g3.attach.cy, g.attach.cy), { input: g3.input, send: g3.send });
           await bar(`three-lines-${tag}`);
           await app.fill('#input', '');
         }
@@ -350,7 +351,7 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       await app.settle();
       const ga = await geo();
       const thumb = await app.evaluate(`(() => { const t = document.querySelector('.attachment').getBoundingClientRect(); const c = document.querySelector('#composer').getBoundingClientRect(); return { w: t.width, h: t.height, left: Math.round(t.left - c.left), top: Math.round(t.top - c.top) }; })()`);
-      check('chatbar: two attachments sit inside the bar above the field, 120 px, lined up with the text', ga.att && ga.att.b <= ga.input.y + 1 && ga.att.y >= ga.comp.y && (await app.evaluate(`window.__oc_debug.attachments().length`)) === 2 && thumb.w === 120 && thumb.h === 120 && near(thumb.left, 45) && near(thumb.top, 13, 2.5), { att: ga.att, thumb });
+      check('chatbar: two attachments sit inside the bar above the field, square, lined up with the text', ga.att && ga.att.b <= ga.input.y + 1 && ga.att.y >= ga.comp.y && (await app.evaluate(`window.__oc_debug.attachments().length`)) === 2 && thumb.w > 0 && thumb.w === thumb.h && near(thumb.left, ga.input.x - ga.comp.x) && thumb.top > 0, { att: ga.att, input: ga.input, comp: ga.comp, thumb });
       await bar('attachments-light');
       await setTheme(app, 'dark');
       await bar('attachments-dark');

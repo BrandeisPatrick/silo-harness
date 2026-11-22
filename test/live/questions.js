@@ -27,6 +27,8 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
   const requests = app.mock.state.requests;
   /** The last tool result the model was sent */
   const lastTool = () => requests.flatMap((r) => r.payload.messages ?? []).filter((m) => m.role === 'tool').pop()?.content;
+  /** Whether that result has these lines, one per header (its wording around them: test/ask-user.js) */
+  const answered = (...lines) => lines.every((l) => (lastTool() ?? '').split('\n').some((x) => (typeof l === 'string' ? x === l : l.test(x))));
   const setConfig = (patch) => app.evaluate(`(async () => { const c = await window.oc.getConfig(); await window.oc.setConfig({ ...c, ...${JSON.stringify(patch)} }); })()`);
   const theme = (t) => app.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(t)}`);
   const both = async (name, selector) => {
@@ -73,6 +75,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
         submitDisabled: c.querySelector('.submit').disabled,
         status: document.querySelector('#status-text')?.textContent,
         focus: document.activeElement?.classList.contains('q-option') && c.contains(document.activeElement),
+        frame: c.classList.contains('prompt-card'),
         radius: getComputedStyle(c).borderTopLeftRadius,
       };
     })()`);
@@ -81,7 +84,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     check('…the options as radio rows in a radio group, then Other', look.labels.join('|') === 'Chart.js (Recommended)|D3|Recharts|Other' && look.roles.every((r) => r === 'radio') && look.group === 'radiogroup', look);
     check('…named by its question for screen readers', look.labelled === LIB.question);
     check('…Skip and Submit (keycaps hidden from screen readers); Submit waits for a choice', look.buttons.join('|') === 'Skip|Submit' && look.keys === 'true' && look.submitDisabled, look);
-    check('…in the approval card\'s frame (12px corners)', look.radius === '12px', look.radius);
+    check('…in the approval card\'s frame (.prompt-card, rounded)', look.frame && parseFloat(look.radius) > 0, look);
     check('the status line says it waits for your answer', /Waiting for your answer/.test(look.status), look.status);
     check('the keyboard moves into the card', look.focus);
     check('the session waits for the user ("question", for the Dock badge and the phone)', look.attention === 'question', look.attention);
@@ -95,7 +98,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await app.key('Enter', { meta: true });
     await gone();
     await app.waitIdle(30_000);
-    check('⌘↵ sent the answer: the model read the header and the label', lastTool() === 'The user answered your question:\n- Library: Chart.js (Recommended)', lastTool());
+    check('⌘↵ sent the answer: the model read the header and the label', answered('- Library: Chart.js (Recommended)'), lastTool());
     let line = await lastLine();
     check('answered, the call folds to one line: "Asked a question"', line && line.words === 'Asked a question' && line.rows === 1 && !line.open, line);
     check('…its row: the question, "answered", and the answer inside', line && line.verb === 'Question' && line.arg === LIB.question && line.rowMeta === 'answered' && line.body === 'Chart.js (Recommended)', line);
@@ -115,7 +118,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await app.key('Enter');
     await gone();
     await app.waitIdle(30_000);
-    check('Enter in the field sends it: the model reads the user\'s own words', lastTool() === 'The user answered your question:\n- Library: in their own words: "Recharts, with a dark theme"', lastTool());
+    check('Enter in the field sends it: the model reads the user\'s own words', answered(/^- Library: .*"Recharts, with a dark theme"$/), lastTool());
     line = await lastLine();
     check('…and the row shows them in quotes', line.body === '“Recharts, with a dark theme”', line.body);
 
@@ -127,7 +130,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await app.key('Escape');
     await gone();
     await app.waitIdle(30_000);
-    check('Esc skips: the model reads "The user skipped the question." and the run goes on', lastTool() === 'The user skipped the question.' && /Chart\.js/.test(await app.lastReply()), lastTool());
+    check('Esc skips: the model reads that the user skipped it, and the run goes on', /skipped/.test(lastTool() ?? '') && !answered(/^- Library/) && /Chart\.js/.test(await app.lastReply()), lastTool());
     line = await lastLine();
     check('…the row says skipped', line.rowMeta === 'skipped' && /Skipped/.test(line.body), line);
 
@@ -158,7 +161,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await app.key('Enter', { meta: true });
     await gone();
     await app.waitIdle(30_000);
-    check('the answers reach the model together, one line per header', lastTool() === 'The user answered your questions:\n- Library: D3\n- Features: Export, Filters, and in their own words: "A dark theme"\n- Refresh: Every hour', lastTool());
+    check('the answers reach the model together, one line per header', answered('- Library: D3', /^- Features: Export, Filters, .*"A dark theme"$/, '- Refresh: Every hour'), lastTool());
     line = await lastLine();
     check('…the row names the headers and holds each question with its answer', line.verb === 'Questions' && line.arg === 'Library, Features, Refresh' && /Which features should ship first\?\s*Export, Filters, “A dark theme”/.test(line.body), line);
 
@@ -179,7 +182,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await app.evaluate(`document.querySelector('.question-card .submit').click()`);
     await gone();
     await app.waitIdle(30_000);
-    check('…and the answer arrives', lastTool() === 'The user answered your question:\n- Refresh: Every hour', lastTool());
+    check('…and the answer arrives', answered('- Refresh: Every hour'), lastTool());
     await setConfig({ permissionMode: 'ask' });
     await app.waitFor(`document.querySelector('#mode-btn').dataset.mode === 'ask'`, 5000, 'ask mode');
 

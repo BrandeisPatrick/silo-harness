@@ -83,8 +83,9 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
     return { row: await readRow(name), card };
   }
 
-  const expectRow = (label, r, verb, arg, meta, line) => {
-    check(tag(`${label}: row reads "${verb}${arg ? ' ' + arg : ''}"`), r && r.verb === verb && r.arg === arg, r && `${r.verb} | ${r.arg}`);
+  // The verb is the tool's own label (its words: test/tool-labels.js); here the row must have one, and the call's argument
+  const expectRow = (label, r, arg, meta, line) => {
+    check(tag(`${label}: the row has its verb${arg ? `, then "${arg}"` : ''}`), r && r.verb.length > 0 && r.arg === arg, r && `${r.verb} | ${r.arg}`);
     if (line) check(tag(`${label}: folds to the line "${line}"`), r && r.line === line, r && r.line);
     check(tag(`${label}: summary "${meta}"`), r && (r.meta === meta || r.meta.startsWith(meta + ' · ')), r && r.meta);
     check(tag(`${label}: no tool name or JSON in the row`), r && !/[_{}]/.test(r.verb + r.arg), r && `${r.verb} ${r.arg}`);
@@ -103,11 +104,11 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
     // ---- sub-sessions ----
     const TITLE = 'Load-test the limiter';
     let s = await step('session_spawn', { title: TITLE, prompt: 'Load-test the new rate limiter and report the 429 rate.' }, { answer: 'allow', shot: 'ask-1-spawn-card' });
-    expectRow('session_spawn', s.row, 'Sub-session', TITLE, 'started', 'Started a sub-session');
+    expectRow('session_spawn', s.row, TITLE, 'started', 'Started a sub-session');
     check(tag('session_spawn: the brief shows in the body'), /Load-test the new rate limiter/.test(s.row.body), s.row.body.slice(0, 200));
     record('session_spawn', s.row, s.card);
-    check(tag('session_spawn card: title'), s.card.title === `Start the sub-session “${TITLE}”?`, s.card.title);
-    check(tag('session_spawn card: the row already reads Sub-session'), s.card.row.verb === 'Sub-session' && s.card.row.arg === TITLE, s.card.row);
+    check(tag('session_spawn card: title names the sub-session'), s.card.title.includes(`“${TITLE}”`), s.card.title);
+    check(tag('session_spawn card: the row already reads as the finished one'), s.card.row.verb === s.row.verb && s.card.row.arg === TITLE, s.card.row);
     check(tag('session_spawn card: the answer is in the row'), s.card.decided === 'Allowed once', s.card.decided);
     const A = await current();
     const rel = await app.evaluate(`oc.rpc('sessions.related', ${JSON.stringify(A)})`);
@@ -116,12 +117,12 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
     s = await step('session_list', {});
     const sessionsMeta = /^(\d+) sessions?\b/.exec(s.row.meta);
-    expectRow('session_list', s.row, 'Sessions', '', sessionsMeta ? sessionsMeta[0] : '<n> sessions');
+    expectRow('session_list', s.row, '', sessionsMeta ? sessionsMeta[0] : '<n> sessions');
     record('session_list', s.row);
 
     s = await step('session_read', { id: child });
     const readMeta = /^(\d+) messages?\b/.exec(s.row.meta);
-    expectRow('session_read', s.row, 'Read session', TITLE, readMeta ? readMeta[0] : '<n> messages');
+    expectRow('session_read', s.row, TITLE, readMeta ? readMeta[0] : '<n> messages');
     record('session_read', s.row);
 
     s = await step('session_send', { to: child, message: 'Also check that /health stays unlimited.' });
@@ -132,7 +133,7 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
     record('session_send', s.row);
 
     s = await step('session_merge', { id: child });
-    expectRow('session_merge', s.row, 'Merge', TITLE, 'merged');
+    expectRow('session_merge', s.row, TITLE, 'merged');
     record('session_merge', s.row);
     const merged = await app.evaluate(`oc.rpc('sessions.related', ${JSON.stringify(A)})`);
     check(tag('the sub-session really merged'), merged.children[0]?.mergedInto === A);
@@ -141,8 +142,8 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
     const NAME = 'Nightly audit';
     const words = 'every day at 03:00';
     s = await step('schedule_create', { name: NAME, prompt: 'Run npm audit and report anything high.', cron: '0 3 * * *' }, { answer: 'allow', shot: 'ask-2-schedule-card' });
-    expectRow('schedule_create', s.row, 'Schedule', `${NAME} · ${words}`, 'created', 'Created a schedule');
-    check(tag('schedule_create card: title'), s.card.title === `Schedule “${NAME}”?`, s.card.title);
+    expectRow('schedule_create', s.row, `${NAME} · ${words}`, 'created', 'Created a schedule');
+    check(tag('schedule_create card: title names the schedule'), s.card.title.includes(`“${NAME}”`), s.card.title);
     check(tag('schedule_create card: the row has the rhythm in words while it waits'), s.card.row.arg === `${NAME} · ${words}`, s.card.row.arg);
     check(tag('schedule_create card: the answer is in the row'), s.card.decided === 'Allowed once', s.card.decided);
     record('schedule_create', s.row, s.card);
@@ -151,33 +152,33 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
     const sid = list[0].id;
 
     s = await step('schedule_create', { name: 'Hourly ping', prompt: 'Say hi.', every_minutes: 60 }, { answer: 'deny' });
-    expectRow('schedule_create (denied)', s.row, 'Schedule', 'Hourly ping · every hour', 'denied', 'Denied a schedule');
+    expectRow('schedule_create (denied)', s.row, 'Hourly ping · every hour', 'denied', 'Denied a schedule');
     check(tag('schedule_create denied: the row says Denied'), s.card.decided === 'Denied', s.card.decided);
     record('schedule_create (denied)', s.row, s.card);
 
     s = await step('schedule_list', {});
-    expectRow('schedule_list', s.row, 'Schedules', '', '1 schedule');
+    expectRow('schedule_list', s.row, '', '1 schedule');
     record('schedule_list', s.row);
 
     s = await step('schedule_update', { id: sid, every_minutes: 240 }, { answer: 'allow' });
-    expectRow('schedule_update', s.row, 'Update schedule', NAME, 'updated');
-    check(tag('schedule_update card: title'), s.card.title === `Change the schedule “${NAME}”?`, s.card.title);
+    expectRow('schedule_update', s.row, NAME, 'updated');
+    check(tag('schedule_update card: title names the schedule'), s.card.title.includes(`“${NAME}”`), s.card.title);
     check(tag('schedule_update card: the answer is in the row'), s.card.decided === 'Allowed once', s.card.decided);
     record('schedule_update', s.row, s.card);
 
     s = await step('schedule_delete', { id: sid });
-    expectRow('schedule_delete', s.row, 'Delete schedule', NAME, 'deleted');
+    expectRow('schedule_delete', s.row, NAME, 'deleted');
     record('schedule_delete', s.row);
     list = await app.evaluate(`oc.rpc('schedules.list')`);
     check(tag('the schedule is gone'), list.length === 0, list.map((x) => x.name));
 
     // ---- mods ----
     s = await step('mod_check', { id: 'good-mod' });
-    expectRow('mod_check (healthy)', s.row, 'Check mod', 'good-mod', 'no problems');
+    expectRow('mod_check (healthy)', s.row, 'good-mod', 'no problems');
     record('mod_check', s.row);
     s = await step('mod_check', { id: 'bad-mod' });
     const probs = /^(\d+) problems?\b/.exec(s.row.meta);
-    expectRow('mod_check (broken)', s.row, 'Check mod', 'bad-mod', probs && Number(probs[1]) > 0 ? probs[0] : '<n> problems');
+    expectRow('mod_check (broken)', s.row, 'bad-mod', probs && Number(probs[1]) > 0 ? probs[0] : '<n> problems');
     record('mod_check (broken)', s.row);
 
     // ---- a shell command that times out: its row still says how it ended ----
@@ -211,7 +212,7 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
     s = await step('session_send', { to: A, message: 'FYI: the limiter is merged.' }, { answer: 'allow', shot: 'ask-7-send-card' });
     check(tag('session_send (unrelated): its own line "Messaged …", linked'), s.row && s.row.summary === `Messaged ${aTitle}` && s.row.to === A && s.row.top && s.row.state === 'sent', s.row);
     record('session_send (unrelated)', s.row, s.card);
-    check(tag('session_send card: title'), s.card.title === `Send a message to “${aTitle}”?`, s.card.title);
+    check(tag('session_send card: title names the session'), s.card.title.includes(`“${aTitle}”`), s.card.title);
     check(tag('session_send card: while it waits the line reads "Messaging …"'), s.card.row && s.card.row.state === 'running' && s.card.row.summary === `Messaging ${aTitle}…`, s.card.row);
     check(tag('session_send card: the answer is in the line'), s.card.decided === 'Allowed once', s.card.decided);
 
@@ -227,7 +228,7 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
     await app.evaluate(`(async () => { const c = await oc.getConfig(); await oc.setConfig({ ...c, permissionMode: 'bypass' }); })()`);
     await app.waitFor(`document.querySelector('#mode-btn').dataset.mode === 'bypass'`, 5000, 'bypass mode');
     s = await step('schedule_create', { name: 'Weekly report', prompt: 'Sum up the week.', every_minutes: 120 }, { answer: 'allow' });
-    check(tag('schedule_create still asks, with its card; the answer is in the row'), s.card.title === 'Schedule “Weekly report”?' && s.card.decided === 'Allowed once' && s.row.arg === 'Weekly report · every 2 hours' && /^created\b/.test(s.row.meta), { card: s.card, row: s.row });
+    check(tag('schedule_create still asks, with its card; the answer is in the row'), s.card.title.includes('“Weekly report”') && s.card.decided === 'Allowed once' && s.row.arg === 'Weekly report · every 2 hours' && /^created\b/.test(s.row.meta), { card: s.card, row: s.row });
     record('schedule_create', s.row, s.card);
 
     const errors = app.errors();

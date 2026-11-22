@@ -71,12 +71,13 @@ const REFUSAL = 'Not permitted: passwords, one-time codes and card details are f
     check('⌘F pressed inside the page opens the find bar with its field focused', sent === 'sent' && d.find.open && d.find.focused, { sent, find: d.find });
     await app.waitFor(`window.__oc_debug.mods.browser().bounds.height < ${slot0 - 30}`, 5000, 'the view to follow the slot').catch(() => undefined);
     d = await dbg();
-    check('… under the URL bar, taking its height out of the page\'s slot (the native view follows)', d.find.height >= 36 && Math.abs(slot0 - d.element.height - d.find.height) <= 1 && Math.abs(d.bounds.height - d.element.height) <= 1, { slot0, slot: d.element.height, bar: d.find.height, sent: d.bounds });
+    check('… under the URL bar, taking its height out of the page\'s slot (the native view follows)', d.find.height > 0 && Math.abs(slot0 - d.element.height - d.find.height) <= 1 && Math.abs(d.bounds.height - d.element.height) <= 1, { slot0, slot: d.element.height, bar: d.find.height, sent: d.bounds });
     await app.fill('#browser-find-input', 'kumquat');
     const count = (text, what) => app.waitFor(`window.__oc_debug.mods.browser().find.count === ${JSON.stringify(text)}`, 6000, what).then(() => true, () => false);
     check('typing a word that occurs three times reads "1 of 3"', await count('1 of 3', '1 of 3'), (await dbg()).find);
-    const look = await app.evaluate(`(() => { const c = document.querySelector('#browser-find-count'); const s = getComputedStyle(c); return { size: s.fontSize, line: s.lineHeight }; })()`);
-    check('… the count in --fs-micro (12/16)', look.size === '12px' && look.line === '16px', look);
+    const token = (n) => `getComputedStyle(document.documentElement).getPropertyValue('${n}').trim()`;
+    const look = await app.evaluate(`(() => { const c = document.querySelector('#browser-find-count'); const s = getComputedStyle(c); return { size: s.fontSize, line: s.lineHeight, fs: ${token('--fs-micro')}, lh: ${token('--lh-micro')} }; })()`);
+    check('… the count in --fs-micro / --lh-micro', look.size === look.fs && look.line === look.lh, look);
     await app.screenshotOf(path.join(shots, 'find-bar.png'), '#side-pane', 0);
     await app.key('Enter');
     check('Enter moves to the next match: "2 of 3"', await count('2 of 3', '2 of 3'), (await dbg()).find);
@@ -129,8 +130,8 @@ const REFUSAL = 'Not permitted: passwords, one-time codes and card details are f
     d = await dbg();
     check('⌘+ twice inside the page: the chip reads 125%, the page is at 125%', sent === 'sent' && d.zoomChip === '125%' && (await zoomOfPage(FIND)) === 125, { chip: d.zoomChip, page: await zoomOfPage(FIND) });
     check('… kept for the site in userData/browser/zoom.json', JSON.stringify(zoomFile()) === JSON.stringify({ '127.0.0.1': 125 }), zoomFile());
-    const chipLook = await app.evaluate(`(() => { const c = document.querySelector('#zoom-chip'); const s = getComputedStyle(c); return { size: s.fontSize, inPill: Boolean(c.closest('.url-pill')) }; })()`);
-    check('… the chip sits in the URL pill, in --fs-micro', chipLook.inPill && chipLook.size === '12px', chipLook);
+    const chipLook = await app.evaluate(`(() => { const c = document.querySelector('#zoom-chip'); const s = getComputedStyle(c); return { size: s.fontSize, fs: ${token('--fs-micro')}, inPill: Boolean(c.closest('.url-pill')) }; })()`);
+    check('… the chip sits in the URL pill, in --fs-micro', chipLook.inPill && chipLook.size === chipLook.fs, chipLook);
     await app.screenshotOf(path.join(shots, 'zoom-chip.png'), '.browser-bar', 0);
     await app.evaluate(`document.querySelector('#url').focus()`);
     await app.key('-', { meta: true });

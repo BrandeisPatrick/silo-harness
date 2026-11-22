@@ -16,6 +16,8 @@ const SHOTS = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-pages
 fs.mkdirSync(SHOTS, { recursive: true });
 const { check, done } = checker();
 const js = (v) => JSON.stringify(v);
+/** A card's footer names the task's state and rhythm (its exact wording: test/pages.js, "the footer: state and rhythm") */
+const says = (text, ...words) => typeof text === 'string' && words.every((w) => text.toLowerCase().includes(w.toLowerCase()));
 const isTaskReq = (name) => (p) => (p.messages || []).some((m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes(`Scheduled task "${name}"`));
 
 (async () => {
@@ -98,7 +100,7 @@ const isTaskReq = (name) => (p) => (p.messages || []).some((m) => m.role === 'us
     await app.click('#task-save');
     await app.waitFor(`!document.querySelector('#task-dialog')`, 5000, 'the dialog to close');
     let cs = await cards();
-    check('created: its card with the chip and the schedule', cs.length === 1 && cs[0].name === 'Daily test run' && cs[0].chip === 'New session' && cs[0].foot === 'Active · Every day at 07:15', cs);
+    check('created: its card with the chip and the schedule', cs.length === 1 && cs[0].name === 'Daily test run' && cs[0].chip === 'New session' && says(cs[0].foot, 'active', 'every day', '07:15'), cs);
     const made = (await rpc('schedules.list'))[0];
     check('… in the folder chosen (the working directory)', made.cwd === project && made.when.kind === 'cron' && made.when.expr === '15 7 * * *', made);
 
@@ -116,14 +118,14 @@ const isTaskReq = (name) => (p) => (p.messages || []).some((m) => m.role === 'us
     await app.click('#task-save');
     await app.waitFor(`!document.querySelector('#task-dialog') && document.querySelector('.pg-tab[data-tab="yours"]').getAttribute('aria-selected') === 'true'`, 5000, 'back on Yours');
     cs = await cards();
-    check('created from the template: back on Yours, with its card', cs.some((c) => c.name === 'Morning summary' && c.foot === 'Active · Weekdays at 08:30'), cs);
+    check('created from the template: back on Yours, with its card', cs.some((c) => c.name === 'Morning summary' && says(c.foot, 'active', 'weekdays', '08:30')), cs);
     // Two more, so the list has four
     await rpc('schedules.create', { name: 'Nightly dependency audit', prompt: "Check this project's dependencies for known vulnerabilities and list the smallest safe upgrades. Do not change any files.", when: { kind: 'cron', expr: '0 2 * * *' }, cwd: project });
     const cl = await rpc('schedules.create', { name: 'Weekly changelog draft', prompt: 'Draft a changelog entry for what was merged this week and write it to CHANGELOG-draft.md for review.', when: { kind: 'cron', expr: '0 16 * * 5' }, cwd: project });
     await rpc('schedules.update', cl.id, { enabled: false });
     await app.waitFor(`document.querySelectorAll('#scheduled-body .task-card').length === 4`, 5000, 'four cards');
     cs = await cards();
-    check('the list follows changes made elsewhere; a paused task says so', cs.find((c) => c.name === 'Weekly changelog draft')?.foot === 'Paused · Fridays at 16:00', cs);
+    check('the list follows changes made elsewhere; a paused task says so', says(cs.find((c) => c.name === 'Weekly changelog draft')?.foot, 'paused', 'fridays', '16:00'), cs);
     check('sorted by next run: the soonest first, a paused one last', cs.map((c) => c.name).join() === 'Nightly dependency audit,Daily test run,Morning summary,Weekly changelog draft' || cs[cs.length - 1].name === 'Weekly changelog draft', cs.map((c) => c.name));
     await shoot('scheduled-list');
 
