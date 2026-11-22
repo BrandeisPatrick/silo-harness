@@ -35,11 +35,6 @@ export function cleanServers(list: unknown): McpServerInfo[] {
     }));
 }
 
-/** "Connected · 12 tools", "Connecting…", "Failed", … */
-export function mcpStatusText(s: McpServerInfo): string {
-  return statusText(s);
-}
-
 /** KEY=value per line (blank lines and # comments are skipped; "export " and surrounding quotes are allowed). */
 export function parseEnv(text: string): { env: Record<string, string>; error?: string } {
   const env: Record<string, string> = {};

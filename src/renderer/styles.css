@@ -353,16 +353,6 @@ kbd {
 .icon-btn:disabled { opacity: 0.35; pointer-events: none; }
 .icon-btn.sm { width: 24px; height: 24px; }
 
-.toggle-btn {
-  display: inline-flex; align-items: center; gap: 6px; flex: none;
-  height: 28px; padding: 0 10px 0 8px; border-radius: var(--r-control);
-  font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 500; color: var(--text-200);
-  transition: background-color 0.12s, color 0.12s;
-}
-.toggle-btn:hover { background: var(--hover); color: var(--text-100); }
-.toggle-btn.active { background: var(--bg-300); color: var(--text-100); }
-.toggle-btn.active:hover { background: var(--bg-400); }
-
 .link-btn { color: var(--accent); font-size: var(--fs-small); line-height: var(--lh-small); text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 2px; }
 .link-btn:hover { color: var(--accent-hover); text-decoration-color: currentColor; }
 
@@ -1373,7 +1363,7 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .term-empty-icon { display: inline-flex; opacity: 0.8; }
 
 /* Pressed states for row-like controls */
-.toggle-btn:active, .code-copy:active, .stop-hint:active, .slash-item:active,
+.code-copy:active, .stop-hint:active, .slash-item:active,
 .thinking > summary:active, .tool > summary:active, .tool-group > summary:active { background: var(--pressed); }
 .cwd-btn:active, .link-btn:active { color: var(--text-100); }
 .segmented label:active span { background: var(--hover); }
@@ -1461,8 +1451,6 @@ dialog.dialog > form { display: flex; flex-direction: column; flex: 1 1 auto; mi
 .field input:hover, .field textarea:hover, .select select:hover { border-color: color-mix(in srgb, var(--text-400) 45%, transparent); }
 .field input:focus, .field textarea:focus, .select select:focus { border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--field-ring); }
 .field input[type="number"]::-webkit-inner-spin-button, .field input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.field-row { display: flex; gap: 8px; }
-.field-row input { flex: 1; min-width: 0; }
 .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .select { position: relative; display: block; }
 .select select { appearance: none; -webkit-appearance: none; padding-right: 32px; cursor: pointer; }
@@ -1866,7 +1854,6 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
 .mcp-add[hidden] { display: none; }
 .mcp-understood { margin-top: -6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mcp-add .mcp-add-error.by-field { margin-top: -6px; padding-top: 0; }
-.mcp-add-title { font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 600; color: var(--text-200); }
 .field textarea.mono { font-family: var(--mono); font-size: var(--fs-code); line-height: var(--lh-code); }
 #mcp-env { min-height: 58px; }
 .field textarea:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -1897,8 +1884,6 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
 .mcp-card-status.tone-failed { color: var(--danger); }
 .mcp-card-action { flex: none; font-size: var(--fs-small); line-height: var(--lh-small); }
 .tool-mcp-problem { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); }
-.mcp-card-note { margin: 4px 0 0 16px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
-.mcp-card-note.err { color: var(--danger); }
 .mcp-card-foot { margin-top: 12px; }
 .mcp-card .mcp-dot.connecting { animation: none; }
 /* Images a tool returned (screenshots, MCP images) keep their own size up to the column width instead of stretching */
@@ -1958,10 +1943,7 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
 }
 .rule-remove:hover { background: var(--hover); color: var(--text-100); }
 .rule-remove:active { background: var(--pressed); }
-.rule-chip.busy, .rules-edits.busy { opacity: 0.5; pointer-events: none; }
-.rules-edits { align-items: center; }
-.rules-text { flex: 1; min-width: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-100); }
-.rules-edits .rule-remove { width: 24px; height: 24px; border-radius: var(--r-control); }
+.rule-chip.busy { opacity: 0.5; pointer-events: none; }
 .rules-empty { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px dashed var(--border); border-radius: var(--r-card); font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .rules-empty .icon { flex: none; }
 .rules-empty p { margin: 0; }

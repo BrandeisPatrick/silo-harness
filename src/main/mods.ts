@@ -28,7 +28,6 @@ import { LOOK_ROOTS, PREVIEW_ROOTS, modUrlRewriter, scopeCss } from './mods/css'
 import { MOD_HOOK_TIMEOUT_MS, type HookEngine, type ModHookReply, type ModHookSet } from './hooks/engine';
 
 export { MOD_SCHEME, MOD_SCHEME_PRIVILEGES };
-export { MOD_METHOD_PERMISSIONS } from './mods/permissions';
 
 const STYLE_MAX_BYTES = 500 * 1024;
 const REPORT_MAX_CHARS = 2000;
@@ -73,8 +72,6 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 /** Every region with the app's own look */
 export const noLooks = (): Record<ModLookTarget, string | null> => ({ conversation: null, composer: null });
-
-export { splitRef };
 
 const KIND_WORDS: Record<LookKind, string> = { background: 'background', composer: 'chat bar look', conversation: 'conversation look' };
 

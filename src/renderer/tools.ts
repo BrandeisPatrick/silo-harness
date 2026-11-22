@@ -371,8 +371,6 @@ export function isGroupable(name: string): boolean {
   return GROUPABLE.has(name) || mcpParts(name) !== null;
 }
 
-export { groupSummary } from './tool-activity.js';
-
 // ---------- Known file contents (for real line numbers in edit diffs) ----------
 
 const files = new Map<string, string>();

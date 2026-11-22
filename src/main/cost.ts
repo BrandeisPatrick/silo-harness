@@ -27,9 +27,6 @@ export interface TableEntry extends Rates {
   long?: Rates & { over: number };
 }
 
-export const PRICES_URL = 'https://platform.claude.com/docs/en/about-claude/pricing';
-export const PRICES_DATE = '2026-11-10';
-
 const r = (input: number, cacheWrite: number, cacheWrite1h: number, cacheRead: number, output: number): Rates => ({ input, cacheWrite, cacheWrite1h, cacheRead, output });
 
 /**

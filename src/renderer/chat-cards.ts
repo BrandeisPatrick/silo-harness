@@ -254,4 +254,3 @@ export function createChatCards(deps: ChatCardsDeps) {
   };
 }
 
-export type ChatCards = ReturnType<typeof createChatCards>;

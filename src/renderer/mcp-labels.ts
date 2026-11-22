@@ -55,8 +55,3 @@ export function mcpNames(fullName: string): McpCallNames | null {
   const m = /^mcp__(.+?)__(.+)$/.exec(fullName);
   return m ? { server: m[1], tool: m[2] } : null;
 }
-
-/** For tests: forget everything recorded. */
-export function resetMcpNames(): void {
-  known.clear();
-}

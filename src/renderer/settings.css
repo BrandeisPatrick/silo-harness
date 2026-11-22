@@ -66,9 +66,7 @@ dialog.dialog.settings-dialog {
 .sp-group:first-of-type > .sp-group-title { margin-top: 16px; }
 .sp-note { margin: 8px 0 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
 .sp-note.error { color: var(--danger); }
-.sp-intro { margin: 0 0 8px; max-width: 640px; }
-.sp-explain { margin-top: 20px; max-width: 640px; }
-.sp-group > .sp-note, .sp-empty-group { margin: 0; padding: 14px 0; border-top: 1px solid var(--border-subtle); }
+.sp-group > .sp-note { margin: 0; padding: 14px 0; border-top: 1px solid var(--border-subtle); }
 .sp-title + .sp-group > .sp-note:first-child, .sp-toolbar + .sp-form + div > .sp-group > .sp-note:first-child { border-top: none; }
 
 /* ---------- A row: title and description on the left (24px apart), one control at the right; a hairline between rows ---------- */
@@ -155,7 +153,6 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .btn.sp-danger .icon { color: var(--danger); }
 .btn.busy { opacity: 0.6; }
 .btn.active { background: var(--sp-selected); }
-.sp-file-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .sp-range { width: 160px; accent-color: var(--switch-on); }
 .sp-range-value { width: 36px; text-align: right; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); font-variant-numeric: tabular-nums; }
 .sp-mono-list { font-family: var(--mono); font-size: var(--fs-code); }
@@ -213,13 +210,7 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .sp-form-grid { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; }
 .sp-form-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .sp-form-label { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
-.sp-form-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .sp-form .sp-text.multiline textarea { min-height: 72px; }
-.sp-when { display: inline-flex; align-items: center; gap: 6px; }
-.sp-when input { width: 200px; }
-.sp-when input[inputmode="numeric"] { width: 72px; }
-.sp-when input.mono { width: 150px; }
-.sp-unit { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); white-space: nowrap; }
 .sp-inline-status { display: flex; align-items: flex-start; gap: 6px; margin: 8px 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--success); overflow-wrap: anywhere; }
 .sp-inline-status.error { color: var(--danger); }
 .sp-inline-status .icon { flex: none; margin-top: 1px; }
@@ -298,7 +289,6 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .sp-mod .sp-row-control { max-width: none; }
 .sp-mod-icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--r-card); background: var(--sp-selected); color: var(--text-200); }
 .sp-mod-icon img { display: block; }
-.sp-mod-version { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); font-variant-numeric: tabular-nums; }
 .sp-mod-detail { display: flex; flex-direction: column; gap: 14px; padding: 12px 0 4px; }
 .sp-detail-block { display: flex; flex-direction: column; gap: 6px; }
 .sp-detail-title { font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 500; color: var(--text-200); }
@@ -328,7 +318,6 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .sp-panel-row { padding-top: 12px; }
 .sp-panel-row > .sp-row-text { display: none; }
 .mcp-panel .mcp-add { margin-top: 8px; padding: 16px; border: 1px solid var(--border-subtle); border-radius: var(--r-pop); background: var(--bg-100); }
-.mcp-panel .mcp-add-title { font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-100); }
 .mcp-panel .field input, .mcp-panel .field textarea, .mcp-panel .select select { border-radius: var(--r-card); }
 
 @media (max-width: 1100px) {
@@ -340,10 +329,8 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 
 /* ---------- Settings → Mods: the tab strip, each tab's head, and the cards of the tab's kind ---------- */
 .sp-tabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 12px 0 4px; padding-bottom: 8px; border-bottom: 1px solid var(--border-subtle); }
-.sp-content:not(.searching) .sp-tab-head:not(.current),
-.sp-content:not(.searching) .sp-tab-out { display: none; }
+.sp-content:not(.searching) .sp-tab-head:not(.current) { display: none; }
 .sp-tab-head > .sp-row:first-child, .sp-tab-head > .sp-note:first-child { border-top: none; }
-.sp-mod-set { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 
 /* ---------- Hooks ---------- */
 .sp-hook .sp-hook-cmd { font-family: var(--mono); font-size: var(--fs-code); overflow-wrap: anywhere; }
