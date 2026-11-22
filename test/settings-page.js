@@ -55,7 +55,7 @@ const { check, done } = require('./support/check.js');
   const cfg = { portkey: { model: 'a', contextWindow: 1 }, maxTurns: 40 };
   check('getPath reads nested fields', m.getPath(cfg, 'portkey.model') === 'a' && m.getPath(cfg, 'maxTurns') === 40 && m.getPath(cfg, 'x.y') === undefined);
   check('patchFor sends only the field', JSON.stringify(m.patchFor('portkey.model', 'b')) === '{"portkey":{"model":"b"}}' && JSON.stringify(m.patchFor('maxTurns', 3)) === '{"maxTurns":3}');
-  check('the permission mode keeps the legacy flag in step', JSON.stringify(m.patchFor('permissionMode', 'bypass')) === '{"permissionMode":"bypass","autoApprove":true}');
+  check('the permission mode is patched alone', JSON.stringify(m.patchFor('permissionMode', 'bypass')) === '{"permissionMode":"bypass"}');
   check('compact steps: nearest offered value', m.nearestCompactStep(0.82) === 0.8 && m.nearestCompactStep(0.93) === 0.95 && m.nearestCompactStep('x') === 0.8);
 
   // --- mods ---------------------------------------------------------------------

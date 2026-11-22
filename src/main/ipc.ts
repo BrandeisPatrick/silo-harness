@@ -115,8 +115,6 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         mods: current.mods,
         remote: current.remote,
       };
-      // A caller that only flipped the legacy flag still gets the matching mode.
-      if (next.permissionMode === undefined && next.autoApprove !== undefined && next.autoApprove !== current.autoApprove) merged.permissionMode = next.autoApprove ? 'bypass' : 'ask';
       return merged;
     })),
   );

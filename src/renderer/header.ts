@@ -61,7 +61,7 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
   async function setMode(mode: PermissionMode): Promise<void> {
     const before = currentMode();
     try {
-      setConfig(await api.setConfig({ ...config(), permissionMode: mode, autoApprove: mode === 'bypass' }));
+      setConfig(await api.setConfig({ ...config(), permissionMode: mode }));
     } catch (err) {
       showError(modeBtn, `Couldn't change the mode: ${cleanError(err)}`);
       return;

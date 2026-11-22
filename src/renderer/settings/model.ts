@@ -241,7 +241,6 @@ export function patchFor(path: string, value: unknown): Partial<AppConfig> {
   const parts = path.split('.');
   let out: Record<string, unknown> = { [parts[parts.length - 1]]: value };
   for (let i = parts.length - 2; i >= 0; i--) out = { [parts[i]]: out };
-  if (path === 'permissionMode') out.autoApprove = value === 'bypass';
   return out as Partial<AppConfig>;
 }
 

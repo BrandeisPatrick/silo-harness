@@ -36,7 +36,7 @@ const chars = (t) => (t ? Math.ceil(t.length / 4) : 0);
   const base = {
     ollama: { baseURL: 'http://127.0.0.1:1', model: 'm', numCtx: 16384, think: 'auto' },
     portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: cwd, permissionMode: 'ask', autoApprove: false, maxTurns: 6, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
+    workingDirectory: cwd, permissionMode: 'ask', maxTurns: 6, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
     mcpServers: { tracker: { command: 'node', args: [TEST_SERVER], env: { OC_PROJECT: here, OC_TEST_BENCH: '1' } } },
     mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, toolSet: 'auto',
   };

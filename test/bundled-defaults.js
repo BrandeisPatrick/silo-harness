@@ -66,6 +66,9 @@ const BUNDLE = {
   const written = fs.readFileSync(configFile, 'utf8');
   check('no bundle: saveConfig writes everything, as before', written === JSON.stringify({ ...cfg, schemaVersion: 2 }, null, 2));
   check('no bundle: reading it back changes nothing', readStoredConfig(configFile).theme === 'dark' && readStoredConfig(configFile).providers.other.model === 'm');
+  fs.writeFileSync(configFile, JSON.stringify({ autoApprove: true }));
+  const old = readStoredConfig(configFile);
+  check('an old file with only autoApprove: bypass, and the flag is not kept', old.permissionMode === 'bypass' && !('autoApprove' in old), old.permissionMode);
 }
 
 // --- a bundle shows up -----------------------------------------------------------------------------------------
@@ -136,7 +139,7 @@ const BUNDLE = {
   check('trust and approval records are dropped', JSON.stringify([k.settingsTrusted, k.mcpTrusted, k.mcpTrustedEntries, k.mcpProjectValues, k.allowRules, k.recentDirs]) === JSON.stringify([d.settingsTrusted, d.mcpTrusted, d.mcpTrustedEntries, d.mcpProjectValues, d.allowRules, d.recentDirs]), k.settingsTrusted);
   check('mods.approved is dropped, the rest of mods stays', JSON.stringify(k.mods.approved) === '{}' && k.mods.safeMode === true);
   check('autoMode.allow is dropped, model and environment stay', k.autoMode.allow.length === 0 && k.autoMode.model === 'example/model-b' && k.autoMode.environment === 'example env');
-  check('a bundled bypass mode is dropped', k.permissionMode === 'ask' && k.autoApprove === false);
+  check('a bundled bypass mode is dropped', k.permissionMode === 'ask');
   check('mcpServers keep the entry but lose env and headers', k.mcpServers.demo && k.mcpServers.demo.command === 'example-server' && !('env' in k.mcpServers.demo) && !('headers' in k.mcpServers.demo), k.mcpServers);
   check('all of it is one warning', warnings.filter((w) => /removed keys/.test(w)).length === 1 && warnings.length === 1, warnings);
 

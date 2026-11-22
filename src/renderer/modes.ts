@@ -78,11 +78,8 @@ export function isMode(m: unknown): m is PermissionMode {
 }
 
 /** The config's mode; unknown strings (e.g. the retired "readonly") fall back to ask. */
-export function modeOf(config: Pick<AppConfig, 'permissionMode' | 'autoApprove'> | undefined): PermissionMode {
-  if (!config) return 'ask';
-  if (isMode(config.permissionMode)) return config.permissionMode;
-  if (config.permissionMode === undefined || config.permissionMode === null) return config.autoApprove ? 'bypass' : 'ask';
-  return 'ask';
+export function modeOf(config: Pick<AppConfig, 'permissionMode'> | undefined): PermissionMode {
+  return config && isMode(config.permissionMode) ? config.permissionMode : 'ask';
 }
 
 export function nextMode(mode: PermissionMode): PermissionMode {

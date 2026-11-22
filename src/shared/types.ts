@@ -316,8 +316,6 @@ export interface AppConfig {
   workingDirectory: string;
   /** See PermissionMode. Older files with 'readonly' map to 'plan'; older 'auto' maps to 'bypass'. */
   permissionMode: PermissionMode;
-  /** Kept in sync with permissionMode === 'bypass' for older settings files */
-  autoApprove: boolean;
   maxTurns: number;
   /** Attach browser screenshots to the conversation as images (needs a vision-capable model) */
   sendScreenshotsToModel: boolean;

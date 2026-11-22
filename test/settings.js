@@ -371,7 +371,7 @@ const fileOf = (layer, scope) => layer.info().files.find((f) => f.scope === scop
     const leaks = () => saved.filter((c) => OWNED_VALUES.includes(c.systemPromptExtra) || c.portkey.model === 'model-from-b' || c.maxTurns === 21 || c.theme === 'dark' || c.permissionMode === 'bypass');
 
     let cfg = app.config();
-    check('service: launch applies user and trusted project', cfg.maxTurns === 21 && cfg.theme === 'dark' && cfg.systemPromptExtra === 'FROM-A' && cfg.permissionMode === 'bypass' && cfg.autoApprove === true);
+    check('service: launch applies user and trusted project', cfg.maxTurns === 21 && cfg.theme === 'dark' && cfg.systemPromptExtra === 'FROM-A' && cfg.permissionMode === 'bypass');
     check('service: setup does not save when nothing changed', saved.length === 0, saved.length);
 
     // A save of a non-owned field: owned values stay out.

@@ -36,7 +36,6 @@ export function defaultConfig(): AppConfig {
     },
     workingDirectory: defaultWorkDir(),
     permissionMode: 'ask',
-    autoApprove: false,
     maxTurns: 40,
     sendScreenshotsToModel: false,
     systemPromptExtra: '',
@@ -304,16 +303,19 @@ function storedConfig(): AppConfig {
 export function readStoredConfig(file: string): AppConfig {
   const d = baseConfig();
   try {
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<AppConfig> & { schemaVersion?: number };
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<AppConfig> & { schemaVersion?: number; autoApprove?: unknown };
     const version = Number(raw.schemaVersion) || 1;
+    // The flag files from before permissionMode had: read to migrate the mode, never kept
+    const autoApprove = raw.autoApprove;
     delete raw.schemaVersion;
+    delete raw.autoApprove;
     // Global permission rules come from the user's settings.json only, never from config.json
     delete raw.permissions;
     return normalizeConfig({
       ...d,
       ...raw,
       // A mode equal to the bundled one is not stored (see saveConfig): it falls back to the base, unless the old flag says bypass.
-      permissionMode: migrateMode(raw.permissionMode ?? (raw.autoApprove ? undefined : d.permissionMode), raw.autoApprove, version),
+      permissionMode: migrateMode(raw.permissionMode ?? (autoApprove ? undefined : d.permissionMode), autoApprove, version),
       // Settings files written before generated titles existed have no flag: on by default.
       autoTitles: raw.autoTitles ?? d.autoTitles,
       autoCompact: raw.autoCompact ?? d.autoCompact,
@@ -431,10 +433,10 @@ export function normalizeAllowRules(raw: unknown): Record<string, StoredRules> {
   return out;
 }
 
-/** Keeps the legacy autoApprove flag consistent with permissionMode, and autoTitles a boolean (default on). */
+/** A known permissionMode (else ask), and autoTitles a boolean (default on). */
 export function normalizeConfig(cfg: AppConfig): AppConfig {
   const mode: PermissionMode = (MODES as string[]).includes(cfg.permissionMode) ? cfg.permissionMode : 'ask';
-  return { ...cfg, permissionMode: mode, autoApprove: mode === 'bypass', autoTitles: cfg.autoTitles !== false, toolActivity: cfg.toolActivity === 'all' ? 'all' : 'summary', thinking: cfg.thinking === 'off' ? 'off' : 'auto', dreaming: normalizeDreaming(cfg.dreaming), providers: isRecord(cfg.providers) ? cfg.providers : {}, browser: normalizeBrowser(cfg.browser), autoMode: normalizeAutoMode(cfg.autoMode) };
+  return { ...cfg, permissionMode: mode, autoTitles: cfg.autoTitles !== false, toolActivity: cfg.toolActivity === 'all' ? 'all' : 'summary', thinking: cfg.thinking === 'off' ? 'off' : 'auto', dreaming: normalizeDreaming(cfg.dreaming), providers: isRecord(cfg.providers) ? cfg.providers : {}, browser: normalizeBrowser(cfg.browser), autoMode: normalizeAutoMode(cfg.autoMode) };
 }
 
 export function saveConfig(cfg: AppConfig): void {
