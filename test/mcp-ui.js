@@ -147,6 +147,13 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   refused = '';
   try { await pm.add('', JSON.stringify({ mcpServers: { web: { type: 'http', url: 'https://w.example.com/mcp', headers: { Authorization: 'Bearer abc123' } } } }), 'project'); } catch (e) { refused = e.message; }
   check('project: pasted JSON with a secret is refused, in one line', refused === 'That would put a secret in .mcp.json. Put the value under Environment instead.', refused);
+  const pasteURL = (name, url) => pm.add('', JSON.stringify({ mcpServers: { [name]: { type: 'http', url } } }), 'project').then(() => '', (e) => e.message);
+  check('project: a key written into a pasted URL is refused', /put a secret in \.mcp\.json/.test(await pasteURL('lit', 'https://l.example.com/mcp?api_key=sk-literal-0123456789')));
+  const refURL = await pasteURL('ref', 'https://r.example.com/mcp?api_key=${MY_KEY}');
+  const userURL = await pasteURL('uref', 'https://me:${MY_PASS}@u.example.com/mcp');
+  check('project: a pasted URL whose key is a ${VAR} reference is accepted, also as user:${VAR}@host', refURL === '' && userURL === '', { refURL, userURL });
+  await pm.remove('ref', 'project').catch(() => undefined);
+  await pm.remove('uref', 'project').catch(() => undefined);
   await pm.add('hdr', 'https://h.example.com/mcp', 'project', {}, { 'X-Api-Key': 'key-555' });
   const hfile = JSON.parse(fs.readFileSync(path.join(pcwd, '.mcp.json'), 'utf8'));
   check('project: a header value becomes ${SERVER_HEADER}', hfile.mcpServers.hdr.headers['X-Api-Key'] === '${HDR_X_API_KEY}' && pconfig.mcpProjectValues[pcwd].hdr.HDR_X_API_KEY === 'key-555', hfile.mcpServers.hdr);

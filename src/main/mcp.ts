@@ -287,9 +287,17 @@ export function projectValues(name: string, spec: string, env?: Record<string, s
   return { configs, values };
 }
 
-/** Refuses a pasted entry for .mcp.json that holds a value the app would mask as a secret. */
+/** A URL's user:${VAR}@ part: the secret in it is a reference */
+const REF_USERINFO = /(:\/\/)[^\s/?#@:]*:\$\{[A-Za-z_][A-Za-z0-9_]*\}@/g;
+
+/**
+ * Refuses a pasted entry for .mcp.json that holds a value the app would mask as a secret. A ${VAR} reference is not
+ * one (its default, a literal, is checked), so api_key=${KEY} and user:${PASS}@host are accepted.
+ */
 function refuseSecrets(configs: Record<string, McpServerConfig>): void {
-  const walk = (v: unknown): boolean => (typeof v === 'string' ? scrub(v) !== v : Array.isArray(v) ? v.some(walk) : !!v && typeof v === 'object' && Object.values(v).some(walk));
+  const secret = (s: string): boolean => scrub(s) !== s;
+  const literal = (s: string): string => s.replace(REF_USERINFO, '$1').replace(VAR_REF, (_ref, _name, fallback?: string) => fallback ?? '');
+  const walk = (v: unknown): boolean => (typeof v === 'string' ? secret(literal(v)) : Array.isArray(v) ? v.some(walk) : !!v && typeof v === 'object' && Object.values(v).some(walk));
   if (Object.values(configs).some(walk)) throw new Error('That would put a secret in .mcp.json. Put the value under Environment instead.');
 }
 
