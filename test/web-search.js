@@ -133,6 +133,13 @@ const rejects = async (p) => {
   const secrets = dist('secrets.js');
   secrets.remember('k/y=1-key');
   check('a remembered key is taken out, also URL-encoded; a short value is not remembered', secrets.scrub(`a ${KEY} b ${encodeURIComponent('k/y=1-key')}`) === 'a … b …' && (secrets.remember('abc'), secrets.scrub('short abc') === 'short abc'));
+  // The set keeps 500: a key still in use is not the first out once OAuth tokens have rotated through
+  secrets.remember('sk-provider-in-use-0123');
+  for (let i = 0; i < 600; i++) {
+    secrets.remember(`oauth-token-${i}-abcdef`);
+    if (i % 100 === 0 && i < 500) secrets.remember('sk-provider-in-use-0123');
+  }
+  check('a key remembered again now and then is still scrubbed after 600 other values', secrets.scrub('a sk-provider-in-use-0123 b') === 'a … b');
   await srv.close();
 
   // ---------- The setting ----------

@@ -6,9 +6,12 @@ const known = new Set<string>();
 /** Remembers a secret, and its URL-encoded form, for `scrub`. Values shorter than six characters are not kept: they would cut ordinary words. */
 export function remember(value: unknown): void {
   if (typeof value !== 'string' || value.length < 6) return;
-  known.add(value);
-  known.add(encodeURIComponent(value));
-  // The newest 500: every OAuth refresh adds two tokens
+  // Used again: to the back, so the ones dropped below are those unused longest (every OAuth refresh adds two
+  // tokens, and a provider key remembered at launch must outlast them)
+  for (const v of [value, encodeURIComponent(value)]) {
+    known.delete(v);
+    known.add(v);
+  }
   while (known.size > 500) known.delete(known.values().next().value as string);
 }
 
