@@ -7,7 +7,7 @@
 // record's purpose (a fixed list) and dollars; a tool's name, only through toolLabel (agent/perf.ts:
 // a built-in name, "mcp" or "other"); a message's role; a run's origin and end reason, each through a fixed list; and
 // the numbers and fixed words of the records written for it (retry, check, question.*, compaction.start, run.start's
-// timing). An approval's id pairs a card with its answer and is dropped once paired. Message text, arguments,
+// timing, run.end's result). An approval's id pairs a card with its answer and is dropped once paired. Message text, arguments,
 // commands, paths, URLs, titles, provider and account names are never read, so they cannot reach the output.
 //
 // Pure: no file access, and no clock but the `now` passed in. A log written by 0.17.0 works (what it lacks reads
@@ -50,6 +50,26 @@ interface Step {
   sandbox?: string;
   fail?: string;
   answered?: boolean;
+  /** run.end: the totals of its result (the run's timing summary, the numbers /timing shows) */
+  totals?: Totals;
+}
+
+/** What the report reads of run.end's result */
+interface Totals {
+  modelMs: number;
+  modelCalls: number;
+  toolMs: number;
+  toolCalls: number;
+  checkMs: number;
+  checks: number;
+  waitMs: number;
+}
+const TOTALS: (keyof Totals)[] = ['modelMs', 'modelCalls', 'toolMs', 'toolCalls', 'checkMs', 'checks', 'waitMs'];
+
+function totalsOf(v: unknown): Totals | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const t = Object.fromEntries(TOTALS.map((k) => [k, num((v as Record<string, unknown>)[k])]));
+  return TOTALS.every((k) => t[k] !== undefined) ? (t as unknown as Totals) : undefined;
 }
 
 type Kind =
@@ -120,7 +140,7 @@ function slim(r: unknown): Step | null {
     case 'run.start':
       return s('run.start', { word: has(ORIGINS, d.origin) ? ORIGINS[d.origin] : 'other', marked: typeof d.timing === 'string' && /^[0-9a-f]{8}$/.test(d.timing) });
     case 'run.end':
-      return s('run.end', { word: has(REASONS, d.reason) ? REASONS[d.reason] : 'other' });
+      return s('run.end', { word: has(REASONS, d.reason) ? REASONS[d.reason] : 'other', totals: totalsOf(d.result) });
     case 'message.append': {
       const role = d.message && typeof d.message === 'object' ? (d.message as { role?: unknown }).role : undefined;
       return s(role === 'user' ? 'user' : role === 'assistant' ? 'reply' : role === 'tool' ? 'result' : 'message');
@@ -320,6 +340,10 @@ export function sessionReport(records: readonly unknown[], opts: ReportOptions =
     const last = cur.steps[cur.steps.length - 1].t;
     close(now !== undefined && now > last ? now : last, 'in progress');
   }
+  // The totals run.end's result carries (the numbers /timing shows), when every turn has them: an older log, or a turn
+  // still running, is counted from its records
+  const ends = runs.map((r) => r.steps.find((x) => x.kind === 'run.end')?.totals);
+  const total = ends.length && ends.every(Boolean) ? (k: keyof Totals) => sum(ends.map((t) => t![k])) : null;
   const working = sum(runs.map((r) => r.end - r.start));
   const span = steps[steps.length - 1].t - steps[0].t;
   out.push('');
@@ -347,7 +371,7 @@ export function sessionReport(records: readonly unknown[], opts: ReportOptions =
   if (!calls.length) out.push('**Model calls** none recorded');
   else {
     const list = calls.map((c) => c.ms);
-    out.push(`**Model calls** ${calls.length}, ${duration(sum(list))} in all, median ${duration(median(list))}`);
+    out.push(`**Model calls** ${total ? total('modelCalls') : calls.length}, ${duration(total ? total('modelMs') : sum(list))} in all, median ${duration(median(list))}`);
     const slow = [...calls].sort((a, b) => b.ms - a.ms).slice(0, SLOWEST_CALLS);
     out.push(`- slowest: ${slow.map((c) => `call ${c.n} ${duration(c.ms)}`).join(', ')}`);
   }
@@ -373,7 +397,7 @@ export function sessionReport(records: readonly unknown[], opts: ReportOptions =
   if (!tools.size) out.push('**Tool calls** none');
   else {
     const all = [...tools.values()];
-    out.push(`**Tool calls** ${sum(all.map((t) => t.n))}, ${duration(sum(all.map((t) => t.ms)))} of their own work (approvals and checks not included)`);
+    out.push(`**Tool calls** ${total ? total('toolCalls') : sum(all.map((t) => t.n))}, ${duration(total ? total('toolMs') : sum(all.map((t) => t.ms)))} of their own work (approvals and checks not included)`);
     const name = (label: string) => (label === 'mcp' ? 'MCP tools' : label === 'other' ? 'other tools' : label);
     for (const [label, t] of [...tools].sort((a, b) => b[1].ms - a[1].ms || b[1].n - a[1].n)) {
       const bits = [`${t.n}`];
@@ -410,7 +434,7 @@ export function sessionReport(records: readonly unknown[], opts: ReportOptions =
   // A log from before the question records: ask_user's own time is the wait for the answer
   const asked = questionRecords ? questions : askUserMs;
   out.push('');
-  out.push(`**Waiting on you** ${duration(sum(cards) + sum(asked))}`);
+  out.push(`**Waiting on you** ${duration(total ? total('waitMs') : sum(cards) + sum(asked))}`);
   out.push(`- approval cards: ${cards.length ? `${cards.length}, ${duration(sum(cards))}${cards.length > 1 ? `, longest ${duration(Math.max(...cards))}` : ''}` : 'none'}`);
   out.push(`- questions: ${asked.length ? `${asked.length}, ${duration(sum(asked))}${questionRecords ? '' : ' (from the ask_user calls)'}` : 'none'}`);
 
@@ -426,7 +450,7 @@ export function sessionReport(records: readonly unknown[], opts: ReportOptions =
     const ms = checks.map((c) => c.ms ?? 0);
     const by = VERDICTS.map((v) => [v, checks.filter((c) => c.verdict === v).length] as const).filter(([, n]) => n);
     const timedOut = checks.filter((c) => c.timedOut).length;
-    out.push(`**Safety checks** ${checks.length}, ${duration(sum(ms))} in all, slowest ${duration(Math.max(...ms))}${partly}`);
+    out.push(`**Safety checks** ${total ? total('checks') : checks.length}, ${duration(total ? total('checkMs') : sum(ms))} in all, slowest ${duration(Math.max(...ms))}${partly}`);
     out.push(`- ${by.map(([v, n]) => `${v} ${n}`).join(', ')}${timedOut ? `; ${timedOut} timed out` : ''}`);
   }
   // ---------- The shell sandbox: only when a command ran in it ----------

@@ -160,7 +160,7 @@ function makeLog({ skipNew = false, oldFirstRun = false } = {}) {
   // call has its own usage record, run.start and run.end carry their info and result
   const priced = (usd) => makeLog().flatMap((r) => {
     if (r.type === 'run.start') return [{ ...r, data: { ...r.data, model: 'claude-opus-5-5', provider: 'Anthropic', mode: 'auto', sandbox: false, app: '0.19.0' } }];
-    if (r.type === 'run.end') return [{ ...r, data: { ...r.data, result: { wallMs: 1, modelMs: 1, toolMs: 0, checkMs: 0, waitMs: 0, modelCalls: 1, toolCalls: 0, checks: 0, blocked: 0, retries: 0, tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, byModel: {} } } }];
+    if (r.type === 'run.end') return [{ ...r, data: { ...r.data, result: { wallMs: 1, modelMs: 100_000, toolMs: 1000, checkMs: 1500, waitMs: 30_000, modelCalls: 2, toolCalls: 3, checks: 1, blocked: 0, retries: 0, tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, byModel: {} } } }];
     if (r.type === 'usage') return [{ ...r, data: { ...r.data, model: 'claude-opus-5-5', for: 'turn', ms: 1234, ...(usd ? { usd: 0.5 } : {}) } }];
     // The check's own model call ends just before its record
     if (r.type === 'check') return [{ ...r, t: r.t - 1, type: 'usage', data: { promptTokens: 1500, completionTokens: 40, model: 'claude-haiku-5-5', for: 'check', ms: 2400, ...(usd ? { usd: 0.25 } : {}) } }, r];
@@ -168,11 +168,15 @@ function makeLog({ skipNew = false, oldFirstRun = false } = {}) {
   });
   const newer = sessionReport(priced(true));
   const strip = (t) => t.replace(/\n- safety checks: [^\n]*/, '').replace(/\n\n\*\*Cost\*\*[^\n]*/, '');
-  check('2b: with the newer fields, the turns\' numbers are the same (model calls, stretches, tokens per call)', strip(newer) === BEFORE, newer);
+  // The totals of the two run.end results (the numbers /timing shows) head their sections; the rest is read from the records
+  const totals = BEFORE.replace('**Model calls** 4, 5m 26s in all', '**Model calls** 4, 3m 20s in all').replace('**Tool calls** 5, 2s', '**Tool calls** 6, 2s').replace('**Waiting on you** 1m 05s', '**Waiting on you** 1m 00s').replace('**Safety checks** 1, 3s in all', '**Safety checks** 2, 3s in all');
+  check('2b: with the newer fields, the model calls, tool calls, waits and checks are run.end\'s totals; stretches and tokens per call as before', strip(newer) === totals, newer);
+  const oneOld = priced(true).map((r) => (r.type === 'run.end' && r.data.reason === 'aborted' ? { ...r, data: { reason: 'aborted' } } : r));
+  check('2b: …and the records\' numbers when a turn has no result (written before it, or still running)', strip(sessionReport(oneOld)) === BEFORE, sessionReport(oneOld));
   check('2b: …one line for the checks\' tokens', /\*\*Tokens per model call\*\* 4 calls\n- input: [^\n]*\n- output: [^\n]*\n- safety checks: 1 call, 1\.5k in, 40 out\n/.test(newer), newer.match(/\*\*Tokens[\s\S]*?\n\n/)?.[0]);
   check('2b: …and the Cost line, the sum of every counted call (four turns and the check)', newer.includes('\n\n**Cost** $2.25, estimated from list prices\n') && leaks(newer).length === 0, newer.match(/\*\*Cost\*\*.*/)?.[0]);
   const unpriced = sessionReport(priced(false));
-  check('2b: no Cost line when a call has no price; the checks\' line still there', !/\*\*Cost\*\*/.test(unpriced) && /- safety checks: 1 call/.test(unpriced) && strip(unpriced) === BEFORE);
+  check('2b: no Cost line when a call has no price; the checks\' line still there', !/\*\*Cost\*\*/.test(unpriced) && /- safety checks: 1 call/.test(unpriced) && strip(unpriced) === totals);
   const partly = priced(true).map((r) => (r.type === 'usage' && r.data.for === 'check' ? { ...r, data: { ...r.data, usd: undefined } } : r));
   check('2b: …nor when only one call (the check) has none', !/\*\*Cost\*\*/.test(sessionReport(partly)));
   check('2b: no Cost line for a log without dollars at all', !/\*\*Cost\*\*/.test(out) && !/\*\*Cost\*\*/.test(old));
