@@ -6,7 +6,7 @@ import type { CallPurpose, CallRecord } from '../shared/history';
 
 export type { CallPurpose, CallRecord };
 /** What a counted call was for (CallPurpose), every value. */
-export const CALL_PURPOSES: readonly CallPurpose[] = ['turn', 'check', 'title', 'compaction', 'merge'];
+export const CALL_PURPOSES: readonly CallPurpose[] = ['turn', 'check', 'title', 'compaction', 'merge', 'mod'];
 
 /** A model id as a log keeps it: the id itself when it looks like one (letters, digits, . _ : / @ -), else "other". */
 export function logModelId(model: unknown): string {

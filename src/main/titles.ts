@@ -1,8 +1,7 @@
 import type { AppConfig } from '../shared/types';
 import { clip, displayText, type Msg, type Session } from './sessions';
-import { contextSize, ollamaComplete, type Usage } from './ollama';
-import { usageOf, type RawUsage } from './agent/complete';
-import { isOllama, makeClient, ollamaOf } from './providers';
+import type { Usage } from './ollama';
+import { askText } from './agent/ask';
 import { isCompactPreamble } from './compact';
 
 const SYSTEM = 'You name chat sessions. Reply with only a title of at most six words. No quotes, no trailing period.';
@@ -56,26 +55,5 @@ export async function generateTitle(cfg: AppConfig, prompt: string, onUsage?: (u
     { role: 'system', content: SYSTEM },
     { role: 'user', content: prompt },
   ];
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
-  let raw: string;
-  if (isOllama(cfg)) {
-    const ol = ollamaOf(cfg);
-    if (!ol.model) return '';
-    raw = await ollamaComplete({
-      baseURL: ol.baseURL,
-      model: ol.model,
-      messages,
-      think: false,
-      // num_ctx matches the agent's own requests: a different value would make Ollama reload the model now and again on the next message.
-      options: { num_ctx: contextSize(ol.numCtx), num_predict: 32, temperature: 0.2 },
-      signal,
-      onUsage,
-    });
-  } else {
-    const { client, model } = makeClient(cfg);
-    const res = await client.chat.completions.create({ model, messages, max_tokens: 32, stream: false }, { signal, maxRetries: 0 });
-    if (res.usage) onUsage?.(usageOf(res.usage as RawUsage));
-    raw = res.choices?.[0]?.message?.content ?? '';
-  }
-  return sanitizeTitle(raw);
+  return sanitizeTitle(await askText(cfg, messages, { maxTokens: 32, signal: AbortSignal.timeout(TIMEOUT_MS), onUsage }));
 }

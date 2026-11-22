@@ -322,7 +322,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
         return;
       case 'cost': {
         // One usage record per counted model call (the agent's turns, checks, the title, compaction and merge
-        // summaries), from the call's record on its cost event. The cache counts only when the provider reported them
+        // summaries, mods' calls), from the call's record on its cost event. The cache counts only when the provider reported them
         // (the token bench reads them from here).
         const c = callData(ev.call);
         if (c) write(id, 'usage', c);

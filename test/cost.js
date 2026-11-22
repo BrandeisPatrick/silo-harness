@@ -206,6 +206,16 @@ const GATEWAY = (model) => ({ model, anthropic: false });
     got = null;
     await writeMergeReport(config, 'Sub', 'sub-session', [{ role: 'user', content: 'do it' }, { role: 'assistant', content: 'did it' }], (u) => (got = u));
     check('8: writeMergeReport hands on its usage', got && got.promptTokens === 400 && got.completionTokens === 120, got);
+    // An Ollama model without a thinking switch refuses think: false; the title and the merge report ask again without it
+    const ollama = { ...config, provider: 'ollama', ollama: { ...config.ollama, baseURL: `http://127.0.0.1:${mock.port}`, model: 'mock' } };
+    const asks = (mark, think) => (p) => p.think === think && JSON.stringify(p.messages ?? []).includes(mark);
+    const refused = (mark) => ({ nonStream: true, status: 400, error: 'registry.ollama.ai/library/mock does not support thinking', when: asks(mark, false) });
+    state.replies.push(refused('You name chat sessions'), { nonStream: true, content: 'Plain Title', when: asks('You name chat sessions', undefined) });
+    const plain = await generateTitle(ollama, 'hello\n\nAssistant reply:\nhi').catch((err) => String(err));
+    check('8: a title from an Ollama model without a thinking switch', plain === 'Plain Title', plain);
+    state.replies.push(refused('You write the merge report'), { nonStream: true, content: '## Asked\nIt', when: asks('You write the merge report', undefined) });
+    const report = await writeMergeReport(ollama, 'Sub', 'sub-session', [{ role: 'user', content: 'do it' }, { role: 'assistant', content: 'did it' }]).catch((err) => String(err));
+    check('8: a merge report from an Ollama model without a thinking switch', report === '## Asked\nIt', report);
   }
 
   mock.server?.close?.();

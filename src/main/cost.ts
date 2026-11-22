@@ -312,7 +312,7 @@ export function runCost(tally: SessionCost, prices: AppConfig['prices']): RunCos
 }
 
 /** What /cost says counts. */
-export const COUNTED = "Counts the agent's turns, Auto mode's checks, the title, compaction and merge summaries. Not counted: mods' model calls, Settings' provider test, and calls whose provider reports no tokens.";
+export const COUNTED = "Counts the agent's turns, Auto mode's checks, the title, compaction and merge summaries, and mods' model calls. Not counted: Settings' provider test, and calls whose provider reports no tokens.";
 
 const n0 = (n: number) => Math.round(n).toLocaleString('en-US');
 

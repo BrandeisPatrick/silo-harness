@@ -38,7 +38,7 @@ interface Step {
   cacheRead?: number;
   /** A usage record's dollars, when its price was known */
   usd?: number;
-  /** A usage record of a call other than the agent's turn: what it was for (check, title, compaction, merge) */
+  /** A usage record of a call other than the agent's turn: what it was for (check, title, compaction, merge, mod) */
   purpose?: string;
   before?: number;
   after?: number;

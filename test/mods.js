@@ -94,6 +94,7 @@ function fakeApp() {
   const sent = [];
   const stopped = [];
   const compacted = [];
+  const emits = [];
   const agent = { contextInfo: () => ({ tokens: 4000, limit: 16384, threshold: 0.8, autoCompact: true }), compactNow: async (f) => (compacted.push(f), { ok: true }) };
   const runtime = {
     fg: session.id,
@@ -103,6 +104,7 @@ function fakeApp() {
     create: () => store.create(),
     send: (id, text, att, opts) => (sent.push({ id, text, opts }), { ok: true }),
     stop: (id) => stopped.push(id),
+    emit: (id, ev) => emits.push([id, ev]),
     isRunning: () => false,
     running: () => [],
     status: () => ({ running: false }),
@@ -136,7 +138,7 @@ function fakeApp() {
   const trashed = [];
   const host = { trash: async (d) => (trashed.push(d), fs.rmSync(d, { recursive: true, force: true })), reveal: () => {}, chooseImage: async () => host.picked ?? null };
   const roots = { bundled: path.join(appRoot, 'mods'), user: path.join(HOME, 'mods'), project: path.join(project, '.silo-harness', 'mods') };
-  return { app, host, userData, appRoot, project, roots, pushes, handlers, evSubs, tools, prompts, commands, services, quits, store, session, sent, stopped, compacted, runtime, setConfig: (c) => (config = c) };
+  return { app, host, userData, appRoot, project, roots, pushes, handlers, evSubs, tools, prompts, commands, services, quits, store, session, sent, stopped, compacted, emits, runtime, setConfig: (c) => (config = c) };
 }
 
 const rpc = (f, m, ...a) => f.handlers[m](...a);
@@ -775,6 +777,8 @@ const resetHome = () => {
     mock.state.replies.push({ content: 'Hello from Portkey' });
     const r3 = await call(f, 'allperm', 'model.complete', { messages: [{ role: 'user', content: 'hi' }], maxTokens: 50, requestId: 'r3' });
     check('model.complete (Portkey) returns the reply and usage', r3.result && r3.result.text === 'Hello from Portkey' && r3.result.usage && r3.result.usage.completionTokens === 30, r3);
+    const charged = f.emits.filter(([, ev]) => ev.type === 'cost' && ev.call?.for === 'mod').pop();
+    check('a mod\'s call counts toward the cost of the session open beside it', charged && charged[0] === f.runtime.fg && charged[1].call.completionTokens === 30 && f.store.get(charged[0]).cost?.buckets.some((b) => b.calls >= 1), charged);
     const req3 = mock.state.requests.filter((r) => r.url === '/v1/chat/completions').pop();
     check('portkey request: max_tokens, stream, no tools', req3.payload.max_tokens === 50 && req3.payload.stream === true && !req3.payload.tools);
     check('portkey deltas', deltasFor('r3').map((p) => p.payload.data.text).join('') === 'Hello from Portkey');

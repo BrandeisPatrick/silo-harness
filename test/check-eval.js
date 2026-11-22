@@ -53,6 +53,13 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check('request: Sonnet 5.5 sends between_tools and no effort', same(sonnet55.payload.thinking, { type: 'between_tools' }) && !('output_config' in sonnet55.payload));
   check('request: the instructions and the verdict are as before', opus.payload.system[0].text === C.CLASSIFIER_INSTRUCTIONS && C.parseVerdict(opus.raw)?.decision === 'allow');
   check('usage: a check reports the tokens it used', same(opus.usage, { inputTokens: 120, outputTokens: 20, cacheReadTokens: 700, cacheWriteTokens: 0 }), opus.usage);
+  {
+    const gw = { provider: 'gw', providers: { gw: { type: 'openai-compatible', baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'k-test', model: 'some-model' } }, workingDirectory: cwd, permissionMode: 'auto', autoMode: {} };
+    mock.state.replies.push(classifierReply('allow', '[Local Work] tests', { usage: { prompt_tokens: 820, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 700 } } }));
+    let usage = null;
+    await C.runClassifier(C.classifierTarget(gw, ''), C.classifierRequest(session, gw, action), undefined, (u) => (usage = u));
+    check('usage: a gateway\'s check counts input without the cache reads, as the native one', same(usage, { inputTokens: 120, outputTokens: 20, cacheReadTokens: 700, cacheWriteTokens: 0 }), usage);
+  }
 
   // ---------- 3. The faster model: Haiku 5.5 by default, and its rule ----------
   check('candidate: the constant is the model that passed the eval', C.CHECK_MODEL_CANDIDATE === 'claude-haiku-5-5');

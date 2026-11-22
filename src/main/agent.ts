@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type OpenAI from 'openai';
 import type { ContextBreakdown, ContextSlice } from '../shared/context';
 import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, CheckVerdictWord, CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, SandboxMark, TaskItem, UserQuestion } from '../shared/types';
 import { expandMentions } from './mentions';
 import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolveProvider } from './providers';
-import { contextSize, ollamaComplete, type ToolCall, type Usage } from './ollama';
+import type { ToolCall, Usage } from './ollama';
 import { allGroupsUpFront, contextLimit, essentialToolsOnly } from './context-window';
 import { McpManager } from './mcp';
 import {
@@ -61,7 +60,8 @@ import { claudeToolInput, claudeToolName, nativeToolInput, toolMatchNames } from
 import { contextNote, ESSENTIAL_NOTE, sessionContext, systemPrompt, systemPromptParts, userMessage, type PromptExtra } from './agent/prompt';
 import { batchMarks, CACHE_EXPECT_MIN_TOKENS, CACHE_MISSES_TO_FALLBACK, CACHE_TTL_MS, COLD_BATCH_FROM, modelMessages, PRUNE_BUDGET, pruneSaving, resultsToPrune } from './agent/context-view';
 import { errorMessage, providerErrorMessage } from './agent/errors';
-import { complete, noToolsNotice, uniqueCallIds, usageOf, type CompletionHost, type RawUsage, type Reply } from './agent/complete';
+import { complete, noToolsNotice, uniqueCallIds, type CompletionHost, type Reply } from './agent/complete';
+import { askText } from './agent/ask';
 import { callSource, chargeSession, runCost, startRunTally, takeRunTally, type CallInfo, type CallSource } from './cost';
 import { logModelId } from './calls';
 import type { RunInfo, RunResult } from '../shared/history';
@@ -1520,7 +1520,7 @@ export class Agent {
         // A run started by "Send now" leaves the rest of the queue for after its first model call
         if (this.queued.length && (turn > 0 || !queuedId) && (await this.drainQueue(skills))) continuations = 0;
         tt.step('queue');
-        await this.autoCompactIfNeeded(cfg, client, model, signal);
+        await this.autoCompactIfNeeded(cfg, signal);
         tt.step('prune_compact');
         if (signal.aborted) {
           reason = 'aborted';
@@ -1541,7 +1541,7 @@ export class Agent {
             // The provider says the request does not fit: compact and try this call once more instead of ending the run.
             if (signal.aborted || cfg.autoCompact === false || !isContextLengthError(err)) throw err;
             tt.fallback('compacted');
-            await this.compact('auto', undefined, signal, cfg, client, model, { force: true });
+            await this.compact('auto', undefined, signal, cfg, { force: true });
             if (signal.aborted) {
               tt.end('aborted');
               reason = 'aborted';
@@ -2036,7 +2036,7 @@ export class Agent {
    * Before each model call: prune old tool output past 60% of the window, and compact past the threshold when
    * pruning was not enough.
    */
-  private async autoCompactIfNeeded(cfg: AppConfig, client: OpenAI | null, model: string, signal: AbortSignal): Promise<void> {
+  private async autoCompactIfNeeded(cfg: AppConfig, signal: AbortSignal): Promise<void> {
     const s = this.session;
     if (cfg.autoCompact === false || s.messages.length < MIN_COMPACT_MESSAGES) return;
     const limit = contextLimit(cfg);
@@ -2059,7 +2059,7 @@ export class Agent {
       }
       return;
     }
-    await this.compact('auto', undefined, signal, cfg, client, model);
+    await this.compact('auto', undefined, signal, cfg);
   }
 
   /** /compact between runs. Resolves with ok=false and a reason when nothing happened. */
@@ -2071,11 +2071,11 @@ export class Agent {
     this.abortController = new AbortController();
     const signal = this.abortController.signal;
     try {
-      const { client, model, maxOutput } = isOllama(cfg) ? { client: null, model: ollamaOf(cfg).model, maxOutput: undefined } : makeClient(cfg);
+      const { model, maxOutput } = isOllama(cfg) ? { model: ollamaOf(cfg).model, maxOutput: undefined } : makeClient(cfg);
       this.maxOutput = maxOutput;
       if (!model) throw new Error('No model selected. Open Settings and pick one.');
       this.costSource = callSource(cfg, model);
-      const r = await this.compact('manual', focus, signal, cfg, client, model);
+      const r = await this.compact('manual', focus, signal, cfg);
       return r.ok ? { ok: true } : { ok: false, error: r.error ?? 'The summary could not be produced.' };
     } catch (err) {
       const message = errorMessage(err);
@@ -2215,8 +2215,6 @@ export class Agent {
     focus: string | undefined,
     signal: AbortSignal,
     cfg: AppConfig,
-    client: OpenAI | null,
-    model: string,
     opts: { force?: boolean } = {},
   ): Promise<{ ok: boolean; info?: CompactionInfo; error?: string }> {
     const s = this.session;
@@ -2259,7 +2257,7 @@ export class Agent {
       this.emit({ type: 'compact_start', reason });
       try {
         const folded = s.messages.slice(0, cut);
-        const summary = await this.summarize(cfg, client, model, folded, instructions, signal);
+        const summary = await this.summarize(cfg, folded, instructions, signal);
         if (signal.aborted) throw new Error('Compaction was stopped.');
         const brief = compactedPreamble(summary, filesTouched(folded), this.requestToCarry(folded), this.foldedGroupsText(cfg, s.messages.slice(cut)));
         if (estimateMessageTokens({ role: 'user', content: brief }) >= estimateTokens(folded)) throw new Error('The summary was not smaller than the messages.');
@@ -2374,7 +2372,7 @@ export class Agent {
     return info;
   }
 
-  private async summarize(cfg: AppConfig, client: OpenAI | null, model: string, folded: Msg[], focus: string | undefined, signal: AbortSignal): Promise<string> {
+  private async summarize(cfg: AppConfig, folded: Msg[], focus: string | undefined, signal: AbortSignal): Promise<string> {
     const limit = contextLimit(cfg);
     const plan = latestPlan(this.session);
     // Words, not tokens: about three quarters of a token each; the brief has to stay well under what it replaces.
@@ -2382,33 +2380,9 @@ export class Agent {
     const extras = { focus, maxWords, tasks: this.session.tasks, plan: plan ? { title: plan.title, status: plan.status } : undefined };
     const maxTokens = summaryMaxTokens(limit);
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)]);
-    const ask = async (budget: number): Promise<string> => {
-      const messages = summaryRequest(folded, extras, budget);
+    const ask = (budget: number): Promise<string> => {
       const sent = Date.now();
-      const counted = () => ({ for: 'compaction' as const, ms: Date.now() - sent });
-      if (!client) {
-        const call = (think: boolean | undefined) =>
-          ollamaComplete({
-            baseURL: ollamaOf(cfg).baseURL,
-            model,
-            messages,
-            think,
-            // num_ctx matches the agent's requests so Ollama keeps the model loaded as it is.
-            options: { num_ctx: contextSize(ollamaOf(cfg).numCtx), num_predict: maxTokens, temperature: 0.2 },
-            signal: timeout,
-            onUsage: (usage) => this.charge(callSource(cfg, model), usage, counted()),
-          });
-        try {
-          return await call(false);
-        } catch (err) {
-          // Models without a thinking switch reject the think field.
-          if (timeout.aborted || !/think/i.test(errorMessage(err))) throw err;
-          return await call(undefined);
-        }
-      }
-      const res = await client.chat.completions.create({ model, messages, max_tokens: maxTokens, stream: false }, { signal: timeout, maxRetries: 1 });
-      if (res.usage) this.charge(callSource(cfg, model), usageOf(res.usage as RawUsage), counted());
-      return res.choices?.[0]?.message?.content ?? '';
+      return askText(cfg, summaryRequest(folded, extras, budget), { maxTokens, signal: timeout, onUsage: (usage) => this.charge(callSource(cfg), usage, { for: 'compaction', ms: Date.now() - sent }) });
     };
     const budget = summaryBudgetChars(limit);
     let raw: string;

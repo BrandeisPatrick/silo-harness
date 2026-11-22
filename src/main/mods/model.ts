@@ -7,7 +7,8 @@ import type { ModelRequest } from '../../shared/mods';
 import { providerErrorMessage } from '../agent/errors';
 import { contextLimit } from '../context-window';
 import { estimateTokens, renderForSummary } from '../compact';
-import { contextSize, ollamaChat } from '../ollama';
+import { contextSize, ollamaChat, type Usage } from '../ollama';
+import { mergeUsage, type RawUsage } from '../agent/complete';
 import { isOllama, makeClient, ollamaOf } from '../providers';
 import type { Msg } from '../sessions';
 
@@ -77,14 +78,14 @@ export function buildMessages(cfg: AppConfig, call: ModelCall, sessionMessages: 
   return [{ role: 'system', content: system }, ...call.messages];
 }
 
-/** Streams one reply. Resolves with what arrived (also when `signal` aborts after some text). */
+/** Streams one reply. Resolves with what arrived (also when `signal` aborts after some text), and its tokens in the agent's terms. */
 export async function completeOnce(
   cfg: AppConfig,
   messages: Msg[],
   maxTokens: number,
   signal: AbortSignal,
   onDelta: (text: string) => void,
-): Promise<{ text: string; usage?: { promptTokens: number; completionTokens: number }; stopped?: boolean }> {
+): Promise<{ text: string; usage?: Usage; stopped?: boolean }> {
   const timeout = AbortSignal.timeout(MODEL_TIMEOUT_MS);
   const both = AbortSignal.any([signal, timeout]);
   let text = '';
@@ -96,7 +97,7 @@ export async function completeOnce(
     if (isOllama(cfg)) {
       const ol = ollamaOf(cfg);
       if (!ol.model) throw new ModelCallError('No Ollama model is selected in Settings.', 4004);
-      let usage: { promptTokens: number; completionTokens: number } | undefined;
+      let usage: Usage | undefined;
       await ollamaChat({
         baseURL: ol.baseURL,
         model: ol.model,
@@ -121,14 +122,14 @@ export async function completeOnce(
       throw new ModelCallError(err instanceof Error ? err.message : String(err), 4004);
     }
     const { client, model } = made;
-    let usage: { promptTokens: number; completionTokens: number } | undefined;
+    let usage: Usage | undefined;
     const run = async (includeUsage: boolean) => {
       const stream = await client.chat.completions.create(
         { model, messages, max_tokens: maxTokens, stream: true, stream_options: includeUsage ? { include_usage: true } : undefined },
         { signal: both, maxRetries: 1 },
       );
       for await (const chunk of stream) {
-        if (chunk.usage) usage = { promptTokens: Number(chunk.usage.prompt_tokens) || 0, completionTokens: Number(chunk.usage.completion_tokens) || 0 };
+        if (chunk.usage) usage = mergeUsage(usage ?? null, chunk.usage as RawUsage);
         const c = chunk.choices?.[0]?.delta?.content;
         if (c) delta(c);
       }

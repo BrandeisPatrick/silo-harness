@@ -75,7 +75,7 @@ function startMock() {
             if (reply.status) return json(reply.status, { error: { message: reply.error || `mock error ${reply.status}` } });
             const content = reply.content ?? '';
             if (req.url === '/api/chat') return json(200, { model: payload.model, message: { role: 'assistant', content }, done: true, prompt_eval_count: 200, eval_count: 20 });
-            json(200, { id: 't', object: 'chat.completion', created: 0, model: payload.model, choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 200, completion_tokens: 20 } });
+            json(200, { id: 't', object: 'chat.completion', created: 0, model: payload.model, choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: reply.usage ?? { prompt_tokens: 200, completion_tokens: 20 } });
           }, reply.delayMs ?? 0);
           return;
         }
