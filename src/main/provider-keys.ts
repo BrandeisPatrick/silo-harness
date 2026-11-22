@@ -16,9 +16,9 @@
 // the last four characters of a long one), and a key never reaches a log or an error text (secrets.ts).
 
 import fs from 'node:fs';
-import path from 'node:path';
 import type { AppConfig, NamedProviderConfig } from '../shared/types';
 import { isRecord } from './json';
+import { writeJsonAtomic } from './json-file';
 import { PRESETS } from './provider-presets';
 import { bundledProviders } from './config';
 
@@ -98,8 +98,8 @@ export function cleanKey(raw: unknown): string {
 
 /**
  * Changes the user's settings.json: reads it (a missing or empty file is {}), lets `mutate` change the object and
- * writes it back atomically (a temporary file renamed over it), two-space JSON, owner-only (600), since it may hold a
- * key. A file that is not a JSON object is left alone and the change refused.
+ * writes it back atomically (json-file.ts: through a link, to the file it points to), two-space JSON, owner-only
+ * (600), since it may hold a key. A file that is not a JSON object is left alone and the change refused.
  */
 export function editUserSettings(file: string, mutate: (data: Record<string, unknown>) => void): void {
   let data: Record<string, unknown> = {};
@@ -120,18 +120,7 @@ export function editUserSettings(file: string, mutate: (data: Record<string, unk
     data = parsed;
   }
   mutate(data);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  // A link (a dotfiles repo's settings.json) stays a link: the write goes to the file it points to
-  let target = file;
-  try {
-    target = fs.realpathSync(file);
-  } catch {
-    /* no file yet */
-  }
-  const tmp = path.join(path.dirname(target), `.settings.json.${process.pid}.${Date.now()}.tmp`);
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
-  fs.chmodSync(tmp, 0o600); // the mode applies only when the file is created; a stale temp file keeps its own
-  fs.renameSync(tmp, target);
+  writeJsonAtomic(file, data, { mode: 0o600, space: 2 });
 }
 
 /** Sets (or, with undefined, deletes) the value at `keys` in a plain object, making the objects on the way. */

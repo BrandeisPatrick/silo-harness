@@ -94,6 +94,7 @@ const SECRET = 'sk-or-SECRET-0123456789abcd';
     fs.symlinkSync(dotfiles, linked);
     K.editUserSettings(linked, (d) => K.setIn(d, ['providers', 'x', 'apiKey'], 'w'));
     check('a linked settings.json stays a link; the key is written to the file it points to', fs.lstatSync(linked).isSymbolicLink() && JSON.parse(fs.readFileSync(dotfiles, 'utf8')).providers.x.apiKey === 'w' && JSON.parse(fs.readFileSync(dotfiles, 'utf8')).theme === 'light');
+    check('… that file owner-only, ending in a newline, no temp file left beside either', modeOf(dotfiles) === 0o600 && fs.readFileSync(dotfiles, 'utf8').endsWith('}\n') && fs.readdirSync(path.dirname(dotfiles)).length === 1 && fs.readdirSync(path.dirname(linked)).length === 1);
     K.editUserSettings(f, (d) => K.setIn(d, ['providers', 'x', 'apiKey'], undefined));
     check('setIn with undefined removes the field', !('apiKey' in JSON.parse(fs.readFileSync(f, 'utf8')).providers.x));
     fs.writeFileSync(f, '{ not json');

@@ -64,11 +64,21 @@ const BUNDLE = {
   const cfg = { ...defaultConfig(), theme: 'dark', providers: { other: { type: 'openai-compatible', model: 'm' } } };
   saveConfig(cfg);
   const written = fs.readFileSync(configFile, 'utf8');
-  check('no bundle: saveConfig writes everything, as before', written === JSON.stringify({ ...cfg, schemaVersion: 2 }, null, 2));
+  check('no bundle: saveConfig writes everything, as before', written === `${JSON.stringify({ ...cfg, schemaVersion: 2 }, null, 2)}\n`);
   check('no bundle: reading it back changes nothing', readStoredConfig(configFile).theme === 'dark' && readStoredConfig(configFile).providers.other.model === 'm');
   fs.writeFileSync(configFile, JSON.stringify({ autoApprove: true }));
   const old = readStoredConfig(configFile);
   check('an old file with only autoApprove: bypass, and the flag is not kept', old.permissionMode === 'bypass' && !('autoApprove' in old), old.permissionMode);
+  // A config.json that is a link (a dotfiles repo) stays one: the save goes to the file it points to
+  const dotfiles = path.join(root, 'dotfiles', 'config.json');
+  fs.mkdirSync(path.dirname(dotfiles));
+  fs.writeFileSync(dotfiles, '{}');
+  rm();
+  fs.symlinkSync(dotfiles, configFile);
+  saveConfig({ ...defaultConfig(), theme: 'dark' });
+  check('a linked config.json stays a link; the save is written to the file it points to, owner-only', fs.lstatSync(configFile).isSymbolicLink() && JSON.parse(fs.readFileSync(dotfiles, 'utf8')).theme === 'dark' && (fs.statSync(dotfiles).mode & 0o777) === 0o600);
+  check('… no temp file left beside the link or the file', fs.readdirSync(path.dirname(dotfiles)).length === 1 && !fs.readdirSync(userData).some((n) => n.includes('.tmp-')));
+  rm();
 }
 
 // --- a bundle shows up -----------------------------------------------------------------------------------------

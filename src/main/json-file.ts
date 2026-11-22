@@ -1,5 +1,6 @@
 // The app's own JSON files. A write goes to a new temp file beside the file, flushed to disk, then renamed over it: a
-// crash mid-write leaves the old file or the new one, never half of one.
+// crash mid-write leaves the old file or the new one, never half of one. A file that is a link (a dotfiles repo's
+// settings.json or config.json) stays a link: the write goes to the file it points to.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,21 +17,27 @@ export function readJson(file: string): unknown {
 }
 
 /**
- * Writes `data` as JSON (`space`: its indent, none by default). `mode` (0o600 for a file that may hold a key) is the
- * temp file's from the moment it exists. `rename` is for tests: a crash between the write and the rename.
+ * Writes `data` as JSON (`space`: its indent and a final newline, none by default). `mode` (0o600 for a file that may
+ * hold a key) is the temp file's from the moment it exists. `rename` is for tests: a crash between the write and the rename.
  */
 export function writeJsonAtomic(file: string, data: unknown, o: { mode?: number; space?: number; rename?: (from: string, to: string) => void } = {}): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+  let target = file;
+  try {
+    target = fs.realpathSync(file);
+  } catch {
+    /* no file yet */
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = `${target}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
   try {
     const fd = fs.openSync(tmp, 'w', o.mode ?? 0o666);
     try {
-      fs.writeSync(fd, JSON.stringify(data, null, o.space));
+      fs.writeSync(fd, o.space ? `${JSON.stringify(data, null, o.space)}\n` : JSON.stringify(data));
       fs.fsyncSync(fd);
     } finally {
       fs.closeSync(fd);
     }
-    (o.rename ?? fs.renameSync)(tmp, file);
+    (o.rename ?? fs.renameSync)(tmp, target);
   } catch (err) {
     fs.rmSync(tmp, { force: true });
     throw err;
