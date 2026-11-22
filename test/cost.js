@@ -20,6 +20,7 @@ const { setupCost } = dist('cost-service.js');
 const { SettingsLayer, settingsSchema, checkSetting } = dist('settings.js');
 const { startMock, classifierReply } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 const near = (a, b) => typeof a === 'number' && Math.abs(a - b) < 1e-12;
 const ANTHROPIC = (model) => ({ model, anthropic: true });
@@ -137,16 +138,14 @@ const GATEWAY = (model) => ({ model, anthropic: false });
   const cwd = path.join(tmp, 'project');
   fs.mkdirSync(cwd);
   const mockUrl = `http://127.0.0.1:${mock.port}/v1`;
-  const config = {
+  const config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock-model', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    providers: {},
-    workingDirectory: cwd, permissionMode: 'auto', autoApprove: false, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: true,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {},
+    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm' },
+    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock-model' },
+    workingDirectory: cwd, permissionMode: 'auto', maxTurns: 10, autoTitles: true, autoCompact: false,
     autoMode: { environment: '', allow: [], model: 'check-model' },
     prices: { 'mock-model': { input: 1, output: 5 }, 'check-model': { input: 2, output: 10 } },
-  };
+  });
   const sessionsDir = path.join(tmp, 'sessions');
   const store = new SessionStore(sessionsDir);
   const events = [];

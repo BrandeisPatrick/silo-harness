@@ -8,21 +8,11 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { SettingsLayer, contentHash, trustKey } = require(path.join(projectDir, 'dist/main/settings.js'));
 const { setupSettings } = require(path.join(projectDir, 'dist/main/settings-service.js'));
 const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
-const { check, done } = require('./support/check.js');
+const { check, done, sleep, eventually } = require('./support/check.js');
 
 // The service logs each problem once; keep it out of the suite's output and check it instead.
 const warnings = [];
 console.warn = (...args) => warnings.push(args.join(' '));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 4000) {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) return v;
-    await sleep(20);
-  }
-}
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-settings-'));
 process.env.SILO_HARNESS_CONFIG_DIR = path.join(root, 'home-config');
 let n = 0;
@@ -48,7 +38,6 @@ const base = (cwd) => ({
   portkey: { baseURL: 'https://api.portkey.ai/v1', apiKey: '', model: '@openai/gpt-4o-mini', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
   workingDirectory: cwd || os.homedir(),
   permissionMode: 'ask',
-  autoApprove: false,
   maxTurns: 40,
   sendScreenshotsToModel: false,
   systemPromptExtra: '',
@@ -407,12 +396,12 @@ const fileOf = (layer, scope) => layer.info().files.find((f) => f.scope === scop
     pushes.length = 0;
     app.updateConfig({ sendScreenshotsToModel: true });
     write(path.dirname(userFile), 'settings.json', { maxTurns: 22, theme: 'dark', env: { OA_S_USER: 'u2' } });
-    await waitFor(() => app.config().maxTurns === 22);
+    await eventually(() => app.config().maxTurns === 22);
     check('watcher: an edit to the user file is picked up', app.config().maxTurns === 22 && process.env.OA_S_USER === 'u2');
     check('watcher: a non-owned change made a moment before survives', app.config().sendScreenshotsToModel === true);
     check('watcher: settings:changed pushed, nothing owned saved', pushes.some((p) => p.channel === 'settings:changed') && leaks().length === 0);
     writeProject(b, { systemPromptExtra: 'FROM-B-EDITED' });
-    await waitFor(() => app.config().systemPromptExtra === '');
+    await eventually(() => app.config().systemPromptExtra === '');
     info = await app.invokeRpc('settings.info', []);
     check('watcher: an edited project file stops applying', app.config().systemPromptExtra === '' && info.files[1].changed === true && pushes.some((p) => p.channel === 'settings:changed' && p.payload.files[1].changed));
 
@@ -422,17 +411,17 @@ const fileOf = (layer, scope) => layer.info().files.find((f) => f.scope === scop
     await sleep(0);
     check('folder without a project file: nothing from B', app.config().systemPromptExtra === '' && !layer.info().files[1].exists && layer.info().files[1].path === path.join(c, PROJECT));
     writeProject(c, { maxTurns: 5 });
-    await waitFor(() => (layer.info().files[1].exists ? true : false));
+    await eventually(() => (layer.info().files[1].exists ? true : false));
     info = await app.invokeRpc('settings.info', []);
     check('watcher: a newly created project file is seen (and waits for approval)', info.files[1].exists && !info.files[1].applied && info.files[1].keys.join() === 'maxTurns' && app.config().maxTurns === 22);
     fs.rmSync(path.join(path.dirname(userFile), 'settings.json'));
-    await waitFor(() => app.config().maxTurns === 40);
+    await eventually(() => app.config().maxTurns === 40);
     check('watcher: removing the user file drops its fields back to stored values', app.config().maxTurns === 40 && app.config().theme === 'system' && process.env.OA_S_USER === undefined);
     write(path.dirname(userFile), 'settings.json', { theme: 'light' });
-    await waitFor(() => app.config().theme === 'light');
+    await eventually(() => app.config().theme === 'light');
     check('watcher: a newly created user file applies', app.config().theme === 'light');
     write(path.dirname(userFile), 'settings.json', '{ broken');
-    await waitFor(() => layer.info().files[0].error);
+    await eventually(() => layer.info().files[0].error);
     check('a problem is logged once', warnings.filter((w) => w.includes('is not valid JSON')).length === 1, warnings);
     check('watcher: a file broken while running reports an error, its fields go back', /not valid JSON/.test(layer.info().files[0].error || '') && app.config().theme === 'system');
 

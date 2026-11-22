@@ -19,9 +19,9 @@ const guard = dist('guard.js');
 const { bash, sandboxBash, runShell, PLAN_SANDBOX_NOTE, rerunNote } = dist('tools/shell.js');
 const { allTools } = dist('tools/index.js');
 const { SettingsLayer, checkSetting, settingsSchema } = dist('settings.js');
-const { check, done } = require('./support/check.js');
+const { check, done, sleep } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oh-sandbox-')));
 const home = os.homedir();
 
@@ -576,15 +576,12 @@ async function agentRows(proj) {
   const mockUrl = `http://127.0.0.1:${mock.port}/v1`;
   const store = new SessionStore(path.join(base, `sessions-${process.pid}`));
   const artifacts = new ArtifactStore({ root: path.join(base, `art-${process.pid}`), rendererDir: path.join(projectDir, 'dist/renderer') });
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    providers: {},
-    workingDirectory: cwd, permissionMode: 'auto', autoApprove: false, maxTurns: 30, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, notifications: false, allowRules: {},
-    autoMode: { environment: '', allow: [], model: '' },
+    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock' },
+    workingDirectory: cwd, permissionMode: 'auto', maxTurns: 30, autoTitles: false,
     sandbox: { enabled: true },
-  };
+  });
   let events = [];
   let answer = null;
   let agent;

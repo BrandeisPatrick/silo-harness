@@ -6,9 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { readFile, writeFile, editFile, fuzzyFind, fuzzyMatch } = require(path.join(projectDir, 'dist/main/tools/fs.js'));
-const { check, done } = require('./support/check.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { check, done, sleep } = require('./support/check.js');
 
 (async () => {
   // Pure matching

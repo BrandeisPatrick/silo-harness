@@ -17,6 +17,7 @@ const C = dist('compact.js');
 const P = dist('agent/prompt.js');
 const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 (async () => {
   const mock = await startMock();
@@ -25,13 +26,12 @@ const { check, done } = require('./support/check.js');
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   const project = path.join(tmp, 'project');
   fs.mkdirSync(project);
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: project, permissionMode: 'ask', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [], toolSet: 'all',
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock' },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 200000 },
+    workingDirectory: project, permissionMode: 'ask', maxTurns: 10, autoTitles: false, autoCompact: false, toolSet: 'all',
+  });
   const app = createApp({
     userData: tmp,
     appRoot: projectDir,

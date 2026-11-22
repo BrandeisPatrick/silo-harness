@@ -19,18 +19,8 @@ const { normalizeDreaming } = require(path.join(projectDir, 'dist/main/config.js
 const { parseSkill } = require(path.join(projectDir, 'dist/main/skills.js'));
 const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions.js'));
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 10000, what = 'condition') {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(10);
-  }
-}
+const { check, done, sleep, waitFor } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 (async () => {
   const mock = await startMock();
@@ -43,14 +33,13 @@ async function waitFor(fn, ms = 10000, what = 'condition') {
   for (const d of [home, proj, other]) fs.mkdirSync(d, { recursive: true });
   const userData = path.join(tmp, 'data');
   fs.mkdirSync(userData);
-  const base = {
+  const base = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test-key-not-secret', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 100000 },
-    workingDirectory: proj, permissionMode: 'ask', autoApprove: false, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: true, allowRules: {}, recentDirs: [],
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test-key-not-secret', model: 'mock', contextWindow: 100000 },
+    workingDirectory: proj, permissionMode: 'ask', maxTurns: 12, autoTitles: false, autoCompact: false, notifications: true,
     dreaming: { daily: false, time: '03:00', mode: 'approve', skills: true, mods: true, memory: true },
-  };
+  });
   let clock = Date.now();
   const notes = [];
   const make = () => {

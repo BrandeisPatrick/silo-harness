@@ -22,21 +22,11 @@ const { builtInToolNames } = dist('tools/index.js');
 const { bash, sandboxBash } = dist('tools/shell.js');
 const P = dist('agent/prompt.js');
 const { startMock, classifierReply } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
+const { check, done, same, waitFor } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 Perf.setBuiltInToolNames(builtInToolNames());
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 5000, what = 'condition') {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(10);
-  }
-}
 const near = (a, b) => typeof a === 'number' && Math.abs(a - b) < 1e-9;
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sumOf = (list, f) => list.reduce((a, x) => a + f(x), 0);
 
 (async () => {
@@ -49,16 +39,14 @@ const sumOf = (list, f) => list.reduce((a, x) => a + f(x), 0);
   fs.mkdirSync(project);
   const mockUrl = `http://127.0.0.1:${mock.port}/v1`;
   // Prices large enough that the figures are dollars, not "<$0.01"
-  let cfg = {
+  let cfg = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock-model', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    providers: {},
-    workingDirectory: project, permissionMode: 'auto', autoApprove: false, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: true,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, pruneToolResults: false, notifications: false, allowRules: {}, recentDirs: [], historyTrashDays: 30,
+    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm' },
+    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock-model' },
+    workingDirectory: project, permissionMode: 'auto', maxTurns: 10, autoTitles: true, autoCompact: false, pruneToolResults: false,
     autoMode: { environment: '', allow: [], model: 'check-model' },
     prices: { 'mock-model': { input: 1000, output: 5000 }, 'check-model': { input: 2000, output: 10000 } },
-  };
+  });
   const userData = path.join(tmp, 'ud');
   const app = createApp({
     userData,

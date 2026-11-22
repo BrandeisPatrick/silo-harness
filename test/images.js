@@ -17,18 +17,8 @@ const { SessionStore, toTranscript } = require(path.join(projectDir, 'dist/main/
 const { setupImages } = require(path.join(projectDir, 'dist/main/images.js'));
 const { sniffImage, imageSize } = require(path.join(projectDir, 'dist/main/images/sniff.js'));
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 8000, what = 'condition') {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(15);
-  }
-}
+const { check, done, waitFor } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 // ---- fixtures, made here ----
 function crc32(buf) {
@@ -129,13 +119,12 @@ const SVG = '<?xml version="1.0" encoding="UTF-8"?>\n<!-- three circles -->\n<!D
   const { state } = mock;
   const project = path.join(tmp, 'project');
   fs.mkdirSync(project);
-  const base = {
+  const base = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: project, permissionMode: 'bypass', autoApprove: true, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [],
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: project, permissionMode: 'bypass', maxTurns: 12, autoTitles: false, autoCompact: false,
+  });
   const artifacts = new ArtifactStore({ root: path.join(tmp, 'artifacts'), rendererDir: path.join(projectDir, 'dist/renderer') });
   const app = createApp({ userData: tmp, appRoot: projectDir, loadConfig: () => base, saveConfig: () => {}, browser: () => null, artifacts });
   setupImages(app);

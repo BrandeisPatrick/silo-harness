@@ -11,18 +11,8 @@ const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions.js'))
 const { titleFromTask } = require(path.join(projectDir, 'dist/main/subagents/commands.js'));
 const { NOTE_CAP } = require(path.join(projectDir, 'dist/main/subagents/service.js'));
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 8000, what = 'condition') {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(10);
-  }
-}
+const { check, done, waitFor } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 (async () => {
   const mock = await startMock();
@@ -34,13 +24,12 @@ async function waitFor(fn, ms = 8000, what = 'condition') {
   const other = path.join(tmp, 'other');
   fs.mkdirSync(dir);
   fs.mkdirSync(other);
-  const base = {
+  const base = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: dir, permissionMode: 'bypass', autoApprove: true, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [],
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: dir, permissionMode: 'bypass', maxTurns: 12, autoTitles: false, autoCompact: false,
+  });
   const app = createApp({ userData: tmp, appRoot: projectDir, loadConfig: () => base, saveConfig: () => {} });
   const svc = setupSubagents(app, { retryMs: 50 });
   const rt = app.runtime;

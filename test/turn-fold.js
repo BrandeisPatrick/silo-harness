@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 (async () => {
   // ---------- The pure part (turn-fold-model.js imports nothing, so it loads as a data: module) ----------
@@ -58,13 +59,12 @@ const { check, done } = require('./support/check.js');
   fs.mkdirSync(cwd);
   fs.writeFileSync(path.join(cwd, 'notes.txt'), 'The code word is falcon.');
   const store = new SessionStore(path.join(tmp, 'sessions'));
-  const config = {
+  const config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: cwd, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [], toolSet: 'auto',
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 200000 },
+    workingDirectory: cwd, permissionMode: 'bypass', maxTurns: 10, autoTitles: false, autoCompact: false,
+  });
   const events = [];
   const agent = new Agent(() => config, { navigate: async (u) => u }, store, () => [], (ev) => events.push(ev));
   agent.session = store.create({ cwd });

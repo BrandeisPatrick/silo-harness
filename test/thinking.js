@@ -19,9 +19,9 @@ const H = dist('history/service.js');
 const { Agent } = dist('agent.js');
 const { SessionStore } = dist('sessions.js');
 const { startMock, classifierReply } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
+const { check, done, same } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ADAPTIVE = { type: 'adaptive', display: 'summarized' };
 const LEVELS = [undefined, 'low', 'medium', 'high', 'xhigh', 'max'];
 const sent = (model, level, mode) => {
@@ -150,13 +150,12 @@ const sent = (model, level, mode) => {
   fs.mkdirSync(work);
   fs.writeFileSync(path.join(work, 'notes.txt'), 'hello');
   const entry = (model) => ({ type: 'anthropic', baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'sk-test-thinking', model });
-  let config = {
+  let config = testConfig({
     ...base,
     provider: 'claude',
     providers: { claude: entry('claude-haiku-5-5') },
-    workingDirectory: work, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, notifications: false, allowRules: {},
-  };
+    workingDirectory: work, permissionMode: 'bypass', maxTurns: 10, autoTitles: false,
+  });
   const setModel = (model) => (config = { ...config, providers: { claude: entry(model) } });
   const store = new SessionStore(path.join(tmp, 'sessions'));
   let events = [];

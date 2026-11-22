@@ -9,9 +9,8 @@ const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
 const { essentialToolsOnly } = require(path.join(projectDir, 'dist/main/agent.js'));
 const { ArtifactStore } = require(path.join(projectDir, 'dist/main/artifacts.js'));
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { check, done, sleep } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 (async () => {
   const mock = await startMock();
@@ -20,13 +19,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   const project = path.join(tmp, 'project');
   fs.mkdirSync(project);
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: project, permissionMode: 'bypass', autoApprove: true, maxTurns: 6, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [], toolSet: 'auto',
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock' },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 200000 },
+    workingDirectory: project, permissionMode: 'bypass', maxTurns: 6, autoTitles: false, autoCompact: false, toolSet: 'auto',
+  });
   const app = createApp({
     userData: tmp,
     appRoot: projectDir,

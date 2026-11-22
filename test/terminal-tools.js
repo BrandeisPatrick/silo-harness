@@ -10,12 +10,9 @@ const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
 const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions.js'));
 const { loadSkills } = require(path.join(projectDir, 'dist/main/skills.js'));
 const { TerminalManager } = require(path.join(projectDir, 'dist/main/terminal.js'));
+const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
-let failures = 0;
-const check = (label, cond, detail) => {
-  if (!cond) failures++;
-  console.log(`${cond ? 'ok  ' : 'FAIL'} ${label}${detail !== undefined ? ` | ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`.slice(0, 400));
-};
 const replies = [];
 const server = http.createServer((req, res) => {
   let body = '';
@@ -40,12 +37,12 @@ server.listen(0, async () => {
   const port = server.address().port;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-smoke6-'));
   const store = new SessionStore(path.join(tmp, 'sessions'));
-  const config = {
+  const config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${port}/v1`, model: 'mock', numCtx: 8192, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '' },
-    workingDirectory: tmp, permissionMode: 'ask', autoApprove: false, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-  };
+    ollama: { baseURL: `http://127.0.0.1:${port}/v1`, model: 'mock', numCtx: 8192 },
+    portkey: { baseURL: `http://127.0.0.1:${port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: tmp, permissionMode: 'ask', maxTurns: 12, autoTitles: false,
+  });
   const terminal = new TerminalManager({ dataDir: path.join(tmp, 'data'), cwd: () => config.workingDirectory });
   const tabEvents = [];
   terminal.on('tabs', (t) => tabEvents.push(t));
@@ -151,6 +148,5 @@ server.listen(0, async () => {
   terminal.closeAll();
   check('closeAll: no tabs left', terminal.list().length === 0);
   server.close();
-  console.log(failures ? `\n${failures} FAILED` : '\nALL OK');
-  process.exit(failures ? 1 : 0);
+  done();
 });

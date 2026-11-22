@@ -196,7 +196,7 @@ const BUNDLE = {
   saveConfig(readStoredConfig(configFile));
   check('a bundled permissionMode survives a save and a reload', readStoredConfig(configFile).permissionMode === 'plan');
   const picked = readStoredConfig(configFile);
-  saveConfig({ ...picked, permissionMode: 'ask', autoApprove: false });
+  saveConfig({ ...picked, permissionMode: 'ask' });
   check('a permissionMode the user changed wins over it', readStoredConfig(configFile).permissionMode === 'ask');
 }
 

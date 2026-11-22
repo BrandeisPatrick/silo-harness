@@ -7,7 +7,8 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { check, done } = require('./support/check.js');
+const { check, done, same } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oh-check-eval-'));
@@ -18,7 +19,6 @@ const C = require(path.join(projectDir, 'dist/main/agent/classifier.js'));
 const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
 const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions.js'));
 const E = require(path.join(projectDir, 'scripts/check-eval.js'));
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 (async () => {
   // ---------- 1. The least thinking per model (pure) ----------
@@ -83,14 +83,13 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check('refused: the session\'s own model is the target', C.classifierTarget(big).cfg === big && !C.classifierTarget(big).candidate);
   C.candidateRefused.clear();
   {
-    const config = {
+    const config = testConfig({
       ...big,
-      ollama: { baseURL: 'http://127.0.0.1:1', model: 'm', numCtx: 16384, think: 'auto' },
-      portkey: { baseURL: '', apiKey: '', model: '', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-      autoApprove: false, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-      mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {},
+      ollama: { baseURL: 'http://127.0.0.1:1', model: 'm' },
+      portkey: { baseURL: '', model: '', contextWindow: 200000 },
+      maxTurns: 10, autoTitles: false, autoCompact: false,
       autoMode: { environment: '', allow: [], model: '' },
-    };
+    });
     // A session pauses Auto mode after three blocks in a row (its actions then ask): each part gets a session of its own
     let agents = 0;
     const fresh = () => new Agent(() => config, {}, new SessionStore(path.join(tmp, `sessions-${++agents}`)), () => [], () => {});

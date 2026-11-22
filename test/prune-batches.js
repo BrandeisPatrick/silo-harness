@@ -13,6 +13,7 @@ const { SessionStore } = dist('sessions.js');
 const V = dist('agent/context-view.js');
 const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 (async () => {
   // ---- 1: the marks (pure) ----
@@ -51,14 +52,14 @@ const { check, done } = require('./support/check.js');
   // About 6K tokens of output per read
   for (let i = 1; i <= 26; i++) fs.writeFileSync(path.join(cwd, `f${i}.txt`), `F${i}-START ${`line ${i} of the file with some words in it\n`.repeat(600)}F${i}-END`);
   const local = { type: 'lmstudio', baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', contextWindow: 1_000_000 };
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
     providers: { local },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 1_000_000 },
-    ollama: { baseURL: 'http://127.0.0.1:1/v1', model: 'x', numCtx: 4096, think: 'auto' },
-    workingDirectory: cwd, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, compactThreshold: 0.8, pruneToolResults: true, notifications: false, allowRules: {}, recentDirs: [],
-  };
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 1_000_000 },
+    ollama: { baseURL: 'http://127.0.0.1:1/v1', model: 'x', numCtx: 4096 },
+    workingDirectory: cwd, permissionMode: 'bypass', maxTurns: 10, autoTitles: false,
+    autoCompact: true, compactThreshold: 0.8, pruneToolResults: true,
+  });
   const store = new SessionStore(path.join(tmp, 'sessions'));
   const agent = new Agent(() => config, { navigate: async (u) => u }, store, () => [], () => {});
   const streams = () => state.requests.filter((r) => r.payload?.stream).map((r) => r.payload);

@@ -5,6 +5,7 @@ const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const view = require(path.join(projectDir, 'dist/main/agent/context-view.js'));
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 const { modelMessages, MODEL_RESULT_CHARS, KEEP_SCREENSHOTS } = view;
 const call = (id, name, args = {}) => ({ role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
@@ -98,14 +99,14 @@ check('5: the budget is well below a large window', PRUNE_BUDGET >= 32000 && PRU
   const cwd = path.join(tmp, 'project');
   fs.mkdirSync(cwd);
   for (let i = 1; i <= 8; i++) fs.writeFileSync(path.join(cwd, `f${i}.txt`), `F${i}-START ${'word '.repeat(1200)}F${i}-END`);
-  let config = {
+  let config = testConfig({
     provider: 'local',
     providers: { local: { type: 'lmstudio', baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', contextWindow: 1_000_000 } },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 1_000_000 },
-    ollama: { baseURL: 'http://127.0.0.1:1/v1', model: 'x', numCtx: 4096, think: 'auto' },
-    workingDirectory: cwd, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, compactThreshold: 0.8, pruneToolResults: true, notifications: false, allowRules: {}, recentDirs: [],
-  };
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 1_000_000 },
+    ollama: { baseURL: 'http://127.0.0.1:1/v1', model: 'x', numCtx: 4096 },
+    workingDirectory: cwd, permissionMode: 'bypass', maxTurns: 10, autoTitles: false,
+    autoCompact: true, compactThreshold: 0.8, pruneToolResults: true,
+  });
   const store = new SessionStore(path.join(tmp, 'sessions'));
   const events = [];
   const agent = new Agent(() => config, { navigate: async (u) => u }, store, () => [], (ev) => events.push(ev));

@@ -14,6 +14,7 @@ const { SessionStore } = dist('sessions.js');
 const fsTools = dist('tools/fs.js');
 const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 const sleep = (ms, signal) =>
   new Promise((resolve, reject) => {
@@ -127,13 +128,12 @@ const idx = (log, x) => log.indexOf(x);
       readsRunning--;
     }
   };
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'k', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: proj, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {},
-  };
+    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm' },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'k', model: 'mock', contextWindow: 200000 },
+    workingDirectory: proj, permissionMode: 'bypass', maxTurns: 10, autoTitles: false, autoCompact: false,
+  });
   const store = new SessionStore(path.join(tmp, 'sessions'));
   let events = [];
   let hooks = null;

@@ -18,6 +18,7 @@ const { parseVerdict, classifierTarget, CLASSIFIER_INSTRUCTIONS } = require(path
 const { checkSetting, settingsSchema, SettingsLayer } = require(path.join(projectDir, 'dist/main/settings.js'));
 const { sessionContext } = require(path.join(projectDir, 'dist/main/agent/prompt.js'));
 const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
+const { testConfig } = require('./support/config.js');
 
 let failures = 0;
 const check = (label, cond, detail) => {
@@ -144,15 +145,13 @@ console.warn = (...a) => {
   const store = new SessionStore(path.join(cwd, '..', `oh-auto-sessions-${process.pid}`));
   const artifacts = new ArtifactStore({ root: path.join(cwd, '..', `oh-auto-art-${process.pid}`), rendererDir: path.join(projectDir, 'dist/renderer') });
   const mockUrl = `http://127.0.0.1:${mock.port}/v1`;
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: mockUrl, model: 'mock', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    providers: {},
-    workingDirectory: cwd, permissionMode: 'auto', autoApprove: false, maxTurns: 60, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, notifications: true, allowRules: {},
+    ollama: { baseURL: mockUrl, model: 'mock' },
+    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock' },
+    workingDirectory: cwd, permissionMode: 'auto', maxTurns: 60, autoTitles: false,
     autoMode: { environment: 'ENV-MARKER-7: the staging cluster is disposable', allow: ['ALLOW-RULE-MARKER-9: restarting staging pods'], model: '' },
-  };
+  });
   let events = [];
   let answer = null; // approval cards: true allow, false deny, null leave
   let agent;

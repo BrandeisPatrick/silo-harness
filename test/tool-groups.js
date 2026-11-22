@@ -20,6 +20,7 @@ const { sessionMarkdown } = dist('history/export.js');
 const { groupsForMessage, requestedGroups } = dist('tools/groups.js');
 const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 const GROUP_TOOLS = /^(browser_|terminal_|session_|schedule_|mod_check$)/;
 
@@ -31,13 +32,12 @@ const GROUP_TOOLS = /^(browser_|terminal_|session_|schedule_|mod_check$)/;
   const project = path.join(tmp, 'project');
   fs.mkdirSync(project);
   fs.writeFileSync(path.join(project, 'notes.txt'), 'hello');
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: project, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [], toolSet: 'auto',
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock' },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 200000 },
+    workingDirectory: project, permissionMode: 'bypass', maxTurns: 10, autoTitles: false, autoCompact: false,
+  });
   const app = createApp({
     userData: tmp,
     appRoot: projectDir,

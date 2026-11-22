@@ -16,6 +16,7 @@ const OpenAI = require(path.join(projectDir, 'node_modules/openai')).default;
 const Anthropic = require(path.join(projectDir, 'node_modules/@anthropic-ai/sdk')).default;
 const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 const withStatus = (status, extra = {}) => Object.assign(new Error(extra.message ?? `HTTP ${status}`), { status, ...extra });
 
@@ -142,13 +143,12 @@ const withStatus = (status, extra = {}) => Object.assign(new Error(extra.message
   const { state } = mock;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-retry-'));
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}`, model: 'mock', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'sk-retry-test-key', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: tmp, permissionMode: 'bypass', autoApprove: true, maxTurns: 20, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {},
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}`, model: 'mock' },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'sk-retry-test-key', model: 'mock', contextWindow: 200000 },
+    workingDirectory: tmp, permissionMode: 'bypass', maxTurns: 20, autoTitles: false, autoCompact: false,
+  });
   const store = new SessionStore(path.join(tmp, 'sessions'));
   let events = [];
   const agent = new Agent(() => config, { navigate: async () => '' }, store, () => [], (ev) => events.push(ev));

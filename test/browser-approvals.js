@@ -21,18 +21,8 @@ const { HookEngine } = dist('hooks/engine.js');
 const { SessionStore } = dist('sessions.js');
 const { ArtifactStore } = dist('artifacts.js');
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 8000, what = 'condition') {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(10);
-  }
-}
+const { check, done, waitFor } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 /**
  * The stand-in browser: one tab whose page is `page.url`. Navigations resolve as the controller does; clicks land on
@@ -124,13 +114,12 @@ function fakeBrowser(page) {
   const outside = path.join(tmp, 'outside');
   fs.mkdirSync(project);
   fs.mkdirSync(outside);
-  const config = {
+  const config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: project, permissionMode: 'ask', autoApprove: false, maxTurns: 6, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [],
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: project, permissionMode: 'ask', maxTurns: 6, autoTitles: false, autoCompact: false,
+  });
   const page = { url: 'about:blank', navigated: [], reads: 0, clicked: [], typed: [], keys: [], evals: [], targets: {}, atPoint: null, fieldKinds: {}, lastField: '', focusedKind: null, passwordField: false };
   const browser = fakeBrowser(page);
   // browser_type by field: the stand-in remembers which field it was, as the page would know

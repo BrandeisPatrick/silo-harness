@@ -16,9 +16,9 @@ const PP = dist('provider-presets.js');
 const { Agent } = dist('agent.js');
 const { SessionStore } = dist('sessions.js');
 const { startMock, classifierReply } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
+const { check, done, same } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sent = (model, level) => {
   const r = A.nativeRequest(model, [{ role: 'user', content: 'hi' }], [], 1000, 0, level);
   return { thinking: r.thinking, effort: r.output_config?.effort };
@@ -113,15 +113,14 @@ const ADAPTIVE = { type: 'adaptive', display: 'summarized' };
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   fs.writeFileSync(path.join(tmp, 'notes.txt'), 'hello');
   const entry = { type: 'anthropic', baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'sk-test-effort', model: 'claude-haiku-5-5', effort: 'low' };
-  let config = {
+  let config = testConfig({
     ...base,
     provider: 'claude',
     providers: { claude: entry },
-    workingDirectory: tmp, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, notifications: false, allowRules: {},
+    workingDirectory: tmp, permissionMode: 'bypass', maxTurns: 10, autoTitles: false,
     // Thinking off: the requests as before the setting (test/thinking.js covers auto)
     thinking: 'off',
-  };
+  });
   const setEffort = (level) => {
     const { effort: _e, ...rest } = config.providers.claude;
     config = { ...config, providers: { claude: level ? { ...rest, effort: level } : rest } };

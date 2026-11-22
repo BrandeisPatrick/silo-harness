@@ -11,14 +11,9 @@ const { McpManager } = require(path.join(projectDir, 'dist/main/mcp.js'));
 const { searchFiles, fuzzyScore, fileIndexSize, invalidateFileIndex } = require(path.join(projectDir, 'dist/main/files.js'));
 const { expandMentions, findMentions, mentionedPaths, FILE_BLOCK_RE } = require(path.join(projectDir, 'dist/main/mentions.js'));
 const { startMock } = require('./support/mock-model.js');
+const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
-
-let failures = 0;
-const check = (label, cond, detail) => {
-  if (!cond) failures++;
-  console.log(`${cond ? 'ok  ' : 'FAIL'} ${label}${detail !== undefined ? ` | ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`.slice(0, 500));
-};
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   // ---- a small project tree ----
@@ -79,13 +74,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const { state } = mock;
   const store = new SessionStore(path.join(cwd, '..', `oc-tick1-sessions-${process.pid}`));
   const artifacts = new ArtifactStore({ root: path.join(cwd, '..', `oc-tick1-art-${process.pid}`), rendererDir: path.join(projectDir, 'dist/renderer') });
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: cwd, permissionMode: 'ask', autoApprove: false, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: { test: { command: 'node', args: [TEST_SERVER], env: { OC_PROJECT: projectDir } } }, mcpTrusted: {}, autoCompact: true, notifications: true, allowRules: {},
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock' },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: cwd, permissionMode: 'ask', maxTurns: 12, autoTitles: false,
+    mcpServers: { test: { command: 'node', args: [TEST_SERVER], env: { OC_PROJECT: projectDir } } },
+  });
   const mcp = new McpManager({ getConfig: () => config, saveConfig: (p) => { config = { ...config, ...p }; }, cwd: () => config.workingDirectory });
   await mcp.reload();
   let events = [];
@@ -205,6 +200,5 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   await mcp.close();
   mock.close();
-  console.log(failures ? `\n${failures} FAILED` : '\nALL OK');
-  process.exit(failures ? 1 : 0);
+  done();
 })().catch((e) => { console.error('TEST CRASHED', e); process.exit(1); });

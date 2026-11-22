@@ -11,18 +11,9 @@ const { createHistory } = require(path.join(projectDir, 'dist/main/history/servi
 const { parseLog } = require(path.join(projectDir, 'dist/main/history/log.js'));
 const { ArtifactStore } = require(path.join(projectDir, 'dist/main/artifacts.js'));
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
+const { check, done, sleep, waitFor } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 5000, what = 'condition') {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(10);
-  }
-}
 const DAY = 24 * 60 * 60 * 1000;
 
 (async () => {
@@ -32,13 +23,12 @@ const DAY = 24 * 60 * 60 * 1000;
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   const project = path.join(tmp, 'project');
   fs.mkdirSync(project);
-  const baseConfig = {
+  const baseConfig = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock-model', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: project, permissionMode: 'bypass', autoApprove: false, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, pruneToolResults: false, notifications: false, allowRules: {}, recentDirs: [], historyTrashDays: 30,
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock-model' },
+    workingDirectory: project, permissionMode: 'bypass', maxTurns: 12, autoTitles: false, autoCompact: false, pruneToolResults: false, historyTrashDays: 30,
+  });
 
   /** One app with history on a user-data folder, a fake window that records what is sent to it, and a fixed clock. */
   const clock = { now: Date.parse('2026-03-01T12:00:00Z') };

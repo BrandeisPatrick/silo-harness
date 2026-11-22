@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 const { startMock } = require('./support/mock-model.js');
 
 const projectDir = process.argv[2] || path.join(__dirname, '..');
@@ -270,13 +271,12 @@ const err = (t, list) => parse(t, list).error;
   fs.mkdirSync(work);
   const store = new SessionStore(path.join(root, 'sessions'));
   const artifacts = new ArtifactStore({ root: path.join(root, 'artifacts'), rendererDir: path.join(projectDir, 'dist/renderer') });
-  const config = {
+  const config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: 'http://127.0.0.1:1/v1', model: 'm', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: work, permissionMode: 'bypass', maxTurns: 20, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false, autoCompact: false, mcpServers: {}, mcpTrusted: {},
-    allowRules: {},
-  };
+    ollama: { baseURL: 'http://127.0.0.1:1/v1', model: 'm', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: work, permissionMode: 'bypass', maxTurns: 20, autoTitles: false, autoCompact: false,
+  });
   const ran = [];
   const fake = (name) => ({ name, description: name, parameters: { type: 'object', properties: { text: { type: 'string' } } }, async run(args) { ran.push(name); return { content: `${name} ran` }; } });
   let groups = [];

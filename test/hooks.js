@@ -7,7 +7,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
-const { check, done } = require('./support/check.js');
+const { check, done, sleep } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 const { startMock } = require('./support/mock-model.js');
 
 const projectDir = process.argv[2] || path.join(__dirname, '..');
@@ -29,7 +30,6 @@ const { validateManifest } = dist('mods/manifest.js');
 const { createMods } = dist('mods.js');
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const script = (dir, name, body) => {
   const f = path.join(dir, name);
   fs.writeFileSync(f, `#!/bin/sh\n${body}\n`);
@@ -317,12 +317,12 @@ const script = (dir, name, body) => {
     fs.mkdirSync(work);
     const store = new SessionStore(path.join(root, 'sessions'));
     const artifacts = new ArtifactStore({ root: path.join(root, 'artifacts'), rendererDir: path.join(projectDir, 'dist/renderer') });
-    const config = {
+    const config = testConfig({
       provider: 'portkey',
-      ollama: { baseURL: 'http://127.0.0.1:1/v1', model: 'm', numCtx: 4096, think: 'auto' },
-      portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-      workingDirectory: work, permissionMode: 'ask', maxTurns: 20, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false, autoCompact: false, mcpServers: {}, mcpTrusted: {},
-    };
+      ollama: { baseURL: 'http://127.0.0.1:1/v1', model: 'm', numCtx: 4096 },
+      portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+      workingDirectory: work, permissionMode: 'ask', maxTurns: 20, autoTitles: false, autoCompact: false,
+    });
     let events = [];
     let approvals = []; // what to answer, in order (true = allow)
     let agent;

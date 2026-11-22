@@ -1,9 +1,11 @@
-// A stand-in for the App container (src/main/app.ts) for headless suites: a real SessionStore in a temp folder,
+// Stand-ins for the App container (src/main/app.ts) for headless suites. fakeApp: a real SessionStore in a temp folder,
 // a config with updateConfig/onConfig, an event emitter, a runtime that records every call, and push/rpc recorders.
 // Only what the remote feature uses is filled in; the rest throws so a suite notices when it reaches further.
+// fakeModsApp (below) is the one the mods suites use.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { testConfig } = require('./config.js');
 
 function fakeApp(projectDir, opts = {}) {
   const { SessionStore, toMeta } = require(path.join(projectDir, 'dist/main/sessions.js'));
@@ -15,7 +17,6 @@ function fakeApp(projectDir, opts = {}) {
     portkey: { baseURL: 'https://gateway.example.com/v1', apiKey: 'pk-SECRET-KEY', model: '@anthropic/claude-sonnet-5', virtualKey: 'vk-SECRET', provider: '', providerApiKey: 'sk-SECRET-UPSTREAM', configId: '', contextWindow: 200000 },
     workingDirectory: '/Users/someone/project',
     permissionMode: 'ask',
-    autoApprove: false,
     maxTurns: 40,
     allowRules: { '/Users/someone/project': { programs: ['git'] } },
     remote: { enabled: false, bind: 'localhost', port: 0, ...(opts.remote || {}) },
@@ -135,4 +136,78 @@ function fakeApp(projectDir, opts = {}) {
   };
 }
 
-module.exports = { fakeApp };
+/**
+ * The App as the mods suites fake it: temp folders for the user data, the app root (its mods/ are the built-in mods)
+ * and a project, the user mods under `home`; the app's default config; recorders for pushes ({ channel, payload }),
+ * tools, prompt sections, commands, services and what reaches the runtime; a host whose trash records each folder and
+ * removes it.
+ */
+function fakeModsApp(projectDir, home) {
+  const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions.js'));
+  const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+  const userData = tmp('oa-mods-data-');
+  const appRoot = tmp('oa-mods-app-');
+  const project = tmp('oa-mods-project-');
+  let config = testConfig({ workingDirectory: project });
+  const pushes = [];
+  const handlers = {};
+  const cfgSubs = [];
+  const evSubs = [];
+  const tools = [];
+  const prompts = {};
+  const commands = new Map();
+  const services = new Map();
+  const quits = [];
+  const store = new SessionStore(path.join(userData, 'sessions'));
+  const session = store.create();
+  const sent = [];
+  const stopped = [];
+  const compacted = [];
+  const emits = [];
+  const agent = { contextInfo: () => ({ tokens: 4000, limit: 16384, threshold: 0.8, autoCompact: true }), compactNow: async (f) => (compacted.push(f), { ok: true }) };
+  const runtime = {
+    fg: session.id,
+    foregroundId: () => runtime.fg,
+    setForeground: (id) => ((runtime.fg = id), store.get(id)),
+    agentFor: () => agent,
+    create: () => store.create(),
+    send: (id, text, att, opts) => (sent.push({ id, text, opts }), { ok: true }),
+    stop: (id) => stopped.push(id),
+    emit: (id, ev) => emits.push([id, ev]),
+    isRunning: () => false,
+    running: () => [],
+    status: () => ({ running: false }),
+    live: () => ({ running: false, text: '', thinking: '', tools: [], approvals: [], queue: [] }),
+    list: () => store.list().map((m) => ({ ...m, status: { running: false } })),
+  };
+  const app = {
+    userData,
+    appRoot,
+    config: () => config,
+    updateConfig(change) {
+      const prev = config;
+      config = typeof change === 'function' ? change(config) : { ...config, ...change };
+      for (const cb of cfgSubs) cb(config, prev);
+      return config;
+    },
+    onConfig: (cb) => (cfgSubs.push(cb), () => cfgSubs.splice(cfgSubs.indexOf(cb), 1)),
+    window: () => null,
+    push: (channel, payload) => pushes.push({ channel, payload }),
+    rpc: { handle: (m, fn) => ((handlers[m] = fn), () => delete handlers[m]) },
+    store,
+    runtime,
+    events: { on: (cb) => (evSubs.push(cb), () => evSubs.splice(evSubs.indexOf(cb), 1)) },
+    tools: { register: (t) => (tools.push(t), () => tools.splice(tools.indexOf(t), 1)), list: () => tools },
+    prompt: { add: (id, f) => ((prompts[id] = f), () => delete prompts[id]) },
+    commands: { register: (c) => (commands.set(c.name, c), () => commands.delete(c.name)), list: () => [...commands.values()] },
+    provide: (n, s) => (services.set(n, s), () => services.delete(n)),
+    service: (n) => services.get(n),
+    onQuit: (fn) => quits.push(fn),
+  };
+  const trashed = [];
+  const host = { trash: async (d) => (trashed.push(d), fs.rmSync(d, { recursive: true, force: true })), reveal: () => {}, chooseImage: async () => host.picked ?? null };
+  const roots = { bundled: path.join(appRoot, 'mods'), user: path.join(home, 'mods'), project: path.join(project, '.silo-harness', 'mods') };
+  return { app, host, userData, appRoot, project, roots, pushes, handlers, evSubs, tools, prompts, commands, services, quits, store, session, sent, stopped, compacted, emits, trashed, runtime, setConfig: (c) => (config = c) };
+}
+
+module.exports = { fakeApp, fakeModsApp };

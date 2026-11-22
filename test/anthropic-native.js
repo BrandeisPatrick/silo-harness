@@ -13,10 +13,10 @@ const A = dist('agent/anthropic.js');
 const P = dist('providers.js');
 const R = dist('agent/retry.js');
 const { startMock, classifierReply } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
+const { check, done, same } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 (async () => {
   // ---------- 1: conversion (pure, table-driven) ----------
@@ -144,16 +144,15 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-native-'));
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   fs.writeFileSync(path.join(tmp, 'notes.txt'), 'hello');
-  let config = {
+  let config = testConfig({
     provider: 'claude',
     providers: { claude: { type: 'anthropic', baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'sk-test-native-key', model: 'claude-haiku-5-5', headers: { 'X-Extra': 'yes' } } },
-    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: '', apiKey: '', model: '', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: tmp, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, notifications: false, allowRules: {},
+    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm' },
+    portkey: { baseURL: '', model: '', contextWindow: 200000 },
+    workingDirectory: tmp, permissionMode: 'bypass', maxTurns: 10, autoTitles: false,
     // Thinking off: Haiku 5.5's requests as before the setting (test/thinking.js covers auto)
     thinking: 'off',
-  };
+  });
   check('4: makeClient gives the native client for this provider', !!P.makeClient(config).native);
   const store = new SessionStore(path.join(tmp, 'sessions'));
   let events = [];

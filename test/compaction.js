@@ -15,6 +15,7 @@ const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
 const { setupContext } = require(path.join(projectDir, 'dist/main/context-service.js'));
 const C = require(path.join(projectDir, 'dist/main/compact.js'));
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
 
 // ---------- A mock model ----------
@@ -221,20 +222,20 @@ function cleanCut(msgs, cut) {
   const mutations = [];
   store.onMutation((s, op) => mutations.push({ sid: s.id, kind: op.kind, reason: op.reason }));
   const artifacts = new ArtifactStore({ root: path.join(tmp, 'artifacts'), rendererDir: path.join(projectDir, 'dist/renderer') });
-  const baseConfig = {
+  const baseConfig = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${model.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${model.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 12700 },
+    ollama: { baseURL: `http://127.0.0.1:${model.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${model.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 12700 },
     // 12,000 until the system prompt's guidance on reads, searches and evidence (about 120 tokens) came in; 12,150
     // until the bullet asking for short updates while working (about 60 tokens); 12,240 until the bash tool's path
     // argument with its two sentences and edit_file's edits list (about 110 tokens); 12,380 until the closing rule
     // said what a good close is (about 40 tokens)
-    workingDirectory: cwd, permissionMode: 'bypass', autoApprove: true, maxTurns: 30, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, compactThreshold: 0.8, pruneToolResults: true, notifications: false, allowRules: {}, recentDirs: [],
+    workingDirectory: cwd, permissionMode: 'bypass', maxTurns: 30, autoTitles: false,
+    autoCompact: true, compactThreshold: 0.8, pruneToolResults: true,
     // Changed on purpose: the window sizes below were chosen with every tool offered from the first request; tool
     // groups loaded when needed (the default now) make that floor smaller, which is not what these checks are about.
     toolSet: 'all',
-  };
+  });
   let config = { ...baseConfig };
   let events = [];
   const agent = new Agent(() => config, { navigate: async (u) => u }, store, () => [], (ev) => events.push(ev), undefined, artifacts);
