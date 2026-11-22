@@ -195,7 +195,6 @@ const queueList = createQueueList({
   root: queueEl,
   unqueue: async (msg, button) => {
     try {
-      if (typeof oc.unqueue !== 'function') throw new Error('No handler registered');
       if (await oc.unqueue(msg.id)) return true;
       showInlineError(button, 'Already sent to the agent.');
     } catch (err) {
@@ -205,7 +204,6 @@ const queueList = createQueueList({
   },
   sendNow: async (msg, button) => {
     try {
-      if (typeof oc.sendNow !== 'function') throw new Error('No handler registered');
       // False: no longer queued (delivered, removed, or the run ended); its own event moves the row
       return await oc.sendNow(msg.id);
     } catch (err) {
@@ -400,7 +398,6 @@ function addPlanCard(plan: PlanInfo, opts: { synthetic?: boolean; interactive?: 
 async function respondPlan(card: PlanCard, decision: PlanDecision, btn: HTMLElement, synthetic: boolean): Promise<boolean> {
   if (!synthetic) {
     try {
-      if (typeof oc.plan?.respond !== 'function') throw new Error('No handler registered');
       await oc.plan.respond(card.plan.id, decision);
     } catch (err) {
       showInlineError(btn, `Couldn't ${decision === 'keep' ? 'send the plan back' : 'start building'}: ${cleanError(err)}`);
@@ -456,7 +453,6 @@ const ARTIFACT_VERBS: Record<ArtifactAction, string> = { open: 'open', saveAs: '
 async function artifactAction(card: ArtifactCard, action: ArtifactAction, button: HTMLButtonElement): Promise<string | boolean> {
   const api = oc.artifacts;
   try {
-    if (!api || typeof api[action] !== 'function') throw new Error('No handler registered');
     if (action === 'open') {
       await api.open(card.info.id);
       showPaneTab('browser');
@@ -743,10 +739,6 @@ async function rewindTo(msg: HTMLElement, button: HTMLElement): Promise<void> {
     return true;
   };
   if (busy()) return;
-  if (typeof oc.sessions?.rewind !== 'function') {
-    addSystemMessage('Rewind needs the updated app. Restart Silo Harness.', 'error');
-    return;
-  }
   const ok = await confirmAction({ title: 'Rewind to this message?', quote: rewindQuote(msg), description: REWIND_DESCRIPTION, confirmLabel: 'Rewind', danger: true });
   if (!ok || rewinding || !msg.isConnected || busy()) return;
   const images = [...msg.querySelectorAll<HTMLImageElement>('.bubble-image img')].map((img) => img.getAttribute('src') ?? '').filter((src) => src.startsWith('data:image/'));
@@ -910,10 +902,6 @@ async function addToInstructions(memory: string): Promise<void> {
   hideSlashMenu();
   mentionPicker.close();
   const api = oc.instructions;
-  if (!api || typeof api.append !== 'function') {
-    addSystemMessage('Adding instructions needs the updated app. Restart Silo Harness.', 'error');
-    return;
-  }
   const typed = inputEl.value;
   const cwd = config.workingDirectory;
   const file = instructionFiles.get(cwd);
@@ -1374,10 +1362,8 @@ oc.onAgentEvent((ev, sessionId) => {
 // @ file mentions: the picker searches the working directory (oc.files.search, or the debug mock).
 let debugFiles: FileHit[] | null = null;
 
-function searchFiles(query: string, limit: number): Promise<FileHit[]> | null {
-  if (debugFiles) return Promise.resolve(debugFiles.slice(0, limit));
-  const api = oc.files;
-  return api && typeof api.search === 'function' ? api.search(query, limit) : null;
+function searchFiles(query: string, limit: number): Promise<FileHit[]> {
+  return debugFiles ? Promise.resolve(debugFiles.slice(0, limit)) : oc.files.search(query, limit);
 }
 
 const mentionPicker = createMentionPicker({
@@ -1536,7 +1522,6 @@ function fetchCapabilities(key: string): Promise<ModelCapabilities | null> {
   if (!p) {
     p = (async () => {
       try {
-        if (typeof oc.modelCapabilities !== 'function') return null;
         const caps = await oc.modelCapabilities();
         if (!caps || typeof caps !== 'object') return null;
         // Filed under the model the answer is about (the config may have changed meanwhile).
@@ -1906,10 +1891,8 @@ const { changesPane, terminalPane, terminalSource, showPaneTab, togglePane, togg
 let debugMcp: MockMcpSource | null = null;
 let mcpUnsubscribe: (() => void) | null = null;
 
-function mcpSource(): McpApi | null {
-  if (debugMcp) return debugMcp;
-  const api = oc.mcp;
-  return api && typeof api.list === 'function' ? api : null;
+function mcpSource(): McpApi {
+  return debugMcp ?? oc.mcp;
 }
 
 /**
@@ -1957,17 +1940,11 @@ const mcpPanel = createMcpPanel({
 function subscribeMcp(): void {
   mcpUnsubscribe?.();
   mcpUnsubscribe = null;
-  const api = mcpSource();
-  if (!api || typeof api.onServers !== 'function') return;
-  try {
-    const off = api.onServers((list) => {
-      mcpPanel.render(list);
-      if (!debugMcp) void syncOwnedConfig();
-    });
-    mcpUnsubscribe = typeof off === 'function' ? off : null;
-  } catch {
-    /* an older app without the event */
-  }
+  const off = mcpSource().onServers((list) => {
+    mcpPanel.render(list);
+    if (!debugMcp) void syncOwnedConfig();
+  });
+  mcpUnsubscribe = typeof off === 'function' ? off : null;
 }
 
 // The /mcp card's links and a failed MCP call's "Sign in" / "Open MCP servers" (mcp.ts installMcpActions)
@@ -1975,17 +1952,13 @@ installMcpActions(document, { source: mcpSource, servers: () => mcpPanel.servers
 
 /** /mcp: the servers with their status and tool names (or how to add one), and a way into Settings. */
 async function addMcpCard(): Promise<void> {
-  const api = mcpSource();
   let servers: McpServerInfo[] = mcpPanel.servers();
   let note: string | undefined;
-  if (!api) note = 'MCP servers need the updated app. Restart Silo Harness.';
-  else {
-    try {
-      servers = await api.list();
-      mcpPanel.render(servers);
-    } catch (err) {
-      note = `Couldn't load the servers: ${cleanError(err)}`;
-    }
+  try {
+    servers = await mcpSource().list();
+    mcpPanel.render(servers);
+  } catch (err) {
+    note = `Couldn't load the servers: ${cleanError(err)}`;
   }
   const el = document.createElement('div');
   el.className = 'msg system notice card mcp-card';
@@ -1998,13 +1971,10 @@ async function addMcpCard(): Promise<void> {
 
 let debugRules: RulesApi | null = null;
 
-function rulesSource(): RulesApi | null {
-  if (debugRules) return debugRules;
-  const api = oc.rules;
-  return api && typeof api.list === 'function' ? api : null;
+function rulesSource(): RulesApi {
+  return debugRules ?? oc.rules;
 }
 
-const rulesSection = $('rules-section');
 const rulesPanel = createRulesPanel({
   els: {
     cwd: $('rules-cwd'),
@@ -2013,7 +1983,6 @@ const rulesPanel = createRulesPanel({
     ask: $('rules-ask'),
     deny: $('rules-deny'),
     reasons: $('rules-reasons'),
-    empty: rulesSection.querySelector<HTMLElement>('.rules-empty')!,
     addList: $('rules-add-list') as HTMLSelectElement,
     addInput: $('rules-add-input') as HTMLInputElement,
     addBtn: $('rules-add-btn') as HTMLButtonElement,

@@ -55,8 +55,6 @@ export interface RulesPanelElements {
   ask: HTMLElement;
   deny: HTMLElement;
   reasons: HTMLElement;
-  /** .rules-empty */
-  empty: HTMLElement;
   /** The add field: the list, the rule, the button, and why the rule would be refused */
   addList: HTMLSelectElement;
   addInput: HTMLInputElement;
@@ -75,7 +73,7 @@ export interface RulesPanelElements {
 export interface RulesPanelOptions {
   els: RulesPanelElements;
   /** oc.rules, the debug mock, or null when the running app has no saved rules */
-  source: () => RulesApi | null;
+  source: () => RulesApi;
   cleanError: (err: unknown) => string;
   /** A rule was added or removed (the app re-reads its config so Save passes the new allowRules through) */
   onMutated?: () => void;
@@ -97,7 +95,6 @@ const WHAT: Record<RuleKind, string> = { allow: 'the allow rule', ask: 'the ask 
 export function createRulesPanel(opts: RulesPanelOptions): RulesPanel {
   const { els } = opts;
   let current: ProjectRules | null = null;
-  let unavailable = false;
   /** Rules with a removal in flight, as kind:value */
   const busy = new Set<string>();
   let adding = false;
@@ -150,10 +147,6 @@ export function createRulesPanel(opts: RulesPanelOptions): RulesPanel {
     const key = `${kind}:${value}`;
     if (busy.has(key) || !current) return;
     const api = opts.source();
-    if (!api || typeof api.remove !== 'function') {
-      showStatus(`Couldn't remove ${WHAT[kind]}. Restart Silo Harness and try again.`);
-      return;
-    }
     const focusAt = document.activeElement === btn ? removeButtons().indexOf(btn) : -1;
     busy.add(key);
     panel.render(current);
@@ -194,10 +187,9 @@ export function createRulesPanel(opts: RulesPanelOptions): RulesPanel {
       els.addBtn.disabled = true;
       return 'empty';
     }
-    const api = opts.source();
     let error: string | null = null;
     try {
-      error = api && typeof api.check === 'function' ? await api.check(addList(), text) : null;
+      error = await opts.source().check(addList(), text);
     } catch (err) {
       error = opts.cleanError(err);
     }
@@ -212,10 +204,6 @@ export function createRulesPanel(opts: RulesPanelOptions): RulesPanel {
     const text = els.addInput.value.trim();
     if (!text) return;
     const api = opts.source();
-    if (!api || typeof api.add !== 'function') {
-      showAddError('Restart Silo Harness to add rules.');
-      return;
-    }
     if (await validate()) return;
     adding = true;
     els.addBtn.classList.add('busy');
@@ -255,11 +243,6 @@ export function createRulesPanel(opts: RulesPanelOptions): RulesPanel {
       fillList(els.reasons, 'reason', current.reasons.map((text) => ({ text })), true);
       const none = ruleCount(current) === 0;
       els.list.hidden = none;
-      // An empty list shows nothing but its add row; only a list that could not be read says so
-      els.empty.hidden = !none || !unavailable;
-      els.empty.innerHTML = unavailable
-        ? `${icon('shield-check', 16)}<p>Restart Silo Harness to see saved rules.</p>`
-        : `${icon('shield-check', 16)}<p>No rules for this project.</p>`;
       // The settings.json rules: read-only (the file is yours to edit)
       const g = current.global;
       const globalCount = g.allow.length + g.ask.length + g.deny.length;
@@ -273,14 +256,8 @@ export function createRulesPanel(opts: RulesPanelOptions): RulesPanel {
       els.ignored.innerHTML = bad.map((e) => `<span>Ignored <code>${escapeHtml(e.text)}</code>: ${escapeHtml(e.error!)}</span>`).join('<br>');
     },
     async refresh() {
-      const api = opts.source();
-      unavailable = !api || typeof api.list !== 'function';
-      if (!api || unavailable) {
-        panel.render(cleanRules(null, opts.projectDir()));
-        return null;
-      }
       try {
-        const rules = cleanRules(await api.list(), opts.projectDir());
+        const rules = cleanRules(await opts.source().list(), opts.projectDir());
         panel.render(rules);
         return rules;
       } catch (err) {

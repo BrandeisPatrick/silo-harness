@@ -83,7 +83,7 @@ export interface McpPanelElements {
 export interface McpPanelOptions {
   els: McpPanelElements;
   /** oc.mcp, the debug mock, or null when the running app has no MCP support */
-  source: () => McpApi | null;
+  source: () => McpApi;
   confirm: (opts: ConfirmOptions) => Promise<boolean>;
   cleanError: (err: unknown) => string;
   /** The user added, removed or switched a server (the app re-reads its config) */
@@ -131,7 +131,6 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
   /** Rows with an action in flight; for enable/disable, the state the switch shows meanwhile */
   const busy = new Map<string, { enabled?: boolean }>();
   let current: McpServerInfo[] = [];
-  let unavailable = false;
   let adding = false;
   let flashKeys = new Set<string>();
 
@@ -201,13 +200,11 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
       els.name.value = next;
       suggested = next;
     }
-    // Stays enabled while adding (keeps keyboard focus); the busy class and the `adding` guard stop a second click.
-    els.add.disabled = unavailable;
   };
 
   /** Rows whose Trust confirmation or log is open, by scope:name */
   const confirming = new Set<string>();
-  const logs = new Map<string, string[] | 'loading' | 'unavailable'>();
+  const logs = new Map<string, string[] | 'loading'>();
   /** A row whose config was just copied: its status line says so for a moment */
   let copiedKey = '';
 
@@ -282,7 +279,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
       box.className = 'mcp-log';
       const pre = document.createElement('pre');
       pre.className = 'mcp-log-text';
-      pre.textContent = log === 'loading' ? 'Loading…' : log === 'unavailable' ? 'The log needs the updated app.' : log.length ? log.join('\n') : 'Nothing printed yet.';
+      pre.textContent = log === 'loading' ? 'Loading…' : log.length ? log.join('\n') : 'Nothing printed yet.';
       box.appendChild(pre);
       el.appendChild(box);
     }
@@ -294,7 +291,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
       list.setAttribute('aria-label', `${name} tools`);
       list.hidden = !open;
       // A user server's tools have a switch each (it writes disabledTools); a project server's file is shared: read-only here
-      const switchable = s.scope === 'user' && typeof opts.source()?.setToolEnabled === 'function';
+      const switchable = s.scope === 'user';
       const offCount = s.offTools?.length ?? s.hiddenTools?.length ?? 0;
       list.innerHTML =
         (offCount && !s.offTools?.length ? `<div class="mcp-tools-head">${escapeHtml(`${offCount} off`)}</div>` : '') +
@@ -309,7 +306,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
             box.checked = !box.checked;
             return;
           }
-          void act(s, box.checked ? 'enable a tool of' : 'turn off a tool of', (api) => api.setToolEnabled!(name, s.scope, tool, box.checked));
+          void act(s, box.checked ? 'enable a tool of' : 'turn off a tool of', (api) => api.setToolEnabled(name, s.scope, tool, box.checked));
         });
       });
     }
@@ -424,16 +421,10 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
           focusMore();
           return;
         }
-        const api = opts.source();
-        if (!api || typeof api.log !== 'function') {
-          logs.set(key, 'unavailable');
-          panel.render(current);
-          return;
-        }
         logs.set(key, 'loading');
         panel.render(current);
         try {
-          const lines = safeLines(await api.log(name, s.scope));
+          const lines = safeLines(await opts.source().log(name, s.scope));
           if (logs.has(key)) logs.set(key, lines);
         } catch (err) {
           logs.delete(key);
@@ -466,11 +457,6 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
     const key = mcpKey(s);
     if (busy.has(key)) return;
     const api = opts.source();
-    if (!api) {
-      showStatus(`Couldn't ${VERBS[action]} ${s.name}: this needs the updated app. Restart Silo Harness and try again.`);
-      panel.render(current);
-      return;
-    }
     busy.set(key, { enabled });
     panel.render(current);
     try {
@@ -513,7 +499,6 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
     if (parsedHeaders.error) return showAddError(parsedHeaders.error, els.env);
     if (current.some((x) => x.name === name && x.scope === (els.scope.value === 'project' ? 'project' : 'user'))) return showAddError(`There is already a server named ${name}.`, els.name);
     const api = opts.source();
-    if (!api) return showAddError('Adding servers needs the updated app. Restart Silo Harness and try again.');
     const scope: McpScope = els.scope.value === 'project' ? 'project' : 'user';
     const before = new Set(current.map(mcpKey));
     adding = true;
@@ -600,9 +585,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
       }
       els.list.innerHTML = '';
       els.list.classList.toggle('is-empty', !current.length);
-      if (unavailable) {
-        els.list.innerHTML = `<div class="mcp-empty">${icon('plug', 16)}<p>MCP servers need the updated app. Restart Silo Harness and try again.</p></div>`;
-      } else if (!current.length) {
+      if (!current.length) {
         els.list.innerHTML = `<div class="mcp-empty">${icon('plug', 16)}<p>No servers yet.</p></div>`;
       } else {
         for (const s of current) els.list.appendChild(row(s));
@@ -620,11 +603,6 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
     },
     async refresh() {
       const api = opts.source();
-      unavailable = !api;
-      if (!api) {
-        panel.render([]);
-        return null;
-      }
       try {
         const list = cleanServers(await api.list());
         panel.render(list);
@@ -682,7 +660,7 @@ export function mcpCardHtml(servers: McpServerInfo[], note?: string): string {
 }
 
 export interface McpActionsOptions {
-  source: () => McpApi | null;
+  source: () => McpApi;
   servers: () => McpServerInfo[];
   /** Opens Settings at MCP servers */
   openSettings: () => void;
@@ -706,8 +684,8 @@ export function installMcpActions(root: HTMLElement | Document, o: McpActionsOpt
     const s = find();
     const api = o.source();
     try {
-      if (d?.action === 'sign-in' && s && api && s.status === 'needs-auth') await api.signIn(s.name, s.scope);
-      else if (d?.action === 'retry' && s && api) await api.reconnect(s.name, s.scope);
+      if (d?.action === 'sign-in' && s && s.status === 'needs-auth') await api.signIn(s.name, s.scope);
+      else if (d?.action === 'retry' && s) await api.reconnect(s.name, s.scope);
       else {
         o.openSettings();
         // After Settings has opened and re-read the list

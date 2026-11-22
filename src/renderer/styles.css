@@ -1944,9 +1944,6 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
 .rule-remove:hover { background: var(--hover); color: var(--text-100); }
 .rule-remove:active { background: var(--pressed); }
 .rule-chip.busy { opacity: 0.5; pointer-events: none; }
-.rules-empty { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px dashed var(--border); border-radius: var(--r-card); font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
-.rules-empty .icon { flex: none; }
-.rules-empty p { margin: 0; }
 .rule-chip.invalid { border-style: dashed; color: var(--text-400); }
 .rule-chip.invalid .rule-chip-text { text-decoration: line-through; }
 .rule-chip.invalid > .icon { flex: none; margin-right: 2px; color: var(--warn); }

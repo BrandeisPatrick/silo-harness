@@ -129,8 +129,8 @@ export interface MentionPickerOptions {
   input: HTMLTextAreaElement;
   /** #mention-menu (styled like the slash menu) */
   menu: HTMLElement;
-  /** oc.files.search or the debug mock; null when the running app has no file search */
-  search: (query: string, limit: number) => Promise<FileHit[]> | null;
+  /** oc.files.search or the debug mock */
+  search: (query: string, limit: number) => Promise<FileHit[]>;
   /** The picker is about to show (the composer closes its slash menu) */
   onOpen?: () => void;
   /** A hit was inserted into the composer */
@@ -260,13 +260,7 @@ export function createMentionPicker(o: MentionPickerOptions): MentionPicker {
     timer = window.setTimeout(async () => {
       let list: FileHit[] = [];
       try {
-        const req = o.search(query, LIMIT);
-        if (!req) {
-          // No file search in this app: stay idle until the next keystroke.
-          if (my === seq) close();
-          return;
-        }
-        list = cleanHits(await req);
+        list = cleanHits(await o.search(query, LIMIT));
       } catch {
         list = [];
       }

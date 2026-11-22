@@ -30,9 +30,9 @@ export interface SidePaneDeps {
   /** Dialogs that hide the browser view while open (their closing brings it back) */
   dialogs: HTMLDialogElement[];
   browser: SiloHarnessApi['browser'];
-  /** oc.changes and oc.terminal, read when needed (an older main process may lack them) */
-  changesApi(): ChangesApi | undefined;
-  terminalApi(): TerminalApi | undefined;
+  /** oc.changes and oc.terminal, read when needed */
+  changesApi(): ChangesApi;
+  terminalApi(): TerminalApi;
   dialogOpen(): boolean;
   /** A page (Scheduled tasks, Dreaming) covers the main column: no browser view, no bounds */
   pageOpen(): boolean;
@@ -514,10 +514,8 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
   // Diff tab
   let debugChanges: ChangesApi | null = null;
 
-  function changesSource(): ChangesApi | null {
-    if (debugChanges) return debugChanges;
-    const api = changesApi();
-    return api && typeof api.list === 'function' && typeof api.diff === 'function' ? api : null;
+  function changesSource(): ChangesApi {
+    return debugChanges ?? changesApi();
   }
 
   /** The session's changed files; null until the first count came (a count at start-up opens nothing) */
@@ -557,10 +555,8 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
   // Terminal tab
   let debugTerminal: MockTerminalSource | null = null;
 
-  function terminalSource(): TerminalApi | null {
-    if (debugTerminal) return debugTerminal;
-    const api = terminalApi();
-    return api && typeof api.list === 'function' && typeof api.create === 'function' && typeof api.onData === 'function' && typeof api.onTabs === 'function' ? api : null;
+  function terminalSource(): TerminalApi {
+    return debugTerminal ?? terminalApi();
   }
 
   /** The terminals changed: the New tab page's Terminal row, and the Terminal tab's tooltip, which tells (as the
@@ -731,7 +727,6 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
   reloadBtn.onclick = () => go('reload', reloadBtn);
   openExternalBtn.onclick = async () => {
     try {
-      if (typeof browser.openExternal !== 'function') throw new Error('No handler registered');
       await browser.openExternal();
     } catch (err) {
       showError(openExternalBtn, `Couldn't open the page: ${cleanError(err)}`);

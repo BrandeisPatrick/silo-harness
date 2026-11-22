@@ -111,10 +111,7 @@ export function formatCount(n: number): string {
 
 /** An error from the main process as the user should read it: without Electron's "Error invoking remote method" wrapping */
 export function cleanError(err: unknown): string {
-  let msg = err instanceof Error ? err.message : String(err);
-  msg = msg.replace(/^Error invoking remote method '[^']+':\s*/, '').replace(/^(?:Error:\s*)+/, '');
-  if (/No handler registered/.test(msg)) return 'this needs the updated app. Restart Silo Harness.';
-  return msg;
+  return (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']+':\s*/, '').replace(/^(?:Error:\s*)+/, '');
 }
 
 /** "512 B", "4.2 KB", "230 KB", "1.6 MB" (1 KB = 1024 bytes) */

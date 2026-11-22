@@ -86,7 +86,6 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
 
   async function renameSession(id: string, title: string, anchor: HTMLElement): Promise<boolean> {
     try {
-      if (typeof api.rename !== 'function') throw new Error('No handler registered');
       const meta = await api.rename(id, title);
       const i = sessions.findIndex((s) => s.id === id);
       if (i >= 0) sessions[i] = meta;

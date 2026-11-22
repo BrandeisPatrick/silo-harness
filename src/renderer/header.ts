@@ -109,12 +109,8 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
       await rpc('providers.setModel', name, model);
       setConfig(await api.getConfig());
     } catch (err) {
-      // An older main process (no such method): only the Ollama block's model could be chosen here
-      if (!/No handler registered|Unknown (?:RPC )?method/i.test(String((err as Error)?.message ?? err))) {
-        showError(modelBtn, `Couldn't choose ${model}: ${cleanError(err)}`);
-        return;
-      }
-      setConfig(await api.setConfig({ ...config(), ollama: { ...config().ollama, model } }));
+      showError(modelBtn, `Couldn't choose ${model}: ${cleanError(err)}`);
+      return;
     }
     applyConfigToUi();
     focusComposer();

@@ -29,8 +29,8 @@ export interface ChangesPaneOptions {
   list: HTMLElement;
   detail: HTMLElement;
   empty: HTMLElement;
-  /** The change tracker, or null when the running app does not have one yet */
-  source: () => ChangesApi | null;
+  /** The change tracker */
+  source: () => ChangesApi;
   onCount: (count: number) => void;
   onError: (anchor: HTMLElement, message: string) => void;
   confirm: (opts: ConfirmOptions) => Promise<boolean>;
@@ -153,7 +153,6 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       return;
     }
     const api = o.source();
-    if (!api) return;
     // Keep the old diff on screen while a refresh of the same file loads; show a placeholder for a new file.
     if (o.detail.dataset.path !== e.path) {
       o.detail.dataset.path = e.path;
@@ -192,13 +191,6 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
   async function refresh(): Promise<void> {
     const api = o.source();
     const token = ++listToken;
-    if (!api) {
-      unavailable = 'Restart Silo Harness to turn on change tracking.';
-      entries = [];
-      setCount(0);
-      renderList();
-      return;
-    }
     let list: ChangeEntry[];
     try {
       list = await api.list();
@@ -251,7 +243,6 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     });
     if (!ok) return;
     const api = o.source();
-    if (!api) return;
     busy = true;
     const index = entries.findIndex((x) => x.path === e.path);
     try {
@@ -270,7 +261,6 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
   async function openInEditor(e: ChangeEntry, anchor: HTMLElement): Promise<void> {
     const api = o.source();
     try {
-      if (!api || typeof api.openInEditor !== 'function') throw new Error('No handler registered');
       await api.openInEditor(e.path);
     } catch (err) {
       o.onError(anchor, `Couldn't open the file: ${o.cleanError(err)}`);

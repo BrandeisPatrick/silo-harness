@@ -19,8 +19,8 @@ export interface TranscriptDeps {
   workingDirectory(): string;
   /** Paths picked from the @ menu in this window: their tokens become chips */
   pickedPaths: Set<string>;
-  /** oc.changes, read when a path is opened (an older main process may lack it) */
-  changesApi(): ChangesApi | undefined;
+  /** oc.changes, read when a path is opened */
+  changesApi(): ChangesApi;
   openLightbox(src: string, name?: string, caption?: string): void;
   /** A bubble's Rewind button (rewind lives in renderer.ts) */
   rewindTo(msg: HTMLElement, button: HTMLElement): Promise<void>;
@@ -335,9 +335,7 @@ export function createTranscript({ messages: messagesEl, emptyState, workingDire
   async function openPath(path: string, anchor: HTMLElement): Promise<void> {
     if (!path) return;
     try {
-      const api = changesApi();
-      if (typeof api?.openInEditor !== 'function') throw new Error('No handler registered');
-      await api.openInEditor(path);
+      await changesApi().openInEditor(path);
     } catch (err) {
       showError(anchor, `Couldn't open ${basename(path) || path}: ${cleanError(err)}`);
     }
