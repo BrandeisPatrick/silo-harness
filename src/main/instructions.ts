@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isSecretPath } from './guard';
-import { configDir, tildeLabel } from './paths';
+import { configDir, tilde } from './paths';
 
 /**
  * The app's own names for the project file, new first (the app was Open Harness, OpenAgent, and OpenCoder before
@@ -31,7 +31,7 @@ const MAX_IMPORT_DEPTH = 4;
 export function userInstructionsFile(dir: string = configDir()): { path: string; label: string } {
   const name = USER_INSTRUCTION_NAMES.find((n) => isFile(path.join(dir, n))) ?? USER_INSTRUCTION_NAMES[0];
   const file = path.join(dir, name);
-  return { path: file, label: tildeLabel(file) };
+  return { path: file, label: tilde(file) };
 }
 
 function isFile(p: string): boolean {

@@ -4,6 +4,7 @@
 // No Electron here.
 
 import type { PullRequestChecks, PullRequestInfo, PullRequestRef, PullRequestState } from '../../shared/chat-cards';
+import { isRecord } from '../json';
 
 /** A GitHub pull request URL: owner (letters, digits, hyphens), repository (also . and _), number. */
 const PR_URL = /^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]{1,100})\/pull\/(\d{1,9})(?:[/?#][^\s]*)?$/i;
@@ -43,7 +44,6 @@ export function ghArgs(ref: PullRequestRef): string[] {
 }
 
 type Json = Record<string, unknown>;
-const isObj = (v: unknown): v is Json => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : undefined);
 const time = (v: unknown): number | undefined => {
   if (typeof v !== 'string' || !v) return undefined;
@@ -62,7 +62,7 @@ export function checksOf(rollup: unknown): PullRequestChecks | null {
   let failed = 0;
   let pending = 0;
   for (const c of rollup) {
-    if (!isObj(c)) continue;
+    if (!isRecord(c)) continue;
     // A check run has status and conclusion; a commit status has state
     const status = String(c.status ?? '').toUpperCase();
     const outcome = String(c.conclusion ?? c.state ?? '').toUpperCase();
@@ -78,11 +78,11 @@ export function checksOf(rollup: unknown): PullRequestChecks | null {
 
 /** Maps gh's JSON for a pull request to the card's data. */
 export function pullRequestFromGh(json: unknown, ref: PullRequestRef, now: number): PullRequestInfo {
-  if (!isObj(json)) return { ref, found: false, error: 'gh gave no pull request', fetchedAt: now };
+  if (!isRecord(json)) return { ref, found: false, error: 'gh gave no pull request', fetchedAt: now };
   const raw = String(json.state ?? '').toUpperCase();
   const state: PullRequestState = raw === 'MERGED' ? 'merged' : raw === 'CLOSED' ? 'closed' : json.isDraft === true ? 'draft' : 'open';
   const at = state === 'merged' ? time(json.mergedAt) ?? time(json.closedAt) : state === 'closed' ? time(json.closedAt) : time(json.createdAt);
-  const author = isObj(json.author) && typeof json.author.login === 'string' ? json.author.login : undefined;
+  const author = isRecord(json.author) && typeof json.author.login === 'string' ? json.author.login : undefined;
   const decision = String(json.reviewDecision ?? '').toUpperCase();
   const review = decision === 'APPROVED' ? 'approved' : decision === 'CHANGES_REQUESTED' ? 'changes' : decision === 'REVIEW_REQUIRED' ? 'required' : null;
   const info: PullRequestInfo = {
@@ -106,7 +106,7 @@ export function pullRequestFromGh(json: unknown, ref: PullRequestRef, now: numbe
 
 /** What a failed gh call says, in a few words. */
 export function ghError(err: unknown): string {
-  const e = (isObj(err) ? err : {}) as { code?: unknown; killed?: boolean; signal?: unknown; stderr?: unknown; message?: unknown };
+  const e = (isRecord(err) ? err : {}) as { code?: unknown; killed?: boolean; signal?: unknown; stderr?: unknown; message?: unknown };
   if (e.code === 'ENOENT') return 'gh is not installed';
   if (e.killed || e.signal === 'SIGTERM') return 'gh took too long';
   const text = `${String(e.stderr ?? '')}\n${String(e.message ?? '')}`;

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { configDir } from './paths';
+import { escapeRegex } from './sandbox/profile';
 
 /** A simple command and the operator before it ('' for the first; ';', '\n', '&&', '||', '|', '&'). */
 interface Part {
@@ -743,8 +744,7 @@ export const SECRET_NAMES = [
   '.zsh_history', '.zhistory', '.bash_history', '.sh_history', '.zsh_sessions', '.local/share/fish/fish_history',
   '.python_history', '.node_repl_history', '.irb_history', '.psql_history', '.mysql_history', '.sqlite_history',
 ];
-const reEscape = (s: string): string => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
-const SECRET_PATH_RE = new RegExp(`(^|\\/)(${SECRET_NAMES.map(reEscape).join('|')}|\\.env(\\.(?!(example|sample|template|dist)(\\/|$))[\\w-]+)?|[^/]*\\.pem|[^/]*\\.p12|[^/]*\\.key)(\\/|$)`);
+const SECRET_PATH_RE = new RegExp(`(^|\\/)(${SECRET_NAMES.map(escapeRegex).join('|')}|\\.env(\\.(?!(example|sample|template|dist)(\\/|$))[\\w-]+)?|[^/]*\\.pem|[^/]*\\.p12|[^/]*\\.key)(\\/|$)`);
 /** The app's own data under the home folder: sessions, and config.json with the provider keys */
 export const APP_DATA = ['Library/Application Support/Silo Harness', 'Library/Application Support/Open Harness'];
 /** Secrets under the home folder: the keychains and the browsers' profiles (cookies, saved passwords) */

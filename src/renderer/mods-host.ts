@@ -8,12 +8,12 @@ import type { ModInfo, ModLayout, ModLookTarget, ModRpcRequest, ModSeat, ModThem
 import type { ModHookRequest } from '../shared/hooks';
 import { bus } from './bus.js';
 import { onPush, rpc } from './rpc.js';
-import { escapeHtml, writeClipboard } from './dom.js';
+import { cleanError, escapeHtml, writeClipboard } from './dom.js';
 import { icon, isIconName, type IconName } from './icons.js';
 import { renderMarkdown } from './markdown.js';
 import { closeMenu, openMenu, type MenuSection } from './popover.js';
 import { appendTranscriptItem, registerTranscriptItem } from './transcript-items.js';
-import { homeDir } from './home.js';
+import { tilde } from './home.js';
 import { modeOf } from './modes.js';
 import { LOOK_TABS, MOD_TABS, isLookOnly, landingFor, lookSetPatch, lookSets, modTabs, type ModTab } from './settings/model.js';
 import {
@@ -43,7 +43,6 @@ import {
   relatedSignature,
   sessionSignature,
   setCollapsed,
-  shortDir,
   subscribeMissing,
   toModSession,
   viewKey,
@@ -1481,10 +1480,6 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     return o ? o.el : null;
   });
 
-  function home(): string {
-    return homeDir(deps.config()?.workingDirectory ?? '');
-  }
-
   const SCOPE_WORDS: Record<string, string> = { user: 'your mods folder', project: 'this project', bundled: 'the app' };
 
   /** A mod that is only looks: its card offers Preview and Use instead of a switch. */
@@ -1532,7 +1527,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
       ${m?.description ? `<p class="mod-offer-desc">${escapeHtml(m.description)}</p>` : ''}
       <dl class="mod-offer-facts">
         ${adds.length ? `<dt>Adds</dt><dd>${escapeHtml(adds.join(', '))}</dd>` : ''}
-        <dt>Lives in</dt><dd><code>${escapeHtml(shortDir(info.dir, home()))}</code> <span class="mod-offer-scope">· ${escapeHtml(SCOPE_WORDS[info.scope] ?? info.scope)}</span></dd>
+        <dt>Lives in</dt><dd><code>${escapeHtml(tilde(info.dir))}</code> <span class="mod-offer-scope">· ${escapeHtml(SCOPE_WORDS[info.scope] ?? info.scope)}</span></dd>
       </dl>
       <div class="mod-offer-asks-label">${asksLabel}</div>
       <ul class="mod-offer-asks">${lines}</ul>
@@ -1553,9 +1548,9 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
         msg.setAttribute('role', 'alert');
         el.querySelector('.mod-offer-row')?.before(msg);
       }
-      msg.textContent = `Couldn't ${what}: ${errText(err)}`;
+      msg.textContent = `Couldn't ${what}: ${cleanError(err)}`;
     };
-    files.addEventListener('click', () => void rpc('mods.reveal', info.key).catch((err: unknown) => deps.toast(`Couldn't show the folder: ${errText(err)}`, 'error')));
+    files.addEventListener('click', () => void rpc('mods.reveal', info.key).catch((err: unknown) => deps.toast(`Couldn't show the folder: ${cleanError(err)}`, 'error')));
     later.addEventListener('click', () => decide(info.key, 'later'));
     el.querySelector<HTMLButtonElement>('.mod-offer-preview')?.addEventListener('click', () => {
       const first = firstLook(currentMod(info.key) ?? info);
@@ -1590,10 +1585,6 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
       }
     });
     return el;
-  }
-
-  function errText(err: unknown): string {
-    return (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
   }
 
   function decide(key: string, how: 'on' | 'used' | 'later' | 'elsewhere'): void {

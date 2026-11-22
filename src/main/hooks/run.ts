@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import type { HookEvent } from '../../shared/hooks';
 import type { CommandHandler, HookHandler, HttpHandler } from './config';
+import { isRecord } from '../json';
 
 const MAX_OUTPUT = 1024 * 1024;
 const EXTRA_PATH = ['/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', `${os.homedir()}/.local/bin`, '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
@@ -135,7 +136,6 @@ export interface HookOutput {
 }
 
 const OUTPUT_FIELDS = ['continue', 'stopReason', 'suppressOutput', 'systemMessage', 'decision', 'reason', 'hookSpecificOutput'];
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Why an output object does not fit the schema, or null. */
 export function outputProblem(o: Record<string, unknown>): string | null {
@@ -148,10 +148,10 @@ export function outputProblem(o: Record<string, unknown>): string | null {
   if (t('reason', 'string')) return 'reason: expected a string';
   const s = o.hookSpecificOutput;
   if (s !== undefined) {
-    if (!isObj(s)) return 'hookSpecificOutput: expected an object';
+    if (!isRecord(s)) return 'hookSpecificOutput: expected an object';
     if (s.permissionDecision !== undefined && !['allow', 'deny', 'ask'].includes(String(s.permissionDecision))) return 'hookSpecificOutput.permissionDecision: expected "allow", "deny" or "ask"';
     if (s.permissionDecisionReason !== undefined && typeof s.permissionDecisionReason !== 'string') return 'hookSpecificOutput.permissionDecisionReason: expected a string';
-    if (s.updatedInput !== undefined && !isObj(s.updatedInput)) return 'hookSpecificOutput.updatedInput: expected an object';
+    if (s.updatedInput !== undefined && !isRecord(s.updatedInput)) return 'hookSpecificOutput.updatedInput: expected an object';
     if (s.additionalContext !== undefined && typeof s.additionalContext !== 'string') return 'hookSpecificOutput.additionalContext: expected a string';
   }
   return null;
@@ -168,7 +168,7 @@ export function parseStdout(stdout: string): { json: HookOutput } | { text: stri
   if (!t.startsWith('{') || !t.endsWith('}')) return { text: t };
   try {
     const v = JSON.parse(t);
-    if (!isObj(v)) return { text: t };
+    if (!isRecord(v)) return { text: t };
     const p = outputProblem(v);
     return p ? { error: `JSON output failed validation: ${p}` } : { json: v as HookOutput };
   } catch (e) {
@@ -182,7 +182,7 @@ export function parseStdout(stdout: string): { json: HookOutput } | { text: stri
         }
       });
       if (parsed.every((p) => p.ok)) {
-        const sets = parsed.some((p) => isObj(p.v) && OUTPUT_FIELDS.some((f) => f in (p.v as object)));
+        const sets = parsed.some((p) => isRecord(p.v) && OUTPUT_FIELDS.some((f) => f in (p.v as object)));
         return sets ? { error: 'stdout holds several JSON values; print the output object alone' } : { text: t };
       }
     }

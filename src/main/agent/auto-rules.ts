@@ -5,6 +5,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { commandArgv, lineCommands, lineFolders } from '../guard';
+import { tilde } from '../paths';
 
 /** Blocks in a row, and in all, after which Auto mode pauses for the session (the approval cards come back). */
 export const PAUSE_IN_A_ROW = 3;
@@ -40,12 +41,6 @@ const home = (): string => os.homedir();
 
 function expandHome(p: string): string {
   return p.replace(/^~(?=$|\/)/, home()).replace(/^\$\{?HOME\}?(?=$|\/)/, home());
-}
-
-/** The tilde form of a path under the home folder. */
-function tilde(p: string): string {
-  const h = home();
-  return p === h ? '~' : p.startsWith(h + path.sep) ? `~${p.slice(h.length)}` : p;
 }
 
 /** a is b or a folder that holds b */

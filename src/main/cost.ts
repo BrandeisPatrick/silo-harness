@@ -9,6 +9,7 @@ import type { AgentEvent, AppConfig, ModelPrice } from '../shared/types';
 import type { Usage } from './ollama';
 import { resolveProvider } from './providers';
 import { formatUsd, logModelId, type CallPurpose, type CallRecord } from './calls';
+import { num } from './json';
 
 export { formatUsd };
 
@@ -140,8 +141,6 @@ export function addCall(cost: SessionCost | undefined, src: CallSource, u: Usage
   b.output += t.output;
   return out;
 }
-
-const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 
 /** A user-set price as rates: cacheRead and cacheWrite default to the input price; a one-hour write costs cacheWrite. */
 export function userRates(p: ModelPrice | undefined): Rates | null {

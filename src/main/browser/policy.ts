@@ -13,6 +13,8 @@ import path from 'node:path';
 import { domainToUnicode } from 'node:url';
 import type { PermissionMode } from '../../shared/types';
 import type { CredentialKind } from './safety';
+import { tilde } from '../paths';
+import { escapeRegex } from '../sandbox/profile';
 
 // ---------- The lists ----------
 
@@ -125,12 +127,6 @@ function decodePath(p: string): string {
   } catch {
     return p;
   }
-}
-
-/** A path with the home folder as ~, for cards. */
-function tilde(p: string): string {
-  const home = os.homedir();
-  return p === home ? '~' : p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p;
 }
 
 /**
@@ -462,8 +458,7 @@ export const CHANGED_UNDER_CLICK = 'The page changed under the click; nothing wa
 
 export type ClickRule = Allow | { kind: 'ask'; what: 'purchase' | 'account'; detail: string } | Refuse;
 
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const phraseRe = (phrases: string[]): RegExp => new RegExp(`\\b(?:${phrases.map(escapeRe).join('|')})\\b`);
+const phraseRe = (phrases: string[]): RegExp => new RegExp(`\\b(?:${phrases.map(escapeRegex).join('|')})\\b`);
 const PURCHASE_RE = phraseRe(PURCHASE_PHRASES);
 const ACCOUNT_RE = phraseRe(ACCOUNT_PHRASES);
 

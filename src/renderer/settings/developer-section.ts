@@ -12,7 +12,8 @@ import type { AppInfo, SettingsFileInfo, SettingsInfo } from '../../shared/setti
 import { h } from '../dom.js';
 import { onPush } from '../rpc.js';
 import { fileState, hookEntryLine, hookRunLine, HOOK_EVENT_ORDER } from './model.js';
-import { actions, button, card, cardAction, chip, iconButton, note, pathDesc, row, sectionTitle, tildePath, type CardEl, type Row } from './ui.js';
+import { actions, button, card, cardAction, chip, iconButton, note, pathDesc, row, sectionTitle, type CardEl, type Row } from './ui.js';
+import { tilde } from '../home.js';
 import type { Ctx, Section } from './ctx.js';
 import { resetRows } from './full-reset.js';
 
@@ -177,7 +178,7 @@ function hooksCard(ctx: Ctx): { card: HTMLElement; load(): Promise<void> } {
   );
 
   function hookRow(e: HookEntryInfo, i: number): HTMLElement {
-    const line = hookEntryLine(e, tildePath);
+    const line = hookEntryLine(e, tilde);
     const r = row({ id: `hook-${e.event}-${i}`, title: e.command, desc: `${e.event} · ${line}`, keywords: `hook ${e.event} ${e.matcher} ${e.type} ${e.sourceLabel}` });
     r.el.classList.add('sp-hook');
     r.el.querySelector('.sp-row-name')?.classList.add('sp-hook-cmd');
@@ -262,8 +263,8 @@ function macCard(ctx: Ctx): { card: CardEl; load(): Promise<AppInfo | null> } {
       return;
     }
     cli.el.hidden = false;
-    const dir = tildePath(st.link.replace(/\/silo$/, ''));
-    cli.setDesc(!st.available ? 'Not in this copy of the app.' : st.installed ? `Linked as ${tildePath(st.link)}` : `Links silo in ${dir}`);
+    const dir = tilde(st.link.replace(/\/silo$/, ''));
+    cli.setDesc(!st.available ? 'Not in this copy of the app.' : st.installed ? `Linked as ${tilde(st.link)}` : `Links silo in ${dir}`);
     cli.descEl.title = st.command;
     cli.problem(st.conflict ? st.conflict : st.installed && !st.onPath ? `${dir} is not on your PATH; add it in your shell profile.` : null);
     cliInstall.hidden = st.installed;

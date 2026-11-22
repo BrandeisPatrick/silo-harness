@@ -26,6 +26,11 @@ export function tilde(p: string): string {
   return s.startsWith(home + '/') ? '~' + s.slice(home.length) : s;
 }
 
+/** tilde() without a trailing slash ("/" stays) */
+export function shortDir(p: string): string {
+  return tilde(p).replace(/(.)\/+$/, '$1');
+}
+
 /** "~/Documents/silo-harness"; long paths keep the root and the last two folders: "~/…/audit/playground". */
 export function shortPath(p: string): string {
   const short = tilde(p);

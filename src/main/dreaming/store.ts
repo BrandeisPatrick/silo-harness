@@ -5,6 +5,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Dream } from '../../shared/dreaming';
+import { isRecord } from '../json';
 
 const VERSION = 1;
 /** Dreams kept in the list; older ones (and what they replaced) are dropped */
@@ -50,11 +51,10 @@ export class DreamStore {
     try {
       const raw = JSON.parse(text) as Partial<DreamingData>;
       if (!raw || typeof raw !== 'object' || !Array.isArray(raw.dreams)) throw new Error('no dreams list');
-      const isRec = (v: unknown): v is Record<string, never> => !!v && typeof v === 'object' && !Array.isArray(v);
       const out: DreamingData = {
-        cursors: isRec(raw.cursors) ? raw.cursors : {},
+        cursors: isRecord(raw.cursors) ? raw.cursors : {},
         dreams: raw.dreams.filter((d): d is Dream => !!d && typeof d === 'object' && typeof d.id === 'string' && Array.isArray(d.proposals)),
-        replaced: isRec(raw.replaced) ? raw.replaced : {},
+        replaced: isRecord(raw.replaced) ? raw.replaced : {},
       };
       if (typeof raw.dailyFor === 'number') out.dailyFor = raw.dailyFor;
       if (typeof raw.lastRunAt === 'number') out.lastRunAt = raw.lastRunAt;

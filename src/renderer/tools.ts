@@ -8,7 +8,7 @@ import { highlight, langFromPath } from './highlight.js';
 import { icon, type IconName } from './icons.js';
 import { artifactIcon } from './artifacts.js';
 import { cleanTasks, taskProgress, taskSnapshot, taskSummary } from './tasks.js';
-import { AGENT_TOOLS, agentApproval, agentArgFromApproval, agentArgFromResult, agentBrief, agentStatusVerb, agentToolLabel, agentToolMeta, browserApproval, isDeniedResult, type BrowserCardRef } from './tool-labels.js';
+import { AGENT_TOOLS, agentApproval, agentArgFromApproval, agentArgFromResult, agentBrief, agentStatusVerb, agentToolLabel, agentToolMeta, browserApproval, isDeniedResult, plural, short, type BrowserCardRef } from './tool-labels.js';
 import { homeDir, tilde } from './home.js';
 import { mcpNames } from './mcp-labels.js';
 import { mcpProblem, problemText, type McpProblem } from './mcp-calls.js';
@@ -29,7 +29,6 @@ export function asArgs(raw: unknown): Args {
 }
 
 const str = (a: Args, k: string): string => (typeof a[k] === 'string' ? (a[k] as string) : '');
-const short = (s: string, n: number): string => (s.length > n ? s.slice(0, n) + '…' : s);
 
 /** "example.com/docs", "playground/page.html" (file URLs keep the last two path segments) */
 export function shortUrl(u: string): string {
@@ -429,11 +428,6 @@ export function stripCwd(text: string): string {
 
 // ---------- Paths that open in the editor ----------
 
-/** What "~" stands for in a tool's path: the home folder, or the one the working directory sits in when it is not known */
-function homeOf(dir: string): string {
-  return homeDir(dir);
-}
-
 /**
  * A tool's path argument as an absolute path, resolved the way the main process does it: "~" is the home folder,
  * relative paths start at the working directory, "." and ".." are folded. '' when that cannot be told here (no
@@ -443,7 +437,7 @@ export function absolutePath(p: string, base = cwd): string {
   let s = String(p ?? '').trim();
   if (!s) return '';
   if (s === '~' || s.startsWith('~/')) {
-    const home = homeOf(base);
+    const home = homeDir(base);
     if (!home) return '';
     s = home + s.slice(1);
   } else if (!s.startsWith('/')) {
@@ -757,7 +751,6 @@ function terminalReadParts(result: string): { tab: string; body: string; empty: 
 }
 
 const countLines = (s: string): number => (s.trim() ? s.replace(/\n$/, '').split('\n').length : 0);
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function terminalMeta(name: string, a: Args, r: string): string[] {
   switch (name) {

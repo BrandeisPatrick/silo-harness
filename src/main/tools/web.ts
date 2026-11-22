@@ -9,7 +9,7 @@ import { siteDecision } from '../browser/policy';
 import { BlockedError, checkUrl, fetchUrl, HttpError, StoppedError, TimeoutError, type NetHooks } from '../web/fetch';
 import { htmlToMarkdown } from '../web/html';
 import { PROVIDER_LABELS, providerHost, runSearch, searchSettings, SearchError, type SearchOptions } from '../web/search';
-import type { Tool, ToolContext } from './types';
+import { formatBytes, type Tool, type ToolContext } from './types';
 
 export const DEFAULT_MAX_CHARS = 20_000;
 /** Room for what goes around a part of the page: the header, the title, the fence, the note and the line on reading on. */
@@ -197,12 +197,6 @@ export function webFetchTool(opts: { hooks?: NetHooks; cache?: PageCache } = {})
 }
 
 const clipUrl = (u: string): string => (u.length > 300 ? `${u.slice(0, 299)}…` : u);
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
 
 export function formatPage(page: Page, start: number, maxChars: number): string {
   const total = page.text.length;

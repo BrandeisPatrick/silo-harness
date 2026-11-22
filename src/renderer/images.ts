@@ -4,7 +4,7 @@
 
 import type { ImageInfo } from '../shared/images';
 import { bus } from './bus.js';
-import { escapeHtml } from './dom.js';
+import { cleanError, escapeHtml } from './dom.js';
 import { icon } from './icons.js';
 import { rpc } from './rpc.js';
 import { appendTranscriptItem, registerTranscriptItem } from './transcript-items.js';
@@ -150,11 +150,6 @@ function flash(button: HTMLButtonElement): void {
     button.classList.remove('done');
     button.innerHTML = was;
   }, 1200);
-}
-
-function cleanError(err: unknown): string {
-  const msg = (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']+':\s*/, '').replace(/^(?:Error:\s*)+/, '');
-  return /No handler registered/.test(msg) ? 'this needs the updated app. Restart Silo Harness.' : msg;
 }
 
 // ---------- Clicks: thumbnails and Markdown images open the lightbox ----------

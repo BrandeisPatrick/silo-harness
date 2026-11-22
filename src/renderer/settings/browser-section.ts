@@ -9,7 +9,8 @@ import type { AppConfig } from '../../shared/types';
 import type { BrowserBuiltIns, BrowserListField, SavedPermission } from '../../shared/browser';
 import { h } from '../dom.js';
 import { parseSitePattern, parseText, parseUrl } from './model.js';
-import { actions, advanced, button, card, disclosure, note, pathDesc, row, sectionTitle, tildePath, type Choice, type Row } from './ui.js';
+import { actions, advanced, button, card, disclosure, note, pathDesc, row, sectionTitle, type Choice, type Row } from './ui.js';
+import { tilde } from '../home.js';
 import type { Ctx, Section } from './ctx.js';
 
 
@@ -134,7 +135,7 @@ export function browserSection(ctx: Ctx): Section {
       items.forEach((item, i) => {
         const folder = /^[/~]/.test(item) || item.startsWith('file:');
         const r = row(
-          { id: `${o.id}-${i}-${slug(item)}`, title: folder ? tildePath(item.replace(/^file:/, '')) : item, keywords: `${o.keywords} ${item}` },
+          { id: `${o.id}-${i}-${slug(item)}`, title: folder ? tilde(item.replace(/^file:/, '')) : item, keywords: `${o.keywords} ${item}` },
           button('Remove', () => void edit('remove', item, r), { aria: `Remove ${item}` }),
         );
         if (folder) r.el.title = item;

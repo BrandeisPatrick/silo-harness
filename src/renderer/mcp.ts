@@ -6,7 +6,7 @@ import type { McpApi, McpScope, McpServerConfig, McpServerInfo, McpStatus, McpTo
 import type { ConfirmOptions } from './changes.js';
 import { escapeHtml } from './dom.js';
 import { icon, type IconName } from './icons.js';
-import { tilde } from './home.js';
+import { shortDir } from './home.js';
 import { noteMcpServers } from './mcp-labels.js';
 import { parseHeaders, suggestName, understood, toolGroups, type ToolEntry, hasSwitch, MENU_LABELS, menuActions, primaryAction, reasonLine, safeLines, serverSubtitle, STATUS_WORDS, statusText, statusTone, trustLines, unsetText, copyText, plural, type MenuKind } from './mcp-model.js';
 import { openMenu, type MenuItem } from './popover.js';
@@ -105,10 +105,6 @@ export interface McpPanel {
 }
 
 const slug = (key: string): string => key.replace(/[^A-Za-z0-9_-]+/g, '-');
-
-function shortDir(p: string): string {
-  return tilde(p).replace(/\/+$/, '');
-}
 
 function toolHtml(t: ToolEntry, key: string, switchable: boolean): string {
   const desc = t.description;

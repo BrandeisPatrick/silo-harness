@@ -13,7 +13,8 @@
 // Pure: no file access, and no clock but the `now` passed in. A log written by 0.17.0 works (what it lacks reads
 // "not recorded"), and so does any list of records: broken ones are skipped.
 
-import { duration, toolLabel } from '../agent/perf';
+import { CHECK_VERDICTS, duration, FAIL_KINDS, toolLabel } from '../agent/perf';
+import { num } from '../json';
 import { CALL_PURPOSES, formatUsd } from '../calls';
 
 /** One record, as much of it as the report keeps. */
@@ -100,14 +101,12 @@ const REASONS: Record<string, string> = {
   loop: 'repeated call',
   interrupted: 'app closed',
 };
-const VERDICTS = ['allow', 'block', 'ask', 'error', 'stopped'];
+const VERDICTS: string[] = [...CHECK_VERDICTS];
 const SANDBOX_WORDS = ['inside', 'blocked', 'rerun'];
-const FAIL_KINDS = ['idle', 'connection', 'rate_limited', 'busy', 'too_long', 'other'];
+const FAILS: string[] = [...FAIL_KINDS];
 const FAIL_WORDS: Record<string, string> = { idle: 'no data', connection: 'connection', rate_limited: 'rate limited', busy: 'busy', too_long: 'too long', other: 'other' };
 
 const has = (o: Record<string, string>, k: unknown): k is string => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
-/** A count or duration: a finite number of 0 or more; else undefined */
-const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 const oneOf = (list: string[], v: unknown, dflt: string): string => (typeof v === 'string' && list.includes(v) ? v : dflt);
 
 /** What the report keeps of one record, or null for one it cannot read. */
@@ -148,7 +147,7 @@ function slim(r: unknown): Step | null {
     case 'check':
       return s('check', { ms: num(d.ms), verdict: oneOf(VERDICTS, d.verdict, 'error'), timedOut: d.timedOut === true });
     case 'retry':
-      return s('retry', { waitMs: num(d.waitMs), ranMs: num(d.ranMs), fail: oneOf(FAIL_KINDS, d.kind, 'other') });
+      return s('retry', { waitMs: num(d.waitMs), ranMs: num(d.ranMs), fail: oneOf(FAILS, d.kind, 'other') });
     case 'compaction.start':
       return s('compaction.start');
     case 'compaction':
@@ -441,7 +440,7 @@ export function sessionReport(records: readonly unknown[], opts: ReportOptions =
   if (!marked && !retries.length) out.push('', '**Retries** not recorded');
   else if (!retries.length) out.push('', `**Retries** none${partly}`);
   else {
-    const kinds = FAIL_KINDS.map((k) => [k, retries.filter((r) => r.fail === k).length] as const).filter(([, n]) => n);
+    const kinds = FAILS.map((k) => [k, retries.filter((r) => r.fail === k).length] as const).filter(([, n]) => n);
     const longest = retries.reduce((a, b) => ((b.ranMs ?? 0) > (a.ranMs ?? 0) ? b : a));
     out.push('', `**Retries** ${retries.length}, ${duration(sum(retries.map((r) => r.waitMs ?? 0)))} waiting before them${partly}`);
     out.push(`- why: ${kinds.map(([k, n]) => `${FAIL_WORDS[k]} ${n}`).join(', ')}`);

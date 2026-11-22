@@ -154,6 +154,13 @@ export interface Tool {
 
 const MAX_OUTPUT = 60_000;
 
+/** "512 B", "4.2 KB", "38 KB", "1.5 MB" */
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
 export function truncate(s: string, max = MAX_OUTPUT): string {
   if (s.length <= max) return s;
   return s.slice(0, max) + `\n…[truncated ${s.length - max} more characters]`;

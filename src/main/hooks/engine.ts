@@ -6,6 +6,7 @@ import type { HookEntryInfo, HookEvent, HookRunInfo, HookSourceKind } from '../.
 import { defaultTimeout, handlerKey, handlerLabel, MATCHER_EVENTS, SESSION_END_BUDGET_MS, SESSION_END_MAX_MS, TOOL_EVENTS, type HookGroup, type HookHandler } from './config';
 import { ifRuleMatches, matcherMatches } from './match';
 import { readResult, runHandler, verdictFromOutput, outputProblem, type HookOutput, type RawResult, type Verdict } from './run';
+import { isRecord } from '../json';
 
 const RUNS_MAX = 200;
 /** How long a mod's handler may take unless its manifest says otherwise (ms) */
@@ -95,8 +96,6 @@ const PERMISSION_MODES: Record<string, string> = { ask: 'default', bypass: 'bypa
 export function claudePermissionMode(mode: string): string {
   return PERMISSION_MODES[mode] ?? mode;
 }
-
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 export class HookEngine {
   private runs: HookRunInfo[] = [];
@@ -267,7 +266,7 @@ export class HookEngine {
     if (reply.error) return { label: 'error', failure: `the mod's handler failed: ${reply.error}`, stderr: reply.error.split('\n')[0] };
     const r = reply.result;
     if (r === undefined || r === null) return { label: '' };
-    if (!isObj(r)) return { label: 'error', failure: 'the mod\'s handler returned something that is not an output object', stderr: 'not an object' };
+    if (!isRecord(r)) return { label: 'error', failure: 'the mod\'s handler returned something that is not an output object', stderr: 'not an object' };
     const p = outputProblem(r);
     if (p) return { label: 'error', failure: `the mod's output failed validation: ${p}`, stderr: p };
     return verdictFromOutput(event, r as HookOutput);

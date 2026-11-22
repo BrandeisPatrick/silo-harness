@@ -11,7 +11,8 @@ import type { ModCaller, ModInfo, ModMethod, ModPermission, ModSession, ModTrans
 import type { ScheduleInput, SchedulePatch } from '../../shared/schedules';
 import type { SessionMeta, TranscriptItem } from '../../shared/types';
 import type { ContextService, HistoryService, ImagesService, RemoteService, SchedulesService, SubagentsService } from '../services';
-import { formatBytes, kindLabel } from '../artifacts';
+import { kindLabel } from '../artifacts';
+import { formatBytes } from '../tools/types';
 import { gitInfo, listChanges } from '../changes';
 import { COMPACT_THRESHOLD } from '../compact';
 import { loadSkills, toInfo } from '../skills';

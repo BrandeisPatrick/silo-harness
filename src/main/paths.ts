@@ -59,10 +59,9 @@ export function projectConfigDir(cwd: string): string {
   return !exists(next) && exists(old) ? old : next;
 }
 
-/** "~/.silo-harness/SILOHARNESS.md" for a path in the home folder, the absolute path otherwise */
-export function tildeLabel(p: string, home: string = os.homedir()): string {
-  const rel = path.relative(home, p);
-  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? `~/${rel}` : p;
+/** "/Users/me/src" → "~/src" for a path in the home folder ("~" for the folder itself), the path as it is otherwise */
+export function tilde(p: string, home: string = os.homedir()): string {
+  return p === home ? '~' : p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p;
 }
 
 /**

@@ -6,7 +6,7 @@
 import type { ProjectRules, RuleEntry, RuleList, RulesApi } from '../shared/types';
 import { escapeHtml } from './dom.js';
 import { icon } from './icons.js';
-import { tilde } from './home.js';
+import { shortDir } from './home.js';
 
 export type RuleKind = RuleList | 'reason';
 
@@ -43,10 +43,6 @@ export function cleanRules(r: unknown, cwd = ''): ProjectRules {
 
 export function ruleCount(r: ProjectRules): number {
   return r.allow.length + r.ask.length + r.deny.length + r.reasons.length;
-}
-
-function shortDir(p: string): string {
-  return tilde(p).replace(/(.)\/+$/, '$1');
 }
 
 export interface RulesPanelElements {

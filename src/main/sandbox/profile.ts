@@ -68,7 +68,7 @@ export interface Profile {
   params: Record<string, string>;
 }
 
-/** Characters a Seatbelt regex treats as more than themselves */
+/** Characters a regex (JavaScript's or Seatbelt's) treats as more than themselves, escaped */
 export function escapeRegex(s: string): string {
   return s.replace(/[\\.^$*+?()[\]{}|]/g, (c) => `\\${c}`);
 }

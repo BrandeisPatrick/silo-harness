@@ -7,6 +7,7 @@
 import type { AppConfig, WebSearchConfig } from '../../shared/types';
 import { decodeEntities, parseHtml, textOf, walk, type El } from './html';
 import { deadline, request, type NetHooks, type RawResponse } from './fetch';
+import { isRecord } from '../json';
 
 export type SearchProvider = NonNullable<WebSearchConfig['provider']>;
 export const SEARCH_PROVIDERS: readonly SearchProvider[] = ['duckduckgo', 'brave', 'tavily', 'exa', 'searxng'];
@@ -80,7 +81,6 @@ function result(title: unknown, url: unknown, snippet: unknown): SearchResult | 
   return { title: clip(oneLine(title) || u, 200), url: u, snippet: clip(oneLine(snippet)) };
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 // ---------- Parsers ----------
@@ -134,30 +134,30 @@ export function parseDuckDuckGo(html: string): SearchResult[] {
 }
 
 export function parseBrave(json: unknown): SearchResult[] {
-  const web = isObj(json) && isObj(json.web) ? json.web : {};
+  const web = isRecord(json) && isRecord(json.web) ? json.web : {};
   return list((web as Record<string, unknown>).results)
-    .filter(isObj)
+    .filter(isRecord)
     .map((r) => result(r.title, r.url, r.description || list(r.extra_snippets)[0]))
     .filter((r): r is SearchResult => !!r);
 }
 
 export function parseTavily(json: unknown): SearchResult[] {
-  return list(isObj(json) ? json.results : null)
-    .filter(isObj)
+  return list(isRecord(json) ? json.results : null)
+    .filter(isRecord)
     .map((r) => result(r.title, r.url, r.content))
     .filter((r): r is SearchResult => !!r);
 }
 
 export function parseExa(json: unknown): SearchResult[] {
-  return list(isObj(json) ? json.results : null)
-    .filter(isObj)
+  return list(isRecord(json) ? json.results : null)
+    .filter(isRecord)
     .map((r) => result(r.title, r.url, r.summary || list(r.highlights)[0] || r.text))
     .filter((r): r is SearchResult => !!r);
 }
 
 export function parseSearxng(json: unknown): SearchResult[] {
-  return list(isObj(json) ? json.results : null)
-    .filter(isObj)
+  return list(isRecord(json) ? json.results : null)
+    .filter(isRecord)
     .map((r) => result(r.title, r.url, r.content))
     .filter((r): r is SearchResult => !!r);
 }

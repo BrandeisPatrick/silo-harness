@@ -1,7 +1,7 @@
 // create_artifact: a self-contained deliverable (page, diagram, document, code sample) that opens in the Browser pane.
 
-import { formatBytes, kindLabel } from '../artifacts';
-import type { Tool } from './types';
+import { kindLabel } from '../artifacts';
+import { formatBytes, type Tool } from './types';
 
 export const createArtifact: Tool = {
   name: 'create_artifact',

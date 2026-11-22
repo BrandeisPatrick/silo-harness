@@ -31,8 +31,8 @@ export const AGENT_TOOLS = new Set([
 ]);
 
 const str = (a: Args, k: string): string => (typeof a[k] === 'string' ? (a[k] as string).trim() : typeof a[k] === 'number' ? String(a[k]) : '');
-const short = (s: string, n: number): string => (s.length > n ? s.slice(0, n) + '…' : s);
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+export const short = (s: string, n: number): string => (s.length > n ? s.slice(0, n) + '…' : s);
+export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 const quote = (s: string): string => `“${s}”`;
 
 function sessionName(ref: string): string {

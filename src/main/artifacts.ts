@@ -11,6 +11,7 @@ import { documentFile, documentTitle, documentKind } from './chat-cards/document
 import { localImageFile } from './images/local';
 import { servableImage } from './images/sniff';
 import type { Session } from './sessions';
+import { formatBytes } from './tools/types';
 
 export const ARTIFACT_SCHEME = 'artifact';
 /** Every artifact URL lives on one host so the viewer, the app modules and the files share an origin. */
@@ -106,12 +107,6 @@ function embedJson(value: unknown): string {
 export function artifactFileName(info: Pick<ArtifactInfo, 'id' | 'kind' | 'language'>): string {
   const ext = info.kind === 'html' ? 'html' : info.kind === 'markdown' ? 'md' : info.kind === 'svg' ? 'svg' : CODE_EXT[(info.language ?? '').toLowerCase()] ?? 'txt';
   return `${info.id}.${ext}`;
-}
-
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
 export function kindLabel(info: Pick<ArtifactInfo, 'kind' | 'language'>): string {

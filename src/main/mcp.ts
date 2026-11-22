@@ -16,7 +16,7 @@ import { ErrorCode, McpError, ToolListChangedNotificationSchema, type Tool as Sd
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { AppConfig, McpCallNames, McpOAuthConfig, McpScope, McpServerConfig, McpServerInfo, McpStatus, McpToolInfo } from '../shared/types';
-import type { Tool, ToolResult } from './tools/types';
+import { formatBytes, type Tool, type ToolResult } from './tools/types';
 import type { McpGroup } from './tools/groups';
 import { words } from './guard';
 import { expandEnvRefs } from './env';
@@ -449,12 +449,6 @@ export function approvalDetail(args: unknown): string {
     text = String(args);
   }
   return text.length > MAX_DETAIL ? text.slice(0, MAX_DETAIL) + '\n…' : text;
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
 interface CallResult {

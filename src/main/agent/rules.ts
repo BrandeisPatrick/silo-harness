@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { PermissionLists, StoredRules } from '../../shared/types';
 import { allSimpleCommands, commandShape, judgedCommand, lineCommands, substitutions, words } from '../guard';
+import { escapeRegex } from '../sandbox/profile';
 
 export type RuleListName = 'allow' | 'ask' | 'deny';
 export const RULE_LISTS: RuleListName[] = ['deny', 'ask', 'allow'];
@@ -53,7 +54,6 @@ export const EDIT_TOOLS: ReadonlySet<string> = new Set(['write_file', 'edit_file
 const DOCS = 'see docs/reference.md#permission-rules';
 
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim();
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A literal piece of a Bash rule as a command is matched: quotes taken out as the command's words are, spaces collapsed */
 const literal = (s: string): string => s.replace(/\s+/g, ' ').replace(/["']/g, '');
 
@@ -75,7 +75,7 @@ function parseBash(spec: string): BashSpec | string {
   const lead = tokens.findIndex((t) => t.includes('*'));
   const firstWild = lead === 0;
   const parts = norm(s).split('*');
-  const re = new RegExp(`^${parts.map((p) => escapeRe(literal(p))).join('.*')}$`, 's');
+  const re = new RegExp(`^${parts.map((p) => escapeRegex(literal(p))).join('.*')}$`, 's');
   // A trailing ` *` that is the only wildcard also matches the bare command: Bash(ls *) matches `ls`
   const stars = (s.match(/\*/g) ?? []).length;
   const bare = stars === 1 && norm(s).endsWith(' *') ? literal(norm(s).slice(0, -2)) : null;
@@ -106,7 +106,7 @@ function globSource(g: string): string | null {
       if (body.startsWith('!')) body = '^' + body.slice(1);
       out += `[${body.replace(/\\/g, '\\\\')}]`;
       i = end;
-    } else out += escapeRe(c);
+    } else out += escapeRegex(c);
   }
   return out;
 }
@@ -475,7 +475,7 @@ export function domainMatches(pattern: string, host: string): boolean {
   if (pattern.startsWith('*.')) return h.endsWith(pattern.slice(1));
   const a = pattern.split('.');
   const b = h.split('.');
-  return a.length === b.length && a.every((x, i) => x === b[i] || (x.includes('*') && new RegExp(`^${x.split('*').map(escapeRe).join('[^.]*')}$`).test(b[i])));
+  return a.length === b.length && a.every((x, i) => x === b[i] || (x.includes('*') && new RegExp(`^${x.split('*').map(escapeRegex).join('[^.]*')}$`).test(b[i])));
 }
 
 // ---------- Deny and ask ----------

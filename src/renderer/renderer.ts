@@ -26,7 +26,7 @@ import type {
   TranscriptItem,
 } from '../shared/types';
 import { brandMark, hydrateIcons, icon, type IconName } from './icons.js';
-import { byId, escapeHtml, isTextField, writeClipboard } from './dom.js';
+import { byId, cleanError, escapeHtml, isTextField, writeClipboard } from './dom.js';
 import { renderMarkdown } from './markdown.js';
 import { asArgs, inputProgressText, resetFileCache, statusVerb } from './tools.js';
 import { closeMenu, initTooltips, isMenuOpen } from './popover.js';
@@ -242,13 +242,6 @@ function composerEmpty(): boolean {
 }
 
 // ---------- Errors shown next to the control that failed ----------
-
-function cleanError(err: unknown): string {
-  let msg = err instanceof Error ? err.message : String(err);
-  msg = msg.replace(/^Error invoking remote method '[^']+':\s*/, '').replace(/^(?:Error:\s*)+/, '');
-  if (/No handler registered/.test(msg)) return 'this needs the updated app. Restart Silo Harness.';
-  return msg;
-}
 
 let inlineError: HTMLElement | null = null;
 let inlineErrorTimer: number | undefined;

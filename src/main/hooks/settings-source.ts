@@ -7,6 +7,7 @@ import type { AppConfig } from '../../shared/types';
 import { contentHash, projectSettingsPath, trustKey, userSettingsPath } from '../settings';
 import { validateHooks, type HooksBlock } from './config';
 import type { SettingsHookSet } from './engine';
+import { isRecord } from '../json';
 
 interface Read {
   sig: string;
@@ -14,8 +15,6 @@ interface Read {
   block: HooksBlock | null;
   disabled?: boolean;
 }
-
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 export class SettingsHooks {
   private cache = new Map<string, Read>();
@@ -42,7 +41,7 @@ export class SettingsHooks {
     const r: Read = { sig, hash: contentHash(raw), block: null };
     try {
       const parsed = JSON.parse(raw) as unknown;
-      if (isObj(parsed)) {
+      if (isRecord(parsed)) {
         if (parsed.hooks !== undefined) r.block = validateHooks(parsed.hooks);
         if (parsed.disableAllHooks === true) r.disabled = true;
       }

@@ -26,6 +26,7 @@ import { installModLockdown } from './mods/lockdown';
 import { MOD_EVENT_PERMISSIONS, MOD_LOOK_TARGETS, MOD_METHOD_PERMISSIONS } from './mods/permissions';
 import { LOOK_ROOTS, PREVIEW_ROOTS, modUrlRewriter, scopeCss } from './mods/css';
 import { MOD_HOOK_TIMEOUT_MS, type HookEngine, type ModHookReply, type ModHookSet } from './hooks/engine';
+import { isRecord } from './json';
 
 export { MOD_SCHEME, MOD_SCHEME_PRIVILEGES };
 
@@ -67,8 +68,6 @@ function electronHost(app: App): ModsHost {
     },
   };
 }
-
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Every region with the app's own look */
 export const noLooks = (): Record<ModLookTarget, string | null> => ({ conversation: null, composer: null });
@@ -230,8 +229,8 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
       return registry.list();
     }),
     h('mods.use', (patch, opts) => {
-      if (!isObj(patch)) throw new Error('mods.use needs the looks to use, e.g. { "conversation": "<mod key>/<look id>" } (null for Default).');
-      const approve = isObj(opts) && opts.approve === true;
+      if (!isRecord(patch)) throw new Error('mods.use needs the looks to use, e.g. { "conversation": "<mod key>/<look id>" } (null for Default).');
+      const approve = isRecord(opts) && opts.approve === true;
       const cfg = app.config().mods;
       const next: [LookKind, string | null][] = [];
       const approving = new Map<string, ModInfo>();
@@ -268,7 +267,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
       return registry.list();
     }),
     h('mods.previewCss', (input) => {
-      if (!isObj(input)) throw new Error('mods.previewCss needs { kind, ref }.');
+      if (!isRecord(input)) throw new Error('mods.previewCss needs { kind, ref }.');
       const kind = input.kind;
       const ref = String(input.ref ?? '');
       if (kind !== 'conversation' && kind !== 'composer') throw new Error('kind must be conversation or composer.');
@@ -327,7 +326,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
       return registry.list();
     }),
     h('mods.create', (input) => {
-      if (!isObj(input)) throw new Error('mods.create needs { id, name, seat, scope }.');
+      if (!isRecord(input)) throw new Error('mods.create needs { id, name, seat, scope }.');
       const scope = input.scope === 'project' ? 'project' : 'user';
       const root = scope === 'project' ? path.join(projectConfigDir(app.config().workingDirectory), 'mods') : userRoot();
       const id = String(input.id ?? '');
@@ -409,7 +408,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     h('mods.call', (caller, method, params) => bridge.call(caller, method, params)),
     h('mods.report', (caller: ModCaller, problem) => {
       const m = registry.get(String(caller?.mod));
-      if (!m || !isObj(problem)) return;
+      if (!m || !isRecord(problem)) return;
       const message = String(problem.message ?? 'Unknown error').slice(0, REPORT_MAX_CHARS);
       const stack = typeof problem.stack === 'string' ? problem.stack.split('\n').slice(0, 6).join('\n').slice(0, REPORT_MAX_CHARS) : '';
       registry.report(m.key, { message: stack && !stack.includes(message) ? `${message}\n${stack}` : stack || message, view: typeof caller.view === 'string' ? caller.view : undefined, at: Date.now() });
@@ -481,7 +480,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     h('mods.hookResult', (id, reply) => {
       const done = pendingHooks.get(String(id));
       if (!done) return;
-      const r = isObj(reply) ? reply : {};
+      const r = isRecord(reply) ? reply : {};
       done({ result: r.result, ...(typeof r.error === 'string' ? { error: r.error.slice(0, REPORT_MAX_CHARS) } : {}), ...(typeof r.skipped === 'string' ? { skipped: r.skipped.slice(0, 300) } : {}) });
     }),
     () => {
@@ -568,7 +567,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
 
 /** Validates a layout patch from the window (unknown fields are dropped). */
 export function checkLayout(patch: unknown, backgroundsDir: string): Partial<ModLayout> {
-  if (!isObj(patch)) throw new Error('The layout change must be an object.');
+  if (!isRecord(patch)) throw new Error('The layout change must be an object.');
   const out: Partial<ModLayout> = {};
   if ('railOpen' in patch) out.railOpen = !!patch.railOpen;
   if ('railWidth' in patch) {
@@ -596,7 +595,7 @@ export function checkLayout(patch: unknown, backgroundsDir: string): Partial<Mod
   }
   if ('looks' in patch) {
     const l = patch.looks;
-    if (!isObj(l)) throw new Error('looks must be an object, e.g. { "conversation": "<mod key>/<look id>" }.');
+    if (!isRecord(l)) throw new Error('looks must be an object, e.g. { "conversation": "<mod key>/<look id>" }.');
     const looks: Partial<Record<ModLookTarget, string | null>> = {};
     for (const [target, ref] of Object.entries(l)) {
       // A region this app does not know is ignored, like an unknown field.

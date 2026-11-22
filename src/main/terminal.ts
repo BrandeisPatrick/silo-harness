@@ -9,6 +9,7 @@ import path from 'node:path';
 import { Terminal as HeadlessTerminal, type IMarker } from '@xterm/headless';
 import type { TerminalTabInfo } from '../shared/types';
 import { programsOf } from './guard';
+import { tilde } from './paths';
 
 type IPty = import('node-pty').IPty;
 
@@ -532,11 +533,6 @@ function trimBlankLines(lines: string[]): string[] {
 
 function delay(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
-}
-
-/** "/Users/me/src" → "~/src" for a path in the home folder (by prefix), as the agent's terminal tools show paths */
-export function tilde(p: string, home = os.homedir()): string {
-  return p.startsWith(home) ? '~' + p.slice(home.length) : p;
 }
 
 /** Formats the tab list for the agent. */
