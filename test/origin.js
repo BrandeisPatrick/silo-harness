@@ -12,7 +12,11 @@ const { check, done } = require('./support/check.js');
 (async () => {
   // The renderer compiles to ES modules; origin.js imports types only, so its source loads as a data: module.
   const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/origin.js'), 'utf8');
-  const { unframe, appNotice } = await import('data:text/javascript,' + encodeURIComponent(src));
+  const desktop = await import('data:text/javascript,' + encodeURIComponent(src));
+  const { appNotice } = desktop;
+  // Every frame read here is read again by the phone page's own copy (remote/app.js) at the end
+  const tried = [];
+  const unframe = (origin, text) => (tried.push([origin, text]), desktop.unframe(origin, text));
 
   const child = { id: '4cd9a99f-6f07-44cc-8f0a-89064bb48750', title: 'Load-test the limiter' };
   const note = (reason, text, c = child) => Subagents.prototype.noteText.call(null, c, { type: 'run_end', reason, text });
@@ -77,6 +81,20 @@ const { check, done } = require('./support/check.js');
   check('a typed message is never touched', unframe('user', note('done', 'Hi.')).text === note('done', 'Hi.') && unframe(undefined, 'Hello').text === 'Hello');
   check('a frame under another origin is left alone', unframe('remote', mergedText('T', 'r')).text === mergedText('T', 'r') && unframe('mod', 'x').text === 'x');
   check('nothing at all gives an empty text', unframe('session', undefined).text === '' && unframe('schedule', null).text === '');
+
+  // ---------- a dream's digest ----------
+  const { buildDigest } = require(path.join(projectDir, 'dist/main/dreaming/digest.js'));
+  const digest = buildDigest({ cwd: '/p', mode: 'approve', lookFor: { skills: true, mods: false, memory: true }, sessions: [], existing: { skills: [], mods: [], instructions: [] }, budget: 100000 }).text;
+  u = unframe('dream', digest);
+  check('a dream\'s digest shows without its frame and the line that asks for the review', u.text.startsWith('Look for: skills, memory (mods turned off by the user).') && !/\[Dream\]|Review these sessions/.test(u.text), u.text.slice(0, 120));
+
+  // ---------- the phone page reads every frame above the same way ----------
+  const page = fs.readFileSync(path.join(projectDir, 'remote/app.js'), 'utf8');
+  const from = page.indexOf('  const FRAME = {');
+  const to = page.indexOf('\n  }\n', page.indexOf('  function unframe(', from)) + 4;
+  const phone = new Function(`${page.slice(from, to)}\nreturn unframe;`)();
+  const differ = tried.filter(([origin, text]) => JSON.stringify(phone(origin, text)) !== JSON.stringify(desktop.unframe(origin, text)));
+  check(`the phone page unframes all ${tried.length} texts as the window does`, from > 0 && tried.length > 20 && !differ.length, differ.map(([o, t]) => [o, String(t).slice(0, 60)]));
 
   done();
 })().catch((e) => {
