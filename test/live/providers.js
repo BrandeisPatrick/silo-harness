@@ -11,9 +11,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { launch, checker, until, sleep, LIVE_MODEL } = require('./rig.js');
+const { launch, checker, packagedApp, until, sleep, LIVE_MODEL } = require('./rig.js');
 
 const ROOT = path.join(__dirname, '..', '..');
+// Against a packaged app the command is the one it ships, Contents/Resources/bin/silo (run by the app's own Electron)
+const BUNDLE = packagedApp();
+const COMMAND = BUNDLE ? [path.join(BUNDLE, 'Contents', 'Resources', 'bin', 'silo')] : [process.execPath, path.join(ROOT, 'bin', 'silo.js')];
 const KEY = 'mock-live-key-0123456789';
 
 (async () => {
@@ -28,7 +31,7 @@ const KEY = 'mock-live-key-0123456789';
   const cli = (args, env = {}, input) =>
     new Promise((resolve) => {
       const e = { ...process.env, SILO_HARNESS_CONFIG_DIR: home, SILO_HARNESS_USER_DATA: profile, ...env };
-      const child = spawn(process.execPath, [path.join(ROOT, 'bin', 'silo.js'), ...args], { env: e });
+      const child = spawn(COMMAND[0], [...COMMAND.slice(1), ...args], { env: e });
       let out = '';
       let err = '';
       child.stdout.on('data', (c) => (out += c));
@@ -178,7 +181,7 @@ const KEY = 'mock-live-key-0123456789';
     await app.openSettings('developer');
     const cliDesc = await app.text('#sp-row-cli .sp-row-desc');
     const cliTip = await app.evaluate(`document.querySelector('#sp-row-cli .sp-row-desc').title`);
-    check('the Command line tool row (Developer → This Mac) says where it links, the command’s full path on hover', cliDesc === `Links silo in ${linkDir}` && /bin\/silo$/.test(cliTip || ''), { cliDesc, cliTip });
+    check('the Command line tool row (Developer → This Mac) says where it links, the command’s full path on hover', cliDesc === `Links silo in ${linkDir}` && (BUNDLE ? cliTip === COMMAND[0] : /bin\/silo$/.test(cliTip || '')), { cliDesc, cliTip });
     await app.evaluate(`[...document.querySelectorAll('#sp-row-cli button')].find((b) => /Install/.test(b.innerText)).click()`);
     const linked = await until(() => fs.existsSync(path.join(linkDir, 'silo')));
     check('Install links it in the link folder', Boolean(linked) && fs.readlinkSync(path.join(linkDir, 'silo')).endsWith(path.join('bin', 'silo')));

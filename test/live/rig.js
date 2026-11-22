@@ -697,4 +697,10 @@ function checker() {
   };
 }
 
-module.exports = { launch, checker, sleep, until, match, evalAt, cdpAt, decodePng, pixelDiff, writeMod, modPage, LIVE_MODEL, liveSource };
+/** The packaged app under test, its `.app` folder (SILO_HARNESS_LIVE_APP names the executable inside it); '' in development. */
+function packagedApp() {
+  const bin = process.env.SILO_HARNESS_LIVE_APP;
+  return bin ? path.resolve(bin, '..', '..', '..') : '';
+}
+
+module.exports = { launch, checker, packagedApp, sleep, until, match, evalAt, cdpAt, decodePng, pixelDiff, writeMod, modPage, LIVE_MODEL, liveSource };

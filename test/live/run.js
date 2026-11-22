@@ -6,6 +6,8 @@
 //   npm run build && npm run test:live            every script
 //   npm run test:live -- mods sidebar             only those whose name contains one of the words
 //   SHOTS=/some/folder npm run test:live          keep the screenshots there (default: a temp folder)
+//   SILO_HARNESS_LIVE_APP=<the executable inside a built .app> npm run test:live -- --packaged
+//                                                  the release's second pass: only the scripts packaging can break
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -21,24 +23,28 @@ if (!fs.existsSync(path.join(root, 'dist', 'main', 'index.js'))) {
 /**
  * shots: how the script takes its screenshot folder. electron: it is itself an Electron main script.
  * needsApi: every check in it needs a model that calls tools, so without a key it is skipped.
+ * packaged: also run on the packaged app (--packaged), because it reaches what packaging changes: paths through the
+ *   app root (mods, modkit, skills, package.json), the preloads, node-pty unpacked, Resources (bin/silo,
+ *   defaults.json), the data folder, the Trash, downloads and quarantine, macOS permissions, the sandbox, child
+ *   processes started by the packaged app. packagedOnly: runs only there.
  */
 const SCRIPTS = [
-  { name: 'smoke' },
+  { name: 'smoke', packaged: true },
   { name: 'concurrent' },
   { name: 'regression', needsApi: true },
   { name: 'settings' },
   { name: 'settings-page' },
-  { name: 'settings-delete' },
-  { name: 'providers' },
+  { name: 'settings-delete', packaged: true },
+  { name: 'providers', packaged: true },
   { name: 'models-page' },
-  { name: 'bundled-models' },
-  { name: 'settings-reset' },
+  { name: 'bundled-models', packaged: true },
+  { name: 'settings-reset', packaged: true },
   { name: 'effort' },
   { name: 'model-menu' },
   { name: 'sidebar' },
   { name: 'images' },
   { name: 'history' },
-  { name: 'carry-over', shots: 'none' },
+  { name: 'carry-over', shots: 'none', packaged: true },
   { name: 'compaction', needsApi: true },
   { name: 'prompt-cache', needsApi: true, shots: 'none' },
   { name: 'deferred-groups', needsApi: true, shots: 'none' },
@@ -55,47 +61,53 @@ const SCRIPTS = [
   { name: 'quiet' },
   { name: 'run-visibility' },
   { name: 'notices', shots: 'none' },
-  { name: 'mods', shots: 'env' },
+  { name: 'mods', shots: 'env', packaged: true },
   { name: 'mods-look', shots: 'env' },
   { name: 'type-scale' },
   { name: 'mods-protocol', shots: 'none' },
   { name: 'mods-panes' },
-  { name: 'looks', shots: 'env' },
+  { name: 'looks', shots: 'env', packaged: true },
   { name: 'look-tabs' },
   { name: 'palette' },
   { name: 'dreaming' },
   { name: 'pages' },
-  { name: 'hooks', shots: 'env' },
+  { name: 'hooks', shots: 'env', packaged: true },
   { name: 'questions' },
   { name: 'auto-mode' },
   { name: 'cd-reads' },
-  { name: 'sandbox' },
-  { name: 'sandbox-real', needsApi: true, shots: 'none' },
+  { name: 'sandbox', packaged: true },
+  { name: 'sandbox-real', needsApi: true, shots: 'none', packaged: true },
   { name: 'permission-rules' },
-  { name: 'aws-reads' },
+  { name: 'aws-reads', packaged: true },
   { name: 'remote-page', electron: true },
   { name: 'browser-safety' },
-  { name: 'browser-permissions' },
+  { name: 'browser-permissions', packaged: true },
   { name: 'browser-cert' },
-  { name: 'browser-downloads' },
+  { name: 'browser-downloads', packaged: true },
   { name: 'browser-tabs' },
   { name: 'session-tabs' },
-  { name: 'pane-strip' },
-  { name: 'browser-oauth' },
+  { name: 'pane-strip', packaged: true },
+  { name: 'browser-oauth', packaged: true },
   { name: 'browser-approvals' },
   { name: 'auto-browser', shots: 'none' },
   { name: 'browser-polish' },
   { name: 'browser-passkeys' },
-  { name: 'browser-hardening' },
+  { name: 'browser-hardening', packaged: true },
   { name: 'browser-drag-regions', shots: 'none' },
   { name: 'chat-cards' },
-  { name: 'next-step' },
-  { name: 'mcp-servers', shots: 'none' },
+  { name: 'next-step', packaged: true },
+  { name: 'mcp-servers', shots: 'none', packaged: true },
   { name: 'cost' },
+  { name: 'packaged', packaged: true, packagedOnly: true },
 ];
 
-const words = process.argv.slice(2);
-const chosen = SCRIPTS.filter((s) => !words.length || words.some((w) => s.name.includes(w)));
+const packaged = process.argv.includes('--packaged');
+if (packaged && !process.env.SILO_HARNESS_LIVE_APP) {
+  console.error('--packaged runs against a built app: set SILO_HARNESS_LIVE_APP to the executable inside it');
+  process.exit(1);
+}
+const words = process.argv.slice(2).filter((w) => w !== '--packaged');
+const chosen = SCRIPTS.filter((s) => (!packaged || s.packaged) && (!words.length || words.some((w) => s.name.includes(w))));
 const shotsRoot = process.env.SHOTS ? path.resolve(process.env.SHOTS) : fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-'));
 const source = liveSource();
 console.log(`model: ${source === 'key' ? 'the real API' : source === 'ant' ? 'the real API, signed in through the ant CLI' : 'the mock model (set ANTHROPIC_API_KEY, or SILO_HARNESS_LIVE_ANT=1 with the ant CLI signed in, for the real one)'}; screenshots: ${shotsRoot}\n`);
@@ -103,6 +115,11 @@ console.log(`model: ${source === 'key' ? 'the real API' : source === 'ant' ? 'th
 let failed = 0;
 let skipped = 0;
 for (const s of chosen) {
+  if (s.packagedOnly && !process.env.SILO_HARNESS_LIVE_APP) {
+    skipped++;
+    console.log(`SKIP  ${s.name.padEnd(16)} needs a packaged app (SILO_HARNESS_LIVE_APP)`);
+    continue;
+  }
   if (s.needsApi && !source) {
     skipped++;
     console.log(`SKIP  ${s.name.padEnd(16)} needs the real API (set ANTHROPIC_API_KEY)`);
