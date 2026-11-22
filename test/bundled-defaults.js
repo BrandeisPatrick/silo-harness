@@ -198,6 +198,13 @@ const BUNDLE = {
   const picked = readStoredConfig(configFile);
   saveConfig({ ...picked, permissionMode: 'ask' });
   check('a permissionMode the user changed wins over it', readStoredConfig(configFile).permissionMode === 'ask');
+
+  // A stray autoApprove in a patch (the window sends the whole config) never reaches the file: with the mode not
+  // stored (it equals the bundle's), the old flag would turn the next launch into bypass.
+  writeBundle({ permissionMode: 'ask' });
+  rm();
+  saveConfig({ ...readStoredConfig(configFile), permissionMode: 'ask', autoApprove: true });
+  check('a stray autoApprove with the mode on ask is not saved, and the file reads back as ask', !('autoApprove' in stored()) && readStoredConfig(configFile).permissionMode === 'ask', { stored: stored(), mode: readStoredConfig(configFile).permissionMode });
 }
 
 noBundle();

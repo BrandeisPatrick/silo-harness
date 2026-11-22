@@ -443,7 +443,9 @@ export function normalizeConfig(cfg: AppConfig): AppConfig {
 export function saveConfig(cfg: AppConfig): void {
   // Values the bundle defines and the user has not changed stay out of the file, or a later bundle could not reach this install.
   const bundle = bundledDefaults();
-  const owned = withoutSettings(cfg);
+  // The old autoApprove flag is never written: only an old file's one-time migration reads it (readStoredConfig), and a
+  // stray one would turn a mode that is not stored into bypass at the next launch.
+  const { autoApprove: _flag, ...owned } = withoutSettings(cfg) as AppConfig & { autoApprove?: unknown };
   const stored = Object.keys(bundle).length ? (withoutBundled(owned as unknown as Record<string, unknown>, bundle as Record<string, unknown>) as unknown as AppConfig) : owned;
   // Owner-only: it may hold a key (the gateway's, a provider's) saved in Settings → Models
   writeJsonAtomic(configPath(), { ...stored, schemaVersion: SCHEMA_VERSION }, { mode: 0o600, space: 2 });
