@@ -18,6 +18,7 @@ console.warn = () => {};
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-providers-'));
 process.env.SILO_HARNESS_CONFIG_DIR = path.join(root, 'home-config');
 const P = dist('providers.js');
+const { scrub } = dist('secrets.js');
 const presets = dist('provider-presets.js');
 const { defaultConfig, readStoredConfig, normalizeConfig } = dist('config.js');
 const { SettingsLayer, settingsSchema, settableFields, contentHash, trustKey } = dist('settings.js');
@@ -253,16 +254,16 @@ const headersOf = (client) => {
     const refused = Object.assign(new APIConnectionError('Connection error.'), { cause: Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }) });
     const e2 = P.plainError(refused, r);
     check('a refused connection (the SDK’s "Connection error.") reads "Could not reach", with its code', /^Could not reach .* \(ECONNREFUSED\)\. Check the base URL/.test(e2), e2);
-    check('scrubSecrets covers every resolved key, also from headers and variables', !P.scrubSecrets(`a ${PLANTED} b`).includes(PLANTED));
+    check('scrub covers every resolved key, also from headers and variables', !scrub(`a ${PLANTED} b`).includes(PLANTED));
     // A key carried in a URL: user:key@host, or a query parameter
-    const inUser = P.scrubSecrets('Could not reach X at https://alice:sk-user-0123456789@gw.example.com/v1.');
-    check('scrubSecrets removes a key given as user:key@host', !inUser.includes('sk-user-0123456789') && !inUser.includes('alice') && inUser.includes('https://…@gw.example.com/v1'), inUser);
-    const inBare = P.scrubSecrets('at http://sk-bare-0123456789@10.0.0.2:4000/v1 (HTTP 404)');
+    const inUser = scrub('Could not reach X at https://alice:sk-user-0123456789@gw.example.com/v1.');
+    check('scrub removes a key given as user:key@host', !inUser.includes('sk-user-0123456789') && !inUser.includes('alice') && inUser.includes('https://…@gw.example.com/v1'), inUser);
+    const inBare = scrub('at http://sk-bare-0123456789@10.0.0.2:4000/v1 (HTTP 404)');
     check('…and a key given alone before the @', !inBare.includes('sk-bare-0123456789') && inBare.includes('http://…@10.0.0.2:4000/v1'), inBare);
-    const inQuery = P.scrubSecrets('X has no list of models at https://gw.example.com/v1?api-version=2024-10-01&api_key=sk-q-0123456789&x=1/models (HTTP 404).');
-    check('scrubSecrets removes a key given as a query parameter, and keeps the other parameters', !inQuery.includes('sk-q-0123456789') && inQuery.includes('api_key=…') && inQuery.includes('api-version=2024-10-01') && inQuery.includes('&x=1'), inQuery);
-    check('…also as key=, token= and access_token=', ['?key=abc123secret', '?token=abc123secret', '&access_token=abc123secret', '?sig=abc123secret'].every((q) => !P.scrubSecrets(`https://h.example${q}`).includes('abc123secret')));
-    check('…and leaves a URL without a key alone', P.scrubSecrets('Could not reach X at https://gw.example.com/v1?api-version=2024-10-01.') === 'Could not reach X at https://gw.example.com/v1?api-version=2024-10-01.');
+    const inQuery = scrub('X has no list of models at https://gw.example.com/v1?api-version=2024-10-01&api_key=sk-q-0123456789&x=1/models (HTTP 404).');
+    check('scrub removes a key given as a query parameter, and keeps the other parameters', !inQuery.includes('sk-q-0123456789') && inQuery.includes('api_key=…') && inQuery.includes('api-version=2024-10-01') && inQuery.includes('&x=1'), inQuery);
+    check('…also as key=, token= and access_token=', ['?key=abc123secret', '?token=abc123secret', '&access_token=abc123secret', '?sig=abc123secret'].every((q) => !scrub(`https://h.example${q}`).includes('abc123secret')));
+    check('…and leaves a URL without a key alone', scrub('Could not reach X at https://gw.example.com/v1?api-version=2024-10-01.') === 'Could not reach X at https://gw.example.com/v1?api-version=2024-10-01.');
     // providerCatalog's "no list of models" (HTTP 404) text names the base URL: without the key in it
     {
       const http = require('node:http');

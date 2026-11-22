@@ -21,7 +21,8 @@ import type { McpGroup } from './tools/groups';
 import { words } from './guard';
 import { expandEnvRefs } from './env';
 import { headerVarName, maskedConfig, VAR_REF } from './mcp-values';
-import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, NeedsSignInError, redactSecrets, signIn as runSignIn, type TokenStore } from './mcp-auth';
+import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, NeedsSignInError, signIn as runSignIn, type TokenStore } from './mcp-auth';
+import { scrub } from './secrets';
 
 export const PROJECT_FILE = '.mcp.json';
 const NAME_RE = /^[\w.-]{1,64}$/;
@@ -288,7 +289,7 @@ export function projectValues(name: string, spec: string, env?: Record<string, s
 
 /** Refuses a pasted entry for .mcp.json that holds a value the app would mask as a secret. */
 function refuseSecrets(configs: Record<string, McpServerConfig>): void {
-  const walk = (v: unknown): boolean => (typeof v === 'string' ? redactSecrets(v) !== v : Array.isArray(v) ? v.some(walk) : !!v && typeof v === 'object' && Object.values(v).some(walk));
+  const walk = (v: unknown): boolean => (typeof v === 'string' ? scrub(v) !== v : Array.isArray(v) ? v.some(walk) : !!v && typeof v === 'object' && Object.values(v).some(walk));
   if (Object.values(configs).some(walk)) throw new Error('That would put a secret in .mcp.json. Put the value under Environment instead.');
 }
 
@@ -505,9 +506,9 @@ function errorText(err: unknown): string {
       const m = /spawn (\S+) ENOENT/.exec(err.message);
       return `Command not found${m ? `: ${m[1]}` : ''}. Check that it is installed and on your PATH.`;
     }
-    return redactSecrets(err.message || String(err));
+    return scrub(err.message || String(err));
   }
-  return redactSecrets(String(err));
+  return scrub(String(err));
 }
 
 /**
@@ -517,7 +518,7 @@ function errorText(err: unknown): string {
 function connectErrorText(err: unknown): string {
   const status = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
   if (!(err instanceof Error) || typeof status !== 'number' || status < 400 || status >= 600) return errorText(err);
-  return redactSecrets(`HTTP ${status}: ${(err.message || '').replace(/^Streamable HTTP error:\s*(Error POSTing to endpoint:\s*)?/i, '')}`.trim());
+  return scrub(`HTTP ${status}: ${(err.message || '').replace(/^Streamable HTTP error:\s*(Error POSTing to endpoint:\s*)?/i, '')}`.trim());
 }
 
 const firstLine = (s: string): string => s.trim().split('\n')[0] ?? '';
@@ -1186,7 +1187,7 @@ export class McpManager extends EventEmitter {
   log(name: string, scope: McpScope): string[] {
     const e = this.entries.get(keyOf(scope, name));
     if (!e) throw new Error(`No ${scope} server named "${name}".`);
-    return e.stderr.map((l) => redactSecrets(l));
+    return e.stderr.map((l) => scrub(l));
   }
 
   /** The real server and tool names (and the tool's title, if any) behind a model-facing name, for the interface. */

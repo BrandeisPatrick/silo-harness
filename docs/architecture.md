@@ -90,7 +90,7 @@ settings layer, the JSON Schema and the command share; checks.ts holds the field
 Keys stay in the main process: `windowConfig(cfg, owned)` is the window's copy (keys and header values masked, the
 providers resolved in `providerView`), used by `config:get`/`config:set`/`config:changed`; `acceptFromWindow` puts the
 real keys back on the way in and ignores `providers` (changed by the files, the command and `providers.setModel`).
-`scrubSecrets` takes every resolved key out of a message; the agent's errors and `plainError` go through it.
+`secrets.ts` `scrub` takes every key, OAuth token and search key the process has used out of a message, with the keys URLs and Bearer headers carry; the agent's errors, `plainError`, MCP errors and web search errors go through it.
 
 `bin/silo.js` (the command, shipped as Contents/Resources/bin/silo and run by the app's Electron in
 Node mode) loads dist/main/settings.js, config.js, provider-presets.js and providers.js, none of which load Electron

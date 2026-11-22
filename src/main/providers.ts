@@ -13,6 +13,7 @@ import OpenAI from 'openai';
 import type { AppConfig, EffortInfo, EffortLevel, ModelCapabilities, NamedProviderConfig, OllamaConfig, ProviderType, ProvidersView, ProviderView } from '../shared/types';
 import { expandEnvRefs } from './env';
 import { maskedConfig } from './mcp-values';
+import { remember, scrub } from './secrets';
 import { anthropicClient, isNativeAnthropic } from './agent/anthropic';
 import { effortInfo } from './agent/effort';
 import { contextSize, ollamaRoot } from './ollama';
@@ -83,27 +84,6 @@ const isPortkeyHost = (u: string) => {
     return false;
   }
 };
-
-// ---------- Keeping keys out of messages ----------
-
-const secrets = new Set<string>();
-const remember = (key: string) => {
-  if (key && key.length >= 8) secrets.add(key);
-};
-
-/** A URL's user:key@ part, and the value of a query parameter named like a key, token, secret or signature */
-const URL_USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]+@/gi;
-const URL_KEY_PARAM = /([?&][\w.-]*(?:key|token|secret|auth|sig|signature|password|passwd|pwd|credential)[\w.-]*=)[^\s&#"'<>)]+/gi;
-
-/**
- * `text` with every key this process has resolved replaced by "…" (a service's error may quote it), and the keys a URL
- * in it carries: a base URL with user:key@host or ?api_key=… shows neither.
- */
-export function scrubSecrets(text: string): string {
-  let out = text;
-  for (const s of secrets) if (out.includes(s)) out = out.split(s).join('…');
-  return out.replace(URL_USERINFO, '$1…@').replace(URL_KEY_PARAM, '$1…');
-}
 
 // ---------- Resolving ----------
 
@@ -337,7 +317,7 @@ export function providerView(r: ResolvedProvider, owner?: 'user' | 'project', pl
     ...(place ? { keyEditable: Boolean(place.save), keyRemovable: Boolean(place.remove) } : {}),
     // An entry of your own (config.json or your settings.json); never a built-in block, a project's entry or one the app ships with
     ...(!r.builtIn && owner !== 'project' && !(owner !== 'user' && r.name in bundledProviders()) && !r.error?.startsWith('There is no provider') ? { removable: true } : {}),
-    ...(r.error ? { error: scrubSecrets(r.error) } : {}),
+    ...(r.error ? { error: scrub(r.error) } : {}),
     ...withEffort(r),
     ...(isNativeAnthropic(r) ? { native: true } : {}),
   };
@@ -486,7 +466,7 @@ export async function listModels(r: ResolvedProvider, timeoutMs = 8000): Promise
 export async function providerCatalog(r: ResolvedProvider, timeoutMs = 8000): Promise<ProviderCatalog> {
   const own = [...new Set([r.model, ...r.models].map((m) => String(m ?? '').trim()).filter(Boolean))];
   const base = { name: r.name, own };
-  if (r.keyRequired && !r.apiKey) return { ...base, models: own, listed: false, noKey: true, error: scrubSecrets(r.error ?? `${r.label} needs a key.`) };
+  if (r.keyRequired && !r.apiKey) return { ...base, models: own, listed: false, noKey: true, error: scrub(r.error ?? `${r.label} needs a key.`) };
   try {
     const signal = AbortSignal.timeout(timeoutMs);
     const asked = r.type === 'ollama' ? await listOllamaModels(r.baseURL, signal) : await askModels(r, signal);
@@ -495,10 +475,10 @@ export async function providerCatalog(r: ResolvedProvider, timeoutMs = 8000): Pr
     if (!isUnreachable(err)) {
       // A 404 here is the list itself missing, not a model: plainError would point at the model id
       const status = (err as { status?: number })?.status;
-      return { ...base, models: own, listed: false, error: status === 404 ? scrubSecrets(`${r.label} has no list of models at ${r.baseURL}/models (HTTP 404).`) : plainError(err, r) };
+      return { ...base, models: own, listed: false, error: status === 404 ? scrub(`${r.label} has no list of models at ${r.baseURL}/models (HTTP 404).`) : plainError(err, r) };
     }
     const words = /did not answer in time/.test(plainError(err, r)) ? `${r.label} did not answer in time at ${r.baseURL}.` : `Could not reach ${r.label} at ${r.baseURL}.`;
-    return { ...base, models: own, listed: false, unreachable: true, error: scrubSecrets(r.type === 'ollama' ? `${words} Is Ollama running? Start it with ollama serve.` : words) };
+    return { ...base, models: own, listed: false, unreachable: true, error: scrub(r.type === 'ollama' ? `${words} Is Ollama running? Start it with ollama serve.` : words) };
   }
 }
 
@@ -534,7 +514,7 @@ export function plainError(err: unknown, r: ResolvedProvider): string {
   else if (e?.status === 529) msg = `${r.label} is overloaded (HTTP 529). Try again shortly.`;
   else if (e?.status) msg = `${r.label} returned HTTP ${e.status}: ${detail}`;
   else msg = `${r.label}: ${detail}`;
-  return scrubSecrets(msg);
+  return scrub(msg);
 }
 
 export interface ProviderTestResult {
@@ -551,7 +531,7 @@ export interface ProviderTestResult {
 /** One tiny chat completion through the provider: whether it answers, with which model and how fast. */
 export async function testProvider(r: ResolvedProvider, timeoutMs = 60_000): Promise<ProviderTestResult> {
   const base = { name: r.name, label: r.label, model: r.model };
-  if (r.error) return { ...base, ok: false, ms: 0, error: scrubSecrets(r.error) };
+  if (r.error) return { ...base, ok: false, ms: 0, error: scrub(r.error) };
   const started = Date.now();
   try {
     const res = await clientFor(r).chat.completions.create(
@@ -559,7 +539,7 @@ export async function testProvider(r: ResolvedProvider, timeoutMs = 60_000): Pro
       { signal: AbortSignal.timeout(timeoutMs), maxRetries: 0 },
     );
     const reply = String(res.choices?.[0]?.message?.content ?? '').trim().slice(0, 80);
-    return { ...base, model: res.model || r.model, ok: true, ms: Date.now() - started, reply: scrubSecrets(reply) };
+    return { ...base, model: res.model || r.model, ok: true, ms: Date.now() - started, reply: scrub(reply) };
   } catch (err) {
     return { ...base, ok: false, ms: Date.now() - started, error: plainError(err, r) };
   }

@@ -2,7 +2,8 @@
 
 import type { AppConfig } from '../../shared/types';
 import { isContextLengthError } from '../compact';
-import { plainError, resolveProvider, scrubSecrets } from '../providers';
+import { plainError, resolveProvider } from '../providers';
+import { scrub } from '../secrets';
 import { RetryGaveUp } from './retry';
 
 /**
@@ -24,5 +25,5 @@ export function providerErrorMessage(err: unknown, cfg: AppConfig): string {
 
 /** An error's message, with any key the providers resolved taken out (a service's error may quote it). */
 export function errorMessage(err: unknown): string {
-  return scrubSecrets(err instanceof Error ? err.message : String(err));
+  return scrub(err instanceof Error ? err.message : String(err));
 }

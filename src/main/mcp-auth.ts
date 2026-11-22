@@ -17,31 +17,11 @@ import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } fr
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { McpOAuthConfig } from '../shared/types';
 import { writeJsonAtomic } from './json-file';
+import { remember } from './secrets';
 
 export const CALLBACK_PATH = '/callback';
 export const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
 const CLIENT_NAME = 'Silo Harness';
-
-// ---------- Secrets: never logged, cut from every error text ----------
-
-/** Token, code and verifier values seen in this process, so error text that echoes one can be cleaned. */
-const knownSecrets = new Set<string>();
-
-export function rememberSecret(value: unknown): void {
-  if (typeof value !== 'string' || value.length < 6) return;
-  knownSecrets.add(value);
-  if (knownSecrets.size > 500) knownSecrets.delete(knownSecrets.values().next().value as string);
-}
-
-/** Text with OAuth secrets replaced: known values, Bearer headers, and token-ish fields in query strings and JSON. */
-export function redactSecrets(text: string): string {
-  let out = String(text);
-  for (const s of knownSecrets) if (out.includes(s)) out = out.split(s).join('[redacted]');
-  return out
-    .replace(/(Bearer\s+)[A-Za-z0-9\-._~+/]+=*/gi, '$1[redacted]')
-    .replace(/\b(access_token|refresh_token|id_token|code_verifier|client_secret|code|assertion)=([^&\s"']+)/gi, '$1=[redacted]')
-    .replace(/("(?:access_token|refresh_token|id_token|code_verifier|client_secret|code)"\s*:\s*)"[^"]*"/gi, '$1"[redacted]"');
-}
 
 // ---------- Endpoint safety ----------
 
@@ -275,22 +255,22 @@ export class McpOAuthProvider implements OAuthClientProvider {
   }
 
   async saveClientInformation(info: OAuthClientInformationMixed): Promise<void> {
-    rememberSecret((info as { client_secret?: unknown }).client_secret);
+    remember((info as { client_secret?: unknown }).client_secret);
     await this.update((r) => (r.client = info));
   }
 
   async tokens(): Promise<OAuthTokens | undefined> {
     const t = (await this.record()).tokens;
     if (t) {
-      rememberSecret(t.access_token);
-      rememberSecret(t.refresh_token);
+      remember(t.access_token);
+      remember(t.refresh_token);
     }
     return t;
   }
 
   async saveTokens(tokens: OAuthTokens): Promise<void> {
-    rememberSecret(tokens.access_token);
-    rememberSecret(tokens.refresh_token);
+    remember(tokens.access_token);
+    remember(tokens.refresh_token);
     await this.update((r) => (r.tokens = tokens));
     this.opts.onChange?.();
   }
@@ -305,7 +285,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
   }
 
   saveCodeVerifier(v: string): void {
-    rememberSecret(v);
+    remember(v);
     this.verifier = v; // memory only
   }
 
@@ -399,7 +379,7 @@ export function startCallbackListener(opts: { state: string; port?: number; time
         settle(new Error('Sign-in failed: the browser came back without a code.'));
         return;
       }
-      rememberSecret(value);
+      remember(value);
       res.writeHead(200, PAGE_HEADERS).end('Signed in. You can close this tab.');
       settle(null, value);
     });

@@ -8,6 +8,7 @@ import type { AppConfig, WebSearchConfig } from '../../shared/types';
 import { decodeEntities, parseHtml, textOf, walk, type El } from './html';
 import { deadline, request, type NetHooks, type RawResponse } from './fetch';
 import { isRecord } from '../json';
+import { remember, scrub } from '../secrets';
 
 export type SearchProvider = NonNullable<WebSearchConfig['provider']>;
 export const SEARCH_PROVIDERS: readonly SearchProvider[] = ['duckduckgo', 'brave', 'tavily', 'exa', 'searxng'];
@@ -56,15 +57,6 @@ export function providerHost(s: SearchSettings): string {
         return '';
       }
   }
-}
-
-/** `text` with the key (and its URL-encoded form) taken out. */
-export function redactKey(text: string, key: string): string {
-  if (!key || key.length < 4) return text;
-  let out = text.split(key).join('…');
-  const enc = encodeURIComponent(key);
-  if (enc !== key) out = out.split(enc).join('…');
-  return out;
 }
 
 const clip = (s: string, max = MAX_SNIPPET): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
@@ -260,7 +252,8 @@ export async function runSearch(s: SearchSettings, query: string, count: number,
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    throw new SearchError(redactKey(err instanceof SearchError ? msg : `${label} search failed: ${msg}`, s.apiKey));
+    remember(s.apiKey);
+    throw new SearchError(scrub(err instanceof SearchError ? msg : `${label} search failed: ${msg}`));
   } finally {
     dl.clear();
   }

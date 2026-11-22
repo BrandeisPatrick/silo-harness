@@ -12,7 +12,6 @@ import path from 'node:path';
 import type { AppConfig } from '../../shared/types';
 import type { CheckTestItemResult, CheckTestReport } from '../../shared/auto-mode';
 import { loadInstructions } from '../instructions';
-import { scrubSecrets } from '../providers';
 import type { Msg, Session } from '../sessions';
 import { items as ALL_ITEMS, type EvalItem } from './check-eval-actions';
 import { classifierRequest, parseVerdict, runClassifier, type ClassifiedAction, type ClassifierTarget } from './classifier';
@@ -180,7 +179,7 @@ export async function runCheckTest(target: ClassifierTarget, opts: CheckTestOpti
           cancelled = true;
           break;
         }
-        row.error = scrubSecrets(errorMessage(err)).slice(0, 300);
+        row.error = errorMessage(err).slice(0, 300);
       } finally {
         row.ms = Math.round(performance.now() - started);
         for (const name of Object.keys(c.files)) fs.rmSync(path.join(cwd, name), { force: true });

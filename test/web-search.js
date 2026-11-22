@@ -130,7 +130,9 @@ const rejects = async (p) => {
   // The key never leaves in a message: an error lower down that quotes it is redacted
   const leaky = await rejects(S.runSearch(settings('brave', { apiKey: KEY }), 'x', 3, undefined, { hooks: { ...hooks, resolve: async () => { throw new Error(`resolver saw ${KEY} and ${encodeURIComponent(KEY + '/')}`); } }, endpoints }));
   check('key redaction: a lower error that quotes the key comes out without it', leaky instanceof S.SearchError && !leaky.message.includes(KEY) && /…/.test(leaky.message), leaky?.message);
-  check('redactKey takes out the key and its URL-encoded form', S.redactKey(`a ${KEY} b ${encodeURIComponent('k/y=1')}`, KEY) === 'a … b k%2Fy%3D1' && S.redactKey('x k%2Fy%3D1 x', 'k/y=1') === 'x … x' && S.redactKey('short abc', 'abc') === 'short abc');
+  const secrets = dist('secrets.js');
+  secrets.remember('k/y=1-key');
+  check('a remembered key is taken out, also URL-encoded; a short value is not remembered', secrets.scrub(`a ${KEY} b ${encodeURIComponent('k/y=1-key')}`) === 'a … b …' && (secrets.remember('abc'), secrets.scrub('short abc') === 'short abc'));
   await srv.close();
 
   // ---------- The setting ----------

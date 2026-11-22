@@ -13,7 +13,7 @@
 //
 // The files that hold a key are mode 600 (config.ts saveConfig, editUserSettings below). No keychain: the app is
 // ad-hoc signed and must not prompt. The window never receives a whole key (providers.ts providerView: set or not, and
-// the last four characters of a long one), and a key never reaches a log or an error text (scrubSecrets).
+// the last four characters of a long one), and a key never reaches a log or an error text (secrets.ts).
 
 import fs from 'node:fs';
 import path from 'node:path';
