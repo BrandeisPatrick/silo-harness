@@ -1003,10 +1003,6 @@ export interface SiloHarnessApi {
   browser: {
     setBounds(b: Bounds): void;
     setVisible(v: boolean): void;
-    navigate(url: string): Promise<string>;
-    back(): Promise<string>;
-    forward(): Promise<string>;
-    reload(): Promise<void>;
     state(): Promise<BrowserState>;
     onState(cb: (s: BrowserState) => void): () => void;
     /** Open the given URL, or the page currently shown in the pane, in the user's default browser */
@@ -1081,7 +1077,7 @@ export type TranscriptItem =
   | { role: 'compaction'; compaction: CompactionInfo }
   /** A show_image call is shown as the image itself instead of a tool row */
   | { role: 'image'; image: ImageInfo }
-  /** A dream's propose_* call is shown as its proposal's card (the window has the proposal from dreaming.list) */
+  /** A dream's propose_* call is shown as its proposal's card (the window has the proposal from dreaming.get) */
   | { role: 'proposal'; proposalId: string; name: string; args: string; result: string }
   /** A call Auto mode's safety check blocked is shown as one quiet line instead of a tool row */
   | { role: 'auto_blocked'; block: AutoBlock }

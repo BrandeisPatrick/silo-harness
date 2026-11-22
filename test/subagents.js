@@ -408,11 +408,11 @@ async function waitFor(fn, ms = 8000, what = 'condition') {
   const sp = await app.invokeRpc('sessions.spawn', [S, { title: 'Via RPC', prompt: 'rpc [V1]' }]);
   check('9: sessions.spawn returns the meta', sp.parentId === S && sp.origin === 'spawn' && sp.title === 'Via RPC' && sp.status?.running === true, sp);
   await allIdle();
-  const msg = await app.invokeRpc('sessions.message', [S, sp.id, 'rpc hello']);
-  check('9: sessions.message delivers', msg.ok === true && of(sp.id, 'user_message').some((e) => /rpc hello/.test(e.text)), msg);
+  const msg = svc.message(S, sp.id, 'rpc hello', { byUser: true });
+  check('9: message delivers', msg.ok === true && of(sp.id, 'user_message').some((e) => /rpc hello/.test(e.text)), msg);
   await allIdle();
-  const bad = await app.invokeRpc('sessions.message', [S, 'nope', 'x']);
-  check('9: sessions.message to an unknown id', bad.ok === false && /No session/.test(bad.error), bad);
+  const bad = svc.message(S, 'nope', 'x', { byUser: true });
+  check('9: message to an unknown id', bad.ok === false && /No session/.test(bad.error), bad);
   const sm = await service.merge(S, sp.id);
   check('9: service.merge', sm.ok === true && rt.get(sp.id).mergedInto === S, sm);
   let sThrew = '';

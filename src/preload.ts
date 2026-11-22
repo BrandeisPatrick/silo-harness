@@ -118,10 +118,6 @@ const api: SiloHarnessApi = {
   browser: {
     setBounds: (b: Bounds): void => ipcRenderer.send('browser:bounds', b),
     setVisible: (v: boolean): void => ipcRenderer.send('browser:visible', v),
-    navigate: (url: string): Promise<string> => ipcRenderer.invoke('browser:navigate', url),
-    back: (): Promise<string> => ipcRenderer.invoke('browser:back'),
-    forward: (): Promise<string> => ipcRenderer.invoke('browser:forward'),
-    reload: (): Promise<void> => ipcRenderer.invoke('browser:reload'),
     state: (): Promise<BrowserState> => ipcRenderer.invoke('browser:state'),
     onState: (cb: (s: BrowserState) => void): (() => void) => {
       const handler = (_e: IpcRendererEvent, s: BrowserState) => cb(s);

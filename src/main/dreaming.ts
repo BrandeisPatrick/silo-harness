@@ -72,7 +72,6 @@ export function setupDreaming(app: App, opts: DreamingOptions = {}): Dreaming {
     svc.stop();
     return state();
   });
-  app.rpc.handle('dreaming.list', () => state().dreams);
   app.rpc.handle('dreaming.projects', () => svc.projectList());
   app.rpc.handle('dreaming.apply', (id) => guard(() => svc.apply(String(id))));
   app.rpc.handle('dreaming.dismiss', (id) => guard(() => svc.dismiss(String(id))));

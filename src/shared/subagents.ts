@@ -4,7 +4,7 @@
 // the background. It is a real session: it shows under its parent in the sidebar, can be opened and talked to, and
 // tells its parent when it has finished a turn. Merging brings a summary of what it did into the parent.
 
-import type { SendResult, SessionMeta } from './types';
+import type { SessionMeta } from './types';
 
 export interface RelatedSessions {
   parent: SessionMeta | null;
@@ -23,9 +23,4 @@ export interface SubagentsRpc {
    */
   'sessions.merge': (intoId: string, fromId: string) => { ok: boolean; error?: string };
   'sessions.related': (id: string) => RelatedSessions;
-  /**
-   * Delivers a message from one session to another: it starts a run there, queues behind the current one, or (`held`)
-   * waits while the receiver's plan waits for the user's decision
-   */
-  'sessions.message': (fromId: string, toId: string, text: string) => SendResult & { held?: boolean };
 }

@@ -383,10 +383,6 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
 
   ipcMain.on('browser:bounds', (_e, b: Bounds) => deps.pane()?.setBounds(b));
   ipcMain.on('browser:visible', (_e, v: boolean) => deps.pane()?.setVisible(Boolean(v)));
-  ipcMain.handle('browser:navigate', (_e, url: string) => deps.browser(true)?.navigate(String(url)));
-  ipcMain.handle('browser:back', () => deps.browser()?.navigate('back'));
-  ipcMain.handle('browser:forward', () => deps.browser()?.navigate('forward'));
-  ipcMain.handle('browser:reload', () => deps.browser()?.reload());
   ipcMain.handle('browser:state', () => deps.pane()?.state());
   ipcMain.handle('browser:open-external', async (_e, url?: string) => {
     const target = (typeof url === 'string' && url.trim() ? url.trim() : deps.browser()?.state().url) ?? '';

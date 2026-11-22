@@ -135,7 +135,6 @@ export interface DreamingRpc {
   /** Starts a run by hand over the projects with new activity (or `cwd` alone); refused while one runs */
   'dreaming.run': (cwd?: string) => DreamingState;
   'dreaming.stop': () => DreamingState;
-  'dreaming.list': () => Dream[];
   /** The project folders of the sessions (not dreams), most recently active first */
   'dreaming.projects': () => DreamProject[];
   'dreaming.apply': (proposalId: string) => Dream;

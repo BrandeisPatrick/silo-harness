@@ -49,7 +49,6 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
   app.rpc.handle('sessions.spawn', (parentId, input) => svc.spawn(String(parentId), input));
   app.rpc.handle('sessions.merge', (intoId, fromId) => svc.merge(String(intoId), String(fromId)));
   app.rpc.handle('sessions.related', (id) => svc.related(String(id)));
-  app.rpc.handle('sessions.message', (fromId, toId, text) => svc.message(String(fromId), String(toId), String(text ?? ''), { byUser: true }));
 
   for (const tool of subagentTools(svc)) app.tools.register({ ...tool, optional: true, group: 'sessions' });
   // How to use the session tools: comes with them (once the session loads the group, and not on a trimmed tool set).
