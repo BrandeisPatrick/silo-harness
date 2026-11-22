@@ -1,7 +1,9 @@
 // Live check of popups in the real app against the fixture site: a sized window.open becomes a card over the pane
 // whose page is the one Electron made for the opener (window.opener and postMessage work), the card goes when the
 // popup closes itself, a cookie the popup set is the opener's too (one profile), a target="_blank" link becomes a
-// tab, a fourth popup is refused and counted, cards move and close through the RPC and through their own bar's ×.
+// tab, a fourth popup is refused and counted on the blocked-popup strip under the URL bar, cards move and close
+// through the RPC and through their own bar's ×, the strip's Show opens the refused popup in a tab, its × dismisses
+// it, and the next navigation takes it away.
 // Run: npm run build && node test/live/browser-oauth.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -64,10 +66,13 @@ const { check, done } = checker();
     for (const n of [1, 2, 3]) check(`popup ${n} opens`, (await evalAt(ws, `openStay(${n})`)) === 'opened');
     await waitPopups(3, 'three popup cards');
     const fourth = await evalAt(ws, 'openStay(4)');
-    await sleep(300);
+    await app.waitFor(`Boolean(window.__oc_debug.mods.browser().popupNote)`, 5000, 'the strip').catch(() => undefined);
     d = await dbg();
     const tab = d.tabs.find((t) => t.id === opener);
     check('a fourth popup is refused: the page gets null and the tab counts it', fourth === 'null' && (await popups()).length === 3 && tab && tab.blockedPopups === 1, { fourth, blocked: tab && tab.blockedPopups });
+    check('… the strip under the URL bar says so, with Show', d.popupNote && d.popupNote.text === 'A popup was blocked · Show' && d.popupNote.show, d.popupNote);
+    const stripLook = await app.evaluate(`(() => { const s = getComputedStyle(document.querySelector('#browser-popup-note')); return { size: s.fontSize, line: s.lineHeight }; })()`);
+    check('… one line in --fs-small (13/18)', stripLook.size === '13px' && stripLook.line === '18px' && d.popupNote?.height <= 33, { stripLook, h: d.popupNote?.height });
     list = await popups();
     check('the cards carry their titles once loaded', list.every((q) => /Stays open|about:blank|popup-stay/.test(q.title + q.url)), list.map((q) => [q.title, q.url]));
     await app.screenshotOf(path.join(shots, 'oauth-1-three-popups.png'), '#side-pane', 0);
@@ -100,10 +105,35 @@ const { check, done } = checker();
       await waitPopups(1, 'the card closed by its ×');
       check('the bar\'s × closes its card', (await popups()).length === 1);
     }
-    // The pane hides: the cards do too (nothing to read from here but no error); a tab closing takes its popups
+
+    // ---------- The strip: Show, ×, and the next navigation ----------
+    for (const p of await popups()) await app.evaluate(`oc.rpc('browser.closePopup', ${JSON.stringify(p.id)})`);
+    await waitPopups(0, 'no card left');
+    const tabCount = (await dbg()).tabs.length;
+    await app.click('#browser-popup-show');
+    const shownAt = `${site.base}/popup-stay.html?n=4`;
+    const shown = await app.waitFor(`window.__oc_debug.mods.browser().tabs.some((t) => t.url === ${JSON.stringify(shownAt)})`, 8000, 'the popup in a tab').then(() => true, () => false);
+    d = await dbg();
+    check("Show opens the blocked popup's address in a new tab, in front; the strip goes", shown && d.tabs.length === tabCount + 1 && d.tabs.find((t) => t.id === d.activeId)?.url === shownAt && d.popupNote === null, { tabs: d.tabs.map((t) => t.url), note: d.popupNote });
+    await app.evaluate(`oc.rpc('browser.activateTab', ${JSON.stringify(opener)})`);
+    for (const n of [5, 6, 7]) await evalAt(ws, `openStay(${n})`);
+    await waitPopups(3, 'three popup cards again');
+    await evalAt(ws, 'openStay(8)');
+    await app.waitFor(`Boolean(window.__oc_debug.mods.browser().popupNote)`, 5000, 'the strip again').catch(() => undefined);
+    await app.click('#browser-popup-close');
+    const dismissed = await app.waitFor(`window.__oc_debug.mods.browser().popupNote === null`, 5000, 'the strip to go').then(() => true, () => false);
+    check('× dismisses the strip', dismissed);
+    await evalAt(ws, 'openStay(9)');
+    const again = await app.waitFor(`Boolean(window.__oc_debug.mods.browser().popupNote)`, 5000, 'the strip once more').then(() => true, () => false);
+    await app.evaluate(`oc.rpc('browser.go', ${JSON.stringify(`${site.base}/landing.html`)})`);
+    const gone = await app.waitFor(`window.__oc_debug.mods.browser().popupNote === null`, 8000, 'the strip to go with the navigation').then(() => true, () => false);
+    check('the next navigation takes the strip away', again && gone, { again, gone });
+
+    // A tab closing takes its popups
+    const left = (await popups()).length;
     await app.evaluate(`oc.rpc('browser.closeTab', ${JSON.stringify(opener)})`);
-    await waitPopups(0, 'the last card to go with its tab');
-    check('closing the tab closes its remaining popup', (await popups()).length === 0 && !(await dbg()).tabs.some((t) => t.id === opener));
+    await waitPopups(0, 'the cards to go with their tab');
+    check('closing the tab closes its remaining popups', left === 3 && (await popups()).length === 0 && !(await dbg()).tabs.some((t) => t.id === opener), left);
 
     const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));

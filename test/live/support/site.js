@@ -1,7 +1,8 @@
 // A small fixture site the browser's live checks share: pages for a sign-in form, popups (window.open with a size,
 // postMessage back to the opener, a target="_blank" link), a redirect to a second port that stands in for another
-// site, downloads with Content-Disposition (a page of links for the user's and the agent's), a camera request, and the same pages over HTTPS on a self-signed
-// certificate for localhost and 127.0.0.1 (test/live/fixtures/site-cert.pem, valid 100 years).
+// site, downloads with Content-Disposition (a page of links for the user's and the agent's, and a page that starts one
+// by itself), a camera request, and the same pages over HTTPS on a self-signed certificate for localhost and 127.0.0.1
+// (test/live/fixtures/site-cert.pem, valid 100 years).
 //
 //   const { startSite, httpsServer } = require('./support/site.js');
 //   const site = await startSite();      // site.base, site.other (the second port), site.close()
@@ -29,6 +30,9 @@ function pages(other) {
     '/files/report.txt': { body: 'The quarterly report.\n', headers: { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename=".report.txt"' } },
     '/files/agent-report.txt': { body: 'A report the agent fetched.\n', headers: { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="agent-report.txt"' } },
     '/files/agent-notes.txt': { body: 'Notes the agent fetched.\n', headers: { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="agent-notes.txt"' } },
+    // A page that starts a download by itself, 3 s after it loads
+    '/autodl.html': page('Auto download', `<h1>Thanks</h1><script>setTimeout(() => { location.href = '/files/auto.txt'; }, 3000);</script>`),
+    '/files/auto.txt': { body: 'Dropped by the page.\n', headers: { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="auto.txt"' } },
     '/login.html': page(
       'Sign in',
       `<h1>Sign in</h1>

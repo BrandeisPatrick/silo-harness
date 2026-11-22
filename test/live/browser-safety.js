@@ -1,17 +1,15 @@
-// Live check of the browser's safety in the real app, with the mock model scripted to call the browser tools and a
-// small local page served here: a password the agent types with browser_type, and one the user types into the page
-// themselves, never reach a tool result, the transcript on screen, the saved session, the history or a request to
-// the model; browser_read_page, browser_find and browser_eval show ••• in their place, also after "Show password";
-// browser_screenshot is refused while a filled credential field has the focus or shows its value. Then permissions:
-// a camera request from a page brings up the permission bar under the URL bar, Don't allow is remembered,
-// notifications can be allowed every time, and the app's own page keeps its permissions unasked
-// (test/live/browser-permissions.js goes through the bar in full).
+// Live check of the browser's safety in the real app, with the mock model scripted to call the browser tools and the
+// fixture site's sign-in page (support/site.js): a password the agent types with browser_type, and one the user types
+// into the page themselves, never reach a tool result, the transcript on screen, the saved session, the history or a
+// request to the model; browser_read_page, browser_find and browser_eval show ••• in their place, also after "Show
+// password"; browser_screenshot is refused while a filled credential field has the focus or shows its value. (The
+// permission bar: test/live/browser-permissions.js.)
 // Run: npm run build && node test/live/browser-safety.js
 const fs = require('node:fs');
-const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { launch, checker, sleep, evalAt, cdpAt } = require('./rig.js');
+const { startSite } = require('./support/site.js');
 
 const { check, done } = checker();
 
@@ -21,19 +19,6 @@ const EMAIL = 'ada@example.com';
 const PLAIN = 'plainuser42';
 const OTP = '730215';
 const SECRETS = [AGENT_SECRET, USER_SECRET, OTP];
-
-const LOGIN = `<!doctype html><html><head><meta charset="utf-8"><title>Sign in</title></head><body>
-<h1>Sign in</h1>
-<form onsubmit="return false">
-  <p><label>Email <input id="email" name="email" type="email" autocomplete="username"></label></p>
-  <p><label>Password <input id="pw" name="password" type="password" autocomplete="current-password"></label></p>
-  <p><input id="bare" type="password"> <input id="user" type="text"></p>
-  <p><label>Code from the app <input id="otp" name="otp" inputmode="numeric"></label></p>
-  <p><button type="button" id="show" onclick="const f = document.getElementById('pw'); f.type = f.type === 'password' ? 'text' : 'password'">Show password</button>
-  <button type="submit">Sign in</button></p>
-</form>
-</body></html>`;
-const CAMERA = '<!doctype html><html><head><meta charset="utf-8"><title>Camera</title></head><body><h1>Camera test</h1></body></html>';
 
 /** Matches a request whose last message is the user's and contains `marker` (the scripted reply answers only that). */
 const lastUserHas = (marker) => (payload) => {
@@ -72,26 +57,11 @@ function filesHolding(dir, needles) {
 }
 
 (async () => {
-  const server = http.createServer((req, res) => {
-    const body = req.url.startsWith('/login') ? LOGIN : req.url.startsWith('/camera') ? CAMERA : null;
-    if (!body) {
-      res.writeHead(404);
-      return res.end();
-    }
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end(body);
-  });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const site = `127.0.0.1:${server.address().port}`;
+  const site = await startSite();
+  const base = site.base;
 
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-browser-safety-'));
-  // Chromium's stand-in camera and microphone: a request reaches the permission check without touching real devices
-  const app = await launch({ profile, mode: 'bypass', mock: true, args: ['--use-fake-device-for-media-stream'] });
-  /** The permission bar's sentences, and a click on one of its answers */
-  const permissionBars = async () => (await app.evaluate('window.__oc_debug.mods.browser()')).safety.bars.filter((b) => b.kind === 'permission');
-  const waitPermissionBar = (re, what) => app.waitFor(`window.__oc_debug.mods.browser().safety.bars.some((b) => b.kind === 'permission' && ${re}.test(b.text))`, 10_000, what);
-  const answerBar = (label) => app.evaluate(`(() => { const b = [...document.querySelectorAll('#browser-bars .browser-ask.permission button')].find((x) => x.textContent === ${JSON.stringify(label)}); if (!b) return false; b.click(); return true; })()`);
+  const app = await launch({ profile, mode: 'bypass', mock: true });
   /** The Browser pane's page from the fixture server, as a CDP target. */
   const paneWs = () => app.pageTarget(base, 5000);
   const paneEval = async (expr) => evalAt(await paneWs(), expr);
@@ -204,34 +174,9 @@ function filesHolding(dir, needles) {
     const sessionHits = filesHolding(sessionsDir, SECRETS);
     check('the saved session holds neither password', fs.existsSync(sessionsDir) && !sessionHits.length, sessionHits);
 
-    // ---------- Permissions ----------
-    r = await step('browser_navigate', { url: `${base}/camera.html` });
-    check('setup: the camera page opens', /Camera/.test(r ?? ''), r);
-    await paneEval(`(window.__cam = navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then(() => 'granted', (e) => e.name), 1)`);
-    await waitPermissionBar(/camera/, 'the permission bar');
-    let bars = await permissionBars();
-    check('a camera request from a page brings up the permission bar', bars.length === 1 && bars[0].text === `${site} wants to use your camera and microphone`, bars);
-    check("… with Allow this time, Allow every time and Don't allow, Don't allow in the primary position", bars[0] && JSON.stringify(bars[0].buttons) === JSON.stringify(['Allow this time', 'Allow every time', "Don't allow"]) && (await app.evaluate(`document.querySelector('#browser-bars .browser-ask.permission button:last-child').classList.contains('primary')`)), bars[0]);
-    check("… and \"Don't allow\" denies it", (await answerBar("Don't allow")) && (await paneEval('window.__cam')) === 'NotAllowedError');
-    const cam2 = await paneEval(`navigator.mediaDevices.getUserMedia({ video: true }).then(() => 'granted', (e) => e.name)`);
-    await sleep(200);
-    check('the answer is remembered: no second question, still denied', (await permissionBars()).length === 0 && cam2 === 'NotAllowedError', cam2);
-
-    await paneEval(`(window.__n = Notification.requestPermission(), 1)`);
-    await waitPermissionBar(/notifications/, 'the notifications bar');
-    bars = await permissionBars();
-    check('notifications: asked, and Allow every time grants them', bars[0]?.text === `${site} wants to show notifications` && (await answerBar('Allow every time')) && (await paneEval('window.__n')) === 'granted', bars[0]);
-    const notif2 = await paneEval(`Promise.all([Notification.requestPermission(), Notification.permission])`);
-    check('… remembered, and the page sees them granted', JSON.stringify(notif2) === '["granted","granted"]' && (await permissionBars()).length === 0, notif2);
-    const geo = await paneEval(`navigator.permissions.query({ name: 'geolocation' }).then((s) => s.state)`);
-    const clip = await paneEval(`navigator.permissions.query({ name: 'clipboard-write' }).then((s) => s.state, (e) => e.name)`);
-    check('a check alone never asks: location reads denied until asked, clipboard writes granted', geo === 'denied' && clip === 'granted' && (await permissionBars()).length === 0, { geo, clip });
-
-    const own = await app.evaluate(`(async () => ({ notif: await Notification.requestPermission(), current: Notification.permission, camera: (await navigator.permissions.query({ name: 'camera' })).state, geo: (await navigator.permissions.query({ name: 'geolocation' })).state }))()`);
-    check("the app's own page keeps its permissions, without a question", own && own.notif === 'granted' && own.current === 'granted' && own.camera === 'granted' && own.geo === 'granted' && (await permissionBars()).length === 0, own);
   } finally {
     await app.close();
-    server.close();
+    site.close();
   }
 
   // After the app has quit and written everything: nothing in the whole profile holds a password.

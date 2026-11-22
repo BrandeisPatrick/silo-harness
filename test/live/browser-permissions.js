@@ -3,7 +3,8 @@
 // in that order, and takes its height out of the view's slot; Don't allow rejects the page's promise with
 // NotAllowedError and is saved; Allow every time (notifications) is saved; a request from a tab in the background
 // waits until that tab is in front, Allow this time holds for that tab until it leaves the site, and Escape on the bar
-// answers Don't allow; the app's own window keeps its permissions; Settings → Browser lists and resets the answers.
+// answers Don't allow; a permission check alone never asks; the app's own window keeps its permissions; Settings →
+// Browser lists and resets the answers.
 // (A saved answer deciding the next request, and the file read back at launch: test/browser-permissions.js.)
 // Chromium's stand-in camera and microphone (--use-fake-device-for-media-stream) are used.
 // Run: npm run build && node test/live/browser-permissions.js [screenshot-dir]
@@ -92,6 +93,9 @@ const { check, done } = checker();
     check('Allow every time answers it', await answer('Allow every time'));
     check('… the page gets them', (await evalAt(ws, 'window.__n')) === 'granted');
     check('… saved', saved()[site.base]?.notifications === 'allow', saved());
+    const geo = await evalAt(ws, `navigator.permissions.query({ name: 'geolocation' }).then((s) => s.state)`);
+    const clip = await evalAt(ws, `navigator.permissions.query({ name: 'clipboard-write' }).then((s) => s.state, (e) => e.name)`);
+    check('a check alone never asks: location reads denied until asked, clipboard writes granted', geo === 'denied' && clip === 'granted' && (await bars()).length === 0, { geo, clip });
 
     // ---------- A tab in the background waits; Allow this time; Escape ----------
     const firstTab = (await dbg()).activeId;
@@ -131,8 +135,8 @@ const { check, done } = checker();
     check("Escape on the bar answers Don't allow", (await evalAt(ws3, 'window.__cam')) === 'NotAllowedError' && saved()[site.other]?.camera === 'deny', saved()[site.other]);
 
     // ---------- The app's own window ----------
-    const own = await app.evaluate(`(async () => ({ notif: await Notification.requestPermission(), current: Notification.permission, camera: (await navigator.permissions.query({ name: 'camera' })).state }))()`);
-    check("the app's own page keeps its permissions, without a bar", own && own.notif === 'granted' && own.current === 'granted' && own.camera === 'granted' && (await bars()).length === 0, own);
+    const own = await app.evaluate(`(async () => ({ notif: await Notification.requestPermission(), current: Notification.permission, camera: (await navigator.permissions.query({ name: 'camera' })).state, geo: (await navigator.permissions.query({ name: 'geolocation' })).state }))()`);
+    check("the app's own page keeps its permissions, without a bar", own && own.notif === 'granted' && own.current === 'granted' && own.camera === 'granted' && own.geo === 'granted' && (await bars()).length === 0, own);
     check('nothing was answered behind the user\'s back: the file holds only their answers', JSON.stringify(Object.keys(saved()).sort()) === JSON.stringify([site.base, site.other].sort()), saved());
 
     // ---------- Settings → Browser ----------

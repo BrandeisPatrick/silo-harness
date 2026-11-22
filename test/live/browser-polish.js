@@ -2,11 +2,12 @@
 // fixture site from support/site.js: find in page (⌘F pressed inside the page through the main process's own input
 // path, "1 of 3", Enter, ⇧Enter, Esc; ⌘F in the pane's chrome; the composer's ⌘F still searching sessions; a new
 // page and a tab switch), zoom per site (⌘+ in the page and in the chrome, the chip, another site at 100 %, the level
-// kept in zoom.json, the chip resetting it), the blocked-popup strip and its Show and ×, a link from the chat with
-// the switch off and on, browser_type refused when the focus ends in a password field after its own click, and the
-// context menu a right click on a link builds. A hidden window's view takes no mouse input at all, so the right click
-// is the tab's own context-menu event with the params read from the page, and the menu is read, not clicked.
-// (The menus' items, zoom steps and the zoom store read back at launch: test/browser-polish.js.)
+// kept in zoom.json, the chip resetting it), a link from the chat with the switch off and on, browser_type refused
+// when the focus ends in a password field after its own click, and the context menu a right click on a link builds.
+// A hidden window's view takes no mouse input at all, so the right click is the tab's own context-menu event with the
+// params read from the page, and the menu is read, not clicked.
+// (The menus' items, zoom steps and the zoom store read back at launch: test/browser-polish.js. The blocked-popup
+// strip: test/live/browser-oauth.js.)
 // Run: npm run build && node test/live/browser-polish.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -153,48 +154,12 @@ const REFUSAL = 'Not permitted: passwords, one-time codes and card details are f
     check('a click on the chip resets the page to 100%, the chip goes, the site is forgotten', (await dbg()).zoomChip === null && (await zoomOfPage(FIND)) === 100 && JSON.stringify(zoomFile()) === '{}', { chip: (await dbg()).zoomChip, file: zoomFile() });
     check('… and the click did not put the cursor in the URL field', !(await app.evaluate(`document.activeElement === document.querySelector('#url')`)));
 
-    // ---------- The blocked-popup strip ----------
-    const OPENER = `${site.base}/popup.html`;
-    await go(OPENER);
-    let ws = await app.pageTarget(OPENER);
-    const opened = [];
-    for (const n of [1, 2, 3]) opened.push(await evalAt(ws, `openStay(${n})`));
-    await app.waitFor(`window.__oc_debug.mods.browser().popups.length === 3`, 8000, 'three popups').catch(() => undefined);
-    const fourth = await evalAt(ws, 'openStay(4)');
-    await app.waitFor(`Boolean(window.__oc_debug.mods.browser().popupNote)`, 5000, 'the strip').catch(() => undefined);
-    d = await dbg();
-    check('a fourth popup is blocked: the strip under the URL bar says so, with Show', JSON.stringify(opened) === '["opened","opened","opened"]' && fourth === 'null' && d.popupNote && d.popupNote.text === 'A popup was blocked · Show' && d.popupNote.show, { opened, fourth, note: d.popupNote });
-    const stripLook = await app.evaluate(`(() => { const s = getComputedStyle(document.querySelector('#browser-popup-note')); return { size: s.fontSize, line: s.lineHeight }; })()`);
-    check('… one line in --fs-small (13/18)', stripLook.size === '13px' && stripLook.line === '18px' && d.popupNote.height <= 33, { stripLook, h: d.popupNote.height });
-    await app.screenshotOf(path.join(shots, 'popup-strip.png'), '#side-pane', 0);
-    for (const p of (await dbg()).popups) await app.evaluate(`oc.rpc('browser.closePopup', ${JSON.stringify(p.id)})`);
-    const before = (await tabs()).length;
-    await app.click('#browser-popup-show');
-    const shownAt = `${site.base}/popup-stay.html?n=4`;
-    const shown = await app.waitFor(`(async () => (await oc.rpc('browser.tabs')).some((t) => t.url === ${JSON.stringify(shownAt)}))()`, 8000, 'the popup in a tab').then(() => true, () => false);
-    d = await dbg();
-    check('Show opens the blocked popup\'s address in a new tab, in front; the strip goes', shown && (await tabs()).length === before + 1 && d.tabs.find((t) => t.id === d.activeId)?.url === shownAt && d.popupNote === null, { tabs: d.tabs.map((t) => t.url), note: d.popupNote });
-    await app.evaluate(`(async () => oc.rpc('browser.closeTab', (await oc.browser.state()).activeId))()`);
-    await app.evaluate(`(async () => { const s = await oc.browser.state(); const t = s.tabs.find((x) => x.url === ${JSON.stringify(OPENER)}); await oc.rpc('browser.activateTab', t.id); })()`);
-    ws = await app.pageTarget(OPENER);
-    for (const n of [5, 6, 7]) await evalAt(ws, `openStay(${n})`);
-    await evalAt(ws, 'openStay(8)');
-    await app.waitFor(`Boolean(window.__oc_debug.mods.browser().popupNote)`, 5000, 'the strip again').catch(() => undefined);
-    await app.click('#browser-popup-close');
-    await app.waitFor(`window.__oc_debug.mods.browser().popupNote === null`, 5000, 'the strip to go').catch(() => undefined);
-    check('× dismisses the strip', (await dbg()).popupNote === null);
-    await evalAt(ws, 'openStay(9)');
-    await app.waitFor(`Boolean(window.__oc_debug.mods.browser().popupNote)`, 5000, 'the strip once more').catch(() => undefined);
-    const again = (await dbg()).popupNote;
-    for (const p of (await dbg()).popups) await app.evaluate(`oc.rpc('browser.closePopup', ${JSON.stringify(p.id)})`);
-    await go(`${site.base}/landing.html`);
-    check('the next navigation takes the strip away', again !== null && (await dbg()).popupNote === null, { again });
-
     // ---------- The context menu ----------
     // A hidden window's view receives no mouse input at all (no click, no right click, by sendInputEvent or CDP), so
     // the right click is the tab's own context-menu event, emitted in the main process with the params Chromium would
     // send for the element at that point of the page (read from the page). The handler, the template and the tab's
     // history are the real ones; the native menu is built but not popped up in a hidden window.
+    const OPENER = `${site.base}/popup.html`;
     await go(OPENER);
     // The module the running app loaded: beside its main script (inside the bundle for a packaged app), not the repo's dist
     const lastMenu = () => mainEval(`(() => { const r = process.mainModule.require; const p = r('path'); return r(p.join(r('electron').app.getAppPath(), 'dist', 'main', 'browser', 'context-menu.js')).lastContextMenu(); })()`);
@@ -255,7 +220,7 @@ const REFUSAL = 'Not permitted: passwords, one-time codes and card details are f
     let r = await app.callTool('browser_navigate', { url: FORM });
     check('the profile page opens (bypass mode, fixture.example is not exempt)', /Your profile|Profile/.test(r ?? ''), r);
     // The text field hands the focus to the password field once it has it, as a click on it would in a visible window
-    ws = await app.pageTarget(FORM);
+    const ws = await app.pageTarget(FORM);
     await evalAt(ws, `document.getElementById('nick').focus()`);
     // A page in a hidden window runs its timers late: wait for the hand-over
     let handed = '';

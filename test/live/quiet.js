@@ -3,11 +3,12 @@
 // Ask-mode turn with a write that is allowed and a command that is denied; a turn with one call. In Summary (the
 // default) each run of calls is one line with the expected words, the diff total and the failed and denied counts;
 // it opens and closes with the mouse and the keyboard; while the turn runs the line reads like the call in flight;
-// a waiting approval card stays in the open under the run and goes once decided, its answer kept in the call's row;
-// a single call is one line too ("Read a file"), which opens straight to its row's details. Settings → General →
-// Tool activity → Every call shows the rows as they always were (only the three reads fold, as before), and Summary
-// folds them again. Opening the session again folds it the same way, also after a rewind and after /compact.
-// Screenshots: folded (light and dark), one group open, the live line, a waiting card, the Settings row.
+// a waiting approval card stays in the open under the run (never hidden by the turn's fold) and goes once decided,
+// its answer kept in the call's row; a single call is one line too ("Read a file"), which opens straight to its row's
+// details. Settings → General → Tool activity → Every call shows the rows as they always were (only the three reads
+// fold, as before), and Summary folds them again. Opening the session again folds it the same way, also after a
+// rewind and after /compact. Screenshots: folded (light and dark), one group open, the live line, a waiting card,
+// the Settings row.
 // Run: npm run build && node test/live/quiet.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -77,9 +78,8 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
     reply({ content: 'Only `cart.js` summed prices, so that was the one place to fix.' });
     await app.send('The cart total ignores quantities. Fix it and run the tests.');
 
-    // While it runs: one live line that reads like the call in flight
-    const live = await app.waitFor(`(() => { const g = document.querySelector('#messages > .tool-group.live'); const v = g?.querySelector('.group-verb').textContent; const a = g?.querySelector('.group-arg').textContent ?? ''; return v === 'Bash' && /sleep 2\\.5/.test(a) ? { v, a, spin: Boolean(g.querySelector(':scope > summary > .group-icon.spin')), shimmer: getComputedStyle(g.querySelector('.group-verb')).animationName, open: g.open } : null; })()`, 30_000, 'the live line on the passing command');
-    check('while the turn runs the line reads like the call in flight, shimmering (no spinner)', live && live.shimmer === 'shimmer' && !live.spin, live);
+    // While it runs: one live line that reads like the call in flight (its shimmer: chat-fold.js)
+    const live = await app.waitFor(`(() => { const g = document.querySelector('#messages > .tool-group.live'); const v = g?.querySelector('.group-verb').textContent; const a = g?.querySelector('.group-arg').textContent ?? ''; return v === 'Bash' && /sleep 2\\.5/.test(a) ? { open: g.open } : null; })()`, 30_000, 'the live line on the passing command');
     check('the live group stays closed', live && !live.open);
     check('nothing but the one line while the calls run', /^ug$/.test(await shape()), await shape());
     await shot('quiet-running');
@@ -157,9 +157,9 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
       const card = [...document.querySelectorAll('.approval')].find((c) => !c.classList.contains('done'));
       const g = [...document.querySelectorAll('#messages > .tool-group')].pop();
       const r = card.getBoundingClientRect();
-      return { top: card.parentElement.id === 'messages', after: Boolean(g && (g.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)), visible: r.height > 40, verb: g?.querySelector('.group-verb').textContent, arg: g?.querySelector('.group-arg').textContent, live: g?.classList.contains('live') };
+      return { top: card.parentElement.id === 'messages', after: Boolean(g && (g.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)), visible: r.height > 40, folded: card.classList.contains('turn-hidden'), head: Boolean(document.querySelector('#messages > .turn-head.live')), verb: g?.querySelector('.group-verb').textContent, arg: g?.querySelector('.group-arg').textContent, live: g?.classList.contains('live') };
     })()`);
-    check('the waiting card is in the open, under the run', waiting.top && waiting.after && waiting.visible, waiting);
+    check('the waiting card is in the open, under the run and a live header (the fold never hides it)', waiting.top && waiting.after && waiting.visible && !waiting.folded && waiting.head, waiting);
     check('the run’s line names the call that waits', waiting.verb === 'Write' && waiting.arg === 'CHANGELOG.md' && waiting.live, waiting);
     await app.evaluate(`[...document.querySelectorAll('.approval')].pop().scrollIntoView({ block: 'end' })`);
     await shot('quiet-ask-waiting');

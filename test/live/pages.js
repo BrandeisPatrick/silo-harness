@@ -1,12 +1,11 @@
-// Live check of the Scheduled tasks and Dreaming pages in the real window (mock model). Scheduled: the sidebar row
-// opens the page in the main column (row selected, no session selected, the chat view gone), a task made in the New
-// task form and one from a template, their cards, search, filter and sort, a task's page with Run now (a run that
-// waits for an approval, then ends, and one more), each run opening its session in the chat view (listed with the
-// lightning bolt), pause and resume, Edit, Delete behind the breadcrumb menu with the confirmation, ⌘[ and a session
-// chosen in the sidebar taking the column back. Settings no longer has the sections; its search opens the pages.
-// The Scheduled mod tab's New button opens the form. Dreaming: the banner, the settings, a project card, Run a dream
-// for a project, the project's page and its History, the dream's session with its cards (and the moon in the
-// sidebar), Suggestions with Apply and Dismiss. Screenshots of each page in light and dark.
+// Live check of the Scheduled tasks page in the real window (mock model): the sidebar row opens the page in the main
+// column (row selected, no session selected, the chat view gone), a task made in the New task form and one from a
+// template, their cards, search, filter and sort, a task's page with Run now (a run that waits for an approval, then
+// ends, and one more), each run opening its session in the chat view (listed with the lightning bolt), pause and
+// resume, Edit, Delete behind the breadcrumb menu with the confirmation, ⌘[ and a session chosen in the sidebar taking
+// the column back. Settings no longer has the Scheduled and Dreaming sections; its search opens the pages. The
+// Scheduled mod tab's New button opens the form. Screenshots of each page in light and dark. (The Dreaming page
+// itself: test/live/dreaming.js.)
 // Run: npm run build && node test/live/pages.js [shots-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -17,7 +16,6 @@ const SHOTS = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-pages
 fs.mkdirSync(SHOTS, { recursive: true });
 const { check, done } = checker();
 const js = (v) => JSON.stringify(v);
-const isDreamReq = (p) => (p.messages || []).some((m) => m.role === 'user' && typeof m.content === 'string' && m.content.startsWith('[Dream]'));
 const isTaskReq = (name) => (p) => (p.messages || []).some((m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes(`Scheduled task "${name}"`));
 
 /** Evaluates in a mod's frame (its own DevTools target) */
@@ -46,7 +44,7 @@ async function frameEval(app, part, expression) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-pages-profile-'));
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-pages-project-'));
   fs.writeFileSync(path.join(project, 'package.json'), '{"name":"shop","version":"1.5.0"}\n');
-  const app = await launch({ profile, project, mock: true, mode: 'ask', config: { theme: 'light', dreaming: { daily: false, time: '03:00', mode: 'approve', skills: true, mods: true, memory: true } } });
+  const app = await launch({ profile, project, mock: true, mode: 'ask', config: { theme: 'light' } });
   const rpc = (m, ...a) => app.evaluate(`oc.rpc(${js(m)}, ...${js(a)})`);
   const pages = () => app.evaluate('window.__oc_debug.pages.state()');
   const pick = async (label) => {
@@ -316,81 +314,7 @@ async function frameEval(app, part, expression) {
       const old = await frameEval(app, 'scheduled', `harness.ui.openSettings('dreaming').then(() => 'ok', (e) => e.message)`);
       await sleep(400);
       check('a mod asking for Settings → Dreaming (an old section) gets the Dreaming page', old === 'ok' && (await pages()).route?.page === 'dreaming' && !(await app.evaluate(`document.querySelector('#settings').open`)), old);
-      await app.click(`.session-item[data-id="${onScreen}"]`);
-      await app.click('.browser-tab');
     } else check('the Scheduled mod tab is there', false);
-
-    // ---------- Dreaming ----------
-    await app.click('#new-session-btn');
-    await app.send('Do the release chore: bump the version, add a CHANGELOG entry, run the tests with pnpm, then tag it.');
-    await app.waitIdle();
-    await app.send('Please use pnpm, never npm, in this repo.');
-    await app.waitIdle();
-    const sid = await app.evaluate(`oc.sessions.current().then((m) => m.id)`);
-    await app.click('#dreaming-row');
-    await app.waitFor(`document.querySelector('#page-view')?.dataset.page === 'dreaming' && !!document.querySelector('.project-card')`, 10_000, 'the Dreaming page with a project card');
-    const dl = await app.evaluate(`(() => ({ title: document.querySelector('#page-title').textContent, row: document.querySelector('#dreaming-row').classList.contains('active'), banner: document.querySelector('#dreaming-banner').innerText, tabs: [...document.querySelectorAll('.pg-tab')].map((t) => t.dataset.tab), cards: [...document.querySelectorAll('.project-card')].map((c) => ({ cwd: c.dataset.project, chip: c.querySelector('.pg-chip').textContent, foot: c.querySelector('.pg-card-foot').innerText.trim(), text: c.querySelector('.pg-card-text').textContent })) }))()`);
-    check('Dreaming: the page, its row selected, Projects and Suggestions', dl.title === 'Dreaming' && dl.row && dl.tabs.join() === 'projects,suggestions', dl);
-    check('the banner: off until turned on, and what a dream sends', /daily dream is off/.test(dl.banner) && /send parts of past sessions to your model/.test(dl.banner), dl.banner);
-    check('a card for the project the next dream reads: its mode, sessions to read', dl.cards.length === 1 && dl.cards[0].cwd === project && dl.cards[0].chip === 'Approve' && /^Off · \d+ sessions? to read$/.test(dl.cards[0].foot) && /^No dream yet/.test(dl.cards[0].text), dl.cards);
-    await app.click('#dream-banner-on');
-    await app.waitFor(`oc.getConfig().then((c) => c.dreaming.daily === true)`, 5000, 'daily on');
-    await app.waitFor(`/runs at 03:00/.test(document.querySelector('#dreaming-banner').innerText)`, 5000, 'the banner');
-    check('Turn on: the daily dream is on and the banner says when', /Daily at 03:00/.test(await app.text('.project-card .pg-card-foot')));
-    await app.click('#dream-settings-btn');
-    await app.waitFor(`!!document.querySelector('#dream-settings[open]')`, 3000, 'the settings dialog');
-    const sd = await app.evaluate(`(() => ({ daily: document.querySelector('#dream-dlg-daily').checked, time: document.querySelector('#dream-dlg-time').value, mode: document.querySelector('#dream-dlg-mode-approve').checked, kinds: ['skills', 'mods', 'memory'].map((k) => document.querySelector('#dream-dlg-' + k).checked) }))()`);
-    check('Dreaming settings: daily, time, mode, kinds', sd.daily && sd.time === '03:00' && sd.mode && sd.kinds.every(Boolean), sd);
-    await app.click('#dream-dlg-daily');
-    await app.waitFor(`oc.getConfig().then((c) => c.dreaming.daily === false)`, 5000, 'daily off');
-    await app.key('Escape');
-    // Run a dream for the project
-    const memArgs = { scope: 'project', add: ['Use pnpm, never npm, in this repo.'], why: 'The user said "Please use pnpm, never npm, in this repo."', sessions: [sid] };
-    const skillArgs = { name: 'release-chore', description: 'Bump the version, add a CHANGELOG entry, run the tests with pnpm, then tag', body: '1. Bump the version.\n2. Add a CHANGELOG entry.\n3. Run `pnpm test`.\n4. Tag it.', scope: 'project', why: 'Asked for the release chore step by step', sessions: [sid] };
-    app.mock.state.replies.push({ toolCalls: [{ id: 'd1', name: 'propose_skill', args: skillArgs }, { id: 'd2', name: 'propose_memory', args: memArgs }], when: isDreamReq });
-    app.mock.state.replies.push({ content: 'I propose a release skill and one memory line about pnpm.', when: isDreamReq });
-    await app.click('#dream-run');
-    const projectItem = path.basename(project);
-    await pick(projectItem);
-    await app.waitFor(`oc.rpc('dreaming.get').then((s) => !s.running && s.dreams[0] && s.dreams[0].status === 'done')`, 30_000, 'the dream to end');
-    await app.waitFor(`/2 suggestions waiting/.test(document.querySelector('.project-card .pg-card-foot')?.innerText || '')`, 10_000, 'the card to say so');
-    const card = await app.evaluate(`({ text: document.querySelector('.project-card .pg-card-text').textContent, count: document.querySelector('.pg-tab[data-tab="suggestions"] .pg-tab-count')?.textContent })`);
-    check('after the dream: the card shows its report and what waits; Suggestions has the count', card.text === 'I propose a release skill and one memory line about pnpm.' && card.count === '2', card);
-    check('the sidebar row has its dot', !(await app.evaluate(`document.querySelector('#dreaming-dot').hidden`)));
-    await shoot('dreaming-list');
-    // The project's page
-    await app.click('.project-card');
-    await app.waitFor(`document.querySelector('#page-view')?.dataset.page === 'project'`, 5000, "the project's page");
-    const pp = await app.evaluate(`(() => ({ crumbs: document.querySelector('#page-crumbs').innerText.replace(/\\s+/g, ' ').trim(), title: document.querySelector('#page-title').textContent, rows: [...document.querySelectorAll('.dream-row')].map((r) => r.innerText.replace(/\\s+/g, ' ')), side: [...document.querySelectorAll('.pg-side .pg-h3')].map((e) => e.textContent), run: !!document.querySelector('#project-run') }))()`);
-    check("a project's page: the breadcrumb, its dreams under History, Run a dream now", pp.crumbs.startsWith('Dreaming /') && pp.title === projectItem && pp.rows.length === 1 && /Waiting for you · 2/.test(pp.rows[0]) && pp.run, pp);
-    check('… and the settings beside it: daily, mode, kinds, project, privacy', pp.side.join() === 'Daily dream,Mode,Looks for,Project,Privacy', pp.side);
-    await app.click('#project-mode-plan');
-    await app.waitFor(`oc.getConfig().then((c) => c.dreaming.mode === 'plan')`, 5000, 'plan mode');
-    check('the mode changes from the page', /one plan/.test(await app.text('#project-mode-note')));
-    await app.click('#project-mode-approve');
-    await app.waitFor(`oc.getConfig().then((c) => c.dreaming.mode === 'approve')`, 5000, 'approve mode');
-    await shoot('project-page');
-    // The dream's session with its cards
-    const dreamSession = await app.evaluate(`document.querySelector('.dream-row').dataset.session`);
-    await app.click('.dream-row');
-    await app.waitFor(`document.querySelectorAll('#messages .proposal-card').length === 2`, 10_000, "the dream's cards");
-    check("a dream opens its session in the chat view, with its proposal cards", (await app.evaluate(`oc.sessions.current().then((m) => m.id)`)) === dreamSession && !(await pages()).open);
-    const dr = await app.evaluate(`window.__oc_debug.sidebar.state().rows.find((r) => r.id === ${js(dreamSession)})`);
-    check('the dream session in the sidebar: the moon in front, the dot at the end', dr && dr.lead === 'dream' && dr.indicator === 'attention', dr);
-    // Suggestions: Apply and Dismiss
-    await app.click('#dreaming-row');
-    await app.waitFor(`!!document.querySelector('.pg-tab[data-tab="suggestions"]')`, 5000, 'the tabs');
-    await app.click('.pg-tab[data-tab="suggestions"]');
-    await app.waitFor(`document.querySelectorAll('#dream-suggestions .proposal-card').length === 2`, 5000, 'the suggestions');
-    check('Suggestions: the waiting proposals as cards, with Apply all', await app.exists('#dream-suggestions .dream-apply-all'));
-    await shoot('suggestions');
-    await app.click('#dream-suggestions .proposal-card[data-kind="skill"] [data-action="apply"]');
-    await app.waitFor(`oc.rpc('dreaming.get').then((s) => s.dreams[0].proposals.find((p) => p.kind === 'skill').state === 'applied')`, 5000, 'applied');
-    check('Apply writes the skill', fs.existsSync(path.join(project, '.silo-harness/skills/release-chore/SKILL.md')));
-    await app.waitFor(`document.querySelectorAll('#dream-suggestions .proposal-card').length === 1`, 5000, 'one left');
-    await app.click('#dream-suggestions .proposal-card[data-kind="memory"] [data-action="dismiss"]');
-    await app.waitFor(`/No suggestions waiting/.test(document.querySelector('#dream-suggestions')?.innerText || '')`, 5000, 'nothing left');
-    check('Dismiss: nothing written, nothing waits, the dot goes', !fs.existsSync(path.join(project, 'SILOHARNESS.md')) && (await app.evaluate(`document.querySelector('#dreaming-dot').hidden`)));
 
     const errs = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
     check('no renderer errors', errs.length === 0, errs.slice(0, 4));

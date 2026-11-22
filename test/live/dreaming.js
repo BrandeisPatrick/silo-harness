@@ -133,17 +133,22 @@ const isDreamReq = (p) => (p.messages || []).some((m) => m.role === 'user' && ty
     check('sidebar: no dot while nothing waits', await app.evaluate(`document.querySelector('#dreaming-dot').hidden`));
     await app.screenshotOf(path.join(SHOTS, '1-sidebar-row.png'), '.sidebar-nav', 8);
     await openPage();
-    check('page: the row opens the Dreaming page in the main column, not Settings', !(await app.evaluate(`document.querySelector('#settings').open`)) && (await app.evaluate(`document.querySelector('#dreaming-row').classList.contains('active')`)));
+    const pg = await app.evaluate(`({ settings: document.querySelector('#settings').open, row: document.querySelector('#dreaming-row').classList.contains('active'), title: document.querySelector('#page-title').textContent, tabs: [...document.querySelectorAll('.pg-tab')].map((t) => t.dataset.tab).join() })`);
+    check('page: the row opens the Dreaming page in the main column, not Settings: its title, the row selected, Projects and Suggestions', !pg.settings && pg.row && pg.title === 'Dreaming' && pg.tabs === 'projects,suggestions', pg);
     const run = await app.evaluate(`(() => { const b = document.querySelector('#dream-run'); return b && { text: b.innerText.trim(), menu: b.getAttribute('aria-haspopup') }; })()`);
     check('page: a "Run a dream" button with a menu', run && run.text === 'Run a dream' && run.menu === 'menu', run);
     const bannerText = await app.text('#dreaming-banner');
     check('page: the banner says the daily dream is off, and what a dream sends and costs', /daily dream is off/.test(bannerText) && /send parts of past sessions to your model/.test(bannerText) && /use tokens/.test(bannerText), bannerText);
+    await app.waitFor(`!!document.querySelector('.project-card')`, 10_000, 'the project card');
+    const card0 = await app.evaluate(`(() => { const c = document.querySelector('.project-card'); return { n: document.querySelectorAll('.project-card').length, cwd: c.dataset.project, chip: c.querySelector('.pg-chip').textContent, foot: c.querySelector('.pg-card-foot').innerText.trim(), text: c.querySelector('.pg-card-text').textContent }; })()`);
+    check('page: a card for the project the next dream reads: its mode, the sessions to read, no dream yet', card0.n === 1 && card0.cwd === project && card0.chip === 'Approve' && /^Off · \d+ sessions? to read$/.test(card0.foot) && /^No dream yet/.test(card0.text), card0);
     await app.click('#dream-settings-btn');
     await app.waitFor(`!!document.querySelector('#dream-settings[open]')`, 5000, 'the settings dialog');
     const page = await app.evaluate(`document.querySelector('#dream-settings').innerText`);
     check('settings: daily, mode, what to look for, privacy and cost', /Daily dream/.test(page) && /Auto/.test(page) && /Approve/.test(page) && /Plan/.test(page) && /Skills/.test(page) && /Mods/.test(page) && /Memory/.test(page) && /send parts of past sessions/.test(page) && /use tokens/.test(page), page.slice(0, 600));
     check('settings: the mode line says what Approve does', /Each suggestion waits for you to apply or dismiss\./.test(page));
-    check('settings: off by default', !(await app.evaluate(`document.querySelector('#dream-dlg-daily').checked`)));
+    const dlg = await app.evaluate(`({ daily: document.querySelector('#dream-dlg-daily').checked, approve: document.querySelector('#dream-dlg-mode-approve').checked, kinds: ['skills', 'mods', 'memory'].map((k) => document.querySelector('#dream-dlg-' + k).checked) })`);
+    check('settings: off by default; Approve and the three kinds chosen', !dlg.daily && dlg.approve && dlg.kinds.every(Boolean), dlg);
     await shotOf(app, '2-settings-off');
     await app.evaluate(`document.querySelector('#dream-dlg-daily').click()`);
     await app.waitFor(`oc.getConfig().then((c) => c.dreaming.daily === true)`, 5000, 'daily on');
@@ -153,6 +158,10 @@ const isDreamReq = (p) => (p.messages || []).some((m) => m.role === 'user' && ty
     await app.evaluate(`document.querySelector('#dream-dlg-daily').click()`);
     await app.waitFor(`oc.getConfig().then((c) => c.dreaming.daily === false)`, 5000, 'daily off again');
     await app.key('Escape');
+    await app.click('#dream-banner-on');
+    const on = await app.waitFor(`oc.getConfig().then((c) => c.dreaming.daily === true && /runs at 03:00/.test(document.querySelector('#dreaming-banner').innerText) && /^Daily at 03:00/.test(document.querySelector('.project-card .pg-card-foot').innerText))`, 5000, 'daily on from the banner').catch(() => false);
+    check("page: the banner's Turn on turns the daily dream on; the banner and the project card say when", on, await app.text('#dreaming-banner'));
+    await app.evaluate(`oc.rpc('dreaming.set', { daily: false })`);
 
     // ---- Approve mode ----
     dreamReply({ toolCalls: [call(1, 'propose_skill', skillArgs), call(2, 'propose_memory', memArgs), call(3, 'propose_mod', modArgs)] });
@@ -171,11 +180,22 @@ const isDreamReq = (p) => (p.messages || []).some((m) => m.role === 'user' && ty
     const bashResult = (await app.evaluate(`oc.rpc('sessions.transcript', ${JSON.stringify(d.sessionId)})`)).find((i) => i.role === 'tool' && i.name === 'bash');
     check('approve: a shell call in a dream is refused as unknown', bashResult && /^Error: unknown tool "bash"/.test(bashResult.result), bashResult);
     check('sidebar: a quiet dot while proposals wait', await app.waitFor(`!document.querySelector('#dreaming-dot').hidden`, 5000, 'the dot').catch(() => false));
+    const waitingRow = await app.evaluate(`window.__oc_debug.sidebar.state().rows.find((r) => r.id === ${JSON.stringify(d.sessionId)})`);
+    check('sidebar: the dream session, its proposals waiting: the moon in front, the dot at the end', waitingRow && waitingRow.lead === 'dream' && waitingRow.indicator === 'attention', waitingRow);
     await app.waitFor(`/3 suggestions waiting/.test(document.querySelector('.project-card .pg-card-foot')?.innerText || '')`, 5000, 'the project card');
-    check('page: the project card says what waits', /I propose a release skill/.test(await app.text('.project-card .pg-card-text')));
+    const after = await app.evaluate(`({ text: document.querySelector('.project-card .pg-card-text').textContent, count: document.querySelector('.pg-tab[data-tab="suggestions"] .pg-tab-count')?.textContent })`);
+    check('page: the project card says what waits; Suggestions has the count', /I propose a release skill/.test(after.text) && after.count === '3', after);
+    await shotOf(app, '4-dreaming-list');
     await app.click('.project-card');
     const waits = await app.waitFor(`/Waiting for you · 3/.test(document.querySelector('.dream-row')?.innerText || '')`, 5000, 'the dream row').catch(() => false);
     check("page: the project's History says the dream waits, with the count", waits, await app.text('.dream-row'));
+    const pp = await app.evaluate(`({ crumbs: document.querySelector('#page-crumbs').innerText.replace(/\\s+/g, ' ').trim(), title: document.querySelector('#page-title').textContent, run: !!document.querySelector('#project-run'), side: [...document.querySelectorAll('.pg-side .pg-h3')].map((e) => e.textContent).join() })`);
+    check("page: the project's page: the breadcrumb, its name, Run a dream now, and beside it daily, mode, kinds, project, privacy", pp.crumbs.startsWith('Dreaming /') && pp.title === path.basename(project) && pp.run && pp.side === 'Daily dream,Mode,Looks for,Project,Privacy', pp);
+    await app.click('#project-mode-plan');
+    const toPlan = await app.waitFor(`oc.getConfig().then((c) => c.dreaming.mode === 'plan' && /one plan/.test(document.querySelector('#project-mode-note')?.innerText || ''))`, 5000, 'plan mode').catch(() => false);
+    check("page: the mode changes from the project's page", toPlan, await app.text('#project-mode-note'));
+    await app.click('#project-mode-approve');
+    await app.waitFor(`oc.getConfig().then((c) => c.dreaming.mode === 'approve')`, 5000, 'approve mode');
     await shotOf(app, '4-project-page');
     await app.click('#dreaming-row');
     await app.waitFor(`!!document.querySelector('.pg-tab[data-tab="suggestions"]')`, 5000, 'the tabs');
@@ -254,7 +274,7 @@ const isDreamReq = (p) => (p.messages || []).some((m) => m.role === 'user' && ty
     d = await waitDream(app);
     check('plan: nothing applied, both in the plan', d.mode === 'plan' && d.planId && d.proposals.every((p) => p.state === 'planned') && !fs.existsSync(skillFile) && !fs.existsSync(memFile), d.proposals.map((p) => p.state));
     const listedPlan = await app.evaluate(`window.__oc_debug.sidebar.state().rows.find((r) => r.id === ${JSON.stringify(d.sessionId)})`);
-    check('sidebar: a dream with a plan waiting is listed, with the dot', listedPlan && listedPlan.indicator === 'attention', listedPlan);
+    check('sidebar: a dream with a plan waiting is listed, the moon in front, the dot at the end', listedPlan && listedPlan.lead === 'dream' && listedPlan.indicator === 'attention', listedPlan);
     await app.evaluate(`document.querySelector('.session-item[data-id="${d.sessionId}"]').click()`);
     await app.waitFor(`!!document.querySelector('#messages .plan-card #plan-build')`, 10_000, 'the plan card');
     const pc = await app.evaluate(`(() => { const c = document.querySelector('#messages .plan-card'); return { kicker: c.querySelector('.plan-kicker').innerText, apply: c.querySelector('#plan-build').innerText, keep: !!c.querySelector('#plan-keep'), build2: !!c.querySelector('#plan-build-accept') }; })()`);
@@ -286,9 +306,14 @@ const isDreamReq = (p) => (p.messages || []).some((m) => m.role === 'user' && ty
     await app.send('Thanks, that is all [new4]');
     await app.waitIdle();
     dreamReply({ content: 'Nothing worth proposing this time: one short exchange.' });
-    await app.evaluate(`oc.rpc('dreaming.run')`);
+    // This one from the page's Run a dream menu, for the one project
+    const prev = (await state(app)).dreams[0].id;
+    await openPage();
+    await app.click('#dream-run');
+    await pick(path.basename(project));
+    await app.waitFor(`oc.rpc('dreaming.get').then((s) => s.dreams[0].id !== ${JSON.stringify(prev)})`, 10_000, 'the dream for the project');
     d = await waitDream(app);
-    check('a dream with nothing to propose ends done, with no proposals', d.status === 'done' && d.proposals.length === 0);
+    check('Run a dream → the project: a dream of that project, by hand; with nothing to propose it ends done, with no proposals', d.cwd === project && d.trigger === 'manual' && d.status === 'done' && d.proposals.length === 0, { cwd: d.cwd, trigger: d.trigger, status: d.status, proposals: d.proposals.length });
     await openProject();
     await app.waitFor(`document.querySelectorAll('.dream-row').length >= 5`, 10_000, 'the dreams');
     const statuses = await app.evaluate(`[...document.querySelectorAll('.dream-row .pg-row-state')].map((e) => e.innerText)`);
