@@ -178,9 +178,13 @@ const GATEWAY = (model) => ({ model, anthropic: false });
   // ---------- 7: the totals survive a restart; /cost ----------
   {
     const before = JSON.stringify(agent.session.cost);
+    // A save cut off by a crash before its rename leaves a temp file beside the session's, never half a session file
+    const leftover = path.join(sessionsDir, `${agent.session.id}.json.tmp-1-abc`);
+    fs.writeFileSync(leftover, '{"id":');
     const again = new SessionStore(sessionsDir);
     const loaded = again.get(agent.session.id);
     check('7: the totals are saved with the session and read back after a restart', loaded && JSON.stringify(loaded.cost) === before, loaded?.cost);
+    check('7: a save cut off before its rename is cleared at the restart, the session file kept whole', !fs.existsSync(leftover) && fs.readdirSync(sessionsDir).every((f) => f.endsWith('.json')));
     const commands = [];
     setupCost({ commands: { register: (c) => commands.push(c) }, runtime: { get: (id) => again.get(id) }, config: () => config });
     const cmd = commands.find((c) => c.name === 'cost');

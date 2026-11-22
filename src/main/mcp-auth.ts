@@ -16,6 +16,7 @@ import { auth, type OAuthClientProvider, type OAuthDiscoveryState } from '@model
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { McpOAuthConfig } from '../shared/types';
+import { writeJsonAtomic } from './json-file';
 
 export const CALLBACK_PATH = '/callback';
 export const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
@@ -171,16 +172,7 @@ export class FileTokenStore implements TokenStore {
 
   private async write(servers: Record<string, AuthRecord>): Promise<void> {
     await fs.promises.mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
-    const tmp = `${this.file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    const fh = await fs.promises.open(tmp, 'w', 0o600);
-    try {
-      await fh.writeFile(JSON.stringify({ version: 1, servers }, null, 2) + '\n');
-      await fh.sync();
-    } finally {
-      await fh.close();
-    }
-    await fs.promises.chmod(tmp, 0o600);
-    await fs.promises.rename(tmp, this.file);
+    writeJsonAtomic(this.file, { version: 1, servers }, { mode: 0o600, space: 2 });
   }
 
   get(key: string): Promise<AuthRecord | undefined> {

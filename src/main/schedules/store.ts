@@ -4,6 +4,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Schedule } from '../../shared/schedules';
+import { readJson, sweepTemps, writeJsonAtomic } from '../json-file';
 
 const VERSION = 1;
 
@@ -19,15 +20,10 @@ export class ScheduleStore {
   ) {}
 
   load(): Schedule[] {
-    this.sweepTemps();
-    let text: string;
+    sweepTemps(this.file);
     try {
-      text = fs.readFileSync(this.file, 'utf8');
-    } catch {
-      return [];
-    }
-    try {
-      const data = JSON.parse(text) as { schedules?: unknown };
+      const data = readJson(this.file) as { schedules?: unknown } | undefined;
+      if (data === undefined) return [];
       if (!data || !Array.isArray(data.schedules)) throw new Error('no schedules list');
       return data.schedules.filter((s): s is Schedule => !!s && typeof s === 'object' && typeof (s as Schedule).id === 'string');
     } catch (err) {
@@ -43,38 +39,5 @@ export class ScheduleStore {
   }
 
   save(list: Schedule[]): void {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
-    fs.writeFileSync(tmp, JSON.stringify({ version: VERSION, schedules: list }, null, 2));
-    try {
-      this.io.rename(tmp, this.file);
-    } catch (err) {
-      try {
-        fs.unlinkSync(tmp);
-      } catch {
-        /* already gone */
-      }
-      throw err;
-    }
-  }
-
-  /** Temp files left by a crash before their rename never became the list; drop them */
-  private sweepTemps(): void {
-    const dir = path.dirname(this.file);
-    const prefix = `${path.basename(this.file)}.tmp-`;
-    let names: string[];
-    try {
-      names = fs.readdirSync(dir);
-    } catch {
-      return;
-    }
-    for (const name of names) {
-      if (!name.startsWith(prefix)) continue;
-      try {
-        fs.unlinkSync(path.join(dir, name));
-      } catch {
-        /* not ours to worry about */
-      }
-    }
-  }
-}
+    writeJsonAtomic(this.file, { version: VERSION, schedules: list }, { space: 2, rename: this.io.rename });
+  }}

@@ -3,8 +3,8 @@
 // new one. Kept out of config.json on purpose: the token is a secret, and config.json is read by many features.
 
 import { randomBytes } from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
+import { readJson, writeJsonAtomic } from '../json-file';
 
 export interface RemoteState {
   /** 32 random bytes, hex */
@@ -26,7 +26,7 @@ export function statePath(userData: string): string {
 /** The stored state, or a fresh token when the file is missing or damaged (the old links are then dead anyway). */
 export function loadState(userData: string): RemoteState {
   try {
-    const raw = JSON.parse(fs.readFileSync(statePath(userData), 'utf8')) as Partial<RemoteState>;
+    const raw = readJson(statePath(userData)) as Partial<RemoteState>;
     const token = typeof raw.token === 'string' && TOKEN_RE.test(raw.token) ? raw.token : null;
     const port = Number.isInteger(raw.port) && (raw.port as number) > 0 && (raw.port as number) < 65536 ? (raw.port as number) : null;
     if (token) return { token, port };
@@ -40,10 +40,5 @@ export function loadState(userData: string): RemoteState {
 
 /** Writes through a temp file created 0600, so the token is never readable by other users, not even for a moment. */
 export function saveState(userData: string, state: RemoteState): void {
-  const file = statePath(userData);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(state, null, 2), { mode: 0o600 });
-  fs.chmodSync(tmp, 0o600); // mode only applies when the file is created; a stale temp file keeps its old one
-  fs.renameSync(tmp, file);
+  writeJsonAtomic(statePath(userData), state, { mode: 0o600, space: 2 });
 }

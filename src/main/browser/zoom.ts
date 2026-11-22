@@ -8,8 +8,8 @@
 // The steps, the keys and the store's file are pure: test/browser-polish.js.
 
 import { app, type MenuItemConstructorOptions, type WebContents } from 'electron';
-import fs from 'node:fs';
 import path from 'node:path';
+import { readJson, writeJsonAtomic } from '../json-file';
 
 export type ZoomChange = 'in' | 'out' | 'reset';
 
@@ -69,7 +69,7 @@ export class ZoomStore {
 
   constructor(private readonly file: string) {
     try {
-      this.levels = cleanZoomFile(JSON.parse(fs.readFileSync(file, 'utf8')));
+      this.levels = cleanZoomFile(readJson(file));
     } catch {
       this.levels = {};
     }
@@ -88,10 +88,7 @@ export class ZoomStore {
     else this.levels[key] = percent;
     if (this.levels[key] === before) return;
     try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      const tmp = `${this.file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(this.levels, null, 2));
-      fs.renameSync(tmp, this.file);
+      writeJsonAtomic(this.file, this.levels, { space: 2 });
     } catch (err) {
       console.warn('[browser] could not save the zoom levels:', err instanceof Error ? err.message : String(err));
     }

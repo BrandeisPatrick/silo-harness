@@ -6,6 +6,7 @@ import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionMeta,
 import type { ImageInfo } from '../shared/images';
 import type { Snapshot } from './changes';
 import type { SessionCost } from './cost';
+import { writeJsonAtomic } from './json-file';
 import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble } from './compact';
 import { imagesByCall } from './images/store';
 import { FILE_BLOCK_RE, mentionedPaths } from './mentions';
@@ -480,6 +481,8 @@ export class SessionStore {
   constructor(private readonly dir: string) {
     fs.mkdirSync(dir, { recursive: true });
     for (const file of fs.readdirSync(dir)) {
+      // What a crash left between a write and its rename never became the session's file
+      if (file.includes('.json.tmp-')) fs.rmSync(path.join(dir, file), { force: true });
       if (!file.endsWith('.json')) continue;
       try {
         const s = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as Session;
@@ -643,7 +646,7 @@ export class SessionStore {
       }
     }
     if (!s.messages.length) return;
-    fs.writeFileSync(path.join(this.dir, `${s.id}.json`), JSON.stringify(s));
+    writeJsonAtomic(this.file(s.id), s);
     this.notify(s, { kind: 'save', messages: s.messages.length });
   }
 }

@@ -8,6 +8,7 @@ import type { BrowserConfig } from '../shared/browser';
 import { DEFAULT_DREAMING } from './dreaming/names';
 import { applySettings, withoutSettings } from './settings';
 import { isRecord } from './json';
+import { writeJsonAtomic } from './json-file';
 import { SECRET_FIELDS, settableFields } from './settings';
 import { bundledDefaultsPath, defaultWorkDir } from './paths';
 
@@ -444,12 +445,6 @@ export function saveConfig(cfg: AppConfig): void {
   const bundle = bundledDefaults();
   const owned = withoutSettings(cfg);
   const stored = Object.keys(bundle).length ? (withoutBundled(owned as unknown as Record<string, unknown>, bundle as Record<string, unknown>) as unknown as AppConfig) : owned;
-  fs.mkdirSync(path.dirname(configPath()), { recursive: true });
   // Owner-only: it may hold a key (the gateway's, a provider's) saved in Settings → Models
-  fs.writeFileSync(configPath(), JSON.stringify({ ...stored, schemaVersion: SCHEMA_VERSION }, null, 2), { mode: 0o600 });
-  try {
-    fs.chmodSync(configPath(), 0o600); // the mode applies only when the file is created
-  } catch {
-    /* a file system without modes */
-  }
+  writeJsonAtomic(configPath(), { ...stored, schemaVersion: SCHEMA_VERSION }, { mode: 0o600, space: 2 });
 }
