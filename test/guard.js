@@ -363,10 +363,10 @@ d = write(path.join(cwd, '.git/hooks/pre-commit'), mode('acceptEdits', { rules: 
 check('protected: .git asks with its own reason, no rule covers it', d.kind === 'ask' && d.custom && d.reason === 'modifies the .git directory', d);
 d = write(path.join(cwd, '.git/x'), mode('auto', { auto: 'check', rules: { edits: true } }));
 check('protected: with the check, it goes to the check', d.kind === 'classify' && d.reason === 'modifies the .git directory', d);
-for (const rel of ['.envrc', '.husky/pre-commit', '.github/workflows/ci.yml', '.gitmodules', '.mcp.json', '.claude/settings.json', '.silo-harness/settings.json', '.silo-harness/hooks/x.js']) {
+for (const rel of ['.envrc', '.husky/pre-commit', '.github/workflows/ci.yml', '.github/ISSUE_TEMPLATE.md', '.gitmodules', '.mcp.json', '.claude/settings.json', '.silo-harness/settings.json', '.silo-harness/hooks/x.js']) {
   check(`protectedWrite: ${rel}`, protectedWrite(path.join(cwd, rel), cwd) !== null);
 }
-for (const rel of ['.claude/commands/x.md', '.claude/agents/a.md', '.claude/worktrees/w/src/a.ts', '.silo-harness/skills/s/SKILL.md', '.github/ISSUE_TEMPLATE.md', '.gitattributes', 'src/.env.ts']) {
+for (const rel of ['.claude/commands/x.md', '.claude/agents/a.md', '.claude/worktrees/w/src/a.ts', '.silo-harness/skills/s/SKILL.md', '.gitattributes', 'src/.env.ts']) {
   check(`protectedWrite: not ${rel}`, protectedWrite(path.join(cwd, rel), cwd) === null);
 }
 for (const rel of ['.ripgreprc', '.bash_login', '.config/git/config', '.gitconfig', '.zshrc']) {

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { configDir } from './paths';
-import { escapeRegex } from './sandbox/profile';
+import { escapeRegex, OPEN_NAMES, PROTECTED_NAMES } from './sandbox/profile';
 
 /** A simple command and the operator before it ('' for the first; ';', '\n', '&&', '||', '|', '&'). */
 interface Part {
@@ -915,10 +915,6 @@ function privacyReason(prog: string, args: string[]): string | null {
   return null;
 }
 
-/** Inside the working directory: what configures git, editors, CI, direnv, the app or another agent */
-const PROTECTED_IN_PROJECT = ['.git', '.silo-harness', '.open-harness', '.claude', '.vscode', '.idea', '.husky', '.github/workflows', '.mcp.json', '.envrc', '.gitmodules'];
-/** …except the folders in them that hold skills, commands, agents or worktrees, no executable configuration */
-const OPEN_IN_PROJECT = ['.claude/skills', '.claude/commands', '.claude/agents', '.claude/worktrees', '.silo-harness/skills', '.open-harness/skills'];
 /** Under the home folder: shell start-up files, git and ripgrep config, keys and credentials, launch agents */
 const PROTECTED_IN_HOME = ['.zshrc', '.zprofile', '.zshenv', '.zlogin', '.bashrc', '.bash_profile', '.bash_login', '.profile', '.gitconfig', '.config/git', '.ripgreprc', '.ssh', '.aws', '.gnupg', '.netrc', '.npmrc', '.config/gh', 'Library/LaunchAgents'];
 /** In the user's config folder (~/.silo-harness): skills and the instructions file hold no executable configuration */
@@ -995,20 +991,20 @@ function segmentsHold(segs: string[], name: string): boolean {
 
 /**
  * Why a write to `abs`, a path inside `root`, is protected there at any depth (sub/.git, sub/.vscode/tasks.json), or
- * null: every .git; the protected names, unless the path is also in an open folder (.claude/skills …). The shell
- * sandbox's profile (sandbox/profile.ts) refuses the same writes.
+ * null: every .git; the protected names, unless the path is also in an open folder (.claude/skills …). The names are
+ * the shell sandbox's (sandbox/profile.ts), which refuses the same writes.
  */
 function protectedInProject(file: string, root: string): string | null {
   if (!holds(root, file) || file === root) return null;
   const segs = path.relative(root, file).split(path.sep);
   if (segmentsHold(segs, '.git')) return 'modifies the .git directory';
-  if (PROTECTED_IN_PROJECT.some((p) => segmentsHold(segs, p)) && !OPEN_IN_PROJECT.some((p) => segmentsHold(segs, p))) return 'writes a protected file';
+  if (PROTECTED_NAMES.some((p) => segmentsHold(segs, p)) && !OPEN_NAMES.some((p) => segmentsHold(segs, p))) return 'writes a protected file';
   return null;
 }
 
 /**
  * Why a write to `abs` (resolved from `cwd`) is protected, or null. Inside the working directory, at any depth: .git,
- * the app's and other tools' project folders (not their skills, commands, agents or worktrees), .github/workflows,
+ * the app's and other tools' project folders (not their skills, commands, agents or worktrees), .github,
  * .husky, .envrc, .gitmodules, .mcp.json. Anywhere: shell start-up files, git config, keys and credentials, launch
  * agents, the app's own data and the user's config folder (not its skills and instructions).
  */
