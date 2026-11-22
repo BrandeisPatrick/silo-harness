@@ -221,6 +221,10 @@ async function launch(opts = {}) {
 
   const q = (selector) => JSON.stringify(selector);
   let toolSeq = 0;
+  /** Runs started so far, counted in the page (a reload drops the counter; it is added again) */
+  const runStarts = () => evaluate(`(() => { if (window.__rigRunStarts === undefined) { window.__rigRunStarts = 0; window.oc.onAgentEvent((ev) => { if (ev.type === 'run_start') window.__rigRunStarts++; }); } return window.__rigRunStarts; })()`);
+  /** runStarts() when send() last sent, until a waitIdle() takes it */
+  let sentAt = null;
   const api = {
     root,
     profile,
@@ -303,14 +307,30 @@ async function launch(opts = {}) {
     async send(text) {
       await api.fill('#input', text);
       await waitFor(`!document.querySelector('#send-btn').disabled`, 5_000, 'the send button to enable');
+      sentAt = await runStarts();
       await api.click('#send-btn');
     },
-    /** Waits until a run has started and ended (or, with started=false, just until nothing is running). */
+    /**
+     * Waits until a run has started and ended (or, with started=false, just until nothing is running), then settle().
+     * After send() a run that has already come and gone counts as started, so a short one is not missed.
+     */
     async waitIdle(timeoutMs = 120_000, started = true) {
       const busy = `(() => { const s = document.querySelector('#status-line'); return Boolean(s && !s.hidden) || Boolean(document.querySelector('.session-item.running')); })()`;
-      if (started) await waitFor(busy, 15_000, 'the run to start').catch(() => undefined);
+      const since = sentAt;
+      sentAt = null;
+      if (started) await waitFor(since === null ? busy : `${busy} || window.__rigRunStarts > ${since}`, 15_000, 'the run to start').catch(() => undefined);
       await waitFor(`!(${busy})`, timeoutMs, 'the run to end');
-      await sleep(250);
+      await api.settle();
+    },
+    /**
+     * Lets the window catch up: one round trip to the main process (the events it sent before are handled by then),
+     * then every animation of a second or less (fade-ins, pop-ins, transitions; not a spinner or a highlight's flash)
+     * is taken to its end. Waiting for them is no use: the hidden window often draws no frame for seconds, and an
+     * animation that has not had one has not started (a card fading in stays 2 px low). Before measuring or a picture.
+     */
+    async settle() {
+      await evaluate('window.oc.sessions.list().then(() => true)');
+      await evaluate(`document.getAnimations().forEach((a) => { if (a.playState !== 'finished' && a.effect?.getComputedTiming().activeDuration <= 1000) try { a.finish(); } catch { /* cannot end */ } })`);
     },
     /**
      * The transcript as text: one entry per message, tool row or card, in order. A folded run of tool calls is one
@@ -354,7 +374,8 @@ async function launch(opts = {}) {
         if (content === null) await sleep(100);
       }
       await waitFor(`(async () => (await oc.sessions.list()).every((m) => !m.status?.running))()`, timeoutMs, `${name} to finish`);
-      await sleep(150);
+      sentAt = null;
+      await api.settle();
       return content;
     },
     /** Opens every folded turn (its "Worked for 53s" header), so the process under it is on screen again. */
@@ -405,9 +426,9 @@ async function launch(opts = {}) {
       }
     },
   };
-  // The page is usable once the composer has taken focus at the end of its start-up.
+  // The page is usable once the composer has taken focus at the end of its start-up (a modal dialog keeps it instead).
   await waitFor(`Boolean(window.oc) && Boolean(document.querySelector('#input'))`, 20_000, 'the page to load');
-  await sleep(400);
+  await waitFor(`document.activeElement === document.querySelector('#input') || Boolean(document.querySelector('dialog:modal'))`, 5_000, 'the start-up to end').catch(() => undefined);
   return api;
 }
 

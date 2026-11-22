@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { launch, checker, sleep } = require('./rig.js');
+const { gate } = require('../support/mock-model.js');
 
 const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-cost-'));
 
@@ -19,16 +20,21 @@ const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-
   const costShown = `(() => { const e = document.querySelector('#status-cost'); return e && !e.hidden && !document.querySelector('#status-line').hidden ? e.innerText.trim() : ''; })()`;
   const tokensShown = `(() => { const e = document.querySelector('#status-tokens'); return e && !e.hidden && !document.querySelector('#status-line').hidden ? e.innerText.trim() : ''; })()`;
   const notes = () => app.evaluate(`[...document.querySelectorAll('#messages .msg.system')].map((e) => e.innerText.trim())`);
-  /** A run of two calls (a read-only command, then an answer held back so the status line can be read). */
+  /**
+   * A run of two calls: a read-only command, then an answer held back so the status line can be read, until the gate
+   * it returns is opened.
+   */
   const twoCalls = (tag) => {
+    const held = gate();
     app.mock.state.replies.push({ content: '', toolCalls: [{ id: `c_${tag}`, name: 'bash', args: { command: `echo ${tag}` } }] });
-    app.mock.state.replies.push({ content: `Done ${tag}.`, delayMs: 2500 });
+    app.mock.state.replies.push({ content: `Done ${tag}.`, held });
+    return held;
   };
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-cost-profile-'));
   try {
     app = await launch({ mock: true, mode: 'bypass', config: { prices }, profile });
     // ---------- 1. A priced model: the figure beside the tokens ----------
-    twoCalls('one');
+    const one = twoCalls('one');
     await app.send('Run echo one please');
     const first = await app.waitFor(costShown, 20_000, 'the cost in the status line');
     check('the status line shows the cost beside the tokens: $0.45 after the first call', first === '$0.45' && /tokens$/.test(await app.evaluate(tokensShown)), first);
@@ -38,10 +44,11 @@ const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-
     check('…on the same line, right after the tokens', order);
     for (const theme of ['light', 'dark']) {
       await app.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
-      await sleep(150);
+      await app.settle();
       await app.screenshotOf(path.join(shots, `cost-status-line-${theme}.png`), '#status-line', 8);
     }
     await app.evaluate(`delete document.documentElement.dataset.theme`);
+    one.open();
     await app.waitIdle();
     check('the figure goes with the status line when the run ends', !(await app.evaluate(costShown)));
 
@@ -65,21 +72,23 @@ const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-
     await app.waitFor(`[...document.querySelectorAll('#messages .msg.system')].some((e) => /estimated from list prices/.test(e.innerText))`, 10_000, 'the /cost note after the restart');
     const kept = (await notes()).filter((t) => /estimated from list prices/.test(t)).pop() || '';
     check("after a restart, /cost still has the session's total ($0.90, 2 calls)", kept.startsWith('$0.90') && / 2 calls/.test(kept), kept);
-    twoCalls('three');
+    const three = twoCalls('three');
     await app.send('Run echo three please');
     const next = await app.waitFor(costShown, 20_000, 'the cost after the restart');
     check("…and the next run's figure carries on from it ($1.35 after its first call)", next === '$1.35', next);
+    three.open();
     await app.waitIdle();
     await app.close();
     app = null;
 
     // ---------- 4. No price: no figure ----------
     app = await launch({ mock: true, mode: 'bypass' });
-    twoCalls('four');
+    const four = twoCalls('four');
     await app.send('Run echo four please');
     await app.waitFor(tokensShown, 20_000, 'the tokens in the status line');
     await sleep(400);
     check('without a price: the tokens, and no dollar figure', !(await app.evaluate(costShown)) && (await app.evaluate(`document.querySelector('#status-cost').innerText.trim()`)) === '');
+    four.open();
     await app.waitIdle();
     await app.send('/cost');
     await app.waitFor(`[...document.querySelectorAll('#messages .msg.system')].some((e) => /No dollar figure/.test(e.innerText))`, 10_000, 'the /cost note without a price');

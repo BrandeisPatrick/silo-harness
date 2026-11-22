@@ -18,8 +18,11 @@ export const PROGRESS_EVERY_MS = 1000;
 export const SILENCE_MS = 30_000;
 /** Once a silence is shown, how often it is looked at again (keep-alive data starting or stopping) */
 export const RECHECK_MS = 5000;
-/** The limits in use; tests shorten them (as agent/retry.ts retryTiming), nothing else changes them */
-export const progressTiming = { everyMs: PROGRESS_EVERY_MS, silenceMs: SILENCE_MS, recheckMs: RECHECK_MS };
+/**
+ * The limits in use; tests shorten them (as agent/retry.ts retryTiming), nothing else changes them. Under the live rig
+ * (SILO_HARNESS_LIVE_TEST) a live test may shorten the silence with SILO_HARNESS_LIVE_SILENCE_MS.
+ */
+export const progressTiming = { everyMs: PROGRESS_EVERY_MS, silenceMs: (process.env.SILO_HARNESS_LIVE_TEST && Number(process.env.SILO_HARNESS_LIVE_SILENCE_MS)) || SILENCE_MS, recheckMs: RECHECK_MS };
 
 /** What the stream paths tell about a request as it streams (CompletionHost.activity). */
 export interface StreamProgress {

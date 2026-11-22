@@ -9,7 +9,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, evalAt } = require('./rig.js');
+const { gate } = require('../support/mock-model.js');
 
 const SHOTS = process.env.SHOTS || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-look-shots-'));
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -26,7 +27,25 @@ const rpc = (app, method, ...args) => app.evaluate(`window.oc.rpc(${JSON.stringi
 
 async function setTheme(app, scheme) {
   await app.evaluate(`(async () => { const c = await window.oc.getConfig(); c.theme = ${JSON.stringify(scheme)}; await window.oc.setConfig(c); document.documentElement.dataset.theme = ${JSON.stringify(scheme)}; })()`);
-  await sleep(900);
+  await app.settle();
+  await framesFollow(app);
+}
+
+/**
+ * Waits until every mod frame that uses the app's tokens has the window's --bg-100 (theme.changed reached it), takes
+ * its colour changes to their end and lets it draw two frames: the rail is in the window's pictures too.
+ */
+async function framesFollow(app, timeoutMs = 5000) {
+  const bg = await app.evaluate(`getComputedStyle(document.documentElement).getPropertyValue('--bg-100').trim()`);
+  const frames = (await (await fetch(`http://127.0.0.1:${app.port}/json/list`)).json()).filter((t) => t.type === 'iframe' && t.webSocketDebuggerUrl);
+  // A frame not on screen (a shut rail section) gets no animation frames: 300 ms is its limit
+  const follows = `(() => { const v = getComputedStyle(document.documentElement).getPropertyValue('--bg-100').trim(); if (v && v !== ${JSON.stringify(bg)}) return false; document.getAnimations().forEach((a) => a.finish()); return new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r(true))); setTimeout(() => r(true), 300); }); })()`;
+  await Promise.all(
+    frames.map(async (t) => {
+      // false: not yet; anything else (true, an error, a frame gone) ends the wait for that frame
+      for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(100)) if ((await evalAt(t.webSocketDebuggerUrl, follows, 2000).catch(() => null)) !== false) return;
+    }),
+  );
 }
 
 /** CPU seconds used so far by the app: its main process and every process under it (renderers, GPU, helpers). */
@@ -53,7 +72,10 @@ function cpuSeconds(rootPid) {
   return sum;
 }
 
-async function cpuOver(app, seconds) {
+/** The window over which CPU is measured, in seconds; the budget is 0.1 s of CPU per second of it */
+const CPU_WINDOW = 3;
+
+async function cpuOver(app, seconds = CPU_WINDOW) {
   const a = cpuSeconds(app.child.pid);
   await sleep(seconds * 1000);
   return cpuSeconds(app.child.pid) - a;
@@ -195,6 +217,27 @@ async function frameEval(app, part, expression) {
   return res;
 }
 
+/** Polls frameEval until it gives a truthy value (or `timeoutMs` passes); returns the last value. */
+async function frameUntil(app, part, expression, timeoutMs = 5000) {
+  let v = null;
+  for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(100)) if ((v = await frameEval(app, part, expression))) break;
+  return v;
+}
+
+/**
+ * Waits until background `id` is on screen as asked: the window lays its surfaces at `dim`, the view said hello, and
+ * its frame has started that kind in the window's colours (and `extra`, an expression in the frame), its colour
+ * change ended and a frame drawn since. In place of a fixed settle after mods.setLayout; false when it was not.
+ */
+async function bgReady(app, id, dim, extra = 'true') {
+  const on = await app.waitFor(`document.documentElement.style.getPropertyValue('--mod-cover') === '${Math.round(dim * 100)}%' && window.__oc_debug.mods.views().find((v) => v.key === 'backgrounds/${id}')?.hello`, 8000, `the ${id} background`).catch(() => false);
+  const bg = await app.evaluate(`getComputedStyle(document.documentElement).getPropertyValue('--bg-100').trim()`);
+  // Its colour change (the body's transition) taken to the end, as settle() does, then two frames for it to be drawn
+  const drawn = await frameUntil(app, 'backgrounds', `started && kind === ${JSON.stringify(id)} && getComputedStyle(document.documentElement).getPropertyValue('--bg-100').trim() === ${JSON.stringify(bg)} && (${extra}) && (document.getAnimations().forEach((a) => a.finish()), new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))))`);
+  await app.settle();
+  return Boolean(on && drawn);
+}
+
 /** A conversation on screen without the model: a question, a reply with code and a table, a tool row. */
 async function seed(app) {
   await app.evaluate(`(() => {
@@ -206,7 +249,7 @@ async function seed(app) {
         '| Attempt | Wait |\n| --- | --- |\n| 1 | 500 ms |\n| 2 | 1 s |\n| 3 | 2 s |\n\n> Muted text, like this note, has to stay readable too.',
     )});
   })()`);
-  await sleep(300);
+  await app.settle();
 }
 
 async function seedCards(app) {
@@ -217,7 +260,7 @@ async function seedCards(app) {
     e({ type: 'tool_start', id: 'b1', name: 'bash', args: { command: 'npm test -- test/auth/login.test.ts' } });
     e({ type: 'approval_request', id: 'ap-1', name: 'bash', detail: 'npm test -- test/auth/login.test.ts', mode: 'ask', alwaysLabel: 'Allow npm for this session', projectLabel: 'Always allow npm in this project' });
   })()`);
-  await sleep(400);
+  await app.settle();
 }
 
 const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
@@ -241,28 +284,28 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
     if (await app.evaluate(`!document.querySelector('.shell').classList.contains('pane-hidden')`)) await app.click('#pane-toggle');
     await seed(app);
     await app.evaluate(`document.activeElement.blur()`);
-    await sleep(400);
+    await app.settle();
 
     // ---------- Backgrounds ----------
     if (want('backgrounds')) {
       const picker = await app.evaluate(`(async () => { const l = await window.oc.rpc('mods.list'); return l.find((m) => m.id === 'backgrounds').manifest.contributes.views.map((v) => v.id); })()`);
       check('backgrounds: four views to pick from', JSON.stringify(picker) === JSON.stringify(BGS), picker);
       await shot(app, 'bg-none-light');
-      const cpuNone = await cpuOver(app, 10);
+      const cpuNone = await cpuOver(app);
       const results = {};
       for (const scheme of ['light', 'dark']) {
         await setTheme(app, scheme);
         if (scheme === 'dark') await shot(app, 'bg-none-dark');
         for (const id of BGS) {
+          // Both dims: neither is the worse one everywhere (in light, constellation and grid read lower at 0.82)
           for (const dim of [0.82, 0.6]) {
             await rpc(app, 'mods.setLayout', { background: `backgrounds/${id}`, backgroundDim: dim });
-            await app.waitFor(`window.__oc_debug.mods.views().find((v) => v.key === 'backgrounds/${id}')?.hello`, 8000, `the ${id} background`).catch(() => {});
-            await sleep(1500);
+            const ready = await bgReady(app, id, dim);
             const name = `bg-${id}-${scheme}-${dim}`;
             await shot(app, name);
             const r = await readability(app, file(name));
             results[name] = r;
-            check(`${name}: text over the background stays readable (text ≥ 4.5, muted ≥ 3)`, r.text >= 4.5 && r.muted >= 3, r);
+            check(`${name}: text over the background stays readable (text ≥ 4.5, muted ≥ 3)`, ready && r.text >= 4.5 && r.muted >= 3, { ...r, ready });
           }
           const v = await view(app, `backgrounds/${id}`);
           check(`${id} (${scheme}): said hello, no failure`, v && v.hello && !v.failed, v);
@@ -270,39 +313,41 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       }
       // Solid surfaces over a background
       await rpc(app, 'mods.setLayout', { background: 'backgrounds/aurora', backgroundDim: 0.6 });
-      await sleep(1000);
+      await bgReady(app, 'aurora', 0.6);
       await seedCards(app);
       await app.click('#model-btn');
-      await sleep(400);
+      await app.waitFor(`Boolean(document.querySelector('.popover'))`, 3000, 'the model menu').catch(() => {});
+      await app.settle();
       const solid = await app.evaluate(`(() => { const a = (s) => { const e = document.querySelector(s); if (!e) return null; const c = getComputedStyle(e).backgroundColor; const slash = /\\/\\s*([\\d.]+)\\s*\\)\\s*$/.exec(c); if (slash) return Number(slash[1]); const m = /rgba\\(([^)]+)\\)/.exec(c); return m ? Number(m[1].split(',')[3]) : 1; };  return { composer: a('#composer'), popover: a('.popover'), approval: a('.approval'), main: a('.main') }; })()`);
       check('background: composer, popover and approval card stay solid; the page surface lets it through', solid.composer === 1 && solid.popover === 1 && solid.approval === 1 && solid.main < 1, solid);
       await shot(app, 'bg-aurora-dark-0.6-cards');
       await app.key('Escape');
-      await sleep(200);
+      await app.settle();
       // Motion: three of them move, dusk holds still; each pauses when the frame is hidden
       await setTheme(app, 'light');
       const cpu = { none: cpuNone };
       for (const id of BGS) {
         await rpc(app, 'mods.setLayout', { background: `backgrounds/${id}`, backgroundDim: 0.82 });
-        await sleep(1500);
+        const ready = await bgReady(app, id, 0.82);
         await shot(app, `motion-${id}-a`);
         await sleep(1500);
         await shot(app, `motion-${id}-b`);
         const moved = pixelDiff(file(`motion-${id}-a`), file(`motion-${id}-b`), 1080);
-        check(`${id}: ${id === 'dusk' ? 'holds still' : 'moves'}`, id === 'dusk' ? moved < 200 : moved > 1000, `${moved} pixels changed in 1.5 s`);
-        cpu[id] = await cpuOver(app, 10);
+        check(`${id}: ${id === 'dusk' ? 'holds still' : 'moves'}`, ready && (id === 'dusk' ? moved < 200 : moved > 1000), `${moved} pixels changed in 1.5 s${ready ? '' : ' (the background was not ready)'}`);
+        cpu[id] = await cpuOver(app);
         // Other work on the machine only ever adds to the figure: one over the budget is measured again, the lower counts.
-        if (cpu[id] - cpu.none >= 1.0) cpu[id] = Math.min(cpu[id], await cpuOver(app, 10));
+        if (cpu[id] - cpu.none >= 0.1 * CPU_WINDOW) cpu[id] = Math.min(cpu[id], await cpuOver(app));
       }
       const vis = await frameEval(app, 'backgrounds', 'document.visibilityState');
-      console.log(`CPU seconds over 10 s (all app processes): ${Object.entries(cpu).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ')}; background frame visibilityState: ${vis}`);
-      check('backgrounds: an animating background costs under 0.1 s of CPU per second over none', BGS.every((id) => cpu[id] - cpu.none < 1.0), cpu);
+      console.log(`CPU seconds over ${CPU_WINDOW} s (all app processes): ${Object.entries(cpu).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ')}; background frame visibilityState: ${vis}`);
+      check('backgrounds: an animating background costs under 0.1 s of CPU per second over none', BGS.every((id) => cpu[id] - cpu.none < 0.1 * CPU_WINDOW), { seconds: CPU_WINDOW, ...cpu });
       // Reduced motion: a still frame. Media emulation does not reach the out-of-process background frame, so the
       // frame's own query object is switched to "reduce" and told so (the change event the page listens for).
       await rpc(app, 'mods.setLayout', { background: 'backgrounds/aurora' });
-      await sleep(1200);
+      await bgReady(app, 'aurora', 0.82);
       const switched = await frameEval(app, 'backgrounds', `(() => { Object.defineProperty(reduced, 'matches', { value: true, configurable: true }); reduced.dispatchEvent(new Event('change')); return reduced.matches; })()`);
-      await sleep(800);
+      // The still frame is drawn at once; two frames later it is on screen
+      await frameEval(app, 'backgrounds', `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
       await shot(app, 'reduced-a');
       await sleep(1500);
       await shot(app, 'reduced-b');
@@ -312,34 +357,38 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       // Settings: vivid, and slow
       await rpc(app, 'mods.setSetting', 'backgrounds', 'intensity', 'vivid');
       await rpc(app, 'mods.setLayout', { background: 'backgrounds/aurora', backgroundDim: 0.6 });
-      await sleep(1200);
+      const vividOn = `settings.intensity === 'vivid'`;
+      const vividReady = await bgReady(app, 'aurora', 0.6, vividOn);
       await shot(app, 'bg-aurora-light-0.6-vivid');
       const vivid = await readability(app, file('bg-aurora-light-0.6-vivid'));
-      check('aurora vivid at dim 0.6 (light): still readable', vivid.text >= 4.5 && vivid.muted >= 3, vivid);
+      check('aurora vivid at dim 0.6 (light): still readable', vividReady && vivid.text >= 4.5 && vivid.muted >= 3, { ...vivid, ready: vividReady });
       await setTheme(app, 'dark');
-      await sleep(600);
+      const vividReadyD = await bgReady(app, 'aurora', 0.6, vividOn);
       await shot(app, 'bg-aurora-dark-0.6-vivid');
       const vividD = await readability(app, file('bg-aurora-dark-0.6-vivid'));
-      check('aurora vivid at dim 0.6 (dark): still readable', vividD.text >= 4.5 && vividD.muted >= 3, vividD);
+      check('aurora vivid at dim 0.6 (dark): still readable', vividReadyD && vividD.text >= 4.5 && vividD.muted >= 3, { ...vividD, ready: vividReadyD });
       for (const id of ['constellation', 'grid']) {
         await rpc(app, 'mods.setLayout', { background: `backgrounds/${id}` });
-        await sleep(1200);
+        await bgReady(app, id, 0.6, vividOn);
         await shot(app, `bg-${id}-dark-0.6-vivid`);
       }
       await rpc(app, 'mods.setSetting', 'backgrounds', 'intensity', 'subtle');
       await setTheme(app, 'light');
       // Off restores the exact look: the same window without a background, before and after one was on
       await app.evaluate(`(() => { const e = window.__oc_debug.emit; e({ type: 'approval_resolved', id: 'ap-1', ok: true, scope: 'once' }); e({ type: 'tool_end', id: 'b1', name: 'bash', result: 'PASS', ok: true }); })()`);
+      const bgOff = `!document.documentElement.classList.contains('mod-bg') && !document.querySelector('.mod-background-view')`;
       await rpc(app, 'mods.setLayout', { background: null, backgroundDim: 0.82 });
-      await sleep(1200);
+      await app.waitFor(bgOff, 8000, 'the background to go').catch(() => {});
       await app.evaluate(`document.activeElement.blur()`);
+      await app.settle();
       await shot(app, 'bg-off-before');
       for (const id of BGS) {
         await rpc(app, 'mods.setLayout', { background: `backgrounds/${id}` });
-        await sleep(900);
+        await bgReady(app, id, 0.82);
       }
       await rpc(app, 'mods.setLayout', { background: null });
-      await sleep(1200);
+      await app.waitFor(bgOff, 8000, 'the background to go').catch(() => {});
+      await app.settle();
       await shot(app, 'bg-off-after');
       const diff = pixelDiff(file('bg-off-before'), file('bg-off-after'));
       check('background off: the window looks as it did before (pixel diff)', diff < 2000 && !(await app.evaluate(`document.documentElement.classList.contains('mod-bg') || document.documentElement.style.getPropertyValue('--mod-cover') !== ''`)), `${diff} pixels differ`);
@@ -363,7 +412,7 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
           const tag = scheme;
           await app.fill('#input', '');
           await app.evaluate(`document.activeElement.blur()`);
-          await sleep(400);
+          await app.settle();
           const g = await geo();
           const ok =
             near(g.comp.h, 49) && g.radius === '12px' &&
@@ -375,11 +424,11 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
           check(`chatbar (${tag}): one 49 px bar with the plus left, the field, the action right; model, mode, ring in a borderless row under it, right-aligned`, ok, g);
           await bar(`empty-${tag}`);
           await app.evaluate(`document.querySelector('#input').focus()`);
-          await sleep(250);
+          await app.settle();
           check(`chatbar (${tag}): focus shows on the bar's border`, (await geo()).border !== g.border, { before: g.border });
           await bar(`focused-${tag}`);
           await app.fill('#input', 'First line of a longer request\nsecond line with more detail\nthird line');
-          await sleep(200);
+          await app.settle();
           const g3 = await geo();
           check(`chatbar (${tag}): three lines grow the bar upward, the plus and the action stay on the last line`, near(g3.input.h, 95) && near(g3.comp.b, g.comp.b) && near(g3.send.cy, g.send.cy) && near(g3.attach.cy, g.attach.cy), { input: g3.input, send: g3.send });
           await bar(`three-lines-${tag}`);
@@ -389,9 +438,9 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       await setTheme(app, 'light');
       // Attachments
       await app.evaluate(`(async () => { const mk = (c) => { const k = document.createElement('canvas'); k.width = 240; k.height = 160; const x = k.getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 240, 160); x.fillStyle = '#fff'; x.fillRect(30, 30, 90, 50); return k.toDataURL('image/png'); }; await window.__oc_debug.attach(mk('#3b82f6'), 'one.png'); await window.__oc_debug.attach(mk('#f59e0b'), 'two.png'); })()`);
-      await sleep(600);
+      await app.waitFor(`document.querySelectorAll('.attachment').length === 2`, 5000, 'the two attachments').catch(() => {});
       await app.evaluate(`document.querySelector('#input').focus()`);
-      await sleep(200);
+      await app.settle();
       const ga = await geo();
       const thumb = await app.evaluate(`(() => { const t = document.querySelector('.attachment').getBoundingClientRect(); const c = document.querySelector('#composer').getBoundingClientRect(); return { w: t.width, h: t.height, left: Math.round(t.left - c.left), top: Math.round(t.top - c.top) }; })()`);
       check('chatbar: two attachments sit inside the bar above the field, 120 px, lined up with the text', ga.att && ga.att.b <= ga.input.y + 1 && ga.att.y >= ga.comp.y && (await app.evaluate(`window.__oc_debug.attachments().length`)) === 2 && thumb.w === 120 && thumb.h === 120 && near(thumb.left, 45) && near(thumb.top, 13, 2.5), { att: ga.att, thumb });
@@ -400,7 +449,8 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       await bar('attachments-dark');
       await setTheme(app, 'light');
       await app.evaluate(`document.querySelectorAll('.attach-remove').forEach((b) => b.click())`);
-      await sleep(400);
+      await app.waitFor(`!document.querySelector('.attachment')`, 5000, 'the attachments to go').catch(() => {});
+      await app.settle();
       // Drag highlight
       const look = () => app.evaluate(`(() => { const s = getComputedStyle(document.querySelector('#composer')); return s.borderTopColor + ' ' + s.boxShadow; })()`);
       const idleLook = await look();
@@ -411,13 +461,14 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       // Slash menu
       await app.fill('#input', '/');
       await app.waitFor(`!document.querySelector('#slash-menu').hidden`, 4000, 'the slash menu').catch(() => {});
-      await sleep(300); // its pop-in animation
+      await app.settle(); // its pop-in animation
       const sm = await menuAt('#slash-menu');
       check('chatbar: the slash menu opens above the bar, as wide as it', sm.open && sm.above && near(sm.left, 0) && near(sm.right, 0), sm);
       await bar('slash-light');
       await setTheme(app, 'dark');
       await app.fill('#input', '/');
-      await sleep(500);
+      await app.waitFor(`!document.querySelector('#slash-menu').hidden`, 4000, 'the slash menu').catch(() => {});
+      await app.settle();
       await bar('slash-dark');
       await setTheme(app, 'light');
       await app.fill('#input', '');
@@ -427,7 +478,7 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       await app.evaluate(`document.querySelector('#input').focus()`);
       await app.fill('#input', 'Look at @log');
       await app.waitFor(`!document.querySelector('#mention-menu').hidden`, 4000, 'the mention menu').catch(() => {});
-      await sleep(300);
+      await app.settle();
       check('chatbar: the mention menu opens above the bar', (await menuAt('#mention-menu')).above);
       await bar('mention-light');
       await app.key('Escape');
@@ -438,18 +489,20 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       const colours = {};
       for (const mode of ['auto', 'plan', 'bypass']) {
         await app.evaluate(`(async () => { const c = await window.oc.getConfig(); c.permissionMode = ${JSON.stringify(mode)}; await window.oc.setConfig(c); })()`);
-        await sleep(500);
+        await app.waitFor(`document.querySelector('#mode-btn').dataset.mode === ${JSON.stringify(mode)}`, 5000, `the ${mode} mode`).catch(() => {});
+        await app.settle();
         colours[mode] = await modeColour();
         await bar(`mode-${mode}-light`);
       }
       check('chatbar: Auto reads as plain text ("Auto"), Plan and Bypass keep a colour', colours.auto[0] === colours.auto[1] && colours.auto[2] === 'Auto' && colours.plan[0] !== colours.plan[1] && colours.bypass[0] !== colours.bypass[1] && colours.plan[0] !== colours.bypass[0], colours);
-      // A real message through it, with a second one queued while the first runs
+      // A real message through it, with a second one queued while the first runs (the mock holds its answer till then)
       await app.evaluate(`document.getElementById('new-session-btn').click()`);
-      await sleep(800);
-      if (!app.live) app.mock.state.replies.push({ content: 'Here are the files.', delayMs: 5000 }); // a run long enough to queue behind
+      await app.waitFor(`!document.querySelector('#empty-state')?.hidden`, 5000, 'a new session').catch(() => {});
+      const answer = gate();
+      if (!app.live) app.mock.state.replies.push({ content: 'Here are the files.', held: answer });
       await app.send(app.live ? 'Run `sleep 6` with bash, then reply with the single word: done.' : 'Run ls');
       await app.waitFor(`!document.querySelector('#status-line').hidden`, 20_000, 'the run to start').catch(() => {});
-      await sleep(800);
+      await app.waitFor(`document.querySelector('#send-btn').classList.contains('stop')`, 5000, 'the Stop action').catch(() => {});
       const face = () => app.evaluate(`(() => { const b = document.querySelector('#send-btn'); return { stop: b.classList.contains('stop'), label: b.getAttribute('aria-label'), placeholder: document.querySelector('#input').placeholder }; })()`);
       const empty = await face();
       check('chatbar: during a run with nothing typed the action is Stop, and the placeholder says Enter queues', empty.stop && empty.label === 'Stop' && /queue/i.test(empty.placeholder), empty);
@@ -458,12 +511,13 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       check('chatbar: with something typed during a run the action queues it instead', !typed.stop && /queue/i.test(typed.label), typed);
       await app.key('Enter');
       await app.waitFor(`window.__oc_debug.queue().length > 0`, 5000, 'a queued message').catch(() => {});
-      await sleep(300);
+      await app.settle();
       check('chatbar: Enter queued the message, and the empty field shows Stop again', (await face()).stop && (await app.evaluate(`window.__oc_debug.queue().length`)) === 1);
       await bar('running-queue-light');
       await shot(app, 'chatbar-running-window-light');
+      answer.open();
+      await app.waitFor(`window.__oc_debug.queue().length === 0`, 180_000, 'the queued message to go').catch(() => {});
       await app.waitIdle(180_000, false);
-      await sleep(1500);
       const reply = await app.lastReply();
       const replies = await app.evaluate(`[...document.querySelectorAll('.msg.assistant')].map((e) => e.innerText.trim()).join(' | ')`);
       check('chatbar: the message went through and was answered, and the queued one after it', app.live ? replies.length > 20 && (await app.evaluate(`document.querySelectorAll('.msg.user').length`)) >= 2 : reply.length > 0, replies.slice(0, 200));
@@ -476,7 +530,7 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
     // ---------- The scheme: light and dark reach the mods, System follows the Mac ----------
     if (want('scheme')) {
       await app.evaluate(`document.getElementById('new-session-btn').click()`);
-      await sleep(800);
+      await app.waitFor(`!document.querySelector('#empty-state')?.hidden`, 5000, 'a new session').catch(() => {});
       await seed(app);
       await seedCards(app);
       const accentNow = () => app.evaluate(`getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()`);
@@ -484,15 +538,18 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       const values = {};
       for (const scheme of ['light', 'dark']) {
         await setTheme(app, scheme);
-        await sleep(800);
         values[scheme] = { accent: await accentNow(), bg: await bgNow() };
+        const rail = ['context/main', 'tasks/main', 'environment/main'];
+        if (scheme === 'dark') await app.waitFor(`(() => { const r = new Set(window.__oc_debug.mods.log().filter((e) => e.kind === 'event' && e.method === 'theme.changed').map((e) => e.view)); return ${JSON.stringify(rail)}.every((k) => r.has(k)); })()`, 5000, 'theme.changed to reach the rail').catch(() => {});
         const log = await dbg(app, 'log()');
         const reached = new Set(log.filter((e) => e.kind === 'event' && e.method === 'theme.changed').map((e) => e.view));
-        if (scheme === 'dark') check('scheme: the rail mods were told (theme.changed)', ['context/main', 'tasks/main', 'environment/main'].every((k) => reached.has(k)), [...reached]);
-        const railAccent = await frameEval(app, 'context', `getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()`);
+        if (scheme === 'dark') check('scheme: the rail mods were told (theme.changed)', rail.every((k) => reached.has(k)), [...reached]);
+        // The rail page's accent, once it is the app's (or what it still is after 5 s)
+        const accentJs = `getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()`;
+        const railAccent = (await frameUntil(app, 'context', `${accentJs} === ${JSON.stringify(values[scheme].accent)} && ${accentJs}`)) || (await frameEval(app, 'context', accentJs));
         check(`scheme (${scheme}): a rail mod page uses the app's accent`, railAccent === values[scheme].accent, { railAccent, app: values[scheme].accent });
         await app.evaluate(`document.querySelector('.approval')?.scrollIntoView({ block: 'center' })`);
-        await sleep(1000); // colour transitions settle
+        await app.settle(); // colour transitions settle
         await shot(app, `scheme-window-${scheme}`);
         await app.screenshotOf(file(`scheme-approval-${scheme}`), '.approval', 12).catch(() => {});
         await app.screenshotOf(file(`scheme-rail-${scheme}`), '#mod-rail', 0).catch(() => {});
@@ -501,10 +558,11 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       // System scheme: with theme "system" the media query block applies
       await app.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
       await app.evaluate(`(async () => { const c = await window.oc.getConfig(); c.theme = 'system'; await window.oc.setConfig(c); delete document.documentElement.dataset.theme; })()`);
-      await sleep(800);
+      const bgJs = `getComputedStyle(document.documentElement).getPropertyValue('--bg-100').trim()`;
+      await app.waitFor(`${bgJs} === ${JSON.stringify(values.dark.bg)}`, 5000, 'the dark values').catch(() => {});
       check('scheme: "System" on a dark system gets the dark values', (await bgNow()) === values.dark.bg);
       await app.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
-      await sleep(400);
+      await app.waitFor(`${bgJs} === ${JSON.stringify(values.light.bg)}`, 5000, 'the light values').catch(() => {});
       check('scheme: "System" on a light system gets the light values', (await bgNow()) === values.light.bg);
       await setTheme(app, 'light');
     }
@@ -515,10 +573,10 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       for (const [scheme, bgv] of [['light', 'aurora'], ['dark', 'aurora'], ['dark', 'constellation'], ['light', 'grid'], ['dark', 'dusk']]) {
         await setTheme(app, scheme);
         await rpc(app, 'mods.setLayout', { background: `backgrounds/${bgv}`, backgroundDim: 0.82 });
-        await sleep(1500);
+        const ready = await bgReady(app, bgv, 0.82);
         await shot(app, `all-${bgv}-${scheme}`);
         const r = await readability(app, file(`all-${bgv}-${scheme}`));
-        check(`all together (${bgv}, ${scheme}): readable`, r.text >= 4.5 && r.muted >= 3, r);
+        check(`all together (${bgv}, ${scheme}): readable`, ready && r.text >= 4.5 && r.muted >= 3, { ...r, ready });
       }
       await rpc(app, 'mods.setLayout', { background: null });
       await setTheme(app, 'light');
@@ -539,13 +597,14 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       await app.waitFor(`window.oc.rpc('mods.list').then((l) => ['md-rail', 'md-tab'].every((k) => l.some((m) => m.key === k)))`, 15_000, 'the md mods to be listed');
       await rpc(app, 'mods.setEnabled', 'md-rail', true);
       await rpc(app, 'mods.setEnabled', 'md-tab', true);
-      await sleep(1000);
+      await app.waitFor(`window.oc.rpc('mods.list').then((l) => ['md-rail', 'md-tab'].every((k) => l.find((m) => m.key === k)?.state === 'on'))`, 5000, 'the md mods to be on').catch(() => {});
+      await app.settle();
       await app.evaluate(`window.__oc_debug.mods.open('md-tab/main')`);
       await app.waitFor(`window.__oc_debug.mods.views().filter((v) => v.mod.startsWith('md-') && v.hello).length === 2`, 8000, 'the two Markdown pages').catch(() => {});
-      await sleep(800);
+      await app.settle();
       // The Plan panel (bundled) shows a plan through h-md compact
       await dbg(app, `emit('plan.changed', { plan: { id: 'p1', title: 'Make the backoff configurable', status: 'proposed', markdown: '1. Add \`backoffMs\` to \`LoginOptions\`\\n2. Use it in the retry loop\\n3. Fake timers in the test\\n\\n\`\`\`ts\\nawait sleep(opts.backoffMs * 2 ** i);\\n\`\`\`' } })`);
-      await sleep(800);
+      await app.settle();
       for (const scheme of ['light', 'dark']) {
         await setTheme(app, scheme);
         await app.screenshotOf(file(`md-rail-${scheme}`), '.rail-section[data-view="md-rail/main"]', 0).catch(() => {});

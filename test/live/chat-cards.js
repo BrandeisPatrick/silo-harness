@@ -62,10 +62,10 @@ echo "unknown command" >&2; exit 1
     await app.send(text);
     await app.waitIdle();
   };
-  /** The reading column at its full width: the details rail and the side pane shut */
+  /** The reading column at its full width: the details rail and the side pane shut, the cards done fading in */
   const wide = async () => {
     await app.evaluate(`(() => { const r = document.querySelector('#rail-toggle'); if (r && r.getAttribute('aria-pressed') === 'true') r.click(); const p = document.querySelector('#side-pane'); if (p && p.getBoundingClientRect().width > 0) document.querySelector('#pane-toggle')?.click(); })()`);
-    await sleep(300);
+    await app.settle();
   };
   const blocks = () =>
     app.evaluate(`[...document.querySelectorAll('#messages > .chat-cards')].map((b) => ({
@@ -193,7 +193,7 @@ echo "unknown command" >&2; exit 1
     // ---------- Screenshots, light and dark ----------
     await app.evaluate(`document.querySelector('#messages').scrollTop = 0`);
     await theme('light');
-    await sleep(200);
+    await app.settle();
     // A capture right after the theme changes can come back as a stale surface; this one is thrown away
     await app.screenshot(path.join(shots, 'window-light.png'));
     await app.evaluate(`document.querySelector('.pr-card[data-url="${PR(3)}"]').scrollIntoView({ block: 'center' })`);
@@ -202,7 +202,7 @@ echo "unknown command" >&2; exit 1
     await app.screenshotOf(path.join(shots, 'doc-cards-light.png'), '.doc-card', 24);
     await app.screenshot(path.join(shots, 'window-light.png'));
     await theme('dark');
-    await sleep(200);
+    await app.settle();
     await app.screenshot(path.join(shots, 'window-dark.png'));
     await app.evaluate(`document.querySelector('.pr-card[data-url="${PR(3)}"]').scrollIntoView({ block: 'center' })`);
     await app.screenshotOf(path.join(shots, 'pr-card-dark.png'), `.pr-card[data-url="${PR(3)}"]`, 24);
