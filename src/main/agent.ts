@@ -33,6 +33,7 @@ import {
   summaryBudgetChars,
   summaryMaxTokens,
   summaryRequest,
+  tokensOf,
   type PruneOptions,
 } from './compact';
 import { NEXT_STEP_NUDGE, SHOWN as SHOWN_NEXT_STEP, nextStepOrNull } from './tools/next-step';
@@ -1780,7 +1781,6 @@ export class Agent {
     const s = this.session;
     const limit = contextLimit(cfg);
     const threshold = compactThreshold(cfg);
-    const chars = (t: string) => (t ? Math.ceil(t.length / 4) : 0);
     const parts = systemPromptParts(cfg, this.getSkills(cfg.workingDirectory), this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg));
     const noTools = isOllama(cfg) && this.toolSupport.get(`${ollamaOf(cfg).baseURL}|${ollamaOf(cfg).model}`) === false;
     // The groups' tools the native path sends deferred take no room until a load brings them in
@@ -1804,13 +1804,13 @@ export class Agent {
         toolTokens += total - own;
       } else said += estimateMessageTokens(m);
     }
-    const instr = parts.instructions.map((i) => ({ label: i.label, tokens: chars(i.text) }));
+    const instr = parts.instructions.map((i) => ({ label: i.label, tokens: tokensOf(i.text) }));
     const mcpItems = [...byServer].map(([server, list]) => ({ label: server, tokens: estimateSpecTokens(list.map(toSpec)) }));
-    const skillItems = parts.skills ? [{ label: 'Skills list', tokens: chars(parts.skills) }] : [];
+    const skillItems = parts.skills ? [{ label: 'Skills list', tokens: tokensOf(parts.skills) }] : [];
     const used: ContextSlice[] = [
-      { key: 'system', label: 'System prompt', tokens: chars(parts.base + parts.sections + parts.mcp + parts.userExtra) + 2 + (notes || chars(this.contextState(cfg))) },
+      { key: 'system', label: 'System prompt', tokens: tokensOf(parts.base + parts.sections + parts.mcp + parts.userExtra) + 2 + (notes || tokensOf(this.contextState(cfg))) },
       { key: 'instructions', label: 'Instructions files', tokens: instr.reduce((a, b) => a + b.tokens, 0), items: instr },
-      { key: 'skills', label: 'Skills', tokens: chars(parts.skills), items: skillItems },
+      { key: 'skills', label: 'Skills', tokens: tokensOf(parts.skills), items: skillItems },
       { key: 'tools', label: 'Tool definitions', tokens: estimateSpecTokens(tools.filter((t) => !t.mcp).map(toSpec)) },
       { key: 'mcpTools', label: 'MCP tools', tokens: mcpItems.reduce((a, b) => a + b.tokens, 0), items: mcpItems },
       { key: 'summary', label: 'Compaction brief', tokens: summary },

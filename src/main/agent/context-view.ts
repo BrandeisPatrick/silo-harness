@@ -15,7 +15,7 @@
 // the cache lasts the whole conversation is written again anyway, so a batch then starts much lower (COLD_BATCH_FROM).
 
 import type { Msg } from '../sessions';
-import { isContextNote } from '../compact';
+import { isContextNote, textOf, tokensOf } from '../compact';
 
 /** Characters of one tool result the model gets; longer output keeps its start and end (about 8–10K tokens). */
 export const MODEL_RESULT_CHARS = 30_000;
@@ -57,18 +57,12 @@ export function batchMarks(limit: number, fraction: number): { high: number; low
 
 /** About how many tokens setting a result aside saves (its text as the model gets it now). */
 export function pruneSaving(content: unknown): number {
-  const text = textOf(content);
-  return Math.max(0, Math.ceil((text.length - shortened(text).length) / 4));
+  const { text } = textOf(content);
+  return Math.max(0, tokensOf(text) - tokensOf(shortened(text)));
 }
 
 const SCREENSHOT_MARK = '[Screenshot returned by';
 const OLD_SCREENSHOT = '[An earlier screenshot was left out to save context; take a new one if you need it.]';
-
-function textOf(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content.map((p) => (p && typeof p === 'object' && 'text' in p ? String((p as { text: unknown }).text) : '')).join('\n');
-}
 
 /** A read_file result cut after the last whole line that fits, with where to go on reading. */
 function cutRead(text: string, max: number): string {
@@ -104,14 +98,14 @@ export function modelMessages(messages: Msg[], pruned: ReadonlySet<string> = new
   const carriers: number[] = [];
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.role === 'user' && Array.isArray(m.content) && textOf(m.content).startsWith(SCREENSHOT_MARK)) carriers.push(i);
+    if (m.role === 'user' && Array.isArray(m.content) && textOf(m.content).text.startsWith(SCREENSHOT_MARK)) carriers.push(i);
   }
   let drop = Math.max(0, carriers.length - KEEP_SCREENSHOTS);
   if (opts.batchShots) drop = Math.floor(drop / SHOT_BATCH) * SHOT_BATCH;
   const keepShot = new Set(carriers.slice(0, carriers.length - drop));
   const out = messages.map((m, i) => {
     if (m.role === 'tool') {
-      const text = typeof m.content === 'string' ? m.content : textOf(m.content);
+      const text = textOf(m.content).text;
       if (pruned.has(m.tool_call_id)) {
         const short = shortened(text);
         return short === text ? m : { ...m, content: short };
@@ -119,7 +113,7 @@ export function modelMessages(messages: Msg[], pruned: ReadonlySet<string> = new
       if (text.length <= MODEL_RESULT_CHARS) return m;
       return { ...m, content: names.get(m.tool_call_id) === 'read_file' ? cutRead(text, MODEL_RESULT_CHARS) : cutMiddle(text, MODEL_RESULT_CHARS) };
     }
-    if (m.role === 'user' && Array.isArray(m.content) && textOf(m.content).startsWith(SCREENSHOT_MARK) && !keepShot.has(i)) {
+    if (m.role === 'user' && Array.isArray(m.content) && textOf(m.content).text.startsWith(SCREENSHOT_MARK) && !keepShot.has(i)) {
       const parts = m.content.map((p) => (p && typeof p === 'object' && 'image_url' in p ? { type: 'text' as const, text: OLD_SCREENSHOT } : p));
       return { ...m, content: parts } as Msg;
     }
@@ -170,7 +164,7 @@ export function resultsToPrune(messages: Msg[], already: ReadonlySet<string>, is
     if (m.role !== 'tool') continue;
     seen++;
     if (i >= lastUser || seen <= keepRecent || already.has(m.tool_call_id)) continue;
-    const text = typeof m.content === 'string' ? m.content : textOf(m.content);
+    const text = textOf(m.content).text;
     if (text.length > PRUNE_MIN_CHARS) out.push(m.tool_call_id);
   }
   return out;

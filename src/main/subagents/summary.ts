@@ -1,10 +1,11 @@
-// The merge summary: what a sub-session or fork did, written by the model outside any run (like titles.ts), from a
-// bounded plain-text rendering of the messages. Kept apart from compact.ts on purpose: a compaction brief is for the
-// same agent to carry on, this one is a report for another session that only needs the outcome.
+// The merge summary: what a sub-session or fork did, written by the model outside any run (like titles.ts), from the
+// plain-text rendering compaction uses (compact.ts). Its request is kept apart from compaction's on purpose: a
+// compaction brief is for the same agent to carry on, this one is a report for another session that only needs the outcome.
 
 import type { AppConfig } from '../../shared/types';
 import type { Usage } from '../ollama';
 import { askText } from '../agent/ask';
+import { renderForSummary } from '../compact';
 import type { Msg } from '../sessions';
 
 /** Characters of transcript the summariser sees at most; the middle goes first, since the brief and the outcome sit at the ends. */
@@ -32,53 +33,9 @@ Anything unfinished, unverified, failing or waiting on someone, or "Nothing".
 
 Facts only, no narration, nothing that is not in the transcript. Do not address anyone and add nothing outside these sections.`;
 
-function textOf(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .map((part) => (part && typeof part === 'object' && 'text' in part ? String((part as { text: string }).text) : part && typeof part === 'object' && 'image_url' in part ? '[image]' : ''))
-    .filter(Boolean)
-    .join('\n');
-}
-
-function clipEnd(s: string, max: number): string {
-  return s.length <= max ? s : `${s.slice(0, max)} …[${s.length - max} more characters]`;
-}
-
-function clipMiddle(s: string, max: number): string {
-  if (s.length <= max) return s;
-  const head = Math.floor(max * 0.35);
-  const tail = max - head;
-  return `${s.slice(0, head)}\n\n[… ${s.length - max} characters omitted …]\n\n${s.slice(s.length - tail)}`;
-}
-
-/** Messages as plain text, tool arguments and results cut short. `resultChars` bounds each tool result. */
-export function renderMessages(messages: Msg[], resultChars = RESULT_CHARS, argsChars = ARGS_CHARS): string {
-  const names = new Map<string, string>();
-  const out: string[] = [];
-  for (const m of messages) {
-    if (m.role === 'system') continue;
-    if (m.role === 'user') {
-      const text = textOf(m.content).trim();
-      if (text) out.push(`USER: ${text}`);
-    } else if (m.role === 'assistant') {
-      const text = textOf(m.content).trim();
-      if (text) out.push(`ASSISTANT: ${text}`);
-      for (const tc of m.tool_calls ?? []) {
-        if (tc.type !== 'function') continue;
-        names.set(tc.id, tc.function.name);
-        out.push(`ASSISTANT CALLS ${tc.function.name}(${clipEnd(tc.function.arguments, argsChars)})`);
-      }
-    } else if (m.role === 'tool') {
-      out.push(`RESULT OF ${names.get(m.tool_call_id) ?? 'tool'}: ${clipEnd(textOf(m.content).trim(), resultChars)}`);
-    }
-  }
-  return out.join('\n\n');
-}
-
 /** The request for one merge report. */
 export function mergeRequest(title: string, kind: 'sub-session' | 'fork', messages: Msg[]): Msg[] {
-  const transcript = clipMiddle(renderMessages(messages), SUMMARY_INPUT_CHARS);
+  const transcript = renderForSummary(messages, SUMMARY_INPUT_CHARS, { args: ARGS_CHARS, result: RESULT_CHARS });
   const what = kind === 'fork' ? `This is what the fork "${title}" did after it split off from the other session.` : `This is the whole conversation of the sub-session "${title}".`;
   return [
     { role: 'system', content: SYSTEM },

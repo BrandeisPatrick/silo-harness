@@ -33,18 +33,22 @@ export function isCompactPreamble(m: Msg | undefined): boolean {
   return !!m && m.role === 'user' && typeof m.content === 'string' && m.content.startsWith(COMPACT_MARK);
 }
 
-function textOf(content: unknown): { text: string; images: number } {
+/** A message's text parts, one per line, and how many images it carries. */
+export function textOf(content: unknown): { text: string; images: number } {
   if (typeof content === 'string') return { text: content, images: 0 };
-  let text = '';
+  const texts: string[] = [];
   let images = 0;
   if (Array.isArray(content)) {
     for (const part of content) {
-      if (part && typeof part === 'object' && 'text' in part) text += String((part as { text: string }).text) + '\n';
+      if (part && typeof part === 'object' && 'text' in part) texts.push(String((part as { text: unknown }).text));
       else if (part && typeof part === 'object' && 'image_url' in part) images++;
     }
   }
-  return { text, images };
+  return { text: texts.join('\n'), images };
 }
+
+/** Tokens of a text, the way the context meter estimates them: four characters a token. */
+export const tokensOf = (text: string): number => Math.ceil(text.length / 4);
 
 /** Rough size of a message: about four characters per token, plus a flat cost per image. */
 export function estimateMessageTokens(m: Msg): number {
@@ -64,7 +68,7 @@ export function estimateTokens(messages: Msg[]): number {
 export function estimateSpecTokens(specs: unknown[]): number {
   if (!specs.length) return 0;
   try {
-    return Math.ceil(JSON.stringify(specs).length / 4);
+    return tokensOf(JSON.stringify(specs));
   } catch {
     return 0;
   }
@@ -313,8 +317,8 @@ function stripFilesSection(s: string): string {
   return at >= 0 ? s.slice(0, at) : s.startsWith(FILES_HEADING) ? '' : s;
 }
 
-/** The conversation as plain text for the summariser (tool results and arguments shortened). */
-export function renderForSummary(messages: Msg[], budgetChars: number): string {
+/** The conversation as plain text for a summariser (compaction, a merge report, a mod): tool arguments and results cut to `clip`. */
+export function renderForSummary(messages: Msg[], budgetChars: number, clip = { args: ARGS_CHARS, result: TOOL_RESULT_CHARS }): string {
   const names = new Map<string, string>();
   const lines: string[] = [];
   for (const m of messages) {
@@ -334,11 +338,11 @@ export function renderForSummary(messages: Msg[], budgetChars: number): string {
       for (const tc of m.tool_calls ?? []) {
         if (tc.type !== 'function') continue;
         names.set(tc.id, tc.function.name);
-        lines.push(`ASSISTANT CALLS ${tc.function.name}(${clipEnd(tc.function.arguments, ARGS_CHARS)})`);
+        lines.push(`ASSISTANT CALLS ${tc.function.name}(${clipEnd(tc.function.arguments, clip.args)})`);
       }
     } else if (m.role === 'tool') {
       const { text } = textOf(m.content);
-      lines.push(`RESULT OF ${names.get(m.tool_call_id) ?? 'tool'}: ${clipEnd(text.trim(), TOOL_RESULT_CHARS)}`);
+      lines.push(`RESULT OF ${names.get(m.tool_call_id) ?? 'tool'}: ${clipEnd(text.trim(), clip.result)}`);
     }
   }
   return clipMiddle(lines.join('\n\n'), budgetChars);
