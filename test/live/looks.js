@@ -187,8 +187,8 @@ const attrs = (app, sel) => app.evaluate(`Object.fromEntries([...document.queryS
     // A run: data-running goes true while it lasts, then back to false
     if (app.mock) app.mock.state.replies.push({ delayMs: 4000, content: 'Waited.' });
     await app.send(app.mock ? 'Wait a moment.' : 'Run `sleep 4` with the bash tool, then reply with the single word Waited.');
-    await app.waitFor(`document.querySelector('#messages').dataset.running === 'true' && document.querySelector('#chatbar').dataset.running === 'true'`, 20_000, 'data-running="true" during the run');
-    check('data-running is "true" on both roots while a run is in progress', true);
+    const running = await app.waitFor(`document.querySelector('#messages').dataset.running === 'true' && document.querySelector('#chatbar').dataset.running === 'true'`, 20_000, 'data-running="true" during the run').catch(() => false);
+    check('data-running is "true" on both roots while a run is in progress', running, await app.evaluate(`[document.querySelector('#messages').dataset.running, document.querySelector('#chatbar').dataset.running]`));
     await sleep(1500);
     await shot('running-dark');
     await app.waitIdle(120_000, false);

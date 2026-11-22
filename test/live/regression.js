@@ -40,8 +40,7 @@ const { launch, checker, sleep } = require('./rig.js');
 
     // ---- the window follows a config change made elsewhere (config:changed push) ----
     await setMode('bypass');
-    await app.waitFor(`document.querySelector('#mode-btn').dataset.mode === 'bypass'`, 5000, 'the mode chip to follow');
-    check('config push: the mode chip follows', true);
+    check('config push: the mode chip follows', await app.waitFor(`document.querySelector('#mode-btn').dataset.mode === 'bypass'`, 5000, 'the mode chip to follow').catch(() => false));
 
     // ---- stop mid-run ----
     await app.send('Use the bash tool to run exactly: sleep 20. Then reply with exactly: SLEPT');
@@ -78,16 +77,14 @@ const { launch, checker, sleep } = require('./rig.js');
     // ---- /compact ----
     await app.send('/compact');
     // A conversation this short may have nothing worth folding: then a notice says so instead of a divider.
-    await app.waitFor(`Boolean(document.querySelector('#messages .compaction')) || [...document.querySelectorAll('.msg.system')].some((e) => /compact|summar/i.test(e.innerText))`, 90_000, 'a compaction divider, or a notice saying why there is none');
-    check('/compact: a divider shows, or a notice says there is nothing worth compacting', true);
+    check('/compact: a divider shows, or a notice says there is nothing worth compacting', await app.waitFor(`Boolean(document.querySelector('#messages .compaction')) || [...document.querySelectorAll('.msg.system')].some((e) => /compact|summar/i.test(e.innerText))`, 90_000, 'a compaction divider, or a notice saying why there is none').catch(() => false));
     await shot('5-compacted');
 
     // ---- rename ----
     await app.click('#session-title');
     await app.evaluate(`(() => { const t = document.querySelector('#session-title'); t.textContent = 'Regression session'; })()`);
     await app.key('Enter');
-    await app.waitFor(`document.querySelector('.session-item.active .label')?.innerText === 'Regression session'`, 5000, 'the new title in the sidebar');
-    check('rename: the sidebar shows the new title', true);
+    check('rename: the sidebar shows the new title', await app.waitFor(`document.querySelector('.session-item.active .label')?.innerText === 'Regression session'`, 5000, 'the new title in the sidebar').catch(() => false), await app.text('.session-item.active .label'));
 
     // ---- fork ----
     const sessionsBefore = await app.count('.session-item');

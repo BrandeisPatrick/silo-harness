@@ -490,7 +490,7 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
         const reached = new Set(log.filter((e) => e.kind === 'event' && e.method === 'theme.changed').map((e) => e.view));
         if (scheme === 'dark') check('scheme: the rail mods were told (theme.changed)', ['context/main', 'tasks/main', 'environment/main'].every((k) => reached.has(k)), [...reached]);
         const railAccent = await frameEval(app, 'context', `getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()`);
-        if (railAccent !== null) check(`scheme (${scheme}): a rail mod page uses the app's accent`, railAccent === values[scheme].accent, { railAccent, app: values[scheme].accent });
+        check(`scheme (${scheme}): a rail mod page uses the app's accent`, railAccent === values[scheme].accent, { railAccent, app: values[scheme].accent });
         await app.evaluate(`document.querySelector('.approval')?.scrollIntoView({ block: 'center' })`);
         await sleep(1000); // colour transitions settle
         await shot(app, `scheme-window-${scheme}`);
@@ -555,9 +555,11 @@ const BGS = ['aurora', 'constellation', 'grid', 'dusk'];
       await setTheme(app, 'light');
       // A link inside the frame (through the frame's own DevTools target). Only a relative one is clicked: an http(s)
       // link would open the real default browser, and Copy would overwrite the real clipboard; test/modkit.js covers both.
-      const nav = await frameEval(app, 'md-tab', `(() => { const before = location.href; document.querySelector('.h-md a[href="notes.html"]').click(); return location.href === before; })()`);
-      if (nav === null) console.log('skip h-md link check in the frame: no DevTools target for it');
-      else check('h-md in the app: a link click does not navigate the frame', nav === true);
+      // The chat's Markdown renders no relative link (http(s) and mailto only), so one is put in the .h-md element.
+      const before = await frameEval(app, 'md-tab', `(() => { const a = document.createElement('a'); a.href = 'notes.html'; a.textContent = 'notes'; document.querySelector('.h-md').append(a); a.click(); return location.href; })()`);
+      await sleep(500);
+      const after = await frameEval(app, 'md-tab', 'location.href');
+      check('h-md in the app: a link click does not navigate the frame', before !== null && after === before, { before, after });
     }
   } catch (err) {
     check('no exception', false, String((err && err.stack) || err));

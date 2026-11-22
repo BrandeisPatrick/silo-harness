@@ -152,11 +152,9 @@ const pngSize = (file) => {
     const shotText = result('bg_shot') ?? '';
     check("A's screenshot worked behind", shotText && !/^Error|refused|failed/i.test(shotText), shotText.slice(0, 300));
     const shotFile = /\/[^\s"]*shot-\d+\.png/.exec(shotText)?.[0];
-    if (shotFile && fs.existsSync(shotFile)) {
-      const size = pngSize(shotFile);
-      check('… the image has the size of a page, not an empty one', size.width > 300 && size.height > 200, size);
-      fs.copyFileSync(shotFile, path.join(shots, 'session-tabs-3-background-shot.png'));
-    } else console.log(`     (no screenshot path in the result to measure: ${shotText.slice(0, 120)})`);
+    const size = shotFile && fs.existsSync(shotFile) ? pngSize(shotFile) : null;
+    check('… the image it saved has the size of a page, not an empty one', size && size.width > 300 && size.height > 200, size ?? `no PNG on disk for: ${shotText.slice(0, 120)}`);
+    if (size) fs.copyFileSync(shotFile, path.join(shots, 'session-tabs-3-background-shot.png'));
     check("A's click worked behind", /Clicked/.test(result('bg_click') ?? ''), result('bg_click'));
     check("A's typing worked behind", /Typed "Ada Example"/.test(result('bg_type') ?? ''), result('bg_type'));
     const formWs = await app.pageTarget(`${site.base}/form.html`);

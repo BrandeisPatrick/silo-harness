@@ -206,8 +206,8 @@ async function frameEval(app, part, expression) {
     await app.screenshotOf(path.join(SHOTS, 'sidebar-run-light.png'), '#sidebar', 0);
     await toList();
     await openTask('Daily test run');
-    await app.waitFor(`document.querySelector('.run-row')?.dataset.state === 'done'`, 15_000, 'the run done');
-    check('once its run ended, the run says Done', true);
+    const done1 = await app.waitFor(`document.querySelector('.run-row')?.dataset.state === 'done'`, 15_000, 'the run done').catch(() => false);
+    check('once its run ended, the run says Done', done1, await app.evaluate(`document.querySelector('.run-row')?.dataset.state`));
     // One more run
     await app.waitFor(`!document.querySelector('#task-run-now').disabled`, 5000, 'Run now enabled again');
     await app.click('#task-run-now');

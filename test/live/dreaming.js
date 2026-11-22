@@ -170,13 +170,12 @@ const isDreamReq = (p) => (p.messages || []).some((m) => m.role === 'user' && ty
     check('approve: a dream session offers no shell or edit tool', offered.length > 0 && !offered.some((n) => /^(bash|write_file|edit_file|terminal_|browser_|session_spawn|session_send|schedule_|create_artifact|submit_plan)/.test(n)) && offered.includes('propose_skill') && offered.includes('read_file'), offered);
     const bashResult = (await app.evaluate(`oc.rpc('sessions.transcript', ${JSON.stringify(d.sessionId)})`)).find((i) => i.role === 'tool' && i.name === 'bash');
     check('approve: a shell call in a dream is refused as unknown', bashResult && /^Error: unknown tool "bash"/.test(bashResult.result), bashResult);
-    await app.waitFor(`!document.querySelector('#dreaming-dot').hidden`, 5000, 'the dot');
-    check('sidebar: a quiet dot while proposals wait', true);
+    check('sidebar: a quiet dot while proposals wait', await app.waitFor(`!document.querySelector('#dreaming-dot').hidden`, 5000, 'the dot').catch(() => false));
     await app.waitFor(`/3 suggestions waiting/.test(document.querySelector('.project-card .pg-card-foot')?.innerText || '')`, 5000, 'the project card');
     check('page: the project card says what waits', /I propose a release skill/.test(await app.text('.project-card .pg-card-text')));
     await app.click('.project-card');
-    await app.waitFor(`/Waiting for you · 3/.test(document.querySelector('.dream-row')?.innerText || '')`, 5000, 'the dream row');
-    check("page: the project's History says the dream waits, with the count", true);
+    const waits = await app.waitFor(`/Waiting for you · 3/.test(document.querySelector('.dream-row')?.innerText || '')`, 5000, 'the dream row').catch(() => false);
+    check("page: the project's History says the dream waits, with the count", waits, await app.text('.dream-row'));
     await shotOf(app, '4-project-page');
     await app.click('#dreaming-row');
     await app.waitFor(`!!document.querySelector('.pg-tab[data-tab="suggestions"]')`, 5000, 'the tabs');
@@ -227,8 +226,7 @@ const isDreamReq = (p) => (p.messages || []).some((m) => m.role === 'user' && ty
     await app.evaluate(`document.documentElement.dataset.theme = 'light'`);
     // A link opens the session it names
     await app.evaluate(`document.querySelector('#messages .proposal-card .proposal-session[data-session="s-release-2"]').click()`);
-    await app.waitFor(`oc.sessions.current().then((m) => m.id === 's-release-2')`, 10_000, 'the linked session');
-    check('session: a session link opens that session', true);
+    check('session: a session link opens that session', await app.waitFor(`oc.sessions.current().then((m) => m.id === 's-release-2')`, 10_000, 'the linked session').catch(() => false));
     const rows2 = await app.evaluate(`window.__oc_debug.sidebar.state().rows.filter((r) => r.kind === 'session').map((r) => r.id)`);
     check('sidebar: off screen, a dream session with nothing waiting is not listed', !rows2.includes(d.sessionId) && seeded.every((id) => rows2.includes(id)), rows2);
 

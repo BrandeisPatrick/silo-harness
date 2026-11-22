@@ -54,8 +54,7 @@ const { launch, checker, sleep } = require('./rig.js');
     check('the top bar and the sidebar show it', (await app.text('#session-title')) === 'Beacon (fork)' && (await app.evaluate(`document.querySelector('${row(B)} .label')?.innerText`)) === 'Beacon (fork)');
     // /rename alone: the title in the top bar turns editable; Escape leaves it as it was
     await app.send('/rename');
-    await app.waitFor(`document.querySelector('#session-title').classList.contains('editing') && document.activeElement?.id === 'session-title'`, 5000, 'the title edit');
-    check('/rename alone starts the title edit', true);
+    check('/rename alone starts the title edit', await app.waitFor(`document.querySelector('#session-title').classList.contains('editing') && document.activeElement?.id === 'session-title'`, 5000, 'the title edit').catch(() => false));
     await app.screenshot(path.join(shots, '1-rename-title-edit.png'));
     await app.key('Escape');
     await app.waitFor(`!document.querySelector('#session-title').classList.contains('editing')`, 3000, 'the edit to end');

@@ -89,9 +89,7 @@ const REFUSAL = 'Not permitted: passwords, one-time codes and card details are f
     await app.key('Escape');
     await sleep(300);
     d = await dbg();
-    const pageFocused = await mainEval(`(() => { const { webContents } = process.mainModule.require('electron'); const wc = webContents.getAllWebContents().find((w) => w.getURL() === ${JSON.stringify(FIND)}); return wc ? wc.isFocused() : null; })()`);
     check('Esc closes the bar and clears the search; the slot gets its height back', !d.find.open && d.find.count === '' && !d.find.focused && Math.abs(d.element.height - slot0) <= 1, { find: d.find, slot: d.element.height, slot0 });
-    console.log(`     (the page reports focus after Esc: ${pageFocused}; a hidden window may not hand focus over)`);
     check('… and Esc there did not stop or rewind anything (no dialog opened)', !(await app.evaluate(`[...document.querySelectorAll('dialog')].some((x) => x.open)`)));
     // ⌘F in the pane's chrome: the bar again, the last word searched again from the top
     await app.evaluate(`document.querySelector('#url').focus()`);

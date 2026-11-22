@@ -211,14 +211,13 @@ function fixtures(P) {
       await sleep(400);
       reached[name] = (await count()) > n0;
     }
-    console.log('   reached the window-open handler:', JSON.stringify(reached));
     let d = await dbg();
     const openerTab = d.tabs.find((t) => t.id === d.activeId);
     check('a page opening file:, data:, about:blank and blob: tabs gets none', d.tabs.length === before && !d.tabs.some((t) => /^(file|data|blob):/.test(t.url)), d.tabs.map((t) => t.url));
-    check('… each one the handler saw is counted on the strip, with no Show', openerTab && openerTab.blockedPopups === Object.values(reached).filter(Boolean).length && openerTab.blockedPopups > 0 && !openerTab.blockedPopupUrl, openerTab);
+    check('… each one the handler saw is counted on the strip, with no Show', openerTab && openerTab.blockedPopups === Object.values(reached).filter(Boolean).length && openerTab.blockedPopups > 0 && !openerTab.blockedPopupUrl, { blockedPopups: openerTab?.blockedPopups, blockedPopupUrl: openerTab?.blockedPopupUrl, reached });
     await evalAt(opener, `document.getElementById('web').click()`);
-    await app.waitFor(`window.__oc_debug.mods.browser().tabs.some((t) => t.url === ${JSON.stringify(`${SHOP}/landing.html`)})`, 10_000, 'the web link in a new tab');
-    check('… a web link with target=_blank still opens a tab', true);
+    const webTab = await app.waitFor(`window.__oc_debug.mods.browser().tabs.some((t) => t.url === ${JSON.stringify(`${SHOP}/landing.html`)})`, 10_000, 'the web link in a new tab').catch(() => false);
+    check('… a web link with target=_blank still opens a tab', webTab, (await dbg()).tabs.map((t) => t.url));
 
     // ---------- 10. Cheaper reads ----------
     routes['/long.html'] = page('Long', `<h1>Long</h1>${Array.from({ length: 900 }, (_, i) => `<p>Paragraph ${i} with some words to read.</p>`).join('')}`);
@@ -228,10 +227,6 @@ function fixtures(P) {
     check('a long page: browser_get_text returns 12,000 characters and says how to go on', m && (r ?? '').length < 12_400, (r ?? '').slice(-120));
     const r2 = await app.callTool('browser_get_text', { start: 12000 });
     check('… start=12000 continues where it stopped', /Paragraph \d+/.test(r2 ?? '') && !(r2 ?? '').includes('Paragraph 0 '), (r2 ?? '').slice(0, 200));
-    // A hidden window cannot capture its views (capturePage fails with UnknownVizError, before and after this change),
-    // so the screenshot's size and format are reported here rather than checked
-    r = await app.callTool('browser_screenshot', {});
-    console.log('   browser_screenshot in the hidden window:', (r ?? '').slice(0, 120));
 
     // ---------- No device API for a page (nothing is called: only whether it is there) ----------
     const apis = await evalAt(await pane(`${SHOP}/long.html`), `({ bluetooth: typeof navigator.bluetooth, hid: typeof navigator.hid, usb: typeof navigator.usb, serial: typeof navigator.serial })`);

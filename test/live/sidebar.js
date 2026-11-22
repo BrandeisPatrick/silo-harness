@@ -161,16 +161,16 @@ function seed(profile) {
     const up = await app.evaluate('document.activeElement.dataset.id || document.activeElement.dataset.group');
     check('ArrowUp moves to the row above', up && up !== 'fam-a', up);
     await app.key('Enter');
-    await app.waitFor(`document.querySelector('.session-item.active')?.dataset.id === ${JSON.stringify(up)} || ${JSON.stringify(up)} === 'Today'`, 5000, 'Enter to open');
-    check('Enter opens the focused session', true);
+    const entered = await app.waitFor(`document.querySelector('.session-item.active')?.dataset.id === ${JSON.stringify(up)} || ${JSON.stringify(up)} === 'Today'`, 5000, 'Enter to open').catch(() => false);
+    check('Enter opens the focused session', entered, await app.evaluate(`document.querySelector('.session-item.active')?.dataset.id`));
 
     // ---- rename in place ----
     await app.evaluate(`document.querySelector('${row('d2-2')}').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
     await app.waitFor(`Boolean(document.querySelector('${row('d2-2')} .rename-input'))`, 3000, 'the rename field');
     await app.fill(`${row('d2-2')} .rename-input`, 'Renamed config keys');
     await app.key('Enter');
-    await app.waitFor(`document.querySelector('${row('d2-2')} .label')?.innerText === 'Renamed config keys'`, 5000, 'the new title');
-    check('rename in place', true);
+    const renamed = await app.waitFor(`document.querySelector('${row('d2-2')} .label')?.innerText === 'Renamed config keys'`, 5000, 'the new title').catch(() => false);
+    check('rename in place', renamed, await app.text(`${row('d2-2')} .label`));
 
     // ---- the menu: Export and Merge (fakes, the RPCs belong to other features) ----
     const real = await state();
@@ -193,11 +193,10 @@ function seed(profile) {
     await menuItem(row('fam-a-f2'), 'Merge into');
     await app.waitFor(`document.querySelector('#confirm-dialog').open`, 3000, 'the merge confirmation');
     await app.click('#confirm-ok');
-    await app.waitFor(`Boolean(document.querySelector('${row('fam-a-f2')}.merged'))`, 3000, 'the merged mark');
-    check('a merge that worked marks the row merged', true);
+    check('a merge that worked marks the row merged', await app.waitFor(`Boolean(document.querySelector('${row('fam-a-f2')}.merged'))`, 3000, 'the merged mark').catch(() => false));
     await menuItem(row('fam-a-f2'), 'Export…');
-    await app.waitFor(`/Exported payment\\.md/.test(document.querySelector('#status-flash')?.innerText || '')`, 3000, 'the export flash');
-    check('export says where it went', true);
+    const exported = await app.waitFor(`/Exported payment\\.md/.test(document.querySelector('#status-flash')?.innerText || '')`, 3000, 'the export flash').catch(() => false);
+    check('export says where it went', exported, await app.text('#status-flash'));
     await app.evaluate(`document.querySelector('.inline-error')?.remove()`);
     await app.evaluate(`window.__oc_debug.sidebar.mock(null)`);
 
@@ -234,12 +233,11 @@ function seed(profile) {
     await shot('search-results', '#sidebar');
     await app.key('ArrowDown');
     await app.key('Enter');
-    await app.waitFor(`document.querySelector('.search-result.active')`, 5000, 'the result opened');
-    check('Enter on a result opens that session', true);
+    check('Enter on a result opens that session', await app.waitFor(`Boolean(document.querySelector('.search-result.active'))`, 5000, 'the result opened').catch(() => false));
     await app.evaluate(`window.__oc_debug.sidebar.mock({ search: [] })`);
     await app.fill('#session-search', 'zebra crossing');
-    await app.waitFor(`window.__oc_debug.sidebar.state().rows.some((r) => r.kind === 'empty' && /No sessions match/.test(r.text))`, 3000, 'the empty result');
-    check('an empty result says so', true);
+    const empty = await app.waitFor(`window.__oc_debug.sidebar.state().rows.some((r) => r.kind === 'empty' && /No sessions match/.test(r.text))`, 3000, 'the empty result').catch(() => false);
+    check('an empty result says so', empty, (await state()).rows.map((r) => r.text || r.kind));
     await app.evaluate(`document.querySelector('#session-search').focus()`);
     await app.key('Escape');
     check('Esc with text clears it', (await app.evaluate(`document.querySelector('#session-search').value`)) === '' && (await app.count('.session-item')) > 5);

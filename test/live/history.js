@@ -67,8 +67,7 @@ const { launch, checker, sleep } = require('./rig.js');
     check('it is in the trash', trash.some((e) => e.id === id), trash);
     const meta = await app.evaluate(`oc.rpc('history.restore', ${JSON.stringify(id)})`);
     check('history.restore returns its meta', meta && meta.id === id && meta.messageCount > 0, meta);
-    await app.waitFor(`document.querySelector('.session-item[data-id=${JSON.stringify(id)}]')`, 10_000, 'the session back in the sidebar');
-    check('it is back in the sidebar', true);
+    check('it is back in the sidebar', await app.waitFor(`Boolean(document.querySelector('.session-item[data-id=${JSON.stringify(id)}]'))`, 10_000, 'the session back in the sidebar').catch(() => false));
     await app.click(`.session-item[data-id=${JSON.stringify(id)}]`);
     await sleep(1200); // past the transcript's fade-in, for the screenshot
     const after = (await app.evaluate(`oc.rpc('sessions.transcript', ${JSON.stringify(id)})`)).length;

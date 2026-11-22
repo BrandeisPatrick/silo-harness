@@ -141,8 +141,7 @@ const REPLY_B = 'README.md has 7 lines.';
     await app.screenshot(path.join(shots, '4-receiver-window.png'));
     // The name opens A
     await app.evaluate(`document.querySelector('#messages .session-msg.received .session-msg-link').click()`);
-    await app.waitFor(`(async () => (await oc.sessions.current()).id === ${q(A)})()`, 10_000, 'A on screen again');
-    check('the sender\'s name opens the sender', true);
+    check('the sender\'s name opens the sender', await app.waitFor(`(async () => (await oc.sessions.current()).id === ${q(A)})()`, 10_000, 'A on screen again').catch(() => false));
     await app.waitFor(`Boolean(document.querySelector('#messages .session-msg.sent'))`, 10_000, "A's sent line after the switch");
     await sleep(400);
     check('A rendered from its stored transcript still shows "Messaged stars" linked', (await app.evaluate(`document.querySelector('#messages .session-msg.sent > summary').innerText.trim()`)) === 'Messaged stars' && (await app.evaluate(`document.querySelector('#messages .session-msg.sent .session-msg-link')?.dataset.session`)) === B);

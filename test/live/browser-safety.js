@@ -176,7 +176,7 @@ function filesHolding(dir, needles) {
     // "Show password", by the user, and a type change by code the agent runs
     await paneEval(`document.getElementById('show').click()`);
     check('setup: the password field now shows its text', (await paneEval(`document.getElementById('pw').type`)) === 'text');
-    r = await step('browser_eval', { code: `document.getElementById('bare').type = 'text'; 'ok'` });
+    await step('browser_eval', { code: `document.getElementById('bare').type = 'text'; 'ok'` });
     r = await step('browser_read_page', { filter: 'all' });
     check('after "Show password" both fields still read •••', /input\[type=text\] "Password" = "•••"/.test(r ?? '') && /input\[type=text\] "" = "•••"/.test(r ?? '') && !leaks(r).length, r);
     r = await step('browser_eval', { code: `[document.getElementById('pw').value, document.getElementById('bare').value]` });
