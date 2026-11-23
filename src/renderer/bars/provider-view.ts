@@ -2,7 +2,7 @@
 // (AppConfig.providerView). A config without it (the debug mocks, an older main process) falls back to the two
 // built-in blocks, as the window worked before named providers.
 
-import type { AppConfig, ProviderView } from '../shared/types';
+import type { AppConfig, ProviderView } from '../../shared/types';
 
 function fromBlocks(config: AppConfig, name: string): ProviderView {
   if (name === 'ollama') {

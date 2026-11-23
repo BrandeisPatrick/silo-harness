@@ -1,4 +1,4 @@
-// Live check of the effort pill under the chat bar (src/renderer/effort.ts) against the mock model:
+// Live check of the effort pill under the chat bar (src/renderer/bars/effort.ts) against the mock model:
 //   - it shows after the model pill for a model that takes effort (Claude Haiku 5.5: Medium, its default) and hides
 //     for one that does not (Claude Haiku 4.5), for an Ollama provider and for LM Studio
 //   - the keyboard opens its menu, moves and chooses as in the model pill's; the choice is stored on the provider entry

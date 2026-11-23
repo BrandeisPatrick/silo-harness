@@ -2,14 +2,14 @@
 // model, the banner above the composer when it does not, the strip's lines with their fixes ("Start Ollama", "Pull a
 // model", …), the working-directory picker and the welcome screen's folder row with its menu of folders.
 
-import type { AppConfig, SiloHarnessApi } from '../shared/types';
-import { byId } from './dom.js';
-import { shortPath } from './home.js';
+import type { AppConfig, SiloHarnessApi } from '../../shared/types';
+import { byId } from '../dom.js';
+import { shortPath } from '../home.js';
 import { activeProvider, usesOllama } from './provider-view.js';
-import { createFolderRow, dirName, folderChoices } from './widgets/index.js';
-import { rpc } from './rpc.js';
+import { createFolderRow, dirName, folderChoices } from '../widgets/index.js';
+import { rpc } from '../rpc.js';
 import { cleanChecks, createSetupStrip, hasModel, isLocalOllama, ollamaAddress, ollamaServeCommand, pullCommand, type SetupChecks, type SetupId, type SetupLine } from './setup.js';
-import type { createTerminalPane } from './terminal.js';
+import type { createTerminalPane } from '../terminal.js';
 
 export interface ConnectionDeps {
   /** The window's config, and where a config read or written here is kept */

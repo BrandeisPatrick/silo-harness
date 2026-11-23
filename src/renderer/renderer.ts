@@ -29,7 +29,7 @@ import { brandMark, hydrateIcons, icon, type IconName } from './icons.js';
 import { byId, cleanError, escapeHtml, isTextField, writeClipboard } from './dom.js';
 import { asArgs, inputProgressText, resetFileCache, statusVerb } from './tool-calls/index.js';
 import { closeMenu, initTooltips, isMenuOpen } from './widgets/index.js';
-import { MODES } from './modes.js';
+import { MODES } from './bars/index.js';
 import { createPlanCard, type PlanCard, type PlanDecision } from './transcript/index.js';
 import { attachmentLabel, createAttachmentTray, dataUrlToBlob, imageType, type AddResult, type ImageInput } from './composer/index.js';
 import { createArtifactCard, type ArtifactAction, type ArtifactCard } from './tool-calls/index.js';
@@ -43,7 +43,7 @@ import { createRulesPanel, mockRulesSource } from './rules.js';
 import { cleanTasks, createTaskList } from './tool-calls/index.js';
 import { createSidebar, type SidebarView } from './sidebar.js';
 import { createComposerHistory, createDoublePress, createInstructionFiles, memoryText, oneLine } from './composer/index.js';
-import type { SetupChecks } from './setup.js';
+import type { SetupChecks } from './bars/index.js';
 import type { SettingsInfo } from '../shared/settings-info';
 import type { Schedule } from '../shared/schedules';
 import { bus } from './bus.js';
@@ -58,21 +58,21 @@ import { createScheduledPage } from './scheduled-page.js';
 import { createDreamingPage } from './dreaming-page.js';
 import { setNameLookup } from './tool-calls/index.js';
 import { appNotice, unframe } from './transcript/index.js';
-import { activeProvider } from './provider-view.js';
+import { activeProvider } from './bars/index.js';
 import { createShortcutsSheet } from './widgets/index.js';
 import { createSlashMenu } from './composer/index.js';
 import { createConfirmDialog } from './widgets/index.js';
 import { createSidePane, type PaneTab } from './side-pane.js';
-import { createConnection } from './connection.js';
+import { createConnection } from './bars/index.js';
 import { createToolGroups } from './tool-calls/index.js';
 import { createTurnFold } from './transcript/index.js';
 import { createApprovals } from './tool-calls/index.js';
 import { createTranscript } from './transcript/index.js';
 import { createSessionMessages } from './transcript/index.js';
 import { createSessionsView } from './sessions-view.js';
-import { createStatusLine } from './status-line.js';
-import { createHeader } from './header.js';
-import { createEffortPill } from './effort.js';
+import { createStatusLine } from './bars/index.js';
+import { createHeader } from './bars/index.js';
+import { createEffortPill } from './bars/index.js';
 
 declare global {
   interface Window {
@@ -2327,7 +2327,7 @@ setupNextStep({
 });
 
 // [feature:updates]
-import { setupUpdateLine } from './update-line.js';
+import { setupUpdateLine } from './bars/index.js';
 setupUpdateLine($('sidebar'));
 
 // [feature:history]

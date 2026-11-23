@@ -2,10 +2,10 @@
 // default browser) and a close button that hides it for that version. The main process checks (src/main/updates.ts);
 // this only shows what it found. Nothing here downloads anything.
 
-import type { UpdateState } from '../shared/updates';
-import { h } from './dom.js';
-import { icon } from './icons.js';
-import { onPush, rpc } from './rpc.js';
+import type { UpdateState } from '../../shared/updates';
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { onPush, rpc } from '../rpc.js';
 
 const DISMISSED_KEY = 'update.dismissed';
 

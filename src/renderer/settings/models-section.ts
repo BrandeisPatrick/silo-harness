@@ -21,7 +21,7 @@ import { addFormReady, checkChoices, checkDesc, checkLine, checkModelWords, chec
 import { advanced as pageAdvanced, button, card, disclosure, iconButton, lockButton, row, sectionTitle, selectControl, type Choice, type Row } from './ui.js';
 import { contextRows } from './config-sections.js';
 import { onPush } from '../rpc.js';
-import { activeProvider, allProviders } from '../provider-view.js';
+import { activeProvider, allProviders } from '../bars/index.js';
 import { dot, picker } from './picker.js';
 import type { Ctx, Section } from './ctx.js';
 

@@ -4,7 +4,7 @@
 import type { AppConfig, PermissionMode } from '../../shared/types';
 import type { PowerStatus } from '../../shared/schedules';
 import { h } from '../dom.js';
-import { MODES } from '../modes.js';
+import { MODES } from '../bars/index.js';
 import { onPush } from '../rpc.js';
 import { COMPACT_AT, KEEP_AWAKE, nearestCompactStep, parseInteger, TOOL_ACTIVITY, TOOL_SET, type Parsed } from './model.js';
 import { advanced, button, card, pathDesc, row, sectionTitle, switchControl, type Row } from './ui.js';

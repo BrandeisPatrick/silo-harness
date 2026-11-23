@@ -14,7 +14,7 @@ import { renderMarkdown } from './markdown.js';
 import { openMenu, type MenuSection } from './widgets/index.js';
 import { appendTranscriptItem, registerTranscriptItem } from './transcript/index.js';
 import { tilde } from './home.js';
-import { modeOf } from './modes.js';
+import { modeOf } from './bars/index.js';
 import { LOOK_TABS, MOD_TABS, isLookOnly, landingFor, lookSetPatch, lookSets, modTabs, type ModTab } from './settings/model.js';
 import {
   ERR,

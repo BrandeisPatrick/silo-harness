@@ -10,7 +10,7 @@ import { icon } from './icons.js';
 import { onPush, rpc } from './rpc.js';
 import { bus } from './bus.js';
 import { tilde } from './home.js';
-import { MODES } from './modes.js';
+import { MODES } from './bars/index.js';
 import { openMenu } from './widgets/index.js';
 import { formatWhenAt } from './settings/model.js';
 import { banner, choiceMenu, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';

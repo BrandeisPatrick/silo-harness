@@ -10,7 +10,7 @@ import { brandMark, icon } from './icons.js';
 import { basename, escapeHtml } from './dom.js';
 import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from './widgets/index.js';
 import { bus } from './bus.js';
-import { activeProvider } from './provider-view.js';
+import { activeProvider } from './bars/index.js';
 import { onPush, rpc } from './rpc.js';
 import { ancestorsOf, groupOf, leadFor, parentOf, shapeResults, shortDate, visibleRows, type Indicator, type Row, type SearchResult } from './sidebar-model.js';
 

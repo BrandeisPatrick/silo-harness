@@ -2,16 +2,16 @@
 // other providers that could be used as they are), the folder chip's label, and applyConfigToUi, which makes the
 // window follow the config whenever it changed (a Settings save, a chip, the main process).
 
-import type { AppConfig, PermissionMode, SiloHarnessApi } from '../shared/types';
-import { bus } from './bus.js';
-import { setDiffBaseDir } from './widgets/index.js';
-import { byId, escapeHtml } from './dom.js';
-import { shortPath } from './home.js';
+import type { AppConfig, PermissionMode, SiloHarnessApi } from '../../shared/types';
+import { bus } from '../bus.js';
+import { setDiffBaseDir } from '../widgets/index.js';
+import { byId, escapeHtml } from '../dom.js';
+import { shortPath } from '../home.js';
 import { MODE_CHIP_CLASSES, MODE_CYCLE, MODES, modeOf, nextMode } from './modes.js';
-import { closeMenu, menuAnchoredTo, openMenu, type MenuItem, type MenuSection } from './widgets/index.js';
+import { closeMenu, menuAnchoredTo, openMenu, type MenuItem, type MenuSection } from '../widgets/index.js';
 import { activeProvider, allProviders } from './provider-view.js';
-import { onPush, rpc } from './rpc.js';
-import { setToolCwd } from './tool-calls/index.js';
+import { onPush, rpc } from '../rpc.js';
+import { setToolCwd } from '../tool-calls/index.js';
 
 export interface HeaderDeps {
   modeBtn: HTMLButtonElement;

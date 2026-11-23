@@ -1,7 +1,7 @@
 // Permission modes: labels, descriptions, icons and chip tints (see PermissionMode in shared/types.ts).
 
-import type { AppConfig, PermissionMode } from '../shared/types';
-import type { IconName } from './icons.js';
+import type { AppConfig, PermissionMode } from '../../shared/types';
+import type { IconName } from '../icons.js';
 
 export type ModeTone = 'neutral' | 'accent' | 'success' | 'danger';
 

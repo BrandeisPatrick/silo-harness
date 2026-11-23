@@ -4,8 +4,8 @@
 // ("Open settings"). Lines are keyed by id and updated in place, so an open command, a focused button or a running
 // "Starting…" survive the re-checks. The app decides which lines show (see SetupLine); this module draws them.
 
-import { copyWithFeedback } from './dom.js';
-import { icon, type IconName } from './icons.js';
+import { copyWithFeedback } from '../dom.js';
+import { icon, type IconName } from '../icons.js';
 
 export type SetupId = 'ollama' | 'model' | 'provider';
 

@@ -3,12 +3,12 @@
 // works out the levels (agent/effort.ts) and sends them with the provider (ProviderView.effort); a choice is stored on
 // the provider entry (providers.setEffort) and applies from the next model request.
 
-import type { AppConfig, EffortLevel, SiloHarnessApi } from '../shared/types';
-import { bus } from './bus.js';
-import { escapeHtml } from './dom.js';
-import { closeMenu, menuAnchoredTo, openMenu, type MenuItem } from './widgets/index.js';
+import type { AppConfig, EffortLevel, SiloHarnessApi } from '../../shared/types';
+import { bus } from '../bus.js';
+import { escapeHtml } from '../dom.js';
+import { closeMenu, menuAnchoredTo, openMenu, type MenuItem } from '../widgets/index.js';
 import { activeProvider } from './provider-view.js';
-import { rpc } from './rpc.js';
+import { rpc } from '../rpc.js';
 
 export const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
 
