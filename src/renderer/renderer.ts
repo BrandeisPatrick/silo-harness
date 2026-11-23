@@ -51,7 +51,7 @@ import { onPush, rpc } from './rpc.js';
 import { stampReply } from './transcript/index.js';
 import { appendTranscriptItem, setTranscriptSink, transcriptItemRenderer, type ExtraTranscriptItem } from './transcript/index.js';
 import { PROPOSAL_TOOLS, proposalEnded, setupDreamingView } from './dreaming.js';
-import { createModsHost } from './mods-host.js';
+import { createModsHost } from './mods/index.js';
 import { createSettingsPage } from './settings-page.js';
 import { createPages, navOf, type PageRoute, type PagesView } from './pages.js';
 import { createScheduledPage } from './scheduled-page.js';

@@ -6,7 +6,7 @@ import type { RpcMethods } from '../../shared/rpc';
 import type { ConfirmOptions } from '../side-pane/index.js';
 import type { Choice, Row, RowOptions } from './ui.js';
 import type { Parsed, SectionId } from './model.js';
-import type { ModPreviews } from '../mods-host.js';
+import type { ModPreviews } from '../mods/index.js';
 
 export type Call = <K extends keyof RpcMethods>(method: K, ...args: Parameters<RpcMethods[K]>) => Promise<Awaited<ReturnType<RpcMethods[K]>>>;
 

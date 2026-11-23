@@ -10,8 +10,8 @@ import type { LookKind, ModInfo, ModLookTarget, ModPermission, ModSettingField }
 import { escapeHtml, h } from '../dom.js';
 import { icon, isIconName } from '../icons.js';
 import { onPush } from '../rpc.js';
+import { deriveModId, parseInteger } from './model.js';
 import {
-  deriveModId,
   grantSheet,
   isLookOnly,
   isModTab,
@@ -24,13 +24,12 @@ import {
   modChip,
   modIconFile,
   modTabs,
-  parseInteger,
   permissionWords,
   SEAT_WORDS,
   validModId,
   type ModTab,
   type NewModKind,
-} from './model.js';
+} from '../mods/model.js';
 import { lookTab, type LookTab } from './look-tab.js';
 import { actions, button, card, chip, newMenu, row, sectionTitle, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
 import { tilde } from '../home.js';

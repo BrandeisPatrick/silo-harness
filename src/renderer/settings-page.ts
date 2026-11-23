@@ -46,7 +46,7 @@ export interface SettingsPageDeps {
   /** Puts text in the composer (Settings closes first) */
   fillComposer(text: string): void;
   /** Live previews of mod backgrounds for Settings → Mods → Background */
-  modPreviews?(): import('./mods-host.js').ModPreviews | null;
+  modPreviews?(): import('./mods/index.js').ModPreviews | null;
   /** Before the page opens (close menus and sheets, hide the browser view); false keeps it closed */
   beforeOpen(): boolean;
   /** After it closed (the browser view may come back) */

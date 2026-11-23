@@ -1,5 +1,6 @@
-// The settings page's pure pieces (src/renderer/settings/model.ts): the search matcher, the field validators, the
-// config patches, the mod permission words and chips, the settings.json state chip and the schedule helpers.
+// The settings page's pure pieces (src/renderer/settings/model.ts, the mods' in src/renderer/mods/model.ts): the search
+// matcher, the field validators, the config patches, the mod permission words and chips, the settings.json state chip
+// and the schedule helpers.
 // The page itself needs a DOM: it is checked live by test/live/settings-page.js. Run: node test/settings-page.js
 const fs = require('node:fs');
 const os = require('node:os');
@@ -9,12 +10,15 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
 
 (async () => {
-  // The window's modules are ES modules in a package without "type": a .mjs copy loads them without Node's warning.
-  // model.js imports nothing at run time, so the copy stands alone.
-  const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-settings-page-')), 'model.mjs');
-  fs.copyFileSync(path.join(projectDir, 'dist/renderer/settings/model.js'), copy);
-  const m = await import(pathToFileURL(copy).href);
-  fs.rmSync(path.dirname(copy), { recursive: true, force: true });
+  // The window's modules are ES modules in a package without "type": .mjs copies load them without Node's warning.
+  // settings/model.js imports isModTab from mods/model.js, which imports nothing at run time, so the two copies
+  // stand alone; m holds the names of both.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-settings-page-'));
+  for (const d of ['settings', 'mods']) fs.mkdirSync(path.join(dir, d));
+  fs.copyFileSync(path.join(projectDir, 'dist/renderer/mods/model.js'), path.join(dir, 'mods/model.mjs'));
+  fs.writeFileSync(path.join(dir, 'settings/model.mjs'), fs.readFileSync(path.join(projectDir, 'dist/renderer/settings/model.js'), 'utf8').replace("'../mods/model.js'", "'../mods/model.mjs'"));
+  const m = { ...(await import(pathToFileURL(path.join(dir, 'settings/model.mjs')).href)), ...(await import(pathToFileURL(path.join(dir, 'mods/model.mjs')).href)) };
+  fs.rmSync(dir, { recursive: true, force: true });
 
   // --- sections ---------------------------------------------------------------
   const nav = m.SECTIONS.filter((s) => !s.searchOnly);

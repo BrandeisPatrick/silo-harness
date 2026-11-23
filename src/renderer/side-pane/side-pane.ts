@@ -11,7 +11,7 @@ import { createBrowserPane, hostOf } from './browser-pane.js';
 import { createChangesPane, mockChangesSource } from './changes.js';
 import { byId } from '../dom.js';
 import { icon } from '../icons.js';
-import type { ModPaneTabs } from '../mods-host.js';
+import type { ModPaneTabs } from '../mods/index.js';
 import { createNewTabPage, type NewTabTool } from './new-tab-page.js';
 import { fitStrip, type FitTab } from '../widgets/index.js';
 import { createTerminalPane, mockTerminalSource, type MockTerminalSource } from './terminal.js';

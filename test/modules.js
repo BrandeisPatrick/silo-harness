@@ -39,7 +39,7 @@ const BUDGET_DEFAULT = 800;
 const BUDGETS = {
   'main/agent/agent.ts': 2800,
   'renderer/renderer.ts': 2500,
-  'renderer/mods-host.ts': 1750,
+  'renderer/mods/mods-host.ts': 1750,
   'renderer/side-pane/terminal.ts': 1350,
   'main/browser/controller.ts': 1200,
   'shared/types.ts': 1150,

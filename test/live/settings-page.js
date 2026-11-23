@@ -47,10 +47,13 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
   fs.mkdirSync(path.join(project, '.silo-harness', 'skills', 'release-notes'), { recursive: true });
   fs.writeFileSync(path.join(project, '.silo-harness', 'skills', 'release-notes', 'SKILL.md'), '---\nname: release-notes\ndescription: Write release notes from the merged pull requests since the last tag.\n---\nSteps…\n');
   // The old ids (pages and rows that moved), from the window's own table: each must land where its setting lives
-  const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-settings-model-')), 'model.mjs');
-  fs.copyFileSync(path.join(__dirname, '..', '..', 'dist', 'renderer', 'settings', 'model.js'), copy);
-  const { LEGACY_SECTIONS, ROW_MOVES } = await import(pathToFileURL(copy).href);
-  fs.rmSync(path.dirname(copy), { recursive: true, force: true });
+  // (.mjs copies: settings/model.js imports mods/model.js at run time, which imports nothing)
+  const copies = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-settings-model-'));
+  for (const d of ['settings', 'mods']) fs.mkdirSync(path.join(copies, d));
+  fs.copyFileSync(path.join(__dirname, '..', '..', 'dist', 'renderer', 'mods', 'model.js'), path.join(copies, 'mods', 'model.mjs'));
+  fs.writeFileSync(path.join(copies, 'settings', 'model.mjs'), fs.readFileSync(path.join(__dirname, '..', '..', 'dist', 'renderer', 'settings', 'model.js'), 'utf8').replace("'../mods/model.js'", "'../mods/model.mjs'"));
+  const { LEGACY_SECTIONS, ROW_MOVES } = await import(pathToFileURL(path.join(copies, 'settings', 'model.mjs')).href);
+  fs.rmSync(copies, { recursive: true, force: true });
 
   const isOpen = (app) => app.evaluate(`document.querySelector('#settings').open`);
   /** Waits for what the next check reads (a timeout is left for the check to report) */

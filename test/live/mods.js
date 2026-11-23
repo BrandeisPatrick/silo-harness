@@ -1,4 +1,4 @@
-// Live checks of the mod host (src/renderer/mods-host.ts) in the real window, through the rig: the bundled mods in
+// Live checks of the mod host (src/renderer/mods/mods-host.ts) in the real window, through the rig: the bundled mods in
 // the rail, the layout and its persistence, hot reload of a user mod, every seat, injected styles, isolation, the
 // native browser view's alignment, and (with an API key) a real run and the agent writing a mod.
 // Run: npm run build && node test/live/mods.js [phase…]   phases: bundled layout narrow reload seats isolation agent

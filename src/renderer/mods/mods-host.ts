@@ -3,19 +3,20 @@
 // docs/mods.md is the protocol; the main process (src/main/mods.ts) owns discovery, permissions and storage. The
 // frame a message comes from (event.source) says which mod and view is asking, never the message itself.
 
-import type { AgentEvent, AppConfig, SessionMeta } from '../shared/types';
-import type { ModInfo, ModLayout, ModLookTarget, ModRpcRequest, ModSeat, ModTheme, ModCaller } from '../shared/mods';
-import type { ModHookRequest } from '../shared/hooks';
-import { bus } from './bus.js';
-import { onPush, rpc } from './rpc.js';
-import { cleanError, escapeHtml, writeClipboard } from './dom.js';
-import { icon, isIconName, type IconName } from './icons.js';
-import { renderMarkdown } from './markdown.js';
-import { openMenu, type MenuSection } from './widgets/index.js';
-import { appendTranscriptItem, registerTranscriptItem } from './transcript/index.js';
-import { tilde } from './home.js';
-import { modeOf } from './bars/index.js';
-import { LOOK_TABS, MOD_TABS, isLookOnly, landingFor, lookSetPatch, lookSets, modTabs, type ModTab } from './settings/model.js';
+import type { AgentEvent, AppConfig, SessionMeta } from '../../shared/types';
+import type { ModInfo, ModLayout, ModLookTarget, ModRpcRequest, ModSeat, ModTheme, ModCaller } from '../../shared/mods';
+import type { ModHookRequest } from '../../shared/hooks';
+import { bus } from '../bus.js';
+import { onPush, rpc } from '../rpc.js';
+import { cleanError, escapeHtml, writeClipboard } from '../dom.js';
+import { icon, isIconName, type IconName } from '../icons.js';
+import { renderMarkdown } from '../markdown.js';
+import { openMenu, type MenuSection } from '../widgets/index.js';
+import { appendTranscriptItem, registerTranscriptItem } from '../transcript/index.js';
+import { tilde } from '../home.js';
+import { modeOf } from '../bars/index.js';
+import { landingFor } from '../settings/model.js';
+import { LOOK_TABS, MOD_TABS, isLookOnly, lookSetPatch, lookSets, modTabs, type ModTab } from './model.js';
 import {
   ERR,
   HELLO_TIMEOUT_MS,
@@ -49,7 +50,7 @@ import {
   viewsFor,
   type PermissionTable,
   type ViewRef,
-} from './mods/logic.js';
+} from './logic.js';
 
 /** What the host needs from the rest of the window (renderer.ts passes these in). */
 export interface ModsHostDeps {
