@@ -43,10 +43,9 @@ import { runShell } from '../tools';
 import { deniedPorts, outputLines, probeSandbox, profileFor, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
 import { truncate } from '../tools';
 import { groupsForMessage, mcpGroupsForMessage, type GroupId } from '../tools';
-import { cleanAnswers } from '../tools';
 import type { BrowserController } from '../browser';
 import { expandSlashCommand, type Skill } from '../workspace';
-import { clip, latestPlan, shownUserCount, toMeta, turnSnapshot, WRITTEN_AT, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
+import { latestPlan, shownUserCount, toMeta, turnSnapshot, WRITTEN_AT, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
 import { generateTitle, titlePrompt } from './titles';
 import { TerminalManager } from '../tools';
 import { ArtifactStore, type ArtifactInput } from '../outputs';
@@ -69,19 +68,19 @@ import { logModelId } from '../providers';
 import type { RunInfo, RunResult } from '../../shared/history';
 import { isNativeAnthropic, THINKING_KEY, thinkingModeOf, withoutNative, type ThinkingMode } from '../providers';
 import { CONTINUE_TEXT, CUT_CALL_TEXT, isCompleteJson, MAX_CONTINUATIONS, REFUSAL_NOTICE, REPEAT_STOP, REPEAT_STOP_NOTICE, REPEAT_WARN, REPEAT_WARNING, RepeatWatch } from './turn-guards';
-import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, type ApprovalDecision, type AutoLevel } from './permissions';
 import { answerText, forCheck, LearnedStore } from './learned';
 import { isConnectionError } from '../providers';
 import { parseArgs } from '../platform';
 import { CLASSIFIER_TIMEOUT_MS, candidateRefused, classifierRequest, classifierTarget, isModelRefusal, parseVerdict, runClassifier, type ClassifiedAction, type ClassifierTarget, type Verdict } from './classifier';
-import { browserActionKey, browserFacts, INTERRUPTED, learnKey, plainReason, TIMED_OUT, USER_ONLY_CARDS } from './approval-keys';
+import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
+import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan } from './approvals';
 import { actionDetails, actionKey, actionLine, allowedNote, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, UNAVAILABLE_REASON } from '../permissions';
 import type { AutoBlock } from '../../shared/auto-mode';
-import { guardCommand, isReadOnlyCall, isReadOnlyCommand, judgedCommand } from '../permissions';
-import { BASH_TOOLS, compileRules, deniedByRule, EDIT_TOOLS, ruleVerdict } from '../permissions';
+import { guardCommand, isReadOnlyCommand, judgedCommand } from '../permissions';
+import { compileRules, deniedByRule, ruleVerdict } from '../permissions';
 import { concurrencyLimit, runSchedule } from './schedule';
-import { RunTimer, setBuiltInToolNames, shortId, TimingLog, timingLogOn, type Finish, type Outcome, type PermissionPath, type PermissionProbe, type RunRecord, type ToolTimer, type TurnTimer } from './perf';
+import { RunTimer, setBuiltInToolNames, shortId, TimingLog, timingLogOn, type Finish, type Outcome, type PermissionProbe, type RunRecord, type ToolTimer, type TurnTimer } from './perf';
 
 // The tool names a timing record keeps (agent/perf.ts): the built-in ones
 setBuiltInToolNames(builtInToolNames());
@@ -108,7 +107,7 @@ export interface ApprovalOutcome {
   rule?: { kind: 'program' | 'reason' | 'edits' | 'mcp' | 'site'; values: string[] };
 }
 
-interface PendingApproval {
+export interface PendingApproval {
   resolve: (r: ApprovalResult) => void;
   name: string;
   programs: string[];
@@ -147,7 +146,7 @@ function appVersion(): string {
 }
 
 /** Auto mode's state in one session (in memory: a new app session starts it afresh). */
-interface AutoState {
+export interface AutoState {
   /** Blocks since the check last allowed an action, and in all */
   inARow: number;
   total: number;
@@ -162,7 +161,7 @@ interface AutoState {
 }
 
 /** The call an approval belongs to (its id and arguments), when it comes from a tool call, and its timing. */
-interface CallRef {
+export interface CallRef {
   id: string;
   args: unknown;
   timing?: ToolTimer;
@@ -231,16 +230,16 @@ type HookApproval = 'allow' | 'ask' | null;
 
 export class Agent {
   session: Session;
-  private abortController: AbortController | null = null;
-  private pendingApprovals = new Map<string, PendingApproval>();
+  abortController: AbortController | null = null;
+  pendingApprovals = new Map<string, PendingApproval>();
   /** ask_user cards waiting for the user's answers */
-  private pendingQuestions = new Map<string, { resolve: (answers: QuestionAnswer[] | null) => void; questions: UserQuestion[] }>();
+  pendingQuestions = new Map<string, { resolve: (answers: QuestionAnswer[] | null) => void; questions: UserQuestion[] }>();
   /** Per session: programs ("git", "npm") the user allowed for the rest of the session. */
-  private allowedPrograms = new Map<string, Set<string>>();
+  allowedPrograms = new Map<string, Set<string>>();
   /** Per session: guard reasons ("uses sudo") the user allowed for the rest of the session. */
-  private allowedReasons = new Map<string, Set<string>>();
+  allowedReasons = new Map<string, Set<string>>();
   /** Set by submit_plan during a run so the loop ends with reason 'plan'. */
-  private planSubmitted = false;
+  planSubmitted = false;
   /** Sessions whose title generation has started: one attempt per session, never two at once. */
   private titleAttempts = new Set<string>();
   /** base URL + model pairs that rejected stream_options; they stream without usage. */
@@ -250,19 +249,19 @@ export class Agent {
   /** max_tokens for the provider in use, when its entry sets maxOutput (set as each run or compaction starts) */
   private maxOutput: number | undefined;
   /** Per session: MCP servers the user allowed for the rest of the session. */
-  private mcpAllowed = new Map<string, Set<string>>();
+  mcpAllowed = new Map<string, Set<string>>();
   /** Per session: browser sites (policy.ts Site.key) the user allowed for the rest of the session, or always. */
-  private allowedSites = new Map<string, Set<string>>();
+  allowedSites = new Map<string, Set<string>>();
   /** Per session: sign-in pages (signInPageKey) the user allowed an act on; their password field asks no more. */
-  private signInPages = new Map<string, Set<string>>();
+  signInPages = new Map<string, Set<string>>();
   /** Per session: custom actions (ApproveOptions.sessionKey, e.g. messages to one session) the user allowed for the rest of the session. */
-  private allowedCustom = new Map<string, Set<string>>();
+  allowedCustom = new Map<string, Set<string>>();
   /** Per session: Auto mode's counters and pause (see AutoState) */
   private autoStates = new Map<string, AutoState>();
   /** Per session: the actions Auto mode blocked in this app session, by call id, with the key Allow lets through once */
   private autoBlocks = new Map<string, Map<string, { block: AutoBlock; key: string; learn: { tool: string; key: string; line: string } }>>();
   /** Per session: blocked actions the user allowed (actionKey); each runs once without the check */
-  private autoAllowed = new Map<string, Set<string>>();
+  autoAllowed = new Map<string, Set<string>>();
   /** Per session: notes for the model (an allowed block) waiting for the run's next model call */
   private autoNotes = new Map<string, string[]>();
   /** Sessions whose shell sandbox profile failed (sandbox-exec refused it): their commands are decided as without it */
@@ -270,7 +269,7 @@ export class Agent {
   /** Per session and profile: what the login profile prints in the sandbox with no command (ignored when looking for a block) */
   private sandboxBaselines = new Map<string, Promise<string[]>>();
   /** bash calls a sandbox block's question allowed, by call id: by the check or by the user on a card (the row says which) */
-  private sandboxBy = new Map<string, 'check' | 'user'>();
+  sandboxBy = new Map<string, 'check' | 'user'>();
   /** Tokens the tool specs take on every request (measured at the start of each run). */
   private specTokens = 2500;
   /** Usage of the most recent model call, for the context estimate. */
@@ -318,11 +317,11 @@ export class Agent {
   private lane: Promise<void> = Promise.resolve();
 
   constructor(
-    private readonly getConfig: () => AppConfig,
+    readonly getConfig: () => AppConfig,
     private readonly browser: BrowserController,
-    private readonly store: SessionStore,
+    readonly store: SessionStore,
     private readonly getSkills: (cwd: string) => Skill[],
-    private readonly emit: (ev: AgentEvent) => void,
+    readonly emit: (ev: AgentEvent) => void,
     terminal?: TerminalManager,
     artifacts?: ArtifactStore,
     mcp?: McpManager,
@@ -355,7 +354,7 @@ export class Agent {
   }
 
   /** The app's config with the session's folder as the working directory, which is all the agent reads it for. */
-  private sessionConfig(): AppConfig {
+  sessionConfig(): AppConfig {
     const cfg = this.getConfig();
     const cwd = this.cwd();
     return cwd === cfg.workingDirectory ? cfg : { ...cfg, workingDirectory: cwd };
@@ -477,9 +476,8 @@ export class Agent {
     return foldedGroupsText(this, cfg, kept);
   }
 
-  /** True while the approval card `id` is waiting for this agent. */
   hasApproval(id: string): boolean {
-    return this.pendingApprovals.has(id);
+    return hasApproval(this, id);
   }
 
   /** True while the message `id` waits in this agent's queue. */
@@ -488,217 +486,39 @@ export class Agent {
   }
 
   stop(): void {
-    this.abortController?.abort();
-    this.dropQuestions();
-    const pending = [...this.pendingApprovals.entries()];
-    this.pendingApprovals.clear();
-    for (const [id, p] of pending) {
-      p.resolve({ ok: false, message: 'Tool call was interrupted before it produced a result.' });
-      this.emit({ type: 'approval_resolved', id, ok: false, scope: 'once', interrupted: true });
-    }
+    stop(this);
   }
 
-  /**
-   * Answers an approval card. With `always`, the user does not want to be asked again this session for this kind of
-   * action: a flagged reason or a command's programs are allow-listed; for edits in ask mode the caller switches the
-   * mode to acceptEdits (returned as `setMode`).
-   */
   resolveApproval(id: string, ok: boolean, always = false, scope: ApprovalScope = 'session'): ApprovalOutcome {
-    const p = this.pendingApprovals.get(id);
-    if (!p) return {};
-    this.pendingApprovals.delete(id);
-    // The user's own answer (a click in the window or on the phone): Auto mode learns from it
-    this.learnAnswer(p.learn, ok ? 'allow' : 'deny');
-    const out: ApprovalOutcome = {};
-    // A tool's own question has no wider answer, except the "for this session" one its key offers (never a project rule)
-    const keep = p.custom && ok && always && !!p.sessionKey;
-    if (keep) this.sessionSet(this.allowedCustom).add(p.sessionKey!);
-    if (p.custom) always = false;
-    if (p.browser) {
-      // A site card's "for this session" allows the site for the session; "Always" also saves it for this Mac (the
-      // caller adds it to the browser's always-allowed list). An allowed act on a sign-in page stops its password
-      // field from asking again this session.
-      const b = p.browser;
-      if (ok && b.card === 'sensitive' && b.page) this.sessionSet(this.signInPages).add(b.page);
-      if (ok && always && b.card === 'site' && b.site.origin) {
-        this.sessionSet(this.allowedSites).add(b.site.origin);
-        if (scope === 'project') out.rule = { kind: 'site', values: [b.site.origin] };
-      }
-      p.resolve(ok ? { ok: true } : { ok: false, message: DENIED });
-      this.emit({ type: 'approval_resolved', id, ok, scope: ok && always ? scope : 'once' });
-      return out;
-    }
-    if (ok && always) {
-      const isMcp = p.name.startsWith('mcp__') && !!p.programs[0];
-      const isCmd = p.name === 'bash' || p.name === 'terminal_run';
-      const isEdit = p.name === 'write_file' || p.name === 'edit_file';
-      // The session sets cover the rest of this run either way; a project rule is persisted by the caller as well.
-      if (isMcp) this.sessionSet(this.mcpAllowed).add(p.programs[0]);
-      else if (p.reason) this.sessionSet(this.allowedReasons).add(p.reason);
-      else if (isCmd) for (const prog of p.programs) this.sessionSet(this.allowedPrograms).add(prog);
-      if (scope === 'project') {
-        if (isMcp) out.rule = { kind: 'mcp', values: [p.programs[0]] };
-        else if (p.reason) out.rule = { kind: 'reason', values: [p.reason] };
-        else if (isCmd) out.rule = { kind: 'program', values: p.programs };
-        else if (isEdit) out.rule = { kind: 'edits', values: [] };
-      } else if (isEdit && this.getConfig().permissionMode === 'ask') out.setMode = 'acceptEdits';
-    }
-    p.resolve(ok ? { ok: true } : { ok: false, message: DENIED });
-    this.emit({ type: 'approval_resolved', id, ok, scope: keep ? 'session' : ok && always ? scope : 'once' });
-    return out;
+    return resolveApproval(this, id, ok, always, scope);
   }
 
-  /** True while the question card `id` (ask_user) is waiting for this agent. */
   hasQuestion(id: string): boolean {
-    return this.pendingQuestions.has(id);
+    return hasQuestion(this, id);
   }
 
-  /** Answers a question card, one answer per question; null skips it. False when no such card waits. */
   resolveQuestion(id: string, answers: unknown): boolean {
-    const p = this.pendingQuestions.get(id);
-    if (!p) return false;
-    this.pendingQuestions.delete(id);
-    const clean = answers === null ? null : cleanAnswers(p.questions, answers);
-    p.resolve(clean);
-    this.emit(clean ? { type: 'question_resolved', id, answers: clean } : { type: 'question_resolved', id, skipped: true });
-    return true;
+    return resolveQuestion(this, id, answers);
   }
 
-  /** ask_user: shows the questions on a card and waits, as an approval does, until they are answered or skipped. */
   private askUser(questions: UserQuestion[]): Promise<QuestionAnswer[] | null> {
-    const id = randomUUID();
-    return new Promise((resolve) => {
-      this.pendingQuestions.set(id, { resolve, questions });
-      this.emit({ type: 'question_request', id, questions });
-    });
+    return askUser(this, questions);
   }
 
-  /** A stop ends the questions still waiting, unanswered (the tool reports the interruption). */
-  private dropQuestions(): void {
-    const pending = [...this.pendingQuestions.entries()];
-    this.pendingQuestions.clear();
-    for (const [id, p] of pending) {
-      p.resolve(null);
-      this.emit({ type: 'question_resolved', id, skipped: true });
-    }
+  dropQuestions(): void {
+    dropQuestions(this);
   }
 
-  private sessionSet(map: Map<string, Set<string>>): Set<string> {
-    let s = map.get(this.session.id);
-    if (!s) {
-      s = new Set();
-      map.set(this.session.id, s);
-    }
-    return s;
+  sessionSet(map: Map<string, Set<string>>): Set<string> {
+    return sessionSet(this, map);
   }
 
-  /** True when Plan mode refuses the call whatever is answered: an edit, or a command that is not read-only. */
   private planRefuses(name: string, args: unknown): boolean {
-    if (this.sessionConfig().permissionMode !== 'plan') return false;
-    if (EDIT_TOOLS.has(name)) return true;
-    if (!BASH_TOOLS.has(name)) return false;
-    // (bash's path is judged as `cd <path> && <command>`, as its card shows it)
-    const command = judgedCommand(name, args, this.sessionConfig().workingDirectory);
-    return command === null || !isReadOnlyCall(name, command);
+    return planRefuses(this, name, args);
   }
 
-  /**
-   * Decides, per permission mode, whether an action runs, asks, or is refused (the rules are in agent/permissions.ts).
-   * `hookAllowed`: a PreToolUse hook allowed the call, so no card is shown and no check runs (what the mode refuses
-   * outright, plan mode's edits, stays refused, and a browser purchase or account card still asks, as it does in
-   * bypass mode). 'rule': the user allowed the call on an ask rule's card, which skips the same cards but no browser
-   * card. In Auto mode what the rules do not settle goes to the safety check (autoCheck); `call` is the tool
-   * call it belongs to.
-   */
-  private requestApproval(name: string, detail: string, target?: string, opts: ApproveOptions = {}, hookAllowed: boolean | 'rule' = false, call?: CallRef): Promise<ApprovalResult> {
-    const cfg = this.sessionConfig();
-    // The shell sandbox's probe runs once per app, before the first bash call it may apply to is decided
-    if (name === 'bash' && sandboxSettings(cfg.sandbox).enabled && sandboxHostNow() === undefined) return probeSandbox().then(() => this.requestApproval(name, detail, target, opts, hookAllowed, call));
-    const mode = cfg.permissionMode;
-    const cwd = cfg.workingDirectory;
-    const st = this.autoState();
-    // Timing: how the question was settled (agent/perf.ts). `before`: an answer the user gave earlier this session decided it
-    const probe = call?.timing?.permission();
-    let before = false;
-    const seen = (yes: boolean) => {
-      if (yes) before = true;
-      return yes;
-    };
-    // (sandbox: whether this call may run in the shell sandbox; agent/permissions.ts decides when it does)
-    const decide = (auto: AutoLevel, sandbox = name === 'bash' && this.sandboxOn(cfg)) =>
-      decideApproval(name, detail, target, opts, {
-        mode,
-        auto,
-        sandbox,
-        loopback: sandboxSettings(cfg.sandbox).loopback,
-        cwd,
-        rules: cfg.allowRules?.[cwd],
-        global: cfg.permissions,
-        mcp: () => this.mcp?.lookup(name),
-        allowed: {
-          mcp: (server) => seen(this.sessionSet(this.mcpAllowed).has(server)),
-          reason: (reason) => seen(this.sessionSet(this.allowedReasons).has(reason)),
-          program: (program) => seen(this.sessionSet(this.allowedPrograms).has(program)),
-          custom: (key) => seen(this.sessionSet(this.allowedCustom).has(key)),
-        },
-      });
-    const done = (path: PermissionPath, r: ApprovalResult): ApprovalResult => {
-      probe?.settle(path, r.ok);
-      return r;
-    };
-    const allowedPath = (): PermissionPath => (before ? 'allowed_before' : mode !== 'bypass' && (name === 'bash' || name === 'terminal_run') && isReadOnlyCall(name, detail) ? 'read_only' : 'rule');
-    const settle = async (d: ApprovalDecision): Promise<ApprovalResult> => {
-      if (d.kind === 'refuse') return done('refused', { ok: false, message: d.message });
-      if (d.kind === 'sandbox') {
-        const plan = this.sandboxPlan(cfg, d.readOnly);
-        // (a profile that cannot be built: decided again as without the sandbox)
-        return plan ? done('sandbox', { ok: true, sandbox: plan }) : settle(decide(level(), false));
-      }
-      if (d.kind !== 'ask') return done(allowedPath(), { ok: true });
-      const session = d.custom && opts.sessionKey && opts.sessionLabel ? { key: opts.sessionKey, label: opts.sessionLabel } : undefined;
-      const answer = await this.ask(name, detail, mode, d.reason, d.programs, d.custom, opts.browser, session, probe, call?.id, opts.sandboxBlock?.line);
-      if (answer.ok && opts.sandboxBlock && call) this.sandboxBy.set(call.id, 'user');
-      return done('card', answer);
-    };
-    const onceKey = opts.browser ? (CHECKED_BROWSER_CARDS.has(opts.browser.card) ? browserActionKey(name, detail, opts.browser) : null) : opts.custom ? null : actionKey(name, detail);
-    // What the rules settle at once (run, refuse, a hook's allow, a blocked action the user allowed), or null when a
-    // card or the safety check must decide
-    const atOnce = (decision: ApprovalDecision): Promise<ApprovalResult> | null => {
-      if (decision.kind === 'refuse' || decision.kind === 'allow') return settle(decision);
-      // A firm card (a write to the file that holds the permission rules) is the user's alone: no hook, no earlier Allow
-      if (decision.kind === 'ask' && decision.firm) return null;
-      // (an Allow on an ask rule's card does not answer a browser card: site approvals stay the browser's)
-      if (hookAllowed && !(hookAllowed === 'rule' && opts.browser) && !USER_ONLY_CARDS.has(opts.browser?.card ?? '')) return Promise.resolve(done('hook', { ok: true }));
-      // An action Auto mode blocked and the user then allowed runs once, without the check or a card (a browser action
-      // by its card, site and first line, a page script also by its code: the model's reason under it may differ on the retry)
-      if (onceKey && this.sessionSet(this.autoAllowed).delete(onceKey)) return Promise.resolve(done('allowed_before', { ok: true }));
-      // The shell sandbox needs no card and no check (a hook's allow and an Allow after a block run outside, above)
-      if (decision.kind === 'sandbox') return settle(decision);
-      return null;
-    };
-    const level = (): AutoLevel => (mode !== 'auto' ? 'guard' : st.paused ? 'paused' : st.unavailable ? 'guard' : 'check');
-    const first = atOnce(decide(level()));
-    if (first) return first;
-    // A card or the check: one at a time across calls that run together, each decided again when its turn comes, so
-    // an answer given meanwhile ("for this session"), a pause or a block count weighs as it would one call at a time
-    return this.inLane(async () => {
-      if (this.abortController?.signal.aborted) return done('card', { ok: false, message: INTERRUPTED });
-      before = false;
-      const decision = decide(level());
-      const now = atOnce(decision);
-      if (now) return now;
-      if (decision.kind !== 'classify') return settle(decision);
-      const checker = classifierTarget(cfg);
-      if (!checker) {
-        // No model can run the check: the rule guard and its cards, as before Auto mode had a check
-        this.autoNotice('model', "No model for Auto mode's check: risky actions ask instead.");
-        return settle(decide('guard'));
-      }
-      const action: ClassifiedAction = { name, detail, args: call?.args, callId: call?.id, ...(opts.browser ? { browser: browserFacts(detail, opts.browser) } : {}), ...(opts.sandboxBlock ? { sandbox: { kind: opts.sandboxBlock.kind } } : {}) };
-      const r = await this.autoCheck(checker, cfg, action, () => settle(decide('guard')), { key: onceKey ?? actionKey(name, detail), browser: opts.browser }, probe);
-      if (r.ok && opts.sandboxBlock && call && !this.sandboxBy.has(call.id)) this.sandboxBy.set(call.id, 'check');
-      return probe ? done('check', r) : r;
-    });
+  requestApproval(name: string, detail: string, target?: string, opts: ApproveOptions = {}, hookAllowed: boolean | 'rule' = false, call?: CallRef): Promise<ApprovalResult> {
+    return requestApproval(this, name, detail, target, opts, hookAllowed, call);
   }
 
   // ---------- The shell sandbox ----------
@@ -711,13 +531,13 @@ export class Agent {
   }
 
   /** The sandbox can run this session's bash calls: on in the user's settings, the probe worked, the profile has not failed this session, and the folder can be sandboxed. */
-  private sandboxOn(cfg: AppConfig): boolean {
+  sandboxOn(cfg: AppConfig): boolean {
     if (!sandboxSettings(cfg.sandbox).enabled || !sandboxHostNow() || this.sandboxOff.has(this.session.id)) return false;
     return sandboxableFolder(realish(cfg.workingDirectory));
   }
 
   /** How an allowed bash call runs in the sandbox (tools/shell.ts), or null when its profile cannot be built. */
-  private sandboxPlan(cfg: AppConfig, readOnly: boolean): SandboxPlan | null {
+  sandboxPlan(cfg: AppConfig, readOnly: boolean): SandboxPlan | null {
     const host = sandboxHostNow();
     if (!host) return null;
     let live: number | null = null;
@@ -752,7 +572,7 @@ export class Agent {
 
   // ---------- Auto mode ----------
 
-  private autoState(): AutoState {
+  autoState(): AutoState {
     let st = this.autoStates.get(this.session.id);
     if (!st) {
       st = { inARow: 0, total: 0, paused: false, reached: false, unavailable: false, noticed: new Set() };
@@ -762,7 +582,7 @@ export class Agent {
   }
 
   /** A one-line notice, once per session for each kind. */
-  private autoNotice(kind: string, message: string): void {
+  autoNotice(kind: string, message: string): void {
     const st = this.autoState();
     if (st.noticed.has(kind)) return;
     st.noticed.add(kind);
@@ -778,7 +598,7 @@ export class Agent {
    * allowed site card allows the site for the session, as the user's "for this session" does; an act on a sensitive
    * page and page script are checked each time. `on.key` is what the user's Allow on a block lets through once.
    */
-  private async autoCheck(checker: ClassifierTarget, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult> {
+  async autoCheck(checker: ClassifierTarget, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult> {
     const st = this.autoState();
     const signal = this.abortController?.signal;
     const browser = on.browser;
@@ -844,7 +664,7 @@ export class Agent {
   }
 
   /** Records the user's answer, unless learning is off (Settings → Permissions → Auto mode). Only the user's clicks reach here. */
-  private learnAnswer(learn: { tool: string; key: string; line: string } | undefined, decision: 'allow' | 'deny'): void {
+  learnAnswer(learn: { tool: string; key: string; line: string } | undefined, decision: 'allow' | 'deny'): void {
     if (!learn || this.getConfig().autoMode?.learn === false) return;
     try {
       this.learnedStore()?.record({ ...learn, decision });
@@ -929,56 +749,16 @@ export class Agent {
     return l;
   }
 
-  /**
-   * Shows an approval card and waits for its answer. A custom card has Allow once and Deny, plus `session.label` when
-   * the tool offers a "for this session" answer for its key.
-   */
-  private ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string): Promise<ApprovalResult> {
-    const id = randomUUID();
-    const learn = { tool: name, key: learnKey(name, programs, browser, session?.key), line: actionLine(name, undefined, detail) };
-    this.notifyHook('permission_prompt', `Silo Harness needs your permission to use ${claudeToolName(name)}`);
-    // A browser card names its kind and site for the renderer's wording, and carries the amber note
-    const extra = browser ? { ...(browser.note ? { note: browser.note } : {}), browser: { card: browser.card, site: browser.site.display } } : {};
-    // The call the card belongs to, so the window puts it on that call's row when several run; after a sandbox block,
-    // the line of the command's output that showed it (plain text, for the person only)
-    const owner = { ...(callId ? { callId } : {}), ...(sandboxLine ? { sandboxLine } : {}) };
-    probe?.cardShown();
-    const answered = (resolve: (r: ApprovalResult) => void) => (r: ApprovalResult) => {
-      probe?.cardAnswered();
-      resolve(r);
-    };
-    if (custom) {
-      // Allow and Deny (and the tool's own "for this session" answer): the renderer hides the buttons whose label is empty.
-      return new Promise((resolve) => {
-        this.pendingApprovals.set(id, { resolve: answered(resolve), name, programs, reason, custom: true, browser, learn, ...(session ? { sessionKey: session.key } : {}) });
-        this.emit({ type: 'approval_request', id, name, detail, mode, ...(reason ? { reason } : {}), alwaysLabel: session?.label ?? '', projectLabel: '', ...extra, ...owner });
-      });
-    }
-    const { alwaysLabel, projectLabel } = approvalLabels(name, reason, programs, browser?.card === 'site' ? browser.site : undefined);
-    return new Promise((resolve) => {
-      this.pendingApprovals.set(id, { resolve: answered(resolve), name, programs, reason, browser, learn });
-      this.emit({ type: 'approval_request', id, name, detail, mode, reason: reason ?? undefined, alwaysLabel, projectLabel, ...extra, ...owner });
-    });
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string): Promise<ApprovalResult> {
+    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine);
   }
 
-  /** submit_plan: store the plan on the session, tell the renderer, and end the run after this turn. */
   private submitPlan(title: string, markdown: string): PlanInfo {
-    const plan: PlanInfo = { id: randomUUID(), title: clip(title.trim() || 'Plan', 80), markdown: markdown.trim(), status: 'proposed', createdAt: Date.now() };
-    this.session.plans ??= {};
-    this.session.plans[plan.id] = plan;
-    this.planSubmitted = true;
-    this.emit({ type: 'plan_proposed', plan });
-    return plan;
+    return submitPlan(this, title, markdown);
   }
 
-  /** Marks the current session's plan approved (build) or rejected (keep planning). The caller changes the mode and starts the build. */
   respondPlan(id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep'): PlanInfo {
-    const plan = this.session.plans?.[id];
-    if (!plan) throw new Error('No such plan in this conversation.');
-    if (plan.status !== 'proposed') throw new Error('This plan was already decided.');
-    plan.status = decision === 'keep' ? 'rejected' : 'approved';
-    this.store.save(this.session, false);
-    return plan;
+    return respondPlan(this, id, decision);
   }
 
   /** Recomputes the changed-file count in the background and tells the renderer. */
@@ -1069,7 +849,7 @@ export class Agent {
   }
 
   /** A Notification hook, not waited for: permission_prompt when an approval card waits, idle_prompt when a run ends unseen. */
-  private notifyHook(type: 'permission_prompt' | 'idle_prompt', message: string): void {
+  notifyHook(type: 'permission_prompt' | 'idle_prompt', message: string): void {
     void this.fireHook('Notification', { message, notification_type: type, title: 'Silo Harness' }, { match: [type] });
   }
 
@@ -2578,7 +2358,7 @@ export class Agent {
    * One approval card or safety check at a time, across the calls of a reply that run together: `fn` starts once the
    * one before it has ended. A call that needs neither never waits here.
    */
-  private inLane<T>(fn: () => Promise<T>): Promise<T> {
+  inLane<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.lane.then(fn);
     this.lane = run.then(
       () => undefined,

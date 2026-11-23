@@ -1,0 +1,316 @@
+import { randomUUID } from 'node:crypto';
+import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, PlanInfo, QuestionAnswer, UserQuestion } from '../../shared/types';
+import type { McpManager } from '../mcp';
+import { clip, type Session, type SessionStore } from '../sessions';
+import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan } from '../tools';
+import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, probeSandbox, sandboxHostNow, sandboxSettings } from '../permissions';
+import { claudeToolName } from '../hooks';
+import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, type ApprovalDecision, type AutoLevel } from './permissions';
+import { classifierTarget, type ClassifiedAction, type ClassifierTarget } from './classifier';
+import { browserActionKey, browserFacts, INTERRUPTED, learnKey, USER_ONLY_CARDS } from './approval-keys';
+import type { PermissionPath, PermissionProbe } from './perf';
+import type { ApprovalOutcome, AutoState, CallRef, PendingApproval } from './agent';
+
+export interface ApprovalsHost {
+  session: Session;
+  abortController: AbortController | null;
+  pendingApprovals: Map<string, PendingApproval>;
+  pendingQuestions: Map<string, { resolve: (answers: QuestionAnswer[] | null) => void; questions: UserQuestion[] }>;
+  allowedPrograms: Map<string, Set<string>>;
+  allowedReasons: Map<string, Set<string>>;
+  planSubmitted: boolean;
+  mcpAllowed: Map<string, Set<string>>;
+  allowedSites: Map<string, Set<string>>;
+  signInPages: Map<string, Set<string>>;
+  allowedCustom: Map<string, Set<string>>;
+  autoAllowed: Map<string, Set<string>>;
+  sandboxBy: Map<string, 'check' | 'user'>;
+  readonly getConfig: () => AppConfig;
+  readonly store: SessionStore;
+  readonly emit: (ev: AgentEvent) => void;
+  readonly mcp: McpManager | null;
+  sessionConfig(): AppConfig;
+  dropQuestions(): void;
+  sessionSet(map: Map<string, Set<string>>): Set<string>;
+  requestApproval(name: string, detail: string, target?: string, opts?: ApproveOptions, hookAllowed?: boolean | 'rule', call?: CallRef): Promise<ApprovalResult>;
+  sandboxOn(cfg: AppConfig): boolean;
+  sandboxPlan(cfg: AppConfig, readOnly: boolean): SandboxPlan | null;
+  autoState(): AutoState;
+  autoNotice(kind: string, message: string): void;
+  autoCheck(checker: ClassifierTarget, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult>;
+  learnAnswer(learn: { tool: string; key: string; line: string } | undefined, decision: 'allow' | 'deny'): void;
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom?: boolean, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string): Promise<ApprovalResult>;
+  notifyHook(type: 'permission_prompt' | 'idle_prompt', message: string): void;
+  inLane<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+/** True while the approval card `id` is waiting for this agent. */
+export function hasApproval(host: ApprovalsHost, id: string): boolean {
+  return host.pendingApprovals.has(id);
+}
+
+export function stop(host: ApprovalsHost): void {
+  host.abortController?.abort();
+  host.dropQuestions();
+  const pending = [...host.pendingApprovals.entries()];
+  host.pendingApprovals.clear();
+  for (const [id, p] of pending) {
+    p.resolve({ ok: false, message: 'Tool call was interrupted before it produced a result.' });
+    host.emit({ type: 'approval_resolved', id, ok: false, scope: 'once', interrupted: true });
+  }
+}
+
+/**
+ * Answers an approval card. With `always`, the user does not want to be asked again this session for this kind of
+ * action: a flagged reason or a command's programs are allow-listed; for edits in ask mode the caller switches the
+ * mode to acceptEdits (returned as `setMode`).
+ */
+export function resolveApproval(host: ApprovalsHost, id: string, ok: boolean, always = false, scope: ApprovalScope = 'session'): ApprovalOutcome {
+  const p = host.pendingApprovals.get(id);
+  if (!p) return {};
+  host.pendingApprovals.delete(id);
+  // The user's own answer (a click in the window or on the phone): Auto mode learns from it
+  host.learnAnswer(p.learn, ok ? 'allow' : 'deny');
+  const out: ApprovalOutcome = {};
+  // A tool's own question has no wider answer, except the "for this session" one its key offers (never a project rule)
+  const keep = p.custom && ok && always && !!p.sessionKey;
+  if (keep) host.sessionSet(host.allowedCustom).add(p.sessionKey!);
+  if (p.custom) always = false;
+  if (p.browser) {
+    // A site card's "for this session" allows the site for the session; "Always" also saves it for this Mac (the
+    // caller adds it to the browser's always-allowed list). An allowed act on a sign-in page stops its password
+    // field from asking again this session.
+    const b = p.browser;
+    if (ok && b.card === 'sensitive' && b.page) host.sessionSet(host.signInPages).add(b.page);
+    if (ok && always && b.card === 'site' && b.site.origin) {
+      host.sessionSet(host.allowedSites).add(b.site.origin);
+      if (scope === 'project') out.rule = { kind: 'site', values: [b.site.origin] };
+    }
+    p.resolve(ok ? { ok: true } : { ok: false, message: DENIED });
+    host.emit({ type: 'approval_resolved', id, ok, scope: ok && always ? scope : 'once' });
+    return out;
+  }
+  if (ok && always) {
+    const isMcp = p.name.startsWith('mcp__') && !!p.programs[0];
+    const isCmd = p.name === 'bash' || p.name === 'terminal_run';
+    const isEdit = p.name === 'write_file' || p.name === 'edit_file';
+    // The session sets cover the rest of this run either way; a project rule is persisted by the caller as well.
+    if (isMcp) host.sessionSet(host.mcpAllowed).add(p.programs[0]);
+    else if (p.reason) host.sessionSet(host.allowedReasons).add(p.reason);
+    else if (isCmd) for (const prog of p.programs) host.sessionSet(host.allowedPrograms).add(prog);
+    if (scope === 'project') {
+      if (isMcp) out.rule = { kind: 'mcp', values: [p.programs[0]] };
+      else if (p.reason) out.rule = { kind: 'reason', values: [p.reason] };
+      else if (isCmd) out.rule = { kind: 'program', values: p.programs };
+      else if (isEdit) out.rule = { kind: 'edits', values: [] };
+    } else if (isEdit && host.getConfig().permissionMode === 'ask') out.setMode = 'acceptEdits';
+  }
+  p.resolve(ok ? { ok: true } : { ok: false, message: DENIED });
+  host.emit({ type: 'approval_resolved', id, ok, scope: keep ? 'session' : ok && always ? scope : 'once' });
+  return out;
+}
+
+/** True while the question card `id` (ask_user) is waiting for this agent. */
+export function hasQuestion(host: ApprovalsHost, id: string): boolean {
+  return host.pendingQuestions.has(id);
+}
+
+/** Answers a question card, one answer per question; null skips it. False when no such card waits. */
+export function resolveQuestion(host: ApprovalsHost, id: string, answers: unknown): boolean {
+  const p = host.pendingQuestions.get(id);
+  if (!p) return false;
+  host.pendingQuestions.delete(id);
+  const clean = answers === null ? null : cleanAnswers(p.questions, answers);
+  p.resolve(clean);
+  host.emit(clean ? { type: 'question_resolved', id, answers: clean } : { type: 'question_resolved', id, skipped: true });
+  return true;
+}
+
+/** ask_user: shows the questions on a card and waits, as an approval does, until they are answered or skipped. */
+export function askUser(host: ApprovalsHost, questions: UserQuestion[]): Promise<QuestionAnswer[] | null> {
+  const id = randomUUID();
+  return new Promise((resolve) => {
+    host.pendingQuestions.set(id, { resolve, questions });
+    host.emit({ type: 'question_request', id, questions });
+  });
+}
+
+/** A stop ends the questions still waiting, unanswered (the tool reports the interruption). */
+export function dropQuestions(host: ApprovalsHost): void {
+  const pending = [...host.pendingQuestions.entries()];
+  host.pendingQuestions.clear();
+  for (const [id, p] of pending) {
+    p.resolve(null);
+    host.emit({ type: 'question_resolved', id, skipped: true });
+  }
+}
+
+export function sessionSet(host: ApprovalsHost, map: Map<string, Set<string>>): Set<string> {
+  let s = map.get(host.session.id);
+  if (!s) {
+    s = new Set();
+    map.set(host.session.id, s);
+  }
+  return s;
+}
+
+/** True when Plan mode refuses the call whatever is answered: an edit, or a command that is not read-only. */
+export function planRefuses(host: ApprovalsHost, name: string, args: unknown): boolean {
+  if (host.sessionConfig().permissionMode !== 'plan') return false;
+  if (EDIT_TOOLS.has(name)) return true;
+  if (!BASH_TOOLS.has(name)) return false;
+  // (bash's path is judged as `cd <path> && <command>`, as its card shows it)
+  const command = judgedCommand(name, args, host.sessionConfig().workingDirectory);
+  return command === null || !isReadOnlyCall(name, command);
+}
+
+/**
+ * Decides, per permission mode, whether an action runs, asks, or is refused (the rules are in agent/permissions.ts).
+ * `hookAllowed`: a PreToolUse hook allowed the call, so no card is shown and no check runs (what the mode refuses
+ * outright, plan mode's edits, stays refused, and a browser purchase or account card still asks, as it does in
+ * bypass mode). 'rule': the user allowed the call on an ask rule's card, which skips the same cards but no browser
+ * card. In Auto mode what the rules do not settle goes to the safety check (autoCheck); `call` is the tool
+ * call it belongs to.
+ */
+export function requestApproval(host: ApprovalsHost, name: string, detail: string, target?: string, opts: ApproveOptions = {}, hookAllowed: boolean | 'rule' = false, call?: CallRef): Promise<ApprovalResult> {
+  const cfg = host.sessionConfig();
+  // The shell sandbox's probe runs once per app, before the first bash call it may apply to is decided
+  if (name === 'bash' && sandboxSettings(cfg.sandbox).enabled && sandboxHostNow() === undefined) return probeSandbox().then(() => host.requestApproval(name, detail, target, opts, hookAllowed, call));
+  const mode = cfg.permissionMode;
+  const cwd = cfg.workingDirectory;
+  const st = host.autoState();
+  // Timing: how the question was settled (agent/perf.ts). `before`: an answer the user gave earlier this session decided it
+  const probe = call?.timing?.permission();
+  let before = false;
+  const seen = (yes: boolean) => {
+    if (yes) before = true;
+    return yes;
+  };
+  // (sandbox: whether this call may run in the shell sandbox; agent/permissions.ts decides when it does)
+  const decide = (auto: AutoLevel, sandbox = name === 'bash' && host.sandboxOn(cfg)) =>
+    decideApproval(name, detail, target, opts, {
+      mode,
+      auto,
+      sandbox,
+      loopback: sandboxSettings(cfg.sandbox).loopback,
+      cwd,
+      rules: cfg.allowRules?.[cwd],
+      global: cfg.permissions,
+      mcp: () => host.mcp?.lookup(name),
+      allowed: {
+        mcp: (server) => seen(host.sessionSet(host.mcpAllowed).has(server)),
+        reason: (reason) => seen(host.sessionSet(host.allowedReasons).has(reason)),
+        program: (program) => seen(host.sessionSet(host.allowedPrograms).has(program)),
+        custom: (key) => seen(host.sessionSet(host.allowedCustom).has(key)),
+      },
+    });
+  const done = (path: PermissionPath, r: ApprovalResult): ApprovalResult => {
+    probe?.settle(path, r.ok);
+    return r;
+  };
+  const allowedPath = (): PermissionPath => (before ? 'allowed_before' : mode !== 'bypass' && (name === 'bash' || name === 'terminal_run') && isReadOnlyCall(name, detail) ? 'read_only' : 'rule');
+  const settle = async (d: ApprovalDecision): Promise<ApprovalResult> => {
+    if (d.kind === 'refuse') return done('refused', { ok: false, message: d.message });
+    if (d.kind === 'sandbox') {
+      const plan = host.sandboxPlan(cfg, d.readOnly);
+      // (a profile that cannot be built: decided again as without the sandbox)
+      return plan ? done('sandbox', { ok: true, sandbox: plan }) : settle(decide(level(), false));
+    }
+    if (d.kind !== 'ask') return done(allowedPath(), { ok: true });
+    const session = d.custom && opts.sessionKey && opts.sessionLabel ? { key: opts.sessionKey, label: opts.sessionLabel } : undefined;
+    const answer = await host.ask(name, detail, mode, d.reason, d.programs, d.custom, opts.browser, session, probe, call?.id, opts.sandboxBlock?.line);
+    if (answer.ok && opts.sandboxBlock && call) host.sandboxBy.set(call.id, 'user');
+    return done('card', answer);
+  };
+  const onceKey = opts.browser ? (CHECKED_BROWSER_CARDS.has(opts.browser.card) ? browserActionKey(name, detail, opts.browser) : null) : opts.custom ? null : actionKey(name, detail);
+  // What the rules settle at once (run, refuse, a hook's allow, a blocked action the user allowed), or null when a
+  // card or the safety check must decide
+  const atOnce = (decision: ApprovalDecision): Promise<ApprovalResult> | null => {
+    if (decision.kind === 'refuse' || decision.kind === 'allow') return settle(decision);
+    // A firm card (a write to the file that holds the permission rules) is the user's alone: no hook, no earlier Allow
+    if (decision.kind === 'ask' && decision.firm) return null;
+    // (an Allow on an ask rule's card does not answer a browser card: site approvals stay the browser's)
+    if (hookAllowed && !(hookAllowed === 'rule' && opts.browser) && !USER_ONLY_CARDS.has(opts.browser?.card ?? '')) return Promise.resolve(done('hook', { ok: true }));
+    // An action Auto mode blocked and the user then allowed runs once, without the check or a card (a browser action
+    // by its card, site and first line, a page script also by its code: the model's reason under it may differ on the retry)
+    if (onceKey && host.sessionSet(host.autoAllowed).delete(onceKey)) return Promise.resolve(done('allowed_before', { ok: true }));
+    // The shell sandbox needs no card and no check (a hook's allow and an Allow after a block run outside, above)
+    if (decision.kind === 'sandbox') return settle(decision);
+    return null;
+  };
+  const level = (): AutoLevel => (mode !== 'auto' ? 'guard' : st.paused ? 'paused' : st.unavailable ? 'guard' : 'check');
+  const first = atOnce(decide(level()));
+  if (first) return first;
+  // A card or the check: one at a time across calls that run together, each decided again when its turn comes, so
+  // an answer given meanwhile ("for this session"), a pause or a block count weighs as it would one call at a time
+  return host.inLane(async () => {
+    if (host.abortController?.signal.aborted) return done('card', { ok: false, message: INTERRUPTED });
+    before = false;
+    const decision = decide(level());
+    const now = atOnce(decision);
+    if (now) return now;
+    if (decision.kind !== 'classify') return settle(decision);
+    const checker = classifierTarget(cfg);
+    if (!checker) {
+      // No model can run the check: the rule guard and its cards, as before Auto mode had a check
+      host.autoNotice('model', "No model for Auto mode's check: risky actions ask instead.");
+      return settle(decide('guard'));
+    }
+    const action: ClassifiedAction = { name, detail, args: call?.args, callId: call?.id, ...(opts.browser ? { browser: browserFacts(detail, opts.browser) } : {}), ...(opts.sandboxBlock ? { sandbox: { kind: opts.sandboxBlock.kind } } : {}) };
+    const r = await host.autoCheck(checker, cfg, action, () => settle(decide('guard')), { key: onceKey ?? actionKey(name, detail), browser: opts.browser }, probe);
+    if (r.ok && opts.sandboxBlock && call && !host.sandboxBy.has(call.id)) host.sandboxBy.set(call.id, 'check');
+    return probe ? done('check', r) : r;
+  });
+}
+
+/**
+ * Shows an approval card and waits for its answer. A custom card has Allow once and Deny, plus `session.label` when
+ * the tool offers a "for this session" answer for its key.
+ */
+export function ask(host: ApprovalsHost, name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string): Promise<ApprovalResult> {
+  const id = randomUUID();
+  const learn = { tool: name, key: learnKey(name, programs, browser, session?.key), line: actionLine(name, undefined, detail) };
+  host.notifyHook('permission_prompt', `Silo Harness needs your permission to use ${claudeToolName(name)}`);
+  // A browser card names its kind and site for the renderer's wording, and carries the amber note
+  const extra = browser ? { ...(browser.note ? { note: browser.note } : {}), browser: { card: browser.card, site: browser.site.display } } : {};
+  // The call the card belongs to, so the window puts it on that call's row when several run; after a sandbox block,
+  // the line of the command's output that showed it (plain text, for the person only)
+  const owner = { ...(callId ? { callId } : {}), ...(sandboxLine ? { sandboxLine } : {}) };
+  probe?.cardShown();
+  const answered = (resolve: (r: ApprovalResult) => void) => (r: ApprovalResult) => {
+    probe?.cardAnswered();
+    resolve(r);
+  };
+  if (custom) {
+    // Allow and Deny (and the tool's own "for this session" answer): the renderer hides the buttons whose label is empty.
+    return new Promise((resolve) => {
+      host.pendingApprovals.set(id, { resolve: answered(resolve), name, programs, reason, custom: true, browser, learn, ...(session ? { sessionKey: session.key } : {}) });
+      host.emit({ type: 'approval_request', id, name, detail, mode, ...(reason ? { reason } : {}), alwaysLabel: session?.label ?? '', projectLabel: '', ...extra, ...owner });
+    });
+  }
+  const { alwaysLabel, projectLabel } = approvalLabels(name, reason, programs, browser?.card === 'site' ? browser.site : undefined);
+  return new Promise((resolve) => {
+    host.pendingApprovals.set(id, { resolve: answered(resolve), name, programs, reason, browser, learn });
+    host.emit({ type: 'approval_request', id, name, detail, mode, reason: reason ?? undefined, alwaysLabel, projectLabel, ...extra, ...owner });
+  });
+}
+
+/** submit_plan: store the plan on the session, tell the renderer, and end the run after this turn. */
+export function submitPlan(host: ApprovalsHost, title: string, markdown: string): PlanInfo {
+  const plan: PlanInfo = { id: randomUUID(), title: clip(title.trim() || 'Plan', 80), markdown: markdown.trim(), status: 'proposed', createdAt: Date.now() };
+  host.session.plans ??= {};
+  host.session.plans[plan.id] = plan;
+  host.planSubmitted = true;
+  host.emit({ type: 'plan_proposed', plan });
+  return plan;
+}
+
+/** Marks the current session's plan approved (build) or rejected (keep planning). The caller changes the mode and starts the build. */
+export function respondPlan(host: ApprovalsHost, id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep'): PlanInfo {
+  const plan = host.session.plans?.[id];
+  if (!plan) throw new Error('No such plan in this conversation.');
+  if (plan.status !== 'proposed') throw new Error('This plan was already decided.');
+  plan.status = decision === 'keep' ? 'rejected' : 'approved';
+  host.store.save(host.session, false);
+  return plan;
+}
