@@ -60,7 +60,7 @@ const { check, done, sleep } = require('./support/check.js');
   // ---------- Several edits in one call (edits) ----------
   // Applied in order, each to the result of the one before; one that does not match writes nothing and is named; the
   // card shows every change; the rewind snapshot is taken once, before the write.
-  const { turnSnapshot, rewindSession } = require(path.join(projectDir, 'dist/main/sessions.js'));
+  const { turnSnapshot, rewindSession } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
   const { parseEditPreview } = await import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(projectDir, 'dist/renderer/diff.js'), 'utf8').replace(/^import .*$/gm, '')));
   const h = path.join(tmp, 'm.txt');
   const original = 'alpha one\nbeta two\ngamma three\ndelta four\nepsilon five\n';

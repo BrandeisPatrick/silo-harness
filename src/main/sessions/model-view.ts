@@ -14,8 +14,8 @@
 // old output once the view reaches a high-water mark, down to a low-water mark (batchMarks). After a pause longer than
 // the cache lasts the whole conversation is written again anyway, so a batch then starts much lower (COLD_BATCH_FROM).
 
-import type { Msg } from '../sessions';
-import { isContextNote, textOf, tokensOf } from '../compact';
+import type { Msg } from './sessions';
+import { isContextNote, textOf, tokensOf } from './compact';
 
 /** Characters of one tool result the model gets; longer output keeps its start and end (about 8–10K tokens). */
 export const MODEL_RESULT_CHARS = 30_000;

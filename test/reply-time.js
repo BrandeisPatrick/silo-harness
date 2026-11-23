@@ -16,8 +16,8 @@ const { check, done } = require('./support/check.js');
   check('yesterday: "Yesterday HH:MM"', t(at(2026, 10, 19, 14, 2), now) === 'Yesterday 14:02' && t(at(2026, 10, 19, 0, 1), now) === 'Yesterday 00:01');
   check('older this year: the date', t(at(2026, 10, 18, 23, 59), now) === '18 Nov' && t(at(2026, 0, 3, 8, 0), now) === '3 Jan');
   check('another year: the date with the year', t(at(2025, 11, 31, 12, 0), now) === '31 Dec 2025');
-  // The stored time of a reply (src/main/sessions.ts toTranscript): its own, written when it was; none when unknown
-  const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions.js'));
+  // The stored time of a reply (src/main/sessions/sessions.ts toTranscript): its own, written when it was; none when unknown
+  const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
   const T0 = at(2026, 10, 20, 9, 0);
   const call = { id: 'c1', type: 'function', function: { name: 'bash', arguments: '{"command":"ls"}' } };
   const stored = toTranscript({ id: 's', title: '', createdAt: T0, updatedAt: T0, turns: [{ at: 0, createdAt: T0 }], messages: [

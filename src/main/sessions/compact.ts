@@ -3,9 +3,9 @@
 // /compact and auto-compact) so a session can go on past the model's context size.
 // Everything here is pure: the agent decides when to run it and writes the result through the session store.
 
-import type { AppConfig, PlanInfo, TaskItem } from '../shared/types';
+import type { AppConfig, PlanInfo, TaskItem } from '../../shared/types';
 import type { Msg } from './sessions';
-import { AUTO_NOTE_PREFIX } from './permissions';
+import { AUTO_NOTE_PREFIX } from '../permissions';
 
 /** First line of the user message that stands in for the folded conversation; the transcript hides it. */
 export const COMPACT_MARK = '[Context compacted]';

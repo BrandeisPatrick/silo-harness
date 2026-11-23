@@ -49,7 +49,7 @@ const { testConfig } = require('./support/config.js');
 
   // ---------- The stored time ----------
   const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
-  const { SessionStore, toTranscript, rewindSession, shownUserCount, pruneTurnTimes } = require(path.join(projectDir, 'dist/main/sessions.js'));
+  const { SessionStore, toTranscript, rewindSession, shownUserCount, pruneTurnTimes } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
   const { startMock } = require('./support/mock-model.js');
   const mock = await startMock();
   const { state } = mock;

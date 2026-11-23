@@ -5,7 +5,7 @@
 
 import type OpenAI from 'openai';
 import type { AppConfig, ImageAttachment } from '../../shared/types';
-import { CONTEXT_NOTE_PREFIX } from '../compact';
+import { CONTEXT_NOTE_PREFIX } from '../sessions';
 import { instructionsPrompt, loadInstructions } from '../workspace';
 import type { McpManager } from '../mcp';
 import type { Msg } from '../sessions';

@@ -286,7 +286,7 @@ function gate() {
   return Object.assign(held, { open: () => open() });
 }
 
-/** The app's context note (src/main/compact.ts CONTEXT_NOTE_PREFIX): appended when the mode, folder or name changes */
+/** The app's context note (src/main/sessions/compact.ts CONTEXT_NOTE_PREFIX): appended when the mode, folder or name changes */
 const CONTEXT_NOTE = '[Session context]';
 
 /**

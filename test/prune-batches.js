@@ -1,4 +1,4 @@
-// Pruning in batches where a provider caches the prefix (Agent.pruneInBatches, context-view.ts batchMarks): over a
+// Pruning in batches where a provider caches the prefix (Agent.pruneInBatches, sessions/model-view.ts batchMarks): over a
 // long session the bytes of the request prefix change only at a batch, never call after call; old screenshots go a
 // batch at a time; a provider that does not cache keeps the old way, and so does one assumed to cache that reports no
 // cache read or write on three warm requests in a row. After a pause longer than the cache lasts a batch starts at 60K.
@@ -9,8 +9,8 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
-const V = dist('agent/context-view.js');
+const { SessionStore } = dist('sessions/sessions.js');
+const V = dist('sessions/model-view.js');
 const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');

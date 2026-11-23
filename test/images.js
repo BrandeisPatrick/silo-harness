@@ -13,7 +13,7 @@ fs.mkdirSync(process.env.HOME);
 process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
 const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
 const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
-const { SessionStore, toTranscript } = require(path.join(projectDir, 'dist/main/sessions.js'));
+const { SessionStore, toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const { setupImages } = require(path.join(projectDir, 'dist/main/outputs/setup.js'));
 const { sniffImage, imageSize } = require(path.join(projectDir, 'dist/main/outputs/images/sniff.js'));
 const { startMock } = require('./support/mock-model.js');

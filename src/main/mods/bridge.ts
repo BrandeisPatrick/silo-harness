@@ -14,7 +14,7 @@ import type { ContextService, HistoryService, ImagesService, RemoteService, Sche
 import { kindLabel } from '../outputs';
 import { formatBytes } from '../tools';
 import { gitInfo, listChanges } from '../workspace';
-import { COMPACT_THRESHOLD } from '../compact';
+import { COMPACT_THRESHOLD } from '../sessions';
 import { callSource, chargeSession } from '../cost';
 import { loadSkills, toInfo } from '../workspace';
 import { latestPlan, toMeta, toTranscript, type Session } from '../sessions';

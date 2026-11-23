@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import type OpenAI from 'openai';
 import type { AgentEvent, AppConfig, EffortLevel } from '../../shared/types';
-import { isContextLengthError } from '../compact';
+import { isContextLengthError } from '../sessions';
 import { contextSize, ollamaChat, type ToolCall, type ToolSpec, type Usage } from '../ollama';
 import { ollamaOf, resolveProvider } from '../providers';
 import { WRITTEN_AT, type Msg } from '../sessions';

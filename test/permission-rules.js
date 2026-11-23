@@ -25,7 +25,7 @@ const { readStoredConfig } = dist('config/config.js');
 const { SettingsLayer, contentHash, trustKey, checkSetting } = dist('config/settings.js');
 const { HookEngine } = dist('hooks/engine.js');
 const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
+const { SessionStore } = dist('sessions/sessions.js');
 const { ArtifactStore } = dist('outputs/artifacts.js');
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));

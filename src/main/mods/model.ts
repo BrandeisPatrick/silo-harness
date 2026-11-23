@@ -6,7 +6,7 @@ import type { AppConfig } from '../../shared/types';
 import type { ModelRequest } from '../../shared/mods';
 import { providerErrorMessage } from '../agent/errors';
 import { contextLimit } from '../context-window';
-import { estimateTokens, renderForSummary } from '../compact';
+import { estimateTokens, renderForSummary } from '../sessions';
 import { contextSize, ollamaChat, type Usage } from '../ollama';
 import { mergeUsage, type RawUsage } from '../agent/complete';
 import { isOllama, makeClient, ollamaOf } from '../providers';

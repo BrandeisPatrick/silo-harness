@@ -8,7 +8,7 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
+const { SessionStore } = dist('sessions/sessions.js');
 const { usageOf, mergeUsage } = dist('agent/complete.js');
 const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');

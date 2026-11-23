@@ -2,7 +2,7 @@
 
 import type { Msg, Session } from '../sessions';
 import { displayText, pairToolResults, type StoredToolCall } from '../sessions';
-import { isCompactPreamble, isContextNote } from '../compact';
+import { isCompactPreamble, isContextNote } from '../sessions';
 import { LOAD_TOOLS } from '../tools';
 
 export type ExportFormat = 'markdown' | 'json' | 'jsonl';

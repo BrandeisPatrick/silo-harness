@@ -17,7 +17,7 @@ process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home', '.silo-harness');
 fs.mkdirSync(process.env.HOME, { recursive: true });
 const C = require(path.join(projectDir, 'dist/main/agent/classifier.js'));
 const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
-const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions.js'));
+const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const E = require(path.join(projectDir, 'scripts/check-eval.js'));
 
 (async () => {

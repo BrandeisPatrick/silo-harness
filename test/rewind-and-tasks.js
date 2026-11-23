@@ -3,7 +3,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { toTranscript, rewindSession, turnSnapshot } = require(path.join(projectDir, 'dist/main/sessions.js'));
+const { toTranscript, rewindSession, turnSnapshot } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const { check, done } = require('./support/check.js');
 const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null);
 

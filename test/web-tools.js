@@ -165,7 +165,7 @@ function makeCtx(over = {}) {
   check('a start past the end says so', /start 999999 is past the end/.test(end.content));
   check('reading on comes from the cache: the page was fetched once', srv.hits['/long'] === hitsBefore + 1, { before: hitsBefore, after: srv.hits['/long'] });
   const huge = await fetchTool.run({ url: u('/long'), max_chars: 10_000_000 }, ctx);
-  const { MODEL_RESULT_CHARS } = dist('agent/context-view.js');
+  const { MODEL_RESULT_CHARS } = dist('sessions/model-view.js');
   check('max_chars is capped at 25,000 (what fits in what the model is sent) and defaults to 20,000', W.HARD_MAX_CHARS === 25_000 && W.HARD_MAX_CHARS < MODEL_RESULT_CHARS && W.DEFAULT_MAX_CHARS === 20_000 && !/More:/.test(huge.content));
   // A whole result, header, fence and note included, always fits in what the model is sent, so its middle is never cut
   const bigPage = { at: 0, title: 'T'.repeat(500), url: 'https://example.com/page', text: 'word '.repeat(60_000), note: '' };

@@ -4,7 +4,7 @@
 
 import type { SearchHit } from '../../shared/history';
 import { displayText, type Msg, type Session } from '../sessions';
-import { isCompactPreamble, isContextNote } from '../compact';
+import { isCompactPreamble, isContextNote } from '../sessions';
 
 type Role = 'user' | 'assistant' | 'tool';
 

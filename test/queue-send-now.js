@@ -9,7 +9,7 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
+const { SessionStore } = dist('sessions/sessions.js');
 const { ArtifactStore } = dist('outputs/artifacts.js');
 const { createApp } = dist('app.js');
 const { MAX_RUNNING } = dist('runtime.js');

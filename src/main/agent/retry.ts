@@ -5,7 +5,7 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
-import { isContextLengthError } from '../compact';
+import { isContextLengthError } from '../sessions';
 import type { FailKind } from './perf';
 
 /** The first try and five retries */

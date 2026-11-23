@@ -25,7 +25,8 @@ report-service.ts  /report, the session's report (history/report.ts: numbers and
 auto-blocks.ts the blocks of this app session: Allow, Settings → Permissions → Advanced → Recently blocked, the auto.* RPCs;
                the learned answers' store (auto-learned.json) and Settings → Permissions → Advanced → What it learned
 context-window.ts  contextLimit, essentialToolsOnly, allGroupsUpFront, FULL_TOOLS_WINDOW: facts about the provider and the config (agent.ts re-exports some)
-sessions.ts    Session, SessionStore (the only place messages change), toMeta, toTranscript, rewindSession, the Msg alias
+sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, rewindSession, the Msg
+               alias), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session)
 platform/json.ts  isRecord, the guard config.ts, settings.ts and provider-presets.ts share (no dependencies, like platform/env.ts)
 browser/       the Browser pane's main-process side (below)
 browser/tools.ts  the browser_* tools and their guard (below)

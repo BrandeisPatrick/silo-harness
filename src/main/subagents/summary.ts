@@ -5,7 +5,7 @@
 import type { AppConfig } from '../../shared/types';
 import type { Usage } from '../ollama';
 import { askText } from '../agent/ask';
-import { renderForSummary } from '../compact';
+import { renderForSummary } from '../sessions';
 import type { Msg } from '../sessions';
 
 /** Characters of transcript the summariser sees at most; the middle goes first, since the brief and the outcome sit at the ends. */

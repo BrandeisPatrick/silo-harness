@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { HistoryRecord } from '../../shared/history';
 import type { DreamMode } from '../../shared/dreaming';
 import type { MessageOrigin } from '../../shared/types';
-import { FAILED_RESULT, isCompactPreamble, isContextNote, textOf, tokensOf } from '../compact';
+import { FAILED_RESULT, isCompactPreamble, isContextNote, textOf, tokensOf } from '../sessions';
 import { displayText, type Msg, type Session } from '../sessions';
 
 /** How much of each piece a digest keeps */

@@ -1,9 +1,9 @@
-// What the model is sent of the stored conversation (agent/context-view.ts): long tool output keeps its start and
+// What the model is sent of the stored conversation (sessions/model-view.ts): long tool output keeps its start and
 // end (read_file is cut after a whole line, with the offset to go on from), old screenshots are left out, and the
 // stored messages are never changed. Run: node test/context-view.js
 const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const view = require(path.join(projectDir, 'dist/main/agent/context-view.js'));
+const view = require(path.join(projectDir, 'dist/main/sessions/model-view.js'));
 const { check, done } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
 
@@ -91,7 +91,7 @@ check('5: the budget is well below a large window', PRUNE_BUDGET >= 32000 && PRU
   const fs = require('node:fs');
   const os = require('node:os');
   const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
-  const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions.js'));
+  const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
   const { startMock } = require('./support/mock-model.js');
   const mock = await startMock();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oh-view-'));

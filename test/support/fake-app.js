@@ -8,7 +8,7 @@ const path = require('node:path');
 const { testConfig } = require('./config.js');
 
 function fakeApp(projectDir, opts = {}) {
-  const { SessionStore, toMeta } = require(path.join(projectDir, 'dist/main/sessions.js'));
+  const { SessionStore, toMeta } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
   const userData = opts.userData || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-remote-'));
   const store = new SessionStore(path.join(userData, 'sessions'));
   let config = {
@@ -143,7 +143,7 @@ function fakeApp(projectDir, opts = {}) {
  * removes it.
  */
 function fakeModsApp(projectDir, home) {
-  const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions.js'));
+  const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
   const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
   const userData = tmp('oa-mods-data-');
   const appRoot = tmp('oa-mods-app-');

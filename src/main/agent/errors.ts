@@ -1,7 +1,7 @@
 // What a run's errors say to the user: a provider's refusal in plain words, and never with a key in it.
 
 import type { AppConfig } from '../../shared/types';
-import { isContextLengthError } from '../compact';
+import { isContextLengthError } from '../sessions';
 import { plainError, resolveProvider } from '../providers';
 import { scrub } from '../platform';
 import { RetryGaveUp } from './retry';

@@ -4,7 +4,7 @@
 // What they return is fenced and marked as content from the web, never instructions. The network side (address
 // checks, pinning, redirects, limits) is src/main/web/fetch.ts; the safety rules are written up in docs/web.md.
 
-import { MODEL_RESULT_CHARS } from '../agent/context-view';
+import { MODEL_RESULT_CHARS } from '../sessions';
 import { siteDecision } from '../browser';
 import { BlockedError, checkUrl, fetchUrl, HttpError, StoppedError, TimeoutError, type NetHooks } from './fetch';
 import { htmlToMarkdown } from './html';

@@ -9,7 +9,7 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
+const { SessionStore } = dist('sessions/sessions.js');
 const P = dist('agent/perf.js');
 const R = dist('agent/retry.js');
 const { setupTiming, NO_TIMING } = dist('timing-service.js');

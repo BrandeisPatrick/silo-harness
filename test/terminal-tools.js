@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
-const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions.js'));
+const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const { loadSkills } = require(path.join(projectDir, 'dist/main/workspace/skills.js'));
 const { TerminalManager } = require(path.join(projectDir, 'dist/main/tools/terminal-manager.js'));
 const { check, done } = require('./support/check.js');
@@ -141,7 +141,7 @@ server.listen(0, async () => {
   check('bypass: two tabs now, tab events flowed', terminal.list().length === 2 && tabEvents.length > 5, terminal.list().map((t) => t.id));
 
   // --- the transcript keeps terminal rows as tool items ---
-  const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions.js'));
+  const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
   const items = toTranscript(agent.session);
   check('transcript: terminal tool rows present', items.filter((i) => i.role === 'tool' && i.name.startsWith('terminal_')).length >= 8, items.filter((i) => i.role === 'tool').map((i) => i.name).join(','));
 

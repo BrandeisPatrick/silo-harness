@@ -35,7 +35,7 @@ import {
   summaryRequest,
   tokensOf,
   type PruneOptions,
-} from './compact';
+} from './sessions';
 import { NEXT_STEP_NUDGE, SHOWN as SHOWN_NEXT_STEP, nextStepOrNull } from './tools';
 import { allTools, builtInToolNames } from './agent/tool-set';
 import { toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from './tools';
@@ -55,12 +55,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { listChanges, snapshotBeforeChange } from './workspace';
 import type { App } from './app';
-import { FAILED_RESULT, HOOK_NOTE_PREFIX } from './compact';
+import { FAILED_RESULT, HOOK_NOTE_PREFIX } from './sessions';
 import type { HookEvent } from '../shared/hooks';
 import type { FireContext, HookEngine, HookOutcome } from './hooks';
 import { claudeToolInput, claudeToolName, nativeToolInput, toolMatchNames } from './hooks';
 import { contextNote, ESSENTIAL_NOTE, sessionContext, systemPrompt, systemPromptParts, userMessage, type PromptExtra } from './agent/prompt';
-import { batchMarks, CACHE_EXPECT_MIN_TOKENS, CACHE_MISSES_TO_FALLBACK, CACHE_TTL_MS, COLD_BATCH_FROM, modelMessages, PRUNE_BUDGET, pruneSaving, resultsToPrune } from './agent/context-view';
+import { batchMarks, CACHE_EXPECT_MIN_TOKENS, CACHE_MISSES_TO_FALLBACK, CACHE_TTL_MS, COLD_BATCH_FROM, modelMessages, PRUNE_BUDGET, pruneSaving, resultsToPrune } from './sessions';
 import { errorMessage, providerErrorMessage } from './agent/errors';
 import { complete, noToolsNotice, uniqueCallIds, type CompletionHost, type Reply } from './agent/complete';
 import { askText } from './agent/ask';

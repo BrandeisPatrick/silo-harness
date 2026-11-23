@@ -13,7 +13,7 @@ const dist = (p) => require(path.join(root, 'dist', 'main', p));
 let Agent, SessionStore, fsTools, webTools, R;
 try {
   ({ Agent } = dist('agent.js'));
-  ({ SessionStore } = dist('sessions.js'));
+  ({ SessionStore } = dist('sessions/sessions.js'));
   fsTools = dist('tools/fs.js');
   webTools = dist('web/tools.js');
   R = dist('agent/retry.js');
