@@ -13,7 +13,7 @@ import { loadInstructions, type InstructionFile } from '../workspace';
 import { contextSize, ollamaComplete, type Usage } from '../ollama';
 import { isOllama, makeClient, ollamaOf, providerNames, resolveProvider, withModel } from '../providers';
 import { displayText, type Msg, type Session } from '../sessions';
-import { LOAD_TOOLS } from '../tools/groups';
+import { LOAD_TOOLS } from '../tools';
 import { isNativeAnthropic, nativeError, nativeUsage } from './anthropic';
 import { usageOf, type RawUsage } from './complete';
 import { AUTO_NOTE_PREFIX } from '../permissions';

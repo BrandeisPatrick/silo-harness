@@ -7,7 +7,7 @@ import { clearLocalImages, localImagePath } from './images/local';
 import { MAX_IMAGE_BYTES, servableImage } from './images/sniff';
 import { copyImages, dropImages, imagesByCall, listImages, resolveUserPath } from './images/store';
 import type { ImagesService } from '../services';
-import { showImageTool } from '../tools/image';
+import { showImageTool } from './image';
 import { execFile } from 'node:child_process';
 import type { BrowserController } from '../browser';
 import type { DocumentOpened } from '../../shared/chat-cards';

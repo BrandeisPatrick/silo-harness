@@ -2,7 +2,7 @@
 // approval with alwaysAsk, because a schedule outlives the conversation: the user sees every one, in every mode.
 
 import type { Schedule, ScheduleInput, ScheduleWhen } from '../../shared/schedules';
-import type { Tool, ToolContext, ToolResult } from '../tools/types';
+import type { Tool, ToolContext, ToolResult } from '../tools';
 import { ScheduleError } from './errors';
 import type { InternalPatch, Scheduler } from './service';
 import { formatLocal } from './when';

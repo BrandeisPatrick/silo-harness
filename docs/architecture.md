@@ -28,11 +28,11 @@ context-window.ts  contextLimit, essentialToolsOnly, allGroupsUpFront, FULL_TOOL
 sessions.ts    Session, SessionStore (the only place messages change), toMeta, toTranscript, rewindSession, the Msg alias
 platform/json.ts  isRecord, the guard config.ts, settings.ts and provider-presets.ts share (no dependencies, like platform/env.ts)
 browser/       the Browser pane's main-process side (below)
-tools/browser.ts  the browser_* tools and their guard (below)
+browser/tools.ts  the browser_* tools and their guard (below)
 tools/groups.ts   the tool groups loaded when needed, load_tools, and the groups a message clearly needs (below)
 ```
 
-## The browser (src/main/browser/, tools/browser.ts)
+## The browser (src/main/browser/)
 
 ```
 index.ts         what the rest of the app imports: BrowserController, SessionTabs, setupBrowser, openChatLink, browserSession, zoomMenuItems
@@ -62,7 +62,7 @@ feature.ts       setupBrowser(app): the browser.* RPC methods and pushes (shared
                  openChatLink (the main window's window-open handler: the pane or the default browser)
 ```
 
-`tools/browser.ts` is the guard every browser tool passes before it runs: `credentialCheck` (a password, code or card
+`browser/tools.ts` is the guard every browser tool passes before it runs: `credentialCheck` (a password, code or card
 field away from an exempt host is refused before anything is typed), `siteCheck` (the site card, the sensitive and sign-in
 cards, browser_eval's card, refused schemes and plan mode, all from `policy.siteDecision` through `ctx.approve` with
 `browser: { card, site }`), and for browser_click `clickCheck` (CAPTCHA refused, purchase and account cards). browser_type

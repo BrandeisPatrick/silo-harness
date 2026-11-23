@@ -16,8 +16,8 @@ import { ErrorCode, McpError, ToolListChangedNotificationSchema, type Tool as Sd
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { AppConfig, McpCallNames, McpOAuthConfig, McpScope, McpServerConfig, McpServerInfo, McpStatus, McpToolInfo } from '../shared/types';
-import { formatBytes, type Tool, type ToolResult } from './tools/types';
-import type { McpGroup } from './tools/groups';
+import { formatBytes, type Tool, type ToolResult } from './tools';
+import type { McpGroup } from './tools';
 import { words } from './permissions';
 import { expandEnvRefs } from './platform';
 import { headerVarName, maskedConfig, VAR_REF } from './platform';

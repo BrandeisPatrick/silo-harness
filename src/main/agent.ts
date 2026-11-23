@@ -36,18 +36,19 @@ import {
   tokensOf,
   type PruneOptions,
 } from './compact';
-import { NEXT_STEP_NUDGE, SHOWN as SHOWN_NEXT_STEP, nextStepOrNull } from './tools/next-step';
-import { allTools, builtInToolNames, toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from './tools';
-import { runShell } from './tools/shell';
+import { NEXT_STEP_NUDGE, SHOWN as SHOWN_NEXT_STEP, nextStepOrNull } from './tools';
+import { allTools, builtInToolNames } from './agent/tool-set';
+import { toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from './tools';
+import { runShell } from './tools';
 import { deniedPorts, outputLines, probeSandbox, profileFor, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from './permissions';
-import { truncate } from './tools/types';
-import { FOLDED_GROUPS_HEADING, GROUP_GUIDANCE, LOAD_TOOLS, TOOL_GROUPS, cleanGroups, groupsForMessage, isMcpGroup, isToolGroup, loadToolsTool, mcpGroupsForMessage, requestedGroups, type GroupId, type McpGroup } from './tools/groups';
-import { cleanAnswers } from './tools/ask-user';
+import { truncate } from './tools';
+import { FOLDED_GROUPS_HEADING, GROUP_GUIDANCE, LOAD_TOOLS, TOOL_GROUPS, cleanGroups, groupsForMessage, isMcpGroup, isToolGroup, loadToolsTool, mcpGroupsForMessage, requestedGroups, type GroupId, type McpGroup } from './tools';
+import { cleanAnswers } from './tools';
 import type { BrowserController } from './browser';
 import { expandSlashCommand, type Skill } from './workspace';
 import { clip, latestPlan, shownUserCount, toMeta, turnSnapshot, WRITTEN_AT, type Msg, type Session, type SessionStore, type Turn } from './sessions';
 import { generateTitle, titlePrompt } from './titles';
-import { TerminalManager } from './terminal';
+import { TerminalManager } from './tools';
 import { ArtifactStore, type ArtifactInput } from './outputs';
 import os from 'node:os';
 import fs from 'node:fs';

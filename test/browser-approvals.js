@@ -13,7 +13,7 @@ const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { createApp } = dist('app.js');
 const { Agent } = dist('agent.js');
 const { DENIED, decideApproval, approvalLabels } = dist('agent/permissions.js');
-const { allTools } = dist('tools/index.js');
+const { allTools } = dist('agent/tool-set.js');
 const { resolveTarget } = dist('browser/controller.js');
 const { CREDENTIAL_REFUSAL, siteOf } = dist('browser/policy.js');
 const { typedSecretMessage, MASK } = dist('browser/safety.js');

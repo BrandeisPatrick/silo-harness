@@ -1,5 +1,5 @@
-import { findSkill, rescanSkill, supportingFiles, withSkillDir, type Skill } from '../workspace';
-import type { Tool } from './types';
+import { findSkill, rescanSkill, supportingFiles, withSkillDir, type Skill } from './skills';
+import type { Tool } from '../tools';
 
 /** What the skill tool returns for a skill: its body, its folder and files, and any problems with it. */
 export function skillToolResult(skill: Skill): string {

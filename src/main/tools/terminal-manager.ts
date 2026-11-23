@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Terminal as HeadlessTerminal, type IMarker } from '@xterm/headless';
-import type { TerminalTabInfo } from '../shared/types';
-import { programsOf } from './permissions';
-import { tilde } from './platform';
+import type { TerminalTabInfo } from '../../shared/types';
+import { programsOf } from '../permissions';
+import { tilde } from '../platform';
 
 type IPty = import('node-pty').IPty;
 

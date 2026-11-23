@@ -1,4 +1,4 @@
-// The web_fetch and web_search tools, headless (src/main/tools/web.ts): their approvals (web_fetch per site with the
+// The web_fetch and web_search tools, headless (src/main/web/tools.ts): their approvals (web_fetch per site with the
 // browser's site card and its remembered sites, web_search once per session; plan and bypass mode), the page as the
 // model reads it (title, final URL, length, paging, the fence and its closing sentence, text inside the page that
 // would close the fence neutralised), the cache, the one-line answers (another site, a binary type, a refused
@@ -7,8 +7,8 @@
 const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const W = dist('tools/web.js');
-const { allTools } = dist('tools/index.js');
+const W = dist('web/tools.js');
+const { allTools } = dist('agent/tool-set.js');
 const { TOOL_GROUPS, GROUP_GUIDANCE, BROWSER_RULES, WEB_RULES, loadToolsTool } = dist('tools/groups.js');
 const { decideApproval, DENIED } = dist('agent/permissions.js');
 const { startWebServer, hooksFor } = require('./support/web-server.js');

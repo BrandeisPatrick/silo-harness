@@ -12,7 +12,7 @@ import { FileTokenStore } from './mcp-auth';
 import { ARTIFACT_SCHEME, ArtifactStore, serveArtifactRequest } from './outputs';
 import { loadConfig, saveConfig } from './config';
 import { BrowserController, browserSession, NO_TABS, openChatLink, SessionTabs, setupBrowser, zoomMenuItems } from './browser';
-import { TerminalManager } from './terminal';
+import { TerminalManager } from './tools';
 import { createApp, type AppHost } from './app';
 import { registerCoreIpc } from './ipc';
 import { setupSettings } from './settings-service';

@@ -9,7 +9,7 @@ import type { EffortLevel } from '../../shared/types';
 import type { ToolCall, ToolSpec, Usage } from '../ollama';
 import type { Msg } from '../sessions';
 import { parseArgs } from '../platform';
-import { foldedGroups, FOLDED_GROUPS_HEADING, groupOfSpec, LOAD_TOOLS, requestedGroups, type GroupId } from '../tools/groups';
+import { foldedGroups, FOLDED_GROUPS_HEADING, groupOfSpec, LOAD_TOOLS, requestedGroups, type GroupId } from '../tools';
 import type { CompletionHost, Reply } from './complete';
 import { dropEffort, effortRefused, isEffortRefusal, nativeEffortFor, thinkingWithEffort } from './effort';
 import { StreamDropped, watched, type IdleWatch } from './retry';

@@ -205,7 +205,7 @@ delete process.env.OPEN_HARNESS_CONFIG_DIR;
 }
 {
   // The terminal sets the new names and the old ones
-  const term = fs.readFileSync(path.join(projectDir, 'dist', 'main', 'terminal.js'), 'utf8');
+  const term = fs.readFileSync(path.join(projectDir, 'dist', 'main', 'tools', 'terminal-manager.js'), 'utf8');
   check('the terminal sets SILO_HARNESS_TERMINAL and OPEN_HARNESS_TERMINAL', /SILO_HARNESS_TERMINAL = '1'/.test(term) && /OPEN_HARNESS_TERMINAL = '1'/.test(term));
 }
 

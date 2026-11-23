@@ -3,9 +3,11 @@ import type { ArtifactInput } from '../outputs';
 import type { BrowserController } from '../browser';
 import type { BrowserCard, Site } from '../browser/policy';
 import type { Skill } from '../workspace';
-import type { TerminalManager } from '../terminal';
+import type { TerminalManager } from './terminal-manager';
 import type { App } from '../app';
 import type { GroupId } from './groups';
+import type OpenAI from 'openai';
+import { GROUP_OF } from './groups';
 
 /** Options for ToolContext.approve. */
 export interface ApproveOptions {
@@ -181,4 +183,14 @@ export function truncateMiddle(text: string, max: number, headShare = 0.4): stri
   const tailStart = next >= 0 && next < text.length - 1 ? next + 1 : from;
   const left = tailStart - headEnd;
   return `${text.slice(0, headEnd)}${text[headEnd - 1] === '\n' ? '' : '\n'}[… ${left} characters left out …]\n${text.slice(tailStart)}`;
+}
+
+export function toSpec(tool: Tool): OpenAI.Chat.Completions.ChatCompletionTool {
+  const spec: OpenAI.Chat.Completions.ChatCompletionTool = {
+    type: 'function',
+    function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+  };
+  // A group's tool says so where only the native path looks (groups.ts GROUP_OF): not enumerable, never serialised
+  if (tool.group) Object.defineProperty(spec, GROUP_OF, { value: tool.group });
+  return spec;
 }

@@ -3,7 +3,7 @@
 
 import type { DreamProposal, ProposalKind } from '../../shared/dreaming';
 import type { HistoryService } from '../services';
-import type { Tool, ToolContext, ToolResult } from '../tools/types';
+import type { Tool, ToolContext, ToolResult } from '../tools';
 import { DreamError } from './apply';
 import { clipText, conversationText, when } from './digest';
 import type { App } from '../app';

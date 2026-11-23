@@ -10,7 +10,7 @@ import { instructionsPrompt, loadInstructions } from '../workspace';
 import type { McpManager } from '../mcp';
 import type { Msg } from '../sessions';
 import { skillsPrompt, type Skill } from '../workspace';
-import { BROWSER_RULES, WEB_RULES, LOAD_TOOLS, groupsPromptLine, type GroupId } from '../tools/groups';
+import { BROWSER_RULES, WEB_RULES, LOAD_TOOLS, groupsPromptLine, type GroupId } from '../tools';
 
 /** Tells the model what is missing, so it can say so instead of improvising. */
 export const ESSENTIAL_NOTE =

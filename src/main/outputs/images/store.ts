@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ImageInfo } from '../../../shared/images';
-import { formatBytes } from '../../tools/types';
+import { formatBytes } from '../../tools';
 import type { Msg, Session } from '../../sessions';
 import { imageSize, MAX_IMAGE_BYTES, sniffImage, type ImageKind } from './sniff';
 

@@ -15,7 +15,7 @@ const { contextMenuTemplate, menuLabels, clipSelection, searchUrl } = dist('brow
 const { shortcutOf } = dist('browser/tab.js');
 const { chatLinkTarget } = dist('browser/feature.js');
 const { CREDENTIAL_REFUSAL } = dist('browser/policy.js');
-const { browserTools } = dist('tools/browser.js');
+const { browserTools } = dist('browser/tools.js');
 const { check, done } = require('./support/check.js');
 
 (async () => {

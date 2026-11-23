@@ -10,10 +10,10 @@ import { writeJsonAtomic } from './platform';
 import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble } from './compact';
 import { imagesByCall } from './outputs';
 import { FILE_BLOCK_RE, mentionedPaths } from './workspace';
-import { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from './dreaming/names';
+import { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from './tools';
 import { actionDetails, actionLine, AUTO_NOTE_PREFIX, blockedReason } from './permissions';
-import { LOAD_TOOLS } from './tools/groups';
-import { nextStepOrNull } from './tools/next-step';
+import { LOAD_TOOLS } from './tools';
+import { nextStepOrNull } from './tools';
 
 export type Msg = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 

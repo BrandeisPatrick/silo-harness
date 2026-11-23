@@ -13,7 +13,7 @@ const { clickRule, sameClickTarget, CHANGED_UNDER_CLICK, siteDecision, clipboard
 const { pagePrelude } = dist('browser/safety.js');
 const { fencePage, stripFence, pageSite } = dist('browser/fence.js');
 const { BROWSER_RULES } = dist('tools/groups.js');
-const { browserTools } = dist('tools/browser.js');
+const { browserTools } = dist('browser/tools.js');
 const { debugPortsOf } = dist('browser/own-ports.js');
 const { installChooserHandlers } = dist('browser/choosers.js');
 const { readPiece, DEFAULT_READ } = dist('browser/paging.js');

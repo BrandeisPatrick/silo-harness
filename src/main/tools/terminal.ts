@@ -4,7 +4,7 @@
 
 import type { TerminalTabInfo } from '../../shared/types';
 import { tilde } from '../platform';
-import { describeTabs, type TerminalManager } from '../terminal';
+import { describeTabs, type TerminalManager } from './terminal-manager';
 import type { Tool } from './types';
 import { truncateMiddle } from './types';
 

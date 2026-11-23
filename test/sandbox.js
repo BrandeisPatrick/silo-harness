@@ -17,7 +17,7 @@ const { buildProfile, escapeRegex, embeddable, PROTECTED_NAMES, OPEN_NAMES, SERV
 const { decideApproval, SANDBOX_REASON } = dist('agent/permissions.js');
 const guard = { ...dist('permissions/paths.js'), ...dist('permissions/command-guard.js') };
 const { bash, sandboxBash, runShell, PLAN_SANDBOX_NOTE, rerunNote } = dist('tools/shell.js');
-const { allTools } = dist('tools/index.js');
+const { allTools } = dist('agent/tool-set.js');
 const { SettingsLayer, checkSetting, settingsSchema } = dist('settings.js');
 const { check, done, sleep } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');

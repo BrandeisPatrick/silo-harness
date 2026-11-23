@@ -17,9 +17,9 @@ import type { McpManager } from './mcp';
 import { SessionRuntime } from './runtime';
 import { SessionStore, toTranscript } from './sessions';
 import { loadSkills } from './workspace';
-import type { TerminalManager } from './terminal';
+import type { TerminalManager } from './tools';
 import type { Tool } from './tools';
-import type { ToolGroup } from './tools/groups';
+import type { ToolGroup } from './tools';
 
 export type Disposer = () => void;
 

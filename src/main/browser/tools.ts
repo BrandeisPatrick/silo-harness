@@ -1,4 +1,4 @@
-import { resolveTarget } from '../browser/controller';
+import { resolveTarget } from './controller';
 import {
   actionLine,
   actionOf,
@@ -18,12 +18,12 @@ import {
   type BrowserCard,
   type ClickTarget,
   type Site,
-} from '../browser/policy';
-import { fencePage } from '../browser/fence';
-import { localAddresses, ownPorts } from '../browser/own-ports';
-import { DEFAULT_READ } from '../browser/paging';
-import { looksLikeCredentialLabel, MASK, scrubSecrets, type CredentialKind } from '../browser/safety';
-import type { Tool, ToolContext, ToolResult } from './types';
+} from './policy';
+import { fencePage } from './fence';
+import { localAddresses, ownPorts } from './own-ports';
+import { DEFAULT_READ } from './paging';
+import { looksLikeCredentialLabel, MASK, scrubSecrets, type CredentialKind } from './safety';
+import type { Tool, ToolContext, ToolResult } from '../tools';
 
 /** The values of the page's filled credential fields; none when the page (or a test's stand-in) cannot say. */
 async function secrets(ctx: ToolContext): Promise<string[]> {

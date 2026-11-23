@@ -13,7 +13,7 @@ import type { McpManager } from './mcp';
 import { withMcpNames } from './mcp-names';
 import { toMeta, type Session, type SessionStore } from './sessions';
 import type { Skill } from './workspace';
-import type { TerminalManager } from './terminal';
+import type { TerminalManager } from './tools';
 import type { Tool } from './tools';
 
 /** How many sessions may run at once. */

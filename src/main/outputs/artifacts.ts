@@ -11,7 +11,7 @@ import { documentFile, documentTitle, documentKind } from './chat-cards/document
 import { localImageFile } from './images/local';
 import { servableImage } from './images/sniff';
 import type { Session } from '../sessions';
-import { formatBytes } from '../tools/types';
+import { formatBytes } from '../tools';
 
 export const ARTIFACT_SCHEME = 'artifact';
 /** Every artifact URL lives on one host so the viewer, the app modules and the files share an origin. */

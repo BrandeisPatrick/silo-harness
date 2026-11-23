@@ -9,7 +9,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
 const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions.js'));
 const { loadSkills } = require(path.join(projectDir, 'dist/main/workspace/skills.js'));
-const { TerminalManager } = require(path.join(projectDir, 'dist/main/terminal.js'));
+const { TerminalManager } = require(path.join(projectDir, 'dist/main/tools/terminal-manager.js'));
 const { check, done } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
 

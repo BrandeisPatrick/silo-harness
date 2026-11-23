@@ -351,7 +351,7 @@ async function main() {
 
     // /report's numbers, as scripts/session-report.js prints them
     const dist = (p) => require(path.join(ROOT, 'dist', 'main', p));
-    dist('agent/perf.js').setBuiltInToolNames(dist('tools/index.js').builtInToolNames());
+    dist('agent/perf.js').setBuiltInToolNames(dist('agent/tool-set.js').builtInToolNames());
     fs.writeFileSync(path.join(runDir, 'report.txt'), dist('history/report.js').sessionReport(dist('history/log.js').parseLog(fs.existsSync(historyFile) ? fs.readFileSync(historyFile, 'utf8') : '')) + '\n');
 
     // The session's cost as the app works it out (no usd when a call has no known price, as with the mock model)

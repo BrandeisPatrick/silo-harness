@@ -6,7 +6,7 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { parseFrontmatter } = require(path.join(projectDir, 'dist/main/platform/frontmatter.js'));
 const S = require(path.join(projectDir, 'dist/main/workspace/skills.js'));
-const { skillTool, skillToolResult } = require(path.join(projectDir, 'dist/main/tools/skill.js'));
+const { skillTool, skillToolResult } = require(path.join(projectDir, 'dist/main/workspace/skill-tool.js'));
 const { check, done } = require('./support/check.js');
 
 // Never the real config folder

@@ -6,10 +6,10 @@
 
 import { MODEL_RESULT_CHARS } from '../agent/context-view';
 import { siteDecision } from '../browser/policy';
-import { BlockedError, checkUrl, fetchUrl, HttpError, StoppedError, TimeoutError, type NetHooks } from '../web/fetch';
-import { htmlToMarkdown } from '../web/html';
-import { PROVIDER_LABELS, providerHost, runSearch, searchSettings, SearchError, type SearchOptions } from '../web/search';
-import { formatBytes, type Tool, type ToolContext } from './types';
+import { BlockedError, checkUrl, fetchUrl, HttpError, StoppedError, TimeoutError, type NetHooks } from './fetch';
+import { htmlToMarkdown } from './html';
+import { PROVIDER_LABELS, providerHost, runSearch, searchSettings, SearchError, type SearchOptions } from './search';
+import { formatBytes, type Tool, type ToolContext } from '../tools';
 
 export const DEFAULT_MAX_CHARS = 20_000;
 /** Room for what goes around a part of the page: the header, the title, the fence, the note and the line on reading on. */
