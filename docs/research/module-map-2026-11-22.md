@@ -151,7 +151,7 @@ Ranges are lean's, re-derived from the declarations and section comments: each r
 | `mcp.ts` 1,547 | `mcp/config.ts` (112–436: server-config parsing, .mcp.json read and write, trust fingerprints, loginPath and its cached promise); `results.ts` (438–628: titles, approval detail, contentToResult, spill files, error words) | `mcp/manager.ts` (630–1547 and the file's head 1–110 less what config and results read, McpManager; 1,022 at S10) |
 | renderer `terminal.ts` 1,313 | `side-pane/terminal-mock.ts` (1038–1313: mockTerminalSource for the debug hook) | The pane factory, ~1,040; one concern |
 | `browser/controller.ts` 1,199 | Leave it (one class). Optional: KEY_MAP and resolveTarget (39–78) → browser/keys.ts | — |
-| renderer `tools.ts` 1,170 | `tool-calls/labels.ts` (17–371: asArgs, toolLabel, mcpParts, statusVerb, inputProgressText, KNOWN_TOOLS); `paths.ts` (373–502: file cache, displayPath, linkPath); `tool-card.ts` (504–1170) | `test/tool-labels.js:40` and `test/tool-activity.js:54` read tools.ts as text for `case '<name>':` (lines 101–280 and 757–899) and `KNOWN_TOOLS`; point them at labels.ts + tool-card.ts |
+| renderer `tools.ts` 1,170 | `tool-calls/labels.ts` (17–371: asArgs, toolLabel, mcpParts, statusVerb, inputProgressText, KNOWN_TOOLS; plus resetFileCache 381–384 and tabArg 704–708); `paths.ts` (373–502 less resetFileCache: file cache, displayPath, linkPath); `tool-card.ts` (504–1170 less tabArg). Done at R5: labels.ts 375, paths.ts 129, tool-card.ts 676 | `test/tool-labels.js:40` and `test/tool-activity.js:54` read tools.ts as text for `case '<name>':` (lines 101–280 and 757–899) and `KNOWN_TOOLS`; point them at labels.ts + tool-card.ts |
 | `shared/types.ts` 1,106 | §4 | Becomes a barrel |
 
 **The groupings checked against lean:**
@@ -160,7 +160,7 @@ Ranges are lean's, re-derived from the declarations and section comments: each r
 - guard.ts: matches, except that sandboxGuardPaths reads `appDataDir` (1224) from inside command-guard's range, as it already did at 0.21.0; it goes to paths.ts with the state.
 - mcp.ts: mostly matches. keyOf (112) sits in config's range but only McpManager reads it; MAX_DETAIL and SPILL_* (35–42) sit in the head but only results reads them; PROJECT_FILE (27) and NAME_RE (28) sit in the head but config reads them too, and expandHome (117) is read by config's loginPath as well as by McpManager, so those three stay with config (the manager imports them). manager.ts is ~1,030 lines with the head, not ~920. Done at S10: config.ts 337, results.ts 205, manager.ts 1,022.
 - renderer terminal.ts, controller.ts: unchanged since 0.21.0. controller's KEY_MAP and resolveTarget end at 78 (80–87 is tabEvents).
-- renderer tools.ts: matches. KNOWN_TOOLS (357) is not exported and tool-card's 978 reads it, so labels.ts exports it.
+- renderer tools.ts: mostly matches. KNOWN_TOOLS (357) is not exported and tool-card's 978 reads it, so labels.ts exports it. resetFileCache (381) assigns `lastPage`, a module `let` in labels' range that pageMeta also assigns, and an imported binding cannot be assigned, so it goes to labels.ts; tabArg (705) sits in tool-card's range but toolLabel reads it, so it goes to labels.ts too (in tool-card.ts the two files would import each other).
 
 ---
 

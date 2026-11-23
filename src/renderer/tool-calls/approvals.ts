@@ -13,7 +13,9 @@ import { closeMenu, isMenuOpen, menuAnchoredTo, openMenu } from '../widgets/inde
 import { createQuestionCard } from './questions.js';
 import { agentApproval, browserApproval, browserDecision } from './tool-labels.js';
 import { argsListHtml, argsObject } from '../mcp/index.js';
-import { approvalTitle, displayPath, editStartLine, fileLines, linkPath, mcpParts, type ToolCard } from './tools.js';
+import { mcpParts } from './labels.js';
+import { displayPath, linkPath } from './paths.js';
+import { approvalTitle, editStartLine, fileLines, type ToolCard } from './tool-card.js';
 
 export interface ApprovalsDeps {
   input: HTMLTextAreaElement;

@@ -50,8 +50,8 @@ const { check, done } = require('./support/check.js');
     }
   };
   walk(path.join(projectDir, 'src/main'));
-  // The browser's tools are named in the main process from a list; tools.ts knows them all
-  const toolsTs = fs.readFileSync(path.join(projectDir, 'src/renderer/tool-calls/tools.ts'), 'utf8');
+  // The browser's tools are named in the main process from a list; labels.ts knows them all
+  const toolsTs = fs.readFileSync(path.join(projectDir, 'src/renderer/tool-calls/labels.ts'), 'utf8');
   const known = /const KNOWN_TOOLS = new Set\(\[([\s\S]*?)\]\);/.exec(toolsTs)[1];
   for (const m of known.matchAll(/'([a-z_]+)'/g)) registered.add(m[1]);
   for (const n of ['session_spawn', 'session_send', 'session_list', 'session_read', 'session_merge', 'session_rename', 'schedule_create', 'schedule_list', 'schedule_update', 'schedule_delete', 'mod_check', 'submit_plan']) registered.add(n);

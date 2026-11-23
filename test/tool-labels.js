@@ -37,7 +37,7 @@ const { check, done } = require('./support/check.js');
     }
   };
   walk(path.join(projectDir, 'src/main'));
-  const toolsTs = fs.readFileSync(path.join(projectDir, 'src/renderer/tool-calls/tools.ts'), 'utf8');
+  const toolsTs = ['labels.ts', 'tool-card.ts'].map((f) => fs.readFileSync(path.join(projectDir, 'src/renderer/tool-calls', f), 'utf8')).join('\n');
   const unlabelled = [...registered].filter((n) => !AGENT_TOOLS.has(n) && !toolsTs.includes(`case '${n}':`));
   check('the scan finds the registered tools', registered.size >= 35 && registered.has('session_spawn') && registered.has('mod_check') && registered.has('bash'), [...registered].join(' '));
   check('every registered tool has a row of its own (no raw name + JSON)', unlabelled.length === 0, unlabelled);

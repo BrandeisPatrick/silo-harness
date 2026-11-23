@@ -42,7 +42,6 @@ const BUDGETS = {
   'renderer/mods-host.ts': 1750,
   'renderer/terminal.ts': 1350,
   'main/browser/controller.ts': 1200,
-  'renderer/tool-calls/tools.ts': 1200,
   'shared/types.ts': 1150,
   'main/mcp/manager.ts': 1050,
   'main/subagents/service.ts': 900,
@@ -51,6 +50,7 @@ const BUDGETS = {
   'renderer/side-pane.ts': 850,
   'renderer/sidebar.ts': 850,
   'renderer/settings/mods-section.ts': 850,
+  'renderer/tool-calls/tool-card.ts': 700,
 };
 
 const SRC = path.join(projectDir, 'src');

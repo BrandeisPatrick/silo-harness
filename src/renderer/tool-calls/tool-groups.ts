@@ -10,7 +10,8 @@ import type { AppConfig, SandboxMark } from '../../shared/types';
 import { statHtml } from '../widgets/index.js';
 import { icon, isIconName, type IconName } from '../icons.js';
 import { activityWords } from './tool-activity.js';
-import { createToolCard, mcpParts, type ToolCard } from './tools.js';
+import { mcpParts } from './labels.js';
+import { createToolCard, type ToolCard } from './tool-card.js';
 import { mcpFoldWords } from '../mcp/index.js';
 import { escapeHtml } from '../dom.js';
 
