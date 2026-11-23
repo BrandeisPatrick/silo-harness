@@ -36,13 +36,13 @@ import {
   tokensOf,
   type PruneOptions,
 } from '../sessions';
-import { NEXT_STEP_NUDGE, SHOWN as SHOWN_NEXT_STEP, nextStepOrNull } from '../tools';
+import { NEXT_STEP_NUDGE } from '../tools';
 import { allTools, builtInToolNames } from './tool-set';
 import { toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from '../tools';
 import { runShell } from '../tools';
 import { deniedPorts, outputLines, probeSandbox, profileFor, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
 import { truncate } from '../tools';
-import { FOLDED_GROUPS_HEADING, GROUP_GUIDANCE, LOAD_TOOLS, TOOL_GROUPS, cleanGroups, groupsForMessage, isMcpGroup, isToolGroup, loadToolsTool, mcpGroupsForMessage, requestedGroups, type GroupId, type McpGroup } from '../tools';
+import { groupsForMessage, mcpGroupsForMessage, type GroupId } from '../tools';
 import { cleanAnswers } from '../tools';
 import type { BrowserController } from '../browser';
 import { expandSlashCommand, type Skill } from '../workspace';
@@ -75,6 +75,7 @@ import { isConnectionError } from '../providers';
 import { parseArgs } from '../platform';
 import { CLASSIFIER_TIMEOUT_MS, candidateRefused, classifierRequest, classifierTarget, isModelRefusal, parseVerdict, runClassifier, type ClassifiedAction, type ClassifierTarget, type Verdict } from './classifier';
 import { browserActionKey, browserFacts, INTERRUPTED, learnKey, plainReason, TIMED_OUT, USER_ONLY_CARDS } from './approval-keys';
+import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
 import { actionDetails, actionKey, actionLine, allowedNote, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, UNAVAILABLE_REASON } from '../permissions';
 import type { AutoBlock } from '../../shared/auto-mode';
 import { guardCommand, isReadOnlyCall, isReadOnlyCommand, judgedCommand } from '../permissions';
@@ -344,7 +345,7 @@ export class Agent {
   private queued: QueuedMessage[] = [];
   /** A queued message the user chose to send now (sendNow): the run is being cut, and this message starts the next */
   private sendingNow: QueuedMessage | null = null;
-  private readonly opts: AgentOptions;
+  readonly opts: AgentOptions;
   /** The folder of the run in progress: a folder change while it runs applies from the next run on */
   private runCwd: string | null = null;
 
@@ -365,7 +366,7 @@ export class Agent {
   }
 
   /** The tool names this session is limited to (Session.tools), or undefined for the usual tools. */
-  private ownTools(): string[] | undefined {
+  ownTools(): string[] | undefined {
     const own = this.session.tools;
     return Array.isArray(own) ? own.filter((n) => typeof n === 'string') : undefined;
   }
@@ -424,239 +425,56 @@ export class Agent {
     return this.ownTools() ? this.toolsFor(cfg).map((t) => t.name) : undefined;
   }
 
-  /**
-   * The tools a run in this mode may use: built-in, registered and MCP ones (plan mode: the read-only ones), without
-   * the optional ones when the tool set is trimmed. A session with a tool set of its own gets exactly the built-in and
-   * registered tools it names, in every mode, and never an MCP tool; scoped tools are offered to no other session.
-   * Of these, a request offers those of the tool groups the session has loaded (toolsFor).
-   */
-  private toolPool(cfg: AppConfig): Tool[] {
-    const registered = this.opts.tools?.() ?? [];
-    const own = this.ownTools();
-    if (own) {
-      const sb = this.sandboxOffered(cfg);
-      const pool = [...allTools('ask', sb), ...allTools('plan', sb), ...registered];
-      const out: Tool[] = [];
-      for (const name of own) {
-        const t = pool.find((x) => x.name === name && !x.mcp);
-        if (t && !out.includes(t)) out.push(t);
-      }
-      return out;
-    }
-    const mcpTools = this.mcp?.tools() ?? [];
-    const plan = cfg.permissionMode === 'plan';
-    const essential = essentialToolsOnly(cfg);
-    const extraTools = registered.filter((t) => !t.scoped && !(essential && t.optional));
-    // next_step's card ends a turn the user reads; a sub-session's turns end in its parent instead
-    const builtIn = allTools(cfg.permissionMode, this.sandboxOffered(cfg)).filter((t) => !(this.session.parentId && t.name === 'next_step'));
-    return [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)];
+  toolPool(cfg: AppConfig): Tool[] {
+    return toolPool(this, cfg);
   }
 
-  /**
-   * The next_step card this turn showed with no reply written after it yet: its recap, and whether the reply came
-   * before the call instead (in the message that made it). Null when there is none, or a reply already follows it.
-   */
   private pendingCard(): { recap: string; replied: boolean } | null {
-    const msgs = this.session.messages;
-    for (let i = msgs.length - 1; i >= 0; i--) {
-      const m = msgs[i] as { role?: string; content?: unknown; tool_call_id?: string; tool_calls?: { id: string; function?: { name?: string; arguments?: string } }[] };
-      if (m.role === 'user') {
-        if (typeof m.content === 'string' && m.content.startsWith('You returned an empty response.')) continue;
-        return null;
-      }
-      if (m.role === 'assistant') {
-        if (typeof m.content === 'string' && m.content.trim()) return null;
-        continue;
-      }
-      if (m.role !== 'tool' || m.content !== SHOWN_NEXT_STEP) continue;
-      for (let k = i - 1; k >= 0; k--) {
-        const a = msgs[k] as typeof m;
-        if (a.role !== 'assistant') continue;
-        const call = (a.tool_calls ?? []).find((c) => c.id === m.tool_call_id && c.function?.name === 'next_step');
-        if (!call) return null;
-        const step = nextStepOrNull(call.function?.arguments ?? '');
-        return step ? { recap: step.recap, replied: typeof a.content === 'string' && Boolean(a.content.trim()) } : null;
-      }
-      return null;
-    }
-    return null;
+    return pendingCard(this);
   }
 
-  /** The tool groups this session has loaded (Session.toolGroups), in the order it loaded them. */
-  private loadedGroups(): GroupId[] {
-    return cleanGroups(this.session.toolGroups ?? []);
+  loadedGroups(): GroupId[] {
+    return loadedGroups(this);
   }
 
-  /**
-   * A tool's group, when it is one the tool may belong to: an MCP tool only its own server's (mcp:…), any other tool
-   * only a built-in group. So no tool can load, or be loaded with, a server it does not come from.
-   */
-  private groupOf(t: Tool): GroupId | undefined {
-    const g = t.group;
-    if (!g) return undefined;
-    return t.mcp ? (isMcpGroup(g) ? g : undefined) : isToolGroup(g) ? g : undefined;
+  groupOf(t: Tool): GroupId | undefined {
+    return groupOf(this, t);
   }
 
-  /**
-   * The groups this session loads when it needs them, loaded yet or not: those with tools in the pool, in their fixed
-   * order. None when every group is offered up front (AppConfig.toolSet 'all') or the session has a tool set of its own.
-   */
-  private loadableGroups(cfg: AppConfig, pool: Tool[] = this.toolPool(cfg)): GroupId[] {
-    if (this.ownTools() || allGroupsUpFront(cfg)) return [];
-    const out: GroupId[] = TOOL_GROUPS.filter((g) => pool.some((t) => this.groupOf(t) === g));
-    // Then each MCP server with tools in the pool (connected, and in plan mode with a read-only tool), in its order
-    for (const t of pool) {
-      const g = this.groupOf(t);
-      if (g && isMcpGroup(g) && !out.includes(g)) out.push(g);
-    }
-    return out;
+  loadableGroups(cfg: AppConfig, pool: Tool[] = this.toolPool(cfg)): GroupId[] {
+    return loadableGroups(this, cfg, pool);
   }
 
-  /**
-   * The tools a request offers, append-only for prompt caching: the core tools of the pool with load_tools after the
-   * built-in ones (its definition the same all session long), then each loaded group's tools in the order the session
-   * loaded them. A load adds at the end; nothing else changes the list. On Anthropic's native path every loadable
-   * group's tools come after load_tools from the first request, in the groups' fixed order, loaded or not: that path
-   * sends them deferred and a load references them (providers/anthropic.ts), so the list never changes at all.
-   */
   private toolsFor(cfg: AppConfig): Tool[] {
-    const pool = this.toolPool(cfg);
-    const loadable = this.loadableGroups(cfg, pool);
-    if (!loadable.length) return pool;
-    const offered = pool.filter((t) => !this.groupOf(t));
-    const builtIn = new Set(allTools(cfg.permissionMode, this.sandboxOffered(cfg)));
-    let at = 0;
-    offered.forEach((t, i) => {
-      if (builtIn.has(t)) at = i + 1;
-    });
-    offered.splice(at, 0, loadToolsTool(loadable));
-    const groups = this.defersGroups(cfg) ? loadable : this.loadedGroups().filter((g) => loadable.includes(g));
-    for (const g of groups) offered.push(...pool.filter((t) => this.groupOf(t) === g));
-    return offered;
+    return toolsFor(this, cfg);
   }
 
-  /** Anthropic's native path, which sends the groups' tools deferred from the first request (see toolsFor). */
-  private defersGroups(cfg: AppConfig): boolean {
-    try {
-      return isNativeAnthropic(resolveProvider(cfg));
-    } catch {
-      return false;
-    }
+  defersGroups(cfg: AppConfig): boolean {
+    return defersGroups(this, cfg);
   }
 
-  /**
-   * Loads tool groups into this session: their tools are offered from the next request on, for the rest of the
-   * session (saved with it), after those it had. Returns those that were not loaded before; groups the session cannot
-   * use are left out.
-   */
-  private loadGroups(cfg: AppConfig, groups: readonly GroupId[], pool: Tool[] = this.toolPool(cfg)): GroupId[] {
-    const loadable = this.loadableGroups(cfg, pool);
-    const loaded = this.loadedGroups();
-    const fresh = cleanGroups(groups).filter((g) => loadable.includes(g) && !loaded.includes(g));
-    if (fresh.length) this.session.toolGroups = [...loaded, ...fresh];
-    return fresh;
+  loadGroups(cfg: AppConfig, groups: readonly GroupId[], pool: Tool[] = this.toolPool(cfg)): GroupId[] {
+    return loadGroups(this, cfg, groups, pool);
   }
 
-  /**
-   * What a group's load tells the model: its tools, and what it needs to know about them (the browser's rules, the
-   * registered prompt sections of the group), which a system prompt that never changes cannot carry.
-   */
-  private groupLoadText(cfg: AppConfig, group: GroupId, pool: Tool[]): string {
-    const names = pool.filter((t) => this.groupOf(t) === group).map((t) => t.name);
-    const parts = [`Loaded ${group}: ${names.join(', ')}.`];
-    // An MCP server's load says nothing of its own: its tools' descriptions are the server's text, in their definitions
-    if (isMcpGroup(group)) return parts[0];
-    if (GROUP_GUIDANCE[group]) parts.push(GROUP_GUIDANCE[group]!);
-    if (this.opts.prompt) {
-      try {
-        const own = this.opts.prompt({ cwd: cfg.workingDirectory, mode: cfg.permissionMode, sessionId: this.session.id, essential: essentialToolsOnly(cfg), onlyGroup: group });
-        if (own.trim()) parts.push(own.trim());
-      } catch (err) {
-        console.warn('[agent] a prompt section failed:', errorMessage(err));
-      }
-    }
-    return parts.join('\n');
+  groupLoadText(cfg: AppConfig, group: GroupId, pool: Tool[]): string {
+    return groupLoadText(this, cfg, group, pool);
   }
 
-  /** A load_tools call the agent makes itself, for a load the model did not ask for (see loadForCalls, run). */
   private syntheticLoad(groups: GroupId[]): ToolCall {
-    return { id: `call_load_${randomUUID().slice(0, 8)}`, type: 'function', function: { name: LOAD_TOOLS, arguments: JSON.stringify({ groups }) } };
+    return syntheticLoad(this, groups);
   }
 
-  /**
-   * Before a reply's calls run: loads the groups they ask for (load_tools) and those they need (a tool called by name
-   * before its group was loaded: an old session, a model that knows the name), which then runs as usual. Returns
-   * load_tools' results by call id, and the groups loaded for calls by name, which get a load_tools call of the
-   * agent's own (so their result, like every load's, is in the conversation). The run loop stores the results
-   * without a tool row, an approval or hooks.
-   */
   private loadForCalls(calls: ToolCall[], cfg: AppConfig): { results: Map<string, string>; implied: GroupId[] } {
-    const results = new Map<string, string>();
-    const implied: GroupId[] = [];
-    if (this.ownTools()) return { results, implied };
-    const pool = this.toolPool(cfg);
-    for (const call of calls) {
-      if (call.function.name !== LOAD_TOOLS) continue;
-      let args: unknown = call.function.arguments;
-      try {
-        args = JSON.parse(call.function.arguments || '{}');
-      } catch {
-        /* a bare list of names is read as it is */
-      }
-      results.set(call.id, this.loadToolsResult(cfg, pool, requestedGroups(args)));
-    }
-    for (const call of calls) {
-      const hit = call.function.name === LOAD_TOOLS ? undefined : pool.find((t) => t.name === call.function.name);
-      const group = hit && this.groupOf(hit);
-      if (group) implied.push(...this.loadGroups(cfg, [group], pool));
-    }
-    return { results, implied };
+    return loadForCalls(this, calls, cfg);
   }
 
-  /** What a load_tools call gets back: each group it loaded with its tools and guidance, and any it could not load. */
-  private loadToolsResult(cfg: AppConfig, pool: Tool[], asked: string[]): string {
-    const known = this.loadableGroups(cfg, pool);
-    if (!asked.length) return `Error: name the groups to load (${known.join(', ') || 'none here'}).`;
-    const out: string[] = [];
-    const had: string[] = [];
-    const missing: string[] = [];
-    const servers: string[] = [];
-    for (const asked1 of asked) {
-      // A server may be named without its "mcp:" when no built-in group has that name
-      const name = !isToolGroup(asked1) && !asked1.startsWith('mcp:') && known.includes(`mcp:${asked1}` as McpGroup) ? `mcp:${asked1}` : asked1;
-      if (!known.includes(name as GroupId)) (name.startsWith('mcp:') ? servers : missing).push(clip(name, 70));
-      else if (this.loadGroups(cfg, [name as GroupId], pool).length) out.push(this.groupLoadText(cfg, name as GroupId, pool));
-      else had.push(name);
-    }
-    if (had.length) out.push(`Already loaded: ${had.join(', ')}.`);
-    // An MCP server that is off, not trusted, signed out or not connected has nothing to load: said plainly, no guess
-    const plan = cfg.permissionMode === 'plan';
-    for (const s of servers) out.push(`${out.length ? '' : 'Error: '}${s} is not an MCP server with tools to load here${plan ? ' in plan mode' : ''}.`);
-    if (missing.length) out.push(`${out.length ? 'Not' : 'Error: not'} a tool group here: ${missing.join(', ')}. The groups are ${known.join(', ') || 'none'}.`);
-    return out.join('\n\n');
+  loadToolsResult(cfg: AppConfig, pool: Tool[], asked: string[]): string {
+    return loadToolsResult(this, cfg, pool, asked);
   }
 
-  /**
-   * For a compaction brief: what the loads of the groups still loaded told the model, when those loads are in the
-   * part being folded (their results would be lost with it, the tools would not).
-   */
   private foldedGroupsText(cfg: AppConfig, kept: Msg[]): string {
-    if (this.ownTools()) return '';
-    const inKept = new Set<string>();
-    for (const m of kept) {
-      if (m.role !== 'assistant') continue;
-      for (const c of m.tool_calls ?? []) {
-        if (c.type !== 'function' || c.function.name !== LOAD_TOOLS) continue;
-        try {
-          for (const g of requestedGroups(JSON.parse(c.function.arguments || '{}'))) inKept.add(g);
-        } catch {
-          /* not a list: nothing kept */
-        }
-      }
-    }
-    const pool = this.toolPool(cfg);
-    const groups = this.loadedGroups().filter((g) => !inKept.has(g) && pool.some((t) => this.groupOf(t) === g));
-    return groups.length ? `${FOLDED_GROUPS_HEADING}\n${groups.map((g) => this.groupLoadText(cfg, g, pool)).join('\n\n')}` : '';
+    return foldedGroupsText(this, cfg, kept);
   }
 
   /** True while the approval card `id` is waiting for this agent. */
@@ -886,7 +704,7 @@ export class Agent {
   // ---------- The shell sandbox ----------
 
   /** bash says it runs in the sandbox (and takes outside: true) while the setting is on and the probe has not failed */
-  private sandboxOffered(cfg: AppConfig): boolean {
+  sandboxOffered(cfg: AppConfig): boolean {
     if (!sandboxSettings(cfg.sandbox).enabled || process.platform !== 'darwin') return false;
     void probeSandbox();
     return sandboxHostNow() !== null;
