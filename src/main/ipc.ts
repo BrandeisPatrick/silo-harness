@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { AppConfig, ApprovalScope, Bounds, BrowserState, ImageAttachment, McpScope, McpServerInfo, ModelCapabilities, ProjectRules, RuleEntry, RuleList, StoredRules } from '../shared/types';
 import { normalizeStoredRules, parseRule, storedLists } from './permissions';
 import type { AppHost } from './app';
-import { ARTIFACT_SCHEME } from './artifacts';
+import { ARTIFACT_SCHEME } from './outputs';
 import type { BrowserController } from './browser';
 import { diffOf, listChanges, revertChange } from './workspace';
 import { searchFiles } from './workspace';

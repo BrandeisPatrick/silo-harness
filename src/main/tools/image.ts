@@ -5,7 +5,7 @@
 import path from 'node:path';
 import type { AgentEvent } from '../../shared/types';
 import type { App } from '../app';
-import { describeImage, resolveUserPath, SHOWN_PREFIX, storeImage } from '../images/store';
+import { describeImage, resolveUserPath, SHOWN_PREFIX, storeImage } from '../outputs';
 import type { Tool } from './types';
 
 /** Puts the event on the session's stream, so the window, the remote and the history log all see the image. */

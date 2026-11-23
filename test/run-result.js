@@ -13,7 +13,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { createApp } = dist('app.js');
 const { createHistory } = dist('history/service.js');
-const { ArtifactStore } = dist('artifacts.js');
+const { ArtifactStore } = dist('outputs/artifacts.js');
 const { sessionReport } = dist('history/report.js');
 const { replayConversation } = dist('history/replay.js');
 const C = dist('cost.js');

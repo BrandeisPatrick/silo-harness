@@ -48,7 +48,7 @@ import { expandSlashCommand, type Skill } from './workspace';
 import { clip, latestPlan, shownUserCount, toMeta, turnSnapshot, WRITTEN_AT, type Msg, type Session, type SessionStore, type Turn } from './sessions';
 import { generateTitle, titlePrompt } from './titles';
 import { TerminalManager } from './terminal';
-import { ArtifactStore, type ArtifactInput } from './artifacts';
+import { ArtifactStore, type ArtifactInput } from './outputs';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';

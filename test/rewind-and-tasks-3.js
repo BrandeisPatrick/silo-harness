@@ -5,7 +5,7 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
 const { SessionStore, toTranscript, toMeta, rewindSession } = require(path.join(projectDir, 'dist/main/sessions.js'));
-const { ArtifactStore } = require(path.join(projectDir, 'dist/main/artifacts.js'));
+const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
 const { startMock } = require('./support/mock-model.js');
 const { testConfig } = require('./support/config.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

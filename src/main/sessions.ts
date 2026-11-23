@@ -8,7 +8,7 @@ import type { Snapshot } from './workspace';
 import type { SessionCost } from './cost';
 import { writeJsonAtomic } from './platform';
 import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble } from './compact';
-import { imagesByCall } from './images/store';
+import { imagesByCall } from './outputs';
 import { FILE_BLOCK_RE, mentionedPaths } from './workspace';
 import { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from './dreaming/names';
 import { actionDetails, actionLine, AUTO_NOTE_PREFIX, blockedReason } from './permissions';

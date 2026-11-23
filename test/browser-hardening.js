@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { ArtifactStore, ARTIFACT_CSP, serveArtifactRequest } = dist('artifacts.js');
+const { ArtifactStore, ARTIFACT_CSP, serveArtifactRequest } = dist('outputs/artifacts.js');
 const { leavesArtifact, opensInTab } = dist('browser/popups.js');
 const { clickRule, sameClickTarget, CHANGED_UNDER_CLICK, siteDecision, clipboardRule, CLIPBOARD_REFUSAL, ownServerRule, OWN_SERVER_REFUSAL } = dist('browser/policy.js');
 const { pagePrelude } = dist('browser/safety.js');

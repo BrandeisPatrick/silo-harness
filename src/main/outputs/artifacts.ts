@@ -6,12 +6,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { ArtifactInfo, ArtifactKind } from '../shared/types';
+import type { ArtifactInfo, ArtifactKind } from '../../shared/types';
 import { documentFile, documentTitle, documentKind } from './chat-cards/documents';
 import { localImageFile } from './images/local';
 import { servableImage } from './images/sniff';
-import type { Session } from './sessions';
-import { formatBytes } from './tools/types';
+import type { Session } from '../sessions';
+import { formatBytes } from '../tools/types';
 
 export const ARTIFACT_SCHEME = 'artifact';
 /** Every artifact URL lives on one host so the viewer, the app modules and the files share an origin. */

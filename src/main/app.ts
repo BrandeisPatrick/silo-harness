@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentEvent, AppConfig, CommandInfo, CommandResult, LiveState, PermissionMode, TranscriptItem } from '../shared/types';
 import type { RpcEvents, RpcMethods } from '../shared/rpc';
-import type { ArtifactStore } from './artifacts';
+import type { ArtifactStore } from './outputs';
 import type { BrowserController } from './browser';
 import { normalizeConfig, withRecentDir } from './config';
 import { defaultWorkDir } from './platform';

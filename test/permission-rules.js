@@ -26,7 +26,7 @@ const { SettingsLayer, contentHash, trustKey, checkSetting } = dist('settings.js
 const { HookEngine } = dist('hooks/engine.js');
 const { Agent } = dist('agent.js');
 const { SessionStore } = dist('sessions.js');
-const { ArtifactStore } = dist('artifacts.js');
+const { ArtifactStore } = dist('outputs/artifacts.js');
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const home = os.homedir();

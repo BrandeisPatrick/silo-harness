@@ -1,6 +1,6 @@
 // The chat cards' pure pieces, headless: which pull requests a reply or a tool result names (src/renderer/
 // chat-cards-model.ts), which written files are documents and what their cards say, the pull request card's words;
-// the main process's URL check, gh's arguments and the mapping of its JSON (src/main/chat-cards/pull-requests.ts),
+// the main process's URL check, gh's arguments and the mapping of its JSON (src/main/outputs/chat-cards/pull-requests.ts),
 // the lookup's minute-long cache, its one call per pull request and its few calls at once; the document viewer's
 // tokens (chat-cards/documents.ts). No window, no gh, no network. The cards themselves: test/live/chat-cards.js.
 // Run: npm run build && node test/run.js chat-cards
@@ -10,8 +10,8 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
-const pr = require(path.join(projectDir, 'dist/main/chat-cards/pull-requests.js'));
-const docs = require(path.join(projectDir, 'dist/main/chat-cards/documents.js'));
+const pr = require(path.join(projectDir, 'dist/main/outputs/chat-cards/pull-requests.js'));
+const docs = require(path.join(projectDir, 'dist/main/outputs/chat-cards/documents.js'));
 
 (async () => {
   // An ES module in a package without "type": an .mjs copy (it imports nothing at run time)

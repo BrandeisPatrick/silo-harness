@@ -7,7 +7,7 @@ import { cardRules, normalizeStoredRules } from './permissions';
 import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PlanInfo, SendResult, SessionMeta, SessionOrigin, SessionStatus, StoredRules } from '../shared/types';
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
 import type { App, Disposer } from './app';
-import type { ArtifactStore } from './artifacts';
+import type { ArtifactStore } from './outputs';
 import type { BrowserController } from './browser';
 import type { McpManager } from './mcp';
 import { withMcpNames } from './mcp-names';

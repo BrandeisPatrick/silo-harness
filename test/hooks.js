@@ -25,7 +25,7 @@ const { SettingsHooks } = dist('hooks/settings-source.js');
 const { SettingsLayer, contentHash, settingsSchema, settableFields, checkSetting } = dist('settings.js');
 const { Agent } = dist('agent.js');
 const { SessionStore, toTranscript } = dist('sessions.js');
-const { ArtifactStore } = dist('artifacts.js');
+const { ArtifactStore } = dist('outputs/artifacts.js');
 const { validateManifest } = dist('mods/manifest.js');
 const { createMods } = dist('mods.js');
 
