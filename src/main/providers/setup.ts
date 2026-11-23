@@ -4,21 +4,22 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { CliStatus } from '../shared/providers';
-import type { App } from './app';
-import { loginPath } from './mcp';
-import type { EffortLevel } from '../shared/types';
-import { isEffortLevel } from './agent/effort';
+import type { CliStatus } from '../../shared/providers';
+import type { App } from '../app';
+import { loginPath } from '../mcp';
+import type { EffortLevel } from '../../shared/types';
+import { isEffortLevel } from './effort';
 import { listModels, providerCatalog, providerNames, providerView, resolveProvider, testProvider, withModel } from './providers';
-import { envVar } from './platform';
-import type { AddProviderInput, AddProviderResult, ProviderPresetInfo } from '../shared/providers';
-import type { AppConfig, NamedProviderConfig, ProviderType } from '../shared/types';
+import { envVar } from '../platform';
+import type { AddProviderInput, AddProviderResult, ProviderPresetInfo } from '../../shared/providers';
+import type { AppConfig, NamedProviderConfig, ProviderType } from '../../shared/types';
 import { cleanKey, configWith, editUserSettings, keyPlace, setIn, type KeySpot } from './provider-keys';
-import { PRESETS, PROVIDER_TYPES, providerNameProblem, validateProviderEntry } from './config';
-import { settingsLayer } from './config';
-import { reloadSettingsNow } from './config/setup';
-import { isRecord } from './platform';
-import { bundledProviders } from './config';
+import { PRESETS, PROVIDER_TYPES, providerNameProblem, validateProviderEntry } from '../config';
+import { settingsLayer } from '../config';
+import { reloadSettingsNow } from '../config/setup';
+import { isRecord } from '../platform';
+import { bundledProviders } from '../config';
+import { costNote } from './cost';
 
 /** The command's name (it was open-harness before the rename) */
 export const CLI_NAME = 'silo';
@@ -321,4 +322,18 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
   };
   app.onQuit(dispose);
   return dispose;
+}
+
+// /cost: what the session on screen has cost so far (cost.ts), as a note in the window. It answers locally and is
+// never sent to the model.
+export function setupCost(app: App): void {
+  app.commands.register({
+    name: 'cost',
+    description: "The session's tokens and estimated cost",
+    source: 'app',
+    run: (_args, { sessionId }) => {
+      const s = sessionId ? app.runtime.get(sessionId) : undefined;
+      return { notice: costNote(s?.cost, app.config().prices) };
+    },
+  });
 }

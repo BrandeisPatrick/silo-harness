@@ -10,8 +10,8 @@ import type { App } from '../app';
 import { MAX_RUNNING } from '../runtime';
 import { clip, toMeta, type Msg, type Session, type Turn } from '../sessions';
 import { writeMergeReport } from './summary';
-import { callSource, chargeSession } from '../cost';
-import type { Usage } from '../ollama';
+import { callSource, chargeSession } from '../providers';
+import type { Usage } from '../providers';
 import { TIERS, ago, matchTier, nameDistance, normName, unquote, type Tier } from './names';
 
 /** A sub-session of a sub-session may not spawn: depth counts the parent links above a session. */

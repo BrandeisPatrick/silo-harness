@@ -10,20 +10,20 @@
 
 import type Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
-import type { AppConfig, EffortInfo, EffortLevel, ModelCapabilities, NamedProviderConfig, OllamaConfig, ProviderType, ProvidersView, ProviderView } from '../shared/types';
-import { expandEnvRefs } from './platform';
-import { maskedConfig } from './platform';
-import { remember, scrub } from './platform';
-import { anthropicClient, isNativeAnthropic } from './agent/anthropic';
-import { effortInfo } from './agent/effort';
+import type { AppConfig, EffortInfo, EffortLevel, ModelCapabilities, NamedProviderConfig, OllamaConfig, ProviderType, ProvidersView, ProviderView } from '../../shared/types';
+import { expandEnvRefs } from '../platform';
+import { maskedConfig } from '../platform';
+import { remember, scrub } from '../platform';
+import { anthropicClient, isNativeAnthropic } from './anthropic';
+import { effortInfo } from './effort';
 import { contextSize, ollamaRoot } from './ollama';
-import { PRESETS, validateProviderEntry } from './config';
+import { PRESETS, validateProviderEntry } from '../config';
 import os from 'node:os';
 import path from 'node:path';
-import { configDir } from './platform';
-import type { ProviderCatalog } from '../shared/providers';
+import { configDir } from '../platform';
+import type { ProviderCatalog } from '../../shared/providers';
 import { keyPlace, type KeyPlace } from './provider-keys';
-import { bundledProviders } from './config';
+import { bundledProviders } from '../config';
 
 /** The user's settings.json as messages show it (~/… when it is under the home folder). */
 function shownSettingsPath(): string {

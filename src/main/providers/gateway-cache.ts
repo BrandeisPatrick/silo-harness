@@ -10,7 +10,7 @@
 // again while the app runs: the harness never fails because of a mark.
 
 import type { Msg } from '../sessions';
-import type { ToolSpec } from '../ollama';
+import type { ToolSpec } from './ollama';
 
 export type CacheShape = 'openrouter' | 'sticky' | 'portkey' | 'vercel' | 'parts' | 'openai';
 

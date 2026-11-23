@@ -29,10 +29,10 @@ import { setupSubagents } from './subagents';
 import { setupRemote } from './remote';
 import { setupPower } from './power';
 import { setupDreaming } from './dreaming';
-import { setupProviders } from './providers-service';
+import { setupProviders } from './providers/setup';
 import { setupUpdates } from './updates';
 import { setupTiming } from './timing-service';
-import { setupCost } from './cost-service';
+import { setupCost } from './providers/setup';
 import { setupReport } from './report-service';
 import { finishReset, resetNotices, setupReset } from './config';
 

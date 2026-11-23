@@ -1,5 +1,5 @@
 // Visible progress for long steps and the records behind the session report:
-//   1  StreamActivity (src/main/agent/progress.ts) on a hand-moved clock: input_progress as soon as a call's name is
+//   1  StreamActivity (src/main/providers/progress.ts) on a hand-moved clock: input_progress as soon as a call's name is
 //      known and then at most once a second; stream_idle after 30 s with no content, counting from the last content,
 //      with the drop time, "pings" while keep-alive data arrives, cleared by content and by the attempt's end
 //   2  both stream paths (OpenAI-compatible and Anthropic's native one) against the mock model: a tool call's input
@@ -17,10 +17,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { StreamActivity, progressTiming, SILENCE_MS, PROGRESS_EVERY_MS } = dist('agent/progress.js');
+const { StreamActivity, progressTiming, SILENCE_MS, PROGRESS_EVERY_MS } = dist('providers/progress.js');
 const { Agent } = dist('agent.js');
 const { SessionStore } = dist('sessions/sessions.js');
-const R = dist('agent/retry.js');
+const R = dist('providers/retry.js');
 const { createApp } = dist('app.js');
 const { createHistory } = dist('history/service.js');
 const { ArtifactStore } = dist('outputs/artifacts.js');

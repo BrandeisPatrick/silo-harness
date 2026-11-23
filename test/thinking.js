@@ -1,4 +1,4 @@
-// Thinking before acting (AppConfig.thinking, src/main/agent/anthropic.ts thinkingFor): what each model family is sent
+// Thinking before acting (AppConfig.thinking, src/main/providers/anthropic.ts thinkingFor): what each model family is sent
 // under auto and under off at each effort level, off being the request as before (byte for byte), the setting's checks
 // and default, and through the agent and the mock: thinking asked for, kept and replayed after a tool call on Haiku
 // 5.5 and Sonnet 5.5, no cache mark on it, the setting held for a whole run, a session that switches either way, the
@@ -10,11 +10,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const A = dist('agent/anthropic.js');
+const A = dist('providers/anthropic.js');
 const C = dist('agent/classifier.js');
 const S = dist('config/settings.js');
 const CFG = dist('config/config.js');
-const P = dist('providers.js');
+const P = dist('providers/providers.js');
 const H = dist('history/service.js');
 const { Agent } = dist('agent.js');
 const { SessionStore } = dist('sessions/sessions.js');

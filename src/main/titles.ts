@@ -1,7 +1,7 @@
 import type { AppConfig } from '../shared/types';
 import { clip, displayText, type Msg, type Session } from './sessions';
-import type { Usage } from './ollama';
-import { askText } from './agent/ask';
+import type { Usage } from './providers';
+import { askText } from './providers';
 import { isCompactPreamble } from './sessions';
 
 const SYSTEM = 'You name chat sessions. Reply with only a title of at most six words. No quotes, no trailing period.';

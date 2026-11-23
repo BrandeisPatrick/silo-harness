@@ -2,7 +2,7 @@
 // whether the optional tool families are offered at all, and whether the tool groups come up front. Facts about the
 // provider and the config, read by the agent, the window's IPC, dreaming and mods alike.
 
-import type { AppConfig } from '../shared/types';
+import type { AppConfig } from '../../shared/types';
 import { contextSize } from './ollama';
 import { ollamaOf, resolveProvider } from './providers';
 

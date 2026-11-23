@@ -2,7 +2,7 @@
 // history/report.ts reads it), and how a dollar figure is written. Pure: no runtime imports, so the session report can use it
 // outside the app (scripts/session-report.js); the types are in shared/history.ts.
 
-import type { CallPurpose, CallRecord } from '../shared/history';
+import type { CallPurpose, CallRecord } from '../../shared/history';
 
 export type { CallPurpose, CallRecord };
 /** What a counted call was for (CallPurpose), every value. */

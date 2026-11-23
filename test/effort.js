@@ -1,4 +1,4 @@
-// Reasoning effort (src/main/agent/effort.ts): what each model family is sent for each level (clamped, "not chosen"
+// Reasoning effort (src/main/providers/effort.ts): what each model family is sent for each level (clamped, "not chosen"
 // sends nothing, thinking turned on where off is refused), the OpenAI-compatible fields per service type, the entry
 // field's checks, the pill's info, and through the agent and the mock: the level read at each request (a change during
 // a run applies to the next request), a refused field sent again without it and noticed once, and the calls that do
@@ -9,9 +9,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const E = dist('agent/effort.js');
-const A = dist('agent/anthropic.js');
-const P = dist('providers.js');
+const E = dist('providers/effort.js');
+const A = dist('providers/anthropic.js');
+const P = dist('providers/providers.js');
 const PP = dist('config/provider-presets.js');
 const { Agent } = dist('agent.js');
 const { SessionStore } = dist('sessions/sessions.js');

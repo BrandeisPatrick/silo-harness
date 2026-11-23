@@ -161,7 +161,7 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   await pm.add('uhdr', 'https://u.example.com/mcp', 'user', {}, { 'X-Api-Key': 'key-666' });
   check('user: headers from the form go into the config', pconfig.mcpServers.uhdr.headers['X-Api-Key'] === 'key-666' && !JSON.stringify(pm.list()).includes('key-666'));
   await pm.close();
-  const { windowConfig } = require(path.join(projectDir, 'dist/main/providers.js'));
+  const { windowConfig } = require(path.join(projectDir, 'dist/main/providers/providers.js'));
   const { defaultConfig } = require(path.join(projectDir, 'dist/main/config/config.js'));
   const wc = windowConfig({ ...defaultConfig(), mcpServers: pconfig.mcpServers, mcpProjectValues: pconfig.mcpProjectValues });
   check('the window config holds no MCP env, header or project value', !JSON.stringify(wc).includes('key-666') && !JSON.stringify(wc).includes('key-555') && JSON.stringify(wc.mcpProjectValues) === '{}', wc.mcpServers);

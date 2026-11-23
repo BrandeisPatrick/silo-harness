@@ -20,7 +20,7 @@ import { DAY_MS, sizeOf, Trash } from './trash';
 import { sessionMarkdown, type ExportFormat } from './export';
 import { count, failKindLabel, verdictLabel } from '../agent/perf';
 import { sandboxWord } from '../permissions';
-import { CALL_PURPOSES, logModelId } from '../calls';
+import { CALL_PURPOSES, logModelId } from '../providers';
 import type { CallRecord, RunInfo, RunResult } from '../../shared/history';
 
 // ---------- The numbers-only fields of run.start, run.end and usage ----------

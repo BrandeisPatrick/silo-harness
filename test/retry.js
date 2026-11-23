@@ -1,4 +1,4 @@
-// Retries the user can see (src/main/agent/retry.ts): which failures are tried again, the waits, the status line, a
+// Retries the user can see (src/main/providers/retry.ts): which failures are tried again, the waits, the status line, a
 // stream that drops mid-reply, a Stop during a wait; and the run loop's guards (agent/turn-guards.ts): a reply cut at
 // the output limit, and one call repeated with the same result. The OpenAI-compatible and Ollama paths here; the native
 // Anthropic path in anthropic-native.js. No test sleeps for a real backoff: the loop's clock is replaced.
@@ -10,7 +10,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { Agent } = dist('agent.js');
 const { SessionStore } = dist('sessions/sessions.js');
-const R = dist('agent/retry.js');
+const R = dist('providers/retry.js');
 const G = dist('agent/turn-guards.js');
 const OpenAI = require(path.join(projectDir, 'node_modules/openai')).default;
 const Anthropic = require(path.join(projectDir, 'node_modules/@anthropic-ai/sdk')).default;

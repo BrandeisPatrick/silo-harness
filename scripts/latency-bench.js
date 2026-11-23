@@ -16,7 +16,7 @@ try {
   ({ SessionStore } = dist('sessions/sessions.js'));
   fsTools = dist('tools/fs.js');
   webTools = dist('web/tools.js');
-  R = dist('agent/retry.js');
+  R = dist('providers/retry.js');
 } catch {
   console.error('Build first: npm run build');
   process.exit(1);

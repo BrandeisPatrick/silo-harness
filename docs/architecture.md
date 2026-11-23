@@ -10,13 +10,18 @@ app.ts         AppHost implements App: config, store, runtime, event bus, RPC re
 runtime.ts     SessionRuntime: one Agent per session, concurrent runs, foreground, LiveState, SessionStatus
 ipc.ts         the existing typed channels (window.oc.*) + the generic 'rpc' channel
 agent.ts       Agent: one run loop bound to one session for its life (approvals, hooks, context accounting, compaction, tool execution)
-agent/         prompt.ts (the system prompt and its parts), complete.ts (one model call, streamed or not, and its fallbacks),
-               permissions.ts (the permission rules as a pure decision, and the card's labels), errors.ts (what a run's errors say),
+agent/         prompt.ts (the system prompt and its parts),
+               permissions.ts (the permission rules as a pure decision, and the card's labels),
                classifier.ts (Auto mode's safety check: its instructions, what it reads, its model, its answer),
                learned.ts (the user's answers on cards, which the check reads as earlier decisions),
                schedule.ts (which calls of one reply run together: read-only ones, the rest alone, results in call order),
-               perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log),
-               progress.ts (what the window hears while a request streams: a tool call's input being written, a long silence)
+               perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log)
+providers/     providers.ts (below), complete.ts (one model call, streamed or not, and its fallbacks; anthropic.ts, effort.ts,
+               gateway-cache.ts, ollama.ts and retry.ts under it), errors.ts (what a run's errors say),
+               progress.ts (what the window hears while a request streams: a tool call's input being written, a long silence),
+               context-window.ts (contextLimit, essentialToolsOnly, allGroupsUpFront: facts about the provider and the config),
+               ask.ts (one-shot questions), provider-keys.ts (where a key is saved), cost.ts and calls.ts (what calls cost);
+               setup.ts: setupProviders and setupCost (/cost); index.ts is what the rest of the app imports
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
                (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts, sandbox.ts and
                sandbox-profile.ts; index.ts is what the rest of the app imports
@@ -24,7 +29,6 @@ timing-service.ts  /timing, the last run's breakdown as a local note
 report-service.ts  /report, the session's report (history/report.ts: numbers and fixed words from its history log) as a card
 auto-blocks.ts the blocks of this app session: Allow, Settings → Permissions → Advanced → Recently blocked, the auto.* RPCs;
                the learned answers' store (auto-learned.json) and Settings → Permissions → Advanced → What it learned
-context-window.ts  contextLimit, essentialToolsOnly, allGroupsUpFront, FULL_TOOLS_WINDOW: facts about the provider and the config (agent.ts re-exports some)
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, rewindSession, the Msg
                alias), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session)
 platform/json.ts  isRecord, the guard config.ts, settings.ts and provider-presets.ts share (no dependencies, like platform/env.ts)
@@ -78,10 +82,10 @@ answers are RPC methods only the window calls.
 
 Feature setups, in this order, before the window opens: `setupSettings` (config/setup.ts), `setupHistory` (history.ts),
 `setupContext` (context-service.ts), `setupImages`, `setupMods`, `setupSchedules`, `setupSubagents`, `setupRemote`,
-`setupPower`, `setupDreaming`, `setupProviders` (providers-service.ts), `setupBrowser` (browser/setup.ts), `setupChatCards`
+`setupPower`, `setupDreaming`, `setupProviders` (providers/setup.ts, with `setupCost`), `setupBrowser` (browser/setup.ts), `setupChatCards`
 (outputs/setup.ts, with `setupImages`); the others each in its own file.
 
-## Providers (src/main/providers.ts, config/provider-presets.ts)
+## Providers (src/main/providers/, config/provider-presets.ts)
 
 Every model service resolves to one shape, `ResolvedProvider` (name, type, label, base URL, key, bearer, headers,
 model, models, context window, max output, Ollama's num_ctx/think, error), and the rest of the app asks for that:
@@ -98,7 +102,7 @@ real keys back on the way in and ignores `providers` (changed by the files, the 
 `secrets.ts` `scrub` takes every key, OAuth token and search key the process has used out of a message, with the keys URLs and Bearer headers carry; the agent's errors, `plainError`, MCP errors and web search errors go through it.
 
 `bin/silo.js` (the command, shipped as Contents/Resources/bin/silo and run by the app's Electron in
-Node mode) loads dist/main/config/index.js, providers.js and platform/index.js, none of which load Electron
+Node mode) loads dist/main/config/index.js, providers/index.js and platform/index.js, none of which load Electron
 (config.ts requires it lazily in `configPath()`), and writes only the user's settings.json.
 
 ## App (src/main/app.ts)

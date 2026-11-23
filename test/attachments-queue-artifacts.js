@@ -9,7 +9,7 @@ const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
 const { SessionStore, toTranscript, toMeta, displayText } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const { loadSkills } = require(path.join(projectDir, 'dist/main/workspace/skills.js'));
 const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
-const { toOllamaMessages } = require(path.join(projectDir, 'dist/main/ollama.js'));
+const { toOllamaMessages } = require(path.join(projectDir, 'dist/main/providers/ollama.js'));
 const { check, done, sleep } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
 

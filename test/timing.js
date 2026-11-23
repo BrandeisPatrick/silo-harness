@@ -11,7 +11,7 @@ const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { Agent } = dist('agent.js');
 const { SessionStore } = dist('sessions/sessions.js');
 const P = dist('agent/perf.js');
-const R = dist('agent/retry.js');
+const R = dist('providers/retry.js');
 const { setupTiming, NO_TIMING } = dist('timing-service.js');
 const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');

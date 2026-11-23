@@ -1,4 +1,4 @@
-// Prompt caching on the OpenAI-shaped path (src/main/agent/gateway-cache.ts): which provider gets which fields, the
+// Prompt caching on the OpenAI-shaped path (src/main/providers/gateway-cache.ts): which provider gets which fields, the
 // exact request bodies through the agent for OpenRouter, Portkey, a LiteLLM-like gateway and OpenAI, nothing extra for
 // other endpoints, and the fallback: a gateway that refuses the fields gets the request again without them, and
 // never again while the app runs.
@@ -10,7 +10,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { Agent } = dist('agent.js');
 const { SessionStore } = dist('sessions/sessions.js');
-const G = dist('agent/gateway-cache.js');
+const G = dist('providers/gateway-cache.js');
 const { startMock } = require('./support/mock-model.js');
 const { check, done, same } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');

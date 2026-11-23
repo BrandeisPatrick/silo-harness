@@ -358,7 +358,7 @@ async function main() {
     try {
       const saved = JSON.parse(fs.readFileSync(path.join(profile, 'sessions', `${sessionId}.json`), 'utf8'));
       const cfg = JSON.parse(fs.readFileSync(path.join(profile, 'config.json'), 'utf8'));
-      run.costSummary = dist('cost.js').summarize(saved.cost, cfg.prices);
+      run.costSummary = dist('providers/cost.js').summarize(saved.cost, cfg.prices);
       run.stored = storedThinking(saved);
     } catch (err) {
       run.costError = err.message;

@@ -3,8 +3,8 @@
 // call's tokens in the agent's terms, for the session's cost.
 
 import type { AppConfig } from '../../shared/types';
-import { contextSize, ollamaComplete, type Usage } from '../ollama';
-import { isOllama, makeClient, ollamaOf } from '../providers';
+import { contextSize, ollamaComplete, type Usage } from './ollama';
+import { isOllama, makeClient, ollamaOf } from './providers';
 import type { Msg } from '../sessions';
 import { usageOf, type RawUsage } from './complete';
 import { errorMessage } from './errors';

@@ -17,7 +17,7 @@ const { startMock } = require('./support/mock-model.js');
 console.warn = () => {};
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-providers-'));
 process.env.SILO_HARNESS_CONFIG_DIR = path.join(root, 'home-config');
-const P = dist('providers.js');
+const P = dist('providers/providers.js');
 const { scrub } = dist('platform/secrets.js');
 const presets = dist('config/provider-presets.js');
 const { defaultConfig, readStoredConfig, normalizeConfig } = dist('config/config.js');
@@ -494,7 +494,7 @@ const headersOf = (client) => {
   // --- the app side: providers.* and the Command line tool row ---------------------------------------------
   {
     const { createApp } = dist('app.js');
-    const { setupProviders } = dist('providers-service.js');
+    const { setupProviders } = dist('providers/setup.js');
     const m2 = await startMock();
     m2.state.models = ['b-model', 'a-model'];
     const linkDir = path.join(tmp(), 'bin-on-path');

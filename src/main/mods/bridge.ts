@@ -15,7 +15,7 @@ import { kindLabel } from '../outputs';
 import { formatBytes } from '../tools';
 import { gitInfo, listChanges } from '../workspace';
 import { COMPACT_THRESHOLD } from '../sessions';
-import { callSource, chargeSession } from '../cost';
+import { callSource, chargeSession } from '../providers';
 import { loadSkills, toInfo } from '../workspace';
 import { latestPlan, toMeta, toTranscript, type Session } from '../sessions';
 import { MOD_METHOD_PERMISSIONS, ModError, isWindowMethod } from './permissions';

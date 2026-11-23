@@ -18,7 +18,7 @@ const same = modelMessages(small);
 check('1: nothing to cut: the same messages, the same objects', same.length === small.length && same.every((m, i) => m === small[i]));
 
 // ---- 1b: a context note right after the user's message comes before it; the stored order does not change ----
-const A = require(path.join(projectDir, 'dist/main/agent/anthropic.js'));
+const A = require(path.join(projectDir, 'dist/main/providers/anthropic.js'));
 const note = (n) => ({ role: 'user', content: `[Session context] note ${n}` });
 const texts = (ms) => ms.map((m) => (typeof m.content === 'string' ? m.content : m.role));
 const u1 = { role: 'user', content: 'U1' };

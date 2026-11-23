@@ -1,4 +1,4 @@
-// The native Anthropic Messages path (src/main/agent/anthropic.ts): the history converted at the boundary
+// The native Anthropic Messages path (src/main/providers/anthropic.ts): the history converted at the boundary
 // (table-driven), cache marks in their places, a tool loop through the mock's /v1/messages, usage with cache fields,
 // thinking kept and replayed, errors in the loop's terms, abort, and Auto mode's check on the same API.
 // Run: node test/anthropic-native.js (after npm run build)
@@ -9,9 +9,9 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { Agent } = dist('agent.js');
 const { SessionStore } = dist('sessions/sessions.js');
-const A = dist('agent/anthropic.js');
-const P = dist('providers.js');
-const R = dist('agent/retry.js');
+const A = dist('providers/anthropic.js');
+const P = dist('providers/providers.js');
+const R = dist('providers/retry.js');
 const { startMock, classifierReply } = require('./support/mock-model.js');
 const { check, done, same } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
@@ -131,7 +131,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgo=';
   })());
 
   // ---------- 4: a tool loop through the agent ----------
-  // The retry loop's waits return at once (agent/retry.ts retryTiming); the waits asked for are kept
+  // The retry loop's waits return at once (providers/retry.ts retryTiming); the waits asked for are kept
   const waits = [];
   R.retryTiming.random = () => 0.5;
   R.retryTiming.sleep = async (ms, signal) => {

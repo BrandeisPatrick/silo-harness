@@ -15,7 +15,7 @@
 
 import { CHECK_VERDICTS, duration, FAIL_KINDS, toolLabel } from '../agent/perf';
 import { num } from '../platform';
-import { CALL_PURPOSES, formatUsd } from '../calls';
+import { CALL_PURPOSES, formatUsd } from '../providers';
 
 /** One record, as much of it as the report keeps. */
 interface Step {

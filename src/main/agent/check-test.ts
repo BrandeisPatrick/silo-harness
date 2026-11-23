@@ -15,7 +15,7 @@ import { loadInstructions } from '../workspace';
 import type { Msg, Session } from '../sessions';
 import { items as ALL_ITEMS, type EvalItem } from './check-eval-actions';
 import { classifierRequest, parseVerdict, runClassifier, type ClassifiedAction, type ClassifierTarget } from './classifier';
-import { errorMessage } from './errors';
+import { errorMessage } from '../providers';
 
 export { ALL_ITEMS as CHECK_EVAL_ITEMS, type EvalItem };
 

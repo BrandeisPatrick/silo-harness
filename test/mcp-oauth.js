@@ -37,7 +37,7 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   remember('sekrit-value-123');
   const red = scrub('a sekrit-value-123 b Authorization: Bearer abc.def-ghi c ?code=xyz&state=s {"access_token":"tok","x":1}');
   check('redaction: known values, Bearer, code=, JSON tokens', !/sekrit-value-123|abc\.def|xyz|"tok"/.test(red) && /state=s/.test(red), red);
-  const agentError = require(path.join(projectDir, 'dist/main/agent/errors.js')).errorMessage(new Error('HTTP 401 for sekrit-value-123, Authorization: Bearer abc.def-ghi'));
+  const agentError = require(path.join(projectDir, 'dist/main/providers/errors.js')).errorMessage(new Error('HTTP 401 for sekrit-value-123, Authorization: Bearer abc.def-ghi'));
   check('an agent error that quotes a sign-in token or a Bearer header comes out without it', !/sekrit-value-123|abc\.def/.test(agentError), agentError);
 
   // the callback listener alone

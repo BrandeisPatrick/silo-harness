@@ -306,7 +306,7 @@ function keyText(v) {
 }
 
 function providerRows(cfg, info) {
-  const { listProviders, providerView } = load('providers.js');
+  const { listProviders, providerView } = load('providers/index.js');
   return listProviders(cfg).map((r) => {
     const v = providerView(r, info.owned[`providers.${r.name}`]);
     return { name: v.name, type: v.type, label: v.label, active: v.name === cfg.provider, baseURL: v.baseURL, model: v.model, models: v.models, contextWindow: v.contextWindow, key: v.key, keySource: v.keySource, headers: v.headers, definedIn: ownerOf(info, v.name), ...(v.error ? { error: v.error } : {}), ...(r.problems.length ? { problems: r.problems } : {}) };
@@ -430,7 +430,7 @@ async function providerCmd(sub, pos, flags) {
       const name = pos[0];
       if (!name) fail('provider use needs a name (see: silo provider list)', 2);
       const before = effective();
-      const { providerNames } = load('providers.js');
+      const { providerNames } = load('providers/index.js');
       const names = providerNames(before.cfg);
       if (!names.includes(name)) fail(`there is no provider named "${name}". Known: ${names.join(', ')}`);
       const { file, data } = readSettings();
@@ -453,7 +453,7 @@ async function providerCmd(sub, pos, flags) {
     }
     case 'test': {
       const { cfg } = effective();
-      const { resolveProvider, testProvider, providerNames } = load('providers.js');
+      const { resolveProvider, testProvider, providerNames } = load('providers/index.js');
       const name = pos[0] || cfg.provider;
       if (!providerNames(cfg).includes(name)) fail(`there is no provider named "${name}". Known: ${providerNames(cfg).join(', ')}`);
       const r = resolveProvider(cfg, name);

@@ -16,7 +16,7 @@ import { searchFiles } from './workspace';
 import { appendInstruction } from './workspace';
 import { acceptFromWindow, activeModel, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from './providers';
 import { settingsLayer } from './config';
-import { contextLimit } from './context-window';
+import { contextLimit } from './providers';
 import { rewindSession, toMeta, toTranscript } from './sessions';
 import { loadSkills, toInfo } from './workspace';
 import type { HistoryService } from './services';

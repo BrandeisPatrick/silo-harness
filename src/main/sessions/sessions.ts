@@ -5,7 +5,7 @@ import type OpenAI from 'openai';
 import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionMeta, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
 import type { ImageInfo } from '../../shared/images';
 import type { Snapshot } from '../workspace';
-import type { SessionCost } from '../cost';
+import type { SessionCost } from '../providers';
 import { writeJsonAtomic } from '../platform';
 import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble } from './compact';
 import { imagesByCall } from '../outputs';

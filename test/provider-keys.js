@@ -1,4 +1,4 @@
-// Keys saved from Settings → Models (src/main/provider-keys.ts, providers-service.ts): where each kind of provider's
+// Keys saved from Settings → Models (src/main/providers/provider-keys.ts, setup.ts): where each kind of provider's
 // key is kept and saved, that a key from the shell or a project is read-only, that your settings.json is written
 // owner-only and never when it is not a JSON object, Add provider and Remove, and that a whole key never reaches the
 // window's copy of the config, a mod's, an error text or a log. Everything runs on a temp config folder.
@@ -26,8 +26,8 @@ for (const k of ['log', 'warn', 'error', 'info']) {
   };
 }
 
-const K = dist('provider-keys.js');
-const P = dist('providers.js');
+const K = dist('providers/provider-keys.js');
+const P = dist('providers/providers.js');
 const { defaultConfig, normalizeConfig } = dist('config/config.js');
 const { settingsLayer } = dist('config/settings.js');
 const settingsFile = path.join(home, 'settings.json');
@@ -144,7 +144,7 @@ const SECRET = 'sk-or-SECRET-0123456789abcd';
   // --- The service: save, remove, add, choose, remove a provider; the files as they end up -------------------
   {
     const { createApp } = dist('app.js');
-    const { setupProviders } = dist('providers-service.js');
+    const { setupProviders } = dist('providers/setup.js');
     const { setupSettings } = dist('config/setup.js');
     const mock = await startMock();
     const base = `http://127.0.0.1:${mock.port}/v1`;

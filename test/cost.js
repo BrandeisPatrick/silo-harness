@@ -1,4 +1,4 @@
-// A session's cost in dollars (src/main/cost.ts): the cost of a call from its usage and price, with cache reads and
+// A session's cost in dollars (src/main/providers/cost.ts): the cost of a call from its usage and price, with cache reads and
 // writes split out of the prompt (five-minute and one-hour writes apart); Claude Haiku 5.5's price step per request;
 // the user's price overriding the table and pricing any other model; no figure when a call has no price; the
 // formatting; totals across models; the agent charging its turns, Auto mode's check (on its own model), the title and
@@ -9,14 +9,14 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const C = dist('cost.js');
-const { nativeUsage } = dist('agent/anthropic.js');
-const { usageOf } = dist('agent/complete.js');
+const C = dist('providers/cost.js');
+const { nativeUsage } = dist('providers/anthropic.js');
+const { usageOf } = dist('providers/complete.js');
 const { Agent } = dist('agent.js');
 const { SessionStore } = dist('sessions/sessions.js');
 const { writeMergeReport } = dist('subagents/summary.js');
 const { generateTitle } = dist('titles.js');
-const { setupCost } = dist('cost-service.js');
+const { setupCost } = dist('providers/setup.js');
 const { SettingsLayer, settingsSchema, checkSetting } = dist('config/settings.js');
 const { startMock, classifierReply } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');

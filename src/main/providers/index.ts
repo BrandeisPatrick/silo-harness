@@ -1,0 +1,16 @@
+// Which model service and how one call to it goes: the providers and the window's copy of the config (providers.ts),
+// where keys are saved (provider-keys.ts), Ollama's native API (ollama.ts), the context window (context-window.ts), one
+// model call with its fallbacks (complete.ts; Anthropic's native API in anthropic.ts, effort.ts, gateway-cache.ts),
+// retries (retry.ts), error words (errors.ts), streaming progress (progress.ts), one-shot questions (ask.ts) and what
+// calls cost (cost.ts, calls.ts). setup.ts answers the providers.* RPCs and /cost.
+export { isNativeAnthropic, nativeError, nativeUsage, THINKING_KEY, type ThinkingMode, thinkingModeOf, withoutNative } from './anthropic';
+export { askText } from './ask';
+export { CALL_PURPOSES, formatUsd, logModelId } from './calls';
+export { complete, type CompletionHost, mergeUsage, noToolsNotice, type RawUsage, type Reply, uniqueCallIds, usageOf } from './complete';
+export { allGroupsUpFront, contextLimit, essentialToolsOnly } from './context-window';
+export { type CallInfo, callSource, type CallSource, chargeSession, runCost, type SessionCost, startRunTally, takeRunTally } from './cost';
+export { errorMessage, providerErrorMessage } from './errors';
+export { cacheShape, checkCacheFields, isFieldRefusal, refusedCacheFields } from './gateway-cache';
+export { contextSize, ollamaChat, ollamaComplete, type ToolCall, type Usage } from './ollama';
+export { acceptFromWindow, activeModel, effortOf, isOllama, listOllamaModels, listProviders, makeClient, modelCapabilities, ollamaOf, providerNames, providerView, resolveProvider, testProvider, windowConfig, withModel } from './providers';
+export { isConnectionError } from './retry';

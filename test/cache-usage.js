@@ -1,4 +1,4 @@
-// Cache counts in usage (agent/complete.ts usageOf): every spelling providers and gateways use, the prompt still the
+// Cache counts in usage (providers/complete.ts usageOf): every spelling providers and gateways use, the prompt still the
 // whole input, the counts carried in the usage event, the history log and the context breakdown, and nothing when
 // the provider reports none.
 // Run: node test/cache-usage.js (after npm run build)
@@ -9,7 +9,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { Agent } = dist('agent.js');
 const { SessionStore } = dist('sessions/sessions.js');
-const { usageOf, mergeUsage } = dist('agent/complete.js');
+const { usageOf, mergeUsage } = dist('providers/complete.js');
 const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');

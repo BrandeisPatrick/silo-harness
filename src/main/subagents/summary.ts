@@ -3,8 +3,8 @@
 // compaction brief is for the same agent to carry on, this one is a report for another session that only needs the outcome.
 
 import type { AppConfig } from '../../shared/types';
-import type { Usage } from '../ollama';
-import { askText } from '../agent/ask';
+import type { Usage } from '../providers';
+import { askText } from '../providers';
 import { renderForSummary } from '../sessions';
 import type { Msg } from '../sessions';
 

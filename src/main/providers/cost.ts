@@ -5,11 +5,11 @@
 // to Anthropic's own API, the built-in table below. No network request is ever made for prices. When one call of the
 // session has no known price there is no figure at all: a partial sum would understate. Nothing here reaches a model.
 
-import type { AgentEvent, AppConfig, ModelPrice } from '../shared/types';
+import type { AgentEvent, AppConfig, ModelPrice } from '../../shared/types';
 import type { Usage } from './ollama';
 import { resolveProvider } from './providers';
 import { formatUsd, logModelId, type CallPurpose, type CallRecord } from './calls';
-import { num } from './platform';
+import { num } from '../platform';
 
 export { formatUsd };
 

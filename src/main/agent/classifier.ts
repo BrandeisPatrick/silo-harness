@@ -10,16 +10,16 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { AppConfig } from '../../shared/types';
 import { isSyntheticUser } from '../sessions';
 import { loadInstructions, type InstructionFile } from '../workspace';
-import { contextSize, ollamaComplete, type Usage } from '../ollama';
+import { contextSize, ollamaComplete, type Usage } from '../providers';
 import { isOllama, makeClient, ollamaOf, providerNames, resolveProvider, withModel } from '../providers';
 import { displayText, type Msg, type Session } from '../sessions';
 import { LOAD_TOOLS } from '../tools';
-import { isNativeAnthropic, nativeError, nativeUsage } from './anthropic';
-import { usageOf, type RawUsage } from './complete';
+import { isNativeAnthropic, nativeError, nativeUsage } from '../providers';
+import { usageOf, type RawUsage } from '../providers';
 import { AUTO_NOTE_PREFIX } from '../permissions';
-import { cacheShape, checkCacheFields, isFieldRefusal, refusedCacheFields } from './gateway-cache';
+import { cacheShape, checkCacheFields, isFieldRefusal, refusedCacheFields } from '../providers';
 import type OpenAI from 'openai';
-import { errorMessage } from './errors';
+import { errorMessage } from '../providers';
 import { BLOCK_KIND_WORDS } from '../permissions';
 
 /** How long the check may take before the action is blocked (a local model reads the whole request first). */

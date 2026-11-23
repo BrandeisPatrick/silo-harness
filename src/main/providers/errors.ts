@@ -2,7 +2,7 @@
 
 import type { AppConfig } from '../../shared/types';
 import { isContextLengthError } from '../sessions';
-import { plainError, resolveProvider } from '../providers';
+import { plainError, resolveProvider } from './providers';
 import { scrub } from '../platform';
 import { RetryGaveUp } from './retry';
 

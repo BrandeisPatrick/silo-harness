@@ -4,11 +4,11 @@
 
 import type { AppConfig } from '../../shared/types';
 import type { ModelRequest } from '../../shared/mods';
-import { providerErrorMessage } from '../agent/errors';
-import { contextLimit } from '../context-window';
+import { providerErrorMessage } from '../providers';
+import { contextLimit } from '../providers';
 import { estimateTokens, renderForSummary } from '../sessions';
-import { contextSize, ollamaChat, type Usage } from '../ollama';
-import { mergeUsage, type RawUsage } from '../agent/complete';
+import { contextSize, ollamaChat, type Usage } from '../providers';
+import { mergeUsage, type RawUsage } from '../providers';
 import { isOllama, makeClient, ollamaOf } from '../providers';
 import type { Msg } from '../sessions';
 

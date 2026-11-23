@@ -7,15 +7,15 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type OpenAI from 'openai';
 import type { AgentEvent, AppConfig, EffortLevel } from '../../shared/types';
 import { isContextLengthError } from '../sessions';
-import { contextSize, ollamaChat, type ToolCall, type ToolSpec, type Usage } from '../ollama';
-import { ollamaOf, resolveProvider } from '../providers';
+import { contextSize, ollamaChat, type ToolCall, type ToolSpec, type Usage } from './ollama';
+import { ollamaOf, resolveProvider } from './providers';
 import { WRITTEN_AT, type Msg } from '../sessions';
 import { completeAnthropic, withoutNative, type ThinkingBlock, type ThinkingMode } from './anthropic';
 import { compatEffortFields, dropEffort, effortRefused, isEffortRefusal } from './effort';
 import { cacheFields, cacheShape, isFieldRefusal, refusedCacheFields, type CacheShape } from './gateway-cache';
 import { errorMessage } from './errors';
 import { failureKind, isRetryable, StreamDropped, watched, withRetries, type IdleWatch } from './retry';
-import type { RequestTiming } from './perf';
+import type { RequestTiming } from '../agent/perf';
 import { StreamActivity, type StreamProgress } from './progress';
 
 /** What the agent lends a model call: its events, its usage report and the memories kept across calls. */
