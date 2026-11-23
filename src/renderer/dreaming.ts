@@ -5,7 +5,7 @@
 import type { Dream, DreamingState, DreamProposal } from '../shared/dreaming';
 import { h } from './dom.js';
 import { icon, type IconName } from './icons.js';
-import { lineDiff, renderDiff, type DiffRow } from './diff.js';
+import { lineDiff, renderDiff, type DiffRow } from './widgets/index.js';
 import { tilde } from './home.js';
 import { onPush, rpc } from './rpc.js';
 import { registerTranscriptItem, appendTranscriptItem } from './transcript-items.js';

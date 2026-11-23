@@ -1,0 +1,10 @@
+// Reusable controls: popover menus and tooltips (popover.ts), the in-app confirmation (confirm.ts), line diffs and the
+// diff component (diff.ts), the compact card of a file (file-card.ts), the welcome screen's folder row (folder-row.ts),
+// how the side pane's strip shares its width (strip-fit.ts) and the keyboard shortcuts sheet (shortcuts.ts).
+export { createConfirmDialog } from './confirm.js';
+export { type DiffRow, diffStats, lineDiff, numberRows, parseEditPreview, renderDiff, setDiffBaseDir, statHtml } from './diff.js';
+export { createFileCard, type FileCardParts } from './file-card.js';
+export { createFolderRow, dirName, folderChoices } from './folder-row.js';
+export { closeMenu, initTooltips, isMenuOpen, menuAnchoredTo, type MenuHandle, type MenuItem, type MenuSection, openMenu } from './popover.js';
+export { createShortcutsSheet } from './shortcuts.js';
+export { fitStrip, type FitTab } from './strip-fit.js';

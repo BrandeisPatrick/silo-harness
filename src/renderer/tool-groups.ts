@@ -7,7 +7,7 @@
 // says what was decided.
 
 import type { AppConfig, SandboxMark } from '../shared/types';
-import { statHtml } from './diff.js';
+import { statHtml } from './widgets/index.js';
 import { icon, isIconName, type IconName } from './icons.js';
 import { activityWords } from './tool-activity.js';
 import { createToolCard, mcpParts, type ToolCard } from './tools.js';

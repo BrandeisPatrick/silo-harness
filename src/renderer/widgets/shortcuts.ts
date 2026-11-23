@@ -1,6 +1,6 @@
 // The keyboard shortcuts sheet (⌘/ and the top bar's keyboard button): the list of shortcuts and the dialog around it.
 
-import { byId, escapeHtml } from './dom.js';
+import { byId, escapeHtml } from '../dom.js';
 import { closeMenu } from './popover.js';
 
 /** Label, keys, and an alternative (shown as "⌘↑ / ⌘↓") */

@@ -13,7 +13,7 @@ import { byId } from './dom.js';
 import { icon } from './icons.js';
 import type { ModPaneTabs } from './mods-host.js';
 import { createNewTabPage, type NewTabTool } from './new-tab-page.js';
-import { fitStrip, type FitTab } from './strip-fit.js';
+import { fitStrip, type FitTab } from './widgets/index.js';
 import { createTerminalPane, mockTerminalSource, type MockTerminalSource } from './terminal.js';
 import { forgetFile } from './tools.js';
 import { onPush, rpc } from './rpc.js';

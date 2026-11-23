@@ -4,11 +4,11 @@
 
 import type { AppConfig, PermissionMode, SiloHarnessApi } from '../shared/types';
 import { bus } from './bus.js';
-import { setDiffBaseDir } from './diff.js';
+import { setDiffBaseDir } from './widgets/index.js';
 import { byId, escapeHtml } from './dom.js';
 import { shortPath } from './home.js';
 import { MODE_CHIP_CLASSES, MODE_CYCLE, MODES, modeOf, nextMode } from './modes.js';
-import { closeMenu, menuAnchoredTo, openMenu, type MenuItem, type MenuSection } from './popover.js';
+import { closeMenu, menuAnchoredTo, openMenu, type MenuItem, type MenuSection } from './widgets/index.js';
 import { activeProvider, allProviders } from './provider-view.js';
 import { onPush, rpc } from './rpc.js';
 import { setToolCwd } from './tools.js';

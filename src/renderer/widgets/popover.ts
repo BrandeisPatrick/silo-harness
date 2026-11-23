@@ -1,7 +1,7 @@
 // Popover menus (mode chip, model chip, session "…" and context menus) and hover tooltips.
 
-import { escapeHtml } from './dom.js';
-import { icon, type IconName } from './icons.js';
+import { escapeHtml } from '../dom.js';
+import { icon, type IconName } from '../icons.js';
 
 export interface MenuItem {
   label: string;

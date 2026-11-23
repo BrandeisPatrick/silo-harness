@@ -5,7 +5,7 @@
 
 import type { ArtifactInfo, ArtifactKind } from '../shared/types';
 import { formatBytes } from './dom.js';
-import { createFileCard, type FileCardParts } from './file-card.js';
+import { createFileCard, type FileCardParts } from './widgets/index.js';
 import type { IconName } from './icons.js';
 
 export interface ArtifactCard {

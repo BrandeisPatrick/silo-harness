@@ -3,8 +3,8 @@
 // its few other actions (Reveal in Finder, Save as…) are small buttons at the right that show on hover and focus.
 // Used by the artifact cards (artifacts.ts) and the document cards (chat-cards.ts).
 
-import { escapeHtml } from './dom.js';
-import { icon, type IconName } from './icons.js';
+import { escapeHtml } from '../dom.js';
+import { icon, type IconName } from '../icons.js';
 
 export interface FileCardAction {
   id: string;

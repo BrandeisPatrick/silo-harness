@@ -6,7 +6,7 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { bus } from './bus.js';
-import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from './popover.js';
+import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from './widgets/index.js';
 
 export type PageRoute =
   | { page: 'scheduled'; tab?: 'yours' | 'templates' }

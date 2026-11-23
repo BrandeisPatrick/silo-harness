@@ -3,9 +3,9 @@
 // folder, the recent project folders (AppConfig.recentDirs) and "Choose another folder…", which opens the folder
 // dialog. The app decides which folders the menu lists and does the switch (see FolderRowOptions).
 
-import { basename } from './dom.js';
-import { icon } from './icons.js';
-import { shortPath, tilde } from './home.js';
+import { basename } from '../dom.js';
+import { icon } from '../icons.js';
+import { shortPath, tilde } from '../home.js';
 import { closeMenu, menuAnchoredTo, openMenu } from './popover.js';
 
 /** The contract's limit: the main process keeps at most this many recent folders */

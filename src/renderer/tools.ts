@@ -3,7 +3,7 @@
 
 import type { SandboxMark } from '../shared/types';
 import { basename, escapeHtml, formatCount, formatDuration } from './dom.js';
-import { lineDiff, numberRows, renderDiff, diffStats, statHtml, type DiffRow } from './diff.js';
+import { lineDiff, numberRows, renderDiff, diffStats, statHtml, type DiffRow } from './widgets/index.js';
 import { highlight, langFromPath } from './highlight.js';
 import { icon, type IconName } from './icons.js';
 import { artifactIcon } from './artifacts.js';

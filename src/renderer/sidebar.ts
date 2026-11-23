@@ -8,7 +8,7 @@ import type { SearchHit } from '../shared/history';
 import type { ConfirmOptions } from './changes.js';
 import { brandMark, icon } from './icons.js';
 import { basename, escapeHtml } from './dom.js';
-import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from './popover.js';
+import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from './widgets/index.js';
 import { bus } from './bus.js';
 import { activeProvider } from './provider-view.js';
 import { onPush, rpc } from './rpc.js';

@@ -8,7 +8,7 @@
 import type { PullRequestInfo, PullRequestRef } from '../shared/chat-cards';
 import { diffLabels, filesLabel, PR_STATE_LABEL, prFooter, prMetaLine, replyPullRequests, toolDocument, toolPullRequests, type DocumentRef, type FooterTone } from './chat-cards-model.js';
 import { basename } from './dom.js';
-import { createFileCard } from './file-card.js';
+import { createFileCard } from './widgets/index.js';
 import { homeDir } from './home.js';
 import { icon, type IconName } from './icons.js';
 import { rpc } from './rpc.js';

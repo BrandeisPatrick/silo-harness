@@ -1,8 +1,8 @@
 // Line diffs (LCS) and the diff component used by edit/write tool rows and approval cards.
 
-import { basename, dirname, escapeHtml } from './dom.js';
-import { highlight, langFromPath } from './highlight.js';
-import { tilde } from './home.js';
+import { basename, dirname, escapeHtml } from '../dom.js';
+import { highlight, langFromPath } from '../highlight.js';
+import { tilde } from '../home.js';
 
 export type DiffKind = 'add' | 'del' | 'ctx';
 export interface DiffRow {

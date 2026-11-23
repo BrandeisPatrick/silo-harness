@@ -6,7 +6,7 @@ import type { AppConfig, SiloHarnessApi } from '../shared/types';
 import { byId } from './dom.js';
 import { shortPath } from './home.js';
 import { activeProvider, usesOllama } from './provider-view.js';
-import { createFolderRow, dirName, folderChoices } from './folder-row.js';
+import { createFolderRow, dirName, folderChoices } from './widgets/index.js';
 import { rpc } from './rpc.js';
 import { cleanChecks, createSetupStrip, hasModel, isLocalOllama, ollamaAddress, ollamaServeCommand, pullCommand, type SetupChecks, type SetupId, type SetupLine } from './setup.js';
 import type { createTerminalPane } from './terminal.js';

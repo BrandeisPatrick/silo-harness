@@ -6,7 +6,7 @@
 import type { AppConfig, EffortLevel, SiloHarnessApi } from '../shared/types';
 import { bus } from './bus.js';
 import { escapeHtml } from './dom.js';
-import { closeMenu, menuAnchoredTo, openMenu, type MenuItem } from './popover.js';
+import { closeMenu, menuAnchoredTo, openMenu, type MenuItem } from './widgets/index.js';
 import { activeProvider } from './provider-view.js';
 import { rpc } from './rpc.js';
 

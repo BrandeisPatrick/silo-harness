@@ -7,7 +7,7 @@ import { escapeHtml, formatCount } from './dom.js';
 import { rpc } from './rpc.js';
 import { icon } from './icons.js';
 import { renderMarkdown } from './markdown.js';
-import { closeMenu, menuAnchoredTo, openMenu, type MenuHandle, type MenuSection } from './popover.js';
+import { closeMenu, menuAnchoredTo, openMenu, type MenuHandle, type MenuSection } from './widgets/index.js';
 
 /** Context windows as people say them: 16384 → "16k", 131072 → "128k", 128000 → "128k", 1048576 → "1M". */
 export function formatWindow(n: number): string {

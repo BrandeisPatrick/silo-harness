@@ -10,7 +10,7 @@ import { icon } from './icons.js';
 import { rpc } from './rpc.js';
 import { bus } from './bus.js';
 import { tilde } from './home.js';
-import { openMenu, type MenuSection } from './popover.js';
+import { openMenu, type MenuSection } from './widgets/index.js';
 import { formatWhenAt } from './settings/model.js';
 import { adoptDreaming, dreamingState, dreamStatus, onDreaming, proposalCard, refreshDreaming } from './dreaming.js';
 import { banner, choiceMenu, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';
