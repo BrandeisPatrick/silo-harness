@@ -3,7 +3,7 @@
 // split back; so tool_start and approval_request carry { server, tool, title? } from the manager for the interface.
 
 import type { AgentEvent } from '../../shared/types';
-import type { McpManager } from './mcp';
+import type { McpManager } from './manager';
 
 /** The event with `mcp` names added when it is a tool_start or approval_request for an MCP tool the manager knows. */
 export function withMcpNames(ev: AgentEvent, mcp: Pick<McpManager, 'names'> | null | undefined): AgentEvent {

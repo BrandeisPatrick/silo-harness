@@ -19,7 +19,7 @@ const projectDir = path.resolve(arg('project') ?? here);
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { Agent } = dist('agent.js');
 const { SessionStore } = dist('sessions.js');
-const { McpManager } = dist('mcp/mcp.js');
+const { McpManager } = dist('mcp/manager.js');
 const { estimateSpecTokens } = dist('compact.js');
 const { startMock } = require(path.join(here, 'test/support/mock-model.js'));
 const TEST_SERVER = path.join(here, 'test/support/test-mcp-server.js');

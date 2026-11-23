@@ -1,5 +1,5 @@
 // What Settings → MCP servers and the /mcp card say and offer for a server (src/renderer/mcp-model.ts), and what the
-// main process lets the window see of a config (src/main/mcp/mcp.ts maskedConfig, configVars, log): one set of status
+// main process lets the window see of a config (src/main/mcp/ maskedConfig, configVars, log): one set of status
 // words, one colour per meaning, one primary action, a menu, one-line reasons, the Trust disclosure, no secrets.
 // Run: node test/mcp-ui.js <projectDir> (after npm run build)
 const path = require('node:path');
@@ -7,7 +7,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
-const { maskedConfig, configVars, headerVarName, McpManager } = require(path.join(projectDir, 'dist/main/mcp/mcp.js'));
+const { maskedConfig, configVars, headerVarName } = require(path.join(projectDir, 'dist/main/mcp/config.js'));
+const { McpManager } = require(path.join(projectDir, 'dist/main/mcp/manager.js'));
 const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
 
 (async () => {
@@ -71,7 +72,7 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   check('tools: a group with no tools is left out', M.toolGroups({ tools: [t('a', { ro: true })] }).length === 1);
   check('tools: a title is one line, capped at 64', M.toolGroups({ tools: [t('a', { ro: true, title: 'x\n'.repeat(80) })] })[0].tools[0].title.length === 64);
   check('primary: all tools off still opens the list', M.primaryAction(srv({ tools: [], offTools: [t('a')] })).label === '0 tools');
-  const { toolTitle } = require(path.join(projectDir, 'dist/main/mcp/mcp.js'));
+  const { toolTitle } = require(path.join(projectDir, 'dist/main/mcp/results.js'));
   check('toolTitle: title, else annotations.title, one line', toolTitle({ title: 'A\n b' }) === 'A b' && toolTitle({ annotations: { title: 'C' } }) === 'C' && toolTitle({}) === '' && toolTitle({ title: 'x'.repeat(100) }).length === 64);
 
   // ---------- The approval card's arguments ----------
