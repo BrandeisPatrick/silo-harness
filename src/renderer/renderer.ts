@@ -39,7 +39,7 @@ import { normalizeContext } from './transcript/index.js';
 import { createMcpPanel, installMcpActions, mcpCardHtml, mockMcpSource, type MockMcpSource } from './mcp/index.js';
 import { rememberMcpNames } from './mcp/index.js';
 import { createMentionPicker, normalizeMention } from './composer/index.js';
-import { createRulesPanel, mockRulesSource } from './rules.js';
+import { createRulesPanel, mockRulesSource } from './settings/index.js';
 import { cleanTasks, createTaskList } from './tool-calls/index.js';
 import { createSidebar, type SidebarView } from './sessions/index.js';
 import { createComposerHistory, createDoublePress, createInstructionFiles, memoryText, oneLine } from './composer/index.js';
@@ -52,7 +52,7 @@ import { stampReply } from './transcript/index.js';
 import { appendTranscriptItem, setTranscriptSink, transcriptItemRenderer, type ExtraTranscriptItem } from './transcript/index.js';
 import { PROPOSAL_TOOLS, proposalEnded, setupDreamingView } from './dreaming.js';
 import { createModsHost } from './mods/index.js';
-import { createSettingsPage } from './settings-page.js';
+import { createSettingsPage } from './settings/index.js';
 import { createPages, navOf, type PageRoute, type PagesView } from './pages.js';
 import { createScheduledPage } from './scheduled-page.js';
 import { createDreamingPage } from './dreaming-page.js';
@@ -2293,7 +2293,7 @@ import { setupImageView } from './transcript/index.js';
 setupImageView({ messages: messagesEl, openLightbox, showError: showInlineError });
 
 // [feature:auto-blocked]
-import { setupAutoBlocked } from './auto-blocked.js';
+import { setupAutoBlocked } from './settings/index.js';
 setupAutoBlocked({ messages: messagesEl });
 
 // [feature:next-step]

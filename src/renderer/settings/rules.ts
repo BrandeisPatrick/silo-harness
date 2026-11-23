@@ -3,10 +3,10 @@
 // Adding and removing go straight to oc.rules (not part of the Settings form's Save).
 // Also: an in-memory stand-in for oc.rules (the debug hook's mock).
 
-import type { ProjectRules, RuleEntry, RuleList, RulesApi } from '../shared/types';
-import { escapeHtml } from './dom.js';
-import { icon } from './icons.js';
-import { shortDir } from './home.js';
+import type { ProjectRules, RuleEntry, RuleList, RulesApi } from '../../shared/types';
+import { escapeHtml } from '../dom.js';
+import { icon } from '../icons.js';
+import { shortDir } from '../home.js';
 
 export type RuleKind = RuleList | 'reason';
 

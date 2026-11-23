@@ -3,15 +3,15 @@
 // the agent tries it again (the agent is told it may). Wired from renderer.ts (setupAutoBlocked) and
 // settings/config-sections.ts (recentlyBlocked, learnedAnswers); the rest arrives through the bus and the transcript item registry.
 
-import type { AutoBlock, LearnedAnswer, RecentBlock } from '../shared/auto-mode';
-import { bus } from './bus.js';
-import { escapeHtml, h } from './dom.js';
-import { highlight } from './highlight.js';
-import { icon } from './icons.js';
-import { rpc } from './rpc.js';
-import type { Ctx } from './settings/ctx.js';
-import { button, row } from './settings/ui.js';
-import { appendTranscriptItem, registerTranscriptItem } from './transcript/index.js';
+import type { AutoBlock, LearnedAnswer, RecentBlock } from '../../shared/auto-mode';
+import { bus } from '../bus.js';
+import { escapeHtml, h } from '../dom.js';
+import { highlight } from '../highlight.js';
+import { icon } from '../icons.js';
+import { rpc } from '../rpc.js';
+import type { Ctx } from './ctx.js';
+import { button, row } from './ui.js';
+import { appendTranscriptItem, registerTranscriptItem } from '../transcript/index.js';
 
 /** The transcript (#messages): where the call's row is found and hidden. */
 let messages: HTMLElement | null = null;

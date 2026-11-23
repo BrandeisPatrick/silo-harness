@@ -4,27 +4,27 @@
 // navigation, the search, opening at a section or a field, the settings.json read-only fields, and the debug mock
 // that stands in for features this build does not have.
 
-import type { AppConfig } from '../shared/types';
-import type { RpcMethods } from '../shared/rpc';
-import type { AppInfo, SettingsInfo } from '../shared/settings-info';
-import type { HistoryStats, TrashEntry } from '../shared/history';
-import type { ConfirmOptions } from './side-pane/index.js';
-import type { McpPanel } from './mcp/index.js';
+import type { AppConfig } from '../../shared/types';
+import type { RpcMethods } from '../../shared/rpc';
+import type { AppInfo, SettingsInfo } from '../../shared/settings-info';
+import type { HistoryStats, TrashEntry } from '../../shared/history';
+import type { ConfirmOptions } from '../side-pane/index.js';
+import type { McpPanel } from '../mcp/index.js';
 import type { RulesPanel } from './rules.js';
-import { h } from './dom.js';
-import { icon } from './icons.js';
-import { onPush, rpc } from './rpc.js';
-import { bus } from './bus.js';
-import { getPath, landingFor, matchesQuery, movedRow, patchFor, SECTIONS, type SectionId } from './settings/model.js';
-import { lockButton, row, segmented, selectControl, switchControl, textControl, uncoverDisclosures, type Row } from './settings/ui.js';
-import type { Call, Ctx, Section } from './settings/ctx.js';
-import { generalSection, permissionsSection } from './settings/config-sections.js';
-import { modelSection } from './settings/models-section.js';
-import { modsSection } from './settings/mods-section.js';
-import { pagesSection, remoteSection, skillsSection } from './settings/feature-sections.js';
-import { appearanceSection, historySection, mcpSection } from './settings/info-sections.js';
-import { developerSection } from './settings/developer-section.js';
-import { browserSection } from './settings/browser-section.js';
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { onPush, rpc } from '../rpc.js';
+import { bus } from '../bus.js';
+import { getPath, landingFor, matchesQuery, movedRow, patchFor, SECTIONS, type SectionId } from './model.js';
+import { lockButton, row, segmented, selectControl, switchControl, textControl, uncoverDisclosures, type Row } from './ui.js';
+import type { Call, Ctx, Section } from './ctx.js';
+import { generalSection, permissionsSection } from './config-sections.js';
+import { modelSection } from './models-section.js';
+import { modsSection } from './mods-section.js';
+import { pagesSection, remoteSection, skillsSection } from './feature-sections.js';
+import { appearanceSection, historySection, mcpSection } from './info-sections.js';
+import { developerSection } from './developer-section.js';
+import { browserSection } from './browser-section.js';
 
 export interface SettingsPageDeps {
   dialog: HTMLDialogElement;
@@ -46,7 +46,7 @@ export interface SettingsPageDeps {
   /** Puts text in the composer (Settings closes first) */
   fillComposer(text: string): void;
   /** Live previews of mod backgrounds for Settings → Mods → Background */
-  modPreviews?(): import('./mods/index.js').ModPreviews | null;
+  modPreviews?(): import('../mods/index.js').ModPreviews | null;
   /** Before the page opens (close menus and sheets, hide the browser view); false keeps it closed */
   beforeOpen(): boolean;
   /** After it closed (the browser view may come back) */

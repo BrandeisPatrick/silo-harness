@@ -4,7 +4,7 @@
 
 import type { Schedule, ScheduleRun, ScheduleWhen } from '../shared/schedules';
 import type { Dream, DreamingConfig, DreamingState, DreamMode, DreamProject } from '../shared/dreaming';
-import { formatWhenAt, localToIso, matchesQuery, type Parsed } from './settings/model.js';
+import { formatWhenAt, localToIso, matchesQuery, type Parsed } from './settings/index.js';
 
 // ---------- Words ----------
 

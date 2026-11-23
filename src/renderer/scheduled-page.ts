@@ -12,7 +12,7 @@ import { bus } from './bus.js';
 import { tilde } from './home.js';
 import { MODES } from './bars/index.js';
 import { openMenu } from './widgets/index.js';
-import { formatWhenAt } from './settings/model.js';
+import { formatWhenAt } from './settings/index.js';
 import { banner, choiceMenu, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';
 import {
   DAY_NAMES,

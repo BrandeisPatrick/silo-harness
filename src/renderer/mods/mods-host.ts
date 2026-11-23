@@ -15,7 +15,7 @@ import { openMenu, type MenuSection } from '../widgets/index.js';
 import { appendTranscriptItem, registerTranscriptItem } from '../transcript/index.js';
 import { tilde } from '../home.js';
 import { modeOf } from '../bars/index.js';
-import { landingFor } from '../settings/model.js';
+import { landingFor } from '../settings/index.js';
 import { LOOK_TABS, MOD_TABS, isLookOnly, lookSetPatch, lookSets, modTabs, type ModTab } from './model.js';
 import {
   ERR,
