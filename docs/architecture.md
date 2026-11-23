@@ -84,7 +84,7 @@ certificate interstitial, the lock in the URL pill, the downloads tray), `browse
 answers are RPC methods only the window calls.
 
 Feature setups, in this order, before the window opens: `setupSettings` (config/setup.ts), `setupHistory` (history/setup.ts, with `setupReport`),
-`setupContext` (agent/setup.ts), `setupImages`, `setupMods`, `setupSchedules`, `setupSubagents`, `setupRemote`,
+`setupContext` (agent/setup.ts), `setupImages`, `setupMods`, `setupSchedules` (schedules/setup.ts, with `setupPower`), `setupSubagents`, `setupRemote`,
 `setupPower`, `setupDreaming`, `setupProviders` (providers/setup.ts, with `setupCost`), `setupBrowser` (browser/setup.ts), `setupChatCards`
 (outputs/setup.ts, with `setupImages`); the others each in its own file.
 
