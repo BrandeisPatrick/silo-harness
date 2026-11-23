@@ -558,7 +558,7 @@ export class Agent {
     autoNotice(this, kind, message);
   }
 
-  async autoCheck(checker: ClassifierTarget, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult> {
+  autoCheck(checker: ClassifierTarget, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult> {
     return autoCheck(this, checker, cfg, action, fallback, on, probe);
   }
 
@@ -622,7 +622,7 @@ export class Agent {
     return hasHooks(this, event);
   }
 
-  async fireHook(event: HookEvent, fields: Record<string, unknown>, opts: Pick<FireContext, 'match' | 'tool' | 'signal' | 'budgetMs'> & { sessionId?: string; transcriptPath?: string } = {}): Promise<HookOutcome | null> {
+  fireHook(event: HookEvent, fields: Record<string, unknown>, opts: Pick<FireContext, 'match' | 'tool' | 'signal' | 'budgetMs'> & { sessionId?: string; transcriptPath?: string } = {}): Promise<HookOutcome | null> {
     return fireHook(this, event, fields, opts);
   }
 
@@ -630,7 +630,7 @@ export class Agent {
     return windowFocused(this);
   }
 
-  private async stopHooks(last: string, continues: number): Promise<string | null> {
+  private stopHooks(last: string, continues: number): Promise<string | null> {
     return stopHooks(this, last, continues);
   }
 
@@ -642,15 +642,15 @@ export class Agent {
     addHookNote(this, event, lines, what);
   }
 
-  private async startSessionHooks(): Promise<void> {
+  private startSessionHooks(): Promise<void> {
     return startSessionHooks(this);
   }
 
-  async endSession(reason: 'deleted' | 'quit'): Promise<void> {
+  endSession(reason: 'deleted' | 'quit'): Promise<void> {
     return endSession(this, reason);
   }
 
-  async promptHooks(text: string, origin: MessageOrigin, from?: string): Promise<{ ok: boolean; context: string[] }> {
+  promptHooks(text: string, origin: MessageOrigin, from?: string): Promise<{ ok: boolean; context: string[] }> {
     return promptHooks(this, text, origin, from);
   }
 
@@ -1717,7 +1717,7 @@ export class Agent {
     return queue(this);
   }
 
-  private async drainQueue(skills: Skill[]): Promise<boolean> {
+  private drainQueue(skills: Skill[]): Promise<boolean> {
     return drainQueue(this, skills);
   }
 
@@ -1807,7 +1807,7 @@ export class Agent {
     this.emit({ type: 'session_changed', session: toMeta(session) });
   }
 
-  private async storedCalls(calls: ToolCall[], tools: Tool[], ctx: ToolContext): Promise<ToolCall[]> {
+  private storedCalls(calls: ToolCall[], tools: Tool[], ctx: ToolContext): Promise<ToolCall[]> {
     return storedCalls(this, calls, tools, ctx);
   }
 
@@ -1815,7 +1815,7 @@ export class Agent {
     return shareable(this, name, args, tools, cwd);
   }
 
-  private async prepareTool(call: ToolCall, tools: Tool[], ctx: ToolContext, timing?: ToolTimer): Promise<{ result: ToolResult } | PreparedTool> {
+  private prepareTool(call: ToolCall, tools: Tool[], ctx: ToolContext, timing?: ToolTimer): Promise<{ result: ToolResult } | PreparedTool> {
     return prepareTool(this, call, tools, ctx, timing);
   }
 
