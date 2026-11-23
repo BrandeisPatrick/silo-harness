@@ -2,7 +2,9 @@
 // scanner: main and renderer never import each other, preload imports only shared and electron, shared only shared
 // (1); src/shared declares types only (2); no cycle runs through the value imports of main or of renderer (5); no file
 // outgrows its line budget and no budget sits 100 or more lines above its file (7); every dist path in test/, scripts/
-// and bin/ names a file src still has (9); every path.join(__dirname, …) in src/main names a file the build made (10).
+// and bin/ names a file src still has (9); every path.join(__dirname, …) in src/main names a file the build made (10);
+// every name bin/, scripts/, test/support/ and test/live/fixtures/ read from a built module is a value its source
+// exports (11: plain JavaScript the compiler never sees, where a barrel or a split that drops a name gives undefined).
 // Checks 3, 4, 6 and 8 (front doors, direction, a closed top level, an electron-free silo command) join at S29.
 // Run: npm run build && node test/modules.js
 const fs = require('node:fs');
@@ -24,6 +26,8 @@ const LAUNCH_SIDE_EFFECT = ['config/carry-over.ts', 'config/reset-at-launch.ts']
 const SHIMS = [];
 /** src/shared files that still import ./types: the type cycle SH1 breaks by splitting types.ts; empty after it */
 const SHARED_TYPES_IMPORTERS = ['history.ts', 'mods.ts', 'providers.ts', 'rpc.ts', 'subagents.ts'];
+/** Check 11: files that use a built module in a way the check cannot follow (a computed member, the module passed on), and why */
+const UNFOLLOWED_READERS = {};
 const BUDGET_DEFAULT = 800;
 /** Lines, for the files over the default; they ratchet down as the splits land */
 const BUDGETS = {
@@ -90,11 +94,12 @@ function tokenize(scan, K, text) {
 /** Words after which a slash starts a regular expression */
 const REGEX_AFTER = new Set(['return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'instanceof', 'new', 'delete', 'void', 'throw', 'yield', 'await']);
 
-/** A braced name list's elements, each a list of tokens; `i` is the '{' */
+/** A braced list's elements, each a list of tokens (a nested pattern stays in its element); `i` is the '{' */
 function bracedNames(toks, i) {
   const names = [[]];
-  for (i++; i < toks.length && toks[i].t !== '}'; i++) {
-    if (toks[i].t === ',') names.push([]);
+  const d = toks[i].depth + 1;
+  for (i++; i < toks.length && !(toks[i].t === '}' && toks[i].depth === d); i++) {
+    if (toks[i].t === ',' && toks[i].depth === d) names.push([]);
     else names[names.length - 1].push(toks[i]);
   }
   return { names: names.filter((n) => n.length), end: i };
@@ -152,6 +157,148 @@ function statementStarts(toks) {
 }
 const CONTINUES = new Set(['|', '&', '.', '?.', ',', '=', '=>', '?', ':', '[', '(', 'as', 'extends', 'satisfies']);
 const DECLARES = new Set(['import', 'export', 'const', 'let', 'var', 'function', 'class', 'enum', 'interface', 'type', 'declare', 'namespace', 'abstract', 'async']);
+
+const isName = (t) => /^[A-Za-z_$][\w$]*$/.test(t ?? '');
+/** The names a src file exports as values: declared with export, or exported by name from a value it declares or imports */
+function valueExports(file, info, memo = new Map()) {
+  if (memo.has(file)) return memo.get(file);
+  const names = new Set();
+  memo.set(file, names);
+  const toks = info.get(file)?.toks ?? [];
+  const values = new Map(); // a top-level value: true when declared here, [file, name] when imported (file null: a package)
+  const lists = []; // export { … } [from …]: [elements, the file it names or undefined]
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i].t;
+    if (toks[i].depth !== 0 || toks[i - 1]?.t === '.') continue;
+    if (t === 'import' && toks[i + 1].t !== '(' && !(toks[i + 1].t === 'type' && !['from', ','].includes(toks[i + 2].t))) {
+      let j = i + 1;
+      const bound = [];
+      for (; j < toks.length && toks[j].t !== 'from' && toks[j].str === undefined; j++) {
+        if (toks[j].t === '{') {
+          const b = bracedNames(toks, j);
+          for (const n of b.names) if (!typeName(n)) bound.push([n[n.length - 1].t, n[0].t]);
+          j = b.end;
+        } else if (isName(toks[j].t) && toks[j].t !== 'as') bound.push([toks[j].t, null]);
+      }
+      const from = toks[j].t === 'from' ? toks[j + 1] : toks[j];
+      for (const [local, name] of bound) values.set(local, name ? [resolve(file, from.str), name] : true);
+      i = j;
+      continue;
+    }
+    let k = i - 1;
+    while (['async', 'abstract'].includes(toks[k]?.t)) k--;
+    const exported = toks[k]?.t === 'export';
+    if (toks[k]?.t === 'declare' || (exported && toks[k - 1]?.t === 'declare')) continue;
+    if (['function', 'class', 'enum', 'const', 'let', 'var'].includes(t)) {
+      const name = toks[i + 1].t === '*' ? toks[i + 2].t : toks[i + 1].t;
+      if (!isName(name) || name === 'enum') continue;
+      values.set(name, true);
+      if (exported) names.add(name);
+    } else if (t === 'export' && toks[i + 1].t === '{') {
+      const b = bracedNames(toks, i + 1);
+      const from = toks[b.end + 1]?.t === 'from' ? resolve(file, toks[b.end + 2].str) : undefined;
+      lists.push([b.names.filter((n) => !typeName(n)), from]);
+    }
+  }
+  for (const [items, from] of lists) {
+    for (const n of items) {
+      const [name, as] = [n[0].t, n[n.length - 1].t];
+      const v = from === undefined ? values.get(name) : [from, name];
+      if (v === true || (Array.isArray(v) && (v[0] === null || valueExports(v[0], info, memo).has(v[1])))) names.add(as);
+    }
+  }
+  return names;
+}
+
+/**
+ * The built modules a plain JavaScript file requires (dist/main/… or dist/renderer/…, by a literal path, a path.join,
+ * a constant made with one, or a one-argument helper such as dist() or load()) and what it reads from each: the
+ * names it destructures, a member on the call, and members on the variable the module was bound to. A use the
+ * check cannot follow comes back as { unfollowed }.
+ */
+function readsOf(toks) {
+  const consts = new Map();
+  /** The path an expression at `i` builds, as segments: strings, '?' (unknown) and { param } (a name), and its last token */
+  const segsAt = (i) => {
+    const split = (s) => s.split('/').filter(Boolean);
+    if (toks[i]?.str !== undefined) return { segs: split(toks[i].str), end: i };
+    if (consts.has(toks[i]?.t) && toks[i - 1]?.t !== '.') return { segs: consts.get(toks[i].t), end: i };
+    if (toks[i]?.t !== 'path' || toks[i + 1]?.t !== '.' || !['join', 'resolve'].includes(toks[i + 2]?.t) || toks[i + 3]?.t !== '(') return null;
+    const d = toks[i + 3].depth + 1;
+    const args = [[]];
+    let j = i + 4;
+    for (; j < toks.length && !(toks[j].t === ')' && toks[j].depth === d); j++) {
+      if (toks[j].t === ',' && toks[j].depth === d) args.push([]);
+      else args[args.length - 1].push(toks[j]);
+    }
+    const segs = args.filter((a) => a.length).flatMap((a) => (a.length !== 1 ? ['?'] : a[0].str !== undefined ? split(a[0].str) : consts.has(a[0].t) ? consts.get(a[0].t) : isName(a[0].t) ? [{ param: a[0].t }] : ['?']));
+    return { segs, end: j };
+  };
+  /** 'main/x.js', or { base, param } for a helper's require, or null when the path is not a built module's */
+  const distOf = (segs) => {
+    const at = segs.findIndex((s, n) => s === 'dist' && (segs[n + 1] === 'main' || segs[n + 1] === 'renderer'));
+    if (at < 0) return null;
+    const rest = segs.slice(at + 1);
+    const last = rest[rest.length - 1];
+    if (rest.slice(0, -1).some((s) => typeof s !== 'string')) return null;
+    if (typeof last === 'object' && last.param) return { base: rest.slice(0, -1).join('/'), param: last.param };
+    return typeof last === 'string' && last.endsWith('.js') ? rest.join('/') : null;
+  };
+  // A name given a path (const DIST = path.join(…), or a parameter's default): its segments wherever it is used
+  toks.forEach((t, i) => {
+    if (!isName(t.t) || toks[i + 1]?.t !== '=' || toks[i - 1]?.t === '.') return;
+    const p = segsAt(i + 2);
+    if (p && p.segs.includes('dist')) consts.set(t.t, p.segs);
+  });
+  const helpers = new Map();
+  const found = []; // [start, end, dist path, line]
+  const out = [];
+  toks.forEach((t, i) => {
+    if (t.t !== 'require' || toks[i + 1]?.t !== '(' || toks[i - 1]?.t === '.') return;
+    const p = segsAt(i + 2);
+    const dist = p && distOf(p.segs);
+    if (!dist) return;
+    if (typeof dist === 'string') return found.push([i, p.end + 1, dist, t.line]);
+    // A helper: const NAME = (p) => require(…p) or function NAME(p) { … require(…p) … }
+    for (let j = i - 1; j >= Math.max(0, i - 30); j--) {
+      const name = toks[j].t === 'function' ? toks[j + 1].t : toks[j].t === '=' ? toks[j - 1].t : null;
+      const param = toks[j].t === 'function' ? toks[j + 3]?.t : toks[j + 1]?.t === '(' ? toks[j + 2]?.t : toks[j + 1]?.t;
+      if (name && param === dist.param && isName(name)) return helpers.set(name, dist.base);
+    }
+    out.push({ line: t.line, dist: `${dist.base}/…`, unfollowed: true });
+  });
+  toks.forEach((t, i) => {
+    if (!helpers.has(t.t) || toks[i - 1]?.t === '.' || toks[i - 1]?.t === 'function' || toks[i + 1]?.t !== '(') return;
+    if (toks[i + 2]?.str !== undefined && toks[i + 3]?.t === ')') found.push([i, i + 3, `${helpers.get(t.t)}/${toks[i + 2].str}`, t.line]);
+    else out.push({ line: t.line, dist: `${helpers.get(t.t)}/…`, unfollowed: true });
+  });
+  const member = (u) => ((toks[u + 1]?.t === '.' || toks[u + 1]?.t === '?.') && isName(toks[u + 2]?.t) ? toks[u + 2].t : null);
+  for (const [s, e, dist, line] of found) {
+    const read = (name, at) => out.push({ dist, name, line: at });
+    const before = toks[s - 1];
+    if (member(e)) read(member(e), line);
+    else if (before?.t === '=' && toks[s - 2]?.t === '}') {
+      const close = s - 2;
+      let open = close - 1;
+      while (open > 0 && !(toks[open].t === '{' && toks[open].depth === toks[close].depth - 1)) open--;
+      for (const n of bracedNames(toks, open).names) n[0].t === '...' ? out.push({ dist, line, unfollowed: true }) : read(n[0].t, line);
+    } else if (before?.t === '=' && isName(toks[s - 2]?.t) && toks[s - 3]?.t !== '.') {
+      const name = toks[s - 2].t;
+      const decl = ['const', 'let', 'var'].includes(toks[s - 3]?.t);
+      let end = toks.length;
+      if (decl) for (end = e + 1; end < toks.length && toks[end].depth >= toks[s - 3].depth; end++);
+      for (let u = decl ? e + 1 : 0; u < end; u++) {
+        if (toks[u].t !== name || u === s - 2 || toks[u - 1]?.t === '.' || toks[u - 1]?.t === '?.') continue;
+        let back = u - 1;
+        while (toks[back]?.t === ',' && isName(toks[back - 1]?.t)) back -= 2;
+        if (member(u)) read(member(u), toks[u].line);
+        else if (toks[u + 1]?.t === '=' || ['let', 'var', 'const'].includes(toks[back]?.t) || (toks[u + 1]?.t === ':' && ['{', ','].includes(toks[u - 1]?.t))) continue;
+        else out.push({ dist, line: toks[u].line, unfollowed: true });
+      }
+    } else if (!(toks[s].nl || [';', '{', '}'].includes(before?.t)) || !(toks[e + 1] === undefined || toks[e + 1].t === ';' || toks[e + 1].nl)) out.push({ dist, line, unfollowed: true });
+  }
+  return out;
+}
 
 /** The src file a relative specifier names, or null */
 function resolve(from, spec) {
@@ -295,5 +442,24 @@ function findCycle(graph) {
     });
   }
   rule(`10: every path.join(__dirname, …) in src/main (${sites} of them) names a file in the build`, sites ? dirname : ['none found: the scanner missed them']);
+
+  // 11. What plain JavaScript reads from a built module is a value its source exports
+  const unread = [];
+  const exportsMemo = new Map();
+  const readers = ['bin', 'scripts', 'test/support', 'test/live/fixtures'].flatMap((d) => walk(path.join(projectDir, d))).filter((f) => /\.[cm]?js$/.test(f));
+  let reads = 0;
+  for (const f of readers) {
+    const unfollowed = [];
+    for (const r of readsOf(tokenize(scan, K, fs.readFileSync(f, 'utf8')))) {
+      const where = `${rel(f)}:${r.line} dist/${r.dist}`;
+      const src = path.join(SRC, r.dist.replace(/\.js$/, '.ts'));
+      if (r.unfollowed) unfollowed.push(`${where}: a use the check cannot follow; list ${rel(f)} in UNFOLLOWED_READERS with the reason`);
+      else if (++reads && !valueExports(src, info, exportsMemo).has(r.name)) unread.push(`${where}.${r.name}: src/${r.dist.replace(/\.js$/, '.ts')} does not export ${r.name} as a value`);
+    }
+    if (!(rel(f) in UNFOLLOWED_READERS)) unread.push(...unfollowed);
+    else if (!unfollowed.length) unread.push(`${rel(f)} is in UNFOLLOWED_READERS but every use is followed: drop it`);
+  }
+  for (const key of Object.keys(UNFOLLOWED_READERS)) if (!readers.some((f) => rel(f) === key)) unread.push(`${key} is in UNFOLLOWED_READERS but not a reader: drop it`);
+  rule(`11: every name bin/, scripts/, test/support/ and test/live/fixtures/ read from a built module (${reads} of them) is a value its source exports`, reads ? unread : ['none found: the scanner missed them']);
   done();
 })();
