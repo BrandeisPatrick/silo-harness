@@ -64,7 +64,7 @@ function manager(cwd, initial, more = {}) {
     await m.close();
 
     // The renderer's side (types only, so it loads as a data: module)
-    const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp-labels.js'), 'utf8');
+    const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp/mcp-labels.js'), 'utf8');
     const L = await import('data:text/javascript,' + encodeURIComponent(src));
     check('renderer: an old session parses the name', JSON.stringify(L.mcpNames('mcp__github__search_issues')) === JSON.stringify({ server: 'github', tool: 'search_issues' }) && L.mcpNames('bash') === null);
     L.rememberMcpNames(odd, { server: 'acme.docs', tool: 'list__items' });

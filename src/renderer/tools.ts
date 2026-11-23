@@ -10,8 +10,8 @@ import { artifactIcon } from './artifacts.js';
 import { cleanTasks, taskProgress, taskSnapshot, taskSummary } from './tasks.js';
 import { AGENT_TOOLS, agentApproval, agentArgFromApproval, agentArgFromResult, agentBrief, agentStatusVerb, agentToolLabel, agentToolMeta, browserApproval, isDeniedResult, plural, short, type BrowserCardRef } from './tool-labels.js';
 import { homeDir, tilde } from './home.js';
-import { mcpNames } from './mcp-labels.js';
-import { mcpProblem, problemText, type McpProblem } from './mcp-calls.js';
+import { mcpNames } from './mcp/index.js';
+import { mcpProblem, problemText, type McpProblem } from './mcp/index.js';
 import { answeredBody, answerMeta, questionsOf } from './questions.js';
 
 export type Args = Record<string, unknown>;

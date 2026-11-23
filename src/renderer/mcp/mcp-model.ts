@@ -2,7 +2,7 @@
 // colour per meaning, one primary action, the rest in a menu, a one-line reason, and what trusting a project server
 // lets it do. Pure and types only, so test/mcp-ui.js loads it as is; mcp.ts draws it.
 
-import type { McpServerInfo, McpStatus, McpToolInfo } from '../shared/types';
+import type { McpServerInfo, McpStatus, McpToolInfo } from '../../shared/types';
 
 /** The words for each status, used by the row, the /mcp card and the docs */
 export const STATUS_WORDS: Record<McpStatus, string> = {

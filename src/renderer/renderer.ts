@@ -36,8 +36,8 @@ import { createArtifactCard, type ArtifactAction, type ArtifactCard } from './ar
 import { createChatCards } from './chat-cards.js';
 import { createQueueList } from './composer/index.js';
 import { normalizeContext } from './context.js';
-import { createMcpPanel, installMcpActions, mcpCardHtml, mockMcpSource, type MockMcpSource } from './mcp.js';
-import { rememberMcpNames } from './mcp-labels.js';
+import { createMcpPanel, installMcpActions, mcpCardHtml, mockMcpSource, type MockMcpSource } from './mcp/index.js';
+import { rememberMcpNames } from './mcp/index.js';
 import { createMentionPicker, normalizeMention } from './composer/index.js';
 import { createRulesPanel, mockRulesSource } from './rules.js';
 import { cleanTasks, createTaskList } from './tasks.js';

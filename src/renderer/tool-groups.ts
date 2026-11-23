@@ -11,7 +11,7 @@ import { statHtml } from './widgets/index.js';
 import { icon, isIconName, type IconName } from './icons.js';
 import { activityWords } from './tool-activity.js';
 import { createToolCard, mcpParts, type ToolCard } from './tools.js';
-import { mcpFoldWords } from './mcp-calls.js';
+import { mcpFoldWords } from './mcp/index.js';
 import { escapeHtml } from './dom.js';
 
 export interface ToolGroupsDeps {

@@ -9,7 +9,7 @@ import type { RpcMethods } from '../shared/rpc';
 import type { AppInfo, SettingsInfo } from '../shared/settings-info';
 import type { HistoryStats, TrashEntry } from '../shared/history';
 import type { ConfirmOptions } from './changes.js';
-import type { McpPanel } from './mcp.js';
+import type { McpPanel } from './mcp/index.js';
 import type { RulesPanel } from './rules.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';

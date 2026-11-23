@@ -1,4 +1,4 @@
-// What Settings → MCP servers and the /mcp card say and offer for a server (src/renderer/mcp-model.ts), and what the
+// What Settings → MCP servers and the /mcp card say and offer for a server (src/renderer/mcp/mcp-model.ts), and what the
 // main process lets the window see of a config (src/main/mcp/ maskedConfig, configVars, log): one set of status
 // words, one colour per meaning, one primary action, a menu, one-line reasons, the Trust disclosure, no secrets.
 // Run: node test/mcp-ui.js <projectDir> (after npm run build)
@@ -12,7 +12,7 @@ const { McpManager } = require(path.join(projectDir, 'dist/main/mcp/manager.js')
 const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
 
 (async () => {
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp-model.js'), 'utf8');
+  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp/mcp-model.js'), 'utf8');
   const M = await import('data:text/javascript,' + encodeURIComponent(src));
   const srv = (o) => ({ name: 'files', scope: 'user', transport: 'stdio', target: 'npx -y @example/files-mcp', status: 'connected', tools: [], config: {}, ...o });
   const tools = (n) => Array.from({ length: n }, (_, i) => ({ name: `t${i}`, fullName: `mcp__files__t${i}`, description: '', readOnly: false, destructive: false }));
@@ -76,7 +76,7 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   check('toolTitle: title, else annotations.title, one line', toolTitle({ title: 'A\n b' }) === 'A b' && toolTitle({ annotations: { title: 'C' } }) === 'C' && toolTitle({}) === '' && toolTitle({ title: 'x'.repeat(100) }).length === 64);
 
   // ---------- The approval card's arguments ----------
-  const asrc = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp-args.js'), 'utf8');
+  const asrc = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp/mcp-args.js'), 'utf8');
   const A = await import('data:text/javascript,' + encodeURIComponent(asrc));
   const flat = A.argsListHtml({ path: '~/Projects/demo/NOTES.md', content: '# Notes\n\n- Rate limits', n: 3, ok: true });
   check('args: a flat object is a key and value list, strings with real line breaks', flat.startsWith('<dl class="mcp-args">') && flat.includes('<dt class="mcp-arg-key">content</dt><dd class="mcp-arg-value long"># Notes\n\n- Rate limits</dd>') && flat.includes('<dd class="mcp-arg-value literal">3</dd>'), flat);
@@ -93,7 +93,7 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   check('headers: Name: value per line', JSON.stringify(M.parseHeaders('Authorization: Bearer x\n# note\nX-Team:  core').headers) === JSON.stringify({ Authorization: 'Bearer x', 'X-Team': 'core' }) && /line 1/.test(M.parseHeaders('no colon here').error));
 
   // ---------- In the conversation: a failed call's server problem, and the folded line ----------
-  const csrc = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp-calls.js'), 'utf8');
+  const csrc = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp/mcp-calls.js'), 'utf8');
   const C = await import('data:text/javascript,' + encodeURIComponent(csrc));
   const signIn = C.mcpProblem('Error: MCP server "tracker" needs sign-in. The user can sign in under Settings → MCP servers.');
   check('problem: needs sign-in', signIn && signIn.server === 'tracker' && signIn.kind === 'sign-in' && C.problemText(signIn) === 'tracker needs sign-in');

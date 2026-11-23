@@ -12,7 +12,7 @@ import { icon } from './icons.js';
 import { closeMenu, isMenuOpen, menuAnchoredTo, openMenu } from './widgets/index.js';
 import { createQuestionCard } from './questions.js';
 import { agentApproval, browserApproval, browserDecision } from './tool-labels.js';
-import { argsListHtml, argsObject } from './mcp-args.js';
+import { argsListHtml, argsObject } from './mcp/index.js';
 import { approvalTitle, displayPath, editStartLine, fileLines, linkPath, mcpParts, type ToolCard } from './tools.js';
 
 export interface ApprovalsDeps {

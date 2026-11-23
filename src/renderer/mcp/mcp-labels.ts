@@ -4,7 +4,7 @@
 // list knows them too. Parsing the model-facing name is the fallback, for sessions stored before either.
 // Types only, so the unit tests load this file as is.
 
-import type { McpCallNames, McpServerInfo } from '../shared/types';
+import type { McpCallNames, McpServerInfo } from '../../shared/types';
 
 const MAX_NAME = 128;
 const MAX_TITLE = 64;
