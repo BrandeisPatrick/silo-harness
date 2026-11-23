@@ -45,7 +45,7 @@ import { truncate } from '../tools';
 import { groupsForMessage, mcpGroupsForMessage, type GroupId } from '../tools';
 import type { BrowserController } from '../browser';
 import { expandSlashCommand, type Skill } from '../workspace';
-import { latestPlan, shownUserCount, toMeta, turnSnapshot, WRITTEN_AT, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
+import { latestPlan, toMeta, turnSnapshot, WRITTEN_AT, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
 import { generateTitle, titlePrompt } from './titles';
 import { TerminalManager } from '../tools';
 import { ArtifactStore, type ArtifactInput } from '../outputs';
@@ -76,6 +76,7 @@ import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups,
 import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan } from './approvals';
 import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
+import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, queue, sendNow, startTurn, stopTurnClock, takeSendingNow, unqueue } from './queue';
 import { actionKey } from '../permissions';
 import type { AutoBlock } from '../../shared/auto-mode';
 import { guardCommand, isReadOnlyCommand, judgedCommand } from '../permissions';
@@ -293,10 +294,10 @@ export class Agent {
   /** Sessions told that the window is too small for the prompt and tools (once each) */
   private smallWindowNoticed = new Set<string>();
   /** The checkpoint that file changes are recorded on during a run (the latest user message) */
-  private currentTurn: Turn | null = null;
+  currentTurn: Turn | null = null;
   /** When this run began, and the turn whose working time is being counted (its key in Session.turnTimes) */
-  private runStartedAt = 0;
-  private turnClock: { at: number; startedAt: number } | null = null;
+  runStartedAt = 0;
+  turnClock: { at: number; startedAt: number } | null = null;
   running = false;
   /** True while /compact runs outside a run (stop() cancels it). */
   compacting = false;
@@ -340,9 +341,9 @@ export class Agent {
   /** MCP servers whose tools join the built-in ones (null in tests without any) */
   readonly mcp: McpManager | null;
   /** Messages sent while a run was in progress; delivered before the model's next turn */
-  private queued: QueuedMessage[] = [];
+  queued: QueuedMessage[] = [];
   /** A queued message the user chose to send now (sendNow): the run is being cut, and this message starts the next */
-  private sendingNow: QueuedMessage | null = null;
+  sendingNow: QueuedMessage | null = null;
   readonly opts: AgentOptions;
   /** The folder of the run in progress: a folder change while it runs applies from the next run on */
   private runCwd: string | null = null;
@@ -479,9 +480,8 @@ export class Agent {
     return hasApproval(this, id);
   }
 
-  /** True while the message `id` waits in this agent's queue. */
   hasQueued(id: string): boolean {
-    return this.queued.some((m) => m.id === id);
+    return hasQueued(this, id);
   }
 
   stop(): void {
@@ -662,7 +662,7 @@ export class Agent {
     return endSession(this, reason);
   }
 
-  private async promptHooks(text: string, origin: MessageOrigin, from?: string): Promise<{ ok: boolean; context: string[] }> {
+  async promptHooks(text: string, origin: MessageOrigin, from?: string): Promise<{ ok: boolean; context: string[] }> {
     return promptHooks(this, text, origin, from);
   }
 
@@ -676,7 +676,7 @@ export class Agent {
    * on screen through queue_delivered once its hooks accepted it, or goes back to the composer (queue_dropped). Such a
    * run keeps the rest of the queue until after its first model call.
    */
-  private async startRun(userText: string, attachments: ImageAttachment[], opts: SendOptions, queuedId?: string): Promise<void> {
+  async startRun(userText: string, attachments: ImageAttachment[], opts: SendOptions, queuedId?: string): Promise<void> {
     this.running = true;
     this.planSubmitted = false;
     this.abortController = new AbortController();
@@ -1717,117 +1717,48 @@ export class Agent {
     return summary;
   }
 
-  /** Queues a message while a run is in progress; it is handed to the model before its next turn. */
   enqueue(text: string, attachments: ImageAttachment[] = [], opts: SendOptions = {}): QueuedMessage {
-    if (!this.running) throw new Error('No run is in progress; send the message normally.');
-    const m: QueuedMessage = { id: randomUUID(), text, attachments, createdAt: Date.now() };
-    if (opts.origin && opts.origin !== 'queue' && opts.origin !== 'user') m.origin = opts.origin;
-    if (opts.from) m.from = opts.from;
-    this.queued.push(m);
-    return m;
+    return enqueue(this, text, attachments, opts);
   }
 
   unqueue(id: string): boolean {
-    const i = this.queued.findIndex((m) => m.id === id);
-    if (i < 0) return false;
-    this.queued.splice(i, 1);
-    return true;
+    return unqueue(this, id);
   }
 
   queue(): QueuedMessage[] {
-    return this.queued.map((m) => ({ ...m, attachments: [...m.attachments] }));
+    return queue(this);
   }
 
-  /**
-   * Moves queued messages into the conversation (in order), each past the UserPromptSubmit hooks. Returns true when
-   * any was delivered.
-   */
   private async drainQueue(skills: Skill[]): Promise<boolean> {
-    if (!this.queued.length) return false;
-    const batch = this.queued.splice(0);
-    const cwd = this.cwd();
-    let delivered = false;
-    for (const m of batch) {
-      const accepted = await this.promptHooks(m.text, m.origin ?? 'queue', m.from);
-      if (!accepted.ok) {
-        this.emit({ type: 'queue_dropped', id: m.id });
-        continue;
-      }
-      const { content } = expandSlashCommand(expandMentions(m.text, cwd).content, skills);
-      const origin = m.origin ?? 'queue';
-      this.startTurn(m.text, origin, m.from);
-      this.store.append(this.session, userMessage(content, m.attachments));
-      this.addHookNote('UserPromptSubmit', accepted.context);
-      this.emit({ type: 'queue_delivered', id: m.id });
-      this.emitUserMessage(m.text, m.attachments.length, origin, m.from);
-      delivered = true;
-    }
-    return delivered;
+    return drainQueue(this, skills);
   }
 
-  /**
-   * "Send now" on the queued message `id`: cuts the current step short exactly as stop() does (a running command is
-   * stopped, a waiting card closes as interrupted, a retry wait ends) and, when the run has ended (its tail repaired
-   * and saved), starts the next run with this message. The rest of the queue stays queued. False when the message is
-   * not queued here any more, or another message is already on its way this way.
-   */
   sendNow(id: string): boolean {
-    if (!this.running || this.sendingNow) return false;
-    const i = this.queued.findIndex((m) => m.id === id);
-    if (i < 0) return false;
-    this.sendingNow = this.queued.splice(i, 1)[0];
-    this.stop();
-    return true;
+    return sendNow(this, id);
   }
 
   private takeSendingNow(): QueuedMessage | null {
-    const m = this.sendingNow;
-    this.sendingNow = null;
-    return m;
+    return takeSendingNow(this);
   }
 
-  /** Starts the run of a message sent with sendNow; called while `running` is still true, so nothing comes between. */
   private continueWith(m: QueuedMessage): void {
-    this.startRun(m.text, m.attachments, { origin: m.origin ?? 'queue', ...(m.from ? { from: m.from } : {}) }, m.id).catch((err: unknown) => console.error('[agent] run failed', err));
+    continueWith(this, m);
   }
 
-  /** The run ended with messages still queued: hand them back to the renderer. */
   private dropQueue(): void {
-    const left = this.queued.splice(0);
-    for (const m of left) this.emit({ type: 'queue_dropped', id: m.id });
+    dropQueue(this);
   }
 
-  /** user_message for the message just added; `turn` is its checkpoint. */
-  private emitUserMessage(text: string, images: number, origin: MessageOrigin, from?: string): void {
-    // The turn before (a message delivered during the run) has ended; this one starts (the run's first: when the run did)
-    const first = !this.turnClock;
-    this.stopTurnClock();
-    this.turnClock = { at: shownUserCount(this.session) - 1, startedAt: first ? this.runStartedAt || Date.now() : Date.now() };
-    const turns = this.session.turns ?? [];
-    const ev: Extract<AgentEvent, { type: 'user_message' }> = { type: 'user_message', text, images, origin };
-    if (turns.length) ev.turn = turns.length - 1;
-    if (from) ev.from = from;
-    this.emit(ev);
+  emitUserMessage(text: string, images: number, origin: MessageOrigin, from?: string): void {
+    emitUserMessage(this, text, images, origin, from);
   }
 
-  /** Records how long the turn being counted worked (Session.turnTimes; the window's "Worked for 53s"). */
-  private stopTurnClock(): void {
-    const c = this.turnClock;
-    this.turnClock = null;
-    if (!c || c.at < 0) return;
-    (this.session.turnTimes ??= {})[c.at] = Math.max(0, Date.now() - c.startedAt);
+  stopTurnClock(): void {
+    stopTurnClock(this);
   }
 
-  /** Opens a checkpoint for the user message about to be pushed; file changes until the next one are recorded on it. */
-  private startTurn(text: string, origin: MessageOrigin = 'user', from?: string): void {
-    const s = this.session;
-    s.turns ??= [];
-    const turn: Turn = { at: s.messages.length, createdAt: Date.now(), text, files: {} };
-    if (origin !== 'user') turn.origin = origin;
-    if (from) turn.from = from;
-    if (s.tasks?.length) turn.tasks = structuredClone(s.tasks);
-    s.turns.push(turn);
-    this.currentTurn = turn;
+  startTurn(text: string, origin: MessageOrigin = 'user', from?: string): void {
+    startTurn(this, text, origin, from);
   }
 
   /** update_tasks: keep the list on the session and show it. */
