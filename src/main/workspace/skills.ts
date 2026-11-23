@@ -3,10 +3,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { SkillInfo } from '../shared/types';
-import { parseFrontmatter, type FmValue } from './platform';
+import type { SkillInfo } from '../../shared/types';
+import { parseFrontmatter, type FmValue } from '../platform';
 import { projectFolders } from './instructions';
-import { configDir, configDirOverride } from './platform';
+import { configDir, configDirOverride } from '../platform';
 
 export interface Skill extends SkillInfo {
   /** The instructions after the frontmatter, trimmed */

@@ -18,7 +18,7 @@ import { buildDigest, DIGEST_SHARE, listMods, sessionTurns, when, type DigestSes
 import { DreamStore, MAX_DREAMS, type DreamingData } from './store';
 import { dreamToolNames } from './tools';
 import { configDir, projectConfigDir } from '../platform';
-import { loadSkills } from '../skills';
+import { loadSkills } from '../workspace';
 import { toMeta, type Session } from '../sessions';
 
 /** Projects one run dreams about, at most; the rest wait for the next run */

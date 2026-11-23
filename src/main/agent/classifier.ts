@@ -9,7 +9,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import type { AppConfig } from '../../shared/types';
 import { isSyntheticUser } from '../compact';
-import { loadInstructions, type InstructionFile } from '../instructions';
+import { loadInstructions, type InstructionFile } from '../workspace';
 import { contextSize, ollamaComplete, type Usage } from '../ollama';
 import { isOllama, makeClient, ollamaOf, providerNames, resolveProvider, withModel } from '../providers';
 import { displayText, type Msg, type Session } from '../sessions';

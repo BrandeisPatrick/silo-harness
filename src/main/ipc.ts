@@ -11,14 +11,14 @@ import { normalizeStoredRules, parseRule, storedLists } from './permissions';
 import type { AppHost } from './app';
 import { ARTIFACT_SCHEME } from './artifacts';
 import type { BrowserController } from './browser';
-import { diffOf, listChanges, revertChange } from './changes';
-import { searchFiles } from './files';
-import { appendInstruction } from './instructions';
+import { diffOf, listChanges, revertChange } from './workspace';
+import { searchFiles } from './workspace';
+import { appendInstruction } from './workspace';
 import { acceptFromWindow, activeModel, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from './providers';
 import { settingsLayer } from './settings';
 import { contextLimit } from './context-window';
 import { rewindSession, toMeta, toTranscript } from './sessions';
-import { loadSkills, toInfo } from './skills';
+import { loadSkills, toInfo } from './workspace';
 import type { HistoryService } from './services';
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;

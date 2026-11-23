@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { MemoryProposal, ModProposal, ProposalScope, SkillProposal } from '../../shared/dreaming';
-import { INSTRUCTION_FILES, USER_INSTRUCTION_NAMES, userInstructionsFile } from '../instructions';
+import { INSTRUCTION_FILES, USER_INSTRUCTION_NAMES, userInstructionsFile } from '../workspace';
 import { OLD_PROJECT_DIR_NAME, PROJECT_DIR_NAME, projectConfigDir } from '../platform';
 import { isInside, readManifest, MOD_ID_RE } from '../mods/manifest';
 import type { Replaced } from './store';

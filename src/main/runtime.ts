@@ -12,7 +12,7 @@ import type { BrowserController } from './browser';
 import type { McpManager } from './mcp';
 import { withMcpNames } from './mcp-names';
 import { toMeta, type Session, type SessionStore } from './sessions';
-import type { Skill } from './skills';
+import type { Skill } from './workspace';
 import type { TerminalManager } from './terminal';
 import type { Tool } from './tools';
 

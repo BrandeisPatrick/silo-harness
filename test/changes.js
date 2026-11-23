@@ -5,7 +5,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { snapshotBeforeChange, listChanges, changedFileCount, diffOf, revertChange } = require(path.join(projectDir, 'dist/main/changes.js'));
+const { snapshotBeforeChange, listChanges, changedFileCount, diffOf, revertChange } = require(path.join(projectDir, 'dist/main/workspace/changes.js'));
 const { check, done } = require('./support/check.js');
 
 (async () => {

@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AppConfig } from '../../shared/types';
 import type { CheckTestItemResult, CheckTestReport } from '../../shared/auto-mode';
-import { loadInstructions } from '../instructions';
+import { loadInstructions } from '../workspace';
 import type { Msg, Session } from '../sessions';
 import { items as ALL_ITEMS, type EvalItem } from './check-eval-actions';
 import { classifierRequest, parseVerdict, runClassifier, type ClassifiedAction, type ClassifierTarget } from './classifier';

@@ -16,7 +16,7 @@ import { settingsLayer } from './settings';
 import type { McpManager } from './mcp';
 import { SessionRuntime } from './runtime';
 import { SessionStore, toTranscript } from './sessions';
-import { loadSkills } from './skills';
+import { loadSkills } from './workspace';
 import type { TerminalManager } from './terminal';
 import type { Tool } from './tools';
 import type { ToolGroup } from './tools/groups';

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import type { ChangeDiff, ChangeEntry } from '../shared/types';
+import type { ChangeDiff, ChangeEntry } from '../../shared/types';
 
 export interface Snapshot {
   /** Content before the agent's first change; null when the file did not exist */

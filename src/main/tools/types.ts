@@ -2,7 +2,7 @@ import type { AppConfig, ArtifactInfo, PermissionMode, PlanInfo, QuestionAnswer,
 import type { ArtifactInput } from '../artifacts';
 import type { BrowserController } from '../browser';
 import type { BrowserCard, Site } from '../browser/policy';
-import type { Skill } from '../skills';
+import type { Skill } from '../workspace';
 import type { TerminalManager } from '../terminal';
 import type { App } from '../app';
 import type { GroupId } from './groups';

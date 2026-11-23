@@ -12,7 +12,7 @@ import type { LookKind, ModCaller, ModInfo, ModLayout, ModLookTarget, ModPermiss
 import type { AppConfig } from '../shared/types';
 import { configDir, projectConfigDir } from './platform';
 import { trashItem } from './platform';
-import { loadSkills } from './skills';
+import { loadSkills } from './workspace';
 import { ModRegistry } from './mods/registry';
 import { LOOK_KINDS, hasFeatureParts, hasLookParts, inUseKinds, isPartOf, lookPartsOf, needsStylesApproval, settingFits, splitRef } from './mods/manifest';
 import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, resolveModUrl, type ServeContext } from './mods/serve';
