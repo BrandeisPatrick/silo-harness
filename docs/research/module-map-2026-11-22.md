@@ -239,36 +239,38 @@ Per file, collect `{spec, typeOnly, line, dynamic}` for each `import` or `export
 
 Every stage is one commit. Each runs `npm run typecheck && npm run build && npm test`. Also run `npm run test:live` where marked **L**, because the headless suites don't load the window. Move commits contain only renames and import-specifier edits, so other branches merge across them with rename detection. Splits come later, as separate commits.
 
-| Stage | Move | Also follow in the same commit |
-|---|---|---|
-| S0 (done on lean: cd3480b) | Add `test/modules.js` with checks 1, 2, 5, 7, 9 and 10 | `test/run.js:12` checks `dist/main/index.js` instead of `agent.js`; widen the regex in `test/silo-command.js:15` to `[\w./-]+` |
-| — | Wait for lean to merge | — |
-| S1 | platform (leaf, many importers, no possible cycle) | bin/silo `load('env.js')` (545) → `platform/index.js`; tests: paths.js ×2, secrets.js ×3, frontmatter.js |
-| S2 | permissions as a whole (guard.ts unsplit) | tests: guard.js ×7, agent/rules, agent/auto-rules, sandbox/index, sandbox/profile |
-| S3 | Split guard.ts (§3) | Budgets |
-| S4 | hooks (hooks.ts → setup.ts) | tests hooks/* |
-| S5 | workspace | tests: skills.js ×5, instructions.js ×4, files, mentions, changes |
-| S6 | outputs | tests: artifacts.js ×25, images, chat-cards/* |
-| S7 | tools: terminal in; browser, web, skill, artifact and image tools out to their features; PROPOSAL_* → tools; allTools → agent/tool-set.ts | tests: tools/index.js ×10 (and scripts/session-report.js:24, side-by-side/run-silo.js:354; latency-bench.js:18 loads tools/web.js), terminal.js ×3 including the text read in `test/rename.js:208`, tools/web, tools/browser, dreaming/names |
-| S8 | browser: feature.ts → setup.ts, out of index | tests browser/feature.js; `test/live/browser-polish.js:166` (context-menu.js path unchanged) **L** |
-| S9 / S10 | mcp move, then split mcp.ts | tests: mcp.js ×10, mcp-auth, mcp-names; scripts/mcp-token-bench.js |
-| S11 | config (DEFAULT_DREAMING, hooks-source, setups) | bin/silo `load('settings.js'/'config.js'/'provider-presets.js')` → `config/index.js`; scripts/settings-schema.js; docs/architecture.md:95-96 "bin/silo.js … loads …" |
-| S12 | sessions | ~47 path sites: tests, `test/support/fake-app.js`, `test/live/fixtures/mods-protocol-main.js`, scripts/latency-bench, mcp-token-bench |
-| S13 | providers | bin/silo `load('providers.js')` ×3 (309, 433, 456) and `require(path.join(DIST, 'providers.js'))` (685) → `providers/index.js`; silo-command's `includes('providers.js')`; scripts/latency-bench (agent/retry), cost.js users. Line 685 calls `.scrubSecrets`, which lean removed from providers.ts (6c6b5b5, secrets.ts's `scrub` replaced it): its try/catch hides the TypeError, so the command's error text goes out unscrubbed. The fix is a behaviour change, so not part of a move; once made, that line loads secrets.js (platform, S1) |
-| S14 | agent (agent.ts → agent/agent.ts, runtime, titles, setups) | **Fix `__dirname`**: agent.ts:173 `'..','..'` → `'..','..','..'`, and :380 `'..','renderer'` → `'..','..','renderer'`; 37 path sites (tests, and scripts/latency-bench, mcp-token-bench) **L** |
-| S15–S21 | agent.ts extractions, one per commit (§3 order: helpers, tool pool, approvals, auto-mode, hooks, queue, tool-run) | **L** after S17 and S21 |
-| S22 | app (app, services, ipc, updates) | tests: app.js ×26, updates.js |
-| S23–S28 | history, schedules (+power), subagents, dreaming, mods, remote: X.ts → X/setup.ts, one each | tests subagents.js, schedules.js, remote.js, mods.js; `test/live/remote-page.js:15`, `test/live/mods-protocol.js:11`, `test/live/fixtures/mods-protocol-main.js:17` **L** after mods |
-| S29 | Turn on checks 3, 4, 6 and 8 fully; SHIMS empty | — |
-| R1–R3 | widgets, composer, mcp | tests: diff.js, strip-fit.js, mcp-model/labels/args/calls.js |
-| R4 / R5 | tool-calls move, then split tools.ts | tests: tool-labels.js, tool-activity.js (dist path and the src text read) |
-| R6–R9 | transcript, bars, side-pane (+ terminal mock split), sessions | origin.js, reply-time.js, chat-cards-model.js, sidebar-model.js; **L** |
-| R10 | mods: move §Mods and §Looks out of settings/model and inject the settings check | test/settings-page.js tests modTabs, lookSets, etc. from the copied `settings/model.js`: load the new mods file the same way. It must stay import-free. **L** (mods suites) |
-| R11 | settings (settings-page, rules, auto-blocked into settings/) | test/settings-page.js:15, browser-safety.js:239, pages.js:16 and test/live/settings-page.js:51 copy `settings/model.js` (as `.mjs`); it must keep no relative value imports |
-| R12 | pages | `test/pages.js:17` rewrites the literal `'./settings/model.js'` in pages-model.js; it becomes `'../settings/model.js'` and the temp layout changes. Also `test/dreaming.js:75` reads `src/renderer/dreaming.ts` |
-| R13–R16 | renderer.ts extractions, one per commit | **L** after each |
-| SH1 | Split shared/types.ts with a barrel | — |
-| D1 | docs/architecture.md: rewrite the module layout and add the rule | Mark docs/cleanup-plan.md as superseded; fix the script paths in docs/evals.md and token-bench.md; leave historical audits and the CHANGELOG |
+| Stage | Move | Also follow in the same commit | Status (2026-11-22) |
+|---|---|---|---|
+| S0 (done on lean: cd3480b) | Add `test/modules.js` with checks 1, 2, 5, 7, 9 and 10 | `test/run.js:12` checks `dist/main/index.js` instead of `agent.js`; widen the regex in `test/silo-command.js:15` to `[\w./-]+` | Done, cd3480b (map refresh e9a410b, check 11 8ffc495) |
+| — | Wait for lean to merge | — | Not waited for: every stage ran on lean |
+| S1 | platform (leaf, many importers, no possible cycle) | bin/silo `load('env.js')` (545) → `platform/index.js`; tests: paths.js ×2, secrets.js ×3, frontmatter.js | Done, 38c6301 (after the silo scrub fix 6ecaa5a, which made S13's 685 note moot) |
+| S2 | permissions as a whole (guard.ts unsplit) | tests: guard.js ×7, agent/rules, agent/auto-rules, sandbox/index, sandbox/profile | Done, ddab688 |
+| S3 | Split guard.ts (§3) | Budgets | Done, 9dd1364 |
+| S4 | hooks (hooks.ts → setup.ts) | tests hooks/* | Done, 4736610; settings-source stayed in hooks/ until S11 |
+| S5 | workspace | tests: skills.js ×5, instructions.js ×4, files, mentions, changes | Done, e34e48b |
+| S6 | outputs | tests: artifacts.js ×25, images, chat-cards/* | Done, a0a7e82; images/ and chat-cards/ keep their folders inside outputs/ |
+| S7 | tools: terminal in; browser, web, skill, artifact and image tools out to their features; PROPOSAL_* → tools; allTools → agent/tool-set.ts | tests: tools/index.js ×10 (and scripts/session-report.js:24, side-by-side/run-silo.js:354; latency-bench.js:18 loads tools/web.js), terminal.js ×3 including the text read in `test/rename.js:208`, tools/web, tools/browser, dreaming/names | Done, 86ee65f; toSpec went to tools/types.ts |
+| S8 | browser: feature.ts → setup.ts, out of index | tests browser/feature.js; `test/live/browser-polish.js:166` (context-menu.js path unchanged) **L** | Done, d07076e |
+| S9 / S10 | mcp move, then split mcp.ts | tests: mcp.js ×10, mcp-auth, mcp-names; scripts/mcp-token-bench.js | Done, 88c5f34 and 612dc9e; PROJECT_FILE and expandHome in config.ts (§3) |
+| S11 | config (DEFAULT_DREAMING, hooks-source, setups) | bin/silo `load('settings.js'/'config.js'/'provider-presets.js')` → `config/index.js`; scripts/settings-schema.js; docs/architecture.md:95-96 "bin/silo.js … loads …" | Done, e30ce53 |
+| S12 | sessions | ~47 path sites: tests, `test/support/fake-app.js`, `test/live/fixtures/mods-protocol-main.js`, scripts/latency-bench, mcp-token-bench | Done, a9003ac, no shim (56 path sites); token-bench's task paths kept: its tasks run in an archive of be2ee39 |
+| S13 | providers | bin/silo `load('providers.js')` ×3 (309, 433, 456) and `require(path.join(DIST, 'providers.js'))` (685) → `providers/index.js`; silo-command's `includes('providers.js')`; scripts/latency-bench (agent/retry), cost.js users. Line 685 calls `.scrubSecrets`, which lean removed from providers.ts (6c6b5b5, secrets.ts's `scrub` replaced it): its try/catch hides the TypeError, so the command's error text goes out unscrubbed. The fix is a behaviour change, so not part of a move; once made, that line loads secrets.js (platform, S1) | Done, ed59fff; web got its front door right after (7f3078c), a step this table lacked |
+| S14 | agent (agent.ts → agent/agent.ts, runtime, titles, setups) | **Fix `__dirname`**: agent.ts:173 `'..','..'` → `'..','..','..'`, and :380 `'..','renderer'` → `'..','..','renderer'`; 37 path sites (tests, and scripts/latency-bench, mcp-token-bench) **L** | Done, 88a85bb, no shim; Agent and allTools stay out of agent/index.ts (only agent/ files import them) |
+| S15–S21 | agent.ts extractions, one per commit (§3 order: helpers, tool pool, approvals, auto-mode, hooks, queue, tool-run) | **L** after S17 and S21 | S15 done (6816c18, approval-keys.ts). S16–S21 come after the moves, as extractions, not moves |
+| S22 | app (app, services, ipc, updates) | tests: app.js ×26, updates.js | Done, a0e5220; ipc.ts became app/setup.ts, setupUpdates stays in updates.ts |
+| S23–S28 | history, schedules (+power), subagents, dreaming, mods, remote: X.ts → X/setup.ts, one each | tests subagents.js, schedules.js, remote.js, mods.js; `test/live/remote-page.js:15`, `test/live/mods-protocol.js:11`, `test/live/fixtures/mods-protocol-main.js:17` **L** after mods | Done: c093e61, 256c841, 85be847, 5ec6a6a, deaca1c, c2217da; electronHost stays in mods/mods.ts |
+| S29 | Turn on checks 3, 4, 6 and 8 fully; SHIMS empty | — | Done, f2ca880; RENDERER_MOVED lists the renderer modules moved so far |
+| R1–R3 | widgets, composer, mcp | tests: diff.js, strip-fit.js, mcp-model/labels/args/calls.js | Done: cf0957e, e30606b, 609cfdc |
+| R4 / R5 | tool-calls move, then split tools.ts | tests: tool-labels.js, tool-activity.js (dist path and the src text read) | Done: 6a5f939, 8b05ff1 (§3) |
+| R6–R9 | transcript, bars, side-pane (+ terminal mock split), sessions | origin.js, reply-time.js, chat-cards-model.js, sidebar-model.js; **L** | Done: 1511b26, 6428e2a, ff23b23, c56f3d3; terminal.ts moved whole, no mock split |
+| R10 | mods: move §Mods and §Looks out of settings/model and inject the settings check | test/settings-page.js tests modTabs, lookSets, etc. from the copied `settings/model.js`: load the new mods file the same way. It must stay import-free. **L** (mods suites) | The move, 147f71a: deriveModId stays in settings/model.ts (it reads normalizeText), which imports isModTab from mods/model.ts, so four tests copy both files. The landingFor injection (not a move) comes after the moves; mods joins RENDERER_MOVED with it |
+| R11 | settings (settings-page, rules, auto-blocked into settings/) | test/settings-page.js:15, browser-safety.js:239, pages.js:16 and test/live/settings-page.js:51 copy `settings/model.js` (as `.mjs`); it must keep no relative value imports | Done, c852a1a; settings/model.js has imported mods/model.js since R10 |
+| R12 | pages | `test/pages.js:17` rewrites the literal `'./settings/model.js'` in pages-model.js; it becomes `'../settings/model.js'` and the temp layout changes. Also `test/dreaming.js:75` reads `src/renderer/dreaming.ts` | Done, 9088788; pages-model imports '../settings/index.js' (check 3), which test/pages.js points at the model's copy |
+| R13–R16 | renderer.ts extractions, one per commit | **L** after each | After the moves, as extractions, not moves |
+| SH1 | Split shared/types.ts with a barrel | — | Done, 130f2f5; explicit `export type { … }` lines; LiveState in events.ts (it reads AgentEvent) |
+| D1 | docs/architecture.md: rewrite the module layout and add the rule | Mark docs/cleanup-plan.md as superseded; fix the script paths in docs/evals.md and token-bench.md; leave historical audits and the CHANGELOG | Done: the docs, then one comment-only commit, the last of the moves |
+
+With D1's comment-only commit every move is done (2026-11-22). After the moves, each in its own commit: R10's landingFor injection (not a move), then S16–S21 and R13–R16 (extractions, not moves).
 
 **Files read as text** (check 9 does not see these; rechecked on lean). Source: `test/tool-labels.js:40` and `test/tool-activity.js:54` (renderer tools.ts, R5), `test/dreaming.js:75` (renderer dreaming.ts, R12), `test/modkit.js:522` (markdown.ts, kit) and `:796` (styles.css). Built files: `test/rename.js:208` (terminal.js, S7), and the renderer suites that load one dist file as a module from its text (strip-fit, sidebar-model, home, origin, reply-time, turn-fold-model, tool-labels, tool-activity, mcp-model, mcp-args, mcp-calls, mcp-labels): each such file must stay free of relative value imports (`test/pages.js:17` rewrites pages-model's one import, and `test/edit-file.js:64` strips diff.js's). `scripts/token-bench.js` names `src/main/guard.ts`, `browser/policy.ts`, `agent.ts` and `compact.ts` in its tasks (668–680) and requires guard.ts and policy.ts by path (714–715): S2, S12 and S14 update them.
 

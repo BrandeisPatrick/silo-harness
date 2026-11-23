@@ -4,41 +4,97 @@ Feature code lives in its own files; `index.ts`, `preload.ts` and the core of `r
 
 ## Main process
 
+`src/main` is the entry, `index.ts`, and twenty modules, one folder each, listed here in their order: a module may
+value-import only the modules above it (see Module boundaries below). A module's `index.ts` is its front door, the
+names the rest of the app imports from it; its `setup.ts`, where it has one, is the wiring only the entry and other
+setup files import (`setupX(app)`).
+
 ```
-index.ts       buildApp() → registerCoreIpc(app) → setupSettings … setupPower(app) → createWindow()
-app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),
-               services.ts (the service interfaces), updates.ts (the update check and setupUpdates); setup.ts: registerCoreIpc
-               (the existing typed channels (window.oc.*) + the generic 'rpc' channel); index.ts is what the rest imports
-agent/         agent.ts (Agent: one run loop bound to one session for its life: approvals, hooks, context accounting,
-               compaction, tool execution), runtime.ts (SessionRuntime: one Agent per session, concurrent runs, foreground,
-               LiveState, SessionStatus), prompt.ts (the system prompt and its parts),
-               permissions.ts (the permission rules as a pure decision, and the card's labels),
-               classifier.ts (Auto mode's safety check: its instructions, what it reads, its model, its answer),
-               learned.ts (the user's answers on cards, which the check reads as earlier decisions),
-               schedule.ts (which calls of one reply run together: read-only ones, the rest alone, results in call order),
-               perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log);
-               setup.ts: setupAutoBlocks (the blocks of this app session: Allow, Settings → Permissions → Advanced →
-               Recently blocked, the auto.* RPCs; the learned answers' store (auto-learned.json) and Settings → Permissions →
-               Advanced → What it learned), setupContext (the context breakdown) and setupTiming (/timing, the last run's
-               breakdown as a local note); index.ts is what the rest of the app imports
+index.ts       the entry: setAppDataDir (permissions), then the launch-order imports config/carry-over.ts and
+               config/reset-at-launch.ts, then buildApp() → registerCoreIpc(app) → setupSettings … setupDreaming → createWindow()
+platform/      a leaf: where data lives (paths.ts), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
+               atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), the field checks settings are
+               validated with (checks.ts), frontmatter, the Trash, MCP values (mcp-values.ts); it imports nothing else in src/main
+permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
+               (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts (permission rules),
+               sandbox.ts and sandbox-profile.ts (the shell sandbox)
+tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the agent's
+               own tools: files (fs.ts), the shell (shell.ts), plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts)
+               and the PTYs behind them (terminal-manager.ts), and the dream's proposal tool names (proposals.ts)
+hooks/         user hooks: the `hooks` block and its checks (config.ts), matchers (match.ts), running a handler (run.ts), the
+               engine (engine.ts), Claude Code's tool names (tools.ts); setup.ts wires the engine into the app
+workspace/     what the app reads in the project: instruction files (instructions.ts), skills and slash commands (skills.ts)
+               and the skill tool (skill-tool.ts), the file index for @-mentions (files.ts, mentions.ts), what changed (changes.ts)
+mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what a call's result
+               becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)
+outputs/       what the agent hands the user: artifacts and the artifact:// server (artifacts.ts, artifact.ts), the images it
+               shows (images/, image.ts), the pull request and document cards (chat-cards/); setup.ts: setupImages,
+               setupChatCards
+browser/       the Browser pane's main-process side and the browser_* tools (below)
+config/        config.json and the settings files: the stored config and its normalising (config.ts), the settings layer
+               (settings.ts), provider types (provider-presets.ts), the files' hooks (hooks-source.ts), migrate.ts, Full
+               reset and Reset settings (reset.ts), the launch-order carry-over.ts and reset-at-launch.ts; setup.ts:
+               setupSettings
+sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, rewindSession, the Msg
+               alias), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session)
 providers/     providers.ts (below), complete.ts (one model call, streamed or not, and its fallbacks; anthropic.ts, effort.ts,
                gateway-cache.ts, ollama.ts and retry.ts under it), errors.ts (what a run's errors say),
                progress.ts (what the window hears while a request streams: a tool call's input being written, a long silence),
                context-window.ts (contextLimit, essentialToolsOnly, allGroupsUpFront: facts about the provider and the config),
                ask.ts (one-shot questions), provider-keys.ts (where a key is saved), cost.ts and calls.ts (what calls cost);
-               setup.ts: setupProviders and setupCost (/cost); index.ts is what the rest of the app imports
-permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
-               (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts, sandbox.ts and
-               sandbox-profile.ts; index.ts is what the rest of the app imports
-history/setup.ts  setupHistory, and setupReport: /report, the session's report (history/report.ts: numbers and fixed words from
-               its history log) as a card
-sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, rewindSession, the Msg
-               alias), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session)
-platform/json.ts  isRecord, the guard config.ts, settings.ts and provider-presets.ts share (no dependencies, like platform/env.ts)
-browser/       the Browser pane's main-process side (below)
-browser/tools.ts  the browser_* tools and their guard (below)
-tools/groups.ts   the tool groups loaded when needed, load_tools, and the groups a message clearly needs (below)
+               setup.ts: setupProviders and setupCost (/cost)
+web/           web_fetch and web_search without the Browser pane: the one checked way to the network (fetch.ts, address.ts),
+               HTML to Markdown (html.ts), the search backends (search.ts), the two tools (tools.ts)
+agent/         agent.ts (Agent: one run loop bound to one session for its life: approvals, hooks, context accounting,
+               compaction, tool execution), approval-keys.ts (what an approval answer concerned, the cards only the user answers, the
+               words of an interrupted call and a hook's block),
+               runtime.ts (SessionRuntime: one Agent per session, concurrent runs, foreground, LiveState, SessionStatus),
+               tool-set.ts (every built-in tool), prompt.ts (the system prompt and its parts),
+               permissions.ts (the permission rules as a pure decision, and the card's labels),
+               classifier.ts (Auto mode's safety check: its instructions, what it reads, its model, its answer),
+               check-test.ts and check-eval-actions.ts (Test as safety check and the eval's actions),
+               learned.ts (the user's answers on cards, which the check reads as earlier decisions),
+               schedule.ts (which calls of one reply run together: read-only ones, the rest alone, results in call order),
+               turn-guards.ts (what the model is told when a reply went wrong in a way it can mend), titles.ts (session titles),
+               perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log);
+               setup.ts: setupAutoBlocks (the blocks of this app session: Allow, Settings → Permissions → Advanced →
+               Recently blocked, the auto.* RPCs; the learned answers' store (auto-learned.json) and Settings → Permissions →
+               Advanced → What it learned), setupContext (the context breakdown) and setupTiming (/timing, the last run's
+               breakdown as a local note)
+remote/        the phone page: its server, API, event stream, guard and store; setup.ts: setupRemote
+mods/          the main process's side of mods: discovery, manifests, permissions, storage, the bridge's methods (mods.ts and
+               the files beside it); setup.ts: setupMods and the mod:// scheme
+app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),
+               services.ts (the service interfaces), updates.ts (the update check and setupUpdates); setup.ts: registerCoreIpc
+               (the existing typed channels (window.oc.*) + the generic 'rpc' channel)
+history/       the history log, search, the trash, export, report.ts (/report: numbers and fixed words from a session's log);
+               setup.ts: setupHistory and setupReport (the report as a card)
+subagents/     sub-sessions and messages between sessions (below); setup.ts: setupSubagents
+dreaming/      dreams (below); setup.ts: setupDreaming
+schedules/     scheduled tasks; setup.ts: setupSchedules, and setupPower (keep the Mac awake)
 ```
+
+`tools/groups.ts` holds the tool groups loaded when needed, load_tools, and the groups a message clearly needs (below).
+
+## Module boundaries (test/modules.js)
+
+`npm test` runs `test/modules.js`, which reads every import in `src` with TypeScript's own scanner and holds the layout:
+
+- main and renderer never import each other; `preload.ts` imports only shared and electron; `src/shared` declares types
+  only, and its files import each other, never the `types.ts` barrel.
+- An import into another module goes through its front door, `index.ts` (from the entry or a setup file, also its
+  `setup.ts`); a front door holds only `export { … } from './…'` lines; a module's own files import each other directly.
+- A value import points up the order (main: the list above; renderer: the kit, then widgets, composer, mcp, tool-calls,
+  transcript, bars, side-pane, sessions, mods, settings, pages, with `renderer.ts` on top). Type imports may point either
+  way, still through the front door. No cycle runs through the value imports of main or of renderer.
+- `src/main`'s top level holds only `index.ts`; `src/renderer`'s only the kit, the two entries, the CSS and `index.html`.
+- No file grows past its line budget (800 unless `BUDGETS` says more), and a budget comes down once its file is 100 lines under.
+- The `silo` command never reaches electron through a static import; every dist path in `test/`, `scripts/` and `bin/`
+  names a file in `src`; every `path.join(__dirname, …)` in src/main names a built file; every name `bin/`, `scripts/` and
+  the test fixtures read from a built module is one its source exports.
+
+The renderer's `mods` module is not yet among those the front-door, direction and top-level checks cover
+(`RENDERER_MOVED`): `mods/mods-host.ts` still imports `landingFor` from settings until that check is passed in.
 
 ## The browser (src/main/browser/)
 
@@ -291,28 +347,48 @@ point in `renderer.ts` where its code stood (so every listener is registered in 
 what the factory returns. Mutable state several modules read stays behind accessors (`running()`, `compacting()`,
 `statusState()`, `currentSessionId()`, `sessions()`, `titleEditing()`).
 
+`src/renderer` keeps at its top level the two entries (`renderer.ts`, `artifact-viewer.ts`), the kit (`dom`, `icons`,
+`highlight`, `markdown`, `rpc`, `bus`, `home`: each file its own front door), the CSS and `index.html`: the artifact
+server serves the viewer and the kit it needs by flat name, and the build copies the CSS flat for `index.html` to link
+in cascade order. The rest is eleven modules, one folder each with an `index.ts` front door, listed in their order:
+
 ```
-transcript.ts     following new content, user and system bubbles, the streaming reply and the thinking block, the transcript's clicks
-chat-cards.ts     the pull request and document cards under a reply (what a reply names, and what the calls before it made); the
-                  rules and words in chat-cards-model.ts (checked headless by test/chat-cards.js); `gh pr view` through the
-                  RPC `cards.pullRequest` (src/main/outputs/setup.ts and outputs/chat-cards/, contract src/shared/chat-cards.ts)
-file-card.ts      the compact card of a file (tile, title, "Document · MD"), for documents and artifacts (artifacts.ts)
-tool-groups.ts    tool rows and the runs that fold into one line (settleRun, updateGroup, refoldAll); the rows still running
-session-messages.ts  "Received message from …" and "Messaged …" lines, the other session's name linked
-approvals.ts      the approval card and the question card, and which one waits
-status-line.ts    run state, the status line, the spinners' one timer, compaction status, /compact, the context meter
-side-pane.ts      the pane's one strip (page tabs, and Diff, Terminal and the mods' panes as tabs), the pane toggle, the resizer, the URL bar, the native browser view's bounds
-strip-fit.ts      how the strip shares its width: natural widths, shorter titles, icon-only tools, icon-only pages (pure; test/strip-fit.js)
-browser-pane.ts   the browser's page tabs, popups, profile note, zoom chip and blocked-popup strip
-new-tab-page.ts   a blank tab's page: the tools the strip can open
-terminal.ts       the Terminal pane: an xterm per shell tab, and their own row of tabs, shown only while there are two or more
-browser-bars.ts   the permission and download bars, the certificate interstitial, the URL pill's lock, the downloads tray
-browser-find.ts   the find bar under the URL bar
-settings/browser-section.ts  Settings → Browser
-connection.ts     the Ollama check and banner, the setup strip and its actions ("Start Ollama"), the folder picker, the recent-projects row
-sessions-view.ts  the session list and statuses, the session on screen (showSession), new/delete/fork, title editing
-header.ts         the mode and model chips and their menus, applyConfigToUi, config:changed
-slash-menu.ts     the "/" menu;  confirm.ts  the in-app confirmation;  shortcuts.ts  the shortcuts sheet
+widgets/          popover.ts (menus and tooltips), confirm.ts (the in-app confirmation), diff.ts, file-card.ts (the compact
+                  card of a file: tile, title, "Document · MD", for documents and artifacts), folder-row.ts, shortcuts.ts
+                  (the shortcuts sheet), strip-fit.ts (how the strip shares its width: natural widths, shorter titles,
+                  icon-only tools, icon-only pages; pure, test/strip-fit.js)
+composer/         the chat bar's parts: composer.ts, attachments.ts, queue.ts, mentions.ts (the @ picker), slash-menu.ts (the "/" menu)
+mcp/              the MCP panel (mcp.ts) and MCP naming (mcp-model, mcp-labels, mcp-args, mcp-calls)
+tool-calls/       tool rows: tool-card.ts, their words (labels.ts, tool-labels.ts, tool-activity.ts) and paths (paths.ts);
+                  tool-groups.ts (the runs that fold into one line: settleRun, updateGroup, refoldAll; the rows still running);
+                  approvals.ts (the approval card and the question card, and which one waits), questions.ts, tasks.ts, artifacts.ts
+transcript/       transcript.ts (following new content, user and system bubbles, the streaming reply and the thinking block,
+                  the transcript's clicks), transcript-items.ts, turn-fold.ts (+ turn-fold-model.ts), plan.ts, images.ts,
+                  next-step.ts, context.ts (the context meter), origin.ts, reply-time.ts,
+                  session-messages.ts ("Received message from …" and "Messaged …" lines, the other session's name linked),
+                  chat-cards.ts (the pull request and document cards under a reply: what a reply names, and what the calls
+                  before it made; the rules and words in chat-cards-model.ts, checked headless by test/chat-cards.js; `gh pr
+                  view` through the RPC `cards.pullRequest`, src/main/outputs/setup.ts and outputs/chat-cards/, contract
+                  src/shared/chat-cards.ts)
+bars/             header.ts (the mode and model chips and their menus, applyConfigToUi, config:changed), modes.ts, effort.ts,
+                  provider-view.ts, status-line.ts (run state, the status line, the spinners' one timer, compaction status,
+                  /compact), connection.ts (the Ollama check and banner, the folder picker, the recent-projects row), setup.ts
+                  (the setup strip and its actions, "Start Ollama"), update-line.ts
+side-pane/        side-pane.ts (the pane's one strip: page tabs, and Diff, Terminal and the mods' panes as tabs; the toggle, the
+                  resizer, the URL bar, the native browser view's bounds), browser-pane.ts (the browser's page tabs, popups,
+                  profile note, zoom chip and blocked-popup strip), browser-bars.ts (the permission and download bars, the
+                  certificate interstitial, the URL pill's lock, the downloads tray), browser-find.ts (the find bar under the
+                  URL bar), new-tab-page.ts (a blank tab's page: the tools the strip can open), terminal.ts (the Terminal pane:
+                  an xterm per shell tab, and their own row of tabs, shown only while there are two or more), changes.ts (Diff)
+sessions/         sidebar.ts (+ sidebar-model.ts), sessions-view.ts (the session list and statuses, the session on screen
+                  (showSession), new/delete/fork, title editing)
+mods/             mods-host.ts (the seats, injected styles, the bridge, the cards), logic.ts (its pure parts), model.ts (the mod
+                  and look model Settings → Mods and Appearance show)
+settings/         settings-page.ts (the page around the sections), the sections (…-section(s).ts, look-tab.ts, look-preview.ts,
+                  browser-section.ts is Settings → Browser), model.ts and models-model.ts (pure), rules.ts (the rules panel),
+                  auto-blocked.ts (Auto mode's blocked actions)
+pages/            pages.ts (the host, below), scheduled-page.ts, dreaming-page.ts, dreaming.ts (the dreams and their proposal
+                  cards), pages-model.ts (pure; test/pages.js)
 ```
 
 ## Renderer seams
@@ -344,10 +420,11 @@ apply.ts    proposals as files: checkSkill / checkMemory / checkMod, applyPropos
 tools.ts    history_read, history_search, propose_skill, propose_memory, propose_mod, withdraw_proposal (scoped)
 service.ts  Dreaming: projects(), start(trigger, cwd?), one dream at a time, the modes, the plan, tick() for the daily dream
 store.ts    dreaming.json (atomic): dreams with proposals, what applying replaced, cursors, the daily mark
-names.ts    the defaults and the proposal tool names (src/shared is types only; the window keeps its own copy)
 ```
 
 A dream is a session with `origin: 'dream'`, `Session.dream = { id, waiting }` (the sidebar reads `SessionMeta.dream`) and
 `Session.tools` set to the reading and proposal tools, so it stays a dream after a restart. Services: `app.service<Dreaming>('dreaming')`;
 it reads logs through `HistoryService.read`. RPC: `dreaming.get|set|run|stop|list|projects|apply|dismiss|applyAll|revert`, push
-`dreaming:changed`. Nothing for mods through the bridge yet.
+`dreaming:changed`. Nothing for mods through the bridge yet. The defaults are `DEFAULT_DREAMING` in config/config.ts and the
+proposal tools' names `PROPOSAL_TOOLS` in tools/proposals.ts; src/shared is types only, so the window keeps its own copy
+in src/renderer/pages/dreaming.ts, and test/dreaming.js checks they agree.

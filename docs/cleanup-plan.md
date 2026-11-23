@@ -1,5 +1,8 @@
 # Cleanup plan: reorganise the code, change no behaviour
 
+> Superseded (2026-11-22) by the module layout in docs/architecture.md and its plan, docs/research/module-map-2026-11-22.md.
+> Kept as the record of the cleanup it planned; the file paths below are the ones of its time.
+
 The code grew over eight releases in two days, built by many agents in parallel. This pass reorganises it so a reader
 can find things, with no change in what users, mods (`docs/mods.md`), the `silo` command, the settings and session
 files or the phone page see. Every step builds (`npm run build`), type-checks and passes `npm test`; the live suite
