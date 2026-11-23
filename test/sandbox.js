@@ -359,9 +359,14 @@ const home = os.homedir();
   sleeper.kill();
   r = await run('sleep 5 & kill $! && echo killed-own');
   check('sandbox: a job it started itself can be stopped', r.code === 0 && /killed-own/.test(r.stdout), out(r));
-  // The notification service display notification uses (the parent session's hand test showed one from inside the draft profile)
-  r = await run(`osascript -e 'display notification "Silo sandbox test: should not appear" with title "Silo Harness test"'`);
-  check('sandbox: display notification cannot reach the notification service', /notification center invalid|connection invalid/i.test(r.stderr), out(r));
+  // The notification service display notification uses (the parent session's hand test showed one from inside the draft profile).
+  // The framework logs the refused connection on its own queue, at times after osascript would have exited, so the
+  // script waits half a second after it, and up to three tries are made: none of three logging it is what an open
+  // service looks like, and fails.
+  const refused = (t) => /notification center invalid|connection invalid/i.test(t.stderr);
+  const tries = [];
+  while (tries.length < 3 && !tries.some(refused)) tries.push(await run(`osascript -e 'display notification "Silo sandbox test: should not appear" with title "Silo Harness test"' -e 'delay 0.5'`));
+  check('sandbox: display notification cannot reach the notification service', tries.some(refused), tries.map(out));
   r = await run('pbpaste > /dev/null; echo "exit=$?"');
   check('sandbox: the clipboard is out of reach', !/exit=0/.test(r.stdout) || /pasteboard|denied|error/i.test(r.stderr), out(r));
   process.env.SILO_SANDBOX_TEST_API_KEY = 'secret-value-123';
