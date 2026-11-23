@@ -682,7 +682,7 @@ main(process.argv.slice(2)).catch((err) => {
   const code = err instanceof CliError ? err.code : 1;
   let message = err instanceof Error ? err.message : String(err);
   try {
-    message = require(path.join(DIST, 'providers.js')).scrubSecrets(message);
+    message = require(path.join(DIST, 'secrets.js')).scrub(message);
   } catch {
     /* nothing loaded: nothing to scrub */
   }
