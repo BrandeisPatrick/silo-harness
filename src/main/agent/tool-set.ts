@@ -12,7 +12,7 @@ import { createArtifact } from '../outputs';
 import { updateTasks } from '../tools';
 import { askUser } from '../tools';
 import { nextStep } from '../tools';
-import { webTools } from '../web/tools';
+import { webTools } from '../web';
 
 /** Plan mode's browser: the tools that read the page or the pane (browser_tabs new is a navigation, with its site card). */
 const planBrowserTools = browserTools.filter((t) => READ_ONLY_BROWSER_TOOLS.has(t.name));
