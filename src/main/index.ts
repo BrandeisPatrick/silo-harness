@@ -25,7 +25,7 @@ import { setupAutoBlocks } from './agent/setup';
 import { setupImages } from './outputs/setup';
 import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, setupMods } from './mods';
 import { setupSchedules } from './schedules/setup';
-import { setupSubagents } from './subagents';
+import { setupSubagents } from './subagents/setup';
 import { setupRemote } from './remote';
 import { setupPower } from './schedules/setup';
 import { setupDreaming } from './dreaming';

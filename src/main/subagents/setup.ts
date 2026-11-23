@@ -1,14 +1,14 @@
 // Feature: sub-sessions, messages between sessions, reports back to the parent, and merge (by tool and by slash
 // command). Wires the Subagents service into the app: service, RPC, tools, prompt section, commands, event listener.
 
-import type { App } from './app';
-import type { SubagentsService } from './app';
-import { Subagents, MAX_DEPTH, type SubagentsOptions } from './subagents/service';
-import { subagentTools } from './subagents/tools';
-import { subagentCommands } from './subagents/commands';
+import type { App } from '../app';
+import type { SubagentsService } from '../app';
+import { Subagents, MAX_DEPTH, type SubagentsOptions } from './service';
+import { subagentTools } from './tools';
+import { subagentCommands } from './commands';
 
-export { Subagents, SubagentError } from './subagents/service';
-export type { SubagentsOptions } from './subagents/service';
+export { Subagents, SubagentError } from './service';
+export type { SubagentsOptions } from './service';
 
 const PROMPT_SECTION = [
   '## Sub-sessions',

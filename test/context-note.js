@@ -9,7 +9,7 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { createApp } = dist('app/app.js');
-const { setupSubagents } = dist('subagents.js');
+const { setupSubagents } = dist('subagents/setup.js');
 const { Agent } = dist('agent/agent.js');
 const { toTranscript } = dist('sessions/sessions.js');
 const { ArtifactStore } = dist('outputs/artifacts.js');
