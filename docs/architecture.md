@@ -341,14 +341,15 @@ after the switch reply. The renderer buffers the session's events between the tw
 
 `renderer.ts` is the composition root: the window's config, the error shown next to a control, the debug hook
 (`window.__oc_debug`), the feature wiring, init, drag-and-drop and the welcome suggestions, plus the parts that reach
-into everything (the composer and sending, the "#" line, registered commands, `handleEvent`, the keyboard
-shortcuts). Everything else is a module made with a `createX(deps)` factory, called at the point in `renderer.ts` where
-its code stood (so every listener is registered in the same order), and reached through what the factory returns.
+into everything (`handleEvent`, the keyboard shortcuts, the composer's placeholder). Everything else is a module made
+with a `createX(deps)` factory, called at the point in `renderer.ts` where its code stood (so every listener is
+registered in the same order), and reached through what the factory returns; the chat bar's wiring
+(`composer/composer-view.ts`) stood in two places and is called at the second, where its listeners were registered.
 Mutable state several modules read stays behind accessors (`running()`, `compacting()`, `statusState()`,
 `currentSessionId()`, `sessions()`, `titleEditing()`); a variable that a module writes and `renderer.ts` also reads or
 writes is a member of the one `state` object both hold (`rewinding` and `turnSync` for `transcript/rewind.ts`,
-`activePlan` for `transcript/cards.ts`, the debug hook's `debugMcp` and `debugRules` for `settings/panels.ts`), where
-`state.config` is an accessor to `renderer.ts`'s own `config`.
+`activePlan` for `transcript/cards.ts`, the debug hook's `debugMcp` and `debugRules` for `settings/panels.ts`, `sending`
+for `composer/composer-view.ts`), where `state.config` is an accessor to `renderer.ts`'s own `config`.
 
 `src/renderer` keeps at its top level the two entries (`renderer.ts`, `artifact-viewer.ts`), the kit (`dom`, `icons`,
 `highlight`, `markdown`, `rpc`, `bus`, `home`: each file its own front door), the CSS and `index.html`: the artifact
