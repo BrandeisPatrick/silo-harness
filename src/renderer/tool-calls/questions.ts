@@ -3,9 +3,9 @@
 // body of the call's row once it is answered (each question with its answer, read back from the tool's result).
 // No renderer state here: renderer.ts places the card, sends the answers and folds the row.
 
-import type { QuestionAnswer, UserQuestion } from '../shared/types';
-import { escapeHtml } from './dom.js';
-import { icon } from './icons.js';
+import type { QuestionAnswer, UserQuestion } from '../../shared/types';
+import { escapeHtml } from '../dom.js';
+import { icon } from '../icons.js';
 
 /** The questions of an ask_user call's arguments, read leniently (the main process has checked them already). */
 export function questionsOf(args: unknown): UserQuestion[] {

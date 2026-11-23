@@ -14,7 +14,7 @@ import { bus } from './bus.js';
 import { icon } from './icons.js';
 import { renderMarkdown } from './markdown.js';
 import { unframe } from './origin.js';
-import { asArgs, type ToolCard, type ToolResult } from './tools.js';
+import { asArgs, type ToolCard, type ToolResult } from './tool-calls/index.js';
 
 export interface SessionMessagesDeps {
   /** The transcript the lines live in */

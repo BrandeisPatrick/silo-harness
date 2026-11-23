@@ -7,7 +7,7 @@
 
 import type { AppConfig } from '../shared/types';
 import { icon } from './icons.js';
-import { activityWords, type ActivityCall } from './tool-activity.js';
+import { activityWords, type ActivityCall } from './tool-calls/index.js';
 import { foldLine, foldWords, foldsWhenDone, nodeKind, turnShape, type TurnShape } from './turn-fold-model.js';
 
 export interface TurnFoldDeps {

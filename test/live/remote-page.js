@@ -164,7 +164,7 @@ async function waitFor(win, code, ms = 4000) {
 async function main() {
   // The desktop's words for the cards (tool-labels.ts, pinned in test/browser-approvals.js and test/tool-labels.js): the
   // page must word a card as the desktop does. The module imports types only, so its source loads as a data: module.
-  const desktop = await import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(projectDir, 'dist/renderer/tool-labels.js'), 'utf8')));
+  const desktop = await import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(projectDir, 'dist/renderer/tool-calls/tool-labels.js'), 'utf8')));
   const userData = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'oa-remote-page-'));
   let seq = 0;
   f = fakeApp(projectDir, {

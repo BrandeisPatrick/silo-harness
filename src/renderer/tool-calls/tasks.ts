@@ -4,8 +4,8 @@
 // task id and updated in place, so a status change only touches its own row. Also: the rows as a static snapshot,
 // for update_tasks rows in the transcript (those keep their own glyphs, see taskGlyph).
 
-import type { TaskItem } from '../shared/types';
-import { icon } from './icons.js';
+import type { TaskItem } from '../../shared/types';
+import { icon } from '../icons.js';
 
 type Status = TaskItem['status'];
 

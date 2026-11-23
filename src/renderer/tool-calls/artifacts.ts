@@ -3,10 +3,10 @@
 // pane; Save as… and Reveal in Finder are the small buttons at its right. Updates to the same artifact refresh the
 // card, with an "Updated" chip.
 
-import type { ArtifactInfo, ArtifactKind } from '../shared/types';
-import { formatBytes } from './dom.js';
-import { createFileCard, type FileCardParts } from './widgets/index.js';
-import type { IconName } from './icons.js';
+import type { ArtifactInfo, ArtifactKind } from '../../shared/types';
+import { formatBytes } from '../dom.js';
+import { createFileCard, type FileCardParts } from '../widgets/index.js';
+import type { IconName } from '../icons.js';
 
 export interface ArtifactCard {
   el: HTMLElement;

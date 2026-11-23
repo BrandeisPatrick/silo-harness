@@ -4,15 +4,15 @@
 // and the call's own row says what was decided (a call without a row keeps a one-line decided card). A browser card
 // shows the action, the model's reason in grey under it, a browser_eval's code, and the amber note of a sensitive site.
 
-import type { AgentEvent, AppConfig, PermissionMode, QuestionAnswer, SiloHarnessApi } from '../shared/types';
-import { lineDiff, numberRows, parseEditPreview, renderDiff } from './widgets/index.js';
-import { basename, escapeHtml, isTextField } from './dom.js';
-import { highlight } from './highlight.js';
-import { icon } from './icons.js';
-import { closeMenu, isMenuOpen, menuAnchoredTo, openMenu } from './widgets/index.js';
+import type { AgentEvent, AppConfig, PermissionMode, QuestionAnswer, SiloHarnessApi } from '../../shared/types';
+import { lineDiff, numberRows, parseEditPreview, renderDiff } from '../widgets/index.js';
+import { basename, escapeHtml, isTextField } from '../dom.js';
+import { highlight } from '../highlight.js';
+import { icon } from '../icons.js';
+import { closeMenu, isMenuOpen, menuAnchoredTo, openMenu } from '../widgets/index.js';
 import { createQuestionCard } from './questions.js';
 import { agentApproval, browserApproval, browserDecision } from './tool-labels.js';
-import { argsListHtml, argsObject } from './mcp/index.js';
+import { argsListHtml, argsObject } from '../mcp/index.js';
 import { approvalTitle, displayPath, editStartLine, fileLines, linkPath, mcpParts, type ToolCard } from './tools.js';
 
 export interface ApprovalsDeps {

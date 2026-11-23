@@ -1,4 +1,4 @@
-// The words of a folded run of tool calls (src/renderer/tool-activity.ts): one phrase per kind of call in the order
+// The words of a folded run of tool calls (src/renderer/tool-calls/tool-activity.ts): one phrase per kind of call in the order
 // the kinds first appear, with counts ("Read 3 files, ran 2 commands, edited a file"); every tool the app has reads
 // as what it did, never "used another tool"; denied calls are counted on their own; past four kinds the line names
 // three and says how many more. Also: write_file says whether it created the file, which the line relies on.
@@ -11,7 +11,7 @@ const { check, done } = require('./support/check.js');
 
 (async () => {
   // tool-activity.js imports nothing, so its source loads as a data: module (as test/tool-labels.js does)
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/tool-activity.js'), 'utf8');
+  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/tool-calls/tool-activity.js'), 'utf8');
   const { activityWords, groupSummary, MAX_KINDS } = await import('data:text/javascript,' + encodeURIComponent(src));
   const say = (calls) => groupSummary(calls);
 
@@ -51,7 +51,7 @@ const { check, done } = require('./support/check.js');
   };
   walk(path.join(projectDir, 'src/main'));
   // The browser's tools are named in the main process from a list; tools.ts knows them all
-  const toolsTs = fs.readFileSync(path.join(projectDir, 'src/renderer/tools.ts'), 'utf8');
+  const toolsTs = fs.readFileSync(path.join(projectDir, 'src/renderer/tool-calls/tools.ts'), 'utf8');
   const known = /const KNOWN_TOOLS = new Set\(\[([\s\S]*?)\]\);/.exec(toolsTs)[1];
   for (const m of known.matchAll(/'([a-z_]+)'/g)) registered.add(m[1]);
   for (const n of ['session_spawn', 'session_send', 'session_list', 'session_read', 'session_merge', 'session_rename', 'schedule_create', 'schedule_list', 'schedule_update', 'schedule_delete', 'mod_check', 'submit_plan']) registered.add(n);

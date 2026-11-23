@@ -6,13 +6,13 @@
 // card, a plan, an image, a notice), so a stored session folds the same way. An answered approval leaves no line of its own: the call's row
 // says what was decided.
 
-import type { AppConfig, SandboxMark } from '../shared/types';
-import { statHtml } from './widgets/index.js';
-import { icon, isIconName, type IconName } from './icons.js';
+import type { AppConfig, SandboxMark } from '../../shared/types';
+import { statHtml } from '../widgets/index.js';
+import { icon, isIconName, type IconName } from '../icons.js';
 import { activityWords } from './tool-activity.js';
 import { createToolCard, mcpParts, type ToolCard } from './tools.js';
-import { mcpFoldWords } from './mcp/index.js';
-import { escapeHtml } from './dom.js';
+import { mcpFoldWords } from '../mcp/index.js';
+import { escapeHtml } from '../dom.js';
 
 export interface ToolGroupsDeps {
   /** The transcript the rows and groups live in */

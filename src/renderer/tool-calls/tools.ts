@@ -1,17 +1,17 @@
 // Tool rows: `[chevron] [tool icon] Verb  argument  …  meta`, with per-tool bodies (diffs, commands,
 // file views, outputs) and a small cache of known file contents so edit diffs can show real line numbers.
 
-import type { SandboxMark } from '../shared/types';
-import { basename, escapeHtml, formatCount, formatDuration } from './dom.js';
-import { lineDiff, numberRows, renderDiff, diffStats, statHtml, type DiffRow } from './widgets/index.js';
-import { highlight, langFromPath } from './highlight.js';
-import { icon, type IconName } from './icons.js';
+import type { SandboxMark } from '../../shared/types';
+import { basename, escapeHtml, formatCount, formatDuration } from '../dom.js';
+import { lineDiff, numberRows, renderDiff, diffStats, statHtml, type DiffRow } from '../widgets/index.js';
+import { highlight, langFromPath } from '../highlight.js';
+import { icon, type IconName } from '../icons.js';
 import { artifactIcon } from './artifacts.js';
 import { cleanTasks, taskProgress, taskSnapshot, taskSummary } from './tasks.js';
 import { AGENT_TOOLS, agentApproval, agentArgFromApproval, agentArgFromResult, agentBrief, agentStatusVerb, agentToolLabel, agentToolMeta, browserApproval, isDeniedResult, plural, short, type BrowserCardRef } from './tool-labels.js';
-import { homeDir, tilde } from './home.js';
-import { mcpNames } from './mcp/index.js';
-import { mcpProblem, problemText, type McpProblem } from './mcp/index.js';
+import { homeDir, tilde } from '../home.js';
+import { mcpNames } from '../mcp/index.js';
+import { mcpProblem, problemText, type McpProblem } from '../mcp/index.js';
 import { answeredBody, answerMeta, questionsOf } from './questions.js';
 
 export type Args = Record<string, unknown>;

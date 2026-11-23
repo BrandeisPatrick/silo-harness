@@ -1,4 +1,4 @@
-// The rows of the agent's own tools (src/renderer/tool-labels.ts): sub-sessions, schedules, mod_check and
+// The rows of the agent's own tools (src/renderer/tool-calls/tool-labels.ts): sub-sessions, schedules, mod_check and
 // submit_plan read like the file and shell rows ("Sub-session Load-test the limiter", "started"), never a raw tool name
 // with JSON; ids become names from what the renderer knows, the approval detail or the result; the approval card and
 // its decided line name the action in words. Also checks that every tool the main process registers has a label.
@@ -10,7 +10,7 @@ const { check, done } = require('./support/check.js');
 
 (async () => {
   // tool-labels.js imports types only, so its source loads as a data: module (as test/sidebar.js does)
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/tool-labels.js'), 'utf8');
+  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/tool-calls/tool-labels.js'), 'utf8');
   const M = await import('data:text/javascript,' + encodeURIComponent(src));
   const { AGENT_TOOLS, agentToolLabel, agentArgFromResult, agentArgFromApproval, agentToolMeta, agentApproval, agentStatusVerb, agentBrief, rhythmFromArgs, setNameLookup, isDeniedResult } = M;
   const { describeWhen } = require(path.join(projectDir, 'dist/main/schedules/when.js'));
@@ -37,7 +37,7 @@ const { check, done } = require('./support/check.js');
     }
   };
   walk(path.join(projectDir, 'src/main'));
-  const toolsTs = fs.readFileSync(path.join(projectDir, 'src/renderer/tools.ts'), 'utf8');
+  const toolsTs = fs.readFileSync(path.join(projectDir, 'src/renderer/tool-calls/tools.ts'), 'utf8');
   const unlabelled = [...registered].filter((n) => !AGENT_TOOLS.has(n) && !toolsTs.includes(`case '${n}':`));
   check('the scan finds the registered tools', registered.size >= 35 && registered.has('session_spawn') && registered.has('mod_check') && registered.has('bash'), [...registered].join(' '));
   check('every registered tool has a row of its own (no raw name + JSON)', unlabelled.length === 0, unlabelled);

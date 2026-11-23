@@ -385,7 +385,7 @@ function fakeBrowser(page) {
   check('9: … only the site card has the wider answers', decide('site', 'ask').custom === false && ['sensitive', 'eval', 'purchase', 'account'].every((c) => decide(c, 'ask').custom === true));
   const labels = approvalLabels('browser_read_page', null, [], site);
   check('9: approvalLabels for a site', labels.alwaysLabel === 'Allow example.com for this session' && labels.projectLabel === 'Always allow example.com', labels);
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/tool-labels.js'), 'utf8');
+  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/tool-calls/tool-labels.js'), 'utf8');
   const L = await import('data:text/javascript,' + encodeURIComponent(src));
   const title = (card, s = 'example.com') => L.browserApproval({ card, site: s }).title;
   check('9: the card titles', title('site') === 'Let the agent use example.com?' && title('sensitive') === 'Act on a sensitive site?' && title('eval') === 'Run JavaScript on example.com?' && title('purchase') === 'Make a purchase?' && title('account') === 'Create an account?', ['site', 'sensitive', 'eval', 'purchase', 'account'].map((c) => title(c)));

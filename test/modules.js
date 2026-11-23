@@ -22,7 +22,7 @@ const MAIN_ORDER = [['platform'], ['permissions'], ['tools'], ['hooks', 'workspa
 /** Above the kit, below renderer.ts */
 const RENDERER_ORDER = ['widgets', 'composer', 'mcp', 'tool-calls', 'transcript', 'bars', 'side-pane', 'sessions', 'mods', 'settings', 'pages'];
 /** The renderer modules moved into their folders so far: checks 3, 4 and 6 hold for these (each R-stage adds its module) */
-const RENDERER_MOVED = ['widgets', 'composer', 'mcp'];
+const RENDERER_MOVED = ['widgets', 'composer', 'mcp', 'tool-calls'];
 /** src/renderer's top level besides *.css and index.html: the kit (each file its own front door) and the two entries */
 const KIT = ['dom.ts', 'icons.ts', 'highlight.ts', 'markdown.ts', 'rpc.ts', 'bus.ts', 'home.ts', 'xterm-globals.d.ts'];
 const ENTRY = ['renderer.ts', 'artifact-viewer.ts'];
@@ -42,7 +42,7 @@ const BUDGETS = {
   'renderer/mods-host.ts': 1750,
   'renderer/terminal.ts': 1350,
   'main/browser/controller.ts': 1200,
-  'renderer/tools.ts': 1200,
+  'renderer/tool-calls/tools.ts': 1200,
   'shared/types.ts': 1150,
   'main/mcp/manager.ts': 1050,
   'main/subagents/service.ts': 900,

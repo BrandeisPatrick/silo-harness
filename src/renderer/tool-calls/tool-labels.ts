@@ -6,7 +6,7 @@
 // The wording matches the phone page (remote/): Sub-session, Message, Sessions, Read session, Merge, Rename session, Schedule,
 // Schedules, Update schedule, Delete schedule, Check mod.
 
-import type { IconName } from './icons.js';
+import type { IconName } from '../icons.js';
 
 type Args = Record<string, unknown>;
 

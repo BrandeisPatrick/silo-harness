@@ -11,7 +11,7 @@ import { MODE_CHIP_CLASSES, MODE_CYCLE, MODES, modeOf, nextMode } from './modes.
 import { closeMenu, menuAnchoredTo, openMenu, type MenuItem, type MenuSection } from './widgets/index.js';
 import { activeProvider, allProviders } from './provider-view.js';
 import { onPush, rpc } from './rpc.js';
-import { setToolCwd } from './tools.js';
+import { setToolCwd } from './tool-calls/index.js';
 
 export interface HeaderDeps {
   modeBtn: HTMLButtonElement;
