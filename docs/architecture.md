@@ -30,7 +30,8 @@ providers/     providers.ts (below), complete.ts (one model call, streamed or no
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
                (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts, sandbox.ts and
                sandbox-profile.ts; index.ts is what the rest of the app imports
-report-service.ts  /report, the session's report (history/report.ts: numbers and fixed words from its history log) as a card
+history/setup.ts  setupHistory, and setupReport: /report, the session's report (history/report.ts: numbers and fixed words from
+               its history log) as a card
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, rewindSession, the Msg
                alias), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session)
 platform/json.ts  isRecord, the guard config.ts, settings.ts and provider-presets.ts share (no dependencies, like platform/env.ts)
@@ -82,7 +83,7 @@ certificate interstitial, the lock in the URL pill, the downloads tray), `browse
 `side-pane.ts`; `settings/browser-section.ts` is Settings → Browser. None of them can answer a bar for the agent: the
 answers are RPC methods only the window calls.
 
-Feature setups, in this order, before the window opens: `setupSettings` (config/setup.ts), `setupHistory` (history.ts),
+Feature setups, in this order, before the window opens: `setupSettings` (config/setup.ts), `setupHistory` (history/setup.ts, with `setupReport`),
 `setupContext` (agent/setup.ts), `setupImages`, `setupMods`, `setupSchedules`, `setupSubagents`, `setupRemote`,
 `setupPower`, `setupDreaming`, `setupProviders` (providers/setup.ts, with `setupCost`), `setupBrowser` (browser/setup.ts), `setupChatCards`
 (outputs/setup.ts, with `setupImages`); the others each in its own file.

@@ -15,7 +15,7 @@ const { sessionReport } = dist('history/report.js');
 const { parseLog } = dist('history/log.js');
 const P = dist('agent/perf.js');
 const { builtInToolNames } = dist('agent/tool-set.js');
-const { setupReport, NO_REPORT } = dist('report-service.js');
+const { setupReport, NO_REPORT } = dist('history/setup.js');
 const { check, done } = require('./support/check.js');
 
 P.setBuiltInToolNames(builtInToolNames());

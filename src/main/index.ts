@@ -19,7 +19,7 @@ import { registerCoreIpc } from './app/setup';
 import { setupSettings } from './config/setup';
 import { setupChatCards } from './outputs/setup';
 import { setupHooks } from './hooks/setup';
-import { setupHistory } from './history';
+import { setupHistory } from './history/setup';
 import { setupContext } from './agent/setup';
 import { setupAutoBlocks } from './agent/setup';
 import { setupImages } from './outputs/setup';
@@ -33,7 +33,7 @@ import { setupProviders } from './providers/setup';
 import { setupUpdates } from './app';
 import { setupTiming } from './agent/setup';
 import { setupCost } from './providers/setup';
-import { setupReport } from './report-service';
+import { setupReport } from './history/setup';
 import { finishReset, resetNotices, setupReset } from './config';
 
 let host: AppHost | null = null;
