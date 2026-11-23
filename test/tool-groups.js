@@ -11,7 +11,7 @@ const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { createApp } = dist('app.js');
 const { setupSubagents } = dist('subagents.js');
 const { setupSchedules } = dist('schedules.js');
-const { Agent } = dist('agent.js');
+const { Agent } = dist('agent/agent.js');
 const { SessionStore, toTranscript } = dist('sessions/sessions.js');
 const { ArtifactStore } = dist('outputs/artifacts.js');
 const { HookEngine } = dist('hooks/engine.js');

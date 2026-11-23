@@ -18,7 +18,7 @@ import { CONVERSATION_TYPES, hasOpenRun, lastSnapshot, missingToolResults, repla
 import { DEFAULT_LIMIT, queryWords, SearchIndex } from './search';
 import { DAY_MS, sizeOf, Trash } from './trash';
 import { sessionMarkdown, type ExportFormat } from './export';
-import { count, failKindLabel, verdictLabel } from '../agent/perf';
+import { count, failKindLabel, verdictLabel } from '../agent';
 import { sandboxWord } from '../permissions';
 import { CALL_PURPOSES, logModelId } from '../providers';
 import type { CallRecord, RunInfo, RunResult } from '../../shared/history';

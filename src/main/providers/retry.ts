@@ -6,7 +6,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { isContextLengthError } from '../sessions';
-import type { FailKind } from '../agent/perf';
+import type { FailKind } from '../agent';
 
 /** The first try and five retries */
 export const MAX_ATTEMPTS = 6;

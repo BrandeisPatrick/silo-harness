@@ -15,7 +15,7 @@ import { compatEffortFields, dropEffort, effortRefused, isEffortRefusal } from '
 import { cacheFields, cacheShape, isFieldRefusal, refusedCacheFields, type CacheShape } from './gateway-cache';
 import { errorMessage } from './errors';
 import { failureKind, isRetryable, StreamDropped, watched, withRetries, type IdleWatch } from './retry';
-import type { RequestTiming } from '../agent/perf';
+import type { RequestTiming } from '../agent';
 import { StreamActivity, type StreamProgress } from './progress';
 
 /** What the agent lends a model call: its events, its usage report and the memories kept across calls. */

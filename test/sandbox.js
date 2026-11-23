@@ -565,7 +565,7 @@ const home = os.homedir();
 
 /** The agent end to end on the mock model: the check count is the point of the sandbox. */
 async function agentRows(proj) {
-  const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
+  const { Agent } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
   const { SessionStore, toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
   const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
   const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');

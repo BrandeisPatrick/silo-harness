@@ -3,18 +3,18 @@
 // tagged with its session, so the runtime always knows what is in flight in each session (LiveState) and whether it
 // needs the user (SessionStatus). No Electron here: the headless tests drive it directly.
 
-import { cardRules, normalizeStoredRules } from './permissions';
-import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PlanInfo, SendResult, SessionMeta, SessionOrigin, SessionStatus, StoredRules } from '../shared/types';
+import { cardRules, normalizeStoredRules } from '../permissions';
+import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PlanInfo, SendResult, SessionMeta, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
-import type { App, Disposer } from './app';
-import type { ArtifactStore } from './outputs';
-import type { BrowserController } from './browser';
-import type { McpManager } from './mcp';
-import { withMcpNames } from './mcp';
-import { toMeta, type Session, type SessionStore } from './sessions';
-import type { Skill } from './workspace';
-import type { TerminalManager } from './tools';
-import type { Tool } from './tools';
+import type { App, Disposer } from '../app';
+import type { ArtifactStore } from '../outputs';
+import type { BrowserController } from '../browser';
+import type { McpManager } from '../mcp';
+import { withMcpNames } from '../mcp';
+import { toMeta, type Session, type SessionStore } from '../sessions';
+import type { Skill } from '../workspace';
+import type { TerminalManager } from '../tools';
+import type { Tool } from '../tools';
 
 /** How many sessions may run at once. */
 export const MAX_RUNNING = 6;

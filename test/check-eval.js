@@ -16,7 +16,7 @@ process.env.HOME = path.join(tmp, 'home');
 process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home', '.silo-harness');
 fs.mkdirSync(process.env.HOME, { recursive: true });
 const C = require(path.join(projectDir, 'dist/main/agent/classifier.js'));
-const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
+const { Agent } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
 const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const E = require(path.join(projectDir, 'scripts/check-eval.js'));
 
@@ -253,7 +253,7 @@ const E = require(path.join(projectDir, 'scripts/check-eval.js'));
   // ---------- 6. The RPCs: what the check runs on now, and the test ----------
   {
     const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
-    const { setupAutoBlocks, checkModelInfo } = require(path.join(projectDir, 'dist/main/auto-blocks.js'));
+    const { setupAutoBlocks, checkModelInfo } = require(path.join(projectDir, 'dist/main/agent/setup.js'));
     const { defaultConfig, normalizeConfig } = require(path.join(projectDir, 'dist/main/config/config.js'));
     const full = (over) => normalizeConfig({ ...defaultConfig(), ...over });
     const big = full({ ...runCfg, providers: { claude: { ...runCfg.providers.claude, model: 'claude-opus-5-5' } } });

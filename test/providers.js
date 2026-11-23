@@ -89,7 +89,7 @@ const headersOf = (client) => {
     const ol = cfgWith({ provider: 'box', providers: { box: { type: 'ollama', baseURL: 'http://10.0.0.2:11434/v1', model: 'qwen3:14b', numCtx: 32768, think: 'off' } } });
     const olv = P.ollamaOf(ol);
     check('an ollama entry takes the native path with its own address, model, num_ctx and thinking', P.isOllama(ol) && olv.baseURL === 'http://10.0.0.2:11434/v1' && olv.model === 'qwen3:14b' && olv.numCtx === 32768 && olv.think === 'off', olv);
-    const agent = dist('agent.js');
+    const agent = dist('agent/agent.js');
     check('the context window follows the provider in use', agent.contextLimit(ol) === 32768 && agent.contextLimit(lm.name ? cfgWith({ provider: 'lm', providers: { lm: { type: 'lmstudio', model: 'q', contextWindow: 32768 } } }) : null) === 32768 && agent.contextLimit(cfgWith({ provider: 'g', providers: { g: { type: 'groq', model: 'x' } } })) === 128000);
     check('activeModel and providerNames', P.activeModel(ol) === 'qwen3:14b' && JSON.stringify(P.providerNames(twins)) === '["ollama","portkey","a","b","c"]');
   }
@@ -110,7 +110,7 @@ const headersOf = (client) => {
     const made = P.makeClient(cfg);
     const h = headersOf(made.client);
     check('0.4.0 portkey block: same base URL, model, bearer and headers as before', made.client.baseURL === 'https://api.portkey.ai/v1' && made.model === '@openai/gpt-4o-mini' && made.client.apiKey === 'sk-upstream-0123456789' && h['x-portkey-api-key'] === 'pk-040-0123456789' && h['x-portkey-virtual-key'] === 'vk-040' && h['x-portkey-provider'] === 'openai' && h['x-portkey-config'] === 'pc-040', { base: made.client.baseURL, h });
-    check('0.4.0 portkey block: label Portkey · model, context window as stored', made.label === 'Portkey · @openai/gpt-4o-mini' && dist('agent.js').contextLimit(cfg) === 64000);
+    check('0.4.0 portkey block: label Portkey · model, context window as stored', made.label === 'Portkey · @openai/gpt-4o-mini' && dist('agent/agent.js').contextLimit(cfg) === 64000);
     check('a 0.4.0 config.json has no providers and gets an empty map; nothing else changes', JSON.stringify(cfg.providers) === '{}' && cfg.provider === 'portkey' && cfg.portkey.apiKey === 'pk-040-0123456789');
     // The live rig's shape: the gateway block pointed at another service, the key from PORTKEY_API_KEY
     const rig = normalizeConfig({ ...defaultConfig(), provider: 'portkey', portkey: { ...defaultConfig().portkey, baseURL: 'https://api.anthropic.com/v1', apiKey: '', model: 'claude-haiku-5-5' } });

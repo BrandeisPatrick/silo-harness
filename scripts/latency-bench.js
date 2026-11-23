@@ -12,7 +12,7 @@ const root = path.join(__dirname, '..');
 const dist = (p) => require(path.join(root, 'dist', 'main', p));
 let Agent, SessionStore, fsTools, webTools, R;
 try {
-  ({ Agent } = dist('agent.js'));
+  ({ Agent } = dist('agent/agent.js'));
   ({ SessionStore } = dist('sessions/sessions.js'));
   fsTools = dist('tools/fs.js');
   webTools = dist('web/tools.js');

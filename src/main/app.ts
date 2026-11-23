@@ -14,7 +14,7 @@ import { defaultWorkDir } from './platform';
 import { windowConfig } from './providers';
 import { settingsLayer } from './config';
 import type { McpManager } from './mcp';
-import { SessionRuntime } from './runtime';
+import { SessionRuntime } from './agent';
 import { SessionStore, toTranscript } from './sessions';
 import { loadSkills } from './workspace';
 import type { TerminalManager } from './tools';

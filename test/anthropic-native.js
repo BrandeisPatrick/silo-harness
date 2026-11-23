@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { Agent } = dist('agent.js');
+const { Agent } = dist('agent/agent.js');
 const { SessionStore } = dist('sessions/sessions.js');
 const A = dist('providers/anthropic.js');
 const P = dist('providers/providers.js');

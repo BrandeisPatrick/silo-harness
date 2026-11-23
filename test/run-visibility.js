@@ -18,7 +18,7 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { StreamActivity, progressTiming, SILENCE_MS, PROGRESS_EVERY_MS } = dist('providers/progress.js');
-const { Agent } = dist('agent.js');
+const { Agent } = dist('agent/agent.js');
 const { SessionStore } = dist('sessions/sessions.js');
 const R = dist('providers/retry.js');
 const { createApp } = dist('app.js');

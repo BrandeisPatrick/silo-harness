@@ -17,7 +17,7 @@ const arg = (name) => {
 const here = path.join(__dirname, '..');
 const projectDir = path.resolve(arg('project') ?? here);
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { Agent } = dist('agent.js');
+const { Agent } = dist('agent/agent.js');
 const { SessionStore } = dist('sessions/sessions.js');
 const { McpManager } = dist('mcp/manager.js');
 const { estimateSpecTokens } = dist('sessions/compact.js');

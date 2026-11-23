@@ -48,7 +48,7 @@ const { testConfig } = require('./support/config.js');
   check('does not fold without an answer or a call', !foldsWhenDone(turnShape(['text', 'call']), true, 'done') && !foldsWhenDone(turnShape(['text']), true, 'done'));
 
   // ---------- The stored time ----------
-  const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
+  const { Agent } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
   const { SessionStore, toTranscript, rewindSession, shownUserCount, pruneTurnTimes } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
   const { startMock } = require('./support/mock-model.js');
   const mock = await startMock();

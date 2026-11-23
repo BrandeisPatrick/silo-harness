@@ -13,7 +13,7 @@
 // Pure: no file access, and no clock but the `now` passed in. A log written by 0.17.0 works (what it lacks reads
 // "not recorded"), and so does any list of records: broken ones are skipped.
 
-import { CHECK_VERDICTS, duration, FAIL_KINDS, toolLabel } from '../agent/perf';
+import { CHECK_VERDICTS, duration, FAIL_KINDS, toolLabel } from '../agent';
 import { num } from '../platform';
 import { CALL_PURPOSES, formatUsd } from '../providers';
 

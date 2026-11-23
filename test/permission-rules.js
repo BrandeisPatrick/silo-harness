@@ -24,7 +24,7 @@ const { setAppDataDir } = dist('permissions/paths.js');
 const { readStoredConfig } = dist('config/config.js');
 const { SettingsLayer, contentHash, trustKey, checkSetting } = dist('config/settings.js');
 const { HookEngine } = dist('hooks/engine.js');
-const { Agent } = dist('agent.js');
+const { Agent } = dist('agent/agent.js');
 const { SessionStore } = dist('sessions/sessions.js');
 const { ArtifactStore } = dist('outputs/artifacts.js');
 

@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { ContextBreakdown, ContextSlice } from '../shared/context';
-import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, CheckVerdictWord, CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, SandboxMark, TaskItem, UserQuestion } from '../shared/types';
-import { expandMentions } from './workspace';
-import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolveProvider } from './providers';
-import type { ToolCall, Usage } from './providers';
-import { allGroupsUpFront, contextLimit, essentialToolsOnly } from './providers';
-import { McpManager } from './mcp';
+import type { ContextBreakdown, ContextSlice } from '../../shared/context';
+import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, CheckVerdictWord, CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
+import { expandMentions } from '../workspace';
+import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolveProvider } from '../providers';
+import type { ToolCall, Usage } from '../providers';
+import { allGroupsUpFront, contextLimit, essentialToolsOnly } from '../providers';
+import { McpManager } from '../mcp';
 import {
   PRUNE_HARD,
   PRUNE_NORMAL,
@@ -35,57 +35,57 @@ import {
   summaryRequest,
   tokensOf,
   type PruneOptions,
-} from './sessions';
-import { NEXT_STEP_NUDGE, SHOWN as SHOWN_NEXT_STEP, nextStepOrNull } from './tools';
-import { allTools, builtInToolNames } from './agent/tool-set';
-import { toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from './tools';
-import { runShell } from './tools';
-import { deniedPorts, outputLines, probeSandbox, profileFor, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from './permissions';
-import { truncate } from './tools';
-import { FOLDED_GROUPS_HEADING, GROUP_GUIDANCE, LOAD_TOOLS, TOOL_GROUPS, cleanGroups, groupsForMessage, isMcpGroup, isToolGroup, loadToolsTool, mcpGroupsForMessage, requestedGroups, type GroupId, type McpGroup } from './tools';
-import { cleanAnswers } from './tools';
-import type { BrowserController } from './browser';
-import { expandSlashCommand, type Skill } from './workspace';
-import { clip, latestPlan, shownUserCount, toMeta, turnSnapshot, WRITTEN_AT, type Msg, type Session, type SessionStore, type Turn } from './sessions';
+} from '../sessions';
+import { NEXT_STEP_NUDGE, SHOWN as SHOWN_NEXT_STEP, nextStepOrNull } from '../tools';
+import { allTools, builtInToolNames } from './tool-set';
+import { toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from '../tools';
+import { runShell } from '../tools';
+import { deniedPorts, outputLines, probeSandbox, profileFor, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
+import { truncate } from '../tools';
+import { FOLDED_GROUPS_HEADING, GROUP_GUIDANCE, LOAD_TOOLS, TOOL_GROUPS, cleanGroups, groupsForMessage, isMcpGroup, isToolGroup, loadToolsTool, mcpGroupsForMessage, requestedGroups, type GroupId, type McpGroup } from '../tools';
+import { cleanAnswers } from '../tools';
+import type { BrowserController } from '../browser';
+import { expandSlashCommand, type Skill } from '../workspace';
+import { clip, latestPlan, shownUserCount, toMeta, turnSnapshot, WRITTEN_AT, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
 import { generateTitle, titlePrompt } from './titles';
-import { TerminalManager } from './tools';
-import { ArtifactStore, type ArtifactInput } from './outputs';
+import { TerminalManager } from '../tools';
+import { ArtifactStore, type ArtifactInput } from '../outputs';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { listChanges, snapshotBeforeChange } from './workspace';
-import type { App } from './app';
-import { FAILED_RESULT, HOOK_NOTE_PREFIX } from './sessions';
-import type { HookEvent } from '../shared/hooks';
-import type { FireContext, HookEngine, HookOutcome } from './hooks';
-import { claudeToolInput, claudeToolName, nativeToolInput, toolMatchNames } from './hooks';
-import { contextNote, ESSENTIAL_NOTE, sessionContext, systemPrompt, systemPromptParts, userMessage, type PromptExtra } from './agent/prompt';
-import { batchMarks, CACHE_EXPECT_MIN_TOKENS, CACHE_MISSES_TO_FALLBACK, CACHE_TTL_MS, COLD_BATCH_FROM, modelMessages, PRUNE_BUDGET, pruneSaving, resultsToPrune } from './sessions';
-import { errorMessage, providerErrorMessage } from './providers';
-import { complete, noToolsNotice, uniqueCallIds, type CompletionHost, type Reply } from './providers';
-import { askText } from './providers';
-import { callSource, chargeSession, runCost, startRunTally, takeRunTally, type CallInfo, type CallSource } from './providers';
-import { logModelId } from './providers';
-import type { RunInfo, RunResult } from '../shared/history';
-import { isNativeAnthropic, THINKING_KEY, thinkingModeOf, withoutNative, type ThinkingMode } from './providers';
-import { CONTINUE_TEXT, CUT_CALL_TEXT, isCompleteJson, MAX_CONTINUATIONS, REFUSAL_NOTICE, REPEAT_STOP, REPEAT_STOP_NOTICE, REPEAT_WARN, REPEAT_WARNING, RepeatWatch } from './agent/turn-guards';
-import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, type ApprovalDecision, type AutoLevel } from './agent/permissions';
-import { answerText, forCheck, LearnedStore } from './agent/learned';
-import { isConnectionError } from './providers';
-import { parseArgs } from './platform';
-import { CLASSIFIER_TIMEOUT_MS, candidateRefused, classifierRequest, classifierTarget, isModelRefusal, parseVerdict, runClassifier, type BrowserFacts, type ClassifiedAction, type ClassifierTarget, type Verdict } from './agent/classifier';
-import { actionDetails, actionKey, actionLine, allowedNote, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, UNAVAILABLE_REASON } from './permissions';
-import type { AutoBlock } from '../shared/auto-mode';
-import { guardCommand, isReadOnlyCall, isReadOnlyCommand, judgedCommand } from './permissions';
-import { BASH_TOOLS, compileRules, deniedByRule, EDIT_TOOLS, ruleVerdict } from './permissions';
-import { concurrencyLimit, runSchedule } from './agent/schedule';
-import { RunTimer, setBuiltInToolNames, shortId, TimingLog, timingLogOn, type Finish, type Outcome, type PermissionPath, type PermissionProbe, type RunRecord, type ToolTimer, type TurnTimer } from './agent/perf';
+import { listChanges, snapshotBeforeChange } from '../workspace';
+import type { App } from '../app';
+import { FAILED_RESULT, HOOK_NOTE_PREFIX } from '../sessions';
+import type { HookEvent } from '../../shared/hooks';
+import type { FireContext, HookEngine, HookOutcome } from '../hooks';
+import { claudeToolInput, claudeToolName, nativeToolInput, toolMatchNames } from '../hooks';
+import { contextNote, ESSENTIAL_NOTE, sessionContext, systemPrompt, systemPromptParts, userMessage, type PromptExtra } from './prompt';
+import { batchMarks, CACHE_EXPECT_MIN_TOKENS, CACHE_MISSES_TO_FALLBACK, CACHE_TTL_MS, COLD_BATCH_FROM, modelMessages, PRUNE_BUDGET, pruneSaving, resultsToPrune } from '../sessions';
+import { errorMessage, providerErrorMessage } from '../providers';
+import { complete, noToolsNotice, uniqueCallIds, type CompletionHost, type Reply } from '../providers';
+import { askText } from '../providers';
+import { callSource, chargeSession, runCost, startRunTally, takeRunTally, type CallInfo, type CallSource } from '../providers';
+import { logModelId } from '../providers';
+import type { RunInfo, RunResult } from '../../shared/history';
+import { isNativeAnthropic, THINKING_KEY, thinkingModeOf, withoutNative, type ThinkingMode } from '../providers';
+import { CONTINUE_TEXT, CUT_CALL_TEXT, isCompleteJson, MAX_CONTINUATIONS, REFUSAL_NOTICE, REPEAT_STOP, REPEAT_STOP_NOTICE, REPEAT_WARN, REPEAT_WARNING, RepeatWatch } from './turn-guards';
+import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, type ApprovalDecision, type AutoLevel } from './permissions';
+import { answerText, forCheck, LearnedStore } from './learned';
+import { isConnectionError } from '../providers';
+import { parseArgs } from '../platform';
+import { CLASSIFIER_TIMEOUT_MS, candidateRefused, classifierRequest, classifierTarget, isModelRefusal, parseVerdict, runClassifier, type BrowserFacts, type ClassifiedAction, type ClassifierTarget, type Verdict } from './classifier';
+import { actionDetails, actionKey, actionLine, allowedNote, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, UNAVAILABLE_REASON } from '../permissions';
+import type { AutoBlock } from '../../shared/auto-mode';
+import { guardCommand, isReadOnlyCall, isReadOnlyCommand, judgedCommand } from '../permissions';
+import { BASH_TOOLS, compileRules, deniedByRule, EDIT_TOOLS, ruleVerdict } from '../permissions';
+import { concurrencyLimit, runSchedule } from './schedule';
+import { RunTimer, setBuiltInToolNames, shortId, TimingLog, timingLogOn, type Finish, type Outcome, type PermissionPath, type PermissionProbe, type RunRecord, type ToolTimer, type TurnTimer } from './perf';
 
 // The tool names a timing record keeps (agent/perf.ts): the built-in ones
 setBuiltInToolNames(builtInToolNames());
 
 // The window size facts live in context-window.ts; re-exported because test/*.js loads them from here.
-export { contextLimit, essentialToolsOnly } from './providers';
+export { contextLimit, essentialToolsOnly } from '../providers';
 
 /** The user turn that starts the build after a plan is approved. */
 export const PLAN_APPROVED_TEXT = 'Plan approved. Implement it now, step by step. When done, summarise what changed.';
@@ -171,7 +171,7 @@ function appVersion(): string {
   }
   if (!v) {
     try {
-      v = String((JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8')) as { version?: unknown }).version ?? '');
+      v = String((JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', 'package.json'), 'utf8')) as { version?: unknown }).version ?? '');
     } catch {
       /* unknown */
     }
@@ -378,7 +378,7 @@ export class Agent {
     this.opts = opts;
     this.mcp = mcp ?? null;
     this.terminal = terminal ?? new TerminalManager({ dataDir: path.join(os.tmpdir(), 'silo-harness'), cwd: () => this.getConfig().workingDirectory });
-    this.artifacts = artifacts ?? new ArtifactStore({ root: path.join(os.tmpdir(), 'silo-harness', 'artifacts'), rendererDir: path.join(__dirname, '..', 'renderer') });
+    this.artifacts = artifacts ?? new ArtifactStore({ root: path.join(os.tmpdir(), 'silo-harness', 'artifacts'), rendererDir: path.join(__dirname, '..', '..', 'renderer') });
   }
 
   /** The Terminal pane's tabs, shared with the window's IPC handlers */

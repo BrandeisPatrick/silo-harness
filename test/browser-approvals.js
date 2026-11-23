@@ -11,7 +11,7 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { createApp } = dist('app.js');
-const { Agent } = dist('agent.js');
+const { Agent } = dist('agent/agent.js');
 const { DENIED, decideApproval, approvalLabels } = dist('agent/permissions.js');
 const { allTools } = dist('agent/tool-set.js');
 const { resolveTarget } = dist('browser/controller.js');

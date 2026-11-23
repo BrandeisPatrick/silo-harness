@@ -7,15 +7,19 @@ Feature code lives in its own files; `index.ts`, `preload.ts` and the core of `r
 ```
 index.ts       buildApp() → registerCoreIpc(app) → setupSettings … setupPower(app) → createWindow()
 app.ts         AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit
-runtime.ts     SessionRuntime: one Agent per session, concurrent runs, foreground, LiveState, SessionStatus
 ipc.ts         the existing typed channels (window.oc.*) + the generic 'rpc' channel
-agent.ts       Agent: one run loop bound to one session for its life (approvals, hooks, context accounting, compaction, tool execution)
-agent/         prompt.ts (the system prompt and its parts),
+agent/         agent.ts (Agent: one run loop bound to one session for its life: approvals, hooks, context accounting,
+               compaction, tool execution), runtime.ts (SessionRuntime: one Agent per session, concurrent runs, foreground,
+               LiveState, SessionStatus), prompt.ts (the system prompt and its parts),
                permissions.ts (the permission rules as a pure decision, and the card's labels),
                classifier.ts (Auto mode's safety check: its instructions, what it reads, its model, its answer),
                learned.ts (the user's answers on cards, which the check reads as earlier decisions),
                schedule.ts (which calls of one reply run together: read-only ones, the rest alone, results in call order),
-               perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log)
+               perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log);
+               setup.ts: setupAutoBlocks (the blocks of this app session: Allow, Settings → Permissions → Advanced →
+               Recently blocked, the auto.* RPCs; the learned answers' store (auto-learned.json) and Settings → Permissions →
+               Advanced → What it learned), setupContext (the context breakdown) and setupTiming (/timing, the last run's
+               breakdown as a local note); index.ts is what the rest of the app imports
 providers/     providers.ts (below), complete.ts (one model call, streamed or not, and its fallbacks; anthropic.ts, effort.ts,
                gateway-cache.ts, ollama.ts and retry.ts under it), errors.ts (what a run's errors say),
                progress.ts (what the window hears while a request streams: a tool call's input being written, a long silence),
@@ -25,10 +29,7 @@ providers/     providers.ts (below), complete.ts (one model call, streamed or no
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
                (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts, sandbox.ts and
                sandbox-profile.ts; index.ts is what the rest of the app imports
-timing-service.ts  /timing, the last run's breakdown as a local note
 report-service.ts  /report, the session's report (history/report.ts: numbers and fixed words from its history log) as a card
-auto-blocks.ts the blocks of this app session: Allow, Settings → Permissions → Advanced → Recently blocked, the auto.* RPCs;
-               the learned answers' store (auto-learned.json) and Settings → Permissions → Advanced → What it learned
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, rewindSession, the Msg
                alias), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session)
 platform/json.ts  isRecord, the guard config.ts, settings.ts and provider-presets.ts share (no dependencies, like platform/env.ts)
@@ -81,7 +82,7 @@ certificate interstitial, the lock in the URL pill, the downloads tray), `browse
 answers are RPC methods only the window calls.
 
 Feature setups, in this order, before the window opens: `setupSettings` (config/setup.ts), `setupHistory` (history.ts),
-`setupContext` (context-service.ts), `setupImages`, `setupMods`, `setupSchedules`, `setupSubagents`, `setupRemote`,
+`setupContext` (agent/setup.ts), `setupImages`, `setupMods`, `setupSchedules`, `setupSubagents`, `setupRemote`,
 `setupPower`, `setupDreaming`, `setupProviders` (providers/setup.ts, with `setupCost`), `setupBrowser` (browser/setup.ts), `setupChatCards`
 (outputs/setup.ts, with `setupImages`); the others each in its own file.
 
@@ -182,7 +183,7 @@ export interface App {
 - `AppHost` (the concrete class) adds `invokeRpc`, `showSession`, `promptFor`, `runQuit`, `setWindow`, `mcp`,
   `terminal`, `artifacts`. Features should use `App` only. `createApp(opts)` works without Electron (tests).
 
-## SessionRuntime (src/main/runtime.ts)
+## SessionRuntime (src/main/agent/runtime.ts)
 
 ```ts
 foregroundId(): string;                      setForeground(id): Session;   onForeground(cb: (id, prev) => void): Disposer;

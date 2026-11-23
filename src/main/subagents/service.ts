@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { RelatedSessions } from '../../shared/subagents';
 import type { AgentEvent, MessageOrigin, SendResult, SessionMeta, SessionStatus } from '../../shared/types';
 import type { App } from '../app';
-import { MAX_RUNNING } from '../runtime';
+import { MAX_RUNNING } from '../agent';
 import { clip, toMeta, type Msg, type Session, type Turn } from '../sessions';
 import { writeMergeReport } from './summary';
 import { callSource, chargeSession } from '../providers';
