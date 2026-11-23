@@ -18,7 +18,7 @@ console.warn = () => {};
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-providers-'));
 process.env.SILO_HARNESS_CONFIG_DIR = path.join(root, 'home-config');
 const P = dist('providers.js');
-const { scrub } = dist('secrets.js');
+const { scrub } = dist('platform/secrets.js');
 const presets = dist('provider-presets.js');
 const { defaultConfig, readStoredConfig, normalizeConfig } = dist('config.js');
 const { SettingsLayer, settingsSchema, settableFields, contentHash, trustKey } = dist('settings.js');

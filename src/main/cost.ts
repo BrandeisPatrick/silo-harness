@@ -9,7 +9,7 @@ import type { AgentEvent, AppConfig, ModelPrice } from '../shared/types';
 import type { Usage } from './ollama';
 import { resolveProvider } from './providers';
 import { formatUsd, logModelId, type CallPurpose, type CallRecord } from './calls';
-import { num } from './json';
+import { num } from './platform';
 
 export { formatUsd };
 

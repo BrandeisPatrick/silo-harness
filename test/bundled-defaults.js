@@ -24,7 +24,7 @@ Module._load = function (request, ...rest) {
 const warnings = [];
 console.warn = (...args) => warnings.push(args.join(' '));
 const { defaultConfig, readStoredConfig, saveConfig, resetBundledDefaults } = require(path.join(projectDir, 'dist/main/config.js'));
-const { bundledDefaultsPath } = require(path.join(projectDir, 'dist/main/paths.js'));
+const { bundledDefaultsPath } = require(path.join(projectDir, 'dist/main/platform/paths.js'));
 
 const writeBundle = (v) => {
   fs.writeFileSync(bundleFile, typeof v === 'string' ? v : JSON.stringify(v, null, 2));

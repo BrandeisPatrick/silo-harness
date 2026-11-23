@@ -6,7 +6,7 @@ import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionMeta,
 import type { ImageInfo } from '../shared/images';
 import type { Snapshot } from './changes';
 import type { SessionCost } from './cost';
-import { writeJsonAtomic } from './json-file';
+import { writeJsonAtomic } from './platform';
 import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble } from './compact';
 import { imagesByCall } from './images/store';
 import { FILE_BLOCK_RE, mentionedPaths } from './mentions';

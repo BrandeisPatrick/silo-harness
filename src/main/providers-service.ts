@@ -10,14 +10,14 @@ import { loginPath } from './mcp';
 import type { EffortLevel } from '../shared/types';
 import { isEffortLevel } from './agent/effort';
 import { listModels, providerCatalog, providerNames, providerView, resolveProvider, testProvider, withModel } from './providers';
-import { envVar } from './paths';
+import { envVar } from './platform';
 import type { AddProviderInput, AddProviderResult, ProviderPresetInfo } from '../shared/providers';
 import type { AppConfig, NamedProviderConfig, ProviderType } from '../shared/types';
 import { cleanKey, configWith, editUserSettings, keyPlace, setIn, type KeySpot } from './provider-keys';
 import { PRESETS, PROVIDER_TYPES, providerNameProblem, validateProviderEntry } from './provider-presets';
 import { settingsLayer } from './settings';
 import { reloadSettingsNow } from './settings-service';
-import { isRecord } from './json';
+import { isRecord } from './platform';
 import { bundledProviders } from './config';
 
 /** The command's name (it was open-harness before the rename) */

@@ -7,7 +7,7 @@ import type { AppConfig } from '../../shared/types';
 import { contentHash, projectSettingsPath, trustKey, userSettingsPath } from '../settings';
 import { validateHooks, type HooksBlock } from './config';
 import type { SettingsHookSet } from './engine';
-import { isRecord } from '../json';
+import { isRecord } from '../platform';
 
 interface Read {
   sig: string;

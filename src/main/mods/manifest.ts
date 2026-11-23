@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { LookKind, ModCommandManifest, ModHookContribution, ModLayout, ModLookManifest, ModLookTarget, ModManifest, ModPermission, ModProblem, ModSeat, ModSettingField, ModViewManifest } from '../../shared/mods';
 import { MOD_LOOK_TARGETS, MOD_PERMISSIONS, MOD_SEATS, RESERVED_SEATS } from './permissions';
 import { HOOK_EVENTS, OTHER_CLAUDE_EVENTS, isHookEvent } from '../hooks/config';
-import { isRecord } from '../json';
+import { isRecord } from '../platform';
 
 /** The longest a mod's hook handler may be given (seconds) */
 const MOD_HOOK_MAX_TIMEOUT = 600;

@@ -2,8 +2,8 @@
 // bad handler is dropped with a problem line and the rest of the block still applies. No Electron, no I/O.
 
 import type { HookEvent } from '../../shared/hooks';
-import { kind, type JsonSchema } from '../checks';
-import { isRecord } from '../json';
+import { kind, type JsonSchema } from '../platform';
+import { isRecord } from '../platform';
 
 /** The events this app fires, in the order Settings lists them. */
 export const HOOK_EVENTS: readonly HookEvent[] = [

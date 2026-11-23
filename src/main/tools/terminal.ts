@@ -3,7 +3,7 @@
 // be able to watch or take over (servers, watchers, a tab they are already using); bash stays the default.
 
 import type { TerminalTabInfo } from '../../shared/types';
-import { tilde } from '../paths';
+import { tilde } from '../platform';
 import { describeTabs, type TerminalManager } from '../terminal';
 import type { Tool } from './types';
 import { truncateMiddle } from './types';

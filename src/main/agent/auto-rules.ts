@@ -5,7 +5,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { commandArgv, lineCommands, lineFolders } from '../guard';
-import { tilde } from '../paths';
+import { tilde } from '../platform';
 
 /** Blocks in a row, and in all, after which Auto mode pauses for the session (the approval cards come back). */
 export const PAUSE_IN_A_ROW = 3;

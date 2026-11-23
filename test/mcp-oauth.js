@@ -7,7 +7,7 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { McpManager } = require(path.join(projectDir, 'dist/main/mcp.js'));
 const auth = require(path.join(projectDir, 'dist/main/mcp-auth.js'));
-const { remember, scrub } = require(path.join(projectDir, 'dist/main/secrets.js'));
+const { remember, scrub } = require(path.join(projectDir, 'dist/main/platform/secrets.js'));
 const { startMock, makeOpener } = require('./support/mock-oauth.js');
 const { check, done, sleep, eventually } = require('./support/check.js');
 

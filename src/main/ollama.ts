@@ -1,6 +1,6 @@
 import type OpenAI from 'openai';
 import { StreamDropped } from './agent/retry';
-import { parseArgs } from './json';
+import { parseArgs } from './platform';
 import { pairToolResults, type Msg } from './sessions';
 
 export type ToolSpec = OpenAI.Chat.Completions.ChatCompletionTool;

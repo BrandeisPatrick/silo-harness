@@ -14,7 +14,7 @@
 
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { readJson, writeJsonAtomic } from '../json-file';
+import { readJson, writeJsonAtomic } from '../platform';
 import type { BrowserWindow, Session, WebContents } from 'electron';
 import type { PermissionAnswer, PermissionRequestState, SavedPermission } from '../../shared/browser';
 

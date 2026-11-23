@@ -12,7 +12,7 @@ import type { AppConfig } from '../shared/types';
 import type { AppInfo, SettingsInfo } from '../shared/settings-info';
 import type { App } from './app';
 import { normalizeConfig } from './config';
-import { configDir } from './paths';
+import { configDir } from './platform';
 import { settingsLayer, type SettingsLayer } from './settings';
 import { windowConfig } from './providers';
 

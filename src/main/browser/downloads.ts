@@ -18,7 +18,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { readJson, writeJsonAtomic } from '../json-file';
+import { readJson, writeJsonAtomic } from '../platform';
 import type { DownloadItem, Session, WebContents } from 'electron';
 import type { DownloadAction, DownloadState, DownloadStatus } from '../../shared/browser';
 

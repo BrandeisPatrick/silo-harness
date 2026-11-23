@@ -6,7 +6,7 @@ import type { HookEntryInfo, HookEvent, HookRunInfo, HookSourceKind } from '../.
 import { defaultTimeout, handlerKey, handlerLabel, MATCHER_EVENTS, SESSION_END_BUDGET_MS, SESSION_END_MAX_MS, TOOL_EVENTS, type HookGroup, type HookHandler } from './config';
 import { ifRuleMatches, matcherMatches } from './match';
 import { readResult, runHandler, verdictFromOutput, outputProblem, type HookOutput, type RawResult, type Verdict } from './run';
-import { isRecord } from '../json';
+import { isRecord } from '../platform';
 
 const RUNS_MAX = 200;
 /** How long a mod's handler may take unless its manifest says otherwise (ms) */

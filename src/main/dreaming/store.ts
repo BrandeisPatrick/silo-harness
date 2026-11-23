@@ -5,8 +5,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Dream } from '../../shared/dreaming';
-import { isRecord } from '../json';
-import { readJson, sweepTemps, writeJsonAtomic } from '../json-file';
+import { isRecord } from '../platform';
+import { readJson, sweepTemps, writeJsonAtomic } from '../platform';
 
 const VERSION = 1;
 /** Dreams kept in the list; older ones (and what they replaced) are dropped */

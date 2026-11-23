@@ -542,7 +542,7 @@ async function configCmd(sub, pos, flags) {
       const { file, data } = readSettings();
       if (/^env\./.test(key)) {
         const name = key.slice(4);
-        const { ENV_NAME } = load('env.js');
+        const { ENV_NAME } = load('platform/index.js');
         if (!ENV_NAME.test(name)) fail(`${name} is not a valid variable name`, 2);
         data.env = { ...(isRecord(data.env) ? data.env : {}), [name]: String(value) };
       } else if (key === 'workingDirectory') {
@@ -682,7 +682,7 @@ main(process.argv.slice(2)).catch((err) => {
   const code = err instanceof CliError ? err.code : 1;
   let message = err instanceof Error ? err.message : String(err);
   try {
-    message = require(path.join(DIST, 'secrets.js')).scrub(message);
+    message = require(path.join(DIST, 'platform/index.js')).scrub(message);
   } catch {
     /* nothing loaded: nothing to scrub */
   }

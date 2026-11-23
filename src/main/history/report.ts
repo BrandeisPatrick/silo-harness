@@ -14,7 +14,7 @@
 // "not recorded"), and so does any list of records: broken ones are skipped.
 
 import { CHECK_VERDICTS, duration, FAIL_KINDS, toolLabel } from '../agent/perf';
-import { num } from '../json';
+import { num } from '../platform';
 import { CALL_PURPOSES, formatUsd } from '../calls';
 
 /** One record, as much of it as the report keeps. */

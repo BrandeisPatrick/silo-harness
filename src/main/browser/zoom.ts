@@ -9,7 +9,7 @@
 
 import { app, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import path from 'node:path';
-import { readJson, writeJsonAtomic } from '../json-file';
+import { readJson, writeJsonAtomic } from '../platform';
 
 export type ZoomChange = 'in' | 'out' | 'reset';
 

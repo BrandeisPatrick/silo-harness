@@ -4,7 +4,7 @@
 
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { readJson, writeJsonAtomic } from '../json-file';
+import { readJson, writeJsonAtomic } from '../platform';
 
 export interface RemoteState {
   /** 32 random bytes, hex */

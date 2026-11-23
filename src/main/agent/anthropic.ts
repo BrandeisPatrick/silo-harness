@@ -8,7 +8,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { EffortLevel } from '../../shared/types';
 import type { ToolCall, ToolSpec, Usage } from '../ollama';
 import type { Msg } from '../sessions';
-import { parseArgs } from '../json';
+import { parseArgs } from '../platform';
 import { foldedGroups, FOLDED_GROUPS_HEADING, groupOfSpec, LOAD_TOOLS, requestedGroups, type GroupId } from '../tools/groups';
 import type { CompletionHost, Reply } from './complete';
 import { dropEffort, effortRefused, isEffortRefusal, nativeEffortFor, thinkingWithEffort } from './effort';

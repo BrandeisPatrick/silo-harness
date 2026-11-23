@@ -3,7 +3,7 @@
 import type { AppConfig } from '../../shared/types';
 import { isContextLengthError } from '../compact';
 import { plainError, resolveProvider } from '../providers';
-import { scrub } from '../secrets';
+import { scrub } from '../platform';
 import { RetryGaveUp } from './retry';
 
 /**

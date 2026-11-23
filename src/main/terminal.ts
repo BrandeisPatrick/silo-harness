@@ -9,7 +9,7 @@ import path from 'node:path';
 import { Terminal as HeadlessTerminal, type IMarker } from '@xterm/headless';
 import type { TerminalTabInfo } from '../shared/types';
 import { programsOf } from './guard';
-import { tilde } from './paths';
+import { tilde } from './platform';
 
 type IPty = import('node-pty').IPty;
 

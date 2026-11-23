@@ -7,10 +7,10 @@ import type { DreamingConfig } from '../shared/dreaming';
 import type { BrowserConfig } from '../shared/browser';
 import { DEFAULT_DREAMING } from './dreaming/names';
 import { applySettings, withoutSettings } from './settings';
-import { isRecord } from './json';
-import { writeJsonAtomic } from './json-file';
+import { isRecord } from './platform';
+import { writeJsonAtomic } from './platform';
 import { SECRET_FIELDS, settableFields } from './settings';
-import { bundledDefaultsPath, defaultWorkDir } from './paths';
+import { bundledDefaultsPath, defaultWorkDir } from './platform';
 
 /** Bumped when stored values change meaning: v2 renamed the old "auto" (run everything) to "bypass" and "readonly" to "plan". */
 const SCHEMA_VERSION = 2;

@@ -3,7 +3,7 @@
 
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { readJson, writeJsonAtomic } from '../json-file';
+import { readJson, writeJsonAtomic } from '../platform';
 
 export const STORAGE_MAX_VALUE = 256 * 1024;
 export const STORAGE_MAX_MOD = 5 * 1024 * 1024;

@@ -5,7 +5,7 @@
 import path from 'node:path';
 import os from 'node:os';
 import { judgedCommand } from '../guard';
-import { isRecord } from '../json';
+import { isRecord } from '../platform';
 
 /** This app's tool → Claude Code's. Tools without a counterpart keep their own name (MCP tools already match). */
 export const CLAUDE_TOOL_NAMES: Record<string, string> = {

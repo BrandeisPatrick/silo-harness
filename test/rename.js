@@ -8,7 +8,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { moveConfigDir, moveDataFolder, carryOverOlderDataFolder } = require(path.join(projectDir, 'dist/main/migrate.js'));
-const paths = require(path.join(projectDir, 'dist/main/paths.js'));
+const paths = require(path.join(projectDir, 'dist/main/platform/paths.js'));
 const { check, done } = require('./support/check.js');
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-rename-')));

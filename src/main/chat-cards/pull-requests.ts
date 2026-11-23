@@ -4,7 +4,7 @@
 // No Electron here.
 
 import type { PullRequestChecks, PullRequestInfo, PullRequestRef, PullRequestState } from '../../shared/chat-cards';
-import { isRecord } from '../json';
+import { isRecord } from '../platform';
 
 /** A GitHub pull request URL: owner (letters, digits, hyphens), repository (also . and _), number. */
 const PR_URL = /^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]{1,100})\/pull\/(\d{1,9})(?:[/?#][^\s]*)?$/i;

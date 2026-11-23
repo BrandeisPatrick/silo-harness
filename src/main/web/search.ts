@@ -7,8 +7,8 @@
 import type { AppConfig, WebSearchConfig } from '../../shared/types';
 import { decodeEntities, parseHtml, textOf, walk, type El } from './html';
 import { deadline, request, type NetHooks, type RawResponse } from './fetch';
-import { isRecord } from '../json';
-import { remember, scrub } from '../secrets';
+import { isRecord } from '../platform';
+import { remember, scrub } from '../platform';
 
 export type SearchProvider = NonNullable<WebSearchConfig['provider']>;
 export const SEARCH_PROVIDERS: readonly SearchProvider[] = ['duckduckgo', 'brave', 'tavily', 'exa', 'searxng'];

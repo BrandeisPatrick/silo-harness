@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isSecretPath } from './guard';
-import { configDir, tilde } from './paths';
+import { configDir, tilde } from './platform';
 
 /**
  * The app's own names for the project file, new first (the app was Open Harness, OpenAgent, and OpenCoder before

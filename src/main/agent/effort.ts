@@ -16,7 +16,7 @@
 
 import type Anthropic from '@anthropic-ai/sdk';
 import type { EffortInfo, EffortLevel, ProviderType } from '../../shared/types';
-import { scrub } from '../secrets';
+import { scrub } from '../platform';
 import type { CompletionHost } from './complete';
 
 export const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];

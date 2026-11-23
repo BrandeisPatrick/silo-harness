@@ -10,8 +10,8 @@ import { dialog, protocol, shell } from 'electron';
 import type { App } from './app';
 import type { LookKind, ModCaller, ModInfo, ModLayout, ModLookTarget, ModPermission, ModSeat, ModsConfig } from '../shared/mods';
 import type { AppConfig } from '../shared/types';
-import { configDir, projectConfigDir } from './paths';
-import { trashItem } from './trash';
+import { configDir, projectConfigDir } from './platform';
+import { trashItem } from './platform';
 import { loadSkills } from './skills';
 import { ModRegistry } from './mods/registry';
 import { LOOK_KINDS, hasFeatureParts, hasLookParts, inUseKinds, isPartOf, lookPartsOf, needsStylesApproval, settingFits, splitRef } from './mods/manifest';
@@ -26,7 +26,7 @@ import { installModLockdown } from './mods/lockdown';
 import { MOD_EVENT_PERMISSIONS, MOD_LOOK_TARGETS, MOD_METHOD_PERMISSIONS } from './mods/permissions';
 import { LOOK_ROOTS, PREVIEW_ROOTS, modUrlRewriter, scopeCss } from './mods/css';
 import { MOD_HOOK_TIMEOUT_MS, type HookEngine, type ModHookReply, type ModHookSet } from './hooks/engine';
-import { isRecord } from './json';
+import { isRecord } from './platform';
 
 export { MOD_SCHEME, MOD_SCHEME_PRIVILEGES };
 

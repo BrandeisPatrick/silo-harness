@@ -19,10 +19,10 @@ import type { AppConfig, McpCallNames, McpOAuthConfig, McpScope, McpServerConfig
 import { formatBytes, type Tool, type ToolResult } from './tools/types';
 import type { McpGroup } from './tools/groups';
 import { words } from './guard';
-import { expandEnvRefs } from './env';
-import { headerVarName, maskedConfig, VAR_REF } from './mcp-values';
+import { expandEnvRefs } from './platform';
+import { headerVarName, maskedConfig, VAR_REF } from './platform';
 import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, NeedsSignInError, signIn as runSignIn, type TokenStore } from './mcp-auth';
-import { scrub } from './secrets';
+import { scrub } from './platform';
 
 export const PROJECT_FILE = '.mcp.json';
 const NAME_RE = /^[\w.-]{1,64}$/;

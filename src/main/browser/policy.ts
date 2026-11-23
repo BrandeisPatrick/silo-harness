@@ -13,7 +13,7 @@ import path from 'node:path';
 import { domainToUnicode } from 'node:url';
 import type { PermissionMode } from '../../shared/types';
 import type { CredentialKind } from './safety';
-import { tilde } from '../paths';
+import { tilde } from '../platform';
 import { escapeRegex } from '../sandbox/profile';
 
 // ---------- The lists ----------

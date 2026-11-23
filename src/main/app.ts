@@ -10,7 +10,7 @@ import type { RpcEvents, RpcMethods } from '../shared/rpc';
 import type { ArtifactStore } from './artifacts';
 import type { BrowserController } from './browser';
 import { normalizeConfig, withRecentDir } from './config';
-import { defaultWorkDir } from './paths';
+import { defaultWorkDir } from './platform';
 import { windowConfig } from './providers';
 import { settingsLayer } from './settings';
 import type { McpManager } from './mcp';

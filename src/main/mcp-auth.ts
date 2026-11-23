@@ -16,8 +16,8 @@ import { auth, type OAuthClientProvider, type OAuthDiscoveryState } from '@model
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { McpOAuthConfig } from '../shared/types';
-import { writeJsonAtomic } from './json-file';
-import { remember } from './secrets';
+import { writeJsonAtomic } from './platform';
+import { remember } from './platform';
 
 export const CALLBACK_PATH = '/callback';
 export const SIGN_IN_TIMEOUT_MS = 5 * 60_000;

@@ -24,7 +24,7 @@ auto-blocks.ts the blocks of this app session: Allow, Settings → Permissions �
                the learned answers' store (auto-learned.json) and Settings → Permissions → Advanced → What it learned
 context-window.ts  contextLimit, essentialToolsOnly, allGroupsUpFront, FULL_TOOLS_WINDOW: facts about the provider and the config (agent.ts re-exports some)
 sessions.ts    Session, SessionStore (the only place messages change), toMeta, toTranscript, rewindSession, the Msg alias
-json.ts        isRecord, the guard config.ts, settings.ts and provider-presets.ts share (no dependencies, like env.ts)
+platform/json.ts  isRecord, the guard config.ts, settings.ts and provider-presets.ts share (no dependencies, like platform/env.ts)
 browser/       the Browser pane's main-process side (below)
 tools/browser.ts  the browser_* tools and their guard (below)
 tools/groups.ts   the tool groups loaded when needed, load_tools, and the groups a message clearly needs (below)
@@ -93,7 +93,7 @@ real keys back on the way in and ignores `providers` (changed by the files, the 
 `secrets.ts` `scrub` takes every key, OAuth token and search key the process has used out of a message, with the keys URLs and Bearer headers carry; the agent's errors, `plainError`, MCP errors and web search errors go through it.
 
 `bin/silo.js` (the command, shipped as Contents/Resources/bin/silo and run by the app's Electron in
-Node mode) loads dist/main/settings.js, config.js, provider-presets.js and providers.js, none of which load Electron
+Node mode) loads dist/main/settings.js, config.js, provider-presets.js, providers.js and platform/index.js, none of which load Electron
 (config.ts requires it lazily in `configPath()`), and writes only the user's settings.json.
 
 ## App (src/main/app.ts)

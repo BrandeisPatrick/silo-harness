@@ -17,8 +17,8 @@
 
 import fs from 'node:fs';
 import type { AppConfig, NamedProviderConfig } from '../shared/types';
-import { isRecord } from './json';
-import { writeJsonAtomic } from './json-file';
+import { isRecord } from './platform';
+import { writeJsonAtomic } from './platform';
 import { PRESETS } from './provider-presets';
 import { bundledProviders } from './config';
 

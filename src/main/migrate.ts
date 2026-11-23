@@ -6,7 +6,7 @@
 // Pure functions of the paths they are given, so the tests run them on temporary folders.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME } from './paths';
+import { CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME } from './platform';
 
 export type MoveResult =
   /** Moved (and, for the config folder, linked) */

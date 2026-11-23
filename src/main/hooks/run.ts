@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import type { HookEvent } from '../../shared/hooks';
 import type { CommandHandler, HookHandler, HttpHandler } from './config';
-import { isRecord } from '../json';
+import { isRecord } from '../platform';
 
 const MAX_OUTPUT = 1024 * 1024;
 const EXTRA_PATH = ['/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', `${os.homedir()}/.local/bin`, '/usr/bin', '/bin', '/usr/sbin', '/sbin'];

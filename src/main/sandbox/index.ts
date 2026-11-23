@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { allSimpleCommands, commandArgv, isReadOnlyCommand, sandboxGuardPaths } from '../guard';
-import { SECRET_ENV_NAME } from '../env';
+import { SECRET_ENV_NAME } from '../platform';
 import type { SandboxMark, SandboxWord } from '../../shared/types';
 import { buildProfile, embeddable, SERVICE_PORTS, type Profile } from './profile';
 

@@ -17,7 +17,7 @@ import { instructionsFile, applyProposal, checkMemory, checkMod, checkSkill, Dre
 import { buildDigest, DIGEST_SHARE, listMods, sessionTurns, when, type DigestSession, type ExistingThings } from './digest';
 import { DreamStore, MAX_DREAMS, type DreamingData } from './store';
 import { dreamToolNames } from './tools';
-import { configDir, projectConfigDir } from '../paths';
+import { configDir, projectConfigDir } from '../platform';
 import { loadSkills } from '../skills';
 import { toMeta, type Session } from '../sessions';
 

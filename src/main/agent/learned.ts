@@ -6,7 +6,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { LearnedAnswer } from '../../shared/auto-mode';
-import { readJson, writeJsonAtomic } from '../json-file';
+import { readJson, writeJsonAtomic } from '../platform';
 
 /** How many answers are kept: past it, the least used go first, the oldest of them first. */
 export const MAX_LEARNED = 200;

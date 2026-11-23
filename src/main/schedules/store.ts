@@ -4,7 +4,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Schedule } from '../../shared/schedules';
-import { readJson, sweepTemps, writeJsonAtomic } from '../json-file';
+import { readJson, sweepTemps, writeJsonAtomic } from '../platform';
 
 const VERSION = 1;
 

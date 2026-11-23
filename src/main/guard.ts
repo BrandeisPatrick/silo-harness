@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { configDir } from './paths';
+import { configDir } from './platform';
 import { escapeRegex, OPEN_NAMES, PROTECTED_NAMES } from './sandbox/profile';
 
 /** A simple command and the operator before it ('' for the first; ';', '\n', '&&', '||', '|', '&'). */

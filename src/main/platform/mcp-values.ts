@@ -2,7 +2,7 @@
 // and header values are never sent to the window (they become ${VAR} references), and a value typed for a project
 // server stays in the app's settings while its .mcp.json gets the reference.
 
-import type { McpServerConfig } from '../shared/types';
+import type { McpServerConfig } from '../../shared/types';
 
 export const VAR_REF = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g;
 /** A value that is nothing but one ${VAR} reference */

@@ -22,11 +22,11 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AppConfig } from '../shared/types';
 import type { SettingsFileInfo, SettingsInfo } from '../shared/settings-info';
-import { ENV_NAME, expandEnvRefs, SECRET_ENV_NAME } from './env';
-import { isRecord } from './json';
-import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positiveInt, str, stringList, timeOfDay, type Check } from './checks';
+import { ENV_NAME, expandEnvRefs, SECRET_ENV_NAME } from './platform';
+import { isRecord } from './platform';
+import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positiveInt, str, stringList, timeOfDay, type Check } from './platform';
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
-import { configDir, projectConfigDir } from './paths';
+import { configDir, projectConfigDir } from './platform';
 import { hooksSchema, validateHooks } from './hooks/config';
 import { parseRule } from './agent/rules';
 
