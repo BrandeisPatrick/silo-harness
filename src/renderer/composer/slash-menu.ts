@@ -1,8 +1,8 @@
 // The "/" menu above the composer: the skills and the commands that match what was typed, with the keyboard moving the
 // selection and ↵/Tab inserting it. The window's own commands come first, then the app's registered ones (app.commands).
 
-import type { CommandInfo, SkillInfo } from '../shared/types';
-import { escapeHtml } from './dom.js';
+import type { CommandInfo, SkillInfo } from '../../shared/types';
+import { escapeHtml } from '../dom.js';
 
 export interface SlashMenuDeps {
   menu: HTMLElement;

@@ -1,9 +1,9 @@
 // @ file mentions: the picker above the composer (typing "@" searches the working directory, with the slash
 // menu's look and keys) and the chips that @path tokens become in user bubbles.
 
-import type { FileHit } from '../shared/types';
-import { escapeHtml } from './dom.js';
-import { icon } from './icons.js';
+import type { FileHit } from '../../shared/types';
+import { escapeHtml } from '../dom.js';
+import { icon } from '../icons.js';
 
 // ---------- Tokens ----------
 

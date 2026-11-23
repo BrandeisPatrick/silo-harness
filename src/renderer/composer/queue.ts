@@ -1,9 +1,9 @@
 // Messages sent while a run is in progress wait in a queue above the status line until the agent picks them
 // up after its current step (queue_delivered) or the run ends without them (queue_dropped).
 
-import type { QueuedMessage } from '../shared/types';
-import { escapeHtml } from './dom.js';
-import { icon } from './icons.js';
+import type { QueuedMessage } from '../../shared/types';
+import { escapeHtml } from '../dom.js';
+import { icon } from '../icons.js';
 
 export interface QueueList {
   /** Shows a row for the message (replaces the row of a message with the same id) */

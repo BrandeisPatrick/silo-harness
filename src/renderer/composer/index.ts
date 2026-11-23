@@ -1,0 +1,8 @@
+// The chat bar's parts: the "#" memory shortcut, message history and Esc Esc (composer.ts), image attachments and their
+// thumbnails (attachments.ts), the queue of messages sent while a run works (queue.ts), @ file mentions and their chips
+// (mentions.ts) and the "/" menu (slash-menu.ts).
+export { type AddResult, attachmentLabel, createAttachmentTray, dataUrlToBlob, type ImageInput, imageType } from './attachments.js';
+export { createComposerHistory, createDoublePress, createInstructionFiles, memoryText, oneLine } from './composer.js';
+export { appendWithMentions, createMentionPicker, normalizeMention } from './mentions.js';
+export { createQueueList } from './queue.js';
+export { createSlashMenu } from './slash-menu.js';

@@ -2,9 +2,9 @@
 // 1568 px and re-encoded (PNG for PNG/GIF, JPEG for the rest) before they go to the model; plus the
 // composer's row of 56px thumbnails.
 
-import type { ImageAttachment } from '../shared/types';
-import { escapeHtml, formatBytes } from './dom.js';
-import { icon } from './icons.js';
+import type { ImageAttachment } from '../../shared/types';
+import { escapeHtml, formatBytes } from '../dom.js';
+import { icon } from '../icons.js';
 
 export const MAX_ATTACHMENTS = 8;
 export const MAX_SIDE = 1568;
