@@ -2,13 +2,13 @@
 // hook handlers, run around the agent's actions (agent.ts fires them; hooks/engine.ts runs and merges them). This
 // file makes the engine, offers it as the 'hooks' service, answers Settings → Hooks and fires SessionEnd at quit.
 
-import type { App } from './app';
-import type { HooksInfo } from '../shared/hooks';
-import { settingsLayer } from './settings';
-import { HookEngine } from './hooks/engine';
-import { SettingsHooks } from './hooks/settings-source';
+import type { App } from '../app';
+import type { HooksInfo } from '../../shared/hooks';
+import { settingsLayer } from '../settings';
+import { HookEngine } from './engine';
+import { SettingsHooks } from './settings-source';
 
-export type { HookEngine } from './hooks/engine';
+export type { HookEngine } from './engine';
 
 export interface HooksFeature {
   engine: HookEngine;

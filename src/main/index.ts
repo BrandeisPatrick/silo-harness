@@ -17,7 +17,7 @@ import { createApp, type AppHost } from './app';
 import { registerCoreIpc } from './ipc';
 import { setupSettings } from './settings-service';
 import { setupChatCards } from './chat-cards';
-import { setupHooks } from './hooks';
+import { setupHooks } from './hooks/setup';
 import { setupHistory } from './history';
 import { setupContext } from './context-service';
 import { setupAutoBlocks } from './auto-blocks';

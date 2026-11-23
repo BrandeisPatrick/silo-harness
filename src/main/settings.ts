@@ -27,7 +27,7 @@ import { isRecord } from './platform';
 import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positiveInt, str, stringList, timeOfDay, type Check } from './platform';
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
 import { configDir, projectConfigDir } from './platform';
-import { hooksSchema, validateHooks } from './hooks/config';
+import { hooksSchema, validateHooks } from './hooks';
 import { parseRule } from './permissions';
 
 type Scope = 'user' | 'project';

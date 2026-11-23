@@ -25,7 +25,7 @@ import { ManageError, createMod, customiseMod, installMod } from './mods/manage'
 import { installModLockdown } from './mods/lockdown';
 import { MOD_EVENT_PERMISSIONS, MOD_LOOK_TARGETS, MOD_METHOD_PERMISSIONS } from './mods/permissions';
 import { LOOK_ROOTS, PREVIEW_ROOTS, modUrlRewriter, scopeCss } from './mods/css';
-import { MOD_HOOK_TIMEOUT_MS, type HookEngine, type ModHookReply, type ModHookSet } from './hooks/engine';
+import { MOD_HOOK_TIMEOUT_MS, type HookEngine, type ModHookReply, type ModHookSet } from './hooks';
 import { isRecord } from './platform';
 
 export { MOD_SCHEME, MOD_SCHEME_PRIVILEGES };
