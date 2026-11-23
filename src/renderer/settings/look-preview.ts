@@ -9,7 +9,7 @@ import type { LookKind } from '../../shared/mods';
 import { escapeHtml } from '../dom.js';
 import { icon } from '../icons.js';
 import { renderMarkdown } from '../markdown.js';
-import { lookAttributes } from '../mods/logic.js';
+import { lookAttributes } from '../mods/index.js';
 
 /** The natural size of each kind of preview, in CSS pixels; it is scaled to the width it is given. */
 const SIZES: Record<LookKind, { w: number; h: number }> = {

@@ -15,7 +15,6 @@ import { openMenu, type MenuSection } from '../widgets/index.js';
 import { appendTranscriptItem, registerTranscriptItem } from '../transcript/index.js';
 import { tilde } from '../home.js';
 import { modeOf } from '../bars/index.js';
-import { landingFor } from '../settings/index.js';
 import { LOOK_TABS, MOD_TABS, isLookOnly, lookSetPatch, lookSets, modTabs, type ModTab } from './model.js';
 import {
   ERR,
@@ -64,6 +63,8 @@ export interface ModsHostDeps {
   insertText(text: string): void;
   /** Opens Settings at a section; for Mods at one of its tabs, with a look previewed there ("<mod key>/<id>") */
   openSettings(section?: string, opts?: { tab?: string; preview?: string }): void;
+  /** Whether openSettings(section) lands somewhere: a section, or the new home of a page that is gone */
+  isSettingsSection(section: string): boolean;
   /** Opens the Scheduled tasks or the Dreaming page; `form: 'new'` opens the New task form on it */
   openPage(page: 'scheduled' | 'dreaming', opts?: { form?: 'new' }): void;
   switchSession(id: string): Promise<void>;
@@ -613,7 +614,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
           return null;
         }
         // A page that is gone (context, files, hooks, about) lands where its settings are now
-        if (!landingFor(section)) throw bad(`section: no Settings section "${section}"`);
+        if (!deps.isSettingsSection(section)) throw bad(`section: no Settings section "${section}"`);
         deps.openSettings(section);
         return null;
       }

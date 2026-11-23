@@ -233,13 +233,13 @@ const kindOf = (html, extra = {}) => credentialKind({ ...fieldsOf(html)[0], ...e
   }
 
   // The field that adds a site in Settings → Browser (src/renderer/settings/model.ts, an ES module: a .mjs copy loads it,
-  // beside a copy of mods/model.js, the one file it imports at run time)
+  // beside a copy of mods/model.js, the file behind the one import it makes at run time, mods/index.js)
   {
     const { pathToFileURL } = require('node:url');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-site-pattern-'));
     for (const d of ['settings', 'mods']) fs.mkdirSync(path.join(dir, d));
     fs.copyFileSync(path.join(projectDir, 'dist/renderer/mods/model.js'), path.join(dir, 'mods/model.mjs'));
-    fs.writeFileSync(path.join(dir, 'settings/model.mjs'), fs.readFileSync(path.join(projectDir, 'dist/renderer/settings/model.js'), 'utf8').replace("'../mods/model.js'", "'../mods/model.mjs'"));
+    fs.writeFileSync(path.join(dir, 'settings/model.mjs'), fs.readFileSync(path.join(projectDir, 'dist/renderer/settings/model.js'), 'utf8').replace("'../mods/index.js'", "'../mods/model.mjs'"));
     const { parseSitePattern: site } = await import(pathToFileURL(path.join(dir, 'settings/model.mjs')).href);
     fs.rmSync(dir, { recursive: true, force: true });
     const ok = (t, o, want) => {

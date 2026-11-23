@@ -52,7 +52,7 @@ import { stampReply } from './transcript/index.js';
 import { appendTranscriptItem, setTranscriptSink, transcriptItemRenderer, type ExtraTranscriptItem } from './transcript/index.js';
 import { PROPOSAL_TOOLS, proposalEnded, setupDreamingView } from './pages/index.js';
 import { createModsHost } from './mods/index.js';
-import { createSettingsPage } from './settings/index.js';
+import { createSettingsPage, landingFor } from './settings/index.js';
 import { createPages, navOf, type PageRoute, type PagesView } from './pages/index.js';
 import { createScheduledPage } from './pages/index.js';
 import { createDreamingPage } from './pages/index.js';
@@ -2102,6 +2102,7 @@ const modsHost = createModsHost({
   toast: (text, kind) => flashStatus(text, kind === 'error' ? 'circle-alert' : 'info'),
   insertText: (text) => insertAtCursor(text),
   openSettings: (section, opts) => openSettings(section, opts),
+  isSettingsSection: (s) => !!landingFor(s),
   switchSession: openFromPage,
   newSession,
   openPage: (page, opts) => (page === 'scheduled' && opts?.form === 'new' ? openTaskForm() : openPage({ page })),

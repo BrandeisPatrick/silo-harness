@@ -11,12 +11,12 @@ const { check, done } = require('./support/check.js');
 
 (async () => {
   // ES modules in a package without "type": .mjs copies (pages-model imports its names from the settings module's
-  // front door, pointed here at the settings model, the file that declares them; the settings model imports the mods
-  // model)
+  // front door, pointed here at the settings model, the file that declares them; the settings model imports isModTab
+  // from the mods module's front door, pointed at the mods model the same way)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-pages-'));
   for (const d of ['pages', 'settings', 'mods']) fs.mkdirSync(path.join(dir, d));
   fs.copyFileSync(path.join(projectDir, 'dist/renderer/mods/model.js'), path.join(dir, 'mods/model.mjs'));
-  fs.writeFileSync(path.join(dir, 'settings/model.mjs'), fs.readFileSync(path.join(projectDir, 'dist/renderer/settings/model.js'), 'utf8').replace("'../mods/model.js'", "'../mods/model.mjs'"));
+  fs.writeFileSync(path.join(dir, 'settings/model.mjs'), fs.readFileSync(path.join(projectDir, 'dist/renderer/settings/model.js'), 'utf8').replace("'../mods/index.js'", "'../mods/model.mjs'"));
   const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/pages/pages-model.js'), 'utf8').replace("'../settings/index.js'", "'../settings/model.mjs'");
   fs.writeFileSync(path.join(dir, 'pages/pages-model.mjs'), src);
   const m = await import(pathToFileURL(path.join(dir, 'pages/pages-model.mjs')).href);

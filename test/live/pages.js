@@ -291,6 +291,8 @@ const isTaskReq = (name) => (p) => (p.messages || []).some((m) => m.role === 'us
       await sleep(200);
       await app.click('.mod-pane-tab[data-view="scheduled/main"]');
       await sleep(500);
+      const gone = await app.frameEval('scheduled', `harness.ui.openSettings('no-such-section').then(() => 'ok', (e) => e.message)`);
+      check('a mod asking for a section Settings does not have gets "section: no Settings section …"', gone === 'section: no Settings section "no-such-section"', gone);
       const old = await app.frameEval('scheduled', `harness.ui.openSettings('dreaming').then(() => 'ok', (e) => e.message)`);
       await sleep(400);
       check('a mod asking for Settings → Dreaming (an old section) gets the Dreaming page', old === 'ok' && (await pages()).route?.page === 'dreaming' && !(await app.evaluate(`document.querySelector('#settings').open`)), old);

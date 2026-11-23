@@ -10,7 +10,7 @@ import type { ModPreviews, BackgroundPreview } from '../mods/index.js';
 import { h } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
 import { modeOf } from '../bars/index.js';
-import { lookInUse, lookSetPatch, lookSets, lookVersions, needsApproval, setInUse, useSheet, type LookTabInfo, type LookVersion, type NewModKind } from '../mods/model.js';
+import { lookInUse, lookSetPatch, lookSets, lookVersions, needsApproval, setInUse, useSheet, type LookTabInfo, type LookVersion, type NewModKind } from '../mods/index.js';
 import { createLookPreview, type LookPreview, type PreviewState } from './look-preview.js';
 import { button, chip, dropdown, newMenu, row, type Row } from './ui.js';
 import type { Ctx } from './ctx.js';

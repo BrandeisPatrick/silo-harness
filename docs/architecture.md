@@ -93,8 +93,8 @@ schedules/     scheduled tasks; setup.ts: setupSchedules, and setupPower (keep t
   names a file in `src`; every `path.join(__dirname, …)` in src/main names a built file; every name `bin/`, `scripts/` and
   the test fixtures read from a built module is one its source exports.
 
-The renderer's `mods` module is not yet among those the front-door, direction and top-level checks cover
-(`RENDERER_MOVED`): `mods/mods-host.ts` still imports `landingFor` from settings until that check is passed in.
+The mods host does not import settings: whoever creates it passes in the section check `openSettings` needs
+(`deps.isSettingsSection`, `landingFor` in `renderer.ts`), so value imports between the two run one way, settings to mods.
 
 ## The browser (src/main/browser/)
 

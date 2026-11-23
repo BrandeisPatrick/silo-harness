@@ -7,7 +7,7 @@ import type { ScheduleWhen } from '../../shared/schedules';
 import type { SettingsFileInfo } from '../../shared/settings-info';
 import type { HookEntryInfo, HookEvent, HookRunInfo } from '../../shared/hooks';
 import type { IconName } from '../icons.js';
-import { isModTab, type ChipTone, type ModTab } from '../mods/model.js';
+import { isModTab, type ChipTone, type ModTab } from '../mods/index.js';
 
 // ---------- Sections ----------
 

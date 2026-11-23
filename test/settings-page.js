@@ -11,12 +11,12 @@ const { check, done } = require('./support/check.js');
 
 (async () => {
   // The window's modules are ES modules in a package without "type": .mjs copies load them without Node's warning.
-  // settings/model.js imports isModTab from mods/model.js, which imports nothing at run time, so the two copies
-  // stand alone; m holds the names of both.
+  // settings/model.js imports isModTab from the mods module's front door, pointed here at mods/model.js (the file
+  // that declares it, which imports nothing at run time), so the two copies stand alone; m holds the names of both.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-settings-page-'));
   for (const d of ['settings', 'mods']) fs.mkdirSync(path.join(dir, d));
   fs.copyFileSync(path.join(projectDir, 'dist/renderer/mods/model.js'), path.join(dir, 'mods/model.mjs'));
-  fs.writeFileSync(path.join(dir, 'settings/model.mjs'), fs.readFileSync(path.join(projectDir, 'dist/renderer/settings/model.js'), 'utf8').replace("'../mods/model.js'", "'../mods/model.mjs'"));
+  fs.writeFileSync(path.join(dir, 'settings/model.mjs'), fs.readFileSync(path.join(projectDir, 'dist/renderer/settings/model.js'), 'utf8').replace("'../mods/index.js'", "'../mods/model.mjs'"));
   const m = { ...(await import(pathToFileURL(path.join(dir, 'settings/model.mjs')).href)), ...(await import(pathToFileURL(path.join(dir, 'mods/model.mjs')).href)) };
   fs.rmSync(dir, { recursive: true, force: true });
 

@@ -29,7 +29,7 @@ import {
   validModId,
   type ModTab,
   type NewModKind,
-} from '../mods/model.js';
+} from '../mods/index.js';
 import { lookTab, type LookTab } from './look-tab.js';
 import { actions, button, card, chip, newMenu, row, sectionTitle, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
 import { tilde } from '../home.js';
