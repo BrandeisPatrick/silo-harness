@@ -10,7 +10,7 @@ import type { App, Disposer } from './app';
 import type { ArtifactStore } from './outputs';
 import type { BrowserController } from './browser';
 import type { McpManager } from './mcp';
-import { withMcpNames } from './mcp-names';
+import { withMcpNames } from './mcp';
 import { toMeta, type Session, type SessionStore } from './sessions';
 import type { Skill } from './workspace';
 import type { TerminalManager } from './tools';

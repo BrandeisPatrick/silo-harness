@@ -34,7 +34,7 @@ const BUDGETS = {
   'main/agent.ts': 2850,
   'renderer/renderer.ts': 2500,
   'renderer/mods-host.ts': 1750,
-  'main/mcp.ts': 1550,
+  'main/mcp/mcp.ts': 1550,
   'renderer/terminal.ts': 1350,
   'main/browser/controller.ts': 1200,
   'renderer/tools.ts': 1200,

@@ -8,7 +8,7 @@ import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, 
 import path from 'node:path';
 import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
 import { McpManager, PROJECT_FILE } from './mcp';
-import { FileTokenStore } from './mcp-auth';
+import { FileTokenStore } from './mcp';
 import { ARTIFACT_SCHEME, ArtifactStore, serveArtifactRequest } from './outputs';
 import { loadConfig, saveConfig } from './config';
 import { BrowserController, browserSession, NO_TABS, SessionTabs, zoomMenuItems } from './browser';

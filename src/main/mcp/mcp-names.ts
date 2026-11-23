@@ -2,7 +2,7 @@
 // ("acme.docs" → "acme_docs"), may be shortened to 64 characters or get a "_2", and a name with "__" in it cannot be
 // split back; so tool_start and approval_request carry { server, tool, title? } from the manager for the interface.
 
-import type { AgentEvent } from '../shared/types';
+import type { AgentEvent } from '../../shared/types';
 import type { McpManager } from './mcp';
 
 /** The event with `mcp` names added when it is a tool_start or approval_request for an MCP tool the manager knows. */
