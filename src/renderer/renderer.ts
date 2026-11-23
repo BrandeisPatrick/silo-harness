@@ -17,7 +17,6 @@ import type {
   PlanInfo,
   ProjectRules,
   QueuedMessage,
-  RewindResult,
   RulesApi,
   SendResult,
   SessionMeta,
@@ -68,6 +67,7 @@ import { createToolGroups } from './tool-calls/index.js';
 import { createTurnFold } from './transcript/index.js';
 import { createApprovals } from './tool-calls/index.js';
 import { createTranscript } from './transcript/index.js';
+import { createRewind } from './transcript/index.js';
 import { createSessionMessages } from './transcript/index.js';
 import { createSessionsView } from './sessions/index.js';
 import { createStatusLine } from './bars/index.js';
@@ -169,12 +169,15 @@ const statusFlash = $('status-flash');
 $('empty-mark').innerHTML = brandMark(40);
 
 let config: AppConfig;
-/** From a confirmed Rewind until the transcript is back: sending and other rewinds wait */
-let rewinding = false;
+/** The variables a module made below writes and code here reads too: one object both sides hold */
+const state = {
+  /** From a confirmed Rewind until the transcript is back: sending and other rewinds wait */
+  rewinding: false,
+  /** Bumped by every turn sync and every re-render, so a transcript read that started earlier is dropped */
+  turnSync: 0,
+};
 /** Bumped by every tasks_updated event (and the debug hook), so a session read that started earlier cannot overwrite the list */
 let tasksEpoch = 0;
-/** Bumped by every turn sync and every re-render, so a transcript read that started earlier is dropped */
-let turnSync = 0;
 /** Paths picked from the @ menu in this window: their tokens become chips in the bubbles sent from here (even @Makefile) */
 const pickedPaths = new Set<string>();
 
@@ -512,7 +515,7 @@ function clearMessages(): void {
   chatCards.reset();
   callArgs.clear();
   activePlan = null;
-  turnSync++;
+  state.turnSync++;
   // ⌘↑ walks the messages on screen: a walk through the previous session's is over
   composerHistory.reset();
   setBasePlaceholder(DEFAULT_PLACEHOLDER);
@@ -618,152 +621,33 @@ function originLabel(origin: MessageOrigin, from?: string, note?: string): strin
 
 // ---------- Rewind: user bubbles carry their checkpoint (turn); Rewind goes back to it ----------
 
-const REWIND_DESCRIPTION = "Removes later messages and undoes the agent's file edits since then, but not changes made by commands.";
-
-const sameText = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
-
-/**
- * Gives the bubbles on screen their checkpoints from the transcript the main process holds: the newest transcript
- * message goes to the newest bubble with the same text, and so on backwards. Bubbles without a match (and commands
- * handled here) get none.
- */
-function applyTurns(items: TranscriptItem[]): void {
-  const users = items.filter((it): it is Extract<TranscriptItem, { role: 'user' }> => it?.role === 'user');
-  const bubbles = [...messagesEl.querySelectorAll<HTMLElement>(':scope > .msg.user:not([data-local])')];
-  const turns = new Map<HTMLElement, number | undefined>();
-  let end = bubbles.length - 1;
-  for (let i = users.length - 1; i >= 0 && end >= 0; i--) {
-    // A message from elsewhere is on screen without its frame
-    const text = unframe(users[i].origin, typeof users[i].text === 'string' ? users[i].text : '').text;
-    let j = end;
-    while (j >= 0 && !sameText(transcript.userText(bubbles[j]) ?? '', text)) j--;
-    if (j < 0) continue;
-    turns.set(bubbles[j], users[i].turn);
-    end = j - 1;
-  }
-  for (const el of messagesEl.querySelectorAll<HTMLElement>(':scope > .msg.user')) setTurn(el, turns.get(el));
-}
-
-/** After a run (or a fork): the bubbles learn their checkpoints from the transcript, read back from the main process. */
-async function syncTurns(): Promise<void> {
-  const my = ++turnSync;
-  const id = currentSessionId();
-  if (!id || running()) return;
-  let items: TranscriptItem[];
-  try {
-    // Read without bringing it on screen: the user may switch away while this is in flight.
-    items = await rpc('sessions.transcript', id);
-  } catch {
-    return; // a new run started meanwhile; its end syncs again
-  }
-  if (my !== turnSync || id !== currentSessionId() || running() || rewinding || !Array.isArray(items)) return;
-  applyTurns(items);
-}
-
-/** A compaction folded the conversation: none of the earlier messages can be rewound to any more. */
-function clearTurns(): void {
-  turnSync++;
-  for (const el of messagesEl.querySelectorAll<HTMLElement>(':scope > .msg.user[data-turn]')) setTurn(el, undefined);
-}
-
-/** Rewind waits for an idle agent: its buttons are hidden during a run, a compaction or another rewind. */
-function syncBusyUi(): void {
-  shell.classList.toggle('rewind-off', running() || compacting() !== null || rewinding);
-  taskList.setRunning(running());
-}
-
-function setRewinding(v: boolean): void {
-  rewinding = v;
-  syncBusyUi();
-}
-
-/** "Rewound · 2 files restored · 1 removed", and the paths for its tooltip. */
-function rewindNotice(res: RewindResult): { text: string; tip: string } {
-  const paths = (v: unknown): string[] => (Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string' && Boolean(p)) : []);
-  const restored = paths(res.restored);
-  const removed = paths(res.deleted);
-  const skipped = paths(res.skipped);
-  const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
-  const parts: string[] = [];
-  if (restored.length) parts.push(`${files(restored.length)} restored`);
-  if (removed.length) parts.push(parts.length ? `${removed.length} removed` : `${files(removed.length)} removed`);
-  if (skipped.length) parts.push(parts.length ? `${skipped.length} could not be restored` : `${files(skipped.length)} could not be restored`);
-  const list = (label: string, a: string[]) => (a.length ? `${label}: ${a.slice(0, 8).join(', ')}${a.length > 8 ? ` and ${a.length - 8} more` : ''}` : '');
-  return {
-    text: `Rewound · ${parts.length ? parts.join(' · ') : 'no files changed'}`,
-    tip: [list('Restored', restored), list('Removed', removed), list('Not restored', skipped)].filter(Boolean).join('\n'),
-  };
-}
-
-/** The rewound message's images go back into the composer with its text. */
-async function restoreImages(srcs: string[]): Promise<void> {
-  const inputs: ImageInput[] = [];
-  srcs.forEach((src, i) => {
-    try {
-      inputs.push({ blob: dataUrlToBlob(src), name: srcs.length > 1 ? `Image ${i + 1}` : 'Image' });
-    } catch {
-      /* not a data: URL the tray can read */
-    }
-  });
-  if (inputs.length) await attachImages(inputs);
-}
-
-/** The message a rewind goes back to, quoted in the confirmation: its text (a long one cut short), or its images. */
-function rewindQuote(msg: HTMLElement): { text: string } | undefined {
-  const text = (transcript.userText(msg) ?? '').trim();
-  if (text) return { text: text.length > 280 ? `${text.slice(0, 280).trimEnd()}…` : text };
-  const images = msg.querySelectorAll('.bubble-image').length;
-  return images ? { text: `${images} image${images === 1 ? '' : 's'}` } : undefined;
-}
-
-/** Esc Esc: the rewind confirmation for the newest message that has a checkpoint (nothing happens without one). */
-function rewindLatest(): void {
-  const msg = [...messagesEl.querySelectorAll<HTMLElement>(':scope > .msg.user[data-turn]')].pop();
-  if (!msg) return;
-  msg.scrollIntoView({ block: 'nearest' });
-  void rewindTo(msg, sendBtn);
-}
-
-/**
- * The bubble's Rewind (and Esc Esc): confirm, rewind the session to the message's checkpoint, and hand the message
- * back to the composer. `button` is where a "has to wait" error shows.
- */
-async function rewindTo(msg: HTMLElement, button: HTMLElement): Promise<void> {
-  const turn = turnOf(msg);
-  if (turn === null || rewinding) return;
-  const busy = () => {
-    if (!running() && !compacting()) return false;
-    showInlineError(button.isConnected && button.offsetParent ? button : sendBtn, running() ? 'Rewind after the run ends, or stop it with Esc.' : 'Rewind after compacting ends.');
-    return true;
-  };
-  if (busy()) return;
-  const ok = await confirmAction({ title: 'Rewind to this message?', quote: rewindQuote(msg), description: REWIND_DESCRIPTION, confirmLabel: 'Rewind', danger: true });
-  if (!ok || rewinding || !msg.isConnected || busy()) return;
-  const images = [...msg.querySelectorAll<HTMLImageElement>('.bubble-image img')].map((img) => img.getAttribute('src') ?? '').filter((src) => src.startsWith('data:image/'));
-  setRewinding(true);
-  let res: RewindResult;
-  try {
-    res = await oc.sessions.rewind(turn);
-    if (!res || typeof res !== 'object' || !Array.isArray(res.transcript)) throw new Error('The app did not answer.');
-  } catch (err) {
-    setRewinding(false);
-    addSystemMessage(`Couldn't rewind: ${cleanError(err)}`, 'error');
-    return;
-  }
-  setRewinding(false);
-  renderTranscript(res.transcript);
-  if (res.session && typeof res.session === 'object' && res.session.id === currentSessionId()) showTasks(res.session.tasks);
-  const notice = rewindNotice(res);
-  const note = addSystemMessage(notice.text, 'notice');
-  if (notice.tip) note.querySelector('span')?.setAttribute('data-tip', notice.tip);
-  // The message comes back into the composer (after anything already typed there), caret at the end.
-  restoreComposerText(typeof res.text === 'string' ? res.text : '');
-  if (images.length) void restoreImages(images);
-  if (!dialogOpen()) inputEl.focus();
-  void refreshSessions();
-  void changesPane.refresh();
-  void refreshContext();
-}
+const { syncTurns, clearTurns, syncBusyUi, rewindLatest, rewindTo } = createRewind({
+  state,
+  oc,
+  shell,
+  messagesEl,
+  sendBtn,
+  inputEl,
+  transcript,
+  setTurn,
+  turnOf,
+  taskList,
+  // Set up further down: reached once a rewind or a run is under way, never at start-up
+  currentSessionId: () => currentSessionId(),
+  running: () => running(),
+  compacting: () => compacting(),
+  confirmAction: (opts) => confirmAction(opts),
+  renderTranscript,
+  showTasks,
+  addSystemMessage,
+  restoreComposerText: (text) => restoreComposerText(text),
+  attachImages: (inputs) => attachImages(inputs),
+  dialogOpen,
+  showInlineError,
+  refreshSessions: () => refreshSessions(),
+  changesPane: { refresh: () => changesPane.refresh() },
+  refreshContext: () => refreshContext(),
+});
 
 // ---------- Run state: the status line, compaction status and the context meter (status-line.ts) ----------
 
@@ -823,7 +707,7 @@ function updateSendButton(): void {
 let sending = false;
 
 async function send(): Promise<void> {
-  if (sending || rewinding || !composerHasContent()) return;
+  if (sending || state.rewinding || !composerHasContent()) return;
   sending = true;
   try {
     // Images still being scaled down go along once they are ready.
@@ -1611,7 +1495,7 @@ window.addEventListener(
 function escCounts(e: KeyboardEvent): boolean {
   return (
     !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.isComposing && !e.defaultPrevented &&
-    !running() && compacting() === null && !rewinding && !approvals.waiting() && !titleEditing() && !dialogOpen() && !isMenuOpen() && !pageOpen()
+    !running() && compacting() === null && !state.rewinding && !approvals.waiting() && !titleEditing() && !dialogOpen() && !isMenuOpen() && !pageOpen()
   );
 }
 
@@ -2304,7 +2188,7 @@ setupNextStep({
   // A reply's label goes straight to the agent as plain text: never a command, note or mention, no images from the
   // tray, the chat bar untouched. Not sent (a run going, an error): false, and the card stays live.
   send: async (label) => {
-    if (running() || rewinding || sending) return false;
+    if (running() || state.rewinding || sending) return false;
     if (activePlan?.pending()) await activePlan.decide('keep');
     const bubble = addUserMessage(label, []);
     endAssistant();
@@ -2318,9 +2202,9 @@ setupNextStep({
     addSystemMessage(res.error ?? 'Could not start the run.', 'error');
     return false;
   },
-  ready: () => !running() && !rewinding && !sending,
+  ready: () => !running() && !state.rewinding && !sending,
   canPick: (e) => {
-    if (dialogOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || rewinding) return false;
+    if (dialogOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || state.rewinding) return false;
     const t = e.target as HTMLElement;
     if (isTextField(t) && t !== inputEl) return false;
     return composerEmpty();
