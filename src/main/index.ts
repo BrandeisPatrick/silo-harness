@@ -1,7 +1,7 @@
 // The main process entry: build the App, register the core IPC, run the feature setups, open the window.
 // Features never edit this file; they get `app` in their setup function (see docs/architecture.md).
 // First: carry over the folders of the app's older names, before any other module reads them.
-import { setAppDataDir } from './guard';
+import { setAppDataDir } from './permissions';
 import './carry-over';
 import './reset-at-launch';
 import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, protocol, shell, webContents } from 'electron';

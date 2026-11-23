@@ -3,7 +3,7 @@
 // tagged with its session, so the runtime always knows what is in flight in each session (LiveState) and whether it
 // needs the user (SessionStatus). No Electron here: the headless tests drive it directly.
 
-import { cardRules, normalizeStoredRules } from './agent/rules';
+import { cardRules, normalizeStoredRules } from './permissions';
 import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PlanInfo, SendResult, SessionMeta, SessionOrigin, SessionStatus, StoredRules } from '../shared/types';
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
 import type { App, Disposer } from './app';

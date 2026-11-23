@@ -10,7 +10,7 @@ import { CHECK_TEST_IDS, runCheckTest } from './agent/check-test';
 import { classifierTarget } from './agent/classifier';
 import { resolveProvider } from './providers';
 import { LearnedStore } from './agent/learned';
-import { probeSandbox } from './sandbox';
+import { probeSandbox } from './permissions';
 import type { App } from './app';
 import type { AutoBlocksService } from './services';
 

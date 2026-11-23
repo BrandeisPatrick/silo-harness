@@ -14,7 +14,7 @@ import { domainToUnicode } from 'node:url';
 import type { PermissionMode } from '../../shared/types';
 import type { CredentialKind } from './safety';
 import { tilde } from '../platform';
-import { escapeRegex } from '../sandbox/profile';
+import { escapeRegex } from '../permissions';
 
 // ---------- The lists ----------
 

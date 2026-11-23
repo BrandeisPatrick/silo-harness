@@ -11,7 +11,7 @@ import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble
 import { imagesByCall } from './images/store';
 import { FILE_BLOCK_RE, mentionedPaths } from './mentions';
 import { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from './dreaming/names';
-import { actionDetails, actionLine, AUTO_NOTE_PREFIX, blockedReason } from './agent/auto-rules';
+import { actionDetails, actionLine, AUTO_NOTE_PREFIX, blockedReason } from './permissions';
 import { LOAD_TOOLS } from './tools/groups';
 import { nextStepOrNull } from './tools/next-step';
 

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AppConfig, AutoModeConfig, PermissionMode, StoredRules } from '../shared/types';
-import { normalizeStoredRules } from './agent/rules';
+import { normalizeStoredRules } from './permissions';
 import type { DreamingConfig } from '../shared/dreaming';
 import type { BrowserConfig } from '../shared/browser';
 import { DEFAULT_DREAMING } from './dreaming/names';

@@ -124,7 +124,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
   // ---- 1b: run.start's sandbox says true only when the run's commands really run sandboxed ----
   {
-    const sb = require(path.join(projectDir, 'dist/main/sandbox/index.js'));
+    const sb = require(path.join(projectDir, 'dist/main/permissions/sandbox.js'));
     const hs = open(path.join(tmp, 'ud-sandbox'), { config: { sandbox: { enabled: true } } });
     const S = hs.rt.foregroundId();
     const sandboxOf = async (probe) => {

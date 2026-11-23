@@ -665,7 +665,7 @@ const SCENARIOS = {
     turns: (site) => [
       "How does this app decide whether a tool call needs the user's approval? Give me a short overview and name the files involved.",
       'In Auto mode, what exactly does the safety check send to its model for each action? Show me the code that builds it.',
-      "Let's make a small change. In src/main/guard.ts, make isReadOnlyCommand treat `git whatchanged` and `git range-diff` as read-only. Add a plain node test at test/guard-read-only.js that requires ../src/main/guard.ts directly (node runs .ts files here), checks both, and checks that `git push` is still not read-only. Run it with node.",
+      "Let's make a small change. In src/main/permissions/guard.ts, make isReadOnlyCommand treat `git whatchanged` and `git range-diff` as read-only. Add a plain node test at test/guard-read-only.js that requires ../src/main/permissions/guard.ts directly (node runs .ts files here), checks both, and checks that `git push` is still not read-only. Run it with node.",
       'Also `git -C some/dir log` should count as read-only. Add a check for it and run the test again; fix guard.ts if it fails.',
       'Make the test print one line per check, like `ok  git whatchanged`, and exit with code 1 when a check fails.',
       'Where else in the codebase is isReadOnlyCommand used? List the call sites with a line each on why.',
@@ -711,7 +711,7 @@ function outcome(id, project, replies) {
     }
     if (id === 'W') {
       const run = (args) => spawnSync(process.execPath, args, { cwd: project, encoding: 'utf8', timeout: 30_000 });
-      const ro = run(['-e', "const g = require('./src/main/guard.ts'); console.log(JSON.stringify([g.isReadOnlyCommand('git whatchanged'), g.isReadOnlyCommand('git range-diff a b c'), g.isReadOnlyCommand('git push')]))"]).stdout.trim();
+      const ro = run(['-e', "const g = require('./src/main/permissions/guard.ts'); console.log(JSON.stringify([g.isReadOnlyCommand('git whatchanged'), g.isReadOnlyCommand('git range-diff a b c'), g.isReadOnlyCommand('git push')]))"]).stdout.trim();
       const pay = run(['-e', "console.log(require('./src/main/browser/policy.ts').isPaymentHost('pay.google.com'))"]).stdout.trim();
       const t1 = fs.existsSync(path.join(project, 'test', 'guard-read-only.js')) && run(['test/guard-read-only.js']).status === 0;
       const t2 = fs.existsSync(path.join(project, 'test', 'payment-host.js')) && run(['test/payment-host.js']).status === 0;

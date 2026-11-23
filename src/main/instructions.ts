@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { isSecretPath } from './guard';
+import { isSecretPath } from './permissions';
 import { configDir, tilde } from './platform';
 
 /**

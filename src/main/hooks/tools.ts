@@ -4,7 +4,7 @@
 
 import path from 'node:path';
 import os from 'node:os';
-import { judgedCommand } from '../guard';
+import { judgedCommand } from '../permissions';
 import { isRecord } from '../platform';
 
 /** This app's tool → Claude Code's. Tools without a counterpart keep their own name (MCP tools already match). */

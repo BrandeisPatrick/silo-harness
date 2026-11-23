@@ -4,7 +4,7 @@
 
 import os from 'node:os';
 import path from 'node:path';
-import { commandArgv, lineCommands, lineFolders } from '../guard';
+import { commandArgv, lineCommands, lineFolders } from './guard';
 import { tilde } from '../platform';
 
 /** Blocks in a row, and in all, after which Auto mode pauses for the session (the approval cards come back). */
@@ -96,7 +96,7 @@ export function alwaysAskReason(command: string, cwd: string): string | null {
  * Why a write to `abs` is protected (it asks in every mode but Bypass, and no allow rule covers it), or null. The
  * rules are in guard.ts, where the shell guard uses them too.
  */
-export { protectedWrite, PROTECTED_REASONS } from '../guard';
+export { protectedWrite, PROTECTED_REASONS } from './guard';
 
 /** The key a once-allowed action is found by when the agent tries it again: the tool and what its approval showed. */
 export function actionKey(name: string, detail: string): string {

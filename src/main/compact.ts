@@ -5,7 +5,7 @@
 
 import type { AppConfig, PlanInfo, TaskItem } from '../shared/types';
 import type { Msg } from './sessions';
-import { AUTO_NOTE_PREFIX } from './agent/auto-rules';
+import { AUTO_NOTE_PREFIX } from './permissions';
 
 /** First line of the user message that stands in for the folded conversation; the transcript hides it. */
 export const COMPACT_MARK = '[Context compacted]';

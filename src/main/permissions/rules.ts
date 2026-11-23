@@ -13,8 +13,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { PermissionLists, StoredRules } from '../../shared/types';
-import { allSimpleCommands, commandShape, judgedCommand, lineCommands, substitutions, words } from '../guard';
-import { escapeRegex } from '../sandbox/profile';
+import { allSimpleCommands, commandShape, judgedCommand, lineCommands, substitutions, words } from './guard';
+import { escapeRegex } from './sandbox-profile';
 
 export type RuleListName = 'allow' | 'ask' | 'deny';
 export const RULE_LISTS: RuleListName[] = ['deny', 'ask', 'allow'];

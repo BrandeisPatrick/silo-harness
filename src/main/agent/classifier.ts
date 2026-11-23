@@ -16,11 +16,11 @@ import { displayText, type Msg, type Session } from '../sessions';
 import { LOAD_TOOLS } from '../tools/groups';
 import { isNativeAnthropic, nativeError, nativeUsage } from './anthropic';
 import { usageOf, type RawUsage } from './complete';
-import { AUTO_NOTE_PREFIX } from './auto-rules';
+import { AUTO_NOTE_PREFIX } from '../permissions';
 import { cacheShape, checkCacheFields, isFieldRefusal, refusedCacheFields } from './gateway-cache';
 import type OpenAI from 'openai';
 import { errorMessage } from './errors';
-import { BLOCK_KIND_WORDS } from '../sandbox';
+import { BLOCK_KIND_WORDS } from '../permissions';
 
 /** How long the check may take before the action is blocked (a local model reads the whole request first). */
 export const CLASSIFIER_TIMEOUT_MS = 60_000;

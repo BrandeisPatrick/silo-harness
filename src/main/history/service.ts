@@ -19,7 +19,7 @@ import { DEFAULT_LIMIT, queryWords, SearchIndex } from './search';
 import { DAY_MS, sizeOf, Trash } from './trash';
 import { sessionMarkdown, type ExportFormat } from './export';
 import { count, failKindLabel, verdictLabel } from '../agent/perf';
-import { sandboxWord } from '../sandbox';
+import { sandboxWord } from '../permissions';
 import { CALL_PURPOSES, logModelId } from '../calls';
 import type { CallRecord, RunInfo, RunResult } from '../../shared/history';
 

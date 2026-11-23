@@ -13,7 +13,7 @@ const { SessionStore, toTranscript } = require(path.join(projectDir, 'dist/main/
 const { ArtifactStore } = require(path.join(projectDir, 'dist/main/artifacts.js'));
 const { SessionRuntime } = require(path.join(projectDir, 'dist/main/runtime.js'));
 const { decideApproval } = require(path.join(projectDir, 'dist/main/agent/permissions.js'));
-const { alwaysAskReason, protectedWrite, blockedResult, blockedReason, actionLine, UNAVAILABLE_REASON } = require(path.join(projectDir, 'dist/main/agent/auto-rules.js'));
+const { alwaysAskReason, protectedWrite, blockedResult, blockedReason, actionLine, UNAVAILABLE_REASON } = require(path.join(projectDir, 'dist/main/permissions/auto-rules.js'));
 const { parseVerdict, classifierTarget, CLASSIFIER_INSTRUCTIONS } = require(path.join(projectDir, 'dist/main/agent/classifier.js'));
 const { checkSetting, settingsSchema, SettingsLayer } = require(path.join(projectDir, 'dist/main/settings.js'));
 const { sessionContext } = require(path.join(projectDir, 'dist/main/agent/prompt.js'));
@@ -464,7 +464,7 @@ console.warn = (...a) => {
   fs.writeFileSync(path.join(subDir, 'a.txt'), 'CD-READ-A\n');
   fs.writeFileSync(path.join(subDir, 'b.txt'), 'CD-READ-B\n');
   const { bash } = require(path.join(projectDir, 'dist/main/tools/shell.js'));
-  const { deniedByRule } = require(path.join(projectDir, 'dist/main/agent/rules.js'));
+  const { deniedByRule } = require(path.join(projectDir, 'dist/main/permissions/rules.js'));
   const turn = async (id, args, label = `turn ${id}`) => {
     state.replies.push({ toolCalls: [call(id, 'bash', args)] });
     state.replies.push({ content: 'ok' });

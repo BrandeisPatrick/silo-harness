@@ -28,7 +28,7 @@ import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positive
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
 import { configDir, projectConfigDir } from './platform';
 import { hooksSchema, validateHooks } from './hooks/config';
-import { parseRule } from './agent/rules';
+import { parseRule } from './permissions';
 
 type Scope = 'user' | 'project';
 

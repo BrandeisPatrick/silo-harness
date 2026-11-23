@@ -1,4 +1,4 @@
-// Permission rules in Claude Code's format (agent/rules.ts, agent/permissions.ts): the grammar and bad strings,
+// Permission rules in Claude Code's format (permissions/rules.ts, agent/permissions.ts): the grammar and bad strings,
 // Bash prefix and wildcard matching, compound commands and substitutions, paths and symlinks (allow needs both, deny
 // either), deny > ask > allow, every permission mode, what an allow rule never loosens (protected paths, sudo, browser
 // and custom cards, Plan mode), how strong a rule is (whole program, a named command, anchored and exact paths),
@@ -17,9 +17,9 @@ const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const CONFIG = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-rules-config-'));
 process.env.SILO_HARNESS_CONFIG_DIR = CONFIG;
 
-const R = dist('agent/rules.js');
+const R = dist('permissions/rules.js');
 const { decideApproval } = dist('agent/permissions.js');
-const { guardCommand, setAppDataDir } = dist('guard.js');
+const { guardCommand, setAppDataDir } = dist('permissions/guard.js');
 const { readStoredConfig } = dist('config.js');
 const { SettingsLayer, contentHash, trustKey, checkSetting } = dist('settings.js');
 const { HookEngine } = dist('hooks/engine.js');

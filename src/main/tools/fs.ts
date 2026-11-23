@@ -3,7 +3,7 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
-import { isHomeScanRoot, isSecretPath } from '../guard';
+import { isHomeScanRoot, isSecretPath } from '../permissions';
 import type { Tool, ToolContext } from './types';
 import { truncate } from './types';
 

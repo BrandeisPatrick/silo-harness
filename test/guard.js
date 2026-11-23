@@ -6,8 +6,8 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { isReadOnlyCommand, guardCommand, programsOf, splitCommands, isSecretPath } = require(path.join(projectDir, 'dist/main/guard.js'));
-const { alwaysAskReason, protectedWrite } = require(path.join(projectDir, 'dist/main/agent/auto-rules.js'));
+const { isReadOnlyCommand, guardCommand, programsOf, splitCommands, isSecretPath } = require(path.join(projectDir, 'dist/main/permissions/guard.js'));
+const { alwaysAskReason, protectedWrite } = require(path.join(projectDir, 'dist/main/permissions/auto-rules.js'));
 const { decideApproval } = require(path.join(projectDir, 'dist/main/agent/permissions.js'));
 const { check, done } = require('./support/check.js');
 
@@ -572,7 +572,7 @@ check('scan: … and in Auto without the check', sh(scan, mode('auto', { allowed
 d = sh(scan, mode('ask', { allowed: scanAllowed }));
 check('scan: … in Ask mode the command still asks, as any command does, without the reason', d.kind === 'ask' && d.reason === null, d);
 check('scan: a saved project rule for the reason is honoured in Auto with the check', sh(scan, mode('auto', { auto: 'check', rules: { reasons: [SCAN] } })).kind === 'allow');
-check('scan: not a protected reason', !require(path.join(projectDir, 'dist/main/guard.js')).PROTECTED_REASONS.has(SCAN));
+check('scan: not a protected reason', !require(path.join(projectDir, 'dist/main/permissions/guard.js')).PROTECTED_REASONS.has(SCAN));
 
 // The shell tool lets an unmatched wildcard through (zsh nonomatch). No rule here relied on zsh refusing it: the guard
 // reads a wildcard as its text, quoted or not, so each pair below is decided alike.
@@ -717,7 +717,7 @@ check('critical: ask mode, "deletes outside" allowed: rm -rf /usr still asks "de
 // isReadOnlyCommand by the rest, guardCommand with the rest's paths read at <dir> (and at the session's folder, as
 // before). Only one plain literal folder joined by &&, and a rest joined by && and | only; anything else keeps the
 // verdict it had (a cd is not a read-only program). Pure text checks: nothing here reads the folders named.
-const { leadingCd, commandIn, shellStart, judgedCommand } = require(path.join(projectDir, 'dist/main/guard.js'));
+const { leadingCd, commandIn, shellStart, judgedCommand } = require(path.join(projectDir, 'dist/main/permissions/guard.js'));
 const sub = path.join(cwd, 'sub');
 const appData = path.join(home, 'Library/Application Support/Silo Harness');
 
@@ -963,7 +963,7 @@ for (const cmd of zshReadsMore) {
 }
 
 // A cd is seen through for bash only: in a terminal tab it moves the user's own shell, so the line keeps its check
-const { isReadOnlyCall } = require(path.join(projectDir, 'dist/main/guard.js'));
+const { isReadOnlyCall } = require(path.join(projectDir, 'dist/main/permissions/guard.js'));
 const decideTab = (cmd, c) => decideApproval('terminal_run', cmd, undefined, {}, c);
 check('cd read: read-only for bash', isReadOnlyCall('bash', 'cd sub && cat f.txt') === true);
 check('cd read: not read-only in a terminal tab', isReadOnlyCall('terminal_run', 'cd sub && cat f.txt') === false);

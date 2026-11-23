@@ -7,7 +7,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { isAwsRead, isReadOnlyCommand, guardCommand } = require(path.join(projectDir, 'dist/main/guard.js'));
+const { isAwsRead, isReadOnlyCommand, guardCommand } = require(path.join(projectDir, 'dist/main/permissions/guard.js'));
 const { decideApproval } = require(path.join(projectDir, 'dist/main/agent/permissions.js'));
 const { check, done } = require('./support/check.js');
 

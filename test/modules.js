@@ -29,7 +29,7 @@ const BUDGET_DEFAULT = 800;
 const BUDGETS = {
   'main/agent.ts': 2850,
   'renderer/renderer.ts': 2500,
-  'main/guard.ts': 1950,
+  'main/permissions/guard.ts': 1950,
   'renderer/mods-host.ts': 1750,
   'main/mcp.ts': 1550,
   'renderer/terminal.ts': 1350,
@@ -206,7 +206,7 @@ function findCycle(graph) {
   }
   check('the scanner reads every src file', files.length > 200 && [...info.values()].every((x) => x.toks.length > 0), files.length);
   const entry = info.get(path.join(SRC, 'main', 'index.ts')).imports;
-  check('… and finds its imports, value and type', entry.some((im) => im.spec === './guard' && !im.typeOnly) && entry.some((im) => im.typeOnly), entry.length);
+  check('… and finds its imports, value and type', entry.some((im) => im.spec === './permissions' && !im.typeOnly) && entry.some((im) => im.typeOnly), entry.length);
 
   // 1. Sides stay apart
   const sides = [];
