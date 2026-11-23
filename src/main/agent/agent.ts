@@ -75,6 +75,7 @@ import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
 import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan } from './approvals';
 import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
+import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
 import { actionKey } from '../permissions';
 import type { AutoBlock } from '../../shared/auto-mode';
 import { guardCommand, isReadOnlyCommand, judgedCommand } from '../permissions';
@@ -92,8 +93,6 @@ export { contextLimit, essentialToolsOnly } from '../providers';
 export const PLAN_APPROVED_TEXT = 'Plan approved. Implement it now, step by step. When done, summarise what changed.';
 
 const SUMMARY_TIMEOUT_MS = 240_000;
-/** How many times Stop hooks may send one run back to work (a hook that keeps blocking is stopped here) */
-const MAX_STOP_CONTINUES = 8;
 const MIN_COMPACT_MESSAGES = 2;
 
 const CHANGING_TOOLS = new Set(['write_file', 'edit_file', 'bash', 'terminal_run']);
@@ -302,9 +301,9 @@ export class Agent {
   /** True while /compact runs outside a run (stop() cancels it). */
   compacting = false;
   /** SessionStart fired for this session in this app session (SessionEnd fires only then) */
-  private sessionStarted = false;
+  sessionStarted = false;
   /** A hook said continue: false; the run stops after the current step */
-  private hookStop: string | null = null;
+  hookStop: string | null = null;
   /** Calls whose arguments hold a secret, by call id: the arguments as stored and shown (see Tool.shownArgs) */
   private shownArgs = new Map<string, Record<string, unknown>>();
   /** Timing (agent/perf.ts): this session's short random id, the run being timed, its current turn, the last run's record */
@@ -627,128 +626,44 @@ export class Agent {
       .catch((err: unknown) => console.warn('[changes] listing failed:', errorMessage(err)));
   }
 
-  // ---------- Hooks ----------
-
-  private hookEngine(): HookEngine | null {
-    if (this.opts.hooks !== undefined) return this.opts.hooks;
-    const app = this.opts.app;
-    return app && typeof app.service === 'function' ? (app.service<HookEngine>('hooks') ?? null) : null;
+  hookEngine(): HookEngine | null {
+    return hookEngine(this);
   }
 
-  /** Whether any hook could fire for the event in this session's folder. */
   private hasHooks(event: HookEvent): boolean {
-    try {
-      return !!this.hookEngine()?.has(event, this.cwd());
-    } catch {
-      return false;
-    }
+    return hasHooks(this, event);
   }
 
-  /**
-   * Runs the hooks of one event for this session, when there are any. Their messages and non-blocking errors become
-   * quiet notices; a handler's statusMessage shows in the status line while it runs.
-   */
-  private async fireHook(event: HookEvent, fields: Record<string, unknown>, opts: Pick<FireContext, 'match' | 'tool' | 'signal' | 'budgetMs'> & { sessionId?: string; transcriptPath?: string } = {}): Promise<HookOutcome | null> {
-    const engine = this.hookEngine();
-    const cwd = this.cwd();
-    if (!engine) return null;
-    try {
-      if (!engine.has(event, cwd)) return null;
-      const { sessionId, transcriptPath, ...rest } = opts;
-      const out = await engine.fire(event, {
-        sessionId: sessionId ?? this.session.id,
-        cwd,
-        projectDir: cwd,
-        transcriptPath: transcriptPath ?? this.store.file(this.session.id),
-        permissionMode: this.getConfig().permissionMode,
-        fields,
-        ...rest,
-        status: (text) => this.emit({ type: 'hook_status', text }),
-      });
-      for (const n of out.notices) this.emit({ type: 'error', kind: 'notice', message: n });
-      if (out.stop) this.hookStop = out.stop.reason || `A ${event} hook stopped the run.`;
-      return out;
-    } catch (err) {
-      console.warn(`[hooks] ${event} failed:`, errorMessage(err));
-      return null;
-    }
+  async fireHook(event: HookEvent, fields: Record<string, unknown>, opts: Pick<FireContext, 'match' | 'tool' | 'signal' | 'budgetMs'> & { sessionId?: string; transcriptPath?: string } = {}): Promise<HookOutcome | null> {
+    return fireHook(this, event, fields, opts);
   }
 
   private windowFocused(): boolean {
-    try {
-      const w = this.opts.app?.window();
-      return !!w && w.isFocused();
-    } catch {
-      return false;
-    }
+    return windowFocused(this);
   }
 
-  /**
-   * Stop at the end of a run (SubagentStop for a sub-session, with the parent's session as the hook's own). Returns
-   * the reason to keep working when a hook blocked the stop, else null. Exit code 2 sends the run back once; after
-   * that (stop_hook_active true) only a JSON decision "block" does, and never more than MAX_STOP_CONTINUES times.
-   */
   private async stopHooks(last: string, continues: number): Promise<string | null> {
-    const active = continues > 0;
-    const parent = this.session.parentId;
-    const fields: Record<string, unknown> = { stop_hook_active: active, last_assistant_message: last };
-    const out = parent
-      ? await this.fireHook('SubagentStop', { ...fields, agent_id: this.session.id, agent_type: 'sub-session', agent_transcript_path: this.store.file(this.session.id) }, { match: ['sub-session'], sessionId: parent, transcriptPath: this.store.file(parent) })
-      : await this.fireHook('Stop', fields);
-    if (!out?.block) return null;
-    const event = parent ? 'SubagentStop' : 'Stop';
-    if (continues >= MAX_STOP_CONTINUES) {
-      this.emit({ type: 'error', kind: 'notice', message: `A ${event} hook kept blocking, so the run ended after ${MAX_STOP_CONTINUES} more rounds.` });
-      return null;
-    }
-    if (active && !out.jsonBlock) return null;
-    this.emit({ type: 'error', kind: 'notice', message: `A ${event} hook sent the model back to work: ${plainReason(out.block)}` });
-    return out.block;
+    return stopHooks(this, last, continues);
   }
 
-  /** A Notification hook, not waited for: permission_prompt when an approval card waits, idle_prompt when a run ends unseen. */
   notifyHook(type: 'permission_prompt' | 'idle_prompt', message: string): void {
-    void this.fireHook('Notification', { message, notification_type: type, title: 'Silo Harness' }, { match: [type] });
+    notifyHook(this, type, message);
   }
 
-  /** A hook's context for the model: a user-role note the transcript does not show. */
-  private addHookNote(event: HookEvent, lines: string[], what = 'context'): void {
-    const text = lines.map((l) => l.trim()).filter(Boolean).join('\n\n');
-    if (text) this.store.append(this.session, { role: 'user', content: `${HOOK_NOTE_PREFIX}${what}: ${event}]\n${text}` });
+  addHookNote(event: HookEvent, lines: string[], what = 'context'): void {
+    addHookNote(this, event, lines, what);
   }
 
-  /** SessionStart, once per session in this app session: startup for a new session, resume for one that has messages. */
   private async startSessionHooks(): Promise<void> {
-    if (this.sessionStarted) return;
-    this.sessionStarted = true;
-    const source = this.session.messages.length ? 'resume' : 'startup';
-    const out = await this.fireHook('SessionStart', { source }, { match: [source] });
-    if (out?.context.length) this.addHookNote('SessionStart', out.context);
-    if (out?.block) this.emit({ type: 'error', kind: 'notice', message: out.block });
+    return startSessionHooks(this);
   }
 
-  /** SessionEnd: the session was closed or the app quits. Only for a session whose SessionStart fired. */
   async endSession(reason: 'deleted' | 'quit'): Promise<void> {
-    if (!this.sessionStarted) return;
-    this.sessionStarted = false;
-    await this.fireHook('SessionEnd', { reason: 'other', silo_reason: reason }, { match: ['other', reason] });
+    return endSession(this, reason);
   }
 
-  /**
-   * UserPromptSubmit for a message about to enter the conversation. Returns false when a hook blocked it (the message is
-   * dropped and the reason shown); its context follows the message as a note. The hook sees where the message came from
-   * (silo_origin) and, for one from another session, which session sent it (silo_from_session).
-   */
   private async promptHooks(text: string, origin: MessageOrigin, from?: string): Promise<{ ok: boolean; context: string[] }> {
-    const fields: Record<string, unknown> = { prompt: text, silo_origin: origin };
-    if (origin === 'session') fields.silo_from_session = { id: from ?? null, title: (from && this.store.get(from)?.title) || null };
-    const out = await this.fireHook('UserPromptSubmit', fields);
-    if (!out) return { ok: true, context: [] };
-    if (out.block) {
-      this.emit({ type: 'error', kind: 'notice', message: `A UserPromptSubmit hook blocked this message: ${plainReason(out.block)}` });
-      return { ok: false, context: [] };
-    }
-    return { ok: true, context: out.context };
+    return promptHooks(this, text, origin, from);
   }
 
   async run(userText: string, attachments: ImageAttachment[] = [], opts: SendOptions = {}): Promise<void> {
