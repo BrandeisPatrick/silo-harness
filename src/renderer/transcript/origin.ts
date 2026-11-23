@@ -4,7 +4,7 @@
 // The frames are written in src/main/subagents/service.ts, src/main/schedules/service.ts and src/main/dreaming/digest.ts; test/origin.js runs
 // their real output through this, so a change of wording there shows up as a failing test rather than as a raw frame
 // in the chat. A text that does not match is shown as it is.
-import type { MessageOrigin } from '../shared/types.js';
+import type { MessageOrigin } from '../../shared/types.js';
 
 export interface Unframed {
   /** What the bubble (or the row, opened) shows */

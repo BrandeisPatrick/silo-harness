@@ -2,7 +2,7 @@
 // or a tool result names, which files the agent wrote are documents, and the words and numbers the cards show.
 // The phone page (remote/app.js) keeps a small copy of the detection.
 
-import type { PullRequestInfo, PullRequestRef, PullRequestState } from '../shared/chat-cards';
+import type { PullRequestInfo, PullRequestRef, PullRequestState } from '../../shared/chat-cards';
 
 const PR_IN_TEXT = /https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100})\/pull\/(\d{1,9})(?!\d)/gi;
 

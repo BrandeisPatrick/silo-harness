@@ -9,12 +9,12 @@
 // as they do for a bubble. A sent line is the call's ToolCard (tool-groups.ts places it): it is not a .tool, so it
 // never folds into a run of calls, and its approval card attaches to it as to any row.
 
-import type { SessionMeta } from '../shared/types';
-import { bus } from './bus.js';
-import { icon } from './icons.js';
-import { renderMarkdown } from './markdown.js';
+import type { SessionMeta } from '../../shared/types';
+import { bus } from '../bus.js';
+import { icon } from '../icons.js';
+import { renderMarkdown } from '../markdown.js';
 import { unframe } from './origin.js';
-import { asArgs, type ToolCard, type ToolResult } from './tool-calls/index.js';
+import { asArgs, type ToolCard, type ToolResult } from '../tool-calls/index.js';
 
 export interface SessionMessagesDeps {
   /** The transcript the lines live in */

@@ -1,5 +1,5 @@
 // Messages that were not typed in the window carry a frame written for the model (who sent it, its id, what to do
-// next). The transcript shows them without it (src/renderer/origin.ts). This runs the real frames, as the main
+// next). The transcript shows them without it (src/renderer/transcript/origin.ts). This runs the real frames, as the main
 // process writes them, through the window's side, so a change of wording in one shows up here.
 // Run: node test/origin.js
 const path = require('node:path');
@@ -11,7 +11,7 @@ const { check, done } = require('./support/check.js');
 
 (async () => {
   // The renderer compiles to ES modules; origin.js imports types only, so its source loads as a data: module.
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/origin.js'), 'utf8');
+  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/transcript/origin.js'), 'utf8');
   const desktop = await import('data:text/javascript,' + encodeURIComponent(src));
   const { appNotice } = desktop;
   // Every frame read here is read again by the phone page's own copy (remote/app.js) at the end

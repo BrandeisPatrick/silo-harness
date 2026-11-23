@@ -4,10 +4,10 @@
 // shared timer; and the context meter.
 
 import type { AppConfig, PermissionMode, SiloHarnessApi } from '../shared/types';
-import { createContextMeter, normalizeContext } from './context.js';
+import { createContextMeter, normalizeContext } from './transcript/index.js';
 import { byId, formatCount } from './dom.js';
 import { activeProvider } from './provider-view.js';
-import { elapsedText as elapsed } from './turn-fold-model.js';
+import { elapsedText as elapsed } from './transcript/index.js';
 
 export interface StatusLineDeps {
   /** The context meter's popover stays inside this element */

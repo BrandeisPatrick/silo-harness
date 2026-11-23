@@ -11,7 +11,7 @@ import { icon } from './icons.js';
 import { rpc } from './rpc.js';
 import type { Ctx } from './settings/ctx.js';
 import { button, row } from './settings/ui.js';
-import { appendTranscriptItem, registerTranscriptItem } from './transcript-items.js';
+import { appendTranscriptItem, registerTranscriptItem } from './transcript/index.js';
 
 /** The transcript (#messages): where the call's row is found and hidden. */
 let messages: HTMLElement | null = null;

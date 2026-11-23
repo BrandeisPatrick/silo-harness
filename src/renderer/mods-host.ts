@@ -12,7 +12,7 @@ import { cleanError, escapeHtml, writeClipboard } from './dom.js';
 import { icon, isIconName, type IconName } from './icons.js';
 import { renderMarkdown } from './markdown.js';
 import { openMenu, type MenuSection } from './widgets/index.js';
-import { appendTranscriptItem, registerTranscriptItem } from './transcript-items.js';
+import { appendTranscriptItem, registerTranscriptItem } from './transcript/index.js';
 import { tilde } from './home.js';
 import { modeOf } from './modes.js';
 import { LOOK_TABS, MOD_TABS, isLookOnly, landingFor, lookSetPatch, lookSets, modTabs, type ModTab } from './settings/model.js';

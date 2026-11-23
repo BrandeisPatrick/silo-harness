@@ -7,8 +7,8 @@
 // session (sessions.ts marks it open), else quiet with its chosen reply marked.
 // Everything on it is the model's words, drawn as text, never markup. Wired from renderer.ts (setupNextStep).
 
-import type { NextStep } from '../shared/next-step';
-import { h } from './dom.js';
+import type { NextStep } from '../../shared/next-step';
+import { h } from '../dom.js';
 import { registerTranscriptItem } from './transcript-items.js';
 
 // The tool checked these already (parseNextStep); the window keeps to them too, without refusing anything

@@ -1,5 +1,5 @@
 // The chat cards' pure pieces, headless: which pull requests a reply or a tool result names (src/renderer/
-// chat-cards-model.ts), which written files are documents and what their cards say, the pull request card's words;
+// transcript/chat-cards-model.ts), which written files are documents and what their cards say, the pull request card's words;
 // the main process's URL check, gh's arguments and the mapping of its JSON (src/main/outputs/chat-cards/pull-requests.ts),
 // the lookup's minute-long cache, its one call per pull request and its few calls at once; the document viewer's
 // tokens (chat-cards/documents.ts). No window, no gh, no network. The cards themselves: test/live/chat-cards.js.
@@ -16,7 +16,7 @@ const docs = require(path.join(projectDir, 'dist/main/outputs/chat-cards/documen
 (async () => {
   // An ES module in a package without "type": an .mjs copy (it imports nothing at run time)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-cards-'));
-  fs.copyFileSync(path.join(projectDir, 'dist/renderer/chat-cards-model.js'), path.join(dir, 'chat-cards-model.mjs'));
+  fs.copyFileSync(path.join(projectDir, 'dist/renderer/transcript/chat-cards-model.js'), path.join(dir, 'chat-cards-model.mjs'));
   const m = await import(pathToFileURL(path.join(dir, 'chat-cards-model.mjs')).href);
 
   const U = (n, repo = 'tcg', owner = 'BrandeisPatrick') => `https://github.com/${owner}/${repo}/pull/${n}`;

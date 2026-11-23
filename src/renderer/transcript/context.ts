@@ -1,13 +1,13 @@
 // The context meter under the chat bar (a ring for the tokens used against the model's window, with a popover to compact
 // or open Settings) and the compaction divider that marks where earlier messages were folded into a summary.
 
-import type { ContextBreakdown } from '../shared/context';
-import type { CompactionInfo, ContextInfo } from '../shared/types';
-import { escapeHtml, formatCount } from './dom.js';
-import { rpc } from './rpc.js';
-import { icon } from './icons.js';
-import { renderMarkdown } from './markdown.js';
-import { closeMenu, menuAnchoredTo, openMenu, type MenuHandle, type MenuSection } from './widgets/index.js';
+import type { ContextBreakdown } from '../../shared/context';
+import type { CompactionInfo, ContextInfo } from '../../shared/types';
+import { escapeHtml, formatCount } from '../dom.js';
+import { rpc } from '../rpc.js';
+import { icon } from '../icons.js';
+import { renderMarkdown } from '../markdown.js';
+import { closeMenu, menuAnchoredTo, openMenu, type MenuHandle, type MenuSection } from '../widgets/index.js';
 
 /** Context windows as people say them: 16384 → "16k", 131072 → "128k", 128000 → "128k", 1048576 → "1M". */
 export function formatWindow(n: number): string {

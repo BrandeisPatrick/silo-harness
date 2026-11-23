@@ -241,7 +241,7 @@ artifact is stored without navigating). Terminal tabs and MCP servers are shared
 - `Session` has `cwd`, `parentId`, `origin`, `unread`, `seedLength`; checkpoints (`Turn`) keep a message's `origin`/`from`,
   which `toTranscript` puts on the user item. `toTranscript(s, { running })` leaves out tool calls still in flight.
 
-## Messages between sessions (src/main/subagents/, src/renderer/session-messages.ts)
+## Messages between sessions (src/main/subagents/, src/renderer/transcript/session-messages.ts)
 
 `session_send` and `/send` go through `Subagents.message()`: one head line frames the text,
 `[Message from session "<title>" (<id>), your <relation>. Not from the user: … <where the answer goes>]`

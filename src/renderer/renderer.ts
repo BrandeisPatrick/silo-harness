@@ -30,12 +30,12 @@ import { byId, cleanError, escapeHtml, isTextField, writeClipboard } from './dom
 import { asArgs, inputProgressText, resetFileCache, statusVerb } from './tool-calls/index.js';
 import { closeMenu, initTooltips, isMenuOpen } from './widgets/index.js';
 import { MODES } from './modes.js';
-import { createPlanCard, type PlanCard, type PlanDecision } from './plan.js';
+import { createPlanCard, type PlanCard, type PlanDecision } from './transcript/index.js';
 import { attachmentLabel, createAttachmentTray, dataUrlToBlob, imageType, type AddResult, type ImageInput } from './composer/index.js';
 import { createArtifactCard, type ArtifactAction, type ArtifactCard } from './tool-calls/index.js';
-import { createChatCards } from './chat-cards.js';
+import { createChatCards } from './transcript/index.js';
 import { createQueueList } from './composer/index.js';
-import { normalizeContext } from './context.js';
+import { normalizeContext } from './transcript/index.js';
 import { createMcpPanel, installMcpActions, mcpCardHtml, mockMcpSource, type MockMcpSource } from './mcp/index.js';
 import { rememberMcpNames } from './mcp/index.js';
 import { createMentionPicker, normalizeMention } from './composer/index.js';
@@ -48,8 +48,8 @@ import type { SettingsInfo } from '../shared/settings-info';
 import type { Schedule } from '../shared/schedules';
 import { bus } from './bus.js';
 import { onPush, rpc } from './rpc.js';
-import { stampReply } from './reply-time.js';
-import { appendTranscriptItem, setTranscriptSink, transcriptItemRenderer, type ExtraTranscriptItem } from './transcript-items.js';
+import { stampReply } from './transcript/index.js';
+import { appendTranscriptItem, setTranscriptSink, transcriptItemRenderer, type ExtraTranscriptItem } from './transcript/index.js';
 import { PROPOSAL_TOOLS, proposalEnded, setupDreamingView } from './dreaming.js';
 import { createModsHost } from './mods-host.js';
 import { createSettingsPage } from './settings-page.js';
@@ -57,7 +57,7 @@ import { createPages, navOf, type PageRoute, type PagesView } from './pages.js';
 import { createScheduledPage } from './scheduled-page.js';
 import { createDreamingPage } from './dreaming-page.js';
 import { setNameLookup } from './tool-calls/index.js';
-import { appNotice, unframe } from './origin.js';
+import { appNotice, unframe } from './transcript/index.js';
 import { activeProvider } from './provider-view.js';
 import { createShortcutsSheet } from './widgets/index.js';
 import { createSlashMenu } from './composer/index.js';
@@ -65,10 +65,10 @@ import { createConfirmDialog } from './widgets/index.js';
 import { createSidePane, type PaneTab } from './side-pane.js';
 import { createConnection } from './connection.js';
 import { createToolGroups } from './tool-calls/index.js';
-import { createTurnFold } from './turn-fold.js';
+import { createTurnFold } from './transcript/index.js';
 import { createApprovals } from './tool-calls/index.js';
-import { createTranscript } from './transcript.js';
-import { createSessionMessages } from './session-messages.js';
+import { createTranscript } from './transcript/index.js';
+import { createSessionMessages } from './transcript/index.js';
 import { createSessionsView } from './sessions-view.js';
 import { createStatusLine } from './status-line.js';
 import { createHeader } from './header.js';
@@ -2289,7 +2289,7 @@ Object.assign(window.__oc_debug!, { sidebar: sidebarView.debug });
 // [feature:tasks]
 
 // [feature:images]
-import { setupImageView } from './images.js';
+import { setupImageView } from './transcript/index.js';
 setupImageView({ messages: messagesEl, openLightbox, showError: showInlineError });
 
 // [feature:auto-blocked]
@@ -2297,7 +2297,7 @@ import { setupAutoBlocked } from './auto-blocked.js';
 setupAutoBlocked({ messages: messagesEl });
 
 // [feature:next-step]
-import { setupNextStep } from './next-step.js';
+import { setupNextStep } from './transcript/index.js';
 setupNextStep({
   messages: messagesEl,
   // A reply's label goes straight to the agent as plain text: never a command, note or mention, no images from the

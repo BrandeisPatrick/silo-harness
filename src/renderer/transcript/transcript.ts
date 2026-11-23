@@ -3,13 +3,13 @@
 // (tool rows, approvals, plans, artifacts) are drawn by their own modules and appended through addNode; a finished
 // reply tells replyEnded, which puts the pull request and document cards it names under it (chat-cards.ts).
 
-import type { ChangesApi, CompactionInfo, ImageAttachment } from '../shared/types';
-import { attachmentLabel } from './composer/index.js';
+import type { ChangesApi, CompactionInfo, ImageAttachment } from '../../shared/types';
+import { attachmentLabel } from '../composer/index.js';
 import { createCompactionDivider } from './context.js';
-import { basename, byId, copyWithFeedback, escapeHtml } from './dom.js';
-import { icon } from './icons.js';
-import { renderMarkdown } from './markdown.js';
-import { appendWithMentions } from './composer/index.js';
+import { basename, byId, copyWithFeedback, escapeHtml } from '../dom.js';
+import { icon } from '../icons.js';
+import { renderMarkdown } from '../markdown.js';
+import { appendWithMentions } from '../composer/index.js';
 
 export interface TranscriptDeps {
   messages: HTMLElement;

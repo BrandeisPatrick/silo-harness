@@ -1,10 +1,10 @@
 // Plan card: a plan the model proposed in plan mode, with Build it / Build, accept edits / Keep planning. A dream's
 // plan (kind 'dream') gathers its suggestions instead: Apply all / Keep planning, and approving it builds nothing.
 
-import type { PlanInfo } from '../shared/types';
-import { escapeHtml } from './dom.js';
-import { icon } from './icons.js';
-import { renderMarkdown } from './markdown.js';
+import type { PlanInfo } from '../../shared/types';
+import { escapeHtml } from '../dom.js';
+import { icon } from '../icons.js';
+import { renderMarkdown } from '../markdown.js';
 
 export type PlanDecision = 'build-ask' | 'build-acceptEdits' | 'keep';
 

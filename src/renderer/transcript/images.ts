@@ -2,11 +2,11 @@
 // (![alt](./shot.png)) resolved through the main process, and the thumbnails on tool rows and their groups.
 // Wired from renderer.ts under // [feature:images]; everything else arrives through the bus and the item registry.
 
-import type { ImageInfo } from '../shared/images';
-import { bus } from './bus.js';
-import { cleanError, escapeHtml } from './dom.js';
-import { icon } from './icons.js';
-import { rpc } from './rpc.js';
+import type { ImageInfo } from '../../shared/images';
+import { bus } from '../bus.js';
+import { cleanError, escapeHtml } from '../dom.js';
+import { icon } from '../icons.js';
+import { rpc } from '../rpc.js';
 import { appendTranscriptItem, registerTranscriptItem } from './transcript-items.js';
 
 export interface ImageViewDeps {

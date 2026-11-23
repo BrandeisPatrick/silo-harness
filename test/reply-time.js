@@ -1,4 +1,4 @@
-// The time under a reply (src/renderer/reply-time.ts replyTimeText): "Just now", "N min ago", the clock earlier
+// The time under a reply (src/renderer/transcript/reply-time.ts replyTimeText): "Just now", "N min ago", the clock earlier
 // today, "Yesterday HH:MM", then the date (with the year when it is not this one).
 const path = require('node:path');
 const fs = require('node:fs');
@@ -6,7 +6,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
 
 (async () => {
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/reply-time.js'), 'utf8');
+  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/transcript/reply-time.js'), 'utf8');
   const { replyTimeText: t } = await import('data:text/javascript,' + encodeURIComponent(src));
   const now = new Date(2026, 10, 20, 15, 30).getTime();
   const at = (y, mo, d, h, mi) => new Date(y, mo, d, h, mi).getTime();

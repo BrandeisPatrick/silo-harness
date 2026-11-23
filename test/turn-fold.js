@@ -1,5 +1,5 @@
 // The fold over a turn's working process: what counts as process and what is the final answer, the header's words
-// (src/renderer/turn-fold-model.ts), and the time each turn worked, kept with the session (Session.turnTimes): the
+// (src/renderer/transcript/turn-fold-model.ts), and the time each turn worked, kept with the session (Session.turnTimes): the
 // agent records it per turn, the transcript hands it to the window on the user message, a rewind drops the times of
 // the turns it removed, a fork and a compaction keep them, and nothing of it reaches the model.
 // Run: node test/turn-fold.js (after npm run build)
@@ -12,7 +12,7 @@ const { testConfig } = require('./support/config.js');
 
 (async () => {
   // ---------- The pure part (turn-fold-model.js imports nothing, so it loads as a data: module) ----------
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/turn-fold-model.js'), 'utf8');
+  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/transcript/turn-fold-model.js'), 'utf8');
   const { elapsedText, headText, foldWords, foldLine, nodeKind, turnShape, foldsWhenDone } = await import('data:text/javascript,' + encodeURIComponent(src));
 
   check('time: seconds', elapsedText(0) === '0s' && elapsedText(18_400) === '18s' && elapsedText(59_999) === '59s');
