@@ -2,17 +2,17 @@
 // Active, its History of runs, each opening its session, and what it does, where and how), and the New / Edit task
 // dialog. The data is the schedules service's (schedules.*); the pure words are in pages-model.ts.
 
-import type { AppConfig, SessionMeta, SessionStatus } from '../shared/types';
-import type { Schedule, ScheduleInput, SchedulePatch } from '../shared/schedules';
-import type { ConfirmOptions } from './side-pane/index.js';
-import { h } from './dom.js';
-import { icon } from './icons.js';
-import { onPush, rpc } from './rpc.js';
-import { bus } from './bus.js';
-import { tilde } from './home.js';
-import { MODES } from './bars/index.js';
-import { openMenu } from './widgets/index.js';
-import { formatWhenAt } from './settings/index.js';
+import type { AppConfig, SessionMeta, SessionStatus } from '../../shared/types';
+import type { Schedule, ScheduleInput, SchedulePatch } from '../../shared/schedules';
+import type { ConfirmOptions } from '../side-pane/index.js';
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { onPush, rpc } from '../rpc.js';
+import { bus } from '../bus.js';
+import { tilde } from '../home.js';
+import { MODES } from '../bars/index.js';
+import { openMenu } from '../widgets/index.js';
+import { formatWhenAt } from '../settings/index.js';
 import { banner, choiceMenu, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';
 import {
   DAY_NAMES,

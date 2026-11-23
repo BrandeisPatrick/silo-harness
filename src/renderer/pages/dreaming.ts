@@ -2,13 +2,13 @@
 // dream's transcript (a registered transcript item) and in Settings → Dreaming. A card shows what is proposed, why,
 // the sessions it came from (links that open them), a preview and its state, with Apply, Dismiss or Revert.
 
-import type { Dream, DreamingState, DreamProposal } from '../shared/dreaming';
-import { h } from './dom.js';
-import { icon, type IconName } from './icons.js';
-import { lineDiff, renderDiff, type DiffRow } from './widgets/index.js';
-import { tilde } from './home.js';
-import { onPush, rpc } from './rpc.js';
-import { registerTranscriptItem, appendTranscriptItem } from './transcript/index.js';
+import type { Dream, DreamingState, DreamProposal } from '../../shared/dreaming';
+import { h } from '../dom.js';
+import { icon, type IconName } from '../icons.js';
+import { lineDiff, renderDiff, type DiffRow } from '../widgets/index.js';
+import { tilde } from '../home.js';
+import { onPush, rpc } from '../rpc.js';
+import { registerTranscriptItem, appendTranscriptItem } from '../transcript/index.js';
 
 /** The tools that make a proposal (the same list as src/main/dreaming/names.ts; test/dreaming.js checks it) */
 export const PROPOSAL_TOOLS = ['propose_skill', 'propose_memory', 'propose_mod'];

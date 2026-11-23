@@ -1,4 +1,4 @@
-// The Scheduled tasks and Dreaming pages' pure pieces (src/renderer/pages-model.ts): a task's state and its card,
+// The Scheduled tasks and Dreaming pages' pure pieces (src/renderer/pages/pages-model.ts): a task's state and its card,
 // the search, filter and sort of the list, the templates, the New task form's rhythm and back again for Edit, the
 // runs of a task, and the project cards of Dreaming. The pages themselves are checked live by test/live/pages.js.
 // Run: node test/pages.js
@@ -14,12 +14,12 @@ const { check, done } = require('./support/check.js');
   // front door, pointed here at the settings model, the file that declares them; the settings model imports the mods
   // model)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-pages-'));
-  for (const d of ['settings', 'mods']) fs.mkdirSync(path.join(dir, d));
+  for (const d of ['pages', 'settings', 'mods']) fs.mkdirSync(path.join(dir, d));
   fs.copyFileSync(path.join(projectDir, 'dist/renderer/mods/model.js'), path.join(dir, 'mods/model.mjs'));
   fs.writeFileSync(path.join(dir, 'settings/model.mjs'), fs.readFileSync(path.join(projectDir, 'dist/renderer/settings/model.js'), 'utf8').replace("'../mods/model.js'", "'../mods/model.mjs'"));
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/pages-model.js'), 'utf8').replace("'./settings/index.js'", "'./settings/model.mjs'");
-  fs.writeFileSync(path.join(dir, 'pages-model.mjs'), src);
-  const m = await import(pathToFileURL(path.join(dir, 'pages-model.mjs')).href);
+  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/pages/pages-model.js'), 'utf8').replace("'../settings/index.js'", "'../settings/model.mjs'");
+  fs.writeFileSync(path.join(dir, 'pages/pages-model.mjs'), src);
+  const m = await import(pathToFileURL(path.join(dir, 'pages/pages-model.mjs')).href);
   fs.rmSync(dir, { recursive: true, force: true });
 
   const NOW = new Date(2026, 10, 8, 12, 0).getTime(); // Sun Nov 8, 12:00

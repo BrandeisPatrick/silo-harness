@@ -2,9 +2,9 @@
 // lists, the starter templates, the New task form's rhythm (and back again for Edit), the words for a run and a
 // dream project. Nothing here touches the DOM, so the headless suite (test/pages.js) loads the compiled file.
 
-import type { Schedule, ScheduleRun, ScheduleWhen } from '../shared/schedules';
-import type { Dream, DreamingConfig, DreamingState, DreamMode, DreamProject } from '../shared/dreaming';
-import { formatWhenAt, localToIso, matchesQuery, type Parsed } from './settings/index.js';
+import type { Schedule, ScheduleRun, ScheduleWhen } from '../../shared/schedules';
+import type { Dream, DreamingConfig, DreamingState, DreamMode, DreamProject } from '../../shared/dreaming';
+import { formatWhenAt, localToIso, matchesQuery, type Parsed } from '../settings/index.js';
 
 // ---------- Words ----------
 

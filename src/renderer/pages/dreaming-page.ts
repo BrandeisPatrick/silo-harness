@@ -3,15 +3,15 @@
 // session, and the settings beside it). The data is the Dreaming service's (dreaming.*); the proposal cards are the
 // ones a dream's session shows (dreaming.ts).
 
-import type { SessionMeta } from '../shared/types';
-import type { Dream, DreamingConfig, DreamingState, DreamMode, DreamProject } from '../shared/dreaming';
-import { h } from './dom.js';
-import { icon } from './icons.js';
-import { rpc } from './rpc.js';
-import { bus } from './bus.js';
-import { tilde } from './home.js';
-import { openMenu, type MenuSection } from './widgets/index.js';
-import { formatWhenAt } from './settings/index.js';
+import type { SessionMeta } from '../../shared/types';
+import type { Dream, DreamingConfig, DreamingState, DreamMode, DreamProject } from '../../shared/dreaming';
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { rpc } from '../rpc.js';
+import { bus } from '../bus.js';
+import { tilde } from '../home.js';
+import { openMenu, type MenuSection } from '../widgets/index.js';
+import { formatWhenAt } from '../settings/index.js';
 import { adoptDreaming, dreamingState, dreamStatus, onDreaming, proposalCard, refreshDreaming } from './dreaming.js';
 import { banner, choiceMenu, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';
 import {

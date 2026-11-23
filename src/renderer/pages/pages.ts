@@ -3,10 +3,10 @@
 // notification's session closes the page; ⌘[ goes back a page. The page modules (scheduled-page.ts,
 // dreaming-page.ts) fill the column; this file is the host: the route, the top bar's breadcrumb, the history, focus.
 
-import { h } from './dom.js';
-import { icon } from './icons.js';
-import { bus } from './bus.js';
-import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from './widgets/index.js';
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { bus } from '../bus.js';
+import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from '../widgets/index.js';
 
 export type PageRoute =
   | { page: 'scheduled'; tab?: 'yours' | 'templates' }

@@ -72,7 +72,7 @@ const { testConfig } = require('./support/config.js');
   check('0: the dream prompt section is not in a normal session', !/## Dreaming/.test(app.promptFor({ cwd: proj, mode: 'ask', sessionId: rt.foregroundId() })));
   check('0: normalizeDreaming fills and checks', JSON.stringify(normalizeDreaming({ time: '3:05', mode: 'nope', daily: 'yes' })) === JSON.stringify({ daily: false, time: '03:05', mode: 'approve', skills: true, mods: true, memory: true }));
   check('0: off by default', app.config().dreaming.daily === false && svc.state().nextRunAt === null);
-  check('0: the proposal names the window copies', fs.readFileSync(path.join(projectDir, 'src/renderer/dreaming.ts'), 'utf8').includes(`PROPOSAL_TOOLS = ${JSON.stringify(PROPOSAL_TOOLS).replace(/"/g, "'").replace(/,/g, ', ')}`) && fs.readFileSync(path.join(projectDir, 'src/renderer/dreaming.ts'), 'utf8').includes(String(PROPOSAL_ID_RE)));
+  check('0: the proposal names the window copies', fs.readFileSync(path.join(projectDir, 'src/renderer/pages/dreaming.ts'), 'utf8').includes(`PROPOSAL_TOOLS = ${JSON.stringify(PROPOSAL_TOOLS).replace(/"/g, "'").replace(/,/g, ', ')}`) && fs.readFileSync(path.join(projectDir, 'src/renderer/pages/dreaming.ts'), 'utf8').includes(String(PROPOSAL_ID_RE)));
 
   // ---- 1: seed past sessions: the same chore asked twice, a preference, a failure, a denial, another project ----
   const send = async (cwd, text, replies) => {
