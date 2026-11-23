@@ -5,7 +5,7 @@
 // checks, pinning, redirects, limits) is src/main/web/fetch.ts; the safety rules are written up in docs/web.md.
 
 import { MODEL_RESULT_CHARS } from '../agent/context-view';
-import { siteDecision } from '../browser/policy';
+import { siteDecision } from '../browser';
 import { BlockedError, checkUrl, fetchUrl, HttpError, StoppedError, TimeoutError, type NetHooks } from './fetch';
 import { htmlToMarkdown } from './html';
 import { PROVIDER_LABELS, providerHost, runSearch, searchSettings, SearchError, type SearchOptions } from './search';

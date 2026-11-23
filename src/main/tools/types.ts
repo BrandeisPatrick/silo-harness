@@ -1,7 +1,7 @@
 import type { AppConfig, ArtifactInfo, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
 import type { ArtifactInput } from '../outputs';
 import type { BrowserController } from '../browser';
-import type { BrowserCard, Site } from '../browser/policy';
+import type { BrowserCard, Site } from '../browser';
 import type { Skill } from '../workspace';
 import type { TerminalManager } from './terminal-manager';
 import type { App } from '../app';

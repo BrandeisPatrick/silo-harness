@@ -35,7 +35,9 @@ tools/groups.ts   the tool groups loaded when needed, load_tools, and the groups
 ## The browser (src/main/browser/)
 
 ```
-index.ts         what the rest of the app imports: BrowserController, SessionTabs, setupBrowser, openChatLink, browserSession, zoomMenuItems
+index.ts         what the rest of the app imports: BrowserController, SessionTabs, browserSession, zoomMenuItems, browserTools,
+                 and policy.ts's siteDecision, READ_ONLY_BROWSER_TOOLS and the site card's words; the entry takes setupBrowser and
+                 openChatLink from setup.ts
 session-tabs.ts  SessionTabs: a BrowserController per session, made on first use; the pane shows the session in front's,
                  the others are parked (views off the window at the pane's size); deleting a session closes its tabs
 controller.ts    BrowserController: one session's tabs (MAX_TABS 12; one active, the others hidden), the active view's bounds,
@@ -58,7 +60,7 @@ downloads.ts     will-download: sanitised unique names, the list (userData/brows
 find.ts          find in page: findStep (new search or next/previous), PageFinder over findInPage / found-in-page, "3 of 12"
 zoom.ts          zoom per site: Chrome's steps, the store (userData/browser/zoom.json, by host), applySavedZoom, the View menu's items
 context-menu.ts  contextMenuTemplate(params, state), pure; the native menu (not popped up in the live tests: lastContextMenu)
-feature.ts       setupBrowser(app): the browser.* RPC methods and pushes (shared/browser.ts), the safety wiring, quit;
+setup.ts         setupBrowser(app): the browser.* RPC methods and pushes (shared/browser.ts), the safety wiring, quit;
                  openChatLink (the main window's window-open handler: the pane or the default browser)
 ```
 
@@ -75,7 +77,7 @@ answers are RPC methods only the window calls.
 
 Feature setups, in this order, before the window opens: `setupSettings` (settings-service.ts), `setupHistory` (history.ts),
 `setupContext` (context-service.ts), `setupImages`, `setupMods`, `setupSchedules`, `setupSubagents`, `setupRemote`,
-`setupPower`, `setupDreaming`, `setupProviders` (providers-service.ts), `setupBrowser` (browser/feature.ts), `setupChatCards`
+`setupPower`, `setupDreaming`, `setupProviders` (providers-service.ts), `setupBrowser` (browser/setup.ts), `setupChatCards`
 (outputs/setup.ts, with `setupImages`); the others each in its own file.
 
 ## Providers (src/main/providers.ts, provider-presets.ts)

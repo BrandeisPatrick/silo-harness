@@ -2,7 +2,7 @@
 // approval card's wider answers. Pure: the agent keeps the pending cards and the per-session allow lists.
 
 import type { PermissionLists, PermissionMode, StoredRules } from '../../shared/types';
-import { siteCardLabels, type Site } from '../browser/policy';
+import { siteCardLabels, type Site } from '../browser';
 import { commandWritesRuleFile, guardCommand, guardWrite, isHomeScanRoot, isReadOnlyCall, programsOf, SCAN_REASON, writesRuleFile } from '../permissions';
 import { bashAllow, compileRules, mcpRuleMatches, pathAllow } from '../permissions';
 import type { McpToolRef } from '../mcp';
