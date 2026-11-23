@@ -1,11 +1,15 @@
 // The module boundaries of src (docs/research/module-map-2026-11-22.md §5), read from the source with TypeScript's own
 // scanner: main and renderer never import each other, preload imports only shared and electron, shared only shared
-// (1); src/shared declares types only (2); no cycle runs through the value imports of main or of renderer (5); no file
-// outgrows its line budget and no budget sits 100 or more lines above its file (7); every dist path in test/, scripts/
-// and bin/ names a file src still has (9); every path.join(__dirname, …) in src/main names a file the build made (10);
-// every name bin/, scripts/, test/support/ and test/live/fixtures/ read from a built module is a value its source
+// (1); src/shared declares types only (2); an import into another module goes through its front door, index.ts (or its
+// setup.ts, from the entry or a setup file), and a front door only re-exports by name (3); a value import points up the
+// module order (4); no cycle runs through the value imports of main or of renderer (5); src/main's top level holds only
+// the entry and its modules (6); no file outgrows its line budget and no budget sits 100 or more lines above its file
+// (7); nothing the silo command loads reaches electron through a static value import (8); every dist path in test/,
+// scripts/ and bin/ names a file src still has (9); every path.join(__dirname, …) in src/main names a file the build made
+// (10); every name bin/, scripts/, test/support/ and test/live/fixtures/ read from a built module is a value its source
 // exports (11: plain JavaScript the compiler never sees, where a barrel or a split that drops a name gives undefined).
-// Checks 3, 4, 6 and 8 (front doors, direction, a closed top level, an electron-free silo command) join at S29.
+// Checks 3, 4 and 6 hold for all of src/main; in src/renderer they hold for the modules in RENDERER_MOVED (each
+// R-stage adds the module it moves), and 6 checks the renderer's top-level files once every module has moved.
 // Run: npm run build && node test/modules.js
 const fs = require('node:fs');
 const path = require('node:path');
@@ -14,9 +18,11 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
 
 // The order of the modules (§2): each may value-import only the modules on lines above its own
-const MAIN_ORDER = [['platform'], ['permissions'], ['hooks', 'workspace', 'tools', 'mcp', 'outputs', 'browser'], ['config'], ['sessions'], ['providers', 'web'], ['agent'], ['remote', 'mods'], ['app'], ['history', 'subagents', 'dreaming', 'schedules']];
+const MAIN_ORDER = [['platform'], ['permissions'], ['tools'], ['hooks', 'workspace', 'mcp', 'outputs', 'browser'], ['config'], ['sessions'], ['providers', 'web'], ['agent'], ['remote', 'mods'], ['app'], ['history', 'subagents', 'dreaming', 'schedules']];
 /** Above the kit, below renderer.ts */
 const RENDERER_ORDER = ['widgets', 'composer', 'mcp', 'tool-calls', 'transcript', 'bars', 'side-pane', 'sessions', 'mods', 'settings', 'pages'];
+/** The renderer modules moved into their folders so far: checks 3, 4 and 6 hold for these (each R-stage adds its module) */
+const RENDERER_MOVED = [];
 /** src/renderer's top level besides *.css and index.html: the kit (each file its own front door) and the two entries */
 const KIT = ['dom.ts', 'icons.ts', 'highlight.ts', 'markdown.ts', 'rpc.ts', 'bus.ts', 'home.ts', 'xterm-globals.d.ts'];
 const ENTRY = ['renderer.ts', 'artifact-viewer.ts'];
@@ -105,7 +111,7 @@ function bracedNames(toks, i) {
 }
 const typeName = (n) => n[0].t === 'type' && n.length > 1 && !(n[1].t === 'as' && n.length === 3);
 
-/** Each import and export … from: {spec, typeOnly, line, dynamic} */
+/** Each import and export … from: {spec, typeOnly, line, dynamic, bare (import 'x', for its side effects)} */
 function importsOf(toks, K) {
   const out = [];
   for (let i = 0; i < toks.length; i++) {
@@ -119,7 +125,7 @@ function importsOf(toks, K) {
       continue;
     }
     if (t.t === 'import' && next.k === K.STRING) {
-      out.push({ spec: next.str, typeOnly: false, line: t.line, dynamic: false });
+      out.push({ spec: next.str, typeOnly: false, line: t.line, dynamic: false, bare: true });
       continue;
     }
     // import … from 'x' and export {…}/* from 'x': walk to the specifier
@@ -385,6 +391,85 @@ function findCycle(graph) {
   }
   rule('2: every top-level statement in src/shared is import type, export type, interface, type or declare', values);
 
+  // Where a file sits: in a module ({ side, module, file }, file the path inside the module's folder), in the
+  // renderer's kit, an entry (src/main/index.ts, renderer.ts, artifact-viewer.ts), or nowhere yet (null)
+  const MAIN = path.join(SRC, 'main');
+  const RENDERER = path.join(SRC, 'renderer');
+  const MAIN_MODULES = MAIN_ORDER.flat();
+  function placeOf(f) {
+    const side = sideOf(f);
+    if (side !== 'main' && side !== 'renderer') return null;
+    const parts = path.relative(path.join(SRC, side), f).split(path.sep);
+    if (parts.length === 1) {
+      if (side === 'main') return parts[0] === 'index.ts' ? { side, node: 'entry' } : null;
+      return KIT.includes(parts[0]) ? { side, node: 'kit' } : ENTRY.includes(parts[0]) ? { side, node: 'entry' } : null;
+    }
+    if (side === 'renderer' && !RENDERER_MOVED.includes(parts[0])) return null;
+    return { side, module: parts[0], file: parts.slice(1).join('/') };
+  }
+  /** A module's setup.ts (main only): the wiring, which only the entry and other setup files import */
+  const isSetup = (p) => p?.side === 'main' && p.file === 'setup.ts';
+  const nameOf = (p) => (p.module ? (isSetup(p) ? `${p.module}/setup.ts` : `${p.module}/`) : p.node);
+
+  // 3. Front doors
+  const doors = [];
+  for (const [f, { imports }] of info) {
+    const from = placeOf(f);
+    for (const im of imports) {
+      const to = im.target && placeOf(im.target);
+      if (!to?.module || to.side !== sideOf(f)) continue;
+      const where = `${rel(f)}:${im.line} imports '${im.spec}'`;
+      if (from?.module === to.module) {
+        if (to.file === 'index.ts') doors.push(`${where}: its own module's front door (a file imports its siblings directly)`);
+        continue;
+      }
+      if (to.file === 'index.ts') continue;
+      if (to.file === 'setup.ts' && to.side === 'main' && (from?.node === 'entry' || isSetup(from))) continue;
+      if (from?.node === 'entry' && to.side === 'main' && im.bare && LAUNCH_SIDE_EFFECT.includes(`${to.module}/${to.file}`)) continue;
+      doors.push(`${where}: into ${to.module}/ through its front door, ${to.module}/index.ts${to.side === 'main' ? ' (or its setup.ts, from the entry or a setup file)' : ''}`);
+    }
+  }
+  for (const [f, { toks }] of info) {
+    const p = placeOf(f);
+    if (!p?.module || p.file !== 'index.ts') continue;
+    for (const i of statementStarts(toks)) {
+      const j = toks[i].t === 'export' && toks[i + 1]?.t === 'type' ? i + 2 : i + 1;
+      const close = toks[i].t === 'export' && toks[j]?.t === '{' ? bracedNames(toks, j).end : -1;
+      const after = toks[close + 3];
+      const named = close > 0 && toks[close + 1]?.t === 'from' && toks[close + 2]?.str?.startsWith('./') && (!after || after.t === ';' || after.nl);
+      if (!named) doors.push(`${rel(f)}:${toks[i].line} ${toks.slice(i, i + 3).map((x) => x.t).join(' ')} …: a front door holds only export { … } from './…' lines`);
+    }
+  }
+  rule(`3: an import into another module goes through its front door (or setup.ts from the entry or a setup file), and a front door only re-exports by name (src/renderer: ${RENDERER_MOVED.length} of ${RENDERER_ORDER.length} modules)`, doors);
+
+  // 4. Direction: a value import points up the order. The entry and every main setup.ts sit above all modules (setup
+  // files are not ordered among themselves; check 5 keeps them free of cycles); the renderer's kit sits below them all.
+  const MAIN_RANK = new Map(MAIN_ORDER.flatMap((line, n) => line.map((m) => [m, n])));
+  const RENDERER_RANK = new Map(RENDERER_ORDER.map((m, n) => [m, n + 1]));
+  const rankOf = (p) => {
+    if (!p) return null;
+    if (p.node === 'entry') return Infinity;
+    if (p.node === 'kit') return 0;
+    if (isSetup(p)) return Number.MAX_SAFE_INTEGER;
+    return (p.side === 'main' ? MAIN_RANK : RENDERER_RANK).get(p.module) ?? null;
+  };
+  const direction = [];
+  for (const [f, { imports }] of info) {
+    const from = placeOf(f);
+    const a = rankOf(from);
+    if (a === null) continue;
+    for (const im of imports) {
+      if (im.typeOnly || !im.target) continue;
+      const to = placeOf(im.target);
+      const b = rankOf(to);
+      if (b === null || to.side !== from.side) continue;
+      if (from.module && from.module === to.module && !isSetup(from) && !isSetup(to)) continue; // inside a module: check 5
+      if ((isSetup(from) && isSetup(to)) || (from.node && from.node === to.node)) continue;
+      if (b >= a) direction.push(`${rel(f)}:${im.line} imports '${im.spec}': ${nameOf(to)} is not above ${nameOf(from)} in the module order`);
+    }
+  }
+  rule(`4: every value import points up the module order (src/renderer: ${RENDERER_MOVED.length} of ${RENDERER_ORDER.length} modules)`, direction);
+
   // 5. No cycles through value imports
   for (const side of ['main', 'renderer']) {
     const graph = new Map();
@@ -395,6 +480,25 @@ function findCycle(graph) {
     const cycle = findCycle(graph);
     rule(`5: no cycle through the value imports of src/${side}`, cycle ? [cycle.map((f) => path.relative(path.join(SRC, side), f)).join(' → ')] : []);
   }
+
+  // 6. The top level is closed: src/main holds the entry, SHIMS and its modules' folders; src/renderer its kit, entries,
+  // CSS, index.html and its modules' folders (its files are checked once every module has moved)
+  const top = [];
+  for (const e of fs.readdirSync(MAIN, { withFileTypes: true })) {
+    if (e.isDirectory()) {
+      if (!MAIN_MODULES.includes(e.name)) top.push(`src/main/${e.name}/ is not a module in MAIN_ORDER`);
+    } else if (e.name !== 'index.ts' && !SHIMS.includes(e.name)) top.push(`src/main/${e.name}: src/main's top level holds only index.ts and SHIMS; the file belongs in a module`);
+  }
+  for (const m of MAIN_MODULES) if (!fs.existsSync(path.join(MAIN, m))) top.push(`MAIN_ORDER names ${m}, which has no folder in src/main`);
+  for (const name of SHIMS) if (!fs.existsSync(path.join(MAIN, name))) top.push(`SHIMS names ${name}, which is not in src/main: drop it`);
+  const allMoved = RENDERER_ORDER.every((m) => RENDERER_MOVED.includes(m));
+  for (const e of fs.readdirSync(RENDERER, { withFileTypes: true })) {
+    if (e.isDirectory()) {
+      if (!RENDERER_ORDER.includes(e.name)) top.push(`src/renderer/${e.name}/ is not a module in RENDERER_ORDER`);
+    } else if (allMoved && !(KIT.includes(e.name) || ENTRY.includes(e.name) || e.name.endsWith('.css') || e.name === 'index.html')) top.push(`src/renderer/${e.name}: src/renderer's top level holds only the kit, the entries, the CSS and index.html`);
+  }
+  for (const m of RENDERER_MOVED) if (!RENDERER_ORDER.includes(m) || !fs.existsSync(path.join(RENDERER, m))) top.push(`RENDERER_MOVED names ${m}, which is not a module folder in src/renderer`);
+  rule(`6: src/main's top level holds only index.ts (SHIMS: ${SHIMS.length}) and its modules${allMoved ? ', src/renderer only its kit, entries, CSS and index.html' : `; src/renderer's files once all ${RENDERER_ORDER.length} modules have moved (${RENDERER_MOVED.length} so far)`}`, top);
 
   // 7. Line budgets
   const budgets = [];
@@ -407,6 +511,25 @@ function findCycle(graph) {
   }
   for (const key of Object.keys(BUDGETS)) if (!fs.existsSync(path.join(SRC, key))) budgets.push(`src/${key} has a budget but no file`);
   rule(`7: every src file within its line budget (${BUDGET_DEFAULT} unless BUDGETS says), and no budget 100 or more above its file`, budgets);
+
+  // 8. The silo command stays free of electron: follow the static value imports (barrels included) of every built
+  // module bin/silo.js loads; a lazy require('electron') inside a function is not an import and is not followed
+  const siloReads = readsOf(tokenize(scan, K, fs.readFileSync(path.join(projectDir, 'bin', 'silo.js'), 'utf8')));
+  const siloStarts = [...new Set(siloReads.filter((r) => !r.unfollowed).map((r) => r.dist))].sort();
+  const electron = [];
+  const reached = new Set();
+  const queue = siloStarts.map((d) => [path.join(SRC, d.replace(/\.js$/, '.ts')), [`dist/${d}`]]);
+  while (queue.length) {
+    const [f, trail] = queue.shift();
+    if (reached.has(f)) continue;
+    reached.add(f);
+    for (const im of info.get(f)?.imports ?? []) {
+      if (im.typeOnly || im.dynamic) continue;
+      if (im.spec === 'electron') electron.push(`bin/silo.js loads ${[...trail, `${rel(f)}:${im.line}`].join(' → ')}, which imports 'electron'`);
+      else if (im.target) queue.push([im.target, [...trail, rel(f)]]);
+    }
+  }
+  rule(`8: the ${siloStarts.length} modules bin/silo.js loads (${siloStarts.join(', ')}; ${reached.size} src files through their static value imports) never import electron`, siloStarts.length ? electron : ['none found: the scanner missed them']);
 
   // 9. No stale dist paths in test/, scripts/ and bin/
   const stale = [];
