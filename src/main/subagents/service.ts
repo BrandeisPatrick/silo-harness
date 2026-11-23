@@ -35,11 +35,11 @@ export type Relation = 'parent' | 'sub-session' | 'fork' | 'forked from' | 'this
 export class SubagentError extends Error {}
 
 // The frames below (and the report in Subagents.noteText) tell the model who is speaking. The window takes them off
-// again for display (src/renderer/origin.ts); test/origin.js holds the two together.
+// again for display (src/renderer/transcript/origin.ts); test/origin.js holds the two together.
 
 /**
  * The line above a message from another session: who sent it, then that it carries no authority of the user's. One
- * line without "]" in the note (src/renderer/origin.ts and remote/app.js take the frame off by that).
+ * line without "]" in the note (src/renderer/transcript/origin.ts and remote/app.js take the frame off by that).
  */
 export function messageHead(from: Pick<Session, 'title' | 'id'> | undefined, relation: string): string {
   const who = from ? `Message from session "${from.title}" (${from.id}), your ${relation}` : 'Message from another session';
@@ -63,7 +63,7 @@ export function peerNote(fromId?: string, relation = 'peer session'): string {
 
 /**
  * The line each of two paused sessions gets (once per pause): one line in brackets, which the window shows as a quiet
- * notice (src/renderer/origin.ts appNotice). `side`: whether this session received the message that waits, or sent it.
+ * notice (src/renderer/transcript/origin.ts appNotice). `side`: whether this session received the message that waits, or sent it.
  */
 export function pauseNotice(otherTitle: string, side: 'sender' | 'receiver'): string {
   const last = side === 'receiver' ? 'its last message here' : "this session's last message";

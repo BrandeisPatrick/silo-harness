@@ -8,7 +8,7 @@ export interface McpProblem {
 }
 
 /**
- * The server problem behind a failed call's result, from the main process's own sentences (main/mcp.ts
+ * The server problem behind a failed call's result, from the main process's own sentences (main/mcp/manager.ts
  * notConnectedText and the reconnect messages); null for any other failure. The model's text is not changed.
  */
 export function mcpProblem(result: string): McpProblem | null {

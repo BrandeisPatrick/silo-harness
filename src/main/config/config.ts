@@ -346,7 +346,7 @@ export function readStoredConfig(file: string): AppConfig {
 
 /**
  * config.json with the user's settings.json and then the project's (when trusted) applied over it, at launch.
- * Afterwards settings-service.ts recomputes the layer; saveConfig restores the fields a file owns before writing,
+ * Afterwards setup.ts recomputes the layer; saveConfig restores the fields a file owns before writing,
  * so neither the Settings panel nor a recompute can bake an override into config.json.
  */
 export function loadConfig(): AppConfig {
@@ -375,8 +375,8 @@ export function withWorkDir(cfg: AppConfig): AppConfig {
   return usable ? cfg : { ...cfg, workingDirectory: silo };
 }
 
-// The dreaming defaults and the names both sides need (src/shared is types only: both builds compile it). The window
-// has its own copy of the tool names and the id pattern in src/renderer/dreaming.ts; test/dreaming.js checks they agree.
+// The dreaming defaults (src/shared is types only: both builds compile it). The tool names and the id pattern are in
+// tools/proposals.ts; the window keeps a copy in src/renderer/pages/dreaming.ts, and test/dreaming.js checks they agree.
 export const DEFAULT_DREAMING: DreamingConfig = { daily: false, time: '03:00', mode: 'approve', skills: true, mods: true, memory: true };
 
 /** "HH:MM" (24-hour) for a time of day: "3:00" and "03:00" are fine, anything else is not. */

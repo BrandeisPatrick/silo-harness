@@ -1,7 +1,7 @@
 // Rows for the agent's own tools beyond files, shell and browser: sub-sessions (session_*), schedules (schedule_*),
 // mod_check and submit_plan. What the row says (verb, argument), the summary on its right, the status line while it
 // runs, and the approval card's wording, the browser tools' cards included. Pure (no DOM, type imports only), so
-// test/tool-labels.js loads it headless; tools.ts and renderer.ts render what it returns.
+// test/tool-labels.js loads it headless; tool-card.ts and approvals.ts render what it returns.
 //
 // The wording matches the phone page (remote/): Sub-session, Message, Sessions, Read session, Merge, Rename session, Schedule,
 // Schedules, Update schedule, Delete schedule, Check mod.

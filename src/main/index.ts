@@ -102,7 +102,7 @@ function createWindow(): void {
       backgroundThrottling: !LIVE_TEST,
     },
   });
-  // A link in the chat: the default browser, or a tab of the pane when Settings → Browser says so (browser/feature.ts)
+  // A link in the chat: the default browser, or a tab of the pane when Settings → Browser says so (browser/setup.ts)
   win.webContents.setWindowOpenHandler(({ url }) => {
     openChatLink(host!, () => frontBrowser(true), url);
     return { action: 'deny' };
@@ -154,7 +154,7 @@ function createWindow(): void {
   };
   servers?.on('servers', onServers);
   if (servers) w.webContents.once('did-finish-load', () => onServers(servers.list()));
-  // A reset refused or not finished at this launch (reset.ts): said once
+  // A reset refused or not finished at this launch (config/reset.ts): said once
   w.webContents.once('did-finish-load', () => {
     for (const message of resetNotices.splice(0)) w.webContents.send('agent:event', { type: 'error', kind: 'notice', message } satisfies AgentEvent, a.runtime.foregroundId());
   });
@@ -231,7 +231,7 @@ function notify(a: AppHost, sessionId: string, ev: AgentEvent): void {
 /** The core: config, sessions, runtime, terminal, artifacts and MCP servers, all reached through the App. */
 function buildApp(): AppHost {
   const userData = app.getPath('userData');
-  // config.json there holds every project's permission rules: a write to it by the agent always asks (guard.ts)
+  // config.json there holds every project's permission rules: a write to it by the agent always asks (permissions/paths.ts)
   setAppDataDir(userData);
   const a = createApp({
     userData,

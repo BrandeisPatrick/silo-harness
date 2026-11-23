@@ -396,7 +396,7 @@ function analyse(file: string, scope: Scope, opts: { trustedHash?: string; apply
       continue;
     }
     if (key === 'hooks') {
-      // Read by the hooks engine itself (hooks/settings-source.ts), per session folder; here it is described and checked.
+      // Read by the hooks engine itself (hooks-source.ts), per session folder; here it is described and checked.
       const block = validateHooks(value);
       for (const pr of block.problems) bad(pr.key, pr.message);
       info.keys.push(...block.keys);
@@ -709,7 +709,7 @@ export class SettingsLayer {
   }
 }
 
-/** The app's layer: config.ts loads and saves through it, settings-service.ts recomputes it. */
+/** The app's layer: config.ts loads and saves through it, setup.ts recomputes it. */
 export const settingsLayer = new SettingsLayer();
 
 /** config.json as stored, with the settings files applied (launch). */

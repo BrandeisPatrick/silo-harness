@@ -78,7 +78,7 @@ export function resolveTarget(input: string, current: string): string {
 }
 
 /**
- * Listeners on every controller's tabs (feature.ts): a tab's main frame committed a new page (the permission bar's
+ * Listeners on every controller's tabs (setup.ts): a tab's main frame committed a new page (the permission bar's
  * "this time" answers end when it leaves the site), and a tab closed.
  */
 export const tabEvents = {
@@ -915,7 +915,7 @@ export class BrowserController {
   /**
    * Clicks the ref'd element where it really is: the point is hit-tested in the safety world just before the click, and
    * a page that covers the element, changed it, or moved something else under the point gets no click (the refusal is
-   * the result). `expect`: what the click rules saw there (browser.ts clickCheck), which must still be what is there.
+   * the result). `expect`: what the click rules saw there (tools.ts clickCheck), which must still be what is there.
    */
   click(ref: string, button: 'left' | 'right' | 'middle' = 'left', double = false, expect?: ClickTarget | null): Promise<string> {
     return this.stamp(async () => {
@@ -1108,7 +1108,7 @@ export class BrowserController {
   }
 
   /**
-   * Live tests only (feature.ts registers it with SILO_HARNESS_LIVE_TEST): the hidden test window's views receive no
+   * Live tests only (setup.ts registers it with SILO_HARNESS_LIVE_TEST): the hidden test window's views receive no
    * input at all, so a test says "the user just pressed a key in the active tab" this way.
    */
   liveTestUserInput(): void {

@@ -29,7 +29,7 @@ export interface ProvidersServiceOptions {
   linkDir?: string;
   /** The command the link points at (default: the app's bin/silo) */
   command?: string;
-  /** The PATH of a login shell (default: mcp.ts loginPath) */
+  /** The PATH of a login shell (default: mcp/config.ts loginPath) */
   pathOf?: () => Promise<string>;
 }
 
@@ -165,7 +165,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     return undefined;
   };
 
-  /** Reads the settings files again (settings-service.ts), so a change to your settings.json applies at once. */
+  /** Reads the settings files again (config/setup.ts), so a change to your settings.json applies at once. */
   async function reloadSettings(): Promise<void> {
     // Without the settings feature (a headless suite): recompute the layer here
     if (!reloadSettingsNow()) app.updateConfig((c) => settingsLayer.recompute(c));

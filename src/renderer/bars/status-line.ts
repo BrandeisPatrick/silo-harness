@@ -72,7 +72,7 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
     if (statusState === 'run' && statusText.textContent !== text) statusText.textContent = text;
   }
 
-  // ---------- A long silence from the model (stream_idle, agent/progress.ts) ----------
+  // ---------- A long silence from the model (stream_idle, providers/progress.ts) ----------
 
   /**
    * No content from the model for 30 s or more: the line counts up from `since` until content comes again, with when

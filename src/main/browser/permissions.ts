@@ -457,7 +457,7 @@ export type PermissionPolicy = ReturnType<typeof createPermissionPolicy>;
 
 // ---------- Electron ----------
 
-/** What the feature (feature.ts) gives the handlers: the window's tabs, the store and where the requests go. */
+/** What the feature (setup.ts) gives the handlers: the window's tabs, the store and where the requests go. */
 export interface PermissionHost {
   tabOf(wc: WebContents | null): string | null;
   store: PermissionStore;
@@ -469,7 +469,7 @@ let policy: PermissionPolicy | null = null;
 const installed = new WeakSet<Session>();
 
 /**
- * Connects the handlers to the window's tabs and the saved answers (feature.ts, at launch). Until then every request
+ * Connects the handlers to the window's tabs and the saved answers (setup.ts, at launch). Until then every request
  * that would ask is refused: there is no bar to ask on.
  */
 export function configurePermissions(h: PermissionHost): PermissionPolicy {

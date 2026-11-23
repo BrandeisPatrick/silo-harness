@@ -47,7 +47,7 @@ export interface Session {
   sandboxed?: Record<string, SandboxMark>;
   /** Artifacts the model created with create_artifact (see artifacts.ts) */
   artifacts?: Record<string, ArtifactInfo>;
-  /** Images the model showed with show_image, by id (see images/store.ts) */
+  /** Images the model showed with show_image, by id (see outputs/images/store.ts) */
   images?: Record<string, ImageInfo>;
   /** Files the agent changed: content before the first change (see changes.ts) */
   changes?: Record<string, Snapshot>;
@@ -55,7 +55,7 @@ export interface Session {
   compactions?: StoredCompaction[];
   /** Size of the last request the model saw (prompt + reply), and the message index it covered; drives the context meter */
   lastPrompt?: { tokens: number; at: number; cacheRead?: number };
-  /** Tool results set aside to save context: the model gets only their start and end (agent/context-view.ts); kept whole here */
+  /** Tool results set aside to save context: the model gets only their start and end (model-view.ts); kept whole here */
   prunedResults?: string[];
   /** One checkpoint per user message of the live conversation, for rewinding (see rewindSession) */
   turns?: Turn[];

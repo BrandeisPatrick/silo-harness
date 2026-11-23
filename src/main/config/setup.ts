@@ -32,7 +32,7 @@ export interface SettingsHandle {
   dispose(): void;
 }
 
-/** The running feature's recompute, for a change the app itself made to your settings.json (providers-service.ts) */
+/** The running feature's recompute, for a change the app itself made to your settings.json (providers/setup.ts) */
 let recomputeNow: (() => SettingsInfo) | null = null;
 
 /** Reads the settings files again at once and applies them; false when the settings feature is not running. */

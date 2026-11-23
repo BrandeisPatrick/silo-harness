@@ -1,5 +1,5 @@
 // The quiet update line above the sidebar's foot: "Update 0.14.0 available" with Download (the release page, in the
-// default browser) and a close button that hides it for that version. The main process checks (src/main/updates.ts);
+// default browser) and a close button that hides it for that version. The main process checks (src/main/app/updates.ts);
 // this only shows what it found. Nothing here downloads anything.
 
 import type { UpdateState } from '../../shared/updates';

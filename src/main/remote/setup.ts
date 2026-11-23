@@ -1,6 +1,6 @@
 // Remote control: a small web server inside the app, off by default, that lets the owner follow and steer their
 // sessions from another device (a phone on the same network). The page lives in <appRoot>/remote/; the server
-// pieces are under ./remote/. Loads under plain Node (no Electron import), so the test suite can run it.
+// pieces are the files beside this one. Loads under plain Node (no Electron import), so the test suite can run it.
 
 import type { App } from '../app';
 import type { RemoteService } from '../app';

@@ -1,6 +1,6 @@
 // The words of a folded run of tool calls: "Read 3 files, ran 2 commands, edited a file". One phrase per kind of
 // call, in the order the kinds first appear, with counts; a kind names what the single rows say (tool-labels.ts and
-// toolLabel in tools.ts) in the past tense, or in the present ("Reading 3 files, running 2 commands") for the heading
+// toolLabel in labels.ts) in the past tense, or in the present ("Reading 3 files, running 2 commands") for the heading
 // of a live run's opened list. Pure (no DOM, no imports), so test/tool-activity.js loads it headless;
 // renderer.ts puts the line together with the diff total and the failed and denied counts.
 

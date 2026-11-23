@@ -1,6 +1,6 @@
 // The effort pill under the chat bar, right after the model: the reasoning effort of the provider in use and its
 // menu of the levels the model takes. Hidden where the model or the service takes no effort setting. The main process
-// works out the levels (agent/effort.ts) and sends them with the provider (ProviderView.effort); a choice is stored on
+// works out the levels (providers/effort.ts) and sends them with the provider (ProviderView.effort); a choice is stored on
 // the provider entry (providers.setEffort) and applies from the next model request.
 
 import type { AppConfig, EffortLevel, SiloHarnessApi } from '../../shared/types';

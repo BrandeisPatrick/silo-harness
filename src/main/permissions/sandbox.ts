@@ -1,7 +1,7 @@
 // The shell sandbox around the bash tool (docs/research/shell-sandbox-design.md): whether this Mac can run it (the
 // probe), the folders a sandboxed command may write, the environment it gets, how a block shows in a command's exit
 // and output, and the commands that skip the sandbox because they would surely hit its walls. The profile itself is
-// in profile.ts; where the sandbox sits among the permission rules is in agent/permissions.ts.
+// in sandbox-profile.ts; where the sandbox sits among the permission rules is in agent/permissions.ts.
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';

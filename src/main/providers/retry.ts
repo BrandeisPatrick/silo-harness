@@ -1,4 +1,4 @@
-// The agent's own retry loop for model calls (agent/complete.ts): which failures are worth another try, how long to
+// The agent's own retry loop for model calls (complete.ts): which failures are worth another try, how long to
 // wait before it, and the loop itself, which a user Stop ends at once. The SDKs' own retries are off (maxRetries: 0 on
 // the clients), so the attempts here are all there are, and the user sees each wait on the status line.
 // Pure: no Electron, and the clock is injectable (retryTiming) so tests never sleep for real backoff times.
@@ -47,7 +47,7 @@ export class StreamDropped extends Error {
 
 /**
  * Every attempt failed, or the provider asked for a wait too long to sit through. `lead` is what the user reads
- * first; providerErrorMessage (agent/errors.ts) puts the provider's own message, scrubbed of keys, after it.
+ * first; providerErrorMessage (errors.ts) puts the provider's own message, scrubbed of keys, after it.
  */
 export class RetryGaveUp extends Error {
   constructor(

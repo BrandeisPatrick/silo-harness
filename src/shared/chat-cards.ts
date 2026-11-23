@@ -1,5 +1,6 @@
 // Chat cards: the pull requests, artifacts and documents a reply or a tool result names, drawn in the transcript as
-// cards (src/renderer/chat-cards.ts). What the window asks the main process for them (src/main/chat-cards.ts). Types only.
+// cards (src/renderer/transcript/chat-cards.ts). What the window asks the main process for them
+// (src/main/outputs/setup.ts). Types only.
 
 /** A GitHub pull request as its URL names it. */
 export interface PullRequestRef {

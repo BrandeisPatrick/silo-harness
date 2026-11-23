@@ -1,5 +1,5 @@
-// The settings page's pure pieces: the sections, the field validators, the search matcher, the plain words for mod
-// permissions and the small derivations the sections show. Nothing here touches the DOM, so the headless suite
+// The settings page's pure pieces: the sections, the field validators, the search matcher and the small
+// derivations the sections show. Nothing here touches the DOM, so the headless suite
 // (test/settings-page.js) loads the compiled file directly.
 
 import type { AppConfig } from '../../shared/types';

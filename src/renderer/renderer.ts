@@ -1882,7 +1882,7 @@ const { changesPane, terminalPane, terminalSource, showPaneTab, togglePane, togg
 
 // ---------- Settings ----------
 
-// The page itself is src/renderer/settings-page.ts; its hookup is under [feature:settings] below.
+// The page itself is src/renderer/settings/settings-page.ts; its hookup is under [feature:settings] below.
 
 // ---------- MCP servers (Settings section and /mcp) ----------
 

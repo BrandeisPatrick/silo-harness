@@ -104,9 +104,9 @@ export function setupImages(app: App): void {
 }
 
 // Feature: chat cards. The window draws a card for each GitHub pull request a reply or a tool result names, and for
-// each document the agent wrote (src/renderer/chat-cards.ts). This answers what the cards ask: a pull request's data
-// from the GitHub CLI (chat-cards/pull-requests.ts; gh's own sign-in, never a token of ours), and opening or revealing
-// a document (chat-cards/documents.ts). Contract: src/shared/chat-cards.ts.
+// each document the agent wrote (src/renderer/transcript/chat-cards.ts). This answers what the cards ask: a pull
+// request's data from the GitHub CLI (chat-cards/pull-requests.ts; gh's own sign-in, never a token of ours), and
+// opening or revealing a document (chat-cards/documents.ts). Contract: src/shared/chat-cards.ts.
 
 /** gh's output is a few KB; anything near this is not a pull request's JSON */
 const MAX_OUTPUT = 4 * 1024 * 1024;

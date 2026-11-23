@@ -95,7 +95,7 @@ export function alwaysAskReason(command: string, cwd: string): string | null {
 
 /**
  * Why a write to `abs` is protected (it asks in every mode but Bypass, and no allow rule covers it), or null. The
- * rules are in guard.ts, where the shell guard uses them too.
+ * rules are in paths.ts, where the shell guard uses them too.
  */
 export { protectedWrite, PROTECTED_REASONS } from './paths';
 

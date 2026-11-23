@@ -26,7 +26,7 @@ export function remoteServerPorts(userData: string, configured: number | undefin
   return out;
 }
 
-/** feature.ts: where the remote server's ports come from. */
+/** setup.ts: where the remote server's ports come from. */
 export function setRemotePorts(fn: () => number[]): void {
   remotePorts = fn;
 }

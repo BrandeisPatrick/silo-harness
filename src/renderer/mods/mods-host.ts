@@ -1,6 +1,6 @@
 // The window side of the mod system: the seats (the rail, mod tabs in the side pane, the composer strip, the
 // background), the CSS mods inject, the bridge every mod frame talks through, and the card that turns a new mod on.
-// docs/mods.md is the protocol; the main process (src/main/mods.ts) owns discovery, permissions and storage. The
+// docs/mods.md is the protocol; the main process (src/main/mods/) owns discovery, permissions and storage. The
 // frame a message comes from (event.source) says which mod and view is asking, never the message itself.
 
 import type { AgentEvent, AppConfig, SessionMeta } from '../../shared/types';

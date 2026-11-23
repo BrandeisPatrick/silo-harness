@@ -51,7 +51,7 @@ export function contextSize(numCtx: unknown): number {
 async function httpError(res: Response): Promise<Error> {
   const detail = (await res.text().catch(() => '')).slice(0, 300);
   // httpStatus, not status: the message stays Ollama's own (providerErrorMessage words errors with a status), while the
-  // retry loop (agent/retry.ts) still reads the code
+  // retry loop (retry.ts) still reads the code
   return Object.assign(new Error(`Ollama returned HTTP ${res.status}${detail ? `: ${detail}` : ''}`), { httpStatus: res.status });
 }
 

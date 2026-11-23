@@ -1,4 +1,4 @@
-// The providers feature's contract with the window (src/main/providers-service.ts): the models a provider offers,
+// The providers feature's contract with the window (src/main/providers/setup.ts): the models a provider offers,
 // choosing one, its effort, a quick test, and the command-line tool's row in Settings → General. Types only.
 
 export interface ProviderTestInfo {
@@ -47,7 +47,7 @@ export interface CliStatus {
   onPath: boolean;
 }
 
-/** A type of provider the Add provider form offers (src/main/provider-presets.ts) */
+/** A type of provider the Add provider form offers (src/main/config/provider-presets.ts) */
 export interface ProviderPresetInfo {
   type: string;
   label: string;
@@ -152,11 +152,11 @@ export interface NamedProviderConfig {
   numCtx?: number;
   /** ollama: thinking mode */
   think?: 'auto' | 'on' | 'off';
-  /** Reasoning effort for the session's model calls; unset: the model's default (agent/effort.ts) */
+  /** Reasoning effort for the session's model calls; unset: the model's default (providers/effort.ts) */
   effort?: EffortLevel;
 }
 
-/** A reasoning-effort level, as the Messages API names them (agent/effort.ts) */
+/** A reasoning-effort level, as the Messages API names them (providers/effort.ts) */
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 /** The effort pill of a provider: the levels the model takes, the one chosen (clamped to them) and the model's default. */

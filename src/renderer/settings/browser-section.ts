@@ -72,7 +72,7 @@ export function browserSection(ctx: Ctx): Section {
   const dirRow = row({ id: 'browser-downloadsDir', title: 'Downloads folder', desc: '', keywords: 'downloads download save folder location files directory', field: 'browser.downloadsDir' }, actions(changeDir, resetDir));
   dirRow.descEl.classList.add('sp-path');
 
-  // The main window's window-open handler reads it (browser/feature.ts openChatLink)
+  // The main window's window-open handler reads it (browser/setup.ts openChatLink)
   const chatLinks = ctx.switchField({
     id: 'browser-openChatLinksInPane',
     title: 'Open chat links here',

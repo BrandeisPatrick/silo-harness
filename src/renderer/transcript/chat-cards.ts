@@ -2,7 +2,7 @@
 // wrote, as Claude Code draws them. They go under the reply: what a reply names, plus what the calls since the reply
 // before it made or read (a `gh pr create`, a write_file of notes.md), in one block of cards 8px apart. Calls with no
 // reply after them get their block when the run ends. The detection and the words are in chat-cards-model.ts; the
-// pull request's data comes from the main process (`gh pr view`, src/main/chat-cards.ts), asked again each time the
+// pull request's data comes from the main process (`gh pr view`, src/main/outputs/chat-cards/), asked again each time the
 // card comes back into view, which the main process answers from a copy for up to a minute.
 
 import type { PullRequestInfo, PullRequestRef } from '../../shared/chat-cards';

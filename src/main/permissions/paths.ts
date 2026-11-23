@@ -205,7 +205,7 @@ export function gitWords(w: string[]): { sub: string; rest: string[]; globals: s
 
 /**
  * Secrets by name, at any depth: keys and credentials, cloud and cluster sign-ins, shell and REPL history. The shell
- * sandbox (sandbox/profile.ts) refuses to read the same names, with the .env files and *.pem, *.p12, *.key.
+ * sandbox (sandbox-profile.ts) refuses to read the same names, with the .env files and *.pem, *.p12, *.key.
  */
 export const SECRET_NAMES = [
   '.ssh', '.aws', '.gnupg', '.netrc', '.npmrc', '.pypirc', '.docker/config.json', '.config/gh', '.config/gcloud', '.kube', '.azure',
@@ -446,7 +446,7 @@ export function segmentsHold(segs: string[], name: string): boolean {
 /**
  * Why a write to `abs`, a path inside `root`, is protected there at any depth (sub/.git, sub/.vscode/tasks.json), or
  * null: every .git; the protected names, unless the path is also in an open folder (.claude/skills …). The names are
- * the shell sandbox's (sandbox/profile.ts), which refuses the same writes.
+ * the shell sandbox's (sandbox-profile.ts), which refuses the same writes.
  */
 function protectedInProject(file: string, root: string): string | null {
   if (!holds(root, file) || file === root) return null;
@@ -479,7 +479,7 @@ export function protectedWrite(abs: string, cwd: string): string | null {
 }
 
 /**
- * What the shell sandbox's profile (sandbox/profile.ts) is given from the guard's lists, for a session working in
+ * What the shell sandbox's profile (sandbox-profile.ts) is given from the guard's lists, for a session working in
  * `cwd`: secret names and paths it may not read, and the paths it may not write wherever they are (shell start-up
  * files, launch agents, keys, the app's data, the user's config folder unless the session works in it, the rule files
  * and the folders that hold them). Each path also as its real path, since the sandbox sees a symlink's target.

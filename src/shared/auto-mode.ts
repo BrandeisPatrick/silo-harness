@@ -1,5 +1,5 @@
 // Auto mode's safety check: the actions it blocked, as the window, Settings and the phone see them, and what the
-// window asks the main process about them (src/main/auto-blocks.ts). Types only.
+// window asks the main process about them (src/main/agent/setup.ts). Types only.
 
 /** An action Auto mode's safety check blocked (AgentEvent auto_blocked, TranscriptItem auto_blocked). */
 export interface AutoBlock {

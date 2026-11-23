@@ -1,4 +1,4 @@
-// The update check's contract between the main process (src/main/updates.ts) and the window's quiet line. Types only.
+// The update check's contract between the main process (src/main/app/updates.ts) and the window's quiet line. Types only.
 
 /** A newer release than the running one, or null. `url` is its GitHub release page. */
 export interface UpdateState {

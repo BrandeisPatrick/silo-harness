@@ -1,4 +1,4 @@
-// What the window is told while a model request streams (agent/complete.ts, agent/anthropic.ts), so a long step does
+// What the window is told while a model request streams (complete.ts, anthropic.ts), so a long step does
 // not look like a stuck one:
 //   input_progress  the model is writing a tool call's input: the tool's name and the characters so far, as soon as the
 //                   name is known and then at most once every PROGRESS_EVERY_MS
@@ -6,7 +6,7 @@
 //                   there until content comes again or the attempt ends (then ms: null)
 // Keep-alive data from the provider is not content: it only says the connection is open, which the window reads as
 // "still connected" instead of the time at which a silent stream is dropped. Nothing here changes the request: the
-// idle limit, the retries and the timeouts stay agent/retry.ts's.
+// idle limit, the retries and the timeouts stay retry.ts's.
 //
 // Numbers and the tool's name only, never its input. Pure apart from the timer; the clock is injectable.
 
@@ -19,7 +19,7 @@ export const SILENCE_MS = 30_000;
 /** Once a silence is shown, how often it is looked at again (keep-alive data starting or stopping) */
 export const RECHECK_MS = 5000;
 /**
- * The limits in use; tests shorten them (as agent/retry.ts retryTiming), nothing else changes them. Under the live rig
+ * The limits in use; tests shorten them (as retry.ts retryTiming), nothing else changes them. Under the live rig
  * (SILO_HARNESS_LIVE_TEST) a live test may shorten the silence with SILO_HARNESS_LIVE_SILENCE_MS.
  */
 export const progressTiming = { everyMs: PROGRESS_EVERY_MS, silenceMs: (process.env.SILO_HARNESS_LIVE_TEST && Number(process.env.SILO_HARNESS_LIVE_SILENCE_MS)) || SILENCE_MS, recheckMs: RECHECK_MS };
@@ -30,7 +30,7 @@ export interface StreamProgress {
   event(): void;
   /** Content that is not text or thinking (those come through the host's emit): a thinking signature, a block's start */
   content(): void;
-  /** This attempt's stream is dropped after `ms` with no data at all (agent/retry.ts idleWatch); undefined: never */
+  /** This attempt's stream is dropped after `ms` with no data at all (retry.ts idleWatch); undefined: never */
   dropAfter(ms: number | undefined): void;
   /** A tool call's input grew: call `index` of the reply, its name (empty until known), `added` characters */
   toolInput(index: number, name: string, added: number): void;

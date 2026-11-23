@@ -1,6 +1,6 @@
 // The history service: writes every session's log from the store's mutations and the agent's events, recovers
 // sessions after a crash, keeps deleted sessions in the trash, searches every conversation and exports one.
-// setupHistory (../history.ts) calls createHistory(app); the tests call it directly with an injected clock and
+// setupHistory (setup.ts) calls createHistory(app); the tests call it directly with an injected clock and
 // export destination.
 
 import { app as electronApp, dialog, shell } from 'electron';

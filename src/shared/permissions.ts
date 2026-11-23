@@ -76,7 +76,7 @@ export interface PermissionLists {
 
 /**
  * A project's saved rules (AppConfig.allowRules[cwd]): rule strings, and guard reasons ("uses sudo") that no longer
- * pause. Before 0.16 it held programs, edits and mcp: they are read as Bash(p:*), Edit and mcp__s (agent/rules.ts).
+ * pause. Before 0.16 it held programs, edits and mcp: they are read as Bash(p:*), Edit and mcp__s (permissions/rules.ts).
  */
 export interface StoredRules extends PermissionLists {
   /** Auto-mode guard reasons ("uses sudo") that no longer pause */

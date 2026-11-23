@@ -1,6 +1,6 @@
 // The Browser pane's contract between the window and the main process: the tabs and the active tab's state, the
 // popups laid over the pane, the browser's safety (permission requests, certificate errors, downloads), the config
-// section, and the RPC methods and push channels of src/main/browser/feature.ts. Types only (types.ts re-exports the
+// section, and the RPC methods and push channels of src/main/browser/setup.ts. Types only (types.ts re-exports the
 // state shapes so older imports keep working).
 
 /** A rectangle in the window's CSS pixels (the renderer reports the pane's slot; popups are placed in the same frame). */

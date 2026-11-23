@@ -366,7 +366,7 @@ export function commandArgv(simple: string): string[] {
 }
 
 /**
- * A simple command as the permission rules match it (agent/rules.ts): its program and arguments (see argvOf), whether
+ * A simple command as the permission rules match it (rules.ts): its program and arguments (see argvOf), whether
  * it starts with a VAR=value assignment, and the files its redirections write.
  */
 export function commandShape(simple: string): { argv: string[]; assigns: boolean; writes: string[] } {

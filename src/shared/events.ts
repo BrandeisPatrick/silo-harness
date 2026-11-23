@@ -24,7 +24,7 @@ export type AgentEvent =
    */
   | { type: 'usage'; promptTokens: number; completionTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number }
   /**
-   * What the session has cost so far, after each model call it counts (src/main/cost.ts): the estimate in dollars and
+   * What the session has cost so far, after each model call it counts (src/main/providers/cost.ts): the estimate in dollars and
    * its short label ("$0.04", "<$0.01"); neither when a call of the session has no known price. `call`: the call
    * just counted, which the history log writes as a usage record (numbers, its model and what it was for).
    */
@@ -80,7 +80,7 @@ export type AgentEvent =
   | { type: 'retry_status'; text: string | null; retry?: RetryInfo }
   /**
    * The model is writing a tool call's input and the reply is not complete yet: the tool's name and how many characters
-   * of input it has written so far. Sent when the name is known, then at most about once a second (agent/progress.ts).
+   * of input it has written so far. Sent when the name is known, then at most about once a second (providers/progress.ts).
    */
   | { type: 'input_progress'; name: string; chars: number }
   /**

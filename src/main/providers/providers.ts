@@ -64,7 +64,7 @@ export interface ResolvedProvider {
   /** ollama type */
   numCtx: number;
   think: 'auto' | 'on' | 'off';
-  /** Reasoning effort chosen for the entry (agent/effort.ts); unset: send nothing */
+  /** Reasoning effort chosen for the entry (effort.ts); unset: send nothing */
   effort?: EffortLevel;
   /** Why it cannot be used as it is; makeClient throws it */
   error?: string;
@@ -241,7 +241,7 @@ export function listProviders(cfg: AppConfig, env: NodeJS.ProcessEnv = process.e
 
 /**
  * The OpenAI client for a resolved provider. maxRetries 0: the agent's model calls retry in their own loop
- * (agent/retry.ts), and the other calls (summary, titles, Auto mode's check, …) pass their own.
+ * (retry.ts), and the other calls (summary, titles, Auto mode's check, …) pass their own.
  */
 export function clientFor(r: ResolvedProvider): OpenAI {
   return new OpenAI({ baseURL: r.baseURL, apiKey: r.bearer || 'none', defaultHeaders: r.headers, maxRetries: 0 });

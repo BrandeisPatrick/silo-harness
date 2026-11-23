@@ -185,7 +185,6 @@ interface CallResult {
   quiet?: boolean;
 }
 
-/** A call's arguments as the model sent them, or null when they are not JSON. */
 /** How a run's user message was sent (Agent.run, Agent.enqueue). */
 export interface SendOptions {
   /** Default 'user' for run and 'queue' for enqueue */
@@ -518,7 +517,7 @@ export class Agent {
    * built-in ones (its definition the same all session long), then each loaded group's tools in the order the session
    * loaded them. A load adds at the end; nothing else changes the list. On Anthropic's native path every loadable
    * group's tools come after load_tools from the first request, in the groups' fixed order, loaded or not: that path
-   * sends them deferred and a load references them (agent/anthropic.ts), so the list never changes at all.
+   * sends them deferred and a load references them (providers/anthropic.ts), so the list never changes at all.
    */
   private toolsFor(cfg: AppConfig): Tool[] {
     const pool = this.toolPool(cfg);
@@ -1562,7 +1561,7 @@ export class Agent {
         }
         const assistant: Msg = { role: 'assistant', content: text };
         if (text.trim()) (assistant as unknown as Record<string, unknown>)[WRITTEN_AT] = this.now();
-        // The native Anthropic path's thinking goes back with the reply, on that path only (agent/anthropic.ts)
+        // The native Anthropic path's thinking goes back with the reply, on that path only (providers/anthropic.ts)
         if (reply.thinking?.length) (assistant as unknown as Record<string, unknown>)[THINKING_KEY] = reply.thinking;
         if (toolCalls.length) assistant.tool_calls = [...(implied ? [implied] : []), ...(await this.storedCalls(toolCalls, tools, ctx))];
         this.store.append(this.session, assistant);
@@ -1710,7 +1709,7 @@ export class Agent {
     const s = this.session;
     const mark = s.lastPrompt;
     let tokens: number;
-    // What the model is sent (agent/context-view.ts), which can be less than the session keeps
+    // What the model is sent (sessions/model-view.ts), which can be less than the session keeps
     const sent = this.modelView();
     if (mark && mark.at <= s.messages.length) tokens = mark.tokens + estimateTokens(sent.slice(mark.at));
     else tokens = Math.round((estimateTokens([{ role: 'system', content: this.prompt(cfg, this.getSkills(cfg.workingDirectory)) }, ...sent]) + this.specTokens) * this.estimateScale);
@@ -1840,7 +1839,7 @@ export class Agent {
     if (this.store.get(s.id) === s) this.emit(ev);
   }
 
-  /** What a model call (agent/complete.ts) may use of this agent. */
+  /** What a model call (providers/complete.ts) may use of this agent. */
   private completionHost(): CompletionHost {
     const tt = this.turnTimer;
     return {
@@ -1955,7 +1954,7 @@ export class Agent {
     const unknown = sandboxSettings(cfg.sandbox).enabled && process.platform === 'darwin' && sandboxHostNow() === undefined && !this.sandboxOff.has(this.session.id) && sandboxableFolder(realish(cfg.workingDirectory));
     const sandbox = process.platform === 'darwin' && this.sandboxOn(cfg);
     const app = appVersion();
-    // The thinking setting, where it applies: the native Anthropic path (agent/anthropic.ts thinkingFor)
+    // The thinking setting, where it applies: the native Anthropic path (providers/anthropic.ts thinkingFor)
     let native = false;
     try {
       native = isNativeAnthropic(resolveProvider(cfg));
@@ -1968,7 +1967,7 @@ export class Agent {
   /** The thinking setting of the run in progress (AppConfig.thinking, read when it started); null between runs */
   private runThinking: ThinkingMode | null = null;
 
-  /** Per session: where the native path stopped sending kept thinking (agent/anthropic.ts completeAnthropic). */
+  /** Per session: where the native path stopped sending kept thinking (providers/anthropic.ts completeAnthropic). */
   private nativeThinking = new Map<string, { stripBefore: number }>();
   private sessionThinking(): { stripBefore: number } {
     let t = this.nativeThinking.get(this.session.id);
@@ -2058,7 +2057,7 @@ export class Agent {
     return r.saved;
   }
 
-  /** The stored conversation as the model is sent it (agent/context-view.ts): long output cut, old screenshots left out. */
+  /** The stored conversation as the model is sent it (sessions/model-view.ts): long output cut, old screenshots left out. */
   private modelView(): Msg[] {
     return modelMessages(this.session.messages, new Set(this.session.prunedResults ?? []), { batchShots: this.cachesPrefix(this.sessionConfig()) });
   }
@@ -2107,7 +2106,7 @@ export class Agent {
 
   /**
    * Where the prefix is cached: nothing until the view reaches the high-water mark, then old output set aside, oldest
-   * first, until it is down to the low-water mark (context-view.ts batchMarks). Between batches the view, and so the
+   * first, until it is down to the low-water mark (sessions/model-view.ts batchMarks). Between batches the view, and so the
    * cached prefix, stays the same. After a pause longer than the cache lasts, the next request writes the whole
    * conversation anyway, so a batch then starts at COLD_BATCH_FROM of the way from the low mark to the high one.
    */
@@ -2638,7 +2637,7 @@ export class Agent {
     let askReason = pre?.permissionReason || 'a PreToolUse hook asks you to confirm this call';
     // The card came from an ask rule, not a hook: its Allow does not stand in for a browser card
     let byRule = false;
-    // Permission rules (agent/rules.ts), after the hook and whatever it said: a deny rule refuses in every mode, Bypass
+    // Permission rules (permissions/rules.ts), after the hook and whatever it said: a deny rule refuses in every mode, Bypass
     // included; an ask rule shows a card in every mode (but where Plan mode refuses the call anyway). A hook's allow
     // beats neither.
     const scfg = this.sessionConfig();

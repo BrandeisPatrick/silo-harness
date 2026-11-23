@@ -2,7 +2,7 @@
 // into a page (by the user, or by the agent for them) never appears in a tool result, and so never reaches the
 // transcript, hooks, the history, exports or the remote page: the field shows as ••• instead.
 //
-// The detection is one plain function (credentialKind) that the tests call directly and that browser.ts also runs
+// The detection is one plain function (credentialKind) that the tests call directly and that tools.ts also runs
 // inside each page, from pagePrelude(), in a world of its own that neither the page nor code the agent runs with
 // browser_eval can see or change.
 

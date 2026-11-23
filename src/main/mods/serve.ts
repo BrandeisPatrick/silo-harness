@@ -1,6 +1,6 @@
 // Serving mod pages on the mod:// scheme. resolveModUrl is pure (apart from reading the file system) and does all
 // the deciding: which file a URL names, whether it may be served, and the headers, including each mod's
-// Content-Security-Policy. The Electron handler in mods.ts only reads the file it returns.
+// Content-Security-Policy. The Electron handler in setup.ts only reads the file it returns.
 
 import fs from 'node:fs';
 import path from 'node:path';

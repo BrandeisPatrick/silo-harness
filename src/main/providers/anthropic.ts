@@ -427,7 +427,7 @@ export async function completeAnthropic(host: NativeHost, client: Anthropic, mod
   const endpoint = `${client.baseURL}|${model}`;
   const effort = effortRefused.has(endpoint) ? undefined : nativeEffortFor(model, host.effort?.());
   const mode = host.thinkingMode?.() ?? 'off';
-  // A stream with no event for STREAM_IDLE_MS is a dropped connection (agent/retry.ts)
+  // A stream with no event for STREAM_IDLE_MS is a dropped connection (retry.ts)
   const attempt = (strip: number) => watched(signal, host.activity, (watch) => readEvents(host, client, nativeRequest(model, history, specs, maxTokens, strip, effort, mode), watch, turn));
   const strip = host.thinking?.stripBefore ?? 0;
   try {
@@ -470,7 +470,7 @@ async function readEvents(host: NativeHost, client: Anthropic, req: Anthropic.Me
   for await (const ev of events) {
     // Every event keeps the connection from counting as dropped; only content ends a silence. The API's pings never
     // get here: the SDK drops them, so they neither reset the idle limit nor show as keep-alive data
-    // (agent/progress.ts)
+    // (progress.ts)
     watch.touch();
     host.timing?.event();
     host.activity?.event();
@@ -565,6 +565,6 @@ export function anthropicClient(r: { baseURL: string; apiKey: string; bearer: st
   for (const [k, v] of Object.entries(r.headers)) if (!(onAnthropic && /^x-portkey-/i.test(k))) headers[k] = v;
   const key = r.apiKey || (r.bearer && r.bearer !== 'none' ? r.bearer : '');
   // authToken null: an ANTHROPIC_AUTH_TOKEN in the environment must not ride along with the provider's own key
-  // maxRetries 0: the agent's own loop retries (agent/retry.ts); calls that want the SDK's pass their own
+  // maxRetries 0: the agent's own loop retries (retry.ts); calls that want the SDK's pass their own
   return new Anthropic({ apiKey: key || null, authToken: null, baseURL, defaultHeaders: headers, maxRetries: 0 });
 }

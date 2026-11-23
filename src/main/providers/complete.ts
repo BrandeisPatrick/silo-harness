@@ -1,6 +1,6 @@
 // One model call: streamed through the OpenAI client (or Ollama's native chat, or Anthropic's Messages API), the
 // fallbacks when a gateway rejects stream_options or streaming with tools, the plain-chat retry for an Ollama model that
-// takes no tools, and around all of it the retry loop for a failed connection or a busy provider (agent/retry.ts).
+// takes no tools, and around all of it the retry loop for a failed connection or a busy provider (retry.ts).
 
 import { randomUUID } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
@@ -28,15 +28,15 @@ export interface CompletionHost {
   toolSupport: Map<string, boolean>;
   /** max_tokens for the provider in use, when its entry sets maxOutput */
   maxOutput(): number | undefined;
-  /** The native Anthropic path's memory for this session (agent/anthropic.ts NativeHost.thinking) */
+  /** The native Anthropic path's memory for this session (anthropic.ts NativeHost.thinking) */
   thinking?: { stripBefore: number };
-  /** The session's id: the key a provider's prompt cache is steered by (agent/gateway-cache.ts) */
+  /** The session's id: the key a provider's prompt cache is steered by (gateway-cache.ts) */
   cacheKey?: string;
   /** Where the request's time goes (agent/perf.ts): attempts, retries, fallbacks, the provider's events */
   timing?: RequestTiming;
-  /** What the window is told as the request streams (agent/progress.ts); complete() sets it for each call */
+  /** What the window is told as the request streams (progress.ts); complete() sets it for each call */
   activity?: StreamProgress;
-  /** The reasoning effort chosen for a provider, read at each request (agent/effort.ts); undefined: send nothing */
+  /** The reasoning effort chosen for a provider, read at each request (effort.ts); undefined: send nothing */
   effort?(provider: string): EffortLevel | undefined;
   /** The thinking setting for the run (AppConfig.thinking), on the native Anthropic path only; undefined: off */
   thinkingMode?(): ThinkingMode;
@@ -117,10 +117,10 @@ export function mergeUsage(prev: Usage | null, raw: RawUsage): Usage {
 }
 
 /**
- * One model call, tried again while it fails in a way another try may mend (agent/retry.ts): a status line while it
+ * One model call, tried again while it fails in a way another try may mend (retry.ts): a status line while it
  * waits (retry_status, with the retry in numbers for the history log), and the text and thinking a failed attempt
  * showed taken back (reply_discarded), so only the attempt that completes is shown, kept and counted. While it streams
- * the window hears of a tool call's input being written and of a long silence (agent/progress.ts).
+ * the window hears of a tool call's input being written and of a long silence (progress.ts).
  */
 export async function complete(
   host: CompletionHost,
@@ -204,7 +204,7 @@ async function completeAttempt(
   native?: Anthropic,
 ): Promise<Reply> {
   const providerName = cfg.provider || 'ollama';
-  // Anthropic's own API: the Messages path, which caches (agent/anthropic.ts)
+  // Anthropic's own API: the Messages path, which caches (anthropic.ts)
   if (native) return completeAnthropic({ ...host, effort: () => host.effort?.(providerName) }, native, model, history, specs, signal, turn);
   // The thinking blocks kept for that path go to no other provider; when a reply was written goes to none
   history = withoutNative(history).map((m) => {
@@ -254,7 +254,7 @@ async function completeAttempt(
   // them, and only if that one is answered were the fields the cause, so the gateway gets none again (noFields)
   let droppedFields: 'trying' | 'unproven' | null = null;
   const cacheDecorate = (): Decorate => (shape && !droppedFields && !noFields.has(client.baseURL) ? (m, t) => cacheFields(shape!, m, t, host.cacheKey ?? '') : plain);
-  // The effort field (agent/effort.ts), read at each request, unless this endpoint refused it
+  // The effort field (effort.ts), read at each request, unless this endpoint refused it
   let effortFields: Record<string, unknown> = {};
   const decorate = (): Decorate => {
     const cache = cacheDecorate();
@@ -410,7 +410,7 @@ async function readStream(
       const before = call.function.arguments.length;
       if (typeof args === 'string') call.function.arguments += args;
       else if (args && typeof args === 'object') call.function.arguments += JSON.stringify(args);
-      // The window hears the call's name and size (never its input), throttled (agent/progress.ts)
+      // The window hears the call's name and size (never its input), throttled (progress.ts)
       host.activity?.toolInput(calls.indexOf(call), call.function.name, call.function.arguments.length - before);
     }
   }

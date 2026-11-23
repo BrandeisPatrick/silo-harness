@@ -320,7 +320,7 @@ export class SessionRuntime {
       update((c) => ({ ...c, browser: { ...c.browser, alwaysAllowed: [...new Set([...(c.browser?.alwaysAllowed ?? []), ...rule.values])] } }));
     } else if (rule) {
       update((c) => {
-        // Saved as rule strings: "Always allow git" is Bash(git:*), edits Edit, a server mcp__server (agent/rules.ts)
+        // Saved as rule strings: "Always allow git" is Bash(git:*), edits Edit, a server mcp__server (permissions/rules.ts)
         const r: StoredRules = normalizeStoredRules(c.allowRules?.[cwd]) ?? {};
         const add = (list: string[] | undefined, values: string[]) => [...new Set([...(list ?? []), ...values])];
         if (rule.kind === 'reason') r.reasons = add(r.reasons, rule.values);

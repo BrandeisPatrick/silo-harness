@@ -198,7 +198,7 @@ function makeBash(sandboxed: boolean): Tool {
       // A sign-in that waits for the user cannot finish here (no terminal, no stdin): said at once, before any approval
       const login = interactiveLogin(command);
       if (login) return { content: loginRedirect(login) };
-      // Another folder (path) is approved, checked and shown as `cd '<folder>' && <command>` (guard.ts commandIn)
+      // Another folder (path) is approved, checked and shown as `cd '<folder>' && <command>` (permissions/paths.ts commandIn)
       const start = shellStart(args.path, ctx.cwd);
       const judged = commandIn(command, start, ctx.cwd);
       const approval = await ctx.approve('bash', judged, undefined, args.outside === true ? { outside: true } : undefined);

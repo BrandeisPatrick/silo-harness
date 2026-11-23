@@ -10,7 +10,7 @@ import { tilde } from '../home.js';
 import { onPush, rpc } from '../rpc.js';
 import { registerTranscriptItem, appendTranscriptItem } from '../transcript/index.js';
 
-/** The tools that make a proposal (the same list as src/main/dreaming/names.ts; test/dreaming.js checks it) */
+/** The tools that make a proposal (the same list as src/main/tools/proposals.ts; test/dreaming.js checks it) */
 export const PROPOSAL_TOOLS = ['propose_skill', 'propose_memory', 'propose_mod'];
 /** A proposal id as the tools' results name it */
 export const PROPOSAL_ID_RE = /\bproposal (pr_[0-9a-f]{6,})\b/;
