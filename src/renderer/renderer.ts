@@ -1,7 +1,6 @@
 import type {
   AgentEvent,
   AppConfig,
-  ArtifactInfo,
   ChangeDiff,
   ChangeEntry,
   CommandInfo,
@@ -14,7 +13,6 @@ import type {
   MessageOrigin,
   ModelCapabilities,
   SiloHarnessApi,
-  PlanInfo,
   ProjectRules,
   QueuedMessage,
   RulesApi,
@@ -29,9 +27,8 @@ import { byId, cleanError, escapeHtml, isTextField, writeClipboard } from './dom
 import { asArgs, inputProgressText, resetFileCache, statusVerb } from './tool-calls/index.js';
 import { closeMenu, initTooltips, isMenuOpen } from './widgets/index.js';
 import { MODES } from './bars/index.js';
-import { createPlanCard, type PlanCard, type PlanDecision } from './transcript/index.js';
+import { createCards, type PlanCard } from './transcript/index.js';
 import { attachmentLabel, createAttachmentTray, dataUrlToBlob, imageType, type AddResult, type ImageInput } from './composer/index.js';
-import { createArtifactCard, type ArtifactAction, type ArtifactCard } from './tool-calls/index.js';
 import { createChatCards } from './transcript/index.js';
 import { createQueueList } from './composer/index.js';
 import { normalizeContext } from './transcript/index.js';
@@ -171,10 +168,18 @@ $('empty-mark').innerHTML = brandMark(40);
 let config: AppConfig;
 /** The variables a module made below writes and code here reads too: one object both sides hold */
 const state = {
+  /** `config` itself stays here (most of this file reads it); a module reads and replaces it through this accessor */
+  get config(): AppConfig {
+    return config;
+  },
+  set config(next: AppConfig) {
+    config = next;
+  },
   /** From a confirmed Rewind until the transcript is back: sending and other rewinds wait */
   rewinding: false,
   /** Bumped by every turn sync and every re-render, so a transcript read that started earlier is dropped */
   turnSync: 0,
+  activePlan: null as PlanCard | null,
 };
 /** Bumped by every tasks_updated event (and the debug hook), so a session read that started earlier cannot overwrite the list */
 let tasksEpoch = 0;
@@ -371,135 +376,32 @@ function setBasePlaceholder(text: string): void {
 function syncPlaceholder(): void {
   inputEl.placeholder = running() ? RUNNING_PLACEHOLDER : basePlaceholder;
 }
-const planCards = new Map<string, PlanCard>();
-let activePlan: PlanCard | null = null;
-
-function addPlanCard(plan: PlanInfo, opts: { synthetic?: boolean; interactive?: boolean } = {}): PlanCard | null {
-  if (!plan || typeof plan !== 'object' || !plan.id) return null;
-  endAssistant();
-  finishThinking();
-  const existing = planCards.get(plan.id);
-  if (existing) {
-    existing.update(plan);
-    return existing;
-  }
-  const interactive = opts.interactive ?? plan.status === 'proposed';
-  if (interactive) activePlan?.retire();
-  const card = createPlanCard(plan, {
-    interactive,
-    respond: (c, decision, btn) => respondPlan(c, decision, btn, Boolean(opts.synthetic)),
-    modeLabel: (d) => MODES[d === 'build-acceptEdits' ? 'acceptEdits' : 'ask'].label,
-  });
-  planCards.set(plan.id, card);
-  if (interactive) activePlan = card;
-  addNode(card.el);
-  return card;
-}
-
-async function respondPlan(card: PlanCard, decision: PlanDecision, btn: HTMLElement, synthetic: boolean): Promise<boolean> {
-  if (!synthetic) {
-    try {
-      await oc.plan.respond(card.plan.id, decision);
-    } catch (err) {
-      showInlineError(btn, `Couldn't ${decision === 'keep' ? 'send the plan back' : 'start building'}: ${cleanError(err)}`);
-      return false;
-    }
-  }
-  if (card === activePlan && (statusState() === 'plan-ready' || statusState() === 'plan-wait')) setStatus('off');
-  if (decision === 'keep') {
-    setBasePlaceholder(KEEP_PLACEHOLDER);
-    if (!dialogOpen()) inputEl.focus();
-  } else if (!synthetic && card.plan.kind !== 'dream') {
-    // A dream's plan builds nothing: approving it applied its suggestions, and the mode stays as it was
-    const before = currentMode();
-    try {
-      config = await oc.getConfig();
-      applyConfigToUi();
-    } catch {
-      /* the chip catches up on the next config read */
-    }
-    if (currentMode() === 'plan' && before === 'plan') {
-      // An older main process does not switch modes itself.
-      showInlineError(modeBtn, 'Still in Plan mode. Switch modes to make changes.');
-    }
-  }
-  return true;
-}
-
-// Artifact cards: one per artifact id; an update refreshes the existing card in place.
-const artifactCards = new Map<string, ArtifactCard>();
-
-function addArtifactCard(info: ArtifactInfo, opts: { updated?: boolean } = {}): ArtifactCard | null {
-  if (!info || typeof info !== 'object' || !info.id) return null;
-  const existing = artifactCards.get(info.id);
-  if (existing) {
-    const newer = Number(info.version) > Number(existing.info.version);
-    existing.update(info, newer || Boolean(opts.updated));
-    return existing;
-  }
-  endAssistant();
-  finishThinking();
-  const card = createArtifactCard(info, { act: artifactAction, updated: Boolean(opts.updated) || Number(info.version) > 1 });
-  artifactCards.set(info.id, card);
-  // In a block of cards like the ones under a reply (chat-cards.ts): the card keeps its width at the column's start
-  const block = document.createElement('div');
-  block.className = 'chat-cards';
-  block.appendChild(card.el);
-  addNode(block);
-  return card;
-}
-
-const ARTIFACT_VERBS: Record<ArtifactAction, string> = { open: 'open', saveAs: 'save', reveal: 'reveal' };
-
-async function artifactAction(card: ArtifactCard, action: ArtifactAction, button: HTMLButtonElement): Promise<string | boolean> {
-  const api = oc.artifacts;
-  try {
-    if (action === 'open') {
-      await api.open(card.info.id);
-      showPaneTab('browser');
-      return true;
-    }
-    if (action === 'saveAs') {
-      const saved = await api.saveAs(card.info.id);
-      if (!saved) return false;
-      button.dataset.tip = `Saved to ${saved}`;
-      return 'Saved';
-    }
-    await api.reveal(card.info.id);
-    return true;
-  } catch (err) {
-    showInlineError(button, `Couldn't ${ARTIFACT_VERBS[action]} the artifact: ${cleanError(err)}`);
-    return false;
-  }
-}
-
-/** True when nothing but quiet notices follows the card in the transcript. */
-function isLastCard(el: HTMLElement): boolean {
-  if (!el.isConnected) return false;
-  for (let n = el.nextElementSibling; n; n = n.nextElementSibling) {
-    if (n.matches('.msg.user, .msg.assistant, .tool, .tool-group, .session-msg, .approval, .question-card, .plan-card, .artifact-card, .chat-cards, .thinking')) return false;
-  }
-  return true;
-}
-
-document.addEventListener(
-  'keydown',
-  (e) => {
-    if (e.key !== 'Enter' && e.key !== 'Escape') return;
-    if (!activePlan?.pending() || running() || approvals.pending()) return;
-    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
-    if (dialogOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing()) return;
-    const t = e.target as HTMLElement;
-    if (isTextField(t) && !(t === inputEl && composerEmpty())) return;
-    if (composerHasContent()) return;
-    if (e.key === 'Enter' && (t instanceof HTMLButtonElement || t.closest('[role="tab"]'))) return;
-    if (!isLastCard(activePlan.el)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    void activePlan.decide(e.key === 'Enter' ? 'build-ask' : 'keep');
-  },
-  true,
-);
+const { planCards, addPlanCard, artifactCards, addArtifactCard, isLastCard } = createCards({
+  state,
+  oc,
+  inputEl,
+  modeBtn,
+  slashMenu,
+  MODES,
+  approvals,
+  KEEP_PLACEHOLDER,
+  setBasePlaceholder,
+  endAssistant,
+  finishThinking,
+  addNode,
+  // Set up further down: reached once a card is on screen, never at start-up
+  running: () => running(),
+  statusState: () => statusState(),
+  setStatus: (status) => setStatus(status),
+  currentMode: () => currentMode(),
+  applyConfigToUi: () => applyConfigToUi(),
+  titleEditing: () => titleEditing(),
+  showPaneTab: (tab) => showPaneTab(tab),
+  dialogOpen,
+  composerEmpty,
+  composerHasContent,
+  showInlineError,
+});
 
 function clearMessages(): void {
   approvals.dispose();
@@ -514,7 +416,7 @@ function clearMessages(): void {
   artifactCards.clear();
   chatCards.reset();
   callArgs.clear();
-  activePlan = null;
+  state.activePlan = null;
   state.turnSync++;
   // ⌘↑ walks the messages on screen: a walk through the previous session's is over
   composerHistory.reset();
@@ -657,8 +559,8 @@ const statusLine = createStatusLine({
   config: () => config,
   currentMode: () => currentMode(),
   composerHasContent,
-  planPending: () => Boolean(activePlan?.pending()),
-  planIsLast: () => Boolean(activePlan && isLastCard(activePlan.el)),
+  planPending: () => Boolean(state.activePlan?.pending()),
+  planIsLast: () => Boolean(state.activePlan && isLastCard(state.activePlan.el)),
   startingOllama: () => connection.startingOllama(),
   updateSendButton: () => updateSendButton(),
   syncPlaceholder,
@@ -880,7 +782,7 @@ async function sendComposer(): Promise<void> {
   }
   if (running()) return queueMessage(text, images);
   // Replying instead of approving sends the plan back, with this message as the feedback (as in Claude Code).
-  if (activePlan?.pending()) await activePlan.decide('keep');
+  if (state.activePlan?.pending()) await state.activePlan.decide('keep');
   setBasePlaceholder(DEFAULT_PLACEHOLDER);
   if (statusState() !== 'run') setStatus('off');
   const bubble = addUserMessage(text, images.map(bubbleImage));
@@ -2189,7 +2091,7 @@ setupNextStep({
   // tray, the chat bar untouched. Not sent (a run going, an error): false, and the card stays live.
   send: async (label) => {
     if (running() || state.rewinding || sending) return false;
-    if (activePlan?.pending()) await activePlan.decide('keep');
+    if (state.activePlan?.pending()) await state.activePlan.decide('keep');
     const bubble = addUserMessage(label, []);
     endAssistant();
     const res = await sendToAgent(label, []);

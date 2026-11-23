@@ -346,8 +346,9 @@ the MCP and rules panels). Everything else is a module made with a `createX(deps
 `renderer.ts` where its code stood (so every listener is registered in the same order), and reached through what the
 factory returns. Mutable state several modules read stays behind accessors (`running()`, `compacting()`,
 `statusState()`, `currentSessionId()`, `sessions()`, `titleEditing()`); a variable that a module writes and
-`renderer.ts` also reads is a member of the one `state` object both hold (`state.rewinding`, `state.turnSync`, for
-`transcript/rewind.ts`).
+`renderer.ts` also reads is a member of the one `state` object both hold (`rewinding` and `turnSync` for
+`transcript/rewind.ts`, `activePlan` for `transcript/cards.ts`), where `state.config` is an accessor to `renderer.ts`'s
+own `config`.
 
 `src/renderer` keeps at its top level the two entries (`renderer.ts`, `artifact-viewer.ts`), the kit (`dom`, `icons`,
 `highlight`, `markdown`, `rpc`, `bus`, `home`: each file its own front door), the CSS and `index.html`: the artifact
