@@ -8,7 +8,6 @@ import type {
   ContextInfo,
   FileHit,
   ImageAttachment,
-  McpApi,
   McpServerInfo,
   MessageOrigin,
   ModelCapabilities,
@@ -32,10 +31,10 @@ import { attachmentLabel, createAttachmentTray, dataUrlToBlob, imageType, type A
 import { createChatCards } from './transcript/index.js';
 import { createQueueList } from './composer/index.js';
 import { normalizeContext } from './transcript/index.js';
-import { createMcpPanel, installMcpActions, mcpCardHtml, mockMcpSource, type MockMcpSource } from './mcp/index.js';
+import { mockMcpSource, type MockMcpSource } from './mcp/index.js';
 import { rememberMcpNames } from './mcp/index.js';
 import { createMentionPicker, normalizeMention } from './composer/index.js';
-import { createRulesPanel, mockRulesSource } from './settings/index.js';
+import { createPanels, mockRulesSource } from './settings/index.js';
 import { cleanTasks, createTaskList } from './tool-calls/index.js';
 import { createSidebar, type SidebarView } from './sessions/index.js';
 import { createComposerHistory, createDoublePress, createInstructionFiles, memoryText, oneLine } from './composer/index.js';
@@ -180,6 +179,8 @@ const state = {
   /** Bumped by every turn sync and every re-render, so a transcript read that started earlier is dropped */
   turnSync: 0,
   activePlan: null as PlanCard | null,
+  debugMcp: null as MockMcpSource | null,
+  debugRules: null as RulesApi | null,
 };
 /** Bumped by every tasks_updated event (and the debug hook), so a session read that started earlier cannot overwrite the list */
 let tasksEpoch = 0;
@@ -1670,120 +1671,9 @@ const { changesPane, terminalPane, terminalSource, showPaneTab, togglePane, togg
 
 // The page itself is src/renderer/settings/settings-page.ts; its hookup is under [feature:settings] below.
 
-// ---------- MCP servers (Settings section and /mcp) ----------
+// ---------- MCP servers and permission rules: their Settings sections and /mcp (settings/panels.ts) ----------
 
-let debugMcp: MockMcpSource | null = null;
-let mcpUnsubscribe: (() => void) | null = null;
-
-function mcpSource(): McpApi {
-  return debugMcp ?? oc.mcp;
-}
-
-/**
- * mcpServers, mcpTrusted, allowRules and recentDirs are managed by the main process: keep this window's copy current
- * so saving Settings (or any other setConfig) passes them through unchanged.
- */
-async function syncOwnedConfig(): Promise<void> {
-  try {
-    const latest = await oc.getConfig();
-    if (latest && typeof latest === 'object') {
-      config = {
-        ...config,
-        mcpServers: latest.mcpServers ?? config.mcpServers,
-        mcpTrusted: latest.mcpTrusted ?? config.mcpTrusted,
-        mcpTrustedEntries: latest.mcpTrustedEntries ?? config.mcpTrustedEntries,
-        allowRules: latest.allowRules ?? config.allowRules,
-        recentDirs: latest.recentDirs ?? config.recentDirs,
-      };
-    }
-  } catch {
-    /* the next full read catches up */
-  }
-}
-
-const mcpPanel = createMcpPanel({
-  els: {
-    list: $('mcp-list'),
-    status: $('mcp-status'),
-    name: $<HTMLInputElement>('mcp-name'),
-    nameLabel: $('mcp-name-label'),
-    spec: $<HTMLTextAreaElement>('mcp-spec'),
-    env: $<HTMLTextAreaElement>('mcp-env'),
-    scope: $<HTMLSelectElement>('mcp-scope'),
-    add: $<HTMLButtonElement>('mcp-add-btn'),
-    error: $('mcp-add-error'),
-  },
-  source: mcpSource,
-  confirm: confirmAction,
-  cleanError,
-  onMutated: () => void syncOwnedConfig(),
-  projectDir: () => config?.workingDirectory ?? '',
-});
-
-/** Follows the list the source pushes whenever a server's status or tools change (oc.mcp, or the debug mock). */
-function subscribeMcp(): void {
-  mcpUnsubscribe?.();
-  mcpUnsubscribe = null;
-  const off = mcpSource().onServers((list) => {
-    mcpPanel.render(list);
-    if (!debugMcp) void syncOwnedConfig();
-  });
-  mcpUnsubscribe = typeof off === 'function' ? off : null;
-}
-
-// The /mcp card's links and a failed MCP call's "Sign in" / "Open MCP servers" (mcp.ts installMcpActions)
-installMcpActions(document, { source: mcpSource, servers: () => mcpPanel.servers(), openSettings: () => openSettings('mcp-section'), panel: mcpPanel, cleanError, notify: (m) => void addSystemMessage(m, 'error') });
-
-/** /mcp: the servers with their status and tool names (or how to add one), and a way into Settings. */
-async function addMcpCard(): Promise<void> {
-  let servers: McpServerInfo[] = mcpPanel.servers();
-  let note: string | undefined;
-  try {
-    servers = await mcpSource().list();
-    mcpPanel.render(servers);
-  } catch (err) {
-    note = `Couldn't load the servers: ${cleanError(err)}`;
-  }
-  const el = document.createElement('div');
-  el.className = 'msg system notice card mcp-card';
-  el.innerHTML = `${mcpCardHtml(servers, note)}<div class="mcp-card-foot"><button type="button" class="link-btn mcp-manage">Manage in Settings…</button></div>`;
-  el.querySelector<HTMLButtonElement>('.mcp-manage')!.onclick = () => openSettings('mcp-section');
-  addNode(el);
-}
-
-// ---------- Permissions: "Always allow … in this project" rules (Settings section) ----------
-
-let debugRules: RulesApi | null = null;
-
-function rulesSource(): RulesApi {
-  return debugRules ?? oc.rules;
-}
-
-const rulesPanel = createRulesPanel({
-  els: {
-    cwd: $('rules-cwd'),
-    list: $('rules-list'),
-    allow: $('rules-allow'),
-    ask: $('rules-ask'),
-    deny: $('rules-deny'),
-    reasons: $('rules-reasons'),
-    addList: $('rules-add-list') as HTMLSelectElement,
-    addInput: $('rules-add-input') as HTMLInputElement,
-    addBtn: $('rules-add-btn') as HTMLButtonElement,
-    addError: $('rules-add-error'),
-    globalFor: $('rules-global-for'),
-    globalFile: $('rules-global-file'),
-    global: $('rules-global'),
-    ignored: $('rules-ignored'),
-    status: $('rules-status'),
-  },
-  source: rulesSource,
-  cleanError,
-  onMutated: () => {
-    if (!debugRules) void syncOwnedConfig();
-  },
-  projectDir: () => config?.workingDirectory ?? '',
-});
+const { mcpPanel, subscribeMcp, addMcpCard, rulesPanel } = createPanels({ state, oc, confirmAction, openSettings, addSystemMessage, addNode });
 
 // ---------- Shortcuts sheet ----------
 
@@ -1845,8 +1735,8 @@ window.__oc_debug = {
   queue: () => queueList.items(),
   mcp: {
     mock(servers: McpServerInfo[] | null) {
-      debugMcp?.dispose();
-      debugMcp = Array.isArray(servers) ? mockMcpSource(servers) : null;
+      state.debugMcp?.dispose();
+      state.debugMcp = Array.isArray(servers) ? mockMcpSource(servers) : null;
       subscribeMcp();
       void mcpPanel.refresh();
     },
@@ -1864,7 +1754,7 @@ window.__oc_debug = {
   },
   rules: {
     mock(rules: ProjectRules | null) {
-      debugRules = rules && typeof rules === 'object' ? mockRulesSource(rules, config?.workingDirectory ?? '') : null;
+      state.debugRules = rules && typeof rules === 'object' ? mockRulesSource(rules, config?.workingDirectory ?? '') : null;
       void rulesPanel.refresh();
     },
   },
