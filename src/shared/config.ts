@@ -1,0 +1,98 @@
+import type { AutoModeConfig, PermissionLists, PermissionMode, SandboxConfig, StoredRules } from './permissions';
+import type { ModelPrice, NamedProviderConfig, OllamaConfig, PortkeyConfig, ProviderKind, ProvidersView, WebSearchConfig } from './providers';
+import type { McpServerConfig } from './mcp';
+import type { BrowserConfig } from './browser';
+import type { DreamingConfig } from './dreaming';
+import type { ModsConfig } from './mods';
+
+export interface AppConfig {
+  /** The provider in use: 'ollama', 'portkey' or a name in `providers` */
+  provider: ProviderKind;
+  ollama: OllamaConfig;
+  portkey: PortkeyConfig;
+  /** Named providers (OpenRouter, OpenAI, Anthropic, LM Studio, any OpenAI-compatible service, …) */
+  providers: Record<string, NamedProviderConfig>;
+  /** Only in the window's copy: the providers resolved, keys reduced to set / not set. Never stored. */
+  providerView?: ProvidersView;
+  workingDirectory: string;
+  /** See PermissionMode. Older files with 'readonly' map to 'plan'; older 'auto' maps to 'bypass'. */
+  permissionMode: PermissionMode;
+  maxTurns: number;
+  /** Attach browser screenshots to the conversation as images (needs a vision-capable model) */
+  sendScreenshotsToModel: boolean;
+  systemPromptExtra: string;
+  theme: 'system' | 'light' | 'dark';
+  /** After a session's first completed run, ask the model for a short title (like Claude Code's generated titles) */
+  autoTitles: boolean;
+  /** User-scope MCP servers by name (project ones come from <workingDirectory>/.mcp.json) */
+  mcpServers: Record<string, McpServerConfig>;
+  /** Project .mcp.json servers the user enabled, by working directory */
+  mcpTrusted: Record<string, string[]>;
+  /**
+   * What each trusted project server was trusted for: the SHA-256 of its .mcp.json entry, by working directory and
+   * name. An entry that changes since is not trusted. (A separate key, so older builds still read mcpTrusted.)
+   */
+  mcpTrustedEntries?: Record<string, Record<string, string>>;
+  /**
+   * Values typed for a project's MCP servers, kept on this Mac (the .mcp.json gets ${KEY} references): by working
+   * directory, server name and variable. Used only to expand that server's own references.
+   */
+  mcpProjectValues?: Record<string, Record<string, Record<string, string>>>;
+  /** Summarise the conversation on its own when it nears the context window (see ContextInfo.threshold) */
+  autoCompact: boolean;
+  /** macOS notifications when a run ends or waits for approval while the window is in the background */
+  notifications: boolean;
+  /** "Always allow … in this project" answers, by working directory (see ProjectRules) */
+  allowRules: Record<string, StoredRules>;
+  /** Rules for every project, from the user's own settings.json only (never config.json, never a project's file) */
+  permissions?: PermissionLists;
+  /** Working directories used before, most recent first (at most 8); the welcome screen offers them */
+  recentDirs: string[];
+  /** Keep the Mac awake: never, while a session is running, or whenever the app is open */
+  keepAwake: 'off' | 'running' | 'always';
+  /** Fraction of the context window at which a run compacts on its own (0.5 to 0.95) */
+  compactThreshold: number;
+  /** Shorten old tool results the model no longer needs word for word: in what it is sent past 48K tokens, and before summarising */
+  pruneToolResults: boolean;
+  /**
+   * Which tools the model is offered. Every offered tool's definition is sent with every request, so the browser,
+   * terminal, sub-session, schedule and mod tools are groups a session loads when it needs them (tools/groups.ts).
+   * auto: every group, each when needed. all: every group from the first request. essential: groups when needed, but
+   * never the scheduled tasks, sub-sessions or mod authoring.
+   */
+  toolSet: 'auto' | 'all' | 'essential';
+  /** The tool calls in the conversation: summary folds each run of two or more into one line, all shows every call as its own row */
+  toolActivity: 'summary' | 'all';
+  /**
+   * Thinking before acting, on Anthropic's own API: auto asks every Claude model that has adaptive thinking for it,
+   * with readable summaries, as Claude Code does; off turns it off where the model allows (faster, costs less). Other
+   * providers ignore it (the effort control is theirs). Absent in a config.json written before 0.20: auto.
+   */
+  thinking?: 'auto' | 'off';
+  /** Days a deleted session stays in the trash before it is removed for good (0: at once) */
+  historyTrashDays: number;
+  /** Mods: which are on, their settings, and how the rail and background are arranged */
+  mods: ModsConfig;
+  /** Remote control: whether it is on, who can reach it (this Mac or the local network) and the port (0: any free one) */
+  remote: { enabled: boolean; bind: 'localhost' | 'lan'; port: number };
+  /** Project settings.json files the user agreed to apply, by working directory: the SHA-256 of the content that was approved */
+  settingsTrusted: Record<string, string>;
+  /** Dreaming: once a day at a time (off by default), the mode, and what to look for (see src/shared/dreaming.ts) */
+  dreaming: DreamingConfig;
+  /** The Browser pane: whether its profile's cookies survive a quit (see src/shared/browser.ts) */
+  browser: BrowserConfig;
+  /** Auto mode's safety check: what it is told about this Mac, the user's own allow rules, and its model */
+  autoMode?: AutoModeConfig;
+  /** The shell sandbox around bash (src/main/sandbox): off unless the user's own settings.json turns it on */
+  sandbox?: SandboxConfig;
+  /** web_search's backend (docs/web.md); absent: DuckDuckGo */
+  webSearch?: WebSearchConfig;
+  /** Look for a newer release on GitHub once a day (absent: on) */
+  checkForUpdates?: boolean;
+  /** Append each run's timing (numbers only, docs/latency.md) to <profile>/timing/timing.jsonl: on unless false; SILO_TIMING=1 forces it on */
+  timingLog?: boolean;
+  /** How many read-only tool calls of one reply run at the same time (1 to 10; absent: 4; 1: one after another) */
+  toolConcurrency?: number;
+  /** Prices the user set, by model id (src/main/cost.ts): they override the built-in table and price any other model */
+  prices?: Record<string, ModelPrice>;
+}

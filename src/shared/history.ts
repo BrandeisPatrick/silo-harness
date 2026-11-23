@@ -2,7 +2,7 @@
 // Nothing in it is ever rewritten: a rewind, a compaction or a delete adds a record instead of removing one.
 // Types only.
 
-import type { SessionMeta } from './types';
+import type { SessionMeta } from './session';
 
 /**
  * One line of <userData>/history/<sessionId>.jsonl.

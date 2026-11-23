@@ -4,7 +4,7 @@
 // the background. It is a real session: it shows under its parent in the sidebar, can be opened and talked to, and
 // tells its parent when it has finished a turn. Merging brings a summary of what it did into the parent.
 
-import type { SessionMeta } from './types';
+import type { SessionMeta } from './session';
 
 export interface RelatedSessions {
   parent: SessionMeta | null;

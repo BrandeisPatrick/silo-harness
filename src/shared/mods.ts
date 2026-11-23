@@ -2,7 +2,9 @@
 // page and the app. docs/mods.md is the reference for authors; this file is the same contract for the code.
 // Types only (like every file in src/shared): it is compiled for both the main process and the renderer.
 
-import type { PermissionMode, PlanInfo, SendResult, SessionOrigin, SkillInfo, TaskItem } from './types';
+import type { PermissionMode } from './permissions';
+import type { SkillInfo } from './workspace';
+import type { PlanInfo, SendResult, SessionOrigin, TaskItem } from './session';
 import type { ContextBreakdown } from './context';
 import type { Schedule, ScheduleInput, SchedulePatch } from './schedules';
 import type { RemoteStatus } from './remote';

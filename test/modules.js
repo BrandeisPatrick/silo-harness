@@ -31,7 +31,7 @@ const LAUNCH_SIDE_EFFECT = ['config/carry-over.ts', 'config/reset-at-launch.ts']
 /** One-line re-exports left at src/main's top level while a stage is half done; empty when the migration ends */
 const SHIMS = [];
 /** src/shared files that still import ./types: the type cycle SH1 breaks by splitting types.ts; empty after it */
-const SHARED_TYPES_IMPORTERS = ['history.ts', 'mods.ts', 'providers.ts', 'rpc.ts', 'subagents.ts'];
+const SHARED_TYPES_IMPORTERS = [];
 /** Check 11: files that use a built module in a way the check cannot follow (a computed member, the module passed on), and why */
 const UNFOLLOWED_READERS = {};
 const BUDGET_DEFAULT = 800;
@@ -42,7 +42,6 @@ const BUDGETS = {
   'renderer/mods/mods-host.ts': 1750,
   'renderer/side-pane/terminal.ts': 1350,
   'main/browser/controller.ts': 1200,
-  'shared/types.ts': 1150,
   'main/mcp/manager.ts': 1050,
   'main/subagents/service.ts': 900,
   'renderer/mcp/mcp.ts': 900,
