@@ -493,7 +493,7 @@ const headersOf = (client) => {
 
   // --- the app side: providers.* and the Command line tool row ---------------------------------------------
   {
-    const { createApp } = dist('app.js');
+    const { createApp } = dist('app/app.js');
     const { setupProviders } = dist('providers/setup.js');
     const m2 = await startMock();
     m2.state.models = ['b-model', 'a-model'];

@@ -1,14 +1,14 @@
 // The services features offer each other through app.provide(name, service) / app.service<T>(name).
 // Types only: a feature that is not installed (or not built yet) is simply absent, so callers check for undefined.
 
-import type { ContextBreakdown } from '../shared/context';
-import type { HistoryRecord, SearchHit } from '../shared/history';
-import type { ImageInfo } from '../shared/images';
-import type { RemoteStatus } from '../shared/remote';
-import type { Schedule, ScheduleInput, SchedulePatch } from '../shared/schedules';
-import type { RelatedSessions } from '../shared/subagents';
-import type { SessionMeta } from '../shared/types';
-import type { RecentBlock } from '../shared/auto-mode';
+import type { ContextBreakdown } from '../../shared/context';
+import type { HistoryRecord, SearchHit } from '../../shared/history';
+import type { ImageInfo } from '../../shared/images';
+import type { RemoteStatus } from '../../shared/remote';
+import type { Schedule, ScheduleInput, SchedulePatch } from '../../shared/schedules';
+import type { RelatedSessions } from '../../shared/subagents';
+import type { SessionMeta } from '../../shared/types';
+import type { RecentBlock } from '../../shared/auto-mode';
 
 /** app.service<HistoryService>('history') */
 export interface HistoryService {

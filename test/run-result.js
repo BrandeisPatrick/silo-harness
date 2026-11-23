@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { createApp } = dist('app.js');
+const { createApp } = dist('app/app.js');
 const { createHistory } = dist('history/service.js');
 const { ArtifactStore } = dist('outputs/artifacts.js');
 const { sessionReport } = dist('history/report.js');

@@ -2,7 +2,7 @@
 // command). Wires the Subagents service into the app: service, RPC, tools, prompt section, commands, event listener.
 
 import type { App } from './app';
-import type { SubagentsService } from './services';
+import type { SubagentsService } from './app';
 import { Subagents, MAX_DEPTH, type SubagentsOptions } from './subagents/service';
 import { subagentTools } from './subagents/tools';
 import { subagentCommands } from './subagents/commands';

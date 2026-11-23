@@ -252,7 +252,7 @@ const E = require(path.join(projectDir, 'scripts/check-eval.js'));
 
   // ---------- 6. The RPCs: what the check runs on now, and the test ----------
   {
-    const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
+    const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
     const { setupAutoBlocks, checkModelInfo } = require(path.join(projectDir, 'dist/main/agent/setup.js'));
     const { defaultConfig, normalizeConfig } = require(path.join(projectDir, 'dist/main/config/config.js'));
     const full = (over) => normalizeConfig({ ...defaultConfig(), ...over });

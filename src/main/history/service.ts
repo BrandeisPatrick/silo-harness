@@ -9,7 +9,7 @@ import path from 'node:path';
 import type { AgentEvent, SessionMeta } from '../../shared/types';
 import type { HistoryRecord, HistoryStats, SearchHit, TrashEntry } from '../../shared/history';
 import type { App, Disposer } from '../app';
-import type { HistoryService } from '../services';
+import type { HistoryService } from '../app';
 import type { Msg, Session, SessionMutation } from '../sessions';
 import { pruneTurnTimes } from '../sessions';
 import { HistoryLog, safeId } from './log';

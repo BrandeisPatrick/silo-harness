@@ -178,7 +178,7 @@ const standItems = () => ls(stand);
     check('… and nothing at all without a window', !R.fromMainWindow(wc, mainFrame, null));
 
     // Not an RPC: the generic channel the window, the remote's routes and the mods' bridge all go through has no reset
-    const { createApp } = dist('app.js');
+    const { createApp } = dist('app/app.js');
     const { defaultConfig } = dist('config/config.js');
     const app = createApp({ userData: path.join(root, 'app-data'), appRoot: projectDir, loadConfig: () => ({ ...defaultConfig(), workingDirectory: root }), saveConfig: () => {} });
     const refusals = [];

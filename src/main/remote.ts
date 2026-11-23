@@ -3,7 +3,7 @@
 // pieces are under ./remote/. Loads under plain Node (no Electron import), so the test suite can run it.
 
 import type { App } from './app';
-import type { RemoteService } from './services';
+import type { RemoteService } from './app';
 import type { RemoteStatus } from '../shared/remote';
 import { loadState, newToken, saveState, type RemoteState } from './remote/store';
 import { RemoteServer, type Bind } from './remote/server';

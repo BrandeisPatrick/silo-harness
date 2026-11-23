@@ -143,7 +143,7 @@ const SECRET = 'sk-or-SECRET-0123456789abcd';
 
   // --- The service: save, remove, add, choose, remove a provider; the files as they end up -------------------
   {
-    const { createApp } = dist('app.js');
+    const { createApp } = dist('app/app.js');
     const { setupProviders } = dist('providers/setup.js');
     const { setupSettings } = dist('config/setup.js');
     const mock = await startMock();

@@ -6,8 +6,9 @@ Feature code lives in its own files; `index.ts`, `preload.ts` and the core of `r
 
 ```
 index.ts       buildApp() → registerCoreIpc(app) → setupSettings … setupPower(app) → createWindow()
-app.ts         AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit
-ipc.ts         the existing typed channels (window.oc.*) + the generic 'rpc' channel
+app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),
+               services.ts (the service interfaces), updates.ts (the update check and setupUpdates); setup.ts: registerCoreIpc
+               (the existing typed channels (window.oc.*) + the generic 'rpc' channel); index.ts is what the rest imports
 agent/         agent.ts (Agent: one run loop bound to one session for its life: approvals, hooks, context accounting,
                compaction, tool execution), runtime.ts (SessionRuntime: one Agent per session, concurrent runs, foreground,
                LiveState, SessionStatus), prompt.ts (the system prompt and its parts),
@@ -106,7 +107,7 @@ real keys back on the way in and ignores `providers` (changed by the files, the 
 Node mode) loads dist/main/config/index.js, providers/index.js and platform/index.js, none of which load Electron
 (config.ts requires it lazily in `configPath()`), and writes only the user's settings.json.
 
-## App (src/main/app.ts)
+## App (src/main/app/app.ts)
 
 ```ts
 export type Disposer = () => void;

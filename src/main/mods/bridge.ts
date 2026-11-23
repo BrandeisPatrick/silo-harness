@@ -10,7 +10,7 @@ import type { SearchHit } from '../../shared/history';
 import type { ModCaller, ModInfo, ModMethod, ModPermission, ModSession, ModTranscriptItem, OutputItem } from '../../shared/mods';
 import type { ScheduleInput, SchedulePatch } from '../../shared/schedules';
 import type { SessionMeta, TranscriptItem } from '../../shared/types';
-import type { ContextService, HistoryService, ImagesService, RemoteService, SchedulesService, SubagentsService } from '../services';
+import type { ContextService, HistoryService, ImagesService, RemoteService, SchedulesService, SubagentsService } from '../app';
 import { kindLabel } from '../outputs';
 import { formatBytes } from '../tools';
 import { gitInfo, listChanges } from '../workspace';

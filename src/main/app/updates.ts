@@ -9,8 +9,8 @@
 // it headless. setupUpdates is the wiring: one line in index.ts.
 
 import type { App } from './app';
-import type { UpdateState } from '../shared/updates';
-import { deadline, request } from './web';
+import type { UpdateState } from '../../shared/updates';
+import { deadline, request } from '../web';
 
 export const RELEASES_API = 'https://api.github.com/repos/BrandeisPatrick/silo-harness/releases/latest';
 const RELEASE_PAGE_PREFIX = 'https://github.com/BrandeisPatrick/silo-harness/releases/';

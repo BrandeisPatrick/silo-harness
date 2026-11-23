@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { App, Disposer } from '../app';
-import type { HistoryService } from '../services';
+import type { HistoryService } from '../app';
 import type { Dream, DreamingConfig, DreamingState, DreamMode, DreamProject, DreamProposal, DreamTrigger, ProposalKind } from '../../shared/dreaming';
 import { DEFAULT_DREAMING } from '../config';
 import type { AgentEvent, AppConfig, PlanInfo } from '../../shared/types';

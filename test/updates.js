@@ -1,10 +1,10 @@
-// The update check's logic, headless (src/main/updates.ts): semver comparison, which releases count (not drafts,
+// The update check's logic, headless (src/main/app/updates.ts): semver comparison, which releases count (not drafts,
 // prereleases, older or equal ones, junk), the page it links to, and the schedule (30 s after start, then daily) with
 // an injected fetch and clock: off when the switch is off, silent on failure, one change per new version. The module
 // loads without Electron. Run: npm run build && node test/updates.js
 const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const U = require(path.join(projectDir, 'dist/main/updates.js'));
+const U = require(path.join(projectDir, 'dist/main/app/updates.js'));
 const { check, done } = require('./support/check.js');
 
 (async () => {

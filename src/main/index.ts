@@ -15,7 +15,7 @@ import { BrowserController, browserSession, NO_TABS, SessionTabs, zoomMenuItems 
 import { openChatLink, setupBrowser } from './browser/setup';
 import { TerminalManager } from './tools';
 import { createApp, type AppHost } from './app';
-import { registerCoreIpc } from './ipc';
+import { registerCoreIpc } from './app/setup';
 import { setupSettings } from './config/setup';
 import { setupChatCards } from './outputs/setup';
 import { setupHooks } from './hooks/setup';
@@ -30,7 +30,7 @@ import { setupRemote } from './remote';
 import { setupPower } from './power';
 import { setupDreaming } from './dreaming';
 import { setupProviders } from './providers/setup';
-import { setupUpdates } from './updates';
+import { setupUpdates } from './app';
 import { setupTiming } from './agent/setup';
 import { setupCost } from './providers/setup';
 import { setupReport } from './report-service';

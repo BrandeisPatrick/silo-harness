@@ -6,7 +6,7 @@
 //   - Contents/Resources/bin/silo is there, executable, and runs on the app's own Electron
 //   - the Info.plist carries every usage string package.json declares, and the bundle passes codesign --verify
 // The update check itself is not seen here: SILO_HARNESS_LIVE_TEST, which keeps the window hidden, also switches it
-// off (src/main/updates.ts). What turns it on outside tests is checked: the app is packaged (its root is the asar).
+// off (src/main/app/updates.ts). What turns it on outside tests is checked: the app is packaged (its root is the asar).
 // In development (no SILO_HARNESS_LIVE_APP) there is nothing to check, and it fails rather than pass empty.
 const fs = require('node:fs');
 const os = require('node:os');

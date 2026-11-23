@@ -2,7 +2,7 @@
 // the window. It answers locally and is never sent to the model; scripts/session-report.js prints the same report for
 // a log file outside the app.
 import type { App } from './app';
-import type { HistoryService } from './services';
+import type { HistoryService } from './app';
 import { sessionReport } from './history/report';
 
 export const NO_REPORT = 'No history for this session yet.';

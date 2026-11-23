@@ -1,4 +1,4 @@
-// Stand-ins for the App container (src/main/app.ts) for headless suites. fakeApp: a real SessionStore in a temp folder,
+// Stand-ins for the App container (src/main/app/app.ts) for headless suites. fakeApp: a real SessionStore in a temp folder,
 // a config with updateConfig/onConfig, an event emitter, a runtime that records every call, and push/rpc recorders.
 // Only what the remote feature uses is filled in; the rest throws so a suite notices when it reaches further.
 // fakeModsApp (below) is the one the mods suites use.

@@ -3,7 +3,7 @@
 
 import { randomBytes } from 'node:crypto';
 import type { App, Disposer } from '../app';
-import type { SchedulesService } from '../services';
+import type { SchedulesService } from '../app';
 import type { Schedule, ScheduleInput, SchedulePatch, ScheduleRun, ScheduleWhen } from '../../shared/schedules';
 import type { AgentEvent } from '../../shared/types';
 import { ScheduleError } from './errors';

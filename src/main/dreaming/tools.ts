@@ -2,7 +2,7 @@
 // take a proposal back. Proposals go to the Dreaming service, which records them and, in Auto mode, applies them.
 
 import type { DreamProposal, ProposalKind } from '../../shared/dreaming';
-import type { HistoryService } from '../services';
+import type { HistoryService } from '../app';
 import type { Tool, ToolContext, ToolResult } from '../tools';
 import { DreamError } from './apply';
 import { clipText, conversationText, when } from './digest';

@@ -5,21 +5,21 @@
 import type { BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AgentEvent, AppConfig, CommandInfo, CommandResult, LiveState, PermissionMode, TranscriptItem } from '../shared/types';
-import type { RpcEvents, RpcMethods } from '../shared/rpc';
-import type { ArtifactStore } from './outputs';
-import type { BrowserController } from './browser';
-import { normalizeConfig, withRecentDir } from './config';
-import { defaultWorkDir } from './platform';
-import { windowConfig } from './providers';
-import { settingsLayer } from './config';
-import type { McpManager } from './mcp';
-import { SessionRuntime } from './agent';
-import { SessionStore, toTranscript } from './sessions';
-import { loadSkills } from './workspace';
-import type { TerminalManager } from './tools';
-import type { Tool } from './tools';
-import type { ToolGroup } from './tools';
+import type { AgentEvent, AppConfig, CommandInfo, CommandResult, LiveState, PermissionMode, TranscriptItem } from '../../shared/types';
+import type { RpcEvents, RpcMethods } from '../../shared/rpc';
+import type { ArtifactStore } from '../outputs';
+import type { BrowserController } from '../browser';
+import { normalizeConfig, withRecentDir } from '../config';
+import { defaultWorkDir } from '../platform';
+import { windowConfig } from '../providers';
+import { settingsLayer } from '../config';
+import type { McpManager } from '../mcp';
+import { SessionRuntime } from '../agent';
+import { SessionStore, toTranscript } from '../sessions';
+import { loadSkills } from '../workspace';
+import type { TerminalManager } from '../tools';
+import type { Tool } from '../tools';
+import type { ToolGroup } from '../tools';
 
 export type Disposer = () => void;
 

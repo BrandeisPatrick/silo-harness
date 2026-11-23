@@ -46,7 +46,7 @@ for (const k of ['log', 'warn', 'error', 'info']) {
 const C = dist('config/config.js');
 const P = dist('providers/providers.js');
 const { settingsLayer } = dist('config/settings.js');
-const { createApp } = dist('app.js');
+const { createApp } = dist('app/app.js');
 const { setupProviders } = dist('providers/setup.js');
 const { setupSettings } = dist('config/setup.js');
 const R = dist('config/reset.js');

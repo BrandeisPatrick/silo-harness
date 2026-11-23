@@ -12,8 +12,8 @@ import { resolveProvider } from '../providers';
 import { LearnedStore } from './learned';
 import { probeSandbox } from '../permissions';
 import type { App } from '../app';
-import type { AutoBlocksService } from '../services';
-import type { ContextService } from '../services';
+import type { AutoBlocksService } from '../app';
+import type { ContextService } from '../app';
 import { formatRun } from './perf';
 
 /** How many blocks "Recently blocked" lists. */

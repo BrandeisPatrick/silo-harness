@@ -6,7 +6,7 @@ import type { App } from '../app';
 import { clearLocalImages, localImagePath } from './images/local';
 import { MAX_IMAGE_BYTES, servableImage } from './images/sniff';
 import { copyImages, dropImages, imagesByCall, listImages, resolveUserPath } from './images/store';
-import type { ImagesService } from '../services';
+import type { ImagesService } from '../app';
 import { showImageTool } from './image';
 import { execFile } from 'node:child_process';
 import type { BrowserController } from '../browser';
