@@ -1,16 +1,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AppConfig, AutoModeConfig, PermissionMode, StoredRules } from '../shared/types';
-import { normalizeStoredRules } from './permissions';
-import type { DreamingConfig } from '../shared/dreaming';
-import type { BrowserConfig } from '../shared/browser';
-import { DEFAULT_DREAMING } from './dreaming/names';
+import type { AppConfig, AutoModeConfig, PermissionMode, StoredRules } from '../../shared/types';
+import { normalizeStoredRules } from '../permissions';
+import type { DreamingConfig } from '../../shared/dreaming';
+import type { BrowserConfig } from '../../shared/browser';
 import { applySettings, withoutSettings } from './settings';
-import { isRecord } from './platform';
-import { writeJsonAtomic } from './platform';
+import { isRecord } from '../platform';
+import { writeJsonAtomic } from '../platform';
 import { SECRET_FIELDS, settableFields } from './settings';
-import { bundledDefaultsPath, defaultWorkDir } from './platform';
+import { bundledDefaultsPath, defaultWorkDir } from '../platform';
 
 /** Bumped when stored values change meaning: v2 renamed the old "auto" (run everything) to "bypass" and "readonly" to "plan". */
 const SCHEMA_VERSION = 2;
@@ -375,6 +374,10 @@ export function withWorkDir(cfg: AppConfig): AppConfig {
   }
   return usable ? cfg : { ...cfg, workingDirectory: silo };
 }
+
+// The dreaming defaults and the names both sides need (src/shared is types only: both builds compile it). The window
+// has its own copy of the tool names and the id pattern in src/renderer/dreaming.ts; test/dreaming.js checks they agree.
+export const DEFAULT_DREAMING: DreamingConfig = { daily: false, time: '03:00', mode: 'approve', skills: true, mods: true, memory: true };
 
 /** "HH:MM" (24-hour) for a time of day: "3:00" and "03:00" are fine, anything else is not. */
 export const TIME_OF_DAY_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;

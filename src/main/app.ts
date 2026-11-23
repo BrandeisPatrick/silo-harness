@@ -12,7 +12,7 @@ import type { BrowserController } from './browser';
 import { normalizeConfig, withRecentDir } from './config';
 import { defaultWorkDir } from './platform';
 import { windowConfig } from './providers';
-import { settingsLayer } from './settings';
+import { settingsLayer } from './config';
 import type { McpManager } from './mcp';
 import { SessionRuntime } from './runtime';
 import { SessionStore, toTranscript } from './sessions';

@@ -1077,7 +1077,7 @@ const resetHome = () => {
 
   // ---------- A stored theme (themes were removed): dropped when read, never applied ----------
   {
-    const { readStoredConfig } = dist('config.js');
+    const { readStoredConfig } = dist('config/config.js');
     const dir = tmp('oa-theme-cfg-');
     const write = (mods) => {
       const file = path.join(dir, `${Math.random().toString(36).slice(2)}.json`);

@@ -43,13 +43,13 @@ for (const k of ['log', 'warn', 'error', 'info']) {
   };
 }
 
-const C = dist('config.js');
+const C = dist('config/config.js');
 const P = dist('providers.js');
-const { settingsLayer } = dist('settings.js');
+const { settingsLayer } = dist('config/settings.js');
 const { createApp } = dist('app.js');
 const { setupProviders } = dist('providers-service.js');
-const { setupSettings } = dist('settings-service.js');
-const R = dist('reset.js');
+const { setupSettings } = dist('config/setup.js');
+const R = dist('config/reset.js');
 
 const KEY = 'acme-SECRET-key-0123456789wxyz';
 const KEY2 = 'acme-OTHER-key-0123456789abcd';

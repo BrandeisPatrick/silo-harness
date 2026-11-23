@@ -8,13 +8,13 @@
 import { app as electronApp, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppConfig } from '../shared/types';
-import type { AppInfo, SettingsInfo } from '../shared/settings-info';
-import type { App } from './app';
+import type { AppConfig } from '../../shared/types';
+import type { AppInfo, SettingsInfo } from '../../shared/settings-info';
+import type { App } from '../app';
 import { normalizeConfig } from './config';
-import { configDir } from './platform';
+import { configDir } from '../platform';
 import { settingsLayer, type SettingsLayer } from './settings';
-import { windowConfig } from './providers';
+import { windowConfig } from '../providers';
 
 export interface SettingsServiceOptions {
   /** Default: the app's layer, the one config.ts loads and saves through */

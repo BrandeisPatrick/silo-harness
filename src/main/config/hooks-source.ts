@@ -4,9 +4,9 @@
 
 import fs from 'node:fs';
 import type { AppConfig } from '../../shared/types';
-import { contentHash, projectSettingsPath, trustKey, userSettingsPath } from '../settings';
-import { validateHooks, type HooksBlock } from './config';
-import type { SettingsHookSet } from './engine';
+import { contentHash, projectSettingsPath, trustKey, userSettingsPath } from './settings';
+import { validateHooks, type HooksBlock } from '../hooks';
+import type { SettingsHookSet } from '../hooks';
 import { isRecord } from '../platform';
 
 interface Read {

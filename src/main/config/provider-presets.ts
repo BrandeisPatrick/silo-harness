@@ -3,9 +3,9 @@
 //
 // Each base URL is the service's documented OpenAI-compatible endpoint (see docs/configure.md for the sources).
 
-import type { NamedProviderConfig, ProviderType } from '../shared/types';
-import { describe, envName, headerMap, httpUrl, kind, nonEmpty, oneOf, positiveInt, stringList, type Check, type JsonSchema } from './platform';
-import { isRecord } from './platform';
+import type { NamedProviderConfig, ProviderType } from '../../shared/types';
+import { describe, envName, headerMap, httpUrl, kind, nonEmpty, oneOf, positiveInt, stringList, type Check, type JsonSchema } from '../platform';
+import { isRecord } from '../platform';
 
 export interface Preset {
   /** What the window calls it */

@@ -18,9 +18,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { App } from './app';
-import { bundledDefaultsPath, configDir, envVar } from './platform';
-import { trashItem } from './platform';
+import type { App } from '../app';
+import { bundledDefaultsPath, configDir, envVar } from '../platform';
+import { trashItem } from '../platform';
 
 export type ResetKind = 'full' | 'settings';
 

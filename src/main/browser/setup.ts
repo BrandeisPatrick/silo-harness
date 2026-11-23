@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { BrowserConfig, BrowserListField, DownloadAction, DownloadState, PermissionAnswer } from '../../shared/browser';
 import type { App } from '../app';
-import { settingsLayer } from '../settings';
+import { settingsLayer } from '../config';
 import { installCertificateHandler } from './certificates';
 import { installChooserHandlers } from './choosers';
 import { tabEvents, type BrowserController } from './controller';

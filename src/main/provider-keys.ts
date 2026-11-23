@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import type { AppConfig, NamedProviderConfig } from '../shared/types';
 import { isRecord } from './platform';
 import { writeJsonAtomic } from './platform';
-import { PRESETS } from './provider-presets';
+import { PRESETS } from './config';
 import { bundledProviders } from './config';
 
 /** A place a key can be kept: a field of config.json or of the user's settings.json (path from the top) */

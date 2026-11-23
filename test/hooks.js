@@ -21,8 +21,8 @@ const { matcherMatches, ifRuleMatches, bashRuleMatches, bashSubcommands, pathRul
 const { claudeToolName, claudeToolInput, nativeToolInput, toolMatchNames } = dist('hooks/tools.js');
 const { readResult, parseStdout } = dist('hooks/run.js');
 const { HookEngine, claudePermissionMode } = dist('hooks/engine.js');
-const { SettingsHooks } = dist('hooks/settings-source.js');
-const { SettingsLayer, contentHash, settingsSchema, settableFields, checkSetting } = dist('settings.js');
+const { SettingsHooks } = dist('config/hooks-source.js');
+const { SettingsLayer, contentHash, settingsSchema, settableFields, checkSetting } = dist('config/settings.js');
 const { Agent } = dist('agent.js');
 const { SessionStore, toTranscript } = dist('sessions.js');
 const { ArtifactStore } = dist('outputs/artifacts.js');

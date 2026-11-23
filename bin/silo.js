@@ -123,8 +123,8 @@ Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provi
 };
 
 function helpFor(topic) {
-  const { PROVIDER_TYPES } = load('provider-presets.js');
-  const { settableFields } = load('settings.js');
+  const { PROVIDER_TYPES } = load('config/index.js');
+  const { settableFields } = load('config/index.js');
   return (HELP[topic] || HELP.main).replace('TYPES', PROVIDER_TYPES.join(', ')).replace('KEYS', settableFields().join(', '));
 }
 
@@ -185,7 +185,7 @@ const int = (flag, v) => {
 // ---------- Files ----------
 
 function settingsFile() {
-  return load('settings.js').userSettingsPath();
+  return load('config/index.js').userSettingsPath();
 }
 
 /**
@@ -244,8 +244,8 @@ function writeSettings(file, data) {
 
 /** What the app would use now: config.json with the settings files applied, the way the app loads it. */
 function effective() {
-  const { readStoredConfig, normalizeConfig } = load('config.js');
-  const { SettingsLayer } = load('settings.js');
+  const { readStoredConfig, normalizeConfig } = load('config/index.js');
+  const { SettingsLayer } = load('config/index.js');
   const layer = new SettingsLayer();
   const stored = readStoredConfig(configJsonFile());
   const cfg = normalizeConfig(layer.load(stored));
@@ -331,7 +331,7 @@ function redactEntry(e) {
 // ---------- Commands ----------
 
 async function providerCmd(sub, pos, flags) {
-  const { PROVIDER_TYPES, providerNameProblem, validateProviderEntry } = load('provider-presets.js');
+  const { PROVIDER_TYPES, providerNameProblem, validateProviderEntry } = load('config/index.js');
   switch (sub) {
     case 'list': {
       const { cfg, info } = effective();
@@ -481,7 +481,7 @@ async function providerCmd(sub, pos, flags) {
 const getPath = (o, p) => p.split('.').reduce((v, k) => (isRecord(v) ? v[k] : undefined), o);
 
 function displayValue(key, v) {
-  const { SECRET_FIELDS } = load('settings.js');
+  const { SECRET_FIELDS } = load('config/index.js');
   if (SECRET_FIELDS.includes(key) || (/^env\./.test(key) && /(KEY|TOKEN|SECRET|PASSWORD)$/i.test(key))) return v ? 'set' : 'not set';
   if (/^providers\.[^.]+$/.test(key)) return redactEntry(v);
   if (key === 'providers' && isRecord(v)) return Object.fromEntries(Object.entries(v).map(([n, e]) => [n, redactEntry(e)]));
@@ -489,7 +489,7 @@ function displayValue(key, v) {
 }
 
 async function configCmd(sub, pos, flags) {
-  const settings = load('settings.js');
+  const settings = load('config/index.js');
   switch (sub) {
     case 'path': {
       const file = settingsFile();

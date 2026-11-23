@@ -15,7 +15,7 @@ import { diffOf, listChanges, revertChange } from './workspace';
 import { searchFiles } from './workspace';
 import { appendInstruction } from './workspace';
 import { acceptFromWindow, activeModel, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from './providers';
-import { settingsLayer } from './settings';
+import { settingsLayer } from './config';
 import { contextLimit } from './context-window';
 import { rewindSession, toMeta, toTranscript } from './sessions';
 import { loadSkills, toInfo } from './workspace';

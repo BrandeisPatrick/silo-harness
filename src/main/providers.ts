@@ -17,7 +17,7 @@ import { remember, scrub } from './platform';
 import { anthropicClient, isNativeAnthropic } from './agent/anthropic';
 import { effortInfo } from './agent/effort';
 import { contextSize, ollamaRoot } from './ollama';
-import { PRESETS, validateProviderEntry } from './provider-presets';
+import { PRESETS, validateProviderEntry } from './config';
 import os from 'node:os';
 import path from 'node:path';
 import { configDir } from './platform';

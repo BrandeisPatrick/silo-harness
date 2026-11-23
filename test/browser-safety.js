@@ -211,7 +211,7 @@ const kindOf = (html, extra = {}) => credentialKind({ ...fieldsOf(html)[0], ...e
   // ---------- 4. Settings → Browser: who may choose where the agent acts ----------
   // The permission policy that was checked here is test/browser-permissions.js now (the bar replaced the dialog).
   {
-    const { SettingsLayer } = require(path.join(projectDir, 'dist/main/settings.js'));
+    const { SettingsLayer } = require(path.join(projectDir, 'dist/main/config/settings.js'));
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-browser-settings-'));
     const cwd = fs.realpathSync(fs.mkdtempSync(path.join(root, 'proj-')));
     fs.mkdirSync(path.join(cwd, '.silo-harness'), { recursive: true });

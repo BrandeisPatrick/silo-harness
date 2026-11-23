@@ -18,7 +18,7 @@ const env = { ...process.env, SILO_HARNESS_USER_DATA: path.join(tmp, 'data'), SI
 delete env.ELECTRON_RUN_AS_NODE;
 const run = (code, args = []) => spawnSync(process.execPath, ['-e', `${NO_ELECTRON}\n${code}`, '--', ...args], { encoding: 'utf8', env, timeout: 60_000 });
 
-check('bin/silo.js loads app modules', loaded.length >= 4 && loaded.includes('providers.js'), loaded);
+check('bin/silo.js loads app modules', loaded.length >= 3 && loaded.includes('providers.js'), loaded);
 for (const name of loaded) {
   const r = run(`require(${JSON.stringify(path.join(projectDir, 'dist', 'main', name))});`);
   check(`${name} loads without electron`, r.status === 0, (r.stderr || '').split('\n').filter((l) => /^- /.test(l)).join(' ← '));

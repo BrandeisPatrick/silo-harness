@@ -9,7 +9,7 @@ import path from 'node:path';
 import type { App, Disposer } from '../app';
 import type { HistoryService } from '../services';
 import type { Dream, DreamingConfig, DreamingState, DreamMode, DreamProject, DreamProposal, DreamTrigger, ProposalKind } from '../../shared/dreaming';
-import { DEFAULT_DREAMING } from './names';
+import { DEFAULT_DREAMING } from '../config';
 import type { AgentEvent, AppConfig, PlanInfo } from '../../shared/types';
 import { contextLimit } from '../context-window';
 import { normalizeDreaming } from '../config';

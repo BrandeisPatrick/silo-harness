@@ -2,8 +2,8 @@
 // Features never edit this file; they get `app` in their setup function (see docs/architecture.md).
 // First: carry over the folders of the app's older names, before any other module reads them.
 import { setAppDataDir } from './permissions';
-import './carry-over';
-import './reset-at-launch';
+import './config/carry-over';
+import './config/reset-at-launch';
 import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, protocol, shell, webContents } from 'electron';
 import path from 'node:path';
 import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
@@ -16,7 +16,7 @@ import { openChatLink, setupBrowser } from './browser/setup';
 import { TerminalManager } from './tools';
 import { createApp, type AppHost } from './app';
 import { registerCoreIpc } from './ipc';
-import { setupSettings } from './settings-service';
+import { setupSettings } from './config/setup';
 import { setupChatCards } from './outputs/setup';
 import { setupHooks } from './hooks/setup';
 import { setupHistory } from './history';
@@ -34,7 +34,7 @@ import { setupUpdates } from './updates';
 import { setupTiming } from './timing-service';
 import { setupCost } from './cost-service';
 import { setupReport } from './report-service';
-import { finishReset, resetNotices, setupReset } from './reset';
+import { finishReset, resetNotices, setupReset } from './config';
 
 let host: AppHost | null = null;
 let win: BrowserWindow | null = null;

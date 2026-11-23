@@ -11,8 +11,8 @@ const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
 const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions.js'));
 const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
 const { classifierRequest, CLASSIFIER_INSTRUCTIONS } = require(path.join(projectDir, 'dist/main/agent/classifier.js'));
-const { checkSetting } = require(path.join(projectDir, 'dist/main/settings.js'));
-const { normalizeAutoMode } = require(path.join(projectDir, 'dist/main/config.js'));
+const { checkSetting } = require(path.join(projectDir, 'dist/main/config/settings.js'));
+const { normalizeAutoMode } = require(path.join(projectDir, 'dist/main/config/config.js'));
 const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
 const { testConfig } = require('./support/config.js');
 

@@ -254,7 +254,7 @@ const E = require(path.join(projectDir, 'scripts/check-eval.js'));
   {
     const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
     const { setupAutoBlocks, checkModelInfo } = require(path.join(projectDir, 'dist/main/auto-blocks.js'));
-    const { defaultConfig, normalizeConfig } = require(path.join(projectDir, 'dist/main/config.js'));
+    const { defaultConfig, normalizeConfig } = require(path.join(projectDir, 'dist/main/config/config.js'));
     const full = (over) => normalizeConfig({ ...defaultConfig(), ...over });
     const big = full({ ...runCfg, providers: { claude: { ...runCfg.providers.claude, model: 'claude-opus-5-5' } } });
     let info = checkModelInfo(big);

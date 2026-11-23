@@ -2,7 +2,7 @@
 // over the folders an older copy of the app left under its old names (see migrate.ts).
 import { app } from 'electron';
 import os from 'node:os';
-import { configDirOverride } from './platform';
+import { configDirOverride } from '../platform';
 import { carryOverOlderDataFolder, moveConfigDir, moveDataFolder } from './migrate';
 
 const log = (line: string): void => console.log(line);

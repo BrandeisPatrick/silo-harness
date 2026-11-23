@@ -28,8 +28,8 @@ for (const k of ['log', 'warn', 'error', 'info']) {
 
 const K = dist('provider-keys.js');
 const P = dist('providers.js');
-const { defaultConfig, normalizeConfig } = dist('config.js');
-const { settingsLayer } = dist('settings.js');
+const { defaultConfig, normalizeConfig } = dist('config/config.js');
+const { settingsLayer } = dist('config/settings.js');
 const settingsFile = path.join(home, 'settings.json');
 const readSettings = () => JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
 const modeOf = (f) => fs.statSync(f).mode & 0o777;
@@ -145,7 +145,7 @@ const SECRET = 'sk-or-SECRET-0123456789abcd';
   {
     const { createApp } = dist('app.js');
     const { setupProviders } = dist('providers-service.js');
-    const { setupSettings } = dist('settings-service.js');
+    const { setupSettings } = dist('config/setup.js');
     const mock = await startMock();
     const base = `http://127.0.0.1:${mock.port}/v1`;
     fs.writeFileSync(settingsFile, JSON.stringify({ providers: { or: { type: 'openrouter', model: 'anthropic/claude-haiku-5.5' }, gw: { type: 'openai-compatible', baseURL: base, apiKeyEnv: 'MY_GW_KEY', model: 'mock-model' } } }, null, 2));

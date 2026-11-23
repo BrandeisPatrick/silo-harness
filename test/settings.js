@@ -5,8 +5,8 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { SettingsLayer, contentHash, trustKey } = require(path.join(projectDir, 'dist/main/settings.js'));
-const { setupSettings } = require(path.join(projectDir, 'dist/main/settings-service.js'));
+const { SettingsLayer, contentHash, trustKey } = require(path.join(projectDir, 'dist/main/config/settings.js'));
+const { setupSettings } = require(path.join(projectDir, 'dist/main/config/setup.js'));
 const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
 const { check, done, sleep, eventually } = require('./support/check.js');
 

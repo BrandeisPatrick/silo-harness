@@ -11,8 +11,8 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const S = dist('web/search.js');
 const { windowConfig, acceptFromWindow, KEY_MASK } = dist('providers.js');
-const { defaultConfig } = dist('config.js');
-const { SettingsLayer, contentHash, trustKey, checkSetting, SECRET_FIELDS, settingsSchema } = dist('settings.js');
+const { defaultConfig } = dist('config/config.js');
+const { SettingsLayer, contentHash, trustKey, checkSetting, SECRET_FIELDS, settingsSchema } = dist('config/settings.js');
 const { startWebServer, hooksFor } = require('./support/web-server.js');
 const { check, done } = require('./support/check.js');
 

@@ -20,15 +20,15 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AppConfig } from '../shared/types';
-import type { SettingsFileInfo, SettingsInfo } from '../shared/settings-info';
-import { ENV_NAME, expandEnvRefs, SECRET_ENV_NAME } from './platform';
-import { isRecord } from './platform';
-import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positiveInt, str, stringList, timeOfDay, type Check } from './platform';
+import type { AppConfig } from '../../shared/types';
+import type { SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
+import { ENV_NAME, expandEnvRefs, SECRET_ENV_NAME } from '../platform';
+import { isRecord } from '../platform';
+import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positiveInt, str, stringList, timeOfDay, type Check } from '../platform';
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
-import { configDir, projectConfigDir } from './platform';
-import { hooksSchema, validateHooks } from './hooks';
-import { parseRule } from './permissions';
+import { configDir, projectConfigDir } from '../platform';
+import { hooksSchema, validateHooks } from '../hooks';
+import { parseRule } from '../permissions';
 
 type Scope = 'user' | 'project';
 

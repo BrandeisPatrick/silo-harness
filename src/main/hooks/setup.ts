@@ -4,9 +4,9 @@
 
 import type { App } from '../app';
 import type { HooksInfo } from '../../shared/hooks';
-import { settingsLayer } from '../settings';
+import { settingsLayer } from '../config';
 import { HookEngine } from './engine';
-import { SettingsHooks } from './settings-source';
+import { SettingsHooks } from '../config';
 
 export type { HookEngine } from './engine';
 

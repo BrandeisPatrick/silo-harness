@@ -12,7 +12,7 @@ const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const E = dist('agent/effort.js');
 const A = dist('agent/anthropic.js');
 const P = dist('providers.js');
-const PP = dist('provider-presets.js');
+const PP = dist('config/provider-presets.js');
 const { Agent } = dist('agent.js');
 const { SessionStore } = dist('sessions.js');
 const { startMock, classifierReply } = require('./support/mock-model.js');

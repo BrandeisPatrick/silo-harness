@@ -75,12 +75,12 @@ certificate interstitial, the lock in the URL pill, the downloads tray), `browse
 `side-pane.ts`; `settings/browser-section.ts` is Settings → Browser. None of them can answer a bar for the agent: the
 answers are RPC methods only the window calls.
 
-Feature setups, in this order, before the window opens: `setupSettings` (settings-service.ts), `setupHistory` (history.ts),
+Feature setups, in this order, before the window opens: `setupSettings` (config/setup.ts), `setupHistory` (history.ts),
 `setupContext` (context-service.ts), `setupImages`, `setupMods`, `setupSchedules`, `setupSubagents`, `setupRemote`,
 `setupPower`, `setupDreaming`, `setupProviders` (providers-service.ts), `setupBrowser` (browser/setup.ts), `setupChatCards`
 (outputs/setup.ts, with `setupImages`); the others each in its own file.
 
-## Providers (src/main/providers.ts, provider-presets.ts)
+## Providers (src/main/providers.ts, config/provider-presets.ts)
 
 Every model service resolves to one shape, `ResolvedProvider` (name, type, label, base URL, key, bearer, headers,
 model, models, context window, max output, Ollama's num_ctx/think, error), and the rest of the app asks for that:
@@ -97,7 +97,7 @@ real keys back on the way in and ignores `providers` (changed by the files, the 
 `secrets.ts` `scrub` takes every key, OAuth token and search key the process has used out of a message, with the keys URLs and Bearer headers carry; the agent's errors, `plainError`, MCP errors and web search errors go through it.
 
 `bin/silo.js` (the command, shipped as Contents/Resources/bin/silo and run by the app's Electron in
-Node mode) loads dist/main/settings.js, config.js, provider-presets.js, providers.js and platform/index.js, none of which load Electron
+Node mode) loads dist/main/config/index.js, providers.js and platform/index.js, none of which load Electron
 (config.ts requires it lazily in `configPath()`), and writes only the user's settings.json.
 
 ## App (src/main/app.ts)

@@ -14,9 +14,9 @@ import { envVar } from './platform';
 import type { AddProviderInput, AddProviderResult, ProviderPresetInfo } from '../shared/providers';
 import type { AppConfig, NamedProviderConfig, ProviderType } from '../shared/types';
 import { cleanKey, configWith, editUserSettings, keyPlace, setIn, type KeySpot } from './provider-keys';
-import { PRESETS, PROVIDER_TYPES, providerNameProblem, validateProviderEntry } from './provider-presets';
-import { settingsLayer } from './settings';
-import { reloadSettingsNow } from './settings-service';
+import { PRESETS, PROVIDER_TYPES, providerNameProblem, validateProviderEntry } from './config';
+import { settingsLayer } from './config';
+import { reloadSettingsNow } from './config/setup';
 import { isRecord } from './platform';
 import { bundledProviders } from './config';
 
