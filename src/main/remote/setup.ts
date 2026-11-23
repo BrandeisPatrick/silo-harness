@@ -2,11 +2,11 @@
 // sessions from another device (a phone on the same network). The page lives in <appRoot>/remote/; the server
 // pieces are under ./remote/. Loads under plain Node (no Electron import), so the test suite can run it.
 
-import type { App } from './app';
-import type { RemoteService } from './app';
-import type { RemoteStatus } from '../shared/remote';
-import { loadState, newToken, saveState, type RemoteState } from './remote/store';
-import { RemoteServer, type Bind } from './remote/server';
+import type { App } from '../app';
+import type { RemoteService } from '../app';
+import type { RemoteStatus } from '../../shared/remote';
+import { loadState, newToken, saveState, type RemoteState } from './store';
+import { RemoteServer, type Bind } from './server';
 
 export interface RemoteController extends RemoteService {
   configure(patch: { bind?: Bind; port?: number }): Promise<RemoteStatus>;

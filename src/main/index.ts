@@ -26,7 +26,7 @@ import { setupImages } from './outputs/setup';
 import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, setupMods } from './mods/setup';
 import { setupSchedules } from './schedules/setup';
 import { setupSubagents } from './subagents/setup';
-import { setupRemote } from './remote';
+import { setupRemote } from './remote/setup';
 import { setupPower } from './schedules/setup';
 import { setupDreaming } from './dreaming/setup';
 import { setupProviders } from './providers/setup';

@@ -12,7 +12,7 @@ const { app: electron, BrowserWindow, nativeTheme } = require('electron');
 const projectDir = path.join(__dirname, '..', '..');
 const shots = path.resolve(process.argv[2] || path.join(require('node:os').tmpdir(), 'oa-remote-shots'));
 fs.mkdirSync(shots, { recursive: true });
-const { setupRemote } = require(path.join(projectDir, 'dist/main/remote.js'));
+const { setupRemote } = require(path.join(projectDir, 'dist/main/remote/setup.js'));
 const { Subagents, messageHead, mergedText } = require(path.join(projectDir, 'dist/main/subagents/service.js'));
 const { frameMessage } = require(path.join(projectDir, 'dist/main/schedules/service.js'));
 const { fakeApp } = require(path.join(projectDir, 'test/support/fake-app.js'));

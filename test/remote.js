@@ -7,7 +7,7 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { setupRemote } = require(path.join(projectDir, 'dist/main/remote.js'));
+const { setupRemote } = require(path.join(projectDir, 'dist/main/remote/setup.js'));
 const { fakeApp } = require('./support/fake-app.js');
 const { check, done, sleep, eventually } = require('./support/check.js');
 
