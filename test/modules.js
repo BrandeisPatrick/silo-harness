@@ -31,7 +31,7 @@ const UNFOLLOWED_READERS = {};
 const BUDGET_DEFAULT = 800;
 /** Lines, for the files over the default; they ratchet down as the splits land */
 const BUDGETS = {
-  'main/agent/agent.ts': 2850,
+  'main/agent/agent.ts': 2800,
   'renderer/renderer.ts': 2500,
   'renderer/mods-host.ts': 1750,
   'renderer/terminal.ts': 1350,

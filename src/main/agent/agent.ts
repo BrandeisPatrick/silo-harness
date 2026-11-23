@@ -73,7 +73,8 @@ import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, type App
 import { answerText, forCheck, LearnedStore } from './learned';
 import { isConnectionError } from '../providers';
 import { parseArgs } from '../platform';
-import { CLASSIFIER_TIMEOUT_MS, candidateRefused, classifierRequest, classifierTarget, isModelRefusal, parseVerdict, runClassifier, type BrowserFacts, type ClassifiedAction, type ClassifierTarget, type Verdict } from './classifier';
+import { CLASSIFIER_TIMEOUT_MS, candidateRefused, classifierRequest, classifierTarget, isModelRefusal, parseVerdict, runClassifier, type ClassifiedAction, type ClassifierTarget, type Verdict } from './classifier';
+import { browserActionKey, browserFacts, INTERRUPTED, learnKey, plainReason, TIMED_OUT, USER_ONLY_CARDS } from './approval-keys';
 import { actionDetails, actionKey, actionLine, allowedNote, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, UNAVAILABLE_REASON } from '../permissions';
 import type { AutoBlock } from '../../shared/auto-mode';
 import { guardCommand, isReadOnlyCall, isReadOnlyCommand, judgedCommand } from '../permissions';
@@ -121,42 +122,6 @@ interface PendingApproval {
   learn: { tool: string; key: string; line: string };
 }
 
-/** Browser cards a PreToolUse hook's "allow" does not skip: money and accounts are the user's, as in bypass mode. */
-const USER_ONLY_CARDS = new Set(['purchase', 'account']);
-
-/** What an answer concerned, for what Auto mode learns: the site, the MCP server, the programs, a tool's own key. */
-function learnKey(name: string, programs: string[], browser?: BrowserApproval, sessionKey?: string): string {
-  if (browser) return browser.site.origin;
-  if (name.startsWith('mcp__')) return programs[0] ?? '';
-  if (name === 'bash' || name === 'terminal_run') return programs.join(', ');
-  return sessionKey ?? '';
-}
-
-/**
- * What a browser action Allow on its Auto mode block lets through once: the tool, the card, the site and the card's
- * first line. A page script also by its code: the Allow covers the script that was blocked, not another on that site.
- */
-function browserActionKey(name: string, detail: string, b: BrowserApproval): string {
-  const code = b.card === 'eval' ? (b.check?.code ?? '') : '';
-  return actionKey(name, [b.card, b.site.origin, detail.split('\n')[0] ?? '', code].join('\u0000'));
-}
-
-/** What Auto mode's check is told about a browser card (classifier.ts): never the page's text or the model's reason. */
-function browserFacts(detail: string, b: BrowserApproval): BrowserFacts {
-  const kind = b.check?.kind === 'eval' || b.card === 'eval' ? 'page script' : b.check?.kind === 'act' || b.card === 'sensitive' ? 'act' : 'read';
-  return {
-    card: b.card,
-    kind,
-    site: b.site.display,
-    siteKey: b.site.origin,
-    ...(b.check?.url ? { url: b.check.url } : {}),
-    ...(b.note ? { note: b.note } : {}),
-    ...(b.reason ? { flag: b.reason } : {}),
-    what: detail.split('\n')[0] ?? '',
-    ...(b.check?.code !== undefined ? { code: b.check.code } : {}),
-  };
-}
-
 let versionCache: string | null = null;
 /** The app's version (Electron's, else package.json's), for run.start: digits, letters, dots, + and - only. */
 function appVersion(): string {
@@ -180,9 +145,6 @@ function appVersion(): string {
   return versionCache;
 }
 
-/** What a call stopped while it waited gets back. */
-const INTERRUPTED = 'Tool call was interrupted before it produced a result.';
-
 /** Auto mode's state in one session (in memory: a new app session starts it afresh). */
 interface AutoState {
   /** Blocks since the check last allowed an action, and in all */
@@ -204,9 +166,6 @@ interface CallRef {
   args: unknown;
   timing?: ToolTimer;
 }
-
-/** A shell result that ran out of time (tools/shell.ts), for a timing record's outcome. */
-const TIMED_OUT = /killed \(timeout after \d+ ms\)/;
 
 /** The built-in tools (the reads below are shared only when the tool is the built-in one, not a registered namesake) */
 const BUILT_IN_TOOLS: ReadonlySet<Tool> = new Set([...allTools('ask'), ...allTools('plan'), ...allTools('ask', true), ...allTools('plan', true)]);
@@ -265,11 +224,6 @@ interface CacheSeen {
   misses: number;
   lastAt?: number;
   storedAt?: number;
-}
-
-/** A hook's block reason for a notice: without the "<Event> hook error: [<command>]: " prefix the model reads. */
-function plainReason(s: string): string {
-  return s.replace(/^\S+ hook (?:error|feedback): \[[^\]]*\]: /gm, '');
 }
 
 /** What a PreToolUse hook decided about the approval card: skip it, or show it whatever the mode says. */
