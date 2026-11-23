@@ -2,8 +2,8 @@
 // row gets, and search results. sidebar.ts renders what these return; test/sidebar.js runs them headless (the file
 // imports types only, so it loads under plain Node).
 
-import type { SessionMeta, SessionStatus } from '../shared/types';
-import type { SearchHit } from '../shared/history';
+import type { SessionMeta, SessionStatus } from '../../shared/types';
+import type { SearchHit } from '../../shared/history';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 

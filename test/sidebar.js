@@ -1,4 +1,4 @@
-// The sidebar's pure logic (src/renderer/sidebar-model.ts): day groups around midnight and across a month, "Older",
+// The sidebar's pure logic (src/renderer/sessions/sidebar-model.ts): day groups around midnight and across a month, "Older",
 // families placed by their newest member, nesting by forkedFrom and parentId, depth, orphans, a cycle in bad data,
 // ordering stability, the indicator priority, and search-result shaping. Run: node test/sidebar.js
 //
@@ -10,7 +10,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
 
 (async () => {
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/sidebar-model.js'), 'utf8');
+  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/sessions/sidebar-model.js'), 'utf8');
   const M = await import('data:text/javascript,' + encodeURIComponent(src));
   const { dayGroup, shortDate, buildTree, groupFamilies, visibleRows, indicatorFor, leadFor, shapeResults, cleanSnippet, matchRange, ancestorsOf, groupOf, titleMatches } = M;
 

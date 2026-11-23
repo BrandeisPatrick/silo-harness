@@ -3,15 +3,15 @@
 // search across titles and conversations, and the footer (model chip, shortcuts, settings). The logic without the
 // DOM is in sidebar-model.ts; renderer.ts keeps the session list, the switch and the actions, and hands them in.
 
-import type { SessionMeta, SessionStatus, AppConfig } from '../shared/types';
-import type { SearchHit } from '../shared/history';
-import type { ConfirmOptions } from './side-pane/index.js';
-import { brandMark, icon } from './icons.js';
-import { basename, escapeHtml } from './dom.js';
-import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from './widgets/index.js';
-import { bus } from './bus.js';
-import { activeProvider } from './bars/index.js';
-import { onPush, rpc } from './rpc.js';
+import type { SessionMeta, SessionStatus, AppConfig } from '../../shared/types';
+import type { SearchHit } from '../../shared/history';
+import type { ConfirmOptions } from '../side-pane/index.js';
+import { brandMark, icon } from '../icons.js';
+import { basename, escapeHtml } from '../dom.js';
+import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from '../widgets/index.js';
+import { bus } from '../bus.js';
+import { activeProvider } from '../bars/index.js';
+import { onPush, rpc } from '../rpc.js';
 import { ancestorsOf, groupOf, leadFor, parentOf, shapeResults, shortDate, visibleRows, type Indicator, type Row, type SearchResult } from './sidebar-model.js';
 
 export interface SidebarDeps {

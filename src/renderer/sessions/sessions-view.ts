@@ -2,10 +2,10 @@
 // one on screen renders its transcript, then what is in flight, then the events that arrived in between), new, delete
 // and fork, and the title editing in the top bar.
 
-import type { AgentEvent, LiveState, PlanInfo, QueuedMessage, SessionMeta, SessionStatus, SiloHarnessApi, TranscriptItem } from '../shared/types';
-import { bus } from './bus.js';
-import { byId } from './dom.js';
-import { onPush, rpc } from './rpc.js';
+import type { AgentEvent, LiveState, PlanInfo, QueuedMessage, SessionMeta, SessionStatus, SiloHarnessApi, TranscriptItem } from '../../shared/types';
+import { bus } from '../bus.js';
+import { byId } from '../dom.js';
+import { onPush, rpc } from '../rpc.js';
 
 export interface SessionsViewDeps {
   api: SiloHarnessApi['sessions'];
