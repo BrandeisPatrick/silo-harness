@@ -28,7 +28,7 @@ import { setupSchedules } from './schedules/setup';
 import { setupSubagents } from './subagents/setup';
 import { setupRemote } from './remote';
 import { setupPower } from './schedules/setup';
-import { setupDreaming } from './dreaming';
+import { setupDreaming } from './dreaming/setup';
 import { setupProviders } from './providers/setup';
 import { setupUpdates } from './app';
 import { setupTiming } from './agent/setup';

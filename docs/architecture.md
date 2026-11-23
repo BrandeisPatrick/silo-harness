@@ -335,9 +335,10 @@ slash-menu.ts     the "/" menu;  confirm.ts  the in-app confirmation;  shortcuts
   (`#page-crumbs`). `'session-shown'` closes the page; `⌘[` goes back. The pure words, filters, templates and the New
   task form's rhythm are in pages-model.ts (checked headless by test/pages.js). Debug: `__oc_debug.pages`.
 
-## Dreaming (src/main/dreaming.ts, src/main/dreaming/)
+## Dreaming (src/main/dreaming/)
 
 ```
+setup.ts    setupDreaming: the service, RPC, the dream's tools and prompt section, /dream, the daily timer
 digest.ts   a session's turns from its history log (sessionTurns), the dream's first message (buildDigest), history_read's text
 apply.ts    proposals as files: checkSkill / checkMemory / checkMod, applyProposal, revertProposal, the allowed places
 tools.ts    history_read, history_search, propose_skill, propose_memory, propose_mod, withdraw_proposal (scoped)

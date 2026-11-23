@@ -2,14 +2,14 @@
 // mods and memory lines; its mode decides when a proposal is applied, and the app applies it. Wires the service into
 // the app: service, RPC, the dream's tools and prompt section, /dream, the daily timer.
 
-import type { App } from './app';
-import type { DreamMode } from '../shared/dreaming';
-import { Dreaming, DreamError, type DreamingOptions } from './dreaming/service';
-import { dreamTools } from './dreaming/tools';
-import { normalizeDreaming } from './config';
+import type { App } from '../app';
+import type { DreamMode } from '../../shared/dreaming';
+import { Dreaming, DreamError, type DreamingOptions } from './service';
+import { dreamTools } from './tools';
+import { normalizeDreaming } from '../config';
 
-export { Dreaming, DreamError, latestOccurrence, nextOccurrence, waitingOf } from './dreaming/service';
-export type { DreamingOptions } from './dreaming/service';
+export { Dreaming, DreamError, latestOccurrence, nextOccurrence, waitingOf } from './service';
+export type { DreamingOptions } from './service';
 
 const MODE_LINES: Record<DreamMode, string> = {
   auto: 'This dream runs in Auto mode: the app applies each proposal the moment you make it (a new mod still stays off until the user turns it on). End with a reply that lists exactly what was applied, and where.',
