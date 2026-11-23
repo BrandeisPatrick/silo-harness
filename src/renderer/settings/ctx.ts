@@ -3,7 +3,7 @@
 
 import type { AppConfig } from '../../shared/types';
 import type { RpcMethods } from '../../shared/rpc';
-import type { ConfirmOptions } from '../changes.js';
+import type { ConfirmOptions } from '../side-pane/index.js';
 import type { Choice, Row, RowOptions } from './ui.js';
 import type { Parsed, SectionId } from './model.js';
 import type { ModPreviews } from '../mods-host.js';

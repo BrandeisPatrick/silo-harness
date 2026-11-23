@@ -4,19 +4,19 @@
 // visibility, which follow the pane because the view floats above the page. The browser's bars, interstitial and
 // downloads tray are browser-bars.ts; the find bar is browser-find.ts; the page tabs themselves are browser-pane.ts.
 
-import type { BrowserState, ChangeDiff, ChangeEntry, ChangesApi, SiloHarnessApi, TerminalApi, TerminalTabInfo } from '../shared/types';
+import type { BrowserState, ChangeDiff, ChangeEntry, ChangesApi, SiloHarnessApi, TerminalApi, TerminalTabInfo } from '../../shared/types';
 import { createBrowserBars } from './browser-bars.js';
 import { createBrowserFind } from './browser-find.js';
 import { createBrowserPane, hostOf } from './browser-pane.js';
 import { createChangesPane, mockChangesSource } from './changes.js';
-import { byId } from './dom.js';
-import { icon } from './icons.js';
-import type { ModPaneTabs } from './mods-host.js';
+import { byId } from '../dom.js';
+import { icon } from '../icons.js';
+import type { ModPaneTabs } from '../mods-host.js';
 import { createNewTabPage, type NewTabTool } from './new-tab-page.js';
-import { fitStrip, type FitTab } from './widgets/index.js';
+import { fitStrip, type FitTab } from '../widgets/index.js';
 import { createTerminalPane, mockTerminalSource, type MockTerminalSource } from './terminal.js';
-import { forgetFile } from './tool-calls/index.js';
-import { onPush, rpc } from './rpc.js';
+import { forgetFile } from '../tool-calls/index.js';
+import { onPush, rpc } from '../rpc.js';
 
 /** A built-in tab, or a mod's tab view as 'mod:<mod key>/<view id>' (mods-host.ts makes those). */
 export type PaneTab = 'browser' | 'diff' | 'terminal' | `mod:${string}`;

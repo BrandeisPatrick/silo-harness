@@ -3,7 +3,7 @@
 // Also: the /mcp notice card's markup and an in-memory stand-in for oc.mcp (the debug hook's mock).
 
 import type { McpApi, McpScope, McpServerConfig, McpServerInfo } from '../../shared/types';
-import type { ConfirmOptions } from '../changes.js';
+import type { ConfirmOptions } from '../side-pane/index.js';
 import { escapeHtml } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
 import { shortDir } from '../home.js';

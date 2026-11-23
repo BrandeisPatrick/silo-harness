@@ -4,9 +4,9 @@
 // on click) and the strip under the URL bar when the tab's page tried to open a popup that was refused ("A popup was
 // blocked · Show"). side-pane.ts owns the pane and calls in here.
 
-import type { BrowserState, PopupState, TabState } from '../shared/browser';
-import { icon } from './icons.js';
-import { onPush, rpc } from './rpc.js';
+import type { BrowserState, PopupState, TabState } from '../../shared/browser';
+import { icon } from '../icons.js';
+import { onPush, rpc } from '../rpc.js';
 
 export interface BrowserPaneDeps {
   /** The side pane's strip (role="tablist"); one .browser-tab per page tab is rendered into it */

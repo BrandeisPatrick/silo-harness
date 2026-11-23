@@ -4,7 +4,7 @@
 
 import type { AppConfig, SessionMeta, SessionStatus } from '../shared/types';
 import type { Schedule, ScheduleInput, SchedulePatch } from '../shared/schedules';
-import type { ConfirmOptions } from './changes.js';
+import type { ConfirmOptions } from './side-pane/index.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { onPush, rpc } from './rpc.js';

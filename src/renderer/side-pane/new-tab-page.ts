@@ -3,7 +3,7 @@
 // its icon, its name and its shortcut; Diff carries the changed-file count. side-pane.ts says what the tools are and
 // what a click does.
 
-import { escapeHtml } from './dom.js';
+import { escapeHtml } from '../dom.js';
 
 export interface NewTabTool {
   /** The pane tab it opens: 'terminal', 'diff' or 'mod:<view key>' */

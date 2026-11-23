@@ -62,7 +62,7 @@ import { activeProvider } from './bars/index.js';
 import { createShortcutsSheet } from './widgets/index.js';
 import { createSlashMenu } from './composer/index.js';
 import { createConfirmDialog } from './widgets/index.js';
-import { createSidePane, type PaneTab } from './side-pane.js';
+import { createSidePane, type PaneTab } from './side-pane/index.js';
 import { createConnection } from './bars/index.js';
 import { createToolGroups } from './tool-calls/index.js';
 import { createTurnFold } from './transcript/index.js';

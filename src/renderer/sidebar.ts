@@ -5,7 +5,7 @@
 
 import type { SessionMeta, SessionStatus, AppConfig } from '../shared/types';
 import type { SearchHit } from '../shared/history';
-import type { ConfirmOptions } from './changes.js';
+import type { ConfirmOptions } from './side-pane/index.js';
 import { brandMark, icon } from './icons.js';
 import { basename, escapeHtml } from './dom.js';
 import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from './widgets/index.js';

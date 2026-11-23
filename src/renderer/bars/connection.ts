@@ -9,7 +9,7 @@ import { activeProvider, usesOllama } from './provider-view.js';
 import { createFolderRow, dirName, folderChoices } from '../widgets/index.js';
 import { rpc } from '../rpc.js';
 import { cleanChecks, createSetupStrip, hasModel, isLocalOllama, ollamaAddress, ollamaServeCommand, pullCommand, type SetupChecks, type SetupId, type SetupLine } from './setup.js';
-import type { createTerminalPane } from '../terminal.js';
+import type { createTerminalPane } from '../side-pane/index.js';
 
 export interface ConnectionDeps {
   /** The window's config, and where a config read or written here is kept */

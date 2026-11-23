@@ -1,9 +1,9 @@
 // Diff pane: the files changed in this session (oc.changes) as a list, and the selected file's diff.
 
-import type { ChangeDiff, ChangeEntry, ChangesApi } from '../shared/types';
-import { basename, dirname, escapeHtml } from './dom.js';
-import { lineDiff, numberRows, renderDiff, statHtml, type DiffRow } from './widgets/index.js';
-import { icon, type IconName } from './icons.js';
+import type { ChangeDiff, ChangeEntry, ChangesApi } from '../../shared/types';
+import { basename, dirname, escapeHtml } from '../dom.js';
+import { lineDiff, numberRows, renderDiff, statHtml, type DiffRow } from '../widgets/index.js';
+import { icon, type IconName } from '../icons.js';
 
 export interface ConfirmOptions {
   title: string;

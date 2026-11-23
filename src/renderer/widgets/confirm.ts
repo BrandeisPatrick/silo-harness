@@ -1,7 +1,7 @@
 // The in-app confirmation dialog (Rewind, Revert, "Add to the project's instructions", …): one question at a time,
 // answered with a promise.
 
-import type { ConfirmOptions } from '../changes.js';
+import type { ConfirmOptions } from '../side-pane/index.js';
 import { byId, escapeHtml } from '../dom.js';
 import { icon } from '../icons.js';
 import { closeMenu } from './popover.js';

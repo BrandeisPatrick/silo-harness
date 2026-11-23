@@ -5,8 +5,8 @@
 // the highlighting (main: find.ts); the bar shows "3 of 12". It belongs to the tab it searched: a tab switch closes it.
 // side-pane.ts creates it.
 
-import type { BrowserState, FindResultState } from '../shared/browser';
-import { onPush, rpc } from './rpc.js';
+import type { BrowserState, FindResultState } from '../../shared/browser';
+import { onPush, rpc } from '../rpc.js';
 
 export interface BrowserFindDeps {
   bar: HTMLElement;

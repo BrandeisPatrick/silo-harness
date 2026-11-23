@@ -7,10 +7,10 @@
 // native view, which paints above the window's page: while it is open the view is hidden, as for a dialog.
 // side-pane.ts creates this and feeds it the browser state.
 
-import type { BrowserState, DownloadAction, DownloadState, PermissionAnswer, PermissionRequestState, TabState } from '../shared/browser';
-import { formatBytes, h } from './dom.js';
-import { icon, type IconName } from './icons.js';
-import { onPush, rpc } from './rpc.js';
+import type { BrowserState, DownloadAction, DownloadState, PermissionAnswer, PermissionRequestState, TabState } from '../../shared/browser';
+import { formatBytes, h } from '../dom.js';
+import { icon, type IconName } from '../icons.js';
+import { onPush, rpc } from '../rpc.js';
 
 export interface BrowserBarsDeps {
   /** Where the bars go: between the URL bar (and its note) and the view's slot */

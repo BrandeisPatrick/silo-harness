@@ -5,10 +5,10 @@
 import type { IDisposable, ITheme, Terminal as XTerm } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
 import type { WebLinksAddon } from '@xterm/addon-web-links';
-import type { TerminalApi, TerminalTabInfo } from '../shared/types';
-import { escapeHtml } from './dom.js';
-import { icon } from './icons.js';
-import { tilde } from './home.js';
+import type { TerminalApi, TerminalTabInfo } from '../../shared/types';
+import { escapeHtml } from '../dom.js';
+import { icon } from '../icons.js';
+import { tilde } from '../home.js';
 
 export interface TerminalPaneOptions {
   /** #terminal-pane: holds the strip, the host and the empty state */
