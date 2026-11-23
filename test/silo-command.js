@@ -12,7 +12,7 @@ const { check, done } = require('./support/check.js');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-silo-command-'));
 const silo = path.join(projectDir, 'bin', 'silo.js');
 // The dist modules the command loads: every load('…') in bin/silo.js, and providers.js for its error text
-const loaded = [...new Set([...fs.readFileSync(silo, 'utf8').matchAll(/load\('([\w.-]+\.js)'\)|DIST, '([\w.-]+\.js)'\)/g)].map((m) => m[1] || m[2]))];
+const loaded = [...new Set([...fs.readFileSync(silo, 'utf8').matchAll(/load\('([\w./-]+\.js)'\)|DIST, '([\w./-]+\.js)'\)/g)].map((m) => m[1] || m[2]))];
 const NO_ELECTRON = `const M = require('node:module'); const r = M._resolveFilename; M._resolveFilename = function (req, ...a) { if (req === 'electron') throw Object.assign(new Error("Cannot find module 'electron'"), { code: 'MODULE_NOT_FOUND' }); return r.call(this, req, ...a); };`;
 const env = { ...process.env, SILO_HARNESS_USER_DATA: path.join(tmp, 'data'), SILO_HARNESS_CONFIG_DIR: path.join(tmp, 'config') };
 delete env.ELECTRON_RUN_AS_NODE;

@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-if (!fs.existsSync(path.join(root, 'dist', 'main', 'agent.js'))) {
+if (!fs.existsSync(path.join(root, 'dist', 'main', 'index.js'))) {
   console.error('Build first: npm run build');
   process.exit(1);
 }
