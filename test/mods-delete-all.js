@@ -13,7 +13,7 @@ const tmp = (p = 'oa-mods-all-') => fs.realpathSync(fs.mkdtempSync(path.join(os.
 const HOME = tmp('oa-mods-all-home-');
 process.env.SILO_HARNESS_CONFIG_DIR = HOME;
 
-const { createMods } = require(path.join(projectDir, 'dist', 'main', 'mods.js'));
+const { createMods } = require(path.join(projectDir, 'dist', 'main', 'mods', 'mods.js'));
 
 /** Writes a mod folder: mod.json (object or raw text) plus files. */
 function writeMod(root, id, manifest, files = {}) {

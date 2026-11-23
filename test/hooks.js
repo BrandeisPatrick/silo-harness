@@ -27,7 +27,7 @@ const { Agent } = dist('agent/agent.js');
 const { SessionStore, toTranscript } = dist('sessions/sessions.js');
 const { ArtifactStore } = dist('outputs/artifacts.js');
 const { validateManifest } = dist('mods/manifest.js');
-const { createMods } = dist('mods.js');
+const { createMods } = dist('mods/mods.js');
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const script = (dir, name, body) => {

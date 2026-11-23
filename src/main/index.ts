@@ -23,7 +23,7 @@ import { setupHistory } from './history/setup';
 import { setupContext } from './agent/setup';
 import { setupAutoBlocks } from './agent/setup';
 import { setupImages } from './outputs/setup';
-import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, setupMods } from './mods';
+import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, setupMods } from './mods/setup';
 import { setupSchedules } from './schedules/setup';
 import { setupSubagents } from './subagents/setup';
 import { setupRemote } from './remote';

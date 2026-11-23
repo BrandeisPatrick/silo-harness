@@ -15,7 +15,8 @@ const HOME = tmp('oa-mods-home-');
 process.env.SILO_HARNESS_CONFIG_DIR = HOME;
 
 const dist = (f) => require(path.join(projectDir, 'dist', 'main', f));
-const { createMods, checkLayout, serveModRequest } = dist('mods.js');
+const { createMods, checkLayout } = dist('mods/mods.js');
+const { serveModRequest } = dist('mods/setup.js');
 const { readManifest, validateManifest } = dist('mods/manifest.js');
 const { resolveModUrl, modCsp, contentType } = dist('mods/serve.js');
 const { MOD_METHOD_PERMISSIONS, isWindowMethod, MOD_PERMISSIONS } = dist('mods/permissions.js');

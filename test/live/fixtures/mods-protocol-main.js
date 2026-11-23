@@ -14,7 +14,7 @@ app.setPath('userData', path.join(tmp, 'userData'));
 process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home');
 app.dock?.hide();
 
-const { setupMods, serveModRequest, MOD_SCHEME, MOD_SCHEME_PRIVILEGES } = require(path.join(ROOT, 'dist', 'main', 'mods.js'));
+const { setupMods, serveModRequest, MOD_SCHEME, MOD_SCHEME_PRIVILEGES } = require(path.join(ROOT, 'dist', 'main', 'mods', 'setup.js'));
 const { SessionStore } = require(path.join(ROOT, 'dist', 'main', 'sessions', 'sessions.js'));
 protocol.registerSchemesAsPrivileged([{ scheme: MOD_SCHEME, privileges: MOD_SCHEME_PRIVILEGES }]);
 

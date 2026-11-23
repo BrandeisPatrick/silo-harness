@@ -6,29 +6,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { dialog, protocol, shell } from 'electron';
-import type { App } from './app';
-import type { LookKind, ModCaller, ModInfo, ModLayout, ModLookTarget, ModPermission, ModSeat, ModsConfig } from '../shared/mods';
-import type { AppConfig } from '../shared/types';
-import { configDir, projectConfigDir } from './platform';
-import { trashItem } from './platform';
-import { loadSkills } from './workspace';
-import { ModRegistry } from './mods/registry';
-import { LOOK_KINDS, hasFeatureParts, hasLookParts, inUseKinds, isPartOf, lookPartsOf, needsStylesApproval, settingFits, splitRef } from './mods/manifest';
-import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, resolveModUrl, type ServeContext } from './mods/serve';
-import { ModStorage } from './mods/storage';
-import { SkillUsageTracker } from './mods/skill-usage';
-import { ModBridgeHandler, holds } from './mods/bridge';
-import { publicConfig } from './mods/public-config';
-import { ModCommands, modCheckTool, modsPrompt } from './mods/assist';
-import { ManageError, createMod, customiseMod, installMod } from './mods/manage';
-import { installModLockdown } from './mods/lockdown';
-import { MOD_EVENT_PERMISSIONS, MOD_LOOK_TARGETS, MOD_METHOD_PERMISSIONS } from './mods/permissions';
-import { LOOK_ROOTS, PREVIEW_ROOTS, modUrlRewriter, scopeCss } from './mods/css';
-import { MOD_HOOK_TIMEOUT_MS, type HookEngine, type ModHookReply, type ModHookSet } from './hooks';
-import { isRecord } from './platform';
-
-export { MOD_SCHEME, MOD_SCHEME_PRIVILEGES };
+import { dialog, shell } from 'electron';
+import type { App } from '../app';
+import type { LookKind, ModCaller, ModInfo, ModLayout, ModLookTarget, ModPermission, ModSeat, ModsConfig } from '../../shared/mods';
+import type { AppConfig } from '../../shared/types';
+import { configDir, projectConfigDir } from '../platform';
+import { trashItem } from '../platform';
+import { loadSkills } from '../workspace';
+import { ModRegistry } from './registry';
+import { LOOK_KINDS, hasFeatureParts, hasLookParts, inUseKinds, isPartOf, lookPartsOf, needsStylesApproval, settingFits, splitRef } from './manifest';
+import { resolveModUrl, type ServeContext } from './serve';
+import { ModStorage } from './storage';
+import { SkillUsageTracker } from './skill-usage';
+import { ModBridgeHandler, holds } from './bridge';
+import { publicConfig } from './public-config';
+import { ModCommands, modCheckTool, modsPrompt } from './assist';
+import { ManageError, createMod, customiseMod, installMod } from './manage';
+import { MOD_EVENT_PERMISSIONS, MOD_LOOK_TARGETS, MOD_METHOD_PERMISSIONS } from './permissions';
+import { LOOK_ROOTS, PREVIEW_ROOTS, modUrlRewriter, scopeCss } from './css';
+import { MOD_HOOK_TIMEOUT_MS, type HookEngine, type ModHookReply, type ModHookSet } from '../hooks';
+import { isRecord } from '../platform';
 
 const STYLE_MAX_BYTES = 500 * 1024;
 const REPORT_MAX_CHARS = 2000;
@@ -611,32 +608,4 @@ export function checkLayout(patch: unknown, backgroundsDir: string): Partial<Mod
     out.backgroundDim = Math.min(1, Math.max(0, d));
   }
   return out;
-}
-
-/** Serves mod:// from `ctx` (registered with protocol.handle). Exported for the live test. */
-export async function serveModRequest(req: Request, ctx: ServeContext): Promise<Response> {
-  if (req.method !== 'GET' && req.method !== 'HEAD') return new Response(null, { status: 405 });
-  const r = resolveModUrl(req.url, ctx);
-  if (r.status !== 200 || !r.file) return new Response('Not found', { status: r.status, headers: r.headers });
-  try {
-    const body = req.method === 'HEAD' ? null : await fs.promises.readFile(r.file);
-    return new Response(body, { status: 200, headers: r.headers });
-  } catch {
-    return new Response('Not found', { status: 404, headers: r.headers });
-  }
-}
-
-/** Called once by the core after Electron is ready. */
-export function setupMods(app: App): ModsController {
-  const ctl = createMods(app);
-  protocol.handle(MOD_SCHEME, (req) => serveModRequest(req, ctl.serve));
-  const unlock = installModLockdown({
-    windows: () => [app.window()],
-    networkAllowed: (label) => !!ctl.serve.lookup(label)?.network,
-  });
-  app.onQuit(() => {
-    unlock();
-    protocol.unhandle(MOD_SCHEME);
-  });
-  return ctl;
 }
