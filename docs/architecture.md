@@ -17,8 +17,9 @@ agent/         prompt.ts (the system prompt and its parts), complete.ts (one mod
                schedule.ts (which calls of one reply run together: read-only ones, the rest alone, results in call order),
                perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log),
                progress.ts (what the window hears while a request streams: a tool call's input being written, a long silence)
-permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with guard.ts, rules.ts,
-               sandbox.ts and sandbox-profile.ts; index.ts is what the rest of the app imports
+permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
+               (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts, sandbox.ts and
+               sandbox-profile.ts; index.ts is what the rest of the app imports
 timing-service.ts  /timing, the last run's breakdown as a local note
 report-service.ts  /report, the session's report (history/report.ts: numbers and fixed words from its history log) as a card
 auto-blocks.ts the blocks of this app session: Allow, Settings → Permissions → Advanced → Recently blocked, the auto.* RPCs;

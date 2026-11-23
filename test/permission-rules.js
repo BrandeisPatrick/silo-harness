@@ -19,7 +19,8 @@ process.env.SILO_HARNESS_CONFIG_DIR = CONFIG;
 
 const R = dist('permissions/rules.js');
 const { decideApproval } = dist('agent/permissions.js');
-const { guardCommand, setAppDataDir } = dist('permissions/guard.js');
+const { guardCommand } = dist('permissions/command-guard.js');
+const { setAppDataDir } = dist('permissions/paths.js');
 const { readStoredConfig } = dist('config.js');
 const { SettingsLayer, contentHash, trustKey, checkSetting } = dist('settings.js');
 const { HookEngine } = dist('hooks/engine.js');

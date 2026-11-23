@@ -15,7 +15,7 @@ const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const sb = dist('permissions/sandbox.js');
 const { buildProfile, escapeRegex, embeddable, PROTECTED_NAMES, OPEN_NAMES, SERVICE_PORTS } = dist('permissions/sandbox-profile.js');
 const { decideApproval, SANDBOX_REASON } = dist('agent/permissions.js');
-const guard = dist('permissions/guard.js');
+const guard = { ...dist('permissions/paths.js'), ...dist('permissions/command-guard.js') };
 const { bash, sandboxBash, runShell, PLAN_SANDBOX_NOTE, rerunNote } = dist('tools/shell.js');
 const { allTools } = dist('tools/index.js');
 const { SettingsLayer, checkSetting, settingsSchema } = dist('settings.js');

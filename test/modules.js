@@ -33,7 +33,6 @@ const BUDGET_DEFAULT = 800;
 const BUDGETS = {
   'main/agent.ts': 2850,
   'renderer/renderer.ts': 2500,
-  'main/permissions/guard.ts': 1950,
   'renderer/mods-host.ts': 1750,
   'main/mcp.ts': 1550,
   'renderer/terminal.ts': 1350,

@@ -1,4 +1,4 @@
-// Recognised read-only aws commands (guard.ts isAwsRead): a recognised read is a plain read in every mode, as ls is;
+// Recognised read-only aws commands (aws.ts isAwsRead): a recognised read is a plain read in every mode, as ls is;
 // every other aws command stays a "cloud or infrastructure change". The table is written as an attacker would:
 // redirections, pipes, lists, substitutions, quoting, odd case, option values that look like options, abbreviated
 // options, values that load a file or a URL, extra words, newlines. Nothing here runs aws.
@@ -7,7 +7,9 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { isAwsRead, isReadOnlyCommand, guardCommand } = require(path.join(projectDir, 'dist/main/permissions/guard.js'));
+const { isAwsRead } = require(path.join(projectDir, 'dist/main/permissions/aws.js'));
+const { isReadOnlyCommand } = require(path.join(projectDir, 'dist/main/permissions/read-only.js'));
+const { guardCommand } = require(path.join(projectDir, 'dist/main/permissions/command-guard.js'));
 const { decideApproval } = require(path.join(projectDir, 'dist/main/agent/permissions.js'));
 const { check, done } = require('./support/check.js');
 

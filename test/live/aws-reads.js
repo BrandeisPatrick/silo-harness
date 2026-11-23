@@ -1,4 +1,4 @@
-// Live check of recognised read-only aws commands (guard.ts isAwsRead) in the real window, mock model, Ask mode: the
+// Live check of recognised read-only aws commands (aws.ts isAwsRead) in the real window, mock model, Ask mode: the
 // read shows the plain card (no reason, "Allow aws for this session") and, allowed, runs in the app's shell; the other
 // shows the cloud card. (Auto mode's decisions on them: test/aws-reads.js and test/auto-mode.js.)
 // aws is never the real CLI: the shell's start-up files come from a folder of this script's (ZDOTDIR) that defines
