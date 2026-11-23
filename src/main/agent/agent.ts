@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ContextBreakdown, ContextSlice } from '../../shared/context';
-import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, CheckVerdictWord, CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
+import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
 import { expandMentions } from '../workspace';
 import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolveProvider } from '../providers';
 import type { ToolCall, Usage } from '../providers';
@@ -40,7 +40,7 @@ import { NEXT_STEP_NUDGE } from '../tools';
 import { allTools, builtInToolNames } from './tool-set';
 import { toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from '../tools';
 import { runShell } from '../tools';
-import { deniedPorts, outputLines, probeSandbox, profileFor, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
+import { deniedPorts, outputLines, profileFor, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
 import { truncate } from '../tools';
 import { groupsForMessage, mcpGroupsForMessage, type GroupId } from '../tools';
 import type { BrowserController } from '../browser';
@@ -68,14 +68,14 @@ import { logModelId } from '../providers';
 import type { RunInfo, RunResult } from '../../shared/history';
 import { isNativeAnthropic, THINKING_KEY, thinkingModeOf, withoutNative, type ThinkingMode } from '../providers';
 import { CONTINUE_TEXT, CUT_CALL_TEXT, isCompleteJson, MAX_CONTINUATIONS, REFUSAL_NOTICE, REPEAT_STOP, REPEAT_STOP_NOTICE, REPEAT_WARN, REPEAT_WARNING, RepeatWatch } from './turn-guards';
-import { answerText, forCheck, LearnedStore } from './learned';
-import { isConnectionError } from '../providers';
+import { LearnedStore } from './learned';
 import { parseArgs } from '../platform';
-import { CLASSIFIER_TIMEOUT_MS, candidateRefused, classifierRequest, classifierTarget, isModelRefusal, parseVerdict, runClassifier, type ClassifiedAction, type ClassifierTarget, type Verdict } from './classifier';
+import { type ClassifiedAction, type ClassifierTarget } from './classifier';
 import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
 import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan } from './approvals';
-import { actionDetails, actionKey, actionLine, allowedNote, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, UNAVAILABLE_REASON } from '../permissions';
+import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
+import { actionKey } from '../permissions';
 import type { AutoBlock } from '../../shared/auto-mode';
 import { guardCommand, isReadOnlyCommand, judgedCommand } from '../permissions';
 import { compileRules, deniedByRule, ruleVerdict } from '../permissions';
@@ -257,15 +257,15 @@ export class Agent {
   /** Per session: custom actions (ApproveOptions.sessionKey, e.g. messages to one session) the user allowed for the rest of the session. */
   allowedCustom = new Map<string, Set<string>>();
   /** Per session: Auto mode's counters and pause (see AutoState) */
-  private autoStates = new Map<string, AutoState>();
+  autoStates = new Map<string, AutoState>();
   /** Per session: the actions Auto mode blocked in this app session, by call id, with the key Allow lets through once */
-  private autoBlocks = new Map<string, Map<string, { block: AutoBlock; key: string; learn: { tool: string; key: string; line: string } }>>();
+  autoBlocks = new Map<string, Map<string, { block: AutoBlock; key: string; learn: { tool: string; key: string; line: string } }>>();
   /** Per session: blocked actions the user allowed (actionKey); each runs once without the check */
   autoAllowed = new Map<string, Set<string>>();
   /** Per session: notes for the model (an allowed block) waiting for the run's next model call */
-  private autoNotes = new Map<string, string[]>();
+  autoNotes = new Map<string, string[]>();
   /** Sessions whose shell sandbox profile failed (sandbox-exec refused it): their commands are decided as without it */
-  private sandboxOff = new Set<string>();
+  sandboxOff = new Set<string>();
   /** Per session and profile: what the login profile prints in the sandbox with no command (ignored when looking for a block) */
   private sandboxBaselines = new Map<string, Promise<string[]>>();
   /** bash calls a sandbox block's question allowed, by call id: by the check or by the user on a card (the row says which) */
@@ -521,19 +521,12 @@ export class Agent {
     return requestApproval(this, name, detail, target, opts, hookAllowed, call);
   }
 
-  // ---------- The shell sandbox ----------
-
-  /** bash says it runs in the sandbox (and takes outside: true) while the setting is on and the probe has not failed */
   sandboxOffered(cfg: AppConfig): boolean {
-    if (!sandboxSettings(cfg.sandbox).enabled || process.platform !== 'darwin') return false;
-    void probeSandbox();
-    return sandboxHostNow() !== null;
+    return sandboxOffered(this, cfg);
   }
 
-  /** The sandbox can run this session's bash calls: on in the user's settings, the probe worked, the profile has not failed this session, and the folder can be sandboxed. */
   sandboxOn(cfg: AppConfig): boolean {
-    if (!sandboxSettings(cfg.sandbox).enabled || !sandboxHostNow() || this.sandboxOff.has(this.session.id)) return false;
-    return sandboxableFolder(realish(cfg.workingDirectory));
+    return sandboxOn(this, cfg);
   }
 
   /** How an allowed bash call runs in the sandbox (tools/shell.ts), or null when its profile cannot be built. */
@@ -570,183 +563,48 @@ export class Agent {
     };
   }
 
-  // ---------- Auto mode ----------
-
   autoState(): AutoState {
-    let st = this.autoStates.get(this.session.id);
-    if (!st) {
-      st = { inARow: 0, total: 0, paused: false, reached: false, unavailable: false, noticed: new Set() };
-      this.autoStates.set(this.session.id, st);
-    }
-    return st;
+    return autoState(this);
   }
 
-  /** A one-line notice, once per session for each kind. */
   autoNotice(kind: string, message: string): void {
-    const st = this.autoState();
-    if (st.noticed.has(kind)) return;
-    st.noticed.add(kind);
-    this.emit({ type: 'error', kind: 'notice', message });
+    autoNotice(this, kind, message);
   }
 
-  /**
-   * Auto mode's safety check on one action: allowed, it runs; blocked, the agent reads why (and the window shows the
-   * quiet line). Fails closed: an error, a timeout or an answer that is not one blocks. Only when the model cannot be
-   * reached before it ever answered does the session fall back to the rule guard (`fallback`) until its next run.
-   * A browser action (`on.browser`) has a third answer, ask, which shows its card (`fallback`) without counting toward
-   * the pause, and a check that fails shows the card too: it is never allowed because the check could not run. An
-   * allowed site card allows the site for the session, as the user's "for this session" does; an act on a sensitive
-   * page and page script are checked each time. `on.key` is what the user's Allow on a block lets through once.
-   */
   async autoCheck(checker: ClassifierTarget, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult> {
-    const st = this.autoState();
-    const signal = this.abortController?.signal;
-    const browser = on.browser;
-    let verdict: Verdict | null = null;
-    const checkAt = Date.now();
-    probe?.checkStarted();
-    // The window shows the call as being checked (not as running) until the verdict; the history log keeps the end
-    const callId = action.callId;
-    this.emit({ type: 'check_status', ...(callId ? { id: callId } : {}), running: true });
-    const checked = (said: CheckVerdictWord, timedOut = false) =>
-      this.emit({ type: 'check_status', ...(callId ? { id: callId } : {}), running: false, ms: Math.max(0, Date.now() - checkAt), verdict: said, ...(timedOut ? { timedOut: true } : {}) });
-    try {
-      const ask = (t: ClassifierTarget) => {
-        const sent = Date.now();
-        return runClassifier(t, classifierRequest(this.session, cfg, action, this.learnedLines(cfg)), signal, undefined, (usage) => this.charge(callSource(t.cfg), usage, { for: 'check', ms: Date.now() - sent }));
-      };
-      let raw: string;
-      try {
-        raw = await ask(checker);
-      } catch (err) {
-        // The faster default model is one this key may not use, or is not there: the session's own model checks
-        // instead, now and until the app restarts. Nothing is allowed without a verdict either way.
-        if (!checker.candidate || !isModelRefusal(err) || signal?.aborted) throw err;
-        candidateRefused.add(checker.candidate);
-        const own = classifierTarget(cfg);
-        if (!own || own.candidate) throw err;
-        console.warn(`[auto] ${checker.label} is not available to this key; the check runs on ${own.label}`);
-        raw = await ask(own);
-      }
-      st.reached = true;
-      verdict = parseVerdict(raw, { ask: !!browser });
-      probe?.checkEnded(verdict?.decision ?? 'error');
-      checked(signal?.aborted ? 'stopped' : (verdict?.decision ?? 'error'));
-      if (!verdict) console.warn('[auto] the safety check gave no decision:', raw.slice(0, 200));
-    } catch (err) {
-      const timedOut = !signal?.aborted && ((err as { name?: string })?.name === 'TimeoutError' || Date.now() - checkAt >= CLASSIFIER_TIMEOUT_MS - 250);
-      probe?.checkEnded('error', timedOut);
-      checked(signal?.aborted ? 'stopped' : 'error', timedOut);
-      if (signal?.aborted) return { ok: false, message: INTERRUPTED };
-      if (!isConnectionError(err)) st.reached = true;
-      else if (!st.reached) {
-        st.unavailable = true;
-        this.autoNotice('reach', `Auto mode's check could not reach ${checker.label}: risky actions ask instead.`);
-        return fallback();
-      }
-      console.warn('[auto] the safety check failed:', errorMessage(err));
-    }
-    if (signal?.aborted) return { ok: false, message: INTERRUPTED };
-    if (verdict?.decision === 'allow') {
-      st.inARow = 0;
-      if (browser?.card === 'site' && browser.site.origin) this.sessionSet(this.allowedSites).add(browser.site.origin);
-      return { ok: true };
-    }
-    // A browser action the check left to the user, or could not decide: the card, as without the check
-    if (browser && verdict?.decision !== 'block') return fallback();
-    return this.autoBlock(action, verdict?.reason || UNAVAILABLE_REASON, on.key);
+    return autoCheck(this, checker, cfg, action, fallback, on, probe);
   }
 
-  /** Where Auto mode's answers are kept: the option, else the app's service (none in bare tests). */
-  private learnedStore(): LearnedStore | null {
-    if (this.opts.learned !== undefined) return this.opts.learned;
-    return this.opts.app?.service<LearnedStore>('auto-learned') ?? null;
+  learnedStore(): LearnedStore | null {
+    return learnedStore(this);
   }
 
-  /** Records the user's answer, unless learning is off (Settings → Permissions → Auto mode). Only the user's clicks reach here. */
   learnAnswer(learn: { tool: string; key: string; line: string } | undefined, decision: 'allow' | 'deny'): void {
-    if (!learn || this.getConfig().autoMode?.learn === false) return;
-    try {
-      this.learnedStore()?.record({ ...learn, decision });
-    } catch (err) {
-      console.warn('[auto] could not record the answer:', errorMessage(err));
-    }
+    learnAnswer(this, learn, decision);
   }
 
-  /** The user's earlier answers the check is given, one line each (none while learning is off). */
-  private learnedLines(cfg: AppConfig): string[] {
-    if (cfg.autoMode?.learn === false) return [];
-    try {
-      return forCheck(this.learnedStore()?.all() ?? []).map(answerText);
-    } catch {
-      return [];
-    }
+  learnedLines(cfg: AppConfig): string[] {
+    return learnedLines(this, cfg);
   }
 
-  /** Records a block, tells the window, pauses Auto mode after too many, and returns what the agent reads. */
-  private autoBlock(action: ClassifiedAction, reason: string, key = actionKey(action.name, action.detail)): ApprovalResult {
-    const st = this.autoState();
-    st.inARow++;
-    st.total++;
-    const id = action.callId || `block_${randomUUID()}`;
-    const block: AutoBlock = { id, sessionId: this.session.id, name: action.name, what: actionLine(action.name, action.args, action.detail), ...actionDetails(action.name, action.args), reason, at: Date.now() };
-    this.sessionMap(this.autoBlocks).set(id, { block, key, learn: { tool: action.name, key: action.browser ? action.browser.siteKey ?? action.browser.site : '', line: block.what } });
-    this.emit({ type: 'auto_blocked', block: { ...block } });
-    if (!st.paused && (st.inARow >= PAUSE_IN_A_ROW || st.total >= PAUSE_TOTAL)) {
-      st.paused = true;
-      this.autoNotice('paused', st.inARow >= PAUSE_IN_A_ROW ? `Auto mode paused after ${PAUSE_IN_A_ROW} blocks in a row: actions ask again.` : `Auto mode paused after ${PAUSE_TOTAL} blocks: actions ask again.`);
-    }
-    return { ok: false, message: blockedResult(reason) };
+  autoBlock(action: ClassifiedAction, reason: string, key = actionKey(action.name, action.detail)): ApprovalResult {
+    return autoBlock(this, action, reason, key);
   }
 
-  /**
-   * Allows an action Auto mode blocked in this session: it runs once, without the check, when the agent tries it again,
-   * and the agent is told it may (before its next model call, or at the start of the next run). False when the block
-   * is not one of this app session's.
-   */
   allowBlocked(id: string): { ok: boolean; error?: string } {
-    const rec = this.autoBlocks.get(this.session.id)?.get(id);
-    if (!rec) return { ok: false, error: 'This block is from before the app started; ask the agent to try again.' };
-    if (rec.block.allowed) return { ok: true };
-    rec.block.allowed = true;
-    this.sessionSet(this.autoAllowed).add(rec.key);
-    this.learnAnswer(rec.learn, 'allow');
-    // The user's Allow ends a run of blocks, as an action the check allows does
-    this.autoState().inARow = 0;
-    const note = allowedNote(rec.block.what);
-    if (this.running || this.compacting) this.sessionList(this.autoNotes).push(note);
-    else {
-      this.store.append(this.session, { role: 'user', content: note });
-      this.store.save(this.session, false);
-    }
-    this.emit({ type: 'auto_allowed', id });
-    return { ok: true };
+    return allowBlocked(this, id);
   }
 
-  /** The notes about allowed blocks, into the conversation before the next model call. */
   private flushAutoNotes(): void {
-    const notes = this.autoNotes.get(this.session.id);
-    if (!notes?.length) return;
-    this.autoNotes.delete(this.session.id);
-    for (const content of notes) this.store.append(this.session, { role: 'user', content });
+    flushAutoNotes(this);
   }
 
-  private sessionMap<V>(map: Map<string, Map<string, V>>): Map<string, V> {
-    let m = map.get(this.session.id);
-    if (!m) {
-      m = new Map();
-      map.set(this.session.id, m);
-    }
-    return m;
+  sessionMap<V>(map: Map<string, Map<string, V>>): Map<string, V> {
+    return sessionMap(this, map);
   }
 
-  private sessionList<V>(map: Map<string, V[]>): V[] {
-    let l = map.get(this.session.id);
-    if (!l) {
-      l = [];
-      map.set(this.session.id, l);
-    }
-    return l;
+  sessionList<V>(map: Map<string, V[]>): V[] {
+    return sessionList(this, map);
   }
 
   ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string): Promise<ApprovalResult> {
@@ -1430,7 +1288,7 @@ export class Agent {
    * Counts one model call toward the session's cost (cost.ts) and tells the window the new total. Every kind of call
    * the session makes comes here: its turns, Auto mode's checks, the title, a compaction summary.
    */
-  private charge(src: CallSource | null, usage: Usage, info: CallInfo): void {
+  charge(src: CallSource | null, usage: Usage, info: CallInfo): void {
     if (!src) return;
     const s = this.session;
     const ev = chargeSession(s, src, usage, this.getConfig(), info);
