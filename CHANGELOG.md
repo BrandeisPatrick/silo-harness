@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.22.0 — 2026-12-20
+
+Safer saves and one set of protection rules, on code reorganised into one folder per feature; nothing looks different.
+
+### Highlights
+
+- **Saves survive a crash.** Sessions and settings are written to a temporary file and swapped in, so a crash mid-save leaves the old file or the new one.
+- **One folder per feature.** The source is one folder per feature, each behind a single entry file, and a test keeps the boundaries ([details](docs/architecture.md#module-boundaries-testmodulesjs)).
+
+### Fixed
+
+- **Local model titles.** Session titles and merge reports work with Ollama models that have no thinking switch.
+- **Mods in cost.** Model calls made by mods count toward the session's cost.
+- **Report totals.** `/report` heads each section with the run's own totals, the numbers `/timing` shows.
+- **Home folder shortening.** A folder such as `/Users/me2` shows in full in the terminal tools, not as `~2`.
+- **Empty tool arguments.** A tool call that streams no arguments runs with none on OpenAI-compatible services.
+- **Declined replies.** A reply stopped by an OpenAI-compatible service's content filter ends the turn as a refusal.
+- **Dreams on the phone.** The phone page shows a dream's digest as formatted text under "From dreaming".
+- **Network retries.** A request that fails because the host or network is unreachable is retried like other connection errors.
+
+### Security
+
+- **Whole `.github` protected.** A write anywhere in `.github` asks first, not only in its workflows folder.
+- **One secret scrubber.** Every error message loses provider keys, sign-in tokens, search keys and keys in URLs the same way.
+
+### For developers
+
+- **Feature folders.** `src/main` has 20 feature folders and `src/renderer` 11, each imported only through its `index.ts`; `test/modules.js` enforces it.
+- **Mods unchanged.** The mod protocol, its style variables and the bundled mods work as in 0.21.0.
+- **Faster tests.** `npm test` runs four suites at a time, and `npm run test:live -- --packaged` runs only what packaging can change ([details](docs/releasing.md)).
+- **`autoApprove` retired.** `config.json` no longer carries `autoApprove`; an old file's flag is read once to set the permission mode.
+- **Old picture scripts removed.** The per-release screenshot scripts for 0.13.0 to 0.20.0 are gone; their pictures stay.
+
+### Known issues
+
+- **Other running copies.** Quit any other running copy of Silo Harness before a full reset.
+- **Gateway caching untested.** The check's cache marks are tested against a stand-in service, not yet against a real gateway.
+- **Files written by commands.** Outside a Git repository, files the agent writes through shell commands do not appear in Changes or Rewind.
+
 ## 0.21.0 — 2026-11-21
 
 A redesigned Settings with API keys on the Models page, a calmer session view in two text sizes, and a next-step card with buttons that answer the assistant's question.
@@ -56,7 +95,7 @@ A redesigned Settings with API keys on the Models page, a calmer session view in
 
 ### Known issues
 
-- **Other copies of the app.** Quit any other running copy of Silo Harness before a full reset.
+- **Other running copies.** Quit any other running copy of Silo Harness before a full reset.
 - **Gateway caching untested.** The check's cache marks are tested against a stand-in service, not yet against a real gateway.
 - **Files written by commands.** Outside a Git repository, files the agent writes through shell commands do not appear in Changes or Rewind.
 
