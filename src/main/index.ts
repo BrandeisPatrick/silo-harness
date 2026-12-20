@@ -1,39 +1,40 @@
 // The main process entry: build the App, register the core IPC, run the feature setups, open the window.
 // Features never edit this file; they get `app` in their setup function (see docs/architecture.md).
 // First: carry over the folders of the app's older names, before any other module reads them.
-import { setAppDataDir } from './guard';
-import './carry-over';
-import './reset-at-launch';
+import { setAppDataDir } from './permissions';
+import './config/carry-over';
+import './config/reset-at-launch';
 import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, protocol, shell, webContents } from 'electron';
 import path from 'node:path';
 import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
 import { McpManager, PROJECT_FILE } from './mcp';
-import { FileTokenStore } from './mcp-auth';
-import { ARTIFACT_SCHEME, ArtifactStore, serveArtifactRequest } from './artifacts';
+import { FileTokenStore } from './mcp';
+import { ARTIFACT_SCHEME, ArtifactStore, serveArtifactRequest } from './outputs';
 import { loadConfig, saveConfig } from './config';
-import { BrowserController, browserSession, NO_TABS, openChatLink, SessionTabs, setupBrowser, zoomMenuItems } from './browser';
-import { TerminalManager } from './terminal';
+import { BrowserController, browserSession, NO_TABS, SessionTabs, zoomMenuItems } from './browser';
+import { openChatLink, setupBrowser } from './browser/setup';
+import { TerminalManager } from './tools';
 import { createApp, type AppHost } from './app';
-import { registerCoreIpc } from './ipc';
-import { setupSettings } from './settings-service';
-import { setupChatCards } from './chat-cards';
-import { setupHooks } from './hooks';
-import { setupHistory } from './history';
-import { setupContext } from './context-service';
-import { setupAutoBlocks } from './auto-blocks';
-import { setupImages } from './images';
-import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, setupMods } from './mods';
-import { setupSchedules } from './schedules';
-import { setupSubagents } from './subagents';
-import { setupRemote } from './remote';
-import { setupPower } from './power';
-import { setupDreaming } from './dreaming';
-import { setupProviders } from './providers-service';
-import { setupUpdates } from './updates';
-import { setupTiming } from './timing-service';
-import { setupCost } from './cost-service';
-import { setupReport } from './report-service';
-import { finishReset, resetNotices, setupReset } from './reset';
+import { registerCoreIpc } from './app/setup';
+import { setupSettings } from './config/setup';
+import { setupChatCards } from './outputs/setup';
+import { setupHooks } from './hooks/setup';
+import { setupHistory } from './history/setup';
+import { setupContext } from './agent/setup';
+import { setupAutoBlocks } from './agent/setup';
+import { setupImages } from './outputs/setup';
+import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, setupMods } from './mods/setup';
+import { setupSchedules } from './schedules/setup';
+import { setupSubagents } from './subagents/setup';
+import { setupRemote } from './remote/setup';
+import { setupPower } from './schedules/setup';
+import { setupDreaming } from './dreaming/setup';
+import { setupProviders } from './providers/setup';
+import { setupUpdates } from './app';
+import { setupTiming } from './agent/setup';
+import { setupCost } from './providers/setup';
+import { setupReport } from './history/setup';
+import { finishReset, resetNotices, setupReset } from './config';
 
 let host: AppHost | null = null;
 let win: BrowserWindow | null = null;
@@ -101,7 +102,7 @@ function createWindow(): void {
       backgroundThrottling: !LIVE_TEST,
     },
   });
-  // A link in the chat: the default browser, or a tab of the pane when Settings → Browser says so (browser/feature.ts)
+  // A link in the chat: the default browser, or a tab of the pane when Settings → Browser says so (browser/setup.ts)
   win.webContents.setWindowOpenHandler(({ url }) => {
     openChatLink(host!, () => frontBrowser(true), url);
     return { action: 'deny' };
@@ -153,7 +154,7 @@ function createWindow(): void {
   };
   servers?.on('servers', onServers);
   if (servers) w.webContents.once('did-finish-load', () => onServers(servers.list()));
-  // A reset refused or not finished at this launch (reset.ts): said once
+  // A reset refused or not finished at this launch (config/reset.ts): said once
   w.webContents.once('did-finish-load', () => {
     for (const message of resetNotices.splice(0)) w.webContents.send('agent:event', { type: 'error', kind: 'notice', message } satisfies AgentEvent, a.runtime.foregroundId());
   });
@@ -230,7 +231,7 @@ function notify(a: AppHost, sessionId: string, ev: AgentEvent): void {
 /** The core: config, sessions, runtime, terminal, artifacts and MCP servers, all reached through the App. */
 function buildApp(): AppHost {
   const userData = app.getPath('userData');
-  // config.json there holds every project's permission rules: a write to it by the agent always asks (guard.ts)
+  // config.json there holds every project's permission rules: a write to it by the agent always asks (permissions/paths.ts)
   setAppDataDir(userData);
   const a = createApp({
     userData,

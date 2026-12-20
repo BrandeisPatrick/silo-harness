@@ -1,0 +1,298 @@
+import type { AgentEvent, AppConfig, PermissionMode, SandboxMark } from '../../shared/types';
+import type { HookEvent } from '../../shared/hooks';
+import { errorMessage, type ToolCall } from '../providers';
+import type { McpManager } from '../mcp';
+import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Session } from '../sessions';
+import { truncate, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
+import { compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
+import { claudeToolInput, claudeToolName, nativeToolInput, toolMatchNames, type FireContext, type HookOutcome } from '../hooks';
+import { allTools } from './tool-set';
+import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
+import type { Outcome, PermissionProbe, ToolTimer } from './perf';
+import type { CallRef, PreparedTool } from './agent';
+
+/** The built-in tools (the reads below are shared only when the tool is the built-in one, not a registered namesake) */
+const BUILT_IN_TOOLS: ReadonlySet<Tool> = new Set([...allTools('ask'), ...allTools('plan'), ...allTools('ask', true), ...allTools('plan', true)]);
+/** Built-in tools that only read, safe to run alongside each other (Agent.shareable; bash is judged per command) */
+const SHARED_READS = new Set(['read_file', 'grep', 'glob', 'list_directory', 'web_fetch']);
+
+/** What a PreToolUse hook decided about the approval card: skip it, or show it whatever the mode says. */
+type HookApproval = 'allow' | 'ask' | null;
+
+export interface ToolRunHost {
+  session: Session;
+  sandboxBy: Map<string, 'check' | 'user'>;
+  shownArgs: Map<string, Record<string, unknown>>;
+  lane: Promise<void>;
+  readonly getConfig: () => AppConfig;
+  readonly emit: (ev: AgentEvent) => void;
+  readonly mcp: McpManager | null;
+  sessionConfig(): AppConfig;
+  planRefuses(name: string, args: unknown): boolean;
+  requestApproval(name: string, detail: string, target?: string, opts?: ApproveOptions, hookAllowed?: boolean | 'rule', call?: CallRef): Promise<ApprovalResult>;
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom?: boolean, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string): Promise<ApprovalResult>;
+  fireHook(event: HookEvent, fields: Record<string, unknown>, opts?: Pick<FireContext, 'match' | 'tool' | 'signal' | 'budgetMs'> & { sessionId?: string; transcriptPath?: string }): Promise<HookOutcome | null>;
+  inLane<T>(fn: () => Promise<T>): Promise<T>;
+  outcomeOf(ok: boolean, interrupted: boolean, content: string, timing?: ToolTimer): Outcome;
+}
+
+/**
+ * The tool calls as the transcript keeps them. A tool may hide an argument that holds a secret (browser_type's text
+ * for a password field): the stored call, the tool row and hooks get that version, the call runs on the real one.
+ */
+export async function storedCalls(host: ToolRunHost, calls: ToolCall[], tools: Tool[], ctx: ToolContext): Promise<ToolCall[]> {
+  const out: ToolCall[] = [];
+  for (const call of calls) {
+    const tool = tools.find((t) => t.name === call.function.name);
+    let shown: Record<string, unknown> | null = null;
+    if (tool?.shownArgs) {
+      try {
+        shown = await tool.shownArgs(JSON.parse(call.function.arguments || '{}'), ctx);
+      } catch {
+        shown = null;
+      }
+    }
+    if (!shown) {
+      out.push(call);
+      continue;
+    }
+    host.shownArgs.set(call.id, shown);
+    out.push({ ...call, function: { ...call.function, arguments: JSON.stringify(shown) } });
+  }
+  return out;
+}
+
+/**
+ * Whether a call may run alongside the other reads of its reply (agent/schedule.ts), judged on `args` (after the
+ * PreToolUse hook, which may have rewritten them): the built-in file reads; web_fetch (every call fetches on its own,
+ * its page cache is changed only between awaits, and each site question is its own card); bash only for a
+ * command the guard reads as read-only and has nothing to say about. Everything else runs alone: writes, any other
+ * command, the terminal, the browser, sub-sessions, questions, plans, MCP tools (a server may not take two calls at
+ * once), web_search (its own card and a provider's rate limit), and anything this cannot tell.
+ */
+export function shareable(host: ToolRunHost, name: string, args: unknown, tools: Tool[], cwd: string): boolean {
+  const tool = tools.find((t) => t.name === name);
+  if (!tool || tool.mcp || !BUILT_IN_TOOLS.has(tool)) return false;
+  if (SHARED_READS.has(name)) return true;
+  if (name !== 'bash') return false;
+  const command = judgedCommand(name, args, cwd);
+  if (command === null || !command.trim()) return false;
+  try {
+    return isReadOnlyCommand(command.trim()) && guardCommand(command.trim(), cwd) === null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A call's first part, in call order: its arguments, the early exits (not JSON, the browser of a session not on
+ * screen, an unknown tool), the PreToolUse hook (which may rewrite the arguments, block, deny, ask or allow) and
+ * tool_start. Returns the result of an early exit, or the call ready to run: its final arguments, `finish` (approval,
+ * the tool, PostToolUse, tool_end) and `skip` (a stop came before it ran).
+ */
+export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool[], ctx: ToolContext, timing?: ToolTimer): Promise<{ result: ToolResult } | PreparedTool> {
+  const name = call.function.name;
+  // The call's timing ends with how it ended (agent/perf.ts Outcome); an early exit ends it as failed or blocked
+  const end = (r: ToolResult, outcome: Outcome): { result: ToolResult } => {
+    timing?.done(outcome);
+    return { result: r };
+  };
+  let args: unknown = {};
+  try {
+    args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
+  } catch {
+    host.emit({ type: 'tool_start', id: call.id, name, args: call.function.arguments });
+    const content = `Error: arguments for ${name} were not valid JSON: ${truncate(call.function.arguments, 500)}`;
+    host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    return end({ content }, 'failed');
+  }
+  // Arguments that hold a secret (Tool.shownArgs) reach the tool row and hooks hidden; the tool gets the real ones.
+  let shown = host.shownArgs.get(call.id);
+  host.shownArgs.delete(call.id);
+  const hiddenKeys = (): string[] => (shown ? Object.keys(shown).filter((k) => JSON.stringify(shown![k]) !== JSON.stringify((args as Record<string, unknown>)?.[k])) : []);
+  let hidden = hiddenKeys();
+  const visible = (a: unknown): unknown => {
+    if (!hidden.length || !a || typeof a !== 'object') return a;
+    const o = { ...(a as Record<string, unknown>) };
+    for (const k of hidden) if (k in o) o[k] = shown![k];
+    return o;
+  };
+  const tool = tools.find((t) => t.name === name);
+  if (!tool) {
+    host.emit({ type: 'tool_start', id: call.id, name, args: visible(args) });
+    const content = `Error: unknown tool "${name}". Available tools: ${tools.map((t) => t.name).join(', ')}`;
+    host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    return end({ content }, 'failed');
+  }
+
+  // PreToolUse: before the tool's own approval check. deny refuses the call, ask forces the card, allow skips it,
+  // updatedInput replaces the arguments.
+  const claudeName = claudeToolName(name);
+  const names = toolMatchNames(name);
+  const toolInput = () => claudeToolInput(name, visible(args), ctx.cwd);
+  const hookFields = () => ({ tool_name: claudeName, tool_input: toolInput(), tool_use_id: call.id, silo_tool_name: name, silo_tool_input: visible(args) });
+  const preAt = performance.now();
+  const pre = await host.fireHook('PreToolUse', hookFields(), { match: names, tool: { names, input: toolInput() }, signal: ctx.signal });
+  timing?.preHook(performance.now() - preAt);
+  if (pre?.updatedInput && !pre.block && pre.permission !== 'deny') {
+    const real = args as Record<string, unknown>;
+    args = nativeToolInput(name, pre.updatedInput);
+    // A hook that hands the hidden value back as it saw it (•••) keeps the real one
+    if (hidden.length && args && typeof args === 'object') {
+      const o = args as Record<string, unknown>;
+      for (const k of hidden) if (JSON.stringify(o[k]) === JSON.stringify(shown![k])) o[k] = real?.[k];
+    }
+    hidden = hiddenKeys();
+  }
+  host.emit({ type: 'tool_start', id: call.id, name, args: visible(args) });
+  if (pre?.block || pre?.permission === 'deny') {
+    const content = pre.block ?? `PreToolUse:${claudeName} hook denied this tool call${pre.permissionReason ? `: ${pre.permissionReason}` : '.'}`;
+    host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    host.emit({ type: 'error', kind: 'notice', message: `A PreToolUse hook blocked ${name}: ${pre.block ? plainReason(content) : pre.permissionReason || 'denied'}` });
+    return end({ content }, 'blocked');
+  }
+  const hookContext = pre?.context ?? [];
+  let hookApproval: HookApproval = pre?.permission === 'allow' ? 'allow' : pre?.permission === 'ask' ? 'ask' : null;
+  let askReason = pre?.permissionReason || 'a PreToolUse hook asks you to confirm this call';
+  // The card came from an ask rule, not a hook: its Allow does not stand in for a browser card
+  let byRule = false;
+  // Permission rules (permissions/rules.ts), after the hook and whatever it said: a deny rule refuses in every mode, Bypass
+  // included; an ask rule shows a card in every mode (but where Plan mode refuses the call anyway). A hook's allow
+  // beats neither.
+  const scfg = host.sessionConfig();
+  const verdict = ruleVerdict(compileRules(scfg.allowRules?.[ctx.cwd], scfg.permissions), name, args, ctx.cwd, name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
+  if (verdict?.list === 'deny') {
+    const content = deniedByRule(verdict.rule);
+    host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    return end({ content }, 'blocked');
+  }
+  if (verdict?.list === 'ask' && !host.planRefuses(name, args)) {
+    hookApproval = 'ask';
+    byRule = pre?.permission !== 'ask';
+    askReason = `it matches your ask rule ${verdict.rule}`;
+  }
+  if (hookApproval === 'ask') {
+    // The card comes up whatever the mode says; once answered, the tool's own check asks no more. One card at a
+    // time: it waits for the cards of calls still running before it.
+    const input = toolInput();
+    const what = typeof input.command === 'string' ? input.command : typeof input.file_path === 'string' ? input.file_path : truncate(JSON.stringify(args ?? {}), 800);
+    const probe = timing?.permission();
+    const answer = await host.inLane(() => (ctx.signal?.aborted ? Promise.resolve<ApprovalResult>({ ok: false, message: INTERRUPTED }) : host.ask(name, what, host.getConfig().permissionMode, askReason, [], true, undefined, undefined, probe, call.id)));
+    probe?.settle('hook', answer.ok);
+    if (!answer.ok) {
+      host.emit({ type: 'tool_end', id: call.id, name, result: answer.message, ok: false, durationMs: 0 });
+      return end({ content: answer.message }, ctx.signal?.aborted ? 'stopped' : 'denied');
+    }
+    hookApproval = 'allow';
+  }
+  timing?.ready();
+
+  const finish = async (): Promise<ToolResult> => {
+    // durationMs covers the tool's own work: time spent waiting on an approval card is left out.
+    let waited = 0;
+    const timedCtx: ToolContext = {
+      ...ctx,
+      approve: async (toolName, detail, target, approveOpts) => {
+        const askedAt = Date.now();
+        try {
+          return await host.requestApproval(toolName, detail, target, approveOpts, hookApproval === 'allow' ? (byRule ? 'rule' : true) : false, { id: call.id, args: visible(args), timing });
+        } finally {
+          waited += Date.now() - askedAt;
+        }
+      },
+    };
+    // ask_user's question card: the user's wait is its own number in the timing record, not tool time (agent/perf.ts)
+    const ask = ctx.askUser;
+    if (ask && timing) {
+      timedCtx.askUser = async (questions) => {
+        const probe = timing.permission();
+        probe.cardShown();
+        try {
+          return await ask(questions);
+        } finally {
+          probe.cardAnswered();
+          probe.settle('question', true);
+        }
+      };
+    }
+    const started = Date.now();
+    const elapsed = () => Math.max(0, Date.now() - started - waited);
+    let result: ToolResult;
+    timing?.started();
+    try {
+      result = await tool.run(args, timedCtx);
+      result.content = truncate(result.content);
+    } catch (err) {
+      result = { content: `Error: ${errorMessage(err)}` };
+    }
+    timing?.ran();
+    const durationMs = elapsed();
+    // The same rule the saved transcript applies when it is shown again (sessions.ts).
+    const ok = !FAILED_RESULT.test(result.content);
+    // A bash call in the shell sandbox: its row's mark, kept with the session (who allowed a run outside, too)
+    let sandbox: SandboxMark | undefined;
+    if (result.sandbox) {
+      const by = host.sandboxBy.get(call.id);
+      sandbox = { ...result.sandbox, ...(result.sandbox.outside && by ? { by } : {}) };
+      (host.session.sandboxed ??= {})[call.id] = sandbox;
+      timing?.sandboxed(sandbox);
+    }
+    host.sandboxBy.delete(call.id);
+    if (result.hiddenArgs && !hidden.length) {
+      // The call found a secret the look before it missed (the field turned into a password field meanwhile): hide it
+      // in the stored call too, which is this same object, and from the PostToolUse hooks.
+      shown = result.hiddenArgs;
+      hidden = hiddenKeys();
+      call.function.arguments = JSON.stringify(visible(args));
+    }
+
+    // PostToolUse / PostToolUseFailure: what they say reaches the model with the result.
+    const extra: string[] = hookContext.length ? [`${HOOK_NOTE_PREFIX}context: PreToolUse]\n${hookContext.join('\n\n')}`] : [];
+    const interrupted = result.content.startsWith('Tool call was interrupted') || !!ctx.signal?.aborted;
+    const outcome: Outcome = host.outcomeOf(ok, interrupted, result.content, timing);
+    const postAt = performance.now();
+    const post = ok
+      ? await host.fireHook('PostToolUse', { ...hookFields(), tool_response: result.content }, { match: names, tool: { names, input: toolInput() } })
+      : await host.fireHook('PostToolUseFailure', { ...hookFields(), error: result.content, is_interrupt: interrupted }, { match: names, tool: { names, input: toolInput() } });
+    timing?.postHook(performance.now() - postAt);
+    const event = ok ? 'PostToolUse' : 'PostToolUseFailure';
+    if (post?.block) {
+      extra.push(post.block);
+      host.emit({ type: 'error', kind: 'notice', message: `A ${event} hook flagged ${name}: ${plainReason(post.block)}` });
+    }
+    if (post?.context.length) extra.push(`${HOOK_NOTE_PREFIX}context: ${event}]\n${post.context.join('\n\n')}`);
+    if (extra.length) result = { ...result, content: `${result.content}\n\n${extra.join('\n\n')}` };
+    host.emit({ type: 'tool_end', id: call.id, name, result: result.content, ok, image: result.image, durationMs, ...(sandbox ? { sandbox } : {}) });
+    timing?.done(outcome);
+    return result;
+  };
+  // A stop came before the call could run: its row ends, and the model reads that it did not run
+  const skip = (): ToolResult => {
+    host.emit({ type: 'tool_end', id: call.id, name, result: INTERRUPTED, ok: false, durationMs: 0 });
+    timing?.done('stopped');
+    return { content: INTERRUPTED };
+  };
+  return { args, finish, skip };
+}
+
+/**
+ * One approval card or safety check at a time, across the calls of a reply that run together: `fn` starts once the
+ * one before it has ended. A call that needs neither never waits here.
+ */
+export function inLane<T>(host: ToolRunHost, fn: () => Promise<T>): Promise<T> {
+  const run = host.lane.then(fn);
+  host.lane = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+/** How a call that ran ended, for its timing record: read from its permission answers and its result (not kept). */
+export function outcomeOf(host: ToolRunHost, ok: boolean, interrupted: boolean, content: string, timing?: ToolTimer): Outcome {
+  if (interrupted) return 'stopped';
+  const refused = timing?.span.permission.find((p) => !p.ok);
+  if (refused) return refused.check === 'block' || refused.check === 'error' ? 'blocked' : 'denied';
+  if (TIMED_OUT.test(content)) return 'timed_out';
+  return ok ? 'ok' : 'failed';
+}

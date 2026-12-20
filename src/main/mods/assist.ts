@@ -4,7 +4,7 @@
 import type { ModInfo, ModLayout } from '../../shared/mods';
 import { hasFeatureParts, hasLookParts } from './manifest';
 import type { CommandInfo, CommandResult } from '../../shared/types';
-import type { Tool } from '../tools/types';
+import type { Tool } from '../tools';
 import type { ModRegistry } from './registry';
 
 const RUNTIME_SHOWN = 5;

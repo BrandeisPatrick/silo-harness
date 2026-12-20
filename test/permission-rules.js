@@ -1,4 +1,4 @@
-// Permission rules in Claude Code's format (agent/rules.ts, agent/permissions.ts): the grammar and bad strings,
+// Permission rules in Claude Code's format (permissions/rules.ts, agent/permissions.ts): the grammar and bad strings,
 // Bash prefix and wildcard matching, compound commands and substitutions, paths and symlinks (allow needs both, deny
 // either), deny > ask > allow, every permission mode, what an allow rule never loosens (protected paths, sudo, browser
 // and custom cards, Plan mode), how strong a rule is (whole program, a named command, anchored and exact paths),
@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 const { startMock } = require('./support/mock-model.js');
 
 const projectDir = process.argv[2] || path.join(__dirname, '..');
@@ -16,15 +17,16 @@ const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const CONFIG = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-rules-config-'));
 process.env.SILO_HARNESS_CONFIG_DIR = CONFIG;
 
-const R = dist('agent/rules.js');
+const R = dist('permissions/rules.js');
 const { decideApproval } = dist('agent/permissions.js');
-const { guardCommand, setAppDataDir } = dist('guard.js');
-const { readStoredConfig } = dist('config.js');
-const { SettingsLayer, contentHash, trustKey, checkSetting } = dist('settings.js');
+const { guardCommand } = dist('permissions/command-guard.js');
+const { setAppDataDir } = dist('permissions/paths.js');
+const { readStoredConfig } = dist('config/config.js');
+const { SettingsLayer, contentHash, trustKey, checkSetting } = dist('config/settings.js');
 const { HookEngine } = dist('hooks/engine.js');
-const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
-const { ArtifactStore } = dist('artifacts.js');
+const { Agent } = dist('agent/agent.js');
+const { SessionStore } = dist('sessions/sessions.js');
+const { ArtifactStore } = dist('outputs/artifacts.js');
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const home = os.homedir();
@@ -270,13 +272,12 @@ const err = (t, list) => parse(t, list).error;
   fs.mkdirSync(work);
   const store = new SessionStore(path.join(root, 'sessions'));
   const artifacts = new ArtifactStore({ root: path.join(root, 'artifacts'), rendererDir: path.join(projectDir, 'dist/renderer') });
-  const config = {
+  const config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: 'http://127.0.0.1:1/v1', model: 'm', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: work, permissionMode: 'bypass', maxTurns: 20, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false, autoCompact: false, mcpServers: {}, mcpTrusted: {},
-    allowRules: {},
-  };
+    ollama: { baseURL: 'http://127.0.0.1:1/v1', model: 'm', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: work, permissionMode: 'bypass', maxTurns: 20, autoTitles: false, autoCompact: false,
+  });
   const ran = [];
   const fake = (name) => ({ name, description: name, parameters: { type: 'object', properties: { text: { type: 'string' } } }, async run(args) { ran.push(name); return { content: `${name} ran` }; } });
   let groups = [];

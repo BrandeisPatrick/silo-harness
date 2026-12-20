@@ -13,8 +13,8 @@
 // The policy itself (createPermissionPolicy) is pure: test/browser-permissions.js drives it without Electron.
 
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
+import { readJson, writeJsonAtomic } from '../platform';
 import type { BrowserWindow, Session, WebContents } from 'electron';
 import type { PermissionAnswer, PermissionRequestState, SavedPermission } from '../../shared/browser';
 
@@ -233,16 +233,13 @@ export function permissionsFile(userData: string): string {
 export function fileStore(file: string): PermissionStore & { data(): StoreData } {
   let initial: StoreData = {};
   try {
-    initial = cleanStoreData(JSON.parse(fs.readFileSync(file, 'utf8')));
+    initial = cleanStoreData(readJson(file));
   } catch {
     /* none yet */
   }
   return memoryStore(initial, (data) => {
     try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
-      fs.renameSync(tmp, file);
+      writeJsonAtomic(file, data, { space: 2 });
     } catch (err) {
       console.warn('[browser] could not save the permission answers:', err instanceof Error ? err.message : String(err));
     }
@@ -460,7 +457,7 @@ export type PermissionPolicy = ReturnType<typeof createPermissionPolicy>;
 
 // ---------- Electron ----------
 
-/** What the feature (feature.ts) gives the handlers: the window's tabs, the store and where the requests go. */
+/** What the feature (setup.ts) gives the handlers: the window's tabs, the store and where the requests go. */
 export interface PermissionHost {
   tabOf(wc: WebContents | null): string | null;
   store: PermissionStore;
@@ -472,7 +469,7 @@ let policy: PermissionPolicy | null = null;
 const installed = new WeakSet<Session>();
 
 /**
- * Connects the handlers to the window's tabs and the saved answers (feature.ts, at launch). Until then every request
+ * Connects the handlers to the window's tabs and the saved answers (setup.ts, at launch). Until then every request
  * that would ask is refused: there is no bar to ask on.
  */
 export function configurePermissions(h: PermissionHost): PermissionPolicy {

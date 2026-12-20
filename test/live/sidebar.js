@@ -69,15 +69,9 @@ function seed(profile) {
   let app = null;
   const state = () => app.evaluate('window.__oc_debug.sidebar.state()');
   const sessionsOf = async () => (await state()).rows.filter((r) => r.kind === 'session');
-  const theme = (t) => app.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(t)}`);
   const shot = async (name, selector, margin = 0) => {
-    for (const t of ['light', 'dark']) {
-      await theme(t);
-      await sleep(120);
-      if (selector) await app.screenshotOf(path.join(SHOTS, `${name}-${t}.png`), selector, margin);
-      else await app.screenshot(path.join(SHOTS, `${name}-${t}.png`));
-    }
-    await theme('light');
+    await app.screenshotThemes(path.join(SHOTS, name), selector, margin);
+    await app.evaluate(`document.documentElement.dataset.theme = 'light'`);
   };
   const menuItem = async (rowSelector, label) => {
     await app.evaluate(`document.querySelector(${JSON.stringify(rowSelector + ' .row-more')}).click()`);
@@ -115,13 +109,10 @@ function seed(profile) {
     check('the unread session has the blue dot', ss.find((r) => r.id === 'today-1')?.indicator === 'unread' && (await app.exists(`${row('today-1')} .status-dot.unread`)));
     check('a parent shows the fork glyph; a scheduled run the lightning in front of its title, nothing at the end', ss.find((r) => r.id === 'fam-a')?.indicator === 'family' && ss.find((r) => r.id === 'd5-1')?.lead === 'schedule' && ss.find((r) => r.id === 'd5-1')?.indicator === null && ss.find((r) => r.id === 'fam-a')?.lead === null);
     check('the long title ends in an ellipsis inside the row', await app.evaluate(`(() => { const l = document.querySelector('${row('today-2')} .label'); return l.scrollWidth > l.clientWidth && l.getBoundingClientRect().right <= document.querySelector('${row('today-2')}').getBoundingClientRect().right; })()`));
-    // The merge mark: sessions.merge (another feature) is what sets mergedInto; until it lands the meta does not carry
-    // it, so the debug overlay supplies it.
-    const mergedFromMain = ss.find((r) => r.id === 'fam-b-s2')?.merged;
-    if (!mergedFromMain) await app.evaluate(`window.__oc_debug.sidebar.mock({ metas: { 'fam-b-s2': { mergedInto: 'fam-b' } } })`);
-    check('the merged sub-session is dimmed with a tag', await app.waitFor(`Boolean(document.querySelector('${row('fam-b-s2')}.merged .merged-tag'))`, 3000), mergedFromMain ? 'from the main process' : 'through the debug overlay');
-    const geo = await app.evaluate(`(() => { const r = document.querySelector('${row('fam-a-f1')}').getBoundingClientRect(); const p = document.querySelector('${row('fam-a')} .label').getBoundingClientRect(); const e = document.querySelector('${row('fam-a-f1')} .tree-line.elbow').getBoundingClientRect(); const l = document.querySelector('${row('fam-a-f1')} .label').getBoundingClientRect(); return { h: r.height, elbowX: e.left, parentText: p.left, childText: l.left, elbowRight: e.right, top: e.top, rowTop: r.top }; })()`);
-    check('rows are 32 px with a 2 px gap; the elbow starts at the parent text and ends before the child text', geo.h === 32 && geo.elbowX >= geo.parentText && geo.elbowX <= geo.parentText + 8 && geo.elbowRight <= geo.childText && geo.top < geo.rowTop, geo);
+    // The merge mark comes from the main process: the seeded file's mergedInto, carried in the session list
+    check('the merged sub-session is dimmed with a tag, its mark from the main process', ss.find((r) => r.id === 'fam-b-s2')?.merged && (await app.exists(`${row('fam-b-s2')}.merged .merged-tag`)), ss.find((r) => r.id === 'fam-b-s2'));
+    const geo = await app.evaluate(`(() => { const r = document.querySelector('${row('fam-a-f1')}').getBoundingClientRect(); const p = document.querySelector('${row('fam-a')} .label').getBoundingClientRect(); const e = document.querySelector('${row('fam-a-f1')} .tree-line.elbow').getBoundingClientRect(); const l = document.querySelector('${row('fam-a-f1')} .label').getBoundingClientRect(); return { h: r.height, rowH: parseFloat(getComputedStyle(document.querySelector('.sidebar')).getPropertyValue('--row-h')), elbowX: e.left, parentText: p.left, childText: l.left, elbowRight: e.right, top: e.top, rowTop: r.top }; })()`);
+    check('a child row is --row-h tall; the elbow starts in the gap above it, at the parent text, and ends before the child text', geo.h === geo.rowH && geo.elbowX >= geo.parentText && geo.elbowX <= geo.parentText + 8 && geo.elbowRight <= geo.childText && geo.top < geo.rowTop, geo);
     await shot('sidebar-full', '#sidebar');
 
     // ---- collapse a group and a parent; remembered across a relaunch ----
@@ -144,7 +135,6 @@ function seed(profile) {
     await app.click(`${row('fam-a')} .tree-toggle`);
     await sleep(150);
     check('expanding shows them again', (await app.exists(row('fam-a-f1'))) && (await app.exists(row('fam-b'))));
-    if (!(await app.exists(`${row('fam-b-s2')}.merged`))) await app.evaluate(`window.__oc_debug.sidebar.mock({ metas: { 'fam-b-s2': { mergedInto: 'fam-b' } } })`);
 
     // ---- keyboard ----
     await app.evaluate(`document.querySelector('${row('fam-a-f1')}').focus()`);
@@ -161,22 +151,22 @@ function seed(profile) {
     const up = await app.evaluate('document.activeElement.dataset.id || document.activeElement.dataset.group');
     check('ArrowUp moves to the row above', up && up !== 'fam-a', up);
     await app.key('Enter');
-    await app.waitFor(`document.querySelector('.session-item.active')?.dataset.id === ${JSON.stringify(up)} || ${JSON.stringify(up)} === 'Today'`, 5000, 'Enter to open');
-    check('Enter opens the focused session', true);
+    const entered = await app.waitFor(`document.querySelector('.session-item.active')?.dataset.id === ${JSON.stringify(up)} || ${JSON.stringify(up)} === 'Today'`, 5000, 'Enter to open').catch(() => false);
+    check('Enter opens the focused session', entered, await app.evaluate(`document.querySelector('.session-item.active')?.dataset.id`));
 
     // ---- rename in place ----
     await app.evaluate(`document.querySelector('${row('d2-2')}').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
     await app.waitFor(`Boolean(document.querySelector('${row('d2-2')} .rename-input'))`, 3000, 'the rename field');
     await app.fill(`${row('d2-2')} .rename-input`, 'Renamed config keys');
     await app.key('Enter');
-    await app.waitFor(`document.querySelector('${row('d2-2')} .label')?.innerText === 'Renamed config keys'`, 5000, 'the new title');
-    check('rename in place', true);
+    const renamed = await app.waitFor(`document.querySelector('${row('d2-2')} .label')?.innerText === 'Renamed config keys'`, 5000, 'the new title').catch(() => false);
+    check('rename in place', renamed, await app.text(`${row('d2-2')} .label`));
 
     // ---- the menu: Export and Merge (fakes, the RPCs belong to other features) ----
     const real = await state();
     let labels = await menuLabels(row('fam-a-f2'));
     check(`menu without the RPCs: ${labels.join(', ')}`, labels.includes('Rename') && labels.includes('Fork') && labels.includes('Delete') && labels.includes('Export…') === real.has.export && labels.some((l) => l.startsWith('Merge')) === real.has.merge, real.has);
-    await app.evaluate(`window.__oc_debug.sidebar.mock({ export: '/tmp/payment.md', merge: { ok: false, error: 'Stop the session first.' }, metas: { 'fam-b-s2': { mergedInto: 'fam-b' } } })`);
+    await app.evaluate(`window.__oc_debug.sidebar.mock({ export: '/tmp/payment.md', merge: { ok: false, error: 'Stop the session first.' } })`);
     labels = await menuLabels(row('fam-a-f2'));
     check('with the fakes the menu has Export… and Merge into "<parent>"', labels.includes('Export…') && labels.some((l) => /^Merge into "Refactor the payment/.test(l)), labels);
     labels = await menuLabels(row('fam-b-s2'));
@@ -193,11 +183,10 @@ function seed(profile) {
     await menuItem(row('fam-a-f2'), 'Merge into');
     await app.waitFor(`document.querySelector('#confirm-dialog').open`, 3000, 'the merge confirmation');
     await app.click('#confirm-ok');
-    await app.waitFor(`Boolean(document.querySelector('${row('fam-a-f2')}.merged'))`, 3000, 'the merged mark');
-    check('a merge that worked marks the row merged', true);
+    check('a merge that worked marks the row merged', await app.waitFor(`Boolean(document.querySelector('${row('fam-a-f2')}.merged'))`, 3000, 'the merged mark').catch(() => false));
     await menuItem(row('fam-a-f2'), 'Export…');
-    await app.waitFor(`/Exported payment\\.md/.test(document.querySelector('#status-flash')?.innerText || '')`, 3000, 'the export flash');
-    check('export says where it went', true);
+    const exported = await app.waitFor(`/Exported payment\\.md/.test(document.querySelector('#status-flash')?.innerText || '')`, 3000, 'the export flash').catch(() => false);
+    check('export says where it went', exported, await app.text('#status-flash'));
     await app.evaluate(`document.querySelector('.inline-error')?.remove()`);
     await app.evaluate(`window.__oc_debug.sidebar.mock(null)`);
 
@@ -234,12 +223,11 @@ function seed(profile) {
     await shot('search-results', '#sidebar');
     await app.key('ArrowDown');
     await app.key('Enter');
-    await app.waitFor(`document.querySelector('.search-result.active')`, 5000, 'the result opened');
-    check('Enter on a result opens that session', true);
+    check('Enter on a result opens that session', await app.waitFor(`Boolean(document.querySelector('.search-result.active'))`, 5000, 'the result opened').catch(() => false));
     await app.evaluate(`window.__oc_debug.sidebar.mock({ search: [] })`);
     await app.fill('#session-search', 'zebra crossing');
-    await app.waitFor(`window.__oc_debug.sidebar.state().rows.some((r) => r.kind === 'empty' && /No sessions match/.test(r.text))`, 3000, 'the empty result');
-    check('an empty result says so', true);
+    const empty = await app.waitFor(`window.__oc_debug.sidebar.state().rows.some((r) => r.kind === 'empty' && /No sessions match/.test(r.text))`, 3000, 'the empty result').catch(() => false);
+    check('an empty result says so', empty, (await state()).rows.map((r) => r.text || r.kind));
     await app.evaluate(`document.querySelector('#session-search').focus()`);
     await app.key('Escape');
     check('Esc with text clears it', (await app.evaluate(`document.querySelector('#session-search').value`)) === '' && (await app.count('.session-item')) > 5);
@@ -308,7 +296,7 @@ function seed(profile) {
     await app.waitIdle();
     check('the run ended and the row stopped spinning', !(await app.exists('.session-item.running')) && /OK/i.test(await app.lastReply()), await app.lastReply());
 
-    const errors = app.console.filter((l) => /\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no errors in the console', errors.length === 0, errors.slice(0, 5));
   } catch (err) {
     check(`crashed: ${err.message}`, false);

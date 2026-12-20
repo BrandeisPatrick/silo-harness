@@ -12,16 +12,16 @@ const net = require('node:net');
 const { spawn } = require('node:child_process');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const sb = dist('sandbox/index.js');
-const { buildProfile, escapeRegex, embeddable, PROTECTED_NAMES, OPEN_NAMES, SERVICE_PORTS } = dist('sandbox/profile.js');
+const sb = dist('permissions/sandbox.js');
+const { buildProfile, escapeRegex, embeddable, PROTECTED_NAMES, OPEN_NAMES, SERVICE_PORTS } = dist('permissions/sandbox-profile.js');
 const { decideApproval, SANDBOX_REASON } = dist('agent/permissions.js');
-const guard = dist('guard.js');
+const guard = { ...dist('permissions/paths.js'), ...dist('permissions/command-guard.js') };
 const { bash, sandboxBash, runShell, PLAN_SANDBOX_NOTE, rerunNote } = dist('tools/shell.js');
-const { allTools } = dist('tools/index.js');
-const { SettingsLayer, checkSetting, settingsSchema } = dist('settings.js');
-const { check, done } = require('./support/check.js');
+const { allTools } = dist('agent/tool-set.js');
+const { SettingsLayer, checkSetting, settingsSchema } = dist('config/settings.js');
+const { check, done, sleep } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oh-sandbox-')));
 const home = os.homedir();
 
@@ -137,8 +137,9 @@ const home = os.homedir();
     check('secrets: the guard asks for a command that reads one', guard.guardCommand('cat ~/.kube/config', base) === 'reads secrets' && guard.guardCommand('cat ~/.zsh_history', base) === 'reads secrets' && guard.guardCommand('cat ~/.gitconfig', base) === null);
     check('secrets: .env.example and plain files are not', !guard.isSecretPath('.env.example', base) && !guard.isSecretPath('src/kube.ts', base) && !guard.isSecretPath('~/.config/git/ignore', home));
     const pw = (rel) => guard.protectedWrite(path.join(base, rel), base);
-    check('protectedWrite: .git at any depth', pw('.git/config') === 'modifies the .git directory' && pw('sub/.git/hooks/pre-commit') === 'modifies the .git directory' && pw('a/b/.git') === 'modifies the .git directory' && pw('sub/.GIT/config') === 'modifies the .git directory' && pw('src/git/x.ts') === null && pw('.github/x.md') === null);
+    check('protectedWrite: .git at any depth', pw('.git/config') === 'modifies the .git directory' && pw('sub/.git/hooks/pre-commit') === 'modifies the .git directory' && pw('a/b/.git') === 'modifies the .git directory' && pw('sub/.GIT/config') === 'modifies the .git directory' && pw('src/git/x.ts') === null && pw('.github/x.md') === 'writes a protected file');
     check('protectedWrite: protected names at any depth', pw('sub/.vscode/tasks.json') === 'writes a protected file' && pw('pkg/.envrc') === 'writes a protected file' && pw('pkg/.claude/settings.json') === 'writes a protected file' && pw('pkg/.github/workflows/ci.yml') === 'writes a protected file' && pw('pkg/.mcp.json') === 'writes a protected file');
+    check('protectedWrite: the profile\'s protected and open names, the same list', PROTECTED_NAMES.every((n) => pw(`pkg/${n}/x`) === 'writes a protected file' && pw(`pkg/${n.toUpperCase()}`) === 'writes a protected file') && OPEN_NAMES.every((n) => pw(`pkg/${n}/x`) === null));
     check('protectedWrite: open folders stay open at any depth', pw('.claude/skills/x/SKILL.md') === null && pw('pkg/.claude/commands/x.md') === null && pw('.claude/worktrees/w/src/a.ts') === null && pw('src/a.ts') === null);
     check('guardWrite: a nested .git', guard.guardWrite(path.join(base, 'sub/.git/config'), base) === 'modifies the .git directory' && guard.guardWrite(path.join(base, 'src/a.ts'), base) === null);
     const g = guard.sandboxGuardPaths(base);
@@ -358,9 +359,14 @@ const home = os.homedir();
   sleeper.kill();
   r = await run('sleep 5 & kill $! && echo killed-own');
   check('sandbox: a job it started itself can be stopped', r.code === 0 && /killed-own/.test(r.stdout), out(r));
-  // The notification service display notification uses (the parent session's hand test showed one from inside the draft profile)
-  r = await run(`osascript -e 'display notification "Silo sandbox test: should not appear" with title "Silo Harness test"'`);
-  check('sandbox: display notification cannot reach the notification service', /notification center invalid|connection invalid/i.test(r.stderr), out(r));
+  // The notification service display notification uses (the parent session's hand test showed one from inside the draft profile).
+  // The framework logs the refused connection on its own queue, at times after osascript would have exited, so the
+  // script waits half a second after it, and up to three tries are made: none of three logging it is what an open
+  // service looks like, and fails.
+  const refused = (t) => /notification center invalid|connection invalid/i.test(t.stderr);
+  const tries = [];
+  while (tries.length < 3 && !tries.some(refused)) tries.push(await run(`osascript -e 'display notification "Silo sandbox test: should not appear" with title "Silo Harness test"' -e 'delay 0.5'`));
+  check('sandbox: display notification cannot reach the notification service', tries.some(refused), tries.map(out));
   r = await run('pbpaste > /dev/null; echo "exit=$?"');
   check('sandbox: the clipboard is out of reach', !/exit=0/.test(r.stdout) || /pasteboard|denied|error/i.test(r.stderr), out(r));
   process.env.SILO_SANDBOX_TEST_API_KEY = 'secret-value-123';
@@ -559,9 +565,9 @@ const home = os.homedir();
 
 /** The agent end to end on the mock model: the check count is the point of the sandbox. */
 async function agentRows(proj) {
-  const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
-  const { SessionStore, toTranscript } = require(path.join(projectDir, 'dist/main/sessions.js'));
-  const { ArtifactStore } = require(path.join(projectDir, 'dist/main/artifacts.js'));
+  const { Agent } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
+  const { SessionStore, toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+  const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
   const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
   const warn = console.warn;
   console.warn = (...a) => {
@@ -575,15 +581,12 @@ async function agentRows(proj) {
   const mockUrl = `http://127.0.0.1:${mock.port}/v1`;
   const store = new SessionStore(path.join(base, `sessions-${process.pid}`));
   const artifacts = new ArtifactStore({ root: path.join(base, `art-${process.pid}`), rendererDir: path.join(projectDir, 'dist/renderer') });
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    providers: {},
-    workingDirectory: cwd, permissionMode: 'auto', autoApprove: false, maxTurns: 30, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, notifications: false, allowRules: {},
-    autoMode: { environment: '', allow: [], model: '' },
+    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock' },
+    workingDirectory: cwd, permissionMode: 'auto', maxTurns: 30, autoTitles: false,
     sandbox: { enabled: true },
-  };
+  });
   let events = [];
   let answer = null;
   let agent;

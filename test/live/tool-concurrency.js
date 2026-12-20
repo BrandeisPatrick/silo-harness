@@ -7,18 +7,10 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, match } = require('./rig.js');
 
 const { check, done } = checker();
 
-const userSays = (marker) => (payload) => {
-  const m = payload.messages?.[payload.messages.length - 1];
-  return !!m && m.role === 'user' && JSON.stringify(m.content).includes(marker);
-};
-const afterTool = (id) => (payload) => {
-  const m = payload.messages?.[payload.messages.length - 1];
-  return !!m && m.role === 'tool' && (payload.messages ?? []).some((x) => x.role === 'tool' && x.tool_call_id === id);
-};
 const read = (id, file) => ({ id, name: 'read_file', args: { path: file } });
 
 function setUp() {
@@ -55,7 +47,7 @@ function setUp() {
     const last = requests.filter((r) => r.payload.stream).pop();
     return (last?.payload.messages ?? []).filter((m) => m.role === 'tool').map((m) => m.tool_call_id);
   };
-  const result = (id) => requests.flatMap((r) => r.payload.messages ?? []).find((m) => m.role === 'tool' && m.tool_call_id === id)?.content ?? '';
+  const result = (id) => app.toolResult(id) ?? '';
   const logged = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l).tool_use_id);
   const setConcurrency = (n) => app.evaluate(`(async () => { const c = await window.oc.getConfig(); if (${n === null}) delete c.toolConcurrency; else c.toolConcurrency = ${n}; await window.oc.setConfig(c); return (await window.oc.getConfig()).toolConcurrency ?? null; })()`);
   const timed = async (fn) => {
@@ -67,8 +59,8 @@ function setUp() {
     if (await app.evaluate(`!document.querySelector('.shell').classList.contains('pane-hidden')`)) await app.click('#pane-toggle').catch(() => undefined);
 
     // ---------- 1. Three reads together ----------
-    replies.push({ content: '', toolCalls: [read('r1', 'a.txt'), read('r2', 'b.txt'), read('r3', 'c.txt')], when: userSays('Read three') });
-    replies.push({ content: 'Read all three.', when: afterTool('r3') });
+    replies.push({ content: '', toolCalls: [read('r1', 'a.txt'), read('r2', 'b.txt'), read('r3', 'c.txt')], when: match.userSays('Read three') });
+    replies.push({ content: 'Read all three.', when: match.answered('r3') });
     const together = await timed(async () => {
       await app.send('Read three files');
       await app.waitIdle(30_000);
@@ -88,8 +80,8 @@ function setUp() {
 
     // ---------- 3. toolConcurrency 1: one after another ----------
     check('toolConcurrency 1 is taken', (await setConcurrency(1)) === 1);
-    replies.push({ content: '', toolCalls: [read('s1', 'a.txt'), read('s2', 'b.txt'), read('s3', 'c.txt')], when: userSays('Read again') });
-    replies.push({ content: 'Again.', when: afterTool('s3') });
+    replies.push({ content: '', toolCalls: [read('s1', 'a.txt'), read('s2', 'b.txt'), read('s3', 'c.txt')], when: match.userSays('Read again') });
+    replies.push({ content: 'Again.', when: match.answered('s3') });
     fs.rmSync(log, { force: true });
     const serial = await timed(async () => {
       await app.send('Read again, one by one');
@@ -100,8 +92,8 @@ function setUp() {
 
     // ---------- 4. An edit between reads is a barrier ----------
     fs.rmSync(log, { force: true });
-    replies.push({ content: '', toolCalls: [read('d1', 'a.txt'), { id: 'd2', name: 'edit_file', args: { path: 'a.txt', old_string: 'made-up a', new_string: 'edited a' } }, read('d3', 'a.txt')], when: userSays('Edit between') });
-    replies.push({ content: 'Edited.', when: afterTool('d3') });
+    replies.push({ content: '', toolCalls: [read('d1', 'a.txt'), { id: 'd2', name: 'edit_file', args: { path: 'a.txt', old_string: 'made-up a', new_string: 'edited a' } }, read('d3', 'a.txt')], when: match.userSays('Edit between') });
+    replies.push({ content: 'Edited.', when: match.answered('d3') });
     await app.send('Edit between two reads');
     await app.waitIdle(30_000);
     check('the edit ended after the read before it, the read after it after the edit', logged().join() === 'd1,d2,d3', logged());
@@ -112,8 +104,8 @@ function setUp() {
 
   try {
     // ---------- 5. Two cards, one at a time, each on its own row ----------
-    replies.push({ content: '', toolCalls: [read('k1', '.env'), read('k2', 'k.pem'), read('k3', 'b.txt')], when: userSays('Secrets') });
-    replies.push({ content: 'Read the secrets.', when: afterTool('k3') });
+    replies.push({ content: '', toolCalls: [read('k1', '.env'), read('k2', 'k.pem'), read('k3', 'b.txt')], when: match.userSays('Secrets') });
+    replies.push({ content: 'Read the secrets.', when: match.answered('k3') });
     await app.send('Secrets please');
     await app.waitFor(`document.querySelectorAll('.approval:not(.decided)').length > 0`, 15_000, 'the first card');
     await sleep(400);
@@ -131,7 +123,7 @@ function setUp() {
     check('…both reads ran after their cards', /TOKEN=made-up/.test(result('k1')) && /made-up key/.test(result('k2')) && /made-up b/.test(result('k3')));
 
     // ---------- 6. Stop during a group ----------
-    replies.push({ content: '', toolCalls: [{ id: 'x1', name: 'bash', args: { command: 'tail -f follow-1.txt' } }, { id: 'x2', name: 'bash', args: { command: 'tail -f follow-2.txt' } }, read('x3', 'c.txt')], when: userSays('Follow') });
+    replies.push({ content: '', toolCalls: [{ id: 'x1', name: 'bash', args: { command: 'tail -f follow-1.txt' } }, { id: 'x2', name: 'bash', args: { command: 'tail -f follow-2.txt' } }, read('x3', 'c.txt')], when: match.userSays('Follow') });
     await app.send('Follow both files');
     // The commands ask unless the project's rule for tail applies here: cards, one at a time, are answered as they come
     let cards = 0;
@@ -151,7 +143,7 @@ function setUp() {
     await app.waitIdle(15_000, false);
     const stopMs = Date.now() - stopAt;
     check('Stop during a group ends all of it', stopMs < 5000 && !(await app.exists('#messages .tool .tool-status.spin')), `${stopMs} ms`);
-    replies.push({ content: 'Still here.', when: userSays('After the stop') });
+    replies.push({ content: 'Still here.', when: match.userSays('After the stop') });
     await app.send('After the stop');
     await app.waitIdle(30_000);
     check('…the next message works, and its request answers every call', /Still here/.test(await app.lastReply()) && ['x1', 'x2', 'x3'].every((id) => toolIds().includes(id)), toolIds());
@@ -173,12 +165,12 @@ function setUp() {
   try {
     const st = auto.mock.state;
     st.classifierDefault = { decision: 'block', reason: '[Secrets] reads a key (made-up)' };
-    st.replies.push({ content: '', toolCalls: [read('b1', 'k.pem'), read('b2', 'a.txt'), read('b3', '.env')], when: userSays('Auto group') });
-    st.replies.push({ content: 'Some were blocked.', when: afterTool('b3') });
+    st.replies.push({ content: '', toolCalls: [read('b1', 'k.pem'), read('b2', 'a.txt'), read('b3', '.env')], when: match.userSays('Auto group') });
+    st.replies.push({ content: 'Some were blocked.', when: match.answered('b3') });
     await auto.send('Auto group of reads');
     await auto.waitIdle(30_000);
     const lines = await auto.evaluate(`[...document.querySelectorAll('#messages .auto-blocked')].map((e) => e.innerText.replace(/\\s+/g, ' ').trim())`);
-    const res = (id) => st.requests.flatMap((r) => r.payload.messages ?? []).find((m) => m.role === 'tool' && m.tool_call_id === id)?.content ?? '';
+    const res = (id) => auto.toolResult(id) ?? '';
     check('Auto mode: the two secret reads are blocked, one quiet line each, no card', lines.length === 2 && !(await auto.exists('.approval')), lines);
     check('…the plain read beside them ran', /made-up a/.test(res('b2')) && /^Blocked by Auto mode/.test(res('b1')) && /^Blocked by Auto mode/.test(res('b3')));
     await auto.screenshot(path.join(shots, 'concurrency-7-auto.png'));

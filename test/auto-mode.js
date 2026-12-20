@@ -8,16 +8,17 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
-const { SessionStore, toTranscript } = require(path.join(projectDir, 'dist/main/sessions.js'));
-const { ArtifactStore } = require(path.join(projectDir, 'dist/main/artifacts.js'));
-const { SessionRuntime } = require(path.join(projectDir, 'dist/main/runtime.js'));
+const { Agent } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
+const { SessionStore, toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
+const { SessionRuntime } = require(path.join(projectDir, 'dist/main/agent/runtime.js'));
 const { decideApproval } = require(path.join(projectDir, 'dist/main/agent/permissions.js'));
-const { alwaysAskReason, protectedWrite, blockedResult, blockedReason, actionLine, UNAVAILABLE_REASON } = require(path.join(projectDir, 'dist/main/agent/auto-rules.js'));
+const { alwaysAskReason, protectedWrite, blockedResult, blockedReason, actionLine, UNAVAILABLE_REASON } = require(path.join(projectDir, 'dist/main/permissions/auto-rules.js'));
 const { parseVerdict, classifierTarget, CLASSIFIER_INSTRUCTIONS } = require(path.join(projectDir, 'dist/main/agent/classifier.js'));
-const { checkSetting, settingsSchema, SettingsLayer } = require(path.join(projectDir, 'dist/main/settings.js'));
+const { checkSetting, settingsSchema, SettingsLayer } = require(path.join(projectDir, 'dist/main/config/settings.js'));
 const { sessionContext } = require(path.join(projectDir, 'dist/main/agent/prompt.js'));
 const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
+const { testConfig } = require('./support/config.js');
 
 let failures = 0;
 const check = (label, cond, detail) => {
@@ -144,15 +145,13 @@ console.warn = (...a) => {
   const store = new SessionStore(path.join(cwd, '..', `oh-auto-sessions-${process.pid}`));
   const artifacts = new ArtifactStore({ root: path.join(cwd, '..', `oh-auto-art-${process.pid}`), rendererDir: path.join(projectDir, 'dist/renderer') });
   const mockUrl = `http://127.0.0.1:${mock.port}/v1`;
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: mockUrl, model: 'mock', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    providers: {},
-    workingDirectory: cwd, permissionMode: 'auto', autoApprove: false, maxTurns: 60, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, notifications: true, allowRules: {},
+    ollama: { baseURL: mockUrl, model: 'mock' },
+    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock' },
+    workingDirectory: cwd, permissionMode: 'auto', maxTurns: 60, autoTitles: false,
     autoMode: { environment: 'ENV-MARKER-7: the staging cluster is disposable', allow: ['ALLOW-RULE-MARKER-9: restarting staging pods'], model: '' },
-  };
+  });
   let events = [];
   let answer = null; // approval cards: true allow, false deny, null leave
   let agent;
@@ -465,7 +464,7 @@ console.warn = (...a) => {
   fs.writeFileSync(path.join(subDir, 'a.txt'), 'CD-READ-A\n');
   fs.writeFileSync(path.join(subDir, 'b.txt'), 'CD-READ-B\n');
   const { bash } = require(path.join(projectDir, 'dist/main/tools/shell.js'));
-  const { deniedByRule } = require(path.join(projectDir, 'dist/main/agent/rules.js'));
+  const { deniedByRule } = require(path.join(projectDir, 'dist/main/permissions/rules.js'));
   const turn = async (id, args, label = `turn ${id}`) => {
     state.replies.push({ toolCalls: [call(id, 'bash', args)] });
     state.replies.push({ content: 'ok' });

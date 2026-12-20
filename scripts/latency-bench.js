@@ -12,11 +12,11 @@ const root = path.join(__dirname, '..');
 const dist = (p) => require(path.join(root, 'dist', 'main', p));
 let Agent, SessionStore, fsTools, webTools, R;
 try {
-  ({ Agent } = dist('agent.js'));
-  ({ SessionStore } = dist('sessions.js'));
+  ({ Agent } = dist('agent/agent.js'));
+  ({ SessionStore } = dist('sessions/sessions.js'));
   fsTools = dist('tools/fs.js');
-  webTools = dist('tools/web.js');
-  R = dist('agent/retry.js');
+  webTools = dist('web/tools.js');
+  R = dist('providers/retry.js');
 } catch {
   console.error('Build first: npm run build');
   process.exit(1);
@@ -67,7 +67,7 @@ const median = (list) => pct(list, 50);
     provider: 'portkey',
     ollama: { baseURL: 'http://127.0.0.1:1', model: 'm', numCtx: 16384, think: 'auto' },
     portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'made-up', model: 'mock-model', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: proj, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
+    workingDirectory: proj, permissionMode: 'bypass', maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
     mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {},
   };
   const native = { ...base, provider: 'claude', providers: { claude: { type: 'anthropic', baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'made-up', model: 'claude-opus-5-5', headers: {} } } };

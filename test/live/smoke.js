@@ -64,7 +64,7 @@ const { launch, checker } = require('./rig.js');
     }
     check('the session appears in the sidebar', (await app.count('.session-item')) >= 1);
     await app.screenshot(path.join(shots, 'smoke-2-run.png'));
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

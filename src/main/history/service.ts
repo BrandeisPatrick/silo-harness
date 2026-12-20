@@ -1,6 +1,6 @@
 // The history service: writes every session's log from the store's mutations and the agent's events, recovers
 // sessions after a crash, keeps deleted sessions in the trash, searches every conversation and exports one.
-// setupHistory (../history.ts) calls createHistory(app); the tests call it directly with an injected clock and
+// setupHistory (setup.ts) calls createHistory(app); the tests call it directly with an injected clock and
 // export destination.
 
 import { app as electronApp, dialog, shell } from 'electron';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import type { AgentEvent, SessionMeta } from '../../shared/types';
 import type { HistoryRecord, HistoryStats, SearchHit, TrashEntry } from '../../shared/history';
 import type { App, Disposer } from '../app';
-import type { HistoryService } from '../services';
+import type { HistoryService } from '../app';
 import type { Msg, Session, SessionMutation } from '../sessions';
 import { pruneTurnTimes } from '../sessions';
 import { HistoryLog, safeId } from './log';
@@ -18,9 +18,9 @@ import { CONVERSATION_TYPES, hasOpenRun, lastSnapshot, missingToolResults, repla
 import { DEFAULT_LIMIT, queryWords, SearchIndex } from './search';
 import { DAY_MS, sizeOf, Trash } from './trash';
 import { sessionMarkdown, type ExportFormat } from './export';
-import { count, failKindLabel, verdictLabel } from '../agent/perf';
-import { sandboxWord } from '../sandbox';
-import { CALL_PURPOSES, logModelId } from '../calls';
+import { count, failKindLabel, verdictLabel } from '../agent';
+import { sandboxWord } from '../permissions';
+import { CALL_PURPOSES, logModelId } from '../providers';
 import type { CallRecord, RunInfo, RunResult } from '../../shared/history';
 
 // ---------- The numbers-only fields of run.start, run.end and usage ----------
@@ -322,7 +322,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
         return;
       case 'cost': {
         // One usage record per counted model call (the agent's turns, checks, the title, compaction and merge
-        // summaries), from the call's record on its cost event. The cache counts only when the provider reported them
+        // summaries, mods' calls), from the call's record on its cost event. The cache counts only when the provider reported them
         // (the token bench reads them from here).
         const c = callData(ev.call);
         if (c) write(id, 'usage', c);

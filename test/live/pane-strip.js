@@ -54,9 +54,10 @@ const js = (v) => JSON.stringify(v);
       return { strip: r('.pane-strip'), topbar: r('.topbar'), pane: r('#side-pane'), bar: r('.browser-bar'), tab: r('.strip-tab.active'), lists };
     })()`);
     check('one strip and no second row: the pane\'s only tablist, at the window\'s top, as tall as the top bar, the toolbar right under it', js(geo.lists) === js(['pane-tabs']) && geo.strip.top === 0 && geo.pane.top === 0 && geo.strip.height === geo.topbar.height && geo.strip.bottom === geo.topbar.bottom && geo.bar.top === geo.strip.bottom, geo);
-    const look = await ev(`(() => { const t = document.querySelector('.strip-tab.active'); const s = getComputedStyle(t); const p = document.createElement('span'); p.style.background = 'var(--bg-000)'; document.body.append(p); const surface = getComputedStyle(p).backgroundColor; p.style.background = 'var(--bg-200)'; const chrome = getComputedStyle(p).backgroundColor; p.remove(); return { h: Math.round(t.getBoundingClientRect().height), radius: s.borderTopLeftRadius, bg: s.backgroundColor, surface, row: getComputedStyle(document.querySelector('.pane-strip')).backgroundColor, chrome, border: s.borderTopWidth + ' ' + s.borderBottomWidth, fs: getComputedStyle(t.querySelector('.tab-title')).fontSize, bar: Math.round(document.querySelector('.browser-bar').getBoundingClientRect().height), pill: Math.round(document.querySelector('.url-pill').getBoundingClientRect().height), plus: Math.round(document.querySelector('#browser-tab-new').getBoundingClientRect().width) }; })()`);
-    check('the strip on the chrome surface; the active tab 30 px, 8 px round, on the page surface with a hairline; titles at 13 px', look.row === look.chrome && look.h === 30 && look.radius === '8px' && look.bg === look.surface && look.border === '1px 1px' && look.fs === '13px', look);
-    check('the toolbar 48 px with a 34 px pill; + is 28 px', look.bar === 48 && look.pill === 34 && look.plus === 28, look);
+    const look = await ev(`(() => { const t = document.querySelector('.strip-tab.active'); const s = getComputedStyle(t); const p = document.createElement('span'); p.style.background = 'var(--bg-000)'; document.body.append(p); const surface = getComputedStyle(p).backgroundColor; p.style.background = 'var(--bg-200)'; const chrome = getComputedStyle(p).backgroundColor; p.remove(); return { radius: s.borderTopLeftRadius, bg: s.backgroundColor, surface, row: getComputedStyle(document.querySelector('.pane-strip')).backgroundColor, chrome, border: s.borderTopWidth + ' ' + s.borderBottomWidth, fs: getComputedStyle(t.querySelector('.tab-title')).fontSize, ...Object.fromEntries(['--r-card', '--fs-small'].map((n) => [n, getComputedStyle(document.documentElement).getPropertyValue(n).trim()])), box: (() => { const r = (e) => e.getBoundingClientRect(); const strip = r(document.querySelector('.pane-strip')); const tab = r(t); const bar = r(document.querySelector('.browser-bar')); const pill = r(document.querySelector('.url-pill')); const plus = r(document.querySelector('#browser-tab-new')); return { tabTop: Math.round(tab.top - strip.top), tabBottom: Math.round(strip.bottom - tab.bottom), pillTop: Math.round(pill.top - bar.top), pillBottom: Math.round(bar.bottom - pill.bottom), plusTop: Math.round(plus.top - strip.top), plusBottom: Math.round(strip.bottom - plus.bottom) }; })() }; })()`);
+    const centred = (a, b) => a > 0 && Math.abs(a - b) <= 1;
+    check('the strip on the chrome surface; the active tab inside it, centred, --r-card round, on the page surface with a hairline; titles in --fs-small', look.row === look.chrome && centred(look.box.tabTop, look.box.tabBottom) && look.radius === look['--r-card'] && look.bg === look.surface && look.border === '1px 1px' && look.fs === look['--fs-small'], look);
+    check('the toolbar\'s pill sits inside it, centred; + inside the strip, centred', centred(look.box.pillTop, look.box.pillBottom) && centred(look.box.plusTop, look.box.plusBottom), look.box);
 
     // ---------- Pages and tools ----------
     await ev(`oc.rpc('browser.go', ${js(site.base + '/landing.html')})`);
@@ -148,7 +149,7 @@ const js = (v) => JSON.stringify(v);
         ctx.font = getComputedStyle(t).font;
         return {
           tab: el.dataset.tab, tool: !el.dataset.tab.startsWith('page:'), active: el.getAttribute('aria-selected') === 'true',
-          left: r.left, right: r.right, width: r.width, text: t.textContent,
+          left: r.left, right: r.right, width: r.width, min: parseFloat(getComputedStyle(el).minWidth) || 0, max: parseFloat(getComputedStyle(el).maxWidth), text: t.textContent,
           shown: tr.width > 1, cut: t.scrollWidth > t.clientWidth + 1, six: tr.width + 1 >= ctx.measureText(t.textContent.slice(0, 6) + '…').width,
           close: (() => { const c = el.querySelector('.tab-close'); return c ? c.getClientRects().length > 0 : false; })(),
           name: el.getAttribute('aria-label') || '', tip: el.dataset.tip || '',
@@ -157,7 +158,7 @@ const js = (v) => JSON.stringify(v);
       const box = strip.getBoundingClientRect();
       return { tabs, scrolled: strip.scrollWidth > strip.clientWidth + 1, inView: tabs.every((t) => t.left >= box.left - 1 && t.right <= box.right + 1) };
     })()`;
-    /** What must hold at any width: short titles never cut, the active one titled with its × and at least 112 px,
+    /** What must hold at any width: short titles never cut, the active one titled with its × and at its least width,
      *  a cut title showing six characters, and the quiet tools all alike */
     const rules = (g) => {
       const quietTools = g.tabs.filter((t) => t.tool && !t.active);
@@ -165,7 +166,7 @@ const js = (v) => JSON.stringify(v);
       return (
         g.tabs.every((t) => t.text.length > 8 || !t.shown || !t.cut) &&
         g.tabs.every((t) => !t.shown || !t.cut || t.six) &&
-        act && act.shown && act.close && act.width >= 111.5 &&
+        act && act.shown && act.close && act.min > 0 && act.width >= act.min - 0.5 &&
         quietTools.every((t) => t.shown === quietTools[0].shown)
       );
     };
@@ -174,19 +175,19 @@ const js = (v) => JSON.stringify(v);
       await paint();
       return ev(STRIP_GEO);
     };
+    // A wide pane and the one with the details open; how the fit shares the width at the others: test/strip-fit.js
     const widths = {};
-    for (const px of [900, 700, 569, 480, 424, 360]) {
+    for (const px of [900, 424]) {
       const g = await atWidth(px);
       widths[px] = g;
       check(`a ${px} px pane: short titles whole, the active tab titled with its ×, cut titles keep six characters, quiet tools alike`, rules(g), g.tabs.map((t) => [t.tab, Math.round(t.width), t.shown, t.cut]));
     }
-    check('a wide pane (900 px): every tab with its whole title, or 200 px wide (the most a tab gets)', widths[900].tabs.every((t) => t.shown && (!t.cut || Math.round(t.width) === 200)) && !widths[900].scrolled, widths[900].tabs.map((t) => [t.tab, Math.round(t.width), t.cut]));
+    check('a wide pane (900 px): every tab with its whole title, or at the most a tab gets (its max-width)', widths[900].tabs.every((t) => t.shown && (!t.cut || Math.round(t.width) === Math.round(t.max))) && !widths[900].scrolled, widths[900].tabs.map((t) => [t.tab, Math.round(t.width), t.max, t.cut]));
     const g424 = widths[424];
     check('at 424 px (details open): no tab scrolled away', !g424.scrolled && g424.inView, g424);
     check('… the quiet tool tabs show no title, only their icon (Diff its count)', g424.tabs.filter((t) => t.tool && !t.active).every((t) => !t.shown && !t.close), g424.tabs);
     check('… "Diff" and "Terminal" are never cut, at any width', Object.values(widths).every((g) => g.tabs.filter((t) => t.text === 'Diff' || t.text === 'Terminal').every((t) => !t.shown || !t.cut)));
     check('… an icon-only tab keeps its full name for screen readers and its title in the tooltip', g424.tabs.filter((t) => !t.shown).every((t) => t.name.includes(t.text) && t.tip.includes(t.text)), g424.tabs.map((t) => [t.text, t.name, t.tip]));
-    check('the tabs shorten in order: pages titled while tools are icons at 569 px or less, pages icon-only only later', [569, 480, 424].every((px) => widths[px].tabs.filter((t) => !t.tool && !t.active).every((t) => t.shown) || widths[px].tabs.filter((t) => t.tool && !t.active).every((t) => !t.shown)), Object.fromEntries(Object.entries(widths).map(([k, g]) => [k, g.tabs.map((t) => t.shown)])));
 
     // Hovering a quiet titled tab shows its × over its title and moves nothing
     let g = await atWidth(700);
@@ -329,7 +330,7 @@ const js = (v) => JSON.stringify(v);
     d = await dbg();
     check('a profile saved before the strip opens with its saved tool (Terminal) in front and no other tool', js(d.tools) === js(['terminal']) && d.tab === 'terminal', { tools: d.tools, tab: d.tab });
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } catch (err) {

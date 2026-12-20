@@ -2,7 +2,8 @@
 // HTTPS on its self-signed certificate stops at the pane's interstitial ("This connection is not private", the host,
 // the code in words, Go back, Proceed anyway), browser_navigate's result says the certificate is not valid and that
 // only the user can proceed, Go back returns to the page before, Proceed loads the page and the URL pill shows the
-// amber triangle; an http page shows "Not secure"; a new launch asks again.
+// amber triangle; an http page shows "Not secure". (The words, the proceeded set and a new run asking again:
+// test/browser-certificates.js.)
 // Run: npm run build && node test/live/browser-cert.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -17,8 +18,7 @@ const SENTENCE = /^The certificate for localhost is not valid \((net::ERR_CERT_[
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-shots-'));
   const site = await startSite();
   const tls = await httpsServer();
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-browser-cert-'));
-  let app = await launch({ profile, mode: 'bypass', mock: true });
+  const app = await launch({ mode: 'bypass', mock: true });
   const dbg = () => app.evaluate('window.__oc_debug.mods.browser()');
   const active = async () => {
     const d = await dbg();
@@ -77,19 +77,10 @@ const SENTENCE = /^The certificate for localhost is not valid \((net::ERR_CERT_[
     await app.screenshotOf(path.join(shots, 'cert-proceeded.png'), '.browser-bar');
     r = await app.callTool('browser_navigate', { url: `${tls.base}/login.html` });
     check('for the rest of this run the agent reaches the host it was let through to', /^Now at .*\/login\.html/.test(r ?? ''), r);
-
-    // ---------- A new launch asks again ----------
-    await app.close();
-    app = await app.relaunch();
-    r = await app.callTool('browser_navigate', { url: `${tls.base}/landing.html` });
-    check('a new launch asks again', SENTENCE.test(r ?? ''), r);
-    await waitIx(true, 'the interstitial after the relaunch');
-    check('… with the interstitial', (await dbg()).safety.interstitial?.title === 'This connection is not private');
   } finally {
     await app.close();
     site.close();
     tls.close();
-    fs.rmSync(profile, { recursive: true, force: true });
   }
   process.exit(done() ? 1 : 0);
 })().catch((err) => {

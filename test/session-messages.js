@@ -8,25 +8,15 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
-const { setupSubagents, MESSAGES_SECTION } = require(path.join(projectDir, 'dist/main/subagents.js'));
+const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
+const { setupSubagents, MESSAGES_SECTION } = require(path.join(projectDir, 'dist/main/subagents/setup.js'));
 const { messageHead, PEER_CAP } = require(path.join(projectDir, 'dist/main/subagents/service.js'));
 const { HookEngine } = require(path.join(projectDir, 'dist/main/hooks/engine.js'));
-const { PLAN_APPROVED_TEXT } = require(path.join(projectDir, 'dist/main/agent.js'));
+const { PLAN_APPROVED_TEXT } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
 const { decideApproval } = require(path.join(projectDir, 'dist/main/agent/permissions.js'));
 const { startMock, askUserReply } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 8000, what = 'condition') {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(10);
-  }
-}
+const { check, done, sleep, waitFor } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 (async () => {
   const mock = await startMock();
@@ -35,13 +25,12 @@ async function waitFor(fn, ms = 8000, what = 'condition') {
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   const dir = path.join(tmp, 'project');
   fs.mkdirSync(dir);
-  const base = {
+  const base = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: dir, permissionMode: 'ask', autoApprove: false, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [],
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: dir, permissionMode: 'ask', maxTurns: 12, autoTitles: false, autoCompact: false,
+  });
   const app = createApp({ userData: tmp, appRoot: projectDir, loadConfig: () => base, saveConfig: () => {} });
   // A UserPromptSubmit hook that writes what it is given, one JSON object per line
   const upsFile = path.join(tmp, 'ups.jsonl');

@@ -16,15 +16,7 @@ const { launch, checker, sleep } = require('./rig.js');
   fs.writeFileSync(path.join(project, 'alpha.txt'), 'alpha\n');
   fs.writeFileSync(path.join(project, 'beta.js'), 'console.log(1);\n');
   const app = await launch({ mode: 'bypass', project });
-  const shot = async (name) => {
-    await app.evaluate(`document.documentElement.dataset.theme = 'light'`);
-    await sleep(150);
-    await app.screenshot(path.join(shots, `${name}-light.png`));
-    await app.evaluate(`document.documentElement.dataset.theme = 'dark'`);
-    await sleep(150);
-    await app.screenshot(path.join(shots, `${name}-dark.png`));
-    await app.evaluate(`document.documentElement.dataset.theme = ''`);
-  };
+  const shot = (name) => app.screenshotThemes(path.join(shots, name));
   const current = () => app.evaluate(`oc.sessions.current().then((m) => m.id)`);
   const related = (id) => app.evaluate(`oc.rpc('sessions.related', ${JSON.stringify(id)})`);
   const list = () => app.evaluate(`oc.sessions.list()`);
@@ -87,7 +79,7 @@ const { launch, checker, sleep } = require('./rig.js');
     await shot('2-commands');
     const metas = await list();
     check('the sidebar list carries parentId and mergedInto', metas.some((m) => m.parentId === S && m.mergedInto === S));
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

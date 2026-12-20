@@ -8,13 +8,14 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
+const { Agent } = dist('agent/agent.js');
+const { SessionStore } = dist('sessions/sessions.js');
 const P = dist('agent/perf.js');
-const R = dist('agent/retry.js');
-const { setupTiming, NO_TIMING } = dist('timing-service.js');
+const R = dist('providers/retry.js');
+const { setupTiming, NO_TIMING } = dist('agent/setup.js');
 const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 /** A clock the test moves by hand. */
 function fakeClock() {
@@ -163,14 +164,13 @@ function fakeClock() {
   fs.mkdirSync(secretDir);
   fs.writeFileSync(path.join(secretDir, 'notes-SECRETFILE.txt'), 'OUTPUT-SECRET-CONTENT');
   const userData = path.join(tmp, 'userdata');
-  let config = {
+  let config = testConfig({
     provider: 'acme-corp-provider',
     providers: { 'acme-corp-provider': { type: 'openai-compatible', baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'sk-ant-SECRETKEY99', model: '@acme-corp/mock-model', headers: {} } },
-    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: '', apiKey: '', model: '', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: secretDir, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: 'SYSTEM-SECRET-EXTRA', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, timingLog: true,
-  };
+    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm' },
+    portkey: { baseURL: '', model: '', contextWindow: 200000 },
+    workingDirectory: secretDir, permissionMode: 'bypass', maxTurns: 10, systemPromptExtra: 'SYSTEM-SECRET-EXTRA', autoTitles: false, autoCompact: false, timingLog: true,
+  });
   const store = new SessionStore(path.join(tmp, 'sessions'));
   let events = [];
   const app = { userData, service: () => undefined, window: () => null };

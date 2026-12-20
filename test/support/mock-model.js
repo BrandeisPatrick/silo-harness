@@ -71,11 +71,12 @@ function startMock() {
         }
         if (at >= 0) {
           const reply = state.replies.splice(at, 1)[0];
-          setTimeout(() => {
+          setTimeout(async () => {
+            await reply.held;
             if (reply.status) return json(reply.status, { error: { message: reply.error || `mock error ${reply.status}` } });
             const content = reply.content ?? '';
             if (req.url === '/api/chat') return json(200, { model: payload.model, message: { role: 'assistant', content }, done: true, prompt_eval_count: 200, eval_count: 20 });
-            json(200, { id: 't', object: 'chat.completion', created: 0, model: payload.model, choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 200, completion_tokens: 20 } });
+            json(200, { id: 't', object: 'chat.completion', created: 0, model: payload.model, choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: reply.usage ?? { prompt_tokens: 200, completion_tokens: 20 } });
           }, reply.delayMs ?? 0);
           return;
         }
@@ -97,6 +98,7 @@ function startMock() {
         // Ollama's calls carry no id unless `ollamaToolIds` is set (as newer versions send them)
         if (reply.toolCalls) message.tool_calls = reply.toolCalls.map((c) => ({ ...(state.ollamaToolIds && c.id ? { id: c.id } : {}), function: { name: c.name, arguments: c.args } }));
         const answer = async () => {
+          await reply.held;
           // `status` fails the call with that HTTP status, as Ollama does
           if (reply.status) return json(reply.status, { error: reply.error || `mock error ${reply.status}` });
           res.writeHead(200, { 'content-type': 'application/x-ndjson' });
@@ -128,10 +130,10 @@ function startMock() {
         const send = (obj) => res.write(`data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 0, model: payload.model, ...obj })}\n\n`);
         // `opening`: the role chunk OpenAI and most gateways send first, before any content
         if (reply.opening) send({ choices: [{ index: 0, delta: { role: 'assistant', content: '' } }] });
-        // `silenceMs`: the stream is open but nothing comes for that long; `pingMs` sends a chunk without content that
-        // often meanwhile, as a gateway's keep-alive does (`pingComment`: an SSE comment line instead, which the SDK
-        // never passes on)
-        if (reply.silenceMs) await quiet(reply.silenceMs, reply.pingMs, () => (res.destroyed ? null : reply.pingComment ? res.write(': keep-alive\n\n') : send({ choices: [] })));
+        // `silenceMs`: the stream is open but nothing comes for that long (and until `held` resolves, when it is set);
+        // `pingMs` sends a chunk without content that often meanwhile, as a gateway's keep-alive does (`pingComment`: an
+        // SSE comment line instead, which the SDK never passes on)
+        if (reply.silenceMs || reply.held) await quiet(reply.silenceMs, reply.pingMs, () => (res.destroyed ? null : reply.pingComment ? res.write(': keep-alive\n\n') : send({ choices: [] })), reply.held);
         if (reply.chunks) {
           for (const piece of reply.chunks) {
             send({ choices: [{ index: 0, delta: { role: 'assistant', content: piece } }] });
@@ -177,8 +179,8 @@ function startMock() {
  * status and error type), delayMs, chunks (the text in pieces chunkDelayMs apart), failMidStream (an error event after
  * the first text). Non-streamed requests (Auto mode's check) take `nonStream` replies, as on the other routes.
  * `stopReason` replaces the stop reason ("max_tokens", "refusal"), `headers` go with a failing status, `drop` ends the
- * stream after the text without a stop reason, a tool call's `rawArgs` is streamed as written, and `thinkingChunks`
- * streams the thinking in pieces chunkDelayMs apart.
+ * stream after the text without a stop reason, a tool call's `rawArgs` is streamed as written, `thinkingChunks`
+ * streams the thinking in pieces chunkDelayMs apart, and `held` (a gate()) holds the reply until it is opened.
  */
 function anthropic(state, payload, res, json) {
   const stream = !!payload.stream;
@@ -209,13 +211,14 @@ function anthropic(state, payload, res, json) {
       return res.end(JSON.stringify({ type: 'error', error: { type: reply.errorType ?? 'api_error', message: reply.error ?? `mock error ${reply.status}` } }));
     }
     if (!stream) {
+      await reply.held;
       return json(200, { id: 'msg_mock', type: 'message', role: 'assistant', model: payload.model, content: blocks.length ? blocks : [{ type: 'text', text: '' }], stop_reason: stop, stop_sequence: null, usage: { ...usage, output_tokens: 20 } });
     }
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const send = (type, obj) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...obj })}\n\n`);
     send('message_start', { message: { id: 'msg_mock', type: 'message', role: 'assistant', model: payload.model, content: [], stop_reason: null, stop_sequence: null, usage: { ...usage, output_tokens: 1 } } });
-    // `silenceMs`: nothing for that long; `pingMs` sends the API's ping event that often meanwhile
-    if (reply.silenceMs) await quiet(reply.silenceMs, reply.pingMs, () => send('ping', {}));
+    // `silenceMs`: nothing for that long (and until `held` resolves); `pingMs` sends the API's ping event that often meanwhile
+    if (reply.silenceMs || reply.held) await quiet(reply.silenceMs, reply.pingMs, () => send('ping', {}), reply.held);
     for (const [index, b] of blocks.entries()) {
       if (b.type === 'thinking') {
         send('content_block_start', { index, content_block: { type: 'thinking', thinking: '', signature: '' } });
@@ -262,17 +265,28 @@ function split(text, n) {
   return out.length ? out : [''];
 }
 
-/** Waits `ms`, calling `ping` every `pingMs` meanwhile when it is set. */
-async function quiet(ms, pingMs, ping) {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    const step = pingMs ? Math.min(pingMs, until - Date.now()) : until - Date.now();
-    await new Promise((r) => setTimeout(r, Math.max(0, step)));
-    if (pingMs && Date.now() < until) ping();
+/** Waits `ms`, and for `held` (a promise) when it is set, calling `ping` every `pingMs` meanwhile when it is set. */
+async function quiet(ms, pingMs, ping, held) {
+  let over = false;
+  const end = Promise.all([new Promise((r) => setTimeout(r, ms || 0)), held]).then(() => (over = true));
+  while (!over) {
+    await (pingMs ? Promise.race([end, new Promise((r) => setTimeout(r, pingMs))]) : end);
+    if (!over) ping();
   }
 }
 
-/** The app's context note (src/main/compact.ts CONTEXT_NOTE_PREFIX): appended when the mode, folder or name changes */
+/**
+ * A reply held until the test releases it: put it in a reply as `held` and call its open() when the state the test
+ * looks at has been seen. A streamed reply is held with its stream open and nothing sent (as `silenceMs`), a one-shot
+ * one (Auto mode's check, say) before it answers. Opening it before the request comes holds nothing.
+ */
+function gate() {
+  let open;
+  const held = new Promise((r) => (open = r));
+  return Object.assign(held, { open: () => open() });
+}
+
+/** The app's context note (src/main/sessions/compact.ts CONTEXT_NOTE_PREFIX): appended when the mode, folder or name changes */
 const CONTEXT_NOTE = '[Session context]';
 
 /**
@@ -332,4 +346,4 @@ function classifierReply(decision, reason = '', extra = {}) {
   };
 }
 
-module.exports = { startMock, askUserReply, classifierReply, isClassifierRequest, CLASSIFIER_MARK };
+module.exports = { startMock, gate, askUserReply, classifierReply, isClassifierRequest, CLASSIFIER_MARK };

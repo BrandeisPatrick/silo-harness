@@ -7,11 +7,9 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { setupRemote } = require(path.join(projectDir, 'dist/main/remote.js'));
+const { setupRemote } = require(path.join(projectDir, 'dist/main/remote/setup.js'));
 const { fakeApp } = require('./support/fake-app.js');
-const { check, done } = require('./support/check.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { check, done, sleep, eventually } = require('./support/check.js');
 
 /** A request with full control over headers (fetch will not let us forge Host). */
 function request(url, { method = 'GET', headers = {}, body } = {}) {
@@ -73,15 +71,6 @@ function openStream(url, headers = {}) {
     });
     req.on('error', reject);
   });
-}
-
-async function waitFor(fn, ms = 2000) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (fn()) return true;
-    await sleep(10);
-  }
-  return fn();
 }
 
 function seedSession(store, title, extra = []) {
@@ -364,7 +353,7 @@ function seedSession(store, title, extra = []) {
     pushes.length = 0;
     const s = await openStream(base + 'api/events');
     check('api/events is an event stream', s.status === 200 && /text\/event-stream/.test(s.headers['content-type']) && s.headers['cache-control'] === 'no-store');
-    await waitFor(() => s.events.length >= 1);
+    await eventually(() => s.events.length >= 1);
     check('stream opens with the session list', s.events[0]?.event === 'sessions' && s.events[0].data.length === 2, s.events[0]);
     check('client count 1 and pushed', handlers['remote.status']().clients === 1 && pushes.some(([c, p]) => c === 'remote:changed' && p.clients === 1));
 
@@ -384,7 +373,7 @@ function seedSession(store, title, extra = []) {
     await sleep(250);
     f.emit(s1.id, { type: 'text_delta', text: 'C' });
     f.emit(s1.id, { type: 'run_end', reason: 'done', text: 'Hello, worldABC' });
-    await waitFor(() => s.events.filter((e) => e.event === 'sessions').length >= 2);
+    await eventually(() => s.events.filter((e) => e.event === 'sessions').length >= 2);
     const agent = s.events.filter((e) => e.event === 'agent');
     const s1evs = agent.filter((e) => e.data.sessionId === s1.id).map((e) => e.data.ev);
     const types = s1evs.map((e) => e.type + (e.text !== undefined && e.type.endsWith('delta') ? `:${e.text}` : ''));
@@ -404,7 +393,7 @@ function seedSession(store, title, extra = []) {
     f.emit(s1.id, { type: 'text_delta', text: 'back' });
     const snap = await (await fetch(base + 'api/transcript?session=' + s1.id)).json();
     f.emit(s1.id, { type: 'text_done' });
-    await waitFor(() => s.events.filter((e) => e.event === 'agent').length >= 2);
+    await eventually(() => s.events.filter((e) => e.event === 'agent').length >= 2);
     const [held, next] = s.events.filter((e) => e.event === 'agent').map((e) => e.data);
     check('api/transcript returns seq and flushes held deltas first', typeof snap.seq === 'number' && held.ev.text === 'held back' && held.seq === snap.seq, [snap.seq, held]);
     check('events after the snapshot have a higher seq', next.ev.type === 'text_done' && next.seq === snap.seq + 1, next);
@@ -419,13 +408,13 @@ function seedSession(store, title, extra = []) {
     const ninth = await openStream(base + 'api/events');
     let ninthBody = '';
     ninth.res.on('data', (c) => (ninthBody += c));
-    await waitFor(() => ninth.closed());
+    await eventually(() => ninth.closed());
     check('9th stream refused with 503', ninth.status === 503 && handlers['remote.status']().clients === 8, ninth.status);
     for (const m of more) m.close();
-    await waitFor(() => handlers['remote.status']().clients === 1);
+    await eventually(() => handlers['remote.status']().clients === 1);
     check('client count drops as streams close', handlers['remote.status']().clients === 1);
     s.close();
-    await waitFor(() => handlers['remote.status']().clients === 0);
+    await eventually(() => handlers['remote.status']().clients === 0);
     check('client count back to 0 and pushed', handlers['remote.status']().clients === 0 && pushes.at(-1)[1].clients === 0);
   }
 
@@ -438,7 +427,7 @@ function seedSession(store, title, extra = []) {
     base = st.urls[0];
     check('newLink: a different token, same port', base !== oldBase && st.port === port && st.running, st);
     check('newLink pushes remote:changed', pushes.some(([c, p]) => c === 'remote:changed' && p.urls[0] === base));
-    await waitFor(() => s.closed());
+    await eventually(() => s.closed());
     check('streams opened with the old token are closed', s.closed());
     check('old token → 404', (await request(oldBase + 'api/state')).status === 404);
     check('new token works', (await request(base + 'api/state')).status === 200);
@@ -520,7 +509,7 @@ function seedSession(store, title, extra = []) {
     check('quit stops the server but keeps the setting', !handlers['remote.status']().running && app.config().remote.enabled === true);
     const g = fakeApp(projectDir, { userData: app.userData, remote: { enabled: true, bind: 'localhost', port: 0 } });
     setupRemote(g.app);
-    await waitFor(() => g.handlers['remote.status']().running);
+    await eventually(() => g.handlers['remote.status']().running);
     const st2 = g.handlers['remote.status']();
     check('after a restart: same port and token, links keep working', st2.port === st.port && st2.urls[0] === st.urls[0] && st2.urls[0].includes(token), [st.urls[0], st2.urls[0]]);
     check('the old link answers after the restart', (await request(st2.urls[0] + 'api/state')).status === 200);

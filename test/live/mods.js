@@ -1,4 +1,4 @@
-// Live checks of the mod host (src/renderer/mods-host.ts) in the real window, through the rig: the bundled mods in
+// Live checks of the mod host (src/renderer/mods/mods-host.ts) in the real window, through the rig: the bundled mods in
 // the rail, the layout and its persistence, hot reload of a user mod, every seat, injected styles, isolation, the
 // native browser view's alignment, and (with an API key) a real run and the agent writing a mod.
 // Run: npm run build && node test/live/mods.js [phase…]   phases: bundled layout narrow reload seats isolation agent
@@ -6,7 +6,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, cdpAt, pixelDiff, writeMod, modPage } = require('./rig.js');
 const { startSite } = require('./support/site.js');
 
 const SHOTS = process.env.SHOTS || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-mods-shots-'));
@@ -33,44 +33,14 @@ const setEnabledWhenSeen = async (app, id, on) => {
 };
 const errors = async (app) => (await dbg(app, 'log()')).filter((e) => e.kind === 'error');
 
-/** The native browser view's bounds as the main process holds them (through its inspector): 0 × 0 when hidden. */
-async function browserViewSize(app) {
-  const list = await (await fetch(`http://127.0.0.1:${app.inspectPort}/json/list`)).json();
-  const ws = new WebSocket(list[0].webSocketDebuggerUrl);
-  await new Promise((r, j) => {
-    ws.addEventListener('open', r, { once: true });
-    ws.addEventListener('error', j, { once: true });
-  });
-  const expression = `(() => { const { BrowserWindow } = process.mainModule.require('electron'); const w = BrowserWindow.getAllWindows()[0]; const b = w.contentView.children[0].getBounds(); return [b.x, b.y, b.width, b.height]; })()`;
-  const res = await new Promise((resolve) => {
-    ws.addEventListener('message', (ev) => {
-      const m = JSON.parse(String(ev.data));
-      if (m.id === 1) resolve(m.result?.result?.value ?? null);
-    });
-    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
-  });
-  ws.close();
-  return res;
-}
-
-/** Runs an expression in the main process (through its inspector). */
+/** Runs an expression in the main process (through its inspector); null when it throws. */
 async function mainEval(app, expression) {
   const list = await (await fetch(`http://127.0.0.1:${app.inspectPort}/json/list`)).json();
-  const ws = new WebSocket(list[0].webSocketDebuggerUrl);
-  await new Promise((r, j) => {
-    ws.addEventListener('open', r, { once: true });
-    ws.addEventListener('error', j, { once: true });
-  });
-  const res = await new Promise((resolve) => {
-    ws.addEventListener('message', (ev) => {
-      const m = JSON.parse(String(ev.data));
-      if (m.id === 1) resolve(m.result?.result?.value ?? null);
-    });
-    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }));
-  });
-  ws.close();
-  return res;
+  return (await cdpAt(list[0].webSocketDebuggerUrl, 'Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.value ?? null;
 }
+
+/** The native browser view's bounds as the main process holds them: 0 × 0 when hidden. */
+const browserViewSize = (app) => mainEval(app, `(() => { const { BrowserWindow } = process.mainModule.require('electron'); const w = BrowserWindow.getAllWindows()[0]; const b = w.contentView.children[0].getBounds(); return [b.x, b.y, b.width, b.height]; })()`);
 
 /**
  * A hidden window draws (and runs resize observers and animation frames) only when asked: draw a few frames after a
@@ -79,28 +49,6 @@ async function mainEval(app, expression) {
 async function paint(app) {
   await mainEval(app, `(async () => { const w = process.mainModule.require('electron').BrowserWindow.getAllWindows()[0]; for (let i = 0; i < 3; i++) { w.webContents.invalidate(); await w.webContents.capturePage(); } return true; })()`);
   await sleep(250);
-}
-
-/** Evaluates in a mod frame (an out-of-process iframe target) whose URL contains `part`; null when it cannot be reached. */
-async function frameEval(app, part, expression) {
-  const list = await (await fetch(`http://127.0.0.1:${app.port}/json/list`)).json();
-  const t = list.find((x) => x.type === 'iframe' && x.url.includes(part));
-  if (!t || !t.webSocketDebuggerUrl) return null;
-  const ws = new WebSocket(t.webSocketDebuggerUrl);
-  await new Promise((r, j) => {
-    ws.addEventListener('open', r, { once: true });
-    ws.addEventListener('error', j, { once: true });
-  });
-  const res = await new Promise((resolve) => {
-    ws.addEventListener('message', (ev) => {
-      const m = JSON.parse(String(ev.data));
-      if (m.id === 1) resolve(m.result?.result?.value ?? null);
-    });
-    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }));
-    setTimeout(() => resolve(null), 4000);
-  });
-  ws.close();
-  return res;
 }
 
 /** In a mod frame: how far the page overflows its frame, scrollbars, and the controls that stick out of it. */
@@ -139,7 +87,7 @@ async function checkAligned(app, label) {
   const placed = size && [e.x, e.y, e.width, e.height].every((v, i) => Math.abs(size[i] - v) <= 1);
   // What the window thinks is in front, for the failure message: an open dialog or another tab explains a hidden view.
   const state = await app.evaluate(`({ dialogs: [...document.querySelectorAll('dialog')].filter((d) => d.open).map((d) => d.id), shell: document.querySelector('.shell').className, tab: document.querySelector('.strip-tab.active')?.dataset.tab, menu: Boolean(document.querySelector('.popover')) })`);
-  check(`browser view covers #browser-view (${label})`, b.visible && same && placed, { sent: b.bounds, element: e, view: size, state, errors: app.console.filter((l) => /^\[(error|exception)\]/.test(l)).slice(-3) });
+  check(`browser view covers #browser-view (${label})`, b.visible && same && placed, { sent: b.bounds, element: e, view: size, state, errors: app.errors().slice(-3) });
 }
 
 async function checkHidden(app, label) {
@@ -148,77 +96,7 @@ async function checkHidden(app, label) {
   check(`browser view hidden (${label})`, size && size[2] === 0 && size[3] === 0, { view: size });
 }
 
-/** Decodes an RGBA PNG (what the rig's screenshots are) to raw pixels. */
-function pixels(file) {
-  const zlib = require('node:zlib');
-  const b = fs.readFileSync(file);
-  let i = 8;
-  let w = 0;
-  let h = 0;
-  const idat = [];
-  while (i < b.length) {
-    const len = b.readUInt32BE(i);
-    const type = b.toString('ascii', i + 4, i + 8);
-    if (type === 'IHDR') {
-      w = b.readUInt32BE(i + 8);
-      h = b.readUInt32BE(i + 12);
-    }
-    if (type === 'IDAT') idat.push(b.subarray(i + 8, i + 8 + len));
-    i += 12 + len;
-  }
-  const d = zlib.inflateSync(Buffer.concat(idat));
-  const bpp = 4;
-  const stride = w * bpp + 1;
-  const out = Buffer.alloc(w * h * bpp);
-  for (let y = 0; y < h; y++) {
-    const ft = d[y * stride];
-    for (let x = 0; x < w * bpp; x++) {
-      const r = d[y * stride + 1 + x];
-      const a = x >= bpp ? out[y * w * bpp + x - bpp] : 0;
-      const up = y ? out[(y - 1) * w * bpp + x] : 0;
-      const c = x >= bpp && y ? out[(y - 1) * w * bpp + x - bpp] : 0;
-      let v = r;
-      if (ft === 1) v = r + a;
-      else if (ft === 2) v = r + up;
-      else if (ft === 3) v = r + ((a + up) >> 1);
-      else if (ft === 4) {
-        const p = a + up - c;
-        const pa = Math.abs(p - a);
-        const pb = Math.abs(p - up);
-        const pc = Math.abs(p - c);
-        v = r + (pa <= pb && pa <= pc ? a : pb <= pc ? up : c);
-      }
-      out[y * w * bpp + x] = v & 255;
-    }
-  }
-  return { w, h, out };
-}
-
-/** How many pixels differ between two screenshots of the same size. */
-function pixelDiff(fileA, fileB) {
-  const a = pixels(fileA);
-  const b = pixels(fileB);
-  if (a.w !== b.w || a.h !== b.h) return Infinity;
-  let n = 0;
-  for (let i = 0; i < a.out.length; i += 4) if (a.out[i] !== b.out[i] || a.out[i + 1] !== b.out[i + 1] || a.out[i + 2] !== b.out[i + 2]) n++;
-  return n;
-}
-
-function writeMod(root, id, manifest, files) {
-  const dir = path.join(root, id);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'mod.json'), JSON.stringify({ protocol: 1, id, version: '0.1.0', ...manifest }, null, 2));
-  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
-  return dir;
-}
-
-const page = (body, script = '') => `<!doctype html>
-<link rel="stylesheet" href="/@harness/harness.css">
-${body}
-<script src="/@harness/harness.js"></script>
-<script>${script}</script>`;
-
-const HELLO = (v) => page(`<div class="h-row"><span class="h-label">Hello</span><span class="h-value">v${v}</span></div>`, `harness.ready.then(() => harness.ui.setTitle('Hello v${v}'));`);
+const HELLO = (v) => modPage(`<div class="h-row"><span class="h-label">Hello</span><span class="h-value">v${v}</span></div>`, `harness.ready.then(() => harness.ui.setTitle('Hello v${v}'));`);
 
 (async () => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-mods-profile-'));
@@ -266,7 +144,7 @@ const HELLO = (v) => page(`<div class="h-row"><span class="h-label">Hello</span>
       await shot(app, 'window-after-run-dark');
       await app.screenshotOf(path.join(SHOTS, 'topbar-dark.png'), '.topbar-actions', 8);
       await app.screenshotOf(path.join(SHOTS, 'rail-dark.png'), '#mod-rail', 0);
-      await app.evaluate(`(async () => { const c = await window.oc.getConfig(); c.theme = 'light'; await window.oc.setConfig(c); document.documentElement.dataset.theme = 'light'; })()`);
+      await app.setTheme('light');
       await app.evaluate(`document.getElementById('new-session-btn').click()`);
       await sleep(800);
       // Each session has its own tabs: the new one gets a page too, for the alignment checks below
@@ -327,7 +205,7 @@ const HELLO = (v) => page(`<div class="h-row"><span class="h-label">Hello</span>
           await paint(app);
           await sleep(300);
           await paint(app);
-          const fit = await frameEval(app, id, FRAME_FIT);
+          const fit = await app.frameEval(id, FRAME_FIT);
           check(`${id} at ${w} px: no scrollbar, no overflow, no control cut off`, fit && fit.overflowX <= 0 && fit.overflowY <= 0 && fit.scrollbars === 0 && fit.cut.length === 0, fit);
         }
         await app.evaluate(`document.querySelector('.rail-section[data-view="environment/main"]').scrollIntoView()`);
@@ -413,13 +291,13 @@ const HELLO = (v) => page(`<div class="h-row"><span class="h-label">Hello</span>
     // ---------- The other seats, styles, and the background ----------
     if (want('seats')) {
       writeMod(userMods, 'tabby', { name: 'Tabby', icon: 'clock', contributes: { views: [{ id: 'main', title: 'Tabby', entry: 'tab.html', seat: 'tab' }] } }, {
-        'tab.html': page(`<p class="h-muted">A tab mod.</p>`, `const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+        'tab.html': modPage(`<p class="h-muted">A tab mod.</p>`, `const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
           let vis = 0; harness.on('visibility.changed', (v) => { vis++; harness.ui.setBadge(v.visible ? 'shown' : 'hidden'); });
           harness.ready.then(() => harness.ui.setTitle('Tabby ' + accent()));
           harness.on('theme.changed', () => setTimeout(() => harness.ui.setTitle('Tabby ' + accent()), 0));`),
       });
       writeMod(userMods, 'stripy', { name: 'Stripy', contributes: { views: [{ id: 'main', title: 'Stripy', entry: 'strip.html', seat: 'composer' }] } }, {
-        'strip.html': page(`<div class="h-row" style="padding:0 4px"><span class="h-label">A composer strip mod</span><span class="h-chip accent">strip</span></div>`, ``).replace('<link', '<style>:root{--h-inset-x:0;--h-inset-top:0;--h-inset-bottom:0}</style><link'),
+        'strip.html': modPage(`<div class="h-row" style="padding:0 4px"><span class="h-label">A composer strip mod</span><span class="h-chip accent">strip</span></div>`, ``).replace('<link', '<style>:root{--h-inset-x:0;--h-inset-top:0;--h-inset-bottom:0}</style><link'),
       });
       writeMod(userMods, 'backdrop', { name: 'Backdrop', contributes: { views: [{ id: 'main', title: 'Backdrop', entry: 'bg.html', seat: 'background' }] } }, {
         'bg.html': `<!doctype html><style>html,body{margin:0;height:100%}body{background:radial-gradient(circle at 20% 30%,#f2a65a,transparent 50%),radial-gradient(circle at 80% 70%,#5a8df2,transparent 55%),linear-gradient(135deg,#2d1b4e,#1b4e3d)}</style><script src="/@harness/harness.js"></script>`,
@@ -473,12 +351,12 @@ const HELLO = (v) => page(`<div class="h-row"><span class="h-label">Hello</span>
       // The scheme: the app's tokens reach every mod page through theme.changed
       await app.waitFor(`window.__oc_debug.mods.views().find((v) => v.key === 'tabby/main')?.title === 'Tabby #1f66c4'`, 5000, 'the accent in the tab page').catch(() => {});
       check("the app's accent reaches a mod page's own CSS", (await view(app, 'tabby/main')).title === 'Tabby #1f66c4', (await view(app, 'tabby/main')).title);
-      await app.evaluate(`(async () => { const c = await window.oc.getConfig(); c.theme = 'dark'; await window.oc.setConfig(c); document.documentElement.dataset.theme = 'dark'; })()`);
+      await app.setTheme('dark');
       await sleep(800);
       const darkAccent = await app.evaluate(`getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()`);
       await app.waitFor(`window.__oc_debug.mods.views().find((v) => v.key === 'tabby/main')?.title === ${JSON.stringify('Tabby ' + darkAccent)}`, 5000, 'the dark accent in the tab page').catch(() => {});
       check('dark: theme.changed reached the bundled views and the tab page has the dark accent', (await dbg(app, 'log()')).some((e) => e.kind === 'event' && e.method === 'theme.changed' && e.view === 'tasks/main') && (await view(app, 'tabby/main')).title === `Tabby ${darkAccent}`, { darkAccent, title: (await view(app, 'tabby/main')).title });
-      await app.evaluate(`(async () => { const c = await window.oc.getConfig(); c.theme = 'light'; await window.oc.setConfig(c); document.documentElement.dataset.theme = 'light'; })()`);
+      await app.setTheme('light');
       await sleep(800);
       // Background
       await app.evaluate(`document.activeElement.blur()`);
@@ -499,13 +377,13 @@ const HELLO = (v) => page(`<div class="h-row"><span class="h-label">Hello</span>
       const diff = pixelDiff(path.join(SHOTS, 'bg-before-light.png'), path.join(SHOTS, 'bg-after-light.png'));
       check('background off: the window looks as before (pixel diff)', diff < 2000 && !(await app.evaluate(`document.documentElement.classList.contains('mod-bg') || document.documentElement.style.getPropertyValue('--mod-cover') !== ''`)), `${diff} of 5184000 pixels differ`);
       await rpc(app, 'mods.setLayout', { background: 'backdrop/main' });
-      await app.evaluate(`(async () => { const c = await window.oc.getConfig(); c.theme = 'dark'; await window.oc.setConfig(c); document.documentElement.dataset.theme = 'dark'; })()`);
+      await app.setTheme('dark');
       await sleep(1500);
       await shot(app, 'bg-on-dark');
       await rpc(app, 'mods.setLayout', { background: null });
       await sleep(400);
       await shot(app, 'window-seats-dark');
-      await app.evaluate(`(async () => { const c = await window.oc.getConfig(); c.theme = 'light'; await window.oc.setConfig(c); document.documentElement.dataset.theme = 'light'; })()`);
+      await app.setTheme('light');
       await sleep(1500);
       await shot(app, 'window-seats-light');
     }
@@ -513,7 +391,7 @@ const HELLO = (v) => page(`<div class="h-row"><span class="h-label">Hello</span>
     // ---------- Isolation, from inside the real app ----------
     if (want('isolation')) {
       writeMod(userMods, 'probe', { name: 'Probe', contributes: { views: [{ id: 'main', title: 'Probe', entry: 'probe.html', seat: 'rail', order: 99 }] } }, {
-        'probe.html': page(`<p class="h-muted">probe</p>`, `const r = {};
+        'probe.html': modPage(`<p class="h-muted">probe</p>`, `const r = {};
           try { r.parent = String(window.parent.document.title); } catch (e) { r.parent = 'blocked'; }
           try { r.oc = typeof window.parent.oc; } catch (e) { r.oc = 'blocked'; }
           harness.ready.then(async () => {
@@ -588,7 +466,7 @@ const HELLO = (v) => page(`<div class="h-row"><span class="h-label">Hello</span>
   } catch (err) {
     check('no exception', false, String(err && err.stack || err));
   } finally {
-    const lines = app.console.filter((l) => /\[(error|exception)\]/.test(l));
+    const lines = app.errors();
     if (lines.length) console.log('console:\n' + lines.slice(-15).join('\n'));
     await app.close();
     site?.close();

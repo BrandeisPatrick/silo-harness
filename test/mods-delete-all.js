@@ -7,13 +7,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
+const { fakeModsApp } = require('./support/fake-app.js');
 
 const tmp = (p = 'oa-mods-all-') => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const HOME = tmp('oa-mods-all-home-');
 process.env.SILO_HARNESS_CONFIG_DIR = HOME;
 
-const { createMods } = require(path.join(projectDir, 'dist', 'main', 'mods.js'));
-const { SessionStore } = require(path.join(projectDir, 'dist', 'main', 'sessions.js'));
+const { createMods } = require(path.join(projectDir, 'dist', 'main', 'mods', 'mods.js'));
 
 /** Writes a mod folder: mod.json (object or raw text) plus files. */
 function writeMod(root, id, manifest, files = {}) {
@@ -27,95 +27,7 @@ const page = '<!doctype html><p>hi</p>';
 const panel = (id, extra = {}) => ({ protocol: 1, id, name: id[0].toUpperCase() + id.slice(1), version: '0.1.0', contributes: { views: [{ id: 'main', title: 'Main', entry: 'panel.html', seat: 'rail' }] }, ...extra });
 const theme = (id) => ({ protocol: 1, id, name: id[0].toUpperCase() + id.slice(1), version: '0.1.0', contributes: { styles: ['theme.css'] } });
 
-function baseConfig(project) {
-  return {
-    provider: 'ollama',
-    ollama: { baseURL: 'http://localhost:11434/v1', model: 'qwen3:8b', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: 'https://api.portkey.ai/v1', apiKey: '', model: '@openai/gpt-4o-mini', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: project,
-    permissionMode: 'ask',
-    autoApprove: false,
-    maxTurns: 40,
-    sendScreenshotsToModel: false,
-    systemPromptExtra: '',
-    theme: 'system',
-    autoTitles: true,
-    mcpServers: {},
-    mcpTrusted: {},
-    autoCompact: true,
-    notifications: true,
-    allowRules: {},
-    recentDirs: [],
-    keepAwake: 'running',
-    compactThreshold: 0.8,
-    pruneToolResults: true,
-    historyTrashDays: 30,
-    mods: { enabled: {}, disabledBundled: [], settings: {}, layout: { railOpen: true, railWidth: 300, collapsed: [], background: null, backgroundImage: null, backgroundDim: 0.82 }, safeMode: false },
-    remote: { enabled: false, bind: 'lan', port: 0 },
-    settingsTrusted: {},
-  };
-}
-
-/** The App as test/mods.js fakes it, with a host whose trash records each folder and removes it. */
-function fakeApp() {
-  const userData = tmp('oa-mods-all-data-');
-  const appRoot = tmp('oa-mods-all-app-');
-  const project = tmp('oa-mods-all-project-');
-  let config = baseConfig(project);
-  const pushes = [];
-  const handlers = {};
-  const cfgSubs = [];
-  const evSubs = [];
-  const tools = [];
-  const prompts = {};
-  const commands = new Map();
-  const services = new Map();
-  const quits = [];
-  const store = new SessionStore(path.join(userData, 'sessions'));
-  const session = store.create();
-  const runtime = {
-    fg: session.id,
-    foregroundId: () => runtime.fg,
-    setForeground: (id) => ((runtime.fg = id), store.get(id)),
-    agentFor: () => ({ contextInfo: () => ({ tokens: 0, limit: 16384, threshold: 0.8, autoCompact: true }) }),
-    create: () => store.create(),
-    send: () => ({ ok: true }),
-    stop: () => {},
-    isRunning: () => false,
-    running: () => [],
-    status: () => ({ running: false }),
-    live: () => ({ running: false, text: '', thinking: '', tools: [], approvals: [], queue: [] }),
-    list: () => store.list().map((m) => ({ ...m, status: { running: false } })),
-  };
-  const app = {
-    userData,
-    appRoot,
-    config: () => config,
-    updateConfig(change) {
-      const prev = config;
-      config = typeof change === 'function' ? change(config) : { ...config, ...change };
-      for (const cb of cfgSubs) cb(config, prev);
-      return config;
-    },
-    onConfig: (cb) => (cfgSubs.push(cb), () => cfgSubs.splice(cfgSubs.indexOf(cb), 1)),
-    window: () => null,
-    push: (channel, payload) => pushes.push({ channel, payload }),
-    rpc: { handle: (m, fn) => ((handlers[m] = fn), () => delete handlers[m]) },
-    store,
-    runtime,
-    events: { on: (cb) => (evSubs.push(cb), () => evSubs.splice(evSubs.indexOf(cb), 1)) },
-    tools: { register: (t) => (tools.push(t), () => tools.splice(tools.indexOf(t), 1)), list: () => tools },
-    prompt: { add: (id, f) => ((prompts[id] = f), () => delete prompts[id]) },
-    commands: { register: (c) => (commands.set(c.name, c), () => commands.delete(c.name)), list: () => [...commands.values()] },
-    provide: (n, s) => (services.set(n, s), () => services.delete(n)),
-    service: (n) => services.get(n),
-    onQuit: (fn) => quits.push(fn),
-  };
-  const trashed = [];
-  const host = { trash: async (d) => (trashed.push(d), fs.rmSync(d, { recursive: true, force: true })), reveal: () => {}, chooseImage: async () => null };
-  const roots = { bundled: path.join(appRoot, 'mods'), user: path.join(HOME, 'mods'), project: path.join(project, '.silo-harness', 'mods') };
-  return { app, host, project, roots, pushes, handlers, trashed };
-}
+const fakeApp = () => fakeModsApp(projectDir, HOME);
 const rpc = (f, m, ...a) => f.handlers[m](...a);
 const by = (list, id, scope) => list.find((m) => m.id === id && (!scope || m.scope === scope));
 const summary = (list) => list.map((m) => `${m.id}:${m.scope}:${m.state}`);

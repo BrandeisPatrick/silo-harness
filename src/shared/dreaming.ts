@@ -1,7 +1,7 @@
 // Dreaming: a background session that reads what happened in recent sessions and proposes skills, mods and memory
 // lines. The dream proposes; its mode decides when a proposal is applied, and the app (never the model) applies it.
-// Types only (both builds compile this folder; the defaults and the tool names live in src/main/dreaming/names.ts,
-// and the window keeps its own copy of the names in src/renderer/dreaming.ts).
+// Types only (both builds compile this folder; the defaults live in src/main/config/config.ts, the tool
+// names in src/main/tools/proposals.ts, and the window keeps its own copy in src/renderer/pages/dreaming.ts).
 
 /** auto: applied when proposed. approve: each waits for Apply or Dismiss. plan: gathered into one plan to approve. */
 export type DreamMode = 'auto' | 'approve' | 'plan';
@@ -135,7 +135,6 @@ export interface DreamingRpc {
   /** Starts a run by hand over the projects with new activity (or `cwd` alone); refused while one runs */
   'dreaming.run': (cwd?: string) => DreamingState;
   'dreaming.stop': () => DreamingState;
-  'dreaming.list': () => Dream[];
   /** The project folders of the sessions (not dreams), most recently active first */
   'dreaming.projects': () => DreamProject[];
   'dreaming.apply': (proposalId: string) => Dream;

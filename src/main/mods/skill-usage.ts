@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentEvent } from '../../shared/types';
 import type { SkillUsage } from '../../shared/mods';
-import type { SkillUsageService } from '../services';
-import { SLASH_RE } from '../skills';
+import type { SkillUsageService } from '../app';
+import { SLASH_RE } from '../workspace';
 
 const WRITE_DELAY_MS = 1000;
 /** Sessions whose counts are kept (the most recently used ones) */

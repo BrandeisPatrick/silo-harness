@@ -3,11 +3,12 @@
 // Ask-mode turn with a write that is allowed and a command that is denied; a turn with one call. In Summary (the
 // default) each run of calls is one line with the expected words, the diff total and the failed and denied counts;
 // it opens and closes with the mouse and the keyboard; while the turn runs the line reads like the call in flight;
-// a waiting approval card stays in the open under the run and goes once decided, its answer kept in the call's row;
-// a single call is one line too ("Read a file"), which opens straight to its row's details. Settings → General →
-// Tool activity → Every call shows the rows as they always were (only the three reads fold, as before), and Summary
-// folds them again. Opening the session again folds it the same way, also after a rewind and after /compact.
-// Screenshots: folded (light and dark), one group open, the live line, a waiting card, the Settings row.
+// a waiting approval card stays in the open under the run (never hidden by the turn's fold) and goes once decided,
+// its answer kept in the call's row; a single call is one line too ("Read a file"), which opens straight to its row's
+// details. Settings → General → Tool activity → Every call shows the rows as they always were (only the three reads
+// fold, as before), and Summary folds them again. Opening the session again folds it the same way, also after a
+// rewind and after /compact. Screenshots: folded (light and dark), one group open, the live line, a waiting card,
+// the Settings row.
 // Run: npm run build && node test/live/quiet.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -77,9 +78,8 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
     reply({ content: 'Only `cart.js` summed prices, so that was the one place to fix.' });
     await app.send('The cart total ignores quantities. Fix it and run the tests.');
 
-    // While it runs: one live line that reads like the call in flight
-    const live = await app.waitFor(`(() => { const g = document.querySelector('#messages > .tool-group.live'); const v = g?.querySelector('.group-verb').textContent; const a = g?.querySelector('.group-arg').textContent ?? ''; return v === 'Bash' && /sleep 2\\.5/.test(a) ? { v, a, spin: Boolean(g.querySelector(':scope > summary > .group-icon.spin')), shimmer: getComputedStyle(g.querySelector('.group-verb')).animationName, open: g.open } : null; })()`, 30_000, 'the live line on the passing command');
-    check('while the turn runs the line reads like the call in flight, shimmering (no spinner)', live && live.shimmer === 'shimmer' && !live.spin, live);
+    // While it runs: one live line that reads like the call in flight (its shimmer: chat-fold.js)
+    const live = await app.waitFor(`(() => { const g = document.querySelector('#messages > .tool-group.live'); const v = g?.querySelector('.group-verb').textContent; const a = g?.querySelector('.group-arg').textContent ?? ''; return v === 'Bash' && /sleep 2\\.5/.test(a) ? { open: g.open } : null; })()`, 30_000, 'the live line on the passing command');
     check('the live group stays closed', live && !live.open);
     check('nothing but the one line while the calls run', /^ug$/.test(await shape()), await shape());
     await shot('quiet-running');
@@ -103,10 +103,11 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
       const chev = document.querySelector('.tool-group > summary .tool-chevron').getBoundingClientRect().left;
       const words = document.querySelector('.tool-group > summary .group-verb').getBoundingClientRect().right;
       const probe = document.createElement('span'); probe.style.color = 'var(--danger)'; document.body.append(probe); const danger = getComputedStyle(probe).color; probe.style.color = 'var(--git-add)'; const green = getComputedStyle(probe).color; probe.remove();
-      return { size: s.fontSize, height: s.height, color: s.color, statSize: stat.fontSize, failedColor: failed.color, danger, addColor: add.color, green, chevronAfter: chev > words };
+      const token = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      return { size: s.fontSize, act: token('--fs-act'), height: s.height, minHeight: s.minHeight, color: s.color, statSize: stat.fontSize, small: token('--fs-small'), failedColor: failed.color, danger, addColor: add.color, green, chevronAfter: chev > words };
     })()`);
-    check('the line is a tool row: 14px, a 36px row of the turn\'s card, muted', style.size === '14px' && style.height === '36px', style);
-    check('the counts are in the secondary size, the failed count in the danger colour, the additions green', style.statSize === '13px' && style.failedColor === style.danger && style.addColor === style.green, style);
+    check('the line is a tool row: in --fs-act, one line at the row height of the turn\'s card', style.size === style.act && style.height === style.minHeight, style);
+    check('the counts are in the secondary size (--fs-small), the failed count in the danger colour, the additions green', style.statSize === style.small && style.failedColor === style.danger && style.addColor === style.green, style);
     check('the chevron comes after the words', style.chevronAfter, style);
     await shot('quiet-folded-light');
     await theme('dark');
@@ -130,10 +131,7 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
       const focused = document.activeElement === s;
       return { focused, tag: s.tagName, label: s.getAttribute('aria-label'), tabbable: s.tabIndex >= 0 };
     })()`);
-    // Enter as a keyboard sends it (with its text, which is what activates a <summary>)
-    const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' };
-    await app.cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...enter });
-    await app.cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
+    await app.key('Enter');
     await sleep(100);
     const closed = await app.evaluate(`!document.querySelector('#messages > .tool-group').open`);
     check('the line is a focusable <summary> with a label that says what it holds', kb.focused && kb.tag === 'SUMMARY' && kb.tabbable && /Read 3 files, edited 2 files, ran 2 commands/.test(kb.label) && /1 failed/.test(kb.label), kb);
@@ -157,9 +155,9 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
       const card = [...document.querySelectorAll('.approval')].find((c) => !c.classList.contains('done'));
       const g = [...document.querySelectorAll('#messages > .tool-group')].pop();
       const r = card.getBoundingClientRect();
-      return { top: card.parentElement.id === 'messages', after: Boolean(g && (g.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)), visible: r.height > 40, verb: g?.querySelector('.group-verb').textContent, arg: g?.querySelector('.group-arg').textContent, live: g?.classList.contains('live') };
+      return { top: card.parentElement.id === 'messages', after: Boolean(g && (g.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)), visible: r.height > 40, folded: card.classList.contains('turn-hidden'), head: Boolean(document.querySelector('#messages > .turn-head.live')), verb: g?.querySelector('.group-verb').textContent, arg: g?.querySelector('.group-arg').textContent, live: g?.classList.contains('live') };
     })()`);
-    check('the waiting card is in the open, under the run', waiting.top && waiting.after && waiting.visible, waiting);
+    check('the waiting card is in the open, under the run and a live header (the fold never hides it)', waiting.top && waiting.after && waiting.visible && !waiting.folded && waiting.head, waiting);
     check('the run’s line names the call that waits', waiting.verb === 'Write' && waiting.arg === 'CHANGELOG.md' && waiting.live, waiting);
     await app.evaluate(`[...document.querySelectorAll('.approval')].pop().scrollIntoView({ block: 'end' })`);
     await shot('quiet-ask-waiting');
@@ -207,7 +205,10 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
     const all = await groups();
     const allShape = await shape();
     check('Every call: only the three reads fold, as they always did', all.length === 1 && all[0].words === 'Read 3 files' && all[0].rows === 3, all);
-    check('Every call: each other call is its own row, and the answers stay in their rows', allShape === 'ugttttattautttauta' && (await app.count('#messages > .tool .tool-decision')) === 2, allShape);
+    // The turns read as in Summary, each line now its calls' rows (but the reads still folded), no answer on a line of its own
+    const turns = (sh) => sh.replace(/[gt]+/g, '-');
+    const rowsIn = (gs) => gs.reduce((n, x) => n + x.rows, 0);
+    check('Every call: each other call is its own row, and the answers stay in their rows', turns(allShape) === turns(foldedShape) && rowsIn(all) < rowsIn(folded) && (allShape.match(/t/g) ?? []).length === rowsIn(folded) - rowsIn(all) && !/[cd]/.test(allShape) && (await app.count('#messages > .tool .tool-decision')) === 2, { allShape, foldedShape });
     await app.evaluate(`document.querySelector('#sp-row-toolActivity input[value="summary"]').click()`);
     await app.waitFor(`(async () => (await window.oc.getConfig()).toolActivity === 'summary')()`, 5000, 'the setting to save');
     await app.key('Escape');
@@ -266,7 +267,7 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
     await reopen();
     check('after /compact the lines are the same, before and after opening the session again', hasDivider && JSON.stringify(lines(await groups())) === JSON.stringify(lines(compacted)) && JSON.stringify(lines(compacted)) === JSON.stringify(lines(rewound)), { hasDivider, now: await groups(), compacted, shape: await shape() });
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

@@ -7,18 +7,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { App, Disposer } from '../app';
-import type { HistoryService } from '../services';
+import type { HistoryService } from '../app';
 import type { Dream, DreamingConfig, DreamingState, DreamMode, DreamProject, DreamProposal, DreamTrigger, ProposalKind } from '../../shared/dreaming';
-import { DEFAULT_DREAMING } from './names';
+import { DEFAULT_DREAMING } from '../config';
 import type { AgentEvent, AppConfig, PlanInfo } from '../../shared/types';
-import { contextLimit } from '../context-window';
+import { contextLimit } from '../providers';
 import { normalizeDreaming } from '../config';
 import { instructionsFile, applyProposal, checkMemory, checkMod, checkSkill, DreamError, revertProposal, type Roots } from './apply';
 import { buildDigest, DIGEST_SHARE, listMods, sessionTurns, when, type DigestSession, type ExistingThings } from './digest';
 import { DreamStore, MAX_DREAMS, type DreamingData } from './store';
 import { dreamToolNames } from './tools';
-import { configDir, projectConfigDir } from '../paths';
-import { loadSkills } from '../skills';
+import { configDir, projectConfigDir } from '../platform';
+import { loadSkills } from '../workspace';
 import { toMeta, type Session } from '../sessions';
 
 /** Projects one run dreams about, at most; the rest wait for the next run */

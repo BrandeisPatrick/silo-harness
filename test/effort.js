@@ -1,4 +1,4 @@
-// Reasoning effort (src/main/agent/effort.ts): what each model family is sent for each level (clamped, "not chosen"
+// Reasoning effort (src/main/providers/effort.ts): what each model family is sent for each level (clamped, "not chosen"
 // sends nothing, thinking turned on where off is refused), the OpenAI-compatible fields per service type, the entry
 // field's checks, the pill's info, and through the agent and the mock: the level read at each request (a change during
 // a run applies to the next request), a refused field sent again without it and noticed once, and the calls that do
@@ -9,16 +9,16 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const E = dist('agent/effort.js');
-const A = dist('agent/anthropic.js');
-const P = dist('providers.js');
-const PP = dist('provider-presets.js');
-const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
+const E = dist('providers/effort.js');
+const A = dist('providers/anthropic.js');
+const P = dist('providers/providers.js');
+const PP = dist('config/provider-presets.js');
+const { Agent } = dist('agent/agent.js');
+const { SessionStore } = dist('sessions/sessions.js');
 const { startMock, classifierReply } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
+const { check, done, same } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sent = (model, level) => {
   const r = A.nativeRequest(model, [{ role: 'user', content: 'hi' }], [], 1000, 0, level);
   return { thinking: r.thinking, effort: r.output_config?.effort };
@@ -113,15 +113,14 @@ const ADAPTIVE = { type: 'adaptive', display: 'summarized' };
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   fs.writeFileSync(path.join(tmp, 'notes.txt'), 'hello');
   const entry = { type: 'anthropic', baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'sk-test-effort', model: 'claude-haiku-5-5', effort: 'low' };
-  let config = {
+  let config = testConfig({
     ...base,
     provider: 'claude',
     providers: { claude: entry },
-    workingDirectory: tmp, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, notifications: false, allowRules: {},
+    workingDirectory: tmp, permissionMode: 'bypass', maxTurns: 10, autoTitles: false,
     // Thinking off: the requests as before the setting (test/thinking.js covers auto)
     thinking: 'off',
-  };
+  });
   const setEffort = (level) => {
     const { effort: _e, ...rest } = config.providers.claude;
     config = { ...config, providers: { claude: level ? { ...rest, effort: level } : rest } };

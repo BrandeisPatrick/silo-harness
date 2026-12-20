@@ -4,7 +4,7 @@
 import os from 'node:os';
 import type { AppConfig } from '../../shared/types';
 import type { ModInfo, PublicConfig, PublicConfigPatch } from '../../shared/mods';
-import { contextLimit } from '../context-window';
+import { contextLimit } from '../providers';
 import { activeModel } from '../providers';
 
 const THEMES = ['system', 'light', 'dark'] as const;

@@ -7,29 +7,20 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
+const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
 const { createHistory } = require(path.join(projectDir, 'dist/main/history/service.js'));
-const { setupSubagents } = require(path.join(projectDir, 'dist/main/subagents.js'));
-const { setupDreaming, latestOccurrence, nextOccurrence } = require(path.join(projectDir, 'dist/main/dreaming.js'));
-const { buildDigest, sessionTurns, CLIP, tokensOf } = require(path.join(projectDir, 'dist/main/dreaming/digest.js'));
-const { PROPOSAL_TOOLS, PROPOSAL_ID_RE } = require(path.join(projectDir, 'dist/main/dreaming/names.js'));
+const { setupSubagents } = require(path.join(projectDir, 'dist/main/subagents/setup.js'));
+const { setupDreaming, latestOccurrence, nextOccurrence } = require(path.join(projectDir, 'dist/main/dreaming/setup.js'));
+const { buildDigest, sessionTurns, CLIP } = require(path.join(projectDir, 'dist/main/dreaming/digest.js'));
+const { tokensOf } = require(path.join(projectDir, 'dist/main/sessions/compact.js'));
+const { PROPOSAL_TOOLS, PROPOSAL_ID_RE } = require(path.join(projectDir, 'dist/main/tools/proposals.js'));
 const { secretIn, memoryAfter, allowedTarget } = require(path.join(projectDir, 'dist/main/dreaming/apply.js'));
-const { normalizeDreaming } = require(path.join(projectDir, 'dist/main/config.js'));
-const { parseSkill } = require(path.join(projectDir, 'dist/main/skills.js'));
-const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions.js'));
+const { normalizeDreaming } = require(path.join(projectDir, 'dist/main/config/config.js'));
+const { parseSkill } = require(path.join(projectDir, 'dist/main/workspace/skills.js'));
+const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 10000, what = 'condition') {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(10);
-  }
-}
+const { check, done, sleep, waitFor } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 (async () => {
   const mock = await startMock();
@@ -42,14 +33,13 @@ async function waitFor(fn, ms = 10000, what = 'condition') {
   for (const d of [home, proj, other]) fs.mkdirSync(d, { recursive: true });
   const userData = path.join(tmp, 'data');
   fs.mkdirSync(userData);
-  const base = {
+  const base = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test-key-not-secret', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 100000 },
-    workingDirectory: proj, permissionMode: 'ask', autoApprove: false, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: true, allowRules: {}, recentDirs: [],
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test-key-not-secret', model: 'mock', contextWindow: 100000 },
+    workingDirectory: proj, permissionMode: 'ask', maxTurns: 12, autoTitles: false, autoCompact: false, notifications: true,
     dreaming: { daily: false, time: '03:00', mode: 'approve', skills: true, mods: true, memory: true },
-  };
+  });
   let clock = Date.now();
   const notes = [];
   const make = () => {
@@ -82,7 +72,7 @@ async function waitFor(fn, ms = 10000, what = 'condition') {
   check('0: the dream prompt section is not in a normal session', !/## Dreaming/.test(app.promptFor({ cwd: proj, mode: 'ask', sessionId: rt.foregroundId() })));
   check('0: normalizeDreaming fills and checks', JSON.stringify(normalizeDreaming({ time: '3:05', mode: 'nope', daily: 'yes' })) === JSON.stringify({ daily: false, time: '03:05', mode: 'approve', skills: true, mods: true, memory: true }));
   check('0: off by default', app.config().dreaming.daily === false && svc.state().nextRunAt === null);
-  check('0: the proposal names the window copies', fs.readFileSync(path.join(projectDir, 'src/renderer/dreaming.ts'), 'utf8').includes(`PROPOSAL_TOOLS = ${JSON.stringify(PROPOSAL_TOOLS).replace(/"/g, "'").replace(/,/g, ', ')}`) && fs.readFileSync(path.join(projectDir, 'src/renderer/dreaming.ts'), 'utf8').includes(String(PROPOSAL_ID_RE)));
+  check('0: the proposal names the window copies', fs.readFileSync(path.join(projectDir, 'src/renderer/pages/dreaming.ts'), 'utf8').includes(`PROPOSAL_TOOLS = ${JSON.stringify(PROPOSAL_TOOLS).replace(/"/g, "'").replace(/,/g, ', ')}`) && fs.readFileSync(path.join(projectDir, 'src/renderer/pages/dreaming.ts'), 'utf8').includes(String(PROPOSAL_ID_RE)));
 
   // ---- 1: seed past sessions: the same chore asked twice, a preference, a failure, a denial, another project ----
   const send = async (cwd, text, replies) => {
@@ -418,8 +408,8 @@ async function waitFor(fn, ms = 10000, what = 'condition') {
   mock.close();
   const warn = console.warn;
   console.warn = (...a) => (/streaming failed/.test(String(a[0])) ? undefined : warn(...a));
-  // The model is gone: the retry loop tries six times; its waits return at once here (agent/retry.ts retryTiming)
-  require(path.join(projectDir, 'dist/main/agent/retry.js')).retryTiming.sleep = async () => {};
+  // The model is gone: the retry loop tries six times; its waits return at once here (providers/retry.ts retryTiming)
+  require(path.join(projectDir, 'dist/main/providers/retry.js')).retryTiming.sleep = async () => {};
   svc.start('manual', proj);
   await waitFor(() => svc.state().dreams[0].status !== 'running', 15000, 'the dream to fail');
   check('10: a dream whose model call fails is failed with the reason', svc.state().dreams[0].status === 'failed' && svc.state().dreams[0].error, svc.state().dreams[0].error);

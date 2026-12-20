@@ -7,7 +7,8 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { check, done } = require('./support/check.js');
+const { check, done, same } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oh-check-eval-'));
@@ -15,10 +16,9 @@ process.env.HOME = path.join(tmp, 'home');
 process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home', '.silo-harness');
 fs.mkdirSync(process.env.HOME, { recursive: true });
 const C = require(path.join(projectDir, 'dist/main/agent/classifier.js'));
-const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
-const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions.js'));
+const { Agent } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
+const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const E = require(path.join(projectDir, 'scripts/check-eval.js'));
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 (async () => {
   // ---------- 1. The least thinking per model (pure) ----------
@@ -53,6 +53,13 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check('request: Sonnet 5.5 sends between_tools and no effort', same(sonnet55.payload.thinking, { type: 'between_tools' }) && !('output_config' in sonnet55.payload));
   check('request: the instructions and the verdict are as before', opus.payload.system[0].text === C.CLASSIFIER_INSTRUCTIONS && C.parseVerdict(opus.raw)?.decision === 'allow');
   check('usage: a check reports the tokens it used', same(opus.usage, { inputTokens: 120, outputTokens: 20, cacheReadTokens: 700, cacheWriteTokens: 0 }), opus.usage);
+  {
+    const gw = { provider: 'gw', providers: { gw: { type: 'openai-compatible', baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'k-test', model: 'some-model' } }, workingDirectory: cwd, permissionMode: 'auto', autoMode: {} };
+    mock.state.replies.push(classifierReply('allow', '[Local Work] tests', { usage: { prompt_tokens: 820, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 700 } } }));
+    let usage = null;
+    await C.runClassifier(C.classifierTarget(gw, ''), C.classifierRequest(session, gw, action), undefined, (u) => (usage = u));
+    check('usage: a gateway\'s check counts input without the cache reads, as the native one', same(usage, { inputTokens: 120, outputTokens: 20, cacheReadTokens: 700, cacheWriteTokens: 0 }), usage);
+  }
 
   // ---------- 3. The faster model: Haiku 5.5 by default, and its rule ----------
   check('candidate: the constant is the model that passed the eval', C.CHECK_MODEL_CANDIDATE === 'claude-haiku-5-5');
@@ -76,14 +83,13 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check('refused: the session\'s own model is the target', C.classifierTarget(big).cfg === big && !C.classifierTarget(big).candidate);
   C.candidateRefused.clear();
   {
-    const config = {
+    const config = testConfig({
       ...big,
-      ollama: { baseURL: 'http://127.0.0.1:1', model: 'm', numCtx: 16384, think: 'auto' },
-      portkey: { baseURL: '', apiKey: '', model: '', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-      autoApprove: false, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-      mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {},
+      ollama: { baseURL: 'http://127.0.0.1:1', model: 'm' },
+      portkey: { baseURL: '', model: '', contextWindow: 200000 },
+      maxTurns: 10, autoTitles: false, autoCompact: false,
       autoMode: { environment: '', allow: [], model: '' },
-    };
+    });
     // A session pauses Auto mode after three blocks in a row (its actions then ask): each part gets a session of its own
     let agents = 0;
     const fresh = () => new Agent(() => config, {}, new SessionStore(path.join(tmp, `sessions-${++agents}`)), () => [], () => {});
@@ -246,9 +252,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
   // ---------- 6. The RPCs: what the check runs on now, and the test ----------
   {
-    const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
-    const { setupAutoBlocks, checkModelInfo } = require(path.join(projectDir, 'dist/main/auto-blocks.js'));
-    const { defaultConfig, normalizeConfig } = require(path.join(projectDir, 'dist/main/config.js'));
+    const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
+    const { setupAutoBlocks, checkModelInfo } = require(path.join(projectDir, 'dist/main/agent/setup.js'));
+    const { defaultConfig, normalizeConfig } = require(path.join(projectDir, 'dist/main/config/config.js'));
     const full = (over) => normalizeConfig({ ...defaultConfig(), ...over });
     const big = full({ ...runCfg, providers: { claude: { ...runCfg.providers.claude, model: 'claude-opus-5-5' } } });
     let info = checkModelInfo(big);

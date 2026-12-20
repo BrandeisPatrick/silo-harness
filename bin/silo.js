@@ -123,8 +123,8 @@ Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provi
 };
 
 function helpFor(topic) {
-  const { PROVIDER_TYPES } = load('provider-presets.js');
-  const { settableFields } = load('settings.js');
+  const { PROVIDER_TYPES } = load('config/index.js');
+  const { settableFields } = load('config/index.js');
   return (HELP[topic] || HELP.main).replace('TYPES', PROVIDER_TYPES.join(', ')).replace('KEYS', settableFields().join(', '));
 }
 
@@ -185,7 +185,7 @@ const int = (flag, v) => {
 // ---------- Files ----------
 
 function settingsFile() {
-  return load('settings.js').userSettingsPath();
+  return load('config/index.js').userSettingsPath();
 }
 
 /**
@@ -244,8 +244,8 @@ function writeSettings(file, data) {
 
 /** What the app would use now: config.json with the settings files applied, the way the app loads it. */
 function effective() {
-  const { readStoredConfig, normalizeConfig } = load('config.js');
-  const { SettingsLayer } = load('settings.js');
+  const { readStoredConfig, normalizeConfig } = load('config/index.js');
+  const { SettingsLayer } = load('config/index.js');
   const layer = new SettingsLayer();
   const stored = readStoredConfig(configJsonFile());
   const cfg = normalizeConfig(layer.load(stored));
@@ -306,7 +306,7 @@ function keyText(v) {
 }
 
 function providerRows(cfg, info) {
-  const { listProviders, providerView } = load('providers.js');
+  const { listProviders, providerView } = load('providers/index.js');
   return listProviders(cfg).map((r) => {
     const v = providerView(r, info.owned[`providers.${r.name}`]);
     return { name: v.name, type: v.type, label: v.label, active: v.name === cfg.provider, baseURL: v.baseURL, model: v.model, models: v.models, contextWindow: v.contextWindow, key: v.key, keySource: v.keySource, headers: v.headers, definedIn: ownerOf(info, v.name), ...(v.error ? { error: v.error } : {}), ...(r.problems.length ? { problems: r.problems } : {}) };
@@ -331,7 +331,7 @@ function redactEntry(e) {
 // ---------- Commands ----------
 
 async function providerCmd(sub, pos, flags) {
-  const { PROVIDER_TYPES, providerNameProblem, validateProviderEntry } = load('provider-presets.js');
+  const { PROVIDER_TYPES, providerNameProblem, validateProviderEntry } = load('config/index.js');
   switch (sub) {
     case 'list': {
       const { cfg, info } = effective();
@@ -430,7 +430,7 @@ async function providerCmd(sub, pos, flags) {
       const name = pos[0];
       if (!name) fail('provider use needs a name (see: silo provider list)', 2);
       const before = effective();
-      const { providerNames } = load('providers.js');
+      const { providerNames } = load('providers/index.js');
       const names = providerNames(before.cfg);
       if (!names.includes(name)) fail(`there is no provider named "${name}". Known: ${names.join(', ')}`);
       const { file, data } = readSettings();
@@ -453,7 +453,7 @@ async function providerCmd(sub, pos, flags) {
     }
     case 'test': {
       const { cfg } = effective();
-      const { resolveProvider, testProvider, providerNames } = load('providers.js');
+      const { resolveProvider, testProvider, providerNames } = load('providers/index.js');
       const name = pos[0] || cfg.provider;
       if (!providerNames(cfg).includes(name)) fail(`there is no provider named "${name}". Known: ${providerNames(cfg).join(', ')}`);
       const r = resolveProvider(cfg, name);
@@ -481,7 +481,7 @@ async function providerCmd(sub, pos, flags) {
 const getPath = (o, p) => p.split('.').reduce((v, k) => (isRecord(v) ? v[k] : undefined), o);
 
 function displayValue(key, v) {
-  const { SECRET_FIELDS } = load('settings.js');
+  const { SECRET_FIELDS } = load('config/index.js');
   if (SECRET_FIELDS.includes(key) || (/^env\./.test(key) && /(KEY|TOKEN|SECRET|PASSWORD)$/i.test(key))) return v ? 'set' : 'not set';
   if (/^providers\.[^.]+$/.test(key)) return redactEntry(v);
   if (key === 'providers' && isRecord(v)) return Object.fromEntries(Object.entries(v).map(([n, e]) => [n, redactEntry(e)]));
@@ -489,7 +489,7 @@ function displayValue(key, v) {
 }
 
 async function configCmd(sub, pos, flags) {
-  const settings = load('settings.js');
+  const settings = load('config/index.js');
   switch (sub) {
     case 'path': {
       const file = settingsFile();
@@ -542,7 +542,7 @@ async function configCmd(sub, pos, flags) {
       const { file, data } = readSettings();
       if (/^env\./.test(key)) {
         const name = key.slice(4);
-        const { ENV_NAME } = load('env.js');
+        const { ENV_NAME } = load('platform/index.js');
         if (!ENV_NAME.test(name)) fail(`${name} is not a valid variable name`, 2);
         data.env = { ...(isRecord(data.env) ? data.env : {}), [name]: String(value) };
       } else if (key === 'workingDirectory') {
@@ -682,7 +682,7 @@ main(process.argv.slice(2)).catch((err) => {
   const code = err instanceof CliError ? err.code : 1;
   let message = err instanceof Error ? err.message : String(err);
   try {
-    message = require(path.join(DIST, 'providers.js')).scrubSecrets(message);
+    message = require(path.join(DIST, 'platform/index.js')).scrub(message);
   } catch {
     /* nothing loaded: nothing to scrub */
   }

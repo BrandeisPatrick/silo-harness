@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..', '..');
-if (!fs.existsSync(path.join(ROOT, 'dist', 'main', 'mods.js'))) {
+if (!fs.existsSync(path.join(ROOT, 'dist', 'main', 'mods', 'setup.js'))) {
   console.error('Build first: npm run build');
   process.exit(1);
 }

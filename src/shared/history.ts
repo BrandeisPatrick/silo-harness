@@ -2,7 +2,7 @@
 // Nothing in it is ever rewritten: a rewind, a compaction or a delete adds a record instead of removing one.
 // Types only.
 
-import type { SessionMeta } from './types';
+import type { SessionMeta } from './session';
 
 /**
  * One line of <userData>/history/<sessionId>.jsonl.
@@ -20,8 +20,8 @@ import type { SessionMeta } from './types';
  *   run.end { reason, text?, continued?, result? } (RunResult: times, counts, tokens, per model, dollars)
  *   thinking { text, ms } · tool.start { id, name, args, mcp? } · tool.end { id, name, ok, durationMs, chars }
  *   usage { promptTokens, completionTokens, cacheReadTokens?, cacheWriteTokens?, model?, for?, ms?, usd? } (CallRecord):
- *         one per counted model call (the agent's turns, safety checks, the title, compaction and merge summaries;
- *         a log written before `for` was added has turns only)
+ *         one per counted model call (the agent's turns, safety checks, the title, compaction and merge summaries,
+ *         mods' calls; a log written before `for` was added has turns only)
  *   approval.request { id, name, detail, reason? } · approval.resolved { id, ok, scope }
  *   plan { id, title, status } · artifact { id, title, kind, version } · image { id, name } · tasks { tasks }
  *   compaction { id, reason, tokensBefore, tokensAfter, summary } · notice { message } · error { message }
@@ -41,10 +41,10 @@ import type { SessionMeta } from './types';
  */
 /**
  * What a counted model call was for: the agent's turn, Auto mode's safety check, the session's title, a compaction
- * summary, a merge summary. A usage record with no `for` (written before the field was added, when only the agent's
+ * summary, a merge summary, a mod's call. A usage record with no `for` (written before the field was added, when only the agent's
  * turns had one) is a turn.
  */
-export type CallPurpose = 'turn' | 'check' | 'title' | 'compaction' | 'merge';
+export type CallPurpose = 'turn' | 'check' | 'title' | 'compaction' | 'merge' | 'mod';
 
 /** A usage record's data: one counted model call, numbers, the model's id and what it was for. Never text. */
 export interface CallRecord {

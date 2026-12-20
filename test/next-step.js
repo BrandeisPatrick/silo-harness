@@ -6,24 +6,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { nextStep, parseNextStep, nextStepOrNull, SHOWN, NEXT_STEP_NUDGE } = require(path.join(projectDir, 'dist/main/tools/next-step.js'));
-const { allTools } = require(path.join(projectDir, 'dist/main/tools/index.js'));
+const { allTools } = require(path.join(projectDir, 'dist/main/agent/tool-set.js'));
 const { systemPrompt } = require(path.join(projectDir, 'dist/main/agent/prompt.js'));
-const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions.js'));
-const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
-const { ArtifactStore } = require(path.join(projectDir, 'dist/main/artifacts.js'));
+const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
+const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
+const { check, done, waitFor } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 5000, what = 'condition') {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(15);
-  }
-}
 const throws = (fn) => {
   try {
     fn();
@@ -79,13 +70,12 @@ const CARD = { recap: 'The importer resumes after a crash and its tests pass. No
   const { state } = mock;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-nextstep-'));
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: tmp, permissionMode: 'ask', autoApprove: false, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [],
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: tmp, permissionMode: 'ask', maxTurns: 12, autoTitles: false, autoCompact: false,
+  });
   const app = createApp({
     userData: tmp,
     appRoot: projectDir,

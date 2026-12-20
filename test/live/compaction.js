@@ -98,7 +98,7 @@ const FILLER = 'This line is filler text that pads the file so that reading it t
     await shoot('dark');
     const breakdown = await app.evaluate(`window.oc.rpc('context.breakdown')`);
     check('context.breakdown adds up to the window', breakdown && breakdown.slices.reduce((a, s) => a + s.tokens, 0) === breakdown.limit && breakdown.limit === WINDOW, breakdown && { basis: breakdown.basis, tokens: breakdown.tokens });
-    const rendererErrors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const rendererErrors = app.errors();
     check('no renderer errors', rendererErrors.length === 0, rendererErrors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

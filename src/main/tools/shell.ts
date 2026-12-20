@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { commandArgv, commandIn, shellStart, splitCommands } from '../guard';
-import { brokenProfile, detectBlock, SANDBOX_EXEC, sandboxArgs, sandboxEnv, type Profile } from '../sandbox';
+import { commandArgv, commandIn, shellStart, splitCommands } from '../permissions';
+import { brokenProfile, detectBlock, SANDBOX_EXEC, sandboxArgs, sandboxEnv, type Profile } from '../permissions';
 import type { SandboxMark } from '../../shared/types';
 import type { Tool } from './types';
 import { truncateMiddle } from './types';
@@ -198,7 +198,7 @@ function makeBash(sandboxed: boolean): Tool {
       // A sign-in that waits for the user cannot finish here (no terminal, no stdin): said at once, before any approval
       const login = interactiveLogin(command);
       if (login) return { content: loginRedirect(login) };
-      // Another folder (path) is approved, checked and shown as `cd '<folder>' && <command>` (guard.ts commandIn)
+      // Another folder (path) is approved, checked and shown as `cd '<folder>' && <command>` (permissions/paths.ts commandIn)
       const start = shellStart(args.path, ctx.cwd);
       const judged = commandIn(command, start, ctx.cwd);
       const approval = await ctx.approve('bash', judged, undefined, args.outside === true ? { outside: true } : undefined);

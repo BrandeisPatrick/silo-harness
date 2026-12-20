@@ -1,7 +1,7 @@
 // The model's side: start sub-sessions, message other sessions, find, list and read them, merge a finished one, and
 // rename this session.
 
-import type { Tool, ToolContext, ToolResult } from '../tools/types';
+import type { Tool, ToolContext, ToolResult } from '../tools';
 import { PEER_CAP, SubagentError, type Subagents } from './service';
 
 async function guarded(fn: () => Promise<ToolResult> | ToolResult): Promise<ToolResult> {

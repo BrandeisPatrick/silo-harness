@@ -4,7 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { loadInstructions, gitRoot } = require(path.join(projectDir, 'dist/main/instructions.js'));
+const { loadInstructions, gitRoot } = require(path.join(projectDir, 'dist/main/workspace/instructions.js'));
 const { check, done } = require('./support/check.js');
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oh-instr-walk-')));

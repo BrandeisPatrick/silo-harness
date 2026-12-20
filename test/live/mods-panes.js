@@ -35,7 +35,7 @@ const RAIL_MODS = ['context', 'environment', 'outputs', 'plan', 'skills', 'sub-s
     await app.screenshot(path.join(SHOTS, `${name}.png`), r);
   };
   const setScheme = async (scheme) => {
-    await ev(`(async () => { const c = await window.oc.getConfig(); c.theme = ${js(scheme)}; await window.oc.setConfig(c); document.documentElement.dataset.theme = ${js(scheme)}; })()`);
+    await app.setTheme(scheme);
     await sleep(900);
   };
   const menuItems = async () => {
@@ -160,7 +160,7 @@ const RAIL_MODS = ['context', 'environment', 'outputs', 'plan', 'skills', 'sub-s
     await app.click('#rail-toggle');
     await sleep(400);
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 5));
     console.log(`screenshots: ${SHOTS}`);
   } catch (err) {

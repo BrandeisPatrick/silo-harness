@@ -1,10 +1,11 @@
-// What the model is sent of the stored conversation (agent/context-view.ts): long tool output keeps its start and
+// What the model is sent of the stored conversation (sessions/model-view.ts): long tool output keeps its start and
 // end (read_file is cut after a whole line, with the offset to go on from), old screenshots are left out, and the
 // stored messages are never changed. Run: node test/context-view.js
 const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const view = require(path.join(projectDir, 'dist/main/agent/context-view.js'));
+const view = require(path.join(projectDir, 'dist/main/sessions/model-view.js'));
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 const { modelMessages, MODEL_RESULT_CHARS, KEEP_SCREENSHOTS } = view;
 const call = (id, name, args = {}) => ({ role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
@@ -17,7 +18,7 @@ const same = modelMessages(small);
 check('1: nothing to cut: the same messages, the same objects', same.length === small.length && same.every((m, i) => m === small[i]));
 
 // ---- 1b: a context note right after the user's message comes before it; the stored order does not change ----
-const A = require(path.join(projectDir, 'dist/main/agent/anthropic.js'));
+const A = require(path.join(projectDir, 'dist/main/providers/anthropic.js'));
 const note = (n) => ({ role: 'user', content: `[Session context] note ${n}` });
 const texts = (ms) => ms.map((m) => (typeof m.content === 'string' ? m.content : m.role));
 const u1 = { role: 'user', content: 'U1' };
@@ -89,8 +90,8 @@ check('5: the budget is well below a large window', PRUNE_BUDGET >= 32000 && PRU
 (async () => {
   const fs = require('node:fs');
   const os = require('node:os');
-  const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
-  const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions.js'));
+  const { Agent } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
+  const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
   const { startMock } = require('./support/mock-model.js');
   const mock = await startMock();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oh-view-'));
@@ -98,14 +99,14 @@ check('5: the budget is well below a large window', PRUNE_BUDGET >= 32000 && PRU
   const cwd = path.join(tmp, 'project');
   fs.mkdirSync(cwd);
   for (let i = 1; i <= 8; i++) fs.writeFileSync(path.join(cwd, `f${i}.txt`), `F${i}-START ${'word '.repeat(1200)}F${i}-END`);
-  let config = {
+  let config = testConfig({
     provider: 'local',
     providers: { local: { type: 'lmstudio', baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', contextWindow: 1_000_000 } },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 1_000_000 },
-    ollama: { baseURL: 'http://127.0.0.1:1/v1', model: 'x', numCtx: 4096, think: 'auto' },
-    workingDirectory: cwd, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, compactThreshold: 0.8, pruneToolResults: true, notifications: false, allowRules: {}, recentDirs: [],
-  };
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 1_000_000 },
+    ollama: { baseURL: 'http://127.0.0.1:1/v1', model: 'x', numCtx: 4096 },
+    workingDirectory: cwd, permissionMode: 'bypass', maxTurns: 10, autoTitles: false,
+    autoCompact: true, compactThreshold: 0.8, pruneToolResults: true,
+  });
   const store = new SessionStore(path.join(tmp, 'sessions'));
   const events = [];
   const agent = new Agent(() => config, { navigate: async (u) => u }, store, () => [], (ev) => events.push(ev));

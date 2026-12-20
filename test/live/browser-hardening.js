@@ -3,18 +3,18 @@
 // (an image, fetch, sendBeacon, a worker, a WebSocket, a form, a stylesheet, a script, window.open and location all
 // stay home) and never leaves the artifact by itself. Clicks: a hidden window's view never receives synthetic mouse
 // events (see browser-downloads.js), so the checks read where the click was aimed (the result) and that nothing else
-// was hit, not that the page saw it. The later parts of the hardening add their checks below.
+// was hit, not that the page saw it. The later parts of the hardening add their checks below. (A download a page
+// starts by itself: test/live/browser-downloads.js.)
 // Run: npm run build && node test/live/browser-hardening.js
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { launch, checker, sleep, evalAt, cdpAt } = require('./rig.js');
+const { page } = require('./support/site.js');
 
 const { check, done } = checker();
 const HOSTS = ['--host-resolver-rules=MAP *.example 127.0.0.1'];
-
-const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 
 /** Every page of the fixture server, by path; `hits` records each request's path. */
 function fixtures(P) {
@@ -59,11 +59,6 @@ function fixtures(P) {
 <div style="height:4000px"></div><p>Visible text below the fold.</p><button>Below the fold button</button>`),
     // 4. A page that opens a local file, data: and about:blank in new tabs (window.open and target=_blank)
     '/opener.html': page('Opener', `<h1>Opener</h1><a id="file" href="file:///etc/hosts" target="_blank">hosts</a> <a id="web" href="/landing.html" target="_blank">landing</a>`),
-    // 7. A page that starts a download by itself, 3 s after it loads; and a link the user clicks
-    '/autodl.html': page('Auto download', `<h1>Thanks</h1><a id="get" href="/files/user.txt">Get it</a><script>setTimeout(() => { location.href = '/files/auto.txt'; }, 3000);</script>`),
-    '/userdl.html': page('Get', `<h1>Get</h1><a id="get" href="/files/user.txt">Get it</a>`),
-    '/files/auto.txt': { body: 'Dropped by the page.\n', headers: { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="auto.txt"' } },
-    '/files/user.txt': { body: 'The user asked for this.\n', headers: { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="user.txt"' } },
     // 2. A page that fakes the safety helper and moves the old ref attribute around
     '/fake-safety.html': page('Fake safety', `<h1>Account</h1>
 <p><label>Password <input id="pw" type="password"></label></p>
@@ -97,8 +92,7 @@ function fixtures(P) {
   const LOCAL = `http://127.0.0.1:${P}`;
 
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-browser-hardening-'));
-  const downloadsDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-hardening-dl-')));
-  const app = await launch({ profile, mode: 'ask', mock: true, args: HOSTS, config: { browser: { downloadsDir, alwaysAllowed: [`http://shop.example:${P}`, `http://other.example:${P}`] } } });
+  const app = await launch({ profile, mode: 'ask', mock: true, args: HOSTS, config: { browser: { alwaysAllowed: [`http://shop.example:${P}`, `http://other.example:${P}`] } } });
   const dbg = () => app.evaluate('window.__oc_debug.mods.browser()');
   const activeTab = async () => {
     const d = await dbg();
@@ -211,14 +205,13 @@ function fixtures(P) {
       await sleep(400);
       reached[name] = (await count()) > n0;
     }
-    console.log('   reached the window-open handler:', JSON.stringify(reached));
     let d = await dbg();
     const openerTab = d.tabs.find((t) => t.id === d.activeId);
     check('a page opening file:, data:, about:blank and blob: tabs gets none', d.tabs.length === before && !d.tabs.some((t) => /^(file|data|blob):/.test(t.url)), d.tabs.map((t) => t.url));
-    check('… each one the handler saw is counted on the strip, with no Show', openerTab && openerTab.blockedPopups === Object.values(reached).filter(Boolean).length && openerTab.blockedPopups > 0 && !openerTab.blockedPopupUrl, openerTab);
+    check('… each one the handler saw is counted on the strip, with no Show', openerTab && openerTab.blockedPopups === Object.values(reached).filter(Boolean).length && openerTab.blockedPopups > 0 && !openerTab.blockedPopupUrl, { blockedPopups: openerTab?.blockedPopups, blockedPopupUrl: openerTab?.blockedPopupUrl, reached });
     await evalAt(opener, `document.getElementById('web').click()`);
-    await app.waitFor(`window.__oc_debug.mods.browser().tabs.some((t) => t.url === ${JSON.stringify(`${SHOP}/landing.html`)})`, 10_000, 'the web link in a new tab');
-    check('… a web link with target=_blank still opens a tab', true);
+    const webTab = await app.waitFor(`window.__oc_debug.mods.browser().tabs.some((t) => t.url === ${JSON.stringify(`${SHOP}/landing.html`)})`, 10_000, 'the web link in a new tab').catch(() => false);
+    check('… a web link with target=_blank still opens a tab', webTab, (await dbg()).tabs.map((t) => t.url));
 
     // ---------- 10. Cheaper reads ----------
     routes['/long.html'] = page('Long', `<h1>Long</h1>${Array.from({ length: 900 }, (_, i) => `<p>Paragraph ${i} with some words to read.</p>`).join('')}`);
@@ -228,10 +221,6 @@ function fixtures(P) {
     check('a long page: browser_get_text returns 12,000 characters and says how to go on', m && (r ?? '').length < 12_400, (r ?? '').slice(-120));
     const r2 = await app.callTool('browser_get_text', { start: 12000 });
     check('… start=12000 continues where it stopped', /Paragraph \d+/.test(r2 ?? '') && !(r2 ?? '').includes('Paragraph 0 '), (r2 ?? '').slice(0, 200));
-    // A hidden window cannot capture its views (capturePage fails with UnknownVizError, before and after this change),
-    // so the screenshot's size and format are reported here rather than checked
-    r = await app.callTool('browser_screenshot', {});
-    console.log('   browser_screenshot in the hidden window:', (r ?? '').slice(0, 120));
 
     // ---------- No device API for a page (nothing is called: only whether it is there) ----------
     const apis = await evalAt(await pane(`${SHOP}/long.html`), `({ bluetooth: typeof navigator.bluetooth, hid: typeof navigator.hid, usb: typeof navigator.usb, serial: typeof navigator.serial })`);
@@ -250,34 +239,11 @@ function fixtures(P) {
     r = await app.callTool('browser_navigate', { url: `${LOCAL}/landing.html` });
     check('another local port (a dev server) still opens without a card', /^Now at <page_content site="127\.0\.0\.1:\d+">/.test(r ?? ''), r);
 
-    // ---------- 7. Downloads are the user's only after the user's own input ----------
-    const downloads = () => app.evaluate(`oc.rpc('browser.downloads')`);
-    r = await app.callTool('browser_navigate', { url: `${SHOP}/autodl.html` });
-    await app.waitFor(`(async () => (await oc.rpc('browser.downloads')).some((d) => d.filename === 'auto.txt'))()`, 15_000, 'the page\'s own download');
-    const auto = (await downloads()).find((x) => x.filename === 'auto.txt');
-    check('a download a page starts by itself 3 s after loading, with no input, asks on the download bar', auto && auto.asking && auto.state === 'paused' && !fs.existsSync(path.join(downloadsDir, 'auto.txt')), auto);
-    await app.waitFor(`window.__oc_debug.mods.browser().safety.bars.some((b) => b.kind === 'download')`, 10_000, 'the download bar');
-    const autoBar = await app.evaluate(`window.__oc_debug.mods.browser().safety.bars.find((b) => b.kind === 'download').text`);
-    check('… and the bar says a page started it, not the agent', auto && auto.fromPage === true && /^A page started a download: auto\.txt/.test(autoBar ?? ''), { fromPage: auto && auto.fromPage, autoBar });
-    await app.evaluate(`(() => { const b = [...document.querySelectorAll('#browser-bars .browser-ask.download button')].find((x) => x.textContent === "Don't allow"); b.click(); return true; })()`);
-    await sleep(500);
-    r = await app.callTool('browser_navigate', { url: `${SHOP}/userdl.html` });
-    await sleep(2500); // past the agent's own navigation
-    await app.evaluate(`oc.rpc('browser.liveTestUserInput')`);
-    await evalAt(await pane(`${SHOP}/userdl.html`), `(document.getElementById('get').click(), true)`);
-    await app.waitFor(`(async () => (await oc.rpc('browser.downloads')).some((d) => d.filename === 'user.txt' && d.state === 'completed'))()`, 15_000, 'the user\'s download');
-    const userFile = path.join(downloadsDir, 'user.txt');
-    check("the user's own click (input on the tab a moment before) saves at once", fs.existsSync(userFile));
-    await sleep(400);
-    const q = require('node:child_process').spawnSync('xattr', ['-p', 'com.apple.quarantine', userFile], { encoding: 'utf8' });
-    console.log('   com.apple.quarantine on the finished download:', JSON.stringify(q.stdout.trim() || q.stderr.trim()));
-    check('… and the finished file carries com.apple.quarantine', q.status === 0 && /;/.test(q.stdout), q.stdout || q.stderr);
   } finally {
     await app.close();
     server.close();
   }
   fs.rmSync(profile, { recursive: true, force: true });
-  fs.rmSync(downloadsDir, { recursive: true, force: true });
   process.exit(done() ? 1 : 0);
 })().catch((err) => {
   console.error('CRASH', err);

@@ -11,7 +11,7 @@
 // model to know (the browser's rules, the sub-session guide) comes in the load's result, in the conversation. Every
 // group is described here, in one place, so a native path can send all their tools up front as deferred instead.
 //
-// Anthropic's native path does that (agent/anthropic.ts nativeRequest): every group's tools are in the request from the
+// Anthropic's native path does that (providers/anthropic.ts nativeRequest): every group's tools are in the request from the
 // first one, marked defer_loading, and a load's result carries tool_reference blocks that bring them into the model's
 // context, so the tools, and the cached prefix, never change when a group loads.
 //
@@ -69,7 +69,7 @@ export const GROUP_GUIDANCE: Partial<Record<ToolGroup, string>> = {
 };
 
 /**
- * The group of a tool definition (a ToolSpec from tools/index.ts toSpec), kept as a symbol: invisible to JSON, so the
+ * The group of a tool definition (a ToolSpec from types.ts toSpec), kept as a symbol: invisible to JSON, so the
  * OpenAI-shaped requests are the same as before, and read by the native path, which defers the groups' tools.
  */
 export const GROUP_OF = Symbol('toolGroup');

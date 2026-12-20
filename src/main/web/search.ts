@@ -7,6 +7,8 @@
 import type { AppConfig, WebSearchConfig } from '../../shared/types';
 import { decodeEntities, parseHtml, textOf, walk, type El } from './html';
 import { deadline, request, type NetHooks, type RawResponse } from './fetch';
+import { isRecord } from '../platform';
+import { remember, scrub } from '../platform';
 
 export type SearchProvider = NonNullable<WebSearchConfig['provider']>;
 export const SEARCH_PROVIDERS: readonly SearchProvider[] = ['duckduckgo', 'brave', 'tavily', 'exa', 'searxng'];
@@ -57,15 +59,6 @@ export function providerHost(s: SearchSettings): string {
   }
 }
 
-/** `text` with the key (and its URL-encoded form) taken out. */
-export function redactKey(text: string, key: string): string {
-  if (!key || key.length < 4) return text;
-  let out = text.split(key).join('…');
-  const enc = encodeURIComponent(key);
-  if (enc !== key) out = out.split(enc).join('…');
-  return out;
-}
-
 const clip = (s: string, max = MAX_SNIPPET): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 const oneLine = (s: unknown): string => decodeEntities(String(s ?? '').replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim();
 
@@ -80,7 +73,6 @@ function result(title: unknown, url: unknown, snippet: unknown): SearchResult | 
   return { title: clip(oneLine(title) || u, 200), url: u, snippet: clip(oneLine(snippet)) };
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 // ---------- Parsers ----------
@@ -134,30 +126,30 @@ export function parseDuckDuckGo(html: string): SearchResult[] {
 }
 
 export function parseBrave(json: unknown): SearchResult[] {
-  const web = isObj(json) && isObj(json.web) ? json.web : {};
+  const web = isRecord(json) && isRecord(json.web) ? json.web : {};
   return list((web as Record<string, unknown>).results)
-    .filter(isObj)
+    .filter(isRecord)
     .map((r) => result(r.title, r.url, r.description || list(r.extra_snippets)[0]))
     .filter((r): r is SearchResult => !!r);
 }
 
 export function parseTavily(json: unknown): SearchResult[] {
-  return list(isObj(json) ? json.results : null)
-    .filter(isObj)
+  return list(isRecord(json) ? json.results : null)
+    .filter(isRecord)
     .map((r) => result(r.title, r.url, r.content))
     .filter((r): r is SearchResult => !!r);
 }
 
 export function parseExa(json: unknown): SearchResult[] {
-  return list(isObj(json) ? json.results : null)
-    .filter(isObj)
+  return list(isRecord(json) ? json.results : null)
+    .filter(isRecord)
     .map((r) => result(r.title, r.url, r.summary || list(r.highlights)[0] || r.text))
     .filter((r): r is SearchResult => !!r);
 }
 
 export function parseSearxng(json: unknown): SearchResult[] {
-  return list(isObj(json) ? json.results : null)
-    .filter(isObj)
+  return list(isRecord(json) ? json.results : null)
+    .filter(isRecord)
     .map((r) => result(r.title, r.url, r.content))
     .filter((r): r is SearchResult => !!r);
 }
@@ -260,7 +252,8 @@ export async function runSearch(s: SearchSettings, query: string, count: number,
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    throw new SearchError(redactKey(err instanceof SearchError ? msg : `${label} search failed: ${msg}`, s.apiKey));
+    remember(s.apiKey);
+    throw new SearchError(scrub(err instanceof SearchError ? msg : `${label} search failed: ${msg}`));
   } finally {
     dl.clear();
   }

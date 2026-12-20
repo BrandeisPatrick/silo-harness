@@ -5,24 +5,14 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
-const { setupSubagents } = require(path.join(projectDir, 'dist/main/subagents.js'));
-const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions.js'));
+const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
+const { setupSubagents } = require(path.join(projectDir, 'dist/main/subagents/setup.js'));
+const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const { titleFromTask } = require(path.join(projectDir, 'dist/main/subagents/commands.js'));
 const { NOTE_CAP } = require(path.join(projectDir, 'dist/main/subagents/service.js'));
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 8000, what = 'condition') {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(10);
-  }
-}
+const { check, done, waitFor } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 (async () => {
   const mock = await startMock();
@@ -34,13 +24,12 @@ async function waitFor(fn, ms = 8000, what = 'condition') {
   const other = path.join(tmp, 'other');
   fs.mkdirSync(dir);
   fs.mkdirSync(other);
-  const base = {
+  const base = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: dir, permissionMode: 'bypass', autoApprove: true, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [],
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: dir, permissionMode: 'bypass', maxTurns: 12, autoTitles: false, autoCompact: false,
+  });
   const app = createApp({ userData: tmp, appRoot: projectDir, loadConfig: () => base, saveConfig: () => {} });
   const svc = setupSubagents(app, { retryMs: 50 });
   const rt = app.runtime;
@@ -408,11 +397,11 @@ async function waitFor(fn, ms = 8000, what = 'condition') {
   const sp = await app.invokeRpc('sessions.spawn', [S, { title: 'Via RPC', prompt: 'rpc [V1]' }]);
   check('9: sessions.spawn returns the meta', sp.parentId === S && sp.origin === 'spawn' && sp.title === 'Via RPC' && sp.status?.running === true, sp);
   await allIdle();
-  const msg = await app.invokeRpc('sessions.message', [S, sp.id, 'rpc hello']);
-  check('9: sessions.message delivers', msg.ok === true && of(sp.id, 'user_message').some((e) => /rpc hello/.test(e.text)), msg);
+  const msg = svc.message(S, sp.id, 'rpc hello', { byUser: true });
+  check('9: message delivers', msg.ok === true && of(sp.id, 'user_message').some((e) => /rpc hello/.test(e.text)), msg);
   await allIdle();
-  const bad = await app.invokeRpc('sessions.message', [S, 'nope', 'x']);
-  check('9: sessions.message to an unknown id', bad.ok === false && /No session/.test(bad.error), bad);
+  const bad = svc.message(S, 'nope', 'x', { byUser: true });
+  check('9: message to an unknown id', bad.ok === false && /No session/.test(bad.error), bad);
   const sm = await service.merge(S, sp.id);
   check('9: service.merge', sm.ok === true && rt.get(sp.id).mergedInto === S, sm);
   let sThrew = '';

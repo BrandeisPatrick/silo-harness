@@ -4,10 +4,9 @@
 // kept in the app's profile folder as a file of its own. The safety check reads a capped selection as earlier
 // decisions (classifier.ts); Settings → Permissions → Auto mode lists them, with remove and Forget all.
 
-import fs from 'node:fs';
-import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { LearnedAnswer } from '../../shared/auto-mode';
+import { readJson, writeJsonAtomic } from '../platform';
 
 /** How many answers are kept: past it, the least used go first, the oldest of them first. */
 export const MAX_LEARNED = 200;
@@ -90,7 +89,7 @@ export class LearnedStore {
   all(): LearnedAnswer[] {
     if (!this.list) {
       try {
-        const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as { answers?: unknown };
+        const raw = readJson(this.file) as { answers?: unknown };
         const answers = Array.isArray(raw?.answers) ? raw.answers.filter(isAnswer) : [];
         // A hand-edited file is cleaned as a recorded one would be
         this.list = capLearned(answers.map((e) => ({ ...e, tool: cleanLine(e.tool, MAX_TOOL), key: cleanLine(e.key, MAX_KEY), line: cleanLine(e.line), count: Math.max(1, Math.floor(e.count)) })));
@@ -120,10 +119,7 @@ export class LearnedStore {
   private save(list: LearnedAnswer[]): void {
     this.list = list;
     try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      const tmp = `${this.file}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify({ answers: list }, null, 1));
-      fs.renameSync(tmp, this.file);
+      writeJsonAtomic(this.file, { answers: list }, { space: 1 });
     } catch (err) {
       console.warn('[auto] could not save what Auto mode learned:', err instanceof Error ? err.message : String(err));
     }

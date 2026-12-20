@@ -7,11 +7,11 @@
 // mods:changed live. Deleting every mod of yours is Settings → Developer → Reset.
 
 import type { LookKind, ModInfo, ModLookTarget, ModPermission, ModSettingField } from '../../shared/mods';
-import { dirname, escapeHtml, h } from '../dom.js';
+import { escapeHtml, h } from '../dom.js';
 import { icon, isIconName } from '../icons.js';
 import { onPush } from '../rpc.js';
+import { deriveModId, parseInteger } from './model.js';
 import {
-  deriveModId,
   grantSheet,
   isLookOnly,
   isModTab,
@@ -24,15 +24,15 @@ import {
   modChip,
   modIconFile,
   modTabs,
-  parseInteger,
   permissionWords,
   SEAT_WORDS,
   validModId,
   type ModTab,
   type NewModKind,
-} from './model.js';
+} from '../mods/index.js';
 import { lookTab, type LookTab } from './look-tab.js';
-import { actions, button, card, chip, newMenu, row, sectionTitle, segmented, selectControl, switchControl, textControl, tildePath, type Row } from './ui.js';
+import { actions, button, card, chip, newMenu, row, sectionTitle, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
+import { tilde } from '../home.js';
 import type { Ctx, Section } from './ctx.js';
 
 /** The look tabs, which Settings → Appearance shows: its tab strip and panel, and the Section-like hooks for them */
@@ -195,7 +195,7 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
       if (here && isLookOnly(fresh.manifest)) {
         renderAll();
         here(fresh);
-        lookStatus(`Created ${name} in ${tildePath(made.dir)}.`);
+        lookStatus(`Created ${name} in ${tilde(made.dir)}.`);
         return;
       }
       const madeTab = modTabs(made)[0];
@@ -204,7 +204,7 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
         showTab(madeTab);
       }
       renderAll();
-      showStatus(isLookOnly(fresh.manifest) ? `Created ${name} in ${tildePath(made.dir)}.` : `Created ${name} in ${tildePath(made.dir)}. Turn it on to use it.`);
+      showStatus(isLookOnly(fresh.manifest) ? `Created ${name} in ${tilde(made.dir)}.` : `Created ${name} in ${tilde(made.dir)}. Turn it on to use it.`);
       void ctx.call('mods.reveal', made.key).catch(() => {});
     } catch (err) {
       formProblem(createProblem, ctx.cleanError(err));
@@ -624,7 +624,7 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
         h(
           'div',
           { class: 'sp-detail-line' },
-          h('code', { class: 'sp-path', title: m.dir }, tildePath(m.dir)),
+          h('code', { class: 'sp-path', title: m.dir }, tilde(m.dir)),
           button('Reveal', () => void ctx.call('mods.reveal', m.key).catch((err) => r.problem(ctx.cleanError(err))), { icon: 'folder' }),
         ),
       ),

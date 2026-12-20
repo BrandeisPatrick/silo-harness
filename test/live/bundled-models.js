@@ -10,7 +10,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, until, sleep } = require('./rig.js');
 const { startMock } = require('../support/mock-model.js');
 
 const KEY = 'acme-SECRET-key-0123456789wxyz';
@@ -37,14 +37,6 @@ const KEY = 'acme-SECRET-key-0123456789wxyz';
   const opts = { profile, mock: true, seed: false, scale: 1, size: { width: 1440, height: 1000 }, env: { SILO_HARNESS_DEFAULTS: bundleFile, SILO_HARNESS_NO_RELAUNCH: '1', ACME_API_KEY: '' } };
   let app;
   const cfg = () => app.evaluate('window.oc.getConfig()');
-  const until = async (fn, ms = 8000) => {
-    const end = Date.now() + ms;
-    for (;;) {
-      const v = await fn().catch(() => null);
-      if (v || Date.now() > end) return v;
-      await sleep(120);
-    }
-  };
   const status = () => app.evaluate(`document.querySelector('#sp-row-provider .sp-status')?.innerText.trim() ?? ''`);
   const desc = (row) => app.evaluate(`(() => { const d = document.querySelector('#sp-row-${row} > .sp-row-text > .sp-row-desc'); return d && !d.hidden ? d.textContent : ''; })()`);
   const shown = (sel) => app.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return Boolean(e && e.offsetParent !== null && !e.hidden); })()`);
@@ -134,7 +126,7 @@ const KEY = 'acme-SECRET-key-0123456789wxyz';
     check('… the bundle file is untouched, the session stays', fs.readFileSync(bundleFile, 'utf8') === bundleText && (await app.evaluate('window.oc.sessions.list()')).length >= 1);
     await openModels();
     check('… and the key went with the saved settings: "No key" again', (await status()) === 'No key' && (await shown('#provider-apiKey-input')));
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
   } catch (err) {
     check(`no crash: ${err.message}`, false, app?.logs?.slice(-20).join('\n'));

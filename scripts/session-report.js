@@ -21,7 +21,7 @@ try {
   ({ sessionReport: report } = dist('history/report.js'));
   ({ parseLog } = dist('history/log.js'));
   // The built-in tool names the report keeps as they are; any other tool is "mcp" or "other"
-  dist('agent/perf.js').setBuiltInToolNames(dist('tools/index.js').builtInToolNames());
+  dist('agent/perf.js').setBuiltInToolNames(dist('agent/tool-set.js').builtInToolNames());
 } catch (err) {
   console.error(`Build first: npm run build (${err && err.message ? err.message.split('\n')[0] : err})`);
   process.exit(1);

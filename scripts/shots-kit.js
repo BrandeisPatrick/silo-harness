@@ -1,6 +1,6 @@
 // What a release-pictures script needs, in one place: start the built app hidden on a throwaway profile (in the
 // made-up home of scripts/readme-shots.js, against the mock model), capture a rectangle of the window 1600 px wide,
-// and stop. Used by scripts/release-shots-0.21.0.js onwards; the older release-shots scripts keep their own copies.
+// and stop. Used by scripts/release-shots-0.21.0.js onwards.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

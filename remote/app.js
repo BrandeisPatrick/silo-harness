@@ -313,17 +313,18 @@
   // Transcript pieces
   // ---------------------------------------------------------------------------------------------------------------
 
-  const ORIGIN_LABEL = { remote: 'Sent from this device', schedule: 'From a schedule', session: 'From another session', mod: 'From a mod', command: 'From a command' };
+  const ORIGIN_LABEL = { remote: 'Sent from this device', schedule: 'From a schedule', session: 'From another session', mod: 'From a mod', command: 'From a command', dream: 'From dreaming' };
 
-  // A sub-session's report, a message from another session, a merged summary and a scheduled prompt reach the
-  // conversation inside a frame written for the model (the sender's id, which tools to use next). The page shows
-  // what was said, as the desktop window does: these are the patterns of src/renderer/origin.ts there, and
-  // test/live/remote-page.js runs the frames the app really writes through both.
+  // A sub-session's report, a message from another session, a merged summary, a scheduled prompt and a dream's digest
+  // reach the conversation inside a frame written for the model (the sender's id, which tools to use next). The page
+  // shows what was said, as the desktop window does: these are the patterns of src/renderer/origin.ts there, and
+  // test/origin.js and test/live/remote-page.js run the frames the app really writes through both.
   const FRAME = {
     report: /^\[Sub-session "([\s\S]*?)" \([\w-]+\) finished a turn: ([^\]\n]+)\]\n([\s\S]*?)\n\nNext: read more with session_read[^\n]*$/,
     message: /^\[Message from (?:another session|session "([\s\S]*?)" \([\w-]+\))[^\]\n]*\]\n([\s\S]*)$/,
     merged: /^\[Merged from "[\s\S]*?"\]\n\n([\s\S]*)$/,
     scheduled: /^\[Scheduled task "[\s\S]*?" \([^\n]*\)\. This message was sent automatically[^\n]*\]\n[^\n]*\n\n([\s\S]*)$/,
+    dream: /^\[Dream\] [^\n]*\n[^\n]*\n([\s\S]*)$/,
   };
 
   function unframe(origin, text) {
@@ -336,6 +337,8 @@
       if ((m = FRAME.merged.exec(raw))) return { text: m[1].trim() };
     } else if (origin === 'schedule') {
       if ((m = FRAME.scheduled.exec(raw))) return { text: m[1].trim() };
+    } else if (origin === 'dream') {
+      if ((m = FRAME.dream.exec(raw))) return { text: m[1].trim() };
     }
     return { text: raw };
   }
@@ -418,8 +421,8 @@
     const wrap = h('div', 'msg user');
     const bubble = h('div', 'bubble');
     const shown = unframe(origin, text);
-    // Another session's words and a merged summary were written by a model: Markdown, like a reply
-    if (origin === 'session' || origin === 'command') {
+    // Another session's words, a merged summary and a dream's digest were written by a model: Markdown, like a reply
+    if (origin === 'session' || origin === 'command' || origin === 'dream') {
       bubble.classList.add('md', 'rich');
       bubble.innerHTML = markdown(shown.text);
     } else bubble.textContent = shown.text;

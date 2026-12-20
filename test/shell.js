@@ -6,9 +6,8 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { bash, shellResult, interactiveLogin, loginRedirect } = require(path.join(projectDir, 'dist/main/tools/shell.js'));
 const { truncateMiddle } = require(path.join(projectDir, 'dist/main/tools/types.js'));
-const { check, done } = require('./support/check.js');
+const { check, done, sleep } = require('./support/check.js');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const alive = (pid) => {
   try {
     process.kill(pid, 0);

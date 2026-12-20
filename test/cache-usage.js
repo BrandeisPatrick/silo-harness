@@ -1,4 +1,4 @@
-// Cache counts in usage (agent/complete.ts usageOf): every spelling providers and gateways use, the prompt still the
+// Cache counts in usage (providers/complete.ts usageOf): every spelling providers and gateways use, the prompt still the
 // whole input, the counts carried in the usage event, the history log and the context breakdown, and nothing when
 // the provider reports none.
 // Run: node test/cache-usage.js (after npm run build)
@@ -7,11 +7,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
-const { usageOf, mergeUsage } = dist('agent/complete.js');
+const { Agent } = dist('agent/agent.js');
+const { SessionStore } = dist('sessions/sessions.js');
+const { usageOf, mergeUsage } = dist('providers/complete.js');
 const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 (async () => {
   // ---- 1: the spellings (pure) ----
@@ -33,13 +34,12 @@ const { check, done } = require('./support/check.js');
   const { state } = mock;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-cache-usage-'));
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
-  const config = {
+  const config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: 'http://127.0.0.1:1', model: 'mock', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: tmp, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {},
-  };
+    ollama: { baseURL: 'http://127.0.0.1:1', model: 'mock' },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 200000 },
+    workingDirectory: tmp, permissionMode: 'bypass', maxTurns: 10, autoTitles: false, autoCompact: false,
+  });
   const store = new SessionStore(path.join(tmp, 'sessions'));
   let events = [];
   const agent = new Agent(() => config, { navigate: async () => '' }, store, () => [], (ev) => events.push(ev));

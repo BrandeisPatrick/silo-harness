@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { LookKind, ModCommandManifest, ModHookContribution, ModLayout, ModLookManifest, ModLookTarget, ModManifest, ModPermission, ModProblem, ModSeat, ModSettingField, ModViewManifest } from '../../shared/mods';
 import { MOD_LOOK_TARGETS, MOD_PERMISSIONS, MOD_SEATS, RESERVED_SEATS } from './permissions';
-import { HOOK_EVENTS, OTHER_CLAUDE_EVENTS, isHookEvent } from '../hooks/config';
+import { HOOK_EVENTS, OTHER_CLAUDE_EVENTS, isHookEvent } from '../hooks';
+import { isRecord } from '../platform';
 
 /** The longest a mod's hook handler may be given (seconds) */
 const MOD_HOOK_MAX_TIMEOUT = 600;
@@ -25,8 +26,6 @@ export interface ManifestResult {
   manifest: ModManifest | null;
   problems: ModProblem[];
 }
-
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** True when `p` is inside `dir` (or is `dir`), for already-resolved absolute paths. */
 export function isInside(dir: string, p: string): boolean {
@@ -95,7 +94,7 @@ export function validateManifest(raw: unknown, dir: string, folderName = path.ba
   const bad = (message: string) => problems.push({ kind: 'manifest', message });
   const missing = (message: string) => problems.push({ kind: 'file', message });
   const warn = (message: string) => problems.push({ kind: 'manifest', message, warning: true });
-  if (!isObj(raw)) return fail('mod.json must be a JSON object: { "protocol": 1, "id": …, "name": …, "version": … }');
+  if (!isRecord(raw)) return fail('mod.json must be a JSON object: { "protocol": 1, "id": …, "name": …, "version": … }');
 
   if (raw.protocol === undefined) bad('protocol: missing; add "protocol": 1');
   else if (raw.protocol !== 1) bad(`protocol: must be 1 (this app speaks protocol 1), found ${JSON.stringify(raw.protocol)}`);
@@ -137,7 +136,7 @@ export function validateManifest(raw: unknown, dir: string, folderName = path.ba
   const settings: ModSettingField[] = [];
   let contributes: Record<string, unknown> = {};
   if (raw.contributes !== undefined) {
-    if (!isObj(raw.contributes)) bad('contributes: must be an object, e.g. { "views": [ … ] }');
+    if (!isRecord(raw.contributes)) bad('contributes: must be an object, e.g. { "views": [ … ] }');
     else contributes = raw.contributes;
   }
 
@@ -147,7 +146,7 @@ export function validateManifest(raw: unknown, dir: string, folderName = path.ba
       const ids = new Set<string>();
       contributes.views.forEach((v, i) => {
         const at = `views[${i}]`;
-        if (!isObj(v)) return bad(`${at}: must be an object { "id", "title", "entry", "seat" }`);
+        if (!isRecord(v)) return bad(`${at}: must be an object { "id", "title", "entry", "seat" }`);
         let ok = true;
         const no = (m: string) => ((ok = false), bad(m));
         if (typeof v.id !== 'string' || !NAME_RE.test(v.id)) no(`${at}.id: ${v.id === undefined ? 'missing' : JSON.stringify(v.id) + ' is not valid'}; use lower-case letters, digits and -, e.g. "main"`);
@@ -194,7 +193,7 @@ export function validateManifest(raw: unknown, dir: string, folderName = path.ba
       const lookIds = new Set<string>();
       contributes.looks.forEach((l, i) => {
         const at = `looks[${i}]`;
-        if (!isObj(l)) return bad(`${at}: must be an object { "id", "title", "target", "styles" }`);
+        if (!isRecord(l)) return bad(`${at}: must be an object { "id", "title", "target", "styles" }`);
         let ok = true;
         const no = (m: string) => ((ok = false), bad(m));
         if (typeof l.id !== 'string' || !NAME_RE.test(l.id)) no(`${at}.id: ${l.id === undefined ? 'missing' : JSON.stringify(l.id) + ' is not valid'}; use lower-case letters, digits and -, e.g. "main"`);
@@ -236,7 +235,7 @@ export function validateManifest(raw: unknown, dir: string, folderName = path.ba
       const names = new Set<string>();
       contributes.commands.forEach((c, i) => {
         const at = `commands[${i}]`;
-        if (!isObj(c)) return bad(`${at}: must be an object { "name", "description" }`);
+        if (!isRecord(c)) return bad(`${at}: must be an object { "name", "description" }`);
         let ok = true;
         const no = (m: string) => ((ok = false), bad(m));
         const name = typeof c.name === 'string' ? c.name.replace(/^\//, '') : c.name;
@@ -272,7 +271,7 @@ export function validateManifest(raw: unknown, dir: string, folderName = path.ba
       const seen = new Set<string>();
       contributes.hooks.forEach((e, i) => {
         const at = `hooks[${i}]`;
-        const entry = typeof e === 'string' ? { event: e } : isObj(e) ? e : null;
+        const entry = typeof e === 'string' ? { event: e } : isRecord(e) ? e : null;
         if (!entry) return bad(`${at}: must be an event name or { "event": "PreToolUse", "timeout": 30 }`);
         const event = entry.event;
         if (typeof event !== 'string') return bad(`${at}.event: missing; use one of ${HOOK_EVENTS.join(', ')}`);
@@ -306,11 +305,11 @@ export function validateManifest(raw: unknown, dir: string, folderName = path.ba
 }
 
 function ids(views: unknown): string[] {
-  return Array.isArray(views) ? views.flatMap((v) => (isObj(v) && typeof v.id === 'string' ? [v.id] : [])) : [];
+  return Array.isArray(views) ? views.flatMap((v) => (isRecord(v) && typeof v.id === 'string' ? [v.id] : [])) : [];
 }
 
 function settingField(f: unknown, at: string, keys: Set<string>, bad: (m: string) => void): ModSettingField | null {
-  if (!isObj(f)) return bad(`${at}: must be an object { "key", "type", "title" }`), null;
+  if (!isRecord(f)) return bad(`${at}: must be an object { "key", "type", "title" }`), null;
   let ok = true;
   const no = (m: string) => ((ok = false), bad(m));
   if (typeof f.key !== 'string' || !SETTING_KEY_RE.test(f.key)) no(`${at}.key: ${f.key === undefined ? 'missing' : JSON.stringify(f.key) + ' is not valid'}; use letters, digits, _ . -, starting with a letter`);

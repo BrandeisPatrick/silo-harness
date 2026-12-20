@@ -63,7 +63,6 @@ function setUp() {
 }
 
 const notices = (app) => app.evaluate(`[...document.querySelectorAll('#messages .msg.system')].map((e) => e.innerText.trim())`);
-const setTheme = (app, scheme) => app.evaluate(`(async () => { const c = await window.oc.getConfig(); c.theme = ${JSON.stringify(scheme)}; await window.oc.setConfig(c); document.documentElement.dataset.theme = ${JSON.stringify(scheme)}; })()`);
 
 (async () => {
   const { profile, project, log } = setUp();
@@ -109,10 +108,10 @@ const setTheme = (app, scheme) => app.evaluate(`(async () => { const c = await w
     check('… and the run ended after that (no second round)', requests.filter((r) => lastHas('Say DONE-AGAIN')(r.payload)).length === 1);
     check('UserPromptSubmit: the hook\'s stdout reached the model', requests.some((r) => JSON.stringify(r.payload.messages).includes('the codename is MARMOT')));
     await app.screenshot(path.join(SHOTS, 'notice-light.png'));
-    await setTheme(app, 'dark');
+    await app.setTheme('dark');
     await sleep(300);
     await app.screenshot(path.join(SHOTS, 'notice-dark.png'));
-    await setTheme(app, 'light');
+    await app.setTheme('light');
 
     // 2. PostToolUse appends to a log, with its statusMessage in the status line meanwhile
     replies.push({ content: '', toolCalls: [{ id: 'c2', name: 'bash', args: { command: 'echo hi' } }], when: userAsked('[ls]') });
@@ -159,10 +158,10 @@ const setTheme = (app, scheme) => app.evaluate(`(async () => { const c = await w
     await app.waitFor(`!document.querySelector('#settings').getAnimations({ subtree: true }).some((a) => a.playState === 'running')`, 3000, 'Settings to finish opening').catch(() => undefined);
     await sleep(300);
     await app.screenshot(path.join(SHOTS, 'settings-hooks-light.png'));
-    await setTheme(app, 'dark');
+    await app.setTheme('dark');
     await sleep(400);
     await app.screenshot(path.join(SHOTS, 'settings-hooks-dark.png'));
-    await setTheme(app, 'light');
+    await app.setTheme('light');
     // The hooks are cards of Developer now: its scroller does not scroll sideways, and no hook or run (long paths)
     // spills out of its card. (A card head's icon button reaches 2 px past the section by design, into the padding.)
     const overflow = await app.evaluate(`(() => { const body = document.querySelector('#settings-body'); const cards = [...document.querySelectorAll('#sp-sec-developer .sp-hooks-wrap .sp-card')]; return { body: body.scrollWidth - body.clientWidth, cards: cards.map((c) => c.scrollWidth - c.clientWidth) }; })()`);
@@ -171,7 +170,7 @@ const setTheme = (app, scheme) => app.evaluate(`(async () => { const c = await w
     await app.evaluate(`document.querySelector('.sp-hook-run').closest('.sp-card-group').querySelector('.sp-card-head button[aria-label="Clear the runs"]').click()`);
     await app.waitFor(`document.querySelectorAll('.sp-hook-run').length === 0`, 5_000, 'the runs to clear');
     check('Clear empties the recent runs, and their card hides', await app.evaluate(`[...document.querySelectorAll('#sp-sec-developer .sp-hooks-wrap .sp-card-group')].find((g) => /Recent hook runs/.test(g.querySelector('.sp-card-title')?.textContent || ''))?.hidden === true`));
-    const errs = app.console.filter((l) => /^\[(error|exception)\]/.test(l) && !/favicon/.test(l));
+    const errs = app.errors().filter((l) => !/favicon/.test(l));
     check('no renderer errors', errs.length === 0, errs.slice(0, 3));
   } catch (err) {
     check(`crashed: ${err && err.message}`, false, app.logs.slice(-15).join('\n'));

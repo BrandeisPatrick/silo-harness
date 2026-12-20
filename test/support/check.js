@@ -7,3 +7,27 @@ exports.done = () => {
   console.log(failures ? `\n${failures} FAILED` : '\nALL OK');
   process.exit(failures ? 1 : 0);
 };
+
+/** The same JSON: equal values with their keys in the same order */
+exports.same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+exports.sleep = sleep;
+
+/** Polls fn every 10 ms until it returns something truthy, and returns that; at the deadline, its last value for a check to report */
+async function eventually(fn, ms = 4000) {
+  const until = Date.now() + ms;
+  for (;;) {
+    const v = fn();
+    if (v || Date.now() > until) return v;
+    await sleep(10);
+  }
+}
+exports.eventually = eventually;
+
+/** eventually, but the deadline throws "Timed out waiting for <what>" */
+exports.waitFor = async (fn, ms, what = 'condition') => {
+  const v = await eventually(fn, ms);
+  if (!v) throw new Error(`Timed out waiting for ${what}`);
+  return v;
+};

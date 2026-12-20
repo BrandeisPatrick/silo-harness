@@ -1,5 +1,5 @@
-// What Settings → MCP servers and the /mcp card say and offer for a server (src/renderer/mcp-model.ts), and what the
-// main process lets the window see of a config (src/main/mcp.ts maskedConfig, configVars, log): one set of status
+// What Settings → MCP servers and the /mcp card say and offer for a server (src/renderer/mcp/mcp-model.ts), and what the
+// main process lets the window see of a config (src/main/mcp/ maskedConfig, configVars, log): one set of status
 // words, one colour per meaning, one primary action, a menu, one-line reasons, the Trust disclosure, no secrets.
 // Run: node test/mcp-ui.js <projectDir> (after npm run build)
 const path = require('node:path');
@@ -7,11 +7,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
-const { maskedConfig, configVars, headerVarName, McpManager } = require(path.join(projectDir, 'dist/main/mcp.js'));
+const { maskedConfig, configVars, headerVarName } = require(path.join(projectDir, 'dist/main/mcp/config.js'));
+const { McpManager } = require(path.join(projectDir, 'dist/main/mcp/manager.js'));
 const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
 
 (async () => {
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp-model.js'), 'utf8');
+  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp/mcp-model.js'), 'utf8');
   const M = await import('data:text/javascript,' + encodeURIComponent(src));
   const srv = (o) => ({ name: 'files', scope: 'user', transport: 'stdio', target: 'npx -y @example/files-mcp', status: 'connected', tools: [], config: {}, ...o });
   const tools = (n) => Array.from({ length: n }, (_, i) => ({ name: `t${i}`, fullName: `mcp__files__t${i}`, description: '', readOnly: false, destructive: false }));
@@ -71,11 +72,11 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   check('tools: a group with no tools is left out', M.toolGroups({ tools: [t('a', { ro: true })] }).length === 1);
   check('tools: a title is one line, capped at 64', M.toolGroups({ tools: [t('a', { ro: true, title: 'x\n'.repeat(80) })] })[0].tools[0].title.length === 64);
   check('primary: all tools off still opens the list', M.primaryAction(srv({ tools: [], offTools: [t('a')] })).label === '0 tools');
-  const { toolTitle } = require(path.join(projectDir, 'dist/main/mcp.js'));
+  const { toolTitle } = require(path.join(projectDir, 'dist/main/mcp/results.js'));
   check('toolTitle: title, else annotations.title, one line', toolTitle({ title: 'A\n b' }) === 'A b' && toolTitle({ annotations: { title: 'C' } }) === 'C' && toolTitle({}) === '' && toolTitle({ title: 'x'.repeat(100) }).length === 64);
 
   // ---------- The approval card's arguments ----------
-  const asrc = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp-args.js'), 'utf8');
+  const asrc = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp/mcp-args.js'), 'utf8');
   const A = await import('data:text/javascript,' + encodeURIComponent(asrc));
   const flat = A.argsListHtml({ path: '~/Projects/demo/NOTES.md', content: '# Notes\n\n- Rate limits', n: 3, ok: true });
   check('args: a flat object is a key and value list, strings with real line breaks', flat.startsWith('<dl class="mcp-args">') && flat.includes('<dt class="mcp-arg-key">content</dt><dd class="mcp-arg-value long"># Notes\n\n- Rate limits</dd>') && flat.includes('<dd class="mcp-arg-value literal">3</dd>'), flat);
@@ -92,7 +93,7 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   check('headers: Name: value per line', JSON.stringify(M.parseHeaders('Authorization: Bearer x\n# note\nX-Team:  core').headers) === JSON.stringify({ Authorization: 'Bearer x', 'X-Team': 'core' }) && /line 1/.test(M.parseHeaders('no colon here').error));
 
   // ---------- In the conversation: a failed call's server problem, and the folded line ----------
-  const csrc = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp-calls.js'), 'utf8');
+  const csrc = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp/mcp-calls.js'), 'utf8');
   const C = await import('data:text/javascript,' + encodeURIComponent(csrc));
   const signIn = C.mcpProblem('Error: MCP server "tracker" needs sign-in. The user can sign in under Settings → MCP servers.');
   check('problem: needs sign-in', signIn && signIn.server === 'tracker' && signIn.kind === 'sign-in' && C.problemText(signIn) === 'tracker needs sign-in');
@@ -147,14 +148,21 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   refused = '';
   try { await pm.add('', JSON.stringify({ mcpServers: { web: { type: 'http', url: 'https://w.example.com/mcp', headers: { Authorization: 'Bearer abc123' } } } }), 'project'); } catch (e) { refused = e.message; }
   check('project: pasted JSON with a secret is refused, in one line', refused === 'That would put a secret in .mcp.json. Put the value under Environment instead.', refused);
+  const pasteURL = (name, url) => pm.add('', JSON.stringify({ mcpServers: { [name]: { type: 'http', url } } }), 'project').then(() => '', (e) => e.message);
+  check('project: a key written into a pasted URL is refused', /put a secret in \.mcp\.json/.test(await pasteURL('lit', 'https://l.example.com/mcp?api_key=sk-literal-0123456789')));
+  const refURL = await pasteURL('ref', 'https://r.example.com/mcp?api_key=${MY_KEY}');
+  const userURL = await pasteURL('uref', 'https://me:${MY_PASS}@u.example.com/mcp');
+  check('project: a pasted URL whose key is a ${VAR} reference is accepted, also as user:${VAR}@host', refURL === '' && userURL === '', { refURL, userURL });
+  await pm.remove('ref', 'project').catch(() => undefined);
+  await pm.remove('uref', 'project').catch(() => undefined);
   await pm.add('hdr', 'https://h.example.com/mcp', 'project', {}, { 'X-Api-Key': 'key-555' });
   const hfile = JSON.parse(fs.readFileSync(path.join(pcwd, '.mcp.json'), 'utf8'));
   check('project: a header value becomes ${SERVER_HEADER}', hfile.mcpServers.hdr.headers['X-Api-Key'] === '${HDR_X_API_KEY}' && pconfig.mcpProjectValues[pcwd].hdr.HDR_X_API_KEY === 'key-555', hfile.mcpServers.hdr);
   await pm.add('uhdr', 'https://u.example.com/mcp', 'user', {}, { 'X-Api-Key': 'key-666' });
   check('user: headers from the form go into the config', pconfig.mcpServers.uhdr.headers['X-Api-Key'] === 'key-666' && !JSON.stringify(pm.list()).includes('key-666'));
   await pm.close();
-  const { windowConfig } = require(path.join(projectDir, 'dist/main/providers.js'));
-  const { defaultConfig } = require(path.join(projectDir, 'dist/main/config.js'));
+  const { windowConfig } = require(path.join(projectDir, 'dist/main/providers/providers.js'));
+  const { defaultConfig } = require(path.join(projectDir, 'dist/main/config/config.js'));
   const wc = windowConfig({ ...defaultConfig(), mcpServers: pconfig.mcpServers, mcpProjectValues: pconfig.mcpProjectValues });
   check('the window config holds no MCP env, header or project value', !JSON.stringify(wc).includes('key-666') && !JSON.stringify(wc).includes('key-555') && JSON.stringify(wc.mcpProjectValues) === '{}', wc.mcpServers);
   await m.close();

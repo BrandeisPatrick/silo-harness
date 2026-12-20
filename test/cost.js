@@ -1,4 +1,4 @@
-// A session's cost in dollars (src/main/cost.ts): the cost of a call from its usage and price, with cache reads and
+// A session's cost in dollars (src/main/providers/cost.ts): the cost of a call from its usage and price, with cache reads and
 // writes split out of the prompt (five-minute and one-hour writes apart); Claude Haiku 5.5's price step per request;
 // the user's price overriding the table and pricing any other model; no figure when a call has no price; the
 // formatting; totals across models; the agent charging its turns, Auto mode's check (on its own model), the title and
@@ -9,17 +9,18 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const C = dist('cost.js');
-const { nativeUsage } = dist('agent/anthropic.js');
-const { usageOf } = dist('agent/complete.js');
-const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
+const C = dist('providers/cost.js');
+const { nativeUsage } = dist('providers/anthropic.js');
+const { usageOf } = dist('providers/complete.js');
+const { Agent } = dist('agent/agent.js');
+const { SessionStore } = dist('sessions/sessions.js');
 const { writeMergeReport } = dist('subagents/summary.js');
-const { generateTitle } = dist('titles.js');
-const { setupCost } = dist('cost-service.js');
-const { SettingsLayer, settingsSchema, checkSetting } = dist('settings.js');
+const { generateTitle } = dist('agent/titles.js');
+const { setupCost } = dist('providers/setup.js');
+const { SettingsLayer, settingsSchema, checkSetting } = dist('config/settings.js');
 const { startMock, classifierReply } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 const near = (a, b) => typeof a === 'number' && Math.abs(a - b) < 1e-12;
 const ANTHROPIC = (model) => ({ model, anthropic: true });
@@ -137,16 +138,14 @@ const GATEWAY = (model) => ({ model, anthropic: false });
   const cwd = path.join(tmp, 'project');
   fs.mkdirSync(cwd);
   const mockUrl = `http://127.0.0.1:${mock.port}/v1`;
-  const config = {
+  const config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock-model', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    providers: {},
-    workingDirectory: cwd, permissionMode: 'auto', autoApprove: false, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: true,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {},
+    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm' },
+    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock-model' },
+    workingDirectory: cwd, permissionMode: 'auto', maxTurns: 10, autoTitles: true, autoCompact: false,
     autoMode: { environment: '', allow: [], model: 'check-model' },
     prices: { 'mock-model': { input: 1, output: 5 }, 'check-model': { input: 2, output: 10 } },
-  };
+  });
   const sessionsDir = path.join(tmp, 'sessions');
   const store = new SessionStore(sessionsDir);
   const events = [];
@@ -178,9 +177,13 @@ const GATEWAY = (model) => ({ model, anthropic: false });
   // ---------- 7: the totals survive a restart; /cost ----------
   {
     const before = JSON.stringify(agent.session.cost);
+    // A save cut off by a crash before its rename leaves a temp file beside the session's, never half a session file
+    const leftover = path.join(sessionsDir, `${agent.session.id}.json.tmp-1-abc`);
+    fs.writeFileSync(leftover, '{"id":');
     const again = new SessionStore(sessionsDir);
     const loaded = again.get(agent.session.id);
     check('7: the totals are saved with the session and read back after a restart', loaded && JSON.stringify(loaded.cost) === before, loaded?.cost);
+    check('7: a save cut off before its rename is cleared at the restart, the session file kept whole', !fs.existsSync(leftover) && fs.readdirSync(sessionsDir).every((f) => f.endsWith('.json')));
     const commands = [];
     setupCost({ commands: { register: (c) => commands.push(c) }, runtime: { get: (id) => again.get(id) }, config: () => config });
     const cmd = commands.find((c) => c.name === 'cost');
@@ -206,6 +209,16 @@ const GATEWAY = (model) => ({ model, anthropic: false });
     got = null;
     await writeMergeReport(config, 'Sub', 'sub-session', [{ role: 'user', content: 'do it' }, { role: 'assistant', content: 'did it' }], (u) => (got = u));
     check('8: writeMergeReport hands on its usage', got && got.promptTokens === 400 && got.completionTokens === 120, got);
+    // An Ollama model without a thinking switch refuses think: false; the title and the merge report ask again without it
+    const ollama = { ...config, provider: 'ollama', ollama: { ...config.ollama, baseURL: `http://127.0.0.1:${mock.port}`, model: 'mock' } };
+    const asks = (mark, think) => (p) => p.think === think && JSON.stringify(p.messages ?? []).includes(mark);
+    const refused = (mark) => ({ nonStream: true, status: 400, error: 'registry.ollama.ai/library/mock does not support thinking', when: asks(mark, false) });
+    state.replies.push(refused('You name chat sessions'), { nonStream: true, content: 'Plain Title', when: asks('You name chat sessions', undefined) });
+    const plain = await generateTitle(ollama, 'hello\n\nAssistant reply:\nhi').catch((err) => String(err));
+    check('8: a title from an Ollama model without a thinking switch', plain === 'Plain Title', plain);
+    state.replies.push(refused('You write the merge report'), { nonStream: true, content: '## Asked\nIt', when: asks('You write the merge report', undefined) });
+    const report = await writeMergeReport(ollama, 'Sub', 'sub-session', [{ role: 'user', content: 'do it' }, { role: 'assistant', content: 'did it' }]).catch((err) => String(err));
+    check('8: a merge report from an Ollama model without a thinking switch', report === '## Asked\nIt', report);
   }
 
   mock.server?.close?.();

@@ -1,0 +1,12 @@
+// The bars around the conversation: the mode and model chips and applyConfigToUi (header.ts), the permission modes
+// (modes.ts), the effort pill (effort.ts), the provider in use (provider-view.ts), the status line (status-line.ts),
+// the connection banner and the welcome screen's folder picking (connection.ts), the setup strip (setup.ts) and the
+// update line (update-line.ts).
+export { createConnection } from './connection.js';
+export { createEffortPill } from './effort.js';
+export { createHeader } from './header.js';
+export { modeOf, MODES } from './modes.js';
+export { activeProvider, allProviders } from './provider-view.js';
+export { type SetupChecks } from './setup.js';
+export { createStatusLine } from './status-line.js';
+export { setupUpdateLine } from './update-line.js';

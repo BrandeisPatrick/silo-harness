@@ -27,12 +27,6 @@ const MANY = Array.from({ length: 60 }, (_, i) => `@acme-gateway/vendorco.model-
       const items = [...m.querySelectorAll('.pop-item')].map((b) => b.querySelector('.pop-title').textContent);
       return { top: r.top, bottom: r.bottom, left: r.left, vh: innerHeight, items, note: m.querySelector('.pop-note')?.textContent ?? null, scrolls: m.scrollHeight > m.clientHeight + 1, expanded: document.querySelector('#model-btn').getAttribute('aria-expanded') };
     })()`);
-  async function realClick(x, y) {
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
-    await sleep(60);
-    await app.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
-  }
   const closeMenu = async () => {
     await app.key('Escape');
     await app.waitFor(`!document.querySelector('.popover')`, 3000, 'the menu to close').catch(() => {});
@@ -40,7 +34,7 @@ const MANY = Array.from({ length: 60 }, (_, i) => `@acme-gateway/vendorco.model-
   /** Opens the menu with a real click on the chip and returns what it looks like once the list is in */
   async function open(label, until = `(() => { const m = document.querySelector('.popover'); return m && !/Loading/.test(m.textContent); })()`) {
     const p = await pill();
-    await realClick(p.x, p.y);
+    await app.realClick(p);
     await app.waitFor(until, 15_000, `${label}: the list`).catch(() => {});
     await sleep(300);
     const m = await menu();
@@ -84,7 +78,7 @@ const MANY = Array.from({ length: 60 }, (_, i) => `@acme-gateway/vendorco.model-
     await sleep(200);
     const at = await app.evaluate(`(() => { const b = [...document.querySelectorAll('.popover .pop-item')].find((x) => x.querySelector('.pop-title').textContent === ${JSON.stringify(target)}); const q = b.getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height / 2, inView: q.top >= 0 && q.bottom <= innerHeight }; })()`);
     check('running: the last model in the list can be scrolled to, inside the window', at.inView, at);
-    await realClick(at.x, at.y);
+    await app.realClick(at);
     await app.waitFor(`document.querySelector('#model-btn').innerText.trim() === ${JSON.stringify(target)}`, 5000, 'the choice').catch(() => {});
     const chosen = await app.evaluate(`oc.getConfig().then((c) => c.portkey.model)`);
     check('running: the choice is applied (the chip and the config)', chosen === target && (await pill()).text === target, { chosen, chip: (await pill()).text });
@@ -92,7 +86,7 @@ const MANY = Array.from({ length: 60 }, (_, i) => `@acme-gateway/vendorco.model-
     // A slow list during the run: "Loading models…" first, then the list
     state.modelsDelayMs = 2500;
     const p = await pill();
-    await realClick(p.x, p.y);
+    await app.realClick(p);
     await sleep(500);
     const loading = await menu();
     check('running, slow list: the menu is open at once with "Loading models…"', loading && /Loading models/.test(loading.note ?? '') && loading.bottom <= loading.vh, loading);
@@ -111,7 +105,7 @@ const MANY = Array.from({ length: 60 }, (_, i) => `@acme-gateway/vendorco.model-
     await closeMenu();
     state.modelsStatus = 0;
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

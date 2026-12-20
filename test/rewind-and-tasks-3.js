@@ -3,10 +3,11 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
-const { SessionStore, toTranscript, toMeta, rewindSession } = require(path.join(projectDir, 'dist/main/sessions.js'));
-const { ArtifactStore } = require(path.join(projectDir, 'dist/main/artifacts.js'));
+const { Agent } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
+const { SessionStore, toTranscript, toMeta, rewindSession } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
 const { startMock } = require('./support/mock-model.js');
+const { testConfig } = require('./support/config.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 module.exports = async ({ check, done }) => {
@@ -20,12 +21,11 @@ module.exports = async ({ check, done }) => {
   fs.writeFileSync(f('existing.txt'), 'v0');
   const store = new SessionStore(path.join(tmp, 'sessions'));
   const artifacts = new ArtifactStore({ root: path.join(tmp, 'artifacts'), rendererDir: path.join(projectDir, 'dist/renderer') });
-  const config = {
-    provider: 'portkey', ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: cwd, permissionMode: 'bypass', autoApprove: true, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, notifications: false, allowRules: {},
-  };
+  const config = testConfig({
+    provider: 'portkey', ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock' },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: cwd, permissionMode: 'bypass', maxTurns: 12, autoTitles: false,
+  });
   let events = [];
   const agent = new Agent(() => config, { navigate: async () => '' }, store, () => [], (ev) => events.push(ev), undefined, artifacts);
   let id = 0;

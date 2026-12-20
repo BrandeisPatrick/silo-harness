@@ -2,8 +2,8 @@
 // per session. Pages have no localStorage (their frame is sandboxed), so this is where they keep things.
 
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
+import { readJson, writeJsonAtomic } from '../platform';
 
 export const STORAGE_MAX_VALUE = 256 * 1024;
 export const STORAGE_MAX_MOD = 5 * 1024 * 1024;
@@ -44,7 +44,7 @@ export class ModStorage {
     if (d) return d;
     d = { mod: {}, sessions: {} };
     try {
-      const raw = JSON.parse(fs.readFileSync(this.file(key), 'utf8')) as Partial<ModData>;
+      const raw = readJson(this.file(key)) as Partial<ModData>;
       if (raw && typeof raw === 'object') {
         if (raw.mod && typeof raw.mod === 'object' && !Array.isArray(raw.mod)) d.mod = raw.mod;
         if (raw.sessions && typeof raw.sessions === 'object' && !Array.isArray(raw.sessions)) d.sessions = raw.sessions;
@@ -126,14 +126,11 @@ export class ModStorage {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     if (!this.dirty.size) return;
-    fs.mkdirSync(this.dir, { recursive: true });
     for (const key of this.dirty) {
       const d = this.data.get(key);
       if (!d) continue;
-      const file = this.file(key);
       try {
-        fs.writeFileSync(`${file}.tmp`, JSON.stringify(d));
-        fs.renameSync(`${file}.tmp`, file);
+        writeJsonAtomic(this.file(key), d);
       } catch (err) {
         console.warn('[mods] storage write failed:', key, err);
       }

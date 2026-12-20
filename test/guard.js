@@ -6,8 +6,11 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { isReadOnlyCommand, guardCommand, programsOf, splitCommands, isSecretPath } = require(path.join(projectDir, 'dist/main/guard.js'));
-const { alwaysAskReason, protectedWrite } = require(path.join(projectDir, 'dist/main/agent/auto-rules.js'));
+const { isReadOnlyCommand } = require(path.join(projectDir, 'dist/main/permissions/read-only.js'));
+const { guardCommand } = require(path.join(projectDir, 'dist/main/permissions/command-guard.js'));
+const { programsOf, splitCommands } = require(path.join(projectDir, 'dist/main/permissions/shell-words.js'));
+const { isSecretPath } = require(path.join(projectDir, 'dist/main/permissions/paths.js'));
+const { alwaysAskReason, protectedWrite } = require(path.join(projectDir, 'dist/main/permissions/auto-rules.js'));
 const { decideApproval } = require(path.join(projectDir, 'dist/main/agent/permissions.js'));
 const { check, done } = require('./support/check.js');
 
@@ -193,7 +196,7 @@ for (const cmd of readOnly) {
 }
 
 // What zsh, which runs the command, reads differently from the guard or expands into code or into other words is
-// never read-only (plainForShell, namesStayNames in guard.ts). Each family below ran a hidden command or wrote a
+// never read-only (plainForShell, namesStayNames in read-only.ts). Each family below ran a hidden command or wrote a
 // file in zsh while the guard called the line read-only.
 const zshReadsMore = [
   // a glob qualifier runs code
@@ -363,10 +366,10 @@ d = write(path.join(cwd, '.git/hooks/pre-commit'), mode('acceptEdits', { rules: 
 check('protected: .git asks with its own reason, no rule covers it', d.kind === 'ask' && d.custom && d.reason === 'modifies the .git directory', d);
 d = write(path.join(cwd, '.git/x'), mode('auto', { auto: 'check', rules: { edits: true } }));
 check('protected: with the check, it goes to the check', d.kind === 'classify' && d.reason === 'modifies the .git directory', d);
-for (const rel of ['.envrc', '.husky/pre-commit', '.github/workflows/ci.yml', '.gitmodules', '.mcp.json', '.claude/settings.json', '.silo-harness/settings.json', '.silo-harness/hooks/x.js']) {
+for (const rel of ['.envrc', '.husky/pre-commit', '.github/workflows/ci.yml', '.github/ISSUE_TEMPLATE.md', '.gitmodules', '.mcp.json', '.claude/settings.json', '.silo-harness/settings.json', '.silo-harness/hooks/x.js']) {
   check(`protectedWrite: ${rel}`, protectedWrite(path.join(cwd, rel), cwd) !== null);
 }
-for (const rel of ['.claude/commands/x.md', '.claude/agents/a.md', '.claude/worktrees/w/src/a.ts', '.silo-harness/skills/s/SKILL.md', '.github/ISSUE_TEMPLATE.md', '.gitattributes', 'src/.env.ts']) {
+for (const rel of ['.claude/commands/x.md', '.claude/agents/a.md', '.claude/worktrees/w/src/a.ts', '.silo-harness/skills/s/SKILL.md', '.gitattributes', 'src/.env.ts']) {
   check(`protectedWrite: not ${rel}`, protectedWrite(path.join(cwd, rel), cwd) === null);
 }
 for (const rel of ['.ripgreprc', '.bash_login', '.config/git/config', '.gitconfig', '.zshrc']) {
@@ -572,7 +575,7 @@ check('scan: … and in Auto without the check', sh(scan, mode('auto', { allowed
 d = sh(scan, mode('ask', { allowed: scanAllowed }));
 check('scan: … in Ask mode the command still asks, as any command does, without the reason', d.kind === 'ask' && d.reason === null, d);
 check('scan: a saved project rule for the reason is honoured in Auto with the check', sh(scan, mode('auto', { auto: 'check', rules: { reasons: [SCAN] } })).kind === 'allow');
-check('scan: not a protected reason', !require(path.join(projectDir, 'dist/main/guard.js')).PROTECTED_REASONS.has(SCAN));
+check('scan: not a protected reason', !require(path.join(projectDir, 'dist/main/permissions/paths.js')).PROTECTED_REASONS.has(SCAN));
 
 // The shell tool lets an unmatched wildcard through (zsh nonomatch). No rule here relied on zsh refusing it: the guard
 // reads a wildcard as its text, quoted or not, so each pair below is decided alike.
@@ -717,7 +720,7 @@ check('critical: ask mode, "deletes outside" allowed: rm -rf /usr still asks "de
 // isReadOnlyCommand by the rest, guardCommand with the rest's paths read at <dir> (and at the session's folder, as
 // before). Only one plain literal folder joined by &&, and a rest joined by && and | only; anything else keeps the
 // verdict it had (a cd is not a read-only program). Pure text checks: nothing here reads the folders named.
-const { leadingCd, commandIn, shellStart, judgedCommand } = require(path.join(projectDir, 'dist/main/guard.js'));
+const { leadingCd, commandIn, shellStart, judgedCommand } = require(path.join(projectDir, 'dist/main/permissions/paths.js'));
 const sub = path.join(cwd, 'sub');
 const appData = path.join(home, 'Library/Application Support/Silo Harness');
 
@@ -963,7 +966,7 @@ for (const cmd of zshReadsMore) {
 }
 
 // A cd is seen through for bash only: in a terminal tab it moves the user's own shell, so the line keeps its check
-const { isReadOnlyCall } = require(path.join(projectDir, 'dist/main/guard.js'));
+const { isReadOnlyCall } = require(path.join(projectDir, 'dist/main/permissions/read-only.js'));
 const decideTab = (cmd, c) => decideApproval('terminal_run', cmd, undefined, {}, c);
 check('cd read: read-only for bash', isReadOnlyCall('bash', 'cd sub && cat f.txt') === true);
 check('cd read: not read-only in a terminal tab', isReadOnlyCall('terminal_run', 'cd sub && cat f.txt') === false);

@@ -8,9 +8,10 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
-const { McpManager, isOldServerAnswer } = require(path.join(projectDir, 'dist/main/mcp.js'));
-const { FileTokenStore } = require(path.join(projectDir, 'dist/main/mcp-auth.js'));
-const { withMcpNames } = require(path.join(projectDir, 'dist/main/mcp-names.js'));
+const { McpManager } = require(path.join(projectDir, 'dist/main/mcp/manager.js'));
+const { isOldServerAnswer } = require(path.join(projectDir, 'dist/main/mcp/results.js'));
+const { FileTokenStore } = require(path.join(projectDir, 'dist/main/mcp/mcp-auth.js'));
+const { withMcpNames } = require(path.join(projectDir, 'dist/main/mcp/mcp-names.js'));
 const { approvalLabels, decideApproval } = require(path.join(projectDir, 'dist/main/agent/permissions.js'));
 const { startMock } = require('./support/mock-oauth.js');
 const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
@@ -63,7 +64,7 @@ function manager(cwd, initial, more = {}) {
     await m.close();
 
     // The renderer's side (types only, so it loads as a data: module)
-    const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp-labels.js'), 'utf8');
+    const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/mcp/mcp-labels.js'), 'utf8');
     const L = await import('data:text/javascript,' + encodeURIComponent(src));
     check('renderer: an old session parses the name', JSON.stringify(L.mcpNames('mcp__github__search_issues')) === JSON.stringify({ server: 'github', tool: 'search_issues' }) && L.mcpNames('bash') === null);
     L.rememberMcpNames(odd, { server: 'acme.docs', tool: 'list__items' });

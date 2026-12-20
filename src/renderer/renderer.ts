@@ -1,79 +1,69 @@
 import type {
   AgentEvent,
   AppConfig,
-  ArtifactInfo,
   ChangeDiff,
   ChangeEntry,
-  CommandInfo,
-  CommandResult,
   ContextInfo,
   FileHit,
   ImageAttachment,
-  McpApi,
   McpServerInfo,
   MessageOrigin,
-  ModelCapabilities,
   SiloHarnessApi,
-  PlanInfo,
   ProjectRules,
   QueuedMessage,
-  RewindResult,
   RulesApi,
-  SendResult,
   SessionMeta,
   TaskItem,
   TerminalTabInfo,
   TranscriptItem,
 } from '../shared/types';
-import { brandMark, hydrateIcons, icon, type IconName } from './icons.js';
-import { byId, escapeHtml, isTextField, writeClipboard } from './dom.js';
-import { renderMarkdown } from './markdown.js';
-import { asArgs, inputProgressText, resetFileCache, statusVerb } from './tools.js';
-import { closeMenu, initTooltips, isMenuOpen } from './popover.js';
-import { MODES } from './modes.js';
-import { createPlanCard, type PlanCard, type PlanDecision } from './plan.js';
-import { attachmentLabel, createAttachmentTray, dataUrlToBlob, imageType, type AddResult, type ImageInput } from './attachments.js';
-import { createArtifactCard, type ArtifactAction, type ArtifactCard } from './artifacts.js';
-import { createChatCards } from './chat-cards.js';
-import { createQueueList } from './queue.js';
-import { normalizeContext } from './context.js';
-import { createMcpPanel, installMcpActions, mcpCardHtml, mockMcpSource, type MockMcpSource } from './mcp.js';
-import { rememberMcpNames } from './mcp-labels.js';
-import { createMentionPicker, normalizeMention } from './mentions.js';
-import { createRulesPanel, mockRulesSource } from './rules.js';
-import { cleanTasks, createTaskList } from './tasks.js';
-import { createSidebar, type SidebarView } from './sidebar.js';
-import { createComposerHistory, createDoublePress, createInstructionFiles, memoryText, oneLine } from './composer.js';
-import type { SetupChecks } from './setup.js';
+import { brandMark, hydrateIcons, icon } from './icons.js';
+import { byId, cleanError, escapeHtml, isTextField, writeClipboard } from './dom.js';
+import { asArgs, inputProgressText, resetFileCache, statusVerb } from './tool-calls/index.js';
+import { closeMenu, initTooltips, isMenuOpen } from './widgets/index.js';
+import { MODES } from './bars/index.js';
+import { createCards, type PlanCard } from './transcript/index.js';
+import { attachmentLabel, createAttachmentTray, dataUrlToBlob, imageType } from './composer/index.js';
+import { createChatCards } from './transcript/index.js';
+import { createQueueList } from './composer/index.js';
+import { normalizeContext } from './transcript/index.js';
+import { mockMcpSource, type MockMcpSource } from './mcp/index.js';
+import { rememberMcpNames } from './mcp/index.js';
+import { createComposerView } from './composer/index.js';
+import { createPanels, mockRulesSource } from './settings/index.js';
+import { cleanTasks, createTaskList } from './tool-calls/index.js';
+import { createSidebar, type SidebarView } from './sessions/index.js';
+import type { SetupChecks } from './bars/index.js';
 import type { SettingsInfo } from '../shared/settings-info';
 import type { Schedule } from '../shared/schedules';
 import { bus } from './bus.js';
 import { onPush, rpc } from './rpc.js';
-import { stampReply } from './reply-time.js';
-import { appendTranscriptItem, setTranscriptSink, transcriptItemRenderer, type ExtraTranscriptItem } from './transcript-items.js';
-import { PROPOSAL_TOOLS, proposalEnded, setupDreamingView } from './dreaming.js';
-import { createModsHost } from './mods-host.js';
-import { createSettingsPage } from './settings-page.js';
-import { createPages, navOf, type PageRoute, type PagesView } from './pages.js';
-import { createScheduledPage } from './scheduled-page.js';
-import { createDreamingPage } from './dreaming-page.js';
-import { setNameLookup } from './tool-labels.js';
-import { appNotice, unframe } from './origin.js';
-import { activeProvider } from './provider-view.js';
-import { createShortcutsSheet } from './shortcuts.js';
-import { createSlashMenu } from './slash-menu.js';
-import { createConfirmDialog } from './confirm.js';
-import { createSidePane, type PaneTab } from './side-pane.js';
-import { createConnection } from './connection.js';
-import { createToolGroups } from './tool-groups.js';
-import { createTurnFold } from './turn-fold.js';
-import { createApprovals } from './approvals.js';
-import { createTranscript } from './transcript.js';
-import { createSessionMessages } from './session-messages.js';
-import { createSessionsView } from './sessions-view.js';
-import { createStatusLine } from './status-line.js';
-import { createHeader } from './header.js';
-import { createEffortPill } from './effort.js';
+import { stampReply } from './transcript/index.js';
+import { appendTranscriptItem, setTranscriptSink, transcriptItemRenderer, type ExtraTranscriptItem } from './transcript/index.js';
+import { PROPOSAL_TOOLS, proposalEnded, setupDreamingView } from './pages/index.js';
+import { createModsHost } from './mods/index.js';
+import { createSettingsPage, landingFor } from './settings/index.js';
+import { createPages, navOf, type PageRoute, type PagesView } from './pages/index.js';
+import { createScheduledPage } from './pages/index.js';
+import { createDreamingPage } from './pages/index.js';
+import { setNameLookup } from './tool-calls/index.js';
+import { appNotice, unframe } from './transcript/index.js';
+import { activeProvider } from './bars/index.js';
+import { createShortcutsSheet } from './widgets/index.js';
+import { createSlashMenu } from './composer/index.js';
+import { createConfirmDialog } from './widgets/index.js';
+import { createSidePane, type PaneTab } from './side-pane/index.js';
+import { createConnection } from './bars/index.js';
+import { createToolGroups } from './tool-calls/index.js';
+import { createTurnFold } from './transcript/index.js';
+import { createApprovals } from './tool-calls/index.js';
+import { createTranscript } from './transcript/index.js';
+import { createRewind } from './transcript/index.js';
+import { createSessionMessages } from './transcript/index.js';
+import { createSessionsView } from './sessions/index.js';
+import { createStatusLine } from './bars/index.js';
+import { createHeader } from './bars/index.js';
+import { createEffortPill } from './bars/index.js';
 
 declare global {
   interface Window {
@@ -165,18 +155,32 @@ const taskListEl = $('task-list');
 const lightbox = $<HTMLDialogElement>('lightbox');
 const lightboxImg = $<HTMLImageElement>('lightbox-img');
 const lightboxCaption = $('lightbox-caption');
-const setupEl = $('setup-strip');
 const statusFlash = $('status-flash');
 
 $('empty-mark').innerHTML = brandMark(40);
 
 let config: AppConfig;
-/** From a confirmed Rewind until the transcript is back: sending and other rewinds wait */
-let rewinding = false;
+/** The variables a module made below writes and code here reads too: one object both sides hold */
+const state = {
+  /** `config` itself stays here (most of this file reads it); a module reads and replaces it through this accessor */
+  get config(): AppConfig {
+    return config;
+  },
+  set config(next: AppConfig) {
+    config = next;
+  },
+  /** From a confirmed Rewind until the transcript is back: sending and other rewinds wait */
+  rewinding: false,
+  /** Bumped by every turn sync and every re-render, so a transcript read that started earlier is dropped */
+  turnSync: 0,
+  activePlan: null as PlanCard | null,
+  debugMcp: null as MockMcpSource | null,
+  debugRules: null as RulesApi | null,
+  /** True from Enter until the main process has answered, so a double Enter cannot send twice. */
+  sending: false,
+};
 /** Bumped by every tasks_updated event (and the debug hook), so a session read that started earlier cannot overwrite the list */
 let tasksEpoch = 0;
-/** Bumped by every turn sync and every re-render, so a transcript read that started earlier is dropped */
-let turnSync = 0;
 /** Paths picked from the @ menu in this window: their tokens become chips in the bubbles sent from here (even @Makefile) */
 const pickedPaths = new Set<string>();
 
@@ -195,7 +199,6 @@ const queueList = createQueueList({
   root: queueEl,
   unqueue: async (msg, button) => {
     try {
-      if (typeof oc.unqueue !== 'function') throw new Error('No handler registered');
       if (await oc.unqueue(msg.id)) return true;
       showInlineError(button, 'Already sent to the agent.');
     } catch (err) {
@@ -205,7 +208,6 @@ const queueList = createQueueList({
   },
   sendNow: async (msg, button) => {
     try {
-      if (typeof oc.sendNow !== 'function') throw new Error('No handler registered');
       // False: no longer queued (delivered, removed, or the run ended); its own event moves the row
       return await oc.sendNow(msg.id);
     } catch (err) {
@@ -242,13 +244,6 @@ function composerEmpty(): boolean {
 }
 
 // ---------- Errors shown next to the control that failed ----------
-
-function cleanError(err: unknown): string {
-  let msg = err instanceof Error ? err.message : String(err);
-  msg = msg.replace(/^Error invoking remote method '[^']+':\s*/, '').replace(/^(?:Error:\s*)+/, '');
-  if (/No handler registered/.test(msg)) return 'this needs the updated app. Restart Silo Harness.';
-  return msg;
-}
 
 let inlineError: HTMLElement | null = null;
 let inlineErrorTimer: number | undefined;
@@ -379,137 +374,32 @@ function setBasePlaceholder(text: string): void {
 function syncPlaceholder(): void {
   inputEl.placeholder = running() ? RUNNING_PLACEHOLDER : basePlaceholder;
 }
-const planCards = new Map<string, PlanCard>();
-let activePlan: PlanCard | null = null;
-
-function addPlanCard(plan: PlanInfo, opts: { synthetic?: boolean; interactive?: boolean } = {}): PlanCard | null {
-  if (!plan || typeof plan !== 'object' || !plan.id) return null;
-  endAssistant();
-  finishThinking();
-  const existing = planCards.get(plan.id);
-  if (existing) {
-    existing.update(plan);
-    return existing;
-  }
-  const interactive = opts.interactive ?? plan.status === 'proposed';
-  if (interactive) activePlan?.retire();
-  const card = createPlanCard(plan, {
-    interactive,
-    respond: (c, decision, btn) => respondPlan(c, decision, btn, Boolean(opts.synthetic)),
-    modeLabel: (d) => MODES[d === 'build-acceptEdits' ? 'acceptEdits' : 'ask'].label,
-  });
-  planCards.set(plan.id, card);
-  if (interactive) activePlan = card;
-  addNode(card.el);
-  return card;
-}
-
-async function respondPlan(card: PlanCard, decision: PlanDecision, btn: HTMLElement, synthetic: boolean): Promise<boolean> {
-  if (!synthetic) {
-    try {
-      if (typeof oc.plan?.respond !== 'function') throw new Error('No handler registered');
-      await oc.plan.respond(card.plan.id, decision);
-    } catch (err) {
-      showInlineError(btn, `Couldn't ${decision === 'keep' ? 'send the plan back' : 'start building'}: ${cleanError(err)}`);
-      return false;
-    }
-  }
-  if (card === activePlan && (statusState() === 'plan-ready' || statusState() === 'plan-wait')) setStatus('off');
-  if (decision === 'keep') {
-    setBasePlaceholder(KEEP_PLACEHOLDER);
-    if (!dialogOpen()) inputEl.focus();
-  } else if (!synthetic && card.plan.kind !== 'dream') {
-    // A dream's plan builds nothing: approving it applied its suggestions, and the mode stays as it was
-    const before = currentMode();
-    try {
-      config = await oc.getConfig();
-      applyConfigToUi();
-    } catch {
-      /* the chip catches up on the next config read */
-    }
-    if (currentMode() === 'plan' && before === 'plan') {
-      // An older main process does not switch modes itself.
-      showInlineError(modeBtn, 'Still in Plan mode. Switch modes to make changes.');
-    }
-  }
-  return true;
-}
-
-// Artifact cards: one per artifact id; an update refreshes the existing card in place.
-const artifactCards = new Map<string, ArtifactCard>();
-
-function addArtifactCard(info: ArtifactInfo, opts: { updated?: boolean } = {}): ArtifactCard | null {
-  if (!info || typeof info !== 'object' || !info.id) return null;
-  const existing = artifactCards.get(info.id);
-  if (existing) {
-    const newer = Number(info.version) > Number(existing.info.version);
-    existing.update(info, newer || Boolean(opts.updated));
-    return existing;
-  }
-  endAssistant();
-  finishThinking();
-  const card = createArtifactCard(info, { act: artifactAction, updated: Boolean(opts.updated) || Number(info.version) > 1 });
-  artifactCards.set(info.id, card);
-  // In a block of cards like the ones under a reply (chat-cards.ts): the card keeps its width at the column's start
-  const block = document.createElement('div');
-  block.className = 'chat-cards';
-  block.appendChild(card.el);
-  addNode(block);
-  return card;
-}
-
-const ARTIFACT_VERBS: Record<ArtifactAction, string> = { open: 'open', saveAs: 'save', reveal: 'reveal' };
-
-async function artifactAction(card: ArtifactCard, action: ArtifactAction, button: HTMLButtonElement): Promise<string | boolean> {
-  const api = oc.artifacts;
-  try {
-    if (!api || typeof api[action] !== 'function') throw new Error('No handler registered');
-    if (action === 'open') {
-      await api.open(card.info.id);
-      showPaneTab('browser');
-      return true;
-    }
-    if (action === 'saveAs') {
-      const saved = await api.saveAs(card.info.id);
-      if (!saved) return false;
-      button.dataset.tip = `Saved to ${saved}`;
-      return 'Saved';
-    }
-    await api.reveal(card.info.id);
-    return true;
-  } catch (err) {
-    showInlineError(button, `Couldn't ${ARTIFACT_VERBS[action]} the artifact: ${cleanError(err)}`);
-    return false;
-  }
-}
-
-/** True when nothing but quiet notices follows the card in the transcript. */
-function isLastCard(el: HTMLElement): boolean {
-  if (!el.isConnected) return false;
-  for (let n = el.nextElementSibling; n; n = n.nextElementSibling) {
-    if (n.matches('.msg.user, .msg.assistant, .tool, .tool-group, .session-msg, .approval, .question-card, .plan-card, .artifact-card, .chat-cards, .thinking')) return false;
-  }
-  return true;
-}
-
-document.addEventListener(
-  'keydown',
-  (e) => {
-    if (e.key !== 'Enter' && e.key !== 'Escape') return;
-    if (!activePlan?.pending() || running() || approvals.pending()) return;
-    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
-    if (dialogOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing()) return;
-    const t = e.target as HTMLElement;
-    if (isTextField(t) && !(t === inputEl && composerEmpty())) return;
-    if (composerHasContent()) return;
-    if (e.key === 'Enter' && (t instanceof HTMLButtonElement || t.closest('[role="tab"]'))) return;
-    if (!isLastCard(activePlan.el)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    void activePlan.decide(e.key === 'Enter' ? 'build-ask' : 'keep');
-  },
-  true,
-);
+const { planCards, addPlanCard, artifactCards, addArtifactCard, isLastCard } = createCards({
+  state,
+  oc,
+  inputEl,
+  modeBtn,
+  slashMenu,
+  MODES,
+  approvals,
+  KEEP_PLACEHOLDER,
+  setBasePlaceholder,
+  endAssistant,
+  finishThinking,
+  addNode,
+  // Set up further down: reached once a card is on screen, never at start-up
+  running: () => running(),
+  statusState: () => statusState(),
+  setStatus: (status) => setStatus(status),
+  currentMode: () => currentMode(),
+  applyConfigToUi: () => applyConfigToUi(),
+  titleEditing: () => titleEditing(),
+  showPaneTab: (tab) => showPaneTab(tab),
+  dialogOpen,
+  composerEmpty,
+  composerHasContent,
+  showInlineError,
+});
 
 function clearMessages(): void {
   approvals.dispose();
@@ -524,8 +414,8 @@ function clearMessages(): void {
   artifactCards.clear();
   chatCards.reset();
   callArgs.clear();
-  activePlan = null;
-  turnSync++;
+  state.activePlan = null;
+  state.turnSync++;
   // ⌘↑ walks the messages on screen: a walk through the previous session's is over
   composerHistory.reset();
   setBasePlaceholder(DEFAULT_PLACEHOLDER);
@@ -631,156 +521,33 @@ function originLabel(origin: MessageOrigin, from?: string, note?: string): strin
 
 // ---------- Rewind: user bubbles carry their checkpoint (turn); Rewind goes back to it ----------
 
-const REWIND_DESCRIPTION = "Removes later messages and undoes the agent's file edits since then, but not changes made by commands.";
-
-const sameText = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
-
-/**
- * Gives the bubbles on screen their checkpoints from the transcript the main process holds: the newest transcript
- * message goes to the newest bubble with the same text, and so on backwards. Bubbles without a match (and commands
- * handled here) get none.
- */
-function applyTurns(items: TranscriptItem[]): void {
-  const users = items.filter((it): it is Extract<TranscriptItem, { role: 'user' }> => it?.role === 'user');
-  const bubbles = [...messagesEl.querySelectorAll<HTMLElement>(':scope > .msg.user:not([data-local])')];
-  const turns = new Map<HTMLElement, number | undefined>();
-  let end = bubbles.length - 1;
-  for (let i = users.length - 1; i >= 0 && end >= 0; i--) {
-    // A message from elsewhere is on screen without its frame
-    const text = unframe(users[i].origin, typeof users[i].text === 'string' ? users[i].text : '').text;
-    let j = end;
-    while (j >= 0 && !sameText(transcript.userText(bubbles[j]) ?? '', text)) j--;
-    if (j < 0) continue;
-    turns.set(bubbles[j], users[i].turn);
-    end = j - 1;
-  }
-  for (const el of messagesEl.querySelectorAll<HTMLElement>(':scope > .msg.user')) setTurn(el, turns.get(el));
-}
-
-/** After a run (or a fork): the bubbles learn their checkpoints from the transcript, read back from the main process. */
-async function syncTurns(): Promise<void> {
-  const my = ++turnSync;
-  const id = currentSessionId();
-  if (!id || running()) return;
-  let items: TranscriptItem[];
-  try {
-    // Read without bringing it on screen: the user may switch away while this is in flight.
-    items = await rpc('sessions.transcript', id);
-  } catch {
-    return; // a new run started meanwhile; its end syncs again
-  }
-  if (my !== turnSync || id !== currentSessionId() || running() || rewinding || !Array.isArray(items)) return;
-  applyTurns(items);
-}
-
-/** A compaction folded the conversation: none of the earlier messages can be rewound to any more. */
-function clearTurns(): void {
-  turnSync++;
-  for (const el of messagesEl.querySelectorAll<HTMLElement>(':scope > .msg.user[data-turn]')) setTurn(el, undefined);
-}
-
-/** Rewind waits for an idle agent: its buttons are hidden during a run, a compaction or another rewind. */
-function syncBusyUi(): void {
-  shell.classList.toggle('rewind-off', running() || compacting() !== null || rewinding);
-  taskList.setRunning(running());
-}
-
-function setRewinding(v: boolean): void {
-  rewinding = v;
-  syncBusyUi();
-}
-
-/** "Rewound · 2 files restored · 1 removed", and the paths for its tooltip. */
-function rewindNotice(res: RewindResult): { text: string; tip: string } {
-  const paths = (v: unknown): string[] => (Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string' && Boolean(p)) : []);
-  const restored = paths(res.restored);
-  const removed = paths(res.deleted);
-  const skipped = paths(res.skipped);
-  const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
-  const parts: string[] = [];
-  if (restored.length) parts.push(`${files(restored.length)} restored`);
-  if (removed.length) parts.push(parts.length ? `${removed.length} removed` : `${files(removed.length)} removed`);
-  if (skipped.length) parts.push(parts.length ? `${skipped.length} could not be restored` : `${files(skipped.length)} could not be restored`);
-  const list = (label: string, a: string[]) => (a.length ? `${label}: ${a.slice(0, 8).join(', ')}${a.length > 8 ? ` and ${a.length - 8} more` : ''}` : '');
-  return {
-    text: `Rewound · ${parts.length ? parts.join(' · ') : 'no files changed'}`,
-    tip: [list('Restored', restored), list('Removed', removed), list('Not restored', skipped)].filter(Boolean).join('\n'),
-  };
-}
-
-/** The rewound message's images go back into the composer with its text. */
-async function restoreImages(srcs: string[]): Promise<void> {
-  const inputs: ImageInput[] = [];
-  srcs.forEach((src, i) => {
-    try {
-      inputs.push({ blob: dataUrlToBlob(src), name: srcs.length > 1 ? `Image ${i + 1}` : 'Image' });
-    } catch {
-      /* not a data: URL the tray can read */
-    }
-  });
-  if (inputs.length) await attachImages(inputs);
-}
-
-/** The message a rewind goes back to, quoted in the confirmation: its text (a long one cut short), or its images. */
-function rewindQuote(msg: HTMLElement): { text: string } | undefined {
-  const text = (transcript.userText(msg) ?? '').trim();
-  if (text) return { text: text.length > 280 ? `${text.slice(0, 280).trimEnd()}…` : text };
-  const images = msg.querySelectorAll('.bubble-image').length;
-  return images ? { text: `${images} image${images === 1 ? '' : 's'}` } : undefined;
-}
-
-/** Esc Esc: the rewind confirmation for the newest message that has a checkpoint (nothing happens without one). */
-function rewindLatest(): void {
-  const msg = [...messagesEl.querySelectorAll<HTMLElement>(':scope > .msg.user[data-turn]')].pop();
-  if (!msg) return;
-  msg.scrollIntoView({ block: 'nearest' });
-  void rewindTo(msg, sendBtn);
-}
-
-/**
- * The bubble's Rewind (and Esc Esc): confirm, rewind the session to the message's checkpoint, and hand the message
- * back to the composer. `button` is where a "has to wait" error shows.
- */
-async function rewindTo(msg: HTMLElement, button: HTMLElement): Promise<void> {
-  const turn = turnOf(msg);
-  if (turn === null || rewinding) return;
-  const busy = () => {
-    if (!running() && !compacting()) return false;
-    showInlineError(button.isConnected && button.offsetParent ? button : sendBtn, running() ? 'Rewind after the run ends, or stop it with Esc.' : 'Rewind after compacting ends.');
-    return true;
-  };
-  if (busy()) return;
-  if (typeof oc.sessions?.rewind !== 'function') {
-    addSystemMessage('Rewind needs the updated app. Restart Silo Harness.', 'error');
-    return;
-  }
-  const ok = await confirmAction({ title: 'Rewind to this message?', quote: rewindQuote(msg), description: REWIND_DESCRIPTION, confirmLabel: 'Rewind', danger: true });
-  if (!ok || rewinding || !msg.isConnected || busy()) return;
-  const images = [...msg.querySelectorAll<HTMLImageElement>('.bubble-image img')].map((img) => img.getAttribute('src') ?? '').filter((src) => src.startsWith('data:image/'));
-  setRewinding(true);
-  let res: RewindResult;
-  try {
-    res = await oc.sessions.rewind(turn);
-    if (!res || typeof res !== 'object' || !Array.isArray(res.transcript)) throw new Error('The app did not answer.');
-  } catch (err) {
-    setRewinding(false);
-    addSystemMessage(`Couldn't rewind: ${cleanError(err)}`, 'error');
-    return;
-  }
-  setRewinding(false);
-  renderTranscript(res.transcript);
-  if (res.session && typeof res.session === 'object' && res.session.id === currentSessionId()) showTasks(res.session.tasks);
-  const notice = rewindNotice(res);
-  const note = addSystemMessage(notice.text, 'notice');
-  if (notice.tip) note.querySelector('span')?.setAttribute('data-tip', notice.tip);
-  // The message comes back into the composer (after anything already typed there), caret at the end.
-  restoreComposerText(typeof res.text === 'string' ? res.text : '');
-  if (images.length) void restoreImages(images);
-  if (!dialogOpen()) inputEl.focus();
-  void refreshSessions();
-  void changesPane.refresh();
-  void refreshContext();
-}
+const { syncTurns, clearTurns, syncBusyUi, rewindLatest, rewindTo } = createRewind({
+  state,
+  oc,
+  shell,
+  messagesEl,
+  sendBtn,
+  inputEl,
+  transcript,
+  setTurn,
+  turnOf,
+  taskList,
+  // Set up further down: reached once a rewind or a run is under way, never at start-up
+  currentSessionId: () => currentSessionId(),
+  running: () => running(),
+  compacting: () => compacting(),
+  confirmAction: (opts) => confirmAction(opts),
+  renderTranscript,
+  showTasks,
+  addSystemMessage,
+  restoreComposerText: (text) => restoreComposerText(text),
+  attachImages: (inputs) => attachImages(inputs),
+  dialogOpen,
+  showInlineError,
+  refreshSessions: () => refreshSessions(),
+  changesPane: { refresh: () => changesPane.refresh() },
+  refreshContext: () => refreshContext(),
+});
 
 // ---------- Run state: the status line, compaction status and the context meter (status-line.ts) ----------
 
@@ -790,8 +557,8 @@ const statusLine = createStatusLine({
   config: () => config,
   currentMode: () => currentMode(),
   composerHasContent,
-  planPending: () => Boolean(activePlan?.pending()),
-  planIsLast: () => Boolean(activePlan && isLastCard(activePlan.el)),
+  planPending: () => Boolean(state.activePlan?.pending()),
+  planIsLast: () => Boolean(state.activePlan && isLastCard(state.activePlan.el)),
   startingOllama: () => connection.startingOllama(),
   updateSendButton: () => updateSendButton(),
   syncPlaceholder,
@@ -813,278 +580,6 @@ function setRunning(v: boolean, startedAt = Date.now(), turnStartedAt?: number, 
 const running = statusLine.running;
 const compacting = statusLine.compacting;
 const statusState = statusLine.state;
-
-/**
- * The chat bar's action: the return glyph, muted with nothing to send and in the text colour once there is; while a
- * run is going and the field is empty it is the stop square, and with something typed it queues the message.
- */
-type SendFace = 'send' | 'queue' | 'stop';
-let sendFace: SendFace | null = null;
-function updateSendButton(): void {
-  const content = composerHasContent();
-  const face: SendFace = running() ? (content ? 'queue' : 'stop') : 'send';
-  sendBtn.disabled = face === 'send' && !content;
-  sendBtn.classList.toggle('ready', content);
-  if (sendFace === face) return;
-  sendFace = face;
-  sendBtn.innerHTML = icon(face === 'stop' ? 'stop' : 'corner-down-left');
-  sendBtn.classList.toggle('stop', face === 'stop');
-  const label = face === 'stop' ? 'Stop' : face === 'queue' ? 'Queue message' : 'Send';
-  sendBtn.setAttribute('aria-label', label);
-  sendBtn.dataset.tip = label;
-  sendBtn.dataset.tipKbd = face === 'stop' ? 'esc' : '↵';
-}
-
-
-/** True from Enter until the main process has answered, so a double Enter cannot send twice. */
-let sending = false;
-
-async function send(): Promise<void> {
-  if (sending || rewinding || !composerHasContent()) return;
-  sending = true;
-  try {
-    // Images still being scaled down go along once they are ready.
-    if (tray.pending()) await tray.idle();
-    await sendComposer();
-  } finally {
-    sending = false;
-    updateSendButton();
-  }
-}
-
-async function sendToAgent(text: string, images: ImageAttachment[]): Promise<SendResult> {
-  try {
-    const res = await oc.send(text, images.length ? images : undefined);
-    return res && typeof res === 'object' ? res : { ok: false, error: 'The app did not answer.' };
-  } catch (err) {
-    return { ok: false, error: cleanError(err) };
-  }
-}
-
-/** Puts text back into the composer, on a new line after anything already typed. */
-function restoreComposerText(text: string): void {
-  if (!text) return;
-  mentionPicker.close();
-  const current = inputEl.value.replace(/\s+$/, '');
-  inputEl.value = current ? `${current}\n${text}` : text;
-  const end = inputEl.value.length;
-  inputEl.setSelectionRange(end, end);
-  autosize();
-}
-
-/** Messages that did not reach the agent go back into the composer, text and images. */
-function returnToComposer(messages: QueuedMessage[]): void {
-  let left = 0;
-  for (const m of messages) {
-    restoreComposerText(typeof m.text === 'string' ? m.text : '');
-    if (Array.isArray(m.attachments) && m.attachments.length) left += tray.restore(m.attachments);
-  }
-  if (left) showInlineError(attachBtn, `${left} image${left === 1 ? '' : 's'} did not fit: a message can have up to 8.`);
-  // Focus comes to the composer unless the user is typing somewhere else (a terminal, the search field, the URL bar).
-  const active = document.activeElement;
-  if (!dialogOpen() && !titleEditing() && (active === inputEl || !isTextField(active))) inputEl.focus();
-}
-
-/** While a run is in progress the message waits in the queue until the agent's next step. */
-async function queueMessage(text: string, images: ImageAttachment[]): Promise<void> {
-  const res = await sendToAgent(text, images);
-  const sent = images.map((a) => a.id);
-  if (res.ok && res.queued && res.id) {
-    queueList.add({ id: res.id, text, attachments: images, createdAt: Date.now() });
-    tray.clear(sent);
-  } else if (res.ok) {
-    // The run ended in the meantime, so the message started a new one.
-    endAssistant();
-    addUserMessage(text, images.map(bubbleImage));
-    tray.clear(sent);
-  } else {
-    restoreComposerText(text);
-    showInlineError(sendBtn, `Couldn't queue the message: ${res.error ?? 'unknown error'}`);
-  }
-}
-
-// ---------- "#": a line for the project's instructions file ----------
-
-/** Which instructions file "#" lines went to, per working directory (what the confirmation names) */
-const instructionFiles = createInstructionFiles();
-
-/**
- * A composer message starting with "#" is not sent to the model (nor queued during a run): after a confirmation its
- * text, without the "#", is appended to the project's instructions file. The composer keeps the text until it was
- * added; attached images are not part of it and stay in the composer.
- */
-async function addToInstructions(memory: string): Promise<void> {
-  hideSlashMenu();
-  mentionPicker.close();
-  const api = oc.instructions;
-  if (!api || typeof api.append !== 'function') {
-    addSystemMessage('Adding instructions needs the updated app. Restart Silo Harness.', 'error');
-    return;
-  }
-  const typed = inputEl.value;
-  const cwd = config.workingDirectory;
-  const file = instructionFiles.get(cwd);
-  const images = tray.items().length;
-  const ok = await confirmAction({
-    title: "Add to the project's instructions?",
-    quote: { label: file, text: `- ${oneLine(memory)}`, mono: true },
-    description: images ? `${images === 1 ? 'The attached image stays' : 'Attached images stay'} in the composer.` : undefined,
-    confirmLabel: 'Add',
-    icon: 'file-plus',
-  });
-  if (!ok) {
-    if (!dialogOpen()) inputEl.focus();
-    return;
-  }
-  let res: { path: string; label: string } | null;
-  try {
-    res = await api.append(memory);
-  } catch (err) {
-    addSystemMessage(`Couldn't add to ${file}: ${cleanError(err)}`, 'error');
-    return;
-  }
-  const label = res && typeof res.label === 'string' && res.label.trim() ? res.label.trim() : file;
-  instructionFiles.set(cwd, label);
-  // The text leaves the composer (unless something else was put there meanwhile); the images stay.
-  if (inputEl.value === typed) {
-    inputEl.value = '';
-    autosize();
-    statusLine.syncPlanHint();
-  }
-  const left = tray.items().length;
-  const imagesLeft = left ? ` · ${left === 1 ? 'the image stays' : 'images stay'} in the composer` : '';
-  const note = addSystemMessage(`Added to ${label}${imagesLeft}`, 'notice');
-  if (res && typeof res.path === 'string' && res.path) note.querySelector('span')?.setAttribute('data-tip', res.path);
-  if (!dialogOpen()) inputEl.focus();
-}
-
-async function sendComposer(): Promise<void> {
-  // "#…" goes to the project's instructions, never to the model
-  const memory = memoryText(inputEl.value);
-  if (memory !== null) return addToInstructions(memory);
-  const text = inputEl.value.trim();
-  const images = tray.items();
-  if (!text && !images.length) return;
-  inputEl.value = '';
-  autosize();
-  hideSlashMenu();
-  mentionPicker.close();
-  const compactCmd = images.length ? null : /^\/compact(?:\s+([\s\S]*))?$/.exec(text);
-  if (compactCmd) {
-    if (running() || compacting()) {
-      // Not sent anywhere: it goes back into the composer for after the run.
-      restoreComposerText(text);
-      showInlineError(sendBtn, running() ? 'Compact after the run ends, or stop it with Esc.' : 'Already compacting.');
-      return;
-    }
-    endAssistant();
-    addUserMessage(text, [], null, { local: true });
-    await compactNow(compactCmd[1]?.trim());
-    return;
-  }
-  if (!images.length && text === '/mcp') {
-    endAssistant();
-    addUserMessage(text, [], null, { local: true });
-    await addMcpCard();
-    return;
-  }
-  if (!images.length && (text === '/skills' || text === '/help')) {
-    endAssistant();
-    addUserMessage(text, [], null, { local: true });
-    const list = await oc.skills.list();
-    addNoticeCard(
-      list.length
-        ? `**Skills**\n\n${list
-            // A skill with `user-invocable: false` has no slash command: its name shows bare, marked as the agent's
-            .map((sk) => {
-              const typed = sk.userInvocable !== false;
-              return `- \`${typed ? '/' : ''}${sk.name}\` ${sk.description || 'No description'} *(${sk.source}${typed ? '' : ', agent only'})*`;
-            })
-            .join('\n')}`
-        : 'No skills yet. Add one under `.silo-harness/skills`.',
-    );
-    return;
-  }
-  const cmd = images.length ? null : /^\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(text);
-  if (cmd && !commandSend) {
-    const registered = await registeredCommand(cmd[1]);
-    if (registered) {
-      endAssistant();
-      addUserMessage(text, [], null, { local: true });
-      await runCommand(registered, cmd[2]?.trim() ?? '');
-      return;
-    }
-  }
-  if (running()) return queueMessage(text, images);
-  // Replying instead of approving sends the plan back, with this message as the feedback (as in Claude Code).
-  if (activePlan?.pending()) await activePlan.decide('keep');
-  setBasePlaceholder(DEFAULT_PLACEHOLDER);
-  if (statusState() !== 'run') setStatus('off');
-  const bubble = addUserMessage(text, images.map(bubbleImage));
-  endAssistant();
-  const res = await sendToAgent(text, images);
-  const sent = images.map((a) => a.id);
-  if (res.ok && res.queued && res.id) {
-    // A run was already going (e.g. this window was reloaded during one): the message waits in the queue instead.
-    bubble.remove();
-    if (!messagesEl.querySelector(':scope > :not(#empty-state)')) emptyState.hidden = false;
-    queueList.add({ id: res.id, text, attachments: images, createdAt: Date.now() });
-    tray.clear(sent);
-  } else if (res.ok) tray.clear(sent);
-  else {
-    // Not in the conversation, so there is nothing to rewind to
-    bubble.dataset.local = 'true';
-    addSystemMessage(res.error ?? 'Could not start the run.', 'error');
-  }
-}
-
-// ---------- Registered slash commands (app.commands in the main process) ----------
-
-/** Set while a command's `send` text goes out, so it is sent as a message and never run as a command again */
-let commandSend = false;
-
-async function registeredCommands(): Promise<CommandInfo[]> {
-  try {
-    const list = await rpc('commands.list');
-    return Array.isArray(list) ? list.filter((c) => c && typeof c.name === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-async function registeredCommand(name: string): Promise<CommandInfo | undefined> {
-  return (await registeredCommands()).find((c) => c.name === name);
-}
-
-/** Runs a registered command and applies what it asks for: a notice or error row, composer text, the title edit, a message to send. */
-async function runCommand(cmd: CommandInfo, args: string): Promise<void> {
-  let res: CommandResult;
-  try {
-    res = (await rpc('commands.run', cmd.name, args)) ?? {};
-  } catch (err) {
-    res = { error: cleanError(err) };
-  }
-  if (typeof res.notice === 'string' && res.notice) addSystemMessage(res.notice, 'notice');
-  if (typeof res.card === 'string' && res.card) addNoticeCard(res.card);
-  if (typeof res.error === 'string' && res.error) addSystemMessage(res.error, 'error');
-  if (typeof res.insert === 'string' && res.insert) {
-    restoreComposerText(res.insert);
-    if (!dialogOpen()) inputEl.focus();
-  }
-  if (res.editTitle === true) startTitleEdit();
-  if (typeof res.send === 'string' && res.send.trim()) {
-    const typed = inputEl.value;
-    inputEl.value = res.send;
-    commandSend = true;
-    try {
-      await sendComposer();
-    } finally {
-      commandSend = false;
-    }
-    // Whatever was in the composer before stays there.
-    if (typed && !inputEl.value) restoreComposerText(typed);
-  }
-}
 
 // Browser tools: an "Agent is browsing" pill while one runs, and the Browser tab comes forward.
 const browsingTools = new Set<string>();
@@ -1381,274 +876,73 @@ oc.onAgentEvent((ev, sessionId) => {
 // @ file mentions: the picker searches the working directory (oc.files.search, or the debug mock).
 let debugFiles: FileHit[] | null = null;
 
-function searchFiles(query: string, limit: number): Promise<FileHit[]> | null {
-  if (debugFiles) return Promise.resolve(debugFiles.slice(0, limit));
-  const api = oc.files;
-  return api && typeof api.search === 'function' ? api.search(query, limit) : null;
+function searchFiles(query: string, limit: number): Promise<FileHit[]> {
+  return debugFiles ? Promise.resolve(debugFiles.slice(0, limit)) : oc.files.search(query, limit);
 }
 
-const mentionPicker = createMentionPicker({
-  input: inputEl,
-  menu: mentionMenu,
-  search: searchFiles,
-  // Only one menu at a time above the composer.
-  onOpen: () => hideSlashMenu(),
-  onInsert: (hit) => pickedPaths.add(normalizeMention(hit.path)),
+const { updateSendButton, sendToAgent, restoreComposerText, returnToComposer, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
+  state,
+  oc,
+  inputEl,
+  sendBtn,
+  stopBtn,
+  attachBtn,
+  attachInput,
+  attachNote,
+  mentionMenu,
+  slashMenu,
+  messagesEl,
+  emptyState,
+  queueEl,
+  transcriptWrap,
+  lightbox,
+  lightboxImg,
+  lightboxCaption,
+  statusFlash,
+  tray,
+  queueList,
+  pickedPaths,
+  transcript,
+  statusLine,
+  approvals,
+  DEFAULT_PLACEHOLDER,
+  setBasePlaceholder,
+  composerHasContent,
+  searchFiles,
+  activeProvider,
+  scrollToBottom,
+  endAssistant,
+  addUserMessage,
+  bubbleImage,
+  addSystemMessage,
+  addNoticeCard,
+  running,
+  compacting,
+  compactNow,
+  statusState,
+  setStatus,
+  dialogOpen,
+  pageOpen,
+  showInlineError,
+  openSettings,
+  // Set up further down: reached once the composer is used, never at start-up
+  confirmAction: (opts) => confirmAction(opts),
+  hideSlashMenu: () => hideSlashMenu(),
+  updateSlashMenu: () => updateSlashMenu(),
+  moveSlashSelection: (delta) => moveSlashSelection(delta),
+  acceptSlashSelection: () => acceptSlashSelection(),
+  titleEditing: () => titleEditing(),
+  startTitleEdit: () => startTitleEdit(),
+  addMcpCard: () => addMcpCard(),
+  syncBrowserView: () => syncBrowserView(),
 });
-
-function autosize(): void {
-  inputEl.style.height = 'auto';
-  inputEl.style.height = `${Math.min(240, Math.max(44, inputEl.scrollHeight))}px`;
-  updateSendButton();
-}
-
-// The bar is as tall as its text: a change of width (a pane opened or closed, the window resized) can rewrap it.
-{
-  let width = 0;
-  new ResizeObserver(() => {
-    if (inputEl.clientWidth === width) return;
-    width = inputEl.clientWidth;
-    autosize();
-  }).observe(inputEl);
-}
-
-/** ⌘↑ / ⌘↓: the messages sent in this session (the user bubbles on screen), newest first, then back to the draft */
-const composerHistory = createComposerHistory({
-  input: inputEl,
-  entries: () => [...messagesEl.querySelectorAll<HTMLElement>(':scope > .msg.user:not(.session-msg)')].map((el) => transcript.userText(el) ?? ''),
-  onRecall: () => {
-    hideSlashMenu();
-    mentionPicker.close();
-    autosize();
-    statusLine.syncPlanHint();
-  },
-});
-
-sendBtn.onclick = () => (running() && !composerHasContent() ? void oc.abort() : void send());
-stopBtn.onclick = () => void oc.abort();
-$('composer').addEventListener('mousedown', (e) => {
-  const t = e.target as HTMLElement;
-  if (t === e.currentTarget || t.classList.contains('composer-row') || t.id === 'attachments') {
-    e.preventDefault();
-    inputEl.focus();
-  }
-});
-inputEl.addEventListener('input', () => {
-  autosize();
-  mentionPicker.sync();
-  void updateSlashMenu();
-  statusLine.syncPlanHint();
-});
-inputEl.addEventListener('blur', () =>
-  setTimeout(() => {
-    hideSlashMenu();
-    if (document.activeElement !== inputEl) mentionPicker.close();
-  }, 150),
-);
-// The picker follows the caret within its token and closes once the caret leaves it.
-const CARET_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
-inputEl.addEventListener('keyup', (e) => {
-  if (CARET_KEYS.has(e.key)) mentionPicker.follow();
-});
-inputEl.addEventListener('click', () => mentionPicker.follow());
-inputEl.addEventListener('keydown', (e) => {
-  // ↑ ↓ ↵ Tab Esc go to the @ picker while it shows rows; otherwise Enter sends as usual.
-  if (mentionPicker.handleKey(e)) return;
-  // ⌘↑ / ⌘↓ on the first / last line walk the sent messages (also while the slash menu shows)
-  if (composerHistory.handleKey(e)) return;
-  if (!slashMenu.hidden) {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      moveSlashSelection(e.key === 'ArrowDown' ? 1 : -1);
-      return;
-    }
-    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
-      e.preventDefault();
-      acceptSlashSelection();
-      return;
-    }
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      hideSlashMenu();
-      return;
-    }
-  }
-  if (e.key === 'Backspace' && !inputEl.value && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) {
-    const items = tray.items();
-    if (items.length) {
-      e.preventDefault();
-      tray.remove(items[items.length - 1].id);
-      return;
-    }
-  }
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-    e.preventDefault();
-    void send();
-  }
-});
-
-// ---------- Image attachments: paste, drop (below) and the paperclip ----------
-
-/** Adds images to the composer; problems show next to the paperclip. */
-async function attachImages(inputs: ImageInput[]): Promise<AddResult> {
-  const res = await tray.add(inputs);
-  if (res.errors.length) showInlineError(attachBtn, res.errors.length > 1 ? `${res.errors[0]} (+${res.errors.length - 1} more)` : res.errors[0]);
-  return res;
-}
-
-/** Chrome names a raw clipboard bitmap "image.png"; files copied in Finder keep their own names. */
-function pastedName(file: File): string {
-  const name = file.name.trim();
-  return !name || /^image\.(?:png|jpe?g|gif|webp)$/i.test(name) ? 'Pasted image' : name;
-}
-
-function clipboardImages(data: DataTransfer | null): File[] {
-  if (!data) return [];
-  let files = [...data.files];
-  if (!files.length) {
-    files = [...data.items]
-      .filter((item) => item.kind === 'file')
-      .map((item) => item.getAsFile())
-      .filter((f): f is File => f !== null);
-  }
-  return files.filter((f) => imageType(f) !== '');
-}
-
-inputEl.addEventListener('paste', (e) => {
-  const images = clipboardImages(e.clipboardData);
-  if (!images.length) return;
-  e.preventDefault();
-  void attachImages(images.map((f) => ({ blob: f, name: pastedName(f) })));
-});
-
-attachBtn.onclick = () => attachInput.click();
-attachInput.addEventListener('change', () => {
-  const files = [...(attachInput.files ?? [])];
-  attachInput.value = '';
-  if (files.length) void attachImages(files.map((f) => ({ blob: f, name: f.name || 'Image' })));
-  inputEl.focus();
-});
-
-// The vision note: shown while images are attached and the configured model cannot see them.
-const capsCache = new Map<string, ModelCapabilities>();
-const capsInFlight = new Map<string, Promise<ModelCapabilities | null>>();
-let visionCheck = 0;
-
-function currentModel(): string {
-  return activeProvider(config).model;
-}
-
-function fetchCapabilities(key: string): Promise<ModelCapabilities | null> {
-  let p = capsInFlight.get(key);
-  if (!p) {
-    p = (async () => {
-      try {
-        if (typeof oc.modelCapabilities !== 'function') return null;
-        const caps = await oc.modelCapabilities();
-        if (!caps || typeof caps !== 'object') return null;
-        // Filed under the model the answer is about (the config may have changed meanwhile).
-        capsCache.set(caps.provider && caps.model ? `${caps.provider}|${caps.model}` : key, caps);
-        return caps;
-      } catch {
-        return null; // not cached: asked again next time
-      } finally {
-        capsInFlight.delete(key);
-      }
-    })();
-    capsInFlight.set(key, p);
-  }
-  return p;
-}
-
-async function refreshVisionNote(): Promise<void> {
-  const my = ++visionCheck;
-  if (!config || (!tray.items().length && !tray.pending())) {
-    attachNote.hidden = true;
-    return;
-  }
-  const key = `${config.provider}|${currentModel()}`;
-  const caps = capsCache.get(key) ?? (await fetchCapabilities(key));
-  if (my !== visionCheck) return;
-  if (caps?.vision !== false || `${config.provider}|${currentModel()}` !== key) {
-    attachNote.hidden = true;
-    return;
-  }
-  const model = caps.model || currentModel() || 'This model';
-  attachNote.innerHTML =
-    `${icon('triangle-alert', 14)}<span>${escapeHtml(model)} can't see images. Choose a vision model in ` +
-    `<button type="button" class="link-btn">Settings</button>.</span>`;
-  attachNote.querySelector<HTMLButtonElement>('.link-btn')!.onclick = () => openSettings();
-  attachNote.hidden = false;
-}
-
-// ---------- Image lightbox ----------
-
-function openLightbox(src: string, name?: string, caption?: string): void {
-  if (!src || dialogOpen()) return;
-  closeMenu();
-  lightboxImg.src = src;
-  lightboxImg.alt = name || 'Attached image';
-  lightboxCaption.textContent = caption || name || '';
-  lightboxCaption.hidden = !lightboxCaption.textContent;
-  oc.browser.setVisible(false);
-  lightbox.showModal();
-  lightbox.focus({ preventScroll: true });
-}
-$('lightbox-close').onclick = () => lightbox.close();
-// A click anywhere but on the image closes it (the backdrop counts as the dialog itself).
-lightbox.addEventListener('click', (e) => {
-  if (e.target !== lightboxImg) lightbox.close();
-});
-lightbox.addEventListener('close', () => {
-  lightboxImg.removeAttribute('src');
-  syncBrowserView();
-});
-
-// ---------- Queue ----------
-
-/** The queue floats above the status line; the transcript leaves room for it so the last message stays visible. */
-function syncQueueHeight(): void {
-  const h = queueEl.hidden ? 0 : Math.ceil(queueEl.getBoundingClientRect().height);
-  transcriptWrap.style.setProperty('--queue-h', `${h}px`);
-  if (transcript.atBottom()) scrollToBottom();
-}
-new ResizeObserver(() => syncQueueHeight()).observe(queueEl);
 
 /** ⌘F: the sidebar's Search row turns into the field (the sidebar opens first when collapsed). */
 function focusSearch(): void {
   sidebarView?.openSearch();
 }
 
-// Esc Esc between runs opens the rewind confirmation. Every Esc is seen here first; only the ones that reach the
-// shortcut handler below unused count, so an Esc that closed a menu or answered a card in between breaks the pair.
-const escEsc = createDoublePress(600);
-window.addEventListener(
-  'keydown',
-  (e) => {
-    if (e.key === 'Escape') escEsc.saw(e.timeStamp);
-    else if (e.key !== 'Shift' && e.key !== 'Meta' && e.key !== 'Control' && e.key !== 'Alt') escEsc.reset();
-  },
-  true,
-);
-
-/** An Esc that can be half of Esc Esc: a plain press, nothing running(), no dialog or menu open, no card waiting for an answer. */
-function escCounts(e: KeyboardEvent): boolean {
-  return (
-    !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.isComposing && !e.defaultPrevented &&
-    !running() && compacting() === null && !rewinding && !approvals.waiting() && !titleEditing() && !dialogOpen() && !isMenuOpen() && !pageOpen()
-  );
-}
-
 // ⌘⇧C copies the last reply's Markdown (what its Copy button copies) and says so in the status area.
-let flashTimer: number | undefined;
-
-/** A short tooltip in the status area above the composer (#status-flash, also announced to screen readers). */
-function flashStatus(text: string, iconName: IconName = 'check'): void {
-  statusFlash.innerHTML = `${icon(iconName, 14)}<span>${escapeHtml(text)}</span>`;
-  statusFlash.classList.add('show');
-  window.clearTimeout(flashTimer);
-  flashTimer = window.setTimeout(() => statusFlash.classList.remove('show'), 1200);
-}
 
 async function copyLastReply(): Promise<void> {
   const msg = [...messagesEl.querySelectorAll<HTMLElement>(':scope > .msg.assistant')].pop();
@@ -1780,7 +1074,7 @@ const header = createHeader({
   showError: showInlineError,
   cleanError,
 });
-const { currentMode, announceMode, setMode, toggleMode, applyConfigToUi } = header;
+const { currentMode, announceMode, toggleMode, applyConfigToUi } = header;
 
 // The effort pill next to the model (effort.ts)
 createEffortPill({
@@ -1906,138 +1200,11 @@ const { changesPane, terminalPane, terminalSource, showPaneTab, togglePane, togg
 
 // ---------- Settings ----------
 
-// The page itself is src/renderer/settings-page.ts; its hookup is under [feature:settings] below.
+// The page itself is src/renderer/settings/settings-page.ts; its hookup is under [feature:settings] below.
 
-// ---------- MCP servers (Settings section and /mcp) ----------
+// ---------- MCP servers and permission rules: their Settings sections and /mcp (settings/panels.ts) ----------
 
-let debugMcp: MockMcpSource | null = null;
-let mcpUnsubscribe: (() => void) | null = null;
-
-function mcpSource(): McpApi | null {
-  if (debugMcp) return debugMcp;
-  const api = oc.mcp;
-  return api && typeof api.list === 'function' ? api : null;
-}
-
-/**
- * mcpServers, mcpTrusted, allowRules and recentDirs are managed by the main process: keep this window's copy current
- * so saving Settings (or any other setConfig) passes them through unchanged.
- */
-async function syncOwnedConfig(): Promise<void> {
-  try {
-    const latest = await oc.getConfig();
-    if (latest && typeof latest === 'object') {
-      config = {
-        ...config,
-        mcpServers: latest.mcpServers ?? config.mcpServers,
-        mcpTrusted: latest.mcpTrusted ?? config.mcpTrusted,
-        mcpTrustedEntries: latest.mcpTrustedEntries ?? config.mcpTrustedEntries,
-        allowRules: latest.allowRules ?? config.allowRules,
-        recentDirs: latest.recentDirs ?? config.recentDirs,
-      };
-    }
-  } catch {
-    /* the next full read catches up */
-  }
-}
-
-const mcpPanel = createMcpPanel({
-  els: {
-    list: $('mcp-list'),
-    status: $('mcp-status'),
-    name: $<HTMLInputElement>('mcp-name'),
-    nameLabel: $('mcp-name-label'),
-    spec: $<HTMLTextAreaElement>('mcp-spec'),
-    env: $<HTMLTextAreaElement>('mcp-env'),
-    scope: $<HTMLSelectElement>('mcp-scope'),
-    add: $<HTMLButtonElement>('mcp-add-btn'),
-    error: $('mcp-add-error'),
-  },
-  source: mcpSource,
-  confirm: confirmAction,
-  cleanError,
-  onMutated: () => void syncOwnedConfig(),
-  projectDir: () => config?.workingDirectory ?? '',
-});
-
-/** Follows the list the source pushes whenever a server's status or tools change (oc.mcp, or the debug mock). */
-function subscribeMcp(): void {
-  mcpUnsubscribe?.();
-  mcpUnsubscribe = null;
-  const api = mcpSource();
-  if (!api || typeof api.onServers !== 'function') return;
-  try {
-    const off = api.onServers((list) => {
-      mcpPanel.render(list);
-      if (!debugMcp) void syncOwnedConfig();
-    });
-    mcpUnsubscribe = typeof off === 'function' ? off : null;
-  } catch {
-    /* an older app without the event */
-  }
-}
-
-// The /mcp card's links and a failed MCP call's "Sign in" / "Open MCP servers" (mcp.ts installMcpActions)
-installMcpActions(document, { source: mcpSource, servers: () => mcpPanel.servers(), openSettings: () => openSettings('mcp-section'), panel: mcpPanel, cleanError, notify: (m) => void addSystemMessage(m, 'error') });
-
-/** /mcp: the servers with their status and tool names (or how to add one), and a way into Settings. */
-async function addMcpCard(): Promise<void> {
-  const api = mcpSource();
-  let servers: McpServerInfo[] = mcpPanel.servers();
-  let note: string | undefined;
-  if (!api) note = 'MCP servers need the updated app. Restart Silo Harness.';
-  else {
-    try {
-      servers = await api.list();
-      mcpPanel.render(servers);
-    } catch (err) {
-      note = `Couldn't load the servers: ${cleanError(err)}`;
-    }
-  }
-  const el = document.createElement('div');
-  el.className = 'msg system notice card mcp-card';
-  el.innerHTML = `${mcpCardHtml(servers, note)}<div class="mcp-card-foot"><button type="button" class="link-btn mcp-manage">Manage in Settings…</button></div>`;
-  el.querySelector<HTMLButtonElement>('.mcp-manage')!.onclick = () => openSettings('mcp-section');
-  addNode(el);
-}
-
-// ---------- Permissions: "Always allow … in this project" rules (Settings section) ----------
-
-let debugRules: RulesApi | null = null;
-
-function rulesSource(): RulesApi | null {
-  if (debugRules) return debugRules;
-  const api = oc.rules;
-  return api && typeof api.list === 'function' ? api : null;
-}
-
-const rulesSection = $('rules-section');
-const rulesPanel = createRulesPanel({
-  els: {
-    cwd: $('rules-cwd'),
-    list: $('rules-list'),
-    allow: $('rules-allow'),
-    ask: $('rules-ask'),
-    deny: $('rules-deny'),
-    reasons: $('rules-reasons'),
-    empty: rulesSection.querySelector<HTMLElement>('.rules-empty')!,
-    addList: $('rules-add-list') as HTMLSelectElement,
-    addInput: $('rules-add-input') as HTMLInputElement,
-    addBtn: $('rules-add-btn') as HTMLButtonElement,
-    addError: $('rules-add-error'),
-    globalFor: $('rules-global-for'),
-    globalFile: $('rules-global-file'),
-    global: $('rules-global'),
-    ignored: $('rules-ignored'),
-    status: $('rules-status'),
-  },
-  source: rulesSource,
-  cleanError,
-  onMutated: () => {
-    if (!debugRules) void syncOwnedConfig();
-  },
-  projectDir: () => config?.workingDirectory ?? '',
-});
+const { mcpPanel, subscribeMcp, addMcpCard, rulesPanel } = createPanels({ state, oc, confirmAction, openSettings, addSystemMessage, addNode });
 
 // ---------- Shortcuts sheet ----------
 
@@ -2099,8 +1266,8 @@ window.__oc_debug = {
   queue: () => queueList.items(),
   mcp: {
     mock(servers: McpServerInfo[] | null) {
-      debugMcp?.dispose();
-      debugMcp = Array.isArray(servers) ? mockMcpSource(servers) : null;
+      state.debugMcp?.dispose();
+      state.debugMcp = Array.isArray(servers) ? mockMcpSource(servers) : null;
       subscribeMcp();
       void mcpPanel.refresh();
     },
@@ -2118,7 +1285,7 @@ window.__oc_debug = {
   },
   rules: {
     mock(rules: ProjectRules | null) {
-      debugRules = rules && typeof rules === 'object' ? mockRulesSource(rules, config?.workingDirectory ?? '') : null;
+      state.debugRules = rules && typeof rules === 'object' ? mockRulesSource(rules, config?.workingDirectory ?? '') : null;
       void rulesPanel.refresh();
     },
   },
@@ -2142,6 +1309,7 @@ const modsHost = createModsHost({
   toast: (text, kind) => flashStatus(text, kind === 'error' ? 'circle-alert' : 'info'),
   insertText: (text) => insertAtCursor(text),
   openSettings: (section, opts) => openSettings(section, opts),
+  isSettingsSection: (s) => !!landingFor(s),
   switchSession: openFromPage,
   newSession,
   openPage: (page, opts) => (page === 'scheduled' && opts?.form === 'new' ? openTaskForm() : openPage({ page })),
@@ -2329,22 +1497,22 @@ Object.assign(window.__oc_debug!, { sidebar: sidebarView.debug });
 // [feature:tasks]
 
 // [feature:images]
-import { setupImageView } from './images.js';
+import { setupImageView } from './transcript/index.js';
 setupImageView({ messages: messagesEl, openLightbox, showError: showInlineError });
 
 // [feature:auto-blocked]
-import { setupAutoBlocked } from './auto-blocked.js';
+import { setupAutoBlocked } from './settings/index.js';
 setupAutoBlocked({ messages: messagesEl });
 
 // [feature:next-step]
-import { setupNextStep } from './next-step.js';
+import { setupNextStep } from './transcript/index.js';
 setupNextStep({
   messages: messagesEl,
   // A reply's label goes straight to the agent as plain text: never a command, note or mention, no images from the
   // tray, the chat bar untouched. Not sent (a run going, an error): false, and the card stays live.
   send: async (label) => {
-    if (running() || rewinding || sending) return false;
-    if (activePlan?.pending()) await activePlan.decide('keep');
+    if (running() || state.rewinding || state.sending) return false;
+    if (state.activePlan?.pending()) await state.activePlan.decide('keep');
     const bubble = addUserMessage(label, []);
     endAssistant();
     const res = await sendToAgent(label, []);
@@ -2357,9 +1525,9 @@ setupNextStep({
     addSystemMessage(res.error ?? 'Could not start the run.', 'error');
     return false;
   },
-  ready: () => !running() && !rewinding && !sending,
+  ready: () => !running() && !state.rewinding && !state.sending,
   canPick: (e) => {
-    if (dialogOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || rewinding) return false;
+    if (dialogOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || state.rewinding) return false;
     const t = e.target as HTMLElement;
     if (isTextField(t) && t !== inputEl) return false;
     return composerEmpty();
@@ -2367,7 +1535,7 @@ setupNextStep({
 });
 
 // [feature:updates]
-import { setupUpdateLine } from './update-line.js';
+import { setupUpdateLine } from './bars/index.js';
 setupUpdateLine($('sidebar'));
 
 // [feature:history]

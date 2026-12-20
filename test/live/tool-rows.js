@@ -1,33 +1,30 @@
 // Live check of the tool rows for the agent's own tools in the real window, with the mock model scripted to call
 // them in a real session: a real sub-session is spawned, listed, read, messaged and merged; a real schedule is
-// created, listed, changed and deleted; two real mod folders are checked; and a second session messages the first.
+// created, listed, changed and deleted; two real mod folders are checked; a shell command that times out keeps its
+// exit line on its row (ask mode); and a second session messages the first.
 // Each row must read like the file and shell rows ("Sub-session Load-test the limiter … started"), never a raw tool
 // name with JSON; an answered approval card leaves no line of its own, its answer ("Allowed once", "Denied") is in the
 // call's row, and the call folds to one line that says what it did ("Started a sub-session").
-// Runs twice: in ask mode (cards for sub-sessions, schedules and the message to an unrelated session) and in bypass
-// (only schedules ask). Everything it makes lives in the rig's throwaway profile and project.
+// In ask mode (cards for sub-sessions, schedules and the message to an unrelated session), then switched to bypass,
+// where a schedule still asks (sub-sessions and messages in bypass, without a card: test/session-messages.js; the rows
+// themselves read the same in every mode: test/tool-labels.js). Everything it makes lives in the rig's throwaway
+// profile and project.
 // Run: npm run build && node test/live/tool-rows.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, match } = require('./rig.js');
 
 const { check, done } = checker();
 
-/** Matches a request whose last message is the user's and contains `marker` (the scripted reply answers only that). */
-const lastUserHas = (marker) => (payload) => {
-  const m = payload.messages?.[payload.messages.length - 1];
-  if (!m || m.role !== 'user') return false;
-  return (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).includes(marker);
-};
-
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
-async function runMode(mode, shots) {
+(async () => {
+  const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-shots-'));
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-toolrows-'));
   fs.writeFileSync(path.join(project, 'README.md'), '# Demo\n');
-  const app = await launch({ mode, mock: true, project, size: { width: 1800, height: 1000 } });
-  const asks = mode !== 'bypass';
+  const app = await launch({ mode: 'ask', mock: true, project, size: { width: 1800, height: 1000 } });
+  let mode = 'ask';
   let callN = 0;
   const tag = (s) => `[${mode}] ${s}`;
   const nothingRuns = `(async () => (await oc.sessions.list()).every((m) => !m.status?.running))()`;
@@ -58,7 +55,7 @@ async function runMode(mode, shots) {
    */
   async function step(name, args, { answer, shot } = {}) {
     const marker = `Rows ${mode} ${++callN} ${name.replace(/_/g, ' ')}`;
-    app.mock.state.replies.push({ content: '', toolCalls: [{ id: `call_${callN}`, name, args }], when: lastUserHas(marker) });
+    app.mock.state.replies.push({ content: '', toolCalls: [{ id: `call_${callN}`, name, args }], when: match.userSays(marker) });
     await app.send(marker);
     let card = null;
     if (answer) {
@@ -86,8 +83,9 @@ async function runMode(mode, shots) {
     return { row: await readRow(name), card };
   }
 
-  const expectRow = (label, r, verb, arg, meta, line) => {
-    check(tag(`${label}: row reads "${verb}${arg ? ' ' + arg : ''}"`), r && r.verb === verb && r.arg === arg, r && `${r.verb} | ${r.arg}`);
+  // The verb is the tool's own label (its words: test/tool-labels.js); here the row must have one, and the call's argument
+  const expectRow = (label, r, arg, meta, line) => {
+    check(tag(`${label}: the row has its verb${arg ? `, then "${arg}"` : ''}`), r && r.verb.length > 0 && r.arg === arg, r && `${r.verb} | ${r.arg}`);
     if (line) check(tag(`${label}: folds to the line "${line}"`), r && r.line === line, r && r.line);
     check(tag(`${label}: summary "${meta}"`), r && (r.meta === meta || r.meta.startsWith(meta + ' · ')), r && r.meta);
     check(tag(`${label}: no tool name or JSON in the row`), r && !/[_{}]/.test(r.verb + r.arg), r && `${r.verb} ${r.arg}`);
@@ -105,15 +103,13 @@ async function runMode(mode, shots) {
 
     // ---- sub-sessions ----
     const TITLE = 'Load-test the limiter';
-    let s = await step('session_spawn', { title: TITLE, prompt: 'Load-test the new rate limiter and report the 429 rate.' }, { answer: asks ? 'allow' : undefined, shot: asks ? 'ask-1-spawn-card' : undefined });
-    expectRow('session_spawn', s.row, 'Sub-session', TITLE, 'started', 'Started a sub-session');
+    let s = await step('session_spawn', { title: TITLE, prompt: 'Load-test the new rate limiter and report the 429 rate.' }, { answer: 'allow', shot: 'ask-1-spawn-card' });
+    expectRow('session_spawn', s.row, TITLE, 'started', 'Started a sub-session');
     check(tag('session_spawn: the brief shows in the body'), /Load-test the new rate limiter/.test(s.row.body), s.row.body.slice(0, 200));
     record('session_spawn', s.row, s.card);
-    if (asks) {
-      check(tag('session_spawn card: title'), s.card.title === `Start the sub-session “${TITLE}”?`, s.card.title);
-      check(tag('session_spawn card: the row already reads Sub-session'), s.card.row.verb === 'Sub-session' && s.card.row.arg === TITLE, s.card.row);
-      check(tag('session_spawn card: the answer is in the row'), s.card.decided === 'Allowed once', s.card.decided);
-    }
+    check(tag('session_spawn card: title names the sub-session'), s.card.title.includes(`“${TITLE}”`), s.card.title);
+    check(tag('session_spawn card: the row already reads as the finished one'), s.card.row.verb === s.row.verb && s.card.row.arg === TITLE, s.card.row);
+    check(tag('session_spawn card: the answer is in the row'), s.card.decided === 'Allowed once', s.card.decided);
     const A = await current();
     const rel = await app.evaluate(`oc.rpc('sessions.related', ${JSON.stringify(A)})`);
     check(tag('a real sub-session was started'), rel.children.length === 1 && rel.children[0].title === TITLE, rel.children.map((c) => c.title));
@@ -121,12 +117,12 @@ async function runMode(mode, shots) {
 
     s = await step('session_list', {});
     const sessionsMeta = /^(\d+) sessions?\b/.exec(s.row.meta);
-    expectRow('session_list', s.row, 'Sessions', '', sessionsMeta ? sessionsMeta[0] : '<n> sessions');
+    expectRow('session_list', s.row, '', sessionsMeta ? sessionsMeta[0] : '<n> sessions');
     record('session_list', s.row);
 
     s = await step('session_read', { id: child });
     const readMeta = /^(\d+) messages?\b/.exec(s.row.meta);
-    expectRow('session_read', s.row, 'Read session', TITLE, readMeta ? readMeta[0] : '<n> messages');
+    expectRow('session_read', s.row, TITLE, readMeta ? readMeta[0] : '<n> messages');
     record('session_read', s.row);
 
     s = await step('session_send', { to: child, message: 'Also check that /health stays unlimited.' });
@@ -137,18 +133,17 @@ async function runMode(mode, shots) {
     record('session_send', s.row);
 
     s = await step('session_merge', { id: child });
-    expectRow('session_merge', s.row, 'Merge', TITLE, 'merged');
+    expectRow('session_merge', s.row, TITLE, 'merged');
     record('session_merge', s.row);
     const merged = await app.evaluate(`oc.rpc('sessions.related', ${JSON.stringify(A)})`);
     check(tag('the sub-session really merged'), merged.children[0]?.mergedInto === A);
 
     // ---- schedules ----
     const NAME = 'Nightly audit';
-    const rhythm = asks ? { cron: '0 3 * * *' } : { every_minutes: 120 };
-    const words = asks ? 'every day at 03:00' : 'every 2 hours';
-    s = await step('schedule_create', { name: NAME, prompt: 'Run npm audit and report anything high.', ...rhythm }, { answer: 'allow', shot: `${mode}-2-schedule-card` });
-    expectRow('schedule_create', s.row, 'Schedule', `${NAME} · ${words}`, 'created', 'Created a schedule');
-    check(tag('schedule_create card: title'), s.card.title === `Schedule “${NAME}”?`, s.card.title);
+    const words = 'every day at 03:00';
+    s = await step('schedule_create', { name: NAME, prompt: 'Run npm audit and report anything high.', cron: '0 3 * * *' }, { answer: 'allow', shot: 'ask-2-schedule-card' });
+    expectRow('schedule_create', s.row, `${NAME} · ${words}`, 'created', 'Created a schedule');
+    check(tag('schedule_create card: title names the schedule'), s.card.title.includes(`“${NAME}”`), s.card.title);
     check(tag('schedule_create card: the row has the rhythm in words while it waits'), s.card.row.arg === `${NAME} · ${words}`, s.card.row.arg);
     check(tag('schedule_create card: the answer is in the row'), s.card.decided === 'Allowed once', s.card.decided);
     record('schedule_create', s.row, s.card);
@@ -156,37 +151,40 @@ async function runMode(mode, shots) {
     check(tag('a real schedule was created'), list.length === 1 && list[0].name === NAME && list[0].describe === words, list.map((x) => [x.name, x.describe]));
     const sid = list[0].id;
 
-    if (asks) {
-      s = await step('schedule_create', { name: 'Hourly ping', prompt: 'Say hi.', every_minutes: 60 }, { answer: 'deny' });
-      expectRow('schedule_create (denied)', s.row, 'Schedule', 'Hourly ping · every hour', 'denied', 'Denied a schedule');
-      check(tag('schedule_create denied: the row says Denied'), s.card.decided === 'Denied', s.card.decided);
-      record('schedule_create (denied)', s.row, s.card);
-    }
+    s = await step('schedule_create', { name: 'Hourly ping', prompt: 'Say hi.', every_minutes: 60 }, { answer: 'deny' });
+    expectRow('schedule_create (denied)', s.row, 'Hourly ping · every hour', 'denied', 'Denied a schedule');
+    check(tag('schedule_create denied: the row says Denied'), s.card.decided === 'Denied', s.card.decided);
+    record('schedule_create (denied)', s.row, s.card);
 
     s = await step('schedule_list', {});
-    expectRow('schedule_list', s.row, 'Schedules', '', '1 schedule');
+    expectRow('schedule_list', s.row, '', '1 schedule');
     record('schedule_list', s.row);
 
     s = await step('schedule_update', { id: sid, every_minutes: 240 }, { answer: 'allow' });
-    expectRow('schedule_update', s.row, 'Update schedule', NAME, 'updated');
-    check(tag('schedule_update card: title'), s.card.title === `Change the schedule “${NAME}”?`, s.card.title);
+    expectRow('schedule_update', s.row, NAME, 'updated');
+    check(tag('schedule_update card: title names the schedule'), s.card.title.includes(`“${NAME}”`), s.card.title);
     check(tag('schedule_update card: the answer is in the row'), s.card.decided === 'Allowed once', s.card.decided);
     record('schedule_update', s.row, s.card);
 
     s = await step('schedule_delete', { id: sid });
-    expectRow('schedule_delete', s.row, 'Delete schedule', NAME, 'deleted');
+    expectRow('schedule_delete', s.row, NAME, 'deleted');
     record('schedule_delete', s.row);
     list = await app.evaluate(`oc.rpc('schedules.list')`);
     check(tag('the schedule is gone'), list.length === 0, list.map((x) => x.name));
 
     // ---- mods ----
     s = await step('mod_check', { id: 'good-mod' });
-    expectRow('mod_check (healthy)', s.row, 'Check mod', 'good-mod', 'no problems');
+    expectRow('mod_check (healthy)', s.row, 'good-mod', 'no problems');
     record('mod_check', s.row);
     s = await step('mod_check', { id: 'bad-mod' });
     const probs = /^(\d+) problems?\b/.exec(s.row.meta);
-    expectRow('mod_check (broken)', s.row, 'Check mod', 'bad-mod', probs && Number(probs[1]) > 0 ? probs[0] : '<n> problems');
+    expectRow('mod_check (broken)', s.row, 'bad-mod', probs && Number(probs[1]) > 0 ? probs[0] : '<n> problems');
     record('mod_check (broken)', s.row);
+
+    // ---- a shell command that times out: its row still says how it ended ----
+    await step('bash', { command: 'sleep 5', timeout_ms: 1000 }, { answer: 'allow' });
+    const row = norm(await app.evaluate(`[...document.querySelectorAll('#messages .tool[data-tool="bash"]')].pop()?.textContent ?? ''`));
+    check(tag('bash timed out: the row still shows how the command ended'), /exit killed \(timeout after/.test(row), row);
 
     await light();
     // Each turn folded under its header and each call is one folded line; open both to show the rows
@@ -195,52 +193,52 @@ async function runMode(mode, shots) {
     await app.evaluate(`document.querySelectorAll('#messages .tool').forEach((r) => (r.open = false))`);
     await app.evaluate(`document.querySelector('.tool[data-tool="session_spawn"]').scrollIntoView({ block: 'start' })`);
     await sleep(500);
-    await app.screenshot(path.join(shots, `${mode}-3-rows-sessions.png`));
+    await app.screenshot(path.join(shots, 'ask-3-rows-sessions.png'));
     await app.evaluate(`document.querySelector('.tool[data-tool="schedule_create"]').scrollIntoView({ block: 'start' })`);
     await sleep(500);
-    await app.screenshot(path.join(shots, `${mode}-4-rows-schedules.png`));
+    await app.screenshot(path.join(shots, 'ask-4-rows-schedules.png'));
     await app.evaluate(`document.querySelector('.tool[data-tool="mod_check"]').scrollIntoView({ block: 'start' })`);
     await sleep(500);
-    await app.screenshot(path.join(shots, `${mode}-5-rows-mods.png`));
+    await app.screenshot(path.join(shots, 'ask-5-rows-mods.png'));
     // One row open: the answer, the brief, then the result
     await app.evaluate(`(() => { const el = document.querySelector('.tool[data-tool="session_spawn"]'); el.open = true; el.scrollIntoView({ block: 'start' }); })()`);
     await sleep(500);
-    await app.screenshot(path.join(shots, `${mode}-6-spawn-open.png`));
+    await app.screenshot(path.join(shots, 'ask-6-spawn-open.png'));
 
     // ---- a message to an unrelated session (asks in ask mode) ----
     const aTitle = (await app.evaluate(`oc.sessions.list()`)).find((m) => m.id === A).title;
     await app.click('#new-session-btn');
     await app.waitFor(`document.querySelector('#empty-state') && !document.querySelector('#empty-state').hidden`, 10_000, 'a new session');
-    s = await step('session_send', { to: A, message: 'FYI: the limiter is merged.' }, { answer: asks ? 'allow' : undefined, shot: asks ? 'ask-7-send-card' : undefined });
+    s = await step('session_send', { to: A, message: 'FYI: the limiter is merged.' }, { answer: 'allow', shot: 'ask-7-send-card' });
     check(tag('session_send (unrelated): its own line "Messaged …", linked'), s.row && s.row.summary === `Messaged ${aTitle}` && s.row.to === A && s.row.top && s.row.state === 'sent', s.row);
     record('session_send (unrelated)', s.row, s.card);
-    if (asks) {
-      check(tag('session_send card: title'), s.card.title === `Send a message to “${aTitle}”?`, s.card.title);
-      check(tag('session_send card: while it waits the line reads "Messaging …"'), s.card.row && s.card.row.state === 'running' && s.card.row.summary === `Messaging ${aTitle}…`, s.card.row);
-      check(tag('session_send card: the answer is in the line'), s.card.decided === 'Allowed once', s.card.decided);
-    } else check(tag('session_send to an unrelated session: no card in bypass'), !s.card && (await app.count('.approval')) === 0);
+    check(tag('session_send card: title names the session'), s.card.title.includes(`“${aTitle}”`), s.card.title);
+    check(tag('session_send card: while it waits the line reads "Messaging …"'), s.card.row && s.card.row.state === 'running' && s.card.row.summary === `Messaging ${aTitle}…`, s.card.row);
+    check(tag('session_send card: the answer is in the line'), s.card.decided === 'Allowed once', s.card.decided);
 
     const decided = await app.evaluate(`({ lines: document.querySelectorAll('.approval').length, answers: [...document.querySelectorAll('.tool-decision')].map((e) => e.textContent.replace(/\\s+/g, ' ').trim()), words: [...document.querySelectorAll('#messages > .tool-group > summary .group-verb, #messages > .session-msg > summary')].map((e) => e.textContent) })`);
-    check(tag('no answered card is left as a line; the answers in the rows name no tool'), decided.lines === 0 && decided.answers.length === (asks ? 1 : 0) && decided.answers.every((l) => !/_/.test(l)), decided.answers);
+    check(tag('no answered card is left as a line; the answers in the rows name no tool'), decided.lines === 0 && decided.answers.length === 1 && decided.answers.every((l) => !/_/.test(l)), decided.answers);
     check(tag('no folded line or message line names a tool'), decided.words.length > 0 && decided.words.every((w) => !/_/.test(w)), decided.words);
     await light();
     await sleep(300);
-    await app.screenshot(path.join(shots, `${mode}-8-unrelated-send.png`));
+    await app.screenshot(path.join(shots, 'ask-8-unrelated-send.png'));
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
-    check(tag('no renderer errors'), errors.length === 0, errors.slice(0, 3));
+    // ---- bypass: a schedule still asks (alwaysAsk), the one thing a pass in bypass proved that no unit check does ----
+    mode = 'bypass';
+    await app.evaluate(`(async () => { const c = await oc.getConfig(); await oc.setConfig({ ...c, permissionMode: 'bypass' }); })()`);
+    await app.waitFor(`document.querySelector('#mode-btn').dataset.mode === 'bypass'`, 5000, 'bypass mode');
+    s = await step('schedule_create', { name: 'Weekly report', prompt: 'Sum up the week.', every_minutes: 120 }, { answer: 'allow' });
+    check(tag('schedule_create still asks, with its card; the answer is in the row'), s.card.title.includes('“Weekly report”') && s.card.decided === 'Allowed once' && s.row.arg === 'Weekly report · every 2 hours' && /^created\b/.test(s.row.meta), { card: s.card, row: s.row });
+    record('schedule_create', s.row, s.card);
+
+    const errors = app.errors();
+    check('no renderer errors', errors.length === 0, errors.slice(0, 3));
   } finally {
     await app.close();
     fs.rmSync(project, { recursive: true, force: true });
   }
-  return results;
-}
-
-(async () => {
-  const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-shots-'));
-  const all = [...(await runMode('ask', shots)), ...(await runMode('bypass', shots))];
   console.log('\nrows:');
-  for (const r of all) console.log(`  [${r.mode}] ${r.tool}: "${r.row}" · ${r.meta}${r.card ? ` | card: ${r.card.title} | ${r.card.decided}` : ''}`);
+  for (const r of results) console.log(`  [${r.mode}] ${r.tool}: "${r.row}" · ${r.meta}${r.card ? ` | card: ${r.card.title} | ${r.card.decided}` : ''}`);
   console.log(`screenshots: ${shots}`);
   process.exit(done() ? 1 : 0);
 })().catch((err) => {

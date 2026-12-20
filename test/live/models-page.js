@@ -16,7 +16,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, until, sleep } = require('./rig.js');
 const { startMock, classifierReply } = require('../support/mock-model.js');
 
 const OR_KEY = 'mock-or-key-0123456789';
@@ -53,14 +53,6 @@ const LOCAL_KEY = 'local-SECRET-key-0123456789';
     const userSettings = path.join(app.profile, 'home-config', 'settings.json');
     const configFile = path.join(app.profile, 'config.json');
     const cfg = () => app.evaluate('window.oc.getConfig()');
-    const until = async (fn, ms = 8000) => {
-      const end = Date.now() + ms;
-      for (;;) {
-        const v = await fn().catch(() => null);
-        if (v || Date.now() > end) return v;
-        await sleep(120);
-      }
-    };
     const chats = (mock) => mock.state.requests.filter((q) => q.url === '/v1/chat/completions');
     const lists = (mock) => mock.state.requests.filter((q) => q.url === '/v1/models');
     const status = () => app.evaluate(`document.querySelector('#sp-row-provider .sp-status')?.innerText.trim() ?? ''`);

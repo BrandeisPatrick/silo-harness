@@ -3,7 +3,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { loadInstructions, instructionsPrompt, appendInstruction } = require(path.join(projectDir, 'dist/main/instructions.js'));
+const { loadInstructions, instructionsPrompt, appendInstruction } = require(path.join(projectDir, 'dist/main/workspace/instructions.js'));
 const { check, done } = require('./support/check.js');
 // Never the real config folder
 process.env.SILO_HARNESS_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-instr-noconf-'));
@@ -31,7 +31,7 @@ const big = all2.find((f) => f.label === 'SILOHARNESS.md');
 check('AGENTS.md and SILOHARNESS.md are both read; over the 32 KiB budget the earlier file goes first', big && big.truncated && big.text.length < 32 * 1024 + 200 && !all2.some((f) => f.label === 'AGENTS.md' && f.text) && /Left out to fit the 32 KiB instructions budget: AGENTS\.md/.test(big.text), all2.map((f) => [f.label, f.text.length]));
 
 // Names from before the renames are still read: the app was Open Harness, OpenAgent, and OpenCoder before that.
-const { loadSkills } = require(path.join(projectDir, 'dist/main/skills.js'));
+const { loadSkills } = require(path.join(projectDir, 'dist/main/workspace/skills.js'));
 const cwd3 = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-instr3-'));
 fs.writeFileSync(path.join(cwd3, 'OPENAGENT.md'), 'Old name, still mine');
 check('a project OPENAGENT.md is still read', loadInstructions(cwd3).some((f) => f.label === 'OPENAGENT.md' && /still mine/.test(f.text)));
@@ -64,7 +64,7 @@ check('.silo-harness/skills is read, and wins a name clash with .open-harness', 
 check('…while .open-harness/skills is still read beside it', by2('new-skill') && by2('new-skill').source === 'project' && by2('old-skill'));
 
 // The user-level file: SILOHARNESS.md in the config folder, OPENHARNESS.md (its name before the rename) when only that is there
-const { userInstructionsFile } = require(path.join(projectDir, 'dist/main/instructions.js'));
+const { userInstructionsFile } = require(path.join(projectDir, 'dist/main/workspace/instructions.js'));
 const conf = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-instr-conf-'));
 check('no user file: SILOHARNESS.md is the one to write', userInstructionsFile(conf).path === path.join(conf, 'SILOHARNESS.md'));
 fs.writeFileSync(path.join(conf, 'OPENHARNESS.md'), 'old user file');

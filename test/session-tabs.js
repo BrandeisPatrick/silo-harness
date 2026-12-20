@@ -1,12 +1,12 @@
 // Each session's own browser tabs, headless: the per-session store (session-tabs.ts) with plain objects standing in
-// for the controllers, and the window-wide pieces feature.ts builds from every session's tabs (the agents' acting for
+// for the controllers, and the window-wide pieces setup.ts builds from every session's tabs (the agents' acting for
 // downloads, an asking download of a session not on screen). The real thing: test/live/session-tabs.js.
 // Run: npm run build && node test/session-tabs.js
 const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (f) => require(path.join(projectDir, 'dist/main', f));
 const { SessionTabs, NO_TABS } = dist('browser/session-tabs.js');
-const { mergedStamps, markElsewhere } = dist('browser/feature.js');
+const { mergedStamps, markElsewhere } = dist('browser/setup.js');
 const { check, done } = require('./support/check.js');
 
 /** A stand-in for a session's controller: it records what the store tells it. */

@@ -11,7 +11,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, writeMod } = require('./rig.js');
 
 const SHOTS = process.argv[2] || process.env.SHOTS || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-look-tabs-shots-'));
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -20,13 +20,6 @@ const js = (v) => JSON.stringify(v);
 
 const APP_ACCENT = '#1f66c4';
 const TEAL = 'rgb(0, 128, 128)';
-
-function writeMod(root, id, manifest, files) {
-  const dir = path.join(root, id);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'mod.json'), js({ protocol: 1, id, version: '0.1.0', ...manifest }));
-  for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), text);
-}
 
 (async () => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-look-tabs-profile-'));
@@ -70,7 +63,7 @@ function writeMod(root, id, manifest, files) {
   };
   const shotSettings = (name) => shotOf(name, '#settings');
   const setScheme = async (scheme) => {
-    await ev(`(async () => { const c = await window.oc.getConfig(); c.theme = ${js(scheme)}; await window.oc.setConfig(c); document.documentElement.dataset.theme = ${js(scheme)}; })()`);
+    await app.setTheme(scheme);
     await sleep(900);
   };
   const TABS = ['backgrounds', 'chat-bar', 'conversation'];
@@ -239,8 +232,7 @@ function writeMod(root, id, manifest, files) {
     // The keyboard: Enter opens it on the first item, the arrows move, Escape closes it and gives the button its focus back
     await openTab('conversation');
     await ev(`document.querySelector('.sp-look-tab[data-subtab="conversation"] .sp-look-new').focus()`);
-    await app.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
-    await app.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await app.key('Enter');
     await sleep(300);
     const focused = () => ev(`document.activeElement?.textContent?.trim() ?? ''`);
     const k1 = { open: await ev(`!!document.querySelector('.sp-look-tab[data-subtab="conversation"] .sp-menu')`), first: await focused() };
@@ -328,7 +320,7 @@ function writeMod(root, id, manifest, files) {
     await closeSettings();
     await setScheme('light');
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 5));
     console.log(`screenshots: ${SHOTS}`);
   } catch (err) {

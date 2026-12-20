@@ -1,6 +1,6 @@
 // Settings → Developer → Reset: Reset settings… (the app's saved settings back to defaults; sessions stay) and Full
 // reset… (the app back to its first launch). Each asks first, with Cancel as the default button, says what goes to
-// the Trash and what is not touched, and then relaunches the app (src/main/reset.ts). Only this page can ask: the
+// the Trash and what is not touched, and then relaunches the app (src/main/config/reset.ts). Only this page can ask: the
 // main window's own preload (window.oc.reset), never an RPC.
 
 import type { SettingsInfo } from '../../shared/settings-info';

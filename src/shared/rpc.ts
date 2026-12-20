@@ -3,7 +3,10 @@
 // declares its methods and push channels in its own contract file; this file only joins them, so neither preload
 // nor index.ts changes when a feature does. Types only.
 
-import type { AppConfig, CommandInfo, CommandResult, LiveState, SessionMeta, TranscriptItem } from './types';
+import type { CommandInfo, CommandResult } from './workspace';
+import type { SessionMeta, TranscriptItem } from './session';
+import type { LiveState } from './events';
+import type { AppConfig } from './config';
 import type { ModsEvents, ModsRpc } from './mods';
 import type { ContextRpc } from './context';
 import type { HistoryRpc } from './history';

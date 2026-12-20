@@ -61,16 +61,7 @@ function logoPng(size = 240) {
     await app.evaluate(`(() => { document.querySelectorAll('[data-shot]').forEach((e) => e.removeAttribute('data-shot')); const e = [...document.querySelectorAll(${JSON.stringify(selector)})].pop(); if (e) e.dataset.shot = '1'; })()`);
     return '[data-shot]';
   };
-  const both = async (app, name, selector, margin = 24) => {
-    for (const theme of ['light', 'dark']) {
-      await app.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
-      await sleep(250);
-      const file = path.join(shots, `${name}-${theme}.png`);
-      if (selector) await app.screenshotOf(file, selector, margin);
-      else await app.screenshot(file);
-    }
-    await app.evaluate(`document.documentElement.dataset.theme = ''`);
-  };
+  const both = (app, name, selector, margin = 24) => app.screenshotThemes(path.join(shots, name), selector, margin);
   const imagesLoaded = (app) => app.waitFor(`[...document.querySelectorAll('.reply-image img, img.md-img')].every((i) => i.complete && i.naturalWidth > 0)`, 15_000, 'images to load');
 
   let app = await launch({ mode: 'bypass', profile, project });
@@ -178,7 +169,7 @@ function logoPng(size = 240) {
 
     figuresBefore = await app.evaluate(`[...document.querySelectorAll('.reply-image img')].map((i) => i.getAttribute('src'))`);
     await both(app, 'e-window');
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
   } finally {
     await app.close();

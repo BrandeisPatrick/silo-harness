@@ -87,7 +87,7 @@ const { check, done } = checker();
     const line = (card.split('\n').find((l) => /Shell sandbox/.test(l)) || '').trim();
     console.log(`    ${line}`);
     check('4: /report counts the commands that ran in the sandbox', /Shell sandbox\s+\d+ commands?/.test(card), line || card.slice(0, 300));
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
   } catch (err) {
     check(`no crash: ${err.message}`, false);

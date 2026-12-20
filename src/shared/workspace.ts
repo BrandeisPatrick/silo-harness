@@ -1,0 +1,171 @@
+/** A file or folder in the working directory, for @-mentions in the composer */
+export interface FileHit {
+  /** Relative to the working directory, with "/" separators */
+  path: string;
+  /** Base name */
+  name: string;
+  /** Parent directory relative to the working directory ('' at the root) */
+  dir: string;
+  isDir: boolean;
+}
+
+export interface InstructionsApi {
+  /**
+   * Appends a bullet to the project's instructions file (the first of SILOHARNESS.md, OPENHARNESS.md, OPENCODER.md, AGENTS.md, CLAUDE.md
+   * in the working directory; SILOHARNESS.md is created when none exists). Returns the file and its short label.
+   */
+  append(text: string): Promise<{ path: string; label: string }>;
+}
+
+export interface FilesApi {
+  /** Fuzzy search over the working directory's files and folders (ignores node_modules, .git, build output …); best matches first */
+  search(query: string, limit?: number): Promise<FileHit[]>;
+}
+
+export interface CommandInfo {
+  name: string;
+  description: string;
+  source: 'app' | 'mod';
+  /** Shown after the name in the menu, e.g. "<task>" */
+  argsHint?: string;
+}
+
+/** What running a slash command asks the window to do. */
+export interface CommandResult {
+  notice?: string;
+  /** A notice card rendered from Markdown (the /report card) */
+  card?: string;
+  error?: string;
+  /** Send this text as the user's message */
+  send?: string;
+  /** Put this text into the composer */
+  insert?: string;
+  /** Start the inline rename of the session's title in the top bar */
+  editTitle?: boolean;
+}
+
+/** One file changed in the session's working directory. */
+export interface ChangeEntry {
+  /** Absolute path */
+  path: string;
+  /** Path relative to the working directory (for display) */
+  relPath: string;
+  status: 'added' | 'modified' | 'deleted';
+  additions: number;
+  deletions: number;
+  /** session: snapshot taken before the agent's first write/edit; git: seen in `git status` but not snapshotted (e.g. changed by a command) */
+  source: 'session' | 'git';
+}
+
+export interface ChangeDiff extends ChangeEntry {
+  /** Content before the session's first change ('' for an added file or when git has no base) */
+  original: string;
+  /** Content now ('' when deleted) */
+  current: string;
+  /** True when either side is not text; original/current are then empty */
+  binary?: boolean;
+}
+
+export interface ChangesApi {
+  /** Changed files for the current session, session snapshots first then git-only entries, sorted by relPath */
+  list(): Promise<ChangeEntry[]>;
+  diff(path: string): Promise<ChangeDiff>;
+  /** Restore the file to its original content (delete it if it was added). Returns the updated list. */
+  revert(path: string): Promise<ChangeEntry[]>;
+  /** Open the file with the system's default editor */
+  openInEditor(path: string): Promise<void>;
+}
+
+/** One shell tab in the Terminal pane. Tabs are app-wide (not per session) and outlive renderer reloads. */
+export interface TerminalTabInfo {
+  /** Short stable id, e.g. "tab-3"; the agent's terminal_* tools take it as tab_id */
+  id: string;
+  /** Shown on the tab: the running command's program while one runs, else the shell's name */
+  title: string;
+  /** The shell's current directory as far as it is known (starts as the working directory; zsh reports changes) */
+  cwd: string;
+  /** Shell binary name, e.g. "zsh" */
+  shell: string;
+  pid: number;
+  /** The command that is running now, when shell integration (zsh) reported it and it has not finished */
+  running?: string;
+  /** Set once the shell process has ended; the tab stays until it is closed */
+  exitCode?: number;
+  /** True for tabs the agent opened with terminal_run */
+  agent: boolean;
+  createdAt: number;
+}
+
+export interface TerminalApi {
+  list(): Promise<TerminalTabInfo[]>;
+  /** Opens a new shell in the working directory with the given size */
+  create(cols: number, rows: number): Promise<TerminalTabInfo>;
+  /** Raw output the tab produced so far (bounded), to replay into a fresh xterm after a reload or when the pane is first shown */
+  history(id: string): Promise<string>;
+  /** Keyboard input (xterm's onData) */
+  write(id: string, data: string): void;
+  resize(id: string, cols: number, rows: number): void;
+  /** Kills the shell and forgets the tab */
+  close(id: string): Promise<void>;
+  /** Output from the pty, in order, as it arrives */
+  onData(cb: (id: string, data: string) => void): () => void;
+  /** The full tab list whenever a tab is created, closed, retitled, starts or finishes a command, or exits */
+  onTabs(cb: (tabs: TerminalTabInfo[]) => void): () => void;
+}
+
+/** What create_artifact can produce. html renders as a page, svg as an image, markdown and code in a styled viewer. */
+export type ArtifactKind = 'html' | 'markdown' | 'svg' | 'code';
+
+/** A self-contained deliverable the model made with create_artifact; stored per session and shown in the Browser pane. */
+export interface ArtifactInfo {
+  /** Stable id the model reuses to update the artifact, e.g. "art-1" */
+  id: string;
+  sessionId: string;
+  title: string;
+  kind: ArtifactKind;
+  /** For code artifacts: the language label (also used for highlighting) */
+  language?: string;
+  /** Starts at 1; each update increments it */
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+  /** Size of the source in bytes */
+  bytes: number;
+  /** URL for the Browser pane (artifact://view/<session>/<id>) */
+  url: string;
+  /** Absolute path of the stored source file */
+  path: string;
+}
+
+export interface ArtifactsApi {
+  /** The current session's artifacts, newest last */
+  list(): Promise<ArtifactInfo[]>;
+  /** The artifact's source text */
+  content(id: string): Promise<string>;
+  /** Shows the artifact in the Browser pane (the renderer brings the Browser tab forward) */
+  open(id: string): Promise<void>;
+  /** Save dialog; returns the chosen path or null */
+  saveAs(id: string): Promise<string | null>;
+  /** Reveals the stored file in Finder */
+  reveal(id: string): Promise<void>;
+}
+
+export interface SkillInfo {
+  name: string;
+  description: string;
+  /** The SKILL.md (or command file) */
+  path: string;
+  source: 'project' | 'user' | 'bundled';
+  /** The skill's folder */
+  dir?: string;
+  /** Shown after /name in the slash menu (`argument-hint`) */
+  argumentHint?: string;
+  /** False when `user-invocable: false`: left out of the slash menu */
+  userInvocable?: boolean;
+  /** What is wrong with the file, one short line each (docs/skills.md) */
+  problems?: string[];
+}
+
+export interface SkillsApi {
+  list(): Promise<SkillInfo[]>;
+}

@@ -35,7 +35,7 @@ const { launch, checker } = require('./rig.js');
     const order = await app.evaluate(`[...document.querySelectorAll('#messages > .msg')].map((e) => (e.classList.contains('system') ? 'note' : e.classList.contains('user') ? 'user' : 'reply'))`);
     check('… above that message', order.join(' ') === 'user reply note user reply note', order);
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
   } finally {
     await app.close();

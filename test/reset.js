@@ -1,4 +1,4 @@
-// Full reset and Reset settings (src/main/reset.ts, trash.ts): what the next launch moves aside for each, what stays
+// Full reset and Reset settings (src/main/config/reset.ts, platform/trash.ts): what the next launch moves aside for each, what stays
 // (your projects, your skills, Chromium's lock; settings.json unless asked), that everything goes to the Trash (here a
 // stand-in folder, SILO_HARNESS_TRASH_DIR) and nothing is deleted, and that only the main window's own page can ask:
 // not an RPC (so not the phone remote, a mod's bridge, a hook or the agent's tools). Runs on temp folders only.
@@ -14,7 +14,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-reset-'));
 const stand = path.join(root, 'trash-stand-in');
 process.env.SILO_HARNESS_TRASH_DIR = stand;
 process.env.SILO_HARNESS_CONFIG_DIR = path.join(root, 'unused-config');
-const R = dist('reset.js');
+const R = dist('config/reset.js');
 const lines = [];
 const log = (l) => lines.push(l);
 
@@ -124,7 +124,7 @@ const standItems = () => ls(stand);
     require.cache[electronPath] = { id: electronPath, filename: electronPath, loaded: true, exports: { app: { getPath: () => p.userData } } };
     let threw = null;
     try {
-      dist('reset-at-launch.js');
+      dist('config/reset-at-launch.js');
     } catch (err) {
       threw = err;
     }
@@ -178,8 +178,8 @@ const standItems = () => ls(stand);
     check('… and nothing at all without a window', !R.fromMainWindow(wc, mainFrame, null));
 
     // Not an RPC: the generic channel the window, the remote's routes and the mods' bridge all go through has no reset
-    const { createApp } = dist('app.js');
-    const { defaultConfig } = dist('config.js');
+    const { createApp } = dist('app/app.js');
+    const { defaultConfig } = dist('config/config.js');
     const app = createApp({ userData: path.join(root, 'app-data'), appRoot: projectDir, loadConfig: () => ({ ...defaultConfig(), workingDirectory: root }), saveConfig: () => {} });
     const refusals = [];
     for (const m of ['app.reset', 'reset', 'settings.reset', 'app:reset', 'providers.reset', 'history.reset']) {

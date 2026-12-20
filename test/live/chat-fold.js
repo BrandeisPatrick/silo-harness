@@ -4,8 +4,8 @@
 // the turn did and how long it took ("Ran a command, read 2 files · 4s") and the process folds away, leaving the
 // answer; unfolded, the process sits in one card under the header; the header (a real button) unfolds and folds
 // it. An opened group lists its calls flat, capped with a fade. A reloaded session folds the same way and shows its
-// time; an interrupted turn stays open; a card waiting for the user is never hidden; Every call folds nothing; light
-// and dark.
+// time; a turn decided through an approval card folds with it (the card waiting: quiet.js); an interrupted turn stays
+// open; Every call folds nothing; light and dark.
 // Run: npm run build && node test/live/chat-fold.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -99,10 +99,7 @@ const { check, done } = checker();
     t = await lastTurn();
     check('click again: folded', t.expanded === 'false' && t.nodes.filter((n) => n.shown).length === 1);
     await app.evaluate(`[...document.querySelectorAll('#messages > .turn-head button')].pop().focus()`);
-    // Enter as a keyboard sends it (with its text, which is what activates a button)
-    const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' };
-    await app.cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...enter });
-    await app.cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
+    await app.key('Enter');
     await sleep(200);
     t = await lastTurn();
     check('Enter on the focused header unfolds it', t.expanded === 'true' && t.nodes.every((n) => n.shown));
@@ -173,21 +170,18 @@ const { check, done } = checker();
     const shut = await app.evaluate(`(() => { const g = [...document.querySelectorAll('#messages > .tool-group')].pop(); return { flat: g.classList.contains('flat'), open: g.open, hidden: getComputedStyle(g).display === 'none' }; })()`);
     check('3b: folded again, the group has its line back, shut and hidden', !shut.flat && !shut.open && shut.hidden, shut);
 
-    // ---------- 4. An approval card waiting is never hidden; decided, it folds with the process ----------
-    await app.evaluate(`(async () => { const c = await oc.getConfig(); await oc.setConfig({ ...c, permissionMode: 'ask', autoApprove: false }); })()`);
+    // ---------- 4. Decided, an approval card folds with the process (the card waiting: quiet.js) ----------
+    await app.evaluate(`(async () => { const c = await oc.getConfig(); await oc.setConfig({ ...c, permissionMode: 'ask' }); })()`);
     replies.push({ content: 'I need to write a file.', toolCalls: [{ id: 'w1', name: 'write_file', args: { path: 'summary.txt', content: 'All fine.\n' } }] });
     replies.push({ content: 'Wrote summary.txt.' });
     await app.send('Write a summary file');
     await app.waitFor(`Boolean([...document.querySelectorAll('.approval')].find((c) => !c.classList.contains('done') && c.querySelector('.btn.primary')))`, 20_000, 'the approval card');
-    await sleep(300);
-    const waiting = await app.evaluate(`(() => { const c = [...document.querySelectorAll('.approval')].filter((x) => !x.classList.contains('done')).pop(); return { shown: getComputedStyle(c).display !== 'none' && c.getBoundingClientRect().height > 0, hiddenClass: c.classList.contains('turn-hidden'), live: Boolean(document.querySelector('#messages > .turn-head.live')) }; })()`);
-    check('a card waiting for the user shows under a live header', waiting.shown && !waiting.hiddenClass && waiting.live, waiting);
     await app.approve('allow');
     await idle();
     t = await lastTurn();
     const left = t.nodes.filter((n) => n.shown);
     check('answered and done: the turn folds; the answer and the file\'s card show', t.expanded === 'false' && left.length === 2 && /Wrote summary/.test(left[0].text) && /chat-cards/.test(left[1].cls) && t.nodes.some((n) => /tool-group/.test(n.cls) && !n.shown), left);
-    await app.evaluate(`(async () => { const c = await oc.getConfig(); await oc.setConfig({ ...c, permissionMode: 'bypass', autoApprove: true }); })()`);
+    await app.evaluate(`(async () => { const c = await oc.getConfig(); await oc.setConfig({ ...c, permissionMode: 'bypass' }); })()`);
 
     // ---------- 5. An interrupted turn stays open ----------
     replies.push({ content: 'Starting a long job.', toolCalls: [{ id: 'l1', name: 'bash', args: { command: 'sleep 30' } }] });
@@ -242,7 +236,7 @@ const { check, done } = checker();
     }
     await app.evaluate(`document.documentElement.dataset.theme = 'light'`);
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

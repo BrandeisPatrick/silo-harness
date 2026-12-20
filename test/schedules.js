@@ -20,8 +20,8 @@ const { parseCron, nextCron } = dist('schedules/cron.js');
 const { describeWhen, nextAfter, parseAt, formatLocal } = dist('schedules/when.js');
 const { ScheduleStore } = dist('schedules/store.js');
 const { frameMessage } = dist('schedules/service.js');
-const { setupSchedules } = dist('schedules.js');
-const { setupPower } = dist('power.js');
+const { setupSchedules } = dist('schedules/setup.js');
+const { setupPower } = dist('schedules/setup.js');
 const { check, done } = require('./support/check.js');
 
 const MIN = 60_000;

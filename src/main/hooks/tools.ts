@@ -4,7 +4,8 @@
 
 import path from 'node:path';
 import os from 'node:os';
-import { judgedCommand } from '../guard';
+import { judgedCommand } from '../permissions';
+import { isRecord } from '../platform';
 
 /** This app's tool → Claude Code's. Tools without a counterpart keep their own name (MCP tools already match). */
 export const CLAUDE_TOOL_NAMES: Record<string, string> = {
@@ -36,7 +37,6 @@ export function toolMatchNames(native: string): string[] {
   return names;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const abs = (cwd: string, p: unknown): string | undefined => (typeof p === 'string' && p ? path.resolve(cwd, p.replace(/^~(?=$|\/)/, os.homedir())) : undefined);
 
 function defined(o: Record<string, unknown>): Record<string, unknown> {
@@ -46,7 +46,7 @@ function defined(o: Record<string, unknown>): Record<string, unknown> {
 
 /** A tool call's input as Claude Code would have it (paths absolute), or the arguments as they are. */
 export function claudeToolInput(native: string, args: unknown, cwd: string): Record<string, unknown> {
-  const a = isObj(args) ? args : {};
+  const a = isRecord(args) ? args : {};
   switch (native) {
     case 'bash':
       // A call that starts in another folder (path) reads as `cd '<folder>' && <command>`, so a hook sees where it runs
@@ -66,7 +66,7 @@ export function claudeToolInput(native: string, args: unknown, cwd: string): Rec
     case 'list_directory':
       return defined({ path: abs(cwd, a.path ?? '.') });
     case 'update_tasks':
-      return { todos: Array.isArray(a.tasks) ? a.tasks.map((t) => (isObj(t) ? defined({ content: t.title, status: t.status, id: t.id }) : t)) : a.tasks };
+      return { todos: Array.isArray(a.tasks) ? a.tasks.map((t) => (isRecord(t) ? defined({ content: t.title, status: t.status, id: t.id }) : t)) : a.tasks };
     case 'submit_plan':
       return defined({ plan: a.markdown, title: a.title });
     case 'skill':
@@ -100,7 +100,7 @@ export function nativeToolInput(native: string, updated: Record<string, unknown>
       take('-i', 'ignore_case');
       break;
     case 'update_tasks':
-      if (Array.isArray(u.todos) && !('tasks' in updated)) u.tasks = u.todos.map((t) => (isObj(t) ? defined({ id: t.id, title: t.content ?? t.title, status: t.status }) : t));
+      if (Array.isArray(u.todos) && !('tasks' in updated)) u.tasks = u.todos.map((t) => (isRecord(t) ? defined({ id: t.id, title: t.content ?? t.title, status: t.status }) : t));
       delete u.todos;
       break;
     case 'submit_plan':

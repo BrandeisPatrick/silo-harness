@@ -2,13 +2,13 @@
 // approval card's wider answers. Pure: the agent keeps the pending cards and the per-session allow lists.
 
 import type { PermissionLists, PermissionMode, StoredRules } from '../../shared/types';
-import { siteCardLabels, type Site } from '../browser/policy';
-import { commandWritesRuleFile, guardCommand, guardWrite, isHomeScanRoot, isReadOnlyCall, programsOf, SCAN_REASON, writesRuleFile } from '../guard';
-import { bashAllow, compileRules, mcpRuleMatches, pathAllow } from './rules';
+import { siteCardLabels, type Site } from '../browser';
+import { commandWritesRuleFile, guardCommand, guardWrite, isHomeScanRoot, isReadOnlyCall, programsOf, SCAN_REASON, writesRuleFile } from '../permissions';
+import { bashAllow, compileRules, mcpRuleMatches, pathAllow } from '../permissions';
 import type { McpToolRef } from '../mcp';
 import type { ApproveOptions } from '../tools';
-import { alwaysAskReason, protectedWrite, PROTECTED_REASONS } from './auto-rules';
-import { skipsSandbox } from '../sandbox';
+import { alwaysAskReason, protectedWrite, PROTECTED_REASONS } from '../permissions';
+import { skipsSandbox } from '../permissions';
 
 /** What the model is told when the user denies a card */
 export const DENIED = 'Not permitted: the user denied this action. Do not retry it; explain what you would have done and continue or stop.';

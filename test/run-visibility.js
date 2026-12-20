@@ -1,5 +1,5 @@
 // Visible progress for long steps and the records behind the session report:
-//   1  StreamActivity (src/main/agent/progress.ts) on a hand-moved clock: input_progress as soon as a call's name is
+//   1  StreamActivity (src/main/providers/progress.ts) on a hand-moved clock: input_progress as soon as a call's name is
 //      known and then at most once a second; stream_idle after 30 s with no content, counting from the last content,
 //      with the drop time, "pings" while keep-alive data arrives, cleared by content and by the attempt's end
 //   2  both stream paths (OpenAI-compatible and Anthropic's native one) against the mock model: a tool call's input
@@ -17,28 +17,18 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { StreamActivity, progressTiming, SILENCE_MS, PROGRESS_EVERY_MS } = dist('agent/progress.js');
-const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
-const R = dist('agent/retry.js');
-const { createApp } = dist('app.js');
+const { StreamActivity, progressTiming, SILENCE_MS, PROGRESS_EVERY_MS } = dist('providers/progress.js');
+const { Agent } = dist('agent/agent.js');
+const { SessionStore } = dist('sessions/sessions.js');
+const R = dist('providers/retry.js');
+const { createApp } = dist('app/app.js');
 const { createHistory } = dist('history/service.js');
-const { ArtifactStore } = dist('artifacts.js');
-const { setupReport } = dist('report-service.js');
+const { ArtifactStore } = dist('outputs/artifacts.js');
+const { setupReport } = dist('history/setup.js');
 const { remoteEvent } = dist('remote/sanitize.js');
 const { startMock, askUserReply, classifierReply } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 8000, what = 'condition') {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(10);
-  }
-}
+const { check, done, sleep, waitFor } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 /** Timers on a clock the test moves by hand. */
 function handClock() {
@@ -145,13 +135,12 @@ function handClock() {
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   const work = path.join(tmp, 'falcon-secret-dir');
   fs.mkdirSync(work);
-  const base = {
+  const base = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock-model', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: work, permissionMode: 'bypass', autoApprove: true, maxTurns: 8, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, pruneToolResults: false, notifications: false, allowRules: {}, recentDirs: [],
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock-model' },
+    workingDirectory: work, permissionMode: 'bypass', maxTurns: 8, autoTitles: false, autoCompact: false, pruneToolResults: false,
+  });
   const native = { ...base, provider: 'claude', providers: { claude: { type: 'anthropic', baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'sk-test-native', model: 'claude-haiku-5-5', headers: {} } } };
   const runOn = async (config, prompt) => {
     const events = [];
@@ -222,7 +211,7 @@ function handClock() {
 
   // ---------- 4: the real app in Auto mode: check_status, the history records, the timing log, /report ----------
   const userData = path.join(tmp, 'ud');
-  let cfg = { ...base, permissionMode: 'auto', autoApprove: false };
+  let cfg = { ...base, permissionMode: 'auto' };
   const app = createApp({ userData, appRoot: projectDir, loadConfig: () => cfg, saveConfig: (c) => (cfg = c), artifacts: new ArtifactStore({ root: path.join(userData, 'artifacts'), rendererDir: path.join(projectDir, 'dist/renderer') }) });
   app.setWindow({ isDestroyed: () => false, webContents: { send: () => {} } });
   const history = createHistory(app, { noticeDelayMs: 5 });

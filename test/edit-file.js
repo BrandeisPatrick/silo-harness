@@ -6,9 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { readFile, writeFile, editFile, fuzzyFind, fuzzyMatch } = require(path.join(projectDir, 'dist/main/tools/fs.js'));
-const { check, done } = require('./support/check.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { check, done, sleep } = require('./support/check.js');
 
 (async () => {
   // Pure matching
@@ -62,8 +60,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // ---------- Several edits in one call (edits) ----------
   // Applied in order, each to the result of the one before; one that does not match writes nothing and is named; the
   // card shows every change; the rewind snapshot is taken once, before the write.
-  const { turnSnapshot, rewindSession } = require(path.join(projectDir, 'dist/main/sessions.js'));
-  const { parseEditPreview } = await import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(projectDir, 'dist/renderer/diff.js'), 'utf8').replace(/^import .*$/gm, '')));
+  const { turnSnapshot, rewindSession } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+  const { parseEditPreview } = await import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(projectDir, 'dist/renderer/widgets/diff.js'), 'utf8').replace(/^import .*$/gm, '')));
   const h = path.join(tmp, 'm.txt');
   const original = 'alpha one\nbeta two\ngamma three\ndelta four\nepsilon five\n';
   const calls = { approve: [], snap: [] };

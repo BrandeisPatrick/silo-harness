@@ -1,25 +1,20 @@
 // Agent + MCP tools (approval rules per mode), context compaction and project instructions, with mock models.
-// Run: node test-agent.js <projectDir>
+// Run: node test/agent-mcp-compaction.js [projectDir]
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { Agent, contextLimit } = require(path.join(projectDir, 'dist/main/agent.js'));
-const { SessionStore, toTranscript, toMeta } = require(path.join(projectDir, 'dist/main/sessions.js'));
-const { ArtifactStore } = require(path.join(projectDir, 'dist/main/artifacts.js'));
-const { McpManager } = require(path.join(projectDir, 'dist/main/mcp.js'));
-const compact = require(path.join(projectDir, 'dist/main/compact.js'));
-const { loadInstructions, instructionsPrompt } = require(path.join(projectDir, 'dist/main/instructions.js'));
-const { titlePrompt } = require(path.join(projectDir, 'dist/main/titles.js'));
+const { Agent, contextLimit } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
+const { SessionStore, toTranscript, toMeta } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
+const { McpManager } = require(path.join(projectDir, 'dist/main/mcp/manager.js'));
+const compact = require(path.join(projectDir, 'dist/main/sessions/compact.js'));
+const { loadInstructions, instructionsPrompt } = require(path.join(projectDir, 'dist/main/workspace/instructions.js'));
+const { titlePrompt } = require(path.join(projectDir, 'dist/main/agent/titles.js'));
 const { startMock, classifierReply } = require('./support/mock-model.js');
+const { check, done, sleep } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
-
-let failures = 0;
-const check = (label, cond, detail) => {
-  if (!cond) failures++;
-  console.log(`${cond ? 'ok  ' : 'FAIL'} ${label}${detail !== undefined ? ` | ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`.slice(0, 500));
-};
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   const mock = await startMock();
@@ -29,13 +24,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   fs.mkdirSync(cwd);
   const store = new SessionStore(path.join(tmp, 'sessions'));
   const artifacts = new ArtifactStore({ root: path.join(tmp, 'artifacts'), rendererDir: path.join(projectDir, 'dist/renderer') });
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: cwd, permissionMode: 'ask', autoApprove: false, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: { test: { command: 'node', args: [TEST_SERVER], env: { OC_PROJECT: projectDir } } }, mcpTrusted: {}, autoCompact: true,
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: cwd, permissionMode: 'ask', maxTurns: 12, autoTitles: false,
+    mcpServers: { test: { command: 'node', args: [TEST_SERVER], env: { OC_PROJECT: projectDir } } },
+  });
   const mcp = new McpManager({ getConfig: () => config, saveConfig: (p) => { config = { ...config, ...p }; }, cwd: () => config.workingDirectory });
   await mcp.reload();
   let events = [];
@@ -270,6 +265,5 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   await mcp.close();
   mock.close();
-  console.log(failures ? `\n${failures} FAILED` : '\nALL OK');
-  process.exit(failures ? 1 : 0);
+  done();
 })().catch((e) => { console.error('TEST CRASHED', e); process.exit(1); });

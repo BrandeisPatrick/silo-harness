@@ -1,8 +1,8 @@
-// Live check of the effort pill under the chat bar (src/renderer/effort.ts) against the mock model:
+// Live check of the effort pill under the chat bar (src/renderer/bars/effort.ts) against the mock model:
 //   - it shows after the model pill for a model that takes effort (Claude Haiku 5.5: Medium, its default) and hides
 //     for one that does not (Claude Haiku 4.5), for an Ollama provider and for LM Studio
 //   - the keyboard opens its menu, moves and chooses as in the model pill's; the choice is stored on the provider entry
-//     and the next request carries it; a change made while a run waits on a tool applies to the run's next request
+//     and the next request carries it (a change while a run waits on a tool: test/effort.js)
 //   - an OpenAI-compatible provider offers Default, Low, Medium, High; a service that refuses the field is asked again
 //     without it, and the window says so once
 //   - /effort sets it; a sub-session's requests carry it; the menu open in light and dark (screenshots)
@@ -40,12 +40,6 @@ const { startMock } = require('../support/mock-model.js');
       await app.waitFor(`document.querySelector('#model-btn').dataset.tip.startsWith(${JSON.stringify(label)})`, 5_000, `${label} in use`);
       await sleep(200);
     };
-    const enter = async () => {
-      const k = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
-      await app.cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...k });
-      await app.cdp('Input.dispatchKeyEvent', { type: 'char', text: '\r', ...k });
-      await app.cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...k });
-    };
     const menuItems = () => app.evaluate(`[...document.querySelectorAll('.popover[role=menu] button')].map((b) => ({ text: b.innerText.replace(/\\s+/g, ' ').trim(), checked: b.getAttribute('aria-checked') === 'true' || b.classList.contains('checked') || !!b.querySelector('.check, [data-icon=check]'), active: b.classList.contains('active') }))`);
 
     await app.waitFor(`!document.querySelector('#effort-btn').hidden`, 15_000, 'the effort pill');
@@ -54,7 +48,7 @@ const { startMock } = require('../support/mock-model.js');
 
     // --- Keyboard: focus, Enter opens, arrows move, Enter chooses ---
     await app.evaluate(`document.querySelector('#effort-btn').focus()`);
-    await enter();
+    await app.key('Enter');
     await app.waitFor(`Boolean(document.querySelector('.popover[role=menu]'))`, 5_000, 'the effort menu');
     let items = await menuItems();
     check('Enter on the focused pill opens its menu: Low … Max, the default marked', items.map((i) => i.text.split(' ')[0]).join(',') === 'Low,Medium,High,Extra,Max' && items.some((i) => /Medium/.test(i.text) && /default/.test(i.text)), items);
@@ -62,7 +56,7 @@ const { startMock } = require('../support/mock-model.js');
     await app.key('ArrowDown');
     items = await menuItems();
     const active = items.find((i) => i.active)?.text;
-    await enter();
+    await app.key('Enter');
     const chosenWord = active?.split(' ')[0];
     await app.waitFor(`document.querySelector('#effort-btn').innerText.trim() === ${JSON.stringify(chosenWord === 'Extra' ? 'Extra high' : chosenWord)}`, 5_000, 'the pill to follow the choice');
     let c = await cfg();
@@ -78,21 +72,6 @@ const { startMock } = require('../support/mock-model.js');
     await app.send('Say hello to the example.com team');
     await app.waitIdle();
     check('the next request carries output_config.effort high', native().length === 1 && native()[0].payload.output_config?.effort === 'high', native().map((r) => r.payload.output_config));
-
-    // --- A change during a run applies to the next request ---
-    state.requests.length = 0;
-    fs.writeFileSync(path.join(app.project, 'notes.txt'), 'Ship on Friday.');
-    state.replies.push({ content: 'Reading.', toolCalls: [{ id: 'toolu_e1', name: 'bash', args: { command: 'sleep 2; cat notes.txt' } }] });
-    state.replies.push({ content: 'It says to ship on Friday.' });
-    await app.send('What does notes.txt say?');
-    await app.waitFor(`Boolean(document.querySelector('.session-item.running') || !document.querySelector('#status-line').hidden)`, 10_000, 'the run');
-    await sleep(500);
-    await app.evaluate(`document.querySelector('#effort-btn').click()`);
-    await app.waitFor(`Boolean(document.querySelector('.popover[role=menu]'))`, 5_000, 'the menu during the run');
-    await app.evaluate(`[...document.querySelectorAll('.popover[role=menu] button')].find((b) => /^Low/.test(b.innerText.trim())).click()`);
-    await app.waitIdle();
-    const during = native().map((r) => r.payload.output_config?.effort);
-    check('a change while the run waits on a tool applies to its next request', during.length === 2 && during[0] === 'high' && during[1] === 'low', during);
 
     // --- /effort ---
     state.requests.length = 0;
@@ -168,7 +147,7 @@ const { startMock } = require('../support/mock-model.js');
     p = await pill();
     check('hidden for LM Studio', p.hidden, p);
 
-    const errors = app.console.filter((l) => /\[exception\]|\[error\]/.test(l));
+    const errors = app.errors();
     check('no errors in the window', !errors.length, errors.slice(0, 5));
   } catch (err) {
     check(`no crash: ${err.message}`, false);

@@ -1,20 +1,17 @@
-// McpManager and its helpers against the scratch stdio server. Run: node test-manager.js <projectDir>
+// McpManager and its helpers against the scratch stdio server. Run: node test/mcp-manager.js [projectDir]
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { McpManager, parseServerSpec, expandEnvRefs, readProjectServers, contentToResult, approvalDetail, normalizeServerConfig, spillResult, cleanOldResults, isConnectionLoss } = require(path.join(projectDir, 'dist/main/mcp.js'));
+const { McpManager } = require(path.join(projectDir, 'dist/main/mcp/manager.js'));
+const { parseServerSpec, expandEnvRefs, readProjectServers, normalizeServerConfig } = require(path.join(projectDir, 'dist/main/mcp/config.js'));
+const { contentToResult, approvalDetail, spillResult, cleanOldResults, isConnectionLoss } = require(path.join(projectDir, 'dist/main/mcp/results.js'));
 const { startMock } = require('./support/mock-oauth.js');
+const { check, done, sleep, eventually } = require('./support/check.js');
 const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
 
-let failures = 0;
-const check = (label, cond, detail) => {
-  if (!cond) failures++;
-  console.log(`${cond ? 'ok  ' : 'FAIL'} ${label}${detail !== undefined ? ` | ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`.slice(0, 500));
-};
 const throwsWith = (fn, re) => { try { fn(); return false; } catch (e) { return re.test(e.message); } };
 const rejectsWith = async (p, re) => { try { await p; return false; } catch (e) { return re.test(e.message); } };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   // ---- helpers ----
@@ -140,13 +137,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   await robustness();
   await sleep(100);
-  console.log(failures ? `\n${failures} FAILED` : '\nALL OK');
-  process.exit(failures ? 1 : 0);
+  done();
 })().catch((e) => { console.error('TEST CRASHED', e); process.exit(1); });
 
 // ---- robustness: config keys, filters, instructions, timeouts, big results, stdio respawn, remote reconnect ----
 async function robustness() {
-  const until = async (fn, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await sleep(25); } return fn(); };
   const throwsMsg = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
 
   // config keys
@@ -249,13 +244,13 @@ async function robustness() {
   const promptText = () => JSON.stringify([m.describe(), m.serverInstructions()]);
   const text0 = promptText();
   await m.call('mcp__x__exit', {});
-  check('an exited stdio server: error, tools still offered', await until(() => by().x.status === 'error') && /restarts on the next tool call/.test(by().x.error) && m.tools().some((t) => t.name === 'mcp__x__pid'), by().x);
+  check('an exited stdio server: error, tools still offered', await eventually(() => by().x.status === 'error', 8000) && /restarts on the next tool call/.test(by().x.error) && m.tools().some((t) => t.name === 'mcp__x__pid'), by().x);
   check('…and its line and notes stay in the prompt text', promptText() === text0 && /^- x \(/m.test(m.describe()), [text0, promptText()]);
   const pid2 = (await m.call('mcp__x__pid', {})).content;
   check('the next call respawns it', pid2 !== pid1 && /^\d+$/.test(pid2) && by().x.status === 'connected', [pid1, pid2]);
   check('…the prompt text the same after the respawn', promptText() === text0);
   await m.call('mcp__x__exit', {});
-  await until(() => by().x.status === 'error');
+  await eventually(() => by().x.status === 'error', 8000);
   fs.writeFileSync(marker, '1');
   err = '';
   try { await m.call('mcp__x__pid', {}); } catch (e) { err = e.message; }
@@ -307,7 +302,7 @@ async function robustness() {
   onSleep = null;
   await mock.stopMcp();
   await rejectsWith(rm.call('mcp__remote__whoami', {}), /reconnecting/);
-  check('gives up after 5 tries with an error', await until(() => rs().status === 'error') && /Could not reconnect after 5 tries/.test(rs().error) && delays.join(',') === '1000,2000,4000,8000,16000', [rs().status, rs().error, delays]);
+  check('gives up after 5 tries with an error', await eventually(() => rs().status === 'error', 8000) && /Could not reconnect after 5 tries/.test(rs().error) && delays.join(',') === '1000,2000,4000,8000,16000', [rs().status, rs().error, delays]);
   check('…and the tools are gone', !rm.tools().some((t) => t.name === 'mcp__remote__whoami'));
   await mock.startMcp();
   await rm.reconnect('remote', 'user');
@@ -342,7 +337,7 @@ async function robustness() {
   await rm3.reload();
   await mock.stopMcp();
   await rejectsWith(rm3.call('mcp__remote__whoami', {}), /reconnecting/);
-  await until(() => rm3.list()[0].status === 'error');
+  await eventually(() => rm3.list()[0].status === 'error', 8000);
   check('backoff doubles to a 30 s cap', capDelays.join(',') === '1000,2000,4000,8000,16000,30000,30000', capDelays);
   await rm3.close();
   await mock.close();

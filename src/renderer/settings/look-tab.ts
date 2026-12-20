@@ -6,11 +6,11 @@
 // starter from a template or installs one, which shows in the grid previewed, not applied. Nothing here has a switch.
 
 import type { LookKind, ModInfo, ModLayout, ModSettingField } from '../../shared/mods';
-import type { ModPreviews, BackgroundPreview } from '../mods-host.js';
+import type { ModPreviews, BackgroundPreview } from '../mods/index.js';
 import { h } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
-import { modeOf } from '../modes.js';
-import { lookInUse, lookSetPatch, lookSets, lookVersions, needsApproval, setInUse, useSheet, type LookTabInfo, type LookVersion, type NewModKind } from './model.js';
+import { modeOf } from '../bars/index.js';
+import { lookInUse, lookSetPatch, lookSets, lookVersions, needsApproval, setInUse, useSheet, type LookTabInfo, type LookVersion, type NewModKind } from '../mods/index.js';
 import { createLookPreview, type LookPreview, type PreviewState } from './look-preview.js';
 import { button, chip, dropdown, newMenu, row, type Row } from './ui.js';
 import type { Ctx } from './ctx.js';

@@ -1,4 +1,4 @@
-// The native Anthropic Messages path (src/main/agent/anthropic.ts): the history converted at the boundary
+// The native Anthropic Messages path (src/main/providers/anthropic.ts): the history converted at the boundary
 // (table-driven), cache marks in their places, a tool loop through the mock's /v1/messages, usage with cache fields,
 // thinking kept and replayed, errors in the loop's terms, abort, and Auto mode's check on the same API.
 // Run: node test/anthropic-native.js (after npm run build)
@@ -7,16 +7,16 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
-const A = dist('agent/anthropic.js');
-const P = dist('providers.js');
-const R = dist('agent/retry.js');
+const { Agent } = dist('agent/agent.js');
+const { SessionStore } = dist('sessions/sessions.js');
+const A = dist('providers/anthropic.js');
+const P = dist('providers/providers.js');
+const R = dist('providers/retry.js');
 const { startMock, classifierReply } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
+const { check, done, same } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 (async () => {
   // ---------- 1: conversion (pure, table-driven) ----------
@@ -131,7 +131,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   })());
 
   // ---------- 4: a tool loop through the agent ----------
-  // The retry loop's waits return at once (agent/retry.ts retryTiming); the waits asked for are kept
+  // The retry loop's waits return at once (providers/retry.ts retryTiming); the waits asked for are kept
   const waits = [];
   R.retryTiming.random = () => 0.5;
   R.retryTiming.sleep = async (ms, signal) => {
@@ -144,16 +144,15 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-native-'));
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   fs.writeFileSync(path.join(tmp, 'notes.txt'), 'hello');
-  let config = {
+  let config = testConfig({
     provider: 'claude',
     providers: { claude: { type: 'anthropic', baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'sk-test-native-key', model: 'claude-haiku-5-5', headers: { 'X-Extra': 'yes' } } },
-    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: '', apiKey: '', model: '', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: tmp, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, notifications: false, allowRules: {},
+    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm' },
+    portkey: { baseURL: '', model: '', contextWindow: 200000 },
+    workingDirectory: tmp, permissionMode: 'bypass', maxTurns: 10, autoTitles: false,
     // Thinking off: Haiku 5.5's requests as before the setting (test/thinking.js covers auto)
     thinking: 'off',
-  };
+  });
   check('4: makeClient gives the native client for this provider', !!P.makeClient(config).native);
   const store = new SessionStore(path.join(tmp, 'sessions'));
   let events = [];

@@ -1,16 +1,17 @@
-// Live check of the settings page in the real window: every page in light and dark at two window sizes, one control
+// Live check of the settings page in the real window: its layout in light and dark at two window sizes (one launch,
+// the theme and the size switched in place; with SETTINGS_SWEEP=1 a screenshot of every page in each), one control
 // of each kind applied at once and still there after a relaunch, rejected values, a field a settings.json owns (its
 // lock), search (rows inside a closed Advanced included), Esc and the keyboard, the MCP and rules panels, the mods
 // list (real backend), Appearance's look tabs, and every old entry point and row id landing where its setting lives
-// now. Features this build does not have (settings.info, app.info, history.*) are driven through
-// window.__oc_debug.settings.mock. The model is never called, so this runs against the mock model.
+// now. Some answers (settings.info, app.info, history.*) are driven through window.__oc_debug.settings.mock. The
+// model is never called, so this runs against the mock model.
 //
-// Run: npm run build && node test/live/settings-page.js [screenshot-dir]
+// Run: npm run build && [SETTINGS_SWEEP=1] node test/live/settings-page.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker } = require('./rig.js');
 
 // Scheduled and Dreaming are pages of their own (test/live/pages.js); a search finds them under Pages
 const SECTIONS = ['general', 'model', 'permissions', 'appearance', 'browser', 'remote', 'mods', 'mcp', 'skills', 'history', 'developer'];
@@ -23,7 +24,7 @@ const MOCK = {
     ],
     owned: { maxTurns: 'user', 'portkey.model': 'user' },
   },
-  app: { name: 'Silo Harness', version: '0.1.0', electron: '45.0.0', chrome: '142.0.0.0', node: '22.20.0', platform: 'darwin', arch: 'arm64', userData: '/Users/me/Library/Application Support/Silo Harness', configDir: '/Users/me/.open-harness' },
+  app: { name: 'Silo Harness', version: '0.1.0', electron: '45.0.0', chrome: '142.0.0.0', node: '22.20.0', platform: 'darwin', arch: 'arm64', userData: '/Users/me/Library/Application Support/Silo Harness', configDir: '/Users/me/.silo-harness' },
   history: {
     stats: { sessions: 42, bytes: 18234567, trash: 2, trashBytes: 129000, dir: '/Users/me/Library/Application Support/Silo Harness/history' },
     trash: [
@@ -34,6 +35,8 @@ const MOCK = {
 };
 
 const js = (v) => JSON.stringify(v);
+/** Screenshots of every page at each size and theme (nothing checks them, so only when asked) */
+const SWEEP = process.env.SETTINGS_SWEEP === '1';
 
 (async () => {
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-settings-shots-'));
@@ -44,40 +47,50 @@ const js = (v) => JSON.stringify(v);
   fs.mkdirSync(path.join(project, '.silo-harness', 'skills', 'release-notes'), { recursive: true });
   fs.writeFileSync(path.join(project, '.silo-harness', 'skills', 'release-notes', 'SKILL.md'), '---\nname: release-notes\ndescription: Write release notes from the merged pull requests since the last tag.\n---\nSteps…\n');
   // The old ids (pages and rows that moved), from the window's own table: each must land where its setting lives
-  const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-settings-model-')), 'model.mjs');
-  fs.copyFileSync(path.join(__dirname, '..', '..', 'dist', 'renderer', 'settings', 'model.js'), copy);
-  const { LEGACY_SECTIONS, ROW_MOVES } = await import(pathToFileURL(copy).href);
-  fs.rmSync(path.dirname(copy), { recursive: true, force: true });
+  // (.mjs copies: settings/model.js imports isModTab from mods/index.js at run time, pointed at mods/model.js, which
+  // declares it and imports nothing)
+  const copies = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-settings-model-'));
+  for (const d of ['settings', 'mods']) fs.mkdirSync(path.join(copies, d));
+  fs.copyFileSync(path.join(__dirname, '..', '..', 'dist', 'renderer', 'mods', 'model.js'), path.join(copies, 'mods', 'model.mjs'));
+  fs.writeFileSync(path.join(copies, 'settings', 'model.mjs'), fs.readFileSync(path.join(__dirname, '..', '..', 'dist', 'renderer', 'settings', 'model.js'), 'utf8').replace("'../mods/index.js'", "'../mods/model.mjs'"));
+  const { LEGACY_SECTIONS, ROW_MOVES } = await import(pathToFileURL(path.join(copies, 'settings', 'model.mjs')).href);
+  fs.rmSync(copies, { recursive: true, force: true });
 
-  const open = async (app, section) => {
-    await app.evaluate(`(() => { if (!document.querySelector('#settings').open) document.querySelector('#settings-btn').click(); document.querySelector('#sp-nav-${section}')?.click(); })()`);
-    await sleep(300);
-  };
   const isOpen = (app) => app.evaluate(`document.querySelector('#settings').open`);
+  /** Waits for what the next check reads (a timeout is left for the check to report) */
+  const until = (app, expression, ms = 3000) => app.waitFor(expression, ms).catch(() => false);
+  const stateIs = (cond) => `(() => { const s = window.__oc_debug.settings.state(); return ${cond}; })()`;
   const cfg = (app) => app.evaluate('window.oc.getConfig()');
   /** Opens a disclosure (a page's Advanced, Models → Connection) when it is closed */
   const disclose = async (app, sel) => {
     if (!(await app.evaluate(`document.querySelector(${js(sel)}).classList.contains('open')`))) await app.click(`${sel} > .sp-disclosure-row > .sp-disclosure`);
-    await sleep(200);
+    await until(app, `document.querySelector(${js(sel)}).classList.contains('open')`);
+    await app.settle();
   };
   const advancedOf = (s) => `#sp-sec-${s} .sp-page-advanced`;
 
   let app;
   try {
-    // ---------- Screenshots: light and dark, 1440 × 900 and 1000 × 640 ----------
+    // ---------- Layout: light and dark, 1440 × 900 and 1000 × 640, switched in place ----------
+    app = await launch({ mock: true, project, config: { theme: 'light' } });
+    await app.evaluate(`window.__oc_debug.settings.mock(${js(MOCK)})`);
+    await app.evaluate(`window.__oc_debug.rules.mock({ cwd: ${js(project)}, programs: ['git', 'npm'], reasons: ['uses sudo'], edits: true, mcp: [] })`);
+    // The first mod's details open, as a fresh launch's first look at Mods left them
+    const expandMod = () => app.evaluate(`(() => { const b = document.querySelector('#sp-sec-mods .sp-mod .sp-mod-expand'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); })()`);
     for (const size of [{ width: 1440, height: 900 }, { width: 1000, height: 640 }]) {
+      await app.cdp('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: false });
       for (const theme of ['light', 'dark']) {
-        app = await launch({ mock: true, size, project, config: { theme } });
-        await app.evaluate(`window.__oc_debug.settings.mock(${js(MOCK)})`);
-        await app.evaluate(`window.__oc_debug.rules.mock({ cwd: ${js(project)}, programs: ['git', 'npm'], reasons: ['uses sudo'], edits: true, mcp: [] })`);
-        for (const s of SECTIONS) {
-          await open(app, s);
-          if (s === 'mods') await app.evaluate(`document.querySelector('#sp-sec-mods .sp-mod .sp-mod-expand')?.click()`);
-          await sleep(150);
-          await app.screenshot(path.join(shots, `${size.width}-${theme}-${s}.png`));
+        await app.setTheme(theme);
+        if (SWEEP) {
+          for (const s of SECTIONS) {
+            await app.openSettings(s);
+            if (s === 'mods') await expandMod();
+            await app.settle();
+            await app.screenshot(path.join(shots, `${size.width}-${theme}-${s}.png`));
+          }
         }
         // Layout: the controls on screen sit in one column at the right, nothing overflows the page horizontally.
-        await open(app, 'general');
+        await app.openSettings('general');
         const layout = await app.evaluate(`(() => {
           const body = document.querySelector('#settings-body');
           const rights = [...document.querySelectorAll('.sp-section.current .sp-row:not(.full) .sp-row-control')].filter((c) => c.offsetParent).map((c) => Math.round(c.getBoundingClientRect().right));
@@ -87,15 +100,17 @@ const js = (v) => JSON.stringify(v);
         check(`${size.width}/${theme}: controls align at the right`, layout.rights.length >= 4 && new Set(layout.rights).size === 1, layout.rights);
         check(`${size.width}/${theme}: no horizontal overflow`, layout.overflow <= 0, layout);
         check(`${size.width}/${theme}: General's Advanced is closed at first`, !(await app.evaluate(`document.querySelector(${js(advancedOf('general'))}).classList.contains('open')`)) && !(await app.evaluate(`Boolean(document.querySelector('#maxTurns').offsetParent)`)));
-        await open(app, 'mods');
+        await app.openSettings('mods');
+        await expandMod();
+        await app.settle();
         const modRights = await app.evaluate(`[...document.querySelectorAll('.sp-section.current .sp-row .sp-row-control')].filter((c) => c.offsetParent).map((c) => Math.round(c.getBoundingClientRect().right))`);
         check(`${size.width}/${theme}: mod switches align with the other controls`, new Set(modRights).size === 1, modRights);
-        const errs = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+        const errs = app.errors();
         check(`${size.width}/${theme}: no renderer errors`, errs.length === 0, errs.slice(0, 3));
-        await app.close();
-        app = null;
       }
     }
+    await app.close();
+    app = null;
 
     // ---------- Behaviour, on a profile kept for a relaunch ----------
     app = await launch({ mock: true, profile, project });
@@ -112,7 +127,7 @@ const js = (v) => JSON.stringify(v);
     await app.key('Escape');
     check('Esc closes it', !(await isOpen(app)));
     await app.key(',', { meta: true });
-    await sleep(200);
+    await until(app, `document.querySelector('#settings').open`);
     check('⌘, opens it', await isOpen(app));
     await app.evaluate(`document.querySelector('#settings-close').click()`);
     await app.evaluate(`document.querySelector('#conn-settings').click()`);
@@ -121,12 +136,12 @@ const js = (v) => JSON.stringify(v);
     await app.send('/mcp');
     await app.waitFor(`Boolean(document.querySelector('.mcp-manage'))`, 5000);
     await app.click('.mcp-manage');
-    await sleep(200);
+    await until(app, stateIs(`s.open && s.section === 'mcp'`));
     check('"Manage in Settings…" opens MCP servers', (await st()).section === 'mcp' && (await isOpen(app)));
     await app.evaluate(`document.querySelector('#settings').close()`);
 
     // One control of each kind, applied at once
-    await open(app, 'general');
+    await app.openSettings('general');
     const before = await cfg(app);
     await app.click('#sp-row-notifications input.switch');
     await app.evaluate(`[...document.querySelectorAll('#sp-row-keepAwake input')].find((i) => i.value === 'always').click()`);
@@ -134,13 +149,13 @@ const js = (v) => JSON.stringify(v);
     check("General → Advanced opens on a click and shows Max tool turns", await app.evaluate(`Boolean(document.querySelector('#maxTurns').offsetParent)`));
     await app.fill('#maxTurns', '25');
     await app.evaluate(`document.querySelector('#maxTurns').blur()`);
-    await open(app, 'model');
+    await app.openSettings('model');
     await disclose(app, advancedOf('model'));
     await app.fill('#compactThreshold', '0.65');
     await disclose(app, '#sp-sec-model .sp-connection');
     await app.fill('#portkey-contextWindow', '150000');
     await app.key('Enter');
-    await sleep(500);
+    await until(app, `window.oc.getConfig().then((c) => c.portkey.contextWindow === 150000 && c.maxTurns === 25 && c.compactThreshold === 0.65)`);
     let c = await cfg(app);
     check('switch applied (notifications)', c.notifications === !before.notifications, c.notifications);
     check('segmented applied (keep awake)', c.keepAwake === 'always', c.keepAwake);
@@ -150,34 +165,35 @@ const js = (v) => JSON.stringify(v);
     check('the Saved tick showed', await app.exists('#sp-row-portkey-contextWindow .sp-saved.show'));
 
     // Rejected values: nothing saved, the problem inline
-    await open(app, 'general');
+    await app.openSettings('general');
     await app.fill('#maxTurns', '0');
     await app.evaluate(`document.querySelector('#maxTurns').blur()`);
-    await sleep(300);
+    await until(app, `/from 1 to 500/.test(document.querySelector('#sp-row-maxTurns .sp-problem')?.innerText ?? '')`);
     check('max tool turns 0 shows the problem', /from 1 to 500/.test((await app.text('#sp-row-maxTurns .sp-problem')) || ''), await app.text('#sp-row-maxTurns .sp-problem'));
     check('max tool turns 0 is not saved', (await cfg(app)).maxTurns === 25);
     await app.screenshot(path.join(shots, 'rejected-maxturns.png'));
     await app.fill('#maxTurns', '30');
     await app.evaluate(`document.querySelector('#maxTurns').blur()`);
-    await sleep(300);
+    await until(app, `window.oc.getConfig().then((c) => c.maxTurns === 30)`);
     check('a valid value clears the problem and saves', (await cfg(app)).maxTurns === 30 && !(await app.exists('#sp-row-maxTurns.invalid')));
-    await open(app, 'model');
+    await app.openSettings('model');
     // The Ollama rows show only for Ollama: choose it in the Provider picker to edit one, then back to the gateway
     const pickProvider = async (label) => {
       await app.click('#provider');
-      await sleep(200);
+      await until(app, `Boolean(document.querySelector('.sp-picker-pop .sp-picker-item'))`);
       const ok = await app.evaluate(`(() => { const o = [...document.querySelectorAll('.sp-picker-pop .sp-picker-item')].find((x) => x.title === ${js(label)} || x.innerText.trim().startsWith(${js(label)})); if (!o) return false; o.click(); return true; })()`);
-      await sleep(600);
+      if (ok) await until(app, `(document.querySelector('#provider')?.innerText ?? '').includes(${js(label)})`);
+      await app.settle();
       return ok;
     };
     // Ollama is offered once it is set up (Add provider, covered by models-page.js); the same call here
     await app.evaluate(`window.oc.rpc('providers.use', 'ollama')`);
-    await sleep(600);
+    await until(app, `/Ollama/.test(document.querySelector('#provider')?.innerText ?? '')`);
     check('the Provider picker shows Ollama in use', /Ollama/.test((await app.text('#provider')) || ''), await app.text('#provider'));
     await disclose(app, '#sp-sec-model .sp-connection');
     await app.fill('#ollama-numCtx', 'abc');
     await app.evaluate(`document.querySelector('#ollama-numCtx').blur()`);
-    await sleep(300);
+    await until(app, `/whole number/.test(document.querySelector('#sp-row-ollama-numCtx .sp-problem')?.innerText ?? '')`);
     const numCtxProblem = /whole number/.test((await app.text('#sp-row-ollama-numCtx .sp-problem')) || '');
     check('Ollama rows show for Ollama (under Connection), the gateway rows do not', (await visible('ollama-numCtx')) && !(await visible('portkey-baseURL')));
     await app.fill('#ollama-numCtx', String(before.ollama.numCtx));
@@ -186,7 +202,7 @@ const js = (v) => JSON.stringify(v);
     await disclose(app, '#sp-sec-model .sp-connection');
     await app.fill('#portkey-contextWindow', 'abc');
     await app.evaluate(`document.querySelector('#portkey-contextWindow').blur()`);
-    await sleep(300);
+    await until(app, `/whole number/.test(document.querySelector('#sp-row-portkey-contextWindow .sp-problem')?.innerText ?? '')`);
     c = await cfg(app);
     check('a context size of "abc" shows the problem', /whole number/.test((await app.text('#sp-row-portkey-contextWindow .sp-problem')) || '') && numCtxProblem, numCtxProblem);
     check('"abc" is not saved', c.portkey.contextWindow === 150000 && c.ollama.numCtx === before.ollama.numCtx, [c.portkey.contextWindow, c.ollama.numCtx]);
@@ -199,28 +215,28 @@ const js = (v) => JSON.stringify(v);
 
     // An owned field (the main-process side is absent here: through the mock)
     await app.evaluate(`window.__oc_debug.settings.mock(${js(MOCK)})`);
-    await sleep(300);
-    await open(app, 'general');
+    await app.openSettings('general');
+    await until(app, `document.querySelector('#maxTurns').disabled`);
     check('a field settings.json owns is disabled', await app.evaluate(`document.querySelector('#maxTurns').disabled`));
     const lock = await app.evaluate(`(() => { const l = document.querySelector('#sp-row-maxTurns .sp-lock'); return l ? { title: l.title, label: l.getAttribute('aria-label') } : null; })()`);
     check('… with a lock on its control: "Set in settings.json", the file in its label', lock?.title === 'Set in settings.json' && lock.label.includes('/Users/me/.silo-harness/settings.json'), lock);
     check('… and no lock on a field no file sets', !(await app.exists('#sp-row-notifications .sp-lock')));
     await app.screenshot(path.join(shots, 'owned.png'));
     await app.click('#sp-row-maxTurns .sp-lock');
-    await sleep(300);
+    await until(app, stateIs(`s.section === 'developer' && s.revealed === 'file-user'`));
     let s0 = await st();
     check("clicking the lock opens Developer at the file's row", s0.section === 'developer' && s0.revealed === 'file-user' && (await visible('file-user')), s0);
     await app.evaluate(`[...document.querySelectorAll('#sp-sec-developer button')].find((b) => /Trust and apply/.test(b.innerText)).click()`);
     await app.waitFor(`document.querySelector('#confirm-dialog').open`, 3000);
     await app.click('#confirm-ok');
-    await sleep(300);
+    await until(app, `/Applied/.test(document.querySelector('#sp-row-file-project-trust')?.innerText ?? '')`);
     check('Trust and apply reaches settings.trustProject', (await app.evaluate('window.__oc_debug.settings.calls()')).some((x) => x.method === 'settings.trustProject' && x.args[0] === true));
     check('… and the project file now shows Applied', /Applied/.test(await app.text('#sp-row-file-project-trust')));
 
     // Search
     const searchFor = async (q) => {
       await app.fill('#settings-search', q);
-      await sleep(150);
+      await until(app, stateIs(`s.query === ${js(q)}`));
       return app.evaluate(`({ rows: [...document.querySelectorAll('.sp-section.has-hit .sp-row.hit')].filter((r) => r.offsetParent).map((r) => r.dataset.row), empty: !document.querySelector('#settings-empty').hidden, dim: [...document.querySelectorAll('.sp-nav-item.dim')].length })`);
     };
     let s = await searchFor('theme');
@@ -243,7 +259,7 @@ const js = (v) => JSON.stringify(v);
     await app.screenshot(path.join(shots, 'search-none.png'));
     await app.evaluate(`document.querySelector('#settings-search').focus()`);
     await app.key('Escape');
-    await sleep(150);
+    await until(app, `document.querySelector('#settings-search').value === ''`);
     check('Esc first clears the search', (await isOpen(app)) && (await app.evaluate(`document.querySelector('#settings-search').value`)) === '');
     check('… and the page that was open comes back', (await st()).section === 'developer' && (await shown('#files-reload')));
     await app.key('Escape');
@@ -253,7 +269,7 @@ const js = (v) => JSON.stringify(v);
     await app.click('#settings-btn');
     await app.evaluate(`document.querySelector('#sp-nav-history').focus()`);
     await app.key('ArrowDown');
-    await sleep(100);
+    await until(app, stateIs(`s.section === 'developer'`));
     check('ArrowDown moves to the next page', (await st()).section === 'developer' && (await app.evaluate(`document.activeElement.id`)) === 'sp-nav-developer');
     await app.key('ArrowUp');
     await app.key('ArrowUp');
@@ -262,15 +278,15 @@ const js = (v) => JSON.stringify(v);
 
     // A feature that is absent hides its section
     await app.evaluate(`window.__oc_debug.settings.mock(${js({ app: MOCK.app, history: null })})`);
-    await sleep(300);
+    await until(app, `document.querySelector('#sp-nav-history').hidden && document.querySelector('#sp-sec-history').hidden`);
     check('without history.* the History section and its nav item hide', await app.evaluate(`document.querySelector('#sp-nav-history').hidden && document.querySelector('#sp-sec-history').hidden`));
     // The same for Developer's Configuration files card when settings.info is reported absent; with the real backend it shows.
     const filesCardHidden = `document.querySelector('#files-reload').closest('.sp-card-group').hidden`;
     await app.evaluate(`window.__oc_debug.settings.mock(${js({ app: MOCK.app, history: MOCK.history, absent: ['settings.info'] })})`);
-    await sleep(300);
+    await until(app, filesCardHidden);
     check('without settings.info the Configuration files card hides', await app.evaluate(filesCardHidden));
     await app.evaluate(`window.__oc_debug.settings.mock(null)`);
-    await sleep(300);
+    await until(app, `!${filesCardHidden}`);
     check('with the real backend Configuration files shows', !(await app.evaluate(filesCardHidden)));
 
     // Every old page and row id lands where its setting lives now: its page, its row on screen (Advanced, a tab or
@@ -284,7 +300,7 @@ const js = (v) => JSON.stringify(v);
       // Advanced closed on every page, so the target has to open it
       await app.evaluate(`document.querySelectorAll('.sp-page-advanced.open > .sp-disclosure-row > .sp-disclosure, .sp-connection.open > .sp-disclosure-row > .sp-disclosure').forEach((d) => d.click())`);
       await app.evaluate(`window.__oc_debug.settings.open(${js(target)})`);
-      await sleep(250);
+      await until(app, stateIs(`s.open && ${rowId ? `s.revealed === ${js(rowId)} && Boolean(document.querySelector('#sp-row-${rowId}')?.offsetParent)` : `s.section === ${js(want)}`}`), 2000);
       const got = await st();
       // A target that is still an element of the page (the reload button's id) is used as it is
       const still = await app.evaluate(`(() => { const e = document.getElementById(${js(target)}); return e && e.closest('.sp-section') ? { section: e.closest('.sp-section').dataset.section, shown: Boolean(e.offsetParent) } : null; })()`);
@@ -293,27 +309,27 @@ const js = (v) => JSON.stringify(v);
       // An old id with the sp-row- prefix too
       if (rowId && ROW_MOVES[target]) {
         await app.evaluate(`window.__oc_debug.settings.open(${js(`sp-row-${target}`)})`);
-        await sleep(150);
+        await until(app, stateIs(`s.revealed === ${js(rowId)} && Boolean(document.querySelector('#sp-row-${rowId}')?.offsetParent)`), 2000);
         const g2 = await st();
         if (g2.revealed !== rowId || !(await visible(rowId))) landed.push({ target: `sp-row-${target}`, rowId, got: g2.revealed });
       }
     }
     check(`every old page and row id (${Object.keys(old).length}) lands on its row, on screen`, landed.length === 0, landed);
     await app.evaluate(`window.__oc_debug.settings.open('autoMode-checkTest')`);
-    await sleep(200);
+    await until(app, stateIs(`s.section === 'model' && document.querySelector(${js(advancedOf('model'))}).classList.contains('open')`));
     check('… e.g. the old safety check Test row opens Models with its Advanced open', (await st()).section === 'model' && (await app.evaluate(`document.querySelector(${js(advancedOf('model'))}).classList.contains('open')`)));
     await app.evaluate(`window.__oc_debug.settings.mock(${js({ app: MOCK.app, history: MOCK.history })})`);
-    await sleep(300);
+    await app.settle();
 
     // History through the mock: restore one
-    await open(app, 'history');
+    await app.openSettings('history');
     await app.evaluate(`[...document.querySelectorAll('#sp-row-trash-t2 button')].find((b) => /Restore/.test(b.innerText)).click()`);
-    await sleep(300);
+    await until(app, `!document.querySelector('#sp-row-trash-t2')`);
     check('Restore takes it out of the trash', !(await app.exists('#sp-row-trash-t2')) && (await app.exists('#sp-row-trash-t1')));
 
     // MCP panel (debug mock): add, then remove a server
     await app.evaluate(`window.__oc_debug.mcp.mock([])`);
-    await open(app, 'mcp');
+    await app.openSettings('mcp');
     await app.click('#mcp-add-open');
     await app.fill('#mcp-name', 'files');
     await app.fill('#mcp-spec', 'npx -y @modelcontextprotocol/server-filesystem /tmp');
@@ -331,26 +347,26 @@ const js = (v) => JSON.stringify(v);
 
     // Rules panel (debug mock): remove a rule
     await app.evaluate(`window.__oc_debug.rules.mock({ cwd: ${js(project)}, allow: [{ text: 'Bash(git:*)' }, { text: 'Bash(npm:*)' }], ask: [], deny: [], reasons: [] })`);
-    await open(app, 'permissions');
-    await sleep(200);
+    await app.openSettings('permissions');
+    await until(app, `document.querySelectorAll('#rules-allow .rule-chip').length === 2`);
     const chips = await app.count('#rules-allow .rule-chip');
     await app.click('#rules-allow .rule-remove');
-    await sleep(400);
+    await until(app, `document.querySelectorAll('#rules-allow .rule-chip').length === 1`);
     check('the rules panel removes a rule', chips === 2 && (await app.count('#rules-allow .rule-chip')) === 1, chips);
     await app.evaluate(`window.__oc_debug.rules.mock(null)`);
 
     // Mods (real backend). The built-in mods that restyle the app start off, so this follows one mod that is on.
-    await open(app, 'mods');
+    await app.openSettings('mods');
     check('the bundled mods are listed, one line each', (await app.count('#sp-sec-mods .sp-mod')) >= 7);
     check('… but not a mod that is only looks (Hyperspace: its looks are on Appearance)', !(await app.exists('#sp-row-mod-hyperspace')));
     const modKey = await app.evaluate(`document.querySelector('#sp-sec-mods .sp-mod input.switch:checked').dataset.focusKey.split('|')[0]`);
     const modSwitch = `#sp-sec-mods .sp-mod input.switch[data-focus-key=${JSON.stringify(modKey + '|switch')}]`;
     await app.evaluate(`document.querySelector(${js(modSwitch)}).click()`);
-    await sleep(400);
+    await until(app, `window.oc.rpc('mods.list').then((l) => l.find((m) => m.key === ${js(modKey)})?.state === 'off')`);
     let mods = await app.evaluate(`window.oc.rpc('mods.list')`);
     check('turning a built-in mod off applies at once', mods.find((m) => m.key === modKey)?.scope === 'bundled' && mods.find((m) => m.key === modKey)?.state === 'off', modKey);
     await app.evaluate(`document.querySelector(${js(modSwitch)}).click()`);
-    await sleep(400);
+    await until(app, `window.oc.rpc('mods.list').then((l) => l.find((m) => m.key === ${js(modKey)})?.state === 'on')`);
     mods = await app.evaluate(`window.oc.rpc('mods.list')`);
     check('… and back on without asking', mods.find((m) => m.key === modKey)?.state === 'on' && !(await app.evaluate(`document.querySelector('#confirm-dialog').open`)), modKey);
     // A mod written while the page is open shows up (as when the agent writes one)
@@ -368,17 +384,17 @@ const js = (v) => JSON.stringify(v);
     await app.waitFor(`document.querySelector('#confirm-dialog').open`, 3000).catch(() => false);
     const sheet = (await app.text('#confirm-dialog')) || '';
     check('turning it on first shows what it asks for, in plain words', /Read the session on screen/.test(sheet) && /Reach the internet/.test(sheet) && /leave this Mac/.test(sheet), sheet.slice(0, 300));
-    await sleep(300);
+    await app.settle();
     await app.screenshot(path.join(shots, 'mod-grant.png'));
     await app.click('#confirm-ok');
-    await sleep(500);
+    await until(app, `window.oc.rpc('mods.list').then((l) => l.find((m) => m.id === 'word-count')?.state === 'on')`);
     mods = await app.evaluate(`window.oc.rpc('mods.list')`);
     check('… and confirming turns it on', mods.find((m) => m.id === 'word-count')?.state === 'on');
     await app.click('#sp-row-mod-word-count .sp-mod-expand');
-    await sleep(200);
+    await until(app, `document.querySelector('#sp-row-mod-word-count .sp-mod-expand').getAttribute('aria-expanded') === 'true'`);
     check('the row expands to where it lives, what it adds, permissions and settings', await app.evaluate(`(() => { const t = document.querySelector('#sp-row-mod-word-count').innerText; return /Where it lives/.test(t) && /Words: a panel in the right-hand rail/.test(t) && /Permissions/.test(t) && /Count/.test(t) && /Remove/.test(t); })()`));
     await app.evaluate(`(() => { const s = document.querySelector('#sp-row-mod-word-count .sp-mod-settings select'); s.value = 'characters'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await sleep(400);
+    await until(app, `window.oc.rpc('mods.list').then((l) => l.find((m) => m.id === 'word-count')?.settings.unit === 'characters')`);
     mods = await app.evaluate(`window.oc.rpc('mods.list')`);
     check("its own setting applies (mods.setSetting)", mods.find((m) => m.id === 'word-count')?.settings.unit === 'characters');
     await app.screenshot(path.join(shots, 'mod-expanded.png'));
@@ -390,11 +406,12 @@ const js = (v) => JSON.stringify(v);
     const menuInside = [];
     const pickNew = async (label) => {
       await app.click('#sp-sec-mods .sp-mods-new');
-      await sleep(200);
+      await until(app, `Boolean(document.querySelector('#sp-sec-mods .sp-toolbar .sp-menu .sp-menu-item'))`);
+      await app.settle();
       const items = await app.evaluate(`[...document.querySelectorAll('#sp-sec-mods .sp-toolbar .sp-menu .sp-menu-item')].map((b) => b.textContent)`);
       menuInside.push(await app.evaluate(`(() => { const m = document.querySelector('#sp-sec-mods .sp-toolbar .sp-menu').getBoundingClientRect(); const p = document.querySelector('#sp-sec-mods .sp-mods').getBoundingClientRect(); return m.left >= p.left - 1 && m.right <= p.right + 1; })()`));
       await app.evaluate(`[...document.querySelectorAll('#sp-sec-mods .sp-toolbar .sp-menu .sp-menu-item')].find((b) => b.textContent === ${js(label)}).click()`);
-      await sleep(250);
+      await app.settle();
       return items;
     };
     const forms = () => app.evaluate(`({ create: !document.querySelector('#sp-sec-mods .sp-mods > .sp-form[aria-label="Create a mod"]')?.hidden, install: !document.querySelector('#sp-sec-mods .sp-mods > .sp-form[aria-label="Install a mod"]')?.hidden, focus: document.activeElement?.closest('.sp-form')?.getAttribute('aria-label') ?? null })`);
@@ -414,20 +431,20 @@ const js = (v) => JSON.stringify(v);
     const layoutNow = async () => (await cfg(app)).mods.layout;
     const looks = (t) => app.evaluate(`window.__oc_debug.looks.state(${js(t)})`);
     const tabTo = async (t) => {
-      if ((await st()).section !== 'appearance') await open(app, 'appearance');
+      if ((await st()).section !== 'appearance') await app.openSettings('appearance');
       await app.click(`#sp-modtab-${t}`);
-      await sleep(150);
+      await until(app, stateIs(`s.tab === ${js(t)}`));
     };
     /** A version used as a person does: its card (it shows in the preview), then Use */
     const useCard = async (t, ref) => {
       await tabTo(t);
       await app.click(`.sp-look-tab[data-subtab="${t}"] .sp-look-card[data-ref="${ref}"]`);
-      await sleep(400);
+      await until(app, `window.__oc_debug.looks.state(${js(t)})?.shown === ${js(ref)}`);
       await app.click(`.sp-look-tab[data-subtab="${t}"] .sp-look-use`);
-      await sleep(600);
+      await until(app, `window.__oc_debug.looks.state(${js(t)})?.current === ${js(ref)}`);
     };
     const LOOK_TABS = ['backgrounds', 'chat-bar', 'conversation'];
-    await open(app, 'appearance');
+    await app.openSettings('appearance');
     check('Appearance: the colour scheme as three pictures, Light, Dark, System', (await app.evaluate(`[...document.querySelectorAll('#sp-row-theme input')].map((i) => i.value).join()`)) === 'light,dark,system' && (await app.count('#sp-row-theme .sp-scheme svg')) === 3);
     check('… then the tab strip Background, Chat bar, Conversation (no Mods, no Theme)', (await app.evaluate(`[...document.querySelectorAll('#sp-sec-appearance [role=tablist] [role=tab]')].map((b) => b.textContent).join()`)) === 'Background,Chat bar,Conversation' && !(await app.exists('#sp-modtab-themes')) && !(await app.exists('#sp-modtab-mods')));
     await app.screenshot(path.join(shots, 'appearance.png'));
@@ -454,10 +471,10 @@ const js = (v) => JSON.stringify(v);
     await useCard('backgrounds', 'hyperspace/starfield');
     await app.waitFor(`window.oc.getConfig().then((c) => c.mods.layout.background === 'hyperspace/starfield')`, 5000).catch(() => {});
     check('using the Hyperspace background applies it', (await layoutNow()).background === 'hyperspace/starfield' && (await app.evaluate(`document.documentElement.classList.contains('mod-bg')`)));
-    await sleep(300);
+    await until(app, `Boolean(document.querySelector('#sp-row-pick-backgrounds-modset-hyperspace-glow')?.offsetParent && document.querySelector('#sp-row-pick-backgrounds-modset-hyperspace-motion')?.offsetParent)`);
     check("… and Hyperspace's own settings show under it", (await shown('#sp-row-pick-backgrounds-modset-hyperspace-glow')) && (await shown('#sp-row-pick-backgrounds-modset-hyperspace-motion')));
     await app.evaluate(`(() => { const r = document.querySelector('#sp-row-background-dim input[type=range]'); r.value = '30'; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); })()`);
-    await sleep(400);
+    await until(app, `window.oc.getConfig().then((c) => Math.abs(c.mods.layout.backgroundDim - 0.3) < 1e-9)`);
     check('the Dim slider on the Background tab applies', Math.abs((await layoutNow()).backgroundDim - 0.3) < 1e-9, (await layoutNow()).backgroundDim);
     // Chat bar and Conversation
     await useCard('chat-bar', 'hyperspace/cockpit');
@@ -466,16 +483,17 @@ const js = (v) => JSON.stringify(v);
     await useCard('conversation', 'hyperspace/holo');
     await app.waitFor(`document.querySelector('#messages').dataset.look === 'hyperspace/holo'`, 5000).catch(() => {});
     check('using the Holo conversation look applies it', (await layoutNow()).looks.conversation === 'hyperspace/holo' && (await app.evaluate(`document.querySelector('#messages').dataset.look`)) === 'hyperspace/holo');
-    await sleep(300);
+    await app.settle();
     check('with all three in use, the whole set is not offered again', !(await app.exists('.sp-look-tab[data-subtab="conversation"] .sp-look-acts button[aria-label^="Use the set"]')));
     // The whole set, from the Chat bar tab
     await app.evaluate(`window.oc.rpc('mods.use', { background: null, composer: null, conversation: null })`);
-    await sleep(400);
+    await until(app, `window.oc.getConfig().then((c) => !c.mods.layout.background && !c.mods.layout.looks.conversation && !c.mods.layout.looks.composer)`);
+    await app.settle();
     let L = await layoutNow();
     check('Default for all three puts them back', !L.background && !L.looks.conversation && !L.looks.composer, L);
     await tabTo('chat-bar');
     await app.click('.sp-look-tab[data-subtab="chat-bar"] .sp-look-card[data-ref="hyperspace/cockpit"]');
-    await sleep(300);
+    await until(app, `Boolean(document.querySelector('.sp-look-tab[data-subtab="chat-bar"] .sp-look-acts button[aria-label^="Use the set"]')?.offsetParent)`);
     check('… and Cockpit previewed on the Chat bar tab offers "Use the set"', await shown('.sp-look-tab[data-subtab="chat-bar"] .sp-look-acts button[aria-label^="Use the set"]'));
     await app.click('.sp-look-tab[data-subtab="chat-bar"] .sp-look-acts button[aria-label^="Use the set"]');
     await app.waitFor(`window.__oc_debug.mods.views().some((v) => v.key === 'hyperspace/starfield')`, 10_000).catch(() => {});
@@ -487,14 +505,14 @@ const js = (v) => JSON.stringify(v);
     await tabTo('conversation');
     await app.evaluate(`document.querySelector('#sp-modtab-conversation').focus()`);
     await app.key('ArrowRight');
-    await sleep(100);
+    await until(app, stateIs(`s.tab === 'backgrounds'`));
     check('ArrowRight from the last tab wraps to the first', (await st()).tab === 'backgrounds' && (await app.evaluate('document.activeElement.id')) === 'sp-modtab-backgrounds');
     await app.key('ArrowRight');
-    await sleep(100);
+    await until(app, stateIs(`s.tab === 'chat-bar'`));
     check('ArrowRight moves to the next tab', (await st()).tab === 'chat-bar' && (await app.evaluate('document.activeElement.id')) === 'sp-modtab-chat-bar');
     await app.key('ArrowLeft');
     await app.key('ArrowLeft');
-    await sleep(100);
+    await until(app, stateIs(`s.tab === 'conversation'`));
     check('ArrowLeft goes back (and wraps)', (await st()).tab === 'conversation' && (await app.evaluate('document.activeElement.id')) === 'sp-modtab-conversation');
     check('only the selected tab is in the tab order', (await app.evaluate(`[...document.querySelectorAll('#sp-sec-appearance [role=tab]')].map((b) => b.tabIndex).join()`)) === '-1,-1,0');
     // Search: a row inside a tab is found, and choosing it opens its tab
@@ -502,7 +520,7 @@ const js = (v) => JSON.stringify(v);
     s = await searchFor('dim');
     check('search "dim" finds the Dim row on the Background tab', s.rows.includes('background-dim'), s.rows);
     await app.click('#sp-row-background-dim .sp-row-name');
-    await sleep(300);
+    await until(app, stateIs(`s.tab === 'backgrounds' && s.query === ''`));
     let at = await st();
     check('choosing the hit clears the search and opens Appearance → Background', at.section === 'appearance' && at.tab === 'backgrounds' && at.query === '' && (await shown('#sp-row-background-dim')), at);
     await app.screenshot(path.join(shots, 'search-opened-backgrounds.png'));
@@ -512,17 +530,17 @@ const js = (v) => JSON.stringify(v);
     check('search "chat bar look" finds the Chat bar tab\'s look in use', s.rows.includes('look-composer'), s.rows);
     await app.evaluate(`document.querySelector('#settings-search').focus()`);
     await app.key('Enter');
-    await sleep(300);
+    await until(app, stateIs(`s.tab === 'chat-bar' && s.query === ''`));
     at = await st();
     check('Enter goes to the first hit, on its tab', at.section === 'appearance' && at.tab === 'chat-bar' && at.query === '' && (await app.evaluate(`Boolean(document.activeElement.closest('#sp-row-look-composer'))`)), at);
     // The old entry points: the sidebar's Customize row, openSettings('mods', { tab }), 'mods:<tab>', an old row id
     await app.evaluate(`window.__oc_debug.settings.open('appearance-conversation')`);
-    await sleep(200);
+    await until(app, stateIs(`s.tab === 'conversation' && s.revealed === 'look-conversation'`));
     at = await st();
     check("the old Appearance → Conversation row's id opens Appearance → Conversation", at.section === 'appearance' && at.tab === 'conversation' && at.revealed === 'look-conversation', at);
     await app.evaluate(`document.querySelector('#settings').close()`);
     await app.evaluate(`document.querySelector('#customize-row').click()`);
-    await sleep(300);
+    await until(app, stateIs(`s.open && s.section === 'appearance'`));
     at = await st();
     check("the sidebar's Customize row opens Appearance at the tab last open", at.open && at.section === 'appearance' && at.tab === 'conversation', at);
     await app.evaluate(`window.__oc_debug.settings.open('mods', { tab: 'chat-bar' })`);
@@ -536,7 +554,7 @@ const js = (v) => JSON.stringify(v);
     check("… 'mods:backgrounds' opens Appearance → Background", at.section === 'appearance' && at.tab === 'backgrounds', at);
     await app.evaluate(`window.__oc_debug.settings.open('general')`);
     await app.evaluate(`window.__oc_debug.settings.open('sp-row-look-conversation')`);
-    await sleep(200);
+    await until(app, stateIs(`s.tab === 'conversation'`));
     at = await st();
     check('an element id on a tab opens that tab', at.section === 'appearance' && at.tab === 'conversation', at);
     await app.evaluate(`window.oc.rpc('mods.setLayout', { looks: { conversation: null, composer: null }, background: null, backgroundImage: null, backgroundDim: 0.5 })`);
@@ -550,10 +568,10 @@ const js = (v) => JSON.stringify(v);
     const card = await app.waitFor(`Boolean(document.querySelector('.mod-offer[data-mod="dusk-glow"] .mod-offer-later'))`, 10_000).catch(() => false);
     if (card) {
       await app.click('.mod-offer[data-mod="dusk-glow"] .mod-offer-later');
-      await sleep(200);
+      await until(app, `/Settings → Appearance → Background/.test(document.querySelector('.mod-offer[data-mod="dusk-glow"]')?.innerText ?? '')`);
       const where = (await app.text('.mod-offer[data-mod="dusk-glow"]')) || '';
       await app.click('.mod-offer[data-mod="dusk-glow"] .mod-offer-where');
-      await sleep(400);
+      await until(app, stateIs(`s.open && s.section === 'appearance' && s.tab === 'backgrounds'`));
       at = await st();
       const bgTab = await looks('backgrounds');
       check('the chat card of a new background links to Settings → Appearance → Background, with it previewed', /Settings → Appearance → Background/.test(where) && at.open && at.section === 'appearance' && at.tab === 'backgrounds' && bgTab.shown === 'dusk-glow/main' && bgTab.previewing, { where, at, bgTab });
@@ -561,15 +579,15 @@ const js = (v) => JSON.stringify(v);
     } else check('the chat card of a new background appears', false);
 
     // General's Advanced left open, for the relaunch
-    await open(app, 'general');
+    await app.openSettings('general');
     await disclose(app, advancedOf('general'));
     // Theme through the page applies to the window
-    await open(app, 'appearance');
+    await app.openSettings('appearance');
     await app.evaluate(`[...document.querySelectorAll('#sp-row-theme input')].find((i) => i.value === 'dark').click()`);
-    await sleep(300);
+    await until(app, `document.documentElement.dataset.theme === 'dark' && window.oc.getConfig().then((c) => c.theme === 'dark')`);
     check('Theme applies to the window at once', (await app.evaluate(`document.documentElement.dataset.theme`)) === 'dark' && (await cfg(app)).theme === 'dark');
 
-    const errs = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errs = app.errors();
     check('no renderer errors', errs.length === 0, errs.slice(0, 3));
     await app.close();
     app = null;
@@ -579,10 +597,10 @@ const js = (v) => JSON.stringify(v);
     c = await cfg(app);
     check('after a relaunch: notifications, keep awake, max turns, compact at, context window, theme persisted', c.notifications === !before.notifications && c.keepAwake === 'always' && c.maxTurns === 30 && c.compactThreshold === 0.65 && c.portkey.contextWindow === 150000 && c.theme === 'dark', [c.notifications, c.keepAwake, c.maxTurns, c.compactThreshold, c.portkey.contextWindow, c.theme]);
     await app.click('#settings-btn');
-    await sleep(200);
+    await until(app, stateIs(`s.open`));
     check('the page reopens at the section last open', (await app.evaluate('window.__oc_debug.settings.state().section')) === 'appearance');
     await app.evaluate(`window.__oc_debug.settings.open('general')`);
-    await sleep(200);
+    await until(app, stateIs(`s.section === 'general'`));
     check("… and General's Advanced as it was left (open)", await app.evaluate(`document.querySelector(${js(advancedOf('general'))}).classList.contains('open')`));
     await app.close();
     app = null;

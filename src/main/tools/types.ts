@@ -1,11 +1,13 @@
 import type { AppConfig, ArtifactInfo, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
-import type { ArtifactInput } from '../artifacts';
+import type { ArtifactInput } from '../outputs';
 import type { BrowserController } from '../browser';
-import type { BrowserCard, Site } from '../browser/policy';
-import type { Skill } from '../skills';
-import type { TerminalManager } from '../terminal';
+import type { BrowserCard, Site } from '../browser';
+import type { Skill } from '../workspace';
+import type { TerminalManager } from './terminal-manager';
 import type { App } from '../app';
 import type { GroupId } from './groups';
+import type OpenAI from 'openai';
+import { GROUP_OF } from './groups';
 
 /** Options for ToolContext.approve. */
 export interface ApproveOptions {
@@ -33,7 +35,7 @@ export interface ApproveOptions {
   /** bash with outside: true: the rules decide as with the sandbox off (Auto mode: the check, then a run outside) */
   outside?: boolean;
   /**
-   * bash, after a sandboxed run hit the sandbox's walls (sandbox/index.ts detectBlock): its kind and the line that showed
+   * bash, after a sandboxed run hit the sandbox's walls (permissions/sandbox.ts detectBlock): its kind and the line that showed
    * it. Auto mode's check decides on a run outside (a card while it is paused or cannot run), told it ran once and the
    * kind in fixed words, never the line (the command's own output); a card may show the line.
    */
@@ -154,6 +156,13 @@ export interface Tool {
 
 const MAX_OUTPUT = 60_000;
 
+/** "512 B", "4.2 KB", "38 KB", "1.5 MB" */
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
 export function truncate(s: string, max = MAX_OUTPUT): string {
   if (s.length <= max) return s;
   return s.slice(0, max) + `\n…[truncated ${s.length - max} more characters]`;
@@ -174,4 +183,14 @@ export function truncateMiddle(text: string, max: number, headShare = 0.4): stri
   const tailStart = next >= 0 && next < text.length - 1 ? next + 1 : from;
   const left = tailStart - headEnd;
   return `${text.slice(0, headEnd)}${text[headEnd - 1] === '\n' ? '' : '\n'}[… ${left} characters left out …]\n${text.slice(tailStart)}`;
+}
+
+export function toSpec(tool: Tool): OpenAI.Chat.Completions.ChatCompletionTool {
+  const spec: OpenAI.Chat.Completions.ChatCompletionTool = {
+    type: 'function',
+    function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+  };
+  // A group's tool says so where only the native path looks (groups.ts GROUP_OF): not enumerable, never serialised
+  if (tool.group) Object.defineProperty(spec, GROUP_OF, { value: tool.group });
+  return spec;
 }

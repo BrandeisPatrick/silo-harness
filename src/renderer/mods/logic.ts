@@ -314,12 +314,6 @@ export function askLines(mod: ModInfo): AskLine[] {
   return lines;
 }
 
-/** Where a mod lives, for the card ("~/…" when it is under the home folder). */
-export function shortDir(dir: string, home: string): string {
-  if (home && (dir === home || dir.startsWith(home.endsWith('/') ? home : `${home}/`))) return `~${dir.slice(home.replace(/\/$/, '').length)}`;
-  return dir;
-}
-
 export function isHttpUrl(url: unknown): url is string {
   if (typeof url !== 'string') return false;
   try {

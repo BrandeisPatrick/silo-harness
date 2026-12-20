@@ -1,0 +1,222 @@
+import type { SandboxMark } from './permissions';
+import type { ImageInfo } from './images';
+import type { NextStep } from './next-step';
+import type { AutoBlock } from './auto-mode';
+import type { ArtifactInfo } from './workspace';
+
+/** Where the conversation stands against the model's context window. */
+export interface ContextInfo {
+  /** Tokens the next request is expected to take: the last prompt's size plus an estimate of what was added since */
+  tokens: number;
+  /** The window in tokens: Ollama's num_ctx, or the Portkey model's configured context window */
+  limit: number;
+  /** Fraction of the window at which a run compacts on its own (when autoCompact is on) */
+  threshold: number;
+  autoCompact: boolean;
+}
+
+/** One compaction: the earlier messages were replaced by a summary (shown as a divider in the transcript). */
+export interface CompactionInfo {
+  id: string;
+  createdAt: number;
+  /** auto: the run compacted on its own near the limit; manual: /compact */
+  reason: 'auto' | 'manual';
+  tokensBefore: number;
+  tokensAfter: number;
+  /** The summary that now stands in for the earlier messages (Markdown) */
+  summary: string;
+  /** How many messages were folded into the summary */
+  messages: number;
+  /** Messages after the brief that were kept word for word (older compactions kept none) */
+  kept?: number;
+  /** Tokens of old tool output cleared by pruning just before this compaction */
+  pruned?: number;
+  /** summary: the folded part was summarised; dropped: no summary could be produced, so it was dropped */
+  stage?: 'summary' | 'dropped';
+}
+
+/** One entry of the agent's own task list (the update_tasks tool); shown as a checklist card that updates in place */
+export interface TaskItem {
+  id: string;
+  title: string;
+  status: 'pending' | 'in_progress' | 'completed';
+}
+
+/** What a rewind did: the conversation now ends before the chosen message, whose text goes back into the composer */
+export interface RewindResult {
+  transcript: TranscriptItem[];
+  session: SessionMeta;
+  /** The rewound message's text, for the composer */
+  text: string;
+  /** Working-directory-relative paths restored to their content at that point */
+  restored: string[];
+  /** Files that did not exist at that point and were removed */
+  deleted: string[];
+  /** Files changed after that point that could not be restored (too large or not text) */
+  skipped: string[];
+}
+
+/** A plan the model proposed in plan mode (via the submit_plan tool). */
+export interface PlanInfo {
+  id: string;
+  title: string;
+  /** Markdown body: goals, steps with files, verification, open questions */
+  markdown: string;
+  status: 'proposed' | 'approved' | 'rejected';
+  createdAt: number;
+  /** dream: a dream gathered its proposals into this plan; approving it applies them (no build run) */
+  kind?: 'dream';
+}
+
+/** Where a user-role message came from. */
+export type MessageOrigin = 'user' | 'queue' | 'schedule' | 'session' | 'remote' | 'mod' | 'command' | 'dream';
+
+/** How a session came to be: started by the user, forked from another, spawned by an agent as a sub-session, or started by a schedule. */
+export type SessionOrigin = 'user' | 'fork' | 'spawn' | 'schedule' | 'dream';
+
+/** One question of an ask_user call, as the model asked it (checked by the tool: 1–4 per call, 2–4 options each). */
+export interface UserQuestion {
+  /** The whole question, e.g. "Which library should the charts use?" */
+  question: string;
+  /** A short label for it (at most 12 characters), shown as a chip: "Library" */
+  header: string;
+  options: { label: string; description: string }[];
+  /** The user may pick more than one option */
+  multiSelect: boolean;
+}
+
+/** The user's answer to one question: the labels picked and, under Other, what they typed. */
+export interface QuestionAnswer {
+  selected: string[];
+  other?: string;
+}
+
+/** Run-time state of a session (only `unread` is stored). */
+export interface SessionStatus {
+  running: boolean;
+  /** The run is waiting for the user: an approval card, a question card or a proposed plan */
+  attention?: 'approval' | 'question' | 'plan';
+  /** A run ended while the session was not on screen and it has not been opened since */
+  unread?: boolean;
+}
+
+export interface PlanApi {
+  /**
+   * build-ask / build-acceptEdits: mark the plan approved, switch the permission mode accordingly and start a
+   * run that implements it. keep: mark it rejected and stay in plan mode so the user can refine it.
+   */
+  respond(id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep'): Promise<void>;
+}
+
+/** An image attached to a user message (pasted, dropped or picked). The renderer downscales it before sending. */
+export interface ImageAttachment {
+  /** Renderer-generated id */
+  id: string;
+  /** File name, or "Pasted image" */
+  name: string;
+  /** image/png, image/jpeg, image/webp or image/gif */
+  mime: string;
+  /** data:<mime>;base64,… — at most 1568 px on the long side and 4 MB encoded */
+  dataUrl: string;
+  width: number;
+  height: number;
+  /** Bytes of the encoded image */
+  size: number;
+}
+
+export interface SendResult {
+  ok: boolean;
+  error?: string;
+  /** A run was in progress, so the message was queued; it reaches the model after the current step (see queue_delivered) */
+  queued?: boolean;
+  /** The queued message's id */
+  id?: string;
+}
+
+/** A message sent while a run was in progress. It is handed to the model before its next turn. */
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  attachments: ImageAttachment[];
+  createdAt: number;
+  /** Who queued it when it was not typed in the window (a schedule, another session, …); see MessageOrigin */
+  origin?: MessageOrigin;
+  from?: string;
+}
+
+export interface SessionMeta {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  forkedFrom?: string;
+  messageCount: number;
+  /** True once the user renamed the session or the model generated a title; derived titles no longer overwrite it */
+  titleLocked?: boolean;
+  /** The most recent plan proposed in this session, if any */
+  plan?: PlanInfo;
+  /** Number of files changed in this session (snapshot-tracked) */
+  changedFiles?: number;
+  /** Number of artifacts the model created in this session */
+  artifacts?: number;
+  /** Number of times the session's context was compacted */
+  compactions?: number;
+  /** The agent's current task list, if it keeps one */
+  tasks?: TaskItem[];
+  /** The session's own working directory (absolute); older sessions have none until they are opened or run */
+  cwd?: string;
+  /** The session this one was spawned from */
+  parentId?: string;
+  origin?: SessionOrigin;
+  /** Run-time state; set by the runtime (sessions:list, sessions:changed), not by toMeta */
+  status?: SessionStatus;
+  /** Set once the session was merged into another (its id) */
+  mergedInto?: string;
+  /** A dream's session: the dream, and how many of its proposals wait for the user */
+  dream?: { id: string; waiting: number };
+}
+
+export type TranscriptItem =
+  /**
+   * images: data URLs of the attached images, in order; mentions: @-mentioned paths whose contents went to the model;
+   * turn: the message's checkpoint index, present when the conversation can be rewound to it (sessions.rewind);
+   * origin/from: set when the message was not typed in the window (see MessageOrigin); worked: how long the turn it
+   * started worked, in ms, when that was recorded (the "Worked for 53s" line)
+   */
+  | { role: 'user'; text: string; images?: string[]; mentions?: string[]; turn?: number; origin?: MessageOrigin; from?: string; worked?: number }
+  /** at: when the reply was written, in ms, when known (a session from before 0.21 has none) */
+  | { role: 'assistant'; text: string; at?: number }
+  | { role: 'tool'; name: string; args: string; result: string; ok: boolean; sandbox?: SandboxMark }
+  /** A submit_plan call is shown as a plan card instead of a tool row */
+  | { role: 'plan'; plan: PlanInfo }
+  /** A create_artifact call is shown as an artifact card instead of a tool row */
+  | { role: 'artifact'; artifact: ArtifactInfo }
+  /** A divider: everything above it was folded into the summary */
+  | { role: 'compaction'; compaction: CompactionInfo }
+  /** A show_image call is shown as the image itself instead of a tool row */
+  | { role: 'image'; image: ImageInfo }
+  /** A dream's propose_* call is shown as its proposal's card (the window has the proposal from dreaming.get) */
+  | { role: 'proposal'; proposalId: string; name: string; args: string; result: string }
+  /** A call Auto mode's safety check blocked is shown as one quiet line instead of a tool row */
+  | { role: 'auto_blocked'; block: AutoBlock }
+  /**
+   * A next_step call is shown as its card: `chosen` is the reply the user's next message was, when it was one of
+   * them; `open` when no user message came after it and no card after it (it keeps its buttons), else it is quiet
+   */
+  | { role: 'next_step'; step: NextStep; chosen?: string; open?: true };
+
+export interface SessionsApi {
+  list(): Promise<SessionMeta[]>;
+  current(): Promise<SessionMeta>;
+  create(): Promise<SessionMeta>;
+  fork(id?: string): Promise<SessionMeta>;
+  switch(id: string): Promise<TranscriptItem[]>;
+  delete(id: string): Promise<SessionMeta>;
+  rename(id: string, title: string): Promise<SessionMeta>;
+  /**
+   * Rewinds the current session to the checkpoint of a user message (its `turn`): files the agent wrote or edited
+   * after it are restored to their content at that point (changes made by commands are not undone), the messages
+   * from it on are removed, and its text comes back for the composer. Only between runs.
+   */
+  rewind(turn: number): Promise<RewindResult>;
+}

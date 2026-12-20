@@ -1,11 +1,14 @@
 // Live check of downloads in the real app (hidden, a throwaway profile, the mock model), with browser.downloadsDir
 // set to a temp folder: the user's own click on a download link (CDP into the page) saves the file at once under a
-// sanitised name (and " (2)" the second time), and the tray at the right of the browser bar lists it; a download the
-// agent starts pauses, stays out of the folder and shows the download bar; Allow completes it into the folder; Don't
-// allow (a second file) cancels it and nothing is written; the list is kept across launches. The agent's downloads
-// start with browser_eval (a click run in the page) and browser_navigate (straight to the file): browser_click sends
-// synthetic mouse events, which a hidden window's view never receives. All three are stamped by the same code.
+// sanitised name (and " (2)" the second time), marked with com.apple.quarantine, and the tray at the right of the
+// browser bar lists it; a download the agent starts pauses, stays out of the folder and shows the download bar; Allow
+// completes it into the folder; Don't allow (a second file) cancels it and nothing is written; a download a page
+// starts by itself, with no input, asks too and says so; the list is saved in downloads.json, names only (how it is
+// read back at launch: test/browser-downloads.js). The agent's downloads start with browser_eval (a click run in the
+// page) and browser_navigate (straight to the file): browser_click sends synthetic mouse events, which a hidden
+// window's view never receives. All three are stamped by the same code.
 // Run: npm run build && node test/live/browser-downloads.js [screenshot-dir]
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -19,7 +22,7 @@ const { check, done } = checker();
   const site = await startSite();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-browser-downloads-'));
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-downloads-dir-')));
-  let app = await launch({ profile, mode: 'bypass', mock: true, config: { browser: { downloadsDir: dir } } });
+  const app = await launch({ profile, mode: 'bypass', mock: true, config: { browser: { downloadsDir: dir } } });
   const dbg = () => app.evaluate('window.__oc_debug.mods.browser()');
   const list = () => app.evaluate(`oc.rpc('browser.downloads')`);
   const files = () => fs.readdirSync(dir).sort();
@@ -47,6 +50,13 @@ const { check, done } = checker();
     check('a user click saves the file at once into the chosen folder, under a sanitised name (no leading dot)', l[0].filename === 'report.txt' && l[0].path === path.join(dir, 'report.txt') && fs.readFileSync(path.join(dir, 'report.txt'), 'utf8') === 'The quarterly report.\n', l[0]);
     check('… not as the agent\'s, and without asking', l[0].byAgent === false && l[0].asking === false && (await dbg()).safety.bars.length === 0, l[0]);
     check('… with its host, size and tab', l[0].host === site.host && l[0].total === 22 && l[0].received === 22 && l[0].tabId === (await dbg()).activeId, l[0]);
+    let q;
+    for (let i = 0; i < 20; i++) {
+      q = spawnSync('xattr', ['-p', 'com.apple.quarantine', path.join(dir, 'report.txt')], { encoding: 'utf8' });
+      if (q.status === 0) break;
+      await sleep(100);
+    }
+    check('… and the finished file carries com.apple.quarantine', q.status === 0 && /;/.test(q.stdout), q.stdout || q.stderr);
     await app.waitFor(`window.__oc_debug.mods.browser().safety.tray.shown`, 5000, 'the tray button');
     let tray = (await dbg()).safety.tray;
     check('the tray button shows at the right of the browser bar, last of the right-hand group, with a dot for the finished download', tray.shown && tray.dot && (await app.evaluate(`document.querySelector('.browser-bar .bar-end .bar-group').lastElementChild.id`)) === 'downloads-btn', tray);
@@ -94,13 +104,34 @@ const { check, done } = checker();
     check("… cancels it: nothing is written, in the folder or the staging folder, and it leaves the list", !files().some((f) => f.startsWith('agent-notes')) && stagedFiles().length === 0 && !(await list()).some((x) => x.url.endsWith('/agent-notes.txt')), { files: files(), staged: stagedFiles() });
     check('… and the bar goes', (await dbg()).safety.bars.length === 0);
 
-    // ---------- Kept across launches; Clear ----------
-    await app.close();
-    app = await app.relaunch();
-    l = await list();
-    check('the list is kept across launches (names, never contents)', l.length === 3 && l.every((x) => x.state === 'completed') && JSON.stringify(l.map((x) => x.filename)) === JSON.stringify(['agent-report.txt', 'report (2).txt', 'report.txt']), l.map((x) => `${x.filename}:${x.state}`));
-    const onDisk = fs.readFileSync(path.join(profile, 'browser', 'downloads.json'), 'utf8');
-    check('… downloads.json holds no file contents', !onDisk.includes('quarterly report.') && !onDisk.includes('agent fetched'));
+    // ---------- A download a page starts by itself ----------
+    // In a new tab (no input from the user there), the agent opens a page that downloads 3 s after it loads: past the
+    // agent's own act, with no input, it is neither the user's nor the agent's
+    await app.evaluate(`oc.rpc('browser.newTab')`);
+    await app.callTool('browser_navigate', { url: `${site.base}/autodl.html` });
+    await waitList((l) => l.some((d) => d.filename === 'auto.txt'), "the page's own download");
+    const auto = (await list()).find((x) => x.filename === 'auto.txt');
+    check('a download a page starts by itself 3 s after loading, with no input, asks on the download bar', auto && auto.asking && auto.state === 'paused' && !files().includes('auto.txt'), auto);
+    await app.waitFor(`window.__oc_debug.mods.browser().safety.bars.some((b) => b.kind === 'download' && /auto\\.txt/.test(b.text))`, 10_000, 'the download bar');
+    bar = (await dbg()).safety.bars.find((b) => b.kind === 'download');
+    check('… and the bar says a page started it, not the agent', auto && auto.fromPage === true && /^A page started a download: auto\.txt/.test(bar?.text ?? ''), { fromPage: auto && auto.fromPage, bar: bar?.text });
+    await barAnswer("Don't allow");
+    await app.waitFor(`(async () => !(await oc.rpc('browser.downloads')).some((d) => d.filename === 'auto.txt'))()`, 10_000, 'the denied download to go');
+
+    // ---------- Saved for the next launch; Clear ----------
+    const savedFile = path.join(profile, 'browser', 'downloads.json');
+    const saved = () => {
+      try {
+        return JSON.parse(fs.readFileSync(savedFile, 'utf8'));
+      } catch {
+        return [];
+      }
+    };
+    for (let i = 0; i < 50 && saved().length !== 3; i++) await sleep(100);
+    const kept = saved();
+    check('the list is saved in downloads.json for the next launch: the three, finished, by name', kept.length === 3 && kept.every((x) => x.state === 'completed') && JSON.stringify(kept.map((x) => x.filename).sort()) === JSON.stringify(['agent-report.txt', 'report (2).txt', 'report.txt']), kept.map((x) => `${x.filename}:${x.state}`));
+    const onDisk = fs.readFileSync(savedFile, 'utf8');
+    check('… and holds no file contents', !onDisk.includes('quarterly report.') && !onDisk.includes('agent fetched'));
     l = await app.evaluate(`oc.rpc('browser.downloadAction', '', 'clear')`);
     check('Clear empties the list, and the files stay', l.length === 0 && files().length === 3, files());
   } finally {

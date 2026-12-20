@@ -6,7 +6,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep, evalAt, cdpAt } = require('./rig.js');
+const { launch, checker, sleep, evalAt } = require('./rig.js');
 
 /** A tab's URL before its first page commits is empty; both read as blank. */
 const isBlank = (url) => !url || url === 'about:blank';
@@ -43,7 +43,7 @@ const { check, done } = checker();
     check('the one-time note about the profile is shown', d.noteShown && /its own profile now/.test(await app.text('#browser-note')), await app.text('#browser-note'));
     await app.screenshotOf(path.join(shots, 'tabs-1-note.png'), '#side-pane', 0);
     await app.click('#browser-note-close');
-    await sleep(200);
+    await app.waitFor(`document.querySelector('#browser-note').hidden`, 5000, 'the note to go').catch(() => {});
     check('… and dismissing it is remembered', (await app.evaluate(`document.querySelector('#browser-note').hidden`)) === true && (await app.evaluate(`oc.rpc('browser.profileNote')`)) === false && JSON.parse(fs.readFileSync(path.join(profile, 'browser', 'profile.json'), 'utf8')).noteDue === false);
 
     // ---------- Navigation shows in the strip ----------
@@ -90,28 +90,19 @@ const { check, done } = checker();
 
     // ---------- ⌘-click on a link inside the page ----------
     await app.evaluate(`oc.rpc('browser.activateTab', ${JSON.stringify(first)})`);
-    await sleep(200);
+    await app.waitFor(`window.__oc_debug.mods.browser().activeId === ${JSON.stringify(first)}`, 5000, 'the opener in front');
     const ws = await app.pageTarget(`${site.base}/popup.html`);
-    const rect = await evalAt(ws, `(() => { const r = document.getElementById('plain').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
-    await cdpAt(ws, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: rect.x, y: rect.y });
-    await cdpAt(ws, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: rect.x, y: rect.y, button: 'left', clickCount: 1, modifiers: 4 });
-    await cdpAt(ws, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: rect.x, y: rect.y, button: 'left', clickCount: 1, modifiers: 4 });
-    let how = 'a real ⌘-click';
-    let opened = await waitTabAt(`${site.base}/landing.html`, 'a tab from the ⌘-click').then(() => true, () => false);
-    if (!opened) {
-      // A hidden window delivers no mouse events to the page (the live rig never shows one): the same click as the
-      // page's own script would see it.
-      how = 'a synthetic ⌘-click';
-      await evalAt(ws, `document.getElementById('plain').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true, button: 0 }))`);
-      opened = await waitTabAt(`${site.base}/landing.html`, 'a tab from the synthetic ⌘-click').then(() => true, () => false);
-    }
+    // A hidden window delivers no mouse events to the page (the live rig never shows one), so a real ⌘-click never
+    // lands: the same click as the page's own script would see it.
+    await evalAt(ws, `document.getElementById('plain').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true, button: 0 }))`);
+    const opened = await waitTabAt(`${site.base}/landing.html`, 'a tab from the ⌘-click').then(() => true, () => false);
     d = await dbg();
-    check(`⌘-click on a link opens it in a new tab (${how})`, opened && d.tabs.some((t) => t.url === `${site.base}/landing.html`) && d.tabs[0].url === `${site.base}/popup.html`, d.tabs.map((t) => t.url));
-    console.log(`     (${how}; active after it: ${d.activeId === first ? 'the opener stayed in front' : 'the new tab'})`);
+    check('⌘-click on a link opens it in a new tab (a synthetic ⌘-click)', opened && d.tabs.some((t) => t.url === `${site.base}/landing.html`) && d.tabs[0].url === `${site.base}/popup.html`, d.tabs.map((t) => t.url));
+    console.log(`     (active after it: ${d.activeId === first ? 'the opener stayed in front' : 'the new tab'})`);
 
     // ---------- Shortcuts in the pane's chrome ----------
     await app.evaluate(`oc.rpc('browser.activateTab', ${JSON.stringify(first)})`);
-    await sleep(150);
+    await app.waitFor(`window.__oc_debug.mods.browser().activeId === ${JSON.stringify(first)}`, 5000, 'the opener in front');
     const before = (await tabs()).length;
     await app.evaluate(`document.querySelector('#url').focus()`);
     await app.key('N', { meta: true, shift: true });
@@ -131,7 +122,7 @@ const { check, done } = checker();
     await app.evaluate(`document.querySelector('#url').focus(); document.querySelector('#url').blur()`);
     await app.evaluate(`document.querySelector('#browser-tab-new').focus()`);
     await app.key('l', { meta: true });
-    await sleep(100);
+    await app.waitFor(`document.activeElement === document.querySelector('#url')`, 2000, 'the URL bar to take focus').catch(() => {});
     check('⌘L in the pane focuses the URL bar', (await app.evaluate(`document.activeElement === document.querySelector('#url')`)) === true);
     await app.evaluate(`document.querySelector('#input').focus()`);
 
@@ -169,7 +160,7 @@ const { check, done } = checker();
     const popupTargets = await app.pageTargets(site.base);
     check('the closed tabs\' pages are gone', popupTargets.length === 0, popupTargets.map((t) => t.url));
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

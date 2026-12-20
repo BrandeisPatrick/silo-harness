@@ -4,7 +4,7 @@ const path = require('path');
 const os = require('os');
 const fs = require('fs');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { TerminalManager, describeTabs } = require(path.join(projectDir, 'dist/main/terminal.js'));
+const { TerminalManager, describeTabs } = require(path.join(projectDir, 'dist/main/tools/terminal-manager.js'));
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-term-'));
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-term-cwd-'));
 let pass = 0, fail = 0;

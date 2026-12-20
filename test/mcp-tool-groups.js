@@ -10,16 +10,16 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
-const { McpManager } = dist('mcp.js');
+const { Agent } = dist('agent/agent.js');
+const { SessionStore } = dist('sessions/sessions.js');
+const { McpManager } = dist('mcp/manager.js');
 const G = dist('tools/groups.js');
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
+const { check, done, same } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
 
 const SECRET = 'made-up-secret-7f3a9c'; // a made-up env value: must never reach a request
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 (async () => {
   // ---- 0: the helpers ----
@@ -38,14 +38,13 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   // A project server nobody trusted: never started, nothing to load
   fs.writeFileSync(path.join(cwd, '.mcp.json'), JSON.stringify({ mcpServers: { proj: { command: 'node', args: [TEST_SERVER], env: { OC_PROJECT: projectDir } } } }));
   const server = (extra = {}) => ({ command: 'node', args: [TEST_SERVER], env: { OC_PROJECT: projectDir, OC_SECRET: SECRET, ...extra } });
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: cwd, permissionMode: 'ask', autoApprove: false, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock' },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 200000 },
+    workingDirectory: cwd, permissionMode: 'ask', maxTurns: 10, autoTitles: false, autoCompact: false,
     mcpServers: { test: server(), other: server(), spare: { ...server(), disabled: true }, 'Odd.Name-X': server() },
-    mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, toolSet: 'auto',
-  };
+  });
   const mcp = new McpManager({ getConfig: () => config, saveConfig: (p) => (config = { ...config, ...p }), cwd: () => config.workingDirectory });
   await mcp.reload();
   const store = new SessionStore(path.join(tmp, 'sessions'));

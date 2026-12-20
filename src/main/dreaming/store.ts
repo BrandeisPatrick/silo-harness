@@ -5,6 +5,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Dream } from '../../shared/dreaming';
+import { isRecord } from '../platform';
+import { readJson, sweepTemps, writeJsonAtomic } from '../platform';
 
 const VERSION = 1;
 /** Dreams kept in the list; older ones (and what they replaced) are dropped */
@@ -40,21 +42,15 @@ export class DreamStore {
   constructor(readonly file: string) {}
 
   load(): DreamingData {
-    this.sweepTemps();
-    let text: string;
+    sweepTemps(this.file);
     try {
-      text = fs.readFileSync(this.file, 'utf8');
-    } catch {
-      return emptyData();
-    }
-    try {
-      const raw = JSON.parse(text) as Partial<DreamingData>;
+      const raw = readJson(this.file) as Partial<DreamingData> | undefined;
+      if (raw === undefined) return emptyData();
       if (!raw || typeof raw !== 'object' || !Array.isArray(raw.dreams)) throw new Error('no dreams list');
-      const isRec = (v: unknown): v is Record<string, never> => !!v && typeof v === 'object' && !Array.isArray(v);
       const out: DreamingData = {
-        cursors: isRec(raw.cursors) ? raw.cursors : {},
+        cursors: isRecord(raw.cursors) ? raw.cursors : {},
         dreams: raw.dreams.filter((d): d is Dream => !!d && typeof d === 'object' && typeof d.id === 'string' && Array.isArray(d.proposals)),
-        replaced: isRec(raw.replaced) ? raw.replaced : {},
+        replaced: isRecord(raw.replaced) ? raw.replaced : {},
       };
       if (typeof raw.dailyFor === 'number') out.dailyFor = raw.dailyFor;
       if (typeof raw.lastRunAt === 'number') out.lastRunAt = raw.lastRunAt;
@@ -73,38 +69,5 @@ export class DreamStore {
   }
 
   save(data: DreamingData): void {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
-    fs.writeFileSync(tmp, JSON.stringify({ version: VERSION, ...data }, null, 2));
-    try {
-      fs.renameSync(tmp, this.file);
-    } catch (err) {
-      try {
-        fs.unlinkSync(tmp);
-      } catch {
-        /* already gone */
-      }
-      throw err;
-    }
-  }
-
-  /** Temp files left by a crash before their rename never became the file; drop them */
-  private sweepTemps(): void {
-    const dir = path.dirname(this.file);
-    const prefix = `${path.basename(this.file)}.tmp-`;
-    let names: string[];
-    try {
-      names = fs.readdirSync(dir);
-    } catch {
-      return;
-    }
-    for (const name of names) {
-      if (!name.startsWith(prefix)) continue;
-      try {
-        fs.unlinkSync(path.join(dir, name));
-      } catch {
-        /* not ours to worry about */
-      }
-    }
-  }
-}
+    writeJsonAtomic(this.file, { version: VERSION, ...data }, { space: 2 });
+  }}

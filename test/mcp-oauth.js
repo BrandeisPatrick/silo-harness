@@ -5,9 +5,11 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { McpManager } = require(path.join(projectDir, 'dist/main/mcp.js'));
-const auth = require(path.join(projectDir, 'dist/main/mcp-auth.js'));
+const { McpManager } = require(path.join(projectDir, 'dist/main/mcp/manager.js'));
+const auth = require(path.join(projectDir, 'dist/main/mcp/mcp-auth.js'));
+const { remember, scrub } = require(path.join(projectDir, 'dist/main/platform/secrets.js'));
 const { startMock, makeOpener } = require('./support/mock-oauth.js');
+const { check, done, sleep, eventually } = require('./support/check.js');
 
 // Every console line is kept, to look for secrets in them at the end.
 const logged = [];
@@ -20,13 +22,6 @@ for (const k of ['log', 'warn', 'error', 'info', 'debug']) {
 }
 const errors = []; // every error string the user or the model could see
 
-let failures = 0;
-const check = (label, cond, detail) => {
-  if (!cond) failures++;
-  console.log(`${cond ? 'ok  ' : 'FAIL'} ${label}${detail !== undefined ? ` | ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`.slice(0, 500));
-};
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (fn, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await sleep(25); } return fn(); };
 const caught = async (p) => { try { await p; return ''; } catch (e) { errors.push(e.message); return e.message; } };
 
 (async () => {
@@ -39,9 +34,11 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   msg = '';
   try { await auth.guardedFetch(new URL('http://10.0.0.5/mcp'))('http://as.example/.well-known/x'); } catch (e) { msg = e.message; }
   check('guarded fetch refuses http to another host', /Refused/.test(msg), msg);
-  auth.rememberSecret('sekrit-value-123');
-  const red = auth.redactSecrets('a sekrit-value-123 b Authorization: Bearer abc.def-ghi c ?code=xyz&state=s {"access_token":"tok","x":1}');
+  remember('sekrit-value-123');
+  const red = scrub('a sekrit-value-123 b Authorization: Bearer abc.def-ghi c ?code=xyz&state=s {"access_token":"tok","x":1}');
   check('redaction: known values, Bearer, code=, JSON tokens', !/sekrit-value-123|abc\.def|xyz|"tok"/.test(red) && /state=s/.test(red), red);
+  const agentError = require(path.join(projectDir, 'dist/main/providers/errors.js')).errorMessage(new Error('HTTP 401 for sekrit-value-123, Authorization: Bearer abc.def-ghi'));
+  check('an agent error that quotes a sign-in token or a Bearer header comes out without it', !/sekrit-value-123|abc\.def/.test(agentError), agentError);
 
   // the callback listener alone
   const l = await auth.startCallbackListener({ state: 'st-1', timeoutMs: 400 });
@@ -90,7 +87,7 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   check('sign-in: browser opened once, client registered once', opener.opened.length === 1 && mock.state.registrations === 1);
   const authUrl = new URL(opener.opened[0]);
   check('sign-in: PKCE S256, state, loopback redirect', authUrl.searchParams.get('code_challenge_method') === 'S256' && !!authUrl.searchParams.get('code_challenge') && (authUrl.searchParams.get('state') || '').length >= 20 && /^http:\/\/127\.0\.0\.1:\d+\/callback$/.test(authUrl.searchParams.get('redirect_uri')));
-  check('sign-in: the browser saw "Signed in"', await until(() => opener.results.some((x) => x.status === 200 && x.body === 'Signed in. You can close this tab.')), opener.results);
+  check('sign-in: the browser saw "Signed in"', await eventually(() => opener.results.some((x) => x.status === 200 && x.body === 'Signed in. You can close this tab.'), 8000), opener.results);
   const cbPort = new URL(authUrl.searchParams.get('redirect_uri')).port;
   check('sign-in: callback listener closed', !!(await caught(fetch(`http://127.0.0.1:${cbPort}/callback?code=x`))));
   let res = await m.call('mcp__remote__whoami', {});
@@ -137,7 +134,7 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   const m3 = make(quiet.open, new auth.MemoryTokenStore());
   await m3.reload();
   const pending = m3.signIn('remote', 'user');
-  await until(() => quiet.opened.length === 1);
+  await eventually(() => quiet.opened.length === 1, 8000);
   check('waiting for the browser', st(m3).status === 'authorizing');
   await m3.cancelSignIn('remote', 'user');
   await pending;
@@ -193,6 +190,5 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   const leakedErr = errors.filter((e) => e && secrets.some((s) => e.includes(s)));
   check(`tokens and codes absent from every log line (${logged.length}) and error string (${errors.length})`, secrets.length >= 6 && !leakedLog.length && !leakedErr.length, { leakedLog: leakedLog.length, leakedErr: leakedErr.length });
 
-  console.log(failures ? `\n${failures} FAILED` : '\nALL OK');
-  process.exit(failures ? 1 : 0);
+  done();
 })().catch((e) => { console.error('TEST CRASHED', e); process.exit(1); });

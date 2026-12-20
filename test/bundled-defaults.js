@@ -23,8 +23,8 @@ Module._load = function (request, ...rest) {
 
 const warnings = [];
 console.warn = (...args) => warnings.push(args.join(' '));
-const { defaultConfig, readStoredConfig, saveConfig, resetBundledDefaults } = require(path.join(projectDir, 'dist/main/config.js'));
-const { bundledDefaultsPath } = require(path.join(projectDir, 'dist/main/paths.js'));
+const { defaultConfig, readStoredConfig, saveConfig, resetBundledDefaults } = require(path.join(projectDir, 'dist/main/config/config.js'));
+const { bundledDefaultsPath } = require(path.join(projectDir, 'dist/main/platform/paths.js'));
 
 const writeBundle = (v) => {
   fs.writeFileSync(bundleFile, typeof v === 'string' ? v : JSON.stringify(v, null, 2));
@@ -64,8 +64,21 @@ const BUNDLE = {
   const cfg = { ...defaultConfig(), theme: 'dark', providers: { other: { type: 'openai-compatible', model: 'm' } } };
   saveConfig(cfg);
   const written = fs.readFileSync(configFile, 'utf8');
-  check('no bundle: saveConfig writes everything, as before', written === JSON.stringify({ ...cfg, schemaVersion: 2 }, null, 2));
+  check('no bundle: saveConfig writes everything, as before', written === `${JSON.stringify({ ...cfg, schemaVersion: 2 }, null, 2)}\n`);
   check('no bundle: reading it back changes nothing', readStoredConfig(configFile).theme === 'dark' && readStoredConfig(configFile).providers.other.model === 'm');
+  fs.writeFileSync(configFile, JSON.stringify({ autoApprove: true }));
+  const old = readStoredConfig(configFile);
+  check('an old file with only autoApprove: bypass, and the flag is not kept', old.permissionMode === 'bypass' && !('autoApprove' in old), old.permissionMode);
+  // A config.json that is a link (a dotfiles repo) stays one: the save goes to the file it points to
+  const dotfiles = path.join(root, 'dotfiles', 'config.json');
+  fs.mkdirSync(path.dirname(dotfiles));
+  fs.writeFileSync(dotfiles, '{}');
+  rm();
+  fs.symlinkSync(dotfiles, configFile);
+  saveConfig({ ...defaultConfig(), theme: 'dark' });
+  check('a linked config.json stays a link; the save is written to the file it points to, owner-only', fs.lstatSync(configFile).isSymbolicLink() && JSON.parse(fs.readFileSync(dotfiles, 'utf8')).theme === 'dark' && (fs.statSync(dotfiles).mode & 0o777) === 0o600);
+  check('… no temp file left beside the link or the file', fs.readdirSync(path.dirname(dotfiles)).length === 1 && !fs.readdirSync(userData).some((n) => n.includes('.tmp-')));
+  rm();
 }
 
 // --- a bundle shows up -----------------------------------------------------------------------------------------
@@ -136,7 +149,7 @@ const BUNDLE = {
   check('trust and approval records are dropped', JSON.stringify([k.settingsTrusted, k.mcpTrusted, k.mcpTrustedEntries, k.mcpProjectValues, k.allowRules, k.recentDirs]) === JSON.stringify([d.settingsTrusted, d.mcpTrusted, d.mcpTrustedEntries, d.mcpProjectValues, d.allowRules, d.recentDirs]), k.settingsTrusted);
   check('mods.approved is dropped, the rest of mods stays', JSON.stringify(k.mods.approved) === '{}' && k.mods.safeMode === true);
   check('autoMode.allow is dropped, model and environment stay', k.autoMode.allow.length === 0 && k.autoMode.model === 'example/model-b' && k.autoMode.environment === 'example env');
-  check('a bundled bypass mode is dropped', k.permissionMode === 'ask' && k.autoApprove === false);
+  check('a bundled bypass mode is dropped', k.permissionMode === 'ask');
   check('mcpServers keep the entry but lose env and headers', k.mcpServers.demo && k.mcpServers.demo.command === 'example-server' && !('env' in k.mcpServers.demo) && !('headers' in k.mcpServers.demo), k.mcpServers);
   check('all of it is one warning', warnings.filter((w) => /removed keys/.test(w)).length === 1 && warnings.length === 1, warnings);
 
@@ -183,8 +196,15 @@ const BUNDLE = {
   saveConfig(readStoredConfig(configFile));
   check('a bundled permissionMode survives a save and a reload', readStoredConfig(configFile).permissionMode === 'plan');
   const picked = readStoredConfig(configFile);
-  saveConfig({ ...picked, permissionMode: 'ask', autoApprove: false });
+  saveConfig({ ...picked, permissionMode: 'ask' });
   check('a permissionMode the user changed wins over it', readStoredConfig(configFile).permissionMode === 'ask');
+
+  // A stray autoApprove in a patch (the window sends the whole config) never reaches the file: with the mode not
+  // stored (it equals the bundle's), the old flag would turn the next launch into bypass.
+  writeBundle({ permissionMode: 'ask' });
+  rm();
+  saveConfig({ ...readStoredConfig(configFile), permissionMode: 'ask', autoApprove: true });
+  check('a stray autoApprove with the mode on ask is not saved, and the file reads back as ask', !('autoApprove' in stored()) && readStoredConfig(configFile).permissionMode === 'ask', { stored: stored(), mode: readStoredConfig(configFile).permissionMode });
 }
 
 noBundle();

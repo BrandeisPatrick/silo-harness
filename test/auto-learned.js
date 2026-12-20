@@ -7,13 +7,14 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { learn, capLearned, forCheck, answerText, cleanLine, LearnedStore, MAX_LEARNED, LEARNED_FOR_CHECK } = require(path.join(projectDir, 'dist/main/agent/learned.js'));
-const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
-const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions.js'));
-const { ArtifactStore } = require(path.join(projectDir, 'dist/main/artifacts.js'));
+const { Agent } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
+const { SessionStore } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
 const { classifierRequest, CLASSIFIER_INSTRUCTIONS } = require(path.join(projectDir, 'dist/main/agent/classifier.js'));
-const { checkSetting } = require(path.join(projectDir, 'dist/main/settings.js'));
-const { normalizeAutoMode } = require(path.join(projectDir, 'dist/main/config.js'));
+const { checkSetting } = require(path.join(projectDir, 'dist/main/config/settings.js'));
+const { normalizeAutoMode } = require(path.join(projectDir, 'dist/main/config/config.js'));
 const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
+const { testConfig } = require('./support/config.js');
 
 let failures = 0;
 const check = (label, cond, detail) => {
@@ -91,15 +92,12 @@ console.warn = (...a) => {
   const sessions = new SessionStore(path.join(dir, 'sessions'));
   const artifacts = new ArtifactStore({ root: path.join(dir, 'art'), rendererDir: path.join(projectDir, 'dist/renderer') });
   const mockUrl = `http://127.0.0.1:${mock.port}/v1`;
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: mockUrl, model: 'mock', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    providers: {},
-    workingDirectory: cwd, permissionMode: 'ask', autoApprove: false, maxTurns: 60, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: true, notifications: true, allowRules: {},
-    autoMode: { environment: '', allow: [], model: '', learn: true },
-  };
+    ollama: { baseURL: mockUrl, model: 'mock' },
+    portkey: { baseURL: mockUrl, apiKey: 'test', model: 'mock' },
+    workingDirectory: cwd, permissionMode: 'ask', maxTurns: 60, autoTitles: false,
+  });
   const learned = new LearnedStore(path.join(dir, 'agent-learned.json'));
   let answer = null;
   let agent;

@@ -132,7 +132,6 @@ process.emitWarning = () => {};
     const paused = L.askLines(mod('p', [v('m', 'rail', 'P')], { state: 'paused', permissions: ['session:read', 'model'], granted: ['session:read'], wants: ['model'] }));
     check('asks: a paused mod lists only what it wants now', paused.length === 1 && /model/.test(paused[0].text), paused);
     check('asks: nothing at all is said plainly', /Nothing beyond its own panel/.test(L.askLines(mod('z', [v('m', 'rail', 'Z')], { state: 'off' }))[0].text));
-    check('shortDir uses ~ under home only', L.shortDir('/Users/me/.silo-harness/mods/x', '/Users/me') === '~/.silo-harness/mods/x' && L.shortDir('/Users/meow/x', '/Users/me') === '/Users/meow/x');
     const builtin = (n) => ['gauge', 'list'].includes(n);
     check('icons: built-in, an SVG in the mod, or nothing', L.iconSource('gauge', 'mod://a.user', builtin).builtin === 'gauge' && L.iconSource('img/i.svg', 'mod://a.user', builtin).url === 'mod://a.user/img/i.svg' && L.iconSource('../x.svg', 'mod://a.user', builtin) === null && L.iconSource('nope', 'mod://a.user', builtin) === null && L.iconSource('https://e.com/i.svg', 'mod://a.user', builtin) === null);
   }

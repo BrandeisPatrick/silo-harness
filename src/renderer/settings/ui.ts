@@ -212,11 +212,11 @@ export const PATH_CHARS = 56;
 /** A row's description as a path: from ~, cut in the middle when long, whole on hover. */
 export function pathDesc(r: Row, p: string, max = PATH_CHARS): void {
   const full = String(p ?? '');
-  r.setDesc(cutMiddle(tildePath(full), max));
+  r.setDesc(cutMiddle(tilde(full), max));
   r.descEl.classList.add('sp-path');
   r.descEl.title = full;
   // The search finds the whole path, not the cut one
-  r.el.dataset.search = `${r.el.dataset.search ?? ''} ${tildePath(full)}`;
+  r.el.dataset.search = `${r.el.dataset.search ?? ''} ${tilde(full)}`;
 }
 
 // ---------- Controls ----------
@@ -421,11 +421,6 @@ export function actions(...items: (HTMLElement | null | false | undefined)[]): H
 
 export function chip(label: string, tone: 'neutral' | 'warn' | 'danger' | 'ok' = 'neutral'): HTMLElement {
   return h('span', { class: `sp-chip ${tone}` }, label);
-}
-
-/** "~/Documents/x" for a path under the home folder. */
-export function tildePath(p: string): string {
-  return tilde(String(p ?? ''));
 }
 
 /** Runs an action with the button busy; a failure shows under the row (or is returned). */

@@ -12,7 +12,7 @@ import { toTranscript } from '../sessions';
 import { activeModel } from '../providers';
 import { bool, HttpError, json, readJson, str } from './guard';
 import { remoteItem, remoteLive } from './sanitize';
-import type { AutoBlocksService } from '../services';
+import type { AutoBlocksService } from '../app';
 
 export interface RemoteState {
   app: { name: string; version: string };

@@ -62,10 +62,10 @@ echo "unknown command" >&2; exit 1
     await app.send(text);
     await app.waitIdle();
   };
-  /** The reading column at its full width: the details rail and the side pane shut */
+  /** The reading column at its full width: the details rail and the side pane shut, the cards done fading in */
   const wide = async () => {
     await app.evaluate(`(() => { const r = document.querySelector('#rail-toggle'); if (r && r.getAttribute('aria-pressed') === 'true') r.click(); const p = document.querySelector('#side-pane'); if (p && p.getBoundingClientRect().width > 0) document.querySelector('#pane-toggle')?.click(); })()`);
-    await sleep(300);
+    await app.settle();
   };
   const blocks = () =>
     app.evaluate(`[...document.querySelectorAll('#messages > .chat-cards')].map((b) => ({
@@ -101,11 +101,11 @@ echo "unknown command" >&2; exit 1
     check('1: the file count and the diff stat', pr3.files === '198 files' && pr3.add === '+12,349' && pr3.del === '−8,032', pr3);
     check('1: the footer says what the checks say', pr3.foot === 'All 3 checks passed', pr3.foot);
     check('1: a link like any in the chat (the pane or the default browser, as Settings → Browser says)', pr3.href === PR(3) && pr3.target === '_blank', pr3);
-    const style = await app.evaluate(`(() => { const c = document.querySelector('.pr-card'); const s = getComputedStyle(c); const add = getComputedStyle(c.querySelector('.pr-add')); const del = getComputedStyle(c.querySelector('.pr-del')); return { radius: s.borderTopLeftRadius, border: s.borderTopWidth, pad: s.paddingTop, title: getComputedStyle(c.querySelector('.pr-card-title')).fontSize, meta: getComputedStyle(c.querySelector('.pr-card-meta')).fontSize, add: add.color, del: del.color, ...Object.fromEntries(['success', 'danger'].map((k) => { const p = document.body.appendChild(document.createElement('span')); p.style.color = 'var(--' + k + ')'; const v = getComputedStyle(p).color; p.remove(); return [k, v]; })), col: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--col')) }; })()`);
+    const style = await app.evaluate(`(() => { const c = document.querySelector('.pr-card'); const s = getComputedStyle(c); const add = getComputedStyle(c.querySelector('.pr-add')); const del = getComputedStyle(c.querySelector('.pr-del')); return { radius: s.borderTopLeftRadius, border: s.borderTopWidth, pad: s.paddingTop, title: getComputedStyle(c.querySelector('.pr-card-title')).fontSize, meta: getComputedStyle(c.querySelector('.pr-card-meta')).fontSize, add: add.color, del: del.color, ...Object.fromEntries(['success', 'danger'].map((k) => { const p = document.body.appendChild(document.createElement('span')); p.style.color = 'var(--' + k + ')'; const v = getComputedStyle(p).color; p.remove(); return [k, v]; })), col: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--col')), ...Object.fromEntries(['--fs-ui', '--fs-small'].map((n) => [n, getComputedStyle(document.documentElement).getPropertyValue(n).trim()])) }; })()`);
     check('1: the card takes the column (--col)', Math.round(pr3.w) === style.col, [pr3.w, style.col]);
     const cols = await app.evaluate(`(() => { const b = document.querySelector('#messages > .chat-cards'); const r = b.previousElementSibling.getBoundingClientRect(); return { block: Math.round(b.getBoundingClientRect().left), reply: Math.round(r.left), card: Math.round(b.querySelector('.pr-card').getBoundingClientRect().left) }; })()`);
     check('1: the block sits in the reading column, like the reply', cols.block === cols.reply && cols.card === cols.reply, cols);
-    check('1: white card, 1px border, 12px radius, 16px padding; 14px title, 13px meta', style.radius === '12px' && style.border === '1px' && style.pad === '16px' && style.title === '14px' && style.meta === '13px', style);
+    check('1: a card with a hairline border, rounded and padded; the title in --fs-ui, the meta in --fs-small', parseFloat(style.radius) > 0 && style.border === '1px' && parseFloat(style.pad) > 0 && style.title === style['--fs-ui'] && style.meta === style['--fs-small'], style);
     check('1: the diff stat in green and red (the scheme\'s success and danger)', style.add !== style.del && style.add === style.success && style.del === style.danger, style);
     check('1: gh was asked once', calls(3) === 1, calls(3));
     await app.screenshotOf(path.join(shots, 'pr-card-light.png'), '.chat-cards', 16);
@@ -125,11 +125,11 @@ echo "unknown command" >&2; exit 1
     b = await blocks();
     const docs = b[b.length - 1];
     check('2: the two documents in one block under the reply', docs && /msg assistant/.test(docs.after) && docs.docs.length === 2 && docs.docs[0] === path.join(project, 'notes/trend-log.md'), b);
-    const docCards = await app.evaluate(`[...document.querySelectorAll('.doc-card')].map((c) => { const r = c.getBoundingClientRect(); const tile = c.querySelector('.file-card-tile').getBoundingClientRect(); const s = getComputedStyle(c.querySelector('.file-card-title')); return { title: c.querySelector('.file-card-title').innerText, meta: c.querySelector('.file-card-meta').innerText, top: r.top, bottom: r.bottom, w: r.width, h: r.height, tileW: tile.width, tileTop: tile.top - r.top, size: s.fontSize, weight: s.fontWeight }; })`);
+    const docCards = await app.evaluate(`[...document.querySelectorAll('.doc-card')].map((c) => { const r = c.getBoundingClientRect(); const tile = c.querySelector('.file-card-tile').getBoundingClientRect(); const s = getComputedStyle(c.querySelector('.file-card-title')); return { title: c.querySelector('.file-card-title').innerText, meta: c.querySelector('.file-card-meta').innerText, top: r.top, bottom: r.bottom, w: r.width, h: r.height, tileW: tile.width, tileLeft: tile.left - r.left, tileTop: tile.top - r.top, tileBottom: r.bottom - tile.bottom, size: s.fontSize, weight: s.fontWeight, ui: getComputedStyle(document.documentElement).getPropertyValue('--fs-ui').trim() }; })`);
     check('2: "Trend log" and "Context", Document · MD', docCards.length === 2 && docCards[0].title === 'Trend log' && docCards[1].title === 'Context' && docCards.every((c) => c.meta === 'Document · MD'), docCards);
-    check('2: 72px tall, 520px wide, the tile 56px wide from 16px down', docCards.every((c) => c.h === 72 && c.w === 520 && c.tileW === 56 && Math.round(c.tileTop) === 17), docCards);
+    check('2: the same size, narrower than the column; the tile inside, standing on the card\'s bottom edge', docCards.every((c) => c.h === docCards[0].h && c.w === docCards[0].w && c.w < style.col && c.tileLeft > 0 && c.tileW < c.w && c.tileTop > 0 && Math.round(c.tileBottom) === 0), docCards);
     check('2: 8px between the two', Math.round(docCards[1].top - docCards[0].bottom) === 8, docCards);
-    check('2: the title is 14px 500', docCards.every((c) => c.size === '14px' && c.weight === '500'), docCards);
+    check('2: the title in --fs-ui, weight 500', docCards.every((c) => c.size === c.ui && c.weight === '500'), docCards);
     await app.screenshotOf(path.join(shots, 'doc-cards-light.png'), '#messages > .chat-cards:last-of-type', 16);
 
     // ---------- 3. Artifacts: the compact card, two in a row 8px apart ----------
@@ -145,7 +145,7 @@ echo "unknown command" >&2; exit 1
     ]);
     await wide();
     const arts = await app.evaluate(`[...document.querySelectorAll('.artifact-card')].map((c) => { const r = c.getBoundingClientRect(); return { title: c.querySelector('.file-card-title').innerText, meta: c.querySelector('.file-card-meta').innerText, top: r.top, bottom: r.bottom, h: r.height, block: c.parentElement.className }; })`);
-    check('3: the compact card, "Artifact · HTML" and "Artifact · MD"', arts.length === 2 && arts[0].title === 'Release board' && arts[0].meta === 'Artifact · HTML' && arts[1].meta === 'Artifact · MD' && arts.every((a) => a.h === 72 && /\bchat-cards\b/.test(a.block)), arts);
+    check('3: the compact card, "Artifact · HTML" and "Artifact · MD"', arts.length === 2 && arts[0].title === 'Release board' && arts[0].meta === 'Artifact · HTML' && arts[1].meta === 'Artifact · MD' && arts.every((a) => a.h === docCards[0].h && /\bchat-cards\b/.test(a.block)), arts);
     check('3: two artifacts in a row stack 8px apart', arts.length === 2 && Math.round(arts[1].top - arts[0].bottom) === 8, arts);
 
     // ---------- 4. Merged, draft and closed ----------
@@ -193,7 +193,7 @@ echo "unknown command" >&2; exit 1
     // ---------- Screenshots, light and dark ----------
     await app.evaluate(`document.querySelector('#messages').scrollTop = 0`);
     await theme('light');
-    await sleep(200);
+    await app.settle();
     // A capture right after the theme changes can come back as a stale surface; this one is thrown away
     await app.screenshot(path.join(shots, 'window-light.png'));
     await app.evaluate(`document.querySelector('.pr-card[data-url="${PR(3)}"]').scrollIntoView({ block: 'center' })`);
@@ -202,14 +202,14 @@ echo "unknown command" >&2; exit 1
     await app.screenshotOf(path.join(shots, 'doc-cards-light.png'), '.doc-card', 24);
     await app.screenshot(path.join(shots, 'window-light.png'));
     await theme('dark');
-    await sleep(200);
+    await app.settle();
     await app.screenshot(path.join(shots, 'window-dark.png'));
     await app.evaluate(`document.querySelector('.pr-card[data-url="${PR(3)}"]').scrollIntoView({ block: 'center' })`);
     await app.screenshotOf(path.join(shots, 'pr-card-dark.png'), `.pr-card[data-url="${PR(3)}"]`, 24);
     await app.evaluate(`document.querySelector('.doc-card').scrollIntoView({ block: 'center' })`);
     await app.screenshotOf(path.join(shots, 'doc-cards-dark.png'), '.doc-card', 24);
     await app.screenshot(path.join(shots, 'window-dark.png'));
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no errors in the window', errors.length === 0, errors);
     console.log(`screenshots: ${shots}`);
   } catch (err) {

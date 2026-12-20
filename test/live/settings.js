@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, until } = require('./rig.js');
 
 (async () => {
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-shots-'));
@@ -20,14 +20,6 @@ const { launch, checker, sleep } = require('./rig.js');
   fs.writeFileSync(userFile, JSON.stringify({ maxTurns: 17, theme: 'dark' }));
   const cfg = () => app.evaluate('window.oc.getConfig()');
   const info = () => app.evaluate("window.oc.rpc('settings.info')");
-  const until = async (fn, ms = 3000) => {
-    const end = Date.now() + ms;
-    for (;;) {
-      const v = await fn();
-      if (v || Date.now() > end) return v;
-      await sleep(100);
-    }
-  };
   let app;
   try {
     app = await launch({ profile, project });
@@ -81,7 +73,7 @@ const { launch, checker, sleep } = require('./rig.js');
     const before = await cfg();
     await app.evaluate(`window.oc.setConfig(${JSON.stringify({ ...before, autoCompact: false })})`).catch(() => undefined);
     await app.screenshot(path.join(shots, 'settings-2-after.png'));
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
   } finally {
     if (app) await app.close();

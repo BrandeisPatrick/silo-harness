@@ -5,18 +5,14 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
-const { SessionStore, toTranscript, toMeta, displayText } = require(path.join(projectDir, 'dist/main/sessions.js'));
-const { loadSkills } = require(path.join(projectDir, 'dist/main/skills.js'));
-const { ArtifactStore } = require(path.join(projectDir, 'dist/main/artifacts.js'));
-const { toOllamaMessages } = require(path.join(projectDir, 'dist/main/ollama.js'));
+const { Agent } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
+const { SessionStore, toTranscript, toMeta, displayText } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+const { loadSkills } = require(path.join(projectDir, 'dist/main/workspace/skills.js'));
+const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
+const { toOllamaMessages } = require(path.join(projectDir, 'dist/main/providers/ollama.js'));
+const { check, done, sleep } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let failures = 0;
-const check = (label, cond, detail) => {
-  if (!cond) failures++;
-  console.log(`${cond ? 'ok  ' : 'FAIL'} ${label}${detail !== undefined ? ` | ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`.slice(0, 420));
-};
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const img = (id = 'img-1') => ({ id, name: 'test.png', mime: 'image/png', dataUrl: PNG, width: 1, height: 1, size: 70 });
 
@@ -57,12 +53,12 @@ server.listen(0, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-smoke7-'));
   const store = new SessionStore(path.join(tmp, 'sessions'));
   const artifacts = new ArtifactStore({ root: path.join(tmp, 'artifacts'), rendererDir: path.join(projectDir, 'dist/renderer') });
-  const config = {
+  const config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${port}/v1`, model: 'mock', numCtx: 8192, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '' },
-    workingDirectory: tmp, permissionMode: 'bypass', autoApprove: true, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-  };
+    ollama: { baseURL: `http://127.0.0.1:${port}/v1`, model: 'mock', numCtx: 8192 },
+    portkey: { baseURL: `http://127.0.0.1:${port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: tmp, permissionMode: 'bypass', maxTurns: 12, autoTitles: false,
+  });
   let events = [];
   const navigated = [];
   const browser = { navigate: async (url) => { navigated.push(url); return `Now at ${url}`; } };
@@ -208,6 +204,5 @@ server.listen(0, async () => {
   check('Ollama: reply received', events.some((e) => e.type === 'text_delta' && /I see the image/.test(e.text)));
 
   server.close();
-  console.log(failures ? `\n${failures} FAILED` : '\nALL OK');
-  process.exit(failures ? 1 : 0);
+  done();
 });

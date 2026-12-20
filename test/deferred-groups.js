@@ -1,4 +1,4 @@
-// Tool groups on Anthropic's native path (agent/anthropic.ts deferPlan): every group's tools are in the request from
+// Tool groups on Anthropic's native path (providers/anthropic.ts deferPlan): every group's tools are in the request from
 // the first one, deferred; a load's result references them (tool_reference blocks, then its guidance as text), so the
 // request's tools never change; an implied load (a group's tool called before its load) references them too; groups a
 // compaction folded are sent loaded up front; a model that refuses deferred tools gets the old way for the process.
@@ -8,15 +8,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
-const A = dist('agent/anthropic.js');
+const { Agent } = dist('agent/agent.js');
+const { SessionStore } = dist('sessions/sessions.js');
+const A = dist('providers/anthropic.js');
 const G = dist('tools/groups.js');
-const { allTools, toSpec } = dist('tools/index.js');
+const { allTools } = dist('agent/tool-set.js');
+const { toSpec } = dist('tools/types.js');
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
-
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const { check, done, same } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 (async () => {
   // ---- 1: pure ----
@@ -43,14 +43,13 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const { state } = mock;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-deferred-'));
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
-  let config = {
+  let config = testConfig({
     provider: 'claude',
     providers: { claude: { type: 'anthropic', baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'k-test-1234', model: 'claude-haiku-5-5' } },
-    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: '', apiKey: '', model: '', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: tmp, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, toolSet: 'auto',
-  };
+    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm' },
+    portkey: { baseURL: '', model: '', contextWindow: 200000 },
+    workingDirectory: tmp, permissionMode: 'bypass', maxTurns: 10, autoTitles: false, autoCompact: false,
+  });
   const store = new SessionStore(path.join(tmp, 'sessions'));
   let events = [];
   const agent = new Agent(() => config, { navigate: async (u) => `Now at ${u}` }, store, () => [], (ev) => events.push(ev), undefined, undefined, undefined, { foreground: () => true });

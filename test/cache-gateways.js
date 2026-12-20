@@ -1,4 +1,4 @@
-// Prompt caching on the OpenAI-shaped path (src/main/agent/gateway-cache.ts): which provider gets which fields, the
+// Prompt caching on the OpenAI-shaped path (src/main/providers/gateway-cache.ts): which provider gets which fields, the
 // exact request bodies through the agent for OpenRouter, Portkey, a LiteLLM-like gateway and OpenAI, nothing extra for
 // other endpoints, and the fallback: a gateway that refuses the fields gets the request again without them, and
 // never again while the app runs.
@@ -8,13 +8,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
-const G = dist('agent/gateway-cache.js');
+const { Agent } = dist('agent/agent.js');
+const { SessionStore } = dist('sessions/sessions.js');
+const G = dist('providers/gateway-cache.js');
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
-
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const { check, done, same } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 (async () => {
   // ---- 1: which shape (pure) ----
@@ -42,14 +41,12 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   fs.writeFileSync(path.join(tmp, 'notes.txt'), 'hello');
   const base = `http://127.0.0.1:${mock.port}/v1`;
-  let config = {
+  let config = testConfig({
     provider: 'gw',
-    providers: {},
-    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: base, apiKey: 'k', model: 'claude-haiku-5-5', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: tmp, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {},
-  };
+    ollama: { baseURL: 'http://127.0.0.1:1', model: 'm' },
+    portkey: { baseURL: base, apiKey: 'k', model: 'claude-haiku-5-5', contextWindow: 200000 },
+    workingDirectory: tmp, permissionMode: 'bypass', maxTurns: 10, autoTitles: false, autoCompact: false,
+  });
   const store = new SessionStore(path.join(tmp, 'sessions'));
   let events = [];
   const agent = new Agent(() => config, { navigate: async () => '' }, store, () => [], (ev) => events.push(ev));

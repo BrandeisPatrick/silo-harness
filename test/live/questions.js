@@ -9,7 +9,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, match } = require('./rig.js');
 const { askUserReply } = require('../support/mock-model.js');
 
 const { check, done } = checker();
@@ -17,8 +17,6 @@ const { check, done } = checker();
 const LIB = { question: 'Which chart library should the dashboard use?', header: 'Library', options: [{ label: 'Chart.js (Recommended)', description: 'Small and canvas-based; enough for bars and lines' }, { label: 'D3', description: 'Anything is possible, at the cost of more code' }, { label: 'Recharts', description: 'React components, if the dashboard moves to React' }], multiSelect: false };
 const FEAT = { question: 'Which features should ship first?', header: 'Features', options: [{ label: 'Export', description: 'CSV and PNG downloads' }, { label: 'Filters', description: 'By date range and team' }, { label: 'Sharing', description: 'A read-only link' }], multiSelect: true };
 const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', options: [{ label: 'Every minute', description: 'Live, more load' }, { label: 'Every hour', description: 'Cheap; fine for reviews' }], multiSelect: false };
-
-const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
 
 (async () => {
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-questions-'));
@@ -29,6 +27,8 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
   const requests = app.mock.state.requests;
   /** The last tool result the model was sent */
   const lastTool = () => requests.flatMap((r) => r.payload.messages ?? []).filter((m) => m.role === 'tool').pop()?.content;
+  /** Whether that result has these lines, one per header (its wording around them: test/ask-user.js) */
+  const answered = (...lines) => lines.every((l) => (lastTool() ?? '').split('\n').some((x) => (typeof l === 'string' ? x === l : l.test(x))));
   const setConfig = (patch) => app.evaluate(`(async () => { const c = await window.oc.getConfig(); await window.oc.setConfig({ ...c, ...${JSON.stringify(patch)} }); })()`);
   const theme = (t) => app.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(t)}`);
   const both = async (name, selector) => {
@@ -57,7 +57,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
 
     // ---------- 1. One question: a click picks, a number key picks, ⌘↵ submits ----------
     replies.push(askUserReply([LIB]));
-    replies.push({ content: 'Chart.js it is.', when: afterTool });
+    replies.push({ content: 'Chart.js it is.', when: match.afterTool() });
     await app.send('Plan the dashboard charts.');
     await card();
     await sleep(200);
@@ -75,6 +75,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
         submitDisabled: c.querySelector('.submit').disabled,
         status: document.querySelector('#status-text')?.textContent,
         focus: document.activeElement?.classList.contains('q-option') && c.contains(document.activeElement),
+        frame: c.classList.contains('prompt-card'),
         radius: getComputedStyle(c).borderTopLeftRadius,
       };
     })()`);
@@ -83,7 +84,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     check('…the options as radio rows in a radio group, then Other', look.labels.join('|') === 'Chart.js (Recommended)|D3|Recharts|Other' && look.roles.every((r) => r === 'radio') && look.group === 'radiogroup', look);
     check('…named by its question for screen readers', look.labelled === LIB.question);
     check('…Skip and Submit (keycaps hidden from screen readers); Submit waits for a choice', look.buttons.join('|') === 'Skip|Submit' && look.keys === 'true' && look.submitDisabled, look);
-    check('…in the approval card\'s frame (12px corners)', look.radius === '12px', look.radius);
+    check('…in the approval card\'s frame (.prompt-card, rounded)', look.frame && parseFloat(look.radius) > 0, look);
     check('the status line says it waits for your answer', /Waiting for your answer/.test(look.status), look.status);
     check('the keyboard moves into the card', look.focus);
     check('the session waits for the user ("question", for the Dock badge and the phone)', look.attention === 'question', look.attention);
@@ -97,7 +98,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     await app.key('Enter', { meta: true });
     await gone();
     await app.waitIdle(30_000);
-    check('⌘↵ sent the answer: the model read the header and the label', lastTool() === 'The user answered your question:\n- Library: Chart.js (Recommended)', lastTool());
+    check('⌘↵ sent the answer: the model read the header and the label', answered('- Library: Chart.js (Recommended)'), lastTool());
     let line = await lastLine();
     check('answered, the call folds to one line: "Asked a question"', line && line.words === 'Asked a question' && line.rows === 1 && !line.open, line);
     check('…its row: the question, "answered", and the answer inside', line && line.verb === 'Question' && line.arg === LIB.question && line.rowMeta === 'answered' && line.body === 'Chart.js (Recommended)', line);
@@ -108,7 +109,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
 
     // ---------- 2. Other: the user's own words replace the options ----------
     replies.push(askUserReply([LIB]));
-    replies.push({ content: 'Recharts then.', when: afterTool });
+    replies.push({ content: 'Recharts then.', when: match.afterTool() });
     await app.send('Ask me again.');
     await card();
     await app.evaluate(`${opts}[0].click()`);
@@ -117,25 +118,25 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     await app.key('Enter');
     await gone();
     await app.waitIdle(30_000);
-    check('Enter in the field sends it: the model reads the user\'s own words', lastTool() === 'The user answered your question:\n- Library: in their own words: "Recharts, with a dark theme"', lastTool());
+    check('Enter in the field sends it: the model reads the user\'s own words', answered(/^- Library: .*"Recharts, with a dark theme"$/), lastTool());
     line = await lastLine();
     check('…and the row shows them in quotes', line.body === '“Recharts, with a dark theme”', line.body);
 
     // ---------- 3. Esc skips ----------
     replies.push(askUserReply([LIB]));
-    replies.push({ content: 'I will go with Chart.js.', when: afterTool });
+    replies.push({ content: 'I will go with Chart.js.', when: match.afterTool() });
     await app.send('Ask once more.');
     await card();
     await app.key('Escape');
     await gone();
     await app.waitIdle(30_000);
-    check('Esc skips: the model reads "The user skipped the question." and the run goes on', lastTool() === 'The user skipped the question.' && /Chart\.js/.test(await app.lastReply()), lastTool());
+    check('Esc skips: the model reads that the user skipped it, and the run goes on', /skipped/.test(lastTool() ?? '') && !answered(/^- Library/) && /Chart\.js/.test(await app.lastReply()), lastTool());
     line = await lastLine();
     check('…the row says skipped', line.rowMeta === 'skipped' && /Skipped/.test(line.body), line);
 
     // ---------- 4. Several questions: one at a time, Next and Back, checkboxes ----------
     replies.push(askUserReply([LIB, FEAT, WHEN]));
-    replies.push({ content: 'D3, export and filters, hourly.', when: afterTool });
+    replies.push({ content: 'D3, export and filters, hourly.', when: match.afterTool() });
     await app.send('Settle the details.');
     await card();
     const chip = () => app.evaluate(`document.querySelector('.question-card .q-chip').textContent`);
@@ -160,7 +161,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     await app.key('Enter', { meta: true });
     await gone();
     await app.waitIdle(30_000);
-    check('the answers reach the model together, one line per header', lastTool() === 'The user answered your questions:\n- Library: D3\n- Features: Export, Filters, and in their own words: "A dark theme"\n- Refresh: Every hour', lastTool());
+    check('the answers reach the model together, one line per header', answered('- Library: D3', /^- Features: Export, Filters, .*"A dark theme"$/, '- Refresh: Every hour'), lastTool());
     line = await lastLine();
     check('…the row names the headers and holds each question with its answer', line.verb === 'Questions' && line.arg === 'Library, Features, Refresh' && /Which features should ship first\?\s*Export, Filters, “A dark theme”/.test(line.body), line);
 
@@ -168,7 +169,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     await setConfig({ permissionMode: 'plan' });
     await app.waitFor(`document.querySelector('#mode-btn').dataset.mode === 'plan'`, 5000, 'plan mode');
     replies.push(askUserReply([WHEN]));
-    replies.push({ content: 'Hourly, noted for the plan.', when: afterTool });
+    replies.push({ content: 'Hourly, noted for the plan.', when: match.afterTool() });
     await app.send('Plan the refresh.');
     await card();
     const id = await app.evaluate(`document.querySelector('.session-item.active')?.dataset.id`);
@@ -181,13 +182,13 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     await app.evaluate(`document.querySelector('.question-card .submit').click()`);
     await gone();
     await app.waitIdle(30_000);
-    check('…and the answer arrives', lastTool() === 'The user answered your question:\n- Refresh: Every hour', lastTool());
+    check('…and the answer arrives', answered('- Refresh: Every hour'), lastTool());
     await setConfig({ permissionMode: 'ask' });
     await app.waitFor(`document.querySelector('#mode-btn').dataset.mode === 'ask'`, 5000, 'ask mode');
 
     // ---------- 6. The approval card: its parts, the scope menu, Esc denies, ⌘↵ allows once, A for the session ----------
     replies.push({ content: '', toolCalls: [{ id: 'b1', name: 'bash', args: { command: 'touch a.txt', description: 'Create an empty file named a.txt' } }] });
-    replies.push({ content: 'Not made, as you said.', when: afterTool });
+    replies.push({ content: 'Not made, as you said.', when: match.afterTool() });
     await app.send('Make a.txt.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the approval card');
     await sleep(200);
@@ -229,7 +230,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     check('…no line of its own: the call folds to "Denied a command", the row says Denied', line.words === 'Denied a command' && line.decision === 'Denied' && line.rowMeta.startsWith('denied') && !(await app.exists('.approval')), line);
 
     replies.push({ content: '', toolCalls: [{ id: 'b2', name: 'bash', args: { command: 'touch b.txt' } }] });
-    replies.push({ content: 'Made b.txt.', when: afterTool });
+    replies.push({ content: 'Made b.txt.', when: match.afterTool() });
     await app.send('Make b.txt.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the second card');
     check('without a description the body is the command alone', (await app.count('.approval.prompt-card .prompt-text')) === 0);
@@ -239,8 +240,8 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     check('⌘↵ allowed it once: it ran, "Ran a command", "Allowed once" in its row', fs.existsSync(path.join(project, 'b.txt')) && line.words === 'Ran a command' && line.decision === 'Allowed once', line);
 
     replies.push({ content: '', toolCalls: [{ id: 'b3', name: 'bash', args: { command: 'touch c.txt' } }] });
-    replies.push({ content: '', toolCalls: [{ id: 'b4', name: 'bash', args: { command: 'touch d.txt' } }], when: afterTool });
-    replies.push({ content: 'Made c and d.', when: afterTool });
+    replies.push({ content: '', toolCalls: [{ id: 'b4', name: 'bash', args: { command: 'touch d.txt' } }], when: match.afterTool() });
+    replies.push({ content: 'Made c and d.', when: match.afterTool() });
     await app.send('Make c.txt and d.txt.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the third card');
     await app.evaluate(`document.getElementById('input').focus()`);
@@ -253,7 +254,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     await setConfig({ permissionMode: 'auto' });
     await app.waitFor(`document.querySelector('#mode-btn').dataset.mode === 'auto'`, 5000, 'auto mode');
     replies.push({ content: '', toolCalls: [{ id: 'b5', name: 'bash', args: { command: 'sudo -n true', description: 'Check for sudo access' } }] });
-    replies.push({ content: 'Left it to you.', when: afterTool });
+    replies.push({ content: 'Left it to you.', when: match.afterTool() });
     await app.send('Check sudo.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the paused card');
     const auto = await app.evaluate(`(() => { const c = document.querySelector('.approval.prompt-card'); return { texts: [...c.querySelectorAll('.prompt-text')].map((e) => e.textContent), color: getComputedStyle(c.querySelector('.prompt-note')).color, muted: (() => { const p = document.createElement('span'); p.style.color = 'var(--text-400)'; document.body.append(p); const v = getComputedStyle(p).color; p.remove(); return v; })(), svg: c.querySelectorAll('.prompt-body svg').length }; })()`);
@@ -266,7 +267,7 @@ const afterTool = (p) => p.messages?.[p.messages.length - 1]?.role === 'tool';
     await app.evaluate(`document.getElementById('messages').scrollTop = 1e9`);
     await sleep(200);
     await app.screenshot(path.join(shots, 'transcript-folded.png'));
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

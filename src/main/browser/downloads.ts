@@ -18,6 +18,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readJson, writeJsonAtomic } from '../platform';
 import type { DownloadItem, Session, WebContents } from 'electron';
 import type { DownloadAction, DownloadState, DownloadStatus } from '../../shared/browser';
 
@@ -204,7 +205,7 @@ export class DownloadManager {
     this.file = downloadsFile(host.userData);
     this.staging = path.join(host.userData, 'browser', 'pending-downloads');
     try {
-      this.entries = cleanDownloadList(JSON.parse(fs.readFileSync(this.file, 'utf8'))).map((state) => ({ state, item: null, staged: '', done: null }));
+      this.entries = cleanDownloadList(readJson(this.file)).map((state) => ({ state, item: null, staged: '', done: null }));
     } catch {
       this.entries = [];
     }
@@ -443,11 +444,7 @@ export class DownloadManager {
       this.saveTimer = null;
     }
     try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      const list = this.entries.filter((e) => !e.state.asking).map((e) => e.state).slice(0, KEEP);
-      const tmp = `${this.file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(list, null, 2));
-      fs.renameSync(tmp, this.file);
+      writeJsonAtomic(this.file, this.entries.filter((e) => !e.state.asking).map((e) => e.state).slice(0, KEEP), { space: 2 });
     } catch (err) {
       console.warn('[browser] could not save the downloads list:', err instanceof Error ? err.message : String(err));
     }

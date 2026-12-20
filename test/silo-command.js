@@ -11,14 +11,14 @@ const { check, done } = require('./support/check.js');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-silo-command-'));
 const silo = path.join(projectDir, 'bin', 'silo.js');
-// The dist modules the command loads: every load('…') in bin/silo.js, and providers.js for its error text
-const loaded = [...new Set([...fs.readFileSync(silo, 'utf8').matchAll(/load\('([\w.-]+\.js)'\)|DIST, '([\w.-]+\.js)'\)/g)].map((m) => m[1] || m[2]))];
+// The dist modules the command loads: every load('…') in bin/silo.js, and platform/index.js for its error text
+const loaded = [...new Set([...fs.readFileSync(silo, 'utf8').matchAll(/load\('([\w./-]+\.js)'\)|DIST, '([\w./-]+\.js)'\)/g)].map((m) => m[1] || m[2]))];
 const NO_ELECTRON = `const M = require('node:module'); const r = M._resolveFilename; M._resolveFilename = function (req, ...a) { if (req === 'electron') throw Object.assign(new Error("Cannot find module 'electron'"), { code: 'MODULE_NOT_FOUND' }); return r.call(this, req, ...a); };`;
 const env = { ...process.env, SILO_HARNESS_USER_DATA: path.join(tmp, 'data'), SILO_HARNESS_CONFIG_DIR: path.join(tmp, 'config') };
 delete env.ELECTRON_RUN_AS_NODE;
 const run = (code, args = []) => spawnSync(process.execPath, ['-e', `${NO_ELECTRON}\n${code}`, '--', ...args], { encoding: 'utf8', env, timeout: 60_000 });
 
-check('bin/silo.js loads app modules', loaded.length >= 4 && loaded.includes('providers.js'), loaded);
+check('bin/silo.js loads app modules', loaded.length >= 3 && loaded.includes('providers/index.js'), loaded);
 for (const name of loaded) {
   const r = run(`require(${JSON.stringify(path.join(projectDir, 'dist', 'main', name))});`);
   check(`${name} loads without electron`, r.status === 0, (r.stderr || '').split('\n').filter((l) => /^- /.test(l)).join(' ← '));
@@ -48,5 +48,10 @@ const acme = blist?.providers?.find((p) => p.name === 'acme');
 check('with a bundle: silo provider list --json runs without electron and lists the bundled provider in use', b.status === 0 && blist?.active === 'acme' && acme?.model === 'example/model-a', (b.stderr || b.stdout).slice(0, 400));
 check("… without the bundle's key", acme?.key === 'none' && !b.stdout.includes('shipped-SECRET'), acme);
 check('… and writes nothing', !fs.existsSync(path.join(tmp, 'data', 'config.json')));
+
+// An error that quotes a secret goes out scrubbed: the command's last catch runs it through secrets.js
+const leak = 'https://me:sk-silo-test-0123456789@gw.example.com/v1';
+const e = run(`process.argv = [process.argv[0], ${JSON.stringify(silo)}, ...process.argv.slice(1)]; require(${JSON.stringify(silo)});`, [leak]);
+check('an error that quotes a key comes out without it', e.status === 2 && /unknown command/.test(e.stderr) && !e.stderr.includes('sk-silo-test-0123456789') && e.stderr.includes('https://…@gw.example.com/v1'), e.stderr.trim());
 fs.rmSync(tmp, { recursive: true, force: true });
 done();

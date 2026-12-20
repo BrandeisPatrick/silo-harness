@@ -10,9 +10,9 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const S = dist('web/search.js');
-const { windowConfig, acceptFromWindow, KEY_MASK } = dist('providers.js');
-const { defaultConfig } = dist('config.js');
-const { SettingsLayer, contentHash, trustKey, checkSetting, SECRET_FIELDS, settingsSchema } = dist('settings.js');
+const { windowConfig, acceptFromWindow, KEY_MASK } = dist('providers/providers.js');
+const { defaultConfig } = dist('config/config.js');
+const { SettingsLayer, contentHash, trustKey, checkSetting, SECRET_FIELDS, settingsSchema } = dist('config/settings.js');
 const { startWebServer, hooksFor } = require('./support/web-server.js');
 const { check, done } = require('./support/check.js');
 
@@ -130,7 +130,16 @@ const rejects = async (p) => {
   // The key never leaves in a message: an error lower down that quotes it is redacted
   const leaky = await rejects(S.runSearch(settings('brave', { apiKey: KEY }), 'x', 3, undefined, { hooks: { ...hooks, resolve: async () => { throw new Error(`resolver saw ${KEY} and ${encodeURIComponent(KEY + '/')}`); } }, endpoints }));
   check('key redaction: a lower error that quotes the key comes out without it', leaky instanceof S.SearchError && !leaky.message.includes(KEY) && /…/.test(leaky.message), leaky?.message);
-  check('redactKey takes out the key and its URL-encoded form', S.redactKey(`a ${KEY} b ${encodeURIComponent('k/y=1')}`, KEY) === 'a … b k%2Fy%3D1' && S.redactKey('x k%2Fy%3D1 x', 'k/y=1') === 'x … x' && S.redactKey('short abc', 'abc') === 'short abc');
+  const secrets = dist('platform/secrets.js');
+  secrets.remember('k/y=1-key');
+  check('a remembered key is taken out, also URL-encoded; a short value is not remembered', secrets.scrub(`a ${KEY} b ${encodeURIComponent('k/y=1-key')}`) === 'a … b …' && (secrets.remember('abc'), secrets.scrub('short abc') === 'short abc'));
+  // The set keeps 500: a key still in use is not the first out once OAuth tokens have rotated through
+  secrets.remember('sk-provider-in-use-0123');
+  for (let i = 0; i < 600; i++) {
+    secrets.remember(`oauth-token-${i}-abcdef`);
+    if (i % 100 === 0 && i < 500) secrets.remember('sk-provider-in-use-0123');
+  }
+  check('a key remembered again now and then is still scrubbed after 600 other values', secrets.scrub('a sk-provider-in-use-0123 b') === 'a … b');
   await srv.close();
 
   // ---------- The setting ----------

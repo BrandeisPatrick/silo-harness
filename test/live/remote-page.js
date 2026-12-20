@@ -12,7 +12,7 @@ const { app: electron, BrowserWindow, nativeTheme } = require('electron');
 const projectDir = path.join(__dirname, '..', '..');
 const shots = path.resolve(process.argv[2] || path.join(require('node:os').tmpdir(), 'oa-remote-shots'));
 fs.mkdirSync(shots, { recursive: true });
-const { setupRemote } = require(path.join(projectDir, 'dist/main/remote.js'));
+const { setupRemote } = require(path.join(projectDir, 'dist/main/remote/setup.js'));
 const { Subagents, messageHead, mergedText } = require(path.join(projectDir, 'dist/main/subagents/service.js'));
 const { frameMessage } = require(path.join(projectDir, 'dist/main/schedules/service.js'));
 const { fakeApp } = require(path.join(projectDir, 'test/support/fake-app.js'));
@@ -162,6 +162,9 @@ async function waitFor(win, code, ms = 4000) {
 }
 
 async function main() {
+  // The desktop's words for the cards (tool-labels.ts, pinned in test/browser-approvals.js and test/tool-labels.js): the
+  // page must word a card as the desktop does. The module imports types only, so its source loads as a data: module.
+  const desktop = await import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(projectDir, 'dist/renderer/tool-calls/tool-labels.js'), 'utf8')));
   const userData = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'oa-remote-page-'));
   let seq = 0;
   f = fakeApp(projectDir, {
@@ -381,30 +384,30 @@ async function main() {
   live.approvals = [siteCard];
   f.status.set(A, { running: true, attention: 'approval' });
   f.emit(A, siteCard);
-  await waitFor(win, `${lastCard}?.querySelector('.card-title')?.textContent.startsWith('Let the agent')`);
+  await waitFor(win, `${lastCard}?.classList.contains('browser')`);
   let bc = await cardInfo();
-  check("a browser site card reads as the desktop's: \"Let the agent use docs.example.com?\", the action, the reason in grey", bc.title === 'Let the agent use docs.example.com?' && bc.action === 'Open docs.example.com' && bc.why === 'To read the retry guide the user linked' && bc.whyColor === bc.grey && bc.note === null, bc);
+  check("a browser site card reads as the desktop's: its title, the action, the reason in grey", bc.title === desktop.browserApproval(siteCard.browser).title && bc.action === 'Open docs.example.com' && bc.why === 'To read the retry guide the user linked' && bc.whyColor === bc.grey && bc.note === null, bc);
   check('… with Deny, Allow docs.example.com for this session and Allow (no Always: that is for the Mac)', bc.buttons === 'Deny|Allow docs.example.com for this session|Allow', bc.buttons);
   await shot(win, '5c-browser-site');
   f.calls.length = 0;
   await tap(win, `.card.approval:not(.decided) button[data-a="session"]`);
   await waitFor(win, `${lastCard}.classList.contains('decided')`);
   bc = await cardInfo();
-  check('… "for this session" reaches the runtime and the card says "Allowed docs.example.com for this session"', JSON.stringify(f.calls.find((c) => c[0] === 'respondApproval')) === JSON.stringify(['respondApproval', 'ap-b1', true, true, 'session']) && bc.decision === 'Allowed docs.example.com for this session', { calls: f.calls, bc });
+  check('… "for this session" reaches the runtime and the card says so, as the desktop does', JSON.stringify(f.calls.find((c) => c[0] === 'respondApproval')) === JSON.stringify(['respondApproval', 'ap-b1', true, true, 'session']) && bc.decision === desktop.browserDecision(siteCard.browser, true, 'session'), { calls: f.calls, bc });
   const buyCard = { type: 'approval_request', id: 'ap-b2', name: 'browser_click', detail: 'Click "Pay now" on shop.example\nTo finish the order the user asked for', mode: 'bypass', reason: '"Pay now" looks like a purchase', alwaysLabel: '', projectLabel: '', note: 'This looks like a payment page', browser: { card: 'purchase', site: 'shop.example' } };
   live.approvals = [buyCard];
   f.status.set(A, { running: true, attention: 'approval' });
   f.emit(A, buyCard);
-  await waitFor(win, `${lastCard}?.querySelector('.card-title')?.textContent === 'Make a purchase?'`);
+  await waitFor(win, `${lastCard}?.dataset.site === 'shop.example'`);
   bc = await cardInfo();
-  check('a purchase card: "Make a purchase?", what was seen, the action and reason, the amber note', bc.title === 'Make a purchase?' && /looks like a purchase/.test(bc.reason ?? '') && bc.action === 'Click "Pay now" on shop.example' && bc.why === 'To finish the order the user asked for' && bc.note === 'This looks like a payment page' && bc.noteColor === bc.amber, bc);
+  check('a purchase card: the desktop\'s title, what was seen, the action and reason, the amber note', bc.title === desktop.browserApproval(buyCard.browser).title && /looks like a purchase/.test(bc.reason ?? '') && bc.action === 'Click "Pay now" on shop.example' && bc.why === 'To finish the order the user asked for' && bc.note === 'This looks like a payment page' && bc.noteColor === bc.amber, bc);
   check('… with Allow and Deny only', bc.buttons === 'Deny|Allow', bc.buttons);
   await shot(win, '5c-browser-purchase');
   f.calls.length = 0;
   await tap(win, `.card.approval:not(.decided) button[data-a="deny"]`);
   await waitFor(win, `${lastCard}.classList.contains('decided')`);
   bc = await cardInfo();
-  check('… Deny reaches the runtime and the card says "Denied on shop.example"', JSON.stringify(f.calls.find((c) => c[0] === 'respondApproval')) === JSON.stringify(['respondApproval', 'ap-b2', false, false, 'session']) && bc.decision === 'Denied on shop.example', { calls: f.calls, bc });
+  check('… Deny reaches the runtime and the card says it was denied there, as the desktop does', JSON.stringify(f.calls.find((c) => c[0] === 'respondApproval')) === JSON.stringify(['respondApproval', 'ap-b2', false, false, 'session']) && bc.decision === desktop.browserDecision(buyCard.browser, false, 'once'), { calls: f.calls, bc });
   // A message to an unrelated session: Deny, "Allow messages to … for this session" and Allow, as on the Mac
   const sendCard = { type: 'approval_request', id: 'ap-s1', name: 'session_send', detail: `Send to session "${sessions.b.title}" (${sessions.b.id}):\n\nThe API client is split; rebase on it.`, mode: 'ask', alwaysLabel: `Allow messages to "${sessions.b.title}" for this session`, projectLabel: '' };
   live.approvals = [sendCard];
@@ -412,7 +415,7 @@ async function main() {
   f.emit(A, sendCard);
   await waitFor(win, `${lastCard}?.querySelector('.card-title')?.textContent.startsWith('Send a message')`);
   bc = await cardInfo();
-  check('a message card names the session and offers Deny, "Allow messages to … for this session" and Allow', bc.title === `Send a message to “${sessions.b.title}”?` && bc.buttons === `Deny|Allow messages to "${sessions.b.title}" for this session|Allow`, bc);
+  check('a message card names the session as the desktop does and offers Deny, "Allow messages to … for this session" and Allow', bc.title === desktop.agentApproval('session_send', sendCard.detail).title && bc.buttons === `Deny|Allow messages to "${sessions.b.title}" for this session|Allow`, bc);
   f.calls.length = 0;
   await tap(win, `.card.approval:not(.decided) button[data-a="session"]`);
   await waitFor(win, `${lastCard}.classList.contains('decided')`);

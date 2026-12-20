@@ -1,4 +1,4 @@
-// Keys saved from Settings → Models (src/main/provider-keys.ts, providers-service.ts): where each kind of provider's
+// Keys saved from Settings → Models (src/main/providers/provider-keys.ts, setup.ts): where each kind of provider's
 // key is kept and saved, that a key from the shell or a project is read-only, that your settings.json is written
 // owner-only and never when it is not a JSON object, Add provider and Remove, and that a whole key never reaches the
 // window's copy of the config, a mod's, an error text or a log. Everything runs on a temp config folder.
@@ -26,10 +26,10 @@ for (const k of ['log', 'warn', 'error', 'info']) {
   };
 }
 
-const K = dist('provider-keys.js');
-const P = dist('providers.js');
-const { defaultConfig, normalizeConfig } = dist('config.js');
-const { settingsLayer } = dist('settings.js');
+const K = dist('providers/provider-keys.js');
+const P = dist('providers/providers.js');
+const { defaultConfig, normalizeConfig } = dist('config/config.js');
+const { settingsLayer } = dist('config/settings.js');
 const settingsFile = path.join(home, 'settings.json');
 const readSettings = () => JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
 const modeOf = (f) => fs.statSync(f).mode & 0o777;
@@ -94,6 +94,7 @@ const SECRET = 'sk-or-SECRET-0123456789abcd';
     fs.symlinkSync(dotfiles, linked);
     K.editUserSettings(linked, (d) => K.setIn(d, ['providers', 'x', 'apiKey'], 'w'));
     check('a linked settings.json stays a link; the key is written to the file it points to', fs.lstatSync(linked).isSymbolicLink() && JSON.parse(fs.readFileSync(dotfiles, 'utf8')).providers.x.apiKey === 'w' && JSON.parse(fs.readFileSync(dotfiles, 'utf8')).theme === 'light');
+    check('… that file owner-only, ending in a newline, no temp file left beside either', modeOf(dotfiles) === 0o600 && fs.readFileSync(dotfiles, 'utf8').endsWith('}\n') && fs.readdirSync(path.dirname(dotfiles)).length === 1 && fs.readdirSync(path.dirname(linked)).length === 1);
     K.editUserSettings(f, (d) => K.setIn(d, ['providers', 'x', 'apiKey'], undefined));
     check('setIn with undefined removes the field', !('apiKey' in JSON.parse(fs.readFileSync(f, 'utf8')).providers.x));
     fs.writeFileSync(f, '{ not json');
@@ -142,9 +143,9 @@ const SECRET = 'sk-or-SECRET-0123456789abcd';
 
   // --- The service: save, remove, add, choose, remove a provider; the files as they end up -------------------
   {
-    const { createApp } = dist('app.js');
-    const { setupProviders } = dist('providers-service.js');
-    const { setupSettings } = dist('settings-service.js');
+    const { createApp } = dist('app/app.js');
+    const { setupProviders } = dist('providers/setup.js');
+    const { setupSettings } = dist('config/setup.js');
     const mock = await startMock();
     const base = `http://127.0.0.1:${mock.port}/v1`;
     fs.writeFileSync(settingsFile, JSON.stringify({ providers: { or: { type: 'openrouter', model: 'anthropic/claude-haiku-5.5' }, gw: { type: 'openai-compatible', baseURL: base, apiKeyEnv: 'MY_GW_KEY', model: 'mock-model' } } }, null, 2));

@@ -65,11 +65,6 @@ const grey = (c) => !!c && Math.max(...c) - Math.min(...c) <= 2;
 const blue = (c) => !!c && c[2] > c[0] + 60 && c[2] > c[1] + 30;
 const terracotta = (all) => all.filter((x) => TERRACOTTA.some((t) => same(x.c, t)));
 
-async function setTheme(app, scheme) {
-  await app.evaluate(`(async () => { const c = await window.oc.getConfig(); c.theme = ${JSON.stringify(scheme)}; await window.oc.setConfig(c); document.documentElement.dataset.theme = ${JSON.stringify(scheme)}; })()`);
-  await sleep(900); // colour transitions settle
-}
-
 (async () => {
   const app = await launch({ mock: true, mode: 'ask', scale: 1, config: { theme: 'light' } });
   try {
@@ -87,7 +82,8 @@ async function setTheme(app, scheme) {
 
     for (const scheme of ['light', 'dark']) {
       const W = WANT[scheme];
-      await setTheme(app, scheme);
+      await app.setTheme(scheme);
+      await sleep(900); // colour transitions settle
       await app.evaluate(`document.activeElement && document.activeElement.blur()`);
       const r = await app.evaluate(READ);
       await app.screenshot(path.join(SHOTS, `palette-window-${scheme}.png`));
@@ -129,7 +125,7 @@ async function setTheme(app, scheme) {
     check('no theme mod is bundled (Paper, Midnight, Glass are gone)', !mods.some((m) => /^theme-/.test(m.id)), mods.map((m) => m.id));
     check('no stylesheet of a mod is in the window', (await app.evaluate(`document.querySelectorAll('style[data-mod]').length`)) === 0);
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${SHOTS}`);
   } finally {

@@ -292,7 +292,7 @@ native path, raise the 48K budget or turn it off for that provider (cache reads 
 pruning causes); the output cut and the trims still help.
 
 Design, about 300 lines, no new dependency (the bench's `toNative()` is a working prototype of the conversion):
-- `src/main/agent/complete.ts`: `completeAnthropic()` next to `completeStreaming()`, picked when the provider is Anthropic's
+- `src/main/providers/complete.ts`: `completeAnthropic()` next to `completeStreaming()`, picked when the provider is Anthropic's
   native API (a provider type `anthropic`, `x-api-key` and `anthropic-version` headers, base URL without `/v1/chat/completions`).
   It converts the stored OpenAI-shaped history at request time: the system prompt into `system` blocks, a reply's tool calls
   into `tool_use` blocks, consecutive tool results (and a screenshot carrier after them) into one user message of

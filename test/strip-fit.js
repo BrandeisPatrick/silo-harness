@@ -1,4 +1,4 @@
-// How the side pane's strip shares its width (src/renderer/strip-fit.ts): natural widths when there is room, long
+// How the side pane's strip shares its width (src/renderer/widgets/strip-fit.ts): natural widths when there is room, long
 // titles shortened together but not below their least, then the quiet tools icon-only (all at once), then the quiet
 // pages, then the overflow; the active tab keeps its title throughout. Run: node test/strip-fit.js
 const path = require('node:path');
@@ -7,7 +7,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
 
 (async () => {
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/strip-fit.js'), 'utf8');
+  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/widgets/strip-fit.js'), 'utf8');
   const { fitStrip } = await import('data:text/javascript,' + encodeURIComponent(src));
   const sum = (a) => a.reduce((x, y) => x + y, 0);
   const gap = 2;

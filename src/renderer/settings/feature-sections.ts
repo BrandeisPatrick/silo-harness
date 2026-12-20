@@ -85,7 +85,6 @@ export function skillsSection(ctx: Ctx): Section {
     id: 'skills',
     el,
     async load() {
-      if (typeof window.oc?.skills?.list !== 'function') return 'absent';
       try {
         render(await window.oc.skills.list());
       } catch (err) {

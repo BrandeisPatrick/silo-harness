@@ -17,10 +17,11 @@ const { startMock } = require('./support/mock-model.js');
 console.warn = () => {};
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-providers-'));
 process.env.SILO_HARNESS_CONFIG_DIR = path.join(root, 'home-config');
-const P = dist('providers.js');
-const presets = dist('provider-presets.js');
-const { defaultConfig, readStoredConfig, normalizeConfig } = dist('config.js');
-const { SettingsLayer, settingsSchema, settableFields, contentHash, trustKey } = dist('settings.js');
+const P = dist('providers/providers.js');
+const { scrub } = dist('platform/secrets.js');
+const presets = dist('config/provider-presets.js');
+const { defaultConfig, readStoredConfig, normalizeConfig } = dist('config/config.js');
+const { SettingsLayer, settingsSchema, settableFields, contentHash, trustKey } = dist('config/settings.js');
 
 let n = 0;
 const tmp = () => {
@@ -88,7 +89,7 @@ const headersOf = (client) => {
     const ol = cfgWith({ provider: 'box', providers: { box: { type: 'ollama', baseURL: 'http://10.0.0.2:11434/v1', model: 'qwen3:14b', numCtx: 32768, think: 'off' } } });
     const olv = P.ollamaOf(ol);
     check('an ollama entry takes the native path with its own address, model, num_ctx and thinking', P.isOllama(ol) && olv.baseURL === 'http://10.0.0.2:11434/v1' && olv.model === 'qwen3:14b' && olv.numCtx === 32768 && olv.think === 'off', olv);
-    const agent = dist('agent.js');
+    const agent = dist('agent/agent.js');
     check('the context window follows the provider in use', agent.contextLimit(ol) === 32768 && agent.contextLimit(lm.name ? cfgWith({ provider: 'lm', providers: { lm: { type: 'lmstudio', model: 'q', contextWindow: 32768 } } }) : null) === 32768 && agent.contextLimit(cfgWith({ provider: 'g', providers: { g: { type: 'groq', model: 'x' } } })) === 128000);
     check('activeModel and providerNames', P.activeModel(ol) === 'qwen3:14b' && JSON.stringify(P.providerNames(twins)) === '["ollama","portkey","a","b","c"]');
   }
@@ -109,7 +110,7 @@ const headersOf = (client) => {
     const made = P.makeClient(cfg);
     const h = headersOf(made.client);
     check('0.4.0 portkey block: same base URL, model, bearer and headers as before', made.client.baseURL === 'https://api.portkey.ai/v1' && made.model === '@openai/gpt-4o-mini' && made.client.apiKey === 'sk-upstream-0123456789' && h['x-portkey-api-key'] === 'pk-040-0123456789' && h['x-portkey-virtual-key'] === 'vk-040' && h['x-portkey-provider'] === 'openai' && h['x-portkey-config'] === 'pc-040', { base: made.client.baseURL, h });
-    check('0.4.0 portkey block: label Portkey · model, context window as stored', made.label === 'Portkey · @openai/gpt-4o-mini' && dist('agent.js').contextLimit(cfg) === 64000);
+    check('0.4.0 portkey block: label Portkey · model, context window as stored', made.label === 'Portkey · @openai/gpt-4o-mini' && dist('agent/agent.js').contextLimit(cfg) === 64000);
     check('a 0.4.0 config.json has no providers and gets an empty map; nothing else changes', JSON.stringify(cfg.providers) === '{}' && cfg.provider === 'portkey' && cfg.portkey.apiKey === 'pk-040-0123456789');
     // The live rig's shape: the gateway block pointed at another service, the key from PORTKEY_API_KEY
     const rig = normalizeConfig({ ...defaultConfig(), provider: 'portkey', portkey: { ...defaultConfig().portkey, baseURL: 'https://api.anthropic.com/v1', apiKey: '', model: 'claude-haiku-5-5' } });
@@ -253,16 +254,16 @@ const headersOf = (client) => {
     const refused = Object.assign(new APIConnectionError('Connection error.'), { cause: Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }) });
     const e2 = P.plainError(refused, r);
     check('a refused connection (the SDK’s "Connection error.") reads "Could not reach", with its code', /^Could not reach .* \(ECONNREFUSED\)\. Check the base URL/.test(e2), e2);
-    check('scrubSecrets covers every resolved key, also from headers and variables', !P.scrubSecrets(`a ${PLANTED} b`).includes(PLANTED));
+    check('scrub covers every resolved key, also from headers and variables', !scrub(`a ${PLANTED} b`).includes(PLANTED));
     // A key carried in a URL: user:key@host, or a query parameter
-    const inUser = P.scrubSecrets('Could not reach X at https://alice:sk-user-0123456789@gw.example.com/v1.');
-    check('scrubSecrets removes a key given as user:key@host', !inUser.includes('sk-user-0123456789') && !inUser.includes('alice') && inUser.includes('https://…@gw.example.com/v1'), inUser);
-    const inBare = P.scrubSecrets('at http://sk-bare-0123456789@10.0.0.2:4000/v1 (HTTP 404)');
+    const inUser = scrub('Could not reach X at https://alice:sk-user-0123456789@gw.example.com/v1.');
+    check('scrub removes a key given as user:key@host', !inUser.includes('sk-user-0123456789') && !inUser.includes('alice') && inUser.includes('https://…@gw.example.com/v1'), inUser);
+    const inBare = scrub('at http://sk-bare-0123456789@10.0.0.2:4000/v1 (HTTP 404)');
     check('…and a key given alone before the @', !inBare.includes('sk-bare-0123456789') && inBare.includes('http://…@10.0.0.2:4000/v1'), inBare);
-    const inQuery = P.scrubSecrets('X has no list of models at https://gw.example.com/v1?api-version=2024-10-01&api_key=sk-q-0123456789&x=1/models (HTTP 404).');
-    check('scrubSecrets removes a key given as a query parameter, and keeps the other parameters', !inQuery.includes('sk-q-0123456789') && inQuery.includes('api_key=…') && inQuery.includes('api-version=2024-10-01') && inQuery.includes('&x=1'), inQuery);
-    check('…also as key=, token= and access_token=', ['?key=abc123secret', '?token=abc123secret', '&access_token=abc123secret', '?sig=abc123secret'].every((q) => !P.scrubSecrets(`https://h.example${q}`).includes('abc123secret')));
-    check('…and leaves a URL without a key alone', P.scrubSecrets('Could not reach X at https://gw.example.com/v1?api-version=2024-10-01.') === 'Could not reach X at https://gw.example.com/v1?api-version=2024-10-01.');
+    const inQuery = scrub('X has no list of models at https://gw.example.com/v1?api-version=2024-10-01&api_key=sk-q-0123456789&x=1/models (HTTP 404).');
+    check('scrub removes a key given as a query parameter, and keeps the other parameters', !inQuery.includes('sk-q-0123456789') && inQuery.includes('api_key=…') && inQuery.includes('api-version=2024-10-01') && inQuery.includes('&x=1'), inQuery);
+    check('…also as key=, token= and access_token=', ['?key=abc123secret', '?token=abc123secret', '&access_token=abc123secret', '?sig=abc123secret'].every((q) => !scrub(`https://h.example${q}`).includes('abc123secret')));
+    check('…and leaves a URL without a key alone', scrub('Could not reach X at https://gw.example.com/v1?api-version=2024-10-01.') === 'Could not reach X at https://gw.example.com/v1?api-version=2024-10-01.');
     // providerCatalog's "no list of models" (HTTP 404) text names the base URL: without the key in it
     {
       const http = require('node:http');
@@ -492,8 +493,8 @@ const headersOf = (client) => {
 
   // --- the app side: providers.* and the Command line tool row ---------------------------------------------
   {
-    const { createApp } = dist('app.js');
-    const { setupProviders } = dist('providers-service.js');
+    const { createApp } = dist('app/app.js');
+    const { setupProviders } = dist('providers/setup.js');
     const m2 = await startMock();
     m2.state.models = ['b-model', 'a-model'];
     const linkDir = path.join(tmp(), 'bin-on-path');

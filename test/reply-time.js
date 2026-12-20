@@ -1,4 +1,4 @@
-// The time under a reply (src/renderer/reply-time.ts replyTimeText): "Just now", "N min ago", the clock earlier
+// The time under a reply (src/renderer/transcript/reply-time.ts replyTimeText): "Just now", "N min ago", the clock earlier
 // today, "Yesterday HH:MM", then the date (with the year when it is not this one).
 const path = require('node:path');
 const fs = require('node:fs');
@@ -6,7 +6,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
 
 (async () => {
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/reply-time.js'), 'utf8');
+  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/transcript/reply-time.js'), 'utf8');
   const { replyTimeText: t } = await import('data:text/javascript,' + encodeURIComponent(src));
   const now = new Date(2026, 10, 20, 15, 30).getTime();
   const at = (y, mo, d, h, mi) => new Date(y, mo, d, h, mi).getTime();
@@ -16,8 +16,8 @@ const { check, done } = require('./support/check.js');
   check('yesterday: "Yesterday HH:MM"', t(at(2026, 10, 19, 14, 2), now) === 'Yesterday 14:02' && t(at(2026, 10, 19, 0, 1), now) === 'Yesterday 00:01');
   check('older this year: the date', t(at(2026, 10, 18, 23, 59), now) === '18 Nov' && t(at(2026, 0, 3, 8, 0), now) === '3 Jan');
   check('another year: the date with the year', t(at(2025, 11, 31, 12, 0), now) === '31 Dec 2025');
-  // The stored time of a reply (src/main/sessions.ts toTranscript): its own, written when it was; none when unknown
-  const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions.js'));
+  // The stored time of a reply (src/main/sessions/sessions.ts toTranscript): its own, written when it was; none when unknown
+  const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
   const T0 = at(2026, 10, 20, 9, 0);
   const call = { id: 'c1', type: 'function', function: { name: 'bash', arguments: '{"command":"ls"}' } };
   const stored = toTranscript({ id: 's', title: '', createdAt: T0, updatedAt: T0, turns: [{ at: 0, createdAt: T0 }], messages: [

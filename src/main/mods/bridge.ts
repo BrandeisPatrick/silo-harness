@@ -10,11 +10,13 @@ import type { SearchHit } from '../../shared/history';
 import type { ModCaller, ModInfo, ModMethod, ModPermission, ModSession, ModTranscriptItem, OutputItem } from '../../shared/mods';
 import type { ScheduleInput, SchedulePatch } from '../../shared/schedules';
 import type { SessionMeta, TranscriptItem } from '../../shared/types';
-import type { ContextService, HistoryService, ImagesService, RemoteService, SchedulesService, SubagentsService } from '../services';
-import { formatBytes, kindLabel } from '../artifacts';
-import { gitInfo, listChanges } from '../changes';
-import { COMPACT_THRESHOLD } from '../compact';
-import { loadSkills, toInfo } from '../skills';
+import type { ContextService, HistoryService, ImagesService, RemoteService, SchedulesService, SubagentsService } from '../app';
+import { kindLabel } from '../outputs';
+import { formatBytes } from '../tools';
+import { gitInfo, listChanges } from '../workspace';
+import { COMPACT_THRESHOLD } from '../sessions';
+import { callSource, chargeSession } from '../providers';
+import { loadSkills, toInfo } from '../workspace';
 import { latestPlan, toMeta, toTranscript, type Session } from '../sessions';
 import { MOD_METHOD_PERMISSIONS, ModError, isWindowMethod } from './permissions';
 import { ModStorage, StorageError } from './storage';
@@ -419,8 +421,12 @@ export class ModBridgeHandler {
     try {
       const cfg = this.app.config();
       const messages = buildMessages(cfg, call, call.context === 'session' ? this.session()?.messages ?? null : null);
+      const sent = Date.now();
       const r = await completeOnce(cfg, messages, call.maxTokens, ctrl.signal, (text) => this.o.emit(mod.key, 'model.delta', { requestId: call.requestId, text }));
-      return { text: r.text, ...(r.usage ? { usage: r.usage } : {}), ...(r.stopped ? { stopped: true } : {}) };
+      // The tokens count toward the session open in the window, which the mod works beside
+      const s = this.session();
+      if (r.usage && s) this.app.runtime.emit(s.id, chargeSession(s, callSource(cfg), r.usage, cfg, { for: 'mod', ms: Date.now() - sent }));
+      return { text: r.text, ...(r.usage ? { usage: { promptTokens: r.usage.promptTokens, completionTokens: r.usage.completionTokens } } : {}), ...(r.stopped ? { stopped: true } : {}) };
     } finally {
       mine.delete(call.requestId);
       if (!mine.size) this.calls.delete(mod.key);

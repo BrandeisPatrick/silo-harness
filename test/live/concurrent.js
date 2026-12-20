@@ -6,7 +6,8 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker } = require('./rig.js');
+const { gate } = require('../support/mock-model.js');
 
 /** The transcript rows that count: messages, tool rows and cards (notices excluded). */
 // A message reads as its own words (a reply's row also holds Copy and its time, "Just now" then "5 min ago"); a
@@ -20,12 +21,14 @@ const ROWS = `[...document.querySelectorAll('#messages > *')].filter((e) => e.id
   const shot = (name) => app.screenshot(path.join(shots, `concurrent-${name}.png`));
   const rows = () => app.evaluate(ROWS);
   const activeId = () => app.evaluate(`document.querySelector('.session-item.active')?.dataset.id ?? null`);
+  // With the mock, A's answer is held until A has been looked at mid-run
+  const aHeld = app.live ? null : gate();
   try {
     if (!app.live) {
       console.log('No API key: running against the mock model (tool checks skipped).');
-      // Both sessions ask the one mock: each reply answers the session whose message it names, A's after a while.
+      // Both sessions ask the one mock: each reply answers the session whose message it names, A's once released.
       const asks = (word) => (payload) => JSON.stringify(payload.messages).includes(word);
-      app.mock.state.replies.push({ content: 'A DONE', delayMs: 6000, when: asks('Hello from A') }, { content: 'B DONE', when: asks('B DONE') });
+      app.mock.state.replies.push({ content: 'A DONE', held: aHeld, when: asks('Hello from A') }, { content: 'B DONE', when: asks('B DONE') });
     }
     // ---- A: a run that takes a while ----
     await app.send(app.live ? 'Use the bash tool to run exactly this command: sleep 6. When it has finished, reply with exactly: A DONE' : 'Hello from A');
@@ -55,8 +58,9 @@ const ROWS = `[...document.querySelectorAll('#messages > *')].filter((e) => e.id
     // ---- back to A while it still runs ----
     await app.click(`.session-item[data-id="${idA}"]`);
     await app.waitFor(`document.querySelector('.session-item.active')?.dataset.id === ${JSON.stringify(idA)}`, 10_000, 'A on screen');
-    await sleep(300);
+    await app.settle();
     const midRun = await app.evaluate(`Boolean(document.querySelector('.session-item.running[data-id="${idA}"]'))`);
+    aHeld?.open();
     if (app.live) {
       check('A was still running when switched back to', midRun);
       const toolRows = await app.count('.tool');
@@ -71,7 +75,7 @@ const ROWS = `[...document.querySelectorAll('#messages > *')].filter((e) => e.id
 
     // ---- both finish ----
     await app.waitFor(`!document.querySelector('.session-item.running') && document.querySelector('#status-line').hidden`, 90_000, 'A to finish');
-    await sleep(500);
+    await app.settle();
     const liveA = await rows();
     if (app.live) {
       check('A ends with its reply', /A DONE/.test(await app.lastReply()), await app.lastReply());
@@ -85,7 +89,7 @@ const ROWS = `[...document.querySelectorAll('#messages > *')].filter((e) => e.id
     check("B's transcript is unchanged after A ended", JSON.stringify(rowsB2) === JSON.stringify(rowsB), rowsB2);
     await app.click(`.session-item[data-id="${idA}"]`);
     await app.waitFor(`document.querySelector('.session-item.active')?.dataset.id === ${JSON.stringify(idA)}`, 10_000, 'A on screen again');
-    await sleep(300);
+    await app.settle();
     const freshA = await rows();
     // A stored transcript has no tool durations ("· 6.0s"), whichever way the window got there: compare without them.
     // A folded turn's rows are hidden, so a row reads as its whole text and the duration sits in the middle of it.
@@ -96,7 +100,7 @@ const ROWS = `[...document.querySelectorAll('#messages > *')].filter((e) => e.id
     check('A joined mid-run shows the same rows as A rendered afresh (none missing, none doubled)', !differ, differ);
     check('no unread or attention dots left', (await app.count('.status-dot')) === 0);
     await shot('5-a-fresh');
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {

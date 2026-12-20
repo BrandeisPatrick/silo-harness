@@ -6,16 +6,9 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, match } = require('./rig.js');
 
 const { check, done } = checker();
-
-const lastMsg = (p) => p.messages?.[p.messages.length - 1];
-const afterTool = (p) => lastMsg(p)?.role === 'tool';
-const userSays = (text) => (p) => {
-  const m = lastMsg(p);
-  return m?.role === 'user' && JSON.stringify(m.content).includes(text);
-};
 
 (async () => {
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-rules-'));
@@ -24,8 +17,6 @@ const userSays = (text) => (p) => {
   fs.writeFileSync(path.join(project, 'keep.txt'), 'keep');
   const app = await launch({ mode: 'ask', mock: true, project, config: { toolSet: 'all' }, size: { width: 1200, height: 860 } });
   const replies = app.mock.state.replies;
-  const requests = app.mock.state.requests;
-  const toolResult = (id) => requests.flatMap((r) => r.payload.messages ?? []).find((m) => m.role === 'tool' && m.tool_call_id === id)?.content;
   const cards = () => app.count('.approval:not(.decided)');
   const rules = () => app.evaluate('window.oc.rules.list()');
   const openPermissions = async () => {
@@ -37,13 +28,13 @@ const userSays = (text) => (p) => {
     await sleep(300);
   };
   const chipsOf = (sel) => app.evaluate(`[...document.querySelectorAll(${JSON.stringify(sel)} + ' .rule-chip')].map((c) => ({ text: c.dataset.value, remove: Boolean(c.querySelector('.rule-remove')) }))`);
-  const setMode = (mode) => app.evaluate(`(async () => { const c = await oc.getConfig(); await oc.setConfig({ ...c, permissionMode: ${JSON.stringify(mode)}, autoApprove: ${mode === 'bypass'} }); })()`);
+  const setMode = (mode) => app.evaluate(`(async () => { const c = await oc.getConfig(); await oc.setConfig({ ...c, permissionMode: ${JSON.stringify(mode)} }); })()`);
   try {
     if (await app.evaluate(`!document.querySelector('.shell').classList.contains('pane-hidden')`)) await app.click('#pane-toggle');
 
     // ---------- 1. "Always allow git in this project" saves Bash(git:*) ----------
-    replies.push({ content: '', toolCalls: [{ id: 'g1', name: 'bash', args: { command: 'git status', description: 'Check the tree' } }], when: userSays('[one]') });
-    replies.push({ content: 'Done.', when: afterTool });
+    replies.push({ content: '', toolCalls: [{ id: 'g1', name: 'bash', args: { command: 'git status', description: 'Check the tree' } }], when: match.userSays('[one]') });
+    replies.push({ content: 'Done.', when: match.afterTool() });
     await app.send('Check git [one]');
     await app.waitFor(`Boolean(document.querySelector('.approval:not(.decided)'))`, 20_000, 'the approval card');
     const cardText = await app.evaluate(`[...document.querySelectorAll('.approval')].pop().innerText`);
@@ -55,11 +46,11 @@ const userSays = (text) => (p) => {
     const onDisk = JSON.parse(fs.readFileSync(path.join(app.profile, 'config.json'), 'utf8'));
     check('… in config.json, as a rule string', (onDisk.allowRules?.[project]?.allow ?? []).includes('Bash(git:*)') && !onDisk.allowRules?.[project]?.programs, onDisk.allowRules);
 
-    replies.push({ content: '', toolCalls: [{ id: 'g2', name: 'bash', args: { command: 'git log -1' } }], when: userSays('[two]') });
-    replies.push({ content: 'Done.', when: afterTool });
+    replies.push({ content: '', toolCalls: [{ id: 'g2', name: 'bash', args: { command: 'git log -1' } }], when: match.userSays('[two]') });
+    replies.push({ content: 'Done.', when: match.afterTool() });
     await app.send('Log [two]');
     await app.waitIdle(30_000);
-    check('… and the rule then applies: git runs without a card', (await cards()) === 0 && toolResult('g2') !== undefined && !/Not permitted/.test(toolResult('g2') ?? ''), toolResult('g2'));
+    check('… and the rule then applies: git runs without a card', (await cards()) === 0 && app.toolResult('g2') !== undefined && !/Not permitted/.test(app.toolResult('g2') ?? ''), app.toolResult('g2'));
 
     // ---------- 2. Settings → Permissions: list, validate, add, remove ----------
     await openPermissions();
@@ -111,15 +102,15 @@ const userSays = (text) => (p) => {
 
     // ---------- 3. A deny rule refuses in Bypass ----------
     await setMode('bypass');
-    replies.push({ content: '', toolCalls: [{ id: 'd1', name: 'bash', args: { command: 'rm -f keep.txt' } }], when: userSays('[three]') });
-    replies.push({ content: 'It was refused.', when: afterTool });
+    replies.push({ content: '', toolCalls: [{ id: 'd1', name: 'bash', args: { command: 'rm -f keep.txt' } }], when: match.userSays('[three]') });
+    replies.push({ content: 'It was refused.', when: match.afterTool() });
     await app.send('Remove keep.txt [three]');
     await app.waitIdle(30_000);
-    check('deny: refused in Bypass, nothing ran, no card', fs.existsSync(path.join(project, 'keep.txt')) && /deny rule Bash\(rm:\*\)/.test(toolResult('d1') ?? '') && (await cards()) === 0, toolResult('d1'));
+    check('deny: refused in Bypass, nothing ran, no card', fs.existsSync(path.join(project, 'keep.txt')) && /deny rule Bash\(rm:\*\)/.test(app.toolResult('d1') ?? '') && (await cards()) === 0, app.toolResult('d1'));
 
     // ---------- 4. An ask rule shows a card where the mode would not ----------
-    replies.push({ content: '', toolCalls: [{ id: 'a1', name: 'bash', args: { command: 'touch made.txt' } }], when: userSays('[four]') });
-    replies.push({ content: 'Made.', when: afterTool });
+    replies.push({ content: '', toolCalls: [{ id: 'a1', name: 'bash', args: { command: 'touch made.txt' } }], when: match.userSays('[four]') });
+    replies.push({ content: 'Made.', when: match.afterTool() });
     await app.send('Make made.txt [four]');
     await app.waitFor(`Boolean(document.querySelector('.approval:not(.decided)'))`, 20_000, 'the ask rule\'s card');
     const askText = await app.evaluate(`[...document.querySelectorAll('.approval')].pop().innerText`);
@@ -129,11 +120,11 @@ const userSays = (text) => (p) => {
     await app.waitIdle(30_000);
     check('… and once allowed it runs', fs.existsSync(path.join(project, 'made.txt')));
     // A global deny rule from settings.json applies too
-    replies.push({ content: '', toolCalls: [{ id: 'w1', name: 'web_search', args: { query: 'example' } }], when: userSays('[five]') });
-    replies.push({ content: 'Refused.', when: afterTool });
+    replies.push({ content: '', toolCalls: [{ id: 'w1', name: 'web_search', args: { query: 'example' } }], when: match.userSays('[five]') });
+    replies.push({ content: 'Refused.', when: match.afterTool() });
     await app.send('Search [five]');
     await app.waitIdle(30_000);
-    check('a deny rule from settings.json refuses too', /deny rule WebSearch/.test(toolResult('w1') ?? ''), toolResult('w1'));
+    check('a deny rule from settings.json refuses too', /deny rule WebSearch/.test(app.toolResult('w1') ?? ''), app.toolResult('w1'));
     console.log(`screenshots: ${shots}`);
   } catch (e) {
     check(`no crash: ${e.message}`, false);

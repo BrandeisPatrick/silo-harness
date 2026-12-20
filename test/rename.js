@@ -7,8 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { moveConfigDir, moveDataFolder, carryOverOlderDataFolder } = require(path.join(projectDir, 'dist/main/migrate.js'));
-const paths = require(path.join(projectDir, 'dist/main/paths.js'));
+const { moveConfigDir, moveDataFolder, carryOverOlderDataFolder } = require(path.join(projectDir, 'dist/main/config/migrate.js'));
+const paths = require(path.join(projectDir, 'dist/main/platform/paths.js'));
 const { check, done } = require('./support/check.js');
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-rename-')));
@@ -154,7 +154,7 @@ delete process.env.OPEN_HARNESS_CONFIG_DIR;
   check('… .open-harness when only it exists', paths.projectConfigDir(proj) === path.join(proj, '.open-harness'));
   fs.mkdirSync(path.join(proj, '.silo-harness'));
   check('… .silo-harness when both exist', paths.projectConfigDir(proj) === path.join(proj, '.silo-harness'));
-  const settings = require(path.join(projectDir, 'dist/main/settings.js'));
+  const settings = require(path.join(projectDir, 'dist/main/config/settings.js'));
   const proj2 = fresh();
   fs.mkdirSync(path.join(proj2, '.open-harness'));
   check('… a project settings.json under .open-harness is still found', settings.projectSettingsPath(proj2) === path.join(proj2, '.open-harness', 'settings.json'));
@@ -205,7 +205,7 @@ delete process.env.OPEN_HARNESS_CONFIG_DIR;
 }
 {
   // The terminal sets the new names and the old ones
-  const term = fs.readFileSync(path.join(projectDir, 'dist', 'main', 'terminal.js'), 'utf8');
+  const term = fs.readFileSync(path.join(projectDir, 'dist', 'main', 'tools', 'terminal-manager.js'), 'utf8');
   check('the terminal sets SILO_HARNESS_TERMINAL and OPEN_HARNESS_TERMINAL', /SILO_HARNESS_TERMINAL = '1'/.test(term) && /OPEN_HARNESS_TERMINAL = '1'/.test(term));
 }
 

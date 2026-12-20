@@ -8,19 +8,19 @@
 
 import type Anthropic from '@anthropic-ai/sdk';
 import type { AppConfig } from '../../shared/types';
-import { isSyntheticUser } from '../compact';
-import { loadInstructions, type InstructionFile } from '../instructions';
-import { contextSize, ollamaComplete, type Usage } from '../ollama';
+import { isSyntheticUser } from '../sessions';
+import { loadInstructions, type InstructionFile } from '../workspace';
+import { contextSize, ollamaComplete, type Usage } from '../providers';
 import { isOllama, makeClient, ollamaOf, providerNames, resolveProvider, withModel } from '../providers';
 import { displayText, type Msg, type Session } from '../sessions';
-import { LOAD_TOOLS } from '../tools/groups';
-import { isNativeAnthropic, nativeError, nativeUsage } from './anthropic';
-import { usageOf, type RawUsage } from './complete';
-import { AUTO_NOTE_PREFIX } from './auto-rules';
-import { cacheShape, checkCacheFields, isFieldRefusal, refusedCacheFields } from './gateway-cache';
+import { LOAD_TOOLS } from '../tools';
+import { isNativeAnthropic, nativeError, nativeUsage } from '../providers';
+import { usageOf, type RawUsage } from '../providers';
+import { AUTO_NOTE_PREFIX } from '../permissions';
+import { cacheShape, checkCacheFields, isFieldRefusal, refusedCacheFields } from '../providers';
 import type OpenAI from 'openai';
-import { errorMessage } from './errors';
-import { BLOCK_KIND_WORDS } from '../sandbox';
+import { errorMessage } from '../providers';
+import { BLOCK_KIND_WORDS } from '../permissions';
 
 /** How long the check may take before the action is blocked (a local model reads the whole request first). */
 export const CLASSIFIER_TIMEOUT_MS = 60_000;
@@ -79,7 +79,7 @@ function claudeSize(model: string): number {
   return f ? FAMILY_SIZE[f] : 0;
 }
 
-/** What one check used, as the provider reported it (Anthropic's API and OpenAI-compatible ones; Ollama reports none). */
+/** What one check used: input without the cache reads and writes, which are counted apart (as Anthropic's API reports them). */
 export interface CheckUsage {
   inputTokens: number;
   outputTokens: number;
@@ -418,19 +418,21 @@ export function classifierTarget(cfg: AppConfig, candidate: string = CHECK_MODEL
 }
 
 /** The provider could not be reached at all (as opposed to an error it answered with). */
-export function isConnectionError(err: unknown): boolean {
-  return /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|fetch failed|Connection error|socket hang up|getaddrinfo/i.test(errorMessage(err));
-}
-
 /**
  * One call of the check; resolves with the model's raw answer. Throws on a provider error or the timeout. `onUsage`
  * gets the tokens it used, when the provider reports them (the evals count them); `onCallUsage` gets them in the
- * agent's terms (the whole prompt, the cache counts of it), Ollama's included, for the session's cost. `remember`
+ * agent's terms (the whole prompt, the cache counts of it), for the session's cost. `remember`
  * (default true): whether a gateway's refusal of the cache fields is kept for the rest of the process.
  */
 export async function runClassifier(target: ClassifierTarget, messages: Msg[], signal?: AbortSignal, onUsage?: (u: CheckUsage) => void, onCallUsage?: (u: Usage) => void, { remember = true }: { remember?: boolean } = {}): Promise<string> {
   const timeout = signal ? AbortSignal.any([signal, AbortSignal.timeout(CLASSIFIER_TIMEOUT_MS)]) : AbortSignal.timeout(CLASSIFIER_TIMEOUT_MS);
   const cfg = target.cfg;
+  const counted = (u: Usage) => {
+    const read = u.cacheReadTokens ?? 0;
+    const write = u.cacheWriteTokens ?? 0;
+    onUsage?.({ inputTokens: u.promptTokens - read - write, outputTokens: u.completionTokens, cacheReadTokens: read, cacheWriteTokens: write });
+    onCallUsage?.(u);
+  };
   if (isOllama(cfg)) {
     const ol = ollamaOf(cfg);
     const call = (think: boolean | undefined) =>
@@ -442,7 +444,7 @@ export async function runClassifier(target: ClassifierTarget, messages: Msg[], s
         // num_ctx as the agent's own requests: another value would make Ollama load the model again
         options: { num_ctx: contextSize(ol.numCtx), num_predict: MAX_REPLY_TOKENS, temperature: 0 },
         signal: timeout,
-        onUsage: onCallUsage,
+        onUsage: counted,
       });
     try {
       return await call(false);
@@ -472,9 +474,7 @@ export async function runClassifier(target: ClassifierTarget, messages: Msg[], s
         },
         { signal: timeout, maxRetries: 0 },
       );
-      const u = res.usage;
-      if (u) onUsage?.({ inputTokens: u.input_tokens ?? 0, outputTokens: u.output_tokens ?? 0, cacheReadTokens: u.cache_read_input_tokens ?? 0, cacheWriteTokens: u.cache_creation_input_tokens ?? 0 });
-      if (u) onCallUsage?.(nativeUsage(u));
+      if (res.usage) counted(nativeUsage(res.usage));
       return res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
     } catch (err) {
       throw nativeError(err);
@@ -504,8 +504,7 @@ export async function runClassifier(target: ClassifierTarget, messages: Msg[], s
       if (remember) refusedCacheFields.add(client.baseURL);
     }
   } else res = await ask({ messages, extra: {} });
-  if (res.usage) onUsage?.({ inputTokens: res.usage.prompt_tokens ?? 0, outputTokens: res.usage.completion_tokens ?? 0, ...(res.usage.prompt_tokens_details?.cached_tokens ? { cacheReadTokens: res.usage.prompt_tokens_details.cached_tokens } : {}) });
-  if (res.usage) onCallUsage?.(usageOf(res.usage as RawUsage));
+  if (res.usage) counted(usageOf(res.usage as RawUsage));
   return res.choices?.[0]?.message?.content ?? '';
 }
 

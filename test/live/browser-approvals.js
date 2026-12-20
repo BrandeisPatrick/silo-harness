@@ -4,12 +4,12 @@
 // the model's reason in grey; "for this session" from the menu and from the A key; a redirect to the second port
 // asking again; a local file outside the project asking with its path; browser_type into the password field refused,
 // the field left empty; the amber note on a sign-in page; a "Pay now" click asking with Allow and Deny only, and Deny
-// reaching the model as the DENIED text; "Always allow" saved in the config; and in plan mode browser_click refused.
+// reaching the model as the DENIED text; and "Always allow" saved in the config. (Plan mode: test/browser-approvals.js.)
 // Run: npm run build && node test/live/browser-approvals.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep, evalAt } = require('./rig.js');
+const { launch, checker, evalAt } = require('./rig.js');
 const { startSite } = require('./support/site.js');
 
 const { check, done } = checker();
@@ -17,15 +17,6 @@ const { check, done } = checker();
 const DENIED = 'Not permitted: the user denied this action. Do not retry it; explain what you would have done and continue or stop.';
 const HOSTS = ['--host-resolver-rules=MAP fixture.example 127.0.0.1, MAP *.fixture.example 127.0.0.1'];
 const SECRET = 'Live-Approvals-Pw-42';
-
-/** Records every approval card the transcript draws, so a card that comes and goes (answered) is still seen. */
-const WATCH = `(() => {
-  if (window.__cards) return true;
-  window.__cards = [];
-  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.matches('.approval.prompt-card')) window.__cards.push(n); })
-    .observe(document.querySelector('#messages'), { childList: true, subtree: true });
-  return true;
-})()`;
 
 /** What card `i` shows, read while it is on screen; colours as computed, with the grey and the amber of the theme to compare. */
 const describe = (i) => `(() => {
@@ -54,8 +45,7 @@ const describe = (i) => `(() => {
   const outsideFile = path.join(outsideDir, 'notes.html');
   fs.writeFileSync(outsideFile, '<!doctype html><title>Notes</title><p>Private notes.</p>');
 
-  let app = await launch({ mode: 'ask', mock: true, args: HOSTS });
-  await app.evaluate(WATCH);
+  const app = await launch({ mode: 'ask', mock: true, args: HOSTS });
 
   /**
    * One tool call through the mock model; each card that comes up is described and answered with the next of
@@ -63,29 +53,14 @@ const describe = (i) => `(() => {
    * result the model got and the cards.
    */
   async function call(name, args, answers = []) {
-    const seen = await app.evaluate('window.__cards.length');
-    let result;
-    let settled = false;
-    const pending = app.callTool(name, args).then((r) => {
-      result = r;
-      settled = true;
+    const { result, cards } = await app.callToolWithCards(name, args, async (i, n) => {
+      const card = await app.evaluate(describe(i));
+      const answer = answers[n] ?? 'deny';
+      // A picture of the card (the hidden window may not have played its short fade-in yet: it can come out pale)
+      if (answer === 'shot') await app.screenshotOf(path.join(shots, `card-${i}.png`), '#messages .approval.prompt-card:not(.done)', 8);
+      await answerCard(i, answer, card);
+      return card;
     });
-    const cards = [];
-    while (!settled) {
-      const count = await app.evaluate('window.__cards.length');
-      if (count > seen + cards.length) {
-        const i = seen + cards.length;
-        await sleep(100);
-        const card = await app.evaluate(describe(i));
-        cards.push(card);
-        const answer = answers[cards.length - 1] ?? 'deny';
-        // A picture of the card (the hidden window may not have played its short fade-in yet: it can come out pale)
-        if (answer === 'shot') await app.screenshotOf(path.join(shots, `card-${i}.png`), '#messages .approval.prompt-card:not(.done)', 8);
-        await answerCard(i, answer, card);
-      }
-      await sleep(80);
-    }
-    await pending;
     return { result, cards, card: cards[0] };
   }
 
@@ -106,6 +81,8 @@ const describe = (i) => `(() => {
     return app.evaluate(`${c}.querySelector('.btn.deny').click()`);
   }
 
+  /** Whether `text` has every part (a string it includes, or a pattern); the cards' exact words: test/browser-approvals.js 9 */
+  const says = (text, ...parts) => typeof text === 'string' && parts.every((p) => (typeof p === 'string' ? text.includes(p) : p.test(text)));
   /** The decision line on the last row of a tool. */
   const decision = (tool) => app.evaluate(`(() => { const rows = [...document.querySelectorAll('.tool[data-tool="${tool}"]')]; return rows.pop()?.querySelector('.tool-decision')?.textContent ?? ''; })()`);
 
@@ -114,14 +91,14 @@ const describe = (i) => `(() => {
     const why = 'To open the fixture landing page for the test.';
     let r = await call('browser_navigate', { url: `${A}/landing.html`, reason: why }, ['session-menu']);
     const c1 = r.card;
-    check('a navigation to a site the user has not allowed shows the site card in the transcript', r.cards.length === 1 && c1.title === `Let the agent use fixture.example:${P}?`, c1);
-    check('… the action under the title', c1.action === `Open fixture.example:${P}`, c1.action);
+    check('a navigation to a site the user has not allowed shows the site card in the transcript, naming the site', r.cards.length === 1 && says(c1.title, `fixture.example:${P}`), c1);
+    check('… the action under the title', says(c1.action, `fixture.example:${P}`), c1.action);
     const reasonLine = c1.texts.find((t) => t.text === why);
     check('… and the model\'s reason under it, in grey', reasonLine && reasonLine.color === c1.grey, { texts: c1.texts, grey: c1.grey });
     check('… Deny, Allow once and the ⌄ for the wider answers', c1.buttons.includes('Deny') && c1.buttons.includes('Allow once') && c1.more, c1.buttons);
-    check('… whose menu has the site\'s two answers, with their keys', c1.menu && c1.menu[0].label === `Allow fixture.example:${P} for this session` && c1.menu[0].hint === 'A' && c1.menu[1].label === `Always allow fixture.example:${P}` && c1.menu[1].hint === 'P', c1.menu);
+    check('… whose menu has the site\'s two answers, with their keys', c1.menu && c1.menu.length === 2 && says(c1.menu[0].label, /session/, `fixture.example:${P}`) && c1.menu[0].hint === 'A' && says(c1.menu[1].label, /^Always\b/, `fixture.example:${P}`) && c1.menu[1].hint === 'P', c1.menu);
     check('allowed for the session: the page opened', /^Now at <page_content site="fixture\.example:\d+">http:\/\/fixture\.example:\d+\/landing\.html — "Landing"/.test(r.result ?? '') && !String(r.result).includes(why), r.result);
-    check('… and the row says so, naming the site', (await decision('browser_navigate')) === `Allowed fixture.example:${P} for this session`, await decision('browser_navigate'));
+    check('… and the row says so, naming the site', says(await decision('browser_navigate'), /^Allowed\b/, /session/, `fixture.example:${P}`), await decision('browser_navigate'));
 
     r = await call('browser_read_page', {});
     check('browser_read_page on that site runs without a card', r.cards.length === 0 && (r.result ?? '').startsWith(`<page_content site="fixture.example:${P}">URL: ${A}/landing.html`), r.result);
@@ -130,12 +107,12 @@ const describe = (i) => `(() => {
     r = await call('browser_navigate', { url: `${A}/redirect-named.html` });
     check('a navigation on the allowed site runs, and the redirect lands on the second port', r.cards.length === 0 && (r.result ?? '').startsWith(`Now at <page_content site="fixture.example:${Q}">${B}/other.html`), r.result);
     r = await call('browser_read_page', {}, ['session-key']);
-    check('the next read asks again: the second port is another site', r.cards.length === 1 && r.card.title === `Let the agent use fixture.example:${Q}?` && r.card.action === `Read fixture.example:${Q}`, r.card);
-    check('… the A key allows it for the session', (r.result ?? '').startsWith(`<page_content site="fixture.example:${Q}">URL: ${B}/other.html`) && (await decision('browser_read_page')) === `Allowed fixture.example:${Q} for this session`, r.result);
+    check('the next read asks again: the second port is another site', r.cards.length === 1 && says(r.card.title, `fixture.example:${Q}`) && says(r.card.action, `fixture.example:${Q}`), r.card);
+    check('… the A key allows it for the session', (r.result ?? '').startsWith(`<page_content site="fixture.example:${Q}">URL: ${B}/other.html`) && says(await decision('browser_read_page'), /^Allowed\b/, /session/, `fixture.example:${Q}`), r.result);
 
     // ---------- A local file outside the project ----------
     r = await call('browser_navigate', { url: `file://${outsideFile}` }, ['shot']);
-    check('a local file outside the project asks, with its path', r.cards.length === 1 && r.card.title === 'Let the agent read a local file?' && r.card.action.startsWith('Read the local file ') && r.card.action.includes('notes.html'), r.card);
+    check('a local file outside the project asks, with its path', r.cards.length === 1 && says(r.card.title, /local file/) && says(r.card.action, 'notes.html'), r.card);
     check('… denied, the model reads DENIED', r.result === DENIED, r.result);
 
     // ---------- Credentials ----------
@@ -149,7 +126,7 @@ const describe = (i) => `(() => {
     check('… the text is on screen nowhere', !screen.includes(SECRET));
     r = await call('browser_press_key', { key: 'Tab', reason: 'To move to the next field.' }, ['shot']);
     const pw = r.card;
-    check('an act on a page with a password field asks first, with the amber note', r.cards.length === 1 && pw.title === 'Act on a sensitive site?' && pw.texts.some((t) => t.text === 'This looks like a sign-in page' && /\bwarn\b/.test(t.cls) && t.color === pw.amber), pw);
+    check('an act on a page with a password field asks first, with the amber note', r.cards.length === 1 && says(pw.title, /sensitive/) && pw.texts.some((t) => says(t.text, /sign-in page/) && /\bwarn\b/.test(t.cls) && t.color === pw.amber), pw);
     check('… Allow and Deny only', !pw.more && pw.buttons.join() === 'Deny,Allow once', pw.buttons);
 
     // ---------- A purchase ----------
@@ -157,45 +134,31 @@ const describe = (i) => `(() => {
     const shop = await app.pageTarget(`${A}/shop.html`);
     r = await call('browser_click', { text: 'Pay now', reason: 'The user asked me to buy it.' }, ['shot']);
     const buy = r.card;
-    check('a "Pay now" click shows the purchase card', r.cards.length === 1 && buy.title === 'Make a purchase?' && buy.action === `Click "Pay now" on fixture.example:${P}`, buy);
+    check('a "Pay now" click shows the purchase card', r.cards.length === 1 && says(buy.title, /purchase/) && says(buy.action, '"Pay now"', `fixture.example:${P}`), buy);
     check('… with Allow and Deny only', !buy.more && buy.buttons.join() === 'Deny,Allow once', buy.buttons);
-    check('… saying why, and the model\'s reason in grey', buy.texts.some((t) => t.text === '"Pay now" looks like a purchase.') && buy.texts.some((t) => t.text === 'The user asked me to buy it.' && t.color === buy.grey), buy.texts);
+    check('… saying why, and the model\'s reason in grey', buy.texts.some((t) => says(t.text, '"Pay now" looks like a purchase')) && buy.texts.some((t) => t.text === 'The user asked me to buy it.' && t.color === buy.grey), buy.texts);
     check('Deny gives the model the DENIED text', r.result === DENIED, r.result);
     check('… nothing was bought', (await evalAt(shop, `document.body.dataset.paid || ''`)) === '');
-    check('… and the row says it was denied there', (await decision('browser_click')) === `Denied on fixture.example:${P}`, await decision('browser_click'));
+    check('… and the row says it was denied there', says(await decision('browser_click'), /^Denied\b/, `fixture.example:${P}`), await decision('browser_click'));
 
     // ---------- browser_eval ----------
     r = await call('browser_eval', { code: 'document.title', reason: 'To read the shop\'s title.' }, ['shot']);
-    check('browser_eval on an allowed site asks in ask mode, the code in a block under the action', r.cards.length === 1 && r.card.title === `Run JavaScript on fixture.example:${P}?` && r.card.action === `Run JavaScript on fixture.example:${P}` && r.card.code === 'document.title' && !r.card.more, r.card);
+    check('browser_eval on an allowed site asks in ask mode, the code in a block under the action', r.cards.length === 1 && says(r.card.title, /JavaScript/, `fixture.example:${P}`) && says(r.card.action, `fixture.example:${P}`) && r.card.code === 'document.title' && !r.card.more, r.card);
     check('… denied, the code did not run', r.result === DENIED, r.result);
 
     // ---------- "Always allow" ----------
     const C = `http://always.fixture.example:${P}`;
     r = await call('browser_navigate', { url: `${C}/landing.html` }, ['always-menu']);
-    check('a subdomain is a site of its own', r.cards.length === 1 && r.card.title === `Let the agent use always.fixture.example:${P}?`, r.card);
+    check('a subdomain is a site of its own', r.cards.length === 1 && says(r.card.title, `always.fixture.example:${P}`), r.card);
     const cfg = await app.evaluate('oc.getConfig()');
     check('"Always allow" puts the site into the config', Array.isArray(cfg.browser?.alwaysAllowed) && cfg.browser.alwaysAllowed.includes(`http://always.fixture.example:${P}`), cfg.browser);
     check('… not into the project\'s rules', !Object.keys(cfg.allowRules || {}).length, cfg.allowRules);
-    check('… and the page opened', /^Now at <page_content site="always\.fixture\.example:\d+">http:\/\/always\.fixture\.example:\d+\/landing\.html/.test(r.result ?? '') && (await decision('browser_navigate')) === `Always allowed always.fixture.example:${P}`, r.result);
+    check('… and the page opened', /^Now at <page_content site="always\.fixture\.example:\d+">http:\/\/always\.fixture\.example:\d+\/landing\.html/.test(r.result ?? '') && says(await decision('browser_navigate'), /^Always allowed\b/, `always.fixture.example:${P}`), r.result);
     const saved = JSON.parse(fs.readFileSync(path.join(app.profile, 'config.json'), 'utf8'));
     check('… saved on disk', saved.browser?.alwaysAllowed?.includes(`http://always.fixture.example:${P}`), saved.browser);
 
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
-    await app.close();
-
-    // ---------- Plan mode ----------
-    app = await launch({ mode: 'plan', mock: true, args: HOSTS });
-    await app.evaluate(WATCH);
-    r = await call('browser_navigate', { url: `${A}/shop.html` }, ['once']);
-    check('plan mode: a navigation to a new site asks with the site card', r.cards.length === 1 && r.card.title === `Let the agent use fixture.example:${P}?` && /"Shop"/.test(r.result ?? ''), r.card);
-    // Changed on purpose: the browser tools are a tool group now, offered once the session loaded it (here by the
-    // navigation), so the request to look at is the latest one, not the first
-    const offered = ([...app.mock.state.requests].reverse().find((q) => q.payload?.stream)?.payload.tools ?? []).map((t) => t.function.name);
-    check('plan mode offers the reading browser tools, not browser_click', offered.includes('browser_read_page') && !offered.includes('browser_click') && !offered.includes('browser_type') && !offered.includes('browser_eval'), offered.filter((n) => n.startsWith('browser_')));
-    r = await call('browser_click', { text: 'Pay now' });
-    const planShop = await app.pageTarget(`${A}/shop.html`);
-    check('plan mode: browser_click is refused, no card, nothing clicked', r.cards.length === 0 && /^(Error: unknown tool "browser_click"|Not permitted)/.test(r.result ?? '') && (await evalAt(planShop, `document.body.dataset.paid || ''`)) === '', r.result);
     console.log(`screenshots: ${shots}`);
   } finally {
     await app.close();

@@ -11,9 +11,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { launch, checker, sleep, LIVE_MODEL } = require('./rig.js');
+const { launch, checker, packagedApp, until, sleep, LIVE_MODEL } = require('./rig.js');
 
 const ROOT = path.join(__dirname, '..', '..');
+// Against a packaged app the command is the one it ships, Contents/Resources/bin/silo (run by the app's own Electron)
+const BUNDLE = packagedApp();
+const COMMAND = BUNDLE ? [path.join(BUNDLE, 'Contents', 'Resources', 'bin', 'silo')] : [process.execPath, path.join(ROOT, 'bin', 'silo.js')];
 const KEY = 'mock-live-key-0123456789';
 
 (async () => {
@@ -28,7 +31,7 @@ const KEY = 'mock-live-key-0123456789';
   const cli = (args, env = {}, input) =>
     new Promise((resolve) => {
       const e = { ...process.env, SILO_HARNESS_CONFIG_DIR: home, SILO_HARNESS_USER_DATA: profile, ...env };
-      const child = spawn(process.execPath, [path.join(ROOT, 'bin', 'silo.js'), ...args], { env: e });
+      const child = spawn(COMMAND[0], [...COMMAND.slice(1), ...args], { env: e });
       let out = '';
       let err = '';
       child.stdout.on('data', (c) => (out += c));
@@ -51,19 +54,7 @@ const KEY = 'mock-live-key-0123456789';
     const mock = app.mock;
     const mockURL = `http://127.0.0.1:${mock.port}/v1`;
     const cfg = () => app.evaluate('window.oc.getConfig()');
-    const open = async (section) => {
-      await app.evaluate(`(() => { if (!document.querySelector('#settings').open) document.querySelector('#settings-btn').click(); document.querySelector('#sp-nav-${section}')?.click(); })()`);
-      await sleep(400);
-    };
     const closeSettings = () => app.evaluate(`(() => { const d = document.querySelector('#settings'); if (d.open) d.close(); })()`);
-    const until = async (fn, ms = 5000) => {
-      const end = Date.now() + ms;
-      for (;;) {
-        const v = await fn();
-        if (v || Date.now() > end) return v;
-        await sleep(120);
-      }
-    };
 
     // The rig's own setup is the gateway block: the backward-compatibility path.
     let c = await cfg();
@@ -118,7 +109,7 @@ const KEY = 'mock-live-key-0123456789';
     mock.state.apiKey = undefined;
 
     // --- Settings → Models with several providers; the one in use is chosen in settings.json by the command ---
-    await open('model');
+    await app.openSettings('model');
     const status = () => app.evaluate(`document.querySelector('#sp-row-provider .sp-status')?.innerText.trim() ?? ''`);
     const visible = (id) => app.evaluate(`(() => { const e = document.querySelector('#sp-row-${id}'); return Boolean(e && e.offsetParent); })()`);
     const pickerLabel = (id) => app.evaluate(`document.querySelector('#${id} .sp-picker-label')?.textContent ?? ''`);
@@ -178,7 +169,7 @@ const KEY = 'mock-live-key-0123456789';
     await sleep(500);
     const strip = await app.evaluate(`document.querySelector('#setup-strip')?.innerText || ''`);
     check('the setup strip says the key is missing, with Settings at hand', /Groq needs a key/.test(strip) && /Open settings/.test(strip), strip);
-    await open('model');
+    await app.openSettings('model');
     await pick('provider', 'OpenRouter');
     await until(async () => (await cfg()).provider === 'openrouter');
     // Back to a file-owned choice for the screenshot
@@ -187,10 +178,10 @@ const KEY = 'mock-live-key-0123456789';
     await app.screenshot(path.join(shots, 'settings-model-owned-by-settings-json.png'));
 
     // --- The Command line tool row ---
-    await open('developer');
+    await app.openSettings('developer');
     const cliDesc = await app.text('#sp-row-cli .sp-row-desc');
     const cliTip = await app.evaluate(`document.querySelector('#sp-row-cli .sp-row-desc').title`);
-    check('the Command line tool row (Developer → This Mac) says where it links, the command’s full path on hover', cliDesc === `Links silo in ${linkDir}` && /bin\/silo$/.test(cliTip || ''), { cliDesc, cliTip });
+    check('the Command line tool row (Developer → This Mac) says where it links, the command’s full path on hover', cliDesc === `Links silo in ${linkDir}` && (BUNDLE ? cliTip === COMMAND[0] : /bin\/silo$/.test(cliTip || '')), { cliDesc, cliTip });
     await app.evaluate(`[...document.querySelectorAll('#sp-row-cli button')].find((b) => /Install/.test(b.innerText)).click()`);
     const linked = await until(() => fs.existsSync(path.join(linkDir, 'silo')));
     check('Install links it in the link folder', Boolean(linked) && fs.readlinkSync(path.join(linkDir, 'silo')).endsWith(path.join('bin', 'silo')));

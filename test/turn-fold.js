@@ -1,5 +1,5 @@
 // The fold over a turn's working process: what counts as process and what is the final answer, the header's words
-// (src/renderer/turn-fold-model.ts), and the time each turn worked, kept with the session (Session.turnTimes): the
+// (src/renderer/transcript/turn-fold-model.ts), and the time each turn worked, kept with the session (Session.turnTimes): the
 // agent records it per turn, the transcript hands it to the window on the user message, a rewind drops the times of
 // the turns it removed, a fork and a compaction keep them, and nothing of it reaches the model.
 // Run: node test/turn-fold.js (after npm run build)
@@ -8,10 +8,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 (async () => {
   // ---------- The pure part (turn-fold-model.js imports nothing, so it loads as a data: module) ----------
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/turn-fold-model.js'), 'utf8');
+  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/transcript/turn-fold-model.js'), 'utf8');
   const { elapsedText, headText, foldWords, foldLine, nodeKind, turnShape, foldsWhenDone } = await import('data:text/javascript,' + encodeURIComponent(src));
 
   check('time: seconds', elapsedText(0) === '0s' && elapsedText(18_400) === '18s' && elapsedText(59_999) === '59s');
@@ -47,8 +48,8 @@ const { check, done } = require('./support/check.js');
   check('does not fold without an answer or a call', !foldsWhenDone(turnShape(['text', 'call']), true, 'done') && !foldsWhenDone(turnShape(['text']), true, 'done'));
 
   // ---------- The stored time ----------
-  const { Agent } = require(path.join(projectDir, 'dist/main/agent.js'));
-  const { SessionStore, toTranscript, rewindSession, shownUserCount, pruneTurnTimes } = require(path.join(projectDir, 'dist/main/sessions.js'));
+  const { Agent } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
+  const { SessionStore, toTranscript, rewindSession, shownUserCount, pruneTurnTimes } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
   const { startMock } = require('./support/mock-model.js');
   const mock = await startMock();
   const { state } = mock;
@@ -58,13 +59,12 @@ const { check, done } = require('./support/check.js');
   fs.mkdirSync(cwd);
   fs.writeFileSync(path.join(cwd, 'notes.txt'), 'The code word is falcon.');
   const store = new SessionStore(path.join(tmp, 'sessions'));
-  const config = {
+  const config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: cwd, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [], toolSet: 'auto',
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 200000 },
+    workingDirectory: cwd, permissionMode: 'bypass', maxTurns: 10, autoTitles: false, autoCompact: false,
+  });
   const events = [];
   const agent = new Agent(() => config, { navigate: async (u) => u }, store, () => [], (ev) => events.push(ev));
   agent.session = store.create({ cwd });

@@ -2,7 +2,8 @@
 // bad handler is dropped with a problem line and the rest of the block still applies. No Electron, no I/O.
 
 import type { HookEvent } from '../../shared/hooks';
-import { kind, type JsonSchema } from '../checks';
+import { kind, type JsonSchema } from '../platform';
+import { isRecord } from '../platform';
 
 /** The events this app fires, in the order Settings lists them. */
 export const HOOK_EVENTS: readonly HookEvent[] = [
@@ -104,8 +105,6 @@ export interface HooksBlock {
   commands: string[];
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-
 /** Whether a matcher would be read as a regular expression, and whether it is a valid one. */
 export function matcherProblem(m: string): string | null {
   if (!m || m === '*' || /^[A-Za-z0-9_\- ,|]+$/.test(m)) return null;
@@ -135,7 +134,7 @@ export function handlerKey(event: HookEvent, h: HookHandler): string {
 export function validateHooks(raw: unknown): HooksBlock {
   const out: HooksBlock = { groups: [], problems: [], keys: [], commands: [] };
   const bad = (key: string, message: string) => out.problems.push({ key, message });
-  if (!isObj(raw)) {
+  if (!isRecord(raw)) {
     bad('hooks', `expected an object of events, e.g. { "PreToolUse": [ { "matcher": "Bash", "hooks": [ … ] } ] }, got ${kind(raw)}`);
     return out;
   }
@@ -153,7 +152,7 @@ export function validateHooks(raw: unknown): HooksBlock {
     let any = false;
     list.forEach((g, gi) => {
       const gat = `${at}[${gi}]`;
-      if (!isObj(g)) return bad(gat, `expected { "matcher": …, "hooks": [ … ] }, got ${kind(g)}`);
+      if (!isRecord(g)) return bad(gat, `expected { "matcher": …, "hooks": [ … ] }, got ${kind(g)}`);
       let matcher = '';
       if (g.matcher !== undefined && g.matcher !== null) {
         if (typeof g.matcher !== 'string') return bad(`${gat}.matcher`, `expected a string, got ${kind(g.matcher)}`);
@@ -182,7 +181,7 @@ export function validateHooks(raw: unknown): HooksBlock {
 }
 
 function validateHandler(h: unknown, at: string, bad: (key: string, message: string) => void): HookHandler | null {
-  if (!isObj(h)) return bad(at, `expected a handler { "type": "command", "command": … }, got ${kind(h)}`), null;
+  if (!isRecord(h)) return bad(at, `expected a handler { "type": "command", "command": … }, got ${kind(h)}`), null;
   const type = h.type;
   if (type === 'mcp_tool' || type === 'prompt' || type === 'agent') return bad(`${at}.type`, `"${type}" hooks are not supported by this app; this handler is skipped (use "command" or "http")`), null;
   if (type !== 'command' && type !== 'http') return bad(`${at}.type`, `${type === undefined ? 'missing' : JSON.stringify(type) + ' is not a handler type'}; use "command" or "http"`), null;
@@ -225,7 +224,7 @@ function validateHandler(h: unknown, at: string, bad: (key: string, message: str
   if (typeof h.url !== 'string' || !/^https?:\/\//i.test(h.url.trim())) no('url', h.url === undefined ? 'missing; add the http:// or https:// URL to POST to' : 'expected an http:// or https:// URL');
   let headers: Record<string, string> | undefined;
   if (h.headers !== undefined) {
-    if (!isObj(h.headers) || Object.values(h.headers).some((v) => typeof v !== 'string')) no('headers', 'expected an object of "Header-Name": "value" strings');
+    if (!isRecord(h.headers) || Object.values(h.headers).some((v) => typeof v !== 'string')) no('headers', 'expected an object of "Header-Name": "value" strings');
     else headers = h.headers as Record<string, string>;
   }
   let allowed: string[] | undefined;

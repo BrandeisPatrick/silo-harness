@@ -8,9 +8,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const safety = require(path.join(projectDir, 'dist/main/browser/safety.js'));
-const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
+const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
 const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 const { credentialKind, scrubSecrets, maskedState, looksLikeCredentialLabel, typedSecretMessage, MASK, MIN_SCRUB } = safety;
 
@@ -126,12 +127,11 @@ const kindOf = (html, extra = {}) => credentialKind({ ...fieldsOf(html)[0], ...e
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   const project = path.join(tmp, 'project');
   fs.mkdirSync(project);
-  const config = {
+  const config = testConfig({
     provider: 'portkey',
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: project, permissionMode: 'bypass', autoApprove: true, maxTurns: 6, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [],
-  };
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: project, permissionMode: 'bypass', maxTurns: 6, autoTitles: false, autoCompact: false,
+  });
   // The page: a "Code" field that is a one-time code field, an "Email" field that is not, and a "Later" field that
   // only turns into a password field once the agent types (the look before the call misses it).
   const page = { values: {}, typed: [] };
@@ -211,7 +211,7 @@ const kindOf = (html, extra = {}) => credentialKind({ ...fieldsOf(html)[0], ...e
   // ---------- 4. Settings → Browser: who may choose where the agent acts ----------
   // The permission policy that was checked here is test/browser-permissions.js now (the bar replaced the dialog).
   {
-    const { SettingsLayer } = require(path.join(projectDir, 'dist/main/settings.js'));
+    const { SettingsLayer } = require(path.join(projectDir, 'dist/main/config/settings.js'));
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-browser-settings-'));
     const cwd = fs.realpathSync(fs.mkdtempSync(path.join(root, 'proj-')));
     fs.mkdirSync(path.join(cwd, '.silo-harness'), { recursive: true });
@@ -219,8 +219,7 @@ const kindOf = (html, extra = {}) => credentialKind({ ...fieldsOf(html)[0], ...e
     const userFile = path.join(root, 'user-settings.json');
     fs.writeFileSync(userFile, JSON.stringify({ browser: { alwaysAllowed: ['mine.example'], exempt: ['dev.mine.example'] } }));
     const layer = new SettingsLayer({ userFile });
-    const baseCfg = { provider: 'ollama', ollama: { baseURL: 'http://localhost:11434/v1', model: 'm', numCtx: 16384, think: 'auto' }, portkey: { baseURL: 'https://api.portkey.ai/v1', apiKey: '', model: 'x', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 }, workingDirectory: cwd, permissionMode: 'ask', autoApprove: false, maxTurns: 40, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: true, mcpServers: {}, mcpTrusted: {}, autoCompact: true, notifications: true, allowRules: {}, recentDirs: [], settingsTrusted: {}, browser: { keepCookies: true, downloadsDir: '', openChatLinksInPane: false, alwaysAllowed: [], sensitive: [], exempt: [] } };
-    let cfg = layer.load(baseCfg);
+    let cfg = layer.load(testConfig({ workingDirectory: cwd }));
     cfg = layer.recompute(layer.withTrust(cfg, true));
     const proj = layer.info().files.find((f) => f.scope === 'project');
     check("4: a project's settings.json may not set the sites the agent may always use", JSON.stringify(cfg.browser.alwaysAllowed) === '["mine.example"]' && proj.invalid.some((i) => i.key === 'browser.alwaysAllowed' && /may not choose where the agent acts without asking/.test(i.message)), { cfg: cfg.browser, invalid: proj.invalid });
@@ -233,13 +232,16 @@ const kindOf = (html, extra = {}) => credentialKind({ ...fieldsOf(html)[0], ...e
     fs.rmSync(root, { recursive: true, force: true });
   }
 
-  // The field that adds a site in Settings → Browser (src/renderer/settings/model.ts, an ES module: a .mjs copy loads it)
+  // The field that adds a site in Settings → Browser (src/renderer/settings/model.ts, an ES module: a .mjs copy loads it,
+  // beside a copy of mods/model.js, the file behind the one import it makes at run time, mods/index.js)
   {
     const { pathToFileURL } = require('node:url');
-    const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-site-pattern-')), 'model.mjs');
-    fs.copyFileSync(path.join(projectDir, 'dist/renderer/settings/model.js'), copy);
-    const { parseSitePattern: site } = await import(pathToFileURL(copy).href);
-    fs.rmSync(path.dirname(copy), { recursive: true, force: true });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-site-pattern-'));
+    for (const d of ['settings', 'mods']) fs.mkdirSync(path.join(dir, d));
+    fs.copyFileSync(path.join(projectDir, 'dist/renderer/mods/model.js'), path.join(dir, 'mods/model.mjs'));
+    fs.writeFileSync(path.join(dir, 'settings/model.mjs'), fs.readFileSync(path.join(projectDir, 'dist/renderer/settings/model.js'), 'utf8').replace("'../mods/index.js'", "'../mods/model.mjs'"));
+    const { parseSitePattern: site } = await import(pathToFileURL(path.join(dir, 'settings/model.mjs')).href);
+    fs.rmSync(dir, { recursive: true, force: true });
     const ok = (t, o, want) => {
       const r = site(t, o);
       return r.ok && r.value === want;

@@ -10,29 +10,19 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { createApp } = dist('app.js');
-const { Agent } = dist('agent.js');
+const { createApp } = dist('app/app.js');
+const { Agent } = dist('agent/agent.js');
 const { DENIED, decideApproval, approvalLabels } = dist('agent/permissions.js');
-const { allTools } = dist('tools/index.js');
+const { allTools } = dist('agent/tool-set.js');
 const { resolveTarget } = dist('browser/controller.js');
 const { CREDENTIAL_REFUSAL, siteOf } = dist('browser/policy.js');
 const { typedSecretMessage, MASK } = dist('browser/safety.js');
 const { HookEngine } = dist('hooks/engine.js');
-const { SessionStore } = dist('sessions.js');
-const { ArtifactStore } = dist('artifacts.js');
+const { SessionStore } = dist('sessions/sessions.js');
+const { ArtifactStore } = dist('outputs/artifacts.js');
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 8000, what = 'condition') {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(10);
-  }
-}
+const { check, done, waitFor } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 /**
  * The stand-in browser: one tab whose page is `page.url`. Navigations resolve as the controller does; clicks land on
@@ -124,13 +114,12 @@ function fakeBrowser(page) {
   const outside = path.join(tmp, 'outside');
   fs.mkdirSync(project);
   fs.mkdirSync(outside);
-  const config = {
+  const config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: project, permissionMode: 'ask', autoApprove: false, maxTurns: 6, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [],
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: project, permissionMode: 'ask', maxTurns: 6, autoTitles: false, autoCompact: false,
+  });
   const page = { url: 'about:blank', navigated: [], reads: 0, clicked: [], typed: [], keys: [], evals: [], targets: {}, atPoint: null, fieldKinds: {}, lastField: '', focusedKind: null, passwordField: false };
   const browser = fakeBrowser(page);
   // browser_type by field: the stand-in remembers which field it was, as the page would know
@@ -396,7 +385,7 @@ function fakeBrowser(page) {
   check('9: … only the site card has the wider answers', decide('site', 'ask').custom === false && ['sensitive', 'eval', 'purchase', 'account'].every((c) => decide(c, 'ask').custom === true));
   const labels = approvalLabels('browser_read_page', null, [], site);
   check('9: approvalLabels for a site', labels.alwaysLabel === 'Allow example.com for this session' && labels.projectLabel === 'Always allow example.com', labels);
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/tool-labels.js'), 'utf8');
+  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/tool-calls/tool-labels.js'), 'utf8');
   const L = await import('data:text/javascript,' + encodeURIComponent(src));
   const title = (card, s = 'example.com') => L.browserApproval({ card, site: s }).title;
   check('9: the card titles', title('site') === 'Let the agent use example.com?' && title('sensitive') === 'Act on a sensitive site?' && title('eval') === 'Run JavaScript on example.com?' && title('purchase') === 'Make a purchase?' && title('account') === 'Create an account?', ['site', 'sensitive', 'eval', 'purchase', 'account'].map((c) => title(c)));

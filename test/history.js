@@ -4,27 +4,17 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
+const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
 const { createHistory, RECOVERED_NOTICE } = require(path.join(projectDir, 'dist/main/history/service.js'));
 const { replayConversation, missingToolResults, INTERRUPTED_RESULT } = require(path.join(projectDir, 'dist/main/history/replay.js'));
 const { parseLog, HistoryLog } = require(path.join(projectDir, 'dist/main/history/log.js'));
-const { ArtifactStore } = require(path.join(projectDir, 'dist/main/artifacts.js'));
-const { rewindSession } = require(path.join(projectDir, 'dist/main/sessions.js'));
+const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
+const { rewindSession } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
+const { check, done, same, sleep, waitFor } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 5000, what = 'condition') {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(10);
-  }
-}
 const DAY = 24 * 60 * 60 * 1000;
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 (async () => {
   const mock = await startMock();
@@ -33,13 +23,12 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   const project = path.join(tmp, 'project');
   fs.mkdirSync(project);
-  const baseConfig = {
+  const baseConfig = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock-model', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: project, permissionMode: 'ask', autoApprove: false, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, pruneToolResults: false, notifications: false, allowRules: {}, recentDirs: [], historyTrashDays: 30,
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock-model' },
+    workingDirectory: project, permissionMode: 'ask', maxTurns: 12, autoTitles: false, autoCompact: false, pruneToolResults: false, historyTrashDays: 30,
+  });
 
   /** One app with history on a user-data folder; `clock` is shared so tests can move time. */
   const clock = { now: Date.now() };
@@ -135,7 +124,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
   // ---- 1b: run.start's sandbox says true only when the run's commands really run sandboxed ----
   {
-    const sb = require(path.join(projectDir, 'dist/main/sandbox/index.js'));
+    const sb = require(path.join(projectDir, 'dist/main/permissions/sandbox.js'));
     const hs = open(path.join(tmp, 'ud-sandbox'), { config: { sandbox: { enabled: true } } });
     const S = hs.rt.foregroundId();
     const sandboxOf = async (probe) => {

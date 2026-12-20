@@ -8,18 +8,19 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { createApp } = dist('app.js');
-const { setupSubagents } = dist('subagents.js');
-const { setupSchedules } = dist('schedules.js');
-const { Agent } = dist('agent.js');
-const { SessionStore, toTranscript } = dist('sessions.js');
-const { ArtifactStore } = dist('artifacts.js');
+const { createApp } = dist('app/app.js');
+const { setupSubagents } = dist('subagents/setup.js');
+const { setupSchedules } = dist('schedules/setup.js');
+const { Agent } = dist('agent/agent.js');
+const { SessionStore, toTranscript } = dist('sessions/sessions.js');
+const { ArtifactStore } = dist('outputs/artifacts.js');
 const { HookEngine } = dist('hooks/engine.js');
 const { toolCalls: checkedCalls } = dist('agent/classifier.js');
 const { sessionMarkdown } = dist('history/export.js');
 const { groupsForMessage, requestedGroups } = dist('tools/groups.js');
 const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 const GROUP_TOOLS = /^(browser_|terminal_|session_|schedule_|mod_check$)/;
 
@@ -31,13 +32,12 @@ const GROUP_TOOLS = /^(browser_|terminal_|session_|schedule_|mod_check$)/;
   const project = path.join(tmp, 'project');
   fs.mkdirSync(project);
   fs.writeFileSync(path.join(project, 'notes.txt'), 'hello');
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: project, permissionMode: 'bypass', autoApprove: true, maxTurns: 10, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [], toolSet: 'auto',
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock' },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 200000 },
+    workingDirectory: project, permissionMode: 'bypass', maxTurns: 10, autoTitles: false, autoCompact: false,
+  });
   const app = createApp({
     userData: tmp,
     appRoot: projectDir,

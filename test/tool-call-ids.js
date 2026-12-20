@@ -7,25 +7,15 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { pairToolResults, toTranscript } = require(path.join(projectDir, 'dist/main/sessions.js'));
-const { toOllamaMessages } = require(path.join(projectDir, 'dist/main/ollama.js'));
-const { cutPoints } = require(path.join(projectDir, 'dist/main/compact.js'));
-const { uniqueCallIds } = require(path.join(projectDir, 'dist/main/agent/complete.js'));
-const { createApp } = require(path.join(projectDir, 'dist/main/app.js'));
-const { ArtifactStore } = require(path.join(projectDir, 'dist/main/artifacts.js'));
+const { pairToolResults, toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+const { toOllamaMessages } = require(path.join(projectDir, 'dist/main/providers/ollama.js'));
+const { cutPoints } = require(path.join(projectDir, 'dist/main/sessions/compact.js'));
+const { uniqueCallIds } = require(path.join(projectDir, 'dist/main/providers/complete.js'));
+const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
+const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
 const { startMock } = require('./support/mock-model.js');
-const { check, done } = require('./support/check.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 8000, what = 'condition') {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = fn();
-    if (v) return v;
-    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(15);
-  }
-}
+const { check, done, waitFor } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 const call = (id, name, args = {}) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
 
@@ -80,13 +70,12 @@ const call = (id, name, args = {}) => ({ id, type: 'function', function: { name,
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   fs.writeFileSync(path.join(tmp, 'a.txt'), 'alpha file');
   fs.writeFileSync(path.join(tmp, 'b.txt'), 'beta file');
-  let config = {
+  let config = testConfig({
     provider: 'ollama',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}`, model: 'mock', numCtx: 4096, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: tmp, permissionMode: 'ask', autoApprove: false, maxTurns: 12, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {}, recentDirs: [],
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}`, model: 'mock', numCtx: 4096 },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
+    workingDirectory: tmp, permissionMode: 'ask', maxTurns: 12, autoTitles: false, autoCompact: false,
+  });
   const app = createApp({
     userData: tmp,
     appRoot: projectDir,

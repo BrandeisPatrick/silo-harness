@@ -32,7 +32,7 @@ export const PRE_STEPS: readonly PreStep[] = ['notes', 'queue', 'prune_compact',
 /** How a model turn ended. */
 export type Finish = 'stop' | 'tool_use' | 'length' | 'refusal' | 'error' | 'aborted';
 /**
- * Why an attempt at a model request failed (agent/retry.ts failureKind): no data for the idle limit, a dropped or
+ * Why an attempt at a model request failed (providers/retry.ts failureKind): no data for the idle limit, a dropped or
  * refused connection, a rate limit, a busy or failing service, a request too long for the context, anything else.
  */
 export type FailKind = 'idle' | 'connection' | 'rate_limited' | 'busy' | 'too_long' | 'other';

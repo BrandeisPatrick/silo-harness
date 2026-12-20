@@ -11,23 +11,13 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, match } = require('./rig.js');
 
 const ROOT = process.argv[2] || path.join(__dirname, '..', '..');
 const TEST_SERVER = path.join(ROOT, 'test', 'support', 'test-mcp-server.js');
 const { check, done } = checker();
 const js = (v) => JSON.stringify(v);
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
-
-const lastUserHas = (marker) => (payload) => {
-  const m = payload.messages?.[payload.messages.length - 1];
-  if (!m || m.role !== 'user') return false;
-  return (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).includes(marker);
-};
-const afterTool = (id) => (payload) => {
-  const m = payload.messages?.[payload.messages.length - 1];
-  return m && m.role === 'tool' && m.tool_call_id === id;
-};
 
 async function realServer() {
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-mcp-'));
@@ -39,10 +29,10 @@ async function realServer() {
     await app.waitFor(`Boolean(window.__oc_debug)`, 20_000, 'the app');
     await app.waitFor(`oc.mcp.list().then((l) => l.some((s) => s.name === 'acme.docs' && s.status === 'connected'))`, 30_000, 'acme.docs to connect');
     app.mock.state.requests.length = 0;
-    app.mock.state.replies.push({ content: '', toolCalls: [{ id: 'call_load', name: 'load_tools', args: { groups: ['mcp:acme_docs'] } }], when: lastUserHas('MCP-LIVE-1') });
-    app.mock.state.replies.push({ content: '', toolCalls: [{ id: 'call_add', name: 'mcp__acme_docs__add', args: { a: 2, b: 3 } }], when: afterTool('call_load') });
-    app.mock.state.replies.push({ content: '', toolCalls: [{ id: 'call_list', name: 'mcp__acme_docs__list__items', args: {} }], when: afterTool('call_add') });
-    app.mock.state.replies.push({ content: 'Done.', when: afterTool('call_list') });
+    app.mock.state.replies.push({ content: '', toolCalls: [{ id: 'call_load', name: 'load_tools', args: { groups: ['mcp:acme_docs'] } }], when: match.userSays('MCP-LIVE-1') });
+    app.mock.state.replies.push({ content: '', toolCalls: [{ id: 'call_add', name: 'mcp__acme_docs__add', args: { a: 2, b: 3 } }], when: match.afterTool('call_load') });
+    app.mock.state.replies.push({ content: '', toolCalls: [{ id: 'call_list', name: 'mcp__acme_docs__list__items', args: {} }], when: match.afterTool('call_add') });
+    app.mock.state.replies.push({ content: 'Done.', when: match.afterTool('call_list') });
     await app.send('MCP-LIVE-1 add two numbers');
     await app.waitFor(`Boolean(document.querySelector('.approval.mcp'))`, 20_000, 'the approval card');
     const reqs = app.mock.state.requests.filter((r) => r.url === '/v1/chat/completions' && r.payload.stream && !r.payload.messages?.some((m) => m.role === 'system' && /safety check/i.test(String(m.content))));
@@ -71,7 +61,7 @@ async function realServer() {
     check('load: no row for load_tools', (await app.count('#messages details.tool[data-tool="load_tools"]')) === 0);
     const fold = await app.evaluate(`[...document.querySelectorAll('#messages details.tool-group > summary .group-verb')].map((e) => e.innerText)`);
     check('the folded line: "Used acme.docs"', fold.includes('Used acme.docs'), fold);
-    const errs = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errs = app.errors();
     check('(A) no renderer errors', errs.length === 0, errs.slice(0, 3));
   } finally {
     await app.close();
@@ -209,7 +199,7 @@ async function settingsUi() {
     const after = await ev(`(() => { const t = document.querySelector('${row('many')} .mcp-tools'); return { top: t.scrollTop, off: Boolean(document.querySelector('${row('many')} .mcp-tool.off')) }; })()`);
     check('a scrolled tools list keeps its place when a switch re-renders it', before.max > 200 && before.top === 200 && after.off && Math.abs(after.top - 200) < 1, { before, after });
     await ev(`document.querySelector('#settings').close()`);
-    const errs = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errs = app.errors();
     check('(B) no renderer errors', errs.length === 0, errs.slice(0, 3));
   } finally {
     await app.close();

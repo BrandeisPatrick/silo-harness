@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { HistoryRecord } from '../../shared/history';
 import type { DreamMode } from '../../shared/dreaming';
 import type { MessageOrigin } from '../../shared/types';
-import { FAILED_RESULT, isCompactPreamble, isContextNote } from '../compact';
+import { FAILED_RESULT, isCompactPreamble, isContextNote, textOf, tokensOf } from '../sessions';
 import { displayText, type Msg, type Session } from '../sessions';
 
 /** How much of each piece a digest keeps */
@@ -34,9 +34,6 @@ export interface DigestTurn {
   memory: string[];
 }
 
-/** Tokens of a text, the way the context meter estimates them (four characters a token). */
-export const tokensOf = (text: string): number => Math.ceil(text.length / 4);
-
 export function clipText(text: string, max: number): string {
   const one = text.replace(/\s+/g, ' ').trim();
   return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
@@ -59,12 +56,6 @@ export function callWhat(name: string, rawArgs: unknown): string {
   }
   const first = Object.values(args).find((v) => typeof v === 'string' && v);
   return typeof first === 'string' ? clipText(first, CLIP.what) : name;
-}
-
-function contentText(c: unknown): string {
-  if (typeof c === 'string') return c;
-  if (Array.isArray(c)) return c.map((p) => (p && typeof p === 'object' && 'text' in p ? String((p as { text: unknown }).text) : '')).join('\n');
-  return '';
 }
 
 /** Turns of a conversation, folded by the agent's messages one by one. */
@@ -93,14 +84,14 @@ class TurnBuilder {
     const turn = this.turns[this.turns.length - 1];
     if (!turn) return;
     if (m.role === 'assistant') {
-      const text = contentText(m.content).trim();
+      const text = textOf(m.content).text.trim();
       if (text) turn.reply = text;
       for (const call of m.tool_calls ?? []) if (call.type === 'function') this.calls.set(call.id, { name: call.function.name, args: call.function.arguments });
     } else if (m.role === 'tool') {
       const call = this.calls.get(m.tool_call_id);
       const name = call?.name ?? 'tool';
       turn.tools[name] = (turn.tools[name] ?? 0) + 1;
-      const result = contentText(m.content).trim();
+      const result = textOf(m.content).text.trim();
       if (DENIED_RE.test(result)) turn.denied.push({ name, what: callWhat(name, call?.args) });
       else if (FAILED_RE.test(result)) turn.failed.push({ name, what: callWhat(name, call?.args), error: clipText(result.replace(/^Error:\s*/, ''), CLIP.error) });
     }
@@ -303,11 +294,11 @@ export function conversationText(s: Session, start: number, count: number, clip 
     if (m.role === 'user') return `#${n} user: ${clipText(displayText(m.content), 4000)}`;
     if (m.role === 'assistant') {
       const calls = (m.tool_calls ?? []).flatMap((c) => (c.type === 'function' ? [`${c.function.name} ${clipText(c.function.arguments, 300)}`] : []));
-      const text = clipText(contentText(m.content), 4000);
+      const text = clipText(textOf(m.content).text, 4000);
       return `#${n} assistant: ${text}${calls.length ? `${text ? ' ' : ''}[calls: ${calls.join('; ')}]` : ''}`;
     }
-    if (m.role === 'tool') return `#${n} result of ${names.get(m.tool_call_id) ?? 'a tool'}: ${clipText(contentText(m.content), clip)}`;
-    return `#${n} ${m.role}: ${clipText(contentText(m.content), 1000)}`;
+    if (m.role === 'tool') return `#${n} result of ${names.get(m.tool_call_id) ?? 'a tool'}: ${clipText(textOf(m.content).text, clip)}`;
+    return `#${n} ${m.role}: ${clipText(textOf(m.content).text, 1000)}`;
   });
   return { text: lines.join('\n'), total: all.length };
 }

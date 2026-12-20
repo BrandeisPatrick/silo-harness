@@ -1,7 +1,5 @@
-// The providers feature's contract with the window (src/main/providers-service.ts): the models a provider offers,
+// The providers feature's contract with the window (src/main/providers/setup.ts): the models a provider offers,
 // choosing one, its effort, a quick test, and the command-line tool's row in Settings → General. Types only.
-
-import type { EffortLevel } from './types';
 
 export interface ProviderTestInfo {
   ok: boolean;
@@ -49,7 +47,7 @@ export interface CliStatus {
   onPath: boolean;
 }
 
-/** A type of provider the Add provider form offers (src/main/provider-presets.ts) */
+/** A type of provider the Add provider form offers (src/main/config/provider-presets.ts) */
 export interface ProviderPresetInfo {
   type: string;
   label: string;
@@ -109,4 +107,165 @@ export interface ProvidersRpc {
   /** Links ~/.local/bin/silo to the command (no administrator password needed) */
   'cli.install': () => CliStatus;
   'cli.uninstall': () => CliStatus;
+}
+
+/**
+ * The name of a provider: one of the two built-in ones ('ollama', 'portkey': the `ollama` and `portkey` blocks of the
+ * config) or a key of AppConfig.providers.
+ */
+export type ProviderKind = string;
+
+/** What kind of service a named provider is: each type is a preset with its base URL, key variable and headers. */
+export type ProviderType = 'openrouter' | 'portkey' | 'openai' | 'anthropic' | 'groq' | 'deepseek' | 'together' | 'ollama' | 'lmstudio' | 'openai-compatible';
+
+/**
+ * A named provider (AppConfig.providers[name], or "providers" in settings.json). Only `type` is required; the rest
+ * falls back to the type's preset. See docs/configure.md.
+ */
+export interface NamedProviderConfig {
+  type: ProviderType;
+  /** How the window names it (default: the type's name) */
+  label?: string;
+  /** Overrides the preset's base URL; required for openai-compatible */
+  baseURL?: string;
+  /** The key itself (allowed in the user's own files only) */
+  apiKey?: string;
+  /** The environment variable that holds the key (default: the preset's, e.g. OPENROUTER_API_KEY) */
+  apiKeyEnv?: string;
+  /** The model to run */
+  model?: string;
+  /** Models to offer in the picker */
+  models?: string[];
+  /** Extra request headers (`${VAR}` expanded) */
+  headers?: Record<string, string>;
+  /** The model's context window in tokens (default 128000; Ollama: numCtx) */
+  contextWindow?: number;
+  /** Most tokens one reply may have (sent as max_tokens); unset: the service's default */
+  maxOutput?: number;
+  /** portkey: x-portkey-virtual-key */
+  virtualKey?: string;
+  /** portkey: x-portkey-config */
+  config?: string;
+  /** portkey: x-portkey-provider */
+  provider?: string;
+  /** ollama: num_ctx */
+  numCtx?: number;
+  /** ollama: thinking mode */
+  think?: 'auto' | 'on' | 'off';
+  /** Reasoning effort for the session's model calls; unset: the model's default (providers/effort.ts) */
+  effort?: EffortLevel;
+}
+
+/** A reasoning-effort level, as the Messages API names them (providers/effort.ts) */
+export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+/** The effort pill of a provider: the levels the model takes, the one chosen (clamped to them) and the model's default. */
+export interface EffortInfo {
+  levels: EffortLevel[];
+  /** null: none chosen, nothing is sent */
+  chosen: EffortLevel | null;
+  /** The model's documented default; null where it is not known (OpenAI-compatible services) */
+  default: EffortLevel | null;
+}
+
+/**
+ * A provider as the window sees it: resolved over its preset, with the key reduced to whether it is set. Computed by
+ * the main process (providers.ts) and sent with the window's copy of the config (AppConfig.providerView).
+ */
+export interface ProviderView {
+  name: string;
+  type: ProviderType;
+  label: string;
+  /** 'ollama' or 'portkey', the two blocks of config.json */
+  builtIn: boolean;
+  baseURL: string;
+  model: string;
+  /** The entry's list of models, for the picker (empty when it has none) */
+  models: string[];
+  contextWindow: number;
+  maxOutput?: number;
+  /** none: the service needs no key; set; missing */
+  key: 'none' | 'set' | 'missing';
+  /** Where the key comes from, for showing: a variable name ("OPENROUTER_API_KEY") or a field ("apiKey") */
+  keySource: string;
+  /** Names of the extra headers (never their values) */
+  headers: string[];
+  /** The settings file that defines it, when one does (its fields are read-only in Settings) */
+  owner?: 'user' | 'project';
+  /** The last four characters of a key that is set and long enough to keep them hidden (12 or more); never more */
+  keyTail?: string;
+  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, your shell, a project's settings.json */
+  keyFrom?: 'app' | 'settings' | 'shell' | 'project';
+  /** A key typed in Settings → Models can be saved for it (in your own files) */
+  keyEditable?: boolean;
+  /** The key in effect is kept in your own files, so Settings → Models can remove it */
+  keyRemovable?: boolean;
+  /** Added by you (an entry of config.json or your settings.json), so Settings → Models can remove it */
+  removable?: boolean;
+  /** Why it cannot be used as it is (no key, no model, no base URL), in plain words */
+  error?: string;
+  /** The effort pill; absent where the model or the service takes no effort setting */
+  effort?: EffortInfo;
+  /** True when its requests go to Anthropic's own Messages API, where the thinking setting applies */
+  native?: boolean;
+}
+
+export interface ProvidersView {
+  /** The provider in use (config.provider), resolved */
+  active: ProviderView;
+  /** The built-in ones first, then the named ones in file order */
+  all: ProviderView[];
+}
+
+export interface OllamaConfig {
+  /** OpenAI-compatible endpoint, e.g. http://localhost:11434/v1 */
+  baseURL: string;
+  /** Model tag, e.g. qwen3:8b, llama3.1:8b, devstral */
+  model: string;
+  /** Context window in tokens passed as num_ctx (Ollama's server default is only 4096) */
+  numCtx: number;
+  /** Thinking mode for models that support it (qwen3, deepseek-r1, gpt-oss) */
+  think: 'auto' | 'on' | 'off';
+}
+
+export interface PortkeyConfig {
+  /** Gateway endpoint, e.g. https://api.portkey.ai/v1 (or a self-hosted gateway) */
+  baseURL: string;
+  /** Portkey API key (x-portkey-api-key). Falls back to PORTKEY_API_KEY env var. */
+  apiKey: string;
+  /** Model id, e.g. @openai/gpt-4o-mini (model catalog) or gpt-4o-mini with a provider/virtual key */
+  model: string;
+  /** Optional: Portkey virtual key (x-portkey-virtual-key) */
+  virtualKey: string;
+  /** Optional: provider slug (x-portkey-provider), e.g. openai, anthropic, groq */
+  provider: string;
+  /** Optional: the upstream provider's own API key, sent as Authorization: Bearer when provider is set */
+  providerApiKey: string;
+  /** Optional: Portkey config id (x-portkey-config) for routing/fallbacks/caching */
+  configId: string;
+  /** The model's context window in tokens (the gateway does not report it); drives the context meter and auto-compaction */
+  contextWindow: number;
+}
+
+/** AppConfig.prices: dollars per million tokens; cacheRead and cacheWrite default to the input price. */
+export interface ModelPrice {
+  input: number;
+  output: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+}
+
+/** AppConfig.webSearch: the provider, its key (a secret, masked in the window) and SearXNG's address. */
+export interface WebSearchConfig {
+  provider?: 'duckduckgo' | 'brave' | 'tavily' | 'exa' | 'searxng';
+  apiKey?: string;
+  baseUrl?: string;
+}
+
+export interface ModelCapabilities {
+  provider: ProviderKind;
+  model: string;
+  /** Whether the model accepts images; null when unknown (Portkey, or an Ollama too old to report capabilities) */
+  vision: boolean | null;
+  tools: boolean | null;
 }

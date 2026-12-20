@@ -5,32 +5,24 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { check, done } = require('./support/check.js');
+const { check, done, sleep, eventually } = require('./support/check.js');
 const { startMock } = require('./support/mock-model.js');
+const { fakeModsApp } = require('./support/fake-app.js');
+const { testConfig } = require('./support/config.js');
 
 const tmp = (p = 'oa-mods-') => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const HOME = tmp('oa-mods-home-');
 process.env.SILO_HARNESS_CONFIG_DIR = HOME;
 
 const dist = (f) => require(path.join(projectDir, 'dist', 'main', f));
-const { createMods, checkLayout, serveModRequest } = dist('mods.js');
+const { createMods, checkLayout } = dist('mods/mods.js');
+const { serveModRequest } = dist('mods/setup.js');
 const { readManifest, validateManifest } = dist('mods/manifest.js');
 const { resolveModUrl, modCsp, contentType } = dist('mods/serve.js');
 const { MOD_METHOD_PERMISSIONS, isWindowMethod, MOD_PERMISSIONS } = dist('mods/permissions.js');
 const { modRev, projectHash } = dist('mods/registry.js');
 const { publicConfig } = dist('mods/public-config.js');
 const { ModStorage } = dist('mods/storage.js');
-const { SessionStore } = dist('sessions.js');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, ms = 4000) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (fn()) return true;
-    await sleep(40);
-  }
-  return !!fn();
-}
 
 /** Writes a mod folder: mod.json (object or raw text) plus files. */
 function writeMod(root, id, manifest, files = {}) {
@@ -46,98 +38,7 @@ function writeMod(root, id, manifest, files = {}) {
 const page = '<!doctype html><p>hi</p>';
 const man = (id, extra = {}) => ({ protocol: 1, id, name: id.toUpperCase(), version: '0.1.0', contributes: { views: [{ id: 'main', title: 'Main', entry: 'panel.html', seat: 'rail' }] }, ...extra });
 
-function baseConfig(project) {
-  return {
-    provider: 'ollama',
-    ollama: { baseURL: 'http://localhost:11434/v1', model: 'qwen3:8b', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: 'https://api.portkey.ai/v1', apiKey: '', model: '@openai/gpt-4o-mini', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 128000 },
-    workingDirectory: project,
-    permissionMode: 'ask',
-    autoApprove: false,
-    maxTurns: 40,
-    sendScreenshotsToModel: false,
-    systemPromptExtra: '',
-    theme: 'system',
-    autoTitles: true,
-    mcpServers: {},
-    mcpTrusted: {},
-    autoCompact: true,
-    notifications: true,
-    allowRules: {},
-    recentDirs: [],
-    keepAwake: 'running',
-    compactThreshold: 0.8,
-    pruneToolResults: true,
-    historyTrashDays: 30,
-    mods: { enabled: {}, disabledBundled: [], settings: {}, layout: { railOpen: true, railWidth: 300, collapsed: [], background: null, backgroundImage: null, backgroundDim: 0.82 }, safeMode: false },
-    remote: { enabled: false, bind: 'lan', port: 0 },
-    settingsTrusted: {},
-  };
-}
-
-function fakeApp() {
-  const userData = tmp('oa-mods-data-');
-  const appRoot = tmp('oa-mods-app-');
-  const project = tmp('oa-mods-project-');
-  let config = baseConfig(project);
-  const pushes = [];
-  const handlers = {};
-  const cfgSubs = [];
-  const evSubs = [];
-  const tools = [];
-  const prompts = {};
-  const commands = new Map();
-  const services = new Map();
-  const quits = [];
-  const store = new SessionStore(path.join(userData, 'sessions'));
-  const session = store.create();
-  const sent = [];
-  const stopped = [];
-  const compacted = [];
-  const agent = { contextInfo: () => ({ tokens: 4000, limit: 16384, threshold: 0.8, autoCompact: true }), compactNow: async (f) => (compacted.push(f), { ok: true }) };
-  const runtime = {
-    fg: session.id,
-    foregroundId: () => runtime.fg,
-    setForeground: (id) => ((runtime.fg = id), store.get(id)),
-    agentFor: () => agent,
-    create: () => store.create(),
-    send: (id, text, att, opts) => (sent.push({ id, text, opts }), { ok: true }),
-    stop: (id) => stopped.push(id),
-    isRunning: () => false,
-    running: () => [],
-    status: () => ({ running: false }),
-    live: () => ({ running: false, text: '', thinking: '', tools: [], approvals: [], queue: [] }),
-    list: () => store.list().map((m) => ({ ...m, status: { running: false } })),
-  };
-  const app = {
-    userData,
-    appRoot,
-    config: () => config,
-    updateConfig(change) {
-      const prev = config;
-      config = typeof change === 'function' ? change(config) : { ...config, ...change };
-      for (const cb of cfgSubs) cb(config, prev);
-      return config;
-    },
-    onConfig: (cb) => (cfgSubs.push(cb), () => cfgSubs.splice(cfgSubs.indexOf(cb), 1)),
-    window: () => null,
-    push: (channel, payload) => pushes.push({ channel, payload }),
-    rpc: { handle: (m, fn) => ((handlers[m] = fn), () => delete handlers[m]) },
-    store,
-    runtime,
-    events: { on: (cb) => (evSubs.push(cb), () => evSubs.splice(evSubs.indexOf(cb), 1)) },
-    tools: { register: (t) => (tools.push(t), () => tools.splice(tools.indexOf(t), 1)), list: () => tools },
-    prompt: { add: (id, f) => ((prompts[id] = f), () => delete prompts[id]) },
-    commands: { register: (c) => (commands.set(c.name, c), () => commands.delete(c.name)), list: () => [...commands.values()] },
-    provide: (n, s) => (services.set(n, s), () => services.delete(n)),
-    service: (n) => services.get(n),
-    onQuit: (fn) => quits.push(fn),
-  };
-  const trashed = [];
-  const host = { trash: async (d) => (trashed.push(d), fs.rmSync(d, { recursive: true, force: true })), reveal: () => {}, chooseImage: async () => host.picked ?? null };
-  const roots = { bundled: path.join(appRoot, 'mods'), user: path.join(HOME, 'mods'), project: path.join(project, '.silo-harness', 'mods') };
-  return { app, host, userData, appRoot, project, roots, pushes, handlers, evSubs, tools, prompts, commands, services, quits, store, session, sent, stopped, compacted, runtime, setConfig: (c) => (config = c) };
-}
+const fakeApp = () => fakeModsApp(projectDir, HOME);
 
 const rpc = (f, m, ...a) => f.handlers[m](...a);
 const call = (f, mod, method, params) => f.handlers['mods.call']({ mod, view: 'main' }, method, params);
@@ -389,21 +290,21 @@ const resetHome = () => {
   {
     const before = f.pushes.length;
     writeMod(f.roots.user, 'delta', man('delta', { permissions: ['config:read'] }), { 'panel.html': page });
-    const changed = await waitFor(() => f.pushes.slice(before).some((p) => p.channel === 'mods:changed' && p.payload.some((m) => m.id === 'delta')));
+    const changed = await eventually(() => f.pushes.slice(before).some((p) => p.channel === 'mods:changed' && p.payload.some((m) => m.id === 'delta')));
     check('the watcher pushes mods:changed for a new mod', changed);
     const offers = () => f.pushes.filter((p) => p.channel === 'mods:offer' && p.payload.id === 'delta');
-    check('and offers it', await waitFor(() => offers().length === 1), offers().length);
+    check('and offers it', await eventually(() => offers().length === 1), offers().length);
     fs.writeFileSync(path.join(f.roots.user, 'delta', 'panel.html'), page + '<!-- edit -->');
-    await waitFor(() => byId('delta') && byId('delta').rev !== '', 400);
+    await eventually(() => byId('delta') && byId('delta').rev !== '', 400);
     await sleep(500);
     check('an edit without new wants is not offered again', offers().length === 1, offers().length);
     writeMod(f.roots.user, 'delta', man('delta', { permissions: ['config:read', 'model'] }));
-    check('a changed wanted set is offered again', await waitFor(() => offers().length === 2), offers().length);
+    check('a changed wanted set is offered again', await eventually(() => offers().length === 2), offers().length);
     check('offers carry the ModInfo', offers()[1].payload.wants.join() === 'model,config:read' || offers()[1].payload.wants.includes('model'));
     // An old theme (contributes.styles and nothing else) has nothing to turn on or use: listed, never offered.
     const beforeOld = f.pushes.length;
     writeMod(f.roots.user, 'oldtheme', man('oldtheme', { contributes: { styles: ['theme.css'] } }), { 'theme.css': ':root { --accent: #2b6cb0; }' });
-    await waitFor(() => f.pushes.slice(beforeOld).some((p) => p.channel === 'mods:changed' && p.payload.some((m) => m.id === 'oldtheme')));
+    await eventually(() => f.pushes.slice(beforeOld).some((p) => p.channel === 'mods:changed' && p.payload.some((m) => m.id === 'oldtheme')));
     check('a mod with nothing to turn on or use is listed and not offered', byId('oldtheme')?.state === 'off' && !f.pushes.some((p) => p.channel === 'mods:offer' && p.payload.id === 'oldtheme'), byId('oldtheme')?.state);
     const startup = f.pushes.filter((p) => p.channel === 'mods:offer' && p.payload.id === 'gamma');
     const paused = f.pushes.filter((p) => p.channel === 'mods:offer' && p.payload.id === 'beta');
@@ -437,7 +338,7 @@ const resetHome = () => {
     const gc = createMods(g.app, g.host);
     check('no project mods while the root is missing', !rpc(g, 'mods.list').some((m) => m.scope === 'project'));
     writeMod(g.roots.project, 'late', man('late'), { 'panel.html': page });
-    check('a root that appears later is watched', await waitFor(() => rpc(g, 'mods.list').some((m) => m.id === 'late'), 5000));
+    check('a root that appears later is watched', await eventually(() => rpc(g, 'mods.list').some((m) => m.id === 'late'), 5000));
     // The working directory changes: the project mods follow.
     const other = tmp('oa-mods-project2-');
     writeMod(path.join(other, '.silo-harness', 'mods'), 'elsewhere', man('elsewhere'), { 'panel.html': page });
@@ -718,7 +619,7 @@ const resetHome = () => {
 
   // ---------- config.get / config.set ----------
   {
-    const cfg = baseConfig(f.project);
+    const cfg = testConfig({ workingDirectory: f.project });
     cfg.provider = 'portkey';
     cfg.portkey = { baseURL: 'https://user:SECRET-URLPASS@gw.example.com/v1?key=SECRET-Q', apiKey: 'SECRET-APIKEY', model: '@openai/gpt-4o', virtualKey: 'SECRET-VK', provider: 'openai', providerApiKey: 'SECRET-PROVKEY', configId: 'SECRET-CFG', contextWindow: 200000 };
     cfg.ollama.baseURL = 'http://u:SECRET-OLLAMA@localhost:11434/v1';
@@ -775,6 +676,8 @@ const resetHome = () => {
     mock.state.replies.push({ content: 'Hello from Portkey' });
     const r3 = await call(f, 'allperm', 'model.complete', { messages: [{ role: 'user', content: 'hi' }], maxTokens: 50, requestId: 'r3' });
     check('model.complete (Portkey) returns the reply and usage', r3.result && r3.result.text === 'Hello from Portkey' && r3.result.usage && r3.result.usage.completionTokens === 30, r3);
+    const charged = f.emits.filter(([, ev]) => ev.type === 'cost' && ev.call?.for === 'mod').pop();
+    check('a mod\'s call counts toward the cost of the session open beside it', charged && charged[0] === f.runtime.fg && charged[1].call.completionTokens === 30 && f.store.get(charged[0]).cost?.buckets.some((b) => b.calls >= 1), charged);
     const req3 = mock.state.requests.filter((r) => r.url === '/v1/chat/completions').pop();
     check('portkey request: max_tokens, stream, no tools', req3.payload.max_tokens === 50 && req3.payload.stream === true && !req3.payload.tools);
     check('portkey deltas', deltasFor('r3').map((p) => p.payload.data.text).join('') === 'Hello from Portkey');
@@ -1175,7 +1078,7 @@ const resetHome = () => {
 
   // ---------- A stored theme (themes were removed): dropped when read, never applied ----------
   {
-    const { readStoredConfig } = dist('config.js');
+    const { readStoredConfig } = dist('config/config.js');
     const dir = tmp('oa-theme-cfg-');
     const write = (mods) => {
       const file = path.join(dir, `${Math.random().toString(36).slice(2)}.json`);

@@ -1,4 +1,4 @@
-// Retries the user can see (src/main/agent/retry.ts): which failures are tried again, the waits, the status line, a
+// Retries the user can see (src/main/providers/retry.ts): which failures are tried again, the waits, the status line, a
 // stream that drops mid-reply, a Stop during a wait; and the run loop's guards (agent/turn-guards.ts): a reply cut at
 // the output limit, and one call repeated with the same result. The OpenAI-compatible and Ollama paths here; the native
 // Anthropic path in anthropic-native.js. No test sleeps for a real backoff: the loop's clock is replaced.
@@ -8,14 +8,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const { Agent } = dist('agent.js');
-const { SessionStore } = dist('sessions.js');
-const R = dist('agent/retry.js');
+const { Agent } = dist('agent/agent.js');
+const { SessionStore } = dist('sessions/sessions.js');
+const R = dist('providers/retry.js');
 const G = dist('agent/turn-guards.js');
 const OpenAI = require(path.join(projectDir, 'node_modules/openai')).default;
 const Anthropic = require(path.join(projectDir, 'node_modules/@anthropic-ai/sdk')).default;
 const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
+const { testConfig } = require('./support/config.js');
 
 const withStatus = (status, extra = {}) => Object.assign(new Error(extra.message ?? `HTTP ${status}`), { status, ...extra });
 
@@ -29,10 +30,10 @@ const withStatus = (status, extra = {}) => Object.assign(new Error(extra.message
   check('1: x-should-retry: false wins over the status', !R.isRetryable(withStatus(503, { headers: new Headers({ 'x-should-retry': 'false' }) })) && !R.isRetryable(withStatus(503, { headers: { 'X-Should-Retry': 'false' } })));
   check('1: the refusals complete.ts answers with another request are not', !R.isRetryable(new Error('Unrecognized request argument supplied: stream_options')) && !R.isRetryable(new Error('registry.ollama.ai/library/x does not support tools')) && !R.isRetryable(new Error('unknown field cache_control')));
   check('1: the SDKs\' connection errors are', R.isRetryable(new OpenAI.APIConnectionError({ message: 'Connection error.' })) && R.isRetryable(new OpenAI.APIConnectionTimeoutError()) && R.isRetryable(new Anthropic.APIConnectionError({ message: 'Connection error.' })) && R.isRetryable(Object.assign(new Error('Connection error.'), { name: 'APIConnectionError' })));
-  for (const code of ['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT']) {
+  for (const code of ['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT']) {
     check(`1: ${code} (by code, on the error or its cause) is retried`, R.isRetryable(Object.assign(new Error('x'), { code })) && R.isRetryable(Object.assign(new TypeError('x'), { cause: { code } })));
   }
-  for (const text of ['fetch failed', 'socket hang up', 'terminated', 'other side closed', 'network error', 'Premature close']) check(`1: "${text}" is retried`, R.isRetryable(new Error(text)));
+  for (const text of ['fetch failed', 'socket hang up', 'terminated', 'other side closed', 'network error', 'Premature close', 'getaddrinfo ENOTFOUND gw.example', 'connect EHOSTUNREACH 10.0.0.2:443']) check(`1: "${text}" is retried`, R.isRetryable(new Error(text)));
   check('1: a stream that dropped is retried', R.isRetryable(new R.StreamDropped()));
   check('1: a stream\'s error event (no status) is retried by its type', R.isRetryable(Object.assign(new Error('Overloaded'), { error: { type: 'overloaded_error' } })) && !R.isRetryable(Object.assign(new Error('bad'), { error: { type: 'invalid_request_error' } })));
   check('1: any other error is not', !R.isRetryable(new Error('boom')) && !R.isRetryable(null));
@@ -142,13 +143,12 @@ const withStatus = (status, extra = {}) => Object.assign(new Error(extra.message
   const { state } = mock;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-retry-'));
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
-  let config = {
+  let config = testConfig({
     provider: 'portkey',
-    ollama: { baseURL: `http://127.0.0.1:${mock.port}`, model: 'mock', numCtx: 16384, think: 'auto' },
-    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'sk-retry-test-key', model: 'mock', virtualKey: '', provider: '', providerApiKey: '', configId: '', contextWindow: 200000 },
-    workingDirectory: tmp, permissionMode: 'bypass', autoApprove: true, maxTurns: 20, sendScreenshotsToModel: false, systemPromptExtra: '', theme: 'system', autoTitles: false,
-    mcpServers: {}, mcpTrusted: {}, autoCompact: false, notifications: false, allowRules: {},
-  };
+    ollama: { baseURL: `http://127.0.0.1:${mock.port}`, model: 'mock' },
+    portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'sk-retry-test-key', model: 'mock', contextWindow: 200000 },
+    workingDirectory: tmp, permissionMode: 'bypass', maxTurns: 20, autoTitles: false, autoCompact: false,
+  });
   const store = new SessionStore(path.join(tmp, 'sessions'));
   let events = [];
   const agent = new Agent(() => config, { navigate: async () => '' }, store, () => [], (ev) => events.push(ev));
@@ -277,6 +277,19 @@ const withStatus = (status, extra = {}) => Object.assign(new Error(extra.message
   state.replies.push({ content: 'and the end.' });
   await agent.run('A shorter essay');
   check('5: …one continuation, then the reply ends as usual', chat().length === 2 && runEnd()?.text === 'and the end.' && agent.session.messages.filter((m) => m.role === 'user' && m.content === G.CONTINUE_TEXT).length === 1);
+
+  // finish_reason "content_filter": declined, as Anthropic's "refusal" (one notice, no nudge or second request)
+  reset();
+  state.replies.push({ content: 'I started to', finishReason: 'content_filter' });
+  await agent.run('Something filtered');
+  check('5: "content_filter": one notice that the model declined, the text kept, no second request', chat().length === 1 && events.some((e) => e.type === 'error' && e.message === 'The model declined this request.') && agent.session.messages[agent.session.messages.length - 1].content === 'I started to', events.filter((e) => e.type === 'error'));
+  // A call that streams no arguments is kept as {}, as the native path keeps it
+  reset();
+  state.replies.push({ content: '', toolCalls: [{ id: 'call_bare', name: 'list_directory', rawArgs: '' }] });
+  state.replies.push({ content: 'Listed.' });
+  await agent.run('List the folder');
+  const bare = agent.session.messages.find((m) => m.role === 'assistant' && m.tool_calls?.[0]?.id === 'call_bare');
+  check('5: a call without arguments is stored with {}', bare?.tool_calls[0].function.arguments === '{}', bare?.tool_calls);
 
   // ---------- 6: the same call again and again ----------
   reset();

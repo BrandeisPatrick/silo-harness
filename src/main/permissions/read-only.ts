@@ -1,0 +1,435 @@
+import path from 'node:path';
+import { isAwsRead } from './aws';
+import { gitWords, leadingCd } from './paths';
+import { argvOf, NULL_DEVICES, splitCommands, substitutions } from './shell-words';
+
+const READ_ONLY_PROGRAMS = new Set([
+  'ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'ag', 'find', 'fd', 'pwd', 'which', 'whereis', 'type', 'echo', 'printf', 'tree', 'du', 'df', 'stat', 'file',
+  'date', 'uname', 'sw_vers', 'hostname', 'whoami', 'id', 'true', 'false', 'test', '[', 'sort', 'uniq', 'cut', 'awk', 'tr', 'diff', 'cmp', 'md5', 'shasum', 'jq', 'yq',
+  'basename', 'dirname', 'realpath', 'readlink', 'column', 'nl', 'bat', 'sed', 'git', 'npm', 'pnpm', 'yarn', 'node', 'python3', 'python', 'pip', 'pip3',
+  'cargo', 'go', 'rustc', 'java', 'ruby', 'php', 'perl', 'swift', 'xcodebuild', 'cmake', 'tsc', 'mdfind',
+]);
+const GIT_READ_ONLY = new Set(['status', 'log', 'diff', 'show', 'blame', 'rev-parse', 'ls-files', 'ls-tree', 'describe', 'shortlog', 'reflog', 'cat-file', 'grep', 'remote', 'config', 'rev-list', 'count-objects', 'branch', 'tag', 'stash', 'worktree', 'help', 'version']);
+const PKG_READ_ONLY = new Set(['ls', 'list', 'view', 'info', 'outdated', 'audit', 'why', 'explain', 'show', 'search', 'help', 'version', '-v', '--version', 'config']);
+/** A package as the registry names it (name, @scope/name, name@version) or a field of it (dist.tarball): no URL, path or git spec */
+const PKG_SPEC = /^(@[A-Za-z0-9._~-]+\/)?[A-Za-z0-9._~-]+(@[A-Za-z0-9._~^<>=*|-]*)?$/;
+/** Git's global options that set config, or point it at other code or another repository */
+const GIT_UNSAFE_GLOBAL = /^(-c|--config-env|--exec-path|--git-dir|--work-tree)(=|$)/;
+
+/** A short-option cluster (-abc, not --long) that holds one of `letters` */
+const shortHas = (a: string, letters: string): boolean => /^-[^-]/.test(a) && [...a.slice(1)].some((c) => letters.includes(c));
+/** An option given as `--name` or `--name=value` */
+const longIs = (a: string, ...names: string[]): boolean => names.some((n) => a === n || a.startsWith(n + '='));
+
+/**
+ * True when a sed script only prints or edits the stream: no w/W/e/r/R commands, no s///w or s///e flag. Anything it
+ * cannot read is false.
+ */
+export function sedScriptReadOnly(script: string): boolean {
+  const s = script;
+  let i = 0;
+  // Skips a delimited part from i (at the delimiter) and returns the index after its closing delimiter
+  const delimited = (from: number, delim: string): number => {
+    let j = from + 1;
+    while (j < s.length && s[j] !== delim) j += s[j] === '\\' ? 2 : 1;
+    return j + 1;
+  };
+  while (i < s.length) {
+    while (i < s.length && /[\s;{}!]/.test(s[i])) i++;
+    if (i >= s.length) break;
+    // addresses: 1, $, /re/, \cREc, ranges, steps
+    while (i < s.length) {
+      const c = s[i];
+      if (/[0-9$,~+\s]/.test(c)) i++;
+      else if (c === '/') i = delimited(i, '/');
+      else if (c === '\\' && i + 1 < s.length) i = delimited(i + 1, s[i + 1]);
+      else break;
+      if (s[i] === 'I' || s[i] === 'M') i++;
+    }
+    while (i < s.length && /[\s!]/.test(s[i])) i++;
+    const cmd = s[i];
+    if (cmd === undefined) break;
+    if (cmd === '{' || cmd === '}' || cmd === ';') {
+      i++;
+      continue;
+    }
+    if (cmd === 's' || cmd === 'y') {
+      const delim = s[i + 1];
+      if (!delim || delim === '\\' || delim === '\n') return false;
+      i = delimited(i + 1, delim) - 1;
+      i = delimited(i, delim);
+      if (cmd === 's') {
+        const flags = /^[gpiImMe0-9w]*/.exec(s.slice(i))?.[0] ?? '';
+        if (/[we]/.test(flags)) return false;
+        i += flags.length;
+      }
+      continue;
+    }
+    if ('pPdDnNgGhHxlz=Fv'.includes(cmd)) {
+      i++;
+      continue;
+    }
+    if (cmd === 'q' || cmd === 'Q') {
+      i++;
+      while (i < s.length && /[0-9]/.test(s[i])) i++;
+      continue;
+    }
+    if ('bt:T'.includes(cmd) || cmd === '#' || 'aic'.includes(cmd)) {
+      // a label, a comment or text: to the end of the line (or the ; for a label)
+      const stop = 'bt:T'.includes(cmd) ? /[;\n]/ : /\n/;
+      i++;
+      while (i < s.length && !stop.test(s[i])) i++;
+      continue;
+    }
+    return false; // w W e r R, or something this does not know
+  }
+  return true;
+}
+
+/** True when an awk program text only reads: no system(), pipes, output redirection or getline. */
+function awkTextReadOnly(text: string): boolean {
+  return !/system|\||>|getline/.test(text);
+}
+
+/** False when a read-only program's arguments make it write or run something. */
+function readOnlyArgs(prog: string, argv: string[]): boolean {
+  const args = argv.slice(1);
+  const flags = args.filter((a) => a.startsWith('-'));
+  const targets = args.filter((a) => !a.startsWith('-'));
+  switch (prog) {
+    case 'sed': {
+      if (flags.some((f) => longIs(f, '--in-place', '--file') || shortHas(f, 'if'))) return false;
+      const scripts: string[] = [];
+      let sawE = false;
+      for (let i = 0; i < args.length; i++) {
+        if (args[i] === '-e' || args[i] === '--expression') {
+          sawE = true;
+          scripts.push(args[++i] ?? '');
+        } else if (args[i].startsWith('--expression=')) {
+          sawE = true;
+          scripts.push(args[i].slice('--expression='.length));
+        } else if (/^-[^-]*e./.test(args[i])) {
+          sawE = true;
+          scripts.push(args[i].slice(args[i].indexOf('e') + 1));
+        }
+      }
+      if (!sawE) scripts.push(targets[0] ?? '');
+      return scripts.every(sedScriptReadOnly);
+    }
+    case 'awk':
+      if (flags.some((f) => shortHas(f, 'fiE') || longIs(f, '--file', '--include', '--exec', '--load'))) return false;
+      return args.every(awkTextReadOnly);
+    case 'sort':
+      return !flags.some((f) => /^-[^-]*o/.test(f) || longIs(f, '--output', '--compress-program'));
+    case 'tree':
+      return !flags.some((f) => shortHas(f, 'oR'));
+    case 'uniq': {
+      let operands = 0;
+      for (let i = 0; i < args.length; i++) {
+        if (['-f', '-s', '-w'].includes(args[i])) i++;
+        else if (!args[i].startsWith('-') || args[i] === '-') operands++;
+      }
+      return operands < 2;
+    }
+    case 'find':
+      return !args.some((a) => ['-delete', '-exec', '-execdir', '-ok', '-okdir', '-fprint', '-fprint0', '-fprintf', '-fls'].includes(a));
+    case 'fd':
+      return !flags.some((f) => shortHas(f, 'xX') || longIs(f, '--exec', '--exec-batch'));
+    case 'bat':
+      return !flags.some((f) => longIs(f, '--pager'));
+    case 'ag':
+      return !flags.some((f) => longIs(f, '--pager'));
+    case 'yq':
+      return !flags.some((f) => longIs(f, '--inplace') || shortHas(f, 'i'));
+    case 'file':
+      return !flags.some((f) => shortHas(f, 'C') || longIs(f, '--compile'));
+    case 'hostname':
+      return targets.length === 0;
+    case 'mdfind':
+      return !args.includes('-live');
+    case 'rg':
+      return !flags.some((f) => longIs(f, '--pre', '--pre-glob', '--hostname-bin'));
+    case 'tsc':
+      return flags.includes('--noEmit') && !flags.some((f) => longIs(f, '--generateTrace', '--generateCpuProfile', '--build') || f === '-b' || f === '-w' || f === '--watch');
+    case 'git': {
+      const { sub, rest, globals } = gitWords(argv);
+      if (globals.some((g) => GIT_UNSAFE_GLOBAL.test(g))) return false;
+      if (!GIT_READ_ONLY.has(sub)) return false;
+      if (rest.some((a) => longIs(a, '--output', '--ext-diff', '--textconv', '--filters'))) return false;
+      if (sub === 'grep' && rest.some((a) => longIs(a, '--open-files-in-pager') || /^-O/.test(a) || shortHas(a, 'O'))) return false;
+      if (sub === 'help' && rest.some((a) => a === '-w' || a === '--web')) return false;
+      if (sub === 'branch' && rest.some((a) => /^-[a-zA-Z]*[dDmMcC]/.test(a) || !a.startsWith('-'))) return false; // creating/deleting/renaming
+      if (sub === 'tag' && rest.some((a) => !a.startsWith('-') || /^-[a-zA-Z]*[dfa]/.test(a))) return false;
+      if (sub === 'stash' && rest[0] !== 'list' && rest[0] !== 'show') return false;
+      if (sub === 'remote' && rest.length && rest[0] !== '-v' && rest[0] !== 'show' && rest[0] !== 'get-url') return false;
+      if (sub === 'config' && !rest.some((a) => a === '--get' || a === '--list' || a === '-l' || a === '--get-all')) return false;
+      if (sub === 'worktree' && rest[0] !== 'list') return false;
+      // (reflog expire and reflog delete drop entries)
+      if (sub === 'reflog' && rest.some((a) => a === 'expire' || a === 'delete')) return false;
+      return true;
+    }
+    case 'npm':
+    case 'pnpm':
+    case 'yarn': {
+      const sub = targets[0] ?? flags[0] ?? '';
+      if (!PKG_READ_ONLY.has(sub)) return false;
+      // Another registry, proxy, config file or shell: the request, and what runs, would no longer be the user's own
+      if (flags.some((f) => longIs(f, '--registry', '--userconfig', '--globalconfig', '--proxy', '--https-proxy', '--noproxy', '--cafile', '--ca', '--script-shell', '--shell', '--node-options'))) return false;
+      // view reads a package from the registry by name; a URL, a path or a git spec is fetched (and may be built)
+      if (['view', 'info', 'show'].includes(sub) && !targets.slice(targets[0] === sub ? 1 : 0).every((t) => PKG_SPEC.test(t))) return false;
+      if (sub === 'config') return ['get', 'list', 'ls'].includes(targets[1] ?? '');
+      if (sub === 'audit') return !args.some((a) => a === 'fix' || a === '--fix');
+      if (sub === 'version') return prog === 'npm' && args.length === 1;
+      return true;
+    }
+    case 'pip':
+    case 'pip3': {
+      const sub = targets[0] ?? flags[0] ?? '';
+      if (!['list', 'show', 'freeze', '--version', '-V', 'check'].includes(sub)) return false;
+      // --log writes a file, --python runs another interpreter, the rest send the request somewhere else
+      if (flags.some((f) => longIs(f, '--log', '--python', '--cache-dir', '--index-url', '--extra-index-url', '--proxy', '--find-links', '--trusted-host', '--cert', '--client-cert', '--keyring-provider'))) return false;
+      // -i is --index-url; -f is --find-links everywhere but in `pip show`, where it lists the package's files
+      return !flags.some((f) => shortHas(f, sub === 'show' ? 'i' : 'if'));
+    }
+    case 'cargo': {
+      const sub = targets[0] ?? flags[0] ?? '';
+      if (!['tree', 'metadata', 'version', '--version', '-V', 'search'].includes(sub)) return false;
+      return !(sub === 'search' && flags.some((f) => longIs(f, '--registry', '--index')));
+    }
+    case 'go': {
+      const sub = targets[0] ?? flags[0] ?? '';
+      if (!['version', 'env', 'list', 'doc'].includes(sub)) return false;
+      return !(sub === 'env' && flags.some((f) => f === '-w' || f === '-u'));
+    }
+    case 'node':
+    case 'python3':
+    case 'python':
+    case 'ruby':
+    case 'php':
+    case 'perl':
+    case 'java':
+    case 'swift':
+    case 'rustc':
+      return args.every((a) => /^(-v|--version|-V|-version)$/.test(a));
+    case 'xcodebuild':
+      return flags.includes('-list') || flags.includes('-version') || flags.includes('-showsdks');
+    case 'cmake':
+      return flags.includes('--version');
+    default:
+      return true;
+  }
+}
+
+/**
+ * True when every simple command in the line only reads (plan mode runs these without asking). False for any
+ * substitution ($(…), backticks, <(…)), a redirection into a file, a leading VAR=value, a program outside the list,
+ * a listed program with a flag that writes or runs something (sed -i, sort -o, git -c, rg --pre …), or an aws
+ * command isAwsRead does not recognise. False as well for anything zsh could read differently from the lexers here
+ * or expand into code or into other words (plainForShell), and for a wildcard that a file's name could turn into an
+ * option or a second operand (namesStayNames). A line that starts with `cd <dir> &&` (leadingCd: one plain literal
+ * folder, joined by && and | only) is judged by the rest, as if the shell had started in <dir>; the guard
+ * (guardCommand) reads its paths at that folder, and asks "reads secrets" for a folder that is a secret path itself.
+ * The whole line, the cd included, has to be plain for the shell first.
+ */
+export function isReadOnlyCommand(command: string): boolean {
+  const raw = command.trim();
+  if (!raw) return false;
+  if (!plainForShell(raw)) return false;
+  const cd = leadingCd(raw);
+  return readOnlyLine(cd ? cd.rest : raw);
+}
+
+/**
+ * isReadOnlyCommand for a tool call. A leading cd is seen through only for bash, whose shell this app starts itself:
+ * not interactive, with no cd search path (shell.ts), and back in its own folder on the next call. In a terminal tab
+ * (terminal_run) a cd moves the user's own shell, which may search cdpath or run hooks on it, so that line keeps its
+ * check.
+ */
+export function isReadOnlyCall(name: string, command: string): boolean {
+  if (name !== 'bash' && leadingCd(command)) return false;
+  return isReadOnlyCommand(command);
+}
+
+/** isReadOnlyCommand for a line as it is, a leading cd included (cd is not a read-only program) */
+function readOnlyLine(raw: string): boolean {
+  if (!plainForShell(raw)) return false;
+  if (substitutions(raw).found) return false;
+  for (const simple of splitCommands(raw)) {
+    const { argv, assigns, lexed } = argvOf(simple);
+    if (assigns) return false;
+    if (lexed.writes.some((t) => !NULL_DEVICES.has(t))) return false;
+    const prog = path.basename(argv[0] ?? '');
+    if (!prog) continue;
+    if (prog === 'aws') {
+      if (!isAwsRead(simple)) return false;
+      continue;
+    }
+    if (!READ_ONLY_PROGRAMS.has(prog)) return false;
+    if (!namesStayNames(prog, simple)) return false;
+    if (!readOnlyArgs(prog, argv)) return false;
+  }
+  return true;
+}
+
+/**
+ * False when zsh, which runs the command, could read the line differently from the lexers here, or turn a word into
+ * code or into other words. Outside single quotes, and not after a backslash:
+ *  - a control character other than a tab or a new line;
+ *  - a backtick, and a $ that starts anything but $NAME, ${NAME} or a positional or special parameter: so $(…),
+ *    $((…)) and $[…] (arithmetic evaluates subscripts, which may hold a substitution inside quotes), ${…} with a flag,
+ *    a default, an assignment or another expansion in it, $~x $=x $^x $+x (a value read again as a pattern or as
+ *    words), $x[…], and $'…' / $"…" (quoted by other rules than '…' and "…");
+ * and, outside double quotes as well:
+ *  - ( or ): a glob qualifier runs code (ls *(e:'cmd':)), as do subshells, functions and =(…) <(…) >(…);
+ *  - { or }, except a literal {word} with no comma and no .. (HEAD@{1}): brace expansion makes words, so
+ *    sort {-o,out} f is sort -o out f;
+ *  - # at the start of a word: a comment, in which the lexers would read a quote and zsh would not;
+ *  - << that is not <<<: a here-document's body is expanded whatever quotes it holds.
+ * False too for an unclosed quote and a trailing backslash.
+ */
+export function plainForShell(s: string): boolean {
+  let dq = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    const code = s.charCodeAt(i);
+    if ((code < 0x20 && c !== '\t' && c !== '\n') || code === 0x7f) return false;
+    if (c === '\\') {
+      if (i + 1 >= s.length) return false;
+      i++;
+      continue;
+    }
+    if (c === "'" && !dq) {
+      const end = s.indexOf("'", i + 1);
+      if (end < 0) return false;
+      i = end;
+      continue;
+    }
+    if (c === '"') {
+      dq = !dq;
+      continue;
+    }
+    if (c === '`') return false;
+    if (c === '$') {
+      const rest = s.slice(i + 1);
+      const name = /^[A-Za-z_][A-Za-z0-9_]*/.exec(rest);
+      if (name) {
+        if (rest[name[0].length] === '[') return false;
+        i += name[0].length;
+        continue;
+      }
+      const braced = /^\{[A-Za-z_][A-Za-z0-9_]*\}/.exec(rest);
+      if (braced) {
+        i += braced[0].length;
+        continue;
+      }
+      if (/^[0-9?$#@*!-]/.test(rest)) {
+        i++;
+        continue;
+      }
+      // Arithmetic on numbers alone ($((1 + 2))): no name in it, so nothing is looked up or evaluated twice
+      const sum = /^\(\([0-9\s+*/%()-]*\)\)/.exec(rest);
+      if (sum) {
+        i += sum[0].length;
+        continue;
+      }
+      // What is left either starts an expansion this does not read, or is a $ that stands for itself ("a$|b")
+      if (/^[([{'~=^+]/.test(rest) || (!dq && rest[0] === '"')) return false;
+      continue;
+    }
+    if (dq) continue;
+    if (c === '(' || c === ')' || c === '}') return false;
+    if (c === '{') {
+      const literal = /^\{[A-Za-z0-9_^~./-]*\}/.exec(s.slice(i));
+      if (!literal || literal[0].includes('..')) return false;
+      i += literal[0].length - 1;
+      continue;
+    }
+    if (c === '#' && (i === 0 || /[\s;|&]/.test(s[i - 1]))) return false;
+    if (c === '<' && s[i + 1] === '<') {
+      if (s[i + 2] !== '<') return false;
+      i += 2;
+    }
+  }
+  return !dq;
+}
+
+/** Programs no file name can turn against the user: none of their options writes a file or runs a program */
+const NAME_SAFE_PROGRAMS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'echo', 'printf', 'stat', 'du', 'basename', 'dirname', 'realpath', 'readlink', 'md5', 'shasum', 'cmp', 'nl', 'column', 'cut', 'tr', 'grep', 'test', '[']);
+/** Programs that read every word after `--` as a file or a pattern, never as an option */
+const HONOURS_DASH_DASH = new Set(['sort', 'sed', 'rg', 'git', 'diff', 'awk']);
+
+/**
+ * The words of a simple command as written, each with what a wildcard in it could become: `glob` when it holds an
+ * unquoted * ? or [, and `prefix`, the fixed text before the first one (quotes removed, $NAME left out since it may
+ * be empty). zsh puts every matching file name in the word's place, so with an empty prefix, or one that starts with
+ * -, a file named like an option becomes one (sort * with a file called -oout is sort -oout).
+ */
+function writtenWords(simple: string): { text: string; glob: boolean; prefix: string }[] {
+  const out: { text: string; glob: boolean; prefix: string }[] = [];
+  let i = 0;
+  while (i < simple.length) {
+    if (/\s/.test(simple[i])) {
+      i++;
+      continue;
+    }
+    const start = i;
+    let glob = false;
+    let prefix = '';
+    let quote: string | null = null;
+    for (; i < simple.length; i++) {
+      const c = simple[i];
+      if (quote === "'") {
+        if (c === "'") quote = null;
+        else if (!glob) prefix += c;
+        continue;
+      }
+      if (c === '\\' && i + 1 < simple.length) {
+        if (!glob) prefix += simple[i + 1];
+        i++;
+        continue;
+      }
+      if (c === '$') {
+        const name = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})/.exec(simple.slice(i));
+        if (name) {
+          i += name[0].length - 1;
+          continue;
+        }
+      }
+      if (quote === '"') {
+        if (c === '"') quote = null;
+        else if (!glob) prefix += c;
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        quote = c;
+        continue;
+      }
+      if (/\s/.test(c)) break;
+      if (c === '*' || c === '?' || c === '[') glob = true;
+      else if (!glob) prefix += c;
+    }
+    out.push({ text: simple.slice(start, i), glob, prefix });
+  }
+  return out;
+}
+
+/**
+ * False when a wildcard could hand a read-only program something other than the file names it looks like it names:
+ * a word whose wildcard has no fixed text before it, or only text that starts with - (sort *, sort -*, sort ?x),
+ * for any program with an option that writes or runs something, unless the program reads every word after -- as a
+ * name and the word comes after one; and any wildcard at all for uniq, whose second file name is the file it writes.
+ */
+function namesStayNames(prog: string, simple: string): boolean {
+  if (NAME_SAFE_PROGRAMS.has(prog)) return true;
+  let namesOnly = false;
+  for (const w of writtenWords(simple)) {
+    if (!w.glob) {
+      if (w.text === '--' && HONOURS_DASH_DASH.has(prog)) namesOnly = true;
+      continue;
+    }
+    if (prog === 'uniq') return false;
+    // (--include=*.ts stays what it is: the option's name is fixed before the wildcard)
+    if (!namesOnly && (w.prefix === '' || (w.prefix.startsWith('-') && !/^--[A-Za-z0-9-]+=/.test(w.prefix)))) return false;
+  }
+  return true;
+}

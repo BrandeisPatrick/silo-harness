@@ -74,10 +74,6 @@ const attrs = (app, sel) => app.evaluate(`Object.fromEntries([...document.queryS
     return ev(PROBE);
   };
   const shot = (name) => app.screenshot(path.join(SHOTS, `${name}.png`));
-  const openSettings = async (section) => {
-    await ev(`(() => { if (!document.querySelector('#settings').open) document.querySelector('#settings-btn').click(); document.querySelector('#sp-nav-${section}')?.click(); })()`);
-    await sleep(400);
-  };
   const closeSettings = async () => {
     await ev(`document.querySelector('#settings').open && document.querySelector('#settings-close').click()`);
     await sleep(300);
@@ -117,7 +113,7 @@ const attrs = (app, sel) => app.evaluate(`Object.fromEntries([...document.queryS
     check('no look at start: no look stylesheets, no state attributes', (await lookStyles()).length === 0 && !('data-look' in (await attrs(app, '#messages'))) && !('data-look' in (await attrs(app, '#chatbar'))));
 
     // ---------- Hyperspace is available without a switch: its looks are on their tabs ----------
-    await openSettings('mods');
+    await app.openSettings('mods');
     const hyper = (await rpc('mods.list')).find((m) => m.key === 'hyperspace');
     check('Hyperspace is available with no switch and off (nothing of it in use)', hyper.state === 'off' && hyper.approved === true && !(await app.exists('#sp-row-mod-hyperspace')));
     const onNow = await probe();
@@ -178,17 +174,17 @@ const attrs = (app, sel) => app.evaluate(`Object.fromEntries([...document.queryS
     await app.waitFor(`document.querySelector('#messages').dataset.setGlow === 'green' && document.querySelector('#chatbar').dataset.setGlow === 'green'`, 10_000, 'data-set-glow to follow the setting');
     const green = (await probe()).holo;
     check('a setting change reaches the attribute and the look follows it', green && green !== blue, { blue, green });
-    await ev(`(async () => { const c = await window.oc.getConfig(); c.theme = 'light'; await window.oc.setConfig(c); document.documentElement.dataset.theme = 'light'; })()`);
+    await app.setTheme('light');
     await app.waitFor(`document.querySelector('#messages').dataset.scheme === 'light'`, 10_000, 'data-scheme to follow the theme');
     check('data-scheme follows the theme, and the glow gets its light variant', (await probe()).holo !== green);
-    await ev(`(async () => { const c = await window.oc.getConfig(); c.theme = 'dark'; await window.oc.setConfig(c); document.documentElement.dataset.theme = 'dark'; })()`);
+    await app.setTheme('dark');
     await rpc('mods.setSetting', 'hyperspace', 'glow', 'blue');
 
     // A run: data-running goes true while it lasts, then back to false
     if (app.mock) app.mock.state.replies.push({ delayMs: 4000, content: 'Waited.' });
     await app.send(app.mock ? 'Wait a moment.' : 'Run `sleep 4` with the bash tool, then reply with the single word Waited.');
-    await app.waitFor(`document.querySelector('#messages').dataset.running === 'true' && document.querySelector('#chatbar').dataset.running === 'true'`, 20_000, 'data-running="true" during the run');
-    check('data-running is "true" on both roots while a run is in progress', true);
+    const running = await app.waitFor(`document.querySelector('#messages').dataset.running === 'true' && document.querySelector('#chatbar').dataset.running === 'true'`, 20_000, 'data-running="true" during the run').catch(() => false);
+    check('data-running is "true" on both roots while a run is in progress', running, await app.evaluate(`[document.querySelector('#messages').dataset.running, document.querySelector('#chatbar').dataset.running]`));
     await sleep(1500);
     await shot('running-dark');
     await app.waitIdle(120_000, false);
@@ -229,7 +225,7 @@ const attrs = (app, sel) => app.evaluate(`Object.fromEntries([...document.queryS
     check('turning its mod off removes the look and the attributes', !(await lookStyles()).some((s) => s.startsWith('conversation')) && !('data-running' in (await attrs(app, '#messages'))));
 
     // ---------- Code under a look written for 0.20.0: --code-bg fills it, in the light scheme too ----------
-    await ev(`(async () => { const c = await oc.getConfig(); c.theme = 'light'; await oc.setConfig(c); document.documentElement.dataset.theme = 'light'; })()`);
+    await app.setTheme('light');
     await rpc('mods.setEnabled', 'code-look', true);
     await rpc('mods.setLayout', { looks: { conversation: 'code-look/dark' } });
     await app.waitFor(`document.querySelector('#messages').dataset.look === 'code-look/dark'`, 10_000, 'the code look');
@@ -243,7 +239,7 @@ const attrs = (app, sel) => app.evaluate(`Object.fromEntries([...document.queryS
     check('… a look that sets --code-panel and --code-inline itself gets those', codeFill.block === 'rgb(1, 2, 3)' && codeFill.inline === 'rgb(4, 5, 6)', codeFill);
     await rpc('mods.setEnabled', 'code-look', false);
     await app.waitFor(`document.querySelector('#messages').dataset.look === undefined`, 10_000, 'the code look to go');
-    await ev(`(async () => { const c = await oc.getConfig(); c.theme = 'dark'; await oc.setConfig(c); document.documentElement.dataset.theme = 'dark'; })()`);
+    await app.setTheme('dark');
     await sleep(400);
 
     // ---------- Default restores everything ----------
@@ -257,7 +253,7 @@ const attrs = (app, sel) => app.evaluate(`Object.fromEntries([...document.queryS
     check('… and the containment goes with the look', (await ev(`getComputedStyle(document.querySelector('#messages')).contain`)) === 'none');
     check('Default: no look stylesheets, no attributes, no background', (await lookStyles()).length === 0 && Object.keys(await attrs(app, '#messages')).length === 0 && Object.keys(await attrs(app, '#chatbar')).length === 0 && !(await ev(`document.documentElement.classList.contains('mod-bg')`)));
     check('… and every probed style is as it was', same(after, before), { before, after });
-    const errors = app.console.filter((l) => /\[(error|exception)\]/.test(l) && !/favicon|ERR_FILE_NOT_FOUND/.test(l));
+    const errors = app.errors().filter((l) => !/favicon|ERR_FILE_NOT_FOUND/.test(l));
     check('no errors in the window', errors.length === 0, errors.slice(0, 5));
   } catch (err) {
     check(`crashed: ${err && err.message}`, false);

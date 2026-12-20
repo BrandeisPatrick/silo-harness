@@ -125,7 +125,7 @@ const userTexts = (payload) => (payload.messages ?? []).filter((m) => m.role ===
     }))()`);
     check('ends idle with an empty queue, each message once as a bubble, composer empty', end.idle && end.queue === 0 && end.hidden && JSON.stringify(end.bubbles) === JSON.stringify(['Start the slow made-up job', SECOND, FIRST]) && !end.interrupted && end.composer === '', end);
     await app.screenshot(path.join(shots, 'queue-send-now-after.png'));
-    const errors = app.console.filter((l) => /^\[(error|exception)\]/.test(l));
+    const errors = app.errors();
     check('no renderer console errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);
   } finally {
