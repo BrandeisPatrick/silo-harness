@@ -5,7 +5,7 @@
 
 import { cardRules, normalizeStoredRules } from '../permissions';
 import { projectFolder } from '../platform';
-import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PlanInfo, SendResult, SessionMeta, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
+import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PlanInfo, RefusedAction, SendResult, SessionMeta, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
 import type { App, Disposer } from '../app';
 import type { ArtifactStore } from '../outputs';
@@ -39,6 +39,8 @@ export interface RuntimeOptions {
    * save a project rule; without it (bare tests) those parts are skipped.
    */
   updateConfig?: (change: (current: AppConfig) => AppConfig) => AppConfig;
+  /** Nobody is there to answer (AgentOptions.unattended): the session and the action refused */
+  unattended?: (sessionId: string, refused: RefusedAction, callId?: string) => void;
   /** Registered prompt sections (app.prompt), joined */
   prompt?: (info: { cwd: string; mode: AppConfig['permissionMode']; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string }) => string;
 }
@@ -161,6 +163,7 @@ export class SessionRuntime {
       foreground: () => this.fg === id,
       tools: o.tools,
       prompt: o.prompt,
+      ...(o.unattended ? { unattended: (refused: RefusedAction, callId?: string) => o.unattended!(id, refused, callId) } : {}),
     });
     this.agents.set(id, agent);
     return agent;

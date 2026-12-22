@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ContextBreakdown, ContextSlice } from '../../shared/context';
-import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, TaskItem, UserQuestion } from '../../shared/types';
+import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, RefusedAction, TaskItem, UserQuestion } from '../../shared/types';
 import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolveProvider } from '../providers';
 import type { ToolCall, Usage } from '../providers';
 import { allGroupsUpFront, contextLimit, essentialToolsOnly } from '../providers';
@@ -187,6 +187,8 @@ export interface SendOptions {
   origin?: MessageOrigin;
   /** Who delivered it: the sending session's id, the schedule's or mod's name */
   from?: string;
+  /** <file> blocks that go with the text (what was piped into `silo run`): added after the files its @ names */
+  blocks?: string;
 }
 
 /** The final, optional constructor argument; the runtime passes all of it, bare tests none. */
@@ -207,6 +209,8 @@ export interface AgentOptions {
   now?: () => number;
   /** Where Auto mode keeps what it learns from the user's answers (default: the app's 'auto-learned' service; none in bare tests) */
   learned?: LearnedStore | null;
+  /** Nobody is there (`silo run`): what would show a card is refused and told here, and the tools that need the window go */
+  unattended?: (refused: RefusedAction, callId?: string) => void;
 }
 
 /**
@@ -389,7 +393,7 @@ export class Agent {
   }
 
   private prompt(cfg: AppConfig, skills: Skill[]): string {
-    return systemPrompt(cfg, skills, this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg));
+    return systemPrompt(cfg, skills, this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), !!this.opts.unattended);
   }
 
   /** What this session's context note says now (agent/prompt.ts sessionContext). */
@@ -697,7 +701,7 @@ export class Agent {
 
     const skills = this.getSkills(cfg.workingDirectory);
     this.skillUse.begin();
-    const content = messageFor(this, userText, cfg.workingDirectory, skills);
+    const content = messageFor(this, userText, cfg.workingDirectory, skills) + (opts.blocks ? `\n\n${opts.blocks}` : '');
     this.repairTail(); // a session saved mid-run (rename, generated title) and then quit may end in unanswered tool calls
     const origin = opts.origin ?? 'user';
     this.hookStop = null;
@@ -1057,7 +1061,7 @@ export class Agent {
         this.dropQueue();
       }
       this.emit({ type: 'session_changed', session: toMeta(this.session) });
-      const end: AgentEvent = { type: 'run_end', reason, ...(lastText ? { text: lastText } : {}), ...(next ? { continued: true } : {}), ...result };
+      const end: AgentEvent = { type: 'run_end', reason, ...(lastText ? { text: lastText } : {}), ...(next ? { continued: true } : {}), ...(this.hookStop ? { hook: this.hookStop } : {}), ...result };
       this.emit(end);
       if (next) this.continueWith(next);
       else {
@@ -1098,7 +1102,7 @@ export class Agent {
     const s = this.session;
     const limit = contextLimit(cfg);
     const threshold = compactThreshold(cfg);
-    const parts = systemPromptParts(cfg, this.getSkills(cfg.workingDirectory), this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg));
+    const parts = systemPromptParts(cfg, this.getSkills(cfg.workingDirectory), this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), !!this.opts.unattended);
     const noTools = isOllama(cfg) && this.toolSupport.get(`${ollamaOf(cfg).baseURL}|${ollamaOf(cfg).model}`) === false;
     // The groups' tools the native path sends deferred take no room until a load brings them in
     const loaded = new Set(this.loadedGroups());

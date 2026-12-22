@@ -111,9 +111,9 @@ export type AgentEvent =
    * `text` is the last assistant text of the run, when it had any. `loop`: the model repeated one call 5 times.
    * `continued`: the user chose "Send now" on a queued message, so the run was cut (reason usually `aborted`) and the
    * next one, with that message, starts right after this event; the session never counts as idle in between.
-   * `result`: the run's times, counts, tokens and dollars, for the history log's run.end.
+   * `result`: the run's times, counts, tokens and dollars, for the history log's run.end. `hook`: a hook stopped it, and why.
    */
-  | { type: 'run_end'; reason: RunEndReason; text?: string; continued?: boolean; result?: RunResult };
+  | { type: 'run_end'; reason: RunEndReason; text?: string; continued?: boolean; hook?: string; result?: RunResult };
 
 /** Why an attempt at a model request failed, in the words the records keep (agent/perf.ts FailKind) */
 export type FailKindWord = 'idle' | 'connection' | 'rate_limited' | 'busy' | 'too_long' | 'other';

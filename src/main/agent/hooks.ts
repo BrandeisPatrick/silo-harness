@@ -103,8 +103,9 @@ export async function stopHooks(host: HooksHost, last: string, continues: number
   return out.block;
 }
 
-/** A Notification hook, not waited for: permission_prompt when an approval card waits, idle_prompt when a run ends unseen. */
+/** A Notification hook, not waited for: permission_prompt when an approval card waits, idle_prompt when a run ends unseen (never in a run nobody watches). */
 export function notifyHook(host: HooksHost, type: 'permission_prompt' | 'idle_prompt', message: string): void {
+  if (host.opts.unattended) return;
   void host.fireHook('Notification', { message, notification_type: type, title: 'Silo Harness' }, { match: [type] });
 }
 

@@ -4,14 +4,15 @@ Feature code lives in its own files; `index.ts`, `preload.ts` and the core of `r
 
 ## Main process
 
-`src/main` is the entry, `index.ts`, and twenty modules, one folder each, listed here in their order: a module may
+`src/main` is the entry, `index.ts`, a second one for `silo run`, `run.ts`, and twenty modules, one folder each, listed here in their order: a module may
 value-import only the modules above it (see Module boundaries below). A module's `index.ts` is its front door, the
-names the rest of the app imports from it; its `setup.ts`, where it has one, is the wiring only the entry and other
+names the rest of the app imports from it; its `setup.ts`, where it has one, is the wiring only the entries and other
 setup files import (`setupX(app)`).
 
 ```
 index.ts       the entry: setAppDataDir (permissions), then the launch-order imports config/carry-over.ts and
                config/reset-at-launch.ts, then buildApp() → registerCoreIpc(app) → setupSettings … setupDreaming → createWindow()
+run.ts         one run without the window (`silo run`): the App without Electron, one message, what came of it
 platform/      a leaf: where data lives (paths.ts), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
                atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), the field checks settings are
                validated with (checks.ts), frontmatter, the Trash, MCP values (mcp-values.ts), which project a folder in a git worktree belongs to (worktree-path.ts); it
@@ -91,12 +92,12 @@ schedules/     scheduled tasks; setup.ts: setupSchedules, and setupPower (keep t
 
 - main and renderer never import each other; `preload.ts` imports only shared and electron; `src/shared` declares types
   only, and its files import each other, never the `types.ts` barrel.
-- An import into another module goes through its front door, `index.ts` (from the entry or a setup file, also its
+- An import into another module goes through its front door, `index.ts` (from an entry or a setup file, also its
   `setup.ts`); a front door holds only `export { … } from './…'` lines; a module's own files import each other directly.
 - A value import points up the order (main: the list above; renderer: the kit, then widgets, composer, mcp, tool-calls,
   transcript, bars, side-pane, sessions, mods, settings, pages, with `renderer.ts` on top). Type imports may point either
   way, still through the front door. No cycle runs through the value imports of main or of renderer.
-- `src/main`'s top level holds only `index.ts`; `src/renderer`'s only the kit, the two entries, the CSS and `index.html`.
+- `src/main`'s top level holds only `index.ts` and `run.ts`; `src/renderer`'s only the kit, the two entries, the CSS and `index.html`.
 - No file grows past its line budget (800 unless `BUDGETS` says more), and a budget comes down once its file is 100 lines under.
 - The `silo` command never reaches electron through a static import; every dist path in `test/`, `scripts/` and `bin/`
   names a file in `src`; every `path.join(__dirname, …)` in src/main names a built file; every name `bin/`, `scripts/` and
@@ -108,9 +109,10 @@ The mods host does not import settings: whoever creates it passes in the section
 ## The browser (src/main/browser/)
 
 ```
-index.ts         what the rest of the app imports: BrowserController, SessionTabs, browserSession, zoomMenuItems, browserTools,
-                 and policy.ts's siteDecision, READ_ONLY_BROWSER_TOOLS and the site card's words; the entry takes setupBrowser and
-                 openChatLink from setup.ts
+index.ts         what the rest of the app imports, none of it loading Electron: SessionTabs, browserTools, policy.ts's
+                 siteDecision, READ_ONLY_BROWSER_TOOLS and the site card's words, the type BrowserController; the entry takes
+                 setupBrowser, openChatLink, BrowserController, browserSession and zoomMenuItems from setup.ts
+address.ts       resolveTarget: what a typed address or a tool's url means (a site, a local file, a search)
 session-tabs.ts  SessionTabs: a BrowserController per session, made on first use; the pane shows the session in front's,
                  the others are parked (views off the window at the pane's size); deleting a session closes its tabs
 controller.ts    BrowserController: one session's tabs (MAX_TABS 12; one active, the others hidden), the active view's bounds,
@@ -171,7 +173,12 @@ real keys back on the way in and ignores `providers` (changed by the files, the 
 
 `bin/silo.js` (the command, shipped as Contents/Resources/bin/silo and run by the app's Electron in
 Node mode) loads dist/main/config/index.js, providers/index.js and platform/index.js, none of which load Electron
-(config.ts requires it lazily in `configPath()`), and writes only the user's settings.json.
+(config.ts requires it lazily in `configPath()`), and writes only the user's settings.json. `silo run` loads
+dist/main/run.js, src/main's second entry: `runSilo(options, onEvent, signal)` makes the same `App` with its own
+`sessionsDir` (`<data folder>/runs/<run>`), a `saveConfig` that writes nothing and `unattended`, which turns every
+question into a refusal (approvals.ts `refuseUnattended`, with the rules unattended.ts finds would allow it) and leaves
+out the tools that need the window (tool-set.ts `WINDOW_TOOLS`); then hooks and MCP, one message, and the result.
+bin/silo.js reads the flags and the piped input and prints. Nothing it reaches may load Electron (test/modules.js).
 
 ## App (src/main/app/app.ts)
 

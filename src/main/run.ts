@@ -1,0 +1,324 @@
+// The other entry of src/main: one run without the window, for scripts and CI (`silo run`, bin/silo.js). It builds the
+// same App the window does (its providers, tools, skills, MCP servers, hooks and permission rules) without the parts that
+// need a window or somebody to answer, sends one message and hands back what came of it. Nothing here may load
+// Electron, and nothing of the app's is written: config.json, its sessions and what Auto mode learned stay as they are.
+// A run keeps its own conversation in <dataDir>/runs/<run>, for --resume.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SiloRunEvent, SiloRunOptions, SiloRunResult } from '../shared/types';
+import { LearnedStore } from './agent';
+import { createApp, type AppHost } from './app';
+import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
+import { setupHooks } from './hooks/setup';
+import { FileTokenStore, McpManager } from './mcp';
+import { actionLine, parseRule, probeSandbox, sandboxSettings, setAppDataDir } from './permissions';
+import { projectFolder, scrub, tilde } from './platform';
+import { errorMessage, resolveProvider, withModel } from './providers';
+import { clip, type Session, SessionStore } from './sessions';
+import { savedOutputDir, saveOutput } from './tools';
+
+/** What `--mode` takes */
+export const RUN_MODES: PermissionMode[] = ['ask', 'acceptEdits', 'auto', 'plan', 'bypass'];
+/** How many runs are kept for --resume */
+const KEEP_RUNS = 50;
+/** The most piped text that goes into the message; the rest is in a file the agent can read */
+const MAX_PIPED = 40_000;
+/** What a tool's result keeps in the event stream */
+const MAX_OUTPUT = 4_000;
+/** After a stop, how long the run may take to end by itself */
+const STOP_GRACE_MS = 10_000;
+
+/** A run that cannot start: what is wrong, and whether it is how it was asked for (`usage`) or how Silo is set up */
+export class SiloRunError extends Error {
+  constructor(message: string, readonly usage = false) {
+    super(message);
+  }
+}
+
+const isDir = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true;
+const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+function checkedRules(list: 'allow' | 'deny', texts: string[] = []): string[] {
+  for (const text of texts) {
+    const parsed = parseRule(text, list);
+    if ('error' in parsed) throw new SiloRunError(`--${list} "${text}": ${parsed.error}`, true);
+  }
+  return texts;
+}
+
+/** The config the app would use in this folder (config.json with the settings files over it), with what the run asks for */
+function runConfig(o: SiloRunOptions): AppConfig {
+  const allow = checkedRules('allow', o.allow);
+  const deny = checkedRules('deny', o.deny);
+  // settings.json may name the folder the app opens in; the run works in its own, with that folder's project settings
+  const layered = settingsLayer.load({ ...readStoredConfig(path.join(o.dataDir, 'config.json')), workingDirectory: o.cwd });
+  let cfg = settingsLayer.recompute({ ...layered, workingDirectory: o.cwd });
+  if (o.provider) cfg = { ...cfg, provider: o.provider };
+  if (o.model) cfg = withModel(cfg, cfg.provider, o.model);
+  const provider = resolveProvider(cfg);
+  if (provider.error) throw new SiloRunError(`${provider.error} "silo doctor" shows what is set up.`);
+  if (!provider.model) throw new SiloRunError(`No model is set for ${provider.label}: give one with --model.`, true);
+  const rules = cfg.permissions ?? {};
+  return normalizeConfig({
+    ...cfg,
+    permissionMode: o.mode,
+    // (the timing log is the app's file)
+    timingLog: false,
+    ...(o.maxTurns ? { maxTurns: o.maxTurns } : {}),
+    ...(o.sandbox ? { sandbox: { ...cfg.sandbox, enabled: true } } : {}),
+    ...(o.mcp === false ? { mcpServers: {} } : {}),
+    permissions: { ...rules, allow: [...(rules.allow ?? []), ...allow], deny: [...(rules.deny ?? []), ...deny] },
+  });
+}
+
+// ---------- The runs kept for --resume ----------
+
+const runsDir = (dataDir: string): string => path.join(dataDir, 'runs');
+const RUN_NAME = /^\d{8}-\d{6}-[0-9a-f]{4}$/;
+
+/** The runs kept, newest first (a name starts with when it began, in UTC) */
+function runNames(dataDir: string): string[] {
+  try {
+    return fs.readdirSync(runsDir(dataDir)).filter((n) => RUN_NAME.test(n)).sort().reverse();
+  } catch {
+    return [];
+  }
+}
+
+const storedSession = (dir: string): Session | undefined => new SessionStore(dir).all().find((s) => s.messages.length > 0);
+
+/** The run `--resume` names; `last`: the newest one of this folder */
+function findRun(o: SiloRunOptions): string {
+  const names = runNames(o.dataDir);
+  const found = o.resume === 'last' ? names.find((n) => storedSession(path.join(runsDir(o.dataDir), n))?.cwd === o.cwd) : names.find((n) => n === o.resume);
+  if (!found || !storedSession(path.join(runsDir(o.dataDir), found))) throw new SiloRunError(o.resume === 'last' ? `No earlier run in ${o.cwd} to go on with.` : `There is no run ${o.resume} to go on with (the newest ${KEEP_RUNS} are kept).`, true);
+  return found;
+}
+
+function newRun(dataDir: string): string {
+  const old = runNames(dataDir).slice(KEEP_RUNS - 1);
+  for (const name of old) fs.rmSync(path.join(runsDir(dataDir), name), { recursive: true, force: true });
+  return `${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}-${randomBytes(2).toString('hex')}`;
+}
+
+// ---------- What the agent is told and what the caller sees ----------
+
+/**
+ * What was piped in, as the block an @-mentioned file comes in: data beside the message, which Auto mode's check does
+ * not take for the user's words. A long one is cut, with the whole of it in a file.
+ */
+function pipedBlock(piped: string, run: string): string {
+  const clean = (s: string) => s.replace(/<\/file>/g, '<\\/file>');
+  if (piped.length <= MAX_PIPED) return `<file path="standard input">\n${clean(piped)}\n</file>`;
+  const file = saveOutput(piped, { dir: savedOutputDir('piped-input'), sessionId: run, name: 'stdin.txt' });
+  return `<file path="standard input" note="first ${MAX_PIPED} of ${piped.length} characters; all of it is in ${file}, use read_file for the rest">\n${clean(piped.slice(0, MAX_PIPED))}\n</file>`;
+}
+
+/** A call on one line: "npm test", "edit src/a.ts", "read_file src/a.ts" */
+function callLine(name: string, args: unknown): string {
+  const line = actionLine(name, args);
+  if (line !== name || !args || typeof args !== 'object') return line;
+  const a = args as Record<string, unknown>;
+  const what = ['path', 'pattern', 'query', 'url', 'name', 'skill'].map((k) => a[k]).find((v) => typeof v === 'string' && v);
+  return what ? `${name} ${clip(String(what).replace(/\s+/g, ' '), 160)}` : name;
+}
+
+/** Why a server the user set up is not there, said once at the start */
+function serverNotices(app: AppHost): string[] {
+  return (app.mcp?.list() ?? [])
+    .filter((s) => s.status !== 'connected' && s.status !== 'disabled')
+    .map((s) => `MCP server ${s.name} is not available: ${s.status === 'blocked' ? 'this project adds it and you have not trusted it yet (Settings → MCP servers in the app)' : s.error || s.status}`);
+}
+
+const ENDED: Partial<Record<SiloRunResult['reason'], (cfg: AppConfig, o: SiloRunOptions) => string>> = {
+  max_turns: (cfg) => `Stopped at the turn limit (${cfg.maxTurns}); raise it with --max-turns.`,
+  loop: () => 'Stopped: the model made the same call again and again with the same result.',
+  timeout: (_cfg, o) => `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).`,
+  stopped: () => 'Stopped before it was done.',
+};
+
+/**
+ * One run. Resolves with what came of it, also when it failed on the way (`ok`, `error`); throws SiloRunError when it
+ * could not start. `signal` stops it: the agent and what it started end, and the result says `stopped`.
+ */
+export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => void = () => {}, signal?: AbortSignal): Promise<SiloRunResult> {
+  if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
+  const cwd = fs.realpathSync(o.cwd);
+  o = { ...o, cwd };
+  if (!o.prompt.trim()) throw new SiloRunError('Nothing to do: give a prompt.', true);
+  let cfg = runConfig(o);
+  if (o.sandbox && o.mode !== 'auto' && o.mode !== 'plan') throw new SiloRunError('--sandbox works with --mode auto and --mode plan; the other modes run no command they do not already allow.', true);
+  if (sandboxSettings(cfg.sandbox).enabled && (o.mode === 'auto' || o.mode === 'plan') && (await probeSandbox()) === null) {
+    // Asked for on the command line, a run without it would not be what was asked for
+    if (o.sandbox) throw new SiloRunError('The shell sandbox does not work here (it needs macOS).');
+  }
+  const provider = resolveProvider(cfg);
+  const run = o.resume ? findRun(o) : newRun(o.dataDir);
+  const sessionsDir = path.join(runsDir(o.dataDir), run);
+  fs.mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
+  // config.json there holds every project's permission rules: a write to it always asks, so here it is refused
+  setAppDataDir(o.dataDir);
+
+  const refused: RefusedAction[] = [];
+  const refuse = (r: RefusedAction, callId?: string) => {
+    // (an edit's card names the whole path; the caller knows the folder)
+    if (r.tool === 'edit_file' || r.tool === 'write_file') r = { ...r, action: r.action.replace(`${tilde(cwd)}/`, '') };
+    if (!refused.some((x) => x.tool === r.tool && x.action === r.action)) refused.push(r);
+    onEvent({ type: 'refused', ...(callId ? { id: callId } : {}), ...r });
+  };
+  const app = createApp({
+    userData: o.dataDir,
+    appRoot: o.appRoot,
+    loadConfig: () => cfg,
+    // The run's mode, rules and folder are its own: nothing of them reaches config.json
+    saveConfig: () => {},
+    sessionsDir,
+    unattended: (_id, r, callId) => refuse(r, callId),
+    mcp: (self) =>
+      new McpManager({
+        getConfig: () => self.config(),
+        saveConfig: (patch) => void self.updateConfig(patch),
+        cwd: () => projectFolder(self.config().workingDirectory),
+        version: o.version,
+        auth: { store: new FileTokenStore(path.join(o.dataDir, 'mcp-auth.json')), openExternal: () => Promise.reject(new Error('Sign in from the app: nobody is here to do it.')) },
+      }),
+  });
+  cfg = app.config();
+  setupHooks(app);
+  // Read only: a run gives no answers to learn from (agent/approvals.ts refuseUnattended)
+  app.provide('auto-learned', new LearnedStore(path.join(o.dataDir, 'auto-learned.json')));
+
+  const earlier = o.resume ? app.store.all().find((s) => s.messages.length > 0) : undefined;
+  if (earlier) earlier.cwd = cwd;
+  const id = (earlier ? app.runtime.setForeground(earlier.id) : app.store.get(app.runtime.foregroundId())!).id;
+  const session = app.store.get(id)!;
+  // A fixed title: no model call to make one up
+  if (!session.titleLocked) Object.assign(session, { title: clip(o.prompt.replace(/\s+/g, ' ').trim(), 60), titleLocked: true });
+
+  const info = { run, folder: cwd, provider: provider.label, model: provider.model, mode: o.mode };
+  const started = Date.now();
+  let ended: 'stopped' | 'timeout' | null = null;
+  let accepted = false;
+  let plan = '';
+  let lastError = '';
+  // A stop ends the wait for MCP servers at once, and the run itself, which gets a moment to end cleanly
+  let grace: NodeJS.Timeout | undefined;
+  let halted = () => {};
+  let gaveUp = () => {};
+  const halt = new Promise<void>((resolve) => (halted = resolve));
+  const overdue = new Promise<null>((resolve) => (gaveUp = () => resolve(null)));
+  const stop = (why: 'stopped' | 'timeout') => {
+    if (ended) return;
+    ended = why;
+    app.runtime.stopAll();
+    halted();
+    grace = setTimeout(gaveUp, STOP_GRACE_MS);
+  };
+  const done = new Promise<Extract<AgentEvent, { type: 'run_end' }>>((resolve) => {
+    app.events.on((_sid, ev) => {
+      switch (ev.type) {
+        case 'user_message':
+          accepted = true;
+          break;
+        case 'assistant_message':
+          if (ev.text.trim()) onEvent({ type: 'text', text: ev.text, last: ev.toolCalls === 0 });
+          break;
+        case 'tool_start':
+          onEvent({ type: 'tool', id: ev.id, name: ev.name, action: callLine(ev.name, ev.args) });
+          break;
+        case 'tool_end':
+          onEvent({ type: 'tool_end', id: ev.id, name: ev.name, ok: ev.ok, ms: ev.durationMs ?? 0, output: clip(ev.result, MAX_OUTPUT) });
+          break;
+        case 'auto_blocked':
+          refuse({ tool: ev.block.name, action: ev.block.what, reason: ev.block.reason }, ev.block.id);
+          break;
+        case 'plan_proposed':
+          plan = ev.plan.markdown;
+          break;
+        case 'retry_status':
+          if (ev.text) onEvent({ type: 'notice', text: ev.text });
+          break;
+        case 'error':
+          lastError = ev.message;
+          if (ev.kind === 'notice') onEvent({ type: 'notice', text: ev.message });
+          break;
+        case 'run_end':
+          if (!ev.continued) resolve(ev);
+          break;
+      }
+    });
+  });
+  const onStop = () => stop('stopped');
+  if (signal?.aborted) onStop();
+  signal?.addEventListener('abort', onStop, { once: true });
+  const timer = o.timeoutMs ? setTimeout(() => stop('timeout'), o.timeoutMs) : undefined;
+
+  let end: Extract<AgentEvent, { type: 'run_end' }> | null = null;
+  try {
+    onEvent({ type: 'start', ...info });
+    if (o.mcp !== false) {
+      await Promise.race([app.mcp?.reload().catch((err: unknown) => onEvent({ type: 'notice', text: `MCP servers: ${errorMessage(err)}` })), halt]);
+      for (const text of ended ? [] : serverNotices(app)) onEvent({ type: 'notice', text });
+    }
+    if (!ended) {
+      const sent = app.runtime.send(id, o.prompt, [], o.piped ? { blocks: pipedBlock(o.piped, run) } : {});
+      if (!sent.ok) throw new SiloRunError(sent.error ?? 'The run could not start.');
+      end = await Promise.race([done, overdue]);
+    }
+  } finally {
+    clearTimeout(timer);
+    clearTimeout(grace);
+    signal?.removeEventListener('abort', onStop);
+    app.runtime.stopAll();
+    await app.runQuit();
+    await Promise.race([app.mcp?.close().catch(() => undefined), new Promise((r) => setTimeout(r, 3000).unref())]);
+  }
+
+  const reason = endReason(end, ended, accepted);
+  const ok = reason === 'done' || reason === 'plan';
+  const text = (reason === 'plan' ? plan : end?.text) ?? '';
+  const error = ok ? '' : reason === 'hook' ? end?.hook || lastError || 'A hook stopped the run.' : ENDED[reason]?.(cfg, o) || lastError || 'The run failed.';
+  const turn = session.turns?.at(-1);
+  const r = end?.result;
+  const result: SiloRunResult = {
+    ok,
+    result: text,
+    ...(error ? { error: scrub(error) } : {}),
+    reason,
+    ...info,
+    changed: accepted && turn ? [...Object.keys(turn.files), ...(turn.skipped ?? [])].filter((f) => changedNow(f, turn.files[f])).map((f) => inFolder(cwd, f)).sort() : [],
+    refused,
+    seconds: Math.round((Date.now() - started) / 100) / 10,
+    modelCalls: r?.modelCalls ?? 0,
+    toolCalls: r?.toolCalls ?? 0,
+    tokens: r?.tokens ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    ...(r?.usd !== undefined ? { usd: r.usd } : {}),
+  };
+  onEvent({ type: 'end', ...result });
+  return result;
+}
+
+function endReason(end: { reason: RunEndReason; hook?: string } | null, ended: 'stopped' | 'timeout' | null, accepted: boolean): SiloRunResult['reason'] {
+  if (ended && (!end || end.reason === 'aborted')) return ended;
+  if (!end || end.reason === 'aborted') return 'stopped';
+  if (end.hook || !accepted) return 'hook';
+  return end.reason;
+}
+
+/** The turn kept what the file held before the first change (null: it was not there; undefined: too large or not text) */
+function changedNow(file: string, before: string | null | undefined): boolean {
+  if (before === undefined) return true;
+  try {
+    return fs.readFileSync(file, 'utf8') !== before;
+  } catch {
+    return before !== null;
+  }
+}
+
+function inFolder(cwd: string, file: string): string {
+  const rel = path.relative(cwd, file);
+  return rel.startsWith('..') ? file : rel;
+}
+

@@ -143,13 +143,35 @@ silo provider test
 | `config set <key> <value>` | Sets a field in settings.json, checked by the app's own rules (`config set theme dark`, `config set maxTurns 60`, `config set dreaming.time 04:30`). |
 | `config set <key> --stdin` | For a secret (`portkey.apiKey`, `env.SOME_API_KEY`): the value is read from standard input. |
 | `config unset <key>` | Removes a field from settings.json. |
+| `run [options] "<what to do>"` | Runs the agent once in this folder, without the window ([reference.md](reference.md#silo-run), `silo run --help`). |
 | `doctor` | What the app would use right now (files, provider, base URL, model, whether the key is set) and what is wrong. |
 
-Every command takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, with a one-line reason.
+Every command but `run`, which has its own output and exit codes, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, with a one-line reason.
 
 A key is never taken from a command-line argument, which would stay in your shell history: `--key-env VAR` names the variable that holds it, and `--key-stdin` reads it from standard input (`pbpaste | silo provider add openrouter --type openrouter --key-stdin`, or type it at the prompt, where it is not shown) and stores it as `apiKey` in your settings.json.
 
-The command writes only your settings.json, atomically, keeping every key it does not know about, in two-space JSON. `SILO_HARNESS_CONFIG_DIR` moves the folder it uses, as it does for the app; `SILO_HARNESS_USER_DATA` tells it where the app's data folder (with config.json) is, if not in the usual place.
+But for `run`, the command writes only your settings.json, atomically, keeping every key it does not know about, in two-space JSON. `SILO_HARNESS_CONFIG_DIR` moves the folder it uses, as it does for the app; `SILO_HARNESS_USER_DATA` tells it where the app's data folder (with config.json) is, if not in the usual place.
+
+### silo run in CI
+
+A CI machine has no settings of yours, so keep them in the repository and give the key as a variable. `ci/silo/settings.json`:
+
+```json
+{
+  "provider": "openrouter",
+  "providers": { "openrouter": { "type": "openrouter", "model": "anthropic/claude-sonnet-4.5" } },
+  "permissions": { "allow": ["Bash(npm test:*)"], "deny": ["Bash(git push:*)"] }
+}
+```
+
+```bash
+export SILO_HARNESS_CONFIG_DIR="$PWD/ci/silo"   # OPENROUTER_API_KEY comes from the CI's secrets
+git diff origin/main | silo run --timeout 10m --max-turns 40 --json "review this change" > review.json
+```
+
+- The job needs `/bin/zsh`, which the agent's commands run in (a Mac has it; on Debian or Ubuntu `apt-get install zsh`). On Linux run it from a checkout of this repository: `npm ci && npm run build`, then `node bin/silo.js run`. The shell sandbox is macOS only.
+- What a pull request brings (its diff, its files) can try to talk the agent into things. Keep `--mode ask` or `plan` for changes from people you do not know, allow only the commands the job needs, and give the job no secret but the model's key: `Bash(npm test:*)` runs whatever the pull request put in `npm test`.
+- The agent's commands get the job's environment, the key included.
 
 ## Reference
 

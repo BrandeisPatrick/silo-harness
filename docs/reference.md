@@ -35,7 +35,7 @@ Paths are gitignore patterns: `//abs/path` from `/`, `~/path` from the home fold
 
 **Precedence.** Deny, then ask, then allow, whatever the order or how specific. A deny rule refuses in every mode, Bypass included, and the agent reads which rule refused. An ask rule shows a card in every mode, Bypass included (as in Claude Code), except where Plan mode refuses the call anyway. A PreToolUse hook's allow beats neither.
 
-**Compound commands.** A command is split at `&&`, `||`, `;`, `|` and newlines. An allow rule must cover every part (and what `sh -c`, `xargs` and `find -exec` run); deny and ask apply when any part matches, inside `$(…)` and backticks and after `sudo` or `doas` too (`sudo -u root rm x` is `rm x`). A command with `$(…)`, backticks, `<(…)`, `eval` or a here-document is never covered by an allow rule. Only a whole-program rule (`Bash(git:*)`) matches past a leading `VAR=value`.
+**Compound commands.** A command is split at `&&`, `||`, `;`, `|` and newlines. An allow rule must cover every part (and what `sh -c`, `xargs` and `find -exec` run) but one that only reads: `Bash(npm test:*)` covers `npm test 2>&1 | tail -20`, not `npm test | tee log.txt`; deny and ask apply when any part matches, inside `$(…)` and backticks and after `sudo` or `doas` too (`sudo -u root rm x` is `rm x`). A command with `$(…)`, backticks, `<(…)`, `eval` or a here-document is never covered by an allow rule. Only a whole-program rule (`Bash(git:*)`) matches past a leading `VAR=value`.
 
 **What an allow rule does not cover.**
 
@@ -304,12 +304,32 @@ While a run goes on, the status line shows what the session has cost so far besi
 
 Settings → Remote control turns on a small web page, served by the app, for following and steering sessions from another device: read along live, send messages, stop a run, answer approval cards and plans, and allow an action Auto mode blocked. The browser's cards read as on the Mac ("Let the agent use example.com?", "Make a purchase?", with the model's reason and the amber note); the phone can allow a site once or for the session, never always. It is off until you turn it on, listens on this Mac only or on your network as you choose, and its links carry a long random token that you can replace. The remote cannot change settings, the permission mode, mods, schedules or trust, cannot save a project rule or a site, cannot answer the Browser pane's permission or download bars, and never receives a key. It is plain HTTP: use it on a network you trust.
 
+## silo run
+
+`silo run "<what to do>"` runs the agent once in the current folder, without the window: for a script, a git hook or a CI job. The app need not be running. It uses the same settings, providers, tools, skills, MCP servers, hooks and permission rules; `silo run --help` lists the options.
+
+```bash
+silo run "why does the login test fail?"
+git diff main | silo run "review this change"
+silo run --mode acceptEdits --allow "Bash(npm test:*)" "fix the failing test"
+```
+
+- **What comes out.** The answer alone on standard output; what the agent does on standard error (`--quiet` leaves it out). `--json` prints one object at the end instead: `ok`, `result`, `error`, `reason`, `run`, `changed`, `refused`, `seconds`, `modelCalls`, `toolCalls`, `tokens` and, when every price is known, `usd`. `--stream` prints one object per line as things happen, that one last.
+- **Exit code.** 0 done, 1 it failed, 2 wrong usage, 3 stopped early (`--max-turns`, `--timeout`, a loop, a hook), 130 or 143 when it was interrupted. A run that ended with refused actions is still 0: check `refused` where that matters.
+- **Nobody is there to answer**, so an action that would show a card is refused. The agent is told, goes on without it, and the run ends with the rule that would have allowed it, to pass with `--allow`. The one exception is what no rule allows (`sudo`, a protected path): no rule is named for it.
+- **Modes.** The run's mode is `--mode`, never the window's: `ask` unless you say otherwise. `auto` has each command looked at by [Auto mode's check](#auto-mode), and what it blocks is refused with its reason. `plan` answers with the plan. `bypass` runs anything: only on a machine you can throw away.
+- **What is piped in** goes to the agent beside the prompt, as data: Auto mode's check does not take it for your words. With no prompt on the command line it is the prompt. Over 40,000 characters it is cut, with all of it in a file the agent can read.
+- **What it cannot do.** No browser, Terminal pane, artifacts, questions, sub-sessions, schedules or mods. Web search and sites you have not always allowed in Settings → Browser are refused, since they ask. A project's MCP servers and its `settings.json` count only once you trusted them in the app.
+- **What it leaves behind.** Nothing in the app: not in its sessions, its settings or what Auto mode learned. The newest 50 runs keep their conversation in `runs/` in the data folder, so `--resume last` (this folder's newest) or `--resume <run>` goes on with one.
+
+In CI: [configure.md](configure.md#silo-run-in-ci).
+
 ## Providers
 
 - **Ollama** (default): native `/api/chat` with `num_ctx`, thinking control and capability detection.
 - **Gateway fields** (the `portkey` block) = any OpenAI-compatible endpoint, Portkey's by default. The window calls it Portkey for Portkey's own address and Gateway for any other.
 - **Named providers**: any number of entries in `"providers"` of `settings.json` (or `config.json`), each of a type that knows its base URL, key variable and headers: `openrouter`, `portkey`, `openai`, `anthropic`, `groq`, `deepseek`, `together`, `ollama`, `lmstudio`, and `openai-compatible` for anything else. `"provider"` picks one by name. Settings → Models is one card for what your sessions run on: **Provider** picks among the providers set up, each with its status (Ready, No key, Not reachable); **Model** is a searchable list of the models its service lists, with **Test** (one short request to that model, only when you click it); **API key** shows dots and the last four characters, says where the key comes from, and has Replace and Remove ([where a typed key is kept](configure.md#keys)); **Connection** (closed by default) holds the base URL, the context window, the gateway's routing fields and Remove provider; **+ Add provider** takes a type, a name, a key (and a base URL for OpenAI-compatible), writes the entry to your own settings.json and selects it. The model button under the chat bar lists the provider's models and the other usable providers. The pill after it sets the reasoning effort, where the model takes one ([configure.md](configure.md#effort)). On Anthropic's own API, Settings → Models → Advanced → **Think before acting** (`thinking`: `auto`, the default, or `off`) asks every Claude model with adaptive thinking to reason before it acts, as Claude Code does; off is faster and costs less ([configure.md](configure.md#thinking)).
-- **The command line**: `silo` (in the app at `Contents/Resources/bin/silo`; Settings → Developer → This Mac → Command line tool links it into `~/.local/bin`) adds, selects and tests providers and sets the other fields, for you or for a coding agent: `silo provider add openrouter --type openrouter --model … --use`, then `silo provider test`.
+- **The command line**: `silo` (in the app at `Contents/Resources/bin/silo`; Settings → Developer → This Mac → Command line tool links it into `~/.local/bin`) adds, selects and tests providers and sets the other fields, for you or for a coding agent: `silo provider add openrouter --type openrouter --model … --use`, then `silo provider test`. It also runs the agent without the window: [`silo run`](#silo-run).
 - All of it, with the shortest working example for each service, the field reference and the steps for coding agents: [configure.md](configure.md). Schema: [settings.schema.json](settings.schema.json).
 
 ### Retries
@@ -327,7 +347,7 @@ Settings is the place for all of it: eleven pages in three groups (General, Mode
 
 On disk:
 
-- Data folder `~/Library/Application Support/Silo Harness/`: `config.json`, `sessions/`, `history/`, `trash/`, `artifacts/` (with each session's images), `timing/` (the timing log, numbers only, [latency.md](latency.md#the-timing-log)), `schedules.json`, `dreaming.json` (the dreams, their proposals, what applying replaced, the per-project cursors), mod storage, and the Browser pane's: `Partitions/browser/` (its profile: cookies, site data, cache) and `browser/` (`permissions.json`, the saved permission answers; `zoom.json`, the zoom per site; `downloads.json`, the downloads list without their contents; `profile.json`, the one-time profile note).
+- Data folder `~/Library/Application Support/Silo Harness/`: `config.json`, `sessions/`, `history/`, `trash/`, `runs/` (the newest 50 [silo runs](#silo-run)), `artifacts/` (with each session's images), `timing/` (the timing log, numbers only, [latency.md](latency.md#the-timing-log)), `schedules.json`, `dreaming.json` (the dreams, their proposals, what applying replaced, the per-project cursors), mod storage, and the Browser pane's: `Partitions/browser/` (its profile: cookies, site data, cache) and `browser/` (`permissions.json`, the saved permission answers; `zoom.json`, the zoom per site; `downloads.json`, the downloads list without their contents; `profile.json`, the one-time profile note).
 - Config folder `~/.silo-harness/` (or `SILO_HARNESS_CONFIG_DIR`): `settings.json`, `skills/`, `mods/`, `SILOHARNESS.md`.
 - Before the app was renamed these were `~/Library/Application Support/Open Harness/`, `~/.open-harness/` (with `OPEN_HARNESS_CONFIG_DIR` and `OPENHARNESS.md`) and a project's `.open-harness/`. The first launch moves the two folders in your home and leaves a link at `~/.open-harness`; the old names in a project, the old file names and the old variables are still read when the new ones are absent.
 - In a project: `.silo-harness/settings.json`, `.silo-harness/skills/`, `.silo-harness/mods/`, `.mcp.json`, and an instructions file (`SILOHARNESS.md`, `AGENTS.md` or `CLAUDE.md`).

@@ -51,10 +51,10 @@ export function joinPrompt(p: PromptParts): string {
  * `groups`: the tool groups (tools/groups.ts) the session loads when it needs them, loaded yet or not. The prompt then
  * says nothing of what they are for beyond one line naming them, the same all session long: what a group needs the
  * model to know comes with its load, in the conversation. Unset: every group is offered from the start, and the prompt
- * tells of the browser and the Terminal pane itself.
+ * tells of the browser and the Terminal pane itself. `unattended`: a run with no window and nobody there (`silo run`).
  */
-export function systemPrompt(cfg: AppConfig, skills: Skill[], mcp: McpManager | null, extra: string | PromptExtra = '', own?: string[], groups?: readonly GroupId[]): string {
-  return joinPrompt(systemPromptParts(cfg, skills, mcp, extra, own, groups));
+export function systemPrompt(cfg: AppConfig, skills: Skill[], mcp: McpManager | null, extra: string | PromptExtra = '', own?: string[], groups?: readonly GroupId[], unattended = false): string {
+  return joinPrompt(systemPromptParts(cfg, skills, mcp, extra, own, groups, unattended));
 }
 
 const block = (text: string): string => (text.trim() ? `\n\n${text.trim()}` : '');
@@ -130,14 +130,24 @@ In this session you have only these tools: ${own.join(', ')}. You cannot run com
   return { base, sections: block(extra.shared), skills: '', mcp: '', userExtra, instructions: [] };
 }
 
-export function systemPromptParts(cfg: AppConfig, skills: Skill[], mcp: McpManager | null, extraIn: string | PromptExtra = '', own?: string[], groups?: readonly GroupId[]): PromptParts {
+/** What a run with nobody there is told instead of what the window offers */
+const UNATTENDED_TEXT =
+  "Nobody is watching and nobody can answer: do not ask, decide the sensible way and say what you assumed. An action that would need the user's approval is refused; go on without it. Your last message is the whole output the caller gets, so it must stand on its own: the result first, then what was not done. If the caller asked for a format, that message is exactly that and nothing else.";
+
+export function systemPromptParts(cfg: AppConfig, skills: Skill[], mcp: McpManager | null, extraIn: string | PromptExtra = '', own?: string[], groups?: readonly GroupId[], unattended = false): PromptParts {
   const extra = extraParts(extraIn);
   if (own) return ownToolsPromptParts(cfg, extra, own);
   const upFront = !groups;
-  const panes = upFront ? 'the built-in browser pane next to the chat (browser_* tools), the Terminal pane next to the chat (terminal_* tools), ' : '';
-  const base = `You are Silo Harness, an autonomous coding agent running on the user's Mac.
+  const window = upFront && !unattended;
+  const panes = window ? 'the built-in browser pane next to the chat (browser_* tools), the Terminal pane next to the chat (terminal_* tools), ' : '';
+  const intro = unattended
+    ? `You are Silo Harness, an autonomous coding agent started from a script or a CI job. ${UNATTENDED_TEXT}
 
-You have tools for the filesystem, a shell (bash), ${panes}and create_artifact for deliverables shown in the browser pane.${groupsPromptLine(groups ?? [])}
+You have tools for the filesystem and a shell (bash).`
+    : `You are Silo Harness, an autonomous coding agent running on the user's Mac.
+
+You have tools for the filesystem, a shell (bash), ${panes}and create_artifact for deliverables shown in the browser pane.`;
+  const base = `${intro}${groupsPromptLine(groups ?? [])}
 
 How to work:
 - Act with tools instead of guessing. Search with glob and grep, not find or grep in bash, narrow first (a folder, a file type). Read a file before you edit it, and prefer edit_file for targeted changes.
@@ -145,8 +155,8 @@ How to work:
 - Fetch the least data that answers: a targeted lookup before whole records; a narrow time range and a limit on log queries.
 - Once the evidence supports an answer, give it; search further only if that could change it.
 - In answers, keep apart what you confirmed, what is likely and what you did not check; no "exactly", "always" or "regardless" beyond the evidence.
-- Use bash for builds, tests, git and other one-off commands (non-interactive)${upFront ? '; use terminal_run for what should keep running or the user should watch' : ''}.
-- Images the user attaches are visible to you if the model supports vision. Never append "/think", "/no_think" or similar switches to commands, file contents or tool arguments.${upFront ? `\n- ${BROWSER_RULES}\n- ${WEB_RULES}` : ''}
+- Use bash for builds, tests, git and other one-off commands (non-interactive)${window ? '; use terminal_run for what should keep running or the user should watch' : ''}.
+- Images the user attaches are visible to you if the model supports vision. Never append "/think", "/no_think" or similar switches to commands, file contents or tool arguments.${window ? `\n- ${BROWSER_RULES}` : ''}${upFront ? `\n- ${WEB_RULES}` : ''}
 - Keep going until the task is complete, and after your last change run the tests or the command that shows it works. Then close briefly: the result first, what changed and how you checked it, anything not done or not checked; plain sentences, a few bullets, headings only if long. Do not ask questions you can answer with a tool. When you have next_step and the turn leaves the user a decision or a step to take, call it once when the work is done, then write that closing reply; otherwise do not.
 - Say what you are doing as you work: one short sentence before your first call, then one whenever you find something that matters, change approach or hit a problem (what you found, what you do next). Not before every call, and never repeat an update.
 - If a tool reports that an action was not permitted, do not retry it; explain what you would have done and continue with what you can do.

@@ -10,6 +10,7 @@ import { app, clipboard, dialog, webContents as allContents, type BrowserWindow,
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Bounds, BrowserState, FindResultState, PopupState, TabState } from '../../shared/browser';
+import { resolveTarget } from './address';
 import { aimScript, describeScript, fieldKindScript, flashScript, getTextScript, passwordFieldScript, readPageScript, REF_RE, scrollScript, selectAllScript, targetScript, waitScript } from './page-scripts';
 import { CHANGED_UNDER_CLICK, CREDENTIAL_REFUSAL, sameClickTarget, type ClickTarget } from './policy';
 import { fencePage } from './fence';
@@ -58,24 +59,6 @@ const KEY_MAP: Record<string, string> = {
   home: 'Home',
   end: 'End',
 };
-
-/**
- * What the URL bar (and browser_navigate) makes of what was typed: a URL as it is, a path relative to the current
- * page, a bare host with https://, anything else a DuckDuckGo search.
- */
-export function resolveTarget(input: string, current: string): string {
-  let url = input.trim();
-  if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return url;
-  const looksLikePath = /^(\.{1,2}\/|\/)/.test(url) || (/^[\w.-]+(\/[\w.-]*)*\.[a-z0-9]{1,5}(\?.*)?(#.*)?$/i.test(url) && !/\.(com|org|net|io|dev|ai|co|edu|gov|app)(\/|$)/i.test(url));
-  if (current && current !== 'about:blank' && looksLikePath) {
-    try {
-      return new URL(url, current).href;
-    } catch {
-      /* fall through */
-    }
-  }
-  return /\s/.test(url) || !url.includes('.') ? `https://duckduckgo.com/?q=${encodeURIComponent(url)}` : `https://${url}`;
-}
 
 /**
  * Listeners on every controller's tabs (setup.ts): a tab's main frame committed a new page (the permission bar's

@@ -1,4 +1,4 @@
-import { resolveTarget } from './controller';
+import { resolveTarget } from './address';
 import {
   actionLine,
   actionOf,

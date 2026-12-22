@@ -26,7 +26,7 @@ Decided with the user on 2026-11-06; the version rule is in [releasing.md](relea
 | 0.16.0 | Permission rules with patterns in Claude Code's format (deny beats allow, "Always allow" on a card writes the rule, hard refusals stay), a session's cost in dollars next to its tokens, Auto mode's safety check on Claude Haiku 5.5 by default; the command guard follows `cd` and `../`, and deny rules look through `sudo` | released 2026-11-11 |
 | 0.17.0 | MCP polish (one status and one action per server, tool titles with a switch each, trust that follows a project server's changes, values kept off `.mcp.json`) and MCP tools loaded only when needed; checked against two public remote servers | released 2026-11-11 |
 
-Decided on 2026-11-10 and not scheduled: a headless `silo run`, once the shell sandbox exists; a site approval card that names `http://` for a plain-http site (the card shows the host alone, so an http page and its https twin read the same).
+Decided on 2026-11-10 and not scheduled: a headless `silo run` (built, unreleased); a site approval card that names `http://` for a plain-http site (the card shows the host alone, so an http page and its https twin read the same).
 
 Compaction, after 0.17.0 (from arXiv 2611.05306, "You don't need long context"): compact below Claude Haiku 5.5's 100,000-token price step; a 32K default window for local models, or a warning below it (Ollama's default is 16,384); the summary brief gains the first request verbatim, the checks run, dead ends and the done-when condition. Measure before deciding: the summary written inside the cached conversation. Parked: a read-only search over what was folded. The 0.8 threshold stays.
 

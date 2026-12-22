@@ -6,15 +6,17 @@ import { clip, type Session, type SessionStore } from '../sessions';
 import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan } from '../tools';
 import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, probeSandbox, sandboxHostNow, sandboxSettings } from '../permissions';
 import { claudeToolName } from '../hooks';
-import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, type ApprovalDecision, type AutoLevel } from './permissions';
+import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, UNATTENDED, type ApprovalDecision, type AutoLevel } from './permissions';
 import { classifierTarget, type ClassifiedAction, type ClassifierTarget } from './classifier';
 import { browserActionKey, browserFacts, INTERRUPTED, learnKey, USER_ONLY_CARDS } from './approval-keys';
 import type { PermissionPath, PermissionProbe } from './perf';
 import type { SkillOffer, SkillUse } from './skill-use';
-import type { ApprovalOutcome, AutoState, CallRef, PendingApproval } from './agent';
+import type { AgentOptions, ApprovalOutcome, AutoState, CallRef, PendingApproval } from './agent';
+import { rulesThatAllow } from './unattended';
 
 export interface ApprovalsHost {
   session: Session;
+  readonly opts: AgentOptions;
   abortController: AbortController | null;
   pendingApprovals: Map<string, PendingApproval>;
   pendingQuestions: Map<string, { resolve: (answers: QuestionAnswer[] | null) => void; questions: UserQuestion[] }>;
@@ -134,6 +136,7 @@ export function resolveQuestion(host: ApprovalsHost, id: string, answers: unknow
 
 /** ask_user: shows the questions on a card and waits, as an approval does, until they are answered or skipped. */
 export function askUser(host: ApprovalsHost, questions: UserQuestion[]): Promise<QuestionAnswer[] | null> {
+  if (host.opts.unattended) return Promise.resolve(null);
   const id = randomUUID();
   return new Promise((resolve) => {
     host.pendingQuestions.set(id, { resolve, questions });
@@ -227,6 +230,10 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
       return plan ? done('sandbox', { ok: true, sandbox: plan }) : settle(decide(level(), false));
     }
     if (d.kind !== 'ask') return done(allowedPath(), { ok: true });
+    if (host.opts.unattended) {
+      const rules = d.custom || opts.browser ? [] : rulesThatAllow(name, detail, target, cwd, (allow) => decide(level(), false, [...agreed(), ...allow]).kind === 'allow');
+      return done('refused', refuseUnattended(host, name, detail, d.reason, call?.id, rules));
+    }
     const session = d.custom && opts.sessionKey && opts.sessionLabel ? { key: opts.sessionKey, label: opts.sessionLabel } : undefined;
     // The card also offers the list of a skill in use when it covers this call
     const skill = d.custom || opts.browser ? null : host.skillUse.offer(host.getConfig().skillTools, (rules) => decide(level(), false, rules).kind === 'allow');
@@ -276,10 +283,20 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
 }
 
 /**
+ * A card nobody would answer (`silo run`): the action is refused at once and told to the run, with the rules that would
+ * let it through. Auto mode learns nothing from it: the user said neither yes nor no.
+ */
+function refuseUnattended(host: ApprovalsHost, name: string, detail: string, reason: string | null, callId?: string, allow: string[] = []): ApprovalResult {
+  host.opts.unattended?.({ tool: name, action: actionLine(name, undefined, detail), ...(reason ? { reason } : {}), ...(allow.length ? { allow } : {}) }, callId);
+  return { ok: false, message: UNATTENDED };
+}
+
+/**
  * Shows an approval card and waits for its answer. A custom card has Allow once and Deny, plus `session.label` when
  * the tool offers a "for this session" answer for its key.
  */
 export function ask(host: ApprovalsHost, name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer): Promise<ApprovalResult> {
+  if (host.opts.unattended) return Promise.resolve(refuseUnattended(host, name, detail, reason, callId));
   const id = randomUUID();
   const learn = { tool: name, key: learnKey(name, programs, browser, session?.key), line: actionLine(name, undefined, detail) };
   host.notifyHook('permission_prompt', `Silo Harness needs your permission to use ${claudeToolName(name)}`);

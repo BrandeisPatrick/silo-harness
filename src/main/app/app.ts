@@ -5,7 +5,7 @@
 import type { BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AgentEvent, AppConfig, CommandInfo, CommandResult, LiveState, PermissionMode, TranscriptItem } from '../../shared/types';
+import type { AgentEvent, AppConfig, CommandInfo, CommandResult, LiveState, PermissionMode, RefusedAction, TranscriptItem } from '../../shared/types';
 import type { RpcEvents, RpcMethods } from '../../shared/rpc';
 import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
@@ -77,6 +77,8 @@ export interface AppOptions {
   artifacts?: ArtifactStore;
   /** Made once the app exists, since the manager reads and saves the config through it */
   mcp?: (app: App) => McpManager | null;
+  /** No window and nobody to answer a card (`silo run`): each action refused for that is told here */
+  unattended?: (sessionId: string, refused: RefusedAction, callId?: string) => void;
 }
 
 type SectionFn = (info: { cwd: string; mode: PermissionMode; sessionId: string }) => string;
@@ -241,6 +243,7 @@ export class AppHost implements App {
       tools: () => this.tools.list(),
       prompt: (info) => this.promptFor(info),
       updateConfig: (fn) => this.updateConfig(fn),
+      unattended: opts.unattended,
     });
     this.mcp = opts.mcp?.(this) ?? null;
 

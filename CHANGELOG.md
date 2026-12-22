@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-Sessions that work in git worktrees of their own, tool calls checked before they run, comments on the diff, a Fix button for failing pull request checks, and skills that hold through a long session, ask for the tools they need and can be turned off.
+Silo from a script or CI, sessions that work in git worktrees of their own, tool calls checked before they run, comments on the diff, a Fix button for failing pull request checks, and skills that hold through a long session, ask for the tools they need and can be turned off.
 
 ### Highlights
 
+- **`silo run`.** Runs the agent once without the window, for a script, a git hook or a CI job: the answer on standard output, an exit code, `--json` ([details](docs/reference.md#silo-run)).
 - **Git worktrees.** Press Worktree on the welcome screen and the session works in a copy of the repository on its own branch, so sessions can change the same files side by side ([details](docs/reference.md#git-worktrees)).
 - **Sub-sessions in worktrees.** The agent can give each sub-session a worktree, and merging one names the branch to merge.
 - **`/worktree`.** Lists a project's worktrees, starts a session in one, or removes one; nothing with uncommitted work is ever removed.
@@ -20,6 +21,7 @@ Sessions that work in git worktrees of their own, tool calls checked before they
 
 ### Fixed
 
+- **Allow rules and pipes.** An allow rule for a command holds when the rest of the line only reads: `Bash(npm test:*)` now covers `npm test 2>&1 | tail -20`.
 - **Overwriting unread files.** `write_file` replaces a file only when the agent has read all of it as it is now.
 - **Skills in long sessions.** A loaded skill's instructions are no longer cut after more tool results, and stay after a compaction.
 - **Skill arguments.** A skill that counts its arguments from `$0`, as Claude Code's do, gets the right ones; `\$1` stays as text; the agent can pass arguments to a skill it loads.
@@ -30,6 +32,7 @@ Sessions that work in git worktrees of their own, tool calls checked before they
 
 ### For developers
 
+- **A second entry.** `src/main/run.ts` builds the app without Electron for `silo run`; an `App` made with `unattended` refuses what would ask, and is not offered the tools that need the window.
 - **Message origin `checks`.** Messages sent by Keep fixing until green carry it, in hooks, the history log and the phone page.
 - **Tool arguments.** `src/main/agent/tool-args.ts` checks a call against the tool's `parameters`; a tool that words its own problems sets `checksArgs`.
 - **Saved output.** `saveOutput` (`src/main/tools/saved-output.ts`) keeps a long result in a private file; commands and MCP results share it.

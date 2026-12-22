@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// silo: set Silo Harness up from the command line, without the app's window (and without the app running).
+// silo: set Silo Harness up from the command line and run its agent from a script (silo run), without the app's window
+// (and without the app running).
 // It reads and writes your settings.json (~/.silo-harness/settings.json, or SILO_HARNESS_CONFIG_DIR), keeping every
 // key it does not know about; the running app sees the change within a second. It reads config.json (the window's
 // settings) to tell what the app would use. The rules are the app's own: this script loads the built app (dist/).
@@ -46,9 +47,12 @@ function emit(human, data) {
 // ---------- Help ----------
 
 const HELP = {
-  main: `silo: configure Silo Harness from a file or the command line.
+  main: `silo: configure Silo Harness and run its agent from the command line.
 
 Usage: silo <command> [options]
+
+Run
+  run "<what to do>"                 run the agent once, without the window, for a script or CI (silo run --help)
 
 Providers
   provider list                      every provider, the one in use marked with *
@@ -71,6 +75,41 @@ Options on every command
 
 A key is never taken from the command line (it would stay in your shell history): name its variable with
 --key-env, or pipe it in with --key-stdin. See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/configure.md`,
+  run: `Usage: silo run [options] "<what to do>"
+
+Runs the agent once in this folder, without the window: for a script, a git hook or a CI job. The answer goes to
+standard output, what the agent is doing to standard error. What is piped in goes along with the prompt; with no
+prompt it is the prompt.
+
+  silo run "why does the login test fail?"
+  git diff main | silo run "review this change"
+  silo run --mode acceptEdits --allow "Bash(npm test:*)" "fix the failing test"
+
+Nobody is there to answer, so an action that would ask is refused; the agent goes on without it, and the run says
+which rule would allow it.
+
+  --mode <mode>       MODES
+                      ask (the default): reads, and does what your permission rules allow
+                      acceptEdits: also edits files in the folder
+                      auto: also runs commands, each looked at by Auto mode's safety check
+                      plan: only looks, and answers with a plan
+                      bypass: does anything without asking; only for a machine you can throw away
+  --allow "<rule>"    a permission rule for this run, e.g. "Bash(npm test:*)", Edit, mcp__github (repeat it)
+  --deny "<rule>"     never do this, whatever the mode (repeat it)
+  --provider <name>   use this provider, and
+  --model <id>        this model, for this run only
+  --cwd <folder>      work in this folder instead
+  --max-turns <n>     stop after this many turns
+  --timeout <time>    stop after this long: 90 (seconds), 10m, 1h
+  --sandbox           Auto and Plan mode's commands in the shell sandbox (macOS)
+  --no-mcp            start no MCP servers
+  --resume <run>      go on with an earlier run: its name (the first line shows it), or "last" for this folder's newest
+  --json              one JSON object at the end: result, refused, changed, tokens, usd, ...
+  --stream            a JSON object per line for everything that happens, the result last
+  --quiet             only the answer, and errors
+
+Exit code: 0 done, 1 it failed, 2 wrong usage, 3 stopped early (a turn or time limit, a loop, a hook),
+130 interrupted (Ctrl-C; 143 for a kill).`,
   provider: `Usage: silo provider <list|add|remove|use|test> ...
 
   provider list
@@ -125,19 +164,25 @@ Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provi
 function helpFor(topic) {
   const { PROVIDER_TYPES } = load('config/index.js');
   const { settableFields } = load('config/index.js');
-  return (HELP[topic] || HELP.main).replace('TYPES', PROVIDER_TYPES.join(', ')).replace('KEYS', settableFields().join(', '));
+  return (HELP[topic] || HELP.main).replace('TYPES', PROVIDER_TYPES.join(', ')).replace('KEYS', settableFields().join(', ')).replace('MODES', load('run.js').RUN_MODES.join(', '));
 }
 
 // ---------- Arguments ----------
 
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think']);
-const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version']);
+/** What only `silo run` takes, and what it takes of the others */
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'max-turns', 'timeout', 'resume'];
+const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'stream', 'quiet'];
+const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help']);
+/** Flags that may be repeated: each value is kept */
+const LIST_FLAGS = new Set(['header', 'allow', 'deny']);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', ...RUN_VALUE_FLAGS]);
+const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
 function parseArgs(argv) {
   const pos = [];
-  const flags = { header: [] };
+  const flags = { header: [], allow: [], deny: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') {
@@ -168,7 +213,7 @@ function parseArgs(argv) {
         value = argv[++i];
         if (value === undefined) fail(`--${name} needs a value`, 2);
       }
-      if (name === 'header') flags.header.push(value);
+      if (LIST_FLAGS.has(name)) flags[name].push(value);
       else flags[name] = value;
     } else fail(`unknown option --${name} (see --help)`, 2);
   }
@@ -652,7 +697,161 @@ function doctor() {
   if (!ok) process.exitCode = 1;
 }
 
+// ---------- Run ----------
+
+/** Seconds as timeout(1) takes them: 90, 90s, 10m, 1h */
+function duration(text) {
+  if (text === undefined) return undefined;
+  const m = /^(\d+(?:\.\d+)?)([smh]?)$/.exec(text.trim());
+  const ms = m ? Number(m[1]) * { '': 1000, s: 1000, m: 60_000, h: 3_600_000 }[m[2]] : 0;
+  if (!(ms > 0) || ms > 2 ** 31 - 1) fail(`--timeout: expected a time like 90, 90s, 10m or 1h, got "${text}"`, 2);
+  return ms;
+}
+
+/**
+ * What was piped in, '' for nothing (a terminal, /dev/null). A pipe or a file is read to its end. A program that starts
+ * silo with an input it never closes (Node's spawn does, over a socket) would keep the run waiting for ever, so a
+ * socket that brings nothing in 3 seconds counts as nothing, unless it must bring the prompt.
+ */
+async function readPiped(needed, say) {
+  let st;
+  try {
+    st = fs.fstatSync(0);
+  } catch {
+    return '';
+  }
+  if (process.stdin.isTTY || !(st.isFIFO() || st.isFile() || st.isSocket())) return '';
+  const chunks = [];
+  let slow;
+  await new Promise((resolve, reject) => {
+    slow = setTimeout(() => {
+      if (!st.isSocket() || needed) return say('Waiting for the end of standard input (add < /dev/null when nothing is piped in).');
+      say('Nothing came on standard input in 3 seconds: going on without it.');
+      process.stdin.destroy();
+      resolve();
+    }, 3000);
+    process.stdin.on('data', (c) => {
+      if (st.isSocket()) clearTimeout(slow);
+      chunks.push(c);
+    });
+    process.stdin.on('end', resolve);
+    process.stdin.on('error', reject);
+  }).finally(() => clearTimeout(slow));
+  const buf = Buffer.concat(chunks);
+  if (buf.subarray(0, 8000).includes(0)) fail('standard input is not text', 2);
+  return buf.toString('utf8');
+}
+
+const RUN_EXIT = { max_turns: 3, loop: 3, timeout: 3, hook: 3 };
+const seconds = (n) => (n < 60 ? `${n} s` : `${Math.floor(n / 60)} min ${Math.round(n % 60)} s`);
+const some = (n, one, more = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : more}`;
+
+/** The run as a person follows it, on standard error */
+function runProgress(say, note) {
+  const calls = new Map();
+  const refused = new Set();
+  return (ev) => {
+    if (ev.type === 'start') note(`${ev.run}  ${ev.model} (${ev.provider}), ${ev.mode} mode, ${ev.folder}`);
+    else if (ev.type === 'text' && !ev.last) note(ev.text.trim());
+    else if (ev.type === 'tool') calls.set(ev.id, ev.action);
+    else if (ev.type === 'refused' && ev.id) refused.add(ev.id);
+    else if (ev.type === 'tool_end') note(`  ${refused.has(ev.id) ? 'refused' : ev.ok ? 'ok     ' : 'failed '} ${calls.get(ev.id) ?? ev.name}${ev.ms >= 1000 ? `  (${seconds(Math.round(ev.ms / 1000))})` : ''}`);
+    else if (ev.type === 'notice') say(ev.text);
+  };
+}
+
+/** After the answer: what the run did, and the actions it could not do with the rule that would allow each */
+function runSummary(r) {
+  const tokens = r.tokens.input + r.tokens.output + r.tokens.cacheRead + r.tokens.cacheWrite;
+  const lines = [[r.ok ? 'Done' : 'Ended', `in ${seconds(r.seconds)}:`, [some(r.toolCalls, 'tool call'), some(tokens, 'token'), ...(r.usd === undefined ? [] : [`$${r.usd.toFixed(r.usd < 0.01 ? 4 : 2)}`]), ...(r.changed.length ? [`changed ${r.changed.join(', ')}`] : [])].join(', ')].join(' ')];
+  if (r.refused.length) {
+    lines.push(`${some(r.refused.length, 'action was', 'actions were')} refused, since nobody was there to allow ${r.refused.length === 1 ? 'it' : 'them'}:`);
+    for (const x of r.refused) lines.push(`  ${x.action}${x.reason ? ` (${x.reason})` : ''}`);
+    const rules = [...new Set(r.refused.flatMap((x) => x.allow || []))];
+    if (rules.length) lines.push(`To allow next time: ${rules.map((x) => `--allow "${x}"`).join(' ')}`);
+  }
+  return lines.join('\n');
+}
+
+async function runCmd(words, flags) {
+  const extra = Object.keys(flags).filter((f) => !RUN_FLAGS.has(f) && !(Array.isArray(flags[f]) && !flags[f].length));
+  if (extra.length) fail(`run does not take --${extra[0]} (see: silo run --help)`, 2);
+  if (flags.json && flags.stream) fail('--json and --stream do not go together', 2);
+  const { RUN_MODES, runSilo } = load('run.js');
+  const mode = flags.mode ?? 'ask';
+  if (!RUN_MODES.includes(mode)) fail(`--mode: expected ${RUN_MODES.join(', ')}, got "${mode}"`, 2);
+  const timeoutMs = duration(flags.timeout);
+  const maxTurns = int('max-turns', flags['max-turns']);
+  // Standard output is the answer's alone: what the app's code logs goes to standard error
+  console.log = console.info = console.error;
+  const quiet = flags.quiet || flags.json || flags.stream;
+  const dim = process.stderr.isTTY && !process.env.NO_COLOR ? (s) => `\x1b[2m${s}\x1b[22m` : (s) => s;
+  const say = (text) => void (flags.quiet || process.stderr.write(`silo: ${text}\n`));
+  const note = (text) => void process.stderr.write(`${dim(text)}\n`);
+  const typed = words.join(' ').trim();
+  const piped = await readPiped(!typed, say);
+  if (!typed && !piped.trim()) fail('run needs something to do: silo run "<what to do>" (see: silo run --help)', 2);
+
+  // Ctrl-C and kill let the agent end what it started; a second one leaves at once
+  const ctl = new AbortController();
+  let code = 0;
+  for (const [name, n] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
+    process.on(name, () => {
+      if (code) process.exit(n);
+      code = n;
+      ctl.abort();
+    });
+  }
+  // The reader went away (silo run ... | head -1): nobody is left to answer
+  process.stdout.on('error', () => process.exit(1));
+  const follow = quiet ? () => {} : runProgress(say, note);
+  const line = (ev) => process.stdout.write(JSON.stringify(ev) + '\n');
+  let r;
+  try {
+    r = await runSilo(
+      {
+        dataDir: path.dirname(configJsonFile()),
+        appRoot: path.join(__dirname, '..'),
+        version: JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version,
+        cwd: path.resolve(flags.cwd ?? '.'),
+        prompt: typed || piped,
+        piped: typed && piped.trim() ? piped : undefined,
+        mode,
+        provider: flags.provider,
+        model: flags.model,
+        maxTurns,
+        timeoutMs,
+        allow: flags.allow,
+        deny: flags.deny,
+        sandbox: flags.sandbox,
+        mcp: !flags['no-mcp'],
+        resume: flags.resume,
+      },
+      flags.stream ? line : follow,
+      ctl.signal,
+    );
+  } catch (err) {
+    fail(err.message, err.usage ? 2 : 1);
+  }
+  if (flags.json) process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+  else if (!flags.stream && r.result.trim()) process.stdout.write(r.result.replace(/\n*$/, '\n'));
+  if (!quiet) note(runSummary(r));
+  if (r.error && !flags.stream && !flags.json) process.stderr.write(`silo: ${scrubbed(r.error)}\n`);
+  // Whatever still holds the process open (a server's pipe) must not keep the script waiting
+  const status = code || (r.ok ? 0 : RUN_EXIT[r.reason] ?? 1);
+  await new Promise((resolve) => process.stdout.write('', resolve));
+  process.exit(status);
+}
+
 // ---------- Main ----------
+
+function scrubbed(message) {
+  try {
+    return require(path.join(DIST, 'platform/index.js')).scrub(message);
+  } catch {
+    return message; // nothing loaded: nothing to scrub
+  }
+}
 
 async function main(argv) {
   const { pos, flags } = parseArgs(argv);
@@ -669,6 +868,7 @@ async function main(argv) {
     process.stdout.write(text + '\n');
     return;
   }
+  if (cmd === 'run') return runCmd(pos.slice(1), flags);
   if (cmd === 'provider') return providerCmd(sub, rest, flags);
   if (cmd === 'config') return configCmd(sub, rest, flags);
   if (cmd === 'doctor') {
@@ -680,13 +880,9 @@ async function main(argv) {
 
 main(process.argv.slice(2)).catch((err) => {
   const code = err instanceof CliError ? err.code : 1;
-  let message = err instanceof Error ? err.message : String(err);
-  try {
-    message = require(path.join(DIST, 'platform/index.js')).scrub(message);
-  } catch {
-    /* nothing loaded: nothing to scrub */
-  }
-  if (JSON_OUT) process.stdout.write(JSON.stringify({ ok: false, error: message }, null, 2) + '\n');
+  const message = scrubbed(err instanceof Error ? err.message : String(err));
+  if (process.argv[2] === 'run' && process.argv.includes('--stream')) process.stdout.write(JSON.stringify({ type: 'end', ok: false, error: message }) + '\n');
+  else if (JSON_OUT) process.stdout.write(JSON.stringify({ ok: false, error: message }, null, 2) + '\n');
   else process.stderr.write(`silo: ${message}\n`);
   process.exitCode = code;
 });

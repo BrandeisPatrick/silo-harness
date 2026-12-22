@@ -4,7 +4,7 @@ import { allGroupsUpFront, essentialToolsOnly, errorMessage, isNativeAnthropic, 
 import type { McpManager } from '../mcp';
 import { clip, type Msg, type Session } from '../sessions';
 import { FOLDED_GROUPS_HEADING, GROUP_GUIDANCE, LOAD_TOOLS, SHOWN as SHOWN_NEXT_STEP, TOOL_GROUPS, cleanGroups, isMcpGroup, isToolGroup, loadToolsTool, nextStepOrNull, requestedGroups, type GroupId, type McpGroup, type Tool } from '../tools';
-import { allTools } from './tool-set';
+import { allTools, unattendedTools } from './tool-set';
 import type { AgentOptions } from './agent';
 
 export interface ToolPoolHost {
@@ -47,7 +47,8 @@ export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
   const essential = essentialToolsOnly(cfg);
   const extraTools = registered.filter((t) => !t.scoped && !(essential && t.optional));
   // next_step's card ends a turn the user reads; a sub-session's turns end in its parent instead
-  const builtIn = allTools(cfg.permissionMode, host.sandboxOffered(cfg)).filter((t) => !(host.session.parentId && t.name === 'next_step'));
+  const every = allTools(cfg.permissionMode, host.sandboxOffered(cfg));
+  const builtIn = host.opts.unattended ? unattendedTools(every) : every.filter((t) => !(host.session.parentId && t.name === 'next_step'));
   return [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)];
 }
 
