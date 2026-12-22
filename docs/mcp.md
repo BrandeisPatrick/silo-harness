@@ -87,6 +87,10 @@ Safety: authorization, token and registration endpoints must be `https:` (or `ht
 
 Not the macOS keychain: the build is ad-hoc signed, so macOS would ask for keychain access again after every update. The store is an interface (`TokenStore` in `src/main/mcp/mcp-auth.ts`), so a keychain store can be added once the build is Developer ID signed.
 
+## Calls at the same time
+
+Calls of tools a server marks as read-only (`readOnlyHint`, and not `destructiveHint`) run at the same time as each other and as the app's own reads, up to `toolConcurrency` of them ([latency.md](latency.md#calls-that-run-together)). A call of any other tool runs alone. For a server that answers wrongly when it gets two calls at once, leave the mark off its tools or set `toolConcurrency` to 1.
+
 ## Large results
 
 A text result over 100,000 characters is written in full to `<os tmp>/silo-harness/mcp-results/<session id>/` (folders 0700, files 0600; files older than a day are removed when the app starts). The model gets the path, the first 60,000 and last 10,000 characters and how many were left out, and can read the file in parts. The path comes first, so it survives the 30,000-character cut the conversation view applies to every tool result. Images and other parts are unchanged.

@@ -202,7 +202,10 @@ const idx = (log, x) => log.indexOf(x);
   const share = (cmd) => A.shareable('bash', { command: cmd }, A.toolPool(config), proj);
   check('2: bash shares only a read-only command the guard has nothing against', share('cat a.txt') && share('ls -la') && !share('echo x > a.txt') && !share('rm a.txt') && !share('cat ~/.ssh/id_rsa') && !share('git push') && !share('') && !share('cat $(echo a.txt)'));
   const sh = (name, args = {}) => A.shareable(name, args, A.toolPool(config), proj);
-  check('2: the reads and web_fetch share; edits, writes, the terminal, the browser, questions, plans, web_search, MCP do not', sh('read_file') && sh('grep') && sh('glob') && sh('list_directory') && sh('web_fetch') && !sh('write_file') && !sh('edit_file') && !sh('terminal_run') && !sh('browser_navigate') && !sh('ask_user') && !sh('update_tasks') && !sh('web_search') && !sh('mcp__x__read') && !sh('nope'));
+  check('2: the reads and web_fetch share; edits, writes, the terminal, the browser, questions, plans, web_search and unknown tools do not', sh('read_file') && sh('grep') && sh('glob') && sh('list_directory') && sh('web_fetch') && !sh('write_file') && !sh('edit_file') && !sh('terminal_run') && !sh('browser_navigate') && !sh('ask_user') && !sh('update_tasks') && !sh('web_search') && !sh('mcp__x__read') && !sh('nope'));
+
+  const mcp = (readOnly, destructive) => A.shareable('mcp__x__t', {}, [{ name: 'mcp__x__t', mcp: { server: 'x', scope: 'user', tool: 't', readOnly, destructive } }], proj);
+  check('2: an MCP tool shares when its server marks it read-only (and not destructive too)', mcp(true, false) && !mcp(false, false) && !mcp(true, true) && !mcp(false, true));
 
   // A PreToolUse hook that rewrites a read-only command into a writing one: judged on the final arguments
   fresh();

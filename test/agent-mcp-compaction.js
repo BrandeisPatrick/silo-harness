@@ -124,6 +124,20 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   check('E: isError result marked failed', ends[1].result === 'Error: nope' && ends[1].ok === false);
   check('E: transcript keeps MCP rows', toTranscript(agent.session).some((i) => i.role === 'tool' && i.name === 'mcp__test__picture'));
 
+  // ---- E2: calls of tools the server marks as read-only run together; any other tool's call waits for them ----
+  reset();
+  const mode = config.permissionMode;
+  config = { ...config, permissionMode: 'bypass' };
+  state.replies.push({ toolCalls: [call('mcp__test__slow', { ms: 700 }), call('mcp__test__slow', { ms: 600 }), call('mcp__test__slow', { ms: 500 }), call('mcp__test__add', { a: 1, b: 2 })] });
+  state.replies.push({ content: 'ok' });
+  const tp = Date.now();
+  await agent.run('three slow reads, then add');
+  const took = Date.now() - tp;
+  const groups = agent.lastTiming().groups.map((g) => g.size);
+  check('E2: three read-only MCP calls take about the longest, not the sum; add runs after them, alone', took < 1500 && groups.join() === '3,1', { took, groups });
+  check('E2: …results in call order', agent.session.messages.filter((m) => m.role === 'tool').slice(-4).map((m) => m.content).at(-1) === '3', agent.session.messages.filter((m) => m.role === 'tool').slice(-4).map((m) => m.content));
+  config = { ...config, permissionMode: mode };
+
   // ---- F: stop during a slow MCP call ----
   reset();
   state.replies.push({ toolCalls: [call('mcp__test__slow', { ms: 8000 })] });

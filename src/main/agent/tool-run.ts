@@ -68,13 +68,14 @@ export async function storedCalls(host: ToolRunHost, calls: ToolCall[], tools: T
  * Whether a call may run alongside the other reads of its reply (agent/schedule.ts), judged on `args` (after the
  * PreToolUse hook, which may have rewritten them): the built-in file reads; web_fetch (every call fetches on its own,
  * its page cache is changed only between awaits, and each site question is its own card); bash only for a
- * command the guard reads as read-only and has nothing to say about. Everything else runs alone: writes, any other
- * command, the terminal, the browser, sub-sessions, questions, plans, MCP tools (a server may not take two calls at
- * once), web_search (its own card and a provider's rate limit), and anything this cannot tell.
+ * command the guard reads as read-only and has nothing to say about; an MCP tool its server marks as read-only (the
+ * mark that also lets it run without a card). Everything else runs alone: writes, any other command, the terminal, the
+ * browser, sub-sessions, questions, plans, any other MCP tool, web_search (its own card and a provider's rate limit), and anything this cannot tell.
  */
 export function shareable(host: ToolRunHost, name: string, args: unknown, tools: Tool[], cwd: string): boolean {
   const tool = tools.find((t) => t.name === name);
-  if (!tool || tool.mcp || !BUILT_IN_TOOLS.has(tool)) return false;
+  if (tool?.mcp) return tool.mcp.readOnly && !tool.mcp.destructive;
+  if (!tool || !BUILT_IN_TOOLS.has(tool)) return false;
   if (SHARED_READS.has(name)) return true;
   if (name !== 'bash') return false;
   const command = judgedCommand(name, args, cwd);
