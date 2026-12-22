@@ -68,6 +68,7 @@ function seed(store) {
   store.save(b);
 
   const c = store.create();
+  c.model = { provider: 'gateway', model: '@anthropic/claude-opus-5-5' };
   c.title = 'Refactor the API client';
   c.titleLocked = true;
   // The session, schedule and mod tools, and a command that exited non-zero: each gets a readable row on the phone.
@@ -204,6 +205,7 @@ async function main() {
   });
   await win.loadURL(url);
   check('page loaded', await waitFor(win, `document.querySelectorAll('.msg.assistant').length >= 2`), await js(win, 'document.body.innerText.slice(0, 200)'));
+  check('a session without a model of its own shows the app\'s', (await js(win, `document.getElementById('model').textContent`)) === 'claude-sonnet-5', await js(win, `document.getElementById('model').title`));
 
   // 1. A run starts and streams a reply, with thinking, while a tool runs. Like the real agent, the stored
   // conversation grows as messages complete, so a reload mid-run sees what a real one would.
@@ -280,6 +282,7 @@ async function main() {
   await tap(win, '#open-sessions');
   await tap(win, '#session-list li:nth-child(3) button');
   check('switching shows the third session', await waitFor(win, `document.getElementById('transcript').innerText.includes('Done: 6 modules')`));
+  check('the model shown is the session\'s own, without the gateway prefix', (await js(win, `document.getElementById('model').textContent`)) === 'claude-opus-5-5', await js(win, `document.getElementById('model').title`));
   const toolRows = await js(win, `[...document.querySelectorAll('#transcript .tool')].map((d) => ({ row: (d.querySelector('.tool-verb').textContent + ' ' + d.querySelector('.tool-arg').textContent).trim(), meta: d.querySelector('.tool-meta').textContent, err: d.querySelector('.tool-status').classList.contains('err') }))`);
   const wanted = [
     'Sub-session Split the users module',

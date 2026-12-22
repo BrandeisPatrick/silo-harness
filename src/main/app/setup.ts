@@ -86,10 +86,9 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   });
 
   // The window's copy of the config has its keys masked (windowConfig); acceptFromWindow keeps the real ones.
-  const forWindow = (c: AppConfig) => windowConfig(c, settingsLayer.info().owned, settingsLayer.envOwners());
-  ipcMain.handle('config:get', () => forWindow(cfg()));
-  ipcMain.handle('config:set', (_e, sent: AppConfig) =>
-    forWindow(app.updateConfig((current) => {
+  ipcMain.handle('config:get', () => app.windowConfig());
+  ipcMain.handle('config:set', (_e, sent: AppConfig) => {
+    app.updateConfig((current) => {
       const next = acceptFromWindow(current, sent ?? ({} as AppConfig));
       // MCP servers, trust, rules, recents, mods and remote control are changed through their own handlers only: a
       // stale copy sent with the rest of the settings must not undo them (or bring back an approval that was withdrawn).
@@ -119,8 +118,9 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         remote: current.remote,
       };
       return merged;
-    })),
-  );
+    });
+    return app.windowConfig();
+  });
   ipcMain.handle('cwd:choose', async () => {
     const win = app.window();
     if (!win) return null;
@@ -128,10 +128,10 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     if (res.canceled || !res.filePaths[0]) return null;
     return app.updateConfig({ workingDirectory: res.filePaths[0] }).workingDirectory;
   });
-  // The Ollama in use (the block, or a named entry of type ollama), else the block's
-  ipcMain.handle('models:list', async () => listOllamaModels(ollamaOf(cfg()).baseURL));
+  // The Ollama of the session on screen (the block, or a named entry of type ollama), else the block's
+  ipcMain.handle('models:list', async () => listOllamaModels(ollamaOf(app.configFor(fg())).baseURL));
   ipcMain.handle('models:capabilities', async () => {
-    const c = cfg();
+    const c = app.configFor(fg());
     const r = resolveProvider(c);
     const key = `${r.name}|${r.baseURL}|${r.model}`;
     const cached = capabilityCache.get(key);
@@ -322,7 +322,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   });
   ipcMain.handle('approval:response', (_e, id: string, ok: boolean, always?: boolean, scope?: ApprovalScope) => {
     runtime.respondApproval(String(id), Boolean(ok), Boolean(always), scope === 'project' || scope === 'skill' ? scope : 'session');
-    return forWindow(cfg());
+    return app.windowConfig();
   });
   ipcMain.handle('question:response', (_e, id: string, answers: unknown) => runtime.respondQuestion(String(id), answers === null ? null : answers));
   ipcMain.handle('plan:respond', (_e, id: string, decision: string) => {

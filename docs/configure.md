@@ -11,7 +11,7 @@ The running app reads the file again within a second of a change; nothing needs 
 
 ## Shortest working examples
 
-Each block is a whole `~/.silo-harness/settings.json`. `provider` chooses the provider in use; `providers` names as many as you like. The key comes from an environment variable (`apiKeyEnv`, or the type's usual one); the `env` block of the same file counts, which is the reliable place for it, because the app started from the Dock or Finder does not see what your shell profile exports.
+Each block is a whole `~/.silo-harness/settings.json`. `provider` chooses the provider new sessions start with; `providers` names as many as you like. The key comes from an environment variable (`apiKeyEnv`, or the type's usual one); the `env` block of the same file counts, which is the reliable place for it, because the app started from the Dock or Finder does not see what your shell profile exports.
 
 ### OpenRouter
 
@@ -187,7 +187,7 @@ Precedence: defaults < config.json < your settings.json < the project's. A field
 
 ### Providers
 
-`"provider"` is the name of the provider in use: `ollama` (the `ollama` block), `portkey` (the `portkey` block, any gateway) or a key of `"providers"`. The names `ollama` and `portkey` cannot be used for a named entry.
+`"provider"` is the name of the provider in use, which new sessions start with ([a session that has replied keeps its own](reference.md#a-model-per-session)): `ollama` (the `ollama` block), `portkey` (the `portkey` block, any gateway) or a key of `"providers"`. The names `ollama` and `portkey` cannot be used for a named entry.
 
 | Type | Label | Base URL | Key variable | Source |
 | --- | --- | --- | --- | --- |
@@ -228,7 +228,7 @@ What the model can do (images, tools) is detected for Ollama; for the other serv
 
 ### Effort
 
-The pill after the model under the chat bar sets the reasoning effort of the provider in use (stored as its entry's `effort`; `/effort <level>` does the same, `/effort default` clears it). It applies from the next model request, sub-sessions included; titles, compaction summaries and Auto mode's check keep their own settings.
+The pill after the model under the chat bar sets the reasoning effort of the session on screen (`/effort <level>` does the same, `/effort default` goes back to the model's own). New sessions start with the `effort` of the provider's entry, which **Use for new sessions** in the model menu writes. A change applies from the next model request, and to the sub-sessions started after it; titles, compaction summaries and Auto mode's check keep their own settings.
 
 - Anthropic: sent as `output_config.effort`, for the models that take it (Claude Opus 4.6 and later, Sonnet 4.6 and later, Haiku 5.5, Fable, Mythos). A level the model lacks runs as the nearest one (`xhigh` on the 4.6 models runs as `high`). Where the app turns thinking off, `xhigh` and `max` turn it on, since the API refuses the pair.
 - OpenRouter: `reasoning.effort`. OpenAI, Groq, DeepSeek, Together, Portkey and OpenAI-compatible services: `reasoning_effort`. There the levels are Default (nothing sent), Low, Medium and High. A service that refuses the field gets the request again without it, and the window says so once.

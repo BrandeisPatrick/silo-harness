@@ -92,7 +92,7 @@ export function setupWorktrees(app: App): void {
   async function start(task: string): Promise<CommandResult> {
     if (!task) return { error: 'Usage: /worktree new <task>' };
     const w = await makeWorktree(here(), task);
-    const meta = runtime.create({ cwd: w.dir, origin: 'user', foreground: false });
+    const meta = runtime.create({ cwd: w.dir, origin: 'user', foreground: false, model: store.get(runtime.foregroundId())?.model });
     const sent = runtime.send(meta.id, task, [], { origin: 'user' });
     if (!sent.ok) {
       runtime.forget(meta.id);

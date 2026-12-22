@@ -168,7 +168,15 @@ settings layer, the JSON Schema and the command share; checks.ts holds the field
 
 Keys stay in the main process: `windowConfig(cfg, owned)` is the window's copy (keys and header values masked, the
 providers resolved in `providerView`), used by `config:get`/`config:set`/`config:changed`; `acceptFromWindow` puts the
-real keys back on the way in and ignores `providers` (changed by the files, the command and `providers.setModel`).
+real keys back on the way in and ignores `providers` (changed by the files, the command, `providers.setModel` and `sessions.useForNew`).
+
+A session's own model is `Session.model` (provider, model, effort), and session-model.ts lays it over the config
+(`sessionConfig`). The runtime gives each Agent `configFor(its session)` as its config, so runs, titles, compaction, the
+context meter and the cost follow it without knowing; anything else that acts for a session calls `app.configFor(id)`.
+It is set by the first reply (the runtime notes the model at `run_start` and keeps it at the first
+`assistant_message`), by the RPCs `sessions.setModel` / `sessions.setEffort`, or at creation (forks, sub-sessions).
+The window reads it as `providerView.session`, beside `providerView.active`, the app's.
+
 `secrets.ts` `scrub` takes every key, OAuth token and search key the process has used out of a message, with the keys URLs and Bearer headers carry; the agent's errors, `plainError`, MCP errors and web search errors go through it.
 
 `bin/silo.js` (the command, shipped as Contents/Resources/bin/silo and run by the app's Electron in
@@ -188,7 +196,9 @@ export type Command = CommandInfo & { run(args: string, ctx: { sessionId: string
 export interface App {
   readonly userData: string;                       // Electron's userData folder
   readonly appRoot: string;                        // app.getAppPath()
-  config(): AppConfig;
+  config(): AppConfig;                             // its provider and model: what new sessions start with
+  configFor(sessionId: string): AppConfig;         // with the session's own model in it
+  windowConfig(): AppConfig;                       // the window's copy: no keys, the providers resolved
   updateConfig(change: Partial<AppConfig> | ((current: AppConfig) => AppConfig)): AppConfig; // normalise, save, onConfig, push 'config:changed'
   onConfig(cb: (next: AppConfig, prev: AppConfig) => void): Disposer;
   window(): BrowserWindow | null;

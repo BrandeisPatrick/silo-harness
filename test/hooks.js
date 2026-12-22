@@ -587,7 +587,7 @@ const script = (dir, name, body) => {
     const userMods = path.join(HOME, 'mods');
     fs.mkdirSync(userMods, { recursive: true });
     fs.cpSync(fixture, path.join(userMods, 'hooks-mod'), { recursive: true });
-    let config = { workingDirectory: project, permissionMode: 'ask', mods: { enabled: { 'hooks-mod': { permissions: ['hooks'], styles: false, at: 1 } }, disabledBundled: [], settings: {}, layout: { railOpen: true, railWidth: 300, collapsed: [], background: null, backgroundImage: null, backgroundDim: 0.82 }, safeMode: false }, settingsTrusted: {} };
+    let config = { ...testConfig(), workingDirectory: project, permissionMode: 'ask', mods: { enabled: { 'hooks-mod': { permissions: ['hooks'], styles: false, at: 1 } }, disabledBundled: [], settings: {}, layout: { railOpen: true, railWidth: 300, collapsed: [], background: null, backgroundImage: null, backgroundDim: 0.82 }, safeMode: false }, settingsTrusted: {} };
     const pushes = [];
     const handlers = {};
     const services = new Map();
@@ -608,7 +608,8 @@ const script = (dir, name, body) => {
       },
       rpc: { handle: (name, fn) => ((handlers[name] = fn), () => delete handlers[name]) },
       store,
-      runtime: { foregroundId: () => '', list: () => [], agentFor: () => ({}) },
+      configFor: () => config,
+      runtime: { foregroundId: () => '', onForeground: () => () => {}, onModel: () => () => {}, list: () => [], agentFor: () => ({}) },
       events: { on: () => () => {} },
       tools: { register: () => () => {}, list: () => [] },
       prompt: { add: () => () => {} },

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type OpenAI from 'openai';
-import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionMeta, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
+import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
 import type { ImageInfo } from '../../shared/images';
 import type { Snapshot } from '../workspace';
 import type { SessionCost } from '../providers';
@@ -28,6 +28,8 @@ export interface Session {
   forkedFrom?: string;
   /** The folder the agent works in for this session (absolute). Missing on sessions stored before folders were per session. */
   cwd?: string;
+  /** Its own provider, model and effort, from its first reply or the user's choice on; unset: the app's (providers/session-model.ts) */
+  model?: SessionModel;
   /** The session this one was spawned from (origin 'spawn') */
   parentId?: string;
   origin?: SessionOrigin;
@@ -251,6 +253,7 @@ export function toMeta(s: Session): SessionMeta {
     compactions: s.compactions?.length ?? 0,
     tasks: s.tasks?.length ? s.tasks.map((t) => ({ ...t })) : undefined,
     cwd: s.cwd,
+    model: s.model,
     parentId: s.parentId,
     origin: s.origin,
     mergedInto: s.mergedInto,
@@ -464,6 +467,7 @@ export type SessionMutation =
   /** Fires on the new session: the source's id and how many messages it was seeded with */
   | { kind: 'fork'; from: string; seedLength: number }
   | { kind: 'rename'; title: string }
+  | { kind: 'model'; model: SessionModel }
   /** Fires before the session's file is removed */
   | { kind: 'delete' };
 
@@ -472,6 +476,8 @@ export interface CreateSessionOptions {
   parentId?: string;
   origin?: SessionOrigin;
   title?: string;
+  /** The model it has from the start (a sub-session's: its parent's) */
+  model?: SessionModel;
 }
 
 export class SessionStore {
@@ -518,6 +524,7 @@ export class SessionStore {
     if (opts.cwd) s.cwd = opts.cwd;
     if (opts.parentId) s.parentId = opts.parentId;
     if (opts.origin) s.origin = opts.origin;
+    if (opts.model) s.model = { ...opts.model };
     const title = opts.title ? clip(opts.title.replace(/\s+/g, ' ').trim(), MAX_TITLE).trim() : '';
     if (title) {
       s.title = title;
@@ -578,6 +585,7 @@ export class SessionStore {
       updatedAt: now,
       forkedFrom: src.id,
       cwd: src.cwd,
+      model: src.model ? { ...src.model } : undefined,
       origin: 'fork',
       titleLocked: src.titleLocked,
       messages: structuredClone(src.messages),
@@ -631,6 +639,12 @@ export class SessionStore {
     this.notify(s, { kind: 'rename', title: clean });
     this.save(s, false);
     return s;
+  }
+
+  /** Gives a session a model of its own (Session.model); it is on disk with the session's next save. */
+  setModel(s: Session, model: SessionModel): void {
+    s.model = { ...model };
+    this.notify(s, { kind: 'model', model: s.model });
   }
 
   /** Writes the session to disk. `touch` bumps updatedAt (the sidebar's sort key); renames pass false. */

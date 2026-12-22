@@ -14,3 +14,4 @@ export { cacheShape, checkCacheFields, isFieldRefusal, refusedCacheFields } from
 export { contextSize, ollamaChat, ollamaComplete, type ToolCall, type Usage } from './ollama';
 export { acceptFromWindow, activeModel, effortOf, isOllama, listOllamaModels, listProviders, makeClient, modelCapabilities, ollamaOf, providerNames, providerView, resolveProvider, testProvider, windowConfig, withModel } from './providers';
 export { isConnectionError } from './retry';
+export { modelOf, sessionConfig } from './session-model';

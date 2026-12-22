@@ -74,7 +74,8 @@ const DAY = 24 * 60 * 60 * 1000;
   const expected = [
     'session.created',
     // the user's message, then (the first time) the session's context note before the model call
-    'message.append', 'run.start', 'snapshot', 'message.append', 'usage', 'message.append', 'tool.start', 'approval.request', 'approval.resolved', 'tool.end', 'message.append', 'usage', 'message.append', 'snapshot', 'run.end',
+    // (after the first reply the session's own model: what answered it)
+    'message.append', 'run.start', 'snapshot', 'message.append', 'usage', 'message.append', 'session.model', 'tool.start', 'approval.request', 'approval.resolved', 'tool.end', 'message.append', 'usage', 'message.append', 'snapshot', 'run.end',
     'message.append', 'run.start', 'snapshot', 'usage', 'message.append', 'snapshot', 'run.end',
   ];
   check('1: the record types of two runs (tool call with approval) are exactly as expected', same(typesOf(recs), expected), typesOf(recs).join(' '));

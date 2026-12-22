@@ -746,8 +746,8 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     const p = activeProvider(c);
     const text = `${p.model || 'No model'} · ${p.label}`;
     modelLabel.textContent = text;
-    modelChip.setAttribute('aria-label', `Model: ${text}. Open model settings`);
-    modelChip.dataset.tip = text;
+    modelChip.setAttribute('aria-label', `New sessions: ${text}. Open model settings`);
+    modelChip.dataset.tip = `New sessions: ${text}`;
   };
   bus.on('config', syncModel);
 

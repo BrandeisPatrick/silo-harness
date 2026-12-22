@@ -3,6 +3,7 @@ import type { ImageInfo } from './images';
 import type { NextStep } from './next-step';
 import type { AutoBlock } from './auto-mode';
 import type { ArtifactInfo } from './workspace';
+import type { EffortLevel } from './providers';
 
 /** Where the conversation stands against the model's context window. */
 export interface ContextInfo {
@@ -13,6 +14,15 @@ export interface ContextInfo {
   /** Fraction of the window at which a run compacts on its own (when autoCompact is on) */
   threshold: number;
   autoCompact: boolean;
+}
+
+/** A session's own model: what it runs on whatever the app's is (providers/session-model.ts) */
+export interface SessionModel {
+  /** A provider's name (ProviderKind) */
+  provider: string;
+  model: string;
+  /** Unset: the model's default */
+  effort?: EffortLevel;
 }
 
 /** One compaction: the earlier messages were replaced by a summary (shown as a divider in the transcript). */
@@ -165,6 +175,8 @@ export interface SessionMeta {
   tasks?: TaskItem[];
   /** The session's own working directory (absolute); older sessions have none until they are opened or run */
   cwd?: string;
+  /** Its own model, once it has replied or the user chose one; unset: it follows the app's */
+  model?: SessionModel;
   /** The session this one was spawned from */
   parentId?: string;
   origin?: SessionOrigin;

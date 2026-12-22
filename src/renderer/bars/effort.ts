@@ -1,13 +1,13 @@
-// The effort pill under the chat bar, right after the model: the reasoning effort of the provider in use and its
+// The effort pill under the chat bar, right after the model: the reasoning effort of the session on screen and its
 // menu of the levels the model takes. Hidden where the model or the service takes no effort setting. The main process
-// works out the levels (providers/effort.ts) and sends them with the provider (ProviderView.effort); a choice is stored on
-// the provider entry (providers.setEffort) and applies from the next model request.
+// works out the levels (providers/effort.ts) and sends them with the provider (ProviderView.effort); a choice is the
+// session's own (sessions.setEffort) and applies from its next model request.
 
 import type { AppConfig, EffortLevel, SiloHarnessApi } from '../../shared/types';
 import { bus } from '../bus.js';
 import { escapeHtml } from '../dom.js';
 import { closeMenu, menuAnchoredTo, openMenu, type MenuItem } from '../widgets/index.js';
-import { activeProvider } from './provider-view.js';
+import { sessionProvider } from './provider-view.js';
 import { rpc } from '../rpc.js';
 
 export const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
@@ -18,16 +18,17 @@ export interface EffortPillDeps {
   boundary: HTMLElement;
   api: Pick<SiloHarnessApi, 'getConfig'>;
   config(): AppConfig;
+  sessionId(): string;
   setConfig(next: AppConfig): void;
   focusComposer(): void;
   showError(anchor: HTMLElement, message: string): void;
   cleanError(err: unknown): string;
 }
 
-export function createEffortPill({ btn, boundary, api, config, setConfig, focusComposer, showError, cleanError }: EffortPillDeps) {
+export function createEffortPill({ btn, boundary, api, config, sessionId, setConfig, focusComposer, showError, cleanError }: EffortPillDeps) {
   function render(cfg: AppConfig = config()): void {
     // Before the window has its config: nothing to show yet
-    const info = cfg ? activeProvider(cfg).effort : undefined;
+    const info = cfg ? sessionProvider(cfg).effort : undefined;
     btn.hidden = !info;
     if (!info) {
       if (menuAnchoredTo(btn)) closeMenu();
@@ -40,9 +41,8 @@ export function createEffortPill({ btn, boundary, api, config, setConfig, focusC
   }
 
   async function choose(level: EffortLevel | null): Promise<void> {
-    const name = activeProvider(config()).name;
     try {
-      await rpc('providers.setEffort', name, level);
+      await rpc('sessions.setEffort', sessionId(), level);
       setConfig(await api.getConfig());
     } catch (err) {
       showError(btn, `Couldn't change the effort: ${cleanError(err)}`);
@@ -54,7 +54,7 @@ export function createEffortPill({ btn, boundary, api, config, setConfig, focusC
 
   btn.onclick = () => {
     if (menuAnchoredTo(btn)) return closeMenu();
-    const info = activeProvider(config()).effort;
+    const info = sessionProvider(config()).effort;
     if (!info) return;
     const current = info.chosen ?? info.default;
     const pick = (level: EffortLevel | null) => () => void (level === info.chosen ? focusComposer() : choose(level));

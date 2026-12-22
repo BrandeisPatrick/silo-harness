@@ -179,16 +179,31 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     return m;
   };
 
+  /** What config.get answers now, as last told (config.changed goes out when it differs) */
+  const shown = () => {
+    const id = app.runtime.foregroundId();
+    return publicConfig(app.configFor(id), app.store.get(id)?.cwd);
+  };
+  let told = JSON.stringify(shown());
+  const configChanged = () => {
+    const now = shown();
+    const text = JSON.stringify(now);
+    if (text === told) return;
+    told = text;
+    emit(undefined, 'config.changed', now);
+  };
+
   disposers.push(
     app.onConfig((next, prev) => {
       if (next.workingDirectory !== prev.workingDirectory) {
         registry.rewatch();
         registry.scan();
       } else if (JSON.stringify(next.mods) !== JSON.stringify(prev.mods)) registry.recompute();
-      const cwd = app.runtime.list().find((m) => m.id === app.runtime.foregroundId())?.cwd;
-      const a = publicConfig(next, cwd);
-      if (JSON.stringify(a) !== JSON.stringify(publicConfig(prev, cwd))) emit(undefined, 'config.changed', a);
+      configChanged();
     }),
+    // The provider and model a mod reads are those of the session on screen
+    app.runtime.onModel(() => configChanged()),
+    app.runtime.onForeground(() => configChanged()),
   );
 
   // ---------- What the window calls ----------

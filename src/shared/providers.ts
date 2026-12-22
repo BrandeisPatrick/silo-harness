@@ -99,6 +99,12 @@ export interface ProvidersRpc {
   'providers.remove': (name: string) => void;
   /** Sets the reasoning effort of a named provider (null: none, the model's default); the window follows config:changed */
   'providers.setEffort': (name: string, level: EffortLevel | null) => void;
+  /** Gives a session its own model; it applies from the session's next message. The window follows config:changed */
+  'sessions.setModel': (id: string, provider: string, model: string) => void;
+  /** Sets a session's reasoning effort (null: the model's default), from its next model request on */
+  'sessions.setEffort': (id: string, level: EffortLevel | null) => void;
+  /** New sessions start with this session's provider, model and effort ("Use for new sessions") */
+  'sessions.useForNew': (id: string) => void;
   /** What a provider offers, with why it could not list; never rejects */
   'providers.catalog': (name: string) => ProviderCatalog;
   /** One tiny chat completion through a provider (default: the one in use), to its model or to `model` */
@@ -211,10 +217,12 @@ export interface ProviderView {
 }
 
 export interface ProvidersView {
-  /** The provider in use (config.provider), resolved */
+  /** The app's provider (config.provider), resolved: what new sessions start with */
   active: ProviderView;
   /** The built-in ones first, then the named ones in file order */
   all: ProviderView[];
+  /** The provider of the session on screen with the session's own model and effort; absent while it follows `active` */
+  session?: ProviderView;
 }
 
 export interface OllamaConfig {

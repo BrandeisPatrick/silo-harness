@@ -1,5 +1,6 @@
 // Feature: providers. What the window asks about providers beyond the config itself (which already carries them
-// resolved, see windowConfig in providers.ts): the models one offers, choosing a model, a quick test; and the
+// resolved, see windowConfig in providers.ts): the models one offers, choosing a model for one session
+// (session-model.ts) or for new ones, a quick test; and the
 // command-line tool's row in Settings → Developer → This Mac, which links the bundled `silo` into ~/.local/bin.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +10,8 @@ import type { App } from '../app';
 import { loginPath } from '../mcp';
 import type { EffortLevel } from '../../shared/types';
 import { isEffortLevel } from './effort';
-import { listModels, providerCatalog, providerNames, providerView, resolveProvider, testProvider, withModel } from './providers';
+import { activeModel, effortOf, listModels, providerCatalog, providerNames, providerView, resolveProvider, testProvider, withModel } from './providers';
+import { modelOf } from './session-model';
 import { envVar } from '../platform';
 import type { AddProviderInput, AddProviderResult, ProviderPresetInfo } from '../../shared/providers';
 import type { AppConfig, NamedProviderConfig, ProviderType } from '../../shared/types';
@@ -89,18 +91,25 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
 
   const disposers = [
     app.rpc.handle('providers.models', async (name) => listModels(resolveProvider(app.config(), String(name || app.config().provider)))),
-    app.rpc.handle('providers.setModel', async (name, model) => {
-      const n = String(name || app.config().provider);
-      const m = String(model ?? '').trim();
-      if (!m) throw new Error('Choose a model.');
-      if (n !== 'ollama' && n !== 'portkey' && !app.config().providers?.[n]) throw new Error(`There is no provider named "${n}".`);
-      await writeField(n === 'ollama' ? ['ollama', 'model'] : n === 'portkey' ? ['portkey', 'model'] : ['providers', n, 'model'], m);
-    }),
+    app.rpc.handle('providers.setModel', (name, model) => setDefaultModel(String(name || app.config().provider), String(model ?? '').trim())),
     app.rpc.handle('providers.use', async (name) => {
       const n = String(name ?? '');
       if (!providerNames(app.config()).includes(n)) throw new Error(`There is no provider named "${n}".`);
       if (app.config().provider !== n) await writeField(['provider'], n);
     }),
+    app.rpc.handle('sessions.setModel', async (id, provider, model) => {
+      const cfg = app.config();
+      const n = String(provider ?? '');
+      if (!providerNames(cfg).includes(n)) throw new Error(`There is no provider named "${n}".`);
+      const now = modelOf(app.configFor(String(id)));
+      // Another provider starts on its own effort and, with no model named, on its own model
+      const effort = now.provider === n ? now.effort : effortOf(cfg, n);
+      app.runtime.setModel(String(id), { provider: n, model: String(model ?? '').trim() || resolveProvider(cfg, n).model, ...(effort ? { effort } : {}) });
+      // The first model ever chosen: without one of the app's, every new session would ask for it again
+      if (!activeModel(cfg)) await useForNew(String(id)).catch((err: Error) => console.warn('[providers] not the model of new sessions:', err.message));
+    }),
+    app.rpc.handle('sessions.setEffort', (id, level) => setSessionEffort(String(id), level)),
+    app.rpc.handle('sessions.useForNew', (id) => useForNew(String(id))),
     app.rpc.handle('providers.setKey', async (name, key) => {
       const n = String(name ?? '');
       const k = cleanKey(key);
@@ -120,10 +129,10 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     app.rpc.handle('providers.setEffort', (name, level) => setEffort(String(name || app.config().provider), level)),
     app.commands.register({
       name: 'effort',
-      description: 'Reasoning effort for this provider',
+      description: 'Reasoning effort for this session',
       argsHint: '<low|medium|high|xhigh|max|default>',
       source: 'app',
-      run: (args) => effortCommand(args),
+      run: (args, { sessionId }) => effortCommand(args, sessionId ?? app.runtime.foregroundId()),
     }),
     app.rpc.handle('providers.catalog', async (name) => providerCatalog(resolveProvider(app.config(), String(name || app.config().provider || 'ollama')))),
     // With a model, that model of that provider (Settings → Models tests each row): only ever on a click, never on its own
@@ -286,6 +295,32 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
       });
   }
 
+  /** Stores the model new sessions with provider `n` start on. */
+  async function setDefaultModel(n: string, model: string): Promise<void> {
+    if (!model) throw new Error('Choose a model.');
+    if (!providerNames(app.config()).includes(n)) throw new Error(`There is no provider named "${n}".`);
+    await writeField(n === 'ollama' ? ['ollama', 'model'] : n === 'portkey' ? ['portkey', 'model'] : ['providers', n, 'model'], model);
+  }
+
+  /** New sessions start with what this one runs on. */
+  async function useForNew(id: string): Promise<void> {
+    const own = modelOf(app.configFor(id));
+    const other = app.config().provider !== own.provider;
+    // Asked first, so a project that fixes the provider does not leave half of the change behind
+    if (other && ownerOf(['provider']) === 'project') throw new Error("This project's settings.json chooses the provider. Change it there.");
+    await setDefaultModel(own.provider, own.model);
+    if (app.config().providers?.[own.provider]) setEffort(own.provider, own.effort ?? null);
+    if (other) await writeField(['provider'], own.provider);
+  }
+
+  /** Sets the effort of one session, which from then on has its own model. */
+  function setSessionEffort(id: string, level: EffortLevel | null): void {
+    if (level !== null && !isEffortLevel(level)) throw new Error('Choose low, medium, high, xhigh or max.');
+    const { effort: _old, ...own } = modelOf(app.configFor(id));
+    if (!app.config().providers?.[own.provider]) throw new Error(`Effort is set per provider entry; "${own.provider}" has none.`);
+    app.runtime.setModel(id, level ? { ...own, effort: level } : own);
+  }
+
   /** Stores the effort of a provider entry (null: none, the model's default). */
   function setEffort(n: string, level: EffortLevel | null): void {
     if (level !== null && !isEffortLevel(level)) throw new Error('Choose low, medium, high, xhigh or max.');
@@ -297,10 +332,9 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     });
   }
 
-  /** /effort [level]: shows or sets the effort of the provider in use. */
-  function effortCommand(args: string): { notice?: string; error?: string } {
-    const name = app.config().provider || 'ollama';
-    const view = providerView(resolveProvider(app.config(), name));
+  /** /effort [level]: shows or sets the effort of the session on screen. */
+  function effortCommand(args: string, id: string): { notice?: string; error?: string } {
+    const view = providerView(resolveProvider(app.configFor(id)));
     const info = view.effort;
     if (!info) return { error: `${view.model || view.label} takes no effort setting.` };
     const word = args.trim().toLowerCase().replace(/[\s_-]+/g, '');
@@ -309,11 +343,11 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     const level = word === 'default' || word === 'auto' ? null : word === 'extrahigh' ? 'xhigh' : word;
     if (level !== null && !isEffortLevel(level)) return { error: `Unknown level "${args.trim()}". Use ${info.levels.join(', ')} or default.` };
     try {
-      setEffort(name, level);
+      setSessionEffort(id, level);
     } catch (err) {
       return { error: err instanceof Error ? err.message : String(err) };
     }
-    const now = providerView(resolveProvider(app.config(), name)).effort;
+    const now = providerView(resolveProvider(app.configFor(id))).effort;
     return { notice: `Effort: ${label(now?.chosen ?? now?.default ?? null)}.` };
   }
 

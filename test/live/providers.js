@@ -144,7 +144,8 @@ const KEY = 'mock-live-key-0123456789';
     // The model from the window: written to the entry in your settings.json
     const chose = await pick('provider-model', 'openai/gpt-5-mini');
     const changed = await until(async () => (await cfg()).providerView.active.model === 'openai/gpt-5-mini');
-    check('choosing a model in Settings applies at once', chose.ok && Boolean(changed) && /openai\/gpt-5-mini/.test((await app.text('#model-btn')) || ''), chose.opts);
+    check('choosing a model in Settings is for new sessions, at once', chose.ok && Boolean(changed) && /gpt-5-mini/.test((await app.text('#model-label')) || ''), chose.opts);
+    check('… the session on screen, which has replied, keeps its model, and Settings says so', /claude-sonnet-4.5/.test((await app.text('#model-btn')) || '') && /For new sessions\. This one keeps its own\./.test((await app.text('#sp-row-provider-model .sp-row-desc')) || ''), { pill: await app.text('#model-btn'), desc: await app.text('#sp-row-provider-model') });
     check('… and is kept in your settings.json, where the entry is', JSON.parse(fs.readFileSync(userFile, 'utf8')).providers.openrouter.model === 'openai/gpt-5-mini');
 
     // --- The provider from the window once the file no longer chooses one: the app's settings keep it ---

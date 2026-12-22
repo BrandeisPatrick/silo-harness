@@ -9,7 +9,7 @@ import { byId, escapeHtml } from '../dom.js';
 import { shortPath, worktreeOf } from '../home.js';
 import { MODE_CHIP_CLASSES, MODE_CYCLE, MODES, modeOf, nextMode } from './modes.js';
 import { closeMenu, menuAnchoredTo, openMenu, type MenuItem, type MenuSection } from '../widgets/index.js';
-import { activeProvider, allProviders } from './provider-view.js';
+import { activeProvider, allProviders, sessionProvider } from './provider-view.js';
 import { onPush, rpc } from '../rpc.js';
 import { setToolCwd } from '../tool-calls/index.js';
 
@@ -22,6 +22,8 @@ export interface HeaderDeps {
   api: Pick<SiloHarnessApi, 'setConfig' | 'getConfig' | 'listOllamaModels'>;
   /** The window's config, and where a config read or written here is kept */
   config(): AppConfig;
+  /** The session on screen: the model chosen here is its own */
+  sessionId(): string;
   setConfig(next: AppConfig): void;
   /** Leaving plan mode: the "keep planning" placeholder goes back to the default */
   leavePlanPlaceholder(): void;
@@ -43,7 +45,7 @@ export interface HeaderDeps {
   cleanError(err: unknown): string;
 }
 
-export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWrap, api, config, setConfig, leavePlanPlaceholder, allowPendingApproval, renderRecent, connectionChanged, summaryMode, refoldAll, refreshVisionNote, refreshChanges, refreshContext, openSettings, focusComposer, notice, showError, cleanError }: HeaderDeps) {
+export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWrap, api, config, sessionId, setConfig, leavePlanPlaceholder, allowPendingApproval, renderRecent, connectionChanged, summaryMode, refoldAll, refreshVisionNote, refreshChanges, refreshContext, openSettings, focusComposer, notice, showError, cleanError }: HeaderDeps) {
   const cwdLabel = byId('cwd-label');
   const worktreeLabel = byId('worktree-label');
 
@@ -105,12 +107,13 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     });
   };
 
-  async function setModel(model: string, name = activeProvider(config()).name): Promise<void> {
+  /** Runs a choice of the model menu, then the window follows. */
+  async function choose(failed: string, change: () => Promise<void>): Promise<void> {
     try {
-      await rpc('providers.setModel', name, model);
+      await change();
       setConfig(await api.getConfig());
     } catch (err) {
-      showError(modelBtn, `Couldn't choose ${model}: ${cleanError(err)}`);
+      showError(modelBtn, `${failed}: ${cleanError(err)}`);
       return;
     }
     applyConfigToUi();
@@ -118,29 +121,32 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     void refreshContext();
   }
 
-  /** Makes another provider the one in use (from the model menu). */
-  async function useProvider(name: string): Promise<void> {
-    setConfig(await api.setConfig({ ...config(), provider: name }));
-    applyConfigToUi();
-    focusComposer();
-    void refreshContext();
+  /** The session on screen has another model from its next message on; other sessions keep theirs. */
+  const setModel = (provider: string, model: string) => choose(`Couldn't choose ${model || provider}`, () => rpc('sessions.setModel', sessionId(), provider, model));
+
+  /** The session's choice differs from what new sessions start with: the menu offers to make it theirs too. */
+  function onItsOwn(): boolean {
+    const own = sessionProvider(config());
+    const apps = activeProvider(config());
+    return own.name !== apps.name || own.model !== apps.model || own.effort?.chosen !== apps.effort?.chosen;
   }
 
   modelBtn.onclick = async () => {
     if (menuAnchoredTo(modelBtn)) return closeMenu();
     const settingsItem: MenuItem = { label: 'Settings…', icon: 'settings', hint: '⌘,', onSelect: () => openSettings('provider') };
     const opts = { anchor: modelBtn, placement: 'top-start' as const, boundary: transcriptWrap, minWidth: 260 };
-    const active = activeProvider(config());
+    const active = sessionProvider(config());
     const current = active.model;
     // The other providers that could be used as they are
     const others = allProviders(config()).filter((p) => p.name !== active.name && !p.error);
-    const switchSection = (): MenuSection[] => (others.length ? [{ label: 'Provider', items: others.map((p) => ({ label: p.label, hint: p.model, onSelect: () => void useProvider(p.name) })) }] : []);
+    const switchSection = (): MenuSection[] => (others.length ? [{ label: 'Provider', items: others.map((p) => ({ label: p.label, hint: p.model, onSelect: () => void setModel(p.name, p.model) })) }] : []);
     const section = (models: string[], note?: string): MenuSection => ({
       label: active.label,
-      items: models.map((m) => ({ label: m, checked: m === current, onSelect: () => void (m === current ? focusComposer() : setModel(m, active.name)) })),
+      items: models.map((m) => ({ label: m, checked: m === current, onSelect: () => void (m === current ? focusComposer() : setModel(active.name, m)) })),
       note,
     });
-    const sections = (models: string[], note?: string) => [section(models, note), ...switchSection(), { items: [settingsItem] }];
+    const forNew: MenuItem[] = current && !active.error && onItsOwn() ? [{ label: 'Use for new sessions', icon: 'plus', onSelect: () => void choose("Couldn't use it for new sessions", () => rpc('sessions.useForNew', sessionId())) }] : [];
+    const sections = (models: string[], note?: string) => [section(models, note), ...switchSection(), { items: [...forNew, settingsItem] }];
     const own = [...new Set([...(current ? [current] : []), ...active.models])];
     const menu = openMenu(sections(own, active.type === 'ollama' ? 'Loading models…' : active.models.length ? undefined : 'Loading models…'), opts);
     try {
@@ -161,10 +167,10 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
   let lastToolActivity: boolean | undefined;
 
   function applyConfigToUi(): void {
-    const active = activeProvider(config());
+    const active = sessionProvider(config());
     const model = active.model;
     // Under the chat bar: the model in the text colour, then a muted word when there is one worth saying
-    const sub = config().provider === 'ollama' && config().ollama.think === 'on' ? 'Thinking' : '';
+    const sub = active.name === 'ollama' && config().ollama.think === 'on' ? 'Thinking' : '';
     modelBtn.innerHTML = `<span class="foot-label">${escapeHtml(model || 'Choose a model')}</span>${sub ? `<span class="foot-sub">${sub}</span>` : ''}`;
     modelBtn.dataset.tip = `${active.label} · ${active.baseURL}`;
     modelBtn.dataset.provider = active.name;

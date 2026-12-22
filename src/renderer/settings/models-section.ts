@@ -1,4 +1,4 @@
-// Settings → Models: one card for the model sessions run on.
+// Settings → Models: one card for the model new sessions start with (the pills under the chat bar are the session's).
 //
 //   Provider   [ Gateway            ▾ ]   ● Ready
 //   Model      [ claude-opus-5-5    ▾ ]   [Test]
@@ -225,7 +225,11 @@ export function modelSection(ctx: Ctx): Section {
       modelResult.hidden = true;
     }
     modelPicker.show(p.model ? cutId(p.model, 34) : 'Choose a model', { title: p.model || 'No model chosen', placeholder: !p.model });
-    modelRow.setDesc(!p.model && !p.error?.startsWith('There is no provider') ? 'Choose a model to start.' : '');
+    // A session that has replied keeps its model: said when the one on screen runs on another (which, in the tooltip)
+    const own = cfgNow().providerView?.session;
+    const other = own && (own.name !== p.name || own.model !== p.model);
+    modelRow.setDesc(p.error?.startsWith('There is no provider') ? '' : !p.model ? 'Choose a model to start.' : other ? 'For new sessions. This one keeps its own.' : 'For new sessions.');
+    modelRow.descEl.title = other ? `This session: ${own.model} · ${own.label}` : '';
     const owner = ctx.ownerOf(modelField(p));
     setLock(modelRow, owner);
     modelPicker.disable(owner === 'project' || Boolean(p.error?.startsWith('There is no provider')));

@@ -336,13 +336,13 @@ export class ModBridgeHandler {
       }
 
       case 'config.get':
-        return publicConfig(this.app.config(), this.meta(fg)?.cwd);
+        return publicConfig(this.app.configFor(fg), this.meta(fg)?.cwd);
       case 'config.set': {
         const patch = p.patch;
         const list = this.o.registry.list();
         applyPublicPatch(this.app.config(), patch, list); // validate before anything is written
-        const next = this.app.updateConfig((cur) => applyPublicPatch(cur, patch, list));
-        return publicConfig(next, this.meta(fg)?.cwd);
+        this.app.updateConfig((cur) => applyPublicPatch(cur, patch, list));
+        return publicConfig(this.app.configFor(fg), this.meta(fg)?.cwd);
       }
       case 'project.git':
         return gitInfo(this.meta(fg)?.cwd || this.cwd());
@@ -419,7 +419,7 @@ export class ModBridgeHandler {
     mine.set(call.requestId, ctrl);
     this.calls.set(mod.key, mine);
     try {
-      const cfg = this.app.config();
+      const cfg = this.app.configFor(this.app.runtime.foregroundId());
       const messages = buildMessages(cfg, call, call.context === 'session' ? this.session()?.messages ?? null : null);
       const sent = Date.now();
       const r = await completeOnce(cfg, messages, call.maxTokens, ctrl.signal, (text) => this.o.emit(mod.key, 'model.delta', { requestId: call.requestId, text }));

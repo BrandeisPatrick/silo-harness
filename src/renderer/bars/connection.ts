@@ -5,7 +5,7 @@
 import type { AppConfig, SiloHarnessApi } from '../../shared/types';
 import { byId } from '../dom.js';
 import { shortPath, tilde } from '../home.js';
-import { activeProvider, usesOllama } from './provider-view.js';
+import { activeProvider, sessionProvider, usesOllama } from './provider-view.js';
 import { createFolderRow, dirName, folderChoices } from '../widgets/index.js';
 import { rpc } from '../rpc.js';
 import { cleanChecks, createSetupStrip, hasModel, isLocalOllama, ollamaAddress, ollamaServeCommand, pullCommand, type SetupChecks, type SetupId, type SetupLine } from './setup.js';
@@ -72,13 +72,13 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
       models = null;
     }
     if (my !== connCheck) return;
-    const m = activeProvider(config()).model;
+    const m = sessionProvider(config()).model;
     if (models) {
       ollamaHealth = { reachable: true, models };
       connProblem = m && models.length && !hasModel(models, m) ? `${m} isn't downloaded. Run: ollama pull ${m}` : null;
     } else {
       ollamaHealth = { reachable: false, models: [] };
-      connProblem = `Can't reach Ollama at ${activeProvider(config()).baseURL.replace(/\/v1\/?$/, '')}. Run "ollama serve", then retry.`;
+      connProblem = `Can't reach Ollama at ${sessionProvider(config()).baseURL.replace(/\/v1\/?$/, '')}. Run "ollama serve", then retry.`;
     }
     syncConnection();
   }
@@ -102,11 +102,14 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   function setupChecks(): SetupChecks {
     if (debugSetup) return debugSetup;
     const h = usesOllama(config()) ? ollamaHealth : null;
-    return { ollama: !h || h.reachable, model: !h || !h.reachable || hasModel(h.models, activeProvider(config()).model) };
+    return { ollama: !h || h.reachable, model: !h || !h.reachable || hasModel(h.models, sessionProvider(config()).model) };
   }
 
+  /** The session on screen runs on another provider than the app's */
+  const ownProvider = () => sessionProvider(config()).name !== activeProvider(config()).name;
+
   function ollamaLine(): SetupLine {
-    const base = activeProvider(config()).baseURL;
+    const base = sessionProvider(config()).baseURL;
     const address = ollamaAddress(base);
     // Ollama on another machine cannot be started from here: the fix is the address.
     if (!isLocalOllama(base)) return { id: 'ollama', icon: 'server', title: "Can't reach Ollama", detail: address, action: 'Open settings', actionTip: 'Check the Ollama address' };
@@ -120,7 +123,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   }
 
   function modelLine(): SetupLine {
-    const model = activeProvider(config()).model.trim();
+    const model = sessionProvider(config()).model.trim();
     const models = ollamaHealth?.reachable ? ollamaHealth.models : [];
     if (!model && models.length) {
       return { id: 'model', icon: 'download', title: 'No model selected', detail: `${models.length} downloaded`, action: 'Choose model' };
@@ -139,13 +142,24 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   function setupLines(): SetupLine[] {
     const checks = setupChecks();
     const lines: SetupLine[] = [];
-    const active = activeProvider(config());
+    const active = sessionProvider(config());
     if (active.type === 'ollama') {
       if (!checks.ollama) lines.push(ollamaLine());
       if (!checks.model) lines.push(modelLine());
     } else if (active.error && !debugSetup) {
-      // Any other provider: what stands in the way (no key, no model), with Settings at hand
-      lines.push({ id: 'provider', icon: active.key === 'missing' ? 'plug' : 'settings', title: active.key === 'missing' ? `${active.label} needs a key` : `No model set for ${active.label}`, detail: active.key === 'missing' ? active.keySource : undefined, action: 'Open settings', actionTip: active.error });
+      // Any other provider: what stands in the way (no key, no model, the provider gone), with Settings at hand. A
+      // session on another provider than the app's changes it in the model menu: Settings shows the app's.
+      const own = ownProvider();
+      const noKey = active.key === 'missing';
+      const gone = active.error.startsWith('There is no provider');
+      lines.push({
+        id: 'provider',
+        icon: noKey ? 'plug' : 'settings',
+        title: noKey ? `${active.label} needs a key` : gone ? `No provider named ${active.name}` : `No model set for ${active.label}`,
+        detail: noKey ? active.keySource : undefined,
+        action: own ? 'Choose model' : 'Open settings',
+        actionTip: active.error,
+      });
     }
     return lines;
   }
@@ -199,11 +213,11 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   });
 
   async function setupAction(id: SetupId, button: HTMLButtonElement): Promise<void> {
-    if (id === 'model') {
+    if (id === 'model' || (id === 'provider' && ownProvider())) {
       // "Choose model" (a pull shows its command instead): the model chip's menu
       modelBtn.click();
     } else if (id === 'provider') openSettings('provider');
-    else if (!isLocalOllama(activeProvider(config()).baseURL)) openSettings(config().provider === 'ollama' ? 'ollama-baseURL' : 'provider');
+    else if (!isLocalOllama(sessionProvider(config()).baseURL)) openSettings(sessionProvider(config()).name === 'ollama' ? 'ollama-baseURL' : 'provider');
     else await startOllama(button);
   }
 
@@ -211,7 +225,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   async function startOllama(button: HTMLButtonElement): Promise<void> {
     const term = terminalSource();
     if (!term || ollamaStartedAt) return;
-    const command = ollamaServeCommand(activeProvider(config()).baseURL);
+    const command = ollamaServeCommand(sessionProvider(config()).baseURL);
     showPaneTab('terminal');
     const id = await terminalPane().newTab();
     if (!id) {
@@ -336,8 +350,8 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   /** After applyConfigToUi: a changed provider, address or model is checked again; the strip and the banner follow the config either way. */
   function configApplied(): void {
     const cfg = config();
-    const active = activeProvider(cfg);
-    const connKey = `${cfg.provider}|${active.baseURL}|${active.model}|${active.error ?? ''}`;
+    const active = sessionProvider(cfg);
+    const connKey = `${active.name}|${active.baseURL}|${active.model}|${active.error ?? ''}`;
     if (connKey !== lastConnKey) {
       lastConnKey = connKey;
       void checkConnection();

@@ -311,7 +311,7 @@ Events: `session.changed` (another session came on screen, or this one's title o
 
 ### model
 
-`harness.model.complete({ messages, system, maxTokens, context }, onDelta)` → `{ text, usage }`. One reply from the configured model, with no tools. `messages` is `[{ role: 'user' | 'assistant', content }]`; `context: 'session'` puts the open session's conversation in front of them (read-only: nothing is added to the session); `onDelta(text)` receives the reply as it streams. `harness.model.cancel()` stops the call in progress, which then resolves with what had arrived and `stopped: true`. When no key or model is set up the call rejects with `unavailable`; when the provider cannot be reached or refuses, with `error` and the provider's message; after two minutes, with `timeout`. A mod may have two calls in flight. This spends tokens, which the permission says when the mod is turned on.
+`harness.model.complete({ messages, system, maxTokens, context }, onDelta)` → `{ text, usage }`. One reply from the model of the session on screen, with no tools. `messages` is `[{ role: 'user' | 'assistant', content }]`; `context: 'session'` puts the open session's conversation in front of them (read-only: nothing is added to the session); `onDelta(text)` receives the reply as it streams. `harness.model.cancel()` stops the call in progress, which then resolves with what had arrived and `stopped: true`. When no key or model is set up the call rejects with `unavailable`; when the provider cannot be reached or refuses, with `error` and the provider's message; after two minutes, with `timeout`. A mod may have two calls in flight. This spends tokens, which the permission says when the mod is turned on.
 
 ### skills:read
 
@@ -319,7 +319,7 @@ Events: `session.changed` (another session came on screen, or this one's title o
 
 ### config:read and config:write
 
-`harness.config.get()` → `{ provider, model, workingDirectory, home, permissionMode, theme, autoCompact, compactThreshold, keepAwake, notifications, background, contextLimit }` (`provider` is the name of the provider in use: `ollama`, `portkey` or the name of a named provider such as `openrouter`; `workingDirectory` is the folder of the session on screen, `home` the user's home folder for showing paths as `~/…`). Keys and other secrets are never included. Event `config.changed`, which is also sent when `workingDirectory` changes because a session in another folder came on screen.
+`harness.config.get()` → `{ provider, model, workingDirectory, home, permissionMode, theme, autoCompact, compactThreshold, keepAwake, notifications, background, contextLimit }` (`provider` and `model` are those of the session on screen: `ollama`, `portkey` or the name of a named provider such as `openrouter`, and a model id; `workingDirectory` is the folder of the session on screen, `home` the user's home folder for showing paths as `~/…`). Keys and other secrets are never included. Event `config.changed`, which is also sent when `workingDirectory`, `provider` or `model` change because another session came on screen.
 
 `harness.project.git()` → `{ root, repository, branch }` for the folder of the session on screen: the repository's root folder, `owner/name` from the `origin` remote's URL and the branch checked out, each `null` when it is not known (not a repository, no such remote, a detached HEAD). It needs `config:read`.
 

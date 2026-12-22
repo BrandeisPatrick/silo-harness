@@ -48,7 +48,7 @@ import { createScheduledPage } from './pages/index.js';
 import { createDreamingPage } from './pages/index.js';
 import { setNameLookup } from './tool-calls/index.js';
 import { appNotice, unframe } from './transcript/index.js';
-import { activeProvider } from './bars/index.js';
+import { sessionProvider } from './bars/index.js';
 import { createShortcutsSheet } from './widgets/index.js';
 import { createSlashMenu } from './composer/index.js';
 import { createConfirmDialog } from './widgets/index.js';
@@ -912,7 +912,7 @@ const { updateSendButton, sendPlain, restoreComposerText, returnToComposer, regi
   setBasePlaceholder,
   composerHasContent,
   searchFiles,
-  activeProvider,
+  sessionProvider,
   scrollToBottom,
   endAssistant,
   addUserMessage,
@@ -1055,6 +1055,7 @@ const header = createHeader({
   boundary: transcriptWrap,
   api: oc,
   config: () => config,
+  sessionId: () => currentSessionId(),
   setConfig: (next) => {
     config = next;
   },
@@ -1086,6 +1087,7 @@ createEffortPill({
   boundary: transcriptWrap,
   api: oc,
   config: () => config,
+  sessionId: () => currentSessionId(),
   setConfig: (next) => {
     config = next;
   },

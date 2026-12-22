@@ -345,9 +345,10 @@ export function providersView(cfg: AppConfig, owned: Record<string, 'user' | 'pr
 
 /**
  * The config as the window gets it: keys masked (KEY_MASK when set, '' when not), header values masked, and the
- * providers resolved in providerView. acceptFromWindow undoes the masks on the way back.
+ * providers resolved in providerView. acceptFromWindow undoes the masks on the way back. `session`: the config of the
+ * session on screen, when it has a model of its own.
  */
-export function windowConfig(cfg: AppConfig, owned: Record<string, 'user' | 'project'> = {}, envBy: Record<string, 'user' | 'project'> = {}): AppConfig {
+export function windowConfig(cfg: AppConfig, owned: Record<string, 'user' | 'project'> = {}, envBy: Record<string, 'user' | 'project'> = {}, session?: AppConfig): AppConfig {
   const mask = (v: string | undefined) => (v ? KEY_MASK : '');
   const providers: AppConfig['providers'] = {};
   for (const [name, e] of Object.entries(cfg.providers ?? {})) {
@@ -362,7 +363,7 @@ export function windowConfig(cfg: AppConfig, owned: Record<string, 'user' | 'pro
     portkey: { ...cfg.portkey, apiKey: mask(cfg.portkey?.apiKey), providerApiKey: mask(cfg.portkey?.providerApiKey) },
     ...(cfg.webSearch ? { webSearch: { ...cfg.webSearch, apiKey: mask(cfg.webSearch.apiKey) } } : {}),
     providers,
-    providerView: providersView(cfg, owned, process.env, envBy),
+    providerView: { ...providersView(cfg, owned, process.env, envBy), ...(session ? { session: providerView(resolveProvider(session), owned[`providers.${session.provider}`]) } : {}) },
     // MCP env and header values stay in the main process (config:set keeps the current ones)
     mcpServers: Object.fromEntries(Object.entries(cfg.mcpServers ?? {}).map(([n, c]) => [n, maskedConfig(n, c)])),
     mcpProjectValues: {},

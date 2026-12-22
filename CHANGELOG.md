@@ -2,11 +2,12 @@
 
 ## Unreleased
 
-Silo from a script or CI, sessions that work in git worktrees of their own, tool calls checked before they run, comments on the diff, a Fix button for failing pull request checks, and skills that hold through a long session, ask for the tools they need and can be turned off.
+Silo from a script or CI, a model for each session, sessions that work in git worktrees of their own, tool calls checked before they run, comments on the diff, a Fix button for failing pull request checks, and skills that hold through a long session, ask for the tools they need and can be turned off.
 
 ### Highlights
 
 - **`silo run`.** Runs the agent once without the window, for a script, a git hook or a CI job: the answer on standard output, an exit code, `--json` ([details](docs/reference.md#silo-run)).
+- **A model per session.** The model and the effort under the chat bar are the session's own: change them in one and the others stay as they are, so a small and a large model can work side by side ([details](docs/reference.md#a-model-per-session)).
 - **Git worktrees.** Press Worktree on the welcome screen and the session works in a copy of the repository on its own branch, so sessions can change the same files side by side ([details](docs/reference.md#git-worktrees)).
 - **Sub-sessions in worktrees.** The agent can give each sub-session a worktree, and merging one names the branch to merge.
 - **`/worktree`.** Lists a project's worktrees, starts a session in one, or removes one; nothing with uncommitted work is ever removed.
@@ -28,10 +29,12 @@ Silo from a script or CI, sessions that work in git worktrees of their own, tool
 - **Skill files.** `/name` tells the agent where the skill's own files are.
 - **Edits without new text.** `edit_file` with `new_string` left out is refused instead of deleting the old text.
 - **Checks that ran again.** The pull request card counts a check as it ended last, not once per attempt, and follows running checks while it is in view.
+- **A model change mid-conversation.** Another model in Settings no longer moves every open conversation to it, and to another service: they keep the one that answered them.
 - **Deleting the open session.** The new session that takes its place comes on screen like any other.
 
 ### For developers
 
+- **`app.configFor(sessionId)`.** The config with the session's own model in it (`src/main/providers/session-model.ts`). What acts for a session reads that; `app.config()` is what new sessions start with. `harness.config.get()` gives a mod the model of the session on screen.
 - **A second entry.** `src/main/run.ts` builds the app without Electron for `silo run`; an `App` made with `unattended` refuses what would ask, and is not offered the tools that need the window.
 - **Message origin `checks`.** Messages sent by Keep fixing until green carry it, in hooks, the history log and the phone page.
 - **Tool arguments.** `src/main/agent/tool-args.ts` checks a call against the tool's `parameters`; a tool that words its own problems sets `checksArgs`.

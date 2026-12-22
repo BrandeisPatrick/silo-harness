@@ -50,7 +50,7 @@ export interface ComposerViewDeps {
   setBasePlaceholder(text: string): void;
   composerHasContent(): boolean;
   searchFiles(query: string, limit: number): Promise<FileHit[]>;
-  activeProvider(config: AppConfig): { model: string };
+  sessionProvider(config: AppConfig): { name: string; model: string };
   scrollToBottom: Transcript['scrollToBottom'];
   endAssistant: Transcript['endAssistant'];
   addUserMessage: Transcript['addUserMessage'];
@@ -80,7 +80,7 @@ export interface ComposerViewDeps {
 }
 
 export function createComposerView(deps: ComposerViewDeps) {
-  const { state, oc, inputEl, sendBtn, stopBtn, attachBtn, attachInput, attachNote, mentionMenu, slashMenu, messagesEl, emptyState, queueEl, transcriptWrap, lightbox, lightboxImg, lightboxCaption, statusFlash, tray, queueList, pickedPaths, transcript, statusLine, approvals, DEFAULT_PLACEHOLDER, setBasePlaceholder, composerHasContent, searchFiles, activeProvider, scrollToBottom, endAssistant, addUserMessage, bubbleImage, addSystemMessage, addNoticeCard, running, compacting, compactNow, statusState, setStatus, confirmAction, hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection, titleEditing, startTitleEdit, addMcpCard, syncBrowserView, openSettings, dialogOpen, pageOpen, showInlineError, startWorktree } = deps;
+  const { state, oc, inputEl, sendBtn, stopBtn, attachBtn, attachInput, attachNote, mentionMenu, slashMenu, messagesEl, emptyState, queueEl, transcriptWrap, lightbox, lightboxImg, lightboxCaption, statusFlash, tray, queueList, pickedPaths, transcript, statusLine, approvals, DEFAULT_PLACEHOLDER, setBasePlaceholder, composerHasContent, searchFiles, sessionProvider, scrollToBottom, endAssistant, addUserMessage, bubbleImage, addSystemMessage, addNoticeCard, running, compacting, compactNow, statusState, setStatus, confirmAction, hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection, titleEditing, startTitleEdit, addMcpCard, syncBrowserView, openSettings, dialogOpen, pageOpen, showInlineError, startWorktree } = deps;
 
   /**
    * The chat bar's action: the return glyph, muted with nothing to send and in the text colour once there is; while a
@@ -534,8 +534,10 @@ export function createComposerView(deps: ComposerViewDeps) {
   let visionCheck = 0;
 
   function currentModel(): string {
-    return activeProvider(state.config).model;
+    return sessionProvider(state.config).model;
   }
+
+  const modelKey = () => `${sessionProvider(state.config).name}|${currentModel()}`;
 
   function fetchCapabilities(key: string): Promise<ModelCapabilities | null> {
     let p = capsInFlight.get(key);
@@ -564,10 +566,10 @@ export function createComposerView(deps: ComposerViewDeps) {
       attachNote.hidden = true;
       return;
     }
-    const key = `${state.config.provider}|${currentModel()}`;
+    const key = modelKey();
     const caps = capsCache.get(key) ?? (await fetchCapabilities(key));
     if (my !== visionCheck) return;
-    if (caps?.vision !== false || `${state.config.provider}|${currentModel()}` !== key) {
+    if (caps?.vision !== false || modelKey() !== key) {
       attachNote.hidden = true;
       return;
     }

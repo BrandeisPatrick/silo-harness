@@ -100,8 +100,8 @@ export interface MergeOutcome {
 }
 
 export interface SubagentsOptions {
-  /** The merge report; default: the configured model (summary.ts). Tests and the live rig use the real one. */
-  summarize?: (title: string, kind: 'sub-session' | 'fork', messages: Msg[], onUsage?: (u: Usage) => void) => Promise<string>;
+  /** The merge report; default: the model of the session it goes `into` (summary.ts). Tests and the live rig use the real one. */
+  summarize?: (title: string, kind: 'sub-session' | 'fork', messages: Msg[], onUsage: ((u: Usage) => void) | undefined, into: string) => Promise<string>;
   /** Delay before a report that could not be delivered (all run slots busy) is tried again */
   retryMs?: number;
 }
@@ -146,7 +146,7 @@ export class Subagents {
     private readonly app: App,
     opts: SubagentsOptions = {},
   ) {
-    this.summarize = opts.summarize ?? ((title, kind, messages, onUsage) => writeMergeReport(app.config(), title, kind, messages, onUsage));
+    this.summarize = opts.summarize ?? ((title, kind, messages, onUsage, into) => writeMergeReport(app.configFor(into), title, kind, messages, onUsage));
     this.retryMs = opts.retryMs ?? 3000;
   }
 
@@ -627,7 +627,7 @@ export class Subagents {
     if (!title) throw new SubagentError('A sub-session needs a title.');
     if (!prompt) throw new SubagentError('A sub-session needs a prompt: its whole brief.');
     const parent = this.checkSpawn(parentId);
-    const meta = this.app.runtime.create({ cwd: cwd ?? this.cwdOf(parent), parentId: parent.id, origin: 'spawn', title, foreground: false });
+    const meta = this.app.runtime.create({ cwd: cwd ?? this.cwdOf(parent), parentId: parent.id, origin: 'spawn', title, foreground: false, model: parent.model });
     const r = this.app.runtime.send(meta.id, prompt, [], { origin: 'session', from: parent.id });
     if (!r.ok) {
       this.app.runtime.forget(meta.id);
@@ -779,8 +779,9 @@ export class Subagents {
       const sent = Date.now();
       report = await this.summarize(from.title, kind, messages, (usage) => {
         const s = this.app.store.get(into.id);
-        if (s) this.emit(s.id, chargeSession(s, callSource(this.app.config()), usage, this.app.config(), { for: 'merge', ms: Date.now() - sent }));
-      });
+        const cfg = this.app.configFor(into.id);
+        if (s) this.emit(s.id, chargeSession(s, callSource(cfg), usage, cfg, { for: 'merge', ms: Date.now() - sent }));
+      }, into.id);
     } catch (err) {
       return { ok: false, error: `The merge summary could not be written: ${err instanceof Error ? err.message : String(err)}` };
     } finally {

@@ -1484,6 +1484,11 @@
     el.mark.setAttribute('aria-label', STATE_LABEL[state]);
     el.statusText.innerHTML = state === 'running' ? '<span class="spinner sm"></span>' : state === 'waiting' ? 'Waiting for you' : '';
     if (state === 'running') el.statusText.append(V.retry || 'Working…');
+    // The session's own model, else the app's. "@anthropic/claude-sonnet-5" → "claude-sonnet-5": the gateway prefix
+    // costs width and says little on a phone.
+    const model = String((meta && meta.model && meta.model.model) || S.model || '');
+    el.model.textContent = model.replace(/^@[^/]+\//, '');
+    el.model.title = model;
   }
 
   function renderSheet() {
@@ -1682,9 +1687,7 @@
       const st = await api('state');
       S.sessions = st.sessions;
       S.foreground = st.foreground;
-      // "@anthropic/claude-sonnet-5" → "claude-sonnet-5": the gateway prefix costs width and says little on a phone.
-      el.model.textContent = String(st.model || '').replace(/^@[^/]+\//, '');
-      el.model.title = st.model || '';
+      S.model = st.model || '';
       if (!S.current || (!st.sessions.some((s) => s.id === S.current) && !(S.localMeta && S.localMeta.id === S.current))) {
         const fromHash = decodeURIComponent(location.hash.slice(1));
         S.current = (fromHash && st.sessions.some((s) => s.id === fromHash) && fromHash) || st.foreground || (st.sessions[0] && st.sessions[0].id) || '';

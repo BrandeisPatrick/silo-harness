@@ -168,6 +168,8 @@ function fakeModsApp(projectDir, home) {
   const runtime = {
     fg: session.id,
     foregroundId: () => runtime.fg,
+    onForeground: () => () => {},
+    onModel: () => () => {},
     setForeground: (id) => ((runtime.fg = id), store.get(id)),
     agentFor: () => agent,
     create: () => store.create(),
@@ -184,6 +186,7 @@ function fakeModsApp(projectDir, home) {
     userData,
     appRoot,
     config: () => config,
+    configFor: () => config,
     updateConfig(change) {
       const prev = config;
       config = typeof change === 'function' ? change(config) : { ...config, ...change };
