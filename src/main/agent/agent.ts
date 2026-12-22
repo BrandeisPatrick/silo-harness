@@ -74,6 +74,7 @@ import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, req
 import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
 import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, messageFor, queue, sendNow, startTurn, stopTurnClock, takeSendingNow, unqueue } from './queue';
+import { SkillUse, type SkillOffer } from './skill-use';
 import { tidyCall } from './tool-args';
 import { inLane, outcomeOf, prepareTool, shareable, storedCalls } from './tool-run';
 import { actionKey } from '../permissions';
@@ -101,7 +102,8 @@ const CHANGING_TOOLS = new Set(['write_file', 'edit_file', 'bash', 'terminal_run
  */
 export interface ApprovalOutcome {
   setMode?: PermissionMode;
-  rule?: { kind: 'program' | 'reason' | 'edits' | 'mcp' | 'site'; values: string[] };
+  /** (skill: where a skill's agreed rules are kept) */
+  rule?: { kind: 'program' | 'reason' | 'edits' | 'mcp' | 'site' | 'skill'; values: string[]; skill?: string };
 }
 
 export interface PendingApproval {
@@ -115,6 +117,8 @@ export interface PendingApproval {
   sessionKey?: string;
   /** A browser tool's card: what its answer allows (the site, or the sign-in page) */
   browser?: BrowserApproval;
+  /** The skill in use whose list the card offers to agree to */
+  skill?: SkillOffer;
   /** What Auto mode learns from the answer (agent/learned.ts): the tool, its target and the card's line */
   learn: { tool: string; key: string; line: string };
 }
@@ -221,6 +225,7 @@ export class Agent {
   session: Session;
   abortController: AbortController | null = null;
   pendingApprovals = new Map<string, PendingApproval>();
+  readonly skillUse = new SkillUse();
   /** ask_user cards waiting for the user's answers */
   pendingQuestions = new Map<string, { resolve: (answers: QuestionAnswer[] | null) => void; questions: UserQuestion[] }>();
   /** Per session: programs ("git", "npm") the user allowed for the rest of the session. */
@@ -595,8 +600,8 @@ export class Agent {
     return sessionList(this, map);
   }
 
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string): Promise<ApprovalResult> {
-    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine);
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer): Promise<ApprovalResult> {
+    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill);
   }
 
   private submitPlan(title: string, markdown: string): PlanInfo {
@@ -691,7 +696,8 @@ export class Agent {
     const info = this.runInfo(cfg);
 
     const skills = this.getSkills(cfg.workingDirectory);
-    const content = messageFor(this.session.id, userText, cfg.workingDirectory, skills);
+    this.skillUse.begin();
+    const content = messageFor(this, userText, cfg.workingDirectory, skills);
     this.repairTail(); // a session saved mid-run (rename, generated title) and then quit may end in unanswered tool calls
     const origin = opts.origin ?? 'user';
     this.hookStop = null;
@@ -790,6 +796,7 @@ export class Agent {
         mode: cfg.permissionMode,
         browser: this.browser,
         skills,
+        skillLoaded: (skill) => this.skillUse.loaded(skill),
         terminal: this.terminal,
         approve: (name, detail, target, approveOpts) => this.requestApproval(name, detail, target, approveOpts),
         sitesAllowed: () => this.sessionSet(this.allowedSites),
@@ -837,6 +844,7 @@ export class Agent {
         }
         this.addContextNote(cfg);
         tt.step('context_note');
+        this.skillUse.nextTurn();
         const history: Msg[] = [{ role: 'system', content: this.prompt(cfg, skills) }, ...this.modelView()];
         const activeSpecs = toolless ? [] : specs;
         this.lastUsage = null;
@@ -1419,7 +1427,7 @@ export class Agent {
   }
 
   /** The stored conversation as the model is sent it (sessions/model-view.ts): long output cut, old screenshots left out. */
-  private modelView(): Msg[] {
+  modelView(): Msg[] {
     return modelMessages(this.session.messages, new Set(this.session.prunedResults ?? []), { batchShots: this.cachesPrefix(this.sessionConfig()) });
   }
 

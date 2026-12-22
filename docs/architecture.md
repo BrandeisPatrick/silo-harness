@@ -25,9 +25,9 @@ tools/         the Tool contract (types.ts), the tool groups loaded when needed 
                (terminal-manager.ts), and the dream's proposal tool names (proposals.ts)
 hooks/         user hooks: the `hooks` block and its checks (config.ts), matchers (match.ts), running a handler (run.ts), the
                engine (engine.ts), Claude Code's tool names (tools.ts); setup.ts wires the engine into the app
-workspace/     what the app reads in the project: instruction files (instructions.ts), skills and slash commands (skills.ts)
-               and the skill tool (skill-tool.ts), the file index for @-mentions (files.ts, mentions.ts), what changed (changes.ts),
-               git worktrees (worktrees.ts: every git command about them, with the repository's hooks off)
+workspace/     what the app reads in the project: instruction files (instructions.ts), skills and slash commands (skills.ts),
+               the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), the file index
+               for @-mentions (files.ts, mentions.ts), what changed (changes.ts), git worktrees (worktrees.ts: every git command about them, with the repository's hooks off)
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what a call's result
                becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)
 outputs/       what the agent hands the user: artifacts and the artifact:// server (artifacts.ts, artifact.ts), the images it
@@ -59,6 +59,8 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                check-test.ts and check-eval-actions.ts (Test as safety check and the eval's actions),
                learned.ts (the user's answers on cards, which the check reads as earlier decisions),
                tool-args.ts (a call's name and arguments against the tool: slips put right, misfits refused before a hook, rule or card),
+               skill-use.ts (the skills a run is using: the tools they ask for that the user agreed to, the notes that offer
+               a skill with a file it is for),
                schedule.ts (which calls of one reply run together: read-only ones, the rest alone, results in call order),
                turn-guards.ts (what the model is told when a reply went wrong in a way it can mend), titles.ts (session titles),
                perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log);

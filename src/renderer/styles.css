@@ -1745,6 +1745,7 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
   flex: none; padding: 0 6px; border: 1px solid var(--border-subtle); border-radius: 999px;
   font-size: var(--fs-micro); line-height: var(--lh-micro); font-weight: 500; color: var(--text-400);
 }
+.prompt-skill .prompt-line { display: block; }
 .prompt-line { font: var(--fs-code)/var(--lh-code) var(--mono); color: var(--text-200); overflow-wrap: anywhere; }
 .tool-run-label { margin-top: 4px; }
 

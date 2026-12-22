@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { SkillInfo } from '../../shared/types';
 import { parseFrontmatter, type FmValue } from '../platform';
 import { projectFolders } from './instructions';
+import { allowedTools, skillPaths } from './skill-rules';
 import { configDir, configDirOverride } from '../platform';
 
 export interface Skill extends SkillInfo {
@@ -140,14 +141,15 @@ export function parseSkill(raw: string, dirName: string, file: string, source: S
       if (description.length > MAX_DESCRIPTION) problems.push('description is longer than 1,024 characters');
     }
   }
-  const common = readCommon(d, problems);
+  const dir = path.dirname(file);
+  const common = readCommon(d, dir, problems);
+  const paths = skillPaths(d.paths, problems);
   const body = fm.body.trim();
   if (!body) problems.push('no instructions after the frontmatter');
-  const dir = path.dirname(file);
-  return { name, description, path: file, dir, source, body, ...common, problems, kind: 'skill' };
+  return { name, description, path: file, dir, source, body, ...common, ...(paths.length ? { paths } : {}), problems, kind: 'skill' };
 }
 
-function readCommon(d: Record<string, FmValue>, problems: string[]): Pick<Skill, 'argumentHint' | 'userInvocable' | 'modelInvocable'> {
+function readCommon(d: Record<string, FmValue>, dir: string, problems: string[]): Pick<Skill, 'argumentHint' | 'userInvocable' | 'modelInvocable' | 'allowedTools'> {
   let argumentHint = '';
   if (d['argument-hint'] !== undefined && d['argument-hint'] !== null) {
     const v = d['argument-hint'];
@@ -163,7 +165,8 @@ function readCommon(d: Record<string, FmValue>, problems: string[]): Pick<Skill,
     problems.push(`${key} must be true or false`);
     return fallback;
   };
-  return { argumentHint, userInvocable: bool('user-invocable', true), modelInvocable: !bool('disable-model-invocation', false) };
+  const tools = allowedTools(d['allowed-tools'], problems).map((r) => withSkillDir(r, dir));
+  return { ...(tools.length ? { allowedTools: tools } : {}), argumentHint, userInvocable: bool('user-invocable', true), modelInvocable: !bool('disable-model-invocation', false) };
 }
 
 /** .claude/commands/**\/*.md: body-only commands the user runs with /name (nested folders give /folder:name). */
@@ -206,7 +209,7 @@ export function parseCommand(raw: string, parts: string[], file: string, source:
   if (!body) problems.push('no instructions');
   let description = (text(fm.data.description) ?? '').trim();
   if (!description) description = (body.split('\n').find((l) => l.trim()) ?? '').replace(/^#+\s*/, '').trim().slice(0, 100);
-  const common = readCommon(fm.data, problems);
+  const common = readCommon(fm.data, path.dirname(file), problems);
   return { name, description, path: file, dir: path.dirname(file), source, body, ...common, modelInvocable: false, problems, kind: 'command' };
 }
 
@@ -298,11 +301,12 @@ export const DEFAULT_SKILL_LIST_CHARS = skillListBudget(200_000);
 
 /**
  * The skill list for the system prompt ('' when none is offered): one `name: description` line per skill inside
- * <available_skills>, leaving out skills the model may not load or that have no description. Each description is cut
+ * <available_skills>, leaving out skills the model may not load, that have no description, or that are for certain files
+ * (`paths`: skill-rules.ts offers them with such a file). Each description is cut
  * at 1,024 characters, and the longest are cut further until the list fits `budget` characters; names are never dropped.
  */
 export function skillsPrompt(skills: Skill[], budget: number = DEFAULT_SKILL_LIST_CHARS): string {
-  const offered = skills.filter((s) => s.modelInvocable && s.description && s.body);
+  const offered = skills.filter((s) => s.modelInvocable && s.description && s.body && !s.paths?.length);
   if (!offered.length) return '';
   const head = '\n\nAvailable skills (load one with the skill tool when the task matches its description):\n<available_skills>\n';
   const foot = '\n</available_skills>';
@@ -363,7 +367,7 @@ export function folderLines(skill: Skill, files: string[], total: number): strin
   return lines;
 }
 
-/** What the window and mods get of a skill; `off`: AppConfig.skillsOff */
-export function toInfo(s: Skill, off?: unknown): SkillInfo {
-  return { name: s.name, description: s.description, path: s.path, source: s.source, dir: s.dir, argumentHint: s.argumentHint, userInvocable: s.userInvocable, problems: s.problems, ...(isSkillOff(s.name, off) ? { off: true } : {}) };
+/** What the window and mods get of a skill; `off`: AppConfig.skillsOff; `agreed`: the user agreed to rules it lists */
+export function toInfo(s: Skill, off?: unknown, agreed = false): SkillInfo {
+  return { name: s.name, description: s.description, path: s.path, source: s.source, dir: s.dir, argumentHint: s.argumentHint, userInvocable: s.userInvocable, problems: s.problems, ...(s.allowedTools ? { allowedTools: s.allowedTools } : {}), ...(s.paths ? { paths: s.paths } : {}), ...(agreed ? { toolsAgreed: true } : {}), ...(isSkillOff(s.name, off) ? { off: true } : {}) };
 }

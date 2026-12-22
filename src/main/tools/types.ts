@@ -91,6 +91,8 @@ export interface ToolContext {
   mode: PermissionMode;
   browser: BrowserController;
   skills: Skill[];
+  /** The skill tool loaded a skill: the run is using it (agent/skill-use.ts) */
+  skillLoaded?(skill: Skill): void;
   /** The Terminal pane's shell tabs (terminal_* tools) */
   terminal: TerminalManager;
   /**

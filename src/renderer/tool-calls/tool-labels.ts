@@ -7,6 +7,7 @@
 // Schedules, Update schedule, Delete schedule, Check mod.
 
 import type { IconName } from '../icons.js';
+import type { ApprovalScope } from '../../shared/types';
 
 type Args = Record<string, unknown>;
 
@@ -318,7 +319,7 @@ export function browserApproval(b: BrowserCardRef): AgentApproval {
  * What a browser card's answer reads as, on the call's row or the decided line: "Allowed once on example.com",
  * "Allowed example.com for this session", "Always allowed example.com", "Denied on example.com".
  */
-export function browserDecision(b: BrowserCardRef, ok: boolean, scope: 'once' | 'session' | 'project'): string {
+export function browserDecision(b: BrowserCardRef, ok: boolean, scope: 'once' | ApprovalScope): string {
   const site = (typeof b.site === 'string' && b.site.trim()) || 'this page';
   if (!ok) return `Denied on ${site}`;
   if (scope === 'session') return `Allowed ${site} for this session`;

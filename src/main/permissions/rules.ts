@@ -85,7 +85,7 @@ function parseBash(spec: string): BashSpec | string {
 }
 
 /** A gitignore-style glob as a regular expression over a path relative to its anchor. */
-function globSource(g: string): string | null {
+export function globSource(g: string): string | null {
   let out = '';
   for (let i = 0; i < g.length; i++) {
     const c = g[i];

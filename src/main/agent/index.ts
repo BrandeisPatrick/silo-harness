@@ -2,6 +2,7 @@
 // what they use: the system prompt (prompt.ts), the permission rules' decision (permissions.ts), Auto mode's check
 // (classifier.ts, learned.ts, check-test.ts, check-eval-actions.ts), the tool set (tool-set.ts), the order a reply's
 // calls run in (schedule.ts), what the model is told when a reply went wrong (turn-guards.ts), where a run's time goes
-// (perf.ts) and session titles (titles.ts). setup.ts holds the auto-blocks service, the context breakdown and /timing.
+// (perf.ts), the skills a run is using (skill-use.ts) and session titles (titles.ts). setup.ts holds the auto-blocks service, the context breakdown and /timing.
 export { CHECK_VERDICTS, count, duration, FAIL_KINDS, type FailKind, failKindLabel, type RequestTiming, toolLabel, verdictLabel } from './perf';
 export { MAX_RUNNING, SessionRuntime } from './runtime';
+export { skillKey } from './skill-use';

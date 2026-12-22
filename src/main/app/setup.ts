@@ -19,6 +19,7 @@ import { acceptFromWindow, activeModel, listOllamaModels, modelCapabilities, oll
 import { settingsLayer } from '../config';
 import { contextLimit } from '../providers';
 import { rewindSession, toMeta, toTranscript } from '../sessions';
+import { skillKey } from '../agent';
 import { loadSkills, toInfo } from '../workspace';
 import type { HistoryService } from './services';
 
@@ -109,6 +110,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         mcpTrustedEntries: current.mcpTrustedEntries,
         mcpProjectValues: current.mcpProjectValues,
         allowRules: current.allowRules,
+        skillTools: current.skillTools,
         // Global permission rules come from the user's settings.json alone
         permissions: current.permissions,
         recentDirs: current.recentDirs,
@@ -244,7 +246,13 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   });
 
   // The app's folder is the folder of the session on screen, so these read it.
-  ipcMain.handle('skills:list', () => loadSkills(cfg().workingDirectory, app.appRoot).map((s) => toInfo(s, cfg().skillsOff)));
+  const skills = () => loadSkills(cfg().workingDirectory, app.appRoot).map((s) => toInfo(s, cfg().skillsOff, !!s.allowedTools?.some((r) => cfg().skillTools?.[skillKey(s)]?.includes(r))));
+  ipcMain.handle('skills:list', skills);
+  app.rpc.handle('skills.forgetTools', (path) => {
+    const key = skillKey({ path: String(path ?? '') });
+    app.updateConfig((c) => ({ ...c, skillTools: Object.fromEntries(Object.entries(c.skillTools ?? {}).filter(([k]) => k !== key)) }));
+    return skills();
+  });
   ipcMain.handle('files:search', (_e, query: string, limit?: number) => searchFiles(cfg().workingDirectory, String(query ?? ''), Number(limit) || 50));
   ipcMain.handle('instructions:append', (_e, text: string) => {
     const added = appendInstruction(cfg().workingDirectory, String(text ?? ''));
@@ -313,7 +321,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     return projectRules();
   });
   ipcMain.handle('approval:response', (_e, id: string, ok: boolean, always?: boolean, scope?: ApprovalScope) => {
-    runtime.respondApproval(String(id), Boolean(ok), Boolean(always), scope === 'project' ? 'project' : 'session');
+    runtime.respondApproval(String(id), Boolean(ok), Boolean(always), scope === 'project' || scope === 'skill' ? scope : 'session');
     return forWindow(cfg());
   });
   ipcMain.handle('question:response', (_e, id: string, answers: unknown) => runtime.respondQuestion(String(id), answers === null ? null : answers));

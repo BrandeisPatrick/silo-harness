@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Sessions that work in git worktrees of their own, tool calls checked before they run, and skills that hold through a long session and can be turned off.
+Sessions that work in git worktrees of their own, tool calls checked before they run, comments on the diff, and skills that hold through a long session, ask for the tools they need and can be turned off.
 
 ### Highlights
 
@@ -13,6 +13,8 @@ Sessions that work in git worktrees of their own, tool calls checked before they
 - **Checked tool calls.** A call with a missing or wrong argument is not run, and the model is told what to send; slips with one meaning (`Read` for `read_file`, `"10"` for 10) are put right.
 - **Long command output is kept.** Output too long for the model is saved whole to a file it can search and read, so the middle is no longer lost.
 - **Skill switches.** Settings → Skills turns each skill on or off ([details](docs/skills.md#turning-a-skill-off)).
+- **Skills can ask for tools.** A skill's `allowed-tools` work once you agree to the list on a card, and Settings → Skills takes it back ([details](docs/skills.md#tools-a-skill-asks-for)).
+- **Skills for certain files.** A skill with `paths` is offered when the agent gets to a file it is for ([details](docs/skills.md#skills-for-certain-files)).
 - **Read-only MCP calls run together.** Several in one reply no longer wait for each other ([details](docs/latency.md#calls-that-run-together)).
 
 ### Fixed

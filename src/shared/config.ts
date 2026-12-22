@@ -95,6 +95,11 @@ export interface AppConfig {
   toolConcurrency?: number;
   /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */
   skillsOff?: string[];
+  /**
+   * The rules of a skill's `allowed-tools` the user agreed to on a card, by the skill's file: they hold while the skill
+   * is in use. Written by the app alone, never read from a settings.json or a bundle.
+   */
+  skillTools?: Record<string, string[]>;
   /** Prices the user set, by model id (src/main/providers/cost.ts): they override the built-in table and price any other model */
   prices?: Record<string, ModelPrice>;
 }

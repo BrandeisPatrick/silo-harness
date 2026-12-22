@@ -419,6 +419,11 @@ button.sp-mod-icon:focus-visible { outline: 2px solid var(--focus-ring); outline
 .sp-skill.sp-expandable > .sp-row-text { cursor: pointer; }
 .sp-skill-full { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; max-width: 600px; }
 .sp-skill.open > .sp-row-text > .sp-row-desc { display: none; }
+.sp-skill-fact { display: flex; gap: 8px; margin-top: 8px; }
+.sp-skill-label { flex: none; width: 56px; color: var(--text-400); }
+.sp-skill-values { display: flex; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.sp-skill-values code { font-family: var(--mono); overflow-wrap: anywhere; }
+.sp-skill-agreed { display: flex; align-items: center; gap: 10px; margin: 4px 0 0 64px; color: var(--text-400); }
 
 /* ---------- Remote control and lists ---------- */
 .sp-link-text { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-micro); color: var(--text-400); }

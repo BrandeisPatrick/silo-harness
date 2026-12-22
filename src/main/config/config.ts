@@ -74,7 +74,7 @@ export function defaultConfig(): AppConfig {
 }
 
 /** Trust and approval records: they record what a person agreed to, so a bundle cannot carry them. */
-const CONSENT_FIELDS = ['settingsTrusted', 'mcpTrusted', 'mcpTrustedEntries', 'mcpProjectValues', 'allowRules', 'recentDirs'];
+const CONSENT_FIELDS = ['settingsTrusted', 'mcpTrusted', 'mcpTrustedEntries', 'mcpProjectValues', 'allowRules', 'skillTools', 'recentDirs'];
 
 /**
  * The top-level keys a bundle may set: those defaultConfig() fills in plus those settings.ts validates (so optional
@@ -322,6 +322,7 @@ export function readStoredConfig(file: string): AppConfig {
       autoCompact: raw.autoCompact ?? d.autoCompact,
       notifications: raw.notifications ?? d.notifications,
       allowRules: normalizeAllowRules(raw.allowRules),
+      skillTools: isRecord(raw.skillTools) ? Object.fromEntries(Object.entries(raw.skillTools).filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((r) => typeof r === 'string'))) : undefined,
       recentDirs: Array.isArray(raw.recentDirs) ? raw.recentDirs.filter((d): d is string => typeof d === 'string') : [],
       mcpServers: { ...d.mcpServers, ...(isRecord(raw.mcpServers) ? raw.mcpServers : {}) },
       mcpTrusted: raw.mcpTrusted && typeof raw.mcpTrusted === 'object' && !Array.isArray(raw.mcpTrusted) ? raw.mcpTrusted : {},

@@ -3,7 +3,7 @@ import type { HookEvent } from '../../shared/hooks';
 import { errorMessage, type ToolCall } from '../providers';
 import { projectFolder } from '../platform';
 import type { McpManager } from '../mcp';
-import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Session } from '../sessions';
+import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Msg, type Session } from '../sessions';
 import { truncate, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
 import { compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
 import { claudeToolInput, claudeToolName, nativeToolInput, toolMatchNames, type FireContext, type HookOutcome } from '../hooks';
@@ -12,11 +12,14 @@ import { argsProblem, readArgs, tidyArgs } from './tool-args';
 import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
 import type { Outcome, PermissionProbe, ToolTimer } from './perf';
 import type { CallRef, PreparedTool } from './agent';
+import type { SkillUse } from './skill-use';
 
 /** The built-in tools (the reads below are shared only when the tool is the built-in one, not a registered namesake) */
 const BUILT_IN_TOOLS: ReadonlySet<Tool> = new Set([...allTools('ask'), ...allTools('plan'), ...allTools('ask', true), ...allTools('plan', true)]);
 /** Built-in tools that only read, safe to run alongside each other (Agent.shareable; bash is judged per command) */
 const SHARED_READS = new Set(['read_file', 'grep', 'glob', 'list_directory', 'web_fetch']);
+/** The tools that work on one file, which may have skills of its own (`paths`) */
+const FILE_TOOLS = new Set(['read_file', 'write_file', 'edit_file']);
 
 /** What a PreToolUse hook decided about the approval card: skip it, or show it whatever the mode says. */
 type HookApproval = 'allow' | 'ask' | null;
@@ -29,6 +32,8 @@ export interface ToolRunHost {
   readonly getConfig: () => AppConfig;
   readonly emit: (ev: AgentEvent) => void;
   readonly mcp: McpManager | null;
+  readonly skillUse: SkillUse;
+  modelView(): Msg[];
   sessionConfig(): AppConfig;
   planRefuses(name: string, args: unknown): boolean;
   requestApproval(name: string, detail: string, target?: string, opts?: ApproveOptions, hookAllowed?: boolean | 'rule', call?: CallRef): Promise<ApprovalResult>;
@@ -279,7 +284,10 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     if (extra.length) result = { ...result, content: `${result.content}\n\n${extra.join('\n\n')}` };
     host.emit({ type: 'tool_end', id: call.id, name, result: result.content, ok, image: result.image, durationMs, ...(sandbox ? { sandbox } : {}) });
     timing?.done(outcome);
-    return result;
+    // The skills that are for this file: for the model only, so after the row got its result
+    const file = (args as { path?: unknown } | null)?.path;
+    const note = ok && FILE_TOOLS.has(name) && typeof file === 'string' ? host.skillUse.noteFor(file, ctx.skills, ctx.cwd, () => host.modelView()) : '';
+    return note ? { ...result, content: `${result.content}\n\n${note}` } : result;
   };
   // A stop came before the call could run: its row ends, and the model reads that it did not run
   const skip = (): ToolResult => {

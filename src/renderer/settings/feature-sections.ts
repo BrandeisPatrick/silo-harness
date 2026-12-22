@@ -47,6 +47,24 @@ export function skillsSection(ctx: Ctx): Section {
     }
   }
 
+  /** The tools the skill asks for, with the way back once the user agreed to them on a card, and the files it is for */
+  function facts(s: SkillInfo, r: Row): HTMLElement[] {
+    const line = (label: string, values: string[], ...rest: (HTMLElement | string)[]) => h('div', { class: 'sp-skill-fact' }, h('span', { class: 'sp-skill-label' }, label), h('span', { class: 'sp-skill-values' }, ...values.map((v) => h('code', {}, v)), ...rest));
+    const out: HTMLElement[] = [];
+    if (s.allowedTools?.length) {
+      const again = button('Ask me again', async () => {
+        try {
+          render(await ctx.call('skills.forgetTools', s.path));
+        } catch (err) {
+          r.problem(`Couldn't take that back: ${ctx.cleanError(err)}`);
+        }
+      }, { aria: `Ask me again before ${s.name} uses these tools` });
+      out.push(line('Asks for', s.allowedTools), s.toolsAgreed ? h('div', { class: 'sp-skill-agreed' }, 'You allow these while the skill is in use.', again) : h('div', { class: 'sp-skill-agreed' }, 'You are asked the first time it uses one.'));
+    }
+    if (s.paths?.length) out.push(line('Only for', s.paths));
+    return out;
+  }
+
   function render(skills: SkillInfo[]): void {
     listEl.innerHTML = '';
     switches = [];
@@ -77,7 +95,7 @@ export function skillsSection(ctx: Ctx): Section {
         labelControls(input, r.titleId, r.descEl.id);
         switches.push({ name: s.name, input, row: r });
         r.el.title = s.path;
-        const full = h('div', { class: 'sp-skill-full', hidden: !open.has(id) }, whole);
+        const full = h('div', { class: 'sp-skill-full', hidden: !open.has(id) }, h('div', {}, whole), ...facts(s, r));
         r.descEl.after(full);
         const toggle = () => {
           const now = !open.has(id);
@@ -87,8 +105,8 @@ export function skillsSection(ctx: Ctx): Section {
           r.el.classList.toggle('open', now);
         };
         r.el.classList.toggle('open', open.has(id));
-        // Only a description longer than its first sentence has more to show
-        if (whole.trim() !== firstSentence(whole)) {
+        // A description longer than its first sentence, or the tools and files it names, are more to show
+        if (whole.trim() !== firstSentence(whole) || s.allowedTools?.length || s.paths?.length) {
           r.el.classList.add('sp-expandable');
           r.el.querySelector('.sp-row-text')!.addEventListener('click', toggle);
         }

@@ -9,7 +9,7 @@ import type { SessionCost } from '../providers';
 import { writeJsonAtomic } from '../platform';
 import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble } from './compact';
 import { imagesByCall } from '../outputs';
-import { FILE_BLOCK_RE, mentionedPaths } from '../workspace';
+import { FILE_BLOCK_RE, mentionedPaths, SKILL_NOTE_RE } from '../workspace';
 import { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from '../tools';
 import { actionDetails, actionLine, AUTO_NOTE_PREFIX, blockedReason } from '../permissions';
 import { LOAD_TOOLS } from '../tools';
@@ -207,7 +207,7 @@ const SKILL_BLOCK = /\n*<skill name="[^"]*">[\s\S]*?<\/skill>\s*$/;
 
 /** Strips the inlined skill body and @-mentioned file blocks from a user message so the transcript shows what the user typed. */
 export function displayText(content: unknown): string {
-  const strip = (s: string) => s.replace(SKILL_BLOCK, '').replace(FILE_BLOCK_RE, '');
+  const strip = (s: string) => s.replace(SKILL_NOTE_RE, '').replace(SKILL_BLOCK, '').replace(FILE_BLOCK_RE, '');
   if (typeof content === 'string') return strip(content);
   if (Array.isArray(content)) {
     return content
@@ -336,7 +336,7 @@ export function pruneTurnTimes(s: Session): void {
 function appendTranscript(s: Session, messages: Msg[], items: TranscriptItem[], turnByAt?: Map<number, number>, inFlight = false, shown?: Map<string, ImageInfo>): void {
   const paired = pairToolResults(messages);
   const results = new Map<StoredToolCall, string>();
-  for (const [call, m] of paired) results.set(call, typeof m.content === 'string' ? m.content : String(m.content));
+  for (const [call, m] of paired) results.set(call, (typeof m.content === 'string' ? m.content : String(m.content)).replace(SKILL_NOTE_RE, ''));
   messages.forEach((m, index) => {
     if (m.role === 'user') {
       const text = shownUserText(m);

@@ -308,7 +308,7 @@ export class SessionRuntime {
     if (!agent) return false;
     // The rule belongs to the project of the session that asked, which need not be the one on screen.
     const project = projectFolder(agent.cwd());
-    const outcome = agent.resolveApproval(id, ok, always, scope === 'project' ? 'project' : 'session');
+    const outcome = agent.resolveApproval(id, ok, always, scope === 'project' || scope === 'skill' ? scope : 'session');
     const update = this.opts.updateConfig;
     if (!update) return true;
     if (outcome.setMode) {
@@ -319,6 +319,9 @@ export class SessionRuntime {
     if (rule?.kind === 'site') {
       // "Always allow example.com": saved on this Mac for every project (Settings → Browser lists it), not in allowRules
       update((c) => ({ ...c, browser: { ...c.browser, alwaysAllowed: [...new Set([...(c.browser?.alwaysAllowed ?? []), ...rule.values])] } }));
+    } else if (rule?.kind === 'skill') {
+      const key = rule.skill!;
+      update((c) => ({ ...c, skillTools: { ...c.skillTools, [key]: [...new Set([...(c.skillTools?.[key] ?? []), ...rule.values])] } }));
     } else if (rule) {
       update((c) => {
         // Saved as rule strings: "Always allow git" is Bash(git:*), edits Edit, a server mcp__server (permissions/rules.ts)

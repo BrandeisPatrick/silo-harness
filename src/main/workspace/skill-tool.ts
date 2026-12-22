@@ -40,6 +40,7 @@ export const skillTool: Tool = {
       throw new Error(`"${skill.name}" is run by the user only, with /${skill.name}.${problems}`);
     }
     if (!skill.body) throw new Error(`Skill "${skill.name}" has no instructions. Problems: ${skill.problems.join('; ')}`);
+    ctx.skillLoaded?.(skill);
     return { content: skillToolResult(skill, String(args.arguments ?? '').trim()) };
   },
 };

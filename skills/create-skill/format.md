@@ -11,8 +11,10 @@ The rules the app checks. The full page is docs/skills.md in the Silo Harness re
 | `argument-hint` | no | Shown after `/name` in the `/` menu, e.g. `<file>`. Quote it if it starts with `[`. |
 | `disable-model-invocation` | no | `true`: only you run it, with `/name`. The model is not told about it and cannot load it. |
 | `user-invocable` | no | `false`: left out of the `/` menu. The model can still load it. |
+| `allowed-tools` | no | What the skill may use without a card once you agreed: permission rules, e.g. `Bash(git add *) Edit(docs/**)`, separated by spaces or commas, or a YAML list. The user agrees to the list on a card the first time it matters; list only what the steps need. |
+| `paths` | no | The files the skill is for: glob patterns, e.g. `src/api/**, **/*.sql`, separated by commas, or a YAML list. Such a skill is not in the model's list; it is offered when the session gets to such a file. |
 
-Any other key (`license`, `metadata`, `allowed-tools`, `compatibility`, `model`, …) is accepted and ignored. `allowed-tools` is **not enforced**: a skill runs with the session's tools and permission mode.
+Any other key (`license`, `metadata`, `compatibility`, `model`, …) is accepted and ignored.
 
 ## Where skills are read from
 
@@ -57,6 +59,9 @@ A skill with problems still loads when it has a body; Settings → Skills and th
 | `description must be text` | `description` is a list or a map. | As `no description`. |
 | `description is longer than 1,024 characters` | | Loads; the model's list cuts it at 1,024. |
 | `argument-hint must be text` | | The hint is ignored. |
+| `allowed-tools must be text or a list`, `paths must be text or a list` | It is a map. | Ignored. |
+| `allowed-tools: X is not a rule (…)` | X cannot be read as a permission rule. | That rule is ignored, never read as a wider one. |
+| `paths: X is not a pattern (…)` | X has `..` or an unclosed `[`. | That pattern is ignored. |
 | `disable-model-invocation must be true or false` | Any other value, e.g. `"yes"`. | Treated as `false`. |
 | `user-invocable must be true or false` | | Treated as `true`. |
 | `no instructions after the frontmatter` | The body is empty. | Listed, but cannot run. |

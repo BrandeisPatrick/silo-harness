@@ -164,6 +164,12 @@ export interface SkillInfo {
   userInvocable?: boolean;
   /** What is wrong with the file, one short line each (docs/skills.md) */
   problems?: string[];
+  /** The permission rules it lists (`allowed-tools`): they count while it is in use, once the user agreed to them */
+  allowedTools?: string[];
+  /** …and the user did, on a card (Settings → Skills takes it back) */
+  toolsAgreed?: boolean;
+  /** The files it is for (`paths`): offered to the model with such a file, not in its list */
+  paths?: string[];
   /** The user turned it off (Settings → Skills): not offered to the model, not in the slash menu */
   off?: boolean;
 }
