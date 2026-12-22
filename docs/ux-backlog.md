@@ -51,7 +51,7 @@ MCP servers · context meter, auto-compaction and `/compact` · project instruct
 | 8 | **Keyboard polish**: Esc Esc for rewind, ⌘↑/⌘↓ history in the composer, ⌘⇧C copy last reply | Power-user parity | done (tick 3) |
 | 9 | **Welcome and empty states**: recent sessions and project hints on the empty screen, first-run checklist (Ollama running, model pulled, folder chosen) | First five minutes | done (ticks 3–4) |
 | 10 | **Transcript details**: collapse long tool output by default with "show more", sticky date dividers, unread marker when returning to a session | Reading long sessions | done (tick 4) |
-| 11 | **Diff pane review**: accept/revert per hunk, "open in editor" per line | Reviewing larger changes | later |
+| 11 | **Diff pane review**: accept/revert per hunk, "open in editor" per line | Reviewing larger changes | comments on lines, sent to the agent: done; the rest later |
 | 12 | **Subagents / background tasks** with a Tasks pane | Parallel work; heavy for small local models | done (0.2): sessions run concurrently; sub-sessions with `session_spawn` / `/spawn`, reports back, merge; a Sub-sessions panel |
 | 13 | **Mods**: an open protocol for panels, tabs, a composer strip, backgrounds, themes and commands, written and edited live by the agent | The right-hand panel of the desktop app, made extensible | done (0.2): [mods.md](mods.md) |
 | 14 | **Sidebar**: navigation rows, day groups, forks and sub-sessions as a tree, unread and waiting marks, search inside conversations | Finding and following many sessions | done (0.2) |

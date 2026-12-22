@@ -182,6 +182,12 @@ A session can work in a git worktree: a copy of the repository with a branch of 
 - **Nothing is removed by force.** `/worktree remove` refuses while a file is not committed, and keeps a branch with commits your own branch lacks; files git ignores go with the folder, and it names them. Deleting a session removes its worktree only when nothing was done in it.
 - Not in a folder without a repository or without a commit, nor in one reached through a link into the middle of a repository. Submodules are not checked out in it.
 
+## Comments on the diff
+
+In the Diff pane, point at a line and press the `+` beside it (or click its number), type what should change, and press `↵`. The comment stays under its line, and the file's row in the list shows how many it has. **Send to agent** at the bottom sends all of them as one message, each with its file, line number and the line's text; `⌘↵` in the box adds the comment and sends at once. While a run goes on, the message waits in the queue like any other. What you have typed in the chat bar stays.
+
+A comment follows its line when the file changes. When the line itself is gone, the comment moves above the diff with the old line quoted. Comments belong to their session and are kept until you send or remove them, or quit the app. With the keyboard: `Tab` to a line's `+`, `↑` `↓` to move, `↵` to write, `Esc` to cancel.
+
 ## Browser
 
 The Browser pane is a browser of its own beside the chat, which you and the agent share: what the agent reads is what you see.

@@ -880,7 +880,7 @@ function searchFiles(query: string, limit: number): Promise<FileHit[]> {
   return debugFiles ? Promise.resolve(debugFiles.slice(0, limit)) : oc.files.search(query, limit);
 }
 
-const { updateSendButton, sendToAgent, restoreComposerText, returnToComposer, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
+const { updateSendButton, sendPlain, restoreComposerText, returnToComposer, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
   state,
   oc,
   inputEl,
@@ -1196,6 +1196,8 @@ const pane = createSidePane({
   showError: showInlineError,
   cleanError,
   confirm: confirmAction,
+  sessionId: () => currentSessionId() ?? '',
+  sendComments: sendPlain,
 });
 const { changesPane, terminalPane, terminalSource, showPaneTab, togglePane, toggleTerminal, openNewTerminal, paneTabsChanged, paneLayoutChanged, syncBrowserView, setBrowserVisible, reportBounds, trackBounds, applyBrowserState } = pane;
 
@@ -1509,23 +1511,8 @@ setupAutoBlocked({ messages: messagesEl });
 import { setupNextStep } from './transcript/index.js';
 setupNextStep({
   messages: messagesEl,
-  // A reply's label goes straight to the agent as plain text: never a command, note or mention, no images from the
-  // tray, the chat bar untouched. Not sent (a run going, an error): false, and the card stays live.
-  send: async (label) => {
-    if (running() || state.rewinding || state.sending) return false;
-    if (state.activePlan?.pending()) await state.activePlan.decide('keep');
-    const bubble = addUserMessage(label, []);
-    endAssistant();
-    const res = await sendToAgent(label, []);
-    if (res.ok && res.queued && res.id) {
-      bubble.remove();
-      queueList.add({ id: res.id, text: label, attachments: [], createdAt: Date.now() });
-    }
-    if (res.ok) return true;
-    bubble.remove();
-    addSystemMessage(res.error ?? 'Could not start the run.', 'error');
-    return false;
-  },
+  // A reply's label goes straight to the agent. Not sent (a run going, an error): false, and the card stays live.
+  send: async (label) => !running() && sendPlain(label),
   ready: () => !running() && !state.rewinding && !state.sending,
   canPick: (e) => {
     if (dialogOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || state.rewinding) return false;

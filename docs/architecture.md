@@ -389,7 +389,9 @@ side-pane/        side-pane.ts (the pane's one strip: page tabs, and Diff, Termi
                   profile note, zoom chip and blocked-popup strip), browser-bars.ts (the permission and download bars, the
                   certificate interstitial, the URL pill's lock, the downloads tray), browser-find.ts (the find bar under the
                   URL bar), new-tab-page.ts (a blank tab's page: the tools the strip can open), terminal.ts (the Terminal pane:
-                  an xterm per shell tab, and their own row of tabs, shown only while there are two or more), changes.ts (Diff)
+                  an xterm per shell tab, and their own row of tabs, shown only while there are two or more), changes.ts
+                  (Diff), diff-comments.ts (the comments on its lines; diff-comments-model.ts: where one sits after the file
+                  changed, and the message they make)
 sessions/         sidebar.ts (+ sidebar-model.ts), sessions-view.ts (the session list and statuses, the session on screen
                   (showSession), new/delete/fork, title editing)
 mods/             mods-host.ts (the seats, injected styles, the bridge, the cards), logic.ts (its pure parts), model.ts (the mod

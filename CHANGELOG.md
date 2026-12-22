@@ -9,6 +9,7 @@ Sessions that work in git worktrees of their own, tool calls checked before they
 - **Git worktrees.** Press Worktree on the welcome screen and the session works in a copy of the repository on its own branch, so sessions can change the same files side by side ([details](docs/reference.md#git-worktrees)).
 - **Sub-sessions in worktrees.** The agent can give each sub-session a worktree, and merging one names the branch to merge.
 - **`/worktree`.** Lists a project's worktrees, starts a session in one, or removes one; nothing with uncommitted work is ever removed.
+- **Comments on the diff.** Comment on lines in the Diff pane and send them to the agent as one message ([details](docs/reference.md#comments-on-the-diff)).
 - **Checked tool calls.** A call with a missing or wrong argument is not run, and the model is told what to send; slips with one meaning (`Read` for `read_file`, `"10"` for 10) are put right.
 - **Long command output is kept.** Output too long for the model is saved whole to a file it can search and read, so the middle is no longer lost.
 - **Skill switches.** Settings → Skills turns each skill on or off ([details](docs/skills.md#turning-a-skill-off)).

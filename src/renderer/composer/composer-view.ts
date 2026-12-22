@@ -126,6 +126,31 @@ export function createComposerView(deps: ComposerViewDeps) {
     }
   }
 
+  /**
+   * Text that goes straight to the agent (a reply's label, comments on the diff): never a command, note or mention, no
+   * images from the tray, the chat bar untouched. During a run it waits in the queue. False: it was not sent.
+   */
+  async function sendPlain(text: string): Promise<boolean> {
+    if (state.rewinding || state.sending) return false;
+    const waits = running();
+    if (!waits && state.activePlan?.pending()) await state.activePlan.decide('keep');
+    let bubble = waits ? null : addUserMessage(text, []);
+    if (bubble) endAssistant();
+    const res = await sendToAgent(text, []);
+    if (res.ok && res.queued && res.id) {
+      bubble?.remove();
+      queueList.add({ id: res.id, text, attachments: [], createdAt: Date.now() });
+    } else if (res.ok && !bubble) {
+      // The run ended in the meantime, so the message started a new one
+      endAssistant();
+      bubble = addUserMessage(text, []);
+    }
+    if (res.ok) return true;
+    bubble?.remove();
+    addSystemMessage(res.error ?? 'Could not start the run.', 'error');
+    return false;
+  }
+
   /** Puts text back into the composer, on a new line after anything already typed. */
   function restoreComposerText(text: string): void {
     if (!text) return;
@@ -617,5 +642,5 @@ export function createComposerView(deps: ComposerViewDeps) {
     flashTimer = window.setTimeout(() => statusFlash.classList.remove('show'), 1200);
   }
 
-  return { updateSendButton, sendToAgent, restoreComposerText, returnToComposer, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus };
+  return { updateSendButton, sendPlain, restoreComposerText, returnToComposer, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus };
 }

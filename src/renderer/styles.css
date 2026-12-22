@@ -1325,6 +1325,32 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
   #change-open span { display: none; }
   #change-open { padding: 0 7px; }
 }
+.change-comments { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-small); line-height: var(--lh-small); font-variant-numeric: tabular-nums; color: var(--accent); }
+
+/* Comments on the diff's lines: the + on the line under the pointer, the box, the comments and the bar that sends them */
+.diff .line[data-i] { position: relative; }
+.diff .line[data-i] > .ln { cursor: pointer; }
+.dc-add {
+  position: absolute; left: 4px; top: 0; z-index: 1; display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border-radius: 4px; background: var(--button-fill); color: var(--button-text); opacity: 0;
+}
+.diff .line:hover > .dc-add, .dc-add:focus-visible { opacity: 1; }
+.dc-add:hover { background: var(--button-fill-hover); }
+.dc-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.dc-card, .dc-box {
+  margin: 4px 12px 8px 40px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg-000);
+  font: var(--fs-ui)/var(--lh-ui) var(--font); color: var(--text-100);
+}
+.dc-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: start; border-left: 2px solid var(--accent); }
+.dc-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 0; }
+.dc-gone { grid-column: 1 / -1; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-gone code { font-family: var(--mono); }
+.dc-tools { display: flex; gap: 2px; }
+.dc-box .field textarea { min-height: 56px; }
+.dc-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.dc-bar { flex: none; display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 12px 0 16px; border-top: 1px solid var(--border-subtle); background: var(--bg-100); }
+.dc-bar[hidden] { display: none; }
+.dc-count { margin-right: auto; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); }
 
 /* ---------- Terminal pane ---------- */
 .term-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg-100); }

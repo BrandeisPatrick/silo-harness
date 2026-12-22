@@ -35,6 +35,7 @@ const SCRIPTS = [
   { name: 'settings' },
   { name: 'settings-page' },
   { name: 'skills-switch' },
+  { name: 'diff-comments' },
   { name: 'settings-delete', packaged: true },
   { name: 'providers', packaged: true },
   { name: 'models-page' },
