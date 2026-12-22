@@ -6,7 +6,7 @@ import type { AppConfig, PermissionMode, SiloHarnessApi } from '../../shared/typ
 import { bus } from '../bus.js';
 import { setDiffBaseDir } from '../widgets/index.js';
 import { byId, escapeHtml } from '../dom.js';
-import { shortPath } from '../home.js';
+import { shortPath, worktreeOf } from '../home.js';
 import { MODE_CHIP_CLASSES, MODE_CYCLE, MODES, modeOf, nextMode } from './modes.js';
 import { closeMenu, menuAnchoredTo, openMenu, type MenuItem, type MenuSection } from '../widgets/index.js';
 import { activeProvider, allProviders } from './provider-view.js';
@@ -45,6 +45,7 @@ export interface HeaderDeps {
 
 export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWrap, api, config, setConfig, leavePlanPlaceholder, allowPendingApproval, renderRecent, connectionChanged, summaryMode, refoldAll, refreshVisionNote, refreshChanges, refreshContext, openSettings, focusComposer, notice, showError, cleanError }: HeaderDeps) {
   const cwdLabel = byId('cwd-label');
+  const worktreeLabel = byId('worktree-label');
 
   function currentMode(): PermissionMode {
     return modeOf(config());
@@ -174,8 +175,13 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     modeBtn.dataset.mode = mode;
     modeBtn.setAttribute('aria-label', `Permission mode: ${info.label}`);
     for (const c of MODE_CHIP_CLASSES) modeBtn.classList.toggle(c, c === info.chipClass);
-    cwdLabel.textContent = shortPath(config().workingDirectory);
+    // A git worktree shows as its project and the worktree's name, not as the long folder in between
+    const worktree = worktreeOf(config().workingDirectory);
+    cwdLabel.textContent = shortPath(worktree?.project ?? config().workingDirectory);
     cwdBtn.dataset.tip = `${config().workingDirectory} · click to change`;
+    worktreeLabel.hidden = !worktree;
+    worktreeLabel.querySelector('.worktree-name')!.textContent = worktree?.name ?? '';
+    worktreeLabel.dataset.tip = worktree ? 'Works in a git worktree, on a branch of its own' : '';
     setToolCwd(config().workingDirectory);
     setDiffBaseDir(config().workingDirectory);
     renderRecent();

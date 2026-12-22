@@ -14,10 +14,11 @@ const { launch, checker } = require('./rig.js');
     check('the window loads with an empty session', await app.exists('#empty-state'));
     check('the composer shows the configured model', /haiku|mock/i.test((await app.text('#model-btn')) || ''), await app.text('#model-btn'));
 
-    // The welcome screen: the title, the folder row (the working folder's path and Choose folder), the composer
+    // The welcome screen: the title, the folder row (the working folder's path and Choose folder; Worktree is hidden, as
+    // this folder is no git repository: worktrees.js), the composer
     const project = await app.evaluate(`oc.getConfig().then((c) => c.workingDirectory)`);
     const tildeOf = (p) => (p === os.homedir() ? '~' : p.startsWith(os.homedir() + '/') ? '~' + p.slice(os.homedir().length) : p);
-    const welcome = await app.evaluate(`(() => { const p = document.querySelector('#folder-row-path'); return { title: document.querySelector('.empty-title')?.textContent, paragraph: document.querySelectorAll('#empty-state p').length, chips: document.querySelectorAll('#empty-state button').length, row: !document.querySelector('#folder-row').hidden, path: p?.textContent, tip: p?.dataset.tip, button: document.querySelector('#folder-row-btn')?.innerText.trim(), sentence: /Working in|home folder/.test(document.querySelector('#empty-state').innerText) }; })()`);
+    const welcome = await app.evaluate(`(() => { const p = document.querySelector('#folder-row-path'); return { title: document.querySelector('.empty-title')?.textContent, paragraph: document.querySelectorAll('#empty-state p').length, chips: [...document.querySelectorAll('#empty-state button')].filter((b) => b.offsetParent).length, row: !document.querySelector('#folder-row').hidden, path: p?.textContent, tip: p?.dataset.tip, button: document.querySelector('#folder-row-btn')?.innerText.trim(), sentence: /Working in|home folder/.test(document.querySelector('#empty-state').innerText) }; })()`);
     check('welcome: the title and nothing under it but the folder row', welcome.title === 'What should we build?' && welcome.paragraph === 0 && welcome.chips === 1 && welcome.row && !welcome.sentence, welcome);
     check('welcome: the row shows the working folder as a path, the whole path as its tooltip, and Choose folder', welcome.tip === tildeOf(project) && welcome.path.endsWith(path.basename(project)) && welcome.button === 'Choose folder', { welcome, project });
     const menuItems = () => app.evaluate(`[...document.querySelectorAll('.folder-menu .pop-item')].map((b) => ({ label: b.querySelector('.pop-title').textContent, checked: b.getAttribute('aria-checked') }))`);

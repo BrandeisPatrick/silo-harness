@@ -6,12 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RelatedSessions } from '../../shared/subagents';
 import type { AgentEvent, MessageOrigin, SendResult, SessionMeta, SessionStatus } from '../../shared/types';
-import type { App } from '../app';
+import { dropUntouched, makeWorktree, type App } from '../app';
 import { MAX_RUNNING } from '../agent';
 import { clip, toMeta, type Msg, type Session, type Turn } from '../sessions';
 import { writeMergeReport } from './summary';
 import { callSource, chargeSession } from '../providers';
 import type { Usage } from '../providers';
+import { type NewWorktree, whyNoWorktree } from '../workspace';
 import { TIERS, ago, matchTier, nameDistance, normName, unquote, type Tier } from './names';
 
 /** A sub-session of a sub-session may not spawn: depth counts the parent links above a session. */
@@ -298,9 +299,14 @@ export class Subagents {
     return `${one(namesakes.length, 'other session')} ${namesakes.length === 1 ? 'is' : 'are'} also called that (${ids}), so a lookup by this name is ambiguous: use the id, or pick a name of its own.`;
   }
 
-  /** Where a session works, with the home folder as ~ */
+  /** The folder a session works in */
+  cwdOf(s: Session | string): string {
+    return (typeof s === 'string' ? this.session(s) : s).cwd ?? this.app.config().workingDirectory;
+  }
+
+  /** …with the home folder as ~ */
   folder(s: Session): string {
-    const dir = s.cwd ?? this.app.config().workingDirectory;
+    const dir = this.cwdOf(s);
     const home = os.homedir();
     return dir === home ? '~' : dir.startsWith(home + path.sep) ? `~${dir.slice(home.length)}` : dir;
   }
@@ -614,14 +620,14 @@ export class Subagents {
     return parent;
   }
 
-  spawn(parentId: string, input: { title: string; prompt: string }): SessionMeta {
+  /** Starts a sub-session in the parent's folder, or in `cwd`. */
+  spawn(parentId: string, input: { title: string; prompt: string }, cwd?: string): SessionMeta {
     const title = clip(String(input?.title ?? '').replace(/\s+/g, ' ').trim(), 80).trim();
     const prompt = String(input?.prompt ?? '').trim();
     if (!title) throw new SubagentError('A sub-session needs a title.');
     if (!prompt) throw new SubagentError('A sub-session needs a prompt: its whole brief.');
     const parent = this.checkSpawn(parentId);
-    const cwd = parent.cwd ?? this.app.config().workingDirectory;
-    const meta = this.app.runtime.create({ cwd, parentId: parent.id, origin: 'spawn', title, foreground: false });
+    const meta = this.app.runtime.create({ cwd: cwd ?? this.cwdOf(parent), parentId: parent.id, origin: 'spawn', title, foreground: false });
     const r = this.app.runtime.send(meta.id, prompt, [], { origin: 'session', from: parent.id });
     if (!r.ok) {
       this.app.runtime.forget(meta.id);
@@ -629,6 +635,26 @@ export class Subagents {
       throw new SubagentError(`The sub-session could not start: ${r.error ?? 'unknown error'}`);
     }
     return this.meta(meta.id);
+  }
+
+  /** Throws a SubagentError when a sub-session of `parentId` cannot have a git worktree. */
+  async checkWorktree(parentId: string): Promise<void> {
+    const why = await whyNoWorktree(this.cwdOf(this.session(parentId)));
+    if (why) throw new SubagentError(`${why} Start it without worktree to work in this folder.`);
+  }
+
+  /** Starts a sub-session in a new git worktree of the parent's repository (app/worktrees.ts). */
+  async spawnInWorktree(parentId: string, input: { title: string; prompt: string }): Promise<{ meta: SessionMeta; made: NewWorktree }> {
+    const parent = this.checkSpawn(parentId);
+    const made = await makeWorktree(this.cwdOf(parent), input.title).catch((err: Error) => {
+      throw new SubagentError(`The worktree could not be made: ${err.message}`);
+    });
+    try {
+      return { meta: this.spawn(parentId, input, made.dir), made };
+    } catch (err) {
+      await dropUntouched(this.app, made.root);
+      throw err;
+    }
   }
 
   // ---------- Messages ----------

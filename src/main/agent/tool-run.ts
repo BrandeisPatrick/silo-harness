@@ -1,6 +1,7 @@
 import type { AgentEvent, AppConfig, PermissionMode, SandboxMark } from '../../shared/types';
 import type { HookEvent } from '../../shared/hooks';
 import { errorMessage, type ToolCall } from '../providers';
+import { projectFolder } from '../platform';
 import type { McpManager } from '../mcp';
 import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Session } from '../sessions';
 import { truncate, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
@@ -173,7 +174,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   // included; an ask rule shows a card in every mode (but where Plan mode refuses the call anyway). A hook's allow
   // beats neither.
   const scfg = host.sessionConfig();
-  const verdict = ruleVerdict(compileRules(scfg.allowRules?.[ctx.cwd], scfg.permissions), name, args, ctx.cwd, name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
+  const verdict = ruleVerdict(compileRules(scfg.allowRules?.[projectFolder(ctx.cwd)], scfg.permissions), name, args, ctx.cwd, name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
   if (verdict?.list === 'deny') {
     const content = deniedByRule(verdict.rule);
     host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });

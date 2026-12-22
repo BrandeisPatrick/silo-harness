@@ -1,7 +1,9 @@
 // The model's side: start sub-sessions, message other sessions, find, list and read them, merge a finished one, and
 // rename this session.
 
+import { worktreeState } from '../app';
 import type { Tool, ToolContext, ToolResult } from '../tools';
+import { worktreeInfo } from '../workspace';
 import { PEER_CAP, SubagentError, type Subagents } from './service';
 
 async function guarded(fn: () => Promise<ToolResult> | ToolResult): Promise<ToolResult> {
@@ -13,22 +15,33 @@ async function guarded(fn: () => Promise<ToolResult> | ToolResult): Promise<Tool
   }
 }
 
+/** After a merged session's report, when its files are on a branch of their own: what is on it and how to get it */
+async function branchNote(here: string, there: string): Promise<string> {
+  const w = there === here ? null : await worktreeInfo(there).catch(() => null);
+  if (!w) return '';
+  const commit = w.uncommitted ? ` Commit those there first (git -C ${w.root} …), or they are left out.` : '';
+  const merge = w.branch && (w.ahead || w.uncommitted) ? ` To bring its files here: git merge ${w.branch}.` : '';
+  return `\n\nIts files are not in this folder: it worked in the git worktree ${w.root}${w.branch ? `, on the branch ${w.branch}` : ''} (${worktreeState(w)}).${commit}${merge}`;
+}
+
 export function subagentTools(svc: Subagents): Tool[] {
   const spawn: Tool = {
     name: 'session_spawn',
     description:
       'Start a sub-session: a separate agent session in the same folder that works on a piece of the job in the background, side by side with this one. Returns at once; the sub-session reports here by itself each time it finishes a turn, so do not wait or poll. ' +
       'The sub-session knows nothing of this conversation: `prompt` is its whole brief. Make it self-contained: the goal, the files or area to work on, what done looks like, and what to report back. ' +
-      'Use it for independent pieces of work that can run in parallel, or a side investigation that should not fill this conversation. Limits: at most 4 running and 12 in all per session; a sub-session of a sub-session cannot start more.',
+      'Use it for independent pieces of work that can run in parallel, or a side investigation that should not fill this conversation. ' +
+      'When pieces that run side by side change the same files, give each `worktree`: true. Limits: at most 4 running and 12 in all per session; a sub-session of a sub-session cannot start more.',
     parameters: {
       type: 'object',
       properties: {
         title: { type: 'string', description: 'Short title for the sidebar, a few words' },
         prompt: { type: 'string', description: 'The complete, self-contained brief for the sub-session' },
+        worktree: { type: 'boolean', description: 'Work in a git worktree of its own instead of this folder: a copy of the last commit on a new branch, which you merge with git afterwards. Commit first what it needs' },
       },
       required: ['title', 'prompt'],
     },
-    run: (args: { title?: unknown; prompt?: unknown }, ctx: ToolContext) =>
+    run: (args: { title?: unknown; prompt?: unknown; worktree?: unknown }, ctx: ToolContext) =>
       guarded(async () => {
         const title = String(args?.title ?? '').trim();
         const prompt = String(args?.prompt ?? '').trim();
@@ -36,10 +49,13 @@ export function subagentTools(svc: Subagents): Tool[] {
         if (!prompt) throw new SubagentError('give the sub-session a prompt: its whole, self-contained brief.');
         // Check the limits first, so the user is never asked about a sub-session that cannot start
         svc.checkSpawn(ctx.sessionId);
-        const ok = await ctx.approve('session_spawn', `Start sub-session "${title}"\n\n${prompt}`, undefined, { custom: true });
+        const worktree = args?.worktree === true;
+        if (worktree) await svc.checkWorktree(ctx.sessionId);
+        const ok = await ctx.approve('session_spawn', `Start sub-session "${title}"${worktree ? ' in a git worktree of its own' : ''}\n\n${prompt}`, undefined, { custom: true });
         if (!ok.ok) return { content: `Not started: ${ok.message}` };
-        const meta = svc.spawn(ctx.sessionId, { title, prompt });
-        return { content: `Started sub-session "${meta.title}" (id ${meta.id}). It runs in the background and will report here when it finishes a turn; carry on with other work meanwhile.` };
+        const { meta, made } = worktree ? await svc.spawnInWorktree(ctx.sessionId, { title, prompt }) : { meta: svc.spawn(ctx.sessionId, { title, prompt }), made: null };
+        const where = made ? ` It works in the git worktree ${made.root}, on the new branch ${made.branch}.${made.uncommitted ? ` ${made.uncommitted} changed file${made.uncommitted === 1 ? '' : 's'} in this folder ${made.uncommitted === 1 ? 'is' : 'are'} not committed, so not in it.` : ''}` : '';
+        return { content: `Started sub-session "${meta.title}" (id ${meta.id}). It runs in the background and will report here when it finishes a turn; carry on with other work meanwhile.${where}` };
       }),
   };
 
@@ -133,7 +149,7 @@ export function subagentTools(svc: Subagents): Tool[] {
     name: 'session_merge',
     description:
       'Merge a finished sub-session or fork of this session into this one: a summary of what it did (for a fork: since it split off) comes back as the result, and it is marked merged. Merge one before relying on its result. ' +
-      'Only the conversation is merged: file changes need no merging, since all sessions work in the same folder (this is not a git merge).',
+      'Only the conversation is merged (this is not a git merge): sessions in the same folder share their files, and for one in a git worktree the result names the branch to merge with git.',
     parameters: { type: 'object', properties: { id: { type: 'string', description: 'The sub-session or fork, by id or name' } }, required: ['id'] },
     run: (args: { id?: unknown }, ctx: ToolContext) =>
       guarded(async () => {
@@ -147,7 +163,7 @@ export function subagentTools(svc: Subagents): Tool[] {
         }
         const r = await svc.mergeFull(ctx.sessionId, id, { viaTool: true });
         if (!r.ok) return { content: `Error: ${r.error}` };
-        return { content: r.text ?? '' };
+        return { content: `${r.text ?? ''}${await branchNote(svc.cwdOf(ctx.sessionId), svc.cwdOf(id))}` };
       }),
   };
 

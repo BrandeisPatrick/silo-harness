@@ -924,6 +924,7 @@ const { updateSendButton, sendToAgent, restoreComposerText, returnToComposer, re
   dialogOpen,
   pageOpen,
   showInlineError,
+  startWorktree: (text) => connection.startWorktree(text),
   openSettings,
   // Set up further down: reached once the composer is used, never at start-up
   confirmAction: (opts) => confirmAction(opts),

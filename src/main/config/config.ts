@@ -9,7 +9,7 @@ import { applySettings, withoutSettings } from './settings';
 import { isRecord } from '../platform';
 import { writeJsonAtomic } from '../platform';
 import { SECRET_FIELDS, settableFields } from './settings';
-import { bundledDefaultsPath, defaultWorkDir } from '../platform';
+import { bundledDefaultsPath, defaultWorkDir, projectFolder } from '../platform';
 
 /** Bumped when stored values change meaning: v2 renamed the old "auto" (run everything) to "bypass" and "readonly" to "plan". */
 const SCHEMA_VERSION = 2;
@@ -239,7 +239,8 @@ const MAX_RECENT = 8;
 export function withRecentDir(list: string[] | undefined, dir: string, previous?: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const d of [dir, previous ?? '', ...(list ?? [])]) {
+  for (const folder of [dir, previous ?? '', ...(list ?? [])]) {
+    const d = projectFolder(folder); // a worktree is listed as its project
     if (!d || seen.has(d) || d === os.homedir()) continue;
     seen.add(d);
     try {
@@ -372,7 +373,10 @@ export function withWorkDir(cfg: AppConfig): AppConfig {
   } catch {
     usable = false;
   }
-  return usable ? cfg : { ...cfg, workingDirectory: silo };
+  if (!usable) return { ...cfg, workingDirectory: silo };
+  // The last session worked in a git worktree: the app opens in its project (when it is still there)
+  const project = projectFolder(dir);
+  return project !== dir && fs.existsSync(project) ? { ...cfg, workingDirectory: project } : cfg;
 }
 
 // The dreaming defaults (src/shared is types only: both builds compile it). The tool names and the id pattern are in

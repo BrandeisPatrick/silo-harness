@@ -4,10 +4,13 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { isHomeScanRoot, isSecretPath } from '../permissions';
+import { WORKTREES_DIR } from '../platform';
 import type { Tool, ToolContext } from './types';
 import { truncate } from './types';
 
 const IGNORED_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.venv', 'venv', '__pycache__', '.cache', 'target']);
+/** A path below a search's root that is another session's copy of the project (a search in the worktree itself starts there) */
+const inWorktrees = (rel: string): boolean => `/${rel}/`.includes(`/${WORKTREES_DIR}/`);
 
 export function resolvePath(cwd: string, p: string): string {
   const expanded = p.replace(/^~(?=$|\/)/, os.homedir());
@@ -499,7 +502,7 @@ export const glob: Tool = {
         const relPath = rel ? `${rel}/${e.name}` : e.name;
         if (skipSecrets && isSecretPath(path.join(dir, e.name))) continue;
         if (e.isDirectory()) {
-          if (IGNORED_DIRS.has(e.name)) continue;
+          if (IGNORED_DIRS.has(e.name) || inWorktrees(relPath)) continue;
           await walk(path.join(dir, e.name), relPath);
         } else if (re.test(relPath)) {
           results.push(relPath);
@@ -543,7 +546,7 @@ export const grep: Tool = {
     const stopped = timedOut ? `\n…(the search stopped after ${grepTimeout / 1000} s; narrow the pattern or path)` : '';
     if (!out.trim()) return { content: timedOut ? `No matches before the search stopped after ${grepTimeout / 1000} s; narrow the pattern or path.` : 'No matches.' };
     // Inside a search root that is not secret itself, matches in secret files are left out
-    const lines = out.split('\n').filter((l) => l && !(skipSecrets && isSecretPath(/^(.*?):\d+:/.exec(l)?.[1] ?? '')));
+    const lines = out.split('\n').filter((l) => l && !(l.startsWith(`${target}/`) && inWorktrees(l.slice(target.length + 1).split(':', 1)[0])) && !(skipSecrets && isSecretPath(/^(.*?):\d+:/.exec(l)?.[1] ?? '')));
     if (!lines.length) return { content: 'No matches.' };
     const shown = lines
       .slice(0, GREP_MAX_LINES)

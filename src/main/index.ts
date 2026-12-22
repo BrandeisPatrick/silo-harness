@@ -6,6 +6,7 @@ import './config/carry-over';
 import './config/reset-at-launch';
 import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, protocol, shell, webContents } from 'electron';
 import path from 'node:path';
+import { projectFolder } from './platform';
 import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
 import { McpManager, PROJECT_FILE } from './mcp';
 import { FileTokenStore } from './mcp';
@@ -30,7 +31,7 @@ import { setupRemote } from './remote/setup';
 import { setupPower } from './schedules/setup';
 import { setupDreaming } from './dreaming/setup';
 import { setupProviders } from './providers/setup';
-import { setupUpdates } from './app';
+import { setupUpdates, setupWorktrees } from './app';
 import { setupTiming } from './agent/setup';
 import { setupCost } from './providers/setup';
 import { setupReport } from './history/setup';
@@ -144,7 +145,7 @@ function createWindow(): void {
     if (w.isDestroyed()) return;
     w.webContents.send('mcp:servers', list);
     // Project servers never run until the user enables them: say so once per server.
-    const cwd = a.config().workingDirectory;
+    const cwd = projectFolder(a.config().workingDirectory);
     const fresh = list.filter((s) => s.status === 'blocked' && !notifiedBlocked.has(`${cwd}:${s.name}`));
     if (!fresh.length || w.webContents.isLoading()) return;
     for (const s of fresh) notifiedBlocked.add(`${cwd}:${s.name}`);
@@ -245,7 +246,8 @@ function buildApp(): AppHost {
       new McpManager({
         getConfig: () => self.config(),
         saveConfig: (patch) => void self.updateConfig(patch),
-        cwd: () => self.config().workingDirectory,
+        // One set of servers per project: a session in a worktree has its project's (the same trust, the same processes)
+        cwd: () => projectFolder(self.config().workingDirectory),
         version: app.getVersion(),
         // OAuth for remote servers: tokens in a 0600 file in the data folder (not the keychain: no system prompt).
         auth: { store: new FileTokenStore(path.join(userData, 'mcp-auth.json')), openExternal: (url) => shell.openExternal(url) },
@@ -316,6 +318,7 @@ app.whenReady().then(() => {
   setupMods(a);
   setupSchedules(a);
   setupSubagents(a);
+  setupWorktrees(a);
   setupRemote(a);
   setupPower(a);
   setupDreaming(a);

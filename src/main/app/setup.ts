@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AppConfig, ApprovalScope, Bounds, BrowserState, ImageAttachment, McpScope, McpServerInfo, ModelCapabilities, ProjectRules, RuleEntry, RuleList, StoredRules } from '../../shared/types';
 import { normalizeStoredRules, parseRule, storedLists } from '../permissions';
+import { projectFolder } from '../platform';
 import type { AppHost } from './app';
 import { ARTIFACT_SCHEME } from '../outputs';
 import type { BrowserController } from '../browser';
@@ -190,7 +191,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   ipcMain.handle('sessions:list', () => runtime.list());
   ipcMain.handle('sessions:current', () => runtime.meta(fg()));
   ipcMain.handle('sessions:create', () => {
-    const meta = runtime.create({ foreground: true, cwd: cfg().workingDirectory, origin: 'user' });
+    const meta = runtime.create({ foreground: true, cwd: projectFolder(cfg().workingDirectory), origin: 'user' });
     runtime.agentFor(meta.id).emitContext();
     return meta;
   });
@@ -227,10 +228,11 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   ipcMain.handle('sessions:delete', (_e, id: string) => {
     const target = String(id);
     refuseRunning(target, 'deleted');
+    const onScreen = fg() === target;
     runtime.forget(target);
     store.delete(target);
     app.artifacts?.remove(target);
-    if (fg() === target || !store.get(fg())) runtime.create({ foreground: true, cwd: cfg().workingDirectory, origin: 'user' });
+    if (onScreen) runtime.create({ foreground: true, cwd: projectFolder(cfg().workingDirectory), origin: 'user' });
     return runtime.meta(fg());
   });
   // Allowed during a run: the store hands out the same Session object the agent holds, so the run's own saves keep the new title.
@@ -253,7 +255,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
 
   const projectRules = (): ProjectRules => {
     const c = cfg();
-    const cwd = c.workingDirectory;
+    const cwd = projectFolder(c.workingDirectory);
     const l = storedLists(c.allowRules?.[cwd]);
     const entries = (list: RuleList, texts: string[]): RuleEntry[] =>
       texts.map((text) => {
@@ -274,7 +276,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   /** Changes the project's stored rules (in today's shape), dropping the folder's entry when nothing is left */
   const changeRules = (change: (r: StoredRules) => StoredRules) =>
     app.updateConfig((c) => {
-      const cwd = c.workingDirectory;
+      const cwd = projectFolder(c.workingDirectory);
       const next = normalizeStoredRules(change(normalizeStoredRules(c.allowRules?.[cwd]) ?? {}));
       const rules = { ...(c.allowRules ?? {}) };
       if (next) rules[cwd] = next;

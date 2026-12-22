@@ -6,6 +6,7 @@ import type { App, Disposer } from '../app';
 import type { SchedulesService } from '../app';
 import type { Schedule, ScheduleInput, SchedulePatch, ScheduleRun, ScheduleWhen } from '../../shared/schedules';
 import type { AgentEvent } from '../../shared/types';
+import { projectFolder } from '../platform';
 import { ScheduleError } from './errors';
 import { ScheduleStore } from './store';
 import { describeWhen, firstRun, isRecurring, nextAfter, normalizeWhen, occursBetween } from './when';
@@ -233,7 +234,8 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
       when,
       target,
       ...(target === 'session' ? { sessionId } : {}),
-      cwd: input.cwd || app.config().workingDirectory,
+      // A schedule outlives a worktree: it works in the project
+      cwd: projectFolder(input.cwd || app.config().workingDirectory),
       enabled,
       createdAt: t,
       createdBy: by,

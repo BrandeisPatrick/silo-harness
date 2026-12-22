@@ -2,6 +2,7 @@ import type { AgentEvent, AppConfig, MessageOrigin } from '../../shared/types';
 import type { HookEvent } from '../../shared/hooks';
 import type { FireContext, HookEngine, HookOutcome } from '../hooks';
 import { errorMessage } from '../providers';
+import { projectFolder } from '../platform';
 import { HOOK_NOTE_PREFIX, type Session, type SessionStore } from '../sessions';
 import { plainReason } from './approval-keys';
 import type { AgentOptions } from './agent';
@@ -54,7 +55,7 @@ export async function fireHook(host: HooksHost, event: HookEvent, fields: Record
     const out = await engine.fire(event, {
       sessionId: sessionId ?? host.session.id,
       cwd,
-      projectDir: cwd,
+      projectDir: projectFolder(cwd),
       transcriptPath: transcriptPath ?? host.store.file(host.session.id),
       permissionMode: host.getConfig().permissionMode,
       fields,

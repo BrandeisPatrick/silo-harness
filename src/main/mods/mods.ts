@@ -10,7 +10,7 @@ import { dialog, shell } from 'electron';
 import type { App } from '../app';
 import type { LookKind, ModCaller, ModInfo, ModLayout, ModLookTarget, ModPermission, ModSeat, ModsConfig } from '../../shared/mods';
 import type { AppConfig } from '../../shared/types';
-import { configDir, projectConfigDir } from '../platform';
+import { configDir, projectConfigDir, projectFolder } from '../platform';
 import { trashItem } from '../platform';
 import { loadSkills } from '../workspace';
 import { ModRegistry } from './registry';
@@ -117,7 +117,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
   const registry = new ModRegistry({
     bundledRoot: path.join(app.appRoot, 'mods'),
     userRoot,
-    projectDir: () => app.config().workingDirectory,
+    projectDir: () => projectFolder(app.config().workingDirectory),
     projectRoot: (dir) => path.join(projectConfigDir(dir), 'mods'),
     mods,
     onChange: (list) => {
@@ -325,7 +325,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     h('mods.create', (input) => {
       if (!isRecord(input)) throw new Error('mods.create needs { id, name, seat, scope }.');
       const scope = input.scope === 'project' ? 'project' : 'user';
-      const root = scope === 'project' ? path.join(projectConfigDir(app.config().workingDirectory), 'mods') : userRoot();
+      const root = scope === 'project' ? path.join(projectConfigDir(projectFolder(app.config().workingDirectory)), 'mods') : userRoot();
       const id = String(input.id ?? '');
       if (registry.list().some((m) => m.id === id && (m.scope === scope || (scope === 'user' && m.scope === 'bundled')))) throw new ManageError(`A mod with the id "${id}" already exists.`);
       createMod(root, { id, name: input.name, seat: input.seat as ModSeat, look: input.look as ModLookTarget | undefined });

@@ -22,6 +22,7 @@ import type { BrowserEvents, BrowserRpc } from './browser';
 import type { ChatCardsRpc } from './chat-cards';
 import type { AutoModeEvents, AutoModeRpc } from './auto-mode';
 import type { UpdatesEvents, UpdatesRpc } from './updates';
+import type { WorktreesRpc } from './worktrees';
 
 export interface CoreRpc {
   'commands.list': () => CommandInfo[];
@@ -40,5 +41,5 @@ export interface CoreEvents {
   'sessions:show': string;
 }
 
-export type RpcMethods = CoreRpc & ModsRpc & ContextRpc & HistoryRpc & ImagesRpc & SchedulesRpc & PowerRpc & SubagentsRpc & RemoteRpc & SettingsRpc & DreamingRpc & ProvidersRpc & HooksRpc & BrowserRpc & ChatCardsRpc & AutoModeRpc & UpdatesRpc;
+export type RpcMethods = CoreRpc & ModsRpc & ContextRpc & HistoryRpc & ImagesRpc & SchedulesRpc & PowerRpc & SubagentsRpc & RemoteRpc & SettingsRpc & DreamingRpc & ProvidersRpc & HooksRpc & BrowserRpc & ChatCardsRpc & AutoModeRpc & UpdatesRpc & WorktreesRpc;
 export type RpcEvents = CoreEvents & ModsEvents & SchedulesEvents & PowerEvents & RemoteEvents & SettingsEvents & DreamingEvents & HooksEvents & BrowserEvents & UpdatesEvents & AutoModeEvents;

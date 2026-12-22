@@ -14,7 +14,8 @@ index.ts       the entry: setAppDataDir (permissions), then the launch-order imp
                config/reset-at-launch.ts, then buildApp() → registerCoreIpc(app) → setupSettings … setupDreaming → createWindow()
 platform/      a leaf: where data lives (paths.ts), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
                atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), the field checks settings are
-               validated with (checks.ts), frontmatter, the Trash, MCP values (mcp-values.ts); it imports nothing else in src/main
+               validated with (checks.ts), frontmatter, the Trash, MCP values (mcp-values.ts), which project a folder in a git worktree belongs to (worktree-path.ts); it
+               imports nothing else in src/main
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
                (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts (permission rules),
                sandbox.ts and sandbox-profile.ts (the shell sandbox)
@@ -24,7 +25,8 @@ tools/         the Tool contract (types.ts), the tool groups loaded when needed 
 hooks/         user hooks: the `hooks` block and its checks (config.ts), matchers (match.ts), running a handler (run.ts), the
                engine (engine.ts), Claude Code's tool names (tools.ts); setup.ts wires the engine into the app
 workspace/     what the app reads in the project: instruction files (instructions.ts), skills and slash commands (skills.ts)
-               and the skill tool (skill-tool.ts), the file index for @-mentions (files.ts, mentions.ts), what changed (changes.ts)
+               and the skill tool (skill-tool.ts), the file index for @-mentions (files.ts, mentions.ts), what changed (changes.ts),
+               git worktrees (worktrees.ts: every git command about them, with the repository's hooks off)
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what a call's result
                becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)
 outputs/       what the agent hands the user: artifacts and the artifact:// server (artifacts.ts, artifact.ts), the images it
@@ -36,7 +38,8 @@ config/        config.json and the settings files: the stored config and its nor
                reset and Reset settings (reset.ts), the launch-order carry-over.ts and reset-at-launch.ts; setup.ts:
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, rewindSession, the Msg
-               alias), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session)
+               alias), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session),
+               skill-text.ts (loaded skills: whole through pruning, carried over a compaction)
 providers/     providers.ts (below), complete.ts (one model call, streamed or not, and its fallbacks; anthropic.ts, effort.ts,
                gateway-cache.ts, ollama.ts and retry.ts under it), errors.ts (what a run's errors say),
                progress.ts (what the window hears while a request streams: a tool call's input being written, a long silence),
@@ -54,6 +57,7 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                classifier.ts (Auto mode's safety check: its instructions, what it reads, its model, its answer),
                check-test.ts and check-eval-actions.ts (Test as safety check and the eval's actions),
                learned.ts (the user's answers on cards, which the check reads as earlier decisions),
+               tool-args.ts (a call's name and arguments against the tool: slips put right, misfits refused before a hook, rule or card),
                schedule.ts (which calls of one reply run together: read-only ones, the rest alone, results in call order),
                turn-guards.ts (what the model is told when a reply went wrong in a way it can mend), titles.ts (session titles),
                perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log);
@@ -65,7 +69,8 @@ remote/        the phone page: its server, API, event stream, guard and store; s
 mods/          the main process's side of mods: discovery, manifests, permissions, storage, the bridge's methods (mods.ts and
                the files beside it); setup.ts: setupMods and the mod:// scheme
 app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),
-               services.ts (the service interfaces), updates.ts (the update check and setupUpdates); setup.ts: registerCoreIpc
+               services.ts (the service interfaces), updates.ts (the update check and setupUpdates),
+               worktrees.ts (setupWorktrees: sessions in git worktrees, /worktree); setup.ts: registerCoreIpc
                (the existing typed channels (window.oc.*) + the generic 'rpc' channel)
 history/       the history log, search, the trash, export, report.ts (/report: numbers and fixed words from a session's log);
                setup.ts: setupHistory and setupReport (the report as a card)

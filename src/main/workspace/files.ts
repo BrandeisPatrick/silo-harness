@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FileHit } from '../../shared/types';
+import { WORKTREES_DIR } from '../platform';
 
 const IGNORED_DIRS = new Set([
   'node_modules', '.git', '.hg', '.svn', 'dist', 'build', 'out', 'target', 'vendor', '.next', '.nuxt', '.svelte-kit', '.cache', '.turbo', '.parcel-cache',
@@ -67,7 +68,7 @@ function build(cwd: string): Index {
       const name = d.name;
       const relPath = rel ? `${rel}/${name}` : name;
       if (d.isDirectory()) {
-        if (IGNORED_DIRS.has(name) || ignore.dirs.has(name) || ignore.names.has(name)) continue;
+        if (IGNORED_DIRS.has(name) || ignore.dirs.has(name) || ignore.names.has(name) || relPath.endsWith(WORKTREES_DIR)) continue;
         entries.push({ path: relPath, name, dir: rel, isDir: true });
         walk(path.join(dir, name), relPath, depth + 1);
       } else if (d.isFile()) {

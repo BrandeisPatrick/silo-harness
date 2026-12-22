@@ -9,3 +9,4 @@ export { headerVarName, maskedConfig, VAR_REF } from './mcp-values';
 export { bundledDefaultsPath, CONFIG_DIR_NAME, configDir, configDirOverride, defaultWorkDir, envVar, OLD_CONFIG_DIR_NAME, OLD_PROJECT_DIR_NAME, PROJECT_DIR_NAME, projectConfigDir, tilde } from './paths';
 export { remember, scrub } from './secrets';
 export { trashItem } from './trash';
+export { projectFolder, worktreeOf, type WorktreePath, WORKTREES_DIR } from './worktree-path';

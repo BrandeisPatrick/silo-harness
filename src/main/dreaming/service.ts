@@ -17,7 +17,7 @@ import { instructionsFile, applyProposal, checkMemory, checkMod, checkSkill, Dre
 import { buildDigest, DIGEST_SHARE, listMods, sessionTurns, when, type DigestSession, type ExistingThings } from './digest';
 import { DreamStore, MAX_DREAMS, type DreamingData } from './store';
 import { dreamToolNames } from './tools';
-import { configDir, projectConfigDir } from '../platform';
+import { configDir, projectConfigDir, projectFolder } from '../platform';
 import { loadSkills } from '../workspace';
 import { toMeta, type Session } from '../sessions';
 
@@ -70,6 +70,9 @@ const OPEN: DreamProposal['state'][] = ['waiting', 'planned'];
 export function waitingOf(d: Dream): number {
   return d.status === 'running' ? 0 : d.proposals.filter((p) => OPEN.includes(p.state)).length;
 }
+
+/** The project a session belongs to: one in a git worktree counts with the rest of its project's */
+const projectOf = (s: Session): string => projectFolder(s.cwd!);
 
 const isDir = (p: string): boolean => {
   try {
@@ -234,7 +237,7 @@ export class Dreaming {
     const cursor = this.data.cursors[cwd] ?? 0;
     const out: DigestSession[] = [];
     for (const s of this.candidates()) {
-      if (s.cwd !== cwd || s.updatedAt <= cursor) continue;
+      if (projectOf(s) !== cwd || s.updatedAt <= cursor) continue;
       const turns = sessionTurns(s, this.records(s.id), { running: this.app.runtime.isRunning(s.id) }).filter((t) => t.t > cursor);
       if (turns.length) out.push({ id: s.id, title: s.title, createdAt: s.createdAt, origin: s.origin, turns });
     }
@@ -245,7 +248,7 @@ export class Dreaming {
   projects(): string[] {
     const latest = new Map<string, number>();
     for (const s of this.candidates()) {
-      const cwd = s.cwd!;
+      const cwd = projectOf(s);
       if (s.updatedAt <= (this.data.cursors[cwd] ?? 0) || !isDir(cwd)) continue;
       latest.set(cwd, Math.max(latest.get(cwd) ?? 0, s.updatedAt));
     }
@@ -257,7 +260,7 @@ export class Dreaming {
   projectList(): DreamProject[] {
     const by = new Map<string, { fresh: number; lastActivity: number }>();
     for (const s of this.candidates()) {
-      const cwd = s.cwd!;
+      const cwd = projectOf(s);
       const e = by.get(cwd) ?? { fresh: 0, lastActivity: 0 };
       if (s.updatedAt > (this.data.cursors[cwd] ?? 0)) e.fresh++;
       e.lastActivity = Math.max(e.lastActivity, s.updatedAt);

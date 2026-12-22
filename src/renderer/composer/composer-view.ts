@@ -75,10 +75,12 @@ export interface ComposerViewDeps {
   dialogOpen(): boolean;
   pageOpen(): boolean;
   showInlineError(anchor: HTMLElement, message: string): void;
+  /** Moves an empty session into a git worktree first when the welcome screen asks for one; why it could not, or null */
+  startWorktree(text: string): Promise<string | null>;
 }
 
 export function createComposerView(deps: ComposerViewDeps) {
-  const { state, oc, inputEl, sendBtn, stopBtn, attachBtn, attachInput, attachNote, mentionMenu, slashMenu, messagesEl, emptyState, queueEl, transcriptWrap, lightbox, lightboxImg, lightboxCaption, statusFlash, tray, queueList, pickedPaths, transcript, statusLine, approvals, DEFAULT_PLACEHOLDER, setBasePlaceholder, composerHasContent, searchFiles, activeProvider, scrollToBottom, endAssistant, addUserMessage, bubbleImage, addSystemMessage, addNoticeCard, running, compacting, compactNow, statusState, setStatus, confirmAction, hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection, titleEditing, startTitleEdit, addMcpCard, syncBrowserView, openSettings, dialogOpen, pageOpen, showInlineError } = deps;
+  const { state, oc, inputEl, sendBtn, stopBtn, attachBtn, attachInput, attachNote, mentionMenu, slashMenu, messagesEl, emptyState, queueEl, transcriptWrap, lightbox, lightboxImg, lightboxCaption, statusFlash, tray, queueList, pickedPaths, transcript, statusLine, approvals, DEFAULT_PLACEHOLDER, setBasePlaceholder, composerHasContent, searchFiles, activeProvider, scrollToBottom, endAssistant, addUserMessage, bubbleImage, addSystemMessage, addNoticeCard, running, compacting, compactNow, statusState, setStatus, confirmAction, hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection, titleEditing, startTitleEdit, addMcpCard, syncBrowserView, openSettings, dialogOpen, pageOpen, showInlineError, startWorktree } = deps;
 
   /**
    * The chat bar's action: the return glyph, muted with nothing to send and in the text colour once there is; while a
@@ -275,6 +277,12 @@ export function createComposerView(deps: ComposerViewDeps) {
       }
     }
     if (running()) return queueMessage(text, images);
+    const problem = await startWorktree(text);
+    if (problem) {
+      restoreComposerText(text);
+      showInlineError(sendBtn, `Couldn't start in a worktree: ${problem}`);
+      return;
+    }
     // Replying instead of approving sends the plan back, with this message as the feedback (as in Claude Code).
     if (state.activePlan?.pending()) await state.activePlan.decide('keep');
     setBasePlaceholder(DEFAULT_PLACEHOLDER);

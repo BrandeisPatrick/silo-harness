@@ -45,7 +45,7 @@ export interface EngineOptions {
 export interface FireContext {
   sessionId: string;
   cwd: string;
-  /** $CLAUDE_PROJECT_DIR (default: cwd) */
+  /** $CLAUDE_PROJECT_DIR (default: cwd; a session in a git worktree gives its project's folder, where the hooks' scripts are) */
   projectDir?: string;
   transcriptPath: string;
   /** This app's permission mode; the input carries Claude Code's name for it */

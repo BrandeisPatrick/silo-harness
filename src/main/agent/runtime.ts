@@ -4,6 +4,7 @@
 // needs the user (SessionStatus). No Electron here: the headless tests drive it directly.
 
 import { cardRules, normalizeStoredRules } from '../permissions';
+import { projectFolder } from '../platform';
 import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PlanInfo, SendResult, SessionMeta, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
 import type { App, Disposer } from '../app';
@@ -305,8 +306,8 @@ export class SessionRuntime {
   respondApproval(id: string, ok: boolean, always = false, scope: ApprovalScope = 'session'): boolean {
     const agent = this.findApproval(id);
     if (!agent) return false;
-    // The rule belongs to the folder of the session that asked, which need not be the one on screen.
-    const cwd = agent.cwd();
+    // The rule belongs to the project of the session that asked, which need not be the one on screen.
+    const project = projectFolder(agent.cwd());
     const outcome = agent.resolveApproval(id, ok, always, scope === 'project' ? 'project' : 'session');
     const update = this.opts.updateConfig;
     if (!update) return true;
@@ -321,7 +322,7 @@ export class SessionRuntime {
     } else if (rule) {
       update((c) => {
         // Saved as rule strings: "Always allow git" is Bash(git:*), edits Edit, a server mcp__server (permissions/rules.ts)
-        const r: StoredRules = normalizeStoredRules(c.allowRules?.[cwd]) ?? {};
+        const r: StoredRules = normalizeStoredRules(c.allowRules?.[project]) ?? {};
         const add = (list: string[] | undefined, values: string[]) => [...new Set([...(list ?? []), ...values])];
         if (rule.kind === 'reason') r.reasons = add(r.reasons, rule.values);
         else {
@@ -330,7 +331,7 @@ export class SessionRuntime {
           if (saved.programs.length) r.programs = add(r.programs, saved.programs);
           if (saved.mcp.length) r.mcp = add(r.mcp, saved.mcp);
         }
-        return { ...c, allowRules: { ...(c.allowRules ?? {}), [cwd]: r } };
+        return { ...c, allowRules: { ...(c.allowRules ?? {}), [project]: r } };
       });
     }
     return true;

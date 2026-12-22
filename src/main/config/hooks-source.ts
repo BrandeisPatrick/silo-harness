@@ -60,7 +60,8 @@ export class SettingsHooks {
     const user = this.read(userFile);
     if (user?.block?.groups.length) sets.push({ groups: user.block.groups, source: 'user', label: userFile });
     if (user?.disabled) disabled = true;
-    const projectFile = projectSettingsPath(cwd);
+    // A worktree has the project's own hooks, whether or not its settings file is committed: one may be a guard
+    const projectFile = projectSettingsPath(trustKey(cwd));
     if (projectFile !== userFile) {
       const project = this.read(projectFile);
       const trusted = project && (this.opts.config().settingsTrusted ?? {})[trustKey(cwd)] === project.hash;
@@ -76,7 +77,7 @@ export class SettingsHooks {
   problems(cwd: string): { file: string; key: string; message: string }[] {
     const out: { file: string; key: string; message: string }[] = [];
     const userFile = this.opts.userFile?.() ?? userSettingsPath();
-    for (const file of [userFile, projectSettingsPath(cwd)]) {
+    for (const file of [userFile, projectSettingsPath(trustKey(cwd))]) {
       const r = this.read(file);
       for (const p of r?.block?.problems ?? []) out.push({ file, ...p });
     }

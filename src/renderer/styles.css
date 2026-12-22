@@ -426,6 +426,12 @@ kbd {
 .cwd-btn #cwd-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cwd-btn:hover { color: var(--text-200); }
 .cwd-btn:hover #cwd-label { text-decoration: underline; text-underline-offset: 2px; }
+.worktree-label {
+  display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; height: 18px; padding: 0 6px;
+  font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400);
+}
+.worktree-label[hidden] { display: none; }
+.worktree-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 .divider { width: 1px; height: 16px; background: var(--border); margin: 0 6px; flex: none; }
 
@@ -2058,14 +2064,20 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
 /* ---------- Tick 4: the welcome screen's folder row, paths that open in the editor, long tool output ---------- */
 
 /* Folder row: under the title (and the setup strip); the working folder's path and Choose folder, a menu of folders */
-.folder-row { display: flex; align-items: center; justify-content: center; gap: 8px; width: min(520px, 100%); margin-top: 16px; font-size: var(--fs-ui); line-height: var(--lh-ui); }
+.folder-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; width: min(520px, 100%); margin-top: 16px; font-size: var(--fs-ui); line-height: var(--lh-ui); }
 .setup-strip:not([hidden]) + .folder-row { margin-top: 14px; }
 .folder-row-icon { display: inline-flex; flex: none; color: var(--text-400); }
 /* Too long even shortened: the start gives way, so the folder's own name stays (rtl clips the start; the bdi keeps the order) */
-.folder-row-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; color: var(--text-200); }
+.folder-row-path { min-width: 0; max-width: calc(100% - 22px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; color: var(--text-200); }
+/* In a narrow chat the buttons go to a line of their own, so the path keeps its room */
+.folder-row-actions { display: inline-flex; gap: 8px; }
 .folder-row-btn { flex: none; gap: 4px; }
 .folder-row-btn.busy { opacity: 0.6; cursor: progress; }
 .folder-row-chev { display: inline-flex; color: var(--text-400); }
+.folder-row-tree { flex: none; gap: 5px; }
+.folder-row-tree[hidden] { display: none; }
+.folder-row-tree[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--text-100); }
+.folder-row-tree[aria-pressed="true"] .icon { color: var(--text-100); }
 
 /* Paths in Read / Write / Edit / List rows, their diff headers and approval cards open in the editor */
 .path-link { cursor: pointer; border-radius: 4px; }

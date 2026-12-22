@@ -4,7 +4,7 @@
 
 import type { AppConfig, SiloHarnessApi } from '../../shared/types';
 import { byId } from '../dom.js';
-import { shortPath } from '../home.js';
+import { shortPath, tilde } from '../home.js';
 import { activeProvider, usesOllama } from './provider-view.js';
 import { createFolderRow, dirName, folderChoices } from '../widgets/index.js';
 import { rpc } from '../rpc.js';
@@ -276,7 +276,22 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     onChoose: async () => {
       if ((await chooseFolder()) && !dialogOpen()) focusComposer();
     },
+    canWorktree: async () => (await rpc('worktrees.unavailable')) === null,
   });
+
+  /**
+   * Before an empty session's first message, when Worktree is pressed: the session moves into a new git worktree named
+   * after the message. Returns why it could not (the message is then not sent), or null.
+   */
+  async function startWorktree(text: string): Promise<string | null> {
+    if (emptyState.hidden || !folderRow.worktreeWanted()) return null;
+    const project = config().workingDirectory;
+    const res = await folderRow.makingWorktree(() => rpc('worktrees.start', text).catch((err: unknown) => ({ ok: false as const, error: cleanError(err) })));
+    if (!res.ok) return res.error;
+    const n = res.uncommitted;
+    notice(`Working in a new git worktree, on ${res.branch}.${n ? ` ${n} changed file${n === 1 ? '' : 's'} not committed ${n === 1 ? 'stays' : 'stay'} in ${tilde(project)}.` : ''}`);
+    return null;
+  }
 
   /** The folder row follows the working directory (its menu reads the recent folders when it opens). */
   function renderRecent(): void {
@@ -335,6 +350,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     checkConnection,
     configApplied,
     renderRecent,
+    startWorktree,
     chooseFolder,
     /** "Start Ollama" ran and Ollama has not answered yet */
     startingOllama: () => ollamaStartedAt > 0,

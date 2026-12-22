@@ -7,6 +7,7 @@ import type { DreamMode } from '../../shared/dreaming';
 import { Dreaming, DreamError, type DreamingOptions } from './service';
 import { dreamTools } from './tools';
 import { normalizeDreaming } from '../config';
+import { projectFolder } from '../platform';
 
 export { Dreaming, DreamError, latestOccurrence, nextOccurrence, waitingOf } from './service';
 export type { DreamingOptions } from './service';
@@ -96,7 +97,7 @@ export function setupDreaming(app: App, opts: DreamingOptions = {}): Dreaming {
     description: 'Review recent sessions and suggest skills, mods and memory',
     source: 'app',
     run: (_args, ctx) => {
-      const cwd = app.store.get(ctx.sessionId)?.cwd || app.config().workingDirectory;
+      const cwd = projectFolder(app.store.get(ctx.sessionId)?.cwd || app.config().workingDirectory);
       const where = cwd.replace(process.env.HOME ?? '\u0000', '~');
       try {
         const { projects } = svc.start('command', cwd);

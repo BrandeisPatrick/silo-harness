@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+Sessions that work in git worktrees of their own, tool calls checked before they run, and skills that hold through a long session.
+
+### Highlights
+
+- **Git worktrees.** Press Worktree on the welcome screen and the session works in a copy of the repository on its own branch, so sessions can change the same files side by side ([details](docs/reference.md#git-worktrees)).
+- **Sub-sessions in worktrees.** The agent can give each sub-session a worktree, and merging one names the branch to merge.
+- **`/worktree`.** Lists a project's worktrees, starts a session in one, or removes one; nothing with uncommitted work is ever removed.
+- **Checked tool calls.** A call with a missing or wrong argument is not run, and the model is told what to send; slips with one meaning (`Read` for `read_file`, `"10"` for 10) are put right.
+
+### Fixed
+
+- **Skills in long sessions.** A loaded skill's instructions are no longer cut after more tool results, and stay after a compaction.
+- **Skill arguments.** A skill that counts its arguments from `$0`, as Claude Code's do, gets the right ones; `\$1` stays as text; the agent can pass arguments to a skill it loads.
+- **Skill files.** `/name` tells the agent where the skill's own files are.
+- **Edits without new text.** `edit_file` with `new_string` left out is refused instead of deleting the old text.
+- **Deleting the open session.** The new session that takes its place comes on screen like any other.
+
+### For developers
+
+- **Tool arguments.** `src/main/agent/tool-args.ts` checks a call against the tool's `parameters`; a tool that words its own problems sets `checksArgs`.
+- **`projectFolder`.** Whatever is stored per project goes by `projectFolder(cwd)` (`src/main/platform/worktree-path.ts`), so a worktree counts as its project.
+
 ## 0.22.0 — 2026-12-20
 
 Safer saves and one set of protection rules, on code reorganised into one folder per feature; nothing looks different.

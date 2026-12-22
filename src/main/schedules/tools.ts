@@ -3,6 +3,7 @@
 
 import type { Schedule, ScheduleInput, ScheduleWhen } from '../../shared/schedules';
 import type { Tool, ToolContext, ToolResult } from '../tools';
+import { projectFolder } from '../platform';
 import { ScheduleError } from './errors';
 import type { InternalPatch, Scheduler } from './service';
 import { formatLocal } from './when';
@@ -106,7 +107,7 @@ export function scheduleTools(svc: Scheduler, now: () => number): Tool[] {
         const detail = [
           `Create schedule "${probe.name}"`,
           `When: ${preview.describe}${preview.nextRunAt !== null ? ` (first run ${formatLocal(preview.nextRunAt, t)})` : ''}`,
-          `Runs in: ${whereWords(target, ctx.cwd)}`,
+          `Runs in: ${whereWords(target, projectFolder(ctx.cwd))}`,
           'Prompt:',
           prompt,
         ].join('\n');

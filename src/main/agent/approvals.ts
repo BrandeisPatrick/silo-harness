@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, PlanInfo, QuestionAnswer, UserQuestion } from '../../shared/types';
 import type { McpManager } from '../mcp';
+import { projectFolder } from '../platform';
 import { clip, type Session, type SessionStore } from '../sessions';
 import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan } from '../tools';
 import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, probeSandbox, sandboxHostNow, sandboxSettings } from '../permissions';
@@ -194,7 +195,7 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
       sandbox,
       loopback: sandboxSettings(cfg.sandbox).loopback,
       cwd,
-      rules: cfg.allowRules?.[cwd],
+      rules: cfg.allowRules?.[projectFolder(cwd)],
       global: cfg.permissions,
       mcp: () => host.mcp?.lookup(name),
       allowed: {

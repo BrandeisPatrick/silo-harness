@@ -10,6 +10,7 @@ import type { AgentEvent, SessionMeta } from '../../shared/types';
 import type { HistoryRecord, HistoryStats, SearchHit, TrashEntry } from '../../shared/history';
 import type { App, Disposer } from '../app';
 import type { HistoryService } from '../app';
+import { projectFolder } from '../platform';
 import type { Msg, Session, SessionMutation } from '../sessions';
 import { pruneTurnTimes } from '../sessions';
 import { HistoryLog, safeId } from './log';
@@ -552,7 +553,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
       if (recoveredIds.delete(s.id)) forgotten = true;
     }
     if (forgotten) saveRecovered();
-    const fresh = runtime.create({ foreground: true, cwd: app.config().workingDirectory, origin: 'user' });
+    const fresh = runtime.create({ foreground: true, cwd: projectFolder(app.config().workingDirectory), origin: 'user' });
     app.push('sessions:show', fresh.id);
     return { deleted, session: fresh };
   }

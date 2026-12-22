@@ -10,7 +10,7 @@ import type { RpcEvents, RpcMethods } from '../../shared/rpc';
 import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
 import { normalizeConfig, withRecentDir } from '../config';
-import { defaultWorkDir } from '../platform';
+import { defaultWorkDir, projectFolder } from '../platform';
 import { windowConfig } from '../providers';
 import { settingsLayer } from '../config';
 import type { McpManager } from '../mcp';
@@ -336,9 +336,11 @@ export class AppHost implements App {
     if (!s) return;
     const current = this.cfg.workingDirectory;
     if (!s.cwd || !isDir(s.cwd)) {
-      s.cwd = current;
+      // A git worktree that was removed: back to its project
+      const project = s.cwd ? projectFolder(s.cwd) : '';
+      s.cwd = project !== s.cwd && isDir(project) ? project : current;
       this.store.save(s, false);
-      return;
+      if (s.cwd === current) return;
     }
     if (s.cwd !== current) this.updateConfig({ workingDirectory: s.cwd });
   }
