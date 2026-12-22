@@ -164,6 +164,8 @@ export interface SkillInfo {
   userInvocable?: boolean;
   /** What is wrong with the file, one short line each (docs/skills.md) */
   problems?: string[];
+  /** The user turned it off (Settings → Skills): not offered to the model, not in the slash menu */
+  off?: boolean;
 }
 
 export interface SkillsApi {

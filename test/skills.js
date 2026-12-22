@@ -215,6 +215,16 @@ check('unknown name left as typed', S.expandSlashCommand('/nope x', list).conten
   check('empty list: empty string', S.skillsPrompt([], 1000) === '');
   check('budget helper ~2% of the window', S.skillListBudget(200000) === 16000);
 
+  // ---------- Turned off by the user ----------
+  const three = [mk('A.', { name: 'one', description: 'first' }), mk('B.', { name: 'Two', description: 'second' }), mk('C.', { name: 'three', description: 'third' })];
+  const left = S.skillsOn(three, ['two', 'THREE', 7]);
+  check('off: left out by name, whatever its case; the rest stay', left.map((s) => s.name).join() === 'one' && S.skillsOn(three, undefined).length === 3 && S.skillsOn(three, 'one').length === 3, left.map((s) => s.name));
+  check('off: marked for Settings, absent otherwise', S.toInfo(three[1], ['two']).off === true && !('off' in S.toInfo(three[0], ['two'])) && !('off' in S.toInfo(three[0])));
+  check('off: /name stays as typed', S.expandSlashCommand('/two go', left).content === '/two go');
+  S.loadSkills(cwd, appRoot, { home }); // what the tool scans again on a miss
+  const offMsg = await require(path.join(projectDir, 'dist/main/workspace/skill-tool.js')).skillTool.run({ name: 'mine' }, { cwd, skills: left, config: { skillsOff: ['mine'] } }).then((r) => r.content, (e) => e.message);
+  check('off: the skill tool does not load it from disk either, and says why', /^The user turned the skill "mine" off/.test(offMsg), offMsg);
+
   // ---------- Bundled skills ----------
   const bundled = S.loadSkills(path.join(tmp, 'empty-cwd'), projectDir, { home: path.join(tmp, 'empty-home') }).filter((s) => s.source === 'bundled');
   check('bundled skills found', bundled.length >= 5 && bundled.some((s) => s.name === 'create-skill') && bundled.some((s) => s.name === 'create-mod'), bundled.map((s) => s.name));

@@ -6,5 +6,5 @@ export { searchFiles } from './files';
 export { appendInstruction, INSTRUCTION_FILES, type InstructionFile, instructionsPrompt, loadInstructions, USER_INSTRUCTION_NAMES, userInstructionsFile } from './instructions';
 export { expandMentions, FILE_BLOCK_RE, mentionedPaths } from './mentions';
 export { skillTool } from './skill-tool';
-export { expandSlashCommand, findSkill, loadSkills, rescanSkill, type Skill, skillsPrompt, SLASH_RE, supportingFiles, toInfo, withSkillDir } from './skills';
+export { expandSlashCommand, findSkill, loadSkills, rescanSkill, type Skill, skillsOn, skillsPrompt, SLASH_RE, supportingFiles, toInfo, withSkillDir } from './skills';
 export { createWorktree, listWorktrees, type NewWorktree, removeUntouched, removeWorktree, whyNoWorktree, worktreeBranch, WorktreeError, worktreeInfo } from './worktrees';

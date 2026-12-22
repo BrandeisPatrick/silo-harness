@@ -216,6 +216,16 @@ export function findSkill(skills: Skill[], name: string): Skill | undefined {
   return skills.find((s) => s.name.toLowerCase() === key);
 }
 
+/** True for a skill the user turned off (`off`: AppConfig.skillsOff, names compared without case) */
+export function isSkillOff(name: string, off: unknown): boolean {
+  return Array.isArray(off) && off.some((o) => typeof o === 'string' && o.toLowerCase() === name.toLowerCase());
+}
+
+/** The skills without those the user turned off */
+export function skillsOn(skills: Skill[], off: unknown): Skill[] {
+  return skills.filter((s) => !isSkillOff(s.name, off));
+}
+
 /**
  * Re-reads the project and user folders (as the last loadSkills call did) and returns the skill of that name, for a
  * skill written during the session.
@@ -353,6 +363,7 @@ export function folderLines(skill: Skill, files: string[], total: number): strin
   return lines;
 }
 
-export function toInfo(s: Skill): SkillInfo {
-  return { name: s.name, description: s.description, path: s.path, source: s.source, dir: s.dir, argumentHint: s.argumentHint, userInvocable: s.userInvocable, problems: s.problems };
+/** What the window and mods get of a skill; `off`: AppConfig.skillsOff */
+export function toInfo(s: Skill, off?: unknown): SkillInfo {
+  return { name: s.name, description: s.description, path: s.path, source: s.source, dir: s.dir, argumentHint: s.argumentHint, userInvocable: s.userInvocable, problems: s.problems, ...(isSkillOff(s.name, off) ? { off: true } : {}) };
 }

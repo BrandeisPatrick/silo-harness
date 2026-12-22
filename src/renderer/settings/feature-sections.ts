@@ -6,7 +6,7 @@ import type { RemoteStatus } from '../../shared/remote';
 import { copyWithFeedback, dirname, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { onPush } from '../rpc.js';
-import { button, card, group, iconButton, note, row, sectionTitle, segmented, switchControl } from './ui.js';
+import { button, card, group, iconButton, labelControls, lockButton, note, row, sectionTitle, segmented, switchControl, type Row } from './ui.js';
 import type { Ctx, Section } from './ctx.js';
 
 // ---------- Skills ----------
@@ -32,9 +32,24 @@ export function skillsSection(ctx: Ctx): Section {
     { source: 'bundled', title: 'Built-in' },
   ];
   const open = new Set<string>();
+  // Off is a list of names (skillsOff): each row's switch adds its name to it or takes it out
+  const names = (): string[] => ctx.config().skillsOff ?? [];
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  let switches: { name: string; input: HTMLInputElement; row: Row }[] = [];
+  function syncSwitches(): void {
+    const owner = ctx.ownerOf('skillsOff');
+    for (const s of switches) {
+      s.input.checked = !names().some((n) => same(n, s.name));
+      s.input.disabled = owner !== null;
+      s.row.el.classList.toggle('sp-off', !s.input.checked);
+      s.row.control.querySelector(':scope > .sp-lock')?.remove();
+      if (owner) s.input.before(lockButton('', () => ctx.show('developer', { row: owner === 'project' ? 'file-project' : 'file-user' })));
+    }
+  }
 
   function render(skills: SkillInfo[]): void {
     listEl.innerHTML = '';
+    switches = [];
     for (const g of GROUPS) {
       const items = skills.filter((s) => s.source === g.source);
       if (!items.length) continue;
@@ -54,6 +69,13 @@ export function skillsSection(ctx: Ctx): Section {
             }
           }),
         );
+        const input = switchControl(true, (on) => {
+          const rest = names().filter((n) => !same(n, s.name));
+          void ctx.save(r, 'skillsOff', on ? rest : [...rest, s.name]).then(syncSwitches);
+        });
+        r.control.append(input);
+        labelControls(input, r.titleId, r.descEl.id);
+        switches.push({ name: s.name, input, row: r });
         r.el.title = s.path;
         const full = h('div', { class: 'sp-skill-full', hidden: !open.has(id) }, whole);
         r.descEl.after(full);
@@ -78,6 +100,7 @@ export function skillsSection(ctx: Ctx): Section {
       }
       listEl.append(card(g.title, ...rows));
     }
+    syncSwitches();
     ctx.refreshSearch();
   }
 
@@ -93,6 +116,7 @@ export function skillsSection(ctx: Ctx): Section {
       }
       return 'ok';
     },
+    sync: syncSwitches,
   };
 }
 

@@ -34,6 +34,7 @@ const SCRIPTS = [
   { name: 'regression', needsApi: true },
   { name: 'settings' },
   { name: 'settings-page' },
+  { name: 'skills-switch' },
   { name: 'settings-delete', packaged: true },
   { name: 'providers', packaged: true },
   { name: 'models-page' },

@@ -133,6 +133,14 @@
       "maximum": 10,
       "description": "How many read-only tool calls of one reply run at the same time; 1 runs every call one after another. Default 4."
     },
+    "skillsOff": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Skills turned off, by name, e.g. [\"release\"]: the agent is not offered them and /name does not run them."
+    },
     "timingLog": {
       "type": "boolean",
       "description": "Write each run's timing (numbers only, no content) to timing/timing.jsonl in the app's data folder. On unless set to false."

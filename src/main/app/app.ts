@@ -16,7 +16,7 @@ import { settingsLayer } from '../config';
 import type { McpManager } from '../mcp';
 import { SessionRuntime } from '../agent';
 import { SessionStore, toTranscript } from '../sessions';
-import { loadSkills } from '../workspace';
+import { loadSkills, skillsOn } from '../workspace';
 import type { TerminalManager } from '../tools';
 import type { Tool } from '../tools';
 import type { ToolGroup } from '../tools';
@@ -232,7 +232,7 @@ export class AppHost implements App {
     this.runtime = new SessionRuntime({
       store: this.store,
       config: () => this.cfg,
-      skills: (cwd) => loadSkills(cwd, this.appRoot),
+      skills: (cwd) => skillsOn(loadSkills(cwd, this.appRoot), this.cfg.skillsOff),
       browser: opts.browser ?? (() => null),
       terminal: opts.terminal,
       artifacts: opts.artifacts,

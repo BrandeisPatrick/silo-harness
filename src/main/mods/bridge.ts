@@ -16,7 +16,7 @@ import { formatBytes } from '../tools';
 import { gitInfo, listChanges } from '../workspace';
 import { COMPACT_THRESHOLD } from '../sessions';
 import { callSource, chargeSession } from '../providers';
-import { loadSkills, toInfo } from '../workspace';
+import { loadSkills, skillsOn, toInfo } from '../workspace';
 import { latestPlan, toMeta, toTranscript, type Session } from '../sessions';
 import { MOD_METHOD_PERMISSIONS, ModError, isWindowMethod } from './permissions';
 import { ModStorage, StorageError } from './storage';
@@ -328,7 +328,7 @@ export class ModBridgeHandler {
       }
 
       case 'skills.list':
-        return { skills: loadSkills(this.cwd(), this.app.appRoot).map(toInfo) };
+        return { skills: skillsOn(loadSkills(this.cwd(), this.app.appRoot), this.app.config().skillsOff).map((s) => toInfo(s)) };
       case 'skills.usage': {
         const scope = p.scope ?? 'session';
         if (scope !== 'session' && scope !== 'all') throw badParams('scope: must be "session" or "all"');

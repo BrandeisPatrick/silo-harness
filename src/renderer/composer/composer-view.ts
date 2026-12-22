@@ -252,16 +252,18 @@ export function createComposerView(deps: ComposerViewDeps) {
     if (!images.length && (text === '/skills' || text === '/help')) {
       endAssistant();
       addUserMessage(text, [], null, { local: true });
-      const list = await oc.skills.list();
+      const all = await oc.skills.list();
+      const list = all.filter((sk) => !sk.off);
+      const off = all.filter((sk) => sk.off).map((sk) => `\`${sk.name}\``);
       addNoticeCard(
-        list.length
+        all.length
           ? `**Skills**\n\n${list
               // A skill with `user-invocable: false` has no slash command: its name shows bare, marked as the agent's
               .map((sk) => {
                 const typed = sk.userInvocable !== false;
                 return `- \`${typed ? '/' : ''}${sk.name}\` ${sk.description || 'No description'} *(${sk.source}${typed ? '' : ', agent only'})*`;
               })
-              .join('\n')}`
+              .join('\n')}${off.length ? `\n\nTurned off in Settings → Skills: ${off.join(', ')}` : ''}`
           : 'No skills yet. Add one under `.silo-harness/skills`.',
       );
       return;
@@ -275,6 +277,12 @@ export function createComposerView(deps: ComposerViewDeps) {
         await runCommand(registered, cmd[2]?.trim() ?? '');
         return;
       }
+    }
+    const skillName = images.length ? null : /^\/([\w:-]+)(?:\s|$)/.exec(text)?.[1].toLowerCase();
+    if (skillName && (await oc.skills.list().catch(() => [])).some((sk) => sk.off && sk.name.toLowerCase() === skillName)) {
+      restoreComposerText(text);
+      showInlineError(sendBtn, `/${skillName} is turned off in Settings → Skills.`);
+      return;
     }
     if (running()) return queueMessage(text, images);
     const problem = await startWorktree(text);

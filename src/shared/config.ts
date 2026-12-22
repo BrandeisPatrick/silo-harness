@@ -93,6 +93,8 @@ export interface AppConfig {
   timingLog?: boolean;
   /** How many read-only tool calls of one reply run at the same time (1 to 10; absent: 4; 1: one after another) */
   toolConcurrency?: number;
+  /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */
+  skillsOff?: string[];
   /** Prices the user set, by model id (src/main/providers/cost.ts): they override the built-in table and price any other model */
   prices?: Record<string, ModelPrice>;
 }

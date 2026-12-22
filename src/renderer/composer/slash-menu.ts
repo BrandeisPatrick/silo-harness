@@ -45,7 +45,7 @@ export function createSlashMenu({ menu: slashMenu, input: inputEl, listSkills, r
     if (!m) return hideSlashMenu();
     const prefix = m[1].toLowerCase();
     const [allSkills, registered] = await Promise.all([listSkills(), registeredCommands()]);
-    const skills = allSkills.filter((sk) => sk.userInvocable !== false && sk.name.toLowerCase().startsWith(prefix));
+    const skills = allSkills.filter((sk) => sk.userInvocable !== false && !sk.off && sk.name.toLowerCase().startsWith(prefix));
     if (inputEl.value !== value) return;
     // The window's own commands first, then the app's registered ones (app.commands), tagged with where they come from.
     const extra: SkillInfo[] = registered

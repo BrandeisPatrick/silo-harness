@@ -1,4 +1,4 @@
-import { findSkill, folderLines, rescanSkill, substituteArguments, supportingFiles, unescapeArguments, withSkillDir, type Skill } from './skills';
+import { findSkill, folderLines, isSkillOff, rescanSkill, substituteArguments, supportingFiles, unescapeArguments, withSkillDir, type Skill } from './skills';
 import type { Tool } from '../tools';
 
 /** What the skill tool returns for a skill: its body (with `args` in its placeholders), its folder and files, and any problems with it. */
@@ -30,6 +30,7 @@ export const skillTool: Tool = {
     // A skill written since the list was read: look again. The run's own list stays as it is, so the system prompt
     // (and the provider's cache of it) does not change until the next message.
     skill ??= rescanSkill(ctx.cwd, name);
+    if (skill && isSkillOff(skill.name, ctx.config?.skillsOff)) throw new Error(`The user turned the skill "${skill.name}" off (Settings → Skills). Do the task without it.`);
     if (!skill) {
       const available = ctx.skills.filter((s) => s.modelInvocable).map((s) => s.name).join(', ') || '(none)';
       throw new Error(`Unknown skill "${name}". Available skills: ${available}`);

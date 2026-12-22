@@ -244,7 +244,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   });
 
   // The app's folder is the folder of the session on screen, so these read it.
-  ipcMain.handle('skills:list', () => loadSkills(cfg().workingDirectory, app.appRoot).map(toInfo));
+  ipcMain.handle('skills:list', () => loadSkills(cfg().workingDirectory, app.appRoot).map((s) => toInfo(s, cfg().skillsOff)));
   ipcMain.handle('files:search', (_e, query: string, limit?: number) => searchFiles(cfg().workingDirectory, String(query ?? ''), Number(limit) || 50));
   ipcMain.handle('instructions:append', (_e, text: string) => {
     const added = appendInstruction(cfg().workingDirectory, String(text ?? ''));

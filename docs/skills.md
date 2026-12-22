@@ -57,6 +57,10 @@ Skills are read when a run starts. A skill written during a session can be loade
 - **You:** type `/name` and, optionally, arguments: `/review-pr 1234`. The body is added to your message.
 - **The model:** the system prompt lists each skill it may load as `name: description` inside `<available_skills>`; it loads one with the `skill` tool when the task matches, with the `arguments` you would have typed. Skills with `disable-model-invocation: true` or without a description are left out. The list stays within about 2% of the context window: the longest descriptions are shortened first, and every name stays.
 
+### Turning a skill off
+
+Each skill in Settings → Skills has a switch. A skill that is off is not in the model's list or the `/` menu, the `skill` tool does not load it, and `/name` typed in the composer is not sent. It goes by name, so a skill of the same name further down the list above does not take its place. The names are saved as `skillsOff`, which a `settings.json` can also set (`"skillsOff": ["release-notes"]`); the switches are then locked. A run that is going keeps the skills it started with.
+
 ### Arguments
 
 In the body of a skill run with `/name args`, or loaded by the model with `arguments`:
