@@ -5,7 +5,8 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { McpManager } = require(path.join(projectDir, 'dist/main/mcp/manager.js'));
 const { parseServerSpec, expandEnvRefs, readProjectServers, normalizeServerConfig } = require(path.join(projectDir, 'dist/main/mcp/config.js'));
-const { contentToResult, approvalDetail, spillResult, cleanOldResults, isConnectionLoss } = require(path.join(projectDir, 'dist/main/mcp/results.js'));
+const { contentToResult, approvalDetail, spillResult, isConnectionLoss } = require(path.join(projectDir, 'dist/main/mcp/results.js'));
+const { cleanSavedOutput, saveOutput } = require(path.join(projectDir, 'dist/main/tools/saved-output.js'));
 const { startMock } = require('./support/mock-oauth.js');
 const { check, done, sleep, eventually } = require('./support/check.js');
 const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
@@ -164,11 +165,17 @@ async function robustness() {
   fs.writeFileSync(path.join(oldDir, 'new.txt'), 'new');
   const twoDaysAgo = new Date(Date.now() - 2 * 24 * 3600_000);
   fs.utimesSync(path.join(oldDir, 'old.txt'), twoDaysAgo, twoDaysAgo);
-  await cleanOldResults(spillDir);
+  await cleanSavedOutput(spillDir);
   check('spill cleanup: files older than a day removed, newer kept', !fs.existsSync(path.join(oldDir, 'old.txt')) && fs.existsSync(path.join(oldDir, 'new.txt')));
   fs.utimesSync(path.join(oldDir, 'new.txt'), twoDaysAgo, twoDaysAgo);
-  await cleanOldResults(spillDir);
+  await cleanSavedOutput(spillDir);
   check('spill cleanup: an emptied session folder is removed', !fs.existsSync(oldDir));
+  // A link where the session's folder goes (a sandboxed command may write in the temp folder) is not followed
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-spill-else-'));
+  fs.mkdirSync(spillDir, { recursive: true });
+  fs.symlinkSync(elsewhere, path.join(spillDir, 'linked'));
+  const viaLink = spillResult({ content: 'x'.repeat(100001) }, { dir: spillDir, sessionId: 'linked', server: 'a', tool: 'b' });
+  check('spill: never through a link', fs.readdirSync(elsewhere).length === 0 && /could not be saved to a file/.test(viaLink.content) && /not a folder/.test(throwsMsg(() => saveOutput('x', { dir: spillDir, sessionId: 'linked', name: 'n' }))), viaLink.content.slice(0, 120));
   check('connection-loss classifier', isConnectionLoss(new TypeError('fetch failed')) && isConnectionLoss({ code: 404, message: 'x' }) && !isConnectionLoss(new Error('Invalid arguments')));
 
   // a stdio server with the extra tools
@@ -246,7 +253,9 @@ async function robustness() {
   await m.call('mcp__x__exit', {});
   check('an exited stdio server: error, tools still offered', await eventually(() => by().x.status === 'error', 8000) && /restarts on the next tool call/.test(by().x.error) && m.tools().some((t) => t.name === 'mcp__x__pid'), by().x);
   check('…and its line and notes stay in the prompt text', promptText() === text0 && /^- x \(/m.test(m.describe()), [text0, promptText()]);
-  const pid2 = (await m.call('mcp__x__pid', {})).content;
+  // Two calls at once, as read-only ones of one reply are: both wait for the one new process
+  const [pid2, pid2b] = (await Promise.all([m.call('mcp__x__pid', {}), m.call('mcp__x__pid', {})])).map((r) => r.content);
+  check('respawn: two calls at once start one process, and both are answered', pid2 === pid2b && /^\d+$/.test(pid2), [pid2, pid2b]);
   check('the next call respawns it', pid2 !== pid1 && /^\d+$/.test(pid2) && by().x.status === 'connected', [pid1, pid2]);
   check('…the prompt text the same after the respawn', promptText() === text0);
   await m.call('mcp__x__exit', {});

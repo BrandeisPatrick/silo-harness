@@ -28,22 +28,29 @@ async function approveRead(ctx: ToolContext, name: string, target: string, walks
   return approval.ok ? null : approval.message;
 }
 
-/** What a session saw of a file when read_file last returned it, or the agent last wrote it: its mtime and size */
-interface Seen {
+/** A file's mtime and size */
+interface Stamp {
   mtimeMs: number;
   size: number;
 }
+/** What a session saw of a file when read_file last returned it, or the agent last wrote it */
+interface Seen extends Stamp {
+  /** How many of its lines the model has seen, from the first on; Infinity: all of it */
+  lines: number;
+}
+/** What the model is sent of one result (MODEL_RESULT_CHARS in sessions/model-view.ts); a longer read counts up to there */
+export const SHOWN_CHARS = 30_000;
 const MAX_SESSIONS = 50;
 const MAX_FILES = 500;
 /** Per session, the files it read (oldest first; both maps capped) */
 const seen = new Map<string, Map<string, Seen>>();
 
-async function stat(file: string): Promise<Seen | null> {
+async function stat(file: string): Promise<Stamp | null> {
   return fs.stat(file).then((s) => ({ mtimeMs: s.mtimeMs, size: s.size }), () => null);
 }
 
-/** Records what a session saw of a file (read_file, and the agent's own writes and edits). */
-async function remember(sessionId: string, file: string): Promise<void> {
+/** Records what a session saw of a file (read_file, and the agent's own writes and edits): `lines` of it, from the first on. */
+async function remember(sessionId: string, file: string, lines: number): Promise<void> {
   const st = await stat(file);
   if (!st) return;
   let files = seen.get(sessionId);
@@ -52,17 +59,38 @@ async function remember(sessionId: string, file: string): Promise<void> {
   seen.set(sessionId, files);
   if (seen.size > MAX_SESSIONS) seen.delete(seen.keys().next().value as string);
   files.delete(file);
-  files.set(file, st);
+  files.set(file, { ...st, lines });
   if (files.size > MAX_FILES) files.delete(files.keys().next().value as string);
+}
+
+const seenOf = (sessionId: string, file: string): Seen | undefined => seen.get(sessionId)?.get(file);
+const same = (a: Stamp | null | undefined, b: Stamp | null | undefined): boolean => Boolean(a && b && a.mtimeMs === b.mtimeMs && a.size === b.size);
+
+/** The user's message carried the whole file (an @-mention): the session has seen it. */
+export function fileShown(sessionId: string, file: string): Promise<void> {
+  return remember(sessionId, file, Infinity);
 }
 
 /** The error when the file changed on disk since the session read it; null when it did not, or was never read. */
 async function staleError(sessionId: string, file: string): Promise<string | null> {
-  const was = seen.get(sessionId)?.get(file);
-  if (!was) return null;
-  const now = await stat(file);
-  if (now && now.mtimeMs === was.mtimeMs && now.size === was.size) return null;
+  const was = seenOf(sessionId, file);
+  if (!was || same(was, await stat(file))) return null;
   return `${file} changed on disk since you read it; read it again before editing.`;
+}
+
+/**
+ * Why write_file may not replace the file there: the session never read it, read a part of it, or it changed since.
+ * Null for a new or an empty file, and for one the session has seen all of.
+ */
+async function overwriteError(sessionId: string, file: string): Promise<string | null> {
+  const now = await fs.stat(file).catch(() => null);
+  if (!now?.isFile() || now.size === 0) return null;
+  const was = seenOf(sessionId, file);
+  const instead = 'To change part of it, use edit_file.';
+  if (!was) return `Not written: ${file} exists and you have not read it. Read it first, then write it. ${instead}`;
+  if (!same(was, now)) return `Not written: ${file} changed on disk since you read it. Read it again first. ${instead}`;
+  if (was.lines === Infinity) return null;
+  return `Not written: you have read only ${was.lines ? `the first ${was.lines} lines` : 'a part'} of ${file}, and this replaces all of it. Read the rest first. ${instead}`;
 }
 
 export const readFile: Tool = {
@@ -82,13 +110,23 @@ export const readFile: Tool = {
     const refused = await approveRead(ctx, 'read_file', file);
     if (refused) return { content: refused };
     const data = await fs.readFile(file, 'utf8');
-    await remember(ctx.sessionId, file);
     const lines = data.split('\n');
     const start = Math.max(1, Number(args.offset) || 1);
     const limit = Math.max(1, Number(args.limit) || 2000);
     const slice = lines.slice(start - 1, start - 1 + limit);
     const width = String(start + slice.length).length;
-    let out = slice.map((l, i) => `${String(start + i).padStart(width)}| ${l}`).join('\n');
+    const numbered = slice.map((l, i) => `${String(start + i).padStart(width)}| ${l}`);
+    // What the session has seen of it: on from an earlier read of the same file, the lines that reach the model whole
+    // (at least one, so that a file of one huge line can be read to its end)
+    const was = seenOf(ctx.sessionId, file);
+    let to = was && same(was, await stat(file)) ? was.lines : 0;
+    if (start <= to + 1) {
+      let shown = 0;
+      for (let used = 0; shown < numbered.length && (shown === 0 || used + numbered[shown].length < SHOWN_CHARS); shown++) used += numbered[shown].length + 1;
+      to = Math.max(to, start - 1 + shown);
+    }
+    await remember(ctx.sessionId, file, to >= lines.length - (lines[lines.length - 1] === '' ? 1 : 0) ? Infinity : to);
+    let out = numbered.join('\n');
     if (start - 1 + limit < lines.length) out += `\n…(${lines.length} lines total; continue with offset=${start + limit})`;
     return { content: truncate(out) };
   },
@@ -96,7 +134,7 @@ export const readFile: Tool = {
 
 export const writeFile: Tool = {
   name: 'write_file',
-  description: 'Create or overwrite a file with the given content. Parent directories are created as needed.',
+  description: 'Create a file, or replace all of one you have read, with the given content. Parent directories are created as needed.',
   parameters: {
     type: 'object',
     properties: {
@@ -108,13 +146,18 @@ export const writeFile: Tool = {
   async run(args, ctx) {
     const file = resolvePath(ctx.cwd, String(args.path));
     const content = String(args.content ?? '');
+    const refused = await overwriteError(ctx.sessionId, file);
+    if (refused) throw new Error(refused);
     const approval = await ctx.approve('write_file', `${file}\n(${content.length} characters)`, file);
     if (!approval.ok) return { content: approval.message };
+    // The file changed, or someone made one there, while the card waited
+    const changed = await overwriteError(ctx.sessionId, file);
+    if (changed) throw new Error(changed);
     ctx.beforeChange(file);
     const existed = await fs.stat(file).then(() => true, () => false);
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, content, 'utf8');
-    await remember(ctx.sessionId, file);
+    await remember(ctx.sessionId, file, Infinity);
     // "Created" or "Wrote": the window's summary of a run of calls says which
     return { content: existed ? `Wrote ${Buffer.byteLength(content)} bytes to ${file}` : `Created ${file} (${Buffer.byteLength(content)} bytes)` };
   },
@@ -171,10 +214,10 @@ export const editFile: Tool = {
     if (!approval.ok) return { content: approval.message };
     // The file changed while the card waited
     const after = await stat(file);
-    if (!after || !before || after.mtimeMs !== before.mtimeMs || after.size !== before.size) throw new Error(`${file} changed on disk since you read it; read it again before editing.`);
+    if (!same(after, before)) throw new Error(`${file} changed on disk since you read it; read it again before editing.`);
     ctx.beforeChange(file);
     await fs.writeFile(file, updated, 'utf8');
-    await remember(ctx.sessionId, file);
+    await remember(ctx.sessionId, file, seenOf(ctx.sessionId, file)?.lines ?? 0);
     const count = done.reduce((n, r) => n + r.count, 0);
     const notes = done.map((r, i) => (r.note ? `; ${multi ? `edits[${i}] ` : ''}${r.note}` : '')).join('');
     return { content: `Edited ${file} (${multi ? `${edits.length} edits, ` : ''}${count} replacement${count === 1 ? '' : 's'}${notes})` };

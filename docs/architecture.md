@@ -19,9 +19,10 @@ platform/      a leaf: where data lives (paths.ts), environment overrides (env.t
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
                (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts (permission rules),
                sandbox.ts and sandbox-profile.ts (the shell sandbox)
-tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the agent's
-               own tools: files (fs.ts), the shell (shell.ts), plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts)
-               and the PTYs behind them (terminal-manager.ts), and the dream's proposal tool names (proposals.ts)
+tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the
+               agent's own tools: files (fs.ts), the shell (shell.ts), long output saved to a file (saved-output.ts),
+               plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts) and the PTYs behind them
+               (terminal-manager.ts), and the dream's proposal tool names (proposals.ts)
 hooks/         user hooks: the `hooks` block and its checks (config.ts), matchers (match.ts), running a handler (run.ts), the
                engine (engine.ts), Claude Code's tool names (tools.ts); setup.ts wires the engine into the app
 workspace/     what the app reads in the project: instruction files (instructions.ts), skills and slash commands (skills.ts)

@@ -1,8 +1,5 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
-import { formatBytes, type ToolResult } from '../tools';
+import { formatBytes, safeSegment, saveOutput, type ToolResult } from '../tools';
 import { scrub } from '../platform';
 
 const MAX_DETAIL = 2000;
@@ -10,7 +7,6 @@ const MAX_DETAIL = 2000;
 export const SPILL_OVER_CHARS = 100_000;
 export const SPILL_HEAD_CHARS = 60_000;
 export const SPILL_TAIL_CHARS = 10_000;
-const SPILL_MAX_AGE_MS = 24 * 3600_000;
 
 /** The longest server name an MCP group keeps (mcp:<name>) */
 export const MAX_GROUP_NAME = 48;
@@ -135,11 +131,6 @@ export function formatMs(ms: number): string {
   return ms % 60_000 === 0 ? `${ms / 60_000} min` : `${Math.round(ms / 1000)} s`;
 }
 
-/** A path segment from a name: no separators, no leading dots. */
-function safeSegment(s: string): string {
-  return s.replace(/[^\w.-]/g, '_').replace(/^\.+/, '_').slice(0, 80) || '_';
-}
-
 /**
  * A text result over SPILL_OVER_CHARS: the whole text goes to a file (mode 0600, in a 0700 folder per session) and the
  * model gets its first SPILL_HEAD_CHARS and last SPILL_TAIL_CHARS, how much was left out and the file's path.
@@ -153,13 +144,7 @@ export function spillResult(result: ToolResult, o: { dir: string; sessionId?: st
   const left = text.length - head.length - tail.length;
   let file: string | null = null;
   try {
-    const dir = path.join(o.dir, safeSegment(o.sessionId || 'no-session'));
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.chmodSync(o.dir, 0o700);
-    fs.chmodSync(dir, 0o700);
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    file = path.join(dir, `${stamp}-${safeSegment(o.server)}-${safeSegment(o.tool)}-${crypto.randomBytes(3).toString('hex')}.txt`);
-    fs.writeFileSync(file, text, { mode: 0o600 });
+    file = saveOutput(text, { dir: o.dir, sessionId: o.sessionId, name: `${safeSegment(o.server)}-${safeSegment(o.tool)}` });
   } catch (err) {
     console.warn('[mcp] could not save a large result:', errorText(err));
     file = null;
@@ -170,36 +155,4 @@ export function spillResult(result: ToolResult, o: { dir: string; sessionId?: st
     : `The result has ${n(text.length)} characters and could not be saved to a file.`;
   const content = `[${where} Shown here: the first ${n(head.length)} and the last ${n(tail.length)} characters.]\n${head}\n…[${n(left)} characters left out${file ? `; they are in ${file}` : ''}]…\n${tail}`;
   return { ...result, content };
-}
-
-/** Removes saved results older than `maxAgeMs`, and session folders left empty. */
-export async function cleanOldResults(root: string, maxAgeMs = SPILL_MAX_AGE_MS, now = Date.now()): Promise<void> {
-  let dirs: fs.Dirent[];
-  try {
-    dirs = await fs.promises.readdir(root, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  for (const d of dirs) {
-    if (!d.isDirectory()) continue;
-    const dir = path.join(root, d.name);
-    let files: string[] = [];
-    try {
-      files = await fs.promises.readdir(dir);
-    } catch {
-      continue;
-    }
-    let kept = 0;
-    for (const f of files) {
-      const p = path.join(dir, f);
-      try {
-        const st = await fs.promises.lstat(p);
-        if (st.isFile() && now - st.mtimeMs > maxAgeMs) await fs.promises.unlink(p);
-        else kept++;
-      } catch {
-        kept++;
-      }
-    }
-    if (!kept) await fs.promises.rmdir(dir).catch(() => undefined);
-  }
 }

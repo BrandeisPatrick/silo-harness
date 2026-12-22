@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ContextBreakdown, ContextSlice } from '../../shared/context';
 import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, TaskItem, UserQuestion } from '../../shared/types';
-import { expandMentions } from '../workspace';
 import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolveProvider } from '../providers';
 import type { ToolCall, Usage } from '../providers';
 import { allGroupsUpFront, contextLimit, essentialToolsOnly } from '../providers';
@@ -44,7 +43,7 @@ import { runShell } from '../tools';
 import { deniedPorts, outputLines, profileFor, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
 import { groupsForMessage, mcpGroupsForMessage, type GroupId } from '../tools';
 import type { BrowserController } from '../browser';
-import { expandSlashCommand, type Skill } from '../workspace';
+import type { Skill } from '../workspace';
 import { latestPlan, toMeta, turnSnapshot, WRITTEN_AT, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
 import { generateTitle, titlePrompt } from './titles';
 import { TerminalManager } from '../tools';
@@ -74,7 +73,7 @@ import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups,
 import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan } from './approvals';
 import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
-import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, queue, sendNow, startTurn, stopTurnClock, takeSendingNow, unqueue } from './queue';
+import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, messageFor, queue, sendNow, startTurn, stopTurnClock, takeSendingNow, unqueue } from './queue';
 import { tidyCall } from './tool-args';
 import { inLane, outcomeOf, prepareTool, shareable, storedCalls } from './tool-run';
 import { actionKey } from '../permissions';
@@ -692,7 +691,7 @@ export class Agent {
     const info = this.runInfo(cfg);
 
     const skills = this.getSkills(cfg.workingDirectory);
-    const { content } = expandSlashCommand(expandMentions(userText, cfg.workingDirectory).content, skills);
+    const content = messageFor(this.session.id, userText, cfg.workingDirectory, skills);
     this.repairTail(); // a session saved mid-run (rename, generated title) and then quit may end in unanswered tool calls
     const origin = opts.origin ?? 'user';
     this.hookStop = null;

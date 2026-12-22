@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent, ImageAttachment, MessageOrigin, QueuedMessage } from '../../shared/types';
 import type { HookEvent } from '../../shared/hooks';
+import { fileShown } from '../tools';
 import { expandMentions, expandSlashCommand, type Skill } from '../workspace';
 import { shownUserCount, type Session, type SessionStore, type Turn } from '../sessions';
 import { userMessage } from './prompt';
@@ -52,6 +53,13 @@ export function queue(host: QueueHost): QueuedMessage[] {
   return host.queued.map((m) => ({ ...m, attachments: [...m.attachments] }));
 }
 
+/** A message as the model gets it: the files it mentions with @ and the skill it runs with /, filled in. */
+export function messageFor(sessionId: string, text: string, cwd: string, skills: Skill[]): string {
+  const { content, whole } = expandMentions(text, cwd);
+  for (const file of whole) void fileShown(sessionId, file);
+  return expandSlashCommand(content, skills).content;
+}
+
 /**
  * Moves queued messages into the conversation (in order), each past the UserPromptSubmit hooks. Returns true when
  * any was delivered.
@@ -67,7 +75,7 @@ export async function drainQueue(host: QueueHost, skills: Skill[]): Promise<bool
       host.emit({ type: 'queue_dropped', id: m.id });
       continue;
     }
-    const { content } = expandSlashCommand(expandMentions(m.text, cwd).content, skills);
+    const content = messageFor(host.session.id, m.text, cwd, skills);
     const origin = m.origin ?? 'queue';
     host.startTurn(m.text, origin, m.from);
     host.store.append(host.session, userMessage(content, m.attachments));

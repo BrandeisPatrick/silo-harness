@@ -14,7 +14,7 @@ import { ARTIFACT_SCHEME, ArtifactStore, serveArtifactRequest } from './outputs'
 import { loadConfig, saveConfig } from './config';
 import { BrowserController, browserSession, NO_TABS, SessionTabs, zoomMenuItems } from './browser';
 import { openChatLink, setupBrowser } from './browser/setup';
-import { TerminalManager } from './tools';
+import { cleanSavedOutput, COMMAND_OUTPUT, savedOutputDir, TerminalManager } from './tools';
 import { createApp, type AppHost } from './app';
 import { registerCoreIpc } from './app/setup';
 import { setupSettings } from './config/setup';
@@ -319,6 +319,7 @@ app.whenReady().then(() => {
   setupSchedules(a);
   setupSubagents(a);
   setupWorktrees(a);
+  void cleanSavedOutput(savedOutputDir(COMMAND_OUTPUT));
   setupRemote(a);
   setupPower(a);
   setupDreaming(a);

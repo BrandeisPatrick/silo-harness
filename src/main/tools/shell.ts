@@ -5,6 +5,7 @@ import path from 'node:path';
 import { commandArgv, commandIn, shellStart, splitCommands } from '../permissions';
 import { brokenProfile, detectBlock, SANDBOX_EXEC, sandboxArgs, sandboxEnv, type Profile } from '../permissions';
 import type { SandboxMark } from '../../shared/types';
+import { savedOutputDir, saveOutput } from './saved-output';
 import type { Tool } from './types';
 import { truncateMiddle } from './types';
 
@@ -12,8 +13,14 @@ const EXTRA_PATH = ['/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin',
 
 /** Output kept per stream; the tool result is cut much shorter than this anyway */
 const MAX_BUFFER = 20 * 1024 * 1024;
-/** What the result keeps of stdout and stderr together: their start and their end (the exit code comes after) */
-export const OUTPUT_BUDGET = 30_000;
+/**
+ * What the result keeps of stdout and stderr together: their start and their end (the notes and the exit code come
+ * after). With those it stays within what the model is sent of one result (30,000 characters, sessions/model-view.ts),
+ * which would cut it a second time.
+ */
+export const OUTPUT_BUDGET = 29_300;
+/** The folder of saved command output (saved-output.ts savedOutputDir) */
+export const COMMAND_OUTPUT = 'command-output';
 
 /**
  * The known sign-ins that wait for the user (a browser, a code, a password prompt), which cannot finish in this
@@ -58,6 +65,10 @@ export function shellResult(stdout: string, stderr: string, code: string | numbe
     stdout = truncateMiddle(stdout, OUTPUT_BUDGET - errBudget);
     stderr = truncateMiddle(stderr, errBudget);
   }
+  return joined(stdout, stderr, code, hint);
+}
+
+function joined(stdout: string, stderr: string, code: string | number, hint: string | null): string {
   let out = stdout;
   if (stderr) out += (out ? '\n' : '') + '[stderr]\n' + stderr;
   if (hint) out += `${out.endsWith('\n') || !out ? '' : '\n'}${hint}`;
@@ -76,6 +87,8 @@ export interface ShellRun {
   stdout: string;
   stderr: string;
   code: string | number;
+  /** It printed more than MAX_BUFFER: the end is missing */
+  cut?: boolean;
 }
 
 /** The zsh line a call runs: the login profile, then the guard's shell options, then the command */
@@ -110,7 +123,7 @@ export function runShell(command: string, cwd: string, opts: { timeout: number; 
       settled = true;
       clearTimeout(timer);
       opts.signal?.removeEventListener('abort', onAbort);
-      resolve({ stdout, stderr, code });
+      resolve({ stdout, stderr, code, ...(stdout.length >= MAX_BUFFER || stderr.length >= MAX_BUFFER ? { cut: true } : {}) });
     };
     const outcome = (code: number | null, signal: NodeJS.Signals | null): string | number =>
       stopped === 'user' ? 'stopped by the user' : stopped === 'timeout' ? `killed (timeout after ${timeout} ms)` : signal ? `killed (${signal})` : (code ?? 0);
@@ -150,9 +163,23 @@ export function runShell(command: string, cwd: string, opts: { timeout: number; 
   });
 }
 
-/** A run as the model reads it: the output cut to size, a hint, the exit code */
-function rendered(r: ShellRun, timeout: number): string {
-  return shellResult(r.stdout, r.stderr, r.code, hintFor(r.code, r.stderr, timeout));
+/** A run as the model reads it: the output cut to size, a hint, the exit code; `note` says where the whole of it is */
+function rendered(r: ShellRun, timeout: number, note: string | null = null): string {
+  return shellResult(r.stdout, r.stderr, r.code, [note, hintFor(r.code, r.stderr, timeout)].filter(Boolean).join('\n') || null);
+}
+
+/** Output that will be cut goes whole to a file first; the line that says where, null for output that fits */
+function savedNote(r: ShellRun, sessionId: string): string | null {
+  if (r.stdout.length + r.stderr.length <= OUTPUT_BUDGET) return null;
+  const whole = joined(r.stdout, r.stderr, r.code, null);
+  const size = `${whole.length.toLocaleString('en-US')} characters, ${whole.split('\n').length.toLocaleString('en-US')} lines`;
+  try {
+    const file = saveOutput(whole, { dir: savedOutputDir(COMMAND_OUTPUT), sessionId, name: 'command' });
+    return `[${r.cut ? 'it printed too much to keep all of it; the start' : 'the whole output'} (${size}) is in ${file}: read the part you need with grep, or read_file with offset and limit]`;
+  } catch (err) {
+    console.warn('[shell] could not save a long output:', err instanceof Error ? err.message : String(err));
+    return null;
+  }
 }
 
 /** How much of the run inside the sandbox a row keeps, when the command ran again outside */
@@ -205,7 +232,9 @@ function makeBash(sandboxed: boolean): Tool {
       if (!approval.ok) return { content: approval.message };
       if (start !== path.resolve(ctx.cwd) && !(await fs.stat(start).then((st) => st.isDirectory(), () => false))) throw new Error(`path is not a folder: ${start}`);
       const timeout = Math.min(Math.max(1000, Number(args.timeout_ms) || 120_000), 600_000);
-      const outside = async () => ({ content: rendered(await runShell(command, start, { timeout, signal: ctx.signal }), timeout) });
+      /** The result the model gets, a long output saved first */
+      const told = (r: ShellRun) => rendered(r, timeout, savedNote(r, ctx.sessionId));
+      const outside = async () => ({ content: told(await runShell(command, start, { timeout, signal: ctx.signal })) });
       const plan = approval.sandbox;
       if (!plan) return outside();
       const inside = await runShell(command, start, { timeout, signal: ctx.signal, sandbox: plan.profile });
@@ -220,14 +249,14 @@ function makeBash(sandboxed: boolean): Tool {
       // A block, unless only lines the login profile prints on its own show it (asked once per session, when needed)
       let block = detectBlock(inside.code, inside.stdout, inside.stderr);
       if (block) block = detectBlock(inside.code, inside.stdout, inside.stderr, await plan.baseline().catch(() => []));
-      if (!block || ctx.signal?.aborted) return { content: rendered(inside, timeout), sandbox: mark({}) };
+      if (!block || ctx.signal?.aborted) return { content: told(inside), sandbox: mark({}) };
       const blocked = { kind: block.kind, line: block.line };
-      if (plan.readOnly) return { content: `${rendered(inside, timeout)}\n${PLAN_SANDBOX_NOTE}`, sandbox: mark({ blocked }) };
+      if (plan.readOnly) return { content: `${told(inside)}\n${PLAN_SANDBOX_NOTE}`, sandbox: mark({ blocked }) };
       // Blocked: the check (or a card) decides on a run outside, told what kind of wall the first run hit
       const again = await ctx.approve('bash', judged, undefined, { sandboxBlock: blocked });
-      if (!again.ok) return { content: `${again.message}\n\n[the run in the sandbox]\n${rendered(inside, timeout)}`, sandbox: { blocked } };
+      if (!again.ok) return { content: `${again.message}\n\n[the run in the sandbox]\n${told(inside)}`, sandbox: { blocked } };
       const out = await runShell(command, start, { timeout, signal: ctx.signal });
-      return { content: `${rerunNote(block.line)}\n${rendered(out, timeout)}`, sandbox: { blocked, outside: true, first: truncateMiddle(rendered(inside, timeout), FIRST_RUN_KEPT) } };
+      return { content: `${rerunNote(block.line)}\n${told(out)}`, sandbox: { blocked, outside: true, first: truncateMiddle(rendered(inside, timeout), FIRST_RUN_KEPT) } };
     },
   };
 }

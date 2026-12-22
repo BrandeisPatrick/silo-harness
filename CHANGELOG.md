@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Sessions that work in git worktrees of their own, tool calls checked before they run, and skills that hold through a long session.
+Sessions that work in git worktrees of their own, tool calls checked before they run, and skills that hold through a long session and can be turned off.
 
 ### Highlights
 
@@ -10,9 +10,13 @@ Sessions that work in git worktrees of their own, tool calls checked before they
 - **Sub-sessions in worktrees.** The agent can give each sub-session a worktree, and merging one names the branch to merge.
 - **`/worktree`.** Lists a project's worktrees, starts a session in one, or removes one; nothing with uncommitted work is ever removed.
 - **Checked tool calls.** A call with a missing or wrong argument is not run, and the model is told what to send; slips with one meaning (`Read` for `read_file`, `"10"` for 10) are put right.
+- **Long command output is kept.** Output too long for the model is saved whole to a file it can search and read, so the middle is no longer lost.
+- **Skill switches.** Settings → Skills turns each skill on or off ([details](docs/skills.md#turning-a-skill-off)).
+- **Read-only MCP calls run together.** Several in one reply no longer wait for each other ([details](docs/latency.md#calls-that-run-together)).
 
 ### Fixed
 
+- **Overwriting unread files.** `write_file` replaces a file only when the agent has read all of it as it is now.
 - **Skills in long sessions.** A loaded skill's instructions are no longer cut after more tool results, and stay after a compaction.
 - **Skill arguments.** A skill that counts its arguments from `$0`, as Claude Code's do, gets the right ones; `\$1` stays as text; the agent can pass arguments to a skill it loads.
 - **Skill files.** `/name` tells the agent where the skill's own files are.
@@ -22,6 +26,7 @@ Sessions that work in git worktrees of their own, tool calls checked before they
 ### For developers
 
 - **Tool arguments.** `src/main/agent/tool-args.ts` checks a call against the tool's `parameters`; a tool that words its own problems sets `checksArgs`.
+- **Saved output.** `saveOutput` (`src/main/tools/saved-output.ts`) keeps a long result in a private file; commands and MCP results share it.
 - **`projectFolder`.** Whatever is stored per project goes by `projectFolder(cwd)` (`src/main/platform/worktree-path.ts`), so a worktree counts as its project.
 
 ## 0.22.0 — 2026-12-20

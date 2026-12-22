@@ -16,12 +16,13 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { AppConfig, McpCallNames, McpScope, McpServerConfig, McpServerInfo, McpStatus, McpToolInfo } from '../../shared/types';
 import type { Tool, ToolResult } from '../tools';
 import type { McpGroup } from '../tools';
+import { cleanSavedOutput, savedOutputDir } from '../tools';
 import { expandEnvRefs } from '../platform';
 import { maskedConfig } from '../platform';
 import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, NeedsSignInError, signIn as runSignIn, type TokenStore } from './mcp-auth';
 import { scrub } from '../platform';
 import { CHANGED_SINCE_TRUSTED, configVars, expandHome, loginPath, NAME_RE, normalizeServerConfig, NOT_TRUSTED_YET, parseServerSpec, PROJECT_FILE, projectKeys, projectValues, readProjectServers, refuseSecrets, targetOf, transportOf, writeProjectServers } from './config';
-import { approvalDetail, type CallResult, cleanOldResults, connectErrorText, contentToResult, errorText, firstLine, formatMs, isConnectionLoss, isOldServerAnswer, isTimeout, MAX_GROUP_NAME, sanitizeName, spillResult, toolTitle } from './results';
+import { approvalDetail, type CallResult, connectErrorText, contentToResult, errorText, firstLine, formatMs, isConnectionLoss, isOldServerAnswer, isTimeout, MAX_GROUP_NAME, sanitizeName, spillResult, toolTitle } from './results';
 
 const CONNECT_TIMEOUT_MS = 60_000; // "npx -y …" may download the server on first use
 const CALL_TIMEOUT_MS = 120_000;
@@ -122,10 +123,10 @@ export class McpManager extends EventEmitter {
     super();
     this.clientInfo = { name: 'Silo Harness', version: opts.version ?? '0.1.0' };
     this.store = opts.auth?.store ?? new MemoryTokenStore();
-    this.resultsDir = opts.resultsDir ?? path.join(os.tmpdir(), 'silo-harness', 'mcp-results');
+    this.resultsDir = opts.resultsDir ?? savedOutputDir('mcp-results');
     this.connectTimeout = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
-    void cleanOldResults(this.resultsDir).catch(() => undefined);
+    void cleanSavedOutput(this.resultsDir).catch(() => undefined);
   }
 
   list(): McpServerInfo[] {
