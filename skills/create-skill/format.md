@@ -28,15 +28,17 @@ Skills are read when a run starts. A skill written during a session can be loade
 
 ## Arguments
 
-In the body of a skill run with `/name args`:
+In the body of a skill run with `/name args`, or loaded by the model with `arguments`:
 
 | Placeholder | Becomes |
 | --- | --- |
 | `$ARGUMENTS` | Everything after the name |
 | `$ARGUMENTS[0]`, `$ARGUMENTS[1]`, … | One argument, counting from 0 |
-| `$1` … `$9` | One argument, counting from 1 (as in a shell and Claude Code commands) |
+| `$1` … `$9` | One argument, counting from 1, as in a shell |
+| `$0`, `$1`, … | In a body that uses `$0`: counting from 0, as in Claude Code's skills |
+| `\$1`, `\$ARGUMENTS` | The text itself, not filled in |
 
-Arguments split on spaces; quotes group (`/fix "two words" b`). A missing argument becomes empty. A body with no placeholder gets `ARGUMENTS: <what you typed>` added at the end.
+Arguments split on spaces; quotes group (`/fix "two words" b`). A missing argument becomes empty (counting from 0, its placeholder stays). A body with no placeholder gets `ARGUMENTS: <what you typed>` added at the end.
 
 ## Problems
 

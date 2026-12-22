@@ -1,13 +1,12 @@
-import { findSkill, rescanSkill, supportingFiles, withSkillDir, type Skill } from './skills';
+import { findSkill, folderLines, rescanSkill, substituteArguments, supportingFiles, unescapeArguments, withSkillDir, type Skill } from './skills';
 import type { Tool } from '../tools';
 
-/** What the skill tool returns for a skill: its body, its folder and files, and any problems with it. */
-export function skillToolResult(skill: Skill): string {
-  const parts = [`<skill name="${skill.name}">\n${withSkillDir(skill.body, skill.dir)}\n</skill>`];
-  const lines = [`Base directory: ${skill.dir}`, 'Relative paths in this skill are relative to that folder.'];
+/** What the skill tool returns for a skill: its body (with `args` in its placeholders), its folder and files, and any problems with it. */
+export function skillToolResult(skill: Skill, args = ''): string {
+  const body = withSkillDir(skill.body, skill.dir);
+  const parts = [`<skill name="${skill.name}">\n${args ? substituteArguments(body, args) : unescapeArguments(body)}\n</skill>`];
   const { files, total } = supportingFiles(skill);
-  if (files.length) lines.push(`Files: ${files.join(', ')}${total > files.length ? ` (and ${total - files.length} more)` : ''}`);
-  parts.push(lines.join('\n'));
+  parts.push(folderLines(skill, files, total).join('\n'));
   if (skill.problems.length) parts.push(`Problems with this skill (see docs/skills.md):\n${skill.problems.map((p) => `- ${p}`).join('\n')}`);
   parts.push("Follow these instructions for the user's request now.");
   return parts.join('\n\n');
@@ -19,7 +18,10 @@ export const skillTool: Tool = {
     'Load a skill by name and follow its instructions. Skills are reusable procedures listed in the system prompt. Call this before starting a task that matches a skill. A skill written during this session can be loaded too; the result lists any problems with it.',
   parameters: {
     type: 'object',
-    properties: { name: { type: 'string', description: 'Skill name exactly as listed' } },
+    properties: {
+      name: { type: 'string', description: 'Skill name exactly as listed' },
+      arguments: { type: 'string', description: 'What it works on, as typed after /name' },
+    },
     required: ['name'],
   },
   async run(args, ctx) {
@@ -37,6 +39,6 @@ export const skillTool: Tool = {
       throw new Error(`"${skill.name}" is run by the user only, with /${skill.name}.${problems}`);
     }
     if (!skill.body) throw new Error(`Skill "${skill.name}" has no instructions. Problems: ${skill.problems.join('; ')}`);
-    return { content: skillToolResult(skill) };
+    return { content: skillToolResult(skill, String(args.arguments ?? '').trim()) };
   },
 };

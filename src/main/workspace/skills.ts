@@ -238,16 +238,29 @@ export function splitArguments(args: string): string[] {
   return out;
 }
 
-const PLACEHOLDER_RE = /\$ARGUMENTS\b|\$[1-9]/;
+/** $ARGUMENTS, $ARGUMENTS[n] and $0…$9; a backslash before one keeps it as text */
+const PLACEHOLDER_RE = /(\\?)\$(?:ARGUMENTS\b(?:\[(\d+)\])?|(\d)(?!\d))/g;
 
-/** Substitutes $ARGUMENTS, $ARGUMENTS[n] (from 0) and $1…$9 (from 1); without any, appends "ARGUMENTS: …". */
+/**
+ * Substitutes $ARGUMENTS, $ARGUMENTS[n] (from 0) and $1…$9 (from 1); without any, appends "ARGUMENTS: …". A body that
+ * uses $0 counts them from 0, as Claude Code's skills do ($0 the first, $1 the second). \$1 stays as $1.
+ */
 export function substituteArguments(body: string, args: string): string {
   const list = splitArguments(args);
-  if (!PLACEHOLDER_RE.test(body)) return args ? `${body}\n\nARGUMENTS: ${args}` : body;
-  return body
-    .replace(/\$ARGUMENTS\[(\d+)\]/g, (_m, n: string) => list[Number(n)] ?? '')
-    .replace(/\$ARGUMENTS\b/g, args)
-    .replace(/\$([1-9])(?!\d)/g, (_m, n: string) => list[Number(n) - 1] ?? '');
+  const found = [...body.matchAll(PLACEHOLDER_RE)].filter((m) => !m[1]);
+  const first = found.some((m) => m[3] === '0') ? 0 : 1;
+  const out = body.replace(PLACEHOLDER_RE, (all: string, escaped: string, index?: string, digit?: string) => {
+    if (escaped) return all.slice(1);
+    // Counting from 0, one that is not given stays, as in Claude Code (and an awk '{print $0}' with it)
+    if (digit !== undefined) return list[Number(digit) - first] ?? (first === 0 ? all : '');
+    return index !== undefined ? (list[Number(index)] ?? '') : args;
+  });
+  return found.length || !args ? out : `${out}\n\nARGUMENTS: ${args}`;
+}
+
+/** The body when it is loaded without arguments: the placeholders stay, for the model to fill from the request. */
+export function unescapeArguments(body: string): string {
+  return body.replace(PLACEHOLDER_RE, (all: string, escaped: string) => (escaped ? all.slice(1) : all));
 }
 
 export const SLASH_RE = /^\/([\w:-]+)(?:\s+([\s\S]*))?$/;
@@ -259,7 +272,10 @@ export function expandSlashCommand(text: string, skills: Skill[]): { content: st
   const skill = findSkill(skills, m[1]);
   if (!skill || !skill.userInvocable || !skill.body) return { content: text };
   const body = substituteArguments(withSkillDir(skill.body, skill.dir), (m[2] ?? '').trim());
-  return { content: `${text.trim()}\n\n<skill name="${skill.name}">\n${body}\n</skill>`, skill };
+  // A skill with files beside it names them ("see checklist.md"): say where they are, as the skill tool does
+  const { files, total } = supportingFiles(skill);
+  const where = total ? `${folderLines(skill, files, total).join('\n')}\n\n` : '';
+  return { content: `${text.trim()}\n\n<skill name="${skill.name}">\n${where}${body}\n</skill>`, skill };
 }
 
 /** About 2% of a context window of `contextTokens`, in characters (4 per token) */
@@ -328,6 +344,13 @@ export function supportingFiles(skill: Skill, max = 20): { files: string[]; tota
   };
   walk(skill.dir, '', 0);
   return { files, total };
+}
+
+/** Where a skill's files are, for the model */
+export function folderLines(skill: Skill, files: string[], total: number): string[] {
+  const lines = [`Base directory: ${skill.dir}`, 'Relative paths in this skill are relative to that folder.'];
+  if (files.length) lines.push(`Files: ${files.join(', ')}${total > files.length ? ` (and ${total - files.length} more)` : ''}`);
+  return lines;
 }
 
 export function toInfo(s: Skill): SkillInfo {

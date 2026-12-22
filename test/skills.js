@@ -7,6 +7,9 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { parseFrontmatter } = require(path.join(projectDir, 'dist/main/platform/frontmatter.js'));
 const S = require(path.join(projectDir, 'dist/main/workspace/skills.js'));
 const { skillTool, skillToolResult } = require(path.join(projectDir, 'dist/main/workspace/skill-tool.js'));
+const { foldedSkillsText } = require(path.join(projectDir, 'dist/main/sessions/skill-text.js'));
+const { pruneMessages, PRUNE_NORMAL, PRUNE_HARD } = require(path.join(projectDir, 'dist/main/sessions/compact.js'));
+const { modelMessages, resultsToPrune } = require(path.join(projectDir, 'dist/main/sessions/model-view.js'));
 const { check, done } = require('./support/check.js');
 
 // Never the real config folder
@@ -128,6 +131,10 @@ const ex = (text, body, extra) => S.expandSlashCommand(text, [mk(body, extra)]).
 check('$ARGUMENTS', ex('/fix a b', 'Fix $ARGUMENTS now.').endsWith('<skill name="fix">\nFix a b now.\n</skill>'));
 check('$ARGUMENTS[n] from 0', ex('/fix "two words" b', 'First [$ARGUMENTS[0]] second [$ARGUMENTS[1]] none [$ARGUMENTS[5]]').includes('First [two words] second [b] none []'));
 check('$1 $2 from 1', ex('/fix x y', 'A=$1 B=$2 C=$3.').includes('A=x B=y C=.'));
+check('$0 $1 from 0 when the body uses $0 (Claude Code)', ex('/fix x "y z"', 'A=$0 B=$1 C=$2.').includes('A=x B=y z C=$2.'));
+check('a backslash keeps a placeholder as text', ex('/fix x', 'Write \\$1 and \\$ARGUMENTS for $1.').includes('Write $1 and $ARGUMENTS for x.'));
+check('only escaped placeholders: the arguments are added at the end', ex('/fix x', 'Write \\$1.').includes('Write $1.\n\nARGUMENTS: x'));
+check('an argument that looks like a placeholder is not filled in again', ex('/fix $2 b', 'A=$1.').includes('A=$2.'));
 check('no placeholder: ARGUMENTS appended', ex('/fix x y', 'Do it.').includes('Do it.\n\nARGUMENTS: x y\n</skill>'));
 check('no placeholder, no arguments: nothing appended', !ex('/fix', 'Do it.').includes('ARGUMENTS'));
 check('${SKILL_DIR} and ${CLAUDE_SKILL_DIR}', ex('/fix', 'Run ${SKILL_DIR}/a.sh and ${CLAUDE_SKILL_DIR}/b.sh').includes('Run /sk/fix/a.sh and /sk/fix/b.sh'));
@@ -166,6 +173,34 @@ check('unknown name left as typed', S.expandSlashCommand('/nope x', list).conten
     err = e.message;
   }
   check('a user-only skill is refused, with its problems state', /run by the user only, with \/deploy\. It has no problems\./.test(err), err);
+
+  const given = await skillTool.run({ name: 'argful', arguments: 'src/a.ts' }, { cwd, skills: [mk('Look at $1.', { name: 'argful' }), mk('x')] });
+  check('the skill tool fills the placeholders from its arguments', given.content.includes('Look at src/a.ts.'), given.content);
+  const bare = skillToolResult(mk('Look at $1, write \\$2.'));
+  check('… and without arguments leaves them for the model', bare.includes('Look at $1, write $2.'), bare);
+  const own = S.expandSlashCommand('/mine', S.loadSkills(cwd, appRoot, { home })).content;
+  check('/name of a skill with files says where they are', own.includes(`Base directory: ${path.join(cwd, '.silo-harness/skills/mine')}`) && /Files: f00\.md/.test(own) && own.trimEnd().endsWith('</skill>'), own);
+
+  // ---------- A loaded skill in a long conversation ----------
+  const load = (id, text) => [{ role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name: 'skill', arguments: '{}' } }] }, { role: 'tool', tool_call_id: id, content: text }];
+  const long = skillToolResult(mk(Array.from({ length: 200 }, (_, i) => `${i + 1}. Do step ${i + 1} of the procedure.`).join('\n'), { name: 'long' }));
+  const noise = Array.from({ length: 8 }, (_, i) => load(`n${i}`, `output ${i} `.repeat(600))).flat();
+  const talk = [{ role: 'user', content: 'go' }, ...load('s1', long), ...noise, { role: 'user', content: 'next' }];
+  const after = (o) => pruneMessages(talk, o).messages[2].content;
+  check('pruning shortens old output but leaves a loaded skill whole', after(PRUNE_NORMAL) === long && pruneMessages(talk, PRUNE_NORMAL).results === 2, pruneMessages(talk, PRUNE_NORMAL).results);
+  check('… the hard limits shorten it too', after(PRUNE_HARD) !== long);
+  check("the model's view never sets it aside", !resultsToPrune(talk, new Set(), (m) => m.role === 'user').includes('s1') && resultsToPrune(talk, new Set(), (m) => m.role === 'user').length === 2);
+  const huge = skillToolResult(mk('Step.\n'.repeat(6000), { name: 'huge' }));
+  check('… nor cuts the middle out of a long one', modelMessages([{ role: 'user', content: 'go' }, ...load('h', huge)])[2].content === huge);
+
+  const typed = { role: 'user', content: S.expandSlashCommand('/fix it', [mk('Fix $ARGUMENTS well.')]).content };
+  const folded = foldedSkillsText([typed, ...load('s1', long)], [], 200000);
+  check('a brief carries the skills of the part it replaces, the newest first', folded.indexOf('<skill name="long">') > 0 && folded.indexOf('<skill name="fix">\nFix it well.\n</skill>') > folded.indexOf('<skill name="long">') && folded.includes('200. Do step 200'), folded.slice(0, 300));
+  check('… read again from that brief, the same', foldedSkillsText([{ role: 'user', content: `brief\n\n${folded}` }], [], 200000) === folded);
+  check('… but not one the kept part still holds', !foldedSkillsText([...load('s1', long)], load('s2', long), 200000));
+  check('… and none for a conversation without skills', foldedSkillsText([{ role: 'user', content: 'hello' }, ...noise], [], 200000) === '');
+  const tight = foldedSkillsText([...load('a', skillToolResult(mk('Old.\n'.repeat(900), { name: 'old' }))), ...load('b', long)], [], 16000);
+  check('a small window: the newest is cut at a line, an older one named', /\[… cut here to save context; load the skill again for the rest\]\n<\/skill>/.test(tight) && /load one again if its work goes on\): old\./.test(tight) && tight.length < 4200, tight.slice(-500));
 
   // ---------- The model's list ----------
   const L = [mk('b', { name: 'aaa', description: 'short' }), mk('b', { name: 'bbb', description: 'y'.repeat(2000) }), mk('b', { name: 'hidden', description: 'h', modelInvocable: false }), mk('b', { name: 'nodesc', description: '' })];

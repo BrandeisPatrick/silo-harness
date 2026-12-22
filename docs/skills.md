@@ -1,6 +1,6 @@
 # Skills
 
-A skill is a procedure the agent follows on request: a folder holding `SKILL.md` and, if it needs them, files beside it. This page is the definition. The same format is read by Claude Code, Codex and the `.agents/skills` convention, so a skill written for one of them loads here unchanged.
+A skill is a procedure the agent follows on request: a folder holding `SKILL.md` and, if it needs them, files beside it. This page is the definition. The same format is read by Claude Code, Codex and the `.agents/skills` convention, so a skill written for one of them loads here unchanged; fields only one of them knows are ignored (see below).
 
 ## The folder
 
@@ -55,23 +55,29 @@ Skills are read when a run starts. A skill written during a session can be loade
 ## Running a skill
 
 - **You:** type `/name` and, optionally, arguments: `/review-pr 1234`. The body is added to your message.
-- **The model:** the system prompt lists each skill it may load as `name: description` inside `<available_skills>`; it loads one with the `skill` tool when the task matches. Skills with `disable-model-invocation: true` or without a description are left out. The list stays within about 2% of the context window: the longest descriptions are shortened first, and every name stays.
+- **The model:** the system prompt lists each skill it may load as `name: description` inside `<available_skills>`; it loads one with the `skill` tool when the task matches, with the `arguments` you would have typed. Skills with `disable-model-invocation: true` or without a description are left out. The list stays within about 2% of the context window: the longest descriptions are shortened first, and every name stays.
 
 ### Arguments
 
-In the body of a skill run with `/name args`:
+In the body of a skill run with `/name args`, or loaded by the model with `arguments`:
 
 | Placeholder | Becomes |
 | --- | --- |
 | `$ARGUMENTS` | Everything after the name |
 | `$ARGUMENTS[0]`, `$ARGUMENTS[1]`, … | One argument, counting from 0 |
-| `$1` … `$9` | One argument, counting from 1 (as in a shell and Claude Code commands) |
+| `$1` … `$9` | One argument, counting from 1, as in a shell |
+| `$0`, `$1`, … | In a body that uses `$0`: counting from 0, as in Claude Code's skills |
+| `\$1`, `\$ARGUMENTS` | The text itself, not filled in |
 
-Arguments split on spaces; quotes group (`/fix "two words" b`). A missing argument becomes empty. A body with no placeholder gets `ARGUMENTS: <what you typed>` added at the end.
+Arguments split on spaces; quotes group (`/fix "two words" b`). A missing argument becomes empty (counting from 0, its placeholder stays). A body with no placeholder gets `ARGUMENTS: <what you typed>` added at the end.
 
 ### Supporting files
 
-`${SKILL_DIR}` (or Claude Code's `${CLAUDE_SKILL_DIR}`) in the body becomes the skill's absolute folder. When the model loads a skill, the result also gives the folder (`Base directory: …`), says that relative paths are relative to it, and lists up to 20 files beside `SKILL.md`. So `see checklist.md` or `run scripts/lint.sh` just work.
+`${SKILL_DIR}` (or Claude Code's `${CLAUDE_SKILL_DIR}`) in the body becomes the skill's absolute folder. The model is also told the folder (`Base directory: …`), that relative paths are relative to it, and up to 20 files beside `SKILL.md`; for a skill you run with `/name`, when it has such files. So `see checklist.md` or `run scripts/lint.sh` just work.
+
+### In a long session
+
+A loaded skill stays whole while old tool output is shortened to save context (up to 20,000 characters). When the conversation is compacted, the brief carries the skills loaded in the part it replaces, the newest first, within about 5% of the context window; one that does not fit is named, so the model can load it again.
 
 ## Writing a good skill
 

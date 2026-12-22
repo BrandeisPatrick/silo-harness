@@ -225,7 +225,7 @@ function cleanCut(msgs, cut) {
   const baseConfig = testConfig({
     provider: 'portkey',
     ollama: { baseURL: `http://127.0.0.1:${model.port}/v1`, model: 'mock', numCtx: 4096 },
-    portkey: { baseURL: `http://127.0.0.1:${model.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 12700 },
+    portkey: { baseURL: `http://127.0.0.1:${model.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 12750 },
     // 12,000 until the system prompt's guidance on reads, searches and evidence (about 120 tokens) came in; 12,150
     // until the bullet asking for short updates while working (about 60 tokens); 12,240 until the bash tool's path
     // argument with its two sentences and edit_file's edits list (about 110 tokens); 12,380 until the closing rule
@@ -325,6 +325,26 @@ function cleanCut(msgs, cut) {
   check('5: a follow-up after compaction works, its checkpoint numbered after the kept one', runEnd().reason === 'done' && s5.turns.length === 2 && s5.turns[1].at > s5.turns[0].at);
   const rw = rewindSession(s5, cwd, 0, store);
   check('5: rewinding to the kept checkpoint works', rw.text === 'Now read a.txt, b.txt and c.txt.' && s5.messages.length === 1 && C.isCompactPreamble(s5.messages[0]) && s5.turns.length === 0);
+
+  // ---- 5b: a skill loaded in the folded part goes on in the brief, and from there into the next brief ----
+  fresh();
+  const steps = Array.from({ length: 40 }, (_, i) => `${i + 1}. Step ${i + 1} of the release, to be done in this order.`).join('\n');
+  fs.mkdirSync(path.join(cwd, '.silo-harness/skills/release'), { recursive: true });
+  fs.writeFileSync(path.join(cwd, '.silo-harness/skills/release/SKILL.md'), `---\nname: release\ndescription: Releases. Use when asked to release.\n---\nRelease $1:\n${steps}`);
+  state.replies.push({ toolCalls: [{ id: 'sk1', name: 'skill', args: { name: 'release', arguments: 'v2' } }] }, { content: 'Loaded. ' + 'I will follow each step of it. '.repeat(260) });
+  await agent.run('Release version 2.');
+  state.replies.push({ content: 'Going on.' });
+  await agent.run('Go on.');
+  let carried = await agent.compactNow();
+  const briefText = () => String(agent.session.messages[0].content);
+  check('5b: the brief holds the loaded skill whole, its arguments filled in, and its folder', carried.ok && C.isCompactPreamble(agent.session.messages[0]) && briefText().includes('<skill name="release">\nRelease v2:') && briefText().includes('40. Step 40 of the release') && briefText().includes(`Base directory: ${path.join(cwd, '.silo-harness/skills/release')}`), { carried, brief: briefText().slice(0, 1500) });
+  state.replies.push({ content: 'Still going. ' + 'More words about the release. '.repeat(260) });
+  await agent.run('And now?');
+  state.replies.push({ content: 'Fine.' });
+  await agent.run('And then?');
+  carried = await agent.compactNow();
+  check('5b: … and the next brief still does, once', carried.ok && briefText().split('<skill name="release">').length === 2 && briefText().includes('40. Step 40 of the release'), { carried, brief: briefText().slice(0, 600) });
+  fs.rmSync(path.join(cwd, '.silo-harness'), { recursive: true, force: true });
 
   // ---- 6: a non-shrinking summary is rejected ----
   fresh();

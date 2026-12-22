@@ -6,7 +6,7 @@ argument-hint: <what the skill should do>
 A skill is a folder `<name>/SKILL.md`: YAML frontmatter, then instructions in Markdown, plus any files beside it. `format.md` in this skill's folder has the exact rules and every problem message; read it when a rule below is not enough.
 
 ## 1. Find out what the skill is for
-- Take the job from the user's words, the conversation, or `$ARGUMENTS`. If the procedure was just done in this session, use the steps that actually worked.
+- Take the job from the user's words or the conversation. (Typed after the command: "$ARGUMENTS".) If the procedure was just done in this session, use the steps that actually worked.
 - Settle two things before writing: what the skill does, and when it should trigger (the phrases a user would say). Ask the user only if you cannot infer either one.
 - Keep it to one job. If the request holds two, write two skills.
 - To change an existing skill, load it with the `skill` tool first; the result gives its folder.
@@ -38,7 +38,7 @@ argument-hint: <version>
 1. Find the last tag with `git describe --tags --abbrev=0`.
 2. …
 ```
-- Add `argument-hint` when the skill takes input; use `$ARGUMENTS`, `$1`, `$2` in the body where it goes.
+- Add `argument-hint` when the skill takes input; use `\$ARGUMENTS`, `\$1`, `\$2` in the body where it goes.
 - Add `disable-model-invocation: true` only when the skill has side effects the user should start themselves (deploys, sending messages). Add `user-invocable: false` only for background knowledge nobody types.
 - The body: numbered steps in the imperative, in working order, each one something you can check was done. Name exact commands, files and tools. Say what "done" looks like.
 - No filler, no greetings, no restating the description. No secrets, keys, tokens or personal paths; read them from the environment or ask.

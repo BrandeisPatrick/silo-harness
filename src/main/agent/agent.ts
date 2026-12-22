@@ -21,6 +21,7 @@ import {
   estimateTokens,
   filesTouched,
   findCut,
+  foldedSkillsText,
   formatTokens,
   isCompactPreamble,
   isContextLengthError,
@@ -1568,7 +1569,7 @@ export class Agent {
         const folded = s.messages.slice(0, cut);
         const summary = await this.summarize(cfg, folded, instructions, signal);
         if (signal.aborted) throw new Error('Compaction was stopped.');
-        const brief = compactedPreamble(summary, filesTouched(folded), this.requestToCarry(folded), this.foldedGroupsText(cfg, s.messages.slice(cut)));
+        const brief = compactedPreamble(summary, filesTouched(folded), this.requestToCarry(folded), this.foldedLoads(cfg, cut));
         if (estimateMessageTokens({ role: 'user', content: brief }) >= estimateTokens(folded)) throw new Error('The summary was not smaller than the messages.');
         const info = this.fold(cut, brief, summary, { reason, before, pruned, stage: 'summary' });
         await this.fireHook('PostCompact', { trigger: reason, compact_summary: summary }, { match: [reason] });
@@ -1595,7 +1596,7 @@ export class Agent {
     if (!dropAt) dropAt = findCut(s.messages, tail, { insideTurn: true });
     const dropped = s.messages.slice(0, dropAt);
     const count = dropped.filter((m) => !isCompactPreamble(m) && !isContextNote(m)).length;
-    const note = droppedPreamble(count, filesTouched(dropped), this.requestToCarry(dropped), this.foldedGroupsText(cfg, s.messages.slice(dropAt)));
+    const note = droppedPreamble(count, filesTouched(dropped), this.requestToCarry(dropped), this.foldedLoads(cfg, dropAt));
     if (!dropAt || estimateMessageTokens({ role: 'user', content: note }) >= estimateTokens(dropped)) {
       // Told once until the conversation has grown: every turn of the run would end up here again.
       if (this.stuckAt < 0 || s.messages.length >= this.stuckAt + 4) {
@@ -1607,6 +1608,13 @@ export class Agent {
     const info = this.fold(dropAt, note, `${count} earlier message${count === 1 ? ' was' : 's were'} dropped because a summary could not be produced.`, { reason, before, pruned: pruned + hard, stage: 'dropped' });
     this.emit({ type: 'error', kind: 'notice', message: `${why}. Dropped the ${count} oldest message${count === 1 ? '' : 's'}.` });
     return { ok: true, info };
+  }
+
+  /** What a brief carries of the loads before `cut`: the tool groups and the skills whose text goes with it */
+  private foldedLoads(cfg: AppConfig, cut: number): string {
+    const { messages } = this.session;
+    const kept = messages.slice(cut);
+    return [this.foldedGroupsText(cfg, kept), foldedSkillsText(messages.slice(0, cut), kept, contextLimit(cfg))].filter(Boolean).join('\n\n');
   }
 
   /**

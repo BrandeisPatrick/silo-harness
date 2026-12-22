@@ -70,7 +70,7 @@ export function claudeToolInput(native: string, args: unknown, cwd: string): Rec
     case 'submit_plan':
       return defined({ plan: a.markdown, title: a.title });
     case 'skill':
-      return defined({ skill: a.name });
+      return defined({ skill: a.name, args: a.arguments });
     default:
       return { ...a };
   }
@@ -108,6 +108,7 @@ export function nativeToolInput(native: string, updated: Record<string, unknown>
       break;
     case 'skill':
       take('skill', 'name');
+      take('args', 'arguments');
       break;
   }
   return u;
