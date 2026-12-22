@@ -74,6 +74,7 @@ export function nextStepOrNull(args: unknown): NextStep | null {
 
 export const nextStep: Tool = {
   name: 'next_step',
+  checksArgs: true,
   description:
     "Call it once when the turn's work is done and leaves the user a decision or a step to take, then write your reply to the user in full: the card (a recap, optionally one question with one or two replies to click) is drawn under that reply and does not replace it. The first reply is the recommended one; do not mark it. Plain text.",
   parameters: {

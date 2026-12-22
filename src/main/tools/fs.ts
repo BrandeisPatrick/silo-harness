@@ -199,7 +199,9 @@ function editList(args: Record<string, unknown>): { edits: OneEdit[]; multi: boo
   if (list === undefined || list === null) {
     const oldStr = String(args.old_string ?? '');
     if (!oldStr) throw new Error('old_string must not be empty');
-    return { multi: false, edits: [{ oldStr, newStr: String(args.new_string ?? ''), all: !!args.replace_all }] };
+    // A replacement left out is not an empty one: that would delete the text
+    if (args.new_string === undefined || args.new_string === null) throw new Error('new_string is missing. Give the replacement text, or "" to delete old_string.');
+    return { multi: false, edits: [{ oldStr, newStr: String(args.new_string), all: !!args.replace_all }] };
   }
   if (typeof list === 'string') {
     try {
@@ -214,7 +216,8 @@ function editList(args: Record<string, unknown>): { edits: OneEdit[]; multi: boo
     const o = e && typeof e === 'object' ? (e as Record<string, unknown>) : {};
     const oldStr = typeof o.old_string === 'string' ? o.old_string : '';
     if (!oldStr) throw new Error(`edits[${i}]: old_string must not be empty`);
-    return { oldStr, newStr: typeof o.new_string === 'string' ? o.new_string : String(o.new_string ?? ''), all: !!o.replace_all };
+    if (o.new_string === undefined || o.new_string === null) throw new Error(`edits[${i}]: new_string is missing. Give the replacement text, or "" to delete old_string.`);
+    return { oldStr, newStr: String(o.new_string), all: !!o.replace_all };
   });
   return { multi: true, edits };
 }

@@ -7,6 +7,7 @@ import { truncate, type ApprovalResult, type ApproveOptions, type BrowserApprova
 import { compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
 import { claudeToolInput, claudeToolName, nativeToolInput, toolMatchNames, type FireContext, type HookOutcome } from '../hooks';
 import { allTools } from './tool-set';
+import { argsProblem, readArgs, tidyArgs } from './tool-args';
 import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
 import type { Outcome, PermissionProbe, ToolTimer } from './perf';
 import type { CallRef, PreparedTool } from './agent';
@@ -85,8 +86,8 @@ export function shareable(host: ToolRunHost, name: string, args: unknown, tools:
 }
 
 /**
- * A call's first part, in call order: its arguments, the early exits (not JSON, the browser of a session not on
- * screen, an unknown tool), the PreToolUse hook (which may rewrite the arguments, block, deny, ask or allow) and
+ * A call's first part, in call order: its arguments, the early exits (not JSON, an unknown tool, arguments that do not
+ * fit the tool), the PreToolUse hook (which may rewrite the arguments, block, deny, ask or allow) and
  * tool_start. Returns the result of an early exit, or the call ready to run: its final arguments, `finish` (approval,
  * the tool, PostToolUse, tool_end) and `skip` (a stop came before it ran).
  */
@@ -97,12 +98,10 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     timing?.done(outcome);
     return { result: r };
   };
-  let args: unknown = {};
-  try {
-    args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
-  } catch {
+  let args: unknown = readArgs(call.function.arguments);
+  if (args === undefined) {
     host.emit({ type: 'tool_start', id: call.id, name, args: call.function.arguments });
-    const content = `Error: arguments for ${name} were not valid JSON: ${truncate(call.function.arguments, 500)}`;
+    const content = `Error: arguments for ${name} were not valid JSON, so it was not run. Send the call again with valid JSON. They were: ${truncate(call.function.arguments, 500)}`;
     host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
     return end({ content }, 'failed');
   }
@@ -124,6 +123,13 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
     return end({ content }, 'failed');
   }
+  // Arguments that do not fit the tool (tool-args.ts): nothing runs, no card and no hook; the model reads what to mend
+  const misfit = argsProblem(tool, args);
+  if (misfit) {
+    host.emit({ type: 'tool_start', id: call.id, name, args: visible(args) });
+    host.emit({ type: 'tool_end', id: call.id, name, result: misfit, ok: false, durationMs: 0 });
+    return end({ content: misfit }, 'failed');
+  }
 
   // PreToolUse: before the tool's own approval check. deny refuses the call, ask forces the card, allow skips it,
   // updatedInput replaces the arguments.
@@ -136,7 +142,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   timing?.preHook(performance.now() - preAt);
   if (pre?.updatedInput && !pre.block && pre.permission !== 'deny') {
     const real = args as Record<string, unknown>;
-    args = nativeToolInput(name, pre.updatedInput);
+    args = tidyArgs(tool, nativeToolInput(name, pre.updatedInput));
     // A hook that hands the hidden value back as it saw it (•••) keeps the real one
     if (hidden.length && args && typeof args === 'object') {
       const o = args as Record<string, unknown>;
@@ -150,6 +156,13 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
     host.emit({ type: 'error', kind: 'notice', message: `A PreToolUse hook blocked ${name}: ${pre.block ? plainReason(content) : pre.permissionReason || 'denied'}` });
     return end({ content }, 'blocked');
+  }
+  // A hook's own arguments are checked like the model's
+  const rewritten = pre?.updatedInput ? argsProblem(tool, args) : null;
+  if (rewritten) {
+    const content = rewritten.replace(/^Error: /, 'Error: a PreToolUse hook changed the arguments. ');
+    host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    return end({ content }, 'failed');
   }
   const hookContext = pre?.context ?? [];
   let hookApproval: HookApproval = pre?.permission === 'allow' ? 'allow' : pre?.permission === 'ask' ? 'ask' : null;

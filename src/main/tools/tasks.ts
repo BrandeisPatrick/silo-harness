@@ -7,6 +7,7 @@ const STATUSES = new Set<TaskItem['status']>(['pending', 'in_progress', 'complet
 /** The agent's own checklist, shown as a card under the transcript and updated in place (like Claude Code's task list). */
 export const updateTasks: Tool = {
   name: 'update_tasks',
+  checksArgs: true,
   description:
     'Keep a short task list the user can see while you work. For work with several steps, call it first with the whole plan (3–7 items), then again whenever a step starts or finishes, always passing every item with its current status; keep ids stable and have at most one item in_progress. An empty list clears it.',
   parameters: {

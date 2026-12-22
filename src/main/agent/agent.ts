@@ -74,6 +74,7 @@ import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, req
 import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
 import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, queue, sendNow, startTurn, stopTurnClock, takeSendingNow, unqueue } from './queue';
+import { tidyCall } from './tool-args';
 import { inLane, outcomeOf, prepareTool, shareable, storedCalls } from './tool-run';
 import { actionKey } from '../permissions';
 import type { AutoBlock } from '../../shared/auto-mode';
@@ -869,7 +870,9 @@ export class Agent {
         this.cacheState().lastAt = this.now();
         let { text } = reply;
         // Ids unique within the session, so each result stays with its own call (Ollama reuses them across runs)
-        const toolCalls = uniqueCallIds(reply.toolCalls, this.session.messages);
+        // and each named and shaped as the tool it means takes it (tool-args.ts)
+        const pool = this.toolPool(cfg);
+        const toolCalls = uniqueCallIds(reply.toolCalls, this.session.messages).map((c) => tidyCall(c, pool));
         this.emit({ type: 'thinking_done' });
 
         // The model declined (Anthropic stop_reason "refusal"): what it wrote stays, one notice, and the run ends
@@ -915,7 +918,6 @@ export class Agent {
         // A group loaded for a call by name gets a load_tools call of the agent's own, first in the reply
         const implied = loads.implied.length ? this.syntheticLoad(loads.implied) : null;
         if (implied) {
-          const pool = this.toolPool(cfg);
           loads.results.set(implied.id, loads.implied.map((g) => this.groupLoadText(cfg, g, pool)).join('\n\n'));
         }
         const assistant: Msg = { role: 'assistant', content: text };

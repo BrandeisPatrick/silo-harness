@@ -142,6 +142,8 @@ export interface Tool {
   group?: GroupId;
   /** Offered only to a session whose own tool set (Session.tools) names it, never to the others (a dream's tools) */
   scoped?: boolean;
+  /** Its run checks the arguments and words what is wrong with them itself; the agent's check against `parameters` (agent/tool-args.ts) leaves it alone */
+  checksArgs?: boolean;
   /** Set for tools an MCP server provides: which server, its own tool name and the annotations the approval rules use */
   mcp?: { server: string; scope: 'user' | 'project'; tool: string; readOnly: boolean; destructive: boolean };
   /**
