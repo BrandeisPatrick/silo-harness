@@ -1692,13 +1692,17 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
 /* The pull request card: the repository's icon, the state and where it lives, the title with its size, and a line
    under a hairline when there is something to say (the checks, the review). Measured from Claude Code at 1x. */
 .pr-card {
-  display: block; width: 100%; min-width: 0; padding: 16px;
+  position: relative; width: 100%; min-width: 0; padding: 16px;
   background: var(--bg-000); border: 1px solid var(--border-subtle); border-radius: 12px;
-  color: var(--text-100); text-decoration: none; cursor: pointer;
+  color: var(--text-100); cursor: pointer;
   transition: border-color 0.12s, background-color 0.12s;
 }
 .pr-card:hover { border-color: var(--border); }
-.pr-card:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus-ring); }
+/* The link covers the whole card; what can be pressed by itself lies above it */
+.pr-card-link { display: block; color: inherit; text-decoration: none; }
+.pr-card-link::after { content: ''; position: absolute; inset: 0; }
+.pr-card-link:focus-visible { outline: none; }
+.pr-card:has(.pr-card-link:focus-visible) { box-shadow: 0 0 0 3px var(--focus-ring); }
 .pr-card-icon { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; color: var(--text-400); }
 .pr-card-icon svg { stroke-width: 1; }
 .pr-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 16px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
@@ -1729,6 +1733,14 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
 .pr-foot-icon { flex: none; display: inline-flex; }
 .pr-card-foot[data-tone="bad"] .pr-foot-icon { color: var(--danger); }
 .pr-foot-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-fix { position: relative; z-index: 1; flex: none; margin: -4px 0 -4px auto; }
+.pr-keep {
+  position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; min-width: 0; margin-top: 12px;
+  font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); cursor: pointer;
+}
+.pr-keep > span:first-child { flex: none; }
+.pr-keep-note { flex: 1; min-width: 0; color: var(--text-400); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-fix[hidden], .pr-keep[hidden] { display: none; }
 
 /* ---------- Round 7: MCP tools in the transcript, context meter, compaction divider, MCP settings ---------- */
 

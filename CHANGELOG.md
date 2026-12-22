@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Sessions that work in git worktrees of their own, tool calls checked before they run, comments on the diff, and skills that hold through a long session, ask for the tools they need and can be turned off.
+Sessions that work in git worktrees of their own, tool calls checked before they run, comments on the diff, a Fix button for failing pull request checks, and skills that hold through a long session, ask for the tools they need and can be turned off.
 
 ### Highlights
 
@@ -10,6 +10,7 @@ Sessions that work in git worktrees of their own, tool calls checked before they
 - **Sub-sessions in worktrees.** The agent can give each sub-session a worktree, and merging one names the branch to merge.
 - **`/worktree`.** Lists a project's worktrees, starts a session in one, or removes one; nothing with uncommitted work is ever removed.
 - **Comments on the diff.** Comment on lines in the Diff pane and send them to the agent as one message ([details](docs/reference.md#comments-on-the-diff)).
+- **Failing checks.** The pull request card has Fix, which sends the agent what the failed checks printed, and Keep fixing until green, which tries up to three times ([details](docs/reference.md#pull-requests)).
 - **Checked tool calls.** A call with a missing or wrong argument is not run, and the model is told what to send; slips with one meaning (`Read` for `read_file`, `"10"` for 10) are put right.
 - **Long command output is kept.** Output too long for the model is saved whole to a file it can search and read, so the middle is no longer lost.
 - **Skill switches.** Settings → Skills turns each skill on or off ([details](docs/skills.md#turning-a-skill-off)).
@@ -24,10 +25,12 @@ Sessions that work in git worktrees of their own, tool calls checked before they
 - **Skill arguments.** A skill that counts its arguments from `$0`, as Claude Code's do, gets the right ones; `\$1` stays as text; the agent can pass arguments to a skill it loads.
 - **Skill files.** `/name` tells the agent where the skill's own files are.
 - **Edits without new text.** `edit_file` with `new_string` left out is refused instead of deleting the old text.
+- **Checks that ran again.** The pull request card counts a check as it ended last, not once per attempt, and follows running checks while it is in view.
 - **Deleting the open session.** The new session that takes its place comes on screen like any other.
 
 ### For developers
 
+- **Message origin `checks`.** Messages sent by Keep fixing until green carry it, in hooks, the history log and the phone page.
 - **Tool arguments.** `src/main/agent/tool-args.ts` checks a call against the tool's `parameters`; a tool that words its own problems sets `checksArgs`.
 - **Saved output.** `saveOutput` (`src/main/tools/saved-output.ts`) keeps a long result in a private file; commands and MCP results share it.
 - **`projectFolder`.** Whatever is stored per project goes by `projectFolder(cwd)` (`src/main/platform/worktree-path.ts`), so a worktree counts as its project.

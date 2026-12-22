@@ -68,8 +68,8 @@ export interface PlanInfo {
   kind?: 'dream';
 }
 
-/** Where a user-role message came from. */
-export type MessageOrigin = 'user' | 'queue' | 'schedule' | 'session' | 'remote' | 'mod' | 'command' | 'dream';
+/** Where a user-role message came from (`checks`: "Keep fixing until green" on a pull request's card). */
+export type MessageOrigin = 'user' | 'queue' | 'schedule' | 'session' | 'remote' | 'mod' | 'command' | 'dream' | 'checks';
 
 /** How a session came to be: started by the user, forked from another, spawned by an agent as a sub-session, or started by a schedule. */
 export type SessionOrigin = 'user' | 'fork' | 'spawn' | 'schedule' | 'dream';

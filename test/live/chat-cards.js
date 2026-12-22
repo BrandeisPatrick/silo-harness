@@ -80,7 +80,7 @@ echo "unknown command" >&2; exit 1
       if (!c) return null;
       const t = (s) => (c.querySelector(s)?.innerText ?? '').replace(/\\s+/g, ' ').trim();
       const r = c.getBoundingClientRect();
-      return { pill: c.querySelector('.pr-pill:not([hidden])') ? t('.pr-pill') : '', pillClass: c.querySelector('.pr-pill')?.className, meta: t('.pr-card-meta'), title: t('.pr-card-title'), files: c.querySelector('.pr-files:not([hidden])') ? t('.pr-files') : '', add: t('.pr-add'), del: t('.pr-del'), foot: c.querySelector('.pr-card-foot:not([hidden])') ? t('.pr-foot-text') : '', loading: c.classList.contains('loading'), bare: c.classList.contains('bare'), href: c.getAttribute('href'), target: c.getAttribute('target'), w: r.width, h: Math.round(r.height) };
+      return { pill: c.querySelector('.pr-pill:not([hidden])') ? t('.pr-pill') : '', pillClass: c.querySelector('.pr-pill')?.className, meta: t('.pr-card-meta'), title: t('.pr-card-title'), files: c.querySelector('.pr-files:not([hidden])') ? t('.pr-files') : '', add: t('.pr-add'), del: t('.pr-del'), foot: c.querySelector('.pr-card-foot:not([hidden])') ? t('.pr-foot-text') : '', loading: c.classList.contains('loading'), bare: c.classList.contains('bare'), href: c.querySelector('.pr-card-link').getAttribute('href'), target: c.querySelector('.pr-card-link').getAttribute('target'), w: r.width, h: Math.round(r.height) };
     })()`);
 
   try {

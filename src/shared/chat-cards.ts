@@ -20,6 +20,21 @@ export interface PullRequestChecks {
   passed: number;
   failed: number;
   pending: number;
+  /** Of the failed ones, those a change may mend: not cancelled, out of date or waiting for someone's approval */
+  broken: number;
+}
+
+/**
+ * "Keep fixing until green" of a pull request in the session on screen: when its checks have failed, the agent is sent
+ * what they printed, until they pass, `max` tries are used up or the user stops it. Off when the app quits.
+ */
+export interface KeepFixing {
+  on: boolean;
+  /** Tries since it was switched on */
+  tries: number;
+  max: number;
+  /** Why it switched itself off, for the card ("still failing after 3 tries") */
+  note?: string;
 }
 
 /**
@@ -39,6 +54,12 @@ export interface PullRequestInfo {
   additions?: number;
   deletions?: number;
   checks?: PullRequestChecks | null;
+  /** The commit the checks are for */
+  head?: string;
+  /** Its branch is in another repository (a fork) */
+  fork?: boolean;
+  /** Missing until it was switched on in the session on screen */
+  keepFixing?: KeepFixing;
   /** 'approved', 'changes' (changes requested) or 'required' (review required), when GitHub says */
   review?: 'approved' | 'changes' | 'required' | null;
   /** The branch cannot merge as it is */
@@ -60,10 +81,23 @@ export interface ChatCardsRpc {
    */
   'cards.pullRequest': (url: string) => PullRequestInfo;
   /**
+   * The message behind the card's Fix button: what the failed checks printed is written to a file, and the text asks the
+   * agent to read it and mend the branch. Nothing GitHub sent is in the text: it goes to the agent as the user's own
+   * words. Rejects when no check fails (any more), or gh cannot say.
+   */
+  'cards.failedChecks': (url: string) => { text: string };
+  /** Switches "Keep fixing until green" for a pull request in the session on screen; what the card shows then. */
+  'cards.keepFixing': (url: string, on: boolean) => PullRequestInfo;
+  /**
    * Opens a document file the agent wrote: Markdown, plain text and HTML in the Browser pane's viewer (unless
    * `external`), anything else (a PDF) with the Mac's default app. Rejects when the file is gone.
    */
   'cards.openDocument': (path: string, opts?: { external?: boolean }) => DocumentOpened;
   /** Shows the document in Finder. */
   'cards.revealDocument': (path: string) => void;
+}
+
+export interface ChatCardsEvents {
+  /** A pull request that is being kept fixed was asked for again, or that switched: the cards of the session show it */
+  'cards:pullRequest': { sessionId: string; info: PullRequestInfo };
 }

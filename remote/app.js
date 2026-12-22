@@ -313,7 +313,7 @@
   // Transcript pieces
   // ---------------------------------------------------------------------------------------------------------------
 
-  const ORIGIN_LABEL = { remote: 'Sent from this device', schedule: 'From a schedule', session: 'From another session', mod: 'From a mod', command: 'From a command', dream: 'From dreaming' };
+  const ORIGIN_LABEL = { remote: 'Sent from this device', schedule: 'From a schedule', session: 'From another session', mod: 'From a mod', command: 'From a command', dream: 'From dreaming', checks: 'Keep fixing until green' };
 
   // A sub-session's report, a message from another session, a merged summary, a scheduled prompt and a dream's digest
   // reach the conversation inside a frame written for the model (the sender's id, which tools to use next). The page
@@ -325,6 +325,7 @@
     merged: /^\[Merged from "[\s\S]*?"\]\n\n([\s\S]*)$/,
     scheduled: /^\[Scheduled task "[\s\S]*?" \([^\n]*\)\. This message was sent automatically[^\n]*\]\n[^\n]*\n\n([\s\S]*)$/,
     dream: /^\[Dream\] [^\n]*\n[^\n]*\n([\s\S]*)$/,
+    checks: /^\[Keep fixing until green, (try \d+ of \d+)\.[^\]\n]*\]\n([\s\S]*)$/,
   };
 
   function unframe(origin, text) {
@@ -339,6 +340,8 @@
       if ((m = FRAME.scheduled.exec(raw))) return { text: m[1].trim() };
     } else if (origin === 'dream') {
       if ((m = FRAME.dream.exec(raw))) return { text: m[1].trim() };
+    } else if (origin === 'checks') {
+      if ((m = FRAME.checks.exec(raw))) return { text: m[2].trim(), note: m[1] };
     }
     return { text: raw };
   }
@@ -432,7 +435,7 @@
     const title = from && sessionName(from) !== from ? sessionName(from) : '';
     if (origin === 'session') notes.push(`${title ? `From session ${title}` : ORIGIN_LABEL.session}${shown.note ? ` · ${shown.note}` : ''}`);
     else if (origin === 'command' && title) notes.push(`Merged from ${title}`);
-    else if (origin && ORIGIN_LABEL[origin]) notes.push(ORIGIN_LABEL[origin]);
+    else if (origin && ORIGIN_LABEL[origin]) notes.push(`${ORIGIN_LABEL[origin]}${shown.note ? ` · ${shown.note}` : ''}`);
     if (notes.length) wrap.append(h('div', 'from', esc(notes.join(' · '))));
     return wrap;
   }

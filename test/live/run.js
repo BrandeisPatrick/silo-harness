@@ -98,6 +98,7 @@ const SCRIPTS = [
   { name: 'browser-hardening', packaged: true },
   { name: 'browser-drag-regions', shots: 'none' },
   { name: 'chat-cards' },
+  { name: 'pr-fixes' },
   { name: 'next-step', packaged: true },
   { name: 'mcp-servers', shots: 'none', packaged: true },
   { name: 'cost' },

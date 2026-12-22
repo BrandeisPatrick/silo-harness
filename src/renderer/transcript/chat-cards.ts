@@ -3,15 +3,17 @@
 // before it made or read (a `gh pr create`, a write_file of notes.md), in one block of cards 8px apart. Calls with no
 // reply after them get their block when the run ends. The detection and the words are in chat-cards-model.ts; the
 // pull request's data comes from the main process (`gh pr view`, src/main/outputs/chat-cards/), asked again each time the
-// card comes back into view, which the main process answers from a copy for up to a minute.
+// card comes back into view, which the main process answers from a copy for up to a minute. While checks fail the card
+// has Fix, which sends the agent what they printed as the user's message, and "Keep fixing until green", which the main
+// process carries out (keep-fixing.ts) and tells the cards of.
 
 import type { PullRequestInfo, PullRequestRef } from '../../shared/chat-cards';
-import { diffLabels, filesLabel, PR_STATE_LABEL, prFooter, prMetaLine, replyPullRequests, toolDocument, toolPullRequests, type DocumentRef, type FooterTone } from './chat-cards-model.js';
+import { diffLabels, filesLabel, PR_STATE_LABEL, prFixes, prFooter, prMetaLine, replyPullRequests, toolDocument, toolPullRequests, type DocumentRef, type FooterTone } from './chat-cards-model.js';
 import { basename } from '../dom.js';
 import { createFileCard } from '../widgets/index.js';
 import { homeDir } from '../home.js';
 import { icon, type IconName } from '../icons.js';
-import { rpc } from '../rpc.js';
+import { onPush, rpc } from '../rpc.js';
 
 export interface ChatCardsDeps {
   messages: HTMLElement;
@@ -23,6 +25,10 @@ export interface ChatCardsDeps {
   showPaneTab(tab: 'browser'): void;
   showError(anchor: HTMLElement, message: string): void;
   cleanError(err: unknown): string;
+  /** The session on screen */
+  sessionId(): string | undefined;
+  /** Sends the user's message to the agent (queued during a run); false when it was not sent */
+  send(text: string): Promise<boolean>;
 }
 
 /** How often a card on screen asks for its pull request again (the main process keeps an answer as long) */
@@ -43,15 +49,47 @@ export function createChatCards(deps: ChatCardsDeps) {
   /** Each pull request card on screen: its URL and when it last asked */
   const cards = new WeakMap<HTMLElement, { ref: PullRequestRef; askedAt: number }>();
 
+  /** The pull request cards in view */
+  const inView = new Set<HTMLElement>();
   const observer =
     typeof IntersectionObserver === 'function'
       ? new IntersectionObserver(
           (entries) => {
-            for (const e of entries) if (e.isIntersecting) refresh(e.target as HTMLElement);
+            for (const e of entries) {
+              const el = e.target as HTMLElement;
+              if (e.isIntersecting) {
+                inView.add(el);
+                refresh(el);
+              } else inView.delete(el);
+            }
           },
           { root: deps.messages },
         )
       : null;
+
+  // A card in view whose checks still run says when they end
+  window.setInterval(() => {
+    if (document.hidden) return;
+    for (const el of inView) {
+      const c = cards.get(el);
+      if (!el.isConnected) inView.delete(el);
+      else if (c && known.get(c.ref.url.toLowerCase())?.checks?.pending) refresh(el);
+    }
+  }, REFRESH_MS / 4);
+
+  onPush('cards:pullRequest', ({ sessionId, info }) => {
+    if (sessionId === deps.sessionId()) show(info);
+  });
+
+  /** A newer answer for a pull request: every card of it on screen shows it. */
+  function show(info: PullRequestInfo): void {
+    const url = info.ref.url.toLowerCase();
+    known.set(url, info);
+    for (const el of deps.messages.querySelectorAll<HTMLElement>('.pr-card')) {
+      const c = cards.get(el);
+      if (c && c.ref.url.toLowerCase() === url) renderPr(el, c.ref, info);
+    }
+  }
 
   function addPr(list: PullRequestRef[], ref: PullRequestRef): void {
     if (!list.some((r) => r.url.toLowerCase() === ref.url.toLowerCase())) list.push(ref);
@@ -95,7 +133,15 @@ export function createChatCards(deps: ChatCardsDeps) {
       foot.querySelector('.pr-foot-icon')!.innerHTML = icon(FOOTER_ICON[line.tone], 14);
       foot.querySelector('.pr-foot-text')!.textContent = line.text;
     }
-    el.setAttribute('aria-label', `${found && info!.title ? info!.title : `Pull request #${ref.number}`}, ${ref.owner}/${ref.repo} #${ref.number}${state ? `, ${PR_STATE_LABEL[state]}` : ''}`);
+    const fixes = info ? prFixes(info) : { fix: false, keep: null };
+    el.querySelector<HTMLElement>('.pr-fix')!.hidden = !fixes.fix;
+    const keep = el.querySelector<HTMLElement>('.pr-keep')!;
+    keep.hidden = !fixes.keep;
+    if (fixes.keep) {
+      keep.querySelector<HTMLInputElement>('input')!.checked = fixes.keep.on;
+      keep.querySelector('.pr-keep-note')!.textContent = fixes.keep.note;
+    }
+    el.querySelector('.pr-card-link')!.setAttribute('aria-label', `${found && info!.title ? info!.title : `Pull request #${ref.number}`}, ${ref.owner}/${ref.repo} #${ref.number}${state ? `, ${PR_STATE_LABEL[state]}` : ''}`);
   }
 
   function ask(el: HTMLElement): void {
@@ -106,7 +152,7 @@ export function createChatCards(deps: ChatCardsDeps) {
       .then((info) => {
         if (!info || typeof info !== 'object') return;
         known.set(c.ref.url.toLowerCase(), info);
-        if (el.isConnected) renderPr(el, c.ref, info);
+        if (el.isConnected) show(info);
       })
       .catch((err: unknown) => {
         // An older main process, or a URL it does not take: the card keeps what the URL gives
@@ -122,25 +168,63 @@ export function createChatCards(deps: ChatCardsDeps) {
   }
 
   function createPrCard(ref: PullRequestRef): HTMLElement {
-    const el = document.createElement('a');
+    const el = document.createElement('div');
     el.className = 'pr-card';
-    el.href = ref.url;
-    // A link like any in the chat: the Browser pane or the default browser, as Settings → Browser says
-    el.target = '_blank';
-    el.rel = 'noreferrer';
     el.dataset.url = ref.url;
-    el.title = ref.url;
+    // The link covers the card (styles.css), with the button and the switch above it. It is a link like any in the
+    // chat: the Browser pane or the default browser, as Settings → Browser says
     el.innerHTML =
+      `<a class="pr-card-link" target="_blank" rel="noreferrer">` +
       `<div class="pr-card-icon" aria-hidden="true">${icon('repo-browser', 32)}</div>` +
       `<div class="pr-card-head"><span class="pr-pill" hidden></span><span class="pr-card-meta"></span></div>` +
       `<div class="pr-card-body"><span class="pr-card-title"></span>` +
-      `<span class="pr-stats" hidden><span class="pr-stat pr-files"></span><span class="pr-stat pr-diff"><span class="pr-add"></span><span class="pr-del"></span></span></span></div>` +
-      `<div class="pr-card-foot" hidden><span class="pr-foot-icon"></span><span class="pr-foot-text"></span></div>`;
+      `<span class="pr-stats" hidden><span class="pr-stat pr-files"></span><span class="pr-stat pr-diff"><span class="pr-add"></span><span class="pr-del"></span></span></span></div></a>` +
+      `<div class="pr-card-foot" hidden><span class="pr-foot-icon"></span><span class="pr-foot-text"></span>` +
+      `<button type="button" class="btn sm pr-fix" data-tip="Send the agent what the failed checks printed, to fix and push" hidden>Fix</button></div>` +
+      `<label class="pr-keep" hidden><span>Keep fixing until green</span><span class="pr-keep-note"></span><input type="checkbox" class="switch" role="switch"></label>`;
+    const link = el.querySelector<HTMLAnchorElement>('.pr-card-link')!;
+    link.href = ref.url;
+    link.title = ref.url;
+    const fixBtn = el.querySelector<HTMLButtonElement>('.pr-fix')!;
+    fixBtn.addEventListener('click', () => void fix(el, ref, fixBtn));
+    const box = el.querySelector<HTMLInputElement>('.pr-keep input')!;
+    box.addEventListener('change', () => void keepFixing(ref, box));
     cards.set(el, { ref, askedAt: 0 });
     renderPr(el, ref, known.get(ref.url.toLowerCase()));
     ask(el);
     observer?.observe(el);
     return el;
+  }
+
+  /** Fix: what the failed checks printed is read (a few seconds), then the message goes out as the user's own. */
+  async function fix(el: HTMLElement, ref: PullRequestRef, btn: HTMLButtonElement): Promise<void> {
+    const label = (text: string, busy: boolean) => {
+      btn.textContent = text;
+      btn.disabled = busy;
+    };
+    label('Reading the logs…', true);
+    let sent = false;
+    try {
+      const { text } = await rpc('cards.failedChecks', ref.url);
+      // Another session came on screen meanwhile: the message is not for that one, and Fix is still here
+      sent = el.isConnected && (await deps.send(text));
+    } catch (err) {
+      if (el.isConnected) deps.showError(btn, `Couldn't read the checks: ${deps.cleanError(err)}`);
+    }
+    label(sent ? 'Sent' : 'Fix', sent);
+    if (sent) window.setTimeout(() => label('Fix', false), 2000);
+  }
+
+  async function keepFixing(ref: PullRequestRef, box: HTMLInputElement): Promise<void> {
+    const on = box.checked;
+    const session = deps.sessionId();
+    try {
+      const info = await rpc('cards.keepFixing', ref.url, on);
+      if (session === deps.sessionId()) show(info);
+    } catch (err) {
+      box.checked = !on;
+      deps.showError(box, `Couldn't switch it ${on ? 'on' : 'off'}: ${deps.cleanError(err)}`);
+    }
   }
 
   // ---------- The document card ----------
@@ -248,6 +332,9 @@ export function createChatCards(deps: ChatCardsDeps) {
     reset(): void {
       take();
       observer?.disconnect();
+      inView.clear();
+      // "Keep fixing" is the session's, and another one may come on screen now
+      for (const info of known.values()) delete info.keepFixing;
     },
     /** Debug: what waits for the next reply */
     pending: () => ({ prs: pendingPrs.map((r) => r.url), docs: pendingDocs.map((d) => d.path) }),

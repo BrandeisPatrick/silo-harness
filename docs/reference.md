@@ -188,6 +188,22 @@ In the Diff pane, point at a line and press the `+` beside it (or click its numb
 
 A comment follows its line when the file changes. When the line itself is gone, the comment moves above the diff with the old line quoted. Comments belong to their session and are kept until you send or remove them, or quit the app. With the keyboard: `Tab` to a line's `+`, `↑` `↓` to move, `↵` to write, `Esc` to cancel.
 
+## Pull requests
+
+A pull request the agent opens, reads or names gets a card under the reply: its state, title, size, checks and review, from the [GitHub CLI](https://cli.github.com) (`gh`) with your own sign-in. A click opens it. Without `gh`, or signed out, the card has only what the link gives.
+
+**Fix** is on the card while a check fails. It reads what the failed checks printed (the end of the failing step's log in GitHub Actions, or what another service reported) and sends the agent a message, as yours, to find the cause, mend the branch and push. The agent works in the session's folder and permission mode, so in Ask mode the push still waits for you.
+
+**Keep fixing until green** does the same by itself, for a pull request whose branch is in the repository, not in a fork. While it is on, Silo Harness asks GitHub every half minute; when all checks have ended and some failed, the agent gets a try, in the session where you switched it on and only while that session is idle. It ends when
+
+- all checks pass, or the pull request is merged or closed,
+- three tries were used, or a try pushed nothing,
+- you stop a run, switch it off or quit the app.
+
+A line in the chat, and the card, say why it stopped.
+
+Logs, check names and branch names can be written by anyone who can open a pull request. They go only into a private file that the agent reads as data, never into the message that speaks for you. Look at the pull request first when its author is someone you do not know.
+
 ## Browser
 
 The Browser pane is a browser of its own beside the chat, which you and the agent share: what the agent reads is what you see.

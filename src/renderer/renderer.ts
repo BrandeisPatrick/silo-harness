@@ -327,6 +327,8 @@ const chatCards = createChatCards({
   showPaneTab: (tab) => showPaneTab(tab),
   showError: (anchor, message) => showInlineError(anchor, message),
   cleanError,
+  sessionId: () => currentSessionId(),
+  send: (text) => sendPlain(text),
 });
 
 // Approval and question cards (approvals.ts)
@@ -511,6 +513,7 @@ function originLabel(origin: MessageOrigin, from?: string, note?: string): strin
   if (origin === 'schedule') return from ? `scheduled: ${from}` : 'scheduled';
   if (origin === 'remote') return 'from remote control';
   if (origin === 'dream') return 'from dreaming';
+  if (origin === 'checks') return `keep fixing until green${note ? ` · ${note}` : ''}`;
   // A slash command put this into the conversation; with a session behind it, it is that session's merged summary.
   if (origin === 'command') {
     const title = from ? sessions().find((m) => m.id === from)?.title : undefined;

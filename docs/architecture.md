@@ -31,7 +31,8 @@ workspace/     what the app reads in the project: instruction files (instruction
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what a call's result
                becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)
 outputs/       what the agent hands the user: artifacts and the artifact:// server (artifacts.ts, artifact.ts), the images it
-               shows (images/, image.ts), the pull request and document cards (chat-cards/); setup.ts: setupImages,
+               shows (images/, image.ts), the pull request and document cards (chat-cards/: pull-requests.ts, failed-checks.ts, keep-fixing.ts,
+               documents.ts); setup.ts: setupImages,
                setupChatCards
 browser/       the Browser pane's main-process side and the browser_* tools (below)
 config/        config.json and the settings files: the stored config and its normalising (config.ts), the settings layer
@@ -249,6 +250,15 @@ export interface App {
 - `AppHost` (the concrete class) adds `invokeRpc`, `showSession`, `promptFor`, `runQuit`, `setWindow`, `mcp`,
   `terminal`, `artifacts`. Features should use `App` only. `createApp(opts)` works without Electron (tests).
 
+## A pull request's failing checks (src/main/outputs/chat-cards)
+
+failed-checks.ts reads what the failed checks printed (`gh api …/actions/jobs/<id>/logs`, or a check's or status's own
+report) into a file of `savedOutputDir('check-logs')`, and words the message. The message counts as the user's words, for
+the model and for Auto mode's safety check, so nothing that came from GitHub is in it: the URL as parsed, two numbers, our
+path. Fix sends it from the window like any typed message. keep-fixing.ts repeats it from the main process (message
+origin `checks`, a frame line that origin.ts and remote/app.js take off), one session per pull request, in memory only;
+its rules are checked on a hand-moved clock by test/pr-fixes.js. It pushes `cards:pullRequest` to the cards.
+
 ## SessionRuntime (src/main/agent/runtime.ts)
 
 ```ts
@@ -381,7 +391,7 @@ transcript/       transcript.ts (following new content, user and system bubbles,
                   chat-cards.ts (the pull request and document cards under a reply: what a reply names, and what the calls
                   before it made; the rules and words in chat-cards-model.ts, checked headless by test/chat-cards.js; `gh pr
                   view` through the RPC `cards.pullRequest`, src/main/outputs/setup.ts and outputs/chat-cards/, contract
-                  src/shared/chat-cards.ts)
+                  src/shared/chat-cards.ts; Fix and "Keep fixing until green" on it: below)
 bars/             header.ts (the mode and model chips and their menus, applyConfigToUi, config:changed), modes.ts, effort.ts,
                   provider-view.ts, status-line.ts (run state, the status line, the spinners' one timer, compaction status,
                   /compact), connection.ts (the Ollama check and banner, the folder picker, the recent-projects row), setup.ts

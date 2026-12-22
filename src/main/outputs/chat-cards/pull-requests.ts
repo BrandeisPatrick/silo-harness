@@ -36,6 +36,8 @@ export const GH_FIELDS = [
   'statusCheckRollup',
   'reviewDecision',
   'mergeable',
+  'headRefOid',
+  'isCrossRepository',
 ] as const;
 
 /** The arguments of the gh call for a pull request. */
@@ -54,25 +56,63 @@ const time = (v: unknown): number | undefined => {
 const PASSED = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 const FAILED = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'STALE']);
 
-/** The checks of a statusCheckRollup (check runs and commit statuses), summed up; null when there are none. */
-export function checksOf(rollup: unknown): PullRequestChecks | null {
-  if (!Array.isArray(rollup)) return null;
-  let passed = 0;
-  let failed = 0;
-  let pending = 0;
+/** Failures a change to the branch may mend; the others were cancelled, are out of date or wait for someone */
+const BROKEN = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'STARTUP_FAILURE']);
+
+/** One check of a statusCheckRollup: a check run (GitHub Actions or another app's) or a commit status. */
+export interface Check {
+  /** "test (22)", or a commit status's context */
+  name: string;
+  /** The GitHub Actions workflow it is part of */
+  workflow?: string;
+  state: 'passed' | 'failed' | 'pending';
+  /** GitHub's word for how it ended ("FAILURE", "TIMED_OUT") */
+  outcome: string;
+  /** Failed in a way a change may mend */
+  broken: boolean;
+  /** Its page */
+  link?: string;
+  /** A commit status, which has no log of its own */
+  status: boolean;
+}
+
+/** The workflow run in a check's link: the attempts of a run share it, and differ in their job */
+const runOf = (link: string): string => /\/actions\/runs\/(\d+)/.exec(link)?.[1] ?? '';
+
+/**
+ * The checks of a statusCheckRollup, each once: a check that ran again (the same name in the same run, begun after the
+ * first had ended) counts as it ended last.
+ */
+export function checkList(rollup: unknown): Check[] {
+  if (!Array.isArray(rollup)) return [];
+  const all: { check: Check; key: string; began?: number; ended?: number }[] = [];
   for (const c of rollup) {
     if (!isRecord(c)) continue;
     // A check run has status and conclusion; a commit status has state
-    const status = String(c.status ?? '').toUpperCase();
     const outcome = String(c.conclusion ?? c.state ?? '').toUpperCase();
-    if (c.status !== undefined && status !== 'COMPLETED') pending++;
-    else if (PASSED.has(outcome)) passed++;
-    else if (FAILED.has(outcome)) failed++;
-    else pending++; // PENDING, EXPECTED, or a run that finished without a verdict yet
+    const running = c.status !== undefined && String(c.status ?? '').toUpperCase() !== 'COMPLETED';
+    // PENDING, EXPECTED, or a run that finished without a verdict yet: pending
+    const state = running ? 'pending' : PASSED.has(outcome) ? 'passed' : FAILED.has(outcome) ? 'failed' : 'pending';
+    const status = c.context !== undefined;
+    const name = String((status ? c.context : c.name) ?? '');
+    const link = String((status ? c.targetUrl : c.detailsUrl) ?? '');
+    const workflow = typeof c.workflowName === 'string' ? c.workflowName : '';
+    const check: Check = { name, state, outcome: running ? '' : outcome, broken: state === 'failed' && BROKEN.has(outcome), status };
+    if (workflow) check.workflow = workflow;
+    if (link) check.link = link;
+    all.push({ check, key: JSON.stringify([status, name, workflow, runOf(link)]), began: time(c.startedAt), ended: time(c.completedAt) });
   }
-  const total = passed + failed + pending;
-  if (!total) return null;
-  return { state: failed ? 'failing' : pending ? 'pending' : 'passing', total, passed, failed, pending };
+  const replaced = (a: (typeof all)[number]) => a.ended !== undefined && all.some((b) => b !== a && b.key === a.key && b.check.name && b.began !== undefined && b.began >= a.ended! && b.began > (a.began ?? 0));
+  return all.filter((a) => !replaced(a)).map((a) => a.check);
+}
+
+/** The checks of a statusCheckRollup (check runs and commit statuses), summed up; null when there are none. */
+export function checksOf(rollup: unknown): PullRequestChecks | null {
+  const list = checkList(rollup);
+  if (!list.length) return null;
+  const count = (state: Check['state']) => list.filter((c) => c.state === state).length;
+  const [passed, failed, pending] = [count('passed'), count('failed'), count('pending')];
+  return { state: failed ? 'failing' : pending ? 'pending' : 'passing', total: list.length, passed, failed, pending, broken: list.filter((c) => c.broken).length };
 }
 
 /** Maps gh's JSON for a pull request to the card's data. */
@@ -95,6 +135,8 @@ export function pullRequestFromGh(json: unknown, ref: PullRequestRef, now: numbe
     additions: num(json.additions),
     deletions: num(json.deletions),
     checks: checksOf(json.statusCheckRollup),
+    head: typeof json.headRefOid === 'string' && json.headRefOid ? json.headRefOid : undefined,
+    fork: json.isCrossRepository === true || undefined,
     review,
     conflicts: String(json.mergeable ?? '').toUpperCase() === 'CONFLICTING' && (state === 'open' || state === 'draft'),
     fetchedAt: now,
@@ -116,8 +158,8 @@ export function ghError(err: unknown): string {
   return line ? line.slice(0, 160) : 'gh failed';
 }
 
-/** Runs gh with these arguments; resolves to its stdout, rejects like child_process.execFile. */
-export type GhExec = (args: string[]) => Promise<string>;
+/** Runs gh with these arguments; resolves to its stdout, rejects like child_process.execFile. `log`: a long answer. */
+export type GhExec = (args: string[], opts?: { log?: boolean }) => Promise<string>;
 
 export interface LookupOptions {
   exec: GhExec;
@@ -144,12 +186,12 @@ export class PullRequestLookup {
     this.concurrency = Math.max(1, opts.concurrency ?? 3);
   }
 
-  /** The card data for a pull request URL; throws for a URL that is not one. */
-  get(url: string): Promise<PullRequestInfo> {
+  /** The card data for a pull request URL (`fresh`: asked now, whatever is kept); throws for a URL that is not one. */
+  get(url: string, opts: { fresh?: boolean } = {}): Promise<PullRequestInfo> {
     const ref = parsePullRequestUrl(url);
     if (!ref) return Promise.reject(new Error('Not a GitHub pull request URL'));
     const kept = this.cache.get(ref.url);
-    if (kept && this.now() - kept.fetchedAt < this.ttl) return Promise.resolve(kept);
+    if (kept && !opts.fresh && this.now() - kept.fetchedAt < this.ttl) return Promise.resolve(kept);
     const going = this.inflight.get(ref.url);
     if (going) return going;
     const p = this.slot(() => this.fetch(ref)).finally(() => this.inflight.delete(ref.url));

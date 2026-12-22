@@ -110,6 +110,7 @@ const ORIGINS: Record<string, string> = {
   mod: 'mod',
   command: 'command',
   dream: 'dream',
+  checks: 'failed checks',
 };
 /** How a run ended, in the report's words ("done" says nothing) */
 const REASONS: Record<string, string> = {
