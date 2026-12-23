@@ -5,7 +5,7 @@ import { callSource, errorMessage, isConnectionError, type CallInfo, type CallSo
 import type { Session, SessionStore } from '../sessions';
 import type { ApprovalResult, BrowserApproval } from '../tools';
 import { actionDetails, actionKey, actionLine, allowedNote, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, probeSandbox, realish, sandboxableFolder, sandboxHostNow, sandboxSettings, UNAVAILABLE_REASON } from '../permissions';
-import { CLASSIFIER_TIMEOUT_MS, candidateRefused, classifierRequest, classifierTarget, isModelRefusal, parseVerdict, runClassifier, type ClassifiedAction, type ClassifierTarget, type Verdict } from './classifier';
+import { CLASSIFIER_TIMEOUT_MS, candidateRefused, classifierRequest, classifierTarget, isModelRefusal, parentsOf, parseVerdict, runClassifier, type ClassifiedAction, type ClassifierTarget, type Verdict } from './classifier';
 import { answerText, forCheck, type LearnedStore } from './learned';
 import { INTERRUPTED } from './approval-keys';
 import type { PermissionProbe } from './perf';
@@ -96,7 +96,7 @@ export async function autoCheck(host: AutoModeHost, checker: ClassifierTarget, c
   try {
     const ask = (t: ClassifierTarget) => {
       const sent = Date.now();
-      return runClassifier(t, classifierRequest(host.session, cfg, action, host.learnedLines(cfg)), signal, undefined, (usage) => host.charge(callSource(t.cfg), usage, { for: 'check', ms: Date.now() - sent }));
+      return runClassifier(t, classifierRequest(host.session, cfg, action, host.learnedLines(cfg), undefined, parentsOf(host.session, (id) => host.store.get(id))), signal, undefined, (usage) => host.charge(callSource(t.cfg), usage, { for: 'check', ms: Date.now() - sent }));
     };
     let raw: string;
     try {

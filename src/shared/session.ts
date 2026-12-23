@@ -242,6 +242,8 @@ export type TranscriptItem =
   | { role: 'user'; text: string; images?: string[]; mentions?: string[]; turn?: number; origin?: MessageOrigin; from?: string; worked?: number }
   /** at: when the reply was written, in ms, when known (a session from before 0.21 has none) */
   | { role: 'assistant'; text: string; at?: number }
+  /** The model's thinking before the reply or the calls that follow; ms: how long it took, when known */
+  | { role: 'thinking'; text: string; ms?: number }
   | { role: 'tool'; name: string; args: string; result: string; ok: boolean; sandbox?: SandboxMark }
   /** A submit_plan call is shown as a plan card instead of a tool row */
   | { role: 'plan'; plan: PlanInfo }

@@ -144,7 +144,8 @@ export class Api {
     const running = this.app.runtime.isRunning(id);
     // A blocked call's line offers Allow while this app session still knows the block
     const blocks = this.app.service<AutoBlocksService>('auto-blocks')?.list(id) ?? [];
-    const items = toTranscript(s, { running }).map((item) => {
+    // (the page does not show thinking)
+    const items = toTranscript(s, { running }).filter((item) => item.role !== 'thinking').map((item) => {
       if (item.role !== 'auto_blocked') return remoteItem(item);
       const known = blocks.find((b) => b.id === item.block.id);
       return { role: 'auto_blocked' as const, block: { ...item.block, allowed: known?.allowed === true }, allowable: !!known };

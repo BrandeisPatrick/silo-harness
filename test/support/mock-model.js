@@ -134,6 +134,11 @@ function startMock() {
         // `pingMs` sends a chunk without content that often meanwhile, as a gateway's keep-alive does (`pingComment`: an
         // SSE comment line instead, which the SDK never passes on)
         if (reply.silenceMs || reply.held) await quiet(reply.silenceMs, reply.pingMs, () => (res.destroyed ? null : reply.pingComment ? res.write(': keep-alive\n\n') : send({ choices: [] })), reply.held);
+        // `reasoning`: the model's thinking, as OpenAI-compatible services stream it (a list: in pieces `chunkDelayMs` apart)
+        for (const piece of [reply.reasoning ?? []].flat()) {
+          send({ choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: piece } }] });
+          await new Promise((r) => setTimeout(r, reply.chunkDelayMs ?? 0));
+        }
         if (reply.chunks) {
           for (const piece of reply.chunks) {
             send({ choices: [{ index: 0, delta: { role: 'assistant', content: piece } }] });

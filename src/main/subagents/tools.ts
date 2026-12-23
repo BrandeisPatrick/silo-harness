@@ -66,7 +66,7 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
         if (worktree && as?.worktree) refuseIf(await whyNoAgentWorktree(as, cwd));
         else if (worktree) await svc.checkWorktree(ctx.sessionId);
         const lines = [`Start sub-session "${title}"`, ...(as ? cardLines(as) : []), ...(worktree ? ['In a git worktree of its own'] : [])];
-        const ok = await ctx.approve('session_spawn', `${lines.join('\n')}\n\n${prompt}`, undefined, { custom: true });
+        const ok = await ctx.approve('session_spawn', `${lines.join('\n')}\n\n${prompt}`, undefined, { custom: true, autoRuns: true });
         if (!ok.ok) return { content: `Not started: ${ok.message}` };
         const input = { title, prompt, as };
         const { meta, made } = worktree ? await svc.spawnInWorktree(ctx.sessionId, input) : { meta: svc.spawn(ctx.sessionId, input), made: null };

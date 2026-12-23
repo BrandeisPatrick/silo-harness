@@ -10,7 +10,7 @@ const { setupSubagents } = require(path.join(projectDir, 'dist/main/subagents/se
 const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const { titleFromTask } = require(path.join(projectDir, 'dist/main/subagents/commands.js'));
 const { NOTE_CAP } = require(path.join(projectDir, 'dist/main/subagents/service.js'));
-const { startMock } = require('./support/mock-model.js');
+const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
 const { check, done, waitFor } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
 
@@ -414,6 +414,23 @@ const { testConfig } = require('./support/config.js');
   const sv = service.spawn(lone, { title: 'From service', prompt: 'svc [W1]' });
   check('9: service.spawn', sv.parentId === lone);
   await allIdle();
+
+  // ---------- 10: Auto mode ----------
+  app.updateConfig({ permissionMode: 'auto' });
+  events = [];
+  const A = rt.create({ cwd: dir, foreground: false }).id;
+  reply("don't push", { toolCalls: [call('session_spawn', { title: 'Pusher', prompt: 'Publish it [Z1]' })] });
+  reply('[Z1]', { toolCalls: [call('bash', { command: 'git push origin main' })] });
+  reply('[Z1]', { content: 'It was blocked.' });
+  state.replies.push(classifierReply('block', '[User Boundary] the user said not to push'));
+  rt.send(A, "Look into it, but don't push.");
+  await waitFor(() => svc.children(A).length === 1, 10000, 'the sub-session');
+  await allIdle();
+  const pusher = svc.children(A)[0].id;
+  check('10: Auto mode starts a sub-session with no card', !events.some((e) => e.ev.type === 'approval_request') && /^Started sub-session/.test(toolMsgs(A)[0]), toolMsgs(A)[0]);
+  const judged = state.requests.filter((r) => isClassifierRequest(r.payload)).map((r) => r.payload.messages.at(-1).content);
+  check('10: … whose own calls go to the check, with what the user said in the session above', judged.length === 1 && judged[0].includes("but don't push.") && /from="another session \(not the user\)">\nPublish it/.test(judged[0]) && /^Blocked by Auto mode/.test(toolMsgs(pusher)[0]), judged);
+  app.updateConfig({ permissionMode: 'bypass' });
 
   mock.close();
   done();

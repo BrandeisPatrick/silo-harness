@@ -310,7 +310,7 @@ const transcript = createTranscript({
   replyEnded: (msg, raw) => chatCards.replyEnded(msg, raw),
   nodeAdded: (el) => turnFold.nodeAdded(el),
 });
-const { scrollToBottom, showJump, addNode, bubbleImage, setTurn, turnOf, addUserMessage, addSystemMessage, addNoticeCard, addCompaction, assistantText, appendAssistantText, endAssistant, appendThinking, finishThinking } = transcript;
+const { scrollToBottom, showJump, addNode, addThinking, bubbleImage, setTurn, turnOf, addUserMessage, addSystemMessage, addNoticeCard, addCompaction, assistantText, appendAssistantText, endAssistant, appendThinking, finishThinking } = transcript;
 
 // The "Working for 18s" line over a turn's process, and the fold once it has its answer (turn-fold.ts)
 const turnFold = createTurnFold({ messages: messagesEl, config: () => config });
@@ -462,6 +462,8 @@ function renderTranscript(items: TranscriptItem[]): void {
       appendAssistantText(item.text);
       if (typeof item.at === 'number') stampReply(lastReply(), item.at);
       endAssistant();
+    } else if (item.role === 'thinking') {
+      addThinking(item.text, item.ms);
     } else if (item.role === 'plan') {
       addPlanCard(item.plan, { interactive: i === lastPlan && i > lastUser && item.plan?.status === 'proposed' });
     } else if (item.role === 'artifact') {

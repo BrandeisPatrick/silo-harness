@@ -44,8 +44,9 @@ import { deniedPorts, outputLines, profileFor, realish, sandboxableFolder, sandb
 import { groupsForMessage, mcpGroupsForMessage, type GroupId } from '../tools';
 import type { BrowserController } from '../browser';
 import type { Skill } from '../workspace';
-import { latestPlan, toMeta, turnSnapshot, WRITTEN_AT, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
+import { latestPlan, toMeta, turnSnapshot, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
 import { GoalKeeper } from './goal';
+import { Thoughts } from './thoughts';
 import { generateSessionTitle } from './titles';
 import { TerminalManager } from '../tools';
 import { ArtifactStore, type ArtifactInput } from '../outputs';
@@ -64,7 +65,7 @@ import { askText } from '../providers';
 import { callSource, chargeSession, runCost, startRunTally, takeRunTally, type CallInfo, type CallSource } from '../providers';
 import { logModelId } from '../providers';
 import type { RunInfo, RunResult } from '../../shared/history';
-import { isNativeAnthropic, THINKING_KEY, thinkingModeOf, withoutNative, type ThinkingMode } from '../providers';
+import { isNativeAnthropic, thinkingModeOf, withoutNative, type ThinkingMode } from '../providers';
 import { CONTINUE_TEXT, CUT_CALL_TEXT, isCompleteJson, MAX_CONTINUATIONS, REFUSAL_NOTICE, REPEAT_STOP, REPEAT_STOP_NOTICE, REPEAT_WARN, REPEAT_WARNING, RepeatWatch } from './turn-guards';
 import { LearnedStore } from './learned';
 import { parseArgs, withEnvKept } from '../platform';
@@ -233,6 +234,8 @@ export class Agent {
   readonly skillUse = new SkillUse();
   /** The session's goal (/goal): checked when the agent ends a turn */
   readonly goal = new GoalKeeper(this);
+  /** The model's thinking of the call in flight, kept with its reply */
+  private readonly thoughts = new Thoughts(() => this.now());
   /** ask_user cards waiting for the user's answers */
   pendingQuestions = new Map<string, { resolve: (answers: QuestionAnswer[] | null) => void; questions: UserQuestion[] }>();
   /** Per session: programs ("git", "npm") the user allowed for the rest of the session. */
@@ -899,9 +902,7 @@ export class Agent {
         // The model declined (Anthropic stop_reason "refusal"): what it wrote stays, one notice, and the run ends
         if (reply.refused) {
           if (text.trim()) {
-            const said: Msg = { role: 'assistant', content: text, [WRITTEN_AT]: this.now() } as Msg;
-            if (reply.thinking?.length) (said as unknown as Record<string, unknown>)[THINKING_KEY] = reply.thinking;
-            this.store.append(this.session, said);
+            this.store.append(this.session, this.thoughts.mark({ role: 'assistant', content: text }, reply));
             lastText = text;
             this.markPrompt();
             this.emit({ type: 'text_done' });
@@ -941,10 +942,7 @@ export class Agent {
         if (implied) {
           loads.results.set(implied.id, loads.implied.map((g) => this.groupLoadText(cfg, g, pool)).join('\n\n'));
         }
-        const assistant: Msg = { role: 'assistant', content: text };
-        if (text.trim()) (assistant as unknown as Record<string, unknown>)[WRITTEN_AT] = this.now();
-        // The native Anthropic path's thinking goes back with the reply, on that path only (providers/anthropic.ts)
-        if (reply.thinking?.length) (assistant as unknown as Record<string, unknown>)[THINKING_KEY] = reply.thinking;
+        const assistant = this.thoughts.mark({ role: 'assistant', content: text }, reply) as Extract<Msg, { role: 'assistant' }>;
         if (toolCalls.length) assistant.tool_calls = [...(implied ? [implied] : []), ...(await this.storedCalls(toolCalls, tools, ctx))];
         this.store.append(this.session, assistant);
         if (implied) this.store.append(this.session, { role: 'tool', tool_call_id: implied.id, content: loads.results.get(implied.id)! });
@@ -1233,9 +1231,11 @@ export class Agent {
   /** What a model call (providers/complete.ts) may use of this agent. */
   private completionHost(): CompletionHost {
     const tt = this.turnTimer;
+    this.thoughts.reset();
     return {
       emit: (ev) => {
         tt?.observe(ev.type);
+        this.thoughts.observe(ev);
         this.emit(ev);
       },
       reportUsage: (usage) => this.reportUsage(usage),

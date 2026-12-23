@@ -98,8 +98,11 @@ export function toModSession(m: SessionMeta, cwd: string): ModSession {
 const cut = (s: string, max = TRANSCRIPT_TEXT_MAX) => (s.length > max ? `${s.slice(0, max)} …[${s.length - max} more characters]` : s);
 
 export function toModTranscript(items: TranscriptItem[]): ModTranscriptItem[] {
-  return items.map((i): ModTranscriptItem => {
+  return items.flatMap((i): ModTranscriptItem | [] => {
     switch (i.role) {
+      // The model's thinking is the window's alone: a mod's transcript never had it
+      case 'thinking':
+        return [];
       case 'user': {
         const item: ModTranscriptItem = { role: 'user', text: cut(i.text) };
         if (i.images?.length) item.images = i.images.length;

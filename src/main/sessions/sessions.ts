@@ -19,6 +19,18 @@ export type Msg = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
 /** When a reply was written (ms), kept on its stored message under this key for the window; never sent to a model */
 export const WRITTEN_AT = 'written_at';
+/** A reply's thinking as the window showed it, { text, ms } (agent/thoughts.ts); never sent to a model */
+export const THOUGHT = 'thought';
+/** The thinking blocks of Anthropic's own API, which go back to it with the reply (providers/anthropic.ts) */
+export const THINKING_KEY = 'anthropic_thinking';
+
+/** What the transcript shows of a reply's thinking, if there was any. */
+function thinkingItem(m: Msg): Extract<TranscriptItem, { role: 'thinking' }> | null {
+  const { [THOUGHT]: kept, [THINKING_KEY]: blocks } = m as unknown as Record<string, unknown>;
+  const { text: own, ms } = (kept ?? {}) as { text?: unknown; ms?: unknown };
+  const text = typeof own === 'string' ? own : Array.isArray(blocks) ? blocks.map((b: { thinking?: unknown }) => (typeof b?.thinking === 'string' ? b.thinking : '')).filter(Boolean).join('\n\n') : '';
+  return text.trim() ? { role: 'thinking', text, ...(typeof ms === 'number' && ms >= 0 ? { ms } : {}) } : null;
+}
 
 export interface Session {
   id: string;
@@ -367,6 +379,8 @@ function appendTranscript(s: Session, messages: Msg[], items: TranscriptItem[], 
       items.push(item);
     } else if (m.role === 'assistant') {
       const text = typeof m.content === 'string' ? m.content : '';
+      const thinking = thinkingItem(m);
+      if (thinking) items.push(thinking);
       const at = (m as unknown as Record<string, unknown>)[WRITTEN_AT];
       if (text) items.push({ role: 'assistant', text, ...(typeof at === 'number' && at > 0 ? { at } : {}) });
       for (const call of m.tool_calls ?? []) {
