@@ -16,7 +16,7 @@ run.ts         one run without the window (`silo run`): the App without Electron
 platform/      a leaf: where data lives (paths.ts), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
                atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), a sign-in's
                way back from the browser (oauth-callback.ts), the field checks settings are
-               validated with (checks.ts), frontmatter, the Trash, git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), which project a folder in a git worktree belongs to (worktree-path.ts); it
+               validated with (checks.ts), frontmatter, the Trash, git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), the settings plugins ask for (plugin-options.ts), which project a folder in a git worktree belongs to (worktree-path.ts); it
                imports nothing else in src/main
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
                (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts (permission rules),
@@ -92,7 +92,8 @@ subagents/     sub-sessions and messages between sessions (below), started as a 
 dreaming/      dreams (below); setup.ts: setupDreaming
 schedules/     scheduled tasks; setup.ts: setupSchedules, and setupPower (keep the Mac awake)
 plugins/       installing them (docs/plugins.md): what a link means (source.ts), fetching (fetch.ts), marketplaces (market.ts),
-               what is shown before installing (review.ts), install, update and remove (service.ts; the silo command uses it too);
+               what is shown before installing (review.ts), the plugins one needs (needs.ts), install, update, settings and remove
+               (service.ts; the silo command uses it too);
                setup.ts: setupPlugins. Reading an installed one is workspace/plugins.ts, below everything that uses its parts
 ```
 

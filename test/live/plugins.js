@@ -51,9 +51,20 @@ const root = path.resolve(__dirname, '..', '..');
       { name: 'format-tools', source: { source: 'github', repo: 'acme/format-tools' }, description: 'Formats what the agent writes, and reviews it.' },
       { name: 'release-notes', source: './release-notes', description: 'Writes release notes from the commits since the last tag.' },
       { name: 'db-guard', source: './db-guard', description: 'Asks before a migration drops a column.' },
+      { name: 'deploy-kit', source: './deploy-kit', description: 'Ships a release to your servers.' },
       { name: 'charts', source: { source: 'npm', package: '@acme/charts' }, description: 'Draws charts from a CSV file.' },
     ] },
     'release-notes/skills/notes/SKILL.md': md({ name: 'notes', description: 'Writes release notes' }, 'x'),
+    'deploy-kit/.claude-plugin/plugin.json': { name: 'deploy-kit', version: '2.0.0', description: 'Ships a release to your servers.', dependencies: ['db-guard'], userConfig: {
+      address: { type: 'string', title: 'Server', description: 'Where releases go', required: true },
+      token: { type: 'string', title: 'Access token', description: 'From your account page', sensitive: true, required: true },
+      tone: { type: 'string', title: 'Announcements', description: 'How they are written', options: ['short', 'full'], default: 'short' },
+      checks: { type: 'boolean', title: 'Run the checks first', description: '', default: true },
+    } },
+    'deploy-kit/skills/ship/SKILL.md': md({ name: 'ship', description: 'Ships the current commit' }, 'Ship to ${user_config.address}, announcement ${user_config.tone}, with ${user_config.token}.'),
+    'deploy-kit/.mcp.json': { mcpServers: { deploy: { type: 'http', url: 'https://deploy.example.com/mcp', headers: { Authorization: 'Bearer ${user_config.token}' }, disabled: true } } },
+    'db-guard/hooks/hooks.json': { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/guard.js"' }] }] } },
+    'db-guard/guard.js': '',
     'db-guard/skills/guard/SKILL.md': md({ name: 'guard', description: 'x' }, 'x'),
   });
 
@@ -177,7 +188,37 @@ const root = path.resolve(__dirname, '..', '..');
     check('one with no hook or server has no warning', !/outside the sandbox/.test(await text(card)));
     await press('Back', card);
     check('Back: the list again', await ev(`!!document.querySelector('.sp-plug-catalog')`));
-    await press('Close');
+
+    // ---------- One with settings, that needs another ----------
+    await ev(`document.querySelector('#sp-row-plugin-pick-deploy-kit button').click()`);
+    await app.waitFor(`/deploy-kit:ship/.test(document.querySelector('${card}')?.innerText ?? '')`, 15_000, 'the one with settings');
+    const asked = await text(card);
+    check('the card has the plugin it needs, with what that runs, and says where the token goes', /db-guard, which it needs/.test(asked) && asked.includes('node "${CLAUDE_PLUGIN_ROOT}/guard.js"') && /its setting "Access token" → deploy\.example\.com/.test(asked), asked);
+    await press('Install', card);
+    await app.waitFor(`/must be filled in first/.test(document.querySelector('${card}').innerText)`, 5000, 'what is missing');
+    check('without its settings it is not installed', !(await plugins()).some((p) => p.name === 'deploy-kit' || p.name === 'db-guard'));
+    const field = (key) => `#sp-row-plugin-set-deploy-kit-${key} input`;
+    await app.fill(field('address'), 'ship.example.com');
+    await app.fill(field('token'), 'tok-1a2b3c4d5e');
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'plugins-settings'));
+    await press('Install', card);
+    await app.waitFor(`document.querySelector('#sp-row-plugin-deploy-kit')`, 15_000, 'its row');
+    check('both are installed', js((await plugins()).map((p) => p.name)) === js(['db-guard', 'deploy-kit', 'format-tools']));
+    await ev(`document.querySelector('#sp-row-plugin-deploy-kit .sp-row-text').click()`);
+    check('its row has the settings; the token is not in the page', (await ev(`document.querySelector('${field('address')}').value`)) === 'ship.example.com' && (await ev(`document.querySelector('${field('token')}').placeholder`)) === 'Saved' && !js(await plugins()).includes('tok-1a2b') && !(await ev(`[...document.querySelectorAll('input')].some((i) => i.value.includes('tok-1a2b'))`)));
+    await app.fill(field('address'), 'ship2.example.com');
+    await app.key('Enter');
+    await app.waitFor(`oc.rpc('plugins.list').then((l) => l.find((p) => p.name === 'deploy-kit').settings[0].value === 'ship2.example.com')`, 5000, 'the change');
+    check('a change is saved, and the row stays open', await ev(`!document.querySelector('#sp-row-plugin-deploy-kit .sp-plug-detail').hidden && document.querySelector('${field('address')}').value === 'ship2.example.com'`));
+    await ev(`document.querySelector('#sp-row-plugin-deploy-kit').scrollIntoView({ block: 'start' })`);
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'plugins-settings-row'));
+    await ev(`document.querySelector('#sp-row-plugin-db-guard input[type=checkbox]').click()`);
+    await app.waitFor(`/It needs db-guard, which is off/.test(document.querySelector('#sp-row-plugin-deploy-kit').innerText)`, 5000, 'what it lacks');
+    check('turning off the one it needs is said on its row', true);
+    for (const name of ['db-guard', 'deploy-kit']) await ev(`oc.rpc('plugins.remove', '${name}')`);
+    await app.waitFor(`!document.querySelector('#sp-row-plugin-deploy-kit')`, 10_000, 'both to go');
 
     // ---------- Off, and removed ----------
     await ev(`document.querySelector('#sp-row-plugin-format-tools input[type=checkbox]').click()`);

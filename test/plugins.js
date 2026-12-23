@@ -101,7 +101,7 @@ const trashed = () => (fs.existsSync(path.join(tmp, 'trash')) ? fs.readdirSync(p
   check('2: each hook with the command it runs, whole', same(r.parts.filter((p) => p.kind === 'hook').map((p) => [p.name, p.detail]), [['PostToolUse · Write|Edit', 'node "${CLAUDE_PLUGIN_ROOT}/hook.js" after'], ['PreToolUse', 'node ${CLAUDE_PLUGIN_ROOT}/hook.js before']]), r.parts.filter((p) => p.kind === 'hook'));
   const shownServers = r.parts.filter((p) => p.kind === 'server');
   check('2: each server with its command line or address, and the variables it reads and where they go', same(shownServers.map((p) => [p.name, p.detail, p.reads]), [['files', 'node ${CLAUDE_PLUGIN_ROOT}/server.js ${EXTRA:-none}', ['EXTRA', 'SDK_AT']], ['docs', 'https://mcp.example.com/mcp', ['DOCS_KEY → mcp.example.com']]]), shownServers);
-  check('2: what this app does not use, and what is wrong', r.notes.some((n) => /language servers/.test(n)) && r.notes.some((n) => /style/.test(n)) && r.problems.some((p) => /Nope/.test(p)) && r.problems.some((p) => /broken/.test(p)), [r.notes, r.problems]);
+  check('2: what this app does not use, and what is wrong', r.notes.some((n) => /language servers/.test(n)) && r.problems.some((n) => /style needs a "type"/.test(n)) && r.problems.some((p) => /Nope/.test(p)) && r.problems.some((p) => /broken/.test(p)), [r.notes, r.problems]);
   check('2: nothing is installed by looking', svc.list().length === 0 && !fs.existsSync(path.join(config, 'plugins', 'fmt')) && !fs.existsSync(path.join(config, 'plugins', '.data')));
   svc.cancel(r.token);
   check('2: and nothing is left when it is dropped', !fs.readdirSync(path.join(config, 'plugins')).some((n) => n.startsWith('.fetch-')) && /fetch it again/.test(await fails(svc.install(r.token))));

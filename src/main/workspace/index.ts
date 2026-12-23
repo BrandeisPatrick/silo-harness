@@ -9,7 +9,7 @@ export { searchFiles } from './files';
 export { GitError } from './git-run';
 export { appendInstruction, INSTRUCTION_FILES, type InstructionFile, instructionsPrompt, loadInstructions, USER_INSTRUCTION_NAMES, userInstructionsFile } from './instructions';
 export { expandMentions, FILE_BLOCK_RE, mentionedPaths } from './mentions';
-export { type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, type PackageOptions, pathInside, pluginData, PluginError, type PluginPackage, type PluginRecord, type PluginRecords, type PluginServer, pluginsDir, pluginServers, pluginsOn, readPackage, readRecords, recordsFile, writeRecords } from './plugins';
+export { type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, type PackageOptions, pathInside, pluginData, PluginError, type PluginPackage, type PluginParts, type PluginRecord, type PluginRecords, type PluginServer, pluginsDir, pluginServers, pluginsOn, readPackage, readRecords, recordsFile, writeRecords } from './plugins';
 export { hasSkill, SKILL_NOTE_RE, skillCovers, skillNote } from './skill-rules';
 export { skillText, skillTool } from './skill-tool';
 export { expandSlashCommand, findSkill, loadSkills, rescanSkill, type Skill, skillsOfPlugin, skillsOn, skillsPrompt, SLASH_RE, supportingFiles, toInfo, withSkillDir } from './skills';

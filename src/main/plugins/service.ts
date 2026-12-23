@@ -6,11 +6,13 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginCatalog, PluginFetched, PluginInfo, PluginReview } from '../../shared/plugins';
+import { checkOption, type OptionValues, unsetOptions } from '../platform';
 import { type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginsDir, readPackage, readRecords, writeRecords } from '../workspace';
 import { copyPlugin, type Fetched, fetchSource, folderIn } from './fetch';
 import { type Market, type MarketPlugin, readMarket } from './market';
+import { fits, needText, unmet } from './needs';
 import { plain } from './plain';
-import { against, pluginFacts } from './review';
+import { against, pluginFacts, unsetText } from './review';
 import { parseSource, type PluginSource, showSource, sourceName } from './source';
 
 export interface PluginsOptions {
@@ -29,7 +31,9 @@ interface Staged {
   name: string;
   copy: string;
   pkg: PluginPackage;
-  record: Omit<PluginRecord, 'installedAt' | 'updatedAt' | 'enabled'>;
+  record: Omit<PluginRecord, 'installedAt' | 'updatedAt' | 'enabled' | 'options'>;
+  /** The plugins it needs that go in with it, in that order */
+  brings: Staged[];
 }
 
 /** Something fetched: a folder of its own under the plugins folder, until it is installed or dropped */
@@ -42,6 +46,8 @@ interface Fetching {
 }
 
 const FETCH_PREFIX = '.fetch-';
+/** A plugin may bring this many others */
+const MAX_BROUGHT = 20;
 /** What another run left behind is swept after this long (a command may be asking its question now) */
 const STALE_MS = 60 * 60_000;
 
@@ -57,7 +63,9 @@ export class Plugins {
   }
 
   list(): PluginInfo[] {
-    return installedPlugins(this.dir).map((p) => ({ ...pluginFacts(p), enabled: p.record.enabled, installedAt: p.record.installedAt, updatedAt: p.record.updatedAt, dir: p.root }));
+    const there = installedPlugins(this.dir);
+    const wants = (p: InstalledPlugin) => (p.record.enabled ? [...unmet(p.pkg.needs, there), ...unsetText(p)] : []);
+    return there.map((p) => ({ ...pluginFacts(p), problems: [...pluginFacts(p).problems, ...wants(p)], enabled: p.record.enabled, installedAt: p.record.installedAt, updatedAt: p.record.updatedAt, dir: p.root }));
   }
 
   /** Fetches a link or a folder: one plugin's review, or the list to pick from. */
@@ -89,37 +97,50 @@ export class Plugins {
     }
   }
 
-  /** Installs the copy that was reviewed, in the place of the one there was. A new plugin is on; an updated one stays as it was. */
-  install(token: string): Promise<PluginInfo> {
+  /**
+   * Installs the copy that was reviewed, in the place of the one there was, after the plugins it brings. A new plugin is
+   * on; an updated one stays as it was. `values`: for its settings; those it has stay.
+   */
+  install(token: string, values: Record<string, unknown> = {}): Promise<PluginInfo> {
     return this.write(async () => {
       const f = this.must(token);
       const s = f.staged;
       if (!s) throw new PluginError('Pick a plugin first.');
-      const records = readRecords(this.dir);
-      const old = this.installedAs(s.name, records);
-      const root = path.join(this.dir, s.name);
-      const aside = path.join(f.dir, 'old', s.name);
-      if (old) {
-        fs.mkdirSync(path.dirname(aside), { recursive: true });
-        if (fs.existsSync(root)) fs.renameSync(root, aside);
-      } else if (fs.existsSync(root)) throw new PluginError(`${root} is in the way: it is not a plugin installed here. Move it, then try again.`);
-      try {
-        fs.renameSync(s.copy, root);
-        const now = (this.o.now ?? Date.now)();
-        // Another source under the same name is another plugin: what the old one's mods were granted is not its
-        const same = old && old.source === s.record.source && old.pick === s.record.pick && old.path === s.record.path;
-        records[s.name] = { ...s.record, installedAt: same ? old.installedAt : now, updatedAt: now, enabled: old?.enabled ?? true };
-        writeRecords(records, this.dir);
-      } catch (err) {
-        fs.rmSync(root, { recursive: true, force: true });
-        if (fs.existsSync(aside)) fs.renameSync(aside, root);
-        throw err;
-      }
-      if (fs.existsSync(aside)) await this.o.trash(aside).catch((err: unknown) => console.warn('[plugins] the old copy was not moved to the Trash:', err));
+      const was = this.installedAs(s.name);
+      const options = withValues(s.pkg, was && sameOrigin(was, s.record) ? was.options : undefined, values);
+      const unset = unsetOptions(s.pkg.options, options);
+      if (unset.length) throw new PluginError(`${unset.map((o) => `"${plain(o.title)}"`).join(' and ')} must be filled in first.`);
+      for (const b of s.brings.splice(0)) await this.place(f, b);
+      await this.place(f, s, options);
       f.staged = null;
       if (!f.market || f.market.plugins.length === 1) this.cancel(token);
       return this.info(s.name);
     });
+  }
+
+  /** Puts a copy in its folder and in the record */
+  private async place(f: Fetching, s: Staged, options: OptionValues = {}): Promise<void> {
+    const records = readRecords(this.dir);
+    const old = this.installedAs(s.name, records);
+    const root = path.join(this.dir, s.name);
+    const aside = path.join(f.dir, 'old', s.name);
+    if (old) {
+      fs.mkdirSync(path.dirname(aside), { recursive: true });
+      if (fs.existsSync(root)) fs.renameSync(root, aside);
+    } else if (fs.existsSync(root)) throw new PluginError(`${root} is in the way: it is not a plugin installed here. Move it, then try again.`);
+    try {
+      fs.renameSync(s.copy, root);
+      const now = (this.o.now ?? Date.now)();
+      // Another source under the same name is another plugin: what the old one's mods were granted is not its, nor are its settings
+      const same = old && sameOrigin(old, s.record);
+      records[s.name] = { ...s.record, installedAt: same ? old.installedAt : now, updatedAt: now, enabled: old?.enabled ?? true, ...(Object.keys(options).length ? { options } : {}) };
+      writeRecords(records, this.dir);
+    } catch (err) {
+      fs.rmSync(root, { recursive: true, force: true });
+      if (fs.existsSync(aside)) fs.renameSync(aside, root);
+      throw err;
+    }
+    if (fs.existsSync(aside)) await this.o.trash(aside).catch((err: unknown) => console.warn('[plugins] the old copy was not moved to the Trash:', err));
   }
 
   /** Drops what was fetched */
@@ -152,6 +173,19 @@ export class Plugins {
       this.mustRecord(name);
       const records = readRecords(this.dir);
       records[name].enabled = on;
+      writeRecords(records, this.dir);
+    });
+  }
+
+  /** Changes values of its settings; an empty one goes back to the default */
+  setOptions(name: string, values: Record<string, unknown>): Promise<void> {
+    return this.write(async () => {
+      this.mustRecord(name);
+      const p = installedPlugins(this.dir).find((x) => x.name === name)!;
+      const options = withValues(p.pkg, p.record.options, values);
+      const records = readRecords(this.dir);
+      records[name].options = options;
+      if (!Object.keys(options).length) delete records[name].options;
       writeRecords(records, this.dir);
     });
   }
@@ -253,6 +287,37 @@ export class Plugins {
 
   /** Copies the plugin out of what was fetched (or fetches the repository its marketplace names), and reads the copy */
   private async stage(token: string, f: Fetching, pick: MarketPlugin | null): Promise<PluginReview> {
+    f.staged = await this.copyOf(f, pick);
+    await this.bring(f, f.staged);
+    return this.review(token, f.staged);
+  }
+
+  /**
+   * Gets the plugins `s` needs, and those they need, that are not installed: from the marketplace `s` is in alone, as
+   * another is a stranger the user has not looked at. What cannot be had stays unmet, and the review says so.
+   */
+  private async bring(f: Fetching, s: Staged): Promise<void> {
+    const there = installedPlugins(this.dir);
+    const seen = new Set([s.name]);
+    const get = async (from: Staged): Promise<void> => {
+      for (const n of from.pkg.needs) {
+        if (seen.has(n.name) || (n.marketplace && n.marketplace !== f.market?.name)) continue;
+        seen.add(n.name);
+        const has = there.find((p) => p.name === n.name);
+        const pick = f.market?.plugins.find((p) => p.name === n.name && p.at);
+        // One from elsewhere keeps its place: it is another plugin of that name
+        if (!pick || (has && (fits(n, has.pkg.version) || has.record.source !== f.got.src.url))) continue;
+        if (s.brings.length >= MAX_BROUGHT) throw new PluginError(`${s.name} needs more than ${MAX_BROUGHT} other plugins.`);
+        const b = await this.copyOf(f, pick);
+        if (!fits(n, b.pkg.version)) continue;
+        await get(b);
+        s.brings.push(b);
+      }
+    };
+    await get(s);
+  }
+
+  private async copyOf(f: Fetching, pick: MarketPlugin | null): Promise<Staged> {
     let from = f.got;
     let folder = f.got.src.path;
     if (pick) {
@@ -272,19 +337,40 @@ export class Plugins {
     const name = pick?.name ?? pkg.name;
     const { url: source, ref, path: at } = f.got.src;
     const record: Staged['record'] = { source, ...(ref ? { ref } : {}), ...(at ? { path: at } : {}), ...(pick ? { pick: pick.name, entry: pick.entry } : {}), ...(from.commit ? { commit: from.commit } : {}), hash };
-    f.staged = { name, copy, pkg, record };
-    return this.review(token, f.staged);
+    return { name, copy, pkg, record, brings: [] };
   }
 
   private review(token: string, s: Staged): PluginReview {
     const old = this.installedAs(s.name);
-    const shown = (root: string, pkg: PluginPackage, record: Staged['record']) => pluginFacts({ name: s.name, root, data: pluginData(s.name, this.dir), pkg, record });
-    const facts = shown(s.copy, s.pkg, s.record);
+    const shown = (name: string, root: string, pkg: PluginPackage, record: Staged['record'] & { options?: OptionValues }) => pluginFacts({ name, root, data: pluginData(name, this.dir), pkg, record });
+    const facts = shown(s.name, s.copy, s.pkg, { ...s.record, options: old && sameOrigin(old, s.record) ? old.options : undefined });
     const now: InstalledPlugin | undefined = old ? installedPlugins(this.dir).find((p) => p.name === s.name) : undefined;
-    if (!old || !now) return { ...facts, token, gone: [] };
-    const was = shown(now.root, now.pkg, now.record);
-    return { ...facts, ...against(facts, was), token, replaces: { version: was.version, commit: was.commit, source: was.source }, ...(old.hash === s.record.hash && JSON.stringify(old.entry) === JSON.stringify(s.record.entry) ? { same: true } : {}) };
+    // What will be there: its needs that this leaves unmet are said now
+    const after = [...installedPlugins(this.dir).filter((p) => !s.brings.some((b) => b.name === p.name)), ...s.brings.map((b) => ({ name: b.name, pkg: b.pkg, record: { ...b.record, enabled: true } as PluginRecord }))];
+    facts.problems.push(...unmet(s.pkg.needs, after));
+    const brings = s.brings.map((b) => shown(b.name, b.copy, b.pkg, b.record));
+    if (!old || !now) return { ...facts, token, brings, gone: [] };
+    const was = shown(now.name, now.root, now.pkg, now.record);
+    return { ...facts, ...against(facts, was), token, brings, replaces: { version: was.version, commit: was.commit, source: was.source }, ...(!s.brings.length && old.hash === s.record.hash && JSON.stringify(old.entry) === JSON.stringify(s.record.entry) ? { same: true } : {}) };
   }
+}
+
+/** The same plugin, whichever version: from the same place under the same name there */
+const sameOrigin = (a: Staged['record'], b: Staged['record']): boolean => a.source === b.source && a.pick === b.pick && a.path === b.path;
+
+/** The values a plugin has with `next` over them, those it no longer asks for left out. Throws on one that does not fit. */
+function withValues(pkg: PluginPackage, had: OptionValues | undefined, next: Record<string, unknown>): OptionValues {
+  const out: OptionValues = {};
+  for (const key of Object.keys(next)) if (!pkg.options.some((o) => o.key === key)) throw new PluginError(`The plugin has no setting "${key}"${pkg.options.length ? `: it has ${pkg.options.map((o) => o.key).join(', ')}` : ''}.`);
+  for (const o of pkg.options) {
+    const given = Object.hasOwn(next, o.key);
+    const r = checkOption(o, given ? next[o.key] : had && Object.hasOwn(had, o.key) ? had[o.key] : undefined);
+    if ('problem' in r) {
+      // One it had may not fit a newer version's setting: the default then
+      if (given) throw new PluginError(`${r.problem}.`);
+    } else if (r.value !== undefined) out[o.key] = r.value;
+  }
+  return out;
 }
 
 /** An error that may quote what was fetched, fit to show */

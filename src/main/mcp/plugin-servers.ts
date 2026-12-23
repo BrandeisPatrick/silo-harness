@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { McpServerConfig } from '../../shared/types';
 import type { PluginServer } from '../workspace';
-import { isRecord } from '../platform';
+import { isRecord, OPTION_REF, optionTexts, optionVar, unsetOptions } from '../platform';
 import { NAME_RE, normalizeServerConfig } from './config';
 
 /** Its name here: the model calls its tools mcp__plugin_<plugin>_<server>__<tool>, as in Claude Code */
@@ -38,9 +38,19 @@ function within(home: string, at: string): boolean {
 export function pluginServerConfig(s: PluginServer): McpServerConfig {
   if (!NAME_RE.test(s.server)) throw new Error('invalid server name');
   if (s.portable) return portableConfig(s);
-  const option = /\$\{user_config\.([^}]*)\}/.exec(JSON.stringify(s.raw) ?? '');
-  if (option) throw new Error(`it needs the plugin's option "${option[1]}", which this app cannot ask for`);
-  return normalizeServerConfig(s.raw);
+  const named = new Set<string>();
+  const raw = JSON.stringify(s.raw)?.replace(OPTION_REF, (_all, key: string) => {
+    named.add(key);
+    return `\${${optionVar(key)}}`;
+  });
+  for (const key of named) if (!s.options.some((o) => o.key === key)) throw new Error(`it names the setting "${key}", which the plugin does not declare`);
+  if (s.values) for (const o of unsetOptions(s.options, s.values)) if (named.has(o.key)) throw new Error(`it needs the plugin's setting "${o.title}": Settings → Plugins`);
+  return normalizeServerConfig(raw === undefined ? undefined : JSON.parse(raw));
+}
+
+/** The plugin's settings as its servers' ${user_config.key} read them. Only for filling those in: a server is given what its entry names. */
+export function pluginOptionVars(s: Pick<PluginServer, 'options' | 'values'>): Record<string, string> {
+  return Object.fromEntries(Object.entries(optionTexts(s.options, s.values)).map(([key, text]) => [optionVar(key), text]));
 }
 
 /** An entry of the open format: closed, with its own two placeholders filled in and nothing else expanded */

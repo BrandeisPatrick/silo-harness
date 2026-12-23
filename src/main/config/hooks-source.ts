@@ -9,7 +9,7 @@ import { contentHash, projectSettingsPath, trustKey, userSettingsPath } from './
 import { validateHooks, validatePortableHooks, type HooksBlock } from '../hooks';
 import type { SettingsHookSet } from '../hooks';
 import { type InstalledPlugin, pluginsOn } from '../workspace';
-import { isRecord } from '../platform';
+import { isRecord, optionTexts } from '../platform';
 
 interface Read {
   sig: string;
@@ -28,8 +28,8 @@ export function hooksOfPlugin(p: Pick<InstalledPlugin, 'root' | 'pkg'>): (HooksB
 
 export class SettingsHooks {
   private cache = new Map<string, Read>();
-  /** By package: it is read once for each copy that was installed */
-  private plugins = new WeakMap<InstalledPlugin['pkg'], SettingsHookSet[]>();
+  /** By package: it is read once for each copy that was installed, and when its settings change */
+  private plugins = new WeakMap<InstalledPlugin['pkg'], { options: string; sets: SettingsHookSet[] }>();
 
   constructor(private readonly opts: { config: () => AppConfig; userFile?: () => string }) {}
 
@@ -88,11 +88,14 @@ export class SettingsHooks {
 
   private ofPlugin(p: InstalledPlugin): SettingsHookSet[] {
     let known = this.plugins.get(p.pkg);
-    if (!known) {
-      known = hooksOfPlugin(p).filter((b) => b.groups.length).map((b): SettingsHookSet => ({ groups: b.groups, source: 'plugin', label: p.name, plugin: { name: p.name, root: p.root, data: p.data, portable: b.portable } }));
+    const options = JSON.stringify(p.record.options ?? {});
+    if (!known || known.options !== options) {
+      const plugin = { name: p.name, root: p.root, data: p.data, settings: optionTexts(p.pkg.options, p.record.options) };
+      const sets = hooksOfPlugin(p).filter((b) => b.groups.length).map((b): SettingsHookSet => ({ groups: b.groups, source: 'plugin', label: p.name, plugin: { ...plugin, portable: b.portable } }));
+      known = { options, sets };
       this.plugins.set(p.pkg, known);
     }
-    return known;
+    return known.sets;
   }
 
   /** The problems of the files' hooks blocks (applied or not), for Settings → Hooks. */

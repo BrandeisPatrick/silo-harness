@@ -65,6 +65,7 @@ Plugins
   plugin list                        the installed ones
   plugin install <link>              show what a plugin holds, then install it: a Git link, owner/repo, or a folder
   plugin update [<name>]             look for a newer version of one, or of all
+  plugin set <name> [<key>=<value>]  its settings, or change one
   plugin enable|disable|remove <name>
 
 Settings
@@ -166,11 +167,12 @@ The names "ollama" and "portkey" belong to the built-in providers.`,
   config unset <key>
 
 Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provider".`,
-  plugin: `Usage: silo plugin <list|install|update|enable|disable|remove> ...
+  plugin: `Usage: silo plugin <list|install|update|set|enable|disable|remove> ...
 
   plugin list
-  plugin install <link> [--pick <name>] [--yes]
+  plugin install <link> [--pick <name>] [--set <key>=<value>] [--yes]
   plugin update [<name>] [--yes]
+  plugin set <name> [<key>=<value> ...] [--set-env <key>=<VAR>]
   plugin enable <name>
   plugin disable <name>
   plugin remove <name>
@@ -180,6 +182,8 @@ Claude Code and those of agent-plugins.org both work. install and update first s
 commands its hooks and servers run, and then ask; with nobody to ask (a script) they only show it, unless --yes says so.
 
   --pick <name>   which plugin, when the link holds several (a marketplace)
+  --set k=v       a value for a setting the plugin asks for (repeat it; an empty value puts back the default)
+  --set-env k=VAR the same, taken from the environment variable VAR: the only way to give a secret
   --yes           install without asking
 
 The app sees a change at once when it is open.`,
@@ -199,15 +203,15 @@ const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'max-turns'
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'stream', 'quiet'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help']);
 /** Flags that may be repeated: each value is kept */
-const LIST_FLAGS = new Set(['header', 'allow', 'deny']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', ...RUN_VALUE_FLAGS]);
+const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env']);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', ...RUN_VALUE_FLAGS]);
 const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
 function parseArgs(argv) {
   const pos = [];
-  const flags = { header: [], allow: [], deny: [] };
+  const flags = { header: [], allow: [], deny: [], set: [], 'set-env': [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') {
@@ -906,8 +910,41 @@ function partsLine(parts) {
   return words.join(', ') || 'nothing this app uses';
 }
 
+/** The values --set and --set-env give (and `plugin set`'s own arguments), by key */
+function settingsFrom(flags, settings, pairs = []) {
+  const values = {};
+  const split = (text, what) => {
+    const at = text.indexOf('=');
+    if (at < 1) fail(`${what} needs <key>=<${what === '--set-env' ? 'VAR' : 'value'}>, not "${at < 0 ? text : ''}"`, 2);
+    return [text.slice(0, at), text.slice(at + 1)];
+  };
+  for (const text of [...pairs, ...flags.set]) {
+    const [key, value] = split(text, '--set');
+    if (value && settings.find((s) => s.key === key)?.secret) fail(`${key} is a secret, which is never taken from the command line (it would stay in your shell history). Use --set-env ${key}=<VAR>.`, 2);
+    values[key] = value;
+  }
+  for (const text of flags['set-env']) {
+    const [key, name] = split(text, '--set-env');
+    if (!process.env[name]) fail(`--set-env ${key}: the environment variable ${name} is not set`, 2);
+    values[key] = process.env[name];
+  }
+  return values;
+}
+
+/** A plugin's settings, a line each: the key, what it is set to, what it is */
+function settingLines(settings) {
+  const wide = Math.max(0, ...settings.map((s) => s.key.length));
+  const shown = (s) => (s.secret ? (s.set ? '(saved)' : '') : s.value === undefined ? '' : [s.value].flat().join(', ')) || (s.required ? '(needed)' : '(not set)');
+  const most = Math.min(30, Math.max(0, ...settings.map((s) => shown(s).length)));
+  return settings.map((s) => `  ${s.key.padEnd(wide)}  ${shown(s).padEnd(most)}  ${s.title}${s.choices ? `: ${s.choices.join(', ')}` : ''}${s.secret ? ' (a secret)' : ''}`);
+}
+
 /** What a fetched plugin holds, for the terminal: first what runs, in full, then the rest, a line each */
 function reviewText(r) {
+  return [...r.brings.map((b) => `${factsText(b)}\n\n--- needed by ${r.name}:\n`), factsText(r)].join('\n');
+}
+
+function factsText(r) {
   const wide = Math.min(44, Math.max(0, ...r.parts.map((p) => p.name.length)));
   const line = (p) => {
     const text = p.kind === 'hook' || p.kind === 'server' ? p.detail : p.detail.length > 90 ? `${p.detail.slice(0, 89)}…` : p.detail;
@@ -922,8 +959,9 @@ function reviewText(r) {
     ...(r.replaces ? [`Takes the place of ${[r.replaces.source, r.replaces.version, r.replaces.commit].filter(Boolean).join(' · ')}. What is new or changed is marked; a script behind the rest may have changed too.`] : []),
     ...(runs.length ? ['', 'Runs on this Mac as you, outside the sandbox:', ...runs.map(line)] : []),
     ...(rest.length ? ['', 'Adds:', ...rest.map(line)] : []),
-    ...(r.parts.length ? [] : ['', 'Holds nothing this app uses.']),
-    ...(r.gone.length ? ['', `No longer in it: ${r.gone.join(', ')}`] : []),
+    ...(r.parts.length ? [] : ['', r.needs.length ? `Brings together ${r.needs.map((n) => n.name).join(', ')}.` : 'Holds nothing this app uses.']),
+    ...(r.settings.length ? ['', 'Its settings:', ...settingLines(r.settings)] : []),
+    ...(r.gone?.length ? ['', `No longer in it: ${r.gone.join(', ')}`] : []),
     ...(r.notes.length ? ['', `Not used here: ${r.notes.join('; ')}`] : []),
     ...(r.problems.length ? ['', ...r.problems.map((p) => `Problem: ${p}`)] : []),
   ].join('\n');
@@ -942,6 +980,7 @@ function askYesNo(question) {
 
 /** Shows a review, asks, installs. Without a terminal and without --yes it only shows it. */
 async function agreeAndInstall(svc, r, verb, flags) {
+  const values = settingsFrom(flags, r.settings);
   if (!JSON_OUT) process.stdout.write(`${reviewText(r)}\n\n`);
   const canAsk = process.stdin.isTTY && process.stdout.isTTY && !JSON_OUT;
   if (!flags.yes && !(canAsk && (await askYesNo(`${verb} ${r.name}?`)))) {
@@ -952,11 +991,11 @@ async function agreeAndInstall(svc, r, verb, flags) {
     }
     return null;
   }
-  return svc.install(r.token);
+  return svc.install(r.token, values);
 }
 
 async function pluginCmd(sub, args, flags) {
-  if (!sub) fail('plugin needs a command: list, install, update, enable, disable or remove (see: silo plugin --help)', 2);
+  if (!sub) fail('plugin needs a command: list, install, update, set, enable, disable or remove (see: silo plugin --help)', 2);
   const { Plugins, REMOVED_DIR } = load('plugins/index.js');
   // The Trash is the app's to use: what is removed here waits in a folder until the app moves it there
   let aside = '';
@@ -1022,6 +1061,15 @@ async function pluginCmd(sub, args, flags) {
         }
       }
       return emit('', { updated: results });
+    }
+    if (sub === 'set') {
+      if (!name) fail('plugin set takes a name, then <key>=<value> (see: silo plugin --help)', 2);
+      const find = () => svc.list().find((p) => p.name === name);
+      if (!find()) fail(`there is no plugin "${name}"`, 1);
+      const values = settingsFrom(flags, find().settings, args.slice(1));
+      if (Object.keys(values).length) await svc.setOptions(name, values);
+      const { settings } = find();
+      return emit(settings.length ? settingLines(settings).map((l) => l.slice(2)).join('\n') : `${name} asks for no settings.`, { name, settings });
     }
     if (sub === 'enable' || sub === 'disable') {
       only(1, 'one name');

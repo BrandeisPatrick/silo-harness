@@ -22,13 +22,25 @@ Only `https` and SSH links are fetched, with your own `git`. A private repositor
 
 **A marketplace**, a repository that lists several plugins (`.claude-plugin/marketplace.json`), opens as a list to pick from. Plugins it offers from npm or as an archive are listed, but cannot be installed.
 
+### Settings a plugin asks for
+
+A plugin can ask for an address, a token, a folder or a choice. The fields are on the card before you install it; those marked Required must be filled in. Change them later on its row in Settings → Plugins.
+
+- They go where the plugin's own files name them: its servers, its hooks, the text of its skills and agents. The card says which address each one is sent to.
+- **Secrets** are never shown again, and a model is never given one: a skill that names it reads `[the plugin's secret "API token"]`. They are saved in `.installed.json`, which only your account can read.
+- An update keeps what still fits. Another plugin of the same name does not get your values.
+
+### Plugins that need others
+
+What a plugin needs from its own marketplace is installed with it, and the card lays out each one in full. What it needs from elsewhere is named, for you to install. When one is missing, off, or another version than asked for, the row says so.
+
 ## From the terminal
 
 ```bash
 silo plugin install owner/repo
 ```
 
-It shows the same review and asks. `silo plugin --help` lists the rest: `list`, `update`, `enable`, `disable`, `remove`. In a script nobody can answer, so nothing is installed without `--yes`. An open app picks a change up within a few seconds.
+It shows the same review and asks. `silo plugin --help` lists the rest: `list`, `update`, `set`, `enable`, `disable`, `remove`. A setting is given with `--set key=value`; a secret only from an environment variable, `--set-env api_token=MY_TOKEN`. In a script nobody can answer, so nothing is installed without `--yes`. An open app picks a change up within a few seconds.
 
 ## Its parts, once installed
 
@@ -68,6 +80,21 @@ mods/count/mod.json            mods (this app only)
 
 `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder and `${CLAUDE_PLUGIN_DATA}` one of its own that outlives updates: in hooks, servers and the text of skills, commands and agents, and as environment variables of its processes. A hook runs in the session's folder; a server in the project, as your other servers do.
 
+### Settings and needs, in `plugin.json`
+
+```json
+{
+  "name": "deploy-kit",
+  "dependencies": ["audit-logger", { "name": "vault", "version": "^2.0" }],
+  "userConfig": {
+    "api_token": { "type": "string", "title": "API token", "description": "From your account page", "sensitive": true, "required": true },
+    "tone": { "type": "string", "title": "Tone", "description": "How it writes", "options": ["neutral", "warm"], "default": "neutral" }
+  }
+}
+```
+
+`type` is `string`, `number` (with `min`, `max`), `boolean`, `directory` or `file`; `multiple` makes a string a list. Write `${user_config.api_token}` in a server's entry, in a hook's `args`, or in a skill or an agent. A hook also has `CLAUDE_PLUGIN_OPTION_API_TOKEN` in its environment, and must use that in a shell line, where a value filled in would be read as code.
+
 Before you publish, install it from its folder on your Mac.
 
 ### The open format
@@ -76,4 +103,4 @@ A `plugin.json` at the top whose `$schema` is `https://agent-plugins.org/schemas
 
 ## Not used here
 
-Language servers, output styles, themes, workflows, monitors, channels, commands in `bin/`, options a plugin asks for when it is turned on (`userConfig`), packed servers (`.mcpb`), and plugins it depends on (install them yourself). The review names what a plugin has of these. A repository's `extraKnownMarketplaces` and `enabledPlugins` settings are ignored: a project cannot install a plugin.
+Language servers, output styles, themes, workflows, monitors, channels, commands in `bin/` and packed servers (`.mcpb`). An older version of a needed plugin is not looked for in its repository's tags. The review names what a plugin has of these. A repository's `extraKnownMarketplaces` and `enabledPlugins` settings are ignored: a project cannot install a plugin.

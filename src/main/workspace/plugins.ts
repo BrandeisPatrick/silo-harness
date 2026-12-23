@@ -3,9 +3,11 @@
 // $schema is agent-plugins.org's). skills.ts and agents.ts read the files found here; the hooks and the MCP servers
 // are handed on as written. Installing them is main/plugins. Nothing here writes into a plugin or runs any of it.
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { configDir, isRecord, readJson, writeJsonAtomic } from '../platform';
+import type { PluginNeed, PluginOption } from '../../shared/plugins';
+import { configDir, fillForModel, isRecord, type OptionValues, readJson, readOptions, remember, writeJsonAtomic } from '../platform';
 
 /** What the app keeps of an installed plugin (<config folder>/plugins/.installed.json) */
 export interface PluginRecord {
@@ -24,6 +26,8 @@ export interface PluginRecord {
   installedAt: number;
   updatedAt: number;
   enabled: boolean;
+  /** The values given for its settings, by key (this file is the user's alone to read) */
+  options?: OptionValues;
 }
 
 export type PluginRecords = Record<string, PluginRecord>;
@@ -52,6 +56,10 @@ export interface PluginPackage {
   servers: { name: string; raw: unknown; portable: boolean }[];
   /** The folder of its mods, when it has any */
   mods: string | null;
+  /** The settings it asks for */
+  options: PluginOption[];
+  /** The other plugins it needs */
+  needs: PluginNeed[];
   notes: string[];
   problems: string[];
 }
@@ -64,6 +72,9 @@ export interface InstalledPlugin {
   record: PluginRecord;
   pkg: PluginPackage;
 }
+
+/** What its skills and agents are read from; the record is there once it is installed */
+export type PluginParts = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { record?: Pick<PluginRecord, 'options'> };
 
 export class PluginError extends Error {}
 
@@ -114,6 +125,7 @@ export function readRecords(dir = pluginsDir()): PluginRecords {
       installedAt: Number(r.installedAt) || 0,
       updatedAt: Number(r.updatedAt) || 0,
       enabled: r.enabled === true,
+      ...(isRecord(r.options) ? { options: r.options as OptionValues } : {}),
     };
   }
   return out;
@@ -149,6 +161,7 @@ export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
       }
       packages.set(root, known);
     }
+    for (const o of known.pkg.options) if (o.secret) remember(record.options?.[o.key]);
     out.push({ name, root, data: pluginData(name, dir), record, pkg: known.pkg });
   }
   return out;
@@ -168,17 +181,38 @@ export interface PluginServer {
   portable: boolean;
   root: string;
   data: string;
-  /** Changes when another copy is installed */
+  /** The settings the plugin declares, and the values given for them (none before it is installed) */
+  options: PluginOption[];
+  values?: OptionValues;
+  /** Changes when another copy is installed, or a setting is changed */
   rev: string;
 }
 
+const revOf = (p: InstalledPlugin): string => [p.record.hash, p.record.installedAt, createHash('sha256').update(JSON.stringify(p.record.options ?? {})).digest('hex').slice(0, 12)].join(':');
+
 export function pluginServers(dir = pluginsDir()): PluginServer[] {
-  return pluginsOn(dir).flatMap((p) => p.pkg.servers.map((s) => ({ plugin: p.name, server: s.name, raw: s.raw, portable: s.portable, root: p.root, data: p.data, rev: `${p.record.hash}:${p.record.installedAt}` })));
+  return pluginsOn(dir).flatMap((p) => p.pkg.servers.map((s) => ({ plugin: p.name, server: s.name, raw: s.raw, portable: s.portable, root: p.root, data: p.data, options: p.pkg.options, values: p.record.options ?? {}, rev: revOf(p) })));
 }
+
+/** A text of a plugin's as the model reads it: its folders and its settings filled in */
+export function fillPluginText(text: string, p: PluginText): string {
+  return fillForModel(text.replace(/\$\{(?:CLAUDE_)?PLUGIN_(ROOT|DATA)\}/g, (_all, which: string) => (which === 'ROOT' ? p.root : p.data)), p.options, p.values);
+}
+
+/** What `fillPluginText` fills in */
+export interface PluginText {
+  root: string;
+  data: string;
+  options: PluginOption[];
+  values?: OptionValues;
+}
+
+/** A plugin's, installed (with its values) or only being looked at */
+export const pluginText = (p: { root: string; data: string; pkg: Pick<PluginPackage, 'options'>; record?: Pick<PluginRecord, 'options'> }): PluginText => ({ root: p.root, data: p.data, options: p.pkg.options, values: p.record?.options });
 
 // ---------- What a folder holds ----------
 
-const emptyPackage = (name: string): PluginPackage => ({ name, title: name, version: '', description: '', author: '', homepage: '', skills: [], commands: [], agents: [], hooks: [], servers: [], mods: null, notes: [], problems: [] });
+const emptyPackage = (name: string): PluginPackage => ({ name, title: name, version: '', description: '', author: '', homepage: '', skills: [], commands: [], agents: [], hooks: [], servers: [], mods: null, options: [], needs: [], notes: [], problems: [] });
 
 const isDir = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true;
 const isFile = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false })?.isFile() === true;
@@ -289,8 +323,22 @@ export function readPackage(root: string, o: PackageOptions = {}): PluginPackage
   each(root, merged.mcpServers, 'mcpServers', file || 'the marketplace', problem, (f, label) => f !== mcpFile && readInto(f, label, addServers), addServers);
 
   if (folders(path.join(root, 'mods')).some((d) => isFile(path.join(root, 'mods', d, 'mod.json')))) pkg.mods = path.join(root, 'mods');
+  pkg.options = readOptions(merged.userConfig, problem);
+  pkg.needs = readNeeds(merged.dependencies, problem);
   pkg.notes.push(...unused(root, merged));
   return pkg;
+}
+
+/** The plugins it needs: "name", "name@marketplace", or an object of name, version and marketplace */
+function readNeeds(raw: unknown, problem: (text: string) => void): PluginNeed[] {
+  const out: PluginNeed[] = [];
+  for (const d of list(raw)) {
+    const [, at, market] = typeof d === 'string' ? (/^([^@]+)(?:@(.+))?$/.exec(d.trim()) ?? []) : [];
+    const need = isRecord(d) ? { name: line(d.name), version: line(d.version), marketplace: line(d.marketplace) } : { name: at ?? '', version: '', marketplace: market ?? '' };
+    if (!isPluginName(need.name)) problem(`dependencies: ${JSON.stringify(d)?.slice(0, 80)} names no plugin`);
+    else if (!out.some((n) => n.name === need.name)) out.push({ name: need.name, ...(need.version ? { version: need.version } : {}), ...(need.marketplace ? { marketplace: need.marketplace } : {}) });
+  }
+  return out;
 }
 
 /** Name, version and the like, as shown */
@@ -395,9 +443,6 @@ function unused(root: string, m: Record<string, unknown>): string[] {
   if (has('workflows', 'workflows')) out.push('workflows');
   if (has('channels')) out.push('channels');
   if (isDir(path.join(root, 'bin'))) out.push('commands for the shell (bin)');
-  if (isRecord(m.userConfig) && Object.keys(m.userConfig).length) out.push(`options it asks for (${Object.keys(m.userConfig).slice(0, 6).join(', ')})`);
-  const needs = list(m.dependencies).map((d) => (isRecord(d) ? line(d.name) : line(d))).filter(Boolean);
-  if (needs.length) out.push(`other plugins it needs, to install yourself (${needs.slice(0, 6).join(', ')})`);
   return out;
 }
 

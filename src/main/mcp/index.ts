@@ -6,4 +6,4 @@ export { McpManager } from './manager';
 export { FileTokenStore } from './mcp-auth';
 export { withMcpNames } from './mcp-names';
 export { type McpToolRef, type McpTools, sessionServers } from './view';
-export { pluginServerConfig, pluginServerName, pluginVars } from './plugin-servers';
+export { pluginOptionVars, pluginServerConfig, pluginServerName, pluginVars } from './plugin-servers';

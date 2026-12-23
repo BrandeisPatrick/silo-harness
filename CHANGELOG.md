@@ -6,6 +6,8 @@
 
 - **Commit from the Diff pane.** Tick files, take or change the message the model writes, and commit; one more button opens the pull request ([details](docs/reference.md#committing)).
 - **Fixed-shape answers.** `silo run --schema <file>` answers with JSON that fits your schema, for scripts to read ([details](docs/reference.md#silo-run)).
+- **Plugin settings.** A plugin's token, address or choices are filled in on its card; secrets never reach a model ([details](docs/plugins.md#settings-a-plugin-asks-for)).
+- **Plugins that need others.** What a plugin needs from its marketplace comes with it, each shown in full first.
 - **Sub-sessions in Auto mode.** They start without a card; Auto mode's check now also reads what you wrote in the session above ([details](docs/reference.md#auto-mode)).
 - **Thinking is kept.** "Thought for 12s" is still there when you open a session again.
 - **PDFs and notebooks.** The agent reads a PDF as the text of its pages and a Jupyter notebook as its cells, which it can also edit ([details](docs/reference.md#tools)).

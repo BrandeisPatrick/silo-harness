@@ -9,7 +9,7 @@ import type { AgentInfo } from '../../shared/types';
 import { configDir, configDirOverride, parseFrontmatter, type FmValue } from '../platform';
 import { readTools, type ToolLimits } from './agent-tools';
 import { projectFolders } from './instructions';
-import { type InstalledPlugin, pluginsOn } from './plugins';
+import { fillPluginText, type PluginParts, pluginsOn, pluginText } from './plugins';
 import { onlyPluginOne } from './skills';
 
 export interface AgentFile extends AgentInfo, ToolLimits {
@@ -62,7 +62,7 @@ export function loadAgents(cwd: string, home?: string): AgentFile[] {
 }
 
 /** A plugin's agents, named plugin:name (in a folder: plugin:folder:name). A file without a name goes by its own. */
-export function agentsOfPlugin(p: Pick<InstalledPlugin, 'name' | 'pkg'>): AgentFile[] {
+export function agentsOfPlugin(p: PluginParts): AgentFile[] {
   return p.pkg.agents.flatMap(({ file, parts }) => {
     let raw: string;
     try {
@@ -71,7 +71,7 @@ export function agentsOfPlugin(p: Pick<InstalledPlugin, 'name' | 'pkg'>): AgentF
       return [];
     }
     const a = parseAgent(raw, file, 'plugin', parts[parts.length - 1]);
-    return a ? [{ ...a, name: [p.name, ...parts.slice(0, -1), a.name].join(':') }] : [];
+    return a ? [{ ...a, name: [p.name, ...parts.slice(0, -1), a.name].join(':'), body: fillPluginText(a.body, pluginText(p)) }] : [];
   });
 }
 

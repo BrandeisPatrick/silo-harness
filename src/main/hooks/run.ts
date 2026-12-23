@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import type { HookEvent } from '../../shared/hooks';
 import type { CommandHandler, HookHandler, HttpHandler } from './config';
-import { isRecord } from '../platform';
+import { isRecord, OPTION_REF, optionVar } from '../platform';
 import { portableArg, programOf } from './portable';
 
 const MAX_OUTPUT = 1024 * 1024;
@@ -25,6 +25,8 @@ export interface HookPlugin {
   root: string;
   data: string;
   portable: boolean;
+  /** Its settings, by key */
+  settings?: Record<string, string>;
 }
 
 export interface RunOptions {
@@ -53,12 +55,18 @@ const pluginPlaceholders = (s: string, p: HookPlugin | undefined, ok: (dir: stri
 /** A path a shell reads as it stands, quoted or not */
 const SHELL_SAFE = /^[\w@%+=:,./-]+$/;
 
+/** Its settings, as a hook's process has them */
+const settingVars = (p: HookPlugin) => Object.fromEntries(Object.entries(p.settings ?? {}).map(([key, v]) => [optionVar(key), v]));
+
 /** The program to start, its arguments and where: a shell line, the exec form, or the open plugin format's */
 function launch(h: CommandHandler, o: RunOptions): [string, string[], string] {
   const p = o.plugin;
   if (p?.portable) return [programOf(h.command, p.root) ?? h.command, (h.args ?? []).map((a) => portableArg(a, p)), p.root];
-  const fill = (s: string) => pluginPlaceholders(placeholders(s, o.projectDir), p);
+  const fill = (s: string) => pluginPlaceholders(placeholders(s, o.projectDir), p).replace(OPTION_REF, (all, key: string) => p?.settings?.[key] ?? all);
   if (h.args) return [expandHome(fill(h.command)), h.args.map(fill), o.cwd];
+  // A shell would read a value again as code: it gets settings as variables alone
+  const option = p ? new RegExp(OPTION_REF.source).exec(h.command) : null;
+  if (option) throw new Error(`the plugin's hook has ${option[0]} in a shell line: it can use "args", or $CLAUDE_PLUGIN_OPTION_${option[1].toUpperCase()}`);
   // In a shell line the variables are set as well, so a folder whose name a shell would split is left to them
   return ['/bin/sh', ['-c', pluginPlaceholders(h.command, p, (dir) => SHELL_SAFE.test(dir))], o.cwd];
 }
@@ -68,7 +76,7 @@ export function runCommand(h: CommandHandler, input: string, o: RunOptions): Pro
   return new Promise((resolve) => {
     const p = o.plugin;
     const from = o.env ?? process.env;
-    const env = { ...from, PATH: hookPath(from), CLAUDE_PROJECT_DIR: o.projectDir, SILO_PROJECT_DIR: o.projectDir, ...(p ? { CLAUDE_PLUGIN_ROOT: p.root, CLAUDE_PLUGIN_DATA: p.data, PLUGIN_ROOT: p.root, PLUGIN_DATA: p.data } : {}) };
+    const env = { ...from, PATH: hookPath(from), CLAUDE_PROJECT_DIR: o.projectDir, SILO_PROJECT_DIR: o.projectDir, ...(p ? { ...settingVars(p), CLAUDE_PLUGIN_ROOT: p.root, CLAUDE_PLUGIN_DATA: p.data, PLUGIN_ROOT: p.root, PLUGIN_DATA: p.data } : {}) };
     let child: ReturnType<typeof spawn>;
     try {
       if (p) fs.mkdirSync(p.data, { recursive: true });

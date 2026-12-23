@@ -3,16 +3,25 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PluginFacts, PluginPart, PluginReview } from '../../shared/plugins';
+import type { PluginFacts, PluginPart, PluginReview, PluginSetting } from '../../shared/plugins';
 import { hooksOfPlugin } from '../config';
 import { handlerLabel, type HookHandler } from '../hooks';
 import { configVars, pluginServerConfig, pluginVars, targetOf } from '../mcp';
+import { OPTION_REF, optionValue, optionVar, unsetOptions } from '../platform';
 import { readManifest } from '../mods';
 import { agentsOfPlugin, type InstalledPlugin, skillsOfPlugin } from '../workspace';
 import { plain } from './plain';
 import { showSource } from './source';
 
-type Shown = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { record: Pick<InstalledPlugin['record'], 'source' | 'ref' | 'path' | 'pick' | 'commit'> };
+type Shown = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { record: Pick<InstalledPlugin['record'], 'source' | 'ref' | 'path' | 'pick' | 'commit' | 'options'> };
+
+/** The settings as the window sees them: whether a secret is set, never what to */
+function settingsOf(p: Shown): PluginSetting[] {
+  return p.pkg.options.map(({ default: d, ...o }) => {
+    const value = optionValue({ ...o, default: d }, p.record.options);
+    return { ...o, title: plain(o.title), description: plain(o.description), ...(o.secret ? { set: value !== undefined } : { ...(d !== undefined ? { default: d } : {}), ...(value !== undefined ? { value } : {}) }) };
+  });
+}
 
 /** The variables an HTTP hook sends, and where to */
 function sentBy(h: HookHandler): string[] {
@@ -35,17 +44,20 @@ export function pluginFacts(p: Shown): PluginFacts {
       const on = g.matcher && g.matcher !== '*' && !block.portable ? `${g.event} · ${g.matcher}` : g.event;
       for (const h of g.handlers) {
         const reads = sentBy(h);
+        if (h.type === 'command' && !h.args && !block.portable && h.command.search(OPTION_REF) >= 0) problems.push(`${on}: a setting in a shell line is not filled in, so this hook cannot run`);
         parts.push({ kind: 'hook', name: h.if ? `${on} · if ${h.if}` : on, detail: handlerLabel(h), ...(reads.length ? { reads } : {}) });
       }
     }
   }
   const own = pluginVars(p, '');
+  const setting = new Map(p.pkg.options.map((o) => [optionVar(o.key), o]));
+  const readName = (name: string) => (setting.has(name) ? `its setting "${setting.get(name)!.title}"` : name);
   for (const s of p.pkg.servers) {
-    const server = { plugin: p.name, server: s.name, raw: s.raw, portable: s.portable, root: p.root, data: p.data, rev: '' };
+    const server = { plugin: p.name, server: s.name, raw: s.raw, portable: s.portable, root: p.root, data: p.data, options: p.pkg.options, rev: '' };
     try {
       const config = pluginServerConfig(server);
-      const reads = s.portable ? [] : configVars(config).filter((v) => !(v.name in own)).map((v) => (v.to ? `${v.name} → ${v.to}` : v.name));
-      parts.push({ kind: 'server', name: s.name, detail: targetOf(config).split(p.root).join('${CLAUDE_PLUGIN_ROOT}'), ...(reads.length ? { reads } : {}) });
+      const reads = s.portable ? [] : configVars(config).filter((v) => !(v.name in own)).map((v) => (v.to ? `${readName(v.name)} → ${v.to}` : readName(v.name)));
+      parts.push({ kind: 'server', name: s.name, detail: targetOf(config).split(p.root).join('${CLAUDE_PLUGIN_ROOT}').replace(/\$\{(CLAUDE_PLUGIN_OPTION_\w+)\}/g, (all, name: string) => (setting.has(name) ? `\${user_config.${setting.get(name)!.key}}` : all)), ...(reads.length ? { reads } : {}) });
     } catch (err) {
       problems.push(`The server ${s.name}: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -70,12 +82,17 @@ export function pluginFacts(p: Shown): PluginFacts {
     source: `${showSource({ url, ref, path: at })}${pick ? ` · ${pick}` : ''}`,
     commit: commit.slice(0, 7),
     parts: parts.map((x) => ({ ...x, name: plain(x.name), detail: plain(x.detail) })),
+    settings: settingsOf(p),
+    needs: p.pkg.needs,
     notes: p.pkg.notes.map(plain),
     problems: problems.map(plain),
   };
 }
 
 const key = (p: PluginPart): string => `${p.kind}\0${p.name}\0${p.kind === 'hook' || p.kind === 'server' ? `${p.detail}\0${(p.reads ?? []).join()}` : ''}`;
+
+/** The settings that must have a value before all of it works */
+export const unsetText = (p: Pick<InstalledPlugin, 'pkg' | 'record'>): string[] => unsetOptions(p.pkg.options, p.record.options).map((o) => `It needs its setting "${plain(o.title)}".`);
 
 /** An update beside what is installed: its new parts marked (a hook or a server that runs something else is new), and the names of those gone */
 export function against(next: PluginFacts, now: PluginFacts): Pick<PluginReview, 'parts' | 'gone'> {

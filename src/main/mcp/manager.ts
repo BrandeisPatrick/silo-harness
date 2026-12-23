@@ -25,7 +25,7 @@ import { maskedConfig } from '../platform';
 import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, NeedsSignInError, signIn as runSignIn, type TokenStore } from './mcp-auth';
 import { scrub } from '../platform';
 import { CHANGED_SINCE_TRUSTED, configVars, expandHome, loginPath, NOT_TRUSTED_YET, parseServerSpec, PROJECT_FILE, projectKeys, projectValues, readProjectServers, refuseSecrets, targetOf, transportOf, writeProjectServers } from './config';
-import { pluginVars } from './plugin-servers';
+import { pluginOptionVars, pluginVars } from './plugin-servers';
 import { approvalDetail, type CallResult, connectErrorText, contentToResult, errorText, firstLine, formatMs, isConnectionLoss, isOldServerAnswer, isTimeout, MAX_GROUP_NAME, sanitizeName, spillResult, toolTitle } from './results';
 import { byScope, type Entry, McpView } from './view';
 import { entryKey, keyOf, type Wanted, wantedServers } from './wanted';
@@ -151,7 +151,7 @@ export class McpManager extends EventEmitter {
       config: maskedConfig(e.name, e.config),
     };
     if (e.plugin) info.plugin = { name: e.plugin.plugin, server: e.plugin.server };
-    const vars = e.plugin?.portable ? [] : configVars(e.config, this.envFor(e)).filter((v) => !e.plugin || !(v.name in this.pluginEnv(e.plugin)));
+    const vars = e.plugin?.portable ? [] : configVars(e.config, this.envFor(e)).filter((v) => !e.plugin || !(v.name in { ...this.pluginEnv(e.plugin), ...pluginOptionVars(e.plugin) }));
     if (vars.length) info.vars = vars;
     const unset = vars.filter((x) => !x.set).map((x) => x.name);
     if (unset.length) info.unset = [...new Set(unset)];
@@ -304,10 +304,10 @@ export class McpManager extends EventEmitter {
 
   /**
    * What a server's ${VAR} references expand from: the app's environment, and for a project server its project's
-   * (settings.json env), with the values typed for it on this Mac first (they are its own, never another server's); for a plugin's, the plugin's folders.
+   * (settings.json env), with the values typed for it on this Mac first (they are its own, never another server's); for a plugin's, the plugin's folders and settings.
    */
   private envFor(e: Entry): NodeJS.ProcessEnv {
-    if (e.plugin) return { ...process.env, ...this.pluginEnv(e.plugin) };
+    if (e.plugin) return { ...process.env, ...this.pluginEnv(e.plugin), ...pluginOptionVars(e.plugin) };
     const base = this.baseEnv(e);
     const own = e.folder && this.opts.getConfig().mcpProjectValues?.[e.folder]?.[e.name];
     return own && typeof own === 'object' ? { ...base, ...own } : base;
