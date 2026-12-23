@@ -221,6 +221,9 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .sp-pair-side { display: flex; align-items: center; gap: 6px; width: 104px; }
 .sp-pair-side > [hidden] { display: none; }
 .sp-row-control.sp-pair-row > .btn { margin-left: 2px; }
+.sp-account { display: inline-flex; }
+.sp-account > [hidden] { display: none; }
+.sp-account > .btn { flex: 1; justify-content: center; }
 .sp-status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); white-space: nowrap; }
 .sp-dot { flex: none; color: var(--text-400); }
 .sp-dot.ok { color: var(--success); }

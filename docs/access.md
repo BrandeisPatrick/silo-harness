@@ -8,7 +8,7 @@ The rule: macOS asks you for access only when something you started needs it. Th
 | --- | --- |
 | `~/Documents/Silo` | The default working folder, made at launch. Pick another under Settings → General or in the folder menu. |
 | `~/.silo-harness` | Your `settings.json`, instructions, skills and mods. |
-| `~/Library/Application Support/Silo Harness` | Settings made in the app, sessions, the trash, terminal logs, artifacts, browser data, saved site answers and MCP sign-ins (`mcp-auth.json`, readable by you only). |
+| `~/Library/Application Support/Silo Harness` | Settings made in the app, sessions, the trash, terminal logs, artifacts, browser data, saved site answers, MCP sign-ins (`mcp-auth.json`) and the ChatGPT sign-in (`chatgpt.json`); both readable by you only. |
 | The system temp folder, `silo-harness/` | Oversized MCP results, removed after a day. |
 
 Sessions read and write in the working folder. Anything outside it follows the permission mode, and secret paths (keys, `.env`, other apps' data) always ask.

@@ -2,9 +2,11 @@
 // model, the banner above the composer when it does not, the strip's lines with their fixes ("Start Ollama", "Pull a
 // model", …), the working-directory picker and the welcome screen's folder row with its menu of folders.
 
-import type { AppConfig, SiloHarnessApi } from '../../shared/types';
+import type { AppConfig, ProviderView, SiloHarnessApi } from '../../shared/types';
 import { byId } from '../dom.js';
 import { shortPath, tilde } from '../home.js';
+import type { ConfirmOptions } from '../side-pane/index.js';
+import { chatGptSignIn, offersChatGpt } from './chatgpt.js';
 import { activeProvider, sessionProvider, usesOllama } from './provider-view.js';
 import { createFolderRow, dirName, folderChoices } from '../widgets/index.js';
 import { rpc } from '../rpc.js';
@@ -27,6 +29,7 @@ export interface ConnectionDeps {
   terminalSource(): { write(id: string, data: string): void } | null;
   showPaneTab(tab: 'terminal'): void;
   openSettings(section?: string): void;
+  confirmAction(opts: ConfirmOptions): Promise<boolean>;
   dialogOpen(): boolean;
   focusComposer(): void;
   showError(anchor: HTMLElement, message: string): void;
@@ -40,7 +43,7 @@ export interface ConnectionDeps {
   syncSpin(): void;
 }
 
-export function createConnection({ config, setConfig, api, emptyState, cwdBtn, modelBtn, terminalPane, terminalSource, showPaneTab, openSettings, dialogOpen, focusComposer, showError, cleanError, notice, applyConfigToUi, refreshContext, syncSpin }: ConnectionDeps) {
+export function createConnection({ config, setConfig, api, emptyState, cwdBtn, modelBtn, terminalPane, terminalSource, showPaneTab, openSettings, confirmAction, dialogOpen, focusComposer, showError, cleanError, notice, applyConfigToUi, refreshContext, syncSpin }: ConnectionDeps) {
   /** When "Start Ollama" ran `ollama serve` (ms), until Ollama answers or the wait runs out; 0 otherwise */
   let ollamaStartedAt = 0;
   const connBanner = byId('conn-banner');
@@ -146,7 +149,8 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     if (active.type === 'ollama') {
       if (!checks.ollama) lines.push(ollamaLine());
       if (!checks.model) lines.push(modelLine());
-    } else if (active.error && !debugSetup) {
+    } else if (active.chatgpt && active.key === 'missing') lines.push(chatGptLine(active));
+    else if (active.error && !debugSetup) {
       // Any other provider: what stands in the way (no key, no model, the provider gone), with Settings at hand. A
       // session on another provider than the app's changes it in the model menu: Settings shows the app's.
       const own = ownProvider();
@@ -161,8 +165,19 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
         actionTip: active.error,
       });
     }
+    // Something is in the way: a ChatGPT plan needs neither Ollama nor a key
+    if (lines.length && active.type !== 'chatgpt' && offersChatGpt(config())) lines.push(chatGptLine(null));
     return lines;
   }
+
+  /** "Continue with ChatGPT": the offer of a plan (null), or a plan in use whose account is signed out or has not allowed it */
+  function chatGptLine(plan: ProviderView | null): SetupLine {
+    const line = { id: 'chatgpt' as const, icon: 'message' as const };
+    if (chatGptSignIn.busy()) return { ...line, title: 'Waiting for your browser…', action: 'Cancel' };
+    const ask = plan?.chatgpt?.state === 'not-allowed';
+    return { ...line, title: ask ? 'Silo may not use your ChatGPT plan yet' : plan ? 'ChatGPT is signed out' : 'Use your ChatGPT plan', action: ask ? 'Allow plan use' : 'Continue with ChatGPT', actionTip: 'Signs in in your browser' };
+  }
+  chatGptSignIn.onChange(() => syncConnection());
 
   /** After a check, a config() change, the welcome screen showing or hiding, or the debug hook: the strip, the banner, the next check. */
   function syncConnection(): void {
@@ -216,6 +231,9 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     if (id === 'model' || (id === 'provider' && ownProvider())) {
       // "Choose model" (a pull shows its command instead): the model chip's menu
       modelBtn.click();
+    } else if (id === 'chatgpt') {
+      if (chatGptSignIn.busy()) return chatGptSignIn.cancel();
+      await chatGptSignIn.start(confirmAction).catch((err) => showError(button, cleanError(err)));
     } else if (id === 'provider') openSettings('provider');
     else if (!isLocalOllama(sessionProvider(config()).baseURL)) openSettings(sessionProvider(config()).name === 'ollama' ? 'ollama-baseURL' : 'provider');
     else await startOllama(button);

@@ -1,6 +1,6 @@
 # Configure Silo Harness from a file or the command line
 
-Silo Harness works with any service that speaks the OpenAI chat-completions API: OpenRouter, Portkey, OpenAI, Anthropic, Groq, DeepSeek, Together, Ollama, LM Studio, or a gateway of your own. You can set all of it in Settings, or in a plain file, `~/.silo-harness/settings.json`, or with the `silo` command. The file and the command are made so that a coding agent (Claude Code, Codex, …) can do the setup for you: ask it to "set Silo Harness up for OpenRouter" and point it at [For coding agents](#for-coding-agents).
+Silo Harness works with any service that speaks the OpenAI chat-completions API: OpenRouter, Portkey, OpenAI, Anthropic, Groq, DeepSeek, Together, Ollama, LM Studio, or a gateway of your own, and with [a ChatGPT plan](#subscription-plans). You can set all of it in Settings, or in a plain file, `~/.silo-harness/settings.json`, or with the `silo` command. The file and the command are made so that a coding agent (Claude Code, Codex, …) can do the setup for you: ask it to "set Silo Harness up for OpenRouter" and point it at [For coding agents](#for-coding-agents).
 
 The running app reads the file again within a second of a change; nothing needs a restart.
 
@@ -75,6 +75,10 @@ The built-in `portkey` block (Settings → Models → Connection, with the gatew
   }
 }
 ```
+
+### A ChatGPT plan
+
+No key: press **Continue with ChatGPT** on the welcome screen or in Settings → Models, sign in in your browser, and Silo's requests use your ChatGPT plan. The details are under [Subscription plans](#subscription-plans).
 
 ### Ollama
 
@@ -200,6 +204,7 @@ Precedence: defaults < config.json < your settings.json < the project's. A field
 | `together` | Together AI | `https://api.together.ai/v1` | `TOGETHER_API_KEY` | [OpenAI compatibility](https://docs.together.ai/docs/openai-api-compatibility) |
 | `ollama` | Ollama | `http://localhost:11434/v1` | none | [OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility) |
 | `lmstudio` | LM Studio | `http://localhost:1234/v1` | none | [OpenAI endpoints](https://lmstudio.ai/docs/app/api/endpoints/openai) |
+| `chatgpt` | ChatGPT plan | `https://api.openai.com/v1` | none: [you sign in](#subscription-plans) | [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) |
 | `openai-compatible` | OpenAI-compatible | none: `baseURL` is required | none unless `apiKeyEnv` or `apiKey` | |
 
 OpenRouter entries also send `HTTP-Referer` and `X-OpenRouter-Title` (OpenRouter's app attribution); an entry's own `headers` win.
@@ -210,14 +215,14 @@ Fields of an entry (only `type` is required):
 | --- | --- | --- |
 | `type` | all | One of the types above. |
 | `label` | all | How the window names it. Default: the type's label (with the entry's name when two entries share a type). |
-| `baseURL` | all | Overrides the type's endpoint; required for `openai-compatible`. |
-| `apiKeyEnv` | all | The variable that holds the key. Default: the type's. Naming one makes the key required. |
-| `apiKey` | all | The key itself. Allowed in your settings.json and config.json; ignored, with a problem line, in a project's file. |
+| `baseURL` | all but `chatgpt` | Overrides the type's endpoint; required for `openai-compatible`. |
+| `apiKeyEnv` | all but `chatgpt` | The variable that holds the key. Default: the type's. Naming one makes the key required. |
+| `apiKey` | all but `chatgpt` | The key itself. Allowed in your settings.json and config.json; ignored, with a problem line, in a project's file. |
 | `model` | all | The model to run. |
 | `models` | all | Models to offer in the model picker. The window also asks the service (`GET /models`) where it can. |
-| `headers` | all | Extra request headers, `"Name": "value"`; `${VAR}` is expanded. |
-| `contextWindow` | all | The model's window in tokens (default 128000): the context meter and auto-compaction go by it. For `ollama`, `numCtx` is the window instead. |
-| `maxOutput` | all | The most tokens one reply may have, sent as `max_tokens`. Default: the service decides. |
+| `headers` | all but `chatgpt` | Extra request headers, `"Name": "value"`; `${VAR}` is expanded. |
+| `contextWindow` | all | The model's window in tokens (default 128000; for `chatgpt`, what OpenAI lists for the model): the context meter and auto-compaction go by it. For `ollama`, `numCtx` is the window instead. |
+| `maxOutput` | all but `chatgpt` | The most tokens one reply may have, sent as `max_tokens`. Default: the service decides. |
 | `virtualKey`, `config`, `provider` | `portkey` | `x-portkey-virtual-key`, `x-portkey-config`, `x-portkey-provider`. With `provider`, put the upstream key in `headers` as `"Authorization": "Bearer ${UPSTREAM_KEY}"`. |
 | `numCtx`, `think` | `ollama` | `num_ctx` (also the context window) and the thinking mode, as in the `ollama` block. An `ollama` entry uses Ollama's native API, like the block. |
 | `effort` | all but `ollama`, `lmstudio` | Reasoning effort: `low`, `medium`, `high`, `xhigh` or `max`. Unset: the model's default. See [Effort](#effort). |
@@ -226,12 +231,34 @@ A bad field is skipped and reported; an entry without a usable `type`, or an `op
 
 What the model can do (images, tools) is detected for Ollama; for the other services it is unknown, so the app does not refuse an image it cannot be sure about.
 
+### Subscription plans
+
+**ChatGPT.** Silo uses OpenAI's sign-in for open-source apps, so a run counts toward your ChatGPT plan (or its credits) instead of an API bill.
+
+- Sign in: **Continue with ChatGPT**, on the welcome screen while nothing else is set up, or in Settings → Models. Your browser opens OpenAI's page, where you allow Silo to use your plan. The first model OpenAI lists for the account is chosen; the others are in the model menu.
+- While it is in use, the model menu says **Using ChatGPT plan**; **Manage usage** there and in Settings → Models opens [your usage in ChatGPT](https://chatgpt.com/settings/usage), where you can also set a limit for Silo. At a limit the run stops and says so; nothing moves to another provider on its own.
+- Settings → Models → Account: add another account, choose which one pays, sign out. Signing out ends the session at OpenAI too. If you did not allow the plan, **Allow plan use** asks again.
+- `silo run` uses the sign-in made in the app; it cannot sign in itself. `/cost` counts the tokens and gives no dollar figure.
+- The sign-in is kept in `chatgpt.json` in the app's data folder, readable by you only, and its tokens go to `auth.openai.com` and `api.openai.com` alone: an entry of type `chatgpt` takes no `baseURL`, `headers` or key, so no settings file can send them elsewhere. A trusted project may choose the entry, as any other.
+- In settings.json: `"provider": "chatgpt", "providers": { "chatgpt": { "type": "chatgpt", "model": "…" } }`; `silo provider add` refuses the type, since the sign-in is made in the app.
+
+**Plans that give you a key** work as an `openai-compatible` entry, with the plan's own address and the key from its page:
+
+| Plan | `baseURL` |
+| --- | --- |
+| [Kimi Code](https://www.kimi.com/code/docs/) | `https://api.kimi.com/coding/v1` |
+| [MiniMax Token Plan](https://platform.minimax.io/docs/token-plan/other-tools) | `https://api.minimax.io/v1` |
+| [OpenCode Go](https://opencode.ai/docs/go/) | `https://opencode.ai/inference/go/v1` |
+| [Ollama Cloud](https://docs.ollama.com/cloud) | `https://ollama.com/v1` |
+
+Read the plan's terms first: some allow only the tools they name. **Claude Pro and Max** cannot be used here: Anthropic [does not allow](https://code.claude.com/docs/en/legal-and-compliance) other apps to use those sign-ins, so Claude needs an API key.
+
 ### Effort
 
 The pill after the model under the chat bar sets the reasoning effort of the session on screen (`/effort <level>` does the same, `/effort default` goes back to the model's own). New sessions start with the `effort` of the provider's entry, which **Use for new sessions** in the model menu writes. A change applies from the next model request, and to the sub-sessions started after it; titles, compaction summaries and Auto mode's check keep their own settings.
 
 - Anthropic: sent as `output_config.effort`, for the models that take it (Claude Opus 4.6 and later, Sonnet 4.6 and later, Haiku 5.5, Fable, Mythos). A level the model lacks runs as the nearest one (`xhigh` on the 4.6 models runs as `high`). Where the app turns thinking off, `xhigh` and `max` turn it on, since the API refuses the pair.
-- OpenRouter: `reasoning.effort`. OpenAI, Groq, DeepSeek, Together, Portkey and OpenAI-compatible services: `reasoning_effort`. There the levels are Default (nothing sent), Low, Medium and High. A service that refuses the field gets the request again without it, and the window says so once.
+- OpenRouter: `reasoning.effort`. OpenAI, a ChatGPT plan, Groq, DeepSeek, Together, Portkey and OpenAI-compatible services: `reasoning_effort`. There the levels are Default (nothing sent), Low, Medium and High. A service that refuses the field gets the request again without it, and the window says so once.
 - Ollama keeps its own Thinking setting; LM Studio documents no effort field. No pill for either, or for the built-in Gateway block.
 
 Changing the effort re-writes the cached prompt once, so the app never changes it on its own.

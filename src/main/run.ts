@@ -16,7 +16,7 @@ import { setupHooks } from './hooks/setup';
 import { FileTokenStore, McpManager } from './mcp';
 import { actionLine, parseRule, probeSandbox, sandboxSettings, setAppDataDir } from './permissions';
 import { projectFolder, scrub, tilde } from './platform';
-import { errorMessage, resolveProvider, withModel } from './providers';
+import { errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { savedOutputDir, saveOutput } from './tools';
 
@@ -153,6 +153,7 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
   if (!o.prompt.trim()) throw new SiloRunError('Nothing to do: give a prompt.', true);
   if (o.goal !== undefined && (!o.goal.trim() || o.goal.length > MAX_GOAL_CHARS)) throw new SiloRunError(`--goal: say what must hold, in at most ${MAX_GOAL_CHARS} characters.`, true);
   if (o.goal && o.mode === 'plan') throw new SiloRunError('--goal needs a mode that does the work; --mode plan only looks.', true);
+  useChatGptFile(path.join(o.dataDir, 'chatgpt.json'));
   let cfg = runConfig(o);
   if (o.sandbox && o.mode !== 'auto' && o.mode !== 'plan') throw new SiloRunError('--sandbox works with --mode auto and --mode plan; the other modes run no command they do not already allow.', true);
   if (sandboxSettings(cfg.sandbox).enabled && (o.mode === 'auto' || o.mode === 'plan') && (await probeSandbox()) === null) {

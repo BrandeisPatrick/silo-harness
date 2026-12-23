@@ -294,6 +294,8 @@ function effective() {
   const { SettingsLayer } = load('config/index.js');
   const layer = new SettingsLayer();
   const stored = readStoredConfig(configJsonFile());
+  // (a ChatGPT plan's sign-in is the app's, kept beside its settings)
+  load('providers/index.js').useChatGptFile(path.join(path.dirname(configJsonFile()), 'chatgpt.json'));
   const cfg = normalizeConfig(layer.load(stored));
   return { cfg, stored, layer, info: layer.info() };
 }
@@ -347,6 +349,7 @@ function ownerOf(info, name) {
 }
 
 function keyText(v) {
+  if (v.type === 'chatgpt') return v.key === 'none' ? 'signed in' : 'signed out';
   if (v.key === 'none') return 'not needed';
   return `${v.key === 'set' ? 'set' : 'not set'}${v.keySource ? ` (${v.keySource})` : ''}`;
 }
@@ -403,6 +406,7 @@ async function providerCmd(sub, pos, flags) {
       const np = providerNameProblem(name);
       if (np) fail(np, 2);
       if (!flags.type) fail(`--type is required: one of ${PROVIDER_TYPES.join(', ')}`, 2);
+      if (flags.type === 'chatgpt') fail('sign in from the app: Settings → Models → Continue with ChatGPT', 2);
       if (flags['key-env'] && flags['key-stdin']) fail('use --key-env or --key-stdin, not both', 2);
       const entry = { type: flags.type };
       if (flags.label !== undefined) entry.label = flags.label;

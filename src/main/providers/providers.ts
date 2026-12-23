@@ -5,6 +5,8 @@
 //   - 'portkey' the config's `portkey` block (any OpenAI-compatible gateway; the window calls it Gateway)
 //   - <name>    an entry of `providers`, of a type from provider-presets.ts (openrouter, openai, anthropic, …)
 //
+// A ChatGPT plan (type chatgpt) has a sign-in instead of a key (chatgpt.ts) and a transport of its own (responses.ts).
+//
 // Keys: read from the entry (apiKey) or the environment (apiKeyEnv, else the preset's variable). A key never leaves
 // this module except as a request header: the window gets providerView (set / not set), errors are scrubbed.
 
@@ -24,6 +26,8 @@ import { configDir } from '../platform';
 import type { ProviderCatalog } from '../../shared/providers';
 import { keyPlace, type KeyPlace } from './provider-keys';
 import { bundledProviders } from '../config';
+import { CHATGPT_API, chatGptAccounts, chatGptModel, chatGptModelNames, chatGptProblem } from './chatgpt';
+import { chatGptWords, listChatGptModels, responsesFetch } from './responses';
 
 /** The user's settings.json as messages show it (~/… when it is under the home folder). */
 function shownSettingsPath(): string {
@@ -197,6 +201,7 @@ function resolveNamed(cfg: AppConfig, name: string, env: NodeJS.ProcessEnv): Res
   for (const [k, v] of Object.entries(e.headers ?? {})) headers[k] = v;
   for (const v of Object.values(e.headers ?? {})) remember(v.replace(/^Bearer\s+/i, ''));
   const numCtx = contextSize(e.numCtx);
+  if (e.type === 'chatgpt') return { ...resolveChatGpt(e, name, label), problems: problemLines };
   const where = e.apiKey ? `providers.${name}.apiKey` : keyVar;
   let error: string | undefined;
   if (keyRequired && !apiKey) {
@@ -227,6 +232,30 @@ function resolveNamed(cfg: AppConfig, name: string, env: NodeJS.ProcessEnv): Res
   };
 }
 
+/** A ChatGPT plan: what stands in the way is its sign-in, not a key. */
+function resolveChatGpt(e: NamedProviderConfig, name: string, label: string): ResolvedProvider {
+  return {
+    name,
+    type: 'chatgpt',
+    label,
+    builtIn: false,
+    baseURL: CHATGPT_API,
+    apiKey: '',
+    keySource: '',
+    keyRequired: false,
+    bearer: 'none',
+    headers: {},
+    model: e.model || '',
+    models: e.models ?? [],
+    contextWindow: Math.max(1024, e.contextWindow || chatGptModel(e.model ?? '')?.contextWindow || DEFAULT_CONTEXT),
+    numCtx: 0,
+    think: 'auto',
+    ...(e.effort ? { effort: e.effort } : {}),
+    error: chatGptProblem() ?? (e.model ? undefined : `No model set for ${label}. Choose one in Settings → Models.`),
+    problems: [],
+  };
+}
+
 /** One provider (default: the one in use), resolved over its preset, the config's blocks and the environment. */
 export function resolveProvider(cfg: AppConfig, name: string = cfg.provider || 'ollama', env: NodeJS.ProcessEnv = process.env): ResolvedProvider {
   if (name === 'ollama') return resolveOllamaBlock(cfg);
@@ -244,7 +273,7 @@ export function listProviders(cfg: AppConfig, env: NodeJS.ProcessEnv = process.e
  * (retry.ts), and the other calls (summary, titles, Auto mode's check, …) pass their own.
  */
 export function clientFor(r: ResolvedProvider): OpenAI {
-  return new OpenAI({ baseURL: r.baseURL, apiKey: r.bearer || 'none', defaultHeaders: r.headers, maxRetries: 0 });
+  return new OpenAI({ baseURL: r.baseURL, apiKey: r.bearer || 'none', defaultHeaders: r.headers, maxRetries: 0, ...(r.type === 'chatgpt' ? { fetch: responsesFetch } : {}) });
 }
 
 /**
@@ -298,6 +327,7 @@ export function keyTail(key: string): string {
  */
 export function providerView(r: ResolvedProvider, owner?: 'user' | 'project', place?: KeyPlace): ProviderView {
   const tail = keyTail(r.apiKey);
+  const chatgpt = r.type === 'chatgpt' ? chatGptAccounts() : undefined;
   return {
     name: r.name,
     type: r.type,
@@ -308,7 +338,8 @@ export function providerView(r: ResolvedProvider, owner?: 'user' | 'project', pl
     models: [...r.models],
     contextWindow: r.contextWindow,
     ...(r.maxOutput ? { maxOutput: r.maxOutput } : {}),
-    key: r.apiKey ? 'set' : r.keyRequired ? 'missing' : 'none',
+    key: chatgpt ? (chatgpt.state === 'ready' ? 'none' : 'missing') : r.apiKey ? 'set' : r.keyRequired ? 'missing' : 'none',
+    ...(chatgpt ? { chatgpt, modelNames: chatGptModelNames() } : {}),
     keySource: r.keySource,
     headers: Object.keys(r.headers).filter((h) => !/^x-portkey-api-key$/i.test(h)),
     ...(owner ? { owner } : {}),
@@ -433,11 +464,15 @@ async function listAnthropicModels(r: ResolvedProvider, signal: AbortSignal): Pr
   return ids;
 }
 
-/** What a service lists, sorted: Anthropic's own API through its SDK, any other its OpenAI-compatible GET /models. */
+/** What a service lists, sorted: Anthropic's own API through its SDK, any other its OpenAI-compatible GET /models. A ChatGPT plan's stay in OpenAI's order. */
 async function askModels(r: ResolvedProvider, signal: AbortSignal): Promise<string[]> {
+  if (r.type === 'chatgpt') return (await listChatGptModels(signal)).map((m) => m.id);
   const ids = isNativeAnthropic(r) ? await listAnthropicModels(r, signal) : (await clientFor(r).models.list({ signal, maxRetries: 0 })).data.map((m) => m.id);
   return ids.filter((id) => typeof id === 'string' && id).sort();
 }
+
+/** The provider cannot be asked: its key, or a ChatGPT sign-in, is missing. */
+const keyMissing = (r: ResolvedProvider): boolean => (r.type === 'chatgpt' ? Boolean(chatGptProblem()) : r.keyRequired && !r.apiKey);
 
 /**
  * The models a provider offers: Ollama's local ones, or the service's GET /models (most OpenAI-compatible services
@@ -450,7 +485,7 @@ export async function listModels(r: ResolvedProvider, timeoutMs = 8000): Promise
   try {
     if (r.type === 'ollama') asked = await listOllamaModels(r.baseURL);
     else {
-      if (r.keyRequired && !r.apiKey) throw new Error(r.error ?? 'no key');
+      if (keyMissing(r)) throw new Error(r.error ?? 'no key');
       asked = await askModels(r, AbortSignal.timeout(timeoutMs));
     }
   } catch (err) {
@@ -467,7 +502,7 @@ export async function listModels(r: ResolvedProvider, timeoutMs = 8000): Promise
 export async function providerCatalog(r: ResolvedProvider, timeoutMs = 8000): Promise<ProviderCatalog> {
   const own = [...new Set([r.model, ...r.models].map((m) => String(m ?? '').trim()).filter(Boolean))];
   const base = { name: r.name, own };
-  if (r.keyRequired && !r.apiKey) return { ...base, models: own, listed: false, noKey: true, error: scrub(r.error ?? `${r.label} needs a key.`) };
+  if (keyMissing(r)) return { ...base, models: own, listed: false, noKey: true, error: scrub(r.error ?? `${r.label} needs a key.`) };
   try {
     const signal = AbortSignal.timeout(timeoutMs);
     const asked = r.type === 'ollama' ? await listOllamaModels(r.baseURL, signal) : await askModels(r, signal);
@@ -504,11 +539,14 @@ function isUnreachable(err: unknown): boolean {
 /** A service's error in plain words, without the key. */
 export function plainError(err: unknown, r: ResolvedProvider): string {
   const e = err as { status?: number; message?: string; name?: string; error?: { message?: string }; cause?: { code?: string; message?: string } };
+  const words = r.type === 'chatgpt' ? chatGptWords(err) : undefined;
+  if (words) return words;
   const detail = String(e?.error?.message || e?.message || err || 'unknown error').replace(/^\d{3}\s+/, '').trim();
   let msg: string;
   const f = connectionFacts(err);
   if (/APIConnectionTimeoutError|AbortError|TimeoutError/.test(f.kind) || /timed? ?out|aborted/i.test(String(e?.message))) msg = `${r.label} did not answer in time (${r.baseURL}).`;
-  else if (f.kind === 'APIConnectionError' || f.code || (!e?.status && /^Connection error/i.test(String(e?.message)))) msg = `Could not reach ${r.label} at ${r.baseURL}${f.code ? ` (${f.code})` : ''}. Check the base URL and your connection.`;
+  else if (f.kind === 'APIConnectionError' || f.code || (!e?.status && /^Connection error/i.test(String(e?.message)))) msg = `Could not reach ${r.label} at ${r.baseURL}${f.code ? ` (${f.code})` : ''}. Check ${r.type === 'chatgpt' ? '' : 'the base URL and '}your connection.`;
+  else if (r.type === 'chatgpt' && (e?.status === 401 || e?.status === 403)) msg = `OpenAI turned this request down (HTTP ${e.status}): ${detail} Check the account in Settings → Models.`;
   else if (e?.status === 401 || e?.status === 403) msg = `${r.label} refused the key (HTTP ${e.status}): ${detail}${r.keySource ? ` Check ${r.keySource}.` : ''}`;
   else if (e?.status === 404) msg = `${r.label} answered 404: ${detail} Check the model id ("${r.model}") and the base URL (${r.baseURL}).`;
   else if (e?.status === 429) msg = `${r.label} is rate limiting or out of credit (HTTP 429): ${detail}`;

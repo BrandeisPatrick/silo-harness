@@ -23,6 +23,8 @@ export interface ConfirmOptions {
   items?: string[];
   /** A choice the confirmation offers; after a confirm, `checked` holds the answer */
   checkbox?: { label: string; checked: boolean };
+  /** Something to know, not to decide: no Cancel */
+  notice?: boolean;
 }
 
 export interface ChangesPaneOptions {

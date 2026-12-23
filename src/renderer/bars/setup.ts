@@ -1,13 +1,13 @@
 // The welcome screen's setup strip (#setup-strip, above the folder row): what still stands between a fresh install
 // and a first run, one line each with its fix. Ollama not answering ("Start Ollama"), the configured model not
 // downloaded ("Pull a model" shows the command with a Copy button), another provider without its key or model
-// ("Open settings"). Lines are keyed by id and updated in place, so an open command, a focused button or a running
+// ("Open settings"), and, beside any of these, the offer to use a ChatGPT plan instead. Lines are keyed by id and updated in place, so an open command, a focused button or a running
 // "Starting…" survive the re-checks. The app decides which lines show (see SetupLine); this module draws them.
 
 import { copyWithFeedback } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
 
-export type SetupId = 'ollama' | 'model' | 'provider';
+export type SetupId = 'ollama' | 'model' | 'provider' | 'chatgpt';
 
 /** Which checks pass (true = fine): Ollama answers, the configured model is downloaded. */
 export interface SetupChecks {

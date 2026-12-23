@@ -297,6 +297,8 @@ async function completeAttempt(
         host.timing?.fallback('no_cache_fields');
         continue;
       }
+      // OpenAI's answer to a ChatGPT plan's request holds however it is sent
+      if (resolveProviderType(cfg) === 'chatgpt') throw err;
       // Some gateways/models reject streaming with tools; fall back to a single request
       // as long as nothing has been shown to the user yet.
       console.warn('[agent] streaming failed, retrying without streaming:', errorMessage(err));

@@ -8,6 +8,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { McpManager } = require(path.join(projectDir, 'dist/main/mcp/manager.js'));
 const auth = require(path.join(projectDir, 'dist/main/mcp/mcp-auth.js'));
 const { remember, scrub } = require(path.join(projectDir, 'dist/main/platform/secrets.js'));
+const { startCallbackListener } = require(path.join(projectDir, 'dist/main/platform/oauth-callback.js'));
 const { startMock, makeOpener } = require('./support/mock-oauth.js');
 const { check, done, sleep, eventually } = require('./support/check.js');
 
@@ -41,7 +42,7 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   check('an agent error that quotes a sign-in token or a Bearer header comes out without it', !/sekrit-value-123|abc\.def/.test(agentError), agentError);
 
   // the callback listener alone
-  const l = await auth.startCallbackListener({ state: 'st-1', timeoutMs: 400 });
+  const l = await startCallbackListener({ state: 'st-1', path: '/callback', timeoutMs: 400 });
   let r = await fetch(`http://127.0.0.1:${l.port}/other?code=c&state=st-1`);
   check('listener: other paths get 404 and do not count', r.status === 404);
   r = await fetch(`http://127.0.0.1:${l.port}/callback?code=good-code-1&state=st-1`);
@@ -49,16 +50,16 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   check('listener: plain page "Signed in. You can close this tab."', r.status === 200 && page === 'Signed in. You can close this tab.' && /text\/plain/.test(r.headers.get('content-type')), page);
   check('listener: resolves with the code', (await l.code) === 'good-code-1');
   check('listener: closed after one callback', !!(await caught(fetch(`http://127.0.0.1:${l.port}/callback?code=x&state=st-1`))));
-  const l2 = await auth.startCallbackListener({ state: 'st-2', timeoutMs: 300 });
+  const l2 = await startCallbackListener({ state: 'st-2', path: '/callback', timeoutMs: 300 });
   check('listener: times out', /timed out/.test(await caught(l2.code)));
   check('listener: closed after the timeout', !!(await caught(fetch(`http://127.0.0.1:${l2.port}/callback?code=x&state=st-2`))));
-  const l3 = await auth.startCallbackListener({ state: 'st-3' });
+  const l3 = await startCallbackListener({ state: 'st-3', path: '/callback' });
   r = await fetch(`http://127.0.0.1:${l3.port}/callback?code=x&state=wrong`);
   check('listener: wrong state rejected', r.status === 400 && /unexpected state/.test(await caught(l3.code)));
-  const l4 = await auth.startCallbackListener({ state: 'st-4' });
+  const l4 = await startCallbackListener({ state: 'st-4', path: '/callback' });
   l4.close();
   check('listener: cancel', /cancelled/.test(await caught(l4.code)));
-  const l5 = await auth.startCallbackListener({ state: 'st-5' });
+  const l5 = await startCallbackListener({ state: 'st-5', path: '/callback' });
   check('listener: bound to 127.0.0.1 only', l5.redirectUrl === `http://127.0.0.1:${l5.port}/callback`);
   l5.close();
 

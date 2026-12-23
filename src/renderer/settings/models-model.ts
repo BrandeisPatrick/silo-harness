@@ -13,7 +13,7 @@ export type StateTone = 'ok' | 'warn' | 'danger' | 'neutral';
 
 export interface ProviderStatus {
   tone: StateTone;
-  /** One word or two: "Ready", "No key", "Not reachable", "Key refused", "Error", "Checking…" */
+  /** One word or two: "Ready", "No key", "Not reachable", "Key refused", "Signed out", "Error", "Checking…" */
   word: string;
   /** Why, in plain words, when it is not Ready ('' when ready or still checking) */
   reason: string;
@@ -21,6 +21,7 @@ export interface ProviderStatus {
 
 /** A provider's status (the dot and the word beside the Provider picker), from its view and its list of models. */
 export function providerStatus(p: ProviderView, cat: ProviderCatalog | null | undefined): ProviderStatus {
+  if (p.chatgpt && p.chatgpt.state !== 'ready') return { tone: 'warn', word: p.chatgpt.state === 'not-allowed' ? 'Not allowed' : 'Signed out', reason: '' };
   if (p.key === 'missing' || cat?.noKey) {
     const reason = p.keyEditable ? 'Paste its key under API key.' : `Set ${p.keySource || 'its key variable'} in your environment.`;
     return { tone: 'warn', word: 'No key', reason };

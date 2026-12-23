@@ -40,6 +40,8 @@ export const PRESETS: Record<ProviderType, Preset> = {
   together: { label: 'Together AI', baseURL: 'https://api.together.ai/v1', keyEnv: 'TOGETHER_API_KEY', keyRequired: true, docs: 'https://docs.together.ai/docs/openai-api-compatibility' },
   ollama: { label: 'Ollama', baseURL: 'http://localhost:11434/v1', keyRequired: false, docs: 'https://docs.ollama.com/api/openai-compatibility' },
   lmstudio: { label: 'LM Studio', baseURL: 'http://localhost:1234/v1', keyRequired: false, docs: 'https://lmstudio.ai/docs/app/api/endpoints/openai' },
+  // Signs in instead of taking a key, and speaks to this address only (providers/chatgpt.ts, responses.ts)
+  chatgpt: { label: 'ChatGPT plan', baseURL: 'https://api.openai.com/v1', keyRequired: false, docs: 'https://developers.openai.com/siwc/token-sharing-open-source' },
   'openai-compatible': { label: 'OpenAI-compatible', baseURL: '', keyRequired: false, docs: '' },
 };
 
@@ -57,20 +59,23 @@ export function providerNameProblem(name: string): string | null {
   return null;
 }
 
-type Field = { check: Check; types?: ProviderType[] };
+type Field = { check: Check; types?: readonly ProviderType[] };
+
+/** Types that take a key, an address or headers of your own: not a ChatGPT plan, whose sign-in goes to OpenAI alone */
+const OWN_ADDRESS = PROVIDER_TYPES.filter((t) => t !== 'chatgpt');
 
 /** The fields of an entry, in the order the schema and the docs list them. `types`: the only types that use it. */
 export const ENTRY_FIELDS: Record<keyof NamedProviderConfig, Field> = {
   type: { check: describe(oneOf(...PROVIDER_TYPES), 'The kind of service. Each type knows its base URL, its usual key variable and any headers.') },
   label: { check: describe(nonEmpty, "How the window names it (default: the type's name).") },
-  baseURL: { check: describe(httpUrl, "The OpenAI-compatible endpoint; overrides the type's. Required for openai-compatible. In a project's settings.json only for services that take no key (ollama, lmstudio, or openai-compatible without a key).") },
-  apiKey: { check: describe(nonEmpty, "The key itself. Only in your own settings.json or config.json, never in a project's file; prefer apiKeyEnv.") },
-  apiKeyEnv: { check: describe(envName, "The environment variable that holds the key (the env block of settings.json counts). Default: the type's, e.g. OPENROUTER_API_KEY. Ignored in a project's settings.json, which may not choose whose key is sent.") },
+  baseURL: { check: describe(httpUrl, "The OpenAI-compatible endpoint; overrides the type's. Required for openai-compatible. In a project's settings.json only for services that take no key (ollama, lmstudio, or openai-compatible without a key)."), types: OWN_ADDRESS },
+  apiKey: { check: describe(nonEmpty, "The key itself. Only in your own settings.json or config.json, never in a project's file; prefer apiKeyEnv."), types: OWN_ADDRESS },
+  apiKeyEnv: { check: describe(envName, "The environment variable that holds the key (the env block of settings.json counts). Default: the type's, e.g. OPENROUTER_API_KEY. Ignored in a project's settings.json, which may not choose whose key is sent."), types: OWN_ADDRESS },
   model: { check: describe(nonEmpty, 'The model to run, as the service names it.') },
   models: { check: describe(stringList, 'Models to offer in the model picker.') },
-  headers: { check: describe(headerMap, "Extra request headers; ${VAR} is expanded in the values (not in a project's settings.json).") },
+  headers: { check: describe(headerMap, "Extra request headers; ${VAR} is expanded in the values (not in a project's settings.json)."), types: OWN_ADDRESS },
   contextWindow: { check: describe(positiveInt, "The model's context window in tokens (default 128000); drives the context meter and auto-compaction.") },
-  maxOutput: { check: describe(positiveInt, 'Most tokens one reply may have, sent as max_tokens (default: the service decides).') },
+  maxOutput: { check: describe(positiveInt, 'Most tokens one reply may have, sent as max_tokens (default: the service decides).'), types: OWN_ADDRESS },
   virtualKey: { check: describe(nonEmpty, 'portkey: a virtual key (x-portkey-virtual-key).'), types: ['portkey'] },
   config: { check: describe(nonEmpty, 'portkey: a config id for routing, fallbacks and caching (x-portkey-config).'), types: ['portkey'] },
   provider: { check: describe(nonEmpty, 'portkey: a provider slug (x-portkey-provider), e.g. openai.'), types: ['portkey'] },
@@ -78,7 +83,7 @@ export const ENTRY_FIELDS: Record<keyof NamedProviderConfig, Field> = {
   think: { check: describe(oneOf('auto', 'on', 'off'), 'ollama: thinking mode for models that can reason.'), types: ['ollama'] },
   effort: {
     check: describe(oneOf('low', 'medium', 'high', 'xhigh', 'max'), "Reasoning effort for the session's model calls (the pill next to the model). Unset: the model's default. Clamped to the levels the model takes."),
-    types: ['anthropic', 'openai', 'openrouter', 'portkey', 'groq', 'deepseek', 'together', 'openai-compatible'],
+    types: ['anthropic', 'openai', 'openrouter', 'portkey', 'groq', 'deepseek', 'together', 'chatgpt', 'openai-compatible'],
   },
 };
 
@@ -126,7 +131,7 @@ export function validateProviderEntry(name: string, raw: unknown, opts: EntryOpt
       continue;
     }
     if (spec.types && !spec.types.includes(type)) {
-      problems.push({ key, message: `only for type ${spec.types.join(' or ')}` });
+      problems.push({ key, message: spec.types === OWN_ADDRESS ? 'not for type chatgpt, which signs in and has one address' : `only for type ${spec.types.join(' or ')}` });
       continue;
     }
     if (field === 'apiKey' && opts.scope === 'project') {

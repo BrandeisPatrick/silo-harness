@@ -416,6 +416,7 @@
               "together",
               "ollama",
               "lmstudio",
+              "chatgpt",
               "openai-compatible"
             ],
             "description": "The kind of service. Each type knows its base URL, its usual key variable and any headers."
@@ -533,6 +534,131 @@
           {
             "if": {
               "required": [
+                "baseURL"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "apiKey"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "apiKeyEnv"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "headers"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "maxOutput"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
                 "virtualKey"
               ]
             },
@@ -627,6 +753,7 @@
                     "groq",
                     "deepseek",
                     "together",
+                    "chatgpt",
                     "openai-compatible"
                   ]
                 }

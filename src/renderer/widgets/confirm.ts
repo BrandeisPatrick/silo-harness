@@ -51,6 +51,7 @@ export function createConfirmDialog({ dialog: confirmDialog, hideBrowser, afterC
     check.hidden = !opts.checkbox;
     const ok = byId<HTMLButtonElement>('confirm-ok');
     const cancel = byId<HTMLButtonElement>('confirm-cancel');
+    cancel.hidden = Boolean(opts.notice);
     ok.textContent = opts.confirmLabel;
     ok.className = `btn ${opts.danger ? 'danger' : 'primary'}`;
     hideBrowser();

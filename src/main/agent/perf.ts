@@ -41,7 +41,7 @@ export const FAIL_KINDS: ReadonlySet<FailKind> = new Set<FailKind>(['idle', 'con
 export type CheckVerdict = 'allow' | 'block' | 'ask' | 'error' | 'stopped';
 export const CHECK_VERDICTS: ReadonlySet<CheckVerdict> = new Set<CheckVerdict>(['allow', 'block', 'ask', 'error', 'stopped']);
 
-const PROVIDERS = new Set(['openrouter', 'portkey', 'openai', 'anthropic', 'groq', 'deepseek', 'together', 'ollama', 'lmstudio', 'openai-compatible']);
+const PROVIDERS = new Set(['openrouter', 'portkey', 'openai', 'anthropic', 'groq', 'deepseek', 'together', 'ollama', 'lmstudio', 'chatgpt', 'openai-compatible']);
 const MODES = new Set(['ask', 'acceptEdits', 'auto', 'plan', 'bypass']);
 const RUN_ENDS = new Set(['done', 'aborted', 'max_turns', 'error', 'plan', 'loop']);
 const OUTCOMES = new Set<Outcome>(['ok', 'failed', 'denied', 'blocked', 'stopped', 'timed_out']);

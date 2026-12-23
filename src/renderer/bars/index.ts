@@ -1,7 +1,8 @@
 // The bars around the conversation: the mode and model chips and applyConfigToUi (header.ts), the permission modes
 // (modes.ts), the effort pill (effort.ts), the provider of the app and the session (provider-view.ts), the status line (status-line.ts),
-// the connection banner and the welcome screen's folder picking (connection.ts), the setup strip (setup.ts) and the
-// update line (update-line.ts).
+// the connection banner and the welcome screen's folder picking (connection.ts), the setup strip (setup.ts), the ChatGPT
+// sign-in (chatgpt.ts) and the update line (update-line.ts).
+export { chatGptSignIn, offersChatGpt } from './chatgpt.js';
 export { createConnection } from './connection.js';
 export { createEffortPill } from './effort.js';
 export { createHeader } from './header.js';

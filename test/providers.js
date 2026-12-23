@@ -55,7 +55,8 @@ const headersOf = (client) => {
       const client = P.clientFor(r);
       results.push({
         type,
-        ok: !r.error && r.baseURL === wantBase && r.label === preset.label && r.model === 'm-1' && r.apiKey === (env[preset.keyEnv] ?? '') && client.baseURL === wantBase && (preset.keyEnv ? client.apiKey === env[preset.keyEnv] : true),
+        // (a ChatGPT plan is signed in to: test/chatgpt.js)
+        ok: (type === 'chatgpt' ? /^Sign in with ChatGPT/.test(r.error) : !r.error) && r.baseURL === wantBase && r.label === preset.label && r.model === 'm-1' && r.apiKey === (env[preset.keyEnv] ?? '') && client.baseURL === wantBase && (preset.keyEnv ? client.apiKey === env[preset.keyEnv] : true),
         r: { error: r.error, baseURL: r.baseURL, label: r.label, key: r.apiKey ? 'set' : '' },
       });
     }

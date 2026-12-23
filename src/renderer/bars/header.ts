@@ -8,7 +8,7 @@ import { setDiffBaseDir } from '../widgets/index.js';
 import { byId, escapeHtml } from '../dom.js';
 import { shortPath, worktreeOf } from '../home.js';
 import { MODE_CHIP_CLASSES, MODE_CYCLE, MODES, modeOf, nextMode } from './modes.js';
-import { closeMenu, menuAnchoredTo, openMenu, type MenuItem, type MenuSection } from '../widgets/index.js';
+import { closeMenu, menuAnchoredTo, openChatGptUsage, openMenu, type MenuItem, type MenuSection } from '../widgets/index.js';
 import { activeProvider, allProviders, sessionProvider } from './provider-view.js';
 import { onPush, rpc } from '../rpc.js';
 import { setToolCwd } from '../tool-calls/index.js';
@@ -139,14 +139,15 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     const current = active.model;
     // The other providers that could be used as they are
     const others = allProviders(config()).filter((p) => p.name !== active.name && !p.error);
-    const switchSection = (): MenuSection[] => (others.length ? [{ label: 'Provider', items: others.map((p) => ({ label: p.label, hint: p.model, onSelect: () => void setModel(p.name, p.model) })) }] : []);
+    const switchSection = (): MenuSection[] => (others.length ? [{ label: 'Provider', items: others.map((p) => ({ label: p.label, hint: p.modelNames?.[p.model] ?? p.model, onSelect: () => void setModel(p.name, p.model) })) }] : []);
     const section = (models: string[], note?: string): MenuSection => ({
       label: active.label,
-      items: models.map((m) => ({ label: m, checked: m === current, onSelect: () => void (m === current ? focusComposer() : setModel(active.name, m)) })),
+      items: models.map((m) => ({ label: active.modelNames?.[m] ?? m, checked: m === current, onSelect: () => void (m === current ? focusComposer() : setModel(active.name, m)) })),
       note,
     });
     const forNew: MenuItem[] = current && !active.error && onItsOwn() ? [{ label: 'Use for new sessions', icon: 'plus', onSelect: () => void choose("Couldn't use it for new sessions", () => rpc('sessions.useForNew', sessionId())) }] : [];
-    const sections = (models: string[], note?: string) => [section(models, note), ...switchSection(), { items: [...forNew, settingsItem] }];
+    const plan: MenuItem[] = active.type === 'chatgpt' ? [{ label: 'Using ChatGPT plan', icon: 'external-link', hint: 'Manage usage', onSelect: openChatGptUsage }] : [];
+    const sections = (models: string[], note?: string) => [section(models, note), ...switchSection(), { items: [...forNew, ...plan, settingsItem] }];
     const own = [...new Set([...(current ? [current] : []), ...active.models])];
     const menu = openMenu(sections(own, active.type === 'ollama' ? 'Loading models…' : active.models.length ? undefined : 'Loading models…'), opts);
     try {
@@ -171,8 +172,8 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     const model = active.model;
     // Under the chat bar: the model in the text colour, then a muted word when there is one worth saying
     const sub = active.name === 'ollama' && config().ollama.think === 'on' ? 'Thinking' : '';
-    modelBtn.innerHTML = `<span class="foot-label">${escapeHtml(model || 'Choose a model')}</span>${sub ? `<span class="foot-sub">${sub}</span>` : ''}`;
-    modelBtn.dataset.tip = `${active.label} · ${active.baseURL}`;
+    modelBtn.innerHTML = `<span class="foot-label">${escapeHtml(active.modelNames?.[model] ?? (model || 'Choose a model'))}</span>${sub ? `<span class="foot-sub">${sub}</span>` : ''}`;
+    modelBtn.dataset.tip = active.type === 'chatgpt' ? `Using ChatGPT plan · ${model}` : `${active.label} · ${active.baseURL}`;
     modelBtn.dataset.provider = active.name;
     const mode = currentMode();
     const info = MODES[mode];

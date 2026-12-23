@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-Silo from a script or CI, goals the agent works on until they hold, custom agents, a model for each session, sessions that work in git worktrees of their own, tool calls checked before they run, comments on the diff, a Fix button for failing pull request checks, and skills that hold through a long session, ask for the tools they need and can be turned off.
+Silo on a ChatGPT plan, from a script or CI, goals the agent works on until they hold, custom agents, a model for each session, sessions that work in git worktrees of their own, tool calls checked before they run, comments on the diff, a Fix button for failing pull request checks, and skills that hold through a long session, ask for the tools they need and can be turned off.
 
 ### Highlights
 
+- **Your ChatGPT plan.** Continue with ChatGPT signs in in your browser, and Silo runs on the plan you already pay for: no API key ([details](docs/configure.md#subscription-plans)).
 - **`silo run`.** Runs the agent once without the window, for a script, a git hook or a CI job: the answer on standard output, an exit code, `--json` ([details](docs/reference.md#silo-run)).
 - **`/goal`.** `/goal npm test passes` keeps the session at work until that holds: a check reads the transcript after each turn and sends the agent on with what is missing. It pauses when it needs you, and allows nothing the mode does not ([details](docs/reference.md#goals)).
 - **A model per session.** The model and the effort under the chat bar are the session's own: change them in one and the others stay as they are, so a small and a large model can work side by side ([details](docs/reference.md#a-model-per-session)).

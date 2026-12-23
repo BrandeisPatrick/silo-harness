@@ -14,7 +14,9 @@
 ## Try it in a minute
 
 1. [Download the app](https://github.com/BrandeisPatrick/silo-harness/releases/latest) (Apple silicon), drag it into Applications and open it. It isn't notarized yet: the first time, macOS stops it; allow it in System Settings → Privacy & Security → Open Anyway.
-2. Give it a model, either way:
+2. Give it a model, one of three ways:
+
+   **Your ChatGPT plan.** Press **Continue with ChatGPT** on the welcome screen. No API key; it counts toward the plan you have ([details](docs/configure.md#subscription-plans)).
 
    **A hosted model.** Copy an [OpenRouter](https://openrouter.ai/keys) key, then run (the key is read from the clipboard, so it never lands in your shell history):
 

@@ -80,7 +80,27 @@ export interface AddProviderResult {
   note?: string;
 }
 
+/** The ChatGPT accounts whose plan can pay for model calls (src/main/providers/chatgpt.ts), without their tokens */
+export interface ChatGptAccounts {
+  /** `label`: the email, numbered when two accounts share one */
+  accounts: { id: string; label: string; signedIn: boolean }[];
+  active?: string;
+  /** The active account: ready; signed in without allowing its plan; signed out; or its session ended by itself */
+  state: 'ready' | 'not-allowed' | 'signed-out' | 'ended';
+}
+
 export interface ProvidersRpc {
+  /**
+   * "Continue with ChatGPT": signs in in the user's browser and puts the plan in use (`another`: with an account not
+   * known here yet). `welcome`: the first time, when the window says that requests now use the plan
+   */
+  'chatgpt.signIn': (another?: boolean) => { welcome: boolean };
+  /** Gives up the sign-in under way */
+  'chatgpt.cancel': () => void;
+  /** Signs the active account out; `told` is false when OpenAI could not be reached to end the session */
+  'chatgpt.signOut': () => { told: boolean };
+  /** Another signed-in account's plan pays from now on */
+  'chatgpt.use': (id: string) => void;
   /** The models a provider offers (its own list, then what the service lists); rejects with a plain reason */
   'providers.models': (name: string) => string[];
   /** Sets the model of a provider (any of them) and returns nothing; the window follows config:changed */
@@ -122,7 +142,7 @@ export interface ProvidersRpc {
 export type ProviderKind = string;
 
 /** What kind of service a named provider is: each type is a preset with its base URL, key variable and headers. */
-export type ProviderType = 'openrouter' | 'portkey' | 'openai' | 'anthropic' | 'groq' | 'deepseek' | 'together' | 'ollama' | 'lmstudio' | 'openai-compatible';
+export type ProviderType = 'openrouter' | 'portkey' | 'openai' | 'anthropic' | 'groq' | 'deepseek' | 'together' | 'ollama' | 'lmstudio' | 'chatgpt' | 'openai-compatible';
 
 /**
  * A named provider (AppConfig.providers[name], or "providers" in settings.json). Only `type` is required; the rest
@@ -214,6 +234,10 @@ export interface ProviderView {
   effort?: EffortInfo;
   /** True when its requests go to Anthropic's own Messages API, where the thinking setting applies */
   native?: boolean;
+  /** Type chatgpt: its accounts (no key: it signs in) */
+  chatgpt?: ChatGptAccounts;
+  /** What the service calls its models, by id, where that is not the id */
+  modelNames?: Record<string, string>;
 }
 
 export interface ProvidersView {

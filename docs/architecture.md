@@ -14,7 +14,8 @@ index.ts       the entry: setAppDataDir (permissions), then the launch-order imp
                config/reset-at-launch.ts, then buildApp() → registerCoreIpc(app) → setupSettings … setupDreaming → createWindow()
 run.ts         one run without the window (`silo run`): the App without Electron, one message, what came of it
 platform/      a leaf: where data lives (paths.ts), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
-               atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), the field checks settings are
+               atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), a sign-in's
+               way back from the browser (oauth-callback.ts), the field checks settings are
                validated with (checks.ts), frontmatter, the Trash, MCP values (mcp-values.ts), which project a folder in a git worktree belongs to (worktree-path.ts); it
                imports nothing else in src/main
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
@@ -45,7 +46,9 @@ sessions/      sessions.ts (Session, SessionStore: the only place messages chang
                alias), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session),
                skill-text.ts (loaded skills: whole through pruning, carried over a compaction)
 providers/     providers.ts (below), complete.ts (one model call, streamed or not, and its fallbacks; anthropic.ts, effort.ts,
-               gateway-cache.ts, ollama.ts and retry.ts under it), errors.ts (what a run's errors say),
+               gateway-cache.ts, ollama.ts and retry.ts under it), chatgpt.ts (a ChatGPT plan's sign-in and tokens),
+               responses.ts (its requests: chat completions to OpenAI's Responses API and back, as the client's fetch),
+               errors.ts (what a run's errors say),
                progress.ts (what the window hears while a request streams: a tool call's input being written, a long silence),
                context-window.ts (contextLimit, essentialToolsOnly, allGroupsUpFront: facts about the provider and the config),
                ask.ts (one-shot questions), provider-keys.ts (where a key is saved), cost.ts and calls.ts (what calls cost);

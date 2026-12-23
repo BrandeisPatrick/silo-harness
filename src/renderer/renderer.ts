@@ -1118,6 +1118,7 @@ const connection = createConnection({
   terminalSource: () => terminalSource(),
   showPaneTab: (tab) => showPaneTab(tab),
   openSettings,
+  confirmAction: (opts) => confirmAction(opts),
   dialogOpen,
   focusComposer: () => inputEl.focus(),
   showError: showInlineError,

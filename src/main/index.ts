@@ -30,6 +30,7 @@ import { setupSubagents } from './subagents/setup';
 import { setupRemote } from './remote/setup';
 import { setupPower } from './schedules/setup';
 import { setupDreaming } from './dreaming/setup';
+import { useChatGptFile } from './providers';
 import { setupProviders } from './providers/setup';
 import { setupUpdates, setupWorktrees } from './app';
 import { setupGoal, setupTiming } from './agent/setup';
@@ -238,6 +239,7 @@ function buildApp(): AppHost {
   const userData = app.getPath('userData');
   // config.json there holds every project's permission rules: a write to it by the agent always asks (permissions/paths.ts)
   setAppDataDir(userData);
+  useChatGptFile(path.join(userData, 'chatgpt.json'));
   const a = createApp({
     userData,
     appRoot: app.getAppPath(),
@@ -327,7 +329,7 @@ app.whenReady().then(() => {
   setupRemote(a);
   setupPower(a);
   setupDreaming(a);
-  setupProviders(a);
+  setupProviders(a, { openExternal: (url) => shell.openExternal(url) });
   setupBrowser(a, () => browsers);
   setupChatCards(a, () => frontBrowser(true));
   setupUpdates(a);

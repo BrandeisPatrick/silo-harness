@@ -591,6 +591,8 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
   font-size: var(--fs-ui); line-height: var(--lh-ui); white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .msg.system.error .icon { margin-top: 1px; }
+.msg.system > .btn { flex: none; }
+.msg.system.error > .btn { margin-top: -4px; }
 .msg.system.card {
   display: block; text-align: left; padding: 12px;
   border: 1px solid var(--border-subtle); border-radius: var(--r-card-lg);
@@ -2069,6 +2071,8 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
 .setup-item + .setup-item { border-top: 1px solid var(--border-subtle); }
 .setup-line { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 8px 6px 12px; }
 .setup-icon { display: inline-flex; flex: none; color: var(--warn); }
+/* An offer, not something missing */
+.setup-item[data-id="chatgpt"] .setup-icon { color: var(--text-400); }
 .setup-text { display: flex; align-items: baseline; gap: 6px; flex: 1; min-width: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); white-space: nowrap; }
 .setup-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-100); }
 .setup-detail { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-400); }

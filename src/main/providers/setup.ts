@@ -22,6 +22,8 @@ import { reloadSettingsNow } from '../config/setup';
 import { isRecord } from '../platform';
 import { bundledProviders } from '../config';
 import { costNote } from './cost';
+import { listChatGptModels } from './responses';
+import { chatGptAccounts, chatGptProblem, signInWithChatGpt, signOutOfChatGpt, takeChatGptWelcome, useChatGptAccount } from './chatgpt';
 
 /** The command's name (it was open-harness before the rename) */
 export const CLI_NAME = 'silo';
@@ -33,6 +35,8 @@ export interface ProvidersServiceOptions {
   command?: string;
   /** The PATH of a login shell (default: mcp/config.ts loginPath) */
   pathOf?: () => Promise<string>;
+  /** Opens a page in the user's own browser (the ChatGPT sign-in) */
+  openExternal?: (url: string) => Promise<unknown>;
 }
 
 /** The bundled command: Contents/Resources/bin/silo in the app, bin/silo in a checkout. */
@@ -124,6 +128,19 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
       await writeSpot(place.remove, undefined);
     }),
     app.rpc.handle('providers.presets', () => presets()),
+    app.rpc.handle('chatgpt.signIn', (another) => signInChatGpt(another === true)),
+    app.rpc.handle('chatgpt.cancel', () => signingIn?.abort()),
+    app.rpc.handle('chatgpt.signOut', async () => {
+      const told = await signOutOfChatGpt();
+      accountsChanged();
+      return { told };
+    }),
+    app.rpc.handle('chatgpt.use', async (id) => {
+      useChatGptAccount(String(id ?? ''));
+      accountsChanged();
+      const name = planEntry();
+      if (name) await fitModel(name);
+    }),
     app.rpc.handle('providers.add', (input) => addProvider(input)),
     app.rpc.handle('providers.remove', (name) => removeProvider(String(name ?? ''))),
     app.rpc.handle('providers.setEffort', (name, level) => setEffort(String(name || app.config().provider), level)),
@@ -211,6 +228,53 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     return `${r.label} takes no key.`;
   }
 
+  // ---------- A ChatGPT plan ----------
+
+  let signingIn: AbortController | null = null;
+  /** The window and the sessions read the accounts again (they are not part of the config) */
+  const accountsChanged = () => app.updateConfig((c) => ({ ...c }));
+
+  const planEntry = () => Object.entries(app.config().providers ?? {}).find(([, e]) => e?.type === 'chatgpt')?.[0];
+
+  /** The account's plan may not have the model chosen for the last one: then the first model OpenAI lists for it. */
+  async function fitModel(name: string): Promise<void> {
+    const models = await listChatGptModels(AbortSignal.timeout(8000)).catch(() => []);
+    if (models.length && !models.some((m) => m.id === resolveProvider(app.config(), name).model)) await setDefaultModel(name, models[0].id);
+    // (the models' names and windows came with the list)
+    else if (models.length) accountsChanged();
+  }
+
+  /** Every account's tokens go with the provider that used them. */
+  async function signOutEverywhere(): Promise<void> {
+    for (const a of chatGptAccounts().accounts.filter((x) => x.signedIn)) {
+      useChatGptAccount(a.id);
+      await signOutOfChatGpt();
+    }
+  }
+
+  /** Signs in, adds the plan as a provider when there is none yet (on the first model OpenAI lists) and puts it in use. */
+  async function signInChatGpt(another: boolean): Promise<{ welcome: boolean }> {
+    if (!opts.openExternal) throw new Error('Sign in from the app.');
+    signingIn?.abort();
+    const mine = (signingIn = new AbortController());
+    try {
+      await signInWithChatGpt({ open: opts.openExternal, another, signal: mine.signal });
+    } finally {
+      if (signingIn === mine) signingIn = null;
+      accountsChanged();
+    }
+    let name = planEntry();
+    if (!name) {
+      const entries = app.config().providers ?? {};
+      name = ['chatgpt', 'chatgpt-plan', 'chatgpt-plan-2'].find((n) => entries[n] === undefined)!;
+      const added = name;
+      app.updateConfig((c) => ({ ...c, providers: { ...c.providers, [added]: { type: 'chatgpt' } } }));
+    }
+    await fitModel(name);
+    await select(name);
+    return { welcome: !chatGptProblem() && takeChatGptWelcome() };
+  }
+
   // ---------- Adding and removing providers ----------
 
   function presets(): ProviderPresetInfo[] {
@@ -232,6 +296,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     const preset = PRESETS[type];
     if (!preset) throw new Error('Choose a type.');
     const key = String(input?.apiKey ?? '').trim() ? cleanKey(input.apiKey) : '';
+    if (type === 'chatgpt') throw new Error('Press Continue with ChatGPT.');
     // Ollama: the built-in one, nothing to add
     if (type === 'ollama') return select('ollama');
     // A gateway, while the built-in block has no key: the key goes in the block, which is put in use
@@ -277,6 +342,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     if (owner === 'project') throw new Error("This provider comes from this project's settings.json. Remove it there.");
     // It would come back at the next launch
     if (owner !== 'user' && n in bundledProviders()) throw new Error(`"${n}" comes with this copy of the app and cannot be removed.`);
+    if (cfg.providers[n].type === 'chatgpt') await signOutEverywhere();
     // The one in use goes: the first other provider that is ready takes its place (else Ollama)
     if ((cfg.provider || 'ollama') === n) {
       const next = providerNames(cfg).find((x) => x !== n && !resolveProvider(cfg, x).error) ?? 'ollama';
