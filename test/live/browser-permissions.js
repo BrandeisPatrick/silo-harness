@@ -135,8 +135,9 @@ const { check, done } = checker();
     check("Escape on the bar answers Don't allow", (await evalAt(ws3, 'window.__cam')) === 'NotAllowedError' && saved()[site.other]?.camera === 'deny', saved()[site.other]);
 
     // ---------- The app's own window ----------
-    const own = await app.evaluate(`(async () => ({ notif: await Notification.requestPermission(), current: Notification.permission, camera: (await navigator.permissions.query({ name: 'camera' })).state, geo: (await navigator.permissions.query({ name: 'geolocation' })).state }))()`);
-    check("the app's own page keeps its permissions, without a bar", own && own.notif === 'granted' && own.current === 'granted' && own.camera === 'granted' && own.geo === 'granted' && (await bars()).length === 0, own);
+    const own = await app.evaluate(`(async () => ({ notif: await Notification.requestPermission(), current: Notification.permission, camera: (await navigator.permissions.query({ name: 'camera' })).state, mic: (await navigator.permissions.query({ name: 'microphone' })).state, geo: (await navigator.permissions.query({ name: 'geolocation' })).state }))()`);
+    check("the app's own page keeps its permissions, without a bar", own && own.notif === 'granted' && own.current === 'granted' && own.geo === 'granted' && (await bars()).length === 0, own);
+    check('… but never the camera, nor the microphone while no voice input records', own && own.camera === 'denied' && own.mic === 'denied', own);
     check('nothing was answered behind the user\'s back: the file holds only their answers', JSON.stringify(Object.keys(saved()).sort()) === JSON.stringify([site.base, site.other].sort()), saved());
 
     // ---------- Settings → Browser ----------
