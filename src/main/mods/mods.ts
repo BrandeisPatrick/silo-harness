@@ -7,12 +7,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { dialog, shell } from 'electron';
-import type { App } from '../app';
+import type { App, ModsService } from '../app';
 import type { LookKind, ModCaller, ModInfo, ModLayout, ModLookTarget, ModPermission, ModSeat, ModsConfig } from '../../shared/mods';
 import type { AppConfig } from '../../shared/types';
 import { configDir, projectConfigDir, projectFolder } from '../platform';
 import { trashItem } from '../platform';
-import { loadSkills } from '../workspace';
+import { type InstalledPlugin, installedPlugins, loadSkills, pluginsOn } from '../workspace';
 import { ModRegistry } from './registry';
 import { LOOK_KINDS, hasFeatureParts, hasLookParts, inUseKinds, isPartOf, lookPartsOf, needsStylesApproval, settingFits, splitRef } from './manifest';
 import { resolveModUrl, type ServeContext } from './serve';
@@ -95,6 +95,9 @@ export function forgetMod(c: ModsConfig, key: string): void {
   for (const t of MOD_LOOK_TARGETS) if (ofMod(l.looks?.[t])) applyUse(l, t, null);
 }
 
+/** Names an installed plugin in its mods' keys: removed and installed again, it is another one */
+const pluginModOwner = (p: InstalledPlugin): string => `${p.name}#${p.record.installedAt.toString(36)}`;
+
 /** A copy of the mods section to change (never the live one). */
 function cloneMods(m: ModsConfig): ModsConfig {
   return {
@@ -119,6 +122,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     userRoot,
     projectDir: () => projectFolder(app.config().workingDirectory),
     projectRoot: (dir) => path.join(projectConfigDir(dir), 'mods'),
+    pluginRoots: () => pluginsOn().flatMap((p) => (p.pkg.mods ? [{ plugin: p.name, owner: pluginModOwner(p), dir: p.pkg.mods }] : [])),
     mods,
     onChange: (list) => {
       app.push('mods:changed', list);
@@ -359,7 +363,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     }),
     h('mods.remove', async (key) => {
       const m = must(key);
-      if (m.scope !== 'user') throw new Error(m.scope === 'bundled' ? 'Bundled mods cannot be removed; turn it off instead.' : `Project mods belong to the project; delete ${m.dir} there.`);
+      if (m.scope !== 'user') throw new Error(m.scope === 'bundled' ? 'Bundled mods cannot be removed; turn it off instead.' : m.scope === 'plugin' ? `It belongs to the plugin ${m.plugin}: remove that in Settings → Plugins.` : `Project mods belong to the project; delete ${m.dir} there.`);
       await host.trash(m.dir);
       change((c) => {
         delete c.enabled[m.key];
@@ -505,6 +509,17 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
   disposers.push(app.tools.register({ ...modCheckTool(registry, () => app.config().mods.layout), optional: true, group: 'mods' }));
   disposers.push(app.prompt.add('mods', () => modsPrompt(registry.list()), { optional: true, group: 'mods' }));
   disposers.push(app.provide('skill-usage', usage));
+
+  const pluginsChanged = () => {
+    const here = new Set(installedPlugins().map((p) => `@plugin:${pluginModOwner(p)}`));
+    const m = mods();
+    const looks = [m.layout?.background, ...Object.values(m.layout?.looks ?? {})].flatMap((ref) => (ref ? [splitRef(ref)?.key ?? ''] : []));
+    const gone = [...new Set([...Object.keys(m.enabled ?? {}), ...Object.keys(m.approved ?? {}), ...Object.keys(m.settings ?? {}), ...looks])].filter((key) => key.includes('@plugin:') && !here.has(key.slice(key.indexOf('@plugin:'))));
+    if (gone.length) change((c) => gone.forEach((key) => forgetMod(c, key)));
+    registry.scan();
+  };
+  disposers.push(app.provide('mods', { pluginsChanged } satisfies ModsService));
+  pluginsChanged();
   disposers.push(app.events.on((sessionId, ev) => usage.handle(sessionId, ev)));
 
   ctl = {

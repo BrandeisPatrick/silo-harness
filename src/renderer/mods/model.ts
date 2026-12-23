@@ -134,7 +134,7 @@ export function lookTabOf(tab: ModTab): LookTabInfo | null {
   return LOOK_TABS.find((t) => t.tab === tab) ?? null;
 }
 
-export const SOURCE_WORDS: Record<ModInfo['scope'], string> = { bundled: 'Built-in', user: 'Yours', project: 'This project' };
+export const SOURCE_WORDS: Record<ModInfo['scope'], string> = { bundled: 'Built-in', user: 'Yours', plugin: 'From a plugin', project: 'This project' };
 
 /** One version a look tab offers: Default, your picture (backgrounds), or a part of a mod. */
 export interface LookVersion {
@@ -245,6 +245,7 @@ export function modChip(m: Pick<ModInfo, 'state' | 'problems'>): { label: string
 export const MOD_GROUPS: { scope: ModInfo['scope']; title: string }[] = [
   { scope: 'bundled', title: 'Built-in' },
   { scope: 'user', title: 'Yours' },
+  { scope: 'plugin', title: 'From plugins' },
   { scope: 'project', title: 'This project' },
 ];
 

@@ -27,8 +27,8 @@ export interface McpOAuthConfig {
   scopes?: string[];
 }
 
-/** user: stored in the app's settings; project: <workingDirectory>/.mcp.json */
-export type McpScope = 'user' | 'project';
+/** user: stored in the app's settings; project: <workingDirectory>/.mcp.json; plugin: of an installed plugin */
+export type McpScope = 'user' | 'project' | 'plugin';
 
 export interface McpToolInfo {
   /** The server's own tool name */
@@ -61,6 +61,8 @@ export type McpStatus = 'connecting' | 'connected' | 'reconnecting' | 'needs-aut
 export interface McpServerInfo {
   name: string;
   scope: McpScope;
+  /** Scope plugin: the plugin, and the server's own name in it (`name` is plugin_<plugin>_<server>) */
+  plugin?: { name: string; server: string };
   transport: 'stdio' | 'http' | 'sse';
   /** For display: the command line, or the URL */
   target: string;

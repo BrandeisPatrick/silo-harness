@@ -157,7 +157,8 @@ export interface SkillInfo {
   description: string;
   /** The SKILL.md (or command file) */
   path: string;
-  source: 'project' | 'user' | 'bundled';
+  /** `plugin`: of an installed plugin; its name is plugin:skill */
+  source: 'project' | 'user' | 'plugin' | 'bundled';
   /** The skill's folder */
   dir?: string;
   /** Shown after /name in the slash menu (`argument-hint`) */
@@ -181,7 +182,8 @@ export interface AgentInfo {
   name: string;
   description: string;
   path: string;
-  source: 'project' | 'user';
+  /** `plugin`: of an installed plugin; its name is plugin:agent */
+  source: 'project' | 'user' | 'plugin';
   /** The model its file asks for, as written: "haiku", an id, "<provider>:<model>", "inherit"; '' for none */
   model: string;
   /** This app's tool names (or patterns with *) it is limited to, and those it goes without */

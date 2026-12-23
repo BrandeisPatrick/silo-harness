@@ -61,6 +61,12 @@ Providers
   provider use <name> [--model <id>] use it (and set its model)
   provider test [<name>]             one tiny chat completion: ok, the model and the time it took
 
+Plugins
+  plugin list                        the installed ones
+  plugin install <link>              show what a plugin holds, then install it: a Git link, owner/repo, or a folder
+  plugin update [<name>]             look for a newer version of one, or of all
+  plugin enable|disable|remove <name>
+
 Settings
   config path                        where settings.json and config.json are
   config get [<key>]                 what the app uses (keys are never shown)
@@ -159,6 +165,23 @@ The names "ollama" and "portkey" belong to the built-in providers.`,
   config unset <key>
 
 Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provider".`,
+  plugin: `Usage: silo plugin <list|install|update|enable|disable|remove> ...
+
+  plugin list
+  plugin install <link> [--pick <name>] [--yes]
+  plugin update [<name>] [--yes]
+  plugin enable <name>
+  plugin disable <name>
+  plugin remove <name>
+
+<link> is a Git link (https://github.com/owner/repo, or one of its folders), owner/repo, or a folder. Plugins made for
+Claude Code and those of agent-plugins.org both work. install and update first show what the plugin holds, with the exact
+commands its hooks and servers run, and then ask; with nobody to ask (a script) they only show it, unless --yes says so.
+
+  --pick <name>   which plugin, when the link holds several (a marketplace)
+  --yes           install without asking
+
+The app sees a change at once when it is open.`,
   doctor: 'Usage: silo doctor\n\nWhat the app would use right now (files, provider, model, key set or not) and what is wrong, if anything.\nExit code 0 when the provider in use can be used.',
 };
 
@@ -176,8 +199,8 @@ const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'stream', 'quiet'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', ...RUN_VALUE_FLAGS]);
-const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', ...RUN_BOOL_FLAGS]);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', ...RUN_VALUE_FLAGS]);
+const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
@@ -850,6 +873,151 @@ async function runCmd(words, flags) {
   process.exit(status);
 }
 
+// ---------- Plugins ----------
+
+const PART_WORDS = { hook: ['hook', 'hooks'], server: ['MCP server', 'MCP servers'], skill: ['skill', 'skills'], command: ['command', 'commands'], agent: ['agent', 'agents'], mod: ['mod', 'mods'] };
+
+function partsLine(parts) {
+  const words = Object.entries(PART_WORDS).flatMap(([kind, [one, many]]) => {
+    const n = parts.filter((p) => p.kind === kind).length;
+    return n ? [`${n} ${n === 1 ? one : many}`] : [];
+  });
+  return words.join(', ') || 'nothing this app uses';
+}
+
+/** What a fetched plugin holds, for the terminal: first what runs, in full, then the rest, a line each */
+function reviewText(r) {
+  const wide = Math.min(44, Math.max(0, ...r.parts.map((p) => p.name.length)));
+  const line = (p) => {
+    const text = p.kind === 'hook' || p.kind === 'server' ? p.detail : p.detail.length > 90 ? `${p.detail.slice(0, 89)}…` : p.detail;
+    return `  ${PART_WORDS[p.kind][0].padEnd(10)}  ${p.name.padEnd(wide)}  ${text.replace(/\n/g, `\n${' '.repeat(wide + 16)}`)}${p.reads?.length ? `  (reads ${p.reads.join(', ')})` : ''}${p.isNew ? '  [new]' : ''}`.trimEnd();
+  };
+  const runs = r.parts.filter((p) => p.kind === 'hook' || p.kind === 'server');
+  const rest = r.parts.filter((p) => !runs.includes(p));
+  return [
+    [r.title, r.version].filter(Boolean).join(' '),
+    [r.source, r.commit].filter(Boolean).join(' · '),
+    ...(r.description ? [r.description] : []),
+    ...(r.replaces ? [`Takes the place of ${[r.replaces.source, r.replaces.version, r.replaces.commit].filter(Boolean).join(' · ')}. What is new or changed is marked; a script behind the rest may have changed too.`] : []),
+    ...(runs.length ? ['', 'Runs on this Mac as you, outside the sandbox:', ...runs.map(line)] : []),
+    ...(rest.length ? ['', 'Adds:', ...rest.map(line)] : []),
+    ...(r.parts.length ? [] : ['', 'Holds nothing this app uses.']),
+    ...(r.gone.length ? ['', `No longer in it: ${r.gone.join(', ')}`] : []),
+    ...(r.notes.length ? ['', `Not used here: ${r.notes.join('; ')}`] : []),
+    ...(r.problems.length ? ['', ...r.problems.map((p) => `Problem: ${p}`)] : []),
+  ].join('\n');
+}
+
+function askYesNo(question) {
+  const rl = require('node:readline').createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise((resolve) => {
+    rl.on('close', () => resolve(false));
+    rl.question(`${question} [y/N] `, (a) => {
+      resolve(/^y(es)?$/i.test(a.trim()));
+      rl.close();
+    });
+  });
+}
+
+/** Shows a review, asks, installs. Without a terminal and without --yes it only shows it. */
+async function agreeAndInstall(svc, r, verb, flags) {
+  if (!JSON_OUT) process.stdout.write(`${reviewText(r)}\n\n`);
+  const canAsk = process.stdin.isTTY && process.stdout.isTTY && !JSON_OUT;
+  if (!flags.yes && !(canAsk && (await askYesNo(`${verb} ${r.name}?`)))) {
+    svc.cancel(r.token);
+    if (!canAsk && !JSON_OUT) {
+      process.stderr.write(`silo: nothing was installed. Add --yes to ${verb.toLowerCase()} it.\n`);
+      process.exitCode = 1;
+    }
+    return null;
+  }
+  return svc.install(r.token);
+}
+
+async function pluginCmd(sub, args, flags) {
+  if (!sub) fail('plugin needs a command: list, install, update, enable, disable or remove (see: silo plugin --help)', 2);
+  const { Plugins, REMOVED_DIR } = load('plugins/index.js');
+  // The Trash is the app's to use: what is removed here waits in a folder until the app moves it there
+  let aside = '';
+  const svc = new Plugins({
+    trash: async (dir) => {
+      const to = path.join(svc.dir, REMOVED_DIR);
+      fs.mkdirSync(to, { recursive: true });
+      aside = path.join(to, `${path.basename(dir)}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+      fs.renameSync(dir, aside);
+    },
+  });
+  const [name, extra] = args;
+  const only = (n, what) => {
+    if (extra || (!name && n)) fail(`plugin ${sub} takes ${what} (see: silo plugin --help)`, 2);
+  };
+  try {
+    if (sub === 'list') {
+      if (name) fail('plugin list takes no arguments', 2);
+      const plugins = svc.list();
+      const wide = (key) => Math.max(0, ...plugins.map((p) => p[key].length));
+      return emit(plugins.length ? plugins.map((p) => `${p.name.padEnd(wide('name'))}  ${p.enabled ? 'on ' : 'off'}  ${p.version.padEnd(wide('version'))}  ${p.source.padEnd(wide('source'))}  ${partsLine(p.parts)}${p.problems.map((x) => `\n  Problem: ${x}`).join('')}`).join('\n') : 'No plugins. Add one: silo plugin install <link>', { plugins });
+    }
+    if (sub === 'install') {
+      only(1, 'one link');
+      // A folder may be given as a shell gives one: "./tools", "../tools"
+      const got = await svc.fetch(/^\.{1,2}(\/|$)/.test(name) ? path.resolve(name) : name);
+      let review = got.review;
+      if (got.catalog) {
+        const { catalog } = got;
+        if (!flags.pick) {
+          svc.cancel(catalog.token);
+          const wide = Math.min(32, Math.max(...catalog.plugins.map((p) => p.name.length)));
+          return emit(`${catalog.name || catalog.source} holds ${catalog.plugins.length} plugins. Install one with --pick <name>:\n${catalog.plugins.map((p) => `  ${p.name.padEnd(wide)}  ${(p.problem ?? p.description).slice(0, 100)}`).join('\n')}`, { installed: false, catalog });
+        }
+        review = await svc.pick(catalog.token, flags.pick);
+      } else if (flags.pick && flags.pick !== review.name) fail(`there is one plugin there, ${review.name}, and not "${flags.pick}"`, 2);
+      if (review.same) return emit(`${review.name} is installed, and this is the same version.`, { installed: true, same: true, plugin: svc.list().find((p) => p.name === review.name) });
+      const plugin = await agreeAndInstall(svc, review, review.replaces ? 'Update' : 'Install', flags);
+      return emit(plugin ? `Installed ${plugin.name}.` : '', plugin ? { installed: true, plugin } : { installed: false, review });
+    }
+    if (sub === 'update') {
+      only(0, 'one name, or none for all');
+      const names = name ? [name] : svc.list().map((p) => p.name);
+      if (!names.length) return emit('No plugins.', { updated: [] });
+      const results = [];
+      for (const n of names) {
+        try {
+          const review = await svc.check(n);
+          if (review.same) {
+            svc.cancel(review.token);
+            results.push({ name: n, state: 'newest' });
+            if (!JSON_OUT) emit(`${n}: the newest version is installed.`);
+            continue;
+          }
+          const plugin = await agreeAndInstall(svc, review, 'Update', flags);
+          results.push(plugin ? { name: n, state: 'updated', version: plugin.version, commit: plugin.commit } : { name: n, state: 'available', review });
+          if (plugin && !JSON_OUT) emit(`Updated ${n}.`);
+        } catch (err) {
+          if (names.length === 1) throw err;
+          results.push({ name: n, state: 'failed', error: err.message });
+          if (!JSON_OUT) process.stderr.write(`silo: ${n}: ${err.message}\n`);
+          process.exitCode = 1;
+        }
+      }
+      return emit('', { updated: results });
+    }
+    if (sub === 'enable' || sub === 'disable') {
+      only(1, 'one name');
+      await svc.setEnabled(name, sub === 'enable');
+      return emit(`${name} is ${sub === 'enable' ? 'on' : 'off'}.`, { name, enabled: sub === 'enable' });
+    }
+    if (sub === 'remove') {
+      only(1, 'one name');
+      await svc.remove(name);
+      return emit(`Removed ${name}. Its files are in ${path.dirname(aside)}; the app moves them to the Trash.`, { name, removed: true });
+    }
+  } finally {
+    svc.close();
+  }
+  fail(`unknown command "plugin ${sub}" (see: silo plugin --help)`, 2);
+}
+
 // ---------- Main ----------
 
 function scrubbed(message) {
@@ -878,6 +1046,7 @@ async function main(argv) {
   if (cmd === 'run') return runCmd(pos.slice(1), flags);
   if (cmd === 'provider') return providerCmd(sub, rest, flags);
   if (cmd === 'config') return configCmd(sub, rest, flags);
+  if (cmd === 'plugin' || cmd === 'plugins') return pluginCmd(sub, rest, flags);
   if (cmd === 'doctor') {
     if (sub) fail(`doctor takes no arguments`, 2);
     return doctor();

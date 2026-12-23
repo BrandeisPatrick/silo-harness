@@ -29,6 +29,7 @@ export function skillsSection(ctx: Ctx): Section {
   const GROUPS: { source: SkillInfo['source']; title: string }[] = [
     { source: 'project', title: 'This project' },
     { source: 'user', title: 'Yours' },
+    { source: 'plugin', title: 'From plugins' },
     { source: 'bundled', title: 'Built-in' },
   ];
   const open = new Set<string>();

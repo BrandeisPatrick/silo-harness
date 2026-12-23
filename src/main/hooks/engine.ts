@@ -5,19 +5,21 @@
 import type { HookEntryInfo, HookEvent, HookRunInfo, HookSourceKind } from '../../shared/hooks';
 import { defaultTimeout, handlerKey, handlerLabel, MATCHER_EVENTS, SESSION_END_BUDGET_MS, SESSION_END_MAX_MS, TOOL_EVENTS, type HookGroup, type HookHandler } from './config';
 import { ifRuleMatches, matcherMatches } from './match';
-import { readResult, runHandler, verdictFromOutput, outputProblem, type HookOutput, type RawResult, type Verdict } from './run';
+import { portableInput, readPortable } from './portable';
+import { readResult, runHandler, verdictFromOutput, outputProblem, type HookOutput, type HookPlugin, type RawResult, type Verdict } from './run';
 import { isRecord } from '../platform';
 
 const RUNS_MAX = 200;
 /** How long a mod's handler may take unless its manifest says otherwise (ms) */
 export const MOD_HOOK_TIMEOUT_MS = 10_000;
 
-/** A settings file's hooks, with where they come from. */
+/** A settings file's or a plugin's hooks, with where they come from. */
 export interface SettingsHookSet {
   groups: HookGroup[];
-  source: 'user' | 'project';
-  /** The file's path */
+  source: 'user' | 'project' | 'plugin';
+  /** The file's path, or the plugin's name */
   label: string;
+  plugin?: HookPlugin;
 }
 
 /** A mod that handles hooks: which events, and how long each may take. */
@@ -30,7 +32,7 @@ export interface ModHookSet {
 export type ModHookReply = { result?: unknown; error?: string; skipped?: string };
 
 export interface EngineOptions {
-  /** The settings files' hooks that apply to a session in `cwd`, and whether disableAllHooks is set */
+  /** The settings files' and the plugins' hooks that apply to a session in `cwd`, and whether disableAllHooks is set */
   settings: (cwd: string) => { sets: SettingsHookSet[]; disabled: boolean };
   /** The mods that handle hooks now */
   mods?: () => ModHookSet[];
@@ -50,6 +52,8 @@ export interface FireContext {
   transcriptPath: string;
   /** This app's permission mode; the input carries Claude Code's name for it */
   permissionMode: string;
+  /** A sub-session's event */
+  sub?: boolean;
   /** The event's own fields of the input */
   fields: Record<string, unknown>;
   /** The values the matcher is tested against (tool names, the source, the trigger …) */
@@ -88,6 +92,7 @@ interface Candidate {
   handler: HookHandler | { type: 'mod'; mod: string; name: string; timeoutMs: number };
   source: HookSourceKind;
   sourceLabel: string;
+  plugin?: HookPlugin;
 }
 
 const PERMISSION_MODES: Record<string, string> = { ask: 'default', bypass: 'bypassPermissions' };
@@ -146,7 +151,7 @@ export class HookEngine {
     return this.o.settings(cwd).disabled;
   }
 
-  /** The settings hooks first (user, then project; the same handler once), then each mod's. */
+  /** The settings hooks first (user, then project; the same handler once), then the plugins', then each mod's. */
   private candidates(cwd: string, event?: HookEvent): Candidate[] {
     const out: Candidate[] = [];
     const s = this.o.settings(cwd);
@@ -156,10 +161,10 @@ export class HookEngine {
         for (const g of set.groups) {
           if (event && g.event !== event) continue;
           for (const h of g.handlers) {
-            const key = `${g.matcher}\u0000${handlerKey(g.event, h)}`;
+            const key = `${set.plugin?.root ?? ''}\u0000${g.matcher}\u0000${handlerKey(g.event, h)}`;
             if (seen.has(key)) continue;
             seen.add(key);
-            out.push({ event: g.event, matcher: g.matcher, handler: h, source: set.source, sourceLabel: set.label });
+            out.push({ event: g.event, matcher: g.matcher, handler: h, source: set.source, sourceLabel: set.label, plugin: set.plugin });
           }
         }
       }
@@ -211,12 +216,15 @@ export class HookEngine {
       list.map(async (c): Promise<{ c: Candidate; v: Verdict | null }> => {
         outcome.ran++;
         const h = c.handler;
+        const plugin = c.plugin;
+        const text = plugin?.portable ? JSON.stringify(portableInput(event, input)) : json;
+        const read = (r: RawResult, o: { onFailure?: 'continue' | 'block' }) => (plugin?.portable ? readPortable(event, r) : readResult(event, o, r));
         const timeoutMs = budget !== undefined ? Math.max(1, budget - (Date.now() - started)) : h.type === 'mod' ? h.timeoutMs : (h.timeout ?? defaultTimeout(event)) * 1000;
         const t0 = Date.now();
         if (h.type === 'command' && h.async) {
           // In the background: no decision is waited for; its output is reported when it ends.
-          void runHandler(h, json, { cwd: ctx.cwd, projectDir: ctx.projectDir ?? ctx.cwd, timeoutMs: (h.timeout ?? defaultTimeout(event)) * 1000 }).then((r) => {
-            const v = readResult(event, {}, r);
+          void runHandler(h, text, { cwd: ctx.cwd, projectDir: ctx.projectDir ?? ctx.cwd, timeoutMs: (h.timeout ?? defaultTimeout(event)) * 1000, plugin }).then((r) => {
+            const v = read(r, {});
             this.record(c, event, target, v, Date.now() - t0, ctx.sessionId, r);
           });
           return { c, v: null };
@@ -226,8 +234,8 @@ export class HookEngine {
           this.record(c, event, target, v, Date.now() - t0, ctx.sessionId);
           return { c, v };
         }
-        const r = await runHandler(h, json, { cwd: ctx.cwd, projectDir: ctx.projectDir ?? ctx.cwd, timeoutMs, signal: ctx.signal });
-        const v = readResult(event, h, r);
+        const r = await runHandler(h, text, { cwd: ctx.cwd, projectDir: ctx.projectDir ?? ctx.cwd, timeoutMs, signal: ctx.signal, plugin });
+        const v = read(r, h);
         this.record(c, event, target, v, Date.now() - t0, ctx.sessionId, r);
         return { c, v };
       }),
@@ -239,6 +247,8 @@ export class HookEngine {
 
   private applies(c: Candidate, event: HookEvent, ctx: FireContext): boolean {
     if (MATCHER_EVENTS.has(event) && !matcherMatches(c.matcher, ctx.match ?? [])) return false;
+    // The open format starts a session, and asks about a request, for the user's own sessions only
+    if (c.plugin?.portable && ctx.sub && (event === 'SessionStart' || event === 'UserPromptSubmit')) return false;
     const rule = c.handler.type !== 'mod' ? c.handler.if : undefined;
     if (rule) {
       // `if` belongs to tool events; elsewhere a handler with it never runs.

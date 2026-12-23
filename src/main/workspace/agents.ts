@@ -9,6 +9,8 @@ import type { AgentInfo } from '../../shared/types';
 import { configDir, configDirOverride, parseFrontmatter, type FmValue } from '../platform';
 import { readTools, type ToolLimits } from './agent-tools';
 import { projectFolders } from './instructions';
+import { type InstalledPlugin, pluginsOn } from './plugins';
+import { onlyPluginOne } from './skills';
 
 export interface AgentFile extends AgentInfo, ToolLimits {
   /** The instructions after the frontmatter, trimmed */
@@ -40,7 +42,7 @@ export function agentSources(cwd: string, home?: string): { dir: string; source:
   return [...project.map((dir) => ({ dir, source: 'project' as const })), ...[...new Set(user)].map((d) => ({ dir: path.join(d, 'agents'), source: 'user' as const }))];
 }
 
-/** The agents for a session in `cwd`: the project's, nearest folder first, then the user's. The first of a name wins. */
+/** The agents for a session in `cwd`: the project's, nearest folder first, the user's, then the plugins'. The first of a name wins. */
 export function loadAgents(cwd: string, home?: string): AgentFile[] {
   const byName = new Map<string, AgentFile>();
   for (const { dir, source } of agentSources(cwd, home)) {
@@ -55,7 +57,22 @@ export function loadAgents(cwd: string, home?: string): AgentFile[] {
       if (a && !byName.has(a.name.toLowerCase())) byName.set(a.name.toLowerCase(), a);
     }
   }
+  if (!home) for (const p of pluginsOn()) for (const a of agentsOfPlugin(p)) if (!byName.has(a.name.toLowerCase())) byName.set(a.name.toLowerCase(), a);
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** A plugin's agents, named plugin:name (in a folder: plugin:folder:name). A file without a name goes by its own. */
+export function agentsOfPlugin(p: Pick<InstalledPlugin, 'name' | 'pkg'>): AgentFile[] {
+  return p.pkg.agents.flatMap(({ file, parts }) => {
+    let raw: string;
+    try {
+      raw = fs.readFileSync(file, 'utf8');
+    } catch {
+      return [];
+    }
+    const a = parseAgent(raw, file, 'plugin', parts[parts.length - 1]);
+    return a ? [{ ...a, name: [p.name, ...parts.slice(0, -1), a.name].join(':') }] : [];
+  });
 }
 
 /** The .md files in a folder and its subfolders, in name order */
@@ -87,10 +104,10 @@ const NOT_USED: { key: string; when?: (v: FmValue) => boolean; what: string }[] 
 ];
 
 /** Reads one agent file; null when it names no agent (a README beside them). Never throws; what is wrong goes into `problems`. */
-export function parseAgent(raw: string, file: string, source: AgentInfo['source']): AgentFile | null {
+export function parseAgent(raw: string, file: string, source: AgentInfo['source'], fallback = ''): AgentFile | null {
   const fm = parseFrontmatter(raw);
   const d = fm.data;
-  const name = text(d.name);
+  const name = text(d.name) || (fm.present ? fallback : '');
   if (!name || name.length > MAX_NAME || name.startsWith('-') || /[:\n]/.test(name)) return null;
   const problems: string[] = [];
   if (fm.error) problems.push(`frontmatter could not be read (line ${fm.error.line})`);
@@ -130,11 +147,12 @@ export function agentsOn(agents: AgentFile[], off: unknown): AgentFile[] {
   return agents.filter((a) => !isOff(a.name, off));
 }
 
-/** An agent by name: case, a leading @ or "agent-" (Claude Code's @agent-name) do not matter */
+/** An agent by name: case, a leading @ or "agent-" (Claude Code's @agent-name) do not matter. A plugin's also by its own name, when only one has it. */
 export function findAgent(agents: AgentFile[], name: string): AgentFile | undefined {
   const key = name.trim().replace(/^@/, '').toLowerCase();
   const by = (k: string) => agents.find((a) => a.name.toLowerCase() === k);
-  return by(key) ?? by(key.replace(/^agent-/, ''));
+  const bare = key.replace(/^agent-/, '');
+  return by(key) ?? by(bare) ?? onlyPluginOne(agents, bare);
 }
 
 /** What the window gets of an agent */

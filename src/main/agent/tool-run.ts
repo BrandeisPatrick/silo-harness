@@ -143,7 +143,8 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   const claudeName = claudeToolName(name);
   const names = toolMatchNames(name);
   const toolInput = () => claudeToolInput(name, visible(args), ctx.cwd);
-  const hookFields = () => ({ tool_name: claudeName, tool_input: toolInput(), tool_use_id: call.id, silo_tool_name: name, silo_tool_input: visible(args) });
+  const mcpTool = name.startsWith('mcp__') ? host.mcp?.names(name)?.tool : undefined;
+  const hookFields = () => ({ tool_name: claudeName, tool_input: toolInput(), tool_use_id: call.id, silo_tool_name: name, silo_tool_input: visible(args), ...(mcpTool ? { silo_mcp_tool: mcpTool } : {}) });
   const preAt = performance.now();
   const pre = await host.fireHook('PreToolUse', hookFields(), { match: names, tool: { names, input: toolInput() }, signal: ctx.signal });
   timing?.preHook(performance.now() - preAt);

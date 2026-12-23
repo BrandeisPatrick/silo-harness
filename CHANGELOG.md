@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-Silo on a ChatGPT plan, from a script or CI, goals the agent works on until they hold, custom agents, a model for each session, sessions that work in git worktrees of their own, tool calls checked before they run, comments on the diff, a Fix button for failing pull request checks, and skills that hold through a long session, ask for the tools they need and can be turned off.
+Plugins from a Git link, Silo on a ChatGPT plan, from a script or CI, goals the agent works on until they hold, custom agents, a model for each session, sessions that work in git worktrees of their own, tool calls checked before they run, comments on the diff, a Fix button for failing pull request checks, and skills that hold through a long session, ask for the tools they need and can be turned off.
 
 ### Highlights
 
+- **Plugins.** Paste a Git link in Settings → Plugins, or run `silo plugin install owner/repo`, and get skills, commands, agents, hooks, MCP servers and mods in one package. You see the exact command of every hook and server before anything is installed, and what changed before an update. Plugins and marketplaces made for Claude Code work ([details](docs/plugins.md)).
 - **Your ChatGPT plan.** Continue with ChatGPT signs in in your browser, and Silo runs on the plan you already pay for: no API key ([details](docs/configure.md#subscription-plans)).
 - **`silo run`.** Runs the agent once without the window, for a script, a git hook or a CI job: the answer on standard output, an exit code, `--json` ([details](docs/reference.md#silo-run)).
 - **`/goal`.** `/goal npm test passes` keeps the session at work until that holds: a check reads the transcript after each turn and sends the agent on with what is missing. It pauses when it needs you, and allows nothing the mode does not ([details](docs/reference.md#goals)).

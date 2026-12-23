@@ -58,6 +58,7 @@ export async function fireHook(host: HooksHost, event: HookEvent, fields: Record
       projectDir: projectFolder(cwd),
       transcriptPath: transcriptPath ?? host.store.file(host.session.id),
       permissionMode: host.getConfig().permissionMode,
+      sub: !!host.session.parentId,
       fields,
       ...rest,
       status: (text) => host.emit({ type: 'hook_status', text }),

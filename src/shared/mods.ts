@@ -14,7 +14,7 @@ import type { HookEvent } from './hooks';
 export type ModProtocolVersion = 1;
 
 /** bundled: ships in the app's mods/ folder. user: <configDir>/mods. project: <project>/.silo-harness/mods. */
-export type ModScope = 'bundled' | 'user' | 'project';
+export type ModScope = 'bundled' | 'user' | 'plugin' | 'project';
 
 export type ModPermission =
   | 'session:read'
@@ -140,10 +140,12 @@ export type ModState = 'on' | 'off' | 'paused' | 'invalid';
 
 /** One installed mod, as Settings and the host see it. */
 export interface ModInfo {
-  /** Stable handle across scopes: "<id>" for bundled and user mods, "<id>@<project folder>" for project mods */
+  /** Stable handle across scopes: "<id>" for bundled and user mods, "<id>@<project folder>" for project mods, "<id>@plugin:<plugin>" for a plugin's */
   key: string;
   id: string;
   scope: ModScope;
+  /** Scope plugin: the plugin it came with */
+  plugin?: string;
   /** Absolute folder */
   dir: string;
   /** The last manifest that validated (null when there never was one) */

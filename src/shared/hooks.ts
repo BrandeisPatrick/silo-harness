@@ -15,8 +15,8 @@ export type HookEvent =
   | 'PostCompact'
   | 'SessionEnd';
 
-/** Where a hook comes from: a settings.json file, or a mod (its key). */
-export type HookSourceKind = 'user' | 'project' | 'mod';
+/** Where a hook comes from: a settings.json file, an installed plugin, or a mod (its key). */
+export type HookSourceKind = 'user' | 'project' | 'plugin' | 'mod';
 
 /** One hook in effect, as Settings → Hooks lists it. */
 export interface HookEntryInfo {
@@ -34,7 +34,7 @@ export interface HookEntryInfo {
   onFailure?: 'continue' | 'block';
   statusMessage?: string;
   source: HookSourceKind;
-  /** The settings file's path, or the mod's name */
+  /** The settings file's path, or the plugin's or the mod's name */
   sourceLabel: string;
 }
 

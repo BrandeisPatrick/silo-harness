@@ -74,6 +74,8 @@ const ICONS = {
   image: '<rect x="2" y="2.75" width="12" height="10.5" rx="2"/><circle cx="5.75" cy="6.5" r="1.25"/><path d="M14 10.25l-2.6-2.6a1 1 0 0 0-1.4 0L4.5 13.25"/>',
   // MCP servers: a plug (two prongs, rounded body, cable); compaction: arrows folding onto a dashed line
   plug: '<path d="M6 1.75V5M10 1.75V5M3.75 5h8.5v2.5a3.25 3.25 0 0 1-3.25 3.25h-2a3.25 3.25 0 0 1-3.25-3.25V5zM8 10.75v3.5"/>',
+  // Plugins: a box, its lid's edges and the seam down the middle
+  package: '<path d="M8 1.75l5.5 3v6.5L8 14.25l-5.5-3v-6.5L8 1.75z"/><path d="M2.75 4.9L8 7.75l5.25-2.85M8 7.75v6.25M5.25 3.25l5.4 2.95"/>',
   fold: '<path d="M8 1.5v3.75M10 3.25l-2 2-2-2M8 14.5v-3.75M10 12.75l-2-2-2 2M1.5 8h1.25M5.5 8h1.25M9.25 8h1.25M13.25 8h1.25"/>',
   // Rewind: the refresh arrow turned the other way (counter-clockwise)
   'rotate-ccw': '<path d="M2.75 8A5.25 5.25 0 1 0 8 2.75c-1.4 0-2.75.55-3.75 1.5l-1.5 1.5M2.75 2.5v3.25H6"/>',

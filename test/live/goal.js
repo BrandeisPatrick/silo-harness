@@ -117,7 +117,7 @@ const js = (v) => JSON.stringify(v);
     await app.close();
     mock.close?.();
   }
-  done();
+  process.exit(done() ? 1 : 0);
 })().catch((err) => {
   console.error('FAIL', err);
   process.exit(1);

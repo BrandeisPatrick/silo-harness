@@ -76,5 +76,5 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c',
   await app.close();
   fs.rmSync(base, { recursive: true, force: true });
   console.log(`Screenshots: ${shots}`);
-  done();
+  process.exit(done() ? 1 : 0);
 })();

@@ -5,7 +5,7 @@
 3. Check the suggested name and the scope (this Mac, or this project's `.mcp.json`); add environment variables for a command or headers for a URL.
 4. **Add**. A remote server that wants a sign-in shows **Sign in**; `/mcp` in a conversation lists every server and what it needs.
 
-Servers come from Settings → MCP servers (stored in the app's `config.json` under `mcpServers`) and from a project's `.mcp.json` (Claude Code's format; off until you turn each one on). The model calls their tools as `mcp__<server>__<tool>`.
+Servers come from Settings → MCP servers (stored in the app's `config.json` under `mcpServers`) and from a project's `.mcp.json` (Claude Code's format; off until you turn each one on), and from installed [plugins](plugins.md). The model calls their tools as `mcp__<server>__<tool>`.
 
 A session starts without a server's tools: the system prompt names each connected server (`mcp:<server>`) with its tools' names, and the model loads a server with `load_tools`, by calling one of its tools, or because your message names the server. It stays loaded for the session. Loading changes nothing about approvals: each call asks as before. With Tools offered set to all, every server's tools are sent from the start.
 

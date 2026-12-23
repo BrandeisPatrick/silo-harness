@@ -1,4 +1,4 @@
-// Settings → Agents: the custom agents of the project and the user (docs/agents.md), each with the model it runs on, a
+// Settings → Agents: the custom agents of the project, the user and the plugins (docs/agents.md), each with the model it runs on, a
 // switch, and what is wrong with its file.
 
 import type { AgentInfo, AppConfig } from '../../shared/types';
@@ -16,6 +16,7 @@ const FRESH_MS = 2 * 60_000;
 const GROUPS: { source: AgentInfo['source']; title: string }[] = [
   { source: 'project', title: 'This project' },
   { source: 'user', title: 'Yours' },
+  { source: 'plugin', title: 'From plugins' },
 ];
 
 interface AgentRow {

@@ -16,6 +16,7 @@ import { setupHooks } from './hooks/setup';
 import { FileTokenStore, McpManager } from './mcp';
 import { actionLine, parseRule, probeSandbox, sandboxSettings, setAppDataDir } from './permissions';
 import { projectFolder, scrub, tilde } from './platform';
+import { pluginServers } from './workspace';
 import { errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { savedOutputDir, saveOutput } from './tools';
@@ -187,6 +188,7 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
         getConfig: () => self.config(),
         saveConfig: (patch) => void self.updateConfig(patch),
         cwd: () => projectFolder(self.config().workingDirectory),
+        plugins: () => (o.mcp === false ? [] : pluginServers()),
         version: o.version,
         auth: { store: new FileTokenStore(path.join(o.dataDir, 'mcp-auth.json')), openExternal: () => Promise.reject(new Error('Sign in from the app: nobody is here to do it.')) },
       }),

@@ -1,12 +1,14 @@
 // The hooks of the settings files, for a session in a given folder: the user's settings.json always, the folder's
 // project settings.json only while the user trusts its exact content (the same SHA-256 approval the settings layer
 // uses). Files are read again when they change on disk (by size and mtime), so an edit applies to the next event.
+// Then the hooks of the plugins that are on (docs/plugins.md): the user saw their commands and installed them.
 
 import fs from 'node:fs';
 import type { AppConfig } from '../../shared/types';
 import { contentHash, projectSettingsPath, trustKey, userSettingsPath } from './settings';
-import { validateHooks, type HooksBlock } from '../hooks';
+import { validateHooks, validatePortableHooks, type HooksBlock } from '../hooks';
 import type { SettingsHookSet } from '../hooks';
+import { type InstalledPlugin, pluginsOn } from '../workspace';
 import { isRecord } from '../platform';
 
 interface Read {
@@ -16,8 +18,18 @@ interface Read {
   disabled?: boolean;
 }
 
+/** A plugin's hooks, checked like a settings file's: a block per file that has them */
+export function hooksOfPlugin(p: Pick<InstalledPlugin, 'root' | 'pkg'>): (HooksBlock & { portable: boolean })[] {
+  return p.pkg.hooks.map((h) => {
+    const block = h.portable ? validatePortableHooks(h.raw, p.root) : validateHooks(h.raw);
+    return { ...block, portable: h.portable, problems: block.problems.map((x) => ({ ...x, message: `${x.message} (${h.from})` })) };
+  });
+}
+
 export class SettingsHooks {
   private cache = new Map<string, Read>();
+  /** By package: it is read once for each copy that was installed */
+  private plugins = new WeakMap<InstalledPlugin['pkg'], SettingsHookSet[]>();
 
   constructor(private readonly opts: { config: () => AppConfig; userFile?: () => string }) {}
 
@@ -70,7 +82,17 @@ export class SettingsHooks {
         if (project.disabled) disabled = true;
       }
     }
+    for (const p of pluginsOn()) sets.push(...this.ofPlugin(p));
     return { sets, disabled };
+  }
+
+  private ofPlugin(p: InstalledPlugin): SettingsHookSet[] {
+    let known = this.plugins.get(p.pkg);
+    if (!known) {
+      known = hooksOfPlugin(p).filter((b) => b.groups.length).map((b): SettingsHookSet => ({ groups: b.groups, source: 'plugin', label: p.name, plugin: { name: p.name, root: p.root, data: p.data, portable: b.portable } }));
+      this.plugins.set(p.pkg, known);
+    }
+    return known;
   }
 
   /** The problems of the files' hooks blocks (applied or not), for Settings → Hooks. */

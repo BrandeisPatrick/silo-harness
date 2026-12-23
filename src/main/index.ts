@@ -16,6 +16,7 @@ import { NO_TABS, SessionTabs } from './browser';
 import { BrowserController, browserSession, openChatLink, setupBrowser, zoomMenuItems } from './browser/setup';
 import { cleanSavedOutput, COMMAND_OUTPUT, savedOutputDir, TerminalManager } from './tools';
 import { createApp, type AppHost } from './app';
+import { pluginServers } from './workspace';
 import { registerCoreIpc } from './app/setup';
 import { setupSettings } from './config/setup';
 import { setupChatCards } from './outputs/setup';
@@ -31,6 +32,7 @@ import { setupRemote } from './remote/setup';
 import { setupPower } from './schedules/setup';
 import { setupDreaming } from './dreaming/setup';
 import { useChatGptFile } from './providers';
+import { setupPlugins } from './plugins/setup';
 import { setupProviders } from './providers/setup';
 import { setupUpdates, setupWorktrees } from './app';
 import { setupGoal, setupTiming } from './agent/setup';
@@ -254,6 +256,7 @@ function buildApp(): AppHost {
         saveConfig: (patch) => void self.updateConfig(patch),
         // One set of servers per project: a session in a worktree has its project's (the same trust, the same processes)
         cwd: () => projectFolder(self.config().workingDirectory),
+        plugins: pluginServers,
         version: app.getVersion(),
         // OAuth for remote servers: tokens in a 0600 file in the data folder (not the keychain: no system prompt).
         auth: { store: new FileTokenStore(path.join(userData, 'mcp-auth.json')), openExternal: (url) => shell.openExternal(url) },
@@ -322,6 +325,7 @@ app.whenReady().then(() => {
   setupAutoBlocks(a);
   setupImages(a);
   setupMods(a);
+  setupPlugins(a);
   setupSchedules(a);
   setupSubagents(a);
   setupWorktrees(a);

@@ -108,6 +108,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         mcpTrusted: current.mcpTrusted,
         mcpTrustedEntries: current.mcpTrustedEntries,
         mcpProjectValues: current.mcpProjectValues,
+        mcpPluginsOff: current.mcpPluginsOff,
         allowRules: current.allowRules,
         skillTools: current.skillTools,
         // Global permission rules come from the user's settings.json alone
@@ -157,6 +158,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   ipcMain.handle('chat:compact', (_e, focus?: string) => fgAgent().compactNow(String(focus ?? '').trim() || undefined));
   ipcMain.handle('chat:context', () => fgAgent().contextInfo());
 
+  const scopeOf = (scope: unknown): McpScope => (scope === 'project' || scope === 'plugin' ? scope : 'user');
   const requireMcp = () => {
     if (!app.mcp) throw new Error('No MCP manager');
     return app.mcp;
@@ -170,20 +172,20 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     if (headers && typeof headers === 'object' && !Array.isArray(headers)) for (const [k, v] of Object.entries(headers as Record<string, unknown>)) if (/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(k) && !/[\r\n]/.test(String(v))) cleanHeaders[k] = String(v);
     return requireMcp().add(String(name ?? ''), String(spec ?? ''), scope === 'project' ? 'project' : 'user', cleanEnv, cleanHeaders);
   });
-  ipcMain.handle('mcp:remove', (_e, name: string, scope: McpScope) => requireMcp().remove(String(name), scope === 'project' ? 'project' : 'user'));
-  ipcMain.handle('mcp:set-enabled', (_e, name: string, scope: McpScope, enabled: boolean) => requireMcp().setEnabled(String(name), scope === 'project' ? 'project' : 'user', Boolean(enabled)));
-  ipcMain.handle('mcp:reconnect', (_e, name: string, scope: McpScope) => requireMcp().reconnect(String(name), scope === 'project' ? 'project' : 'user'));
+  ipcMain.handle('mcp:remove', (_e, name: string, scope: McpScope) => requireMcp().remove(String(name), scopeOf(scope)));
+  ipcMain.handle('mcp:set-enabled', (_e, name: string, scope: McpScope, enabled: boolean) => requireMcp().setEnabled(String(name), scopeOf(scope), Boolean(enabled)));
+  ipcMain.handle('mcp:reconnect', (_e, name: string, scope: McpScope) => requireMcp().reconnect(String(name), scopeOf(scope)));
   // Sign-in waits for the browser: the handler returns at once (status "authorizing") and the list follows by push.
   ipcMain.handle('mcp:sign-in', (_e, name: string, scope: McpScope) => {
     const mcp = requireMcp();
-    const done = mcp.signIn(String(name), scope === 'project' ? 'project' : 'user');
+    const done = mcp.signIn(String(name), scopeOf(scope));
     done.catch(() => undefined);
     return Promise.race([done, new Promise<McpServerInfo[]>((r) => setImmediate(() => r(mcp.list())))]);
   });
-  ipcMain.handle('mcp:cancel-sign-in', (_e, name: string, scope: McpScope) => requireMcp().cancelSignIn(String(name), scope === 'project' ? 'project' : 'user'));
-  ipcMain.handle('mcp:set-tool-enabled', (_e, name: string, scope: McpScope, tool: string, enabled: boolean) => requireMcp().setToolEnabled(String(name), scope === 'project' ? 'project' : 'user', String(tool ?? ''), Boolean(enabled)));
-  ipcMain.handle('mcp:log', (_e, name: string, scope: McpScope) => requireMcp().log(String(name), scope === 'project' ? 'project' : 'user'));
-  ipcMain.handle('mcp:sign-out', (_e, name: string, scope: McpScope) => requireMcp().signOut(String(name), scope === 'project' ? 'project' : 'user'));
+  ipcMain.handle('mcp:cancel-sign-in', (_e, name: string, scope: McpScope) => requireMcp().cancelSignIn(String(name), scopeOf(scope)));
+  ipcMain.handle('mcp:set-tool-enabled', (_e, name: string, scope: McpScope, tool: string, enabled: boolean) => requireMcp().setToolEnabled(String(name), scopeOf(scope), String(tool ?? ''), Boolean(enabled)));
+  ipcMain.handle('mcp:log', (_e, name: string, scope: McpScope) => requireMcp().log(String(name), scopeOf(scope)));
+  ipcMain.handle('mcp:sign-out', (_e, name: string, scope: McpScope) => requireMcp().signOut(String(name), scopeOf(scope)));
 
   // ---------- Sessions: switching, creating and deleting no longer wait for runs; a running session is not forked, deleted or rewound ----------
 

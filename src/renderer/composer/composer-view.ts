@@ -274,6 +274,10 @@ export function createComposerView(deps: ComposerViewDeps) {
       await addMcpCard();
       return;
     }
+    if (!images.length && text === '/plugins') {
+      openSettings('plugins');
+      return;
+    }
     if (!images.length && (text === '/skills' || text === '/help')) {
       endAssistant();
       addUserMessage(text, [], null, { local: true });
@@ -303,7 +307,7 @@ export function createComposerView(deps: ComposerViewDeps) {
         return;
       }
     }
-    const skillName = images.length ? null : /^\/([\w:-]+)(?:\s|$)/.exec(text)?.[1].toLowerCase();
+    const skillName = images.length ? null : /^\/([\w:.-]+)(?:\s|$)/.exec(text)?.[1].toLowerCase();
     if (skillName && (await oc.skills.list().catch(() => [])).some((sk) => sk.off && sk.name.toLowerCase() === skillName)) {
       restoreComposerText(text);
       showInlineError(sendBtn, `/${skillName} is turned off in Settings → Skills.`);

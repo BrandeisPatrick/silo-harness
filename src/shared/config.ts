@@ -33,6 +33,8 @@ export interface AppConfig {
    * name. An entry that changes since is not trusted. (A separate key, so older builds still read mcpTrusted.)
    */
   mcpTrustedEntries?: Record<string, Record<string, string>>;
+  /** MCP servers of plugins turned off on their own (Settings → MCP servers), by name: plugin_<plugin>_<server> */
+  mcpPluginsOff?: string[];
   /**
    * Values typed for a project's MCP servers, kept on this Mac (the .mcp.json gets ${KEY} references): by working
    * directory, server name and variable. Used only to expand that server's own references.

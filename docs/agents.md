@@ -41,6 +41,8 @@ First found wins by name (names compare without case), in subfolders too:
 1. **The project.** From the session folder up to its git root, nearest folder first; in each folder `.silo-harness/agents`, then `.claude/agents`. Without a git root, the session folder only.
 2. **Yours.** `~/.silo-harness/agents` (or `SILO_HARNESS_CONFIG_DIR/agents`), then `~/.claude/agents`. With `SILO_HARNESS_CONFIG_DIR` set, only that folder.
 
+The agents of an installed [plugin](plugins.md) come after these, as `plugin:name`; the name alone works while no other agent has it.
+
 A file is read when its agent starts. The sub-session keeps what it read: editing the file later changes the next one, not one that is there. A fork of it is the same agent.
 
 ## Starting one

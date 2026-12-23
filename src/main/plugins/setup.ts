@@ -1,0 +1,62 @@
+// Plugins in the app: what Settings → Plugins calls, and what follows a change, by the user here or by the silo command:
+// the MCP servers and the mods are read again. Skills, agents and hooks are read when they are used.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import type { AppHost, ModsService } from '../app';
+import { trashItem } from '../platform';
+import { readRecords, recordsFile } from '../workspace';
+import { Plugins, REMOVED_DIR } from './service';
+
+/** How often the record is looked at for a change the silo command made */
+const WATCH_MS = 2000;
+
+export function setupPlugins(app: AppHost): Plugins {
+  const svc = new Plugins({ trash: trashItem });
+  svc.close(); // sweeps what a crash left
+  const file = recordsFile(svc.dir);
+  let known = JSON.stringify(readRecords(svc.dir));
+
+  /** To the Trash with what the silo command removed: it has none of its own to put things in */
+  const sweep = async () => {
+    const at = path.join(svc.dir, REMOVED_DIR);
+    for (const name of fs.existsSync(at) ? fs.readdirSync(at) : []) await trashItem(path.join(at, name)).catch((err: unknown) => console.warn('[plugins] not moved to the Trash:', err));
+  };
+
+  const changed = () => {
+    const now = readRecords(svc.dir);
+    const was = JSON.parse(known) as typeof now;
+    known = JSON.stringify(now);
+    app.push('plugins:changed', svc.list());
+    app.service<ModsService>('mods')?.pluginsChanged();
+    void (async () => {
+      for (const name of Object.keys(was)) if (now[name]?.installedAt !== was[name].installedAt) await app.mcp?.forgetPlugin(name);
+      await app.mcp?.reload();
+      await sweep();
+    })().catch((err: unknown) => console.warn('[plugins]', err));
+  };
+  const onFile = () => {
+    if (JSON.stringify(readRecords(svc.dir)) !== known) changed();
+  };
+  fs.watchFile(file, { interval: WATCH_MS, persistent: false }, onFile);
+  app.onQuit(() => {
+    fs.unwatchFile(file, onFile);
+    svc.close();
+  });
+  void sweep();
+
+  const after = async (work: Promise<unknown>) => {
+    await work;
+    changed();
+    return svc.list();
+  };
+  app.rpc.handle('plugins.list', () => svc.list());
+  app.rpc.handle('plugins.fetch', (source) => svc.fetch(String(source ?? '')));
+  app.rpc.handle('plugins.pick', (token, name) => svc.pick(String(token), String(name)));
+  app.rpc.handle('plugins.install', (token) => after(svc.install(String(token))));
+  app.rpc.handle('plugins.cancel', (token) => svc.cancel(String(token)));
+  app.rpc.handle('plugins.check', (name) => svc.check(String(name)));
+  app.rpc.handle('plugins.setEnabled', (name, on) => after(svc.setEnabled(String(name), on === true)));
+  app.rpc.handle('plugins.remove', (name) => after(svc.remove(String(name))));
+  return svc;
+}

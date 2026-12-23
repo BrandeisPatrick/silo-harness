@@ -20,9 +20,10 @@ Settings → Developer → Hooks lists the hooks in effect, grouped by event (wi
 | --- | --- |
 | `~/.silo-harness/settings.json` | always |
 | `<project>/.silo-harness/settings.json` | only once you trust the file in Settings → Developer → Configuration files (Settings and the chat notice say the file defines hooks that run commands); an edit withdraws the trust |
+| an installed [plugin](plugins.md) | while the plugin is on |
 | a mod with the `hooks` permission | while the mod is on (see [mods.md](mods.md#hooks)) |
 
-Hooks from several places all run; the same handler defined in both files runs once. `"disableAllHooks": true` in a file turns off every hook from the settings files (a mod's still run; turn the mod off for that). Hooks of a project are those of the session's own folder.
+Hooks from several places all run; the same handler defined in both files runs once. `"disableAllHooks": true` in a file turns off every hook from the settings files and from plugins (a mod's still run; turn the mod off for that). Hooks of a project are those of the session's own folder.
 
 ## Events
 
@@ -163,4 +164,4 @@ npm test >/dev/null 2>&1 || { echo 'The tests fail; fix them before you stop.' >
 - No `/hooks` menu, no managed settings, no `allowedHttpHookUrls`; hooks in skills and agent files are not read; `terminalSequence`, `asyncRewake`'s wake-up and `once` are not supported; an async hook's output is recorded but not delivered to the model.
 - Shell-form commands run with `/bin/sh -c`; there is no PowerShell.
 - A Stop hook's exit code 2 sends a run back once per run (see Stop above).
-- Additions: the `silo_tool_name`, `silo_tool_input` and `silo_reason` fields, `SILO_PROJECT_DIR`, and mods as a hook source.
+- Additions: the `silo_tool_name`, `silo_tool_input`, `silo_mcp_tool` (an MCP call's real tool name) and `silo_reason` fields, `SILO_PROJECT_DIR`, and mods as a hook source.

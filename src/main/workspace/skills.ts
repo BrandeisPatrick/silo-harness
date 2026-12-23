@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { SkillInfo } from '../../shared/types';
 import { parseFrontmatter, type FmValue } from '../platform';
 import { projectFolders } from './instructions';
+import { type InstalledPlugin, pluginsOn } from './plugins';
 import { allowedTools, skillPaths } from './skill-rules';
 import { configDir, configDirOverride } from '../platform';
 
@@ -22,6 +23,8 @@ export interface Skill extends SkillInfo {
   problems: string[];
   /** 'command' for a .claude/commands/*.md file */
   kind: 'skill' | 'command';
+  /** Of a plugin: the plugin's folder and its own folder for what it keeps */
+  plugin?: { root: string; data: string };
 }
 
 export const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -60,7 +63,8 @@ export function skillSources(cwd: string, appRoot: string, opts: SkillOptions = 
 
 /**
  * Reads the skills for a session in `cwd`: the project's (from the session folder up to its git root, nearest first),
- * the user's, then the app's bundled ones. The first of a name wins (names compare case-insensitively).
+ * the user's, those of the plugins that are on (as plugin:name), then the app's bundled ones. The first of a name wins
+ * (names compare case-insensitively).
  */
 export function loadSkills(cwd: string, appRoot: string, opts: SkillOptions = {}): Skill[] {
   lastAppRoot = appRoot;
@@ -95,7 +99,32 @@ export function loadSkills(cwd: string, appRoot: string, opts: SkillOptions = {}
       add(parseSkill(raw, e.name, file, src.source));
     }
   }
+  // A home folder of a test's own has no plugins of the user's
+  if (!opts.home) for (const p of pluginsOn()) for (const s of skillsOfPlugin(p)) add(s);
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** A plugin's skills and commands, named plugin:name (a command in a folder: plugin:folder:name) */
+export function skillsOfPlugin(p: Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'>): Skill[] {
+  const read = (file: string): string | null => {
+    try {
+      return fs.readFileSync(file, 'utf8');
+    } catch {
+      return null;
+    }
+  };
+  const out: Skill[] = [];
+  for (const { dir, name } of p.pkg.skills) {
+    const file = path.join(dir, 'SKILL.md');
+    const raw = read(file);
+    if (raw !== null) out.push(parseSkill(raw, name, file, 'plugin'));
+  }
+  for (const c of p.pkg.commands) {
+    const raw = read(c.file);
+    if (raw !== null) out.push(parseCommand(raw, c.parts, c.file, 'plugin'));
+  }
+  const plugin = { root: p.root, data: p.data };
+  return out.map((s) => ({ ...s, name: `${p.name}:${s.name}`, plugin, ...(s.allowedTools ? { allowedTools: s.allowedTools.map((r) => withSkillDir(r, s.dir, plugin)) } : {}) }));
 }
 
 function isDir(p: string): boolean {
@@ -213,10 +242,16 @@ export function parseCommand(raw: string, parts: string[], file: string, source:
   return { name, description, path: file, dir: path.dirname(file), source, body, ...common, modelInvocable: false, problems, kind: 'command' };
 }
 
-/** Finds a skill by name, case-insensitively, with or without the leading "/". */
+/** Finds a skill by name, case-insensitively, with or without the leading "/". A plugin's also by its own name, when only one has it. */
 export function findSkill(skills: Skill[], name: string): Skill | undefined {
   const key = name.trim().replace(/^\//, '').toLowerCase();
-  return skills.find((s) => s.name.toLowerCase() === key);
+  return skills.find((s) => s.name.toLowerCase() === key) ?? onlyPluginOne(skills, key);
+}
+
+/** The one plugin skill or agent named `key` without its plugin's name; undefined for none, or several */
+export function onlyPluginOne<T extends { name: string; source: string }>(all: T[], key: string): T | undefined {
+  const found = key ? all.filter((x) => x.source === 'plugin' && x.name.slice(x.name.indexOf(':') + 1).toLowerCase() === key) : [];
+  return found.length === 1 ? found[0] : undefined;
 }
 
 /** True for a skill the user turned off (`off`: AppConfig.skillsOff, names compared without case) */
@@ -237,9 +272,10 @@ export function rescanSkill(cwd: string, name: string): Skill | undefined {
   return findSkill(loadSkills(cwd, lastAppRoot, lastOptions), name);
 }
 
-/** ${SKILL_DIR} and Claude Code's ${CLAUDE_SKILL_DIR} become the skill's folder. */
-export function withSkillDir(body: string, dir: string): string {
-  return body.replace(/\$\{(?:CLAUDE_)?SKILL_DIR\}/g, dir);
+/** ${SKILL_DIR} and Claude Code's ${CLAUDE_SKILL_DIR} become the skill's folder; a plugin's skill also has its plugin's folders. */
+export function withSkillDir(body: string, dir: string, plugin?: Skill['plugin']): string {
+  const out = body.replace(/\$\{(?:CLAUDE_)?SKILL_DIR\}/g, () => dir);
+  return plugin ? out.replace(/\$\{(?:CLAUDE_)?PLUGIN_(ROOT|DATA)\}/g, (_all, which: string) => (which === 'ROOT' ? plugin.root : plugin.data)) : out;
 }
 
 /** Splits typed arguments like a shell: spaces separate, quotes group. */
@@ -276,7 +312,8 @@ export function unescapeArguments(body: string): string {
   return body.replace(PLACEHOLDER_RE, (all: string, escaped: string) => (escaped ? all.slice(1) : all));
 }
 
-export const SLASH_RE = /^\/([\w:-]+)(?:\s+([\s\S]*))?$/;
+/** A plugin's name may hold periods: /acme.tools:deploy */
+export const SLASH_RE = /^\/([\w-][\w.:-]*)(?:\s+([\s\S]*))?$/;
 
 /** Turns "/name args" into the message the model sees: the user's line plus the skill body, arguments filled in. */
 export function expandSlashCommand(text: string, skills: Skill[]): { content: string; skill?: Skill } {
@@ -284,7 +321,7 @@ export function expandSlashCommand(text: string, skills: Skill[]): { content: st
   if (!m) return { content: text };
   const skill = findSkill(skills, m[1]);
   if (!skill || !skill.userInvocable || !skill.body) return { content: text };
-  const body = substituteArguments(withSkillDir(skill.body, skill.dir), (m[2] ?? '').trim());
+  const body = substituteArguments(withSkillDir(skill.body, skill.dir, skill.plugin), (m[2] ?? '').trim());
   // A skill with files beside it names them ("see checklist.md"): say where they are, as the skill tool does
   const { files, total } = supportingFiles(skill);
   const where = total ? `${folderLines(skill, files, total).join('\n')}\n\n` : '';

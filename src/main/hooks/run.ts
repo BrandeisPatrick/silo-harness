@@ -3,10 +3,12 @@
 // non-blocking error; a timeout or a hook that cannot start is a failure, which blocks only with onFailure "block".
 
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
 import type { HookEvent } from '../../shared/hooks';
 import type { CommandHandler, HookHandler, HttpHandler } from './config';
 import { isRecord } from '../platform';
+import { portableArg, programOf } from './portable';
 
 const MAX_OUTPUT = 1024 * 1024;
 const EXTRA_PATH = ['/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', `${os.homedir()}/.local/bin`, '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
@@ -17,12 +19,21 @@ export type RawResult =
   | { kind: 'timeout' }
   | { kind: 'error'; message: string };
 
+/** The plugin a hook is from: its folder, its own folder for what it keeps, and whether it is in the open format */
+export interface HookPlugin {
+  name: string;
+  root: string;
+  data: string;
+  portable: boolean;
+}
+
 export interface RunOptions {
   cwd: string;
   /** The project folder: $CLAUDE_PROJECT_DIR and $SILO_PROJECT_DIR */
   projectDir: string;
   timeoutMs: number;
   signal?: AbortSignal;
+  plugin?: HookPlugin;
 }
 
 function hookPath(): string {
@@ -34,15 +45,32 @@ function hookPath(): string {
 const expandHome = (s: string) => s.replace(/^~(?=$|\/)/, os.homedir());
 const placeholders = (s: string, dir: string) => s.replace(/\$\{(CLAUDE_PROJECT_DIR|SILO_PROJECT_DIR)\}/g, dir).replace(/\$(CLAUDE_PROJECT_DIR|SILO_PROJECT_DIR)\b/g, dir);
 
+/** ${CLAUDE_PLUGIN_ROOT} and ${CLAUDE_PLUGIN_DATA}, for a plugin's hook */
+const pluginPlaceholders = (s: string, p: HookPlugin | undefined, ok: (dir: string) => boolean = () => true) =>
+  p ? s.replace(/\$\{(?:CLAUDE_)?PLUGIN_(ROOT|DATA)\}/g, (all, which: string) => (ok(which === 'ROOT' ? p.root : p.data) ? (which === 'ROOT' ? p.root : p.data) : all)) : s;
+/** A path a shell reads as it stands, quoted or not */
+const SHELL_SAFE = /^[\w@%+=:,./-]+$/;
+
+/** The program to start, its arguments and where: a shell line, the exec form, or the open plugin format's */
+function launch(h: CommandHandler, o: RunOptions): [string, string[], string] {
+  const p = o.plugin;
+  if (p?.portable) return [programOf(h.command, p.root) ?? h.command, (h.args ?? []).map((a) => portableArg(a, p)), p.root];
+  const fill = (s: string) => pluginPlaceholders(placeholders(s, o.projectDir), p);
+  if (h.args) return [expandHome(fill(h.command)), h.args.map(fill), o.cwd];
+  // In a shell line the variables are set as well, so a folder whose name a shell would split is left to them
+  return ['/bin/sh', ['-c', pluginPlaceholders(h.command, p, (dir) => SHELL_SAFE.test(dir))], o.cwd];
+}
+
 /** Runs a command handler: shell form through sh -c, exec form (args) directly. Never rejects. */
 export function runCommand(h: CommandHandler, input: string, o: RunOptions): Promise<RawResult> {
   return new Promise((resolve) => {
-    const env = { ...process.env, PATH: hookPath(), CLAUDE_PROJECT_DIR: o.projectDir, SILO_PROJECT_DIR: o.projectDir };
+    const p = o.plugin;
+    const env = { ...process.env, PATH: hookPath(), CLAUDE_PROJECT_DIR: o.projectDir, SILO_PROJECT_DIR: o.projectDir, ...(p ? { CLAUDE_PLUGIN_ROOT: p.root, CLAUDE_PLUGIN_DATA: p.data, PLUGIN_ROOT: p.root, PLUGIN_DATA: p.data } : {}) };
     let child: ReturnType<typeof spawn>;
     try {
-      child = h.args
-        ? spawn(expandHome(placeholders(h.command, o.projectDir)), h.args.map((a) => placeholders(a, o.projectDir)), { cwd: o.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
-        : spawn('/bin/sh', ['-c', h.command], { cwd: o.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      if (p) fs.mkdirSync(p.data, { recursive: true });
+      const [program, args, cwd] = launch(h, o);
+      child = spawn(program, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (err) {
       return resolve({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
     }

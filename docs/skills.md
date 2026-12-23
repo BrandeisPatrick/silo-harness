@@ -50,6 +50,8 @@ First found wins by name (names compare without case):
 2. **Yours.** `~/.silo-harness/skills` (or `SILO_HARNESS_CONFIG_DIR/skills`), the older names, `~/.agents/skills`, `~/.claude/skills`. With `SILO_HARNESS_CONFIG_DIR` set, only that folder.
 3. **Built in.** The `skills/` folder that ships with the app.
 
+The skills of an installed [plugin](plugins.md) come after these, as `plugin:name`; the name alone works while no other skill has it.
+
 Claude Code's command files are read too: `.claude/commands/**/*.md` in the project folders above, then `~/.claude/commands`. Each file is a command you run (`/name`, or `/folder:name` for one in a subfolder); the model is not offered it. Its frontmatter is optional; without a `description`, its first line is shown. A skill of the same name wins.
 
 Skills are read when a run starts. A skill written during a session can be loaded straight away: the `skill` tool looks again before it reports an unknown name.

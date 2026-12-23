@@ -7,8 +7,8 @@ import type { ConfirmOptions } from '../side-pane/index.js';
 import { escapeHtml } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
 import { shortDir } from '../home.js';
-import { noteMcpServers } from './mcp-labels.js';
-import { parseHeaders, suggestName, understood, toolGroups, type ToolEntry, hasSwitch, MENU_LABELS, menuActions, primaryAction, reasonLine, safeLines, serverSubtitle, STATUS_WORDS, statusText, statusTone, trustLines, unsetText, copyText, type MenuKind } from './mcp-model.js';
+import { callServer, noteMcpServers } from './mcp-labels.js';
+import { parseHeaders, suggestName, understood, toolGroups, type ToolEntry, hasSwitch, MENU_LABELS, menuActions, primaryAction, reasonLine, safeLines, serverSubtitle, STATUS_WORDS, statusText, statusTone, trustLines, unsetText, copyText, shownName, type MenuKind } from './mcp-model.js';
 import { openMenu, type MenuItem } from '../widgets/index.js';
 
 /** The status words (mcp-model.ts), kept under the old name for the debug hook and tests */
@@ -27,7 +27,7 @@ export function cleanServers(list: unknown): McpServerInfo[] {
     .filter((s): s is McpServerInfo => !!s && typeof s === 'object' && typeof (s as McpServerInfo).name === 'string' && (s as McpServerInfo).name !== '')
     .map((s) => ({
       ...s,
-      scope: s.scope === 'project' ? 'project' : 'user',
+      scope: s.scope === 'project' || s.scope === 'plugin' ? s.scope : 'user',
       status: STATUSES.has(s.status) ? s.status : 'error',
       target: typeof s.target === 'string' ? s.target : '',
       tools: Array.isArray(s.tools) ? s.tools.filter((t) => t && typeof t.name === 'string') : [],
@@ -210,7 +210,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
 
   const row = (s: McpServerInfo): HTMLElement => {
     const key = mcpKey(s);
-    const name = s.name;
+    const name = shownName(s);
     const fk = escapeHtml(key);
     const pending = busy.get(key);
     const on = pending?.enabled ?? (s.status !== 'disabled' && s.status !== 'blocked');
@@ -223,7 +223,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
     el.className = `mcp-row ${s.status} tone-${tone}${busy.has(key) ? ' busy' : ''}${flashKeys.has(key) ? ' flash' : ''}`;
     el.setAttribute('role', 'listitem');
     el.dataset.key = key;
-    el.dataset.name = name;
+    el.dataset.name = s.name;
     el.dataset.scope = s.scope;
     el.dataset.status = s.status;
 
@@ -244,7 +244,12 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
       (!copied && reason ? `<span class="mcp-reason" title="${escapeHtml(reason)}">${escapeHtml(reason)}</span>` : '') +
       (!copied && unset ? `<span class="mcp-unset">${escapeHtml(unset)}</span>` : '');
     const sub = serverSubtitle(s);
-    const pill = s.scope === 'project' ? `<span class="mcp-scope project" title="${escapeHtml(`${shortDir(opts.projectDir()) || 'This project'}/.mcp.json`)}">project</span>` : '';
+    const pill =
+      s.scope === 'project'
+        ? `<span class="mcp-scope project" title="${escapeHtml(`${shortDir(opts.projectDir()) || 'This project'}/.mcp.json`)}">project</span>`
+        : s.plugin
+          ? `<span class="mcp-scope plugin" title="${escapeHtml(`From the plugin ${s.plugin.name}`)}">${escapeHtml(s.plugin.name)}</span>`
+          : '';
     const target = s.target || (s.transport === 'stdio' ? '' : s.transport);
     const initial = (Array.from(name)[0] ?? '?').toUpperCase();
     el.innerHTML =
@@ -306,7 +311,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
             box.checked = !box.checked;
             return;
           }
-          void act(s, box.checked ? 'enable a tool of' : 'turn off a tool of', (api) => api.setToolEnabled(name, s.scope, tool, box.checked));
+          void act(s, box.checked ? 'enable a tool of' : 'turn off a tool of', (api) => api.setToolEnabled(s.name, s.scope, tool, box.checked));
         });
       });
     }
@@ -322,7 +327,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
         return;
       }
       const enabled = sw.checked;
-      void act(s, enabled ? 'enable' : 'disable', (api) => api.setEnabled(name, s.scope, enabled), enabled);
+      void act(s, enabled ? 'enable' : 'disable', (api) => api.setEnabled(s.name, s.scope, enabled), enabled);
     });
     const primaryBtn = el.querySelector<HTMLButtonElement>('.mcp-primary[data-action]');
     if (primaryBtn) {
@@ -330,11 +335,11 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
         if (busy.has(key)) return;
         switch (primaryBtn.dataset.action) {
           case 'sign-in':
-            return void act(s, 'sign in', (api) => api.signIn(name, s.scope));
+            return void act(s, 'sign in', (api) => api.signIn(s.name, s.scope));
           case 'cancel':
-            return void act(s, 'cancel sign-in for', (api) => api.cancelSignIn(name, s.scope));
+            return void act(s, 'cancel sign-in for', (api) => api.cancelSignIn(s.name, s.scope));
           case 'retry':
-            return void act(s, 'reconnect', (api) => api.reconnect(name, s.scope));
+            return void act(s, 'reconnect', (api) => api.reconnect(s.name, s.scope));
           case 'trust':
             if (confirming.has(key)) confirming.delete(key);
             else confirming.add(key);
@@ -352,7 +357,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
     });
     el.querySelector<HTMLButtonElement>('.mcp-confirm-ok')?.addEventListener('click', () => {
       confirming.delete(key);
-      void act(s, 'enable', (api) => api.setEnabled(name, s.scope, true), true);
+      void act(s, 'enable', (api) => api.setEnabled(s.name, s.scope, true), true);
     });
     el.querySelector<HTMLElement>('.mcp-confirm')?.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -392,13 +397,13 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
 
   async function menuAction(s: McpServerInfo, k: MenuKind): Promise<void> {
     const key = mcpKey(s);
-    const name = s.name;
+    const name = shownName(s);
     const focusMore = () => els.list.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(`${key}|more`)}"]`)?.focus();
     switch (k) {
       case 'reconnect':
-        return act(s, 'reconnect', (api) => api.reconnect(name, s.scope));
+        return act(s, 'reconnect', (api) => api.reconnect(s.name, s.scope));
       case 'sign-out':
-        return act(s, 'sign out of', (api) => api.signOut(name, s.scope));
+        return act(s, 'sign out of', (api) => api.signOut(s.name, s.scope));
       case 'copy':
         try {
           await navigator.clipboard.writeText(copyText(s));
@@ -424,7 +429,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
         logs.set(key, 'loading');
         panel.render(current);
         try {
-          const lines = safeLines(await opts.source().log(name, s.scope));
+          const lines = safeLines(await opts.source().log(s.name, s.scope));
           if (logs.has(key)) logs.set(key, lines);
         } catch (err) {
           logs.delete(key);
@@ -445,7 +450,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
           confirmLabel: 'Remove',
           danger: true,
         });
-        if (ok) await act(s, 'remove', (api) => api.remove(name, s.scope));
+        if (ok) await act(s, 'remove', (api) => api.remove(s.name, s.scope));
         return;
       }
     }
@@ -473,7 +478,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
     } catch (err) {
       busy.delete(key);
       panel.render(current);
-      showStatus(`Couldn't ${VERBS[action]} ${s.name}: ${opts.cleanError(err)}`);
+      showStatus(`Couldn't ${VERBS[action]} ${shownName(s)}: ${opts.cleanError(err)}`);
     }
   }
 
@@ -653,7 +658,7 @@ export function mcpCardHtml(servers: McpServerInfo[], note?: string): string {
       : '';
     html +=
       `<li class="mcp-card-item" data-name="${escapeHtml(s.name)}" data-status="${s.status}"><span class="mcp-dot ${s.status}" aria-hidden="true"></span>` +
-      `<span class="mcp-card-name">${escapeHtml(s.name)}</span>${s.scope === 'project' ? '<span class="mcp-scope project">project</span>' : ''}` +
+      `<span class="mcp-card-name">${escapeHtml(shownName(s))}</span>${s.scope === 'project' ? '<span class="mcp-scope project">project</span>' : s.plugin ? `<span class="mcp-scope plugin">${escapeHtml(s.plugin.name)}</span>` : ''}` +
       `<span class="mcp-card-status tone-${statusTone(s.status)}">${escapeHtml(statusText(s))}</span>${link}</li>`;
   }
   return html + '</ul>';
@@ -679,7 +684,7 @@ export function installMcpActions(root: HTMLElement | Document, o: McpActionsOpt
     const d = (ev as CustomEvent).detail as { action?: string; server?: string; scope?: string } | undefined;
     const name = typeof d?.server === 'string' ? d.server : '';
     if (!name) return;
-    const find = () => o.servers().find((x) => x.name === name && (!d?.scope || x.scope === d.scope)) ?? o.servers().find((x) => x.name === name);
+    const find = () => o.servers().find((x) => x.name === name && (!d?.scope || x.scope === d.scope)) ?? o.servers().find((x) => x.name === name || callServer(x) === name);
     if (!find()) await o.panel.refresh();
     const s = find();
     const api = o.source();

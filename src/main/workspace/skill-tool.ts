@@ -3,7 +3,7 @@ import type { Tool } from '../tools';
 
 /** A skill's body (with `args` in its placeholders), and where its files are */
 export function skillText(skill: Skill, args = ''): string {
-  const body = withSkillDir(skill.body, skill.dir);
+  const body = withSkillDir(skill.body, skill.dir, skill.plugin);
   const { files, total } = supportingFiles(skill);
   return `<skill name="${skill.name}">\n${args ? substituteArguments(body, args) : unescapeArguments(body)}\n</skill>\n\n${folderLines(skill, files, total).join('\n')}`;
 }

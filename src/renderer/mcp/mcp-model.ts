@@ -99,17 +99,23 @@ export function primaryAction(s: Pick<McpServerInfo, 'status' | 'tools' | 'offTo
 
 export type MenuKind = 'reconnect' | 'sign-out' | 'log' | 'copy' | 'remove';
 
-/** The row's … menu, in order; Remove is always last (the menu sets it apart). */
-export function menuActions(s: Pick<McpServerInfo, 'status' | 'transport' | 'signedIn'>): MenuKind[] {
+/** The row's … menu, in order; Remove is always last (the menu sets it apart). A plugin's server goes with its plugin. */
+export function menuActions(s: Pick<McpServerInfo, 'status' | 'transport' | 'signedIn' | 'scope'>): MenuKind[] {
   const out: MenuKind[] = [];
   if (!['disabled', 'blocked', 'needs-auth', 'authorizing'].includes(s.status)) out.push('reconnect');
   if (s.signedIn) out.push('sign-out');
   if (s.transport === 'stdio') out.push('log');
-  out.push('copy', 'remove');
+  out.push('copy');
+  if (s.scope !== 'plugin') out.push('remove');
   return out;
 }
 
 export const MENU_LABELS: Record<MenuKind, string> = { reconnect: 'Reconnect', 'sign-out': 'Sign out', log: 'Show log', copy: 'Copy config', remove: 'Remove' };
+
+/** A server's name as shown: a plugin's own name for it (the pill beside it says which plugin) */
+export function shownName(s: Pick<McpServerInfo, 'name' | 'plugin'>): string {
+  return s.plugin?.server || s.name;
+}
 
 /** Whether the row has its on/off switch (a project server nobody trusted has only Trust). */
 export function hasSwitch(s: Pick<McpServerInfo, 'status'>): boolean {

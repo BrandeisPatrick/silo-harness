@@ -74,7 +74,7 @@ export function defaultConfig(): AppConfig {
 }
 
 /** Trust and approval records: they record what a person agreed to, so a bundle cannot carry them. */
-const CONSENT_FIELDS = ['settingsTrusted', 'mcpTrusted', 'mcpTrustedEntries', 'mcpProjectValues', 'allowRules', 'skillTools', 'recentDirs'];
+const CONSENT_FIELDS = ['settingsTrusted', 'mcpTrusted', 'mcpTrustedEntries', 'mcpProjectValues', 'mcpPluginsOff', 'allowRules', 'skillTools', 'recentDirs'];
 
 /**
  * The top-level keys a bundle may set: those defaultConfig() fills in plus those settings.ts validates (so optional
@@ -328,6 +328,7 @@ export function readStoredConfig(file: string): AppConfig {
       mcpTrusted: raw.mcpTrusted && typeof raw.mcpTrusted === 'object' && !Array.isArray(raw.mcpTrusted) ? raw.mcpTrusted : {},
       mcpTrustedEntries: isRecord(raw.mcpTrustedEntries) ? (raw.mcpTrustedEntries as Record<string, Record<string, string>>) : {},
       mcpProjectValues: isRecord(raw.mcpProjectValues) ? (raw.mcpProjectValues as Record<string, Record<string, Record<string, string>>>) : {},
+      mcpPluginsOff: Array.isArray(raw.mcpPluginsOff) ? raw.mcpPluginsOff.filter((n): n is string => typeof n === 'string') : undefined,
       ollama: { ...d.ollama, ...(raw.ollama ?? {}) },
       portkey: { ...d.portkey, ...(raw.portkey ?? {}) },
       // Sections added after 0.1: an older file has none of them, a hand-edited one may have part of one.

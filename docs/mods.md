@@ -56,6 +56,7 @@ Save the two files, turn the mod on in Settings → Mods (or on the card that ap
 | bundled | `mods/` inside the app | on (you can turn one off); its looks are available and in use once you choose them |
 | user | `~/.silo-harness/mods/<id>/` | off until you turn it on once; its looks are available, and the first Use of one asks first |
 | project | `<project>/.silo-harness/mods/<id>/` | off until you turn it on for that project; its looks as yours |
+| plugin | the `mods/` folder of an installed [plugin](plugins.md) | off until you turn it on once; it goes with its plugin |
 
 A user mod with the id of a bundled one replaces it, which is how you customise a built-in panel: Settings → Mods → Customise copies it into your folder, and you edit the copy.
 

@@ -28,6 +28,7 @@ const BUILTINS: SkillInfo[] = [
   { name: 'skills', description: 'List skills', path: '', source: 'bundled' },
   { name: 'compact', description: 'Summarise the conversation', path: '', source: 'bundled' },
   { name: 'mcp', description: 'Show MCP servers', path: '', source: 'bundled' },
+  { name: 'plugins', description: 'Add and manage plugins', path: '', source: 'bundled' },
 ];
 export function createSlashMenu({ menu: slashMenu, input: inputEl, listSkills, registeredCommands, closeMentions, autosize }: SlashMenuDeps): SlashMenu {
   let slashItems: SkillInfo[] = [];
@@ -41,12 +42,16 @@ export function createSlashMenu({ menu: slashMenu, input: inputEl, listSkills, r
 
   async function updateSlashMenu(): Promise<void> {
     const value = inputEl.value;
-    const m = /^\/([\w:-]*)$/.exec(value);
+    const m = /^\/([\w:.-]*)$/.exec(value);
     if (!m) return hideSlashMenu();
     const prefix = m[1].toLowerCase();
+    // A plugin's is found by its own name too: /review finds /format-tools:review
+    const fits = (name: string) => name.startsWith(prefix) || (!!prefix && name.slice(name.lastIndexOf(':') + 1).startsWith(prefix));
     const [allSkills, registered] = await Promise.all([listSkills(), registeredCommands()]);
-    const skills = allSkills.filter((sk) => sk.userInvocable !== false && !sk.off && sk.name.toLowerCase().startsWith(prefix));
+    const skills = allSkills.filter((sk) => sk.userInvocable !== false && !sk.off && fits(sk.name.toLowerCase()));
     if (inputEl.value !== value) return;
+    const starts = (sk: SkillInfo) => sk.name.toLowerCase().startsWith(prefix);
+    skills.sort((a, b) => Number(starts(b)) - Number(starts(a)));
     // The window's own commands first, then the app's registered ones (app.commands), tagged with where they come from.
     const extra: SkillInfo[] = registered
       .filter((c) => c.name.toLowerCase().startsWith(prefix) && !BUILTINS.some((b) => b.name === c.name))

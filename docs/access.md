@@ -7,7 +7,7 @@ The rule: macOS asks you for access only when something you started needs it. Th
 | Where | What |
 | --- | --- |
 | `~/Documents/Silo` | The default working folder, made at launch. Pick another under Settings → General or in the folder menu. |
-| `~/.silo-harness` | Your `settings.json`, instructions, skills and mods. |
+| `~/.silo-harness` | Your `settings.json`, instructions, skills, mods and installed plugins. |
 | `~/Library/Application Support/Silo Harness` | Settings made in the app, sessions, the trash, terminal logs, artifacts, browser data, saved site answers, MCP sign-ins (`mcp-auth.json`) and the ChatGPT sign-in (`chatgpt.json`); both readable by you only. |
 | The system temp folder, `silo-harness/` | Oversized MCP results, removed after a day. |
 
@@ -37,6 +37,7 @@ Contacts, Calendars, Reminders, Photos, Accessibility, Screen Recording, Full Di
 | --- | --- |
 | Your model provider | Every request you send. |
 | GitHub, once a day | The update check in the packaged app. Off under Settings → General → Check for updates. |
+| A plugin's Git repository | When you look inside a link, or look for a newer version. |
 | Public websites | `web_fetch`, `web_search` and the Browser pane, each behind the site approval. See [web.md](web.md). |
 | MCP servers | The ones you add. See [mcp.md](mcp.md). |
 | Your phone | Remote control, off until you turn it on. It listens on your network only then. |
@@ -48,6 +49,6 @@ There is no telemetry and no account.
 - Sessions: Settings → Developer → Reset → Delete all sessions.
 - Mods: Settings → Developer → Reset → Delete all custom mods.
 - MCP sign-ins: Sign out on each server under Settings → MCP servers.
-- The app's settings: Settings → Developer → Reset → Reset settings… moves `config.json` to the Trash; sessions, mods and your `settings.json` stay. The app relaunches.
-- Back to the first launch: Settings → Developer → Reset → Full reset… moves everything in `~/Library/Application Support/Silo Harness` and your mods to the Trash, and your `settings.json` too if you tick its box (off by default). Your projects and skills stay. The app relaunches.
+- The app's settings: Settings → Developer → Reset → Reset settings… moves `config.json` to the Trash; sessions, mods, plugins and your `settings.json` stay. The app relaunches.
+- Back to the first launch: Settings → Developer → Reset → Full reset… moves everything in `~/Library/Application Support/Silo Harness` and your mods and plugins to the Trash, and your `settings.json` too if you tick its box (off by default). Your projects and skills stay. The app relaunches.
 - Everything: quit, then move the two folders above and the app to the Trash.

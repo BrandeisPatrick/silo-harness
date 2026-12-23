@@ -101,6 +101,12 @@ const SCRIPTS = [
   { name: 'pr-fixes' },
   { name: 'next-step', packaged: true },
   { name: 'mcp-servers', shots: 'none', packaged: true },
+  { name: 'plugins' },
+  { name: 'agents' },
+  { name: 'goal' },
+  { name: 'worktrees' },
+  { name: 'session-models' },
+  { name: 'chatgpt' },
   { name: 'cost' },
   { name: 'packaged', packaged: true, packagedOnly: true },
 ];

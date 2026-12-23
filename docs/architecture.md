@@ -4,7 +4,7 @@ Feature code lives in its own files; `index.ts`, `preload.ts` and the core of `r
 
 ## Main process
 
-`src/main` is the entry, `index.ts`, a second one for `silo run`, `run.ts`, and twenty modules, one folder each, listed here in their order: a module may
+`src/main` is the entry, `index.ts`, a second one for `silo run`, `run.ts`, and twenty-one modules, one folder each, listed here in their order: a module may
 value-import only the modules above it (see Module boundaries below). A module's `index.ts` is its front door, the
 names the rest of the app imports from it; its `setup.ts`, where it has one, is the wiring only the entries and other
 setup files import (`setupX(app)`).
@@ -16,7 +16,7 @@ run.ts         one run without the window (`silo run`): the App without Electron
 platform/      a leaf: where data lives (paths.ts), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
                atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), a sign-in's
                way back from the browser (oauth-callback.ts), the field checks settings are
-               validated with (checks.ts), frontmatter, the Trash, MCP values (mcp-values.ts), which project a folder in a git worktree belongs to (worktree-path.ts); it
+               validated with (checks.ts), frontmatter, the Trash, git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), which project a folder in a git worktree belongs to (worktree-path.ts); it
                imports nothing else in src/main
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
                (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts (permission rules),
@@ -26,12 +26,14 @@ tools/         the Tool contract (types.ts), the tool groups loaded when needed 
                plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts) and the PTYs behind them
                (terminal-manager.ts), and the dream's proposal tool names (proposals.ts)
 hooks/         user hooks: the `hooks` block and its checks (config.ts), matchers (match.ts), running a handler (run.ts), the
-               engine (engine.ts), Claude Code's tool names (tools.ts); setup.ts wires the engine into the app
+               engine (engine.ts), Claude Code's tool names (tools.ts), a plugin's hooks in the open format (portable.ts); setup.ts
+               wires the engine into the app
 workspace/     what the app reads in the project: instruction files (instructions.ts), skills and slash commands (skills.ts),
                the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
-               agents' files (agents.ts) and the tools they allow (agent-tools.ts), the file index
+               agents' files (agents.ts) and the tools they allow (agent-tools.ts), installed plugins and what their folders hold (plugins.ts), the file index
                for @-mentions (files.ts, mentions.ts), what changed (changes.ts), git worktrees (worktrees.ts: every git command about them, with the repository's hooks off)
-mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what a call's result
+mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), the servers there should
+               be (wanted.ts), a plugin's (plugin-servers.ts), what a call's result
                becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)
 outputs/       what the agent hands the user: artifacts and the artifact:// server (artifacts.ts, artifact.ts), the images it
                shows (images/, image.ts), the pull request and document cards (chat-cards/: pull-requests.ts, failed-checks.ts, keep-fixing.ts,
@@ -89,6 +91,9 @@ subagents/     sub-sessions and messages between sessions (below), started as a 
                setupSubagents
 dreaming/      dreams (below); setup.ts: setupDreaming
 schedules/     scheduled tasks; setup.ts: setupSchedules, and setupPower (keep the Mac awake)
+plugins/       installing them (docs/plugins.md): what a link means (source.ts), fetching (fetch.ts), marketplaces (market.ts),
+               what is shown before installing (review.ts), install, update and remove (service.ts; the silo command uses it too);
+               setup.ts: setupPlugins. Reading an installed one is workspace/plugins.ts, below everything that uses its parts
 ```
 
 `tools/groups.ts` holds the tool groups loaded when needed, load_tools, and the groups a message clearly needs (below).
