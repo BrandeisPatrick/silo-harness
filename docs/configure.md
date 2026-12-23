@@ -159,6 +159,12 @@ But for `run` and `acp`, the command writes only your settings.json, atomically,
 
 ### silo run in CI
 
+On GitHub, the [action](github-action.md) does this for you and comments on the pull request. Elsewhere, install the command from the release (Node 20.19 or newer; Linux, macOS):
+
+```bash
+npm install -g https://github.com/BrandeisPatrick/silo-harness/releases/download/v0.24.0/silo-cli-0.24.0.tgz
+```
+
 A CI machine has no settings of yours, so keep them in the repository and give the key as a variable. `ci/silo/settings.json`:
 
 ```json
@@ -171,13 +177,13 @@ A CI machine has no settings of yours, so keep them in the repository and give t
 
 ```bash
 export SILO_HARNESS_CONFIG_DIR="$PWD/ci/silo"   # OPENROUTER_API_KEY comes from the CI's secrets
-git diff origin/main | silo run --timeout 10m --max-turns 40 --json "review this change" > review.json
+git diff origin/main | silo run --no-secrets --timeout 10m --max-turns 40 --json "review this change" > review.json
 ```
 
-- The job needs `/bin/zsh`, which the agent's commands run in (a Mac has it; on Debian or Ubuntu `apt-get install zsh`). On Linux run it from a checkout of this repository: `npm ci && npm run build`, then `node bin/silo.js run`. The shell sandbox is macOS only.
+- The agent's commands run in zsh; on Linux in bash where there is no zsh, or else in sh. The shell sandbox is macOS only. On Linux Silo keeps its data in `~/.local/share/silo-harness`.
 - What a pull request brings (its diff, its files) can try to talk the agent into things. Keep `--mode ask` or `plan` for changes from people you do not know, allow only the commands the job needs, and give the job no secret but the model's key: `Bash(npm test:*)` runs whatever the pull request put in `npm test`.
 - With [`--schema`](reference.md#silo-run) the answer has a fixed shape, so the job's next step can read it.
-- The agent's commands get the job's environment, the key included.
+- The agent's commands get the job's environment. `--no-secrets` leaves out every variable whose name ends in `_KEY`, `_TOKEN`, `_SECRET` or `_PASSWORD`, the model's key among them.
 
 ## Reference
 

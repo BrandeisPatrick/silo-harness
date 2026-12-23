@@ -1,0 +1,62 @@
+name: Silo Harness
+description: Runs the Silo agent on a pull request (a review by default) or in any workflow, with the model you choose
+branding:
+  icon: message-square
+  color: gray-dark
+inputs:
+  prompt:
+    description: What to do. On a pull request, its title, description and diff go along. Default there, a review
+  provider:
+    description: "Whose model: openrouter, openai, anthropic, groq, deepseek, together, or openai-compatible with base-url"
+  model:
+    description: The model's id at that provider
+  api-key:
+    description: The provider's key, from the repository's secrets
+  base-url:
+    description: The address of the service, for openai-compatible
+  config:
+    description: A folder in the repository with a settings.json of Silo's, instead of provider, model and base-url
+  mode:
+    description: "ask (what would ask is refused, so it only reads), acceptEdits, auto, plan or bypass"
+    default: ask
+  allow:
+    description: Permission rules for this run, one per line, such as Bash(npm test:*)
+  deny:
+    description: What it may never do, one rule per line
+  goal:
+    description: Keep working until this holds
+  schema:
+    description: A file with a JSON schema the answer must fit; it is then in the output answer, and no comment is written
+  max-turns:
+    description: Stop after this many turns
+    default: "60"
+  timeout:
+    description: Stop after this long
+    default: 15m
+  comment:
+    description: Write the answer as a comment on the pull request, one that each run updates
+    default: "true"
+  working-directory:
+    description: The folder to work in
+    default: .
+  github-token:
+    description: Reads the pull request's diff and writes the comment. The agent never gets it
+    default: ${{ github.token }}
+  package:
+    description: Another copy of the silo command, a .tgz file, its address, or an unpacked folder. Default, the one released with this version
+outputs:
+  result:
+    description: The agent's answer
+  answer:
+    description: With schema, the answer as JSON
+  ok:
+    description: true when the run did what it was asked
+  changed:
+    description: The files it changed, as a JSON list
+  refused:
+    description: What it was not allowed to do, as a JSON list
+  usd:
+    description: What it cost, when the model's price is known
+runs:
+  using: node24
+  main: action/index.js

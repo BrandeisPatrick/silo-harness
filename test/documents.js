@@ -11,24 +11,8 @@ const { cellSources, notebookView, withSources } = require(path.join(projectDir,
 const { pageRange } = require(path.join(projectDir, 'dist/main/tools/pdf.js'));
 const { expandMentions } = require(path.join(projectDir, 'dist/main/workspace/mentions.js'));
 const { check, done } = require('./support/check.js');
+const { pdf } = require('./support/pdf.js');
 
-/** A PDF with these lines on its pages; an empty page has none */
-function pdf(pages) {
-  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}] >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
-  pages.forEach((lines, i) => {
-    const text = lines.length ? `BT /F1 10 Tf 40 760 Td 12 TL ${lines.map((l) => `(${l}) Tj T*`).join(' ')} ET` : '';
-    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${5 + i * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`, `<< /Length ${text.length} >>\nstream\n${text}\nendstream`);
-  });
-  let out = '%PDF-1.4\n';
-  const at = objs.map((o, i) => {
-    const n = out.length;
-    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
-    return n;
-  });
-  const xref = out.length;
-  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(out, 'latin1');
-}
 /** One page, locked with a password (made with reportlab) */
 const LOCKED = 'JVBERi0xLjMKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgKG9wZW5zb3VyY2UpCjEgMCBvYmoKPDwKL0YxIDIgMCBSCj4+CmVuZG9iagoyIDAgb2JqCjw8Ci9CYXNlRm9udCAvSGVsdmV0aWNhIC9FbmNvZGluZyAvV2luQW5zaUVuY29kaW5nIC9OYW1lIC9GMSAvU3VidHlwZSAvVHlwZTEgL1R5cGUgL0ZvbnQKPj4KZW5kb2JqCjMgMCBvYmoKPDwKL0NvbnRlbnRzIDggMCBSIC9NZWRpYUJveCBbIDAgMCAyMDAgMTAwIF0gL1BhcmVudCA3IDAgUiAvUmVzb3VyY2VzIDw8Ci9Gb250IDEgMCBSIC9Qcm9jU2V0IFsgL1BERiAvVGV4dCAvSW1hZ2VCIC9JbWFnZUMgL0ltYWdlSSBdCj4+IC9Sb3RhdGUgMCAvVHJhbnMgPDwKCj4+IAogIC9UeXBlIC9QYWdlCj4+CmVuZG9iago0IDAgb2JqCjw8Ci9QYWdlTW9kZSAvVXNlTm9uZSAvUGFnZXMgNyAwIFIgL1R5cGUgL0NhdGFsb2cKPj4KZW5kb2JqCjUgMCBvYmoKPDwKL0F1dGhvciAoNFwzNDEyXDI2MFwyMDNcMjQxRTYuKSAvQ3JlYXRpb25EYXRlIChcMDIxXDI2NW9cMzU2XDMxMFwzNzJcMDMzcW9cMDM0MVwzNDNcMDM0XDM2NW5cMjY1XDAwNzFcMjEyXDAxNlwzMDJYeykgL0NyZWF0b3IgKDRcMzQxMlwyNjBcMjAzXDI0MUU2LikgL0tleXdvcmRzICgpIC9Nb2REYXRlIChcMDIxXDI2NW9cMzU2XDMxMFwzNzJcMDMzcW9cMDM0MVwzNDNcMDM0XDM2NW5cMjY1XDAwNzFcMjEyXDAxNlwzMDJYeykgL1Byb2R1Y2VyIChcMDA3XDM1Mi1cMjYxXDIxMFwyNzBmIj9cMDE3UFwyMjFpXDM0MVwwMjFcMzU1TnNcMzMzW1wyMTNIcWhcMzQ2XDAwNFwzMjVcMjI0flwzNTBcMDM0XDM2NFwzMzZcMjQ2I1wyNjUpIAogIC9TdWJqZWN0ICggXDM0MS5cMjU2XDIzN1wyNTdDJTRKZCkgL1RpdGxlICggXDM0MVwpXDI2N1wyMTZcMjQwTycpIC9UcmFwcGVkIC9GYWxzZQo+PgplbmRvYmoKNiAwIG9iago8PAovRmlsdGVyIC9TdGFuZGFyZCAvTyA8RTVBOEQyNjg3QkQ5RDBDRkY5NDZCN0FDNTVGNTEwODFEQ0YwRDExNjU1NEM0QkZDQjBBNUU0NDZGNjlFQTQ4QT4gL1AgLTQgL1IgMiAvVSA8RUNEQTg5Nzc1NTMwMkQwQkVBM0EyNjVDMDY2NzU3NkNCNzY1NjMzQUM0RTVBNzkyMTkzQzQ3M0JGNTI5MEYyMT4gL1YgMQo+PgplbmRvYmoKNyAwIG9iago8PAovQ291bnQgMSAvS2lkcyBbIDMgMCBSIF0gL1R5cGUgL1BhZ2VzCj4+CmVuZG9iago4IDAgb2JqCjw8Ci9GaWx0ZXIgWyAvQVNDSUk4NURlY29kZSAvRmxhdGVEZWNvZGUgXSAvTGVuZ3RoIDk2Cj4+CnN0cmVhbQoVmyq904oH0v/29EDZ1Q8NOFmcecbgcNRfOh1bk/NeXUFwv929PYer2QjQDL6B1flLhn5h/4IsobU2bCdosLmDQIGJGkWGtUK537HifD3drPmOd1YS0KGXG/hwxeeWQbVlbmRzdHJlYW0KZW5kb2JqCnhyZWYKMCA5CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDA2MSAwMDAwMCBuIAowMDAwMDAwMDkyIDAwMDAwIG4gCjAwMDAwMDAxOTkgMDAwMDAgbiAKMDAwMDAwMDM5MiAwMDAwMCBuIAowMDAwMDAwNDYwIDAwMDAwIG4gCjAwMDAwMDA5MjQgMDAwMDAgbiAKMDAwMDAwMTExOSAwMDAwMCBuIAowMDAwMDAxMTc4IDAwMDAwIG4gCnRyYWlsZXIKPDwKL0VuY3J5cHQgNiAwIFIKL0lEIApbPDg3NjJiYWQ5MDI4M2ZhNWE4YjM5NTQ1YTQ3ODQ4ODQyPjw4NzYyYmFkOTAyODNmYTVhOGIzOTU0NWE0Nzg0ODg0Mj5dCiUgUmVwb3J0TGFiIGdlbmVyYXRlZCBQREYgZG9jdW1lbnQgLS0gZGlnZXN0IChvcGVuc291cmNlKQoKL0luZm8gNSAwIFIKL1Jvb3QgNCAwIFIKL1NpemUgOQo+PgpzdGFydHhyZWYKMTM2MwolJUVPRgo=';
 

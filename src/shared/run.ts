@@ -43,6 +43,8 @@ export interface SiloRunOptions {
   sandbox?: boolean;
   /** Default true */
   mcp?: boolean;
+  /** false: the agent's commands do not get the variables named like a secret */
+  secrets?: boolean;
   /** Go on with an earlier run (SiloRunResult.run) */
   resume?: string;
 }

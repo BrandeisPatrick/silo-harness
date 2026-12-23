@@ -191,17 +191,26 @@ delete process.env.OPEN_HARNESS_CONFIG_DIR;
   const data2 = fresh();
   const both = JSON.stringify(JSON.parse(run({ SILO_HARNESS_CONFIG_DIR: conf2, SILO_HARNESS_USER_DATA: data2, OPEN_HARNESS_CONFIG_DIR: conf, OPEN_HARNESS_USER_DATA: data }).stdout || '{}'));
   check('… and the new ones win', both.includes(conf2) && both.includes(data2) && !both.includes(conf) && !both.includes(data), both);
-  // A home with only the old folders: the command finds them (the app has not started since the rename)
+  // A home with only the old folders: the command finds them (the app has not started since the rename). The app's
+  // folder is a Mac's, wherever this runs
+  const as = (platform) => {
+    const file = path.join(fresh(), 'platform.js');
+    fs.writeFileSync(file, `Object.defineProperty(process, 'platform', { value: '${platform}' });\n`);
+    return (home, env = {}) => spawnSync(process.execPath, ['-r', file, bin, 'config', 'path', '--json'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, ...env } }).stdout || '';
+  };
+  const onMac = as('darwin');
   const home = fresh();
   fs.mkdirSync(path.join(home, '.open-harness'));
   fs.mkdirSync(path.join(home, 'Library', 'Application Support', 'Open Harness'), { recursive: true });
-  const r = spawnSync(process.execPath, [bin, 'config', 'path', '--json'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } });
-  const out = r.stdout || '';
+  const out = onMac(home);
   check('… a home with only the old folders: the command uses them', out.includes(path.join(home, '.open-harness')) && out.includes(path.join('Application Support', 'Open Harness')), out);
   fs.mkdirSync(path.join(home, '.silo-harness'));
   fs.mkdirSync(path.join(home, 'Library', 'Application Support', 'Silo Harness'));
-  const out2 = spawnSync(process.execPath, [bin, 'config', 'path', '--json'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } }).stdout || '';
+  const out2 = onMac(home);
   check('… and the new ones once they are there', out2.includes(path.join(home, '.silo-harness')) && out2.includes(path.join('Application Support', 'Silo Harness')), out2);
+  const out3 = as('linux')(home);
+  const out4 = as('linux')(home, { XDG_DATA_HOME: data });
+  check('… on Linux there is no app: ~/.local/share/silo-harness, or where XDG_DATA_HOME says', out3.includes(path.join(home, '.local', 'share', 'silo-harness')) && !out3.includes('Application Support') && out4.includes(path.join(data, 'silo-harness')), out3 + out4);
 }
 {
   // The terminal sets the new names and the old ones

@@ -213,6 +213,8 @@ export const SECRET_NAMES = [
   '.python_history', '.node_repl_history', '.irb_history', '.psql_history', '.mysql_history', '.sqlite_history',
 ];
 const SECRET_PATH_RE = new RegExp(`(^|\\/)(${SECRET_NAMES.map(escapeRegex).join('|')}|\\.env(\\.(?!(example|sample|template|dist)(\\/|$))[\\w-]+)?|[^/]*\\.pem|[^/]*\\.p12|[^/]*\\.key)(\\/|$)`);
+/** What a process was started with, keys included (Linux): /proc/self/environ and the folders that hold it, however they are named. Not /proc/meminfo and the like */
+const PROCESS_ENV_RE = /^\/proc(?:\/(?:(?:self|thread-self|\d+|[^/]*[*?[$][^/]*)(?:\/.*)?)?)?$/;
 /** The app's own data under the home folder: sessions, and config.json with the provider keys */
 export const APP_DATA = ['Library/Application Support/Silo Harness', 'Library/Application Support/Open Harness'];
 /** Secrets under the home folder: the keychains and the browsers' profiles (cookies, saved passwords) */
@@ -234,6 +236,7 @@ export function isSecretPath(p: string, cwd = '/'): boolean {
   const e = expandHome(p);
   if (SECRET_PATH_RE.test(e)) return true;
   const abs = path.resolve(cwd, e);
+  if (PROCESS_ENV_RE.test(abs)) return true;
   const h = os.homedir();
   if ([...APP_DATA, ...SECRET_IN_HOME].some((d) => holds(path.join(h, d), abs))) return true;
   for (const dir of [configDir(), path.join(h, '.silo-harness'), path.join(h, '.open-harness')]) if (abs === path.join(dir, 'settings.json')) return true;

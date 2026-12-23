@@ -12,11 +12,11 @@ import { MAX_GOAL_CHARS, newGoal } from './agent';
 import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
 import { headlessApp, serverNotices } from './headless';
 import { actionLine, parseRule, probeSandbox, sandboxSettings } from './permissions';
-import { scrub, tilde } from './platform';
+import { hideKnown, scrub, tilde } from './platform';
 import { withFolder } from './workspace';
 import { errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
-import { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, savedOutputDir, saveOutput } from './tools';
+import { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, keepSecretsFromCommands, savedOutputDir, saveOutput } from './tools';
 
 /** What `--mode` takes */
 export const RUN_MODES: PermissionMode[] = ['ask', 'acceptEdits', 'auto', 'plan', 'bypass'];
@@ -140,7 +140,11 @@ const ENDED: Partial<Record<SiloRunResult['reason'], (cfg: AppConfig, o: SiloRun
  * One run. Resolves with what came of it, also when it failed on the way (`ok`, `error`); throws SiloRunError when it
  * could not start. `signal` stops it: the agent and what it started end, and the result says `stopped`.
  */
-export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => void = () => {}, signal?: AbortSignal): Promise<SiloRunResult> {
+/** Where this ends up (a log, a comment) others may read it: no key the run used is in it */
+const shown = <T extends object>(v: T): T => JSON.parse(hideKnown(JSON.stringify(v), 16)) as T;
+
+export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => void = () => {}, signal?: AbortSignal): Promise<SiloRunResult> {
+  const onEvent = (ev: SiloRunEvent) => tell(shown(ev));
   if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
   const cwd = fs.realpathSync(o.cwd);
   let folders: string[] = [];
@@ -179,6 +183,7 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
     if (!refused.some((x) => x.tool === r.tool && x.action === r.action)) refused.push(r);
     onEvent({ type: 'refused', ...(callId ? { id: callId } : {}), ...r });
   };
+  if (o.secrets === false) keepSecretsFromCommands();
   const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir, config: cfg, mcp: o.mcp, unattended: (_id, r, callId) => refuse(r, callId) });
   cfg = app.config();
   if (answer) {
@@ -302,7 +307,7 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
   const error = ok ? '' : reason === 'hook' ? end?.hook || lastError || 'A hook stopped the run.' : reason === 'goal' ? `The goal was not met. ${goalNews(goal!)}` : ENDED[reason]?.(cfg, o) || lastError || 'The run failed.';
   const parts = ends.map((e) => e.result);
   const sum = (of: (r: NonNullable<RunEnd['result']>) => number): number => parts.reduce((n, p) => n + (p ? of(p) : 0), 0);
-  const result: SiloRunResult = {
+  const result: SiloRunResult = shown({
     ok,
     result: text,
     ...(given ? { answer: given.value } : {}),
@@ -317,7 +322,7 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
     tokens: { input: sum((p) => p.tokens.input), output: sum((p) => p.tokens.output), cacheRead: sum((p) => p.tokens.cacheRead), cacheWrite: sum((p) => p.tokens.cacheWrite) },
     ...(parts.length && parts.every((p) => p?.usd !== undefined) ? { usd: sum((p) => p.usd!) } : {}),
     ...(goal ? { goal: { condition: goal.condition, met: goal.state === 'met', checks: goal.checks, ...(goal.reason ? { reason: scrub(goal.reason) } : {}) } } : {}),
-  };
+  });
   onEvent({ type: 'end', ...result });
   return result;
 }

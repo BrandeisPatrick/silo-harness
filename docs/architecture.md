@@ -214,6 +214,14 @@ question into a refusal (approvals.ts `refuseUnattended`, with the rules unatten
 out the tools that need the window (tool-set.ts `WINDOW_TOOLS`); then hooks and MCP, one message, and the result.
 bin/silo.js reads the flags and the piped input and prints. Nothing it reaches may load Electron (test/modules.js).
 
+`scripts/cli-package.js` (`npm run cli`) packs that command alone as release/silo-cli-<version>.tgz: bin, dist/main,
+dist/shared, the skills and the packages they load, without node-pty, so one file runs on any system with Node.
+`action.yml` with `action/index.js` is the GitHub Action (docs/github-action.md): plain Node, no packages, started by the
+runner from the repository at the tag. It downloads that file for the version in package.json, asks GitHub for the pull
+request's diff, runs `silo run --stream --no-secrets` with an environment that has none of its own inputs or tokens, and
+writes the comment, the summary and the outputs. test/cli-package.js runs the unpacked file; test/action.js the action,
+against a stand-in for GitHub.
+
 `silo acp` loads dist/main/acp.js: `serveEditor` reads JSON-RPC from standard input, one message per line, and makes an
 `App` for each session the editor opens, with its own `sessionsDir` (`<data folder>/editor/<session>`), its own
 `SettingsLayer` (AppOptions.settings: a process with several folders cannot share one) and `editor` instead of

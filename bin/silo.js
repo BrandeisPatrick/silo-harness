@@ -129,6 +129,7 @@ which rule would allow it.
   --timeout <time>    stop after this long: 90 (seconds), 10m, 1h
   --sandbox           Auto and Plan mode's commands in the shell sandbox (macOS)
   --no-mcp            start no MCP servers
+  --no-secrets        the agent's commands do not get the variables whose names end in _KEY, _TOKEN, _SECRET, _PASSWORD
   --resume <run>      go on with an earlier run: its name (the first line shows it), or "last" for this folder's newest
   --json              one JSON object at the end: result, refused, changed, tokens, usd, ...
   --stream            a JSON object per line for everything that happens, the result last
@@ -217,7 +218,7 @@ function helpFor(topic) {
 
 /** What only `silo run` takes, and what it takes of the others */
 const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'timeout', 'resume', 'goal', 'schema'];
-const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'stream', 'quiet'];
+const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help']);
 /** What `silo acp` takes */
 const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
@@ -284,11 +285,12 @@ function settingsFile() {
 /**
  * config.json: SILO_HARNESS_USER_DATA (tests; OPEN_HARNESS_USER_DATA, its name before the rename, when it is unset),
  * else the app's data folder: Silo Harness, or Open Harness when only that one is there (the app has not started
- * since the rename).
+ * since the rename). Elsewhere than on a Mac there is no app: what the command keeps is in ~/.local/share/silo-harness.
  */
 function configJsonFile() {
   const override = process.env.SILO_HARNESS_USER_DATA?.trim() || process.env.OPEN_HARNESS_USER_DATA?.trim();
   let dir = override;
+  if (!dir && process.platform !== 'darwin') dir = path.join(process.env.XDG_DATA_HOME?.trim() || path.join(os.homedir(), '.local', 'share'), 'silo-harness');
   if (!dir) {
     const support = path.join(os.homedir(), 'Library', 'Application Support');
     const next = path.join(support, 'Silo Harness');
@@ -900,6 +902,7 @@ async function runCmd(words, flags) {
         deny: flags.deny,
         sandbox: flags.sandbox,
         mcp: !flags['no-mcp'],
+        secrets: !flags['no-secrets'],
         resume: flags.resume,
       },
       flags.stream ? line : follow,

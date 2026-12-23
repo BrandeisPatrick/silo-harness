@@ -10,6 +10,6 @@ export { bundledDefaultsPath, CONFIG_DIR_NAME, configDir, configDirOverride, def
 export { SignInRefused, startCallbackListener } from './oauth-callback';
 export { checkOption, fillForModel, OPTION_REF, optionTexts, optionValue, type OptionValues, optionVar, readOptions, unsetOptions } from './plugin-options';
 export { isGitUrl, safeGit } from './safe-git';
-export { remember, scrub } from './secrets';
+export { hideKnown, remember, scrub } from './secrets';
 export { trashItem } from './trash';
 export { projectFolder, worktreeOf, type WorktreePath, WORKTREES_DIR } from './worktree-path';

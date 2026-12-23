@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +10,11 @@ import type { SandboxMark } from '../../shared/types';
 import { savedOutputDir, saveOutput } from './saved-output';
 import type { Tool } from './types';
 import { truncateMiddle } from './types';
+
+const MAC = process.platform === 'darwin';
+/** What commands run in: zsh, which a Mac always has; on Linux bash where there is no zsh (most CI machines), or sh */
+const SHELL = MAC ? '/bin/zsh' : (['/bin/zsh', '/bin/bash'].find((s) => existsSync(s)) ?? '/bin/sh');
+const SHELL_NAME = path.basename(SHELL);
 
 const EXTRA_PATH = ['/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', `${os.homedir()}/.local/bin`, `${os.homedir()}/.cargo/bin`, '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 
@@ -92,13 +98,30 @@ export interface ShellRun {
   cut?: boolean;
 }
 
-/** The zsh line a call runs: the login profile, then the guard's shell options, then the command */
-export function shellLine(command: string): string {
-  return `setopt nonomatch; cdpath=(); unsetopt cdablevars; ${command}`;
+/** The guard's shell options, set before the command: after zsh's login profile has run */
+const OPTIONS: Record<string, string> = {
+  zsh: 'setopt nonomatch; cdpath=(); unsetopt cdablevars; ',
+  bash: 'unset CDPATH; shopt -u cdable_vars nullglob failglob extglob; ',
+  sh: 'unset CDPATH; ',
+};
+
+/**
+ * The program and arguments that run one command line. bash and sh keep the environment they are given: on a CI
+ * machine it is the job's, and /etc/profile would set another PATH.
+ */
+function shellArgv(command: string): string[] {
+  return [SHELL, SHELL_NAME === 'zsh' ? '-lc' : '-c', `${OPTIONS[SHELL_NAME]}${command}`];
+}
+
+let withoutSecrets = false;
+
+/** From now on no command gets the variables named like a secret, as those in the shell sandbox do not (`silo run --no-secrets`) */
+export function keepSecretsFromCommands(): void {
+  withoutSecrets = true;
 }
 
 /**
- * Runs one command line in zsh, in `cwd`, in its own process group, with no stdin; `sandbox` runs it through
+ * Runs one command line in the shell (SHELL), in `cwd`, in its own process group, with no stdin; `sandbox` runs it through
  * /usr/bin/sandbox-exec with that profile and an environment without secret-named variables. A stop (the signal) or
  * the timeout ends it and everything it started. `from`: the environment to start with (envOf the session's config).
  */
@@ -110,16 +133,16 @@ export function runShell(command: string, cwd: string, opts: { timeout: number; 
     let settled = false;
     let stdout = '';
     let stderr = '';
-    const env = { ...from, PATH: buildPath(from), TERM: 'dumb', CI: '1', ...opts.env };
-    const zsh = ['/bin/zsh', '-lc', shellLine(command)];
+    const env = { ...(withoutSecrets ? sandboxEnv(from) : from), PATH: buildPath(from), TERM: 'dumb', CI: '1', ...opts.env };
+    const argv = shellArgv(command);
     // Its own process group, so that stopping the command also stops what it started (a sleep, a build, a server).
     // No stdin: a command that tries to read input sees end-of-file instead of waiting for ever.
     // An unmatched wildcard passes through as in bash (grep --include=*.ts), set after the login profile has run.
     // No cd search path and no cd to a variable's value: `cd sub` goes to ./sub or fails, as the guard reads it
     // (leadingCd), whatever CDPATH or the login profile set
     const child = opts.sandbox
-      ? spawn(SANDBOX_EXEC, sandboxArgs(opts.sandbox, zsh), { cwd, env: sandboxEnv(env), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
-      : spawn(zsh[0], zsh.slice(1), { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      ? spawn(SANDBOX_EXEC, sandboxArgs(opts.sandbox, argv), { cwd, env: sandboxEnv(env), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      : spawn(argv[0], argv.slice(1), { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const finish = (code: string | number) => {
       if (settled) return;
       settled = true;
@@ -196,7 +219,7 @@ export function rerunNote(line: string): string {
 }
 
 const BASE_DESCRIPTION =
-  'Run a zsh command; returns stdout, stderr, exit code. It starts in the working directory, so no need to cd there; path starts it in another folder. Edit files with edit_file or write_file, not scripts. Non-interactive only: nothing that waits for input; a sign-in (aws sso login, gh auth login) needs terminal_run. Default timeout 120 s, max 600 s. To find a file anywhere on this Mac: mdfind -name <name>, not find ~.';
+  `Run a ${SHELL_NAME} command; returns stdout, stderr, exit code. It starts in the working directory, so no need to cd there; path starts it in another folder. Edit files with edit_file or write_file, not scripts. Non-interactive only: nothing that waits for input; a sign-in (aws sso login, gh auth login) needs terminal_run. Default timeout 120 s, max 600 s.${MAC ? ' To find a file anywhere on this Mac: mdfind -name <name>, not find ~.' : ''}`;
 
 const BASE_PROPERTIES = {
   command: { type: 'string', description: 'The command line to execute' },

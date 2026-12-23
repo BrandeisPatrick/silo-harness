@@ -4,6 +4,8 @@
 
 ### New
 
+- **A GitHub Action.** Silo reviews each pull request with your model and key, in one comment that later pushes update ([details](docs/github-action.md)).
+- **The command on Linux.** `silo run` and `silo acp` install from one file, with Node and without the app ([details](docs/configure.md#silo-run-in-ci)).
 - **Silo in your editor.** The agent runs in the agent panel of Zed and the JetBrains IDEs, with your models, rules and skills ([details](docs/editors.md)).
 - **Mods that give the agent tools.** A mod's page can answer tools the agent calls, such as adding to a notes panel ([details](docs/mods.md#tools)).
 - **Cheaper long sessions.** On a model that costs more past a length, such as Claude Haiku 5.5 over 100K tokens, a session is shortened just before it ([details](docs/reference.md#context-and-compaction)).
@@ -28,6 +30,11 @@
 
 - **Two projects at once.** A session keeps its own project's settings, variables, hooks and MCP servers when another project is on screen ([details](docs/reference.md#sessions)).
 - **Session names.** A session whose start hook adds context is named after your message again, not after the hook's note.
+
+### Security
+
+- **Printed keys.** A command that shows a key, such as `echo $OPENAI_API_KEY`, now asks first in Plan and Auto mode too.
+- **Keys in scripts.** `silo run --no-secrets` keeps keys and tokens from the agent's commands, and no answer shows the key a run used.
 
 ## 0.23.0 — 2026-12-23
 

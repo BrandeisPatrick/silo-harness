@@ -106,6 +106,17 @@ export function guardCommand(command: string, cwd: string, more: readonly string
   return guardLine(raw, cwd, more, lineFolders(raw, cwd), 0);
 }
 
+/** A variable that holds a secret by its name: OPENAI_API_KEY, GITHUB_TOKEN. Not a loop's $key */
+const SECRET_VARIABLE = /^[A-Z][A-Z0-9_]*_(?:KEY|TOKEN|SECRET|PASSWORD)$/;
+
+/** True when the shell puts such a variable's value into the words of `simple` */
+function printsSecret(simple: string): boolean {
+  // Single quotes hold text as it is, unless they stand inside double ones
+  const text = simple.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, (q) => (q[0] === '"' ? q : ''));
+  for (const m of text.matchAll(/(?<!\\)\$\{?[!#]?([A-Za-z_][A-Za-z0-9_]*)/g)) if (SECRET_VARIABLE.test(m[1])) return true;
+  return false;
+}
+
 /**
  * guardCommand for a line, with the folders the whole line may be in. A path the guard can place is checked at every
  * one of them ("inside" is always the session's folder and its other ones, `more`); a write it cannot place counts as outside.
@@ -189,7 +200,10 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
     }
     if ((prog === 'defaults' && targets[0] === 'write') || ['csrutil', 'spctl', 'tccutil', 'nvram', 'tmutil', 'pmset', 'networksetup', 'scutil', 'dscl'].includes(prog)) return 'changes macOS settings';
     if (prog === 'security' && targets.some((t) => /^(find|dump|export|delete|add)-/.test(t))) return 'reads or changes the keychain';
-    if (prog === 'printenv' && !targets.length) return 'reads secrets';
+    if (prog === 'printenv' && (!targets.length || targets.some((t) => SECRET_VARIABLE.test(t)))) return 'reads secrets';
+    if ((prog === 'set' && !args.length) || (['export', 'declare', 'typeset'].includes(prog) && !targets.length && flags.every((f) => f === '-p' || f === '-x'))) return 'reads secrets';
+    // Prints a key: echo $OPENAI_API_KEY (in single quotes it is only its name)
+    if ((prog === 'echo' || prog === 'printf' || prog === 'print') && printsSecret(simple)) return 'reads secrets';
     if (prog === 'env' && !targets.length && !flags.length) return 'reads secrets';
     if (!NO_READ_PROGRAMS.has(prog) && args.some((a) => pathsIn(a).some((p) => secretAt(p, folders)))) return 'reads secrets';
     if (prog === 'sed' && flags.some((f) => /^-[a-zA-Z]*i/.test(f) || f === '--in-place') && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';

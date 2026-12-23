@@ -17,6 +17,7 @@
     "dist": "npm run build && electron-builder --mac -c.mac.identity=null",
     "icon": "electron scripts/render-icon.js && scripts/make-icns.sh",
     "postinstall": "chmod +x node_modules/node-pty/prebuilds/*/spawn-helper 2>/dev/null || true",
+    "cli": "npm run build && node scripts/cli-package.js",
     "schema": "node scripts/settings-schema.js"
   },
   "dependencies": {
