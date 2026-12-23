@@ -217,6 +217,10 @@ In the Diff pane, point at a line and press the `+` beside it (or click its numb
 
 A comment follows its line when the file changes. When the line itself is gone, the comment moves above the diff with the old line quoted. Comments belong to their session and are kept until you send or remove them, or quit the app. With the keyboard: `Tab` to a line's `+`, `↑` `↓` to move, `↵` to write, `Esc` to cancel.
 
+## Undoing changes
+
+In the Diff pane, point at a changed line and press **Undo** at its end: that change alone goes (the lines it marks), and the file's other changes stay. **Put it back** at the bottom brings the last one back, as long as nothing else has changed the file. **Revert** at the top puts the whole file back. When the file has changed since the diff was drawn, nothing is written and the pane shows the diff as it is now. With the keyboard: `Tab` to a line's `+`, `↑` `↓` to move, `Tab` again to its Undo.
+
 ## Pull requests
 
 A pull request the agent opens, reads or names gets a card under the reply: its state, title, size, checks and review, from the [GitHub CLI](https://cli.github.com) (`gh`) with your own sign-in. A click opens it. Without `gh`, or signed out, the card has only what the link gives.

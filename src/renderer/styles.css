@@ -1339,6 +1339,18 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .diff .line:hover > .dc-add, .dc-add:focus-visible { opacity: 1; }
 .dc-add:hover { background: var(--button-fill-hover); }
 .dc-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* Undo at the end of a changed line, and the lines it is about */
+.btn.sm.du-undo {
+  position: absolute; right: 8px; top: 0; z-index: 1; height: 18px; padding: 0 6px; gap: 4px; border-radius: 4px;
+  background: var(--bg-000); font: var(--fs-small)/16px var(--font); opacity: 0;
+}
+.diff .line:hover > .du-undo, .dc-add:focus-visible ~ .du-undo, .du-undo:focus-visible { opacity: 1; }
+.btn.sm.du-undo:hover { background: var(--bg-200); }
+.diff .line.du-part { box-shadow: inset 2px 0 0 var(--accent); }
+.du-bar { flex: none; display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px 0 16px; border-top: 1px solid var(--border-subtle); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); }
+.du-bar[hidden] { display: none; }
+.du-said { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changes-empty .du-bar { border-top: none; }
 .dc-card, .dc-box {
   margin: 4px 12px 8px 40px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg-000);
   font: var(--fs-ui)/var(--lh-ui) var(--font); color: var(--text-100);

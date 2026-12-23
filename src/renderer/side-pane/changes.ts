@@ -1,10 +1,11 @@
 // Diff pane: the files changed in this session (oc.changes) as a list, and the selected file's diff.
 
-import type { ChangeDiff, ChangeEntry, ChangesApi } from '../../shared/types';
+import type { ChangeDiff, ChangeEntry, ChangePart, ChangesApi } from '../../shared/types';
 import { basename, dirname, escapeHtml } from '../dom.js';
 import { lineDiff, numberRows, renderDiff, statHtml, type DiffRow } from '../widgets/index.js';
 import { icon, type IconName } from '../icons.js';
 import { createDiffComments } from './diff-comments.js';
+import { createDiffUndo } from './diff-undo.js';
 
 export interface ConfirmOptions {
   title: string;
@@ -83,12 +84,14 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
   let refreshTimer: number | undefined;
   let busy = false;
 
-  const comments = createDiffComments({ sessionId: o.sessionId, send: o.sendComments, onChange: () => entries.forEach(syncCommentCount) });
-  /** What stands in the detail column: a diff or a message, and the comments' bar under it */
-  const setDetail = (el: HTMLElement | null): void => o.detail.replaceChildren(...(el ? [el, comments.bar] : []));
+  const undo = createDiffUndo({ undo: undoPart, putBack });
+  const comments = createDiffComments({ sessionId: o.sessionId, send: o.sendComments, onLine: undo.follow, onChange: () => entries.forEach(syncCommentCount) });
+  /** What stands in the detail column: a diff or a message, and the bars under it */
+  const setDetail = (el: HTMLElement | null): void => o.detail.replaceChildren(...(el ? [el, undo.bar, comments.bar] : []));
   /** A message in the diff's place */
   const setShell = (el: HTMLElement): void => {
     comments.detach();
+    undo.attach(null);
     setDetail(el);
   };
 
@@ -110,6 +113,8 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
   function renderEmpty(): void {
     const note = unavailable ? `<p class="changes-note">${escapeHtml(unavailable)}</p>` : '';
     o.empty.innerHTML = `<span class="changes-empty-icon">${icon('file-diff', 20)}</span><p>No changes yet</p>${note}`;
+    // The change undone was the last one: it can still be put back
+    o.empty.append(undo.bar);
   }
 
   function renderList(): void {
@@ -220,6 +225,7 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       const nb = el.querySelector('.diff-body');
       if (nb && scroll) nb.scrollTop = scroll;
     };
+    undo.attach(lines && d.status === 'modified' ? { rows: lines, el } : null);
     if (lines) comments.attach({ path: e.path, relPath: e.relPath, rows: lines, el }, mount);
     else {
       comments.detach();
@@ -297,6 +303,40 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     }
   }
 
+  async function undoPart(part: ChangePart): Promise<void> {
+    const e = entries.find((x) => x.path === selected);
+    if (!e || busy) return;
+    busy = true;
+    const index = entries.indexOf(e);
+    try {
+      const list = await o.source().undoPart(e.path, part);
+      undo.undone(e.relPath);
+      o.onReverted?.(e);
+      ++listToken;
+      applyList(list, index);
+    } catch (err) {
+      o.onError(document.getElementById('change-revert')!, `Couldn't undo: ${o.cleanError(err)}`);
+      void loadDiff();
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function putBack(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    try {
+      const list = await o.source().putBack();
+      ++listToken;
+      applyList(list);
+    } catch (err) {
+      o.onError(undo.bar, `Couldn't put it back: ${o.cleanError(err)}`);
+    } finally {
+      undo.undone(null);
+      busy = false;
+    }
+  }
+
   async function openInEditor(e: ChangeEntry, anchor: HTMLElement): Promise<void> {
     const api = o.source();
     try {
@@ -333,6 +373,7 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       if (v === visible) return;
       visible = v;
       if (v) void refresh();
+      else undo.undone(null);
     },
     updated(count: number) {
       if (Number.isFinite(count)) setCount(count);
@@ -343,6 +384,7 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     reset() {
       selected = null;
       o.detail.dataset.path = '';
+      undo.undone(null);
       void refresh();
     },
     count: () => total,
@@ -363,6 +405,8 @@ export function mockChangesSource(list: ChangeEntry[], diffs: Record<string, Par
       items = items.filter((x) => x.path !== path);
       return items;
     },
+    undoPart: async () => items,
+    putBack: async () => items,
     openInEditor: async () => undefined,
   };
 }

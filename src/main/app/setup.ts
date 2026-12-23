@@ -6,19 +6,19 @@ import { app as electronApp, dialog, ipcMain, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AppConfig, ApprovalScope, Bounds, BrowserState, ImageAttachment, McpScope, McpServerInfo, ModelCapabilities, ProjectRules, RuleEntry, RuleList, StoredRules } from '../../shared/types';
+import type { AppConfig, ApprovalScope, Bounds, BrowserState, ChangeEntry, ChangePart, ImageAttachment, McpScope, McpServerInfo, ModelCapabilities, ProjectRules, RuleEntry, RuleList, StoredRules } from '../../shared/types';
 import { normalizeStoredRules, parseRule, storedLists } from '../permissions';
 import { projectFolder } from '../platform';
 import type { AppHost } from './app';
 import { ARTIFACT_SCHEME } from '../outputs';
 import type { BrowserController } from '../browser';
-import { diffOf, listChanges, revertChange } from '../workspace';
+import { diffOf, listChanges, putChangeBack, revertChange, undoChangePart } from '../workspace';
 import { searchFiles } from '../workspace';
 import { appendInstruction } from '../workspace';
 import { acceptFromWindow, activeModel, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from '../providers';
 import { settingsLayer } from '../config';
 import { contextLimit } from '../providers';
-import { rewindSession, toMeta, toTranscript } from '../sessions';
+import { rewindSession, type Session, toMeta, toTranscript } from '../sessions';
 import { skillKey } from '../agent';
 import { loadSkills, toInfo } from '../workspace';
 import type { HistoryService } from './services';
@@ -350,12 +350,16 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     const { session, cwd } = current();
     return diffOf(session, cwd, String(p));
   });
-  ipcMain.handle('changes:revert', async (_e, p: string) => {
+  /** A change of the user's own to the files: the window's counts follow */
+  const changing = async (change: (session: Session, cwd: string) => Promise<ChangeEntry[]>): Promise<ChangeEntry[]> => {
     const { session, cwd } = current();
-    const list = await revertChange(session, cwd, String(p));
+    const list = await change(session, cwd);
     app.window()?.webContents.send('agent:event', { type: 'changes_updated', count: list.length }, session.id);
     return list;
-  });
+  };
+  ipcMain.handle('changes:revert', (_e, p: string) => changing((session, cwd) => revertChange(session, cwd, String(p))));
+  ipcMain.handle('changes:undo-part', (_e, p: string, part: ChangePart) => changing((session, cwd) => undoChangePart(session, cwd, String(p), part)));
+  ipcMain.handle('changes:put-back', () => changing(putChangeBack));
   ipcMain.handle('changes:open', async (_e, p: string) => {
     const err = await shell.openPath(String(p));
     if (err) throw new Error(err);

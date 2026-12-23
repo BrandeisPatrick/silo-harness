@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import type { ChangeDiff, ChangeEntry } from '../../shared/types';
+import type { ChangeDiff, ChangeEntry, ChangePart } from '../../shared/types';
+import { undoPart } from './change-parts';
 
 export interface Snapshot {
   /** Content before the agent's first change; null when the file did not exist */
@@ -343,4 +344,40 @@ export async function revertChange(session: TrackedSession, rawCwd: string, absP
   if (f.untracked) fs.rmSync(abs, { force: true });
   else await git(['checkout', 'HEAD', '--', rel], top);
   return listChanges(session, cwd);
+}
+
+/** The file as it was before a change was undone, per session (the last one only, in memory) */
+const undone = new Map<string, { abs: string; before: Buffer; after: Buffer }>();
+
+/** Undoes one change of a file, against the version diffOf() compares it with, and leaves its other changes. */
+export async function undoChangePart(session: TrackedSession, rawCwd: string, absPath: string, part: ChangePart): Promise<ChangeEntry[]> {
+  const { path: abs, relPath, status, original, binary } = await diffOf(session, rawCwd, absPath);
+  if (binary) throw new Error(`${relPath} is not text.`);
+  if (status !== 'modified') throw new Error(`${relPath} was ${status}: revert the whole file.`);
+  // Read and written in one go: nothing the agent writes meanwhile is lost
+  const before = fs.readFileSync(abs);
+  const text = before.toString('utf8');
+  if (!Buffer.from(text, 'utf8').equals(before)) throw new Error(`${relPath} is not UTF-8 text.`);
+  const next = undoPart(original, text, part);
+  if (next === null) throw new Error(`${relPath} has changed since. Look at the diff again.`);
+  const after = Buffer.from(next, 'utf8');
+  fs.writeFileSync(abs, after);
+  undone.set(session.id, { abs, before, after });
+  return listChanges(session, rawCwd);
+}
+
+/** Puts back what undoChangePart() last undid in the session. */
+export async function putChangeBack(session: TrackedSession, rawCwd: string): Promise<ChangeEntry[]> {
+  const u = undone.get(session.id);
+  undone.delete(session.id);
+  if (!u) throw new Error('There is nothing to put back.');
+  let now: Buffer | null = null;
+  try {
+    now = fs.readFileSync(u.abs);
+  } catch {
+    // gone: not as it was left
+  }
+  if (!now?.equals(u.after)) throw new Error(`${relTo(canon(rawCwd), u.abs)} has changed since.`);
+  fs.writeFileSync(u.abs, u.before);
+  return listChanges(session, rawCwd);
 }
