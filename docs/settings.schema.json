@@ -76,6 +76,10 @@
       "maximum": 0.95,
       "description": "How full the context window gets before the conversation is summarised."
     },
+    "compactBeforePriceStep": {
+      "type": "boolean",
+      "description": "Summarise earlier on a model that costs more past a length (Claude Haiku 5.5: 100K tokens), so that no request gets there."
+    },
     "pruneToolResults": {
       "type": "boolean",
       "description": "Shorten old tool results for the model: past 48K tokens, and before summarising."
@@ -803,6 +807,43 @@
             "type": "number",
             "minimum": 0,
             "description": "Tokens written to the prompt cache (default: the input price)."
+          },
+          "long": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "over",
+              "input",
+              "output"
+            ],
+            "description": "What a request costs once its prompt is over a length, for a model priced that way.",
+            "properties": {
+              "over": {
+                "type": "number",
+                "minimum": 1,
+                "description": "The prompt length, in tokens."
+              },
+              "input": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Input tokens."
+              },
+              "output": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Output tokens."
+              },
+              "cacheRead": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Tokens read from the prompt cache (default: the input price)."
+              },
+              "cacheWrite": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Tokens written to the prompt cache (default: the input price)."
+              }
+            }
           }
         }
       }

@@ -5,6 +5,7 @@
 ### New
 
 - **Mods that give the agent tools.** A mod's page can answer tools the agent calls, such as adding to a notes panel ([details](docs/mods.md#tools)).
+- **Cheaper long sessions.** On a model that costs more past a length, such as Claude Haiku 5.5 over 100K tokens, a session is shortened just before it ([details](docs/reference.md#context-and-compaction)).
 - **Commit from the Diff pane.** Tick files, take or change the message the model writes, and commit; one more button opens the pull request ([details](docs/reference.md#committing)).
 - **Fixed-shape answers.** `silo run --schema <file>` answers with JSON that fits your schema, for scripts to read ([details](docs/reference.md#silo-run)).
 - **More than one folder.** `/add-dir`, the top bar or the card lets a session work in a second repository, without a question for each edit ([details](docs/reference.md#more-than-one-folder)).
@@ -19,6 +20,7 @@
 
 ### Improved
 
+- **Local models.** Silo goes by the window LM Studio, Ollama, llama.cpp or vLLM really gives a model, and says when it is too small to work in.
 - **Pictures and binaries.** Reading a file that is not text says what it is instead of filling the conversation with its bytes.
 
 ### Fixed

@@ -222,7 +222,7 @@ Fields of an entry (only `type` is required):
 | `model` | all | The model to run. |
 | `models` | all | Models to offer in the model picker. The window also asks the service (`GET /models`) where it can. |
 | `headers` | all but `chatgpt` | Extra request headers, `"Name": "value"`; `${VAR}` is expanded. |
-| `contextWindow` | all | The model's window in tokens (default 128000; for `chatgpt`, what OpenAI lists for the model): the context meter and auto-compaction go by it. For `ollama`, `numCtx` is the window instead. |
+| `contextWindow` | all | The model's window in tokens (default 128000; for `chatgpt`, what OpenAI lists for the model): the context meter and auto-compaction go by it. For `ollama`, `numCtx` is the window instead. A local server that says it gives the model less is believed (see [Context and compaction](reference.md#context-and-compaction)). |
 | `maxOutput` | all but `chatgpt` | The most tokens one reply may have, sent as `max_tokens`. Default: the service decides. |
 | `virtualKey`, `config`, `provider` | `portkey` | `x-portkey-virtual-key`, `x-portkey-config`, `x-portkey-provider`. With `provider`, put the upstream key in `headers` as `"Authorization": "Bearer ${UPSTREAM_KEY}"`. |
 | `numCtx`, `think` | `ollama` | `num_ctx` (also the context window) and the thinking mode, as in the `ollama` block. An `ollama` entry uses Ollama's native API, like the block. |
@@ -373,10 +373,13 @@ The cost estimate (see [Cost](reference.md#cost)) knows Claude's list prices on 
 {
   "prices": {
     "qwen3:8b": { "input": 0, "output": 0 },
-    "example-model": { "input": 1, "output": 5, "cacheRead": 0.1 }
+    "example-model": { "input": 1, "output": 5, "cacheRead": 0.1 },
+    "long-model": { "input": 2, "output": 12, "long": { "over": 200000, "input": 4, "output": 18 } }
   }
 }
 ```
+
+`long` is for a model that costs more past a length: a request whose prompt is over `over` tokens is priced at those numbers, all of it, and a session is [shortened before it gets there](reference.md#context-and-compaction). A price without `long` says that the model has no such step.
 
 ### Bundled defaults
 
@@ -410,7 +413,7 @@ Precedence: defaults < bundled defaults < config.json < your settings.json < the
 
 ### The other settings
 
-`permissionMode`, `maxTurns`, `sendScreenshotsToModel`, `systemPromptExtra`, `theme`, `autoTitles`, `autoCompact`, `compactThreshold`, `pruneToolResults`, `toolSet`, `toolActivity`, `thinking` (see [Thinking](#thinking)), `notifications`, `keepAwake`, `historyTrashDays`; the `ollama` block (`baseURL`, `model`, `numCtx`, `think`), the `portkey` block (`baseURL`, `apiKey`, `model`, `virtualKey`, `provider`, `providerApiKey`, `configId`, `contextWindow`), `dreaming` (`daily`, `time`, `mode`, `skills`, `mods`, `memory`); `browser` (see [The browser](#the-browser)); `env`; `hooks`, commands run before and after the agent acts, in Claude Code's format (a project's run only once you trust its file; see [hooks.md](hooks.md)), and `disableAllHooks`; and in your own file `workingDirectory`, the folder the app opens in. The schema has the allowed values of each.
+`permissionMode`, `maxTurns`, `sendScreenshotsToModel`, `systemPromptExtra`, `theme`, `autoTitles`, `autoCompact`, `compactThreshold`, `compactBeforePriceStep`, `pruneToolResults`, `toolSet`, `toolActivity`, `thinking` (see [Thinking](#thinking)), `notifications`, `keepAwake`, `historyTrashDays`; the `ollama` block (`baseURL`, `model`, `numCtx`, `think`), the `portkey` block (`baseURL`, `apiKey`, `model`, `virtualKey`, `provider`, `providerApiKey`, `configId`, `contextWindow`), `dreaming` (`daily`, `time`, `mode`, `skills`, `mods`, `memory`); `browser` (see [The browser](#the-browser)); `env`; `hooks`, commands run before and after the agent acts, in Claude Code's format (a project's run only once you trust its file; see [hooks.md](hooks.md)), and `disableAllHooks`; and in your own file `workingDirectory`, the folder the app opens in. The schema has the allowed values of each.
 
 `toolConcurrency` (1 to 10, default 4): how many read-only tool calls of one reply run at the same time; `1` runs every call one after another. See [latency.md](latency.md).
 

@@ -3,7 +3,7 @@ import type { ContextBreakdown, ContextSlice } from '../../shared/context';
 import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, RefusedAction, TaskItem, UserQuestion } from '../../shared/types';
 import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolveProvider } from '../providers';
 import type { ToolCall, Usage } from '../providers';
-import { allGroupsUpFront, contextLimit, essentialToolsOnly } from '../providers';
+import { allGroupsUpFront, type CompactPoint, compactPoint, contextLimit, essentialToolsOnly, windowPoint } from '../providers';
 import type { McpTools } from '../mcp';
 import {
   PRUNE_HARD,
@@ -12,7 +12,7 @@ import {
   TAIL_FRACTION,
   carriedRequest,
   cleanSummary,
-  compactThreshold,
+  reserveLabel,
   compactedPreamble,
   droppedPreamble,
   estimateMessageTokens,
@@ -78,6 +78,7 @@ import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, pr
 import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, messageFor, queue, sendNow, startTurn, stopTurnClock, takeSendingNow, unqueue } from './queue';
 import { SkillUse, type SkillOffer } from './skill-use';
 import { tidyCall } from './tool-args';
+import { smallWindow } from './window';
 import { inLane, outcomeOf, prepareTool, shareable, storedCalls } from './tool-run';
 import { actionKey } from '../permissions';
 import type { AutoBlock } from '../../shared/auto-mode';
@@ -825,6 +826,7 @@ export class Agent {
         // A run started by "Send now" leaves the rest of the queue for after its first model call
         if (this.queued.length && (turn > 0 || !queuedId) && (await this.drainQueue(skills))) continuations = 0;
         tt.step('queue');
+        await this.noteSmallWindow(cfg, signal);
         await this.autoCompactIfNeeded(cfg, signal);
         tt.step('prune_compact');
         if (signal.aborted) {
@@ -1069,7 +1071,7 @@ export class Agent {
   /** Where the next request stands against the context window. */
   contextInfo(): ContextInfo {
     const cfg = this.sessionConfig();
-    const limit = contextLimit(cfg);
+    const { limit, at, step } = compactPoint(cfg);
     const s = this.session;
     const mark = s.lastPrompt;
     let tokens: number;
@@ -1077,7 +1079,7 @@ export class Agent {
     const sent = this.modelView();
     if (mark && mark.at <= s.messages.length) tokens = mark.tokens + estimateTokens(sent.slice(mark.at));
     else tokens = Math.round((estimateTokens([{ role: 'system', content: this.prompt(cfg, this.getSkills(cfg.workingDirectory)) }, ...sent]) + this.specTokens) * this.estimateScale);
-    return { tokens, limit, threshold: compactThreshold(cfg), autoCompact: cfg.autoCompact !== false };
+    return { tokens, limit, threshold: at / limit, autoCompact: cfg.autoCompact !== false, ...(step ? { priceStep: step } : {}) };
   }
 
   emitContext(): void {
@@ -1091,8 +1093,7 @@ export class Agent {
   contextBreakdown(): ContextBreakdown {
     const cfg = this.sessionConfig();
     const s = this.session;
-    const limit = contextLimit(cfg);
-    const threshold = compactThreshold(cfg);
+    const { limit, at, room, step } = compactPoint(cfg);
     const parts = systemPromptParts(cfg, this.getSkills(cfg.workingDirectory), this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), !!this.opts.unattended, this.session.agent);
     const noTools = isOllama(cfg) && this.toolSupport.get(`${ollamaOf(cfg).baseURL}|${ollamaOf(cfg).model}`) === false;
     // The groups' tools the native path sends deferred take no room until a load brings them in
@@ -1144,19 +1145,20 @@ export class Agent {
       }
       if (!x.items?.length) delete x.items;
     });
-    const reserve = Math.max(0, Math.min(limit - fit, Math.round(limit * (1 - threshold))));
+    const reserve = Math.max(0, Math.min(limit - fit, Math.round(limit - at)));
     const slices: ContextSlice[] = [
       ...used.filter((x) => x.tokens > 0 || x.key === 'system' || x.key === 'messages'),
-      { key: 'reserve', label: 'Reserved for compaction', tokens: reserve },
+      { key: 'reserve', label: reserveLabel(step), tokens: reserve },
       { key: 'free', label: 'Free', tokens: limit - fit - reserve },
     ];
     const busy = this.running || this.compacting;
-    const foldable = findCut(s.messages, limit * TAIL_FRACTION) > 0 || pruneMessages(s.messages).results + pruneMessages(s.messages).images > 0;
+    const foldable = findCut(s.messages, room * TAIL_FRACTION) > 0 || pruneMessages(s.messages).results + pruneMessages(s.messages).images > 0;
     const out: ContextBreakdown = {
       tokens: Math.round(total),
       limit,
-      threshold,
+      threshold: at / limit,
       autoCompact: cfg.autoCompact !== false,
+      ...(step ? { priceStep: step } : {}),
       basis: reported ? 'reported' : 'estimated',
       slices,
       messages: s.messages.length,
@@ -1347,25 +1349,25 @@ export class Agent {
   }
 
   /**
-   * Before each model call: prune old tool output past 60% of the window, and compact past the threshold when
-   * pruning was not enough.
+   * Before each model call: prune old tool output past 60% of the window, and compact past the threshold (or before
+   * the model's price step) when pruning was not enough.
    */
   private async autoCompactIfNeeded(cfg: AppConfig, signal: AbortSignal): Promise<void> {
     const s = this.session;
     if (cfg.autoCompact === false || s.messages.length < MIN_COMPACT_MESSAGES) return;
-    const limit = contextLimit(cfg);
-    const threshold = compactThreshold(cfg);
+    const { room } = compactPoint(cfg);
     const tokens = this.contextInfo().tokens;
     // Where the provider caches the prefix, old output is set aside in batches (a change to it is paid for); elsewhere
     // as before: a little more past PRUNE_BUDGET, and in the stored messages past 60% of the window
     if (cfg.pruneToolResults !== false) {
-      if (this.cachesPrefix(cfg)) this.pruneInBatches(limit);
-      else if (tokens >= limit * PRUNE_THRESHOLD) this.prune(PRUNE_NORMAL, true);
+      if (this.cachesPrefix(cfg)) this.pruneInBatches(room);
+      else if (tokens >= room * PRUNE_THRESHOLD) this.prune(PRUNE_NORMAL, true);
       else if (tokens >= PRUNE_BUDGET) this.pruneForModel();
     }
-    if (this.contextInfo().tokens < limit * threshold) return;
+    const { limit, at } = this.pointNow(cfg);
+    if (this.contextInfo().tokens < at) return;
     const base = this.baseTokens(cfg);
-    if (base >= limit * threshold) {
+    if (base >= at) {
       // Folding the conversation cannot help when the prompt and tools alone fill the window.
       if (!this.smallWindowNoticed.has(s.id)) {
         this.smallWindowNoticed.add(s.id);
@@ -1374,6 +1376,23 @@ export class Agent {
       return;
     }
     await this.compact('auto', undefined, signal, cfg);
+  }
+
+  /** Learns what window a local model really has, and says once when it leaves too little room (agent/window.ts). */
+  private async noteSmallWindow(cfg: AppConfig, signal: AbortSignal): Promise<void> {
+    const message = await smallWindow(cfg, () => this.baseTokens(cfg), signal);
+    if (message) this.emit({ type: 'error', kind: 'notice', message });
+  }
+
+  /** Where to compact now. The window is a must; a price step is not worth it when the prompt and tools take half of it, a summary failed in this run, or one was just made. */
+  private pointNow(cfg: AppConfig): CompactPoint {
+    const p = compactPoint(cfg);
+    const skip = p.step && this.contextInfo().tokens >= p.at && (this.autoCompactFailed || this.justCompacted() || this.baseTokens(cfg) >= p.at / 2);
+    return skip ? windowPoint(cfg) : p;
+  }
+
+  private justCompacted(): boolean {
+    return this.compactedAt >= 0 && this.session.messages.length < this.compactedAt + 4;
   }
 
   /** /compact between runs. Resolves with ok=false and a reason when nothing happened. */
@@ -1532,12 +1551,12 @@ export class Agent {
     opts: { force?: boolean } = {},
   ): Promise<{ ok: boolean; info?: CompactionInfo; error?: string }> {
     const s = this.session;
-    const limit = contextLimit(cfg);
-    const over = () => opts.force === true || this.contextInfo().tokens >= limit * compactThreshold(cfg);
+    const { at, room } = compactPoint(cfg);
+    const over = () => opts.force === true || this.contextInfo().tokens >= at;
     const before = this.contextInfo().tokens;
     const pruned = cfg.pruneToolResults !== false ? this.prune(PRUNE_NORMAL, true) : 0;
-    const tail = limit * TAIL_FRACTION;
-    let cut = this.cutFor(tail, limit);
+    const tail = room * TAIL_FRACTION;
+    let cut = this.cutFor(tail, room);
     // /compact between runs has no request in progress. When nothing precedes the last request (one long turn that
     // has finished), the whole conversation is folded, and the brief carries that request word for word.
     // (With an earlier brief in front there is only that brief to fold, which gains nothing.)
@@ -1555,7 +1574,7 @@ export class Agent {
       cut = findCut(s.messages, tail, { insideTurn: true });
     }
     // A summary failed earlier in this run, or one was just made and the conversation has hardly grown: no new attempt.
-    const recent = this.compactedAt >= 0 && s.messages.length < this.compactedAt + 4;
+    const recent = this.justCompacted();
     const trySummary = cut > 0 && !(reason === 'auto' && (this.autoCompactFailed || recent));
     let error: string | undefined;
     if (trySummary) {
@@ -1588,7 +1607,8 @@ export class Agent {
         this.emit({ type: 'compact_end' });
       }
     } else if (!cut) error = 'Nothing to compact yet.';
-    if (!over()) return pruned > 0 ? { ok: true } : { ok: false, error: error ?? 'Nothing to compact yet.' };
+    // (nothing is dropped to stay under a price)
+    if (!over() || (!opts.force && this.contextInfo().tokens < windowPoint(cfg).at)) return pruned > 0 ? { ok: true } : { ok: false, error: error ?? 'Nothing to compact yet.' };
     // Never leave the session over the limit: shorten every old tool result, then drop the oldest messages.
     const why = trySummary && error ? `Couldn't summarise: ${error.replace(/\.$/, '')}` : this.autoCompactFailed ? "Couldn't summarise earlier in this run" : 'Nothing to summarise';
     const hard = cfg.pruneToolResults !== false ? this.prune(PRUNE_HARD, false) : 0;
@@ -1596,7 +1616,7 @@ export class Agent {
       this.emit({ type: 'error', kind: 'notice', message: `${why}. Cleared ${formatTokens(hard)} more tokens of old tool output instead.` });
       return { ok: true };
     }
-    let dropAt = this.cutFor(tail, limit);
+    let dropAt = this.cutFor(tail, room);
     if (!dropAt) dropAt = findCut(s.messages, tail, { insideTurn: true });
     const dropped = s.messages.slice(0, dropAt);
     const count = dropped.filter((m) => !isCompactPreamble(m) && !isContextNote(m)).length;

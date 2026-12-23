@@ -42,6 +42,7 @@ const SCRIPTS = [
   { name: 'thinking' },
   { name: 'folders' },
   { name: 'mod-tools' },
+  { name: 'price-step' },
   { name: 'settings-delete', packaged: true },
   { name: 'providers', packaged: true },
   { name: 'models-page' },

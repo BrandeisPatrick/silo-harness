@@ -60,6 +60,37 @@ export const PRICE_TABLE: TableEntry[] = [
   { id: 'claude-haiku-4-5', ...r(1, 1.25, 2, 0.1, 5) },
 ];
 
+/**
+ * Prompt lengths past which a request costs more, every token of it, wherever the model is called: read on 2026-12-23
+ * from Anthropic's page above, https://developers.openai.com/api/docs/pricing ("Above 272,000 input tokens, Long rates
+ * apply to all input and output tokens in that request") and https://ai.google.dev/gemini-api/docs/pricing.
+ */
+const PRICE_STEPS: [RegExp, number][] = [
+  [/^claude-haiku-5[-.]5$/, 100_000],
+  [/^gpt-(?:6(?:\.\d+)?-(?:astra|sol|terra|luna)|5\.6-(?:sol|terra|luna)|5\.[45](?:-pro)?)$/, 272_000],
+  [/^gemini-3\.1-pro(?:-preview)?$/, 200_000],
+];
+
+/** The prompt length past which the config's model costs more: the user's own (`prices`), or the known one. None on a ChatGPT plan. */
+export function priceStep(cfg: AppConfig): number | undefined {
+  const src = callSource(cfg);
+  if (src.plan) return undefined;
+  const own = ownPrice(src.model, cfg.prices);
+  if (own) return longPrice(own)?.over;
+  // "openai/gpt-6.2-sol", "@anthropic/claude-haiku-5-5", "…:nitro", "…-20261110"
+  const id = src.model.trim().toLowerCase().replace(/^.*\//, '').replace(/:.*$/, '').replace(/-(?:\d{8}|\d{4}-\d\d-\d\d)$/, '');
+  return PRICE_STEPS.find(([re]) => re.test(id))?.[1];
+}
+
+const ownPrice = (model: string, prices: AppConfig['prices']): ModelPrice | undefined => (prices && Object.prototype.hasOwnProperty.call(prices, model) ? prices[model] : undefined);
+
+/** A user price's higher rates, when it has complete ones */
+function longPrice(p: ModelPrice): { over: number; rates: Rates } | undefined {
+  const rates = userRates(p.long);
+  const over = num(p.long?.over);
+  return rates && over ? { over, rates } : undefined;
+}
+
 /** The table's entry for a model id ("claude-haiku-4-5-20251001" finds claude-haiku-4-5), if it has one. */
 export function tableEntry(model: string): TableEntry | undefined {
   const id = String(model ?? '').trim().toLowerCase().replace(/-\d{8}$/, '');
@@ -97,7 +128,7 @@ export interface CostBucket {
   anthropic?: true;
   /** The calls ran on the user's ChatGPT plan */
   plan?: true;
-  /** The calls were over the table's price step for the model (Claude Haiku 5.5: prompts over 100K tokens) */
+  /** The calls were over the price step of the model: the user's (`prices`), or the table's (Claude Haiku 5.5: prompts over 100K tokens) */
   long?: true;
   calls: number;
   /** Input tokens neither read from nor written to the prompt cache */
@@ -128,10 +159,11 @@ export function splitUsage(u: Usage): Pick<CostBucket, 'input' | 'cacheRead' | '
 }
 
 /** Adds one call to the totals (made when missing). `before`: the session already had model calls before this one. */
-export function addCall(cost: SessionCost | undefined, src: CallSource, u: Usage, opts: { now?: number; before?: boolean } = {}): SessionCost {
+export function addCall(cost: SessionCost | undefined, src: CallSource, u: Usage, opts: { now?: number; before?: boolean; prices?: AppConfig['prices'] } = {}): SessionCost {
   const out: SessionCost = cost ?? { since: opts.now ?? Date.now(), buckets: [], ...(opts.before ? { partial: true as const } : {}) };
-  const step = tableEntry(src.model)?.long;
-  const long = Boolean(step && (Number(u.promptTokens) || 0) > step.over);
+  const own = ownPrice(src.model, opts.prices);
+  const step = own ? longPrice(own)?.over : tableEntry(src.model)?.long?.over;
+  const long = Boolean(step && (Number(u.promptTokens) || 0) > step);
   let b = out.buckets.find((x) => x.model === src.model && !!x.anthropic === src.anthropic && x.plan === src.plan && !!x.long === long);
   if (!b) {
     b = { model: src.model, ...(src.anthropic ? { anthropic: true as const } : {}), ...(src.plan ? { plan: src.plan } : {}), ...(long ? { long: true as const } : {}), calls: 0, input: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 0 };
@@ -160,8 +192,9 @@ export function userRates(p: ModelPrice | undefined): Rates | null {
 /** The rates a bucket is priced at: the user's price for its model, else the table's (Anthropic's API only), else null (a ChatGPT plan's calls have none). */
 export function ratesFor(b: Pick<CostBucket, 'model' | 'anthropic' | 'long' | 'plan'>, prices: AppConfig['prices']): Rates | null {
   if (b.plan) return null;
-  const own = prices && Object.prototype.hasOwnProperty.call(prices, b.model) ? userRates(prices[b.model]) : null;
-  if (own) return own;
+  const set = ownPrice(b.model, prices);
+  const own = userRates(set);
+  if (own) return (b.long && longPrice(set!)?.rates) || own;
   if (!b.anthropic) return null;
   const e = tableEntry(b.model);
   if (!e) return null;
@@ -175,7 +208,7 @@ export function dollars(t: Pick<CostBucket, 'input' | 'cacheRead' | 'cacheWrite'
 
 /** The dollars of one call on its own (the price step applies per request). Null without a price. */
 export function callCost(src: CallSource, u: Usage, prices?: AppConfig['prices']): number | null {
-  const one = addCall(undefined, src, u, { now: 0 }).buckets[0];
+  const one = addCall(undefined, src, u, { now: 0, prices }).buckets[0];
   const p = ratesFor(one, prices);
   return p ? dollars(one, p) : null;
 }
@@ -274,9 +307,9 @@ export function callRecord(src: CallSource, u: Usage, info: CallInfo, prices?: A
  */
 export function chargeSession(s: Costed, src: CallSource, u: Usage, cfg: Pick<AppConfig, 'prices'>, info?: CallInfo): CostEvent {
   const before = !s.cost && s.messages.slice(s.seedLength ?? 0).some((m) => m.role === 'assistant');
-  s.cost = addCall(s.cost, src, u, { before });
+  s.cost = addCall(s.cost, src, u, { before, prices: cfg.prices });
   const tally = runTallies.get(s);
-  if (tally) addCall(tally, src, u);
+  if (tally) addCall(tally, src, u, { prices: cfg.prices });
   const ev: CostEvent = costEvent(s.cost, cfg.prices);
   if (info) ev.call = callRecord(src, u, info, cfg.prices);
   return ev;

@@ -189,6 +189,7 @@ export function contextRows(ctx: Ctx): Row[] {
       choices: COMPACT_AT.map((v) => ({ value: v, label: `${Math.round(v * 100)}%` })),
       read: (v) => nearestCompactStep(v),
     }),
+    ctx.switchField({ id: 'compactBeforePriceStep', title: 'Compact before a higher price', desc: 'Some models cost more past a length. Summarise before it.', keywords: 'context compaction price step cost cheaper long expensive tokens', field: 'compactBeforePriceStep' }),
     ctx.switchField({ id: 'pruneToolResults', title: 'Trim old tool output', desc: 'Shorten old results before summarising.', keywords: 'context prune shorten compaction tool results', field: 'pruneToolResults' }),
     ctx.segField({
       id: 'toolSet',

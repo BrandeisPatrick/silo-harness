@@ -14,6 +14,8 @@ export interface ContextInfo {
   /** Fraction of the window at which a run compacts on its own (when autoCompact is on) */
   threshold: number;
   autoCompact: boolean;
+  /** Set when it compacts before the window fills because a request over this many tokens costs more */
+  priceStep?: number;
 }
 
 /** A session's own model: what it runs on whatever the app's is (providers/session-model.ts) */

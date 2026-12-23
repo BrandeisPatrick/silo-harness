@@ -62,7 +62,8 @@ const json = (r) => {
   const stored = JSON.stringify({ schemaVersion: 4, permissionMode: 'bypass', workingDirectory: tmp });
   write(path.join(data, 'config.json'), stored);
   /** The requests since the last call, and the tool results of the last one */
-  const requests = () => state.requests.splice(0).map((r) => r.payload);
+  // (what it asks a local server about the model's window is not a model call)
+  const requests = () => state.requests.splice(0).filter((r) => r.payload.messages).map((r) => r.payload);
   const results = (payload) => payload.messages.filter((m) => m.role === 'tool').map((m) => m.content);
   const reply = (...replies) => state.replies.push(...replies);
 

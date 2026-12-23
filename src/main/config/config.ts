@@ -51,6 +51,7 @@ export function defaultConfig(): AppConfig {
     recentDirs: [],
     keepAwake: 'running',
     compactThreshold: 0.8,
+    compactBeforePriceStep: true,
     pruneToolResults: true,
     toolSet: 'auto',
     toolActivity: 'summary',

@@ -285,6 +285,8 @@ export interface ModelPrice {
   output: number;
   cacheRead?: number;
   cacheWrite?: number;
+  /** The prices of a request whose prompt is over `over` tokens, for a model that costs more past a length */
+  long?: { over: number; input: number; output: number; cacheRead?: number; cacheWrite?: number };
 }
 
 /** AppConfig.webSearch: the provider, its key (a secret, masked in the window) and SearXNG's address. */

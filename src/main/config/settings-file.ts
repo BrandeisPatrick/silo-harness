@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AppConfig } from '../../shared/types';
+import type { AppConfig, ModelPrice } from '../../shared/types';
 import type { SettingsFileInfo } from '../../shared/settings-info';
 import { ENV_NAME, expandEnvRefs, SECRET_ENV_NAME } from '../platform';
 import { isRecord } from '../platform';
@@ -55,6 +55,7 @@ const SCALARS: Record<string, Check> = {
   autoTitles: describe(bool, 'Name a session from its first exchange.'),
   autoCompact: describe(bool, 'Summarise the conversation on its own when it nears the context window.'),
   compactThreshold: describe(between(0.5, 0.95), 'How full the context window gets before the conversation is summarised.'),
+  compactBeforePriceStep: describe(bool, 'Summarise earlier on a model that costs more past a length (Claude Haiku 5.5: 100K tokens), so that no request gets there.'),
   pruneToolResults: describe(bool, 'Shorten old tool results for the model: past 48K tokens, and before summarising.'),
   notifications: describe(bool, 'Notify when a run finishes or needs approval while the app is in the background.'),
   keepAwake: describe(oneOf('off', 'running', 'always'), 'Keep the Mac awake: never, while a session runs, or whenever the app is open.'),
@@ -145,6 +146,7 @@ const PRICE_FIELDS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
 
 function pricesSchema(): Record<string, unknown> {
   const n = (description: string) => ({ type: 'number', minimum: 0, description });
+  const rates = () => ({ input: n('Input tokens.'), output: n('Output tokens.'), cacheRead: n('Tokens read from the prompt cache (default: the input price).'), cacheWrite: n('Tokens written to the prompt cache (default: the input price).') });
   return {
     type: 'object',
     description: 'Prices for the cost estimate, in dollars per million tokens, by model id. They override the built-in prices of Claude models on Anthropic\'s API and price any other model. Your own settings.json only.',
@@ -152,28 +154,37 @@ function pricesSchema(): Record<string, unknown> {
       type: 'object',
       additionalProperties: false,
       required: ['input', 'output'],
-      properties: { input: n('Input tokens.'), output: n('Output tokens.'), cacheRead: n('Tokens read from the prompt cache (default: the input price).'), cacheWrite: n('Tokens written to the prompt cache (default: the input price).') },
+      properties: {
+        ...rates(),
+        long: { type: 'object', additionalProperties: false, required: ['over', 'input', 'output'], description: 'What a request costs once its prompt is over a length, for a model priced that way.', properties: { over: { type: 'number', minimum: 1, description: 'The prompt length, in tokens.' }, ...rates() } },
+      },
     },
   };
 }
 
+/** What is wrong with one set of prices (null: nothing); `more`: the fields it may have besides */
+function priceProblem(raw: unknown, key: string, more: readonly string[]): { key: string; message: string } | null {
+  if (!isRecord(raw)) return { key, message: `expected { ${more.includes('over') ? '"over": …, ' : ''}"input": …, "output": … }, got ${kind(raw)}` };
+  const known = [...PRICE_FIELDS, ...more];
+  const extra = Object.keys(raw).find((f) => !known.includes(f));
+  const bad = PRICE_FIELDS.find((f) => raw[f] !== undefined && !(typeof raw[f] === 'number' && Number.isFinite(raw[f]) && raw[f] >= 0));
+  if (extra) return { key: `${key}.${extra}`, message: `not a price field (known: ${known.join(', ')})` };
+  if (bad) return { key: `${key}.${bad}`, message: `expected dollars per million tokens (a number, 0 or more), got ${kind(raw[bad])}` };
+  if (raw.input === undefined || raw.output === undefined) return { key, message: 'needs "input" and "output"' };
+  if (more.includes('over') && !(typeof raw.over === 'number' && Number.isFinite(raw.over) && raw.over >= 1)) return { key: `${key}.over`, message: `expected a prompt length in tokens, got ${kind(raw.over)}` };
+  return raw.long === undefined ? null : priceProblem(raw.long, `${key}.long`, ['over']);
+}
+
 /** The valid entries of a `prices` value, and what is wrong with the rest. */
-export function validatePrices(value: unknown): { prices: Record<string, Record<string, number>>; problems: { key: string; message: string }[] } {
-  const prices: Record<string, Record<string, number>> = {};
+export function validatePrices(value: unknown): { prices: Record<string, ModelPrice>; problems: { key: string; message: string }[] } {
+  const prices: Record<string, ModelPrice> = {};
   const problems: { key: string; message: string }[] = [];
   if (!isRecord(value)) return { prices, problems: [{ key: 'prices', message: `expected an object of model ids, e.g. { "my-model": { "input": 1, "output": 5 } }, got ${kind(value)}` }] };
   for (const [model, raw] of Object.entries(value)) {
     const key = `prices.${model}`;
-    if (!model.trim()) problems.push({ key, message: 'expected a model id' });
-    else if (!isRecord(raw)) problems.push({ key, message: `expected { "input": …, "output": … }, got ${kind(raw)}` });
-    else {
-      const extra = Object.keys(raw).find((f) => !(PRICE_FIELDS as readonly string[]).includes(f));
-      const bad = PRICE_FIELDS.find((f) => raw[f] !== undefined && !(typeof raw[f] === 'number' && Number.isFinite(raw[f]) && (raw[f] as number) >= 0));
-      if (extra) problems.push({ key: `${key}.${extra}`, message: `not a price field (known: ${PRICE_FIELDS.join(', ')})` });
-      else if (bad) problems.push({ key: `${key}.${bad}`, message: `expected dollars per million tokens (a number, 0 or more), got ${kind(raw[bad])}` });
-      else if (raw.input === undefined || raw.output === undefined) problems.push({ key, message: 'needs "input" and "output"' });
-      else prices[model] = Object.fromEntries(PRICE_FIELDS.filter((f) => raw[f] !== undefined).map((f) => [f, raw[f] as number]));
-    }
+    const problem = model.trim() ? priceProblem(raw, key, ['long']) : { key, message: 'expected a model id' };
+    if (problem) problems.push(problem);
+    else prices[model] = structuredClone(raw) as unknown as ModelPrice;
   }
   return { prices, problems };
 }

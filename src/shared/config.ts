@@ -56,6 +56,8 @@ export interface AppConfig {
   keepAwake: 'off' | 'running' | 'always';
   /** Fraction of the context window at which a run compacts on its own (0.5 to 0.95) */
   compactThreshold: number;
+  /** Compact earlier on a model that costs more past a length, so that no request gets there */
+  compactBeforePriceStep: boolean;
   /** Shorten old tool results the model no longer needs word for word: in what it is sent past 48K tokens, and before summarising */
   pruneToolResults: boolean;
   /**
