@@ -19,6 +19,7 @@ Checked against `src/main/mods/manifest.ts`, `src/main/mods/permissions.ts`, `sr
 | `contributes.commands` | `[{ name, description, view? }]` |
 | `contributes.settings` | see Settings |
 | `contributes.hooks` | `["PreToolUse", "Stop"]` or `[{ "event": "PreToolUse", "timeout": 30 }]`; needs the `hooks` permission |
+| `contributes.tools` | `[{ "name": "add_note", "description": "…", "parameters": { JSON schema of an object }, "readOnly": true, "timeout": 60 }]`; at most 20; needs the `tools` permission and a view that answers |
 
 Unknown fields are ignored. Every file path: relative, `/`-separated, no `..`, no `.` or empty segment, no part starting with `.`, must exist inside the folder (symlinks may not leave it).
 
@@ -28,7 +29,7 @@ Views:
 - `seat`: `rail`, `tab`, `composer`, `background` or `worker`. `transcript`, `status`, `sidebar` are reserved and rejected.
 - `order` (rail, lower first, default 100; bundled use 10 to 90). `maxHeight` (rail, px, default 360). Composer views are capped at 120 px.
 - `preview` (background): a `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg` for its card in Settings.
-- `worker`: a hidden page loaded while the mod is on, for hooks or events without a panel.
+- `worker`: a hidden page loaded while the mod is on, for hooks, tools or events without a panel.
 
 Looks:
 - `id` as for views, unique among the mod's looks; `title` required.
@@ -63,6 +64,7 @@ Settings (`contributes.settings`), shown under the mod in Settings → Mods (a l
 | `remote` | see and switch remote control |
 | `network` | load and fetch `https:` resources |
 | `hooks` | handle hook events (sees every tool call's input) |
+| `tools` | give the agent tools (sees what the agent hands them) |
 
 No mod can answer approval cards, change the permission mode, read keys, trust MCP servers or other mods, or touch files outside its folder.
 
@@ -103,6 +105,8 @@ Always available:
 `network`: no call.
 
 `hooks`: `harness.hooks.on(event, handler)` returns an off function (`harness.hooks.off(event)` too). `handler(input)` gets what a command hook reads on stdin and returns what it would print, or nothing. List the events in `contributes.hooks`; the default timeout is 10 s, at most 600. Events the app fires: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Notification`, `Stop`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionEnd`. A view receives hook requests only while loaded; use the `worker` seat for one that always is.
+
+`tools`: `harness.tools.on(name, handler)` for each tool in `contributes.tools`, at load. `handler(input, { sessionId })` returns text, any JSON value or a promise of one; a throw is an error to the agent. The agent calls it as `mcp__mod_<id>__<name>` once the user turned the mod on. A call asks first, unless the tool is `readOnly` and the mod holds no permission that sends or changes.
 
 ## Kit (`/@harness/harness.css`)
 

@@ -9,7 +9,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var PERMISSIONS = ['session:read', 'session:send', 'session:control', 'sessions:read', 'model', 'skills:read', 'config:read', 'config:write', 'schedules', 'remote', 'network', 'hooks'];
+  var PERMISSIONS = ['session:read', 'session:send', 'session:control', 'sessions:read', 'model', 'skills:read', 'config:read', 'config:write', 'schedules', 'remote', 'network', 'hooks', 'tools'];
   var SEATS = ['rail', 'tab', 'composer', 'background', 'worker'];
   var HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'SubagentStop', 'PreCompact', 'PostCompact', 'SessionEnd'];
   var RESERVED_SEATS = ['transcript', 'status', 'sidebar'];
@@ -185,6 +185,25 @@
           if (typeof ev !== 'string') err('hooks[' + i + ']: must be an event name or { "event", "timeout" }');
           else if (HOOK_EVENTS.indexOf(ev) < 0) warn('hooks[' + i + ']: "' + ev + '" is not a hook event this app fires; it is ignored');
           if (h && typeof h === 'object' && h.timeout !== undefined && (typeof h.timeout !== 'number' || !(h.timeout > 0) || h.timeout > 600)) err('hooks[' + i + ']: timeout must be a number of seconds from 1 to 600');
+        });
+      }
+    }
+
+    if (c.tools !== undefined) {
+      if (!Array.isArray(c.tools)) err('contributes.tools must be an array of tools');
+      else {
+        if (c.tools.length && !(Array.isArray(m.permissions) && m.permissions.indexOf('tools') >= 0)) err('contributes.tools needs the "tools" permission');
+        if (c.tools.length && !(Array.isArray(c.views) && c.views.some(function (v) { return v && v.seat !== 'background'; }))) err('contributes.tools needs a view that answers them, e.g. with "seat": "worker"');
+        var toolNames = {};
+        c.tools.forEach(function (t, i) {
+          var at = 'tools[' + i + ']: ';
+          if (!t || typeof t !== 'object') { err(at + 'must be an object'); return; }
+          if (typeof t.name !== 'string' || !/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/.test(t.name) || t.name.length > 40) err(at + 'name must be at most 40 lower-case letters, digits and single _');
+          else if (toolNames[t.name]) err(at + 'name is used twice');
+          else toolNames[t.name] = true;
+          if (!isStr(t.description)) err(at + 'description is required');
+          if (t.parameters !== undefined && (!t.parameters || typeof t.parameters !== 'object' || t.parameters.type !== 'object')) err(at + 'parameters must be a JSON schema of an object');
+          if (t.timeout !== undefined && (typeof t.timeout !== 'number' || !(t.timeout >= 1) || t.timeout > 600)) err(at + 'timeout must be a number of seconds from 1 to 600');
         });
       }
     }

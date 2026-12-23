@@ -27,7 +27,7 @@ import { scrub } from '../platform';
 import { CHANGED_SINCE_TRUSTED, configVars, expandHome, loginPath, NOT_TRUSTED_YET, parseServerSpec, PROJECT_FILE, projectKeys, projectValues, readProjectServers, refuseSecrets, targetOf, transportOf, writeProjectServers } from './config';
 import { pluginOptionVars, pluginVars } from './plugin-servers';
 import { approvalDetail, type CallResult, connectErrorText, contentToResult, errorText, firstLine, formatMs, isConnectionLoss, isOldServerAnswer, isTimeout, MAX_GROUP_NAME, sanitizeName, spillResult, toolTitle } from './results';
-import { byScope, type Entry, McpView } from './view';
+import { byScope, type Entry, McpView, modEntry, type ModServer } from './view';
 import { entryKey, keyOf, type Wanted, wantedServers } from './wanted';
 
 const CONNECT_TIMEOUT_MS = 60_000; // "npx -y …" may download the server on first use
@@ -79,6 +79,8 @@ export class McpManager extends EventEmitter {
   private entries = new Map<string, Entry>();
   /** By project folder: what it has of the servers, with the names of their tools there */
   private readonly views = new Map<string, McpView>();
+  /** The tools of mods, which sessions have as servers' (view.ts ModServer) */
+  private mods: Entry[] = [];
   /** Folders that are not on screen, by when a session last worked there */
   private readonly used = new Map<string, number>();
   private leave: NodeJS.Timeout | null = null;
@@ -115,12 +117,24 @@ export class McpManager extends EventEmitter {
     return [...this.entries.values()].filter((e) => !e.folder || e.folder === folder);
   }
 
+  /** What a folder's sessions have: its servers and the mods' tools, which no list of servers shows */
+  private offeredIn(folder: string): Entry[] {
+    return [...this.entriesOf(folder), ...this.mods.filter((e) => !e.folder || e.folder === folder)];
+  }
+
+  /** The mods that give the agent tools now (mods/tools.ts). */
+  setMods(mods: ModServer[]): void {
+    if (!mods.length && !this.mods.length) return;
+    this.mods = mods.map(modEntry);
+    this.notify();
+  }
+
   /** What a project folder has of the servers (default: the one on screen). */
   view(folder = this.opts.cwd()): McpView {
     let v = this.views.get(folder);
     if (!v) {
       v = new McpView((e, tool, args, signal, sessionId) => this.callTool(e, tool, args, signal, sessionId));
-      v.rebuild(this.entriesOf(folder));
+      v.rebuild(this.offeredIn(folder));
       this.views.set(folder, v);
     }
     return v;
@@ -170,7 +184,7 @@ export class McpManager extends EventEmitter {
   }
 
   private notify(): void {
-    for (const [folder, v] of this.views) v.rebuild(this.entriesOf(folder));
+    for (const [folder, v] of this.views) v.rebuild(this.offeredIn(folder));
     this.emit('servers', this.list());
     for (const check of [...this.settleWaiters]) check();
   }
@@ -653,6 +667,7 @@ export class McpManager extends EventEmitter {
   }
 
   private async callTool(e: Entry, toolName: string, args: unknown, signal?: AbortSignal, sessionId?: string): Promise<ToolResult> {
+    if (e.mod) return spillResult(contentToResult(await e.mod.call(toolName, args, signal, sessionId)), { dir: this.resultsDir, sessionId, server: e.name, tool: toolName });
     if (e.status === 'reconnecting' || e.status === 'connecting') await this.waitSettled(e, this.connectTimeout, signal);
     else if (e.respawn && !e.client && this.isLive(e)) await this.connect(e, 'respawn'); // once: connect clears the flag
     const client = e.client;

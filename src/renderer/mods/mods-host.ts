@@ -5,9 +5,9 @@
 
 import type { AgentEvent, AppConfig, SessionMeta } from '../../shared/types';
 import type { ModInfo, ModLayout, ModLookTarget, ModRpcRequest, ModSeat, ModTheme, ModCaller } from '../../shared/mods';
-import type { ModHookRequest } from '../../shared/hooks';
 import { bus } from '../bus.js';
 import { onPush, rpc } from '../rpc.js';
+import { askFrames } from './ask-frames.js';
 import { cleanError, escapeHtml, writeClipboard } from '../dom.js';
 import { icon, isIconName, type IconName } from '../icons.js';
 import { renderMarkdown } from '../markdown.js';
@@ -29,9 +29,7 @@ import {
   eventsFromAgent,
   frameHeight,
   frameSrc,
-  hookViewOrder,
   iconSource,
-  isEmptyHookResult,
   pointerFraction,
   isHttpUrl,
   isWindowMethod,
@@ -126,6 +124,8 @@ interface Frame {
   subs: Set<string>;
   /** Hook events it registered a handler for (harness.hooks.on) */
   hooks: Set<string>;
+  /** Tools it answers (harness.tools.on) */
+  tools: Set<string>;
   timer: number | undefined;
   /** The rev it was made for */
   sig: string;
@@ -470,10 +470,9 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
       return;
     }
     const m = e.data as ModRpcRequest | null;
-    // A frame's answer to a hook request the host sent it
+    // A frame's answer to a request the host sent it
     if (isObj(m) && m.jsonrpc === '2.0' && m.method === undefined && (typeof m.id === 'string' || typeof m.id === 'number')) {
-      const waiting = hookCalls.get(`${f.id}:${m.id}`);
-      if (waiting) waiting(m as unknown as { result?: unknown; error?: { message?: unknown } });
+      pageAnswered(f.id, m.id, m as unknown as { result?: unknown; error?: { message?: unknown } });
       return;
     }
     if (!isObj(m) || m.jsonrpc !== '2.0' || typeof m.method !== 'string' || m.method === 'event') return;
@@ -543,6 +542,18 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
         for (const n of names as string[]) {
           if (method === 'hooks.unsubscribe') f.hooks.delete(n);
           else f.hooks.add(n);
+        }
+        return null;
+      }
+      case 'tools.subscribe':
+      case 'tools.unsubscribe': {
+        const names = p.tools;
+        const own = (mod.manifest?.contributes?.tools ?? []).map((t) => t.name);
+        if (!Array.isArray(names) || names.some((n) => typeof n !== 'string')) throw bad('tools: must be a list of tool names');
+        for (const n of names as string[]) {
+          if (method === 'tools.unsubscribe') f.tools.delete(n);
+          else if (!own.includes(n)) throw bad(`tools: "${n}" is not in contributes.tools of mod.json${own.length ? ` (it has ${own.join(', ')})` : ''}`);
+          else f.tools.add(n);
         }
         return null;
       }
@@ -731,7 +742,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     iframe.setAttribute('referrerpolicy', 'no-referrer');
     iframe.title = `${s.ref.view.title || mod.manifest?.name || mod.id} (mod ${mod.manifest?.name ?? mod.id})`;
     if (s.seat === 'background' || s.seat === 'worker') iframe.tabIndex = -1;
-    const f: Frame = { id: nextFrameId++, slot: s, iframe, helloAt: 0, subs: new Set(), hooks: new Set(), timer: undefined, sig: modSignature(mod), visible: slotVisible(s) };
+    const f: Frame = { id: nextFrameId++, slot: s, iframe, helloAt: 0, subs: new Set(), hooks: new Set(), tools: new Set(), timer: undefined, sig: modSignature(mod), visible: slotVisible(s) };
     if (s.seat === 'rail' || s.seat === 'composer') iframe.style.height = `${s.height}px`;
     iframe.src = frameSrc(mod, s.ref.view.entry);
     f.timer = window.setTimeout(() => helloMissing(f), HELLO_TIMEOUT_MS);
@@ -1076,67 +1087,17 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     return { ref, seat: 'worker', el, body: el, frame: null, next: null, title: ref.view.title, badge: null, height: 0, failedEl: null, queued: [] };
   }
 
-  // ---------- Hooks: the main process asks a mod's views to handle a hook ----------
+  // ---------- What the main process asks a mod's views: hooks and the agent's tool calls ----------
 
-  const hookCalls = new Map<string, (m: { result?: unknown; error?: { message?: unknown } }) => void>();
-  let hookSeq = 0;
-
-  /** Sends one hook request to a frame and waits up to `ms` for its answer. */
-  function askFrame(f: Frame, event: string, input: unknown, ms: number): Promise<{ result?: unknown; error?: string } | 'timeout'> {
-    const id = `hook-${++hookSeq}`;
-    const key = `${f.id}:${id}`;
-    note({ t: Date.now(), view: f.slot.ref.key, kind: 'request', method: 'hook', id });
-    return new Promise((resolve) => {
-      const timer = window.setTimeout(() => {
-        hookCalls.delete(key);
-        note({ t: Date.now(), view: f.slot.ref.key, kind: 'error', method: 'hook', id, error: { code: ERR.timeout, message: 'no answer' } });
-        resolve('timeout');
-      }, ms);
-      hookCalls.set(key, (m) => {
-        window.clearTimeout(timer);
-        hookCalls.delete(key);
-        note({ t: Date.now(), view: f.slot.ref.key, kind: m.error ? 'error' : 'response', method: 'hook', id });
-        resolve(m.error ? { error: String(m.error.message ?? 'The handler failed') } : { result: m.result });
-      });
-      post(f, { jsonrpc: '2.0', id, method: 'hook', params: { event, input } });
-    });
-  }
-
-  /** Every view of the mod that registered for the event, in manifest order, until one decides something. */
-  async function runHook(req: ModHookRequest): Promise<{ result?: unknown; error?: string; skipped?: string }> {
-    await whenReady();
-    const mod = currentMod(req.mod);
-    if (!mod || mod.state !== 'on' || !mod.granted.includes('hooks')) return { skipped: 'the mod is not on' };
-    const live = frames()
-      .filter((f) => f.slot.ref.mod.key === req.mod && f.helloAt && f.slot.frame === f && !f.slot.preview)
-      .map((f) => ({ view: f.slot.ref.view.id, hooks: f.hooks, f }));
-    const views = hookViewOrder(mod, live, req.event);
-    if (!views.length) return { skipped: `no view of the mod handles ${req.event} (a view registers with harness.hooks.on)` };
-    const deadline = Date.now() + Math.max(1, Number(req.timeoutMs) || 10_000);
-    let answered = false;
-    let firstError: string | undefined;
-    for (const v of views) {
-      const left = deadline - Date.now();
-      if (left <= 0) break;
-      const r = await askFrame(v.f, req.event, req.input, left);
-      if (r === 'timeout') continue;
-      answered = true;
-      if (r.error !== undefined) {
-        firstError ??= r.error;
-        continue;
-      }
-      if (!isEmptyHookResult(r.result)) return { result: r.result };
-    }
-    if (!answered) return { skipped: `no view answered within ${Math.round(Number(req.timeoutMs) / 100) / 10} s` };
-    return firstError !== undefined ? { error: firstError } : { result: null };
-  }
-
-  onPush('mods:hook', (req) => {
-    if (!isObj(req) || typeof req.id !== 'string' || typeof req.mod !== 'string' || typeof req.event !== 'string') return;
-    void runHook(req as ModHookRequest).then(
-      (reply) => rpc('mods.hookResult', req.id, reply).catch(() => undefined),
-      (err: unknown) => rpc('mods.hookResult', req.id, { error: err instanceof Error ? err.message : String(err) }).catch(() => undefined),
-    );
+  const pageAnswered = askFrames<Frame & { view: string }>({
+    ready: () => whenReady(),
+    mod: (key) => currentMod(key),
+    live: (key) =>
+      frames()
+        .filter((f) => f.slot.ref.mod.key === key && f.helloAt && f.slot.frame === f && !f.slot.preview)
+        .map((f) => Object.assign(f, { view: f.slot.ref.view.id })),
+    post,
+    note: (f, kind, method, id, error) => note({ t: Date.now(), view: f.slot.ref.key, kind, method, id, ...(error !== undefined ? { error: { code: ERR.other, message: error } } : {}) }),
   });
 
   // ---------- The background ----------
@@ -1677,6 +1638,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
         collapsed: layout.collapsed.includes(s.ref.key),
         subs: s.frame ? [...s.frame.subs] : [],
         hooks: s.frame ? [...s.frame.hooks] : [],
+        tools: s.frame ? [...s.frame.tools] : [],
         src: s.frame?.iframe.src ?? null,
       })),
     emit: (name: string, data: unknown) => deliver(String(name), data),

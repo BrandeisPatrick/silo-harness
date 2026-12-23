@@ -7,7 +7,7 @@ import type { Tool as SdkTool } from '@modelcontextprotocol/sdk/types.js';
 import type { McpCallNames, McpScope, McpServerConfig, McpStatus, McpToolInfo } from '../../shared/types';
 import type { McpGroup, Tool, ToolResult } from '../tools';
 import type { PluginServer } from '../workspace';
-import { approvalDetail, MAX_GROUP_NAME, sanitizeName } from './results';
+import { approvalDetail, type CallResult, MAX_GROUP_NAME, sanitizeName } from './results';
 
 const MAX_TOOL_NAME = 64;
 
@@ -47,6 +47,41 @@ export interface Entry {
   signedIn?: boolean;
   /** Why the last connection attempt failed */
   lastError?: string;
+  /** Not a server at all: a mod's tools */
+  mod?: ModServer;
+}
+
+/** The tools of a mod (mods/tools.ts): a session has them as a server's, so what holds for a server's holds for them. */
+export interface ModServer {
+  /** What rules and tool names call it: mod_<id> */
+  name: string;
+  /** The mod's name, for the window */
+  label: string;
+  scope: McpScope;
+  /** A project's mod: the project's folder ('' for the others) */
+  folder: string;
+  tools: { name: string; description: string; parameters: Record<string, unknown>; readOnly: boolean }[];
+  call(tool: string, input: unknown, signal?: AbortSignal, sessionId?: string): Promise<CallResult>;
+}
+
+/** The entry a mod's tools take among a folder's servers: always connected */
+export function modEntry(mod: ModServer): Entry {
+  return {
+    name: mod.name,
+    scope: mod.scope,
+    folder: mod.folder,
+    config: { command: '' },
+    signature: '',
+    status: 'connected',
+    tools: mod.tools.map((t) => ({ name: t.name, fullName: '', description: t.description, readOnly: t.readOnly, destructive: false })),
+    sdkTools: mod.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: { ...t.parameters, type: 'object' } })),
+    client: null,
+    transport: 'stdio',
+    stderr: [],
+    generation: 0,
+    hiddenTools: [],
+    mod,
+  };
 }
 
 export interface McpToolRef {
@@ -55,6 +90,8 @@ export interface McpToolRef {
   tool: string;
   readOnly: boolean;
   destructive: boolean;
+  /** A mod's tool: no server checks its arguments, so the app does */
+  mod?: true;
 }
 
 /** What a session does with the servers it has. `ready`: the wait for those its folder needs, when they still start (only a folder that is not on screen) */
@@ -131,7 +168,7 @@ export class McpView {
     for (const { row, tool, info } of this.byFullName.values()) {
       const { entry, group } = row;
       if (!offered(entry)) continue;
-      const ref: McpToolRef = { server: entry.name, scope: entry.scope, tool: tool.name, readOnly: info.readOnly, destructive: info.destructive };
+      const ref: McpToolRef = { server: entry.name, scope: entry.scope, tool: tool.name, readOnly: info.readOnly, destructive: info.destructive, ...(entry.mod ? { mod: true as const } : {}) };
       const description = `[${entry.name}] ${info.description || tool.name}`.slice(0, 1024);
       const parameters = (tool.inputSchema && typeof tool.inputSchema === 'object' ? tool.inputSchema : { type: 'object', properties: {} }) as Record<string, unknown>;
       out.push({
@@ -167,8 +204,8 @@ export class McpView {
   names(fullName: string): McpCallNames | undefined {
     const hit = this.byFullName.get(fullName);
     if (!hit) return undefined;
-    const { name, plugin } = hit.row.entry;
-    return { server: plugin ? `${plugin.plugin}: ${plugin.server}` : name, tool: hit.tool.name, ...(hit.info.title ? { title: hit.info.title } : {}) };
+    const { name, plugin, mod } = hit.row.entry;
+    return { server: mod?.label ?? (plugin ? `${plugin.plugin}: ${plugin.server}` : name), tool: hit.tool.name, ...(hit.info.title ? { title: hit.info.title } : {}) };
   }
 
   /**
@@ -207,7 +244,7 @@ export class McpView {
 
   /** The servers whose tools a session can load: each one's group and its name as configured (for mcpGroupsForMessage). */
   loadable(): { group: McpGroup; name: string }[] {
-    return this.rows.filter(({ entry: e, tools }) => offered(e) && tools.length > 0).map(({ entry, group }) => ({ group, name: entry.name }));
+    return this.rows.filter(({ entry: e, tools }) => offered(e) && tools.length > 0).map(({ entry, group }) => ({ group, name: entry.mod?.label ?? entry.name }));
   }
 }
 

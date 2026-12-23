@@ -239,11 +239,12 @@ export function decideApproval(name: string, detail: string, target: string | un
 /**
  * The card's wider answers: "Allow git, npm for this session", "Always allow this server in this project"; for a
  * browser site card "Allow example.com for this session" and "Always allow example.com" (saved on this Mac, not per project).
+ * `server`: what the window calls the call's server.
  */
-export function approvalLabels(name: string, reason: string | null, programs: string[], site?: Site, folder?: string): { alwaysLabel: string; projectLabel: string } {
+export function approvalLabels(name: string, reason: string | null, programs: string[], site?: Site, folder?: string, server?: string): { alwaysLabel: string; projectLabel: string } {
   if (site) return siteCardLabels(site);
   const what = name.startsWith('mcp__')
-    ? programs[0] ?? 'this server'
+    ? server ?? programs[0] ?? 'this server'
     : reason
     ? 'this kind of action'
     : name === 'bash' || name === 'terminal_run'

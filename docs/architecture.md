@@ -80,7 +80,7 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                breakdown as a local note), setupGoal (/goal, the goal.* RPCs and its part of the context note)
 remote/        the phone page: its server, API, event stream, guard and store; setup.ts: setupRemote
 mods/          the main process's side of mods: discovery, manifests, permissions, storage, the bridge's methods (mods.ts and
-               the files beside it); setup.ts: setupMods and the mod:// scheme
+               the files beside it), tools.ts (the tools mods give the agent, which McpManager.setMods puts among a folder's servers); setup.ts: setupMods and the mod:// scheme
 app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),
                services.ts (the service interfaces), updates.ts (the update check and setupUpdates),
                worktrees.ts (setupWorktrees: sessions in git worktrees, /worktree), commit.ts (setupCommit: commits and pull requests from the Diff pane), folders.ts (setupFolders: a session's other folders, /add-dir); setup.ts: registerCoreIpc
@@ -447,7 +447,8 @@ side-pane/        side-pane.ts (the pane's one strip: page tabs, and Diff, Termi
                   commit-form.ts (Commit: app/commit.ts does it)
 sessions/         sidebar.ts (+ sidebar-model.ts), sessions-view.ts (the session list and statuses, the session on screen
                   (showSession), new/delete/fork, title editing)
-mods/             mods-host.ts (the seats, injected styles, the bridge, the cards), logic.ts (its pure parts), model.ts (the mod
+mods/             mods-host.ts (the seats, injected styles, the bridge, the cards), ask-frames.ts (hooks and tool calls handed to
+                  a mod's views), logic.ts (its pure parts), model.ts (the mod
                   and look model Settings → Mods and Appearance show)
 settings/         settings-page.ts (the page around the sections), the sections (…-section(s).ts, look-tab.ts, look-preview.ts,
                   browser-section.ts is Settings → Browser), model.ts and models-model.ts (pure), rules.ts (the rules panel),

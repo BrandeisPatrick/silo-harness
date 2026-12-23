@@ -69,6 +69,9 @@ const { check, done } = checker();
     await app.waitFor(`Boolean(document.querySelector('.auto-blocked-list .sp-row'))`, 10_000, 'the Recently blocked list');
     const listed = await app.evaluate(`[...document.querySelectorAll('.auto-blocked-list .sp-row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`);
     check('Settings: Recently blocked lists it, allowed', listed.length === 1 && listed[0].includes('touch blocked.txt') && listed[0].includes('[User Boundary]') && listed[0].includes('Allowed'), listed);
+    // The list is under Permissions → Advanced, closed by default
+    await app.evaluate(`(() => { const adv = document.querySelector('#sp-sec-permissions .sp-page-advanced'); if (!adv.classList.contains('open')) adv.querySelector('.sp-disclosure').click(); })()`);
+    await app.waitFor(`document.querySelector('#sp-row-auto-blocked-0').offsetHeight > 0`, 5000, 'the row to show');
     await both('auto-recently-blocked', '#sp-row-auto-blocked-0');
     await app.key('Escape');
     await app.waitFor(`!document.querySelector('#settings').open`, 5000, 'Settings to close');

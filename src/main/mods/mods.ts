@@ -5,7 +5,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { dialog, shell } from 'electron';
 import type { App, ModsService } from '../app';
 import type { LookKind, ModCaller, ModInfo, ModLayout, ModLookTarget, ModPermission, ModSeat, ModsConfig } from '../../shared/mods';
@@ -26,6 +25,8 @@ import { MOD_EVENT_PERMISSIONS, MOD_LOOK_TARGETS, MOD_METHOD_PERMISSIONS } from 
 import { LOOK_ROOTS, PREVIEW_ROOTS, modUrlRewriter, scopeCss } from './css';
 import { MOD_HOOK_TIMEOUT_MS, type HookEngine, type ModHookReply, type ModHookSet } from '../hooks';
 import { isRecord } from '../platform';
+import type { McpManager } from '../mcp';
+import { modServers, PageAsks } from './tools';
 
 const STYLE_MAX_BYTES = 500 * 1024;
 const REPORT_MAX_CHARS = 2000;
@@ -128,6 +129,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
       app.push('mods:changed', list);
       if (!ctl) return;
       ctl.commands.sync(list);
+      giveTools(list);
       for (const key of [...new Set(list.filter((m) => m.state !== 'on').map((m) => m.key))]) ctl.bridge.cancelAll(key);
     },
     onOffer: (info) => app.push('mods:offer', info),
@@ -140,6 +142,11 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     if (!need) return app.push('mods:event', { name, data });
     for (const m of registry.list()) if (holds(m, need)) app.push('mods:event', { mod: m.key, name, data });
   };
+
+  /** What the views are asked: hooks and tool calls */
+  const asks = new PageAsks(() => !!app.window());
+  const servers = () => app.service<Pick<McpManager, 'setMods'>>('mcp');
+  const giveTools = (list: ModInfo[]) => servers()?.setMods(modServers(app, asks, list, projectFolder(app.config().workingDirectory)));
 
   const storage = new ModStorage(path.join(app.userData, 'mods-data'));
   const usage = new SkillUsageTracker({
@@ -467,7 +474,6 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
 
   // ---------- Hooks: mods with the hooks permission handle the events their manifest lists ----------
 
-  const pendingHooks = new Map<string, (reply: ModHookReply) => void>();
   /** The on mods that handle hooks, in list order */
   const hookMods = (): ModHookSet[] =>
     registry
@@ -476,32 +482,14 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
       .map((m) => ({ key: m.key, name: m.manifest?.name ?? m.id, events: m.manifest!.contributes!.hooks!.map((h) => ({ event: h.event, timeoutMs: h.timeout ? h.timeout * 1000 : MOD_HOOK_TIMEOUT_MS })) }));
   /** Asks the window to hand the hook to the mod's views; a view that does not answer in time is skipped. */
   const runModHook = (mod: string, event: ModHookSet['events'][number]['event'], input: Record<string, unknown>, timeoutMs: number): Promise<ModHookReply> =>
-    new Promise((resolve) => {
-      if (!app.window()) return resolve({ skipped: 'the window is not open, so its views are not loaded' });
-      const id = randomUUID();
-      const timer = setTimeout(() => {
-        pendingHooks.delete(id);
-        resolve({ skipped: `did not answer within ${Math.round(timeoutMs / 100) / 10} s` });
-      }, timeoutMs);
-      pendingHooks.set(id, (reply) => {
-        clearTimeout(timer);
-        pendingHooks.delete(id);
-        resolve(reply);
-      });
-      app.push('mods:hook', { id, mod, event, input, timeoutMs });
-    });
+    asks.ask((id) => app.push('mods:hook', { id, mod, event, input, timeoutMs }), timeoutMs);
   const engine = app.service<HookEngine>('hooks');
   if (engine) disposers.push(engine.attachMods(hookMods, runModHook));
   disposers.push(
-    h('mods.hookResult', (id, reply) => {
-      const done = pendingHooks.get(String(id));
-      if (!done) return;
-      const r = isRecord(reply) ? reply : {};
-      done({ result: r.result, ...(typeof r.error === 'string' ? { error: r.error.slice(0, REPORT_MAX_CHARS) } : {}), ...(typeof r.skipped === 'string' ? { skipped: r.skipped.slice(0, 300) } : {}) });
-    }),
-    () => {
-      for (const done of [...pendingHooks.values()]) done({ skipped: 'the mods were closed' });
-    },
+    h('mods.hookResult', (id, reply) => asks.answer(id, reply)),
+    h('mods.toolResult', (id, reply) => asks.answer(id, reply)),
+    () => asks.close(),
+    () => servers()?.setMods([]),
   );
 
   // ---------- For the agent ----------
@@ -548,6 +536,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
   registry.scan();
   migrateLooks();
   commands.sync(registry.list());
+  giveTools(registry.list());
   registry.watch();
   app.onQuit(() => ctl?.close());
   return ctl;

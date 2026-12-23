@@ -360,7 +360,7 @@ export function ask(host: ApprovalsHost, name: string, detail: string, mode: Per
       host.emit({ type: 'approval_request', id, name, detail, mode, ...(reason ? { reason } : {}), alwaysLabel: session?.label ?? '', projectLabel: '', ...extra, ...owner });
     });
   }
-  const { alwaysLabel, projectLabel } = approvalLabels(name, reason, programs, browser?.card === 'site' ? browser.site : undefined, folder && shortFolder(folder));
+  const { alwaysLabel, projectLabel } = approvalLabels(name, reason, programs, browser?.card === 'site' ? browser.site : undefined, folder && shortFolder(folder), host.mcp?.names(name)?.server);
   return new Promise((resolve) => {
     host.pendingApprovals.set(id, { resolve: answered(resolve), name, programs, reason, browser, learn, ...(skill ? { skill } : {}), ...(folder ? { folder } : {}) });
     host.emit({ type: 'approval_request', id, name, detail, mode, reason: reason ?? undefined, alwaysLabel, projectLabel, ...extra, ...owner, ...(skill ? { skill: { name: skill.name, tools: skill.tools } } : {}) });

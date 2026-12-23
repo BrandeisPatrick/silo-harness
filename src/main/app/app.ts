@@ -257,6 +257,7 @@ export class AppHost implements App {
       unattended: opts.unattended,
     });
     this.mcp = opts.mcp?.(this) ?? null;
+    if (this.mcp) this.provide('mcp', this.mcp);
 
     // The window: every event, coalesced per session, tagged with its session.
     this.runtime.setSink((id, ev) => this.windowSink(id).send(ev));

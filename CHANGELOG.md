@@ -4,6 +4,7 @@
 
 ### New
 
+- **Mods that give the agent tools.** A mod's page can answer tools the agent calls, such as adding to a notes panel ([details](docs/mods.md#tools)).
 - **Commit from the Diff pane.** Tick files, take or change the message the model writes, and commit; one more button opens the pull request ([details](docs/reference.md#committing)).
 - **Fixed-shape answers.** `silo run --schema <file>` answers with JSON that fits your schema, for scripts to read ([details](docs/reference.md#silo-run)).
 - **More than one folder.** `/add-dir`, the top bar or the card lets a session work in a second repository, without a question for each edit ([details](docs/reference.md#more-than-one-folder)).

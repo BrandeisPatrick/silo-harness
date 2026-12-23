@@ -17,15 +17,29 @@ export interface AnswerTool {
   given(): { value: unknown } | null;
 }
 
+type AjvClass = new (o: object) => import('ajv').default;
+/** Loaded only when a schema is checked */
+const load = (id: 'ajv' | 'ajv/dist/2020'): AjvClass => (require(id) as { default: never }).default;
+
+/** What is wrong with a JSON schema a mod wrote (null: nothing). It is held against the rules for schemas, never made into code. */
+export function schemaProblem(schema: Schema): string | null {
+  const { $schema: _said, ...rest } = schema;
+  let first: string | null = null;
+  for (const id of ['ajv/dist/2020', 'ajv'] as const) {
+    const ajv = new (load(id))({ strict: false, logger: false });
+    if (ajv.validateSchema(rest)) return null;
+    first ??= ajv.errorsText(ajv.errors, { dataVar: 'schema' });
+  }
+  return first;
+}
+
 /** The check of a JSON schema (draft 2020-12, 2019-09 or 7). Throws what is wrong with the schema. */
 function compile(schema: Schema): ValidateFunction {
-  // Loaded only for such a run
-  const load = (id: string): new (o: object) => import('ajv').default => (require(id) as { default: never }).default;
   const { $schema, ...rest } = schema;
   const said = String($schema ?? '');
   const with2020 = (): ValidateFunction => make(load('ajv/dist/2020'));
   const with7 = (): ValidateFunction => make(load('ajv'));
-  function make(Ajv: new (o: object) => import('ajv').default): ValidateFunction {
+  function make(Ajv: AjvClass): ValidateFunction {
     // (a keyword or a format it does not know is a note for the model, not an error)
     const ajv = new Ajv({ allErrors: true, strict: false, logger: false });
     (require('ajv-formats') as { default: (a: unknown) => void }).default(ajv);
