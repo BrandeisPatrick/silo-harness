@@ -70,17 +70,8 @@ async function startSshd({ hosts = ['box'], env = {} } = {}) {
     log: () => log,
     /** Cuts every connection, as a network that is gone; `again` starts it for the next one */
     async drop(again = true) {
-      child.kill('SIGKILL');
-      try {
-        // The children that serve the connections
-        execFileSync('pkill', ['-KILL', '-f', `sshd.*${dir}`], { stdio: 'ignore' });
-      } catch {
-        /* none left */
-      }
-      for (const line of execFileSync('ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8' }).split('\n')) {
-        const m = /^\s*(\d+)\s+(\d+)\s+sshd(-session)?: /.exec(line);
-        if (m && before.has(Number(m[1])) === false) try { process.kill(Number(m[1]), 'SIGKILL'); } catch { /* gone */ }
-      }
+      // Listed before the kill: without their parent they could not be told from somebody else's
+      for (const pid of [child.pid, ...descendants(child.pid)]) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
       if (again) await up();
     },
     stop() {
@@ -90,13 +81,12 @@ async function startSshd({ hosts = ['box'], env = {} } = {}) {
   };
 }
 
-/** sshd processes that were there before this one started: somebody else's, never touched */
-const before = new Set(
-  execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' })
-    .split('\n')
-    .map((l) => /^\s*(\d+)\s+.*sshd/.exec(l)?.[1])
-    .filter(Boolean)
-    .map(Number),
-);
+/** The processes that serve this server's connections. Any other sshd on this machine may hold a person's own login */
+function descendants(root) {
+  const rows = execFileSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).trim().split('\n').map((l) => l.trim().split(/\s+/).map(Number));
+  const found = [root];
+  for (const id of found) for (const [pid, ppid] of rows) if (ppid === id) found.push(pid);
+  return found.slice(1);
+}
 
 module.exports = { startSshd };
