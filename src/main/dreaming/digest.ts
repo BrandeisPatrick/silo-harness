@@ -180,7 +180,7 @@ export function when(t: number): string {
 }
 
 const ORIGIN_WORDS: Record<string, string> = { user: 'started by the user', fork: 'a fork', spawn: 'a sub-session', schedule: 'a scheduled run' };
-const FROM_WORDS: Partial<Record<MessageOrigin, string>> = { schedule: 'Scheduled task', session: 'Another session', remote: 'User (remote)', mod: 'A mod', command: 'A command', checks: 'Failed checks', goal: 'The goal check' };
+const FROM_WORDS: Partial<Record<MessageOrigin, string>> = { schedule: 'Scheduled task', session: 'Another session', remote: 'User (remote)', mod: 'A mod', command: 'A command', checks: 'Failed checks', goal: 'The goal check', terminal: 'A command that ended' };
 
 /** One turn as the digest shows it. */
 export function turnText(turn: DigestTurn): string {

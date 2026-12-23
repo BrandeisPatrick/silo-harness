@@ -190,13 +190,17 @@ const NOT_THE_USER: Record<string, string> = {
   goal: 'the app (not the user)',
 };
 
+/** How the news of a command that ended starts (command-ends.ts), for one that was folded and lost its origin */
+const COMMAND_END = /^\[Terminal [\w-]+: "/;
+
 /** The user's messages in the session, oldest first, each with who sent it when it was not the user. */
 export function userMessages(s: Session): { text: string; from?: string }[] {
   const out: { text: string; from?: string }[] = [];
   const take = (m: Msg, origin?: string) => {
     if (m.role !== 'user' || isSyntheticUser(m)) return;
     const text = displayText(m.content).trim();
-    if (!text || text.startsWith(AUTO_NOTE_PREFIX)) return;
+    // A command's output is a tool result by another way, and the check sees no results
+    if (!text || text.startsWith(AUTO_NOTE_PREFIX) || origin === 'terminal' || COMMAND_END.test(text)) return;
     const from = origin ? NOT_THE_USER[origin] : undefined;
     out.push(from ? { text, from } : { text });
   };

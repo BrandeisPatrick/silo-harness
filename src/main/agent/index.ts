@@ -4,6 +4,7 @@
 // calls run in (schedule.ts), what a run nobody watches does with an action that asks (unattended.ts), what the model is told when a reply went wrong (turn-guards.ts), what a session works toward and the check of it (goal.ts, goal-check.ts), where a run's time goes
 // (perf.ts), the skills a run is using (skill-use.ts) and session titles (titles.ts). setup.ts holds the auto-blocks service, the context breakdown and /timing.
 export { CHECK_VERDICTS, count, duration, FAIL_KINDS, type FailKind, failKindLabel, type RequestTiming, toolLabel, verdictLabel } from './perf';
+export { setupCommandEnds } from './command-ends';
 export { MAX_GOAL_CHARS, newGoal } from './goal';
 export { LearnedStore } from './learned';
 export { MAX_RUNNING, SessionRuntime } from './runtime';

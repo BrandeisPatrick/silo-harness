@@ -10,8 +10,7 @@ import { dropUntouched, makeWorktree, type App } from '../app';
 import { MAX_RUNNING } from '../agent';
 import { clip, toMeta, type Msg, type Session, type Turn } from '../sessions';
 import { writeMergeReport } from './summary';
-import { callSource, chargeSession } from '../providers';
-import type { Usage } from '../providers';
+import { callSource, chargeSession, type Usage } from '../providers';
 import { type NewWorktree, whyNoWorktree } from '../workspace';
 import type { SpawnInput } from './agents';
 import { TIERS, ago, matchTier, nameDistance, normName, unquote, type Tier } from './names';
@@ -112,11 +111,11 @@ const one = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export class Subagents {
   /** Per session with a run in progress: the origin of the message that started it (set by its first user_message) */
   private readonly runOrigin = new Map<string, MessageOrigin | null>();
-  /**
-   * Sessions whose run another session started was cut by "Send now" (run_end `continued`): the run that follows is a
-   * steer inside that task, so it keeps origin 'session' and reports when it ends
-   */
+  /** Sessions whose run another session started was cut by "Send now" (run_end `continued`): the next run is a steer inside
+   *  that task, so it keeps origin 'session' and reports when it ends */
   private readonly carried = new Set<string>();
+  /** Sessions whose last run was another session's task: one that a command it left running starts goes on with it, and reports */
+  private readonly tasked = new Set<string>();
   /** Per parent: reports delivered since the user last wrote there, and whether the pause was announced */
   private readonly notes = new Map<string, number>();
   private readonly capNoticed = new Set<string>();
@@ -348,9 +347,8 @@ export class Subagents {
       // After a Send now cut of a run another session started, the next run is that task's: its queued message does not
       // make it a hand-driven turn
       this.runOrigin.set(sessionId, this.carried.delete(sessionId) ? 'session' : null);
-    }
-    else if (ev.type === 'user_message') {
-      if (this.runOrigin.has(sessionId) && this.runOrigin.get(sessionId) === null) this.runOrigin.set(sessionId, ev.origin);
+    } else if (ev.type === 'user_message') {
+      if (this.runOrigin.has(sessionId) && this.runOrigin.get(sessionId) === null) this.runOrigin.set(sessionId, ev.origin === 'terminal' && this.tasked.has(sessionId) ? 'session' : ev.origin);
       // The user wrote here (typed, or queued while it ran): reports may flow again, and paused exchanges go on
       if (ev.origin === 'user' || ev.origin === 'queue' || ev.origin === 'remote') {
         this.notes.delete(sessionId);
@@ -360,6 +358,7 @@ export class Subagents {
     } else if (ev.type === 'run_end') {
       const origin = this.runOrigin.get(sessionId);
       this.runOrigin.delete(sessionId);
+      if (origin) this.tasked[origin === 'session' ? 'add' : 'delete'](sessionId);
       // Notices that waited for the run to end (a "Send now" cut goes straight on into the next run)
       const later = ev.continued ? undefined : this.afterRun.get(sessionId);
       if (later) {

@@ -96,8 +96,8 @@ export interface PlanInfo {
   kind?: 'dream';
 }
 
-/** Where a user-role message came from (`checks`: "Keep fixing until green" on a pull request's card; `goal`: the app, for a session's goal). */
-export type MessageOrigin = 'user' | 'queue' | 'schedule' | 'session' | 'remote' | 'mod' | 'command' | 'dream' | 'checks' | 'goal';
+/** Where a user-role message came from (`checks`: "Keep fixing until green" on a pull request's card; `goal`: the app, for a session's goal; `terminal`: a command that session left running ended). */
+export type MessageOrigin = 'user' | 'queue' | 'schedule' | 'session' | 'remote' | 'mod' | 'command' | 'dream' | 'checks' | 'goal' | 'terminal';
 
 /** A session's goal (/goal): it works until this holds (src/main/agent/goal.ts). */
 export interface SessionGoal {

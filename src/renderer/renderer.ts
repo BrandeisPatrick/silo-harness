@@ -653,6 +653,12 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       }
       const notice = appNotice(ev.origin, ev.from, String(ev.text ?? ''));
       if (notice !== null) {
+        if (ev.origin === 'terminal') {
+          // It starts a turn, or is read in one
+          finishThinking();
+          endAssistant();
+          turnFold.turnStarted();
+        }
         addSystemMessage(notice, 'notice');
         break;
       }

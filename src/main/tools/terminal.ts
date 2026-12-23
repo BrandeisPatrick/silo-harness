@@ -4,7 +4,7 @@
 
 import type { TerminalTabInfo } from '../../shared/types';
 import { tilde } from '../platform';
-import { describeTabs, type TerminalManager } from './terminal-manager';
+import { type CommandEnd, describeTabs, type TerminalManager } from './terminal-manager';
 import type { Tool } from './types';
 import { truncateMiddle } from './types';
 
@@ -50,7 +50,7 @@ export const terminalRun: Tool = {
   name: 'terminal_run',
   group: 'terminal',
   description:
-    'Run a command in the Terminal pane the user can see: a shell tab next to the chat that keeps running after this call. Use it for dev servers, watchers, sign-ins (aws sso login) and anything the user should watch or take over, or to run in a tab the user is already using; use bash for ordinary builds, tests and git. Returns the output and exit code when the command finishes within timeout_ms (default 15 s), otherwise what it printed so far while it keeps running (then terminal_read shows more).',
+    'Run a command in the Terminal pane the user can see: a shell tab next to the chat that keeps running after this call. Use it for dev servers, watchers, sign-ins (aws sso login) and anything the user should watch or take over, or in a tab they already use; use bash for ordinary builds, tests and git. Returns the output and exit code if it finishes within timeout_ms (default 15 s), else what it printed so far; a message then tells you when it ends, so do not wait for it.',
   parameters: {
     type: 'object',
     properties: {
@@ -71,10 +71,12 @@ export const terminalRun: Tool = {
     const r = await tm.run(tabId, command, timeout);
     const t = tm.get(tabId);
     const head = `[terminal ${tabId} (${t?.shell ?? 'shell'})]`;
+    const ends = r.ended && typeof ctx.app?.service === 'function' ? ctx.app.service<{ follow(sessionId: string, tab: string, ended: Promise<CommandEnd | null>): void }>('command-ends') : undefined;
+    if (r.ended) ends?.follow(ctx.sessionId, tabId, r.ended);
     let tail: string;
     if (t?.exitCode !== undefined) tail = `[the shell exited with code ${t.exitCode}; this tab takes no more commands]`;
     else if (r.finished) tail = `[exit code: ${r.exitCode ?? 'unknown'}]`;
-    else if (r.integration) tail = `[still running after ${seconds(r.elapsedMs)} — terminal_read ${tabId} shows what it prints next; terminal_stop ${tabId} interrupts it]`;
+    else if (r.integration) tail = `[still running after ${seconds(r.elapsedMs)} — ${ends ? 'a message will tell you when it ends; ' : ''}terminal_read ${tabId} shows what it prints next; terminal_stop ${tabId} interrupts it]`;
     else tail = `[output stopped; exit code unknown (no shell integration for ${t?.shell ?? 'this shell'})]`;
     const output = truncateMiddle(r.output, OUTPUT_BUDGET);
     return { content: `${head}\n${output}${output ? '\n' : ''}${tail}` };

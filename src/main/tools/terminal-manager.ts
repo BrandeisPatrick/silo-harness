@@ -31,6 +31,16 @@ export interface RunResult {
   elapsedMs: number;
   /** False for shells without integration: output was captured once it went quiet */
   integration: boolean;
+  /** Set when it still runs: how it ends, or null when it is interrupted or its tab closes (whoever did that knows) */
+  ended?: Promise<CommandEnd | null>;
+}
+
+/** The end of a command that ran on after run() gave up waiting */
+export interface CommandEnd {
+  command: string;
+  output: string;
+  exitCode?: number;
+  elapsedMs: number;
 }
 
 /** Raw bytes kept per tab so a fresh xterm (after a reload) can replay what the tab showed. */
@@ -65,6 +75,8 @@ interface Tab {
   lastOutputAt: number;
   waiters: Set<() => void>;
   pending: Pending | null;
+  /** The command run() left running, until it ends */
+  left: { run: Pending; tell: (end: CommandEnd | null) => void } | null;
   /** Resolves at the shell's first prompt (zsh marker), or shortly after its first output for other shells */
   ready: Promise<void>;
   markReady: () => void;
@@ -194,6 +206,7 @@ export class TerminalManager extends EventEmitter {
       lastOutputAt: 0,
       waiters: new Set(),
       pending: null,
+      left: null,
       ready: Promise.resolve(),
       markReady: () => undefined,
       seenOutput: false,
@@ -238,6 +251,7 @@ export class TerminalManager extends EventEmitter {
     if (!tab) return;
     this.tabs.delete(id);
     this.settlePending(tab, { finished: tab.info.exitCode !== undefined, exitCode: tab.info.exitCode });
+    this.settleLeft(tab, null);
     try {
       if (tab.info.exitCode === undefined) tab.pty.kill();
     } catch {
@@ -256,6 +270,7 @@ export class TerminalManager extends EventEmitter {
     const tab = this.must(id);
     if (tab.info.exitCode !== undefined) throw new Error(`The shell in ${id} has exited.`);
     const running = tab.info.running;
+    this.settleLeft(tab, null);
     tab.pty.write('\x03');
     return running;
   }
@@ -409,6 +424,7 @@ export class TerminalManager extends EventEmitter {
       this.refreshTitle(tab);
       void this.settle(tab).then(() => {
         this.settlePending(tab, { finished: true, exitCode });
+        this.settleLeft(tab, { exitCode });
         this.emit('exit', info.id, exitCode);
         this.emitTabs();
       });
@@ -437,7 +453,10 @@ export class TerminalManager extends EventEmitter {
       tab.info.running = undefined;
       tab.osTitle = '';
       this.refreshTitle(tab);
-      if (tab.pending) this.settlePending(tab, { finished: true, exitCode: Number.isFinite(code) ? code : undefined });
+      const exitCode = Number.isFinite(code) ? code : undefined;
+      if (tab.pending) this.settlePending(tab, { finished: true, exitCode });
+      // 130: someone pressed Ctrl-C in the tab
+      this.settleLeft(tab, exitCode === 130 ? null : { exitCode });
       tab.outputStart = undefined;
       this.emitTabs();
     }
@@ -495,8 +514,19 @@ export class TerminalManager extends EventEmitter {
     clearTimeout(p.timer);
     if (p.quietTimer) clearTimeout(p.quietTimer);
     const output = this.capture(tab, p, how.finished, Boolean(how.quiet));
-    p.resolve({ output, finished: how.finished, exitCode: how.exitCode, elapsedMs: Date.now() - p.startedAt, integration: tab.integration });
-    p.promptRow?.dispose();
+    const runsOn = !how.finished && tab.integration && this.tabs.has(tab.info.id);
+    const ended = runsOn ? new Promise<CommandEnd | null>((tell) => (tab.left = { run: p, tell })) : undefined;
+    p.resolve({ output, finished: how.finished, exitCode: how.exitCode, elapsedMs: Date.now() - p.startedAt, integration: tab.integration, ...(ended ? { ended } : {}) });
+    if (!runsOn) p.promptRow?.dispose();
+  }
+
+  /** The command that was left running ended (null: there is nothing to tell). */
+  private settleLeft(tab: Tab, end: { exitCode: number | undefined } | null): void {
+    const l = tab.left;
+    if (!l) return;
+    tab.left = null;
+    l.tell(end && { command: l.run.command, output: this.capture(tab, l.run, true, false), exitCode: end.exitCode, elapsedMs: Date.now() - l.run.startedAt });
+    l.run.promptRow?.dispose();
   }
 
   /** Screen lines from the start of the command's output to the cursor. */

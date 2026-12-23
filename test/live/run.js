@@ -105,6 +105,8 @@ const SCRIPTS = [
   { name: 'agents' },
   { name: 'goal' },
   { name: 'worktrees' },
+  { name: 'command-ends' },
+  { name: 'documents', packaged: true },
   { name: 'session-models' },
   { name: 'chatgpt' },
   { name: 'cost' },

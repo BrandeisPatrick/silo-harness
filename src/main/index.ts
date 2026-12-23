@@ -24,6 +24,7 @@ import { setupHooks } from './hooks/setup';
 import { setupHistory } from './history/setup';
 import { setupContext } from './agent/setup';
 import { setupAutoBlocks } from './agent/setup';
+import { setupCommandEnds } from './agent';
 import { setupImages } from './outputs/setup';
 import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, setupMods } from './mods/setup';
 import { setupSchedules } from './schedules/setup';
@@ -323,6 +324,7 @@ app.whenReady().then(() => {
   setupHistory(a);
   setupContext(a);
   setupAutoBlocks(a);
+  setupCommandEnds(a);
   setupImages(a);
   setupMods(a);
   setupPlugins(a);

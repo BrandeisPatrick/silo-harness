@@ -5,8 +5,8 @@
 ### New
 
 - **PDFs and notebooks.** The agent reads a PDF as the text of its pages and a Jupyter notebook as its cells, which it can also edit ([details](docs/reference.md#tools)).
-
 - **Worktrees that are ready to run.** A new worktree gets copies of the ignored files you name, such as `.env`, and runs your setup command first ([details](docs/reference.md#git-worktrees)).
+- **Long commands report back.** When a build or test the agent left in the Terminal pane ends, the agent is told and goes on.
 
 ### Improved
 
