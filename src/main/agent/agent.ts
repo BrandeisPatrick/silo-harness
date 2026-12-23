@@ -4,7 +4,7 @@ import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, CompactionInfo
 import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolveProvider } from '../providers';
 import type { ToolCall, Usage } from '../providers';
 import { allGroupsUpFront, contextLimit, essentialToolsOnly } from '../providers';
-import { McpManager } from '../mcp';
+import type { McpTools } from '../mcp';
 import {
   PRUNE_HARD,
   PRUNE_NORMAL,
@@ -67,7 +67,7 @@ import type { RunInfo, RunResult } from '../../shared/history';
 import { isNativeAnthropic, THINKING_KEY, thinkingModeOf, withoutNative, type ThinkingMode } from '../providers';
 import { CONTINUE_TEXT, CUT_CALL_TEXT, isCompleteJson, MAX_CONTINUATIONS, REFUSAL_NOTICE, REPEAT_STOP, REPEAT_STOP_NOTICE, REPEAT_WARN, REPEAT_WARNING, RepeatWatch } from './turn-guards';
 import { LearnedStore } from './learned';
-import { parseArgs } from '../platform';
+import { parseArgs, withEnvKept } from '../platform';
 import { type ClassifiedAction, type ClassifierTarget } from './classifier';
 import { plainReason } from './approval-keys';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
@@ -325,7 +325,7 @@ export class Agent {
     readonly emit: (ev: AgentEvent) => void,
     terminal?: TerminalManager,
     artifacts?: ArtifactStore,
-    mcp?: McpManager,
+    mcp?: McpTools,
     opts: AgentOptions = {},
   ) {
     this.session = opts.session ?? store.create();
@@ -340,7 +340,7 @@ export class Agent {
   /** Artifact files per session, shared with the window's IPC handlers and the artifact:// protocol */
   readonly artifacts: ArtifactStore;
   /** MCP servers whose tools join the built-in ones (null in tests without any) */
-  readonly mcp: McpManager | null;
+  readonly mcp: McpTools | null;
   /** Messages sent while a run was in progress; delivered before the model's next turn */
   queued: QueuedMessage[] = [];
   /** A queued message the user chose to send now (sendNow): the run is being cut, and this message starts the next */
@@ -686,7 +686,7 @@ export class Agent {
     if (!this.session.cwd) this.session.cwd = this.getConfig().workingDirectory;
     this.runCwd = this.session.cwd;
     this.cacheState(); // before the run touches the session, so a reloaded one keeps its last activity time
-    const cfg = this.sessionConfig();
+    const cfg = withEnvKept(this.sessionConfig());
     // The thinking setting holds for the whole run, so one tool loop never switches between thinking and not
     this.runThinking = thinkingModeOf(cfg);
     let reason: 'done' | 'aborted' | 'max_turns' | 'error' | 'plan' | 'loop' = 'done';
@@ -760,11 +760,11 @@ export class Agent {
       if (!model) throw new Error('No model selected. Open Settings and pick one.');
       this.costSource = callSource(cfg, model);
       timer.setModel(this.providerType(cfg), model);
-      // A message that clearly needs a tool group (a web page to open) loads it now, which saves the model a step; the
-      // load is a load_tools call of the agent's own right after the message, so what it tells is in the conversation.
-      // A message from another session may need the session tools (session_read, a message sent back), so it loads that group.
+      const starting = this.mcp?.ready?.(signal); // without one, the first request goes out as send() returns
+      if (starting) await starting;
+      // A message that clearly needs a tool group loads it now, with a load_tools call of the agent's own right after it
       const wanted: GroupId[] = groupsForMessage(userText);
-      // …and a message that names an MCP server (a whole word) loads that server's tools
+      // …one that names an MCP server (a whole word) its tools, and one from another session the session tools
       if (this.mcp && !this.ownTools() && !allGroupsUpFront(cfg)) wanted.push(...mcpGroupsForMessage(userText, this.mcp.loadable()));
       if (origin === 'session' && !wanted.includes('sessions')) wanted.push('sessions');
       const early = this.ownTools() ? [] : this.loadGroups(cfg, wanted);

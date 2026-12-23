@@ -74,8 +74,11 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   // The generic channel: features register their methods with app.rpc.handle (see src/shared/rpc.ts).
   ipcMain.handle('rpc', (_e, method: string, ...args: unknown[]) => app.invokeRpc(String(method), args));
 
-  // MCP project servers follow the app's folder (the session on screen), and the context meter follows the model.
-  // A background session keeps the servers of whatever folder is on screen: a known limit, see app.mcp.
+  // A project's MCP servers run for the folder on screen, and for a session that works elsewhere (its run starts them,
+  // agent.ts, and its end lets them go). The context meter follows the model.
+  app.events.on((id, ev) => {
+    if (ev.type === 'run_end') app.mcp?.ended(projectFolder(store.get(id)?.cwd ?? cfg().workingDirectory));
+  });
   app.onConfig((next, prev) => {
     if (next.workingDirectory !== prev.workingDirectory) reloadMcp();
     if (

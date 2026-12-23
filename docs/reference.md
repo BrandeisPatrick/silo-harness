@@ -165,7 +165,7 @@ Every tool offered is described to the model in every request, so the tools come
 ## Sessions
 
 - Several sessions run at once (six at most). Switch freely: a running session keeps going off screen, and the sidebar shows a spinner while it runs, a dot when it waits for you, and a blue dot when it finished unseen.
-- Each session has its own folder; the app's folder follows the session on screen. Project MCP servers and the project `settings.json` follow the folder on screen, not each background session's.
+- Each session has its own folder; the app's folder follows the session on screen. It works with its own project's settings, variables, hooks and MCP servers, whichever project is on screen. A project's servers run while it is on screen or a session works there, and for five minutes after; your own servers and those of plugins run once, for every session.
 - Each session has its own browser tabs. A background session's agent keeps browsing in its own, out of sight; a popup, a permission or download bar or a certificate page it raises waits until you open that session.
 - **Forks** copy a conversation and continue on their own. **Sub-sessions** are started by the agent (`session_spawn`) or by `/spawn`, if you want as a [custom agent](agents.md) with its own instructions, tools and model; they run in the background, sit under their parent in the sidebar, and report back when they finish a turn. **Merge** summarises what a sub-session or fork did since it split off and adds that to the parent; files need no merging, since sessions share the folder (one in a [git worktree](#git-worktrees) has a branch to merge).
 - Nesting stops at two levels; a session may have four sub-sessions running and twelve in all.

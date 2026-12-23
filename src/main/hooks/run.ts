@@ -34,10 +34,12 @@ export interface RunOptions {
   timeoutMs: number;
   signal?: AbortSignal;
   plugin?: HookPlugin;
+  /** The session's environment (default: the app's) */
+  env?: NodeJS.ProcessEnv;
 }
 
-function hookPath(): string {
-  const merged = (process.env.PATH ?? '').split(':').filter(Boolean);
+function hookPath(from: NodeJS.ProcessEnv): string {
+  const merged = (from.PATH ?? '').split(':').filter(Boolean);
   for (const p of EXTRA_PATH) if (!merged.includes(p)) merged.push(p);
   return merged.join(':');
 }
@@ -65,7 +67,8 @@ function launch(h: CommandHandler, o: RunOptions): [string, string[], string] {
 export function runCommand(h: CommandHandler, input: string, o: RunOptions): Promise<RawResult> {
   return new Promise((resolve) => {
     const p = o.plugin;
-    const env = { ...process.env, PATH: hookPath(), CLAUDE_PROJECT_DIR: o.projectDir, SILO_PROJECT_DIR: o.projectDir, ...(p ? { CLAUDE_PLUGIN_ROOT: p.root, CLAUDE_PLUGIN_DATA: p.data, PLUGIN_ROOT: p.root, PLUGIN_DATA: p.data } : {}) };
+    const from = o.env ?? process.env;
+    const env = { ...from, PATH: hookPath(from), CLAUDE_PROJECT_DIR: o.projectDir, SILO_PROJECT_DIR: o.projectDir, ...(p ? { CLAUDE_PLUGIN_ROOT: p.root, CLAUDE_PLUGIN_DATA: p.data, PLUGIN_ROOT: p.root, PLUGIN_DATA: p.data } : {}) };
     let child: ReturnType<typeof spawn>;
     try {
       if (p) fs.mkdirSync(p.data, { recursive: true });
@@ -124,7 +127,7 @@ export async function runHttp(h: HttpHandler, input: string, o: RunOptions): Pro
   for (const [k, v] of Object.entries(h.headers ?? {})) {
     headers[k] = v.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (_m, a: string | undefined, b: string | undefined) => {
       const name = (a ?? b) as string;
-      return allowed.has(name) ? (process.env[name] ?? '') : '';
+      return allowed.has(name) ? ((o.env ?? process.env)[name] ?? '') : '';
     });
   }
   const timeout = AbortSignal.timeout(o.timeoutMs);

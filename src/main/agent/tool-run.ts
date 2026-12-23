@@ -2,7 +2,7 @@ import type { AgentEvent, AppConfig, PermissionMode, SandboxMark } from '../../s
 import type { HookEvent } from '../../shared/hooks';
 import { errorMessage, type ToolCall } from '../providers';
 import { projectFolder } from '../platform';
-import type { McpManager } from '../mcp';
+import type { McpTools } from '../mcp';
 import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Msg, type Session } from '../sessions';
 import { truncate, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
 import { compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
@@ -31,7 +31,7 @@ export interface ToolRunHost {
   lane: Promise<void>;
   readonly getConfig: () => AppConfig;
   readonly emit: (ev: AgentEvent) => void;
-  readonly mcp: McpManager | null;
+  readonly mcp: McpTools | null;
   readonly skillUse: SkillUse;
   modelView(): Msg[];
   sessionConfig(): AppConfig;

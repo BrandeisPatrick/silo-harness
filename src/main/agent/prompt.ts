@@ -7,7 +7,7 @@ import type OpenAI from 'openai';
 import type { AppConfig, ImageAttachment, SessionAgent } from '../../shared/types';
 import { CONTEXT_NOTE_PREFIX } from '../sessions';
 import { allowsTool, instructionsPrompt, loadInstructions } from '../workspace';
-import type { McpManager } from '../mcp';
+import type { McpTools } from '../mcp';
 import type { Msg } from '../sessions';
 import { skillsPrompt, type Skill } from '../workspace';
 import { BROWSER_RULES, WEB_RULES, LOAD_TOOLS, groupsPromptLine, type GroupId } from '../tools';
@@ -54,7 +54,7 @@ export function joinPrompt(p: PromptParts): string {
  * tells of the browser and the Terminal pane itself. `unattended`: a run with no window and nobody there (`silo run`).
  * `agent`: the custom agent the session runs as.
  */
-export function systemPrompt(cfg: AppConfig, skills: Skill[], mcp: McpManager | null, extra: string | PromptExtra = '', own?: string[], groups?: readonly GroupId[], unattended = false, agent?: SessionAgent): string {
+export function systemPrompt(cfg: AppConfig, skills: Skill[], mcp: McpTools | null, extra: string | PromptExtra = '', own?: string[], groups?: readonly GroupId[], unattended = false, agent?: SessionAgent): string {
   return joinPrompt(systemPromptParts(cfg, skills, mcp, extra, own, groups, unattended, agent));
 }
 
@@ -153,7 +153,7 @@ function agentText(a: SessionAgent): string {
 const UNATTENDED_TEXT =
   "Nobody is watching and nobody can answer: do not ask, decide the sensible way and say what you assumed. An action that would need the user's approval is refused; go on without it. Your last message is the whole output the caller gets, so it must stand on its own: the result first, then what was not done. If the caller asked for a format, that message is exactly that and nothing else.";
 
-export function systemPromptParts(cfg: AppConfig, skills: Skill[], mcp: McpManager | null, extraIn: string | PromptExtra = '', own?: string[], groups?: readonly GroupId[], unattended = false, agent?: SessionAgent): PromptParts {
+export function systemPromptParts(cfg: AppConfig, skills: Skill[], mcp: McpTools | null, extraIn: string | PromptExtra = '', own?: string[], groups?: readonly GroupId[], unattended = false, agent?: SessionAgent): PromptParts {
   const extra = extraParts(extraIn);
   if (own) return ownToolsPromptParts(cfg, extra, own);
   const upFront = !groups;
@@ -209,7 +209,7 @@ const NOTES_TAG = 'mcp_server_instructions';
  * in them that would close or open a block has its "<" written as &lt;. They change only when a server connects or
  * drops, as the server list above them does, so the prompt stays the same from one request to the next.
  */
-function serverNotes(mcp: McpManager | null, keep: (tool: string) => boolean): string {
+function serverNotes(mcp: McpTools | null, keep: (tool: string) => boolean): string {
   const blocks: string[] = [];
   let used = 0;
   for (const n of mcp?.serverInstructions(keep) ?? []) {

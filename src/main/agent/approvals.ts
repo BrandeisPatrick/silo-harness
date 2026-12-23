@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, PlanInfo, QuestionAnswer, UserQuestion } from '../../shared/types';
-import type { McpManager } from '../mcp';
+import type { McpTools } from '../mcp';
 import { projectFolder } from '../platform';
 import { clip, type Session, type SessionStore } from '../sessions';
 import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan } from '../tools';
@@ -32,7 +32,7 @@ export interface ApprovalsHost {
   readonly getConfig: () => AppConfig;
   readonly store: SessionStore;
   readonly emit: (ev: AgentEvent) => void;
-  readonly mcp: McpManager | null;
+  readonly mcp: McpTools | null;
   readonly skillUse: SkillUse;
   sessionConfig(): AppConfig;
   dropQuestions(): void;

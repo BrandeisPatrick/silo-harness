@@ -25,7 +25,7 @@ export interface SpawnInput {
 
 /** The agents of a folder that are on */
 export function agentsIn(app: App, cwd: string): AgentFile[] {
-  return agentsOn(loadAgents(cwd), app.config().agentsOff);
+  return agentsOn(loadAgents(cwd), app.configIn(cwd).agentsOff);
 }
 
 /** Why an agent cannot start at all, or null */
@@ -39,7 +39,7 @@ export function whyNotAgent(a: AgentFile): string | null {
 /** The agent `name` made ready to start from the session `parentId`, whose folder is `cwd`. Throws an Error that says why it cannot. */
 export async function prepareAgent(app: App, parentId: string, cwd: string, name: string): Promise<AgentStart> {
   const all = loadAgents(cwd);
-  const on = agentsOn(all, app.config().agentsOff);
+  const on = agentsOn(all, app.configIn(cwd).agentsOff);
   const a = findAgent(on, name);
   if (!a) {
     if (findAgent(all, name)) throw new Error(`The agent "${name}" is turned off (Settings → Agents).`);

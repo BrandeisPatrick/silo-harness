@@ -13,7 +13,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import type { AppConfig, EffortInfo, EffortLevel, ModelCapabilities, NamedProviderConfig, OllamaConfig, ProviderType, ProvidersView, ProviderView } from '../../shared/types';
-import { expandEnvRefs } from '../platform';
+import { envOf, expandEnvRefs } from '../platform';
 import { maskedConfig } from '../platform';
 import { remember, scrub } from '../platform';
 import { anthropicClient, isNativeAnthropic } from './anthropic';
@@ -257,14 +257,14 @@ function resolveChatGpt(e: NamedProviderConfig, name: string, label: string): Re
 }
 
 /** One provider (default: the one in use), resolved over its preset, the config's blocks and the environment. */
-export function resolveProvider(cfg: AppConfig, name: string = cfg.provider || 'ollama', env: NodeJS.ProcessEnv = process.env): ResolvedProvider {
+export function resolveProvider(cfg: AppConfig, name: string = cfg.provider || 'ollama', env: NodeJS.ProcessEnv = envOf(cfg)): ResolvedProvider {
   if (name === 'ollama') return resolveOllamaBlock(cfg);
   if (name === 'portkey') return resolvePortkeyBlock(cfg, env);
   return resolveNamed(cfg, name, env);
 }
 
 /** Every provider, resolved. */
-export function listProviders(cfg: AppConfig, env: NodeJS.ProcessEnv = process.env): ResolvedProvider[] {
+export function listProviders(cfg: AppConfig, env: NodeJS.ProcessEnv = envOf(cfg)): ResolvedProvider[] {
   return providerNames(cfg).map((n) => resolveProvider(cfg, n, env));
 }
 

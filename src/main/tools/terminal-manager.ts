@@ -183,12 +183,13 @@ export class TerminalManager extends EventEmitter {
 
   /**
    * Opens a shell tab. Without a size, the last size the renderer reported is used (or 120×30). `cwd` overrides the
-   * app's folder: the agent opens its tabs in its own session's folder, which may not be the one on screen.
+   * app's folder: the agent opens its tabs in its own session's folder, which may not be the one on screen, with that
+   * session's environment (`from`).
    */
-  create(cols?: number, rows?: number, agent = false, cwd = this.opts.cwd()): TerminalTabInfo {
+  create(cols?: number, rows?: number, agent = false, cwd = this.opts.cwd(), from: NodeJS.ProcessEnv = process.env): TerminalTabInfo {
     const shellPath = this.opts.shell ?? process.env.SHELL ?? '/bin/zsh';
     const shell = path.basename(shellPath);
-    const env = this.environment(shell);
+    const env = this.environment(shell, from);
     const id = `tab-${++this.seq}`;
     const wanted = cols && rows ? { cols, rows } : (this.lastSize ?? { cols: 120, rows: 30 });
     const size = { cols: Math.max(2, Math.floor(wanted.cols) || 120), rows: Math.max(1, Math.floor(wanted.rows) || 30) };
@@ -324,9 +325,9 @@ export class TerminalManager extends EventEmitter {
     return tab;
   }
 
-  private environment(shell: string): Record<string, string> {
+  private environment(shell: string, from: NodeJS.ProcessEnv): Record<string, string> {
     const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE') env[k] = v;
+    for (const [k, v] of Object.entries(from)) if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE') env[k] = v;
     env.TERM = 'xterm-256color';
     env.COLORTERM = 'truecolor';
     env.TERM_PROGRAM = 'Silo Harness';

@@ -77,7 +77,7 @@ export function defaultConfig(): AppConfig {
 const CONSENT_FIELDS = ['settingsTrusted', 'mcpTrusted', 'mcpTrustedEntries', 'mcpProjectValues', 'mcpPluginsOff', 'allowRules', 'skillTools', 'recentDirs', 'worktreeSetup'];
 
 /**
- * The top-level keys a bundle may set: those defaultConfig() fills in plus those settings.ts validates (so optional
+ * The top-level keys a bundle may set: those defaultConfig() fills in plus those settings-file.ts validates (so optional
  * fields like checkForUpdates count), without the settings-only ones that are not in config.json.
  */
 function bundledKeys(): Set<string> {

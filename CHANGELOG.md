@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- **Two projects at once.** A session keeps its own project's settings, variables, hooks and MCP servers when another project is on screen ([details](docs/reference.md#sessions)).
 - **Session names.** A session whose start hook adds context is named after your message again, not after the hook's note.
 
 ## 0.23.0 — 2026-12-23

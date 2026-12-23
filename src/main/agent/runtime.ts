@@ -12,7 +12,7 @@ import type { App, Disposer } from '../app';
 import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
 import type { McpManager } from '../mcp';
-import { withMcpNames } from '../mcp';
+import { sessionServers, withMcpNames } from '../mcp';
 import { toMeta, type Session, type SessionStore } from '../sessions';
 import type { Skill } from '../workspace';
 import type { TerminalManager } from '../tools';
@@ -24,6 +24,8 @@ export const MAX_RUNNING = 6;
 export interface RuntimeOptions {
   store: SessionStore;
   config: () => AppConfig;
+  /** The config in a folder that may not be the one on screen (App.configIn); without it every session has the app's */
+  configIn?: (cwd: string) => AppConfig;
   /** The skills of a folder (project ones first) */
   skills: (cwd: string) => Skill[];
   /** A session's own browser tabs in the window (made on first use), or null while there is no window */
@@ -40,6 +42,8 @@ export interface RuntimeOptions {
    * save a project rule; without it (bare tests) those parts are skipped.
    */
   updateConfig?: (change: (current: AppConfig) => AppConfig) => AppConfig;
+  /** Switches the permission mode, answered in a session of the folder `cwd`; without it updateConfig does */
+  setMode?: (cwd: string, mode: AppConfig['permissionMode']) => void;
   /** Nobody is there to answer (AgentOptions.unattended): the session and the action refused */
   unattended?: (sessionId: string, refused: RefusedAction, callId?: string) => void;
   /** Registered prompt sections (app.prompt), joined */
@@ -163,7 +167,10 @@ export class SessionRuntime {
   }
 
   private sessionConfig(s: Session): AppConfig {
-    const app = this.opts.config();
+    // A run goes on in the folder it began in
+    const agent = this.agents.get(s.id);
+    const cwd = s.cwd && agent?.running ? agent.cwd() : s.cwd;
+    const app = (cwd && this.opts.configIn?.(cwd)) || this.opts.config();
     const own = s.model;
     const turns = s.agent?.maxTurns;
     if (!own && !turns) return app;
@@ -203,7 +210,9 @@ export class SessionRuntime {
     const session = this.opts.store.get(id);
     if (!session) throw new Error(`No conversation ${id}`);
     const o = this.opts;
-    const agent = new Agent(() => this.sessionConfig(session), browserHandle(() => o.browser(id)), o.store, o.skills, (ev) => this.dispatch(id, withMcpNames(ev, o.mcp?.())), o.terminal, o.artifacts, o.mcp?.() ?? undefined, {
+    const manager = o.mcp?.();
+    const mcp = manager ? sessionServers(manager, () => projectFolder(this.agents.get(id)?.cwd() ?? session.cwd ?? o.config().workingDirectory)) : undefined;
+    const agent = new Agent(() => this.sessionConfig(session), browserHandle(() => o.browser(id)), o.store, o.skills, (ev) => this.dispatch(id, withMcpNames(ev, mcp)), o.terminal, o.artifacts, mcp, {
       session,
       app: o.app,
       foreground: () => this.fg === id,
@@ -277,6 +286,11 @@ export class SessionRuntime {
 
   isRunning(id: string): boolean {
     return this.agents.get(id)?.running === true;
+  }
+
+  /** The project folders sessions are at work in. */
+  busyFolders(): string[] {
+    return [...new Set([...this.agents.values()].filter((a) => a.running).map((a) => projectFolder(a.cwd())))];
   }
 
   /** Ids of the sessions with a run in progress. */
@@ -361,8 +375,7 @@ export class SessionRuntime {
     const update = this.opts.updateConfig;
     if (!update) return true;
     if (outcome.setMode) {
-      const mode = outcome.setMode;
-      update((c) => ({ ...c, permissionMode: mode }));
+      this.setMode(agent, outcome.setMode);
     }
     const rule = outcome.rule;
     if (rule?.kind === 'site') {
@@ -421,12 +434,17 @@ export class SessionRuntime {
       if (s) this.dispatch(sessionId, { type: 'session_changed', session: toMeta(s) });
       return;
     }
-    if (decision !== 'keep') this.opts.updateConfig?.((c) => ({ ...c, permissionMode: decision === 'build-ask' ? 'ask' : 'acceptEdits' }));
+    if (decision !== 'keep') this.setMode(agent, decision === 'build-ask' ? 'ask' : 'acceptEdits');
     const s = this.opts.store.get(sessionId);
     if (s) this.dispatch(sessionId, { type: 'session_changed', session: toMeta(s) });
     if (decision === 'keep') return;
     const r = this.send(sessionId, PLAN_APPROVED_TEXT);
     if (!r.ok) throw new Error(r.error ?? 'Could not start the build.');
+  }
+
+  private setMode(agent: Agent, mode: AppConfig['permissionMode']): void {
+    if (this.opts.setMode) this.opts.setMode(agent.cwd(), mode);
+    else this.opts.updateConfig?.((c) => ({ ...c, permissionMode: mode }));
   }
 
   /** The session's proposed plan was decided: it no longer waits for the user. */

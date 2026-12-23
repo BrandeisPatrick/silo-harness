@@ -6,7 +6,7 @@ import './config/carry-over';
 import './config/reset-at-launch';
 import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, protocol, shell, webContents } from 'electron';
 import path from 'node:path';
-import { projectFolder } from './platform';
+import { envOf, projectFolder } from './platform';
 import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
 import { McpManager, PROJECT_FILE } from './mcp';
 import { FileTokenStore } from './mcp';
@@ -257,6 +257,8 @@ function buildApp(): AppHost {
         saveConfig: (patch) => void self.updateConfig(patch),
         // One set of servers per project: a session in a worktree has its project's (the same trust, the same processes)
         cwd: () => projectFolder(self.config().workingDirectory),
+        busy: () => self.runtime.busyFolders(),
+        env: (folder) => envOf(self.configIn(folder)),
         plugins: pluginServers,
         version: app.getVersion(),
         // OAuth for remote servers: tokens in a 0600 file in the data folder (not the keychain: no system prompt).

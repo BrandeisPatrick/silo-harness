@@ -35,6 +35,8 @@ export interface App {
   config(): AppConfig;
   /** The config a session runs with: config() with the session's own model, once it has one */
   configFor(sessionId: string): AppConfig;
+  /** The config of what works in a folder, which need not be the one on screen */
+  configIn(cwd: string): AppConfig;
   /** What the window gets: keys masked, the providers and the model of the session on screen resolved */
   windowConfig(): AppConfig;
   /** Applies a change, normalises, saves config.json, then tells subscribers and the window ('config:changed'). Returns the new config. */
@@ -238,7 +240,8 @@ export class AppHost implements App {
     this.runtime = new SessionRuntime({
       store: this.store,
       config: () => this.cfg,
-      skills: (cwd) => skillsOn(loadSkills(cwd, this.appRoot), this.cfg.skillsOff),
+      configIn: (cwd) => this.configIn(cwd),
+      skills: (cwd) => skillsOn(loadSkills(cwd, this.appRoot), this.configIn(cwd).skillsOff),
       browser: opts.browser ?? (() => null),
       terminal: opts.terminal,
       artifacts: opts.artifacts,
@@ -247,6 +250,10 @@ export class AppHost implements App {
       tools: () => this.tools.list(),
       prompt: (info) => this.promptFor(info),
       updateConfig: (fn) => this.updateConfig(fn),
+      setMode: (cwd, permissionMode) => {
+        settingsLayer.keep(this.cfg, cwd, 'permissionMode', permissionMode);
+        this.updateConfig({ permissionMode });
+      },
       unattended: opts.unattended,
     });
     this.mcp = opts.mcp?.(this) ?? null;
@@ -316,6 +323,11 @@ export class AppHost implements App {
     return this.cfg;
   }
 
+  /** The config of what works in the folder `cwd`, which need not be the one on screen: its own project's settings, not those of the project on screen. */
+  configIn(cwd: string): AppConfig {
+    return settingsLayer.configIn(this.cfg, cwd, normalizeConfig);
+  }
+
   configFor(sessionId: string): AppConfig {
     return this.runtime.configFor(sessionId);
   }
@@ -362,7 +374,7 @@ export class AppHost implements App {
   /**
    * The app's folder follows the session brought on screen, when that folder still exists. A session without a
    * folder (stored before folders were per session), or whose folder is gone, adopts the current one instead.
-   * The settings.json project layer is read at start-up for the folder then current and is not re-read here.
+   * The settings layer follows (config/setup.ts); a session that goes on in the folder left keeps its own (configIn).
    */
   private followSession(id: string): void {
     const s = this.store.get(id);

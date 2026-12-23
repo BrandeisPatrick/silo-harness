@@ -49,6 +49,8 @@ export interface FireContext {
   cwd: string;
   /** $CLAUDE_PROJECT_DIR (default: cwd; a session in a git worktree gives its project's folder, where the hooks' scripts are) */
   projectDir?: string;
+  /** The session's environment (default: the app's) */
+  env?: NodeJS.ProcessEnv;
   transcriptPath: string;
   /** This app's permission mode; the input carries Claude Code's name for it */
   permissionMode: string;
@@ -223,7 +225,7 @@ export class HookEngine {
         const t0 = Date.now();
         if (h.type === 'command' && h.async) {
           // In the background: no decision is waited for; its output is reported when it ends.
-          void runHandler(h, text, { cwd: ctx.cwd, projectDir: ctx.projectDir ?? ctx.cwd, timeoutMs: (h.timeout ?? defaultTimeout(event)) * 1000, plugin }).then((r) => {
+          void runHandler(h, text, { cwd: ctx.cwd, projectDir: ctx.projectDir ?? ctx.cwd, env: ctx.env, timeoutMs: (h.timeout ?? defaultTimeout(event)) * 1000, plugin }).then((r) => {
             const v = read(r, {});
             this.record(c, event, target, v, Date.now() - t0, ctx.sessionId, r);
           });
@@ -234,7 +236,7 @@ export class HookEngine {
           this.record(c, event, target, v, Date.now() - t0, ctx.sessionId);
           return { c, v };
         }
-        const r = await runHandler(h, text, { cwd: ctx.cwd, projectDir: ctx.projectDir ?? ctx.cwd, timeoutMs, signal: ctx.signal, plugin });
+        const r = await runHandler(h, text, { cwd: ctx.cwd, projectDir: ctx.projectDir ?? ctx.cwd, env: ctx.env, timeoutMs, signal: ctx.signal, plugin });
         const v = read(r, h);
         this.record(c, event, target, v, Date.now() - t0, ctx.sessionId, r);
         return { c, v };

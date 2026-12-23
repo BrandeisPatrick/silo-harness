@@ -11,7 +11,7 @@ import type { AppConfig } from '../../shared/types';
 import type { WorktreeInfo, WorktreeStart } from '../../shared/worktrees';
 import { worktreeSetupOf } from '../config';
 import { loginPath } from '../mcp';
-import { projectFolder, tilde, worktreeOf } from '../platform';
+import { envOf, projectFolder, tilde, worktreeOf } from '../platform';
 import { runShell, truncateMiddle } from '../tools';
 import { createWorktree, INCLUDE_FILE, listWorktrees, type NewWorktree, noteWorktree, removeUntouched, removeWorktree, whyNoWorktree, worktreeBranch, WorktreeError, worktreeNote } from '../workspace';
 import type { App } from './app';
@@ -76,7 +76,7 @@ function setupService(app: App): WorktreeSetupService {
     }
     status(`Setting up the worktree: ${command}`);
     const from = Date.now();
-    const r = await runShell(command, cwd, { timeout: SETUP_TIMEOUT, signal, env: { SILO_PROJECT_DIR: home, CLAUDE_PROJECT_DIR: home } });
+    const r = await runShell(command, cwd, { timeout: SETUP_TIMEOUT, signal, from: envOf(app.configIn(cwd)), env: { SILO_PROJECT_DIR: home, CLAUDE_PROJECT_DIR: home } });
     const how = `“${command}”, ${typeof r.code === 'number' ? `exit code ${r.code}` : r.code}`;
     await noteWorktree(root, { setup: { ran: how } });
     if (r.code === 0) return { note: `The setup command of this new worktree ran before your first message: ${how}, ${Math.round((Date.now() - from) / 1000)} s.` };

@@ -1,6 +1,6 @@
 // Field checks for settings.json and provider entries. Each check is a function that returns null for a good value
 // and a reason for a bad one, and carries the JSON Schema of what it accepts, so docs/settings.schema.json is
-// generated from the same code that validates (see settingsSchema() in settings.ts). No dependencies: the
+// generated from the same code that validates (see settingsSchema() in config/settings-file.ts). No dependencies: the
 // command-line tool loads this too.
 
 import { ENV_NAME } from './env';

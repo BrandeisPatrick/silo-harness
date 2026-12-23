@@ -3,7 +3,7 @@ import type { HookEvent } from '../../shared/hooks';
 import type { WorktreeSetupService } from '../app';
 import type { FireContext, HookEngine, HookOutcome } from '../hooks';
 import { errorMessage } from '../providers';
-import { projectFolder } from '../platform';
+import { envOf, projectFolder } from '../platform';
 import { HOOK_NOTE_PREFIX, type Session, type SessionStore } from '../sessions';
 import { plainReason } from './approval-keys';
 import type { AgentOptions } from './agent';
@@ -61,6 +61,7 @@ export async function fireHook(host: HooksHost, event: HookEvent, fields: Record
       sessionId: sessionId ?? host.session.id,
       cwd,
       projectDir: projectFolder(cwd),
+      env: envOf(host.getConfig()),
       transcriptPath: transcriptPath ?? host.store.file(host.session.id),
       permissionMode: host.getConfig().permissionMode,
       sub: !!host.session.parentId,

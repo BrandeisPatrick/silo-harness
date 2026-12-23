@@ -14,6 +14,7 @@ import type { App } from '../app';
 import { normalizeConfig } from './config';
 import { configDir } from '../platform';
 import { settingsLayer, type SettingsLayer } from './settings';
+import { stampOf } from './settings-file';
 
 export interface SettingsServiceOptions {
   /** Default: the app's layer, the one config.ts loads and saves through */
@@ -94,6 +95,11 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
       };
       fs.watchFile(file, { interval: pollMs, persistent: false }, listener);
       watched.set(file, () => fs.unwatchFile(file, listener));
+      // A change before the watch took its first look is not one to it: looked for once here
+      const seen = stampOf(file);
+      setTimeout(() => {
+        if (watched.has(file) && stampOf(file) !== seen) onDisk();
+      }, pollMs * 2).unref?.();
     }
   };
 

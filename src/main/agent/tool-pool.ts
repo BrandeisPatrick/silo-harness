@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AppConfig } from '../../shared/types';
 import { allGroupsUpFront, essentialToolsOnly, errorMessage, isNativeAnthropic, resolveProvider, type ToolCall } from '../providers';
-import type { McpManager } from '../mcp';
+import type { McpTools } from '../mcp';
 import { clip, type Msg, type Session } from '../sessions';
 import { allowsTool } from '../workspace';
 import { FOLDED_GROUPS_HEADING, GROUP_GUIDANCE, LOAD_TOOLS, SHOWN as SHOWN_NEXT_STEP, TOOL_GROUPS, cleanGroups, isMcpGroup, isToolGroup, loadToolsTool, nextStepOrNull, requestedGroups, type GroupId, type McpGroup, type Tool } from '../tools';
@@ -10,7 +10,7 @@ import type { AgentOptions } from './agent';
 
 export interface ToolPoolHost {
   session: Session;
-  readonly mcp: McpManager | null;
+  readonly mcp: McpTools | null;
   readonly opts: AgentOptions;
   ownTools(): string[] | undefined;
   toolPool(cfg: AppConfig): Tool[];

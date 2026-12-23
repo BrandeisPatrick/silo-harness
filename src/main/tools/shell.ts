@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { commandArgv, commandIn, shellStart, splitCommands } from '../permissions';
 import { brokenProfile, detectBlock, SANDBOX_EXEC, sandboxArgs, sandboxEnv, type Profile } from '../permissions';
+import { envOf } from '../platform';
 import type { SandboxMark } from '../../shared/types';
 import { savedOutputDir, saveOutput } from './saved-output';
 import type { Tool } from './types';
@@ -75,8 +76,8 @@ function joined(stdout: string, stderr: string, code: string | number, hint: str
   return out + `${out.endsWith('\n') || !out ? '' : '\n'}[exit code: ${code}]`;
 }
 
-function buildPath(): string {
-  const current = (process.env.PATH ?? '').split(':').filter(Boolean);
+function buildPath(from: NodeJS.ProcessEnv): string {
+  const current = (from.PATH ?? '').split(':').filter(Boolean);
   const merged = [...current];
   for (const p of EXTRA_PATH) if (!merged.includes(p)) merged.push(p);
   return merged.join(':');
@@ -99,16 +100,17 @@ export function shellLine(command: string): string {
 /**
  * Runs one command line in zsh, in `cwd`, in its own process group, with no stdin; `sandbox` runs it through
  * /usr/bin/sandbox-exec with that profile and an environment without secret-named variables. A stop (the signal) or
- * the timeout ends it and everything it started.
+ * the timeout ends it and everything it started. `from`: the environment to start with (envOf the session's config).
  */
-export function runShell(command: string, cwd: string, opts: { timeout: number; signal?: AbortSignal; sandbox?: Profile; env?: Record<string, string> }): Promise<ShellRun> {
+export function runShell(command: string, cwd: string, opts: { timeout: number; signal?: AbortSignal; sandbox?: Profile; from?: NodeJS.ProcessEnv; env?: Record<string, string> }): Promise<ShellRun> {
+  const from = opts.from ?? process.env;
   const { timeout } = opts;
   return new Promise((resolve) => {
     let stopped: 'user' | 'timeout' | null = null;
     let settled = false;
     let stdout = '';
     let stderr = '';
-    const env = { ...process.env, PATH: buildPath(), TERM: 'dumb', CI: '1', ...opts.env };
+    const env = { ...from, PATH: buildPath(from), TERM: 'dumb', CI: '1', ...opts.env };
     const zsh = ['/bin/zsh', '-lc', shellLine(command)];
     // Its own process group, so that stopping the command also stops what it started (a sleep, a build, a server).
     // No stdin: a command that tries to read input sees end-of-file instead of waiting for ever.
@@ -234,10 +236,11 @@ function makeBash(sandboxed: boolean): Tool {
       const timeout = Math.min(Math.max(1000, Number(args.timeout_ms) || 120_000), 600_000);
       /** The result the model gets, a long output saved first */
       const told = (r: ShellRun) => rendered(r, timeout, savedNote(r, ctx.sessionId));
-      const outside = async () => ({ content: told(await runShell(command, start, { timeout, signal: ctx.signal })) });
+      const from = envOf(ctx.config);
+      const outside = async () => ({ content: told(await runShell(command, start, { timeout, signal: ctx.signal, from })) });
       const plan = approval.sandbox;
       if (!plan) return outside();
-      const inside = await runShell(command, start, { timeout, signal: ctx.signal, sandbox: plan.profile });
+      const inside = await runShell(command, start, { timeout, signal: ctx.signal, sandbox: plan.profile, from });
       if (brokenProfile(inside.code, inside.stderr)) {
         // Nothing ran: the sandbox is off for the session, and the call is decided again as without it
         plan.broken();
@@ -255,7 +258,7 @@ function makeBash(sandboxed: boolean): Tool {
       // Blocked: the check (or a card) decides on a run outside, told what kind of wall the first run hit
       const again = await ctx.approve('bash', judged, undefined, { sandboxBlock: blocked });
       if (!again.ok) return { content: `${again.message}\n\n[the run in the sandbox]\n${told(inside)}`, sandbox: { blocked } };
-      const out = await runShell(command, start, { timeout, signal: ctx.signal });
+      const out = await runShell(command, start, { timeout, signal: ctx.signal, from });
       return { content: `${rerunNote(block.line)}\n${told(out)}`, sandbox: { blocked, outside: true, first: truncateMiddle(rendered(inside, timeout), FIRST_RUN_KEPT) } };
     },
   };

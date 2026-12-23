@@ -33,15 +33,15 @@ workspace/     what the app reads in the project: instruction files (instruction
                agents' files (agents.ts) and the tools they allow (agent-tools.ts), installed plugins and what their folders hold (plugins.ts), the file index
                for @-mentions (files.ts, mentions.ts), what changed (changes.ts), git worktrees (worktrees.ts: every git command about them, with the repository's hooks off)
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), the servers there should
-               be (wanted.ts), a plugin's (plugin-servers.ts), what a call's result
+               be (wanted.ts), a plugin's (plugin-servers.ts), what a project folder has of them (view.ts), what a call's result
                becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)
 outputs/       what the agent hands the user: artifacts and the artifact:// server (artifacts.ts, artifact.ts), the images it
                shows (images/, image.ts), the pull request and document cards (chat-cards/: pull-requests.ts, failed-checks.ts, keep-fixing.ts,
                documents.ts); setup.ts: setupImages,
                setupChatCards
 browser/       the Browser pane's main-process side and the browser_* tools (below)
-config/        config.json and the settings files: the stored config and its normalising (config.ts), the settings layer
-               (settings.ts), provider types (provider-presets.ts), the files' hooks (hooks-source.ts), migrate.ts, Full
+config/        config.json and the settings files: the stored config and its normalising (config.ts), what a settings file may
+               set and reading one (settings-file.ts), the layer they make (settings.ts), provider types (provider-presets.ts), the files' hooks (hooks-source.ts), migrate.ts, Full
                reset and Reset settings (reset.ts), the launch-order carry-over.ts and reset-at-launch.ts; setup.ts:
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, rewindSession, the Msg
@@ -176,7 +176,7 @@ native Ollama path, for the `ollama` block or an entry of type ollama), `activeM
 `testProvider`. `cfg.provider` names `ollama`, `portkey` (the two config.json blocks) or a key of `cfg.providers`.
 provider-presets.ts holds the types (base URL, key variable, headers) and `validateProviderEntry`, which the
 settings layer, the JSON Schema and the command share; checks.ts holds the field checks, each carrying its schema
-(`settingsSchema()` in settings.ts writes docs/settings.schema.json, `npm run schema`).
+(`settingsSchema()` in settings-file.ts writes docs/settings.schema.json, `npm run schema`).
 
 Keys stay in the main process: `windowConfig(cfg, owned)` is the window's copy (keys and header values masked, the
 providers resolved in `providerView`), used by `config:get`/`config:set`/`config:changed`; `acceptFromWindow` puts the
@@ -239,8 +239,11 @@ export interface App {
 - `updateConfig` puts a new working directory first in `recentDirs`. Folder invariant: `config.workingDirectory`
   is the folder of the session on screen. Bringing a session on screen moves the app there (if the folder still
   exists; otherwise the session adopts the app's folder); changing the folder from the UI moves the session on
-  screen. A run keeps the folder it started in. MCP project servers and the settings.json project layer follow the
-  app's folder only, not each session's: a known limit.
+  screen. A run keeps the folder it started in, and its environment.
+- `app.config()` is the config of the project on screen. What works in a session's folder reads `app.configFor(id)`, or
+  `app.configIn(cwd)`: the same without what the project on screen sets, with what that folder's own trusted
+  settings.json sets, and its variables (`envOf(cfg)` in platform/env.ts, for child processes and keys). An agent has
+  the MCP servers of its folder (mcp/view.ts), never another project's.
 - Registered tools: `Tool.readOnly` decides whether plan mode offers them. Prompt sections are appended after the
   project instructions; an empty string adds nothing.
 - A tool that is not needed for plain coding work is registered with `optional: true`, and the prompt section that

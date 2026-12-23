@@ -3,7 +3,7 @@
 // be able to watch or take over (servers, watchers, a tab they are already using); bash stays the default.
 
 import type { TerminalTabInfo } from '../../shared/types';
-import { tilde } from '../platform';
+import { envOf, tilde } from '../platform';
 import { type CommandEnd, describeTabs, type TerminalManager } from './terminal-manager';
 import type { Tool } from './types';
 import { truncateMiddle } from './types';
@@ -66,7 +66,7 @@ export const terminalRun: Tool = {
     const approval = await ctx.approve('terminal_run', command);
     if (!approval.ok) return { content: approval.message };
     const tm = ctx.terminal;
-    const tabId = args.tab_id !== undefined && args.tab_id !== null && String(args.tab_id).trim() ? resolveTab(tm, args.tab_id).id : tm.create(undefined, undefined, true, ctx.cwd).id;
+    const tabId = args.tab_id !== undefined && args.tab_id !== null && String(args.tab_id).trim() ? resolveTab(tm, args.tab_id).id : tm.create(undefined, undefined, true, ctx.cwd, envOf(ctx.config)).id;
     const timeout = clampInt(args.timeout_ms, 1000, MAX_TIMEOUT, 15_000);
     const r = await tm.run(tabId, command, timeout);
     const t = tm.get(tabId);
