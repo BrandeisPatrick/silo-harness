@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AppConfig } from '../../shared/types';
 import type { SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
-import { expandEnvRefs, isRecord, withEnv } from '../platform';
+import { expandEnvRefs, isRecord, keychainName, keychainProblem, secretValue, withEnv } from '../platform';
 import { analyse, contentHash, getPath, projectSettingsPath, type Scope, setPath, stampOf, trustKey, userSettingsPath } from './settings-file';
 
 export { checkSetting, contentHash, projectSettingsPath, SECRET_FIELDS, settableFields, settingsSchema, trustKey, userSettingsPath, validatePrices } from './settings-file';
@@ -37,6 +37,9 @@ export interface LayerOptions {
  * The settings.json layer: what the files set, which fields they own, the stored values of those fields and the
  * environment variables they changed. One instance serves the app (`settingsLayer`); tests make their own.
  */
+/** Which file set a variable; 'keychain': yours, with the value kept in the macOS Keychain */
+export type EnvOwner = Scope | 'keychain';
+
 export class SettingsLayer {
   /** The config without the layer: owned fields hold the values config.json keeps for them */
   private baseline: AppConfig | null = null;
@@ -45,7 +48,7 @@ export class SettingsLayer {
   /** Variables a file set, with the value each had before any file touched it (undefined: it did not exist) */
   private envSaved = new Map<string, string | undefined>();
   /** Which file set each variable (names only): a key from a variable no file set comes from the shell */
-  private envBy: Record<string, Scope> = {};
+  private envBy: Record<string, EnvOwner> = {};
   private cwd = '';
   /** What the user's file sets, by path */
   private userValues = new Map<string, unknown>();
@@ -162,17 +165,26 @@ export class SettingsLayer {
     this.envBy = {};
     this.projectEnv.clear();
     this.others.clear();
+    const notGiven: { key: string; message: string }[] = [];
     const applyEnvOf = (scope: Scope) => (entries: [string, string][]) => {
       for (const [name, v] of entries) {
+        // Only your own file may name a key of the Keychain: a project's would get it into its commands
+        const kept = scope === 'user' && keychainName(v) !== null;
+        const problem = kept ? keychainProblem(v) : null;
+        if (problem) {
+          notGiven.push({ key: `env.${name}`, message: problem });
+          continue;
+        }
         if (scope === 'project' && !this.projectEnv.has(name)) this.projectEnv.set(name, process.env[name]);
         if (!this.envSaved.has(name)) this.envSaved.set(name, process.env[name]);
-        process.env[name] = expandEnvRefs(v);
-        this.envBy[name] = scope;
+        process.env[name] = kept ? secretValue(v) : expandEnvRefs(v);
+        this.envBy[name] = kept ? 'keychain' : scope;
       }
     };
 
     const userFile = this.userFile();
     const user = analyse(userFile, 'user', { applyEnv: applyEnvOf('user'), willApply: () => true });
+    user.info.invalid.push(...notGiven);
     let cfg: AppConfig = base;
     this.userValues = new Map(user.values.map((v) => [v.path, v.value]));
     for (const { path: p, value } of user.values) {
@@ -259,7 +271,7 @@ export class SettingsLayer {
   }
 
   /** Which file set each variable of an env block now (names only, never a value). */
-  envOwners(): Record<string, Scope> {
+  envOwners(): Record<string, EnvOwner> {
     return { ...this.envBy };
   }
 

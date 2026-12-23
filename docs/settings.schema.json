@@ -66,6 +66,10 @@
       "type": "boolean",
       "description": "Name a session from its first exchange."
     },
+    "keychain": {
+      "type": "boolean",
+      "description": "Keep keys typed in Settings or given to the silo command in the macOS Keychain (default true); false keeps them in the settings files. Not allowed in a project file."
+    },
     "autoCompact": {
       "type": "boolean",
       "description": "Summarise the conversation on its own when it nears the context window."

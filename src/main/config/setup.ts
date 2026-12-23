@@ -12,7 +12,7 @@ import type { AppConfig } from '../../shared/types';
 import type { AppInfo, SettingsInfo } from '../../shared/settings-info';
 import type { App } from '../app';
 import { normalizeConfig } from './config';
-import { configDir } from '../platform';
+import { configDir, forgetKeychain } from '../platform';
 import { settingsLayer, type SettingsLayer } from './settings';
 import { stampOf } from './settings-file';
 
@@ -76,6 +76,8 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = null;
+      // (the silo command writes the file when it changes a key the Keychain has)
+      forgetKeychain();
       if (!disposed) recompute();
     }, debounceMs);
   };

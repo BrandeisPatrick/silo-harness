@@ -320,6 +320,7 @@ export function readStoredConfig(file: string): AppConfig {
       permissionMode: migrateMode(raw.permissionMode ?? (autoApprove ? undefined : d.permissionMode), autoApprove, version),
       // Settings files written before generated titles existed have no flag: on by default.
       autoTitles: raw.autoTitles ?? d.autoTitles,
+      ...(raw.keychain === false ? { keychain: false } : {}),
       autoCompact: raw.autoCompact ?? d.autoCompact,
       notifications: raw.notifications ?? d.notifications,
       allowRules: normalizeAllowRules(raw.allowRules),

@@ -16,7 +16,8 @@ run.ts         one run without the window (`silo run`): the App without Electron
 acp.ts         an editor's panel (`silo acp`): an App without Electron for each of its threads
 headless.ts    that App, as both make it: nothing of the app's own files is written
 platform/      a leaf: where data lives (paths.ts), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
-               atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), a sign-in's
+               atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), keys in the macOS
+               Keychain (keychain.ts), a sign-in's
                way back from the browser (oauth-callback.ts), the field checks settings are
                validated with (checks.ts), frontmatter, the Trash, git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), the settings plugins ask for (plugin-options.ts), which project a folder in a git worktree belongs to (worktree-path.ts); it
                imports nothing else in src/main

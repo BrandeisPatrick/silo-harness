@@ -26,6 +26,8 @@ export interface AppConfig {
   theme: 'system' | 'light' | 'dark';
   /** After a session's first completed run, ask the model for a short title (like Claude Code's generated titles) */
   autoTitles: boolean;
+  /** Keys typed in Settings or given to the silo command go to the macOS Keychain (platform/keychain.ts). Default true */
+  keychain?: boolean;
   /** User-scope MCP servers by name (project ones come from <workingDirectory>/.mcp.json) */
   mcpServers: Record<string, McpServerConfig>;
   /** Project .mcp.json servers the user enabled, by working directory */

@@ -250,6 +250,9 @@ export function modelSection(ctx: Ctx): Section {
   const saveKeyBtn = button('Save', () => void saveKey(), { primary: true });
   const cancelKeyBtn = iconButton('x', 'Cancel', () => editKey(false));
   const keyRow = row({ id: 'provider-apiKey', title: 'API key', keywords: 'token secret password credential environment variable portkey key replace remove save' }, pair(keyField, replaceBtn, removeBtn, saveKeyBtn, cancelKeyBtn));
+  // While a key is in a settings file: one click takes all of them to the Keychain (platform/keychain.ts)
+  const moveBtn = button('Move', () => void moveKeys());
+  const moveRow = row({ id: 'provider-keychain', title: 'Keep keys in your Keychain', desc: 'Your settings files hold them now.', keywords: 'api key keychain move secret security password file' }, moveBtn);
   let editing = false;
 
   function editKey(on: boolean): void {
@@ -300,6 +303,19 @@ export function modelSection(ctx: Ctx): Section {
     }
   }
 
+  async function moveKeys(): Promise<void> {
+    moveBtn.disabled = true;
+    moveRow.problem(null);
+    try {
+      await ctx.call('providers.moveKeys');
+      keyRow.saved();
+    } catch (err) {
+      moveRow.problem(ctx.cleanError(err));
+    } finally {
+      moveBtn.disabled = false;
+    }
+  }
+
   async function removeKey(): Promise<void> {
     const p = active();
     if (!(await ctx.confirm({ title: 'Remove the key?', description: `${providerName(p)} stops working until you add one.`, confirmLabel: 'Remove', danger: true }))) return;
@@ -317,6 +333,7 @@ export function modelSection(ctx: Ctx): Section {
     const p = active();
     const takesKey = !p.chatgpt && (p.key !== 'none' || Boolean(p.keyEditable));
     keyRow.el.hidden = !takesKey;
+    moveRow.el.hidden = !cfgNow().providerView?.keychain || !(p.keyFrom === 'app' || p.keyFrom === 'settings');
     if (!takesKey) return;
     // No key yet and one can be saved: the field is open
     const open = editing || (p.key === 'missing' && Boolean(p.keyEditable));
@@ -686,7 +703,7 @@ export function modelSection(ctx: Ctx): Section {
   // ---------- The page ----------
 
   el.append(
-    card(null, providerRow, modelRow, keyRow, plan.accountRow, plan.usageRow, connection, plan.offerRow, addRow, addForm),
+    card(null, providerRow, modelRow, keyRow, moveRow, plan.accountRow, plan.usageRow, connection, plan.offerRow, addRow, addForm),
     pageAdvanced('model', card(null, thinkRow, checkRow), card('Context', ...contextRows(ctx))),
   );
 

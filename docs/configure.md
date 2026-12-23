@@ -284,8 +284,8 @@ Changing the effort re-writes the cached prompt once, so the app never changes i
 ### Keys
 
 - Keys never appear whole in the window (Settings → Models shows dots and the last four characters, and where the key comes from), in logs, in the transcript, in what mods can read, or in the command's output.
-- A key typed in Settings → Models (under API key, or in Add provider) is saved where the app reads it from, in your own files only: in the provider's entry, or in the `env` block of your settings.json when the entry names an `apiKeyEnv`; for the built-in gateway, in the `portkey` block. A file that holds a key is readable by you only (mode 600); there is no keychain. A key from your shell's environment or from a project's settings.json is shown read-only, with where it comes from: change it there.
-- A key in the `env` block is in the app's environment, so the commands the agent runs see it too. A key stored as `apiKey` (what `--key-stdin` does) is not.
+- A key typed in Settings → Models (under API key, or in Add provider) is saved where the app reads it from, in your own files only: in the provider's entry, or in the `env` block of your settings.json when the entry names an `apiKeyEnv`; for the built-in gateway, in the `portkey` block. On a Mac the key itself goes to your Keychain ([below](#keys-in-the-keychain)); a file that holds one is readable by you only (mode 600). A key from your shell's environment or from a project's settings.json is shown read-only, with where it comes from: change it there.
+- A key in the `env` block is in the app's environment, so the commands the agent runs see it too. A key stored as `apiKey` (what `--key-stdin` does) is not. That holds in the Keychain too.
 - A project's settings.json (applied only once you trust it) can define providers and choose one, but a repository must not carry, override or redirect a secret. In a project's file:
   - a key is never accepted: `apiKey`, `portkey.apiKey`, `portkey.providerApiKey`, and `env` variables whose names end in `KEY`, `TOKEN`, `SECRET` or `PASSWORD` are ignored with a problem line;
   - the variable that holds the key is never chosen there: `apiKeyEnv` is ignored with a problem line and the type's usual variable is used (`OPENAI_API_KEY` for `openai`, …); an `openai-compatible` entry applies without a key;
@@ -293,6 +293,20 @@ Changing the effort re-writes the cached prompt once, so the app never changes i
   - a header value may not contain a `${VAR}` reference;
   - the built-in gateway block's `portkey.baseURL` is ignored (the gateway key would follow it); `portkey.model`, `virtualKey`, `provider` and `configId` still apply, since they go to the address you chose;
   - a `baseURL` for `ollama` or `lmstudio` (no key) is fine. For a provider with another variable or address, define it in your own settings.json and select it from the project with `"provider"`.
+
+#### Keys in the Keychain
+
+A key you type in Settings, or pipe into `silo provider add --key-stdin` or `silo config set … --stdin`, is stored in the macOS Keychain, as "Silo Harness: providers.openrouter.apiKey" in Keychain Access. The settings file then says where it is, so the file can go into a backup or a dotfiles repository without the key:
+
+```json
+{ "providers": { "openrouter": { "type": "openrouter", "apiKey": "keychain:providers.openrouter.apiKey" } } }
+```
+
+- **Keys from before** stay in their files until you press **Move** in Settings → Models → **Keep keys in your Keychain**, which takes all of them. A key that was in a synced folder or a backup is still there: replace it at the provider.
+- **What it covers:** providers' keys, keys in your `env` block, and the web search key. Sign-ins (a ChatGPT plan, MCP servers) and plugins' settings are still in owner-only files.
+- **What it does not do:** hide a key from other programs you run. They can ask macOS for it as Silo does, with Apple's `security` command. The agent cannot without asking you: the command counts as reading the keychain, and the [sandbox](reference.md#the-shell-sandbox) has no way to it.
+- **Another Mac** with the same settings file has its own Keychain, so it asks for the key once. Over SSH the Keychain is locked until you run `security unlock-keychain`.
+- `"keychain": false` in your settings.json keeps keys in the files. So does a copy of Silo with its own folders (`SILO_HARNESS_CONFIG_DIR`), such as a CI job.
 
 ### The browser
 
@@ -420,7 +434,7 @@ Precedence: defaults < bundled defaults < config.json < your settings.json < the
 
 ### The other settings
 
-`permissionMode`, `maxTurns`, `sendScreenshotsToModel`, `systemPromptExtra`, `theme`, `autoTitles`, `autoCompact`, `compactThreshold`, `compactBeforePriceStep`, `pruneToolResults`, `toolSet`, `toolActivity`, `thinking` (see [Thinking](#thinking)), `notifications`, `keepAwake`, `historyTrashDays`; the `ollama` block (`baseURL`, `model`, `numCtx`, `think`), the `portkey` block (`baseURL`, `apiKey`, `model`, `virtualKey`, `provider`, `providerApiKey`, `configId`, `contextWindow`), `dreaming` (`daily`, `time`, `mode`, `skills`, `mods`, `memory`); `browser` (see [The browser](#the-browser)); `env`; `hooks`, commands run before and after the agent acts, in Claude Code's format (a project's run only once you trust its file; see [hooks.md](hooks.md)), and `disableAllHooks`; and in your own file `workingDirectory`, the folder the app opens in. The schema has the allowed values of each.
+`permissionMode`, `maxTurns`, `sendScreenshotsToModel`, `systemPromptExtra`, `theme`, `autoTitles`, `keychain` (see [Keys in the Keychain](#keys-in-the-keychain)), `autoCompact`, `compactThreshold`, `compactBeforePriceStep`, `pruneToolResults`, `toolSet`, `toolActivity`, `thinking` (see [Thinking](#thinking)), `notifications`, `keepAwake`, `historyTrashDays`; the `ollama` block (`baseURL`, `model`, `numCtx`, `think`), the `portkey` block (`baseURL`, `apiKey`, `model`, `virtualKey`, `provider`, `providerApiKey`, `configId`, `contextWindow`), `dreaming` (`daily`, `time`, `mode`, `skills`, `mods`, `memory`); `browser` (see [The browser](#the-browser)); `env`; `hooks`, commands run before and after the agent acts, in Claude Code's format (a project's run only once you trust its file; see [hooks.md](hooks.md)), and `disableAllHooks`; and in your own file `workingDirectory`, the folder the app opens in. The schema has the allowed values of each.
 
 `toolConcurrency` (1 to 10, default 4): how many read-only tool calls of one reply run at the same time; `1` runs every call one after another. See [latency.md](latency.md).
 

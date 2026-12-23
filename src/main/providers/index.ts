@@ -17,5 +17,6 @@ export { cacheShape, checkCacheFields, isFieldRefusal, refusedCacheFields } from
 export { learnWindow, servesLocally } from './local-window';
 export { contextSize, ollamaChat, ollamaComplete, type ToolCall, type Usage } from './ollama';
 export { acceptFromWindow, activeModel, effortOf, isOllama, listModels, listOllamaModels, listProviders, makeClient, modelCapabilities, ollamaOf, providerNames, providerView, resolveProvider, testProvider, windowConfig, withModel } from './providers';
+export { keepTypedKeys } from './provider-keys';
 export { isConnectionError, retryTiming } from './retry';
 export { modelOf, sessionConfig } from './session-model';

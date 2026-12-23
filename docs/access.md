@@ -29,7 +29,9 @@ Each prompt says in a sentence why it appeared.
 
 ## Never asked
 
-Contacts, Calendars, Reminders, Photos, Accessibility, Screen Recording, Full Disk Access and the keychain. The app has no code that uses them, and no login item, global shortcut or default-app registration.
+Contacts, Calendars, Reminders, Photos, Accessibility, Screen Recording and Full Disk Access. The app has no code that uses them, and no login item, global shortcut or default-app registration.
+
+The Keychain holds [your API keys](configure.md#keys-in-the-keychain), stored and read with Apple's `security` command, so macOS does not ask. Silo reads nothing else in it.
 
 ## Network
 

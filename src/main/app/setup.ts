@@ -15,7 +15,7 @@ import type { BrowserController } from '../browser';
 import { diffOf, listChanges, putChangeBack, revertChange, undoChangePart } from '../workspace';
 import { searchFiles } from '../workspace';
 import { appendInstruction } from '../workspace';
-import { acceptFromWindow, activeModel, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from '../providers';
+import { acceptFromWindow, activeModel, keepTypedKeys, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from '../providers';
 import { settingsLayer } from '../config';
 import { contextLimit } from '../providers';
 import { rewindSession, type Session, toMeta, toTranscript } from '../sessions';
@@ -122,7 +122,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         mods: current.mods,
         remote: current.remote,
       };
-      return merged;
+      return keepTypedKeys(current, merged);
     });
     return app.windowConfig();
   });

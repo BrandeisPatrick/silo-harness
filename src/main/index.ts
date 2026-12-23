@@ -261,7 +261,7 @@ function buildApp(): AppHost {
         env: (folder) => envOf(self.configIn(folder)),
         plugins: pluginServers,
         version: app.getVersion(),
-        // OAuth for remote servers: tokens in a 0600 file in the data folder (not the keychain: no system prompt).
+        // OAuth for remote servers: tokens in a 0600 file in the data folder.
         auth: { store: new FileTokenStore(path.join(userData, 'mcp-auth.json')), openExternal: (url) => shell.openExternal(url) },
       }),
   });

@@ -53,6 +53,7 @@ const SCALARS: Record<string, Check> = {
   systemPromptExtra: describe(str, 'Added to every request: house rules, coding style, project context.'),
   theme: describe(oneOf('system', 'light', 'dark'), 'The window theme.'),
   autoTitles: describe(bool, 'Name a session from its first exchange.'),
+  keychain: describe(bool, 'Keep keys typed in Settings or given to the silo command in the macOS Keychain (default true); false keeps them in the settings files. Not allowed in a project file.'),
   autoCompact: describe(bool, 'Summarise the conversation on its own when it nears the context window.'),
   compactThreshold: describe(between(0.5, 0.95), 'How full the context window gets before the conversation is summarised.'),
   compactBeforePriceStep: describe(bool, 'Summarise earlier on a model that costs more past a length (Claude Haiku 5.5: 100K tokens), so that no request gets there.'),
@@ -392,6 +393,10 @@ export function analyse(file: string, scope: Scope, opts: { trustedHash?: string
           info.keys.push(key);
         }
       }
+      continue;
+    }
+    if (key === 'keychain' && scope === 'project') {
+      bad(key, "a project's settings.json may not set where your keys are kept");
       continue;
     }
     if (key === 'agentModels' && scope === 'project') {

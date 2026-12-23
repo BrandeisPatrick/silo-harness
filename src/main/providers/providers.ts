@@ -13,19 +13,18 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import type { AppConfig, EffortInfo, EffortLevel, ModelCapabilities, NamedProviderConfig, OllamaConfig, ProviderType, ProvidersView, ProviderView } from '../../shared/types';
-import { envOf, expandEnvRefs } from '../platform';
+import { envOf, expandEnvRefs, keychainName, keychainOn, keychainProblem, secretValue } from '../platform';
 import { maskedConfig } from '../platform';
 import { remember, scrub } from '../platform';
 import { anthropicClient, isNativeAnthropic } from './anthropic';
 import { effortInfo } from './effort';
 import { contextSize, ollamaRoot } from './ollama';
-import { PRESETS, validateProviderEntry } from '../config';
+import { bundledProviders, type EnvOwner, PRESETS, validateProviderEntry } from '../config';
 import os from 'node:os';
 import path from 'node:path';
 import { configDir } from '../platform';
 import type { ProviderCatalog } from '../../shared/providers';
 import { keyPlace, type KeyPlace } from './provider-keys';
-import { bundledProviders } from '../config';
 import { CHATGPT_API, chatGptAccounts, chatGptModel, chatGptModelNames, chatGptProblem } from './chatgpt';
 import { chatGptWords, listChatGptModels, responsesFetch } from './responses';
 
@@ -119,9 +118,15 @@ function resolveOllamaBlock(cfg: AppConfig): ResolvedProvider {
   };
 }
 
+/** Where a key's field says the key is, for messages: the field, or the Keychain it names ('' for an empty one) */
+const keyField = (v: string | undefined, field: string): string => (!v ? '' : keychainName(v) ? 'your Keychain' : field);
+
+const notGiven = (label: string, v: string): string => `The key for ${label} could not be read: ${keychainProblem(v) ?? 'it is empty'}. Paste it again in Settings → Models.`;
+
 function resolvePortkeyBlock(cfg: AppConfig, env: NodeJS.ProcessEnv): ResolvedProvider {
   const p = cfg.portkey;
-  const apiKey = p.apiKey || env.PORTKEY_API_KEY || '';
+  const apiKey = p.apiKey ? secretValue(p.apiKey) : env.PORTKEY_API_KEY || '';
+  const providerApiKey = secretValue(p.providerApiKey);
   const headers: Record<string, string> = {};
   if (apiKey) headers['x-portkey-api-key'] = apiKey;
   if (p.virtualKey) headers['x-portkey-virtual-key'] = p.virtualKey;
@@ -129,7 +134,7 @@ function resolvePortkeyBlock(cfg: AppConfig, env: NodeJS.ProcessEnv): ResolvedPr
   if (p.configId) headers['x-portkey-config'] = p.configId;
   const baseURL = trimUrl(p.baseURL || PRESETS.portkey.baseURL);
   remember(apiKey);
-  remember(p.providerApiKey);
+  remember(providerApiKey);
   return {
     name: 'portkey',
     type: 'portkey',
@@ -138,18 +143,18 @@ function resolvePortkeyBlock(cfg: AppConfig, env: NodeJS.ProcessEnv): ResolvedPr
     builtIn: true,
     baseURL,
     apiKey,
-    keySource: p.apiKey ? 'portkey.apiKey' : 'PORTKEY_API_KEY',
+    keySource: keyField(p.apiKey, 'portkey.apiKey') || 'PORTKEY_API_KEY',
     keyRequired: true,
     // With x-portkey-provider, Portkey forwards this bearer token to the upstream provider.
     // With a virtual key or model-catalog id, the Portkey key itself is enough.
-    bearer: p.providerApiKey || apiKey,
+    bearer: providerApiKey || apiKey,
     headers,
     model: p.model || '',
     models: [],
     contextWindow: Math.max(4096, Number(p.contextWindow) || DEFAULT_CONTEXT),
     numCtx: 0,
     think: 'auto',
-    error: !apiKey ? 'Portkey API key is not set. Open Settings and add it, or export PORTKEY_API_KEY.' : !p.model ? 'No Portkey model set. Open Settings and enter one, e.g. @openai/gpt-4o-mini.' : undefined,
+    error: !apiKey && p.apiKey ? notGiven(isPortkeyHost(baseURL) ? 'Portkey' : 'the gateway', p.apiKey) : !apiKey ? 'Portkey API key is not set. Open Settings and add it, or export PORTKEY_API_KEY.' : !p.model ? 'No Portkey model set. Open Settings and enter one, e.g. @openai/gpt-4o-mini.' : undefined,
     problems: [],
   };
 }
@@ -188,7 +193,7 @@ function resolveNamed(cfg: AppConfig, name: string, env: NodeJS.ProcessEnv): Res
   const twin = Object.entries(cfg.providers ?? {}).some(([n, x]) => n !== name && x && typeof x === 'object' && (x as NamedProviderConfig).type === e.type && !(x as NamedProviderConfig).label);
   const label = e.label || (twin ? `${preset.label} (${name})` : preset.label);
   const keyVar = e.apiKeyEnv || preset.keyEnv || '';
-  const apiKey = e.apiKey || (keyVar ? env[keyVar] || '' : '');
+  const apiKey = e.apiKey ? secretValue(e.apiKey) : keyVar ? env[keyVar] || '' : '';
   remember(apiKey);
   const keyRequired = preset.keyRequired || Boolean(e.apiKeyEnv);
   const headers: Record<string, string> = { ...(preset.headers ?? {}) };
@@ -202,9 +207,11 @@ function resolveNamed(cfg: AppConfig, name: string, env: NodeJS.ProcessEnv): Res
   for (const v of Object.values(e.headers ?? {})) remember(v.replace(/^Bearer\s+/i, ''));
   const numCtx = contextSize(e.numCtx);
   if (e.type === 'chatgpt') return { ...resolveChatGpt(e, name, label), problems: problemLines };
-  const where = e.apiKey ? `providers.${name}.apiKey` : keyVar;
+  const where = keyField(e.apiKey, `providers.${name}.apiKey`) || keyVar;
   let error: string | undefined;
-  if (keyRequired && !apiKey) {
+  if (e.apiKey && !apiKey) {
+    error = notGiven(label, e.apiKey);
+  } else if (keyRequired && !apiKey) {
     error = `${label} needs a key: set ${keyVar} in your environment or in the "env" block of ${shownSettingsPath()}${e.apiKeyEnv ? '' : `, or name another variable with providers.${name}.apiKeyEnv`}.`;
   } else if (!e.model) {
     error = `No model set for ${label}. Choose one in Settings → Models, or run: silo provider use ${name} --model <id>`;
@@ -367,11 +374,11 @@ export function effortOf(cfg: AppConfig, name: string): EffortLevel | undefined 
 }
 
 /** Every provider as the window sees it. `envBy`: which settings file set each variable (SettingsLayer.envOwners). */
-export function providersView(cfg: AppConfig, owned: Record<string, 'user' | 'project'> = {}, env: NodeJS.ProcessEnv = process.env, envBy: Record<string, 'user' | 'project'> = {}): ProvidersView {
+export function providersView(cfg: AppConfig, owned: Record<string, 'user' | 'project'> = {}, env: NodeJS.ProcessEnv = process.env, envBy: Record<string, EnvOwner> = {}): ProvidersView {
   const all = providerNames(cfg).map((n) => providerView(resolveProvider(cfg, n, env), owned[`providers.${n}`], keyPlace(cfg, n, owned, envBy, env)));
   const name = cfg.provider || 'ollama';
   const active = all.find((p) => p.name === name) ?? providerView(resolveProvider(cfg, name, env));
-  return { active, all };
+  return { active, all, ...(cfg.keychain !== false && keychainOn() ? { keychain: true } : {}) };
 }
 
 /**
@@ -379,7 +386,7 @@ export function providersView(cfg: AppConfig, owned: Record<string, 'user' | 'pr
  * providers resolved in providerView. acceptFromWindow undoes the masks on the way back. `session`: the config of the
  * session on screen, when it has a model of its own.
  */
-export function windowConfig(cfg: AppConfig, owned: Record<string, 'user' | 'project'> = {}, envBy: Record<string, 'user' | 'project'> = {}, session?: AppConfig): AppConfig {
+export function windowConfig(cfg: AppConfig, owned: Record<string, 'user' | 'project'> = {}, envBy: Record<string, EnvOwner> = {}, session?: AppConfig): AppConfig {
   const mask = (v: string | undefined) => (v ? KEY_MASK : '');
   const providers: AppConfig['providers'] = {};
   for (const [name, e] of Object.entries(cfg.providers ?? {})) {

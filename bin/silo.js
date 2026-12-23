@@ -156,7 +156,7 @@ Adds a named provider to your settings.json ("providers": { "<name>": { ... } })
   --type <type>            TYPES
   --base-url <url>         the OpenAI-compatible endpoint (required for openai-compatible; others have one)
   --key-env <VAR>          the environment variable that holds the key (default: the type's, e.g. OPENROUTER_API_KEY)
-  --key-stdin              read the key from standard input and store it as apiKey in your settings.json
+  --key-stdin              read the key from standard input; it is kept in the macOS Keychain, elsewhere in your settings.json
   --model <id>             the model to run
   --models <id,id,...>     models to offer in the window's picker
   --header Name=Value      an extra request header (repeat it; \${VAR} in the value is expanded by the app)
@@ -426,6 +426,11 @@ function redactEntry(e) {
   return out;
 }
 
+/** A key for a settings file: on a Mac it goes to the Keychain, and the file gets its name there */
+function keepKey(name, key) {
+  return effective().cfg.keychain === false ? key : load('platform/index.js').keepSecret(name, key);
+}
+
 // ---------- Commands ----------
 
 async function providerCmd(sub, pos, flags) {
@@ -484,6 +489,7 @@ async function providerCmd(sub, pos, flags) {
       // Checked before the key is asked for, so a typo does not cost a paste.
       const pre = validateProviderEntry(name, entry, { scope: 'user' });
       if (!pre.entry || pre.problems.length) fail(pre.problems.map((p) => `${p.key}: ${p.message}`).join('; '), 2);
+      let typed = false;
       const { file, data } = readSettings();
       const existing = isRecord(data.providers) ? data.providers[name] : undefined;
       if (existing !== undefined && !flags.replace) fail(`there is already a provider named "${name}" in ${file}; pass --replace to replace it, or remove it first`);
@@ -491,9 +497,12 @@ async function providerCmd(sub, pos, flags) {
         const key = await readSecretFromStdin(`the ${name} key`);
         if (!key) fail('no key on standard input; nothing was changed');
         entry.apiKey = key;
+        typed = true;
       }
       const checked = validateProviderEntry(name, entry, { scope: 'user' });
       if (!checked.entry || checked.problems.length) fail(checked.problems.map((p) => `${p.key}: ${p.message}`).join('; '), 2);
+      if (typed) entry.apiKey = keepKey(`providers.${name}.apiKey`, entry.apiKey);
+      else if (isRecord(existing)) load('platform/index.js').dropSecret(existing.apiKey);
       data.providers = { ...(isRecord(data.providers) ? data.providers : {}), [name]: entry };
       if (flags.use) data.provider = name;
       writeSettings(file, data);
@@ -516,6 +525,7 @@ async function providerCmd(sub, pos, flags) {
         const where = name === 'ollama' || name === 'portkey' ? 'is built in and cannot be removed' : cfg.providers && name in cfg.providers ? `is defined in ${ownerOf(info, name) === 'project settings.json' ? "the project's settings.json" : configJsonFile()}, not in your settings.json; remove it there` : 'does not exist';
         fail(`the provider "${name}" ${where}`);
       }
+      if (isRecord(data.providers[name])) load('platform/index.js').dropSecret(data.providers[name].apiKey);
       delete data.providers[name];
       if (!Object.keys(data.providers).length) delete data.providers;
       const wasUsed = data.provider === name;
@@ -643,7 +653,7 @@ async function configCmd(sub, pos, flags) {
         const name = key.slice(4);
         const { ENV_NAME } = load('platform/index.js');
         if (!ENV_NAME.test(name)) fail(`${name} is not a valid variable name`, 2);
-        data.env = { ...(isRecord(data.env) ? data.env : {}), [name]: String(value) };
+        data.env = { ...(isRecord(data.env) ? data.env : {}), [name]: secret ? keepKey(key, String(value)) : String(value) };
       } else if (key === 'workingDirectory') {
         const dir = path.resolve(String(value).replace(/^~(?=$|\/)/, os.homedir()));
         if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) fail(`no such folder: ${dir}`);
@@ -666,6 +676,7 @@ async function configCmd(sub, pos, flags) {
           }
         }
         if (msg) fail(`${key}: ${msg}`, 2);
+        if (secret) v = keepKey(key, v);
         const [a, b] = key.split('.');
         if (b === undefined) data[a] = v;
         else data[a] = { ...(isRecord(data[a]) ? data[a] : {}), [b]: v };
@@ -688,6 +699,7 @@ async function configCmd(sub, pos, flags) {
         delete data[a];
       } else if (isRecord(data[a])) {
         had = b in data[a];
+        load('platform/index.js').dropSecret(data[a][b]);
         delete data[a][b];
         if (!Object.keys(data[a]).length) delete data[a];
       }

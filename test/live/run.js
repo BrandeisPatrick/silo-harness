@@ -46,6 +46,7 @@ const SCRIPTS = [
   { name: 'settings-delete', packaged: true },
   { name: 'providers', packaged: true },
   { name: 'models-page' },
+  { name: 'keychain' },
   { name: 'bundled-models', packaged: true },
   { name: 'settings-reset', packaged: true },
   { name: 'effort' },

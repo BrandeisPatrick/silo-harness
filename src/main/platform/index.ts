@@ -5,6 +5,7 @@ export { ENV_NAME, envOf, expandEnvRefs, SECRET_ENV_NAME, withEnv, withEnvKept }
 export { type FmValue, parseFrontmatter } from './frontmatter';
 export { isRecord, num, parseArgs } from './json';
 export { readJson, sweepTemps, writeJsonAtomic } from './json-file';
+export { dropSecret, forgetKeychain, keepSecret, keychainName, keychainOn, keychainProblem, primeKeychain, secretValue } from './keychain';
 export { headerVarName, maskedConfig, VAR_REF } from './mcp-values';
 export { bundledDefaultsPath, CONFIG_DIR_NAME, configDir, configDirOverride, defaultWorkDir, envVar, OLD_CONFIG_DIR_NAME, OLD_PROJECT_DIR_NAME, PROJECT_DIR_NAME, projectConfigDir, tilde } from './paths';
 export { SignInRefused, startCallbackListener } from './oauth-callback';

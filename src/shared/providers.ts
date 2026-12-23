@@ -111,6 +111,8 @@ export interface ProvidersRpc {
   'providers.setKey': (name: string, key: string) => void;
   /** Removes the key the app keeps for a provider (never one from your shell or a project) */
   'providers.removeKey': (name: string) => void;
+  /** Moves every key your own files hold to the macOS Keychain (platform/keychain.ts) */
+  'providers.moveKeys': () => { moved: number };
   /** The types Add provider offers */
   'providers.presets': () => ProviderPresetInfo[];
   /** Adds a provider to your settings.json (with its key) and puts it in use */
@@ -220,8 +222,8 @@ export interface ProviderView {
   owner?: 'user' | 'project';
   /** The last four characters of a key that is set and long enough to keep them hidden (12 or more); never more */
   keyTail?: string;
-  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, your shell, a project's settings.json */
-  keyFrom?: 'app' | 'settings' | 'shell' | 'project';
+  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, the macOS Keychain, your shell, a project's settings.json */
+  keyFrom?: 'app' | 'settings' | 'keychain' | 'shell' | 'project';
   /** A key typed in Settings → Models can be saved for it (in your own files) */
   keyEditable?: boolean;
   /** The key in effect is kept in your own files, so Settings → Models can remove it */
@@ -247,6 +249,8 @@ export interface ProvidersView {
   all: ProviderView[];
   /** The provider of the session on screen with the session's own model and effort; absent while it follows `active` */
   session?: ProviderView;
+  /** Keys can be kept in the macOS Keychain, so one in a file can be moved there */
+  keychain?: boolean;
 }
 
 export interface OllamaConfig {

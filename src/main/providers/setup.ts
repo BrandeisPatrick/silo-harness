@@ -12,10 +12,10 @@ import type { EffortLevel } from '../../shared/types';
 import { isEffortLevel } from './effort';
 import { activeModel, effortOf, listModels, providerCatalog, providerNames, providerView, resolveProvider, testProvider, withModel } from './providers';
 import { modelOf } from './session-model';
-import { envVar } from '../platform';
+import { dropSecret, envVar, keepSecret, keychainName, primeKeychain, readJson } from '../platform';
 import type { AddProviderInput, AddProviderResult, ProviderPresetInfo } from '../../shared/providers';
 import type { AppConfig, NamedProviderConfig, ProviderType } from '../../shared/types';
-import { cleanKey, configWith, editUserSettings, keyPlace, setIn, type KeySpot } from './provider-keys';
+import { cleanKey, configWith, editUserSettings, getIn, keyPlace, setIn, TYPED_KEYS, type KeySpot } from './provider-keys';
 import { PRESETS, PROVIDER_TYPES, providerNameProblem, validateProviderEntry } from '../config';
 import { settingsLayer } from '../config';
 import { reloadSettingsNow } from '../config/setup';
@@ -119,14 +119,17 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
       const k = cleanKey(key);
       const place = placeOf(n);
       if (!place.save) throw new Error(lockedKeyWords(n, place.from));
-      await writeSpot(place.save, k);
+      await writeKey(place.save, k);
     }),
     app.rpc.handle('providers.removeKey', async (name) => {
       const n = String(name ?? '');
       const place = placeOf(n);
       if (!place.remove) throw new Error(place.from ? lockedKeyWords(n, place.from) : 'There is no key to remove.');
+      const held = fieldAt(place.remove);
       await writeSpot(place.remove, undefined);
+      dropSecret(held);
     }),
+    app.rpc.handle('providers.moveKeys', () => moveKeys()),
     app.rpc.handle('providers.presets', () => presets()),
     app.rpc.handle('chatgpt.signIn', (another) => signInChatGpt(another === true)),
     app.rpc.handle('chatgpt.cancel', () => signingIn?.abort()),
@@ -177,6 +180,9 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
       return status();
     }),
   ];
+  const cfg0 = app.config();
+  primeKeychain([cfg0.portkey?.apiKey, cfg0.portkey?.providerApiKey, cfg0.webSearch?.apiKey, ...Object.values(cfg0.providers ?? {}).map((e) => e?.apiKey)]);
+
   // ---------- Writing where a setting lives ----------
 
   const userFile = () => settingsLayer.userFile();
@@ -202,6 +208,30 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
       editUserSettings(userFile(), (d) => setIn(d, spot.path, value));
       await reloadSettings();
     } else app.updateConfig((c) => configWith(c, spot.path, value));
+  }
+
+  /** What a spot holds: a key, or "keychain:<name>" */
+  const fieldAt = (spot: KeySpot): unknown => getIn(spot.file === 'settings' ? readJson(userFile()) : app.config(), spot.path);
+
+  /** Saves a key: in the Keychain, under the name of its field, with the field pointing there; else in the field itself. */
+  async function writeKey(spot: KeySpot, key: string): Promise<void> {
+    await writeSpot(spot, app.config().keychain === false ? key : keepSecret(spot.path.join('.'), key));
+  }
+
+  /** Moves every key your own files hold to the Keychain, and says how many went. A field that names a variable stays. */
+  async function moveKeys(): Promise<{ moved: number }> {
+    const spots = providerNames(app.config()).map((n) => placeOf(n)).flatMap((p) => (p.remove && p.from !== 'keychain' ? [p.remove] : []));
+    for (const path of TYPED_KEYS) if (ownerOf(path) !== 'project') spots.push({ file: ownerOf(path) === 'user' ? 'settings' : 'config', path });
+    let moved = 0;
+    for (const spot of spots) {
+      const key = fieldAt(spot);
+      if (typeof key !== 'string' || !key || key.includes('${') || keychainName(key)) continue;
+      const ref = keepSecret(spot.path.join('.'), key);
+      if (ref === key) throw new Error('macOS did not take the key. It stays where it is.');
+      await writeSpot(spot, ref);
+      moved++;
+    }
+    return { moved };
   }
 
   /**
@@ -304,7 +334,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
       const block = keyPlace(app.config(), 'portkey', owned(), settingsLayer.envOwners());
       if (!block.from && block.save) {
         if (!key) throw new Error('Paste the key.');
-        await writeSpot(block.save, key);
+        await writeKey(block.save, key);
         return select('portkey');
       }
     }
@@ -323,6 +353,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     else if (preset.keyRequired && !(preset.keyEnv && process.env[preset.keyEnv])) throw new Error('Paste the key.');
     const { entry: valid, problems } = validateProviderEntry(name, entry, { scope: 'user' });
     if (!valid || problems.length) throw new Error(`${(problems[0]?.message ?? 'That entry is not valid').replace(/^./, (c) => c.toUpperCase())}.`);
+    if (key && app.config().keychain !== false) entry.apiKey = keepSecret(`providers.${name}.apiKey`, key);
     editUserSettings(userFile(), (d) => {
       if (!isRecord(d.providers)) d.providers = {};
       const providers = d.providers as Record<string, unknown>;
@@ -359,6 +390,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
         delete providers[n];
         return { ...c, providers };
       });
+    dropSecret(cfg.providers[n].apiKey);
   }
 
   /** Stores the model new sessions with provider `n` start on. */
