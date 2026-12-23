@@ -57,7 +57,7 @@ import { listChanges, snapshotBeforeChange } from '../workspace';
 import type { App } from '../app';
 import type { HookEvent } from '../../shared/hooks';
 import type { FireContext, HookEngine, HookOutcome } from '../hooks';
-import { contextNote, ESSENTIAL_NOTE, sessionContext, systemPrompt, systemPromptParts, userMessage, type PromptExtra } from './prompt';
+import { contextNote, ESSENTIAL_NOTE, placeOf, sessionContext, systemPrompt, systemPromptParts, userMessage, type PromptExtra } from './prompt';
 import { batchMarks, CACHE_EXPECT_MIN_TOKENS, CACHE_MISSES_TO_FALLBACK, CACHE_TTL_MS, COLD_BATCH_FROM, modelMessages, PRUNE_BUDGET, pruneSaving, resultsToPrune } from '../sessions';
 import { errorMessage, providerErrorMessage } from '../providers';
 import { complete, noToolsNotice, uniqueCallIds, type CompletionHost, type Reply } from '../providers';
@@ -187,6 +187,8 @@ export interface AgentOptions {
   learned?: LearnedStore | null;
   /** Nobody is there (`silo run`): what would show a card is refused and told here, and the tools that need the window go */
   unattended?: (refused: RefusedAction, callId?: string) => void;
+  /** In an editor's panel (`silo acp`): no window, and somebody there. `questions`: the editor can show ask_user's */
+  editor?: { questions: boolean };
 }
 
 /**
@@ -373,7 +375,7 @@ export class Agent {
   }
 
   private prompt(cfg: AppConfig, skills: Skill[]): string {
-    return systemPrompt(cfg, skills, this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), !!this.opts.unattended, this.session.agent);
+    return systemPrompt(cfg, skills, this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), placeOf(this.opts), this.session.agent);
   }
 
   /** What this session's context note says now (agent/prompt.ts sessionContext). */
@@ -1094,7 +1096,7 @@ export class Agent {
     const cfg = this.sessionConfig();
     const s = this.session;
     const { limit, at, room, step } = compactPoint(cfg);
-    const parts = systemPromptParts(cfg, this.getSkills(cfg.workingDirectory), this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), !!this.opts.unattended, this.session.agent);
+    const parts = systemPromptParts(cfg, this.getSkills(cfg.workingDirectory), this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), placeOf(this.opts), this.session.agent);
     const noTools = isOllama(cfg) && this.toolSupport.get(`${ollamaOf(cfg).baseURL}|${ollamaOf(cfg).model}`) === false;
     // The groups' tools the native path sends deferred take no room until a load brings them in
     const loaded = new Set(this.loadedGroups());

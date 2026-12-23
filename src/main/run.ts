@@ -8,15 +8,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SiloRunEvent, SessionGoal, SiloRunOptions, SiloRunResult } from '../shared/types';
-import { LearnedStore, MAX_GOAL_CHARS, newGoal } from './agent';
-import { setupGoal } from './agent/setup';
-import { createApp, type AppHost } from './app';
+import { MAX_GOAL_CHARS, newGoal } from './agent';
 import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
-import { setupHooks } from './hooks/setup';
-import { FileTokenStore, McpManager } from './mcp';
-import { actionLine, parseRule, probeSandbox, sandboxSettings, setAppDataDir } from './permissions';
-import { projectFolder, scrub, tilde } from './platform';
-import { pluginServers, withFolder } from './workspace';
+import { headlessApp, serverNotices } from './headless';
+import { actionLine, parseRule, probeSandbox, sandboxSettings } from './permissions';
+import { scrub, tilde } from './platform';
+import { withFolder } from './workspace';
 import { errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, savedOutputDir, saveOutput } from './tools';
@@ -131,13 +128,6 @@ function callLine(name: string, args: unknown): string {
   return what ? `${name} ${clip(String(what).replace(/\s+/g, ' '), 160)}` : name;
 }
 
-/** Why a server the user set up is not there, said once at the start */
-function serverNotices(app: AppHost): string[] {
-  return (app.mcp?.list() ?? [])
-    .filter((s) => s.status !== 'connected' && s.status !== 'disabled')
-    .map((s) => `MCP server ${s.name} is not available: ${s.status === 'blocked' ? 'this project adds it and you have not trusted it yet (Settings → MCP servers in the app)' : s.error || s.status}`);
-}
-
 const ENDED: Partial<Record<SiloRunResult['reason'], (cfg: AppConfig, o: SiloRunOptions) => string>> = {
   max_turns: (cfg) => `Stopped at the turn limit (${cfg.maxTurns}); raise it with --max-turns.`,
   loop: () => 'Stopped: the model made the same call again and again with the same result.',
@@ -181,8 +171,6 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
   const run = o.resume ? findRun(o) : newRun(o.dataDir);
   const sessionsDir = path.join(runsDir(o.dataDir), run);
   fs.mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
-  // config.json there holds every project's permission rules: a write to it always asks, so here it is refused
-  setAppDataDir(o.dataDir);
 
   const refused: RefusedAction[] = [];
   const refuse = (r: RefusedAction, callId?: string) => {
@@ -191,33 +179,12 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
     if (!refused.some((x) => x.tool === r.tool && x.action === r.action)) refused.push(r);
     onEvent({ type: 'refused', ...(callId ? { id: callId } : {}), ...r });
   };
-  const app = createApp({
-    userData: o.dataDir,
-    appRoot: o.appRoot,
-    loadConfig: () => cfg,
-    // The run's mode, rules and folder are its own: nothing of them reaches config.json
-    saveConfig: () => {},
-    sessionsDir,
-    unattended: (_id, r, callId) => refuse(r, callId),
-    mcp: (self) =>
-      new McpManager({
-        getConfig: () => self.config(),
-        saveConfig: (patch) => void self.updateConfig(patch),
-        cwd: () => projectFolder(self.config().workingDirectory),
-        plugins: () => (o.mcp === false ? [] : pluginServers()),
-        version: o.version,
-        auth: { store: new FileTokenStore(path.join(o.dataDir, 'mcp-auth.json')), openExternal: () => Promise.reject(new Error('Sign in from the app: nobody is here to do it.')) },
-      }),
-  });
+  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir, config: cfg, mcp: o.mcp, unattended: (_id, r, callId) => refuse(r, callId) });
   cfg = app.config();
-  setupHooks(app);
-  setupGoal(app);
   if (answer) {
     app.tools.register(answer.tool);
     app.prompt.add('answer', () => ANSWER_NOTE);
   }
-  // Read only: a run gives no answers to learn from (agent/approvals.ts refuseUnattended)
-  app.provide('auto-learned', new LearnedStore(path.join(o.dataDir, 'auto-learned.json')));
 
   const earlier = o.resume ? app.store.all().find((s) => s.messages.length > 0) : undefined;
   if (earlier) earlier.cwd = cwd;

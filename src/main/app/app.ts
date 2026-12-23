@@ -12,7 +12,7 @@ import type { BrowserController } from '../browser';
 import { normalizeConfig, withRecentDir } from '../config';
 import { defaultWorkDir, projectFolder } from '../platform';
 import { windowConfig } from '../providers';
-import { settingsLayer } from '../config';
+import { settingsLayer, type SettingsLayer } from '../config';
 import type { McpManager } from '../mcp';
 import { SessionRuntime } from '../agent';
 import { SessionStore, toTranscript } from '../sessions';
@@ -85,6 +85,10 @@ export interface AppOptions {
   mcp?: (app: App) => McpManager | null;
   /** No window and nobody to answer a card (`silo run`): each action refused for that is told here */
   unattended?: (sessionId: string, refused: RefusedAction, callId?: string) => void;
+  /** No window, and its sessions are in an editor's panel (`silo acp`). `questions`: the editor can show ask_user's */
+  editor?: { questions: boolean };
+  /** The settings files it reads (default: the one layer of the process); one per app where a process has several */
+  settings?: SettingsLayer;
 }
 
 type SectionFn = (info: { cwd: string; mode: PermissionMode; sessionId: string }) => string;
@@ -155,6 +159,7 @@ export class AppHost implements App {
   private cfg: AppConfig;
   private win: BrowserWindow | null = null;
   private readonly saveFn: (cfg: AppConfig) => void;
+  private readonly settings: SettingsLayer;
   private readonly configListeners = new Set<(next: AppConfig, prev: AppConfig) => void>();
   private readonly handlers = new Map<string, AnyFn>();
   private readonly toolList: Tool[] = [];
@@ -177,6 +182,7 @@ export class AppHost implements App {
     this.appRoot = opts.appRoot;
     this.cfg = normalizeConfig(opts.loadConfig());
     this.saveFn = opts.saveConfig;
+    this.settings = opts.settings ?? settingsLayer;
     this.terminal = opts.terminal;
     this.artifacts = opts.artifacts;
     this.store = new SessionStore(opts.sessionsDir ?? path.join(opts.userData, 'sessions'));
@@ -250,11 +256,9 @@ export class AppHost implements App {
       tools: () => this.tools.list(),
       prompt: (info) => this.promptFor(info),
       updateConfig: (fn) => this.updateConfig(fn),
-      setMode: (cwd, permissionMode) => {
-        settingsLayer.keep(this.cfg, cwd, 'permissionMode', permissionMode);
-        this.updateConfig({ permissionMode });
-      },
+      setMode: (cwd, mode) => this.setMode(cwd, mode),
       unattended: opts.unattended,
+      editor: opts.editor,
     });
     this.mcp = opts.mcp?.(this) ?? null;
     if (this.mcp) this.provide('mcp', this.mcp);
@@ -328,7 +332,13 @@ export class AppHost implements App {
 
   /** The config of what works in the folder `cwd`, which need not be the one on screen: its own project's settings, not those of the project on screen. */
   configIn(cwd: string): AppConfig {
-    return settingsLayer.configIn(this.cfg, cwd, normalizeConfig);
+    return this.settings.configIn(this.cfg, cwd, normalizeConfig);
+  }
+
+  /** Switches the permission mode, answered in a session of the folder `cwd` */
+  setMode(cwd: string, permissionMode: PermissionMode): void {
+    this.settings.keep(this.cfg, cwd, 'permissionMode', permissionMode);
+    this.updateConfig({ permissionMode });
   }
 
   configFor(sessionId: string): AppConfig {
@@ -341,7 +351,7 @@ export class AppHost implements App {
   windowConfig(): AppConfig {
     const id = this.runtime.foregroundId();
     const s = this.store.get(id);
-    return { ...windowConfig(this.cfg, settingsLayer.info().owned, settingsLayer.envOwners(), s?.model && this.configFor(id)), folders: s?.folders };
+    return { ...windowConfig(this.cfg, this.settings.info().owned, this.settings.envOwners(), s?.model && this.configFor(id)), folders: s?.folders };
   }
 
   private pushConfig(): void {

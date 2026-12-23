@@ -4,6 +4,7 @@
 
 ### New
 
+- **Silo in your editor.** The agent runs in the agent panel of Zed and the JetBrains IDEs, with your models, rules and skills ([details](docs/editors.md)).
 - **Mods that give the agent tools.** A mod's page can answer tools the agent calls, such as adding to a notes panel ([details](docs/mods.md#tools)).
 - **Cheaper long sessions.** On a model that costs more past a length, such as Claude Haiku 5.5 over 100K tokens, a session is shortened just before it ([details](docs/reference.md#context-and-compaction)).
 - **Commit from the Diff pane.** Tick files, take or change the message the model writes, and commit; one more button opens the pull request ([details](docs/reference.md#committing)).

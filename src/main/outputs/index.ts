@@ -5,4 +5,5 @@ export { createArtifact } from './artifact';
 export { ghExec } from './chat-cards/gh';
 export { ghError, type GhExec, parsePullRequestUrl } from './chat-cards/pull-requests';
 export { ARTIFACT_SCHEME, type ArtifactInput, ArtifactStore, kindLabel, serveArtifactRequest } from './artifacts';
+export { imageSize, sniffImage } from './images/sniff';
 export { describeImage, imagesByCall, resolveUserPath, SHOWN_PREFIX, storeImage } from './images/store';

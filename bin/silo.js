@@ -53,6 +53,7 @@ Usage: silo <command> [options]
 
 Run
   run "<what to do>"                 run the agent once, without the window, for a script or CI (silo run --help)
+  acp                                the agent in your editor's own panel: Zed, a JetBrains IDE (silo acp --setup)
 
 Providers
   provider list                      every provider, the one in use marked with *
@@ -82,6 +83,21 @@ Options on every command
 
 A key is never taken from the command line (it would stay in your shell history): name its variable with
 --key-env, or pipe it in with --key-stdin. See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/configure.md`,
+  acp: `Usage: silo acp [options]
+
+Silo's agent in the agent panel of your editor: Zed, the JetBrains IDEs and any other that speaks the Agent Client
+Protocol. The editor starts this command and talks to it over standard input and output; you do not run it yourself.
+
+  silo acp --setup       print what to put into the editor's settings
+
+  --mode <mode>          what a new thread starts in: MODES
+                         (default: the mode the app is in; never bypass unless you say it here)
+  --provider <name>      the provider a new thread starts with (default: the one in use)
+  --model <id>           and its model
+  --no-mcp               without Silo's own MCP servers
+
+Each thread has its own folder, mode and model; you change them in the panel. Conversations are kept apart from the
+app's. See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/editors.md`,
   run: `Usage: silo run [options] "<what to do>"
 
 Runs the agent once in this folder, without the window: for a script, a git hook or a CI job. The answer goes to
@@ -203,10 +219,12 @@ function helpFor(topic) {
 const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'timeout', 'resume', 'goal', 'schema'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'stream', 'quiet'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help']);
+/** What `silo acp` takes */
+const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir']);
 const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', ...RUN_VALUE_FLAGS]);
-const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', ...RUN_BOOL_FLAGS]);
+const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
@@ -866,7 +884,7 @@ async function runCmd(words, flags) {
       {
         dataDir: path.dirname(configJsonFile()),
         appRoot: path.join(__dirname, '..'),
-        version: JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version,
+        version: appVersion(),
         cwd: path.resolve(flags.cwd ?? '.'),
         folders: flags['add-dir'].map((f) => path.resolve(f)),
         prompt: typed || piped,
@@ -898,6 +916,57 @@ async function runCmd(words, flags) {
   const status = code || (r.ok ? 0 : RUN_EXIT[r.reason] ?? 1);
   await new Promise((resolve) => process.stdout.write('', resolve));
   process.exit(status);
+}
+
+// ---------- In an editor ----------
+
+const appVersion = () => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version;
+
+function acpSetup() {
+  // In the app this file is inside the archive, and the command lies beside it: Contents/Resources/bin/silo
+  const command = path.join(__dirname, 'silo').replace(`${path.sep}app.asar${path.sep}`, path.sep);
+  const server = { command, args: ['acp'], env: {} };
+  const zed = { agent_servers: { Silo: { type: 'custom', ...server } } };
+  const jetbrains = { default_mcp_settings: {}, agent_servers: { Silo: server } };
+  const show = (v) => JSON.stringify(v, null, 2);
+  emit(
+    `Zed: open the settings file (zed: open settings file) and add
+${show(zed)}
+Then choose Silo under + in the agent panel.
+
+JetBrains IDEs: in AI Chat, open the menu in the upper right corner, choose Add Custom Agent, and add to ~/.jetbrains/acp.json
+${show(jetbrains)}
+
+Any other editor that speaks the Agent Client Protocol: it starts the command above, with the argument acp.`,
+    { zed, jetbrains },
+  );
+}
+
+async function acpCmd(words, flags) {
+  if (words.length) fail('acp takes no arguments (see: silo acp --help)', 2);
+  const extra = Object.keys(flags).filter((f) => !ACP_FLAGS.has(f) && f !== 'json' && !(Array.isArray(flags[f]) && !flags[f].length));
+  if (extra.length) fail(`acp does not take --${extra[0]} (see: silo acp --help)`, 2);
+  if (flags.setup) return acpSetup();
+  const { RUN_MODES } = load('run.js');
+  if (flags.mode && !RUN_MODES.includes(flags.mode)) fail(`--mode: expected ${RUN_MODES.join(', ')}, got "${flags.mode}"`, 2);
+  if (process.stdin.isTTY) process.stderr.write('silo: this is for an editor to start; it waits for one on standard input (see: silo acp --setup). Ctrl-C ends it.\n');
+  // Standard output is the protocol's alone: what the app's code logs goes to standard error
+  console.log = console.info = console.error;
+  const { serveEditor } = load('acp.js');
+  // An editor that is closed ends its agents: what they started ends with them
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => process.stdin.destroy());
+  await serveEditor({
+    dataDir: path.dirname(configJsonFile()),
+    appRoot: path.join(__dirname, '..'),
+    version: appVersion(),
+    mode: flags.mode,
+    provider: flags.provider,
+    model: flags.model,
+    mcp: !flags['no-mcp'],
+    input: process.stdin,
+    output: process.stdout,
+  });
+  process.exit(0);
 }
 
 // ---------- Plugins ----------
@@ -1104,8 +1173,7 @@ async function main(argv) {
   JSON_OUT = Boolean(flags.json);
   const [cmd, sub, ...rest] = pos;
   if (flags.version) {
-    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-    return emit(pkg.version, { version: pkg.version });
+    return emit(appVersion(), { version: appVersion() });
   }
   if (flags.help || !cmd || cmd === 'help') {
     const topic = cmd === 'help' ? [sub, rest[0]].filter(Boolean).join(' ') : [cmd, sub].filter(Boolean).join(' ');
@@ -1115,6 +1183,7 @@ async function main(argv) {
     return;
   }
   if (cmd === 'run') return runCmd(pos.slice(1), flags);
+  if (cmd === 'acp') return acpCmd(pos.slice(1), flags);
   if (cmd === 'provider') return providerCmd(sub, rest, flags);
   if (cmd === 'config') return configCmd(sub, rest, flags);
   if (cmd === 'plugin' || cmd === 'plugins') return pluginCmd(sub, rest, flags);

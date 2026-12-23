@@ -4,7 +4,7 @@ Feature code lives in its own files; `index.ts`, `preload.ts` and the core of `r
 
 ## Main process
 
-`src/main` is the entry, `index.ts`, a second one for `silo run`, `run.ts`, and twenty-one modules, one folder each, listed here in their order: a module may
+`src/main` is the entry, `index.ts`, two more for what runs without a window, `run.ts` (`silo run`) and `acp.ts` (`silo acp`), and twenty-two modules, one folder each, listed here in their order: a module may
 value-import only the modules above it (see Module boundaries below). A module's `index.ts` is its front door, the
 names the rest of the app imports from it; its `setup.ts`, where it has one, is the wiring only the entries and other
 setup files import (`setupX(app)`).
@@ -13,6 +13,8 @@ setup files import (`setupX(app)`).
 index.ts       the entry: setAppDataDir (permissions), then the launch-order imports config/carry-over.ts and
                config/reset-at-launch.ts, then buildApp() → registerCoreIpc(app) → setupSettings … setupDreaming → createWindow()
 run.ts         one run without the window (`silo run`): the App without Electron, one message, what came of it
+acp.ts         an editor's panel (`silo acp`): an App without Electron for each of its threads
+headless.ts    that App, as both make it: nothing of the app's own files is written
 platform/      a leaf: where data lives (paths.ts), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
                atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), a sign-in's
                way back from the browser (oauth-callback.ts), the field checks settings are
@@ -96,6 +98,9 @@ plugins/       installing them (docs/plugins.md): what a link means (source.ts),
                what is shown before installing (review.ts), the plugins one needs (needs.ts), install, update, settings and remove
                (service.ts; the silo command uses it too);
                setup.ts: setupPlugins. Reading an installed one is workspace/plugins.ts, below everything that uses its parts
+editors/       the agent's side of the Agent Client Protocol (docs/editors.md, below): the wire (connection.ts), the methods
+               and the kept sessions (server.ts), one session's events and questions (session.ts), messages and tool calls in
+               the protocol's words (content.ts)
 ```
 
 `tools/groups.ts` holds the tool groups loaded when needed, load_tools, and the groups a message clearly needs (below).
@@ -111,7 +116,7 @@ plugins/       installing them (docs/plugins.md): what a link means (source.ts),
 - A value import points up the order (main: the list above; renderer: the kit, then widgets, composer, mcp, tool-calls,
   transcript, bars, side-pane, sessions, mods, settings, pages, with `renderer.ts` on top). Type imports may point either
   way, still through the front door. No cycle runs through the value imports of main or of renderer.
-- `src/main`'s top level holds only `index.ts` and `run.ts`; `src/renderer`'s only the kit, the two entries, the CSS and `index.html`.
+- `src/main`'s top level holds only `index.ts`, `run.ts`, `acp.ts` and `headless.ts`; `src/renderer`'s only the kit, the two entries, the CSS and `index.html`.
 - No file grows past its line budget (800 unless `BUDGETS` says more), and a budget comes down once its file is 100 lines under.
 - The `silo` command never reaches electron through a static import; every dist path in `test/`, `scripts/` and `bin/`
   names a file in `src`; every `path.join(__dirname, …)` in src/main names a built file; every name `bin/`, `scripts/` and
@@ -208,6 +213,13 @@ dist/main/run.js, src/main's second entry: `runSilo(options, onEvent, signal)` m
 question into a refusal (approvals.ts `refuseUnattended`, with the rules unattended.ts finds would allow it) and leaves
 out the tools that need the window (tool-set.ts `WINDOW_TOOLS`); then hooks and MCP, one message, and the result.
 bin/silo.js reads the flags and the piped input and prints. Nothing it reaches may load Electron (test/modules.js).
+
+`silo acp` loads dist/main/acp.js: `serveEditor` reads JSON-RPC from standard input, one message per line, and makes an
+`App` for each session the editor opens, with its own `sessionsDir` (`<data folder>/editor/<session>`), its own
+`SettingsLayer` (AppOptions.settings: a process with several folders cannot share one) and `editor` instead of
+`unattended`: the window's tools are left out here too, and its approvals, questions and plans go to the editor as
+requests (`EditorSession`). A turn's answer is sent when the session's run has ended, with every run a goal or a plan's
+build added to it. test/acp.js drives the command as an editor does.
 
 ## App (src/main/app/app.ts)
 

@@ -46,6 +46,8 @@ export interface RuntimeOptions {
   setMode?: (cwd: string, mode: AppConfig['permissionMode']) => void;
   /** Nobody is there to answer (AgentOptions.unattended): the session and the action refused */
   unattended?: (sessionId: string, refused: RefusedAction, callId?: string) => void;
+  /** The sessions are in an editor's panel (AgentOptions.editor) */
+  editor?: { questions: boolean };
   /** Registered prompt sections (app.prompt), joined */
   prompt?: (info: { cwd: string; mode: AppConfig['permissionMode']; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string }) => string;
 }
@@ -231,6 +233,7 @@ export class SessionRuntime {
       tools: o.tools,
       prompt: o.prompt,
       ...(o.unattended ? { unattended: (refused: RefusedAction, callId?: string) => o.unattended!(id, refused, callId) } : {}),
+      ...(o.editor ? { editor: o.editor } : {}),
     });
     this.agents.set(id, agent);
     return agent;

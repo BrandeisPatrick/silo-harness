@@ -84,7 +84,8 @@ function isAnswer(v: unknown): v is LearnedAnswer {
 export class LearnedStore {
   private list: LearnedAnswer[] | null = null;
 
-  constructor(private readonly file: string) {}
+  /** `keep`: false holds what it learns for this process alone (another one owns the file) */
+  constructor(private readonly file: string, private readonly keep = true) {}
 
   all(): LearnedAnswer[] {
     if (!this.list) {
@@ -118,6 +119,7 @@ export class LearnedStore {
 
   private save(list: LearnedAnswer[]): void {
     this.list = list;
+    if (!this.keep) return;
     try {
       writeJsonAtomic(this.file, { answers: list }, { space: 1 });
     } catch (err) {

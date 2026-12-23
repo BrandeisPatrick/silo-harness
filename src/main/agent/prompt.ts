@@ -51,11 +51,11 @@ export function joinPrompt(p: PromptParts): string {
  * `groups`: the tool groups (tools/groups.ts) the session loads when it needs them, loaded yet or not. The prompt then
  * says nothing of what they are for beyond one line naming them, the same all session long: what a group needs the
  * model to know comes with its load, in the conversation. Unset: every group is offered from the start, and the prompt
- * tells of the browser and the Terminal pane itself. `unattended`: a run with no window and nobody there (`silo run`).
+ * tells of the browser and the Terminal pane itself. `place`: where it runs, which says what there is to use and who reads it.
  * `agent`: the custom agent the session runs as.
  */
-export function systemPrompt(cfg: AppConfig, skills: Skill[], mcp: McpTools | null, extra: string | PromptExtra = '', own?: string[], groups?: readonly GroupId[], unattended = false, agent?: SessionAgent): string {
-  return joinPrompt(systemPromptParts(cfg, skills, mcp, extra, own, groups, unattended, agent));
+export function systemPrompt(cfg: AppConfig, skills: Skill[], mcp: McpTools | null, extra: string | PromptExtra = '', own?: string[], groups?: readonly GroupId[], place: Place = 'window', agent?: SessionAgent): string {
+  return joinPrompt(systemPromptParts(cfg, skills, mcp, extra, own, groups, place, agent));
 }
 
 const block = (text: string): string => (text.trim() ? `\n\n${text.trim()}` : '');
@@ -150,17 +150,29 @@ function agentText(a: SessionAgent): string {
   ].filter(Boolean).join('\n');
 }
 
+/** Where a session runs: the app's window, a script (`silo run`: nobody there) or an editor's panel (`silo acp`) */
+export type Place = 'window' | 'script' | 'editor';
+export const placeOf = (o: { unattended?: unknown; editor?: unknown }): Place => (o.unattended ? 'script' : o.editor ? 'editor' : 'window');
+
+/** What a session in an editor's panel is told instead of what the window offers */
+const EDITOR_TEXT =
+  'Your replies, your tool calls and the diffs of your edits appear in its chat panel, and it asks the user to approve what needs their OK. The user may be editing the same files: read a file again when an edit no longer matches.';
+
 /** What a run with nobody there is told instead of what the window offers */
 const UNATTENDED_TEXT =
   "Nobody is watching and nobody can answer: do not ask, decide the sensible way and say what you assumed. An action that would need the user's approval is refused; go on without it. Your last message is the whole output the caller gets, so it must stand on its own: the result first, then what was not done. If the caller asked for a format, that message is exactly that and nothing else.";
 
-export function systemPromptParts(cfg: AppConfig, skills: Skill[], mcp: McpTools | null, extraIn: string | PromptExtra = '', own?: string[], groups?: readonly GroupId[], unattended = false, agent?: SessionAgent): PromptParts {
+export function systemPromptParts(cfg: AppConfig, skills: Skill[], mcp: McpTools | null, extraIn: string | PromptExtra = '', own?: string[], groups?: readonly GroupId[], place: Place = 'window', agent?: SessionAgent): PromptParts {
   const extra = extraParts(extraIn);
   if (own) return ownToolsPromptParts(cfg, extra, own);
   const upFront = !groups;
-  const window = upFront && !unattended;
+  const window = upFront && place === 'window';
   const panes = window ? 'the built-in browser pane next to the chat (browser_* tools), the Terminal pane next to the chat (terminal_* tools), ' : '';
-  const intro = unattended
+  const intro = place === 'editor'
+    ? `You are Silo Harness, an autonomous coding agent running in the user's code editor. ${EDITOR_TEXT}
+
+You have tools for the filesystem and a shell (bash).`
+    : place === 'script'
     ? `You are Silo Harness, an autonomous coding agent started from a script or a CI job. ${UNATTENDED_TEXT}
 
 You have tools for the filesystem and a shell (bash).`

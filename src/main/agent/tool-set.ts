@@ -28,14 +28,14 @@ export function allTools(mode: PermissionMode = 'ask', sandbox = false): Tool[] 
 }
 
 /**
- * The tools that need the window or an answer: a run without either (AgentOptions.unattended) is not offered them. Its
+ * The tools that need the window or an answer: a run without a window (AgentOptions.unattended, .editor) is not offered them. Its
  * long-running commands go through bash too, since a Terminal tab would outlive the reader.
  */
 const WINDOW_TOOLS: ReadonlySet<Tool> = new Set([...browserTools, ...terminalTools, createArtifact, askUser, nextStep]);
 
-/** The tools of `allTools` that work with nobody there. */
-export function unattendedTools(tools: Tool[]): Tool[] {
-  return tools.filter((t) => !WINDOW_TOOLS.has(t));
+/** The tools of `allTools` that work without the window. `questions`: somebody is there whom ask_user can reach. */
+export function windowlessTools(tools: Tool[], questions = false): Tool[] {
+  return tools.filter((t) => !WINDOW_TOOLS.has(t) || (questions && t === askUser));
 }
 
 /**
