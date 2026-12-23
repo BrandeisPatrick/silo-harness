@@ -1,20 +1,45 @@
-import fs from 'node:fs/promises';
-import fsSync from 'node:fs';
+import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { isHomeScanRoot, isSecretPath } from '../permissions';
-import { WORKTREES_DIR } from '../platform';
+import { type Disk, diskOf, filesThere, machine, quoted } from '../machines';
+import { localPart, WORKTREES_DIR } from '../platform';
 import type { Tool, ToolContext } from './types';
-import { truncate } from './types';
+import { cellSources, isNotebookPath, notebookView, withSources } from './notebook';
+import { readPdf } from './pdf';
+import { savedOutputDir } from './saved-output';
+import { formatBytes, truncate } from './types';
 
 const IGNORED_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.venv', 'venv', '__pycache__', '.cache', 'target']);
 /** A path below a search's root that is another session's copy of the project (a search in the worktree itself starts there) */
 const inWorktrees = (rel: string): boolean => `/${rel}/`.includes(`/${WORKTREES_DIR}/`);
 
-export function resolvePath(cwd: string, p: string): string {
-  const expanded = p.replace(/^~(?=$|\/)/, os.homedir());
+export function resolvePath(cwd: string, p: string, home = os.homedir()): string {
+  const expanded = p.replace(/^~(?=$|\/)/, home);
   return path.resolve(cwd, expanded);
+}
+
+/** Where a call's path is: the disk, and its path there */
+interface Place {
+  disk: Disk;
+  file: string;
+  /** The session's folder on that disk */
+  cwd: string;
+}
+
+/**
+ * A path a call names, from the session's folder: on the machine the session works on, but for the app's own files, which
+ * are on this Mac (a loaded skill's, a long command's saved output). There a symlink is resolved: the rules, which judge
+ * by the path's text, then see where it leads.
+ */
+async function placeOf(ctx: ToolContext, raw: unknown): Promise<Place> {
+  const { disk, at: cwd } = diskOf(ctx.cwd);
+  const p = String(raw ?? '.');
+  if (!disk.host) return { disk, file: resolvePath(cwd, p), cwd };
+  const mine = resolvePath('/', p);
+  if (/^[/~]/.test(p) && [path.dirname(savedOutputDir('x')), ...(ctx.skills ?? []).map((s) => path.dirname(s.path))].some((d) => mine.startsWith(d + path.sep))) return { ...diskOf(mine), file: mine, cwd };
+  return { disk, file: await disk.real(resolvePath(cwd, p, await disk.home())), cwd };
 }
 
 /**
@@ -22,8 +47,8 @@ export function resolvePath(cwd: string, p: string): string {
  * home folder, ~/Library, /, /Users or /Volumes, asks first: the rules decide (Bypass runs it, Auto mode's check or a
  * card with "reads secrets" or "scans the home folder" otherwise). Null when it may go on, else the message for the model.
  */
-async function approveRead(ctx: ToolContext, name: string, target: string, walks = false): Promise<string | null> {
-  if (!isSecretPath(target, ctx.cwd) && !(walks && isHomeScanRoot(target, ctx.cwd))) return null;
+async function approveRead(ctx: ToolContext, name: string, target: string, cwd: string, walks = false): Promise<string | null> {
+  if (!isSecretPath(target, cwd) && !(walks && isHomeScanRoot(target, cwd))) return null;
   const approval = await ctx.approve(name, target, target);
   return approval.ok ? null : approval.message;
 }
@@ -37,6 +62,8 @@ interface Stamp {
 interface Seen extends Stamp {
   /** How many of its lines the model has seen, from the first on; Infinity: all of it */
   lines: number;
+  /** It was shown as something else than what is in the file: a notebook's cells */
+  asCells?: boolean;
 }
 /** What the model is sent of one result (MODEL_RESULT_CHARS in sessions/model-view.ts); a longer read counts up to there */
 export const SHOWN_CHARS = 30_000;
@@ -45,12 +72,14 @@ const MAX_FILES = 500;
 /** Per session, the files it read (oldest first; both maps capped) */
 const seen = new Map<string, Map<string, Seen>>();
 
+/** (`file`: as the session has it, the machine's name in it) */
 async function stat(file: string): Promise<Stamp | null> {
-  return fs.stat(file).then((s) => ({ mtimeMs: s.mtimeMs, size: s.size }), () => null);
+  const { disk, at } = diskOf(file);
+  return disk.stat(at);
 }
 
 /** Records what a session saw of a file (read_file, and the agent's own writes and edits): `lines` of it, from the first on. */
-async function remember(sessionId: string, file: string, lines: number): Promise<void> {
+async function remember(sessionId: string, file: string, lines: number, asCells = false): Promise<void> {
   const st = await stat(file);
   if (!st) return;
   let files = seen.get(sessionId);
@@ -59,7 +88,7 @@ async function remember(sessionId: string, file: string, lines: number): Promise
   seen.set(sessionId, files);
   if (seen.size > MAX_SESSIONS) seen.delete(seen.keys().next().value as string);
   files.delete(file);
-  files.set(file, { ...st, lines });
+  files.set(file, { ...st, lines, ...(asCells ? { asCells } : {}) });
   if (files.size > MAX_FILES) files.delete(files.keys().next().value as string);
 }
 
@@ -75,7 +104,7 @@ export function fileShown(sessionId: string, file: string): Promise<void> {
 async function staleError(sessionId: string, file: string): Promise<string | null> {
   const was = seenOf(sessionId, file);
   if (!was || same(was, await stat(file))) return null;
-  return `${file} changed on disk since you read it; read it again before editing.`;
+  return `${localPart(file)} changed on disk since you read it; read it again before editing.`;
 }
 
 /**
@@ -83,33 +112,70 @@ async function staleError(sessionId: string, file: string): Promise<string | nul
  * Null for a new or an empty file, and for one the session has seen all of.
  */
 async function overwriteError(sessionId: string, file: string): Promise<string | null> {
-  const now = await fs.stat(file).catch(() => null);
-  if (!now?.isFile() || now.size === 0) return null;
+  const { disk, at } = diskOf(file);
+  const now = await disk.stat(at);
+  if (now?.kind !== 'file' || now.size === 0) return null;
   const was = seenOf(sessionId, file);
+  file = at;
   const instead = 'To change part of it, use edit_file.';
   if (!was) return `Not written: ${file} exists and you have not read it. Read it first, then write it. ${instead}`;
   if (!same(was, now)) return `Not written: ${file} changed on disk since you read it. Read it again first. ${instead}`;
+  if (was.asCells) return `Not written: you have seen ${file} as cells, not as the JSON it is, and this would replace all of it. Change its cells with edit_file.`;
   if (was.lines === Infinity) return null;
   return `Not written: you have read only ${was.lines ? `the first ${was.lines} lines` : 'a part'} of ${file}, and this replaces all of it. Read the rest first. ${instead}`;
 }
 
+/** What a file is by its first bytes: a PDF, text, or the words for what else ("a PNG image", "a binary file") */
+async function kindOf({ disk, file }: Place): Promise<'text' | 'pdf' | { other: string }> {
+  const head = await disk.read(file, 8000);
+  const starts = (...bytes: number[]) => bytes.every((x, i) => head[i] === x);
+  if (head.subarray(0, 1024).includes('%PDF-')) return 'pdf';
+  if (starts(0x89, 0x50, 0x4e, 0x47)) return { other: 'a PNG image' };
+  if (starts(0xff, 0xd8, 0xff)) return { other: 'a JPEG image' };
+  if (starts(0x47, 0x49, 0x46, 0x38)) return { other: 'a GIF image' };
+  if (starts(0x52, 0x49, 0x46, 0x46) && head.subarray(8, 12).equals(Buffer.from('WEBP'))) return { other: 'a WebP image' };
+  // UTF-16 has zero bytes too, and says so at its start
+  return head.includes(0) && !starts(0xff, 0xfe) && !starts(0xfe, 0xff) ? { other: 'a binary file' } : 'text';
+}
+
+/** A PDF's text; one of another machine is fetched for it */
+async function pdfText({ disk, file }: Place, pages: unknown, signal?: AbortSignal): Promise<string> {
+  if (!disk.host) return readPdf(file, pages, signal);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'silo-pdf-'));
+  try {
+    const copy = path.join(dir, path.basename(file));
+    fs.writeFileSync(copy, await disk.read(file));
+    return (await readPdf(copy, pages, signal)).replaceAll(copy, file);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 export const readFile: Tool = {
   name: 'read_file',
-  description: 'Read a text file and return its contents with line numbers. Use offset/limit to page through large files.',
+  description: 'Read a file: text with line numbers (page through a large one with offset/limit), a PDF as its text, a Jupyter notebook as its cells.',
   parameters: {
     type: 'object',
     properties: {
       path: { type: 'string', description: 'File path, absolute or relative to the working directory' },
       offset: { type: 'integer', description: '1-based line number to start at (default 1)' },
       limit: { type: 'integer', description: 'Maximum number of lines to return (default 2000)' },
+      pages: { type: 'string', description: 'PDF only: the pages to read, as "3" or "5-12"' },
     },
     required: ['path'],
   },
   async run(args, ctx) {
-    const file = resolvePath(ctx.cwd, String(args.path));
-    const refused = await approveRead(ctx, 'read_file', file);
+    const place = await placeOf(ctx, args.path);
+    const { disk, file } = place;
+    const key = disk.full(file);
+    const refused = await approveRead(ctx, 'read_file', file, place.cwd);
     if (refused) return { content: refused };
-    const data = await fs.readFile(file, 'utf8');
+    const kind = await kindOf(place);
+    if (kind === 'pdf') return { content: await pdfText(place, args.pages, ctx.signal) };
+    if (kind !== 'text') throw new Error(`${file} is ${kind.other} (${formatBytes((await disk.stat(file))?.size ?? 0)}), not text.${/image/.test(kind.other) && !disk.host ? ' show_image shows it to the user.' : ''}`);
+    const raw = (await disk.read(file)).toString('utf8');
+    const view = isNotebookPath(file) ? notebookView(raw) : null;
+    const data = view ? view.text : raw;
     const lines = data.split('\n');
     const start = Math.max(1, Number(args.offset) || 1);
     const limit = Math.max(1, Number(args.limit) || 2000);
@@ -118,16 +184,17 @@ export const readFile: Tool = {
     const numbered = slice.map((l, i) => `${String(start + i).padStart(width)}| ${l}`);
     // What the session has seen of it: on from an earlier read of the same file, the lines that reach the model whole
     // (at least one, so that a file of one huge line can be read to its end)
-    const was = seenOf(ctx.sessionId, file);
-    let to = was && same(was, await stat(file)) ? was.lines : 0;
+    const was = seenOf(ctx.sessionId, key);
+    let to = was && same(was, await stat(key)) ? was.lines : 0;
     if (start <= to + 1) {
       let shown = 0;
       for (let used = 0; shown < numbered.length && (shown === 0 || used + numbered[shown].length < SHOWN_CHARS); shown++) used += numbered[shown].length + 1;
       to = Math.max(to, start - 1 + shown);
     }
-    await remember(ctx.sessionId, file, to >= lines.length - (lines[lines.length - 1] === '' ? 1 : 0) ? Infinity : to);
+    await remember(ctx.sessionId, key, to >= lines.length - (lines[lines.length - 1] === '' ? 1 : 0) ? Infinity : to, Boolean(view));
     let out = numbered.join('\n');
     if (start - 1 + limit < lines.length) out += `\n…(${lines.length} lines total; continue with offset=${start + limit})`;
+    if (view) out += `\n[Jupyter notebook, ${view.cells} cell${view.cells === 1 ? '' : 's'}. To change a cell, use edit_file with its text as shown here.]`;
     return { content: truncate(out) };
   },
 };
@@ -144,20 +211,20 @@ export const writeFile: Tool = {
     required: ['path', 'content'],
   },
   async run(args, ctx) {
-    const file = resolvePath(ctx.cwd, String(args.path));
+    const { disk, file } = await placeOf(ctx, args.path);
+    const key = disk.full(file);
     const content = String(args.content ?? '');
-    const refused = await overwriteError(ctx.sessionId, file);
+    const refused = await overwriteError(ctx.sessionId, key);
     if (refused) throw new Error(refused);
     const approval = await ctx.approve('write_file', `${file}\n(${content.length} characters)`, file);
     if (!approval.ok) return { content: approval.message };
     // The file changed, or someone made one there, while the card waited
-    const changed = await overwriteError(ctx.sessionId, file);
+    const changed = await overwriteError(ctx.sessionId, key);
     if (changed) throw new Error(changed);
-    ctx.beforeChange(file);
-    const existed = await fs.stat(file).then(() => true, () => false);
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, content, 'utf8');
-    await remember(ctx.sessionId, file, Infinity);
+    await ctx.beforeChange(key);
+    const existed = Boolean(await disk.stat(file));
+    await disk.write(file, content);
+    await remember(ctx.sessionId, key, Infinity);
     // "Created" or "Wrote": the window's summary of a run of calls says which
     return { content: existed ? `Wrote ${Buffer.byteLength(content)} bytes to ${file}` : `Created ${file} (${Buffer.byteLength(content)} bytes)` };
   },
@@ -187,18 +254,19 @@ export const editFile: Tool = {
     required: ['path'],
   },
   async run(args, ctx) {
-    const file = resolvePath(ctx.cwd, String(args.path));
+    const { disk, file } = await placeOf(ctx, args.path);
+    const key = disk.full(file);
     const { edits, multi } = editList(args);
-    const stale = await staleError(ctx.sessionId, file);
+    const stale = await staleError(ctx.sessionId, key);
     if (stale) throw new Error(stale);
-    const before = await stat(file);
-    const data = await fs.readFile(file, 'utf8');
+    const before = await stat(key);
+    const data = (await disk.read(file)).toString('utf8');
     // Every replacement is found and made in memory first: one that does not match writes nothing
     let updated = data;
     const done: Applied[] = [];
     for (const [i, e] of edits.entries()) {
       try {
-        const r = applyEdit(updated, e, file);
+        const r = (isNotebookPath(file) && applyToCells(updated, e, file)) || applyEdit(updated, e, file);
         updated = r.text;
         done.push(r);
       } catch (err) {
@@ -213,11 +281,12 @@ export const editFile: Tool = {
     const approval = await ctx.approve('edit_file', preview, file);
     if (!approval.ok) return { content: approval.message };
     // The file changed while the card waited
-    const after = await stat(file);
+    const after = await stat(key);
     if (!same(after, before)) throw new Error(`${file} changed on disk since you read it; read it again before editing.`);
-    ctx.beforeChange(file);
-    await fs.writeFile(file, updated, 'utf8');
-    await remember(ctx.sessionId, file, seenOf(ctx.sessionId, file)?.lines ?? 0);
+    await ctx.beforeChange(key);
+    await disk.write(file, updated);
+    const was = seenOf(ctx.sessionId, key);
+    await remember(ctx.sessionId, key, was?.lines ?? 0, was?.asCells);
     const count = done.reduce((n, r) => n + r.count, 0);
     const notes = done.map((r, i) => (r.note ? `; ${multi ? `edits[${i}] ` : ''}${r.note}` : '')).join('');
     return { content: `Edited ${file} (${multi ? `${edits.length} edits, ` : ''}${count} replacement${count === 1 ? '' : 's'}${notes})` };
@@ -289,6 +358,28 @@ function applyEdit(data: string, e: OneEdit, file: string): Applied {
   if (count > 1 && !e.all) throw new Error(`old_string occurs ${count} times; make it unique or set replace_all=true`);
   const text = e.all ? data.split(target).join(e.newStr) : data.replace(target, () => e.newStr);
   return { text, count, target, note };
+}
+
+/**
+ * The same in a notebook's cells, whose text the model saw instead of the file's JSON. Null when the file is not a
+ * notebook, or when the text is the JSON's own (the model read that with a command): it is then edited as any file.
+ */
+function applyToCells(data: string, e: OneEdit, file: string): Applied | null {
+  const cells = cellSources(data);
+  if (!cells) return null;
+  const has = cells.filter((c) => c.text.includes(e.oldStr));
+  if (!has.length && data.includes(e.oldStr)) return null;
+  // One text of all cells for the search: what is not found, or found in several places, is then said as for any file
+  const mark = '\n\u0000\n';
+  const all = applyEdit(cells.map((c) => c.text).join(mark), e, file);
+  const texts = all.text.split(mark);
+  if (texts.length !== cells.length) throw new Error('old_string spans two cells; change one cell at a time.');
+  const changed = cells.map((at, i) => ({ at, text: texts[i] })).filter((c) => c.text !== c.at.text);
+  const names = changed.map((c) => c.at.cell).join(', ');
+  const stale = changed.some((c) => c.at.hasOutput) ? ', whose saved output is from before this' : '';
+  const where = changed.length ? `${changed.length === 1 ? 'cell' : 'cells'} ${names}${stale}` : '';
+  // The line numbers of a loose match are the joined text's: the cell says where
+  return { ...all, text: withSources(data, changed), note: [all.note.replace(/ at lines? [\d–]+$/, ''), where].filter(Boolean).join('; ') };
 }
 
 /** The whole lines of `before` that differ from `after`, and what they became: the span from the first change to the last. */
@@ -446,12 +537,11 @@ export const listDirectory: Tool = {
     properties: { path: { type: 'string', description: 'Directory path (default: working directory)' } },
   },
   async run(args, ctx) {
-    const dir = resolvePath(ctx.cwd, String(args.path ?? '.'));
-    const refused = await approveRead(ctx, 'list_directory', dir);
+    const { disk, file: dir, cwd } = await placeOf(ctx, args.path);
+    const refused = await approveRead(ctx, 'list_directory', dir, cwd);
     if (refused) return { content: refused };
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-    const names = entries
-      .map((e) => (e.isDirectory() ? `${e.name}/` : e.name))
+    const names = (await disk.list(dir))
+      .map((e) => (e.dir ? `${e.name}/` : e.name))
       .sort((a, b) => a.localeCompare(b));
     const shown = names.slice(0, 500);
     let out = `${dir}\n` + shown.join('\n');
@@ -524,11 +614,11 @@ export const glob: Tool = {
     required: ['pattern'],
   },
   async run(args, ctx) {
-    const root = resolvePath(ctx.cwd, String(args.path ?? '.'));
-    const refused = await approveRead(ctx, 'glob', root, true);
+    const { disk, file: root, cwd } = await placeOf(ctx, args.path);
+    const refused = await approveRead(ctx, 'glob', root, cwd, true);
     if (refused) return { content: refused };
     // Inside a search root that is not secret itself, secret files are left out (not asked about)
-    const skipSecrets = !isSecretPath(root, ctx.cwd);
+    const skipSecrets = !isSecretPath(root, cwd);
     const re = globToRegExp(String(args.pattern));
     const results: string[] = [];
     const MAX = 1000;
@@ -536,7 +626,7 @@ export const glob: Tool = {
       if (results.length >= MAX) return;
       let entries;
       try {
-        entries = await fs.readdir(dir, { withFileTypes: true });
+        entries = await disk.list(dir);
       } catch {
         return;
       }
@@ -544,7 +634,7 @@ export const glob: Tool = {
         if (results.length >= MAX) return;
         const relPath = rel ? `${rel}/${e.name}` : e.name;
         if (skipSecrets && isSecretPath(path.join(dir, e.name))) continue;
-        if (e.isDirectory()) {
+        if (e.dir) {
           if (IGNORED_DIRS.has(e.name) || inWorktrees(relPath)) continue;
           await walk(path.join(dir, e.name), relPath);
         } else if (re.test(relPath)) {
@@ -552,11 +642,17 @@ export const glob: Tool = {
         }
       }
     }
-    await walk(root, '');
+    if (disk.host) {
+      // One command there, rather than a round trip for each folder
+      for (const relPath of await filesThere(disk.host, root, IGNORED_DIRS, ctx.signal)) {
+        if (results.length >= MAX) break;
+        if (re.test(relPath) && !inWorktrees(relPath) && !(skipSecrets && isSecretPath(path.join(root, relPath)))) results.push(relPath);
+      }
+    } else await walk(root, '');
     if (!results.length) return { content: `No files matched ${args.pattern} under ${root}` };
     // Newest-modified first
     const times = new Map<string, number>();
-    await Promise.all(results.map(async (r) => times.set(r, (await stat(path.join(root, r)))?.mtimeMs ?? 0)));
+    await Promise.all(results.map(async (r) => times.set(r, (await disk.stat(path.join(root, r)))?.mtimeMs ?? 0)));
     results.sort((a, b) => (times.get(b) ?? 0) - (times.get(a) ?? 0) || a.localeCompare(b));
     const { text, kept } = fitLines(results, SEARCH_RESULT_CHARS);
     let out = text;
@@ -581,11 +677,11 @@ export const grep: Tool = {
     required: ['pattern'],
   },
   async run(args, ctx) {
-    const target = resolvePath(ctx.cwd, String(args.path ?? '.'));
-    const refused = await approveRead(ctx, 'grep', target, true);
+    const { disk, file: target, cwd } = await placeOf(ctx, args.path);
+    const refused = await approveRead(ctx, 'grep', target, cwd, true);
     if (refused) return { content: refused };
-    const skipSecrets = !isSecretPath(target, ctx.cwd);
-    const { out, timedOut } = await search(target, String(args.pattern), !!args.ignore_case, args.include ? String(args.include) : undefined);
+    const skipSecrets = !isSecretPath(target, cwd);
+    const { out, timedOut } = await search(disk.host, target, String(args.pattern), !!args.ignore_case, args.include ? String(args.include) : undefined, ctx.signal);
     const stopped = timedOut ? `\n…(the search stopped after ${grepTimeout / 1000} s; narrow the pattern or path)` : '';
     if (!out.trim()) return { content: timedOut ? `No matches before the search stopped after ${grepTimeout / 1000} s; narrow the pattern or path.` : 'No matches.' };
     // Inside a search root that is not secret itself, matches in secret files are left out
@@ -593,7 +689,7 @@ export const grep: Tool = {
     if (!lines.length) return { content: 'No matches.' };
     const shown = lines
       .slice(0, GREP_MAX_LINES)
-      .map((l) => (l.startsWith(ctx.cwd + '/') ? l.slice(ctx.cwd.length + 1) : l))
+      .map((l) => (l.startsWith(cwd + '/') ? l.slice(cwd.length + 1) : l))
       .map((l) => (l.length > GREP_LINE_CHARS ? `${l.slice(0, GREP_LINE_CHARS)}…(${l.length - GREP_LINE_CHARS} more characters)` : l));
     let { text, kept } = fitLines(shown, SEARCH_RESULT_CHARS);
     if (lines.length > kept) text += `\n…(${lines.length - kept} more matches; narrow with a tighter pattern, a path or include)`;
@@ -619,8 +715,8 @@ export function findRipgrep(): string | null {
   for (const dir of [...(process.env.PATH ?? '').split(':').filter(Boolean), ...RG_DIRS]) {
     const p = path.join(dir, 'rg');
     try {
-      fsSync.accessSync(p, fsSync.constants.X_OK);
-      if (fsSync.statSync(p).isFile()) {
+      fs.accessSync(p, fs.constants.X_OK);
+      if (fs.statSync(p).isFile()) {
         rgPath = p;
         break;
       }
@@ -636,30 +732,27 @@ export function setRipgrep(p: string | null | undefined): void {
   rgPath = p;
 }
 
-/**
- * Runs the search: ripgrep when it is installed (hidden files searched, .gitignore honoured, the fixed folders left
- * out), else grep -rnIE. Lines come as path:line:text either way. Stops after GREP_TIMEOUT with what it found so far.
- */
-function search(target: string, pattern: string, ignoreCase: boolean, include?: string): Promise<{ out: string; timedOut: boolean }> {
-  const rg = findRipgrep();
-  let file: string;
-  let argv: string[];
-  if (rg) {
-    file = rg;
-    // Line-buffered: a search killed at its time cap has written every line it found (a pipe is block-buffered)
-    argv = ['--no-heading', '--with-filename', '-n', '--hidden', '--no-require-git', '--color', 'never', '--no-messages', '--line-buffered'];
-    if (ignoreCase) argv.push('-i');
-    for (const d of IGNORED_DIRS) argv.push('--glob', `!${d}`);
-    if (include) argv.push('--glob', include);
-    argv.push('-e', pattern, target);
-  } else {
-    file = 'grep';
-    argv = ['-rnIE', '--line-buffered'];
-    if (ignoreCase) argv.push('-i');
-    for (const d of IGNORED_DIRS) argv.push(`--exclude-dir=${d}`);
-    if (include) argv.push(`--include=${include}`);
-    argv.push('-e', pattern, target);
+/** The search's command: ripgrep (hidden files searched, .gitignore honoured, the fixed folders left out), else grep -rnIE. Lines come as path:line:text either way. */
+function searchCommand(rg: string | null, target: string, pattern: string, ignoreCase: boolean, include?: string): string[] {
+  // Line-buffered: a search killed at its time cap has written every line it found (a pipe is block-buffered)
+  const argv = rg ? [rg, '--no-heading', '--with-filename', '-n', '--hidden', '--no-require-git', '--color', 'never', '--no-messages', '--line-buffered'] : ['grep', '-rnIE', '--line-buffered'];
+  if (ignoreCase) argv.push('-i');
+  for (const d of IGNORED_DIRS) argv.push(...(rg ? ['--glob', `!${d}`] : [`--exclude-dir=${d}`]));
+  if (include) argv.push(...(rg ? ['--glob', include] : [`--include=${include}`]));
+  return [...argv, '-e', pattern, target];
+}
+
+/** Runs the search, here or on the machine `host`. Stops after GREP_TIMEOUT with what it found so far. */
+async function search(host: string | null, target: string, pattern: string, ignoreCase: boolean, include?: string, signal?: AbortSignal): Promise<{ out: string; timedOut: boolean }> {
+  if (host) {
+    const m = machine(host);
+    const argv = searchCommand((await m.connect()).rg, target, pattern, ignoreCase, include);
+    const r = await m.run(argv.map(quoted).join(' '), { timeout: grepTimeout, signal, max: SEARCH_BUFFER });
+    if (r.lost) throw new Error(`The connection to ${host} was lost during the search.`);
+    if (r.code !== null && r.code > 1 && !r.stdout) throw new Error(r.stderr.trim() || `The search failed on ${host}.`);
+    return { out: r.stdout, timedOut: r.stopped === 'timeout' };
   }
+  const [file, ...argv] = searchCommand(findRipgrep(), target, pattern, ignoreCase, include);
   return new Promise((resolve, reject) => {
     execFile(file, argv, { maxBuffer: SEARCH_BUFFER, timeout: grepTimeout, killSignal: 'SIGKILL' }, (err, stdout) => {
       const e = err as (Error & { code?: unknown; killed?: boolean; signal?: string }) | null;

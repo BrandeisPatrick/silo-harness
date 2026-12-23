@@ -45,13 +45,17 @@ export interface FolderRowOptions {
   onPick(dir: string, button: HTMLButtonElement): Promise<void> | void;
   /** "Choose another folder…": the folder dialog */
   onChoose(button: HTMLButtonElement): Promise<void> | void;
+  /** "Also work in another folder…": the folder dialog, for a folder besides this one */
+  onAdd(button: HTMLButtonElement): Promise<void> | void;
+  /** "On another machine…": the dialog for a folder there, over SSH */
+  onMachine(): void;
   /** Whether a session can start in a git worktree of the folder on screen */
   canWorktree(): Promise<boolean>;
 }
 
 export interface FolderRow {
-  /** Shows this folder as the working folder (none hides the row) */
-  render(dir: string): void;
+  /** Shows this folder as the working folder (none hides the row), and the other ones the session works in */
+  render(dir: string, more?: string[]): void;
   /** Worktree is pressed: the next first message starts in one */
   worktreeWanted(): boolean;
   /** Shows the worktree being made while `fn` runs; released once it was made */
@@ -102,18 +106,18 @@ export function createFolderRow(o: FolderRowOptions): FolderRow {
     openMenu(
       [
         { items: o.choices().map((dir) => ({ label: shortPath(dir), icon: 'folder' as const, checked: dir === here, onSelect: () => void run(() => (dir === here ? undefined : o.onPick(dir, button))) })) },
-        { items: [{ label: 'Choose another folder…', onSelect: () => void run(() => o.onChoose(button)) }] },
+        { items: [{ label: 'Choose another folder…', onSelect: () => void run(() => o.onChoose(button)) }, { label: 'Also work in another folder…', onSelect: () => void run(() => o.onAdd(button)) }, { label: 'On another machine…', onSelect: () => o.onMachine() }] },
       ],
       { anchor: button, placement: 'bottom-start', minWidth: 240, className: 'folder-menu', onClose: () => button.setAttribute('aria-expanded', 'false') },
     );
   });
 
   return {
-    render(dir: string) {
+    render(dir: string, more: string[] = []) {
       const changed = current !== String(dir ?? '');
       current = String(dir ?? '');
       // In a worktree already: the project it is a copy of (the top bar names the worktree)
-      const label = current ? shortPath(worktreeOf(current)?.project ?? current) : '';
+      const label = current ? [shortPath(worktreeOf(current)?.project ?? current), ...more.map(basename)].join(' + ') : '';
       if (changed) {
         // Another folder, another decision
         press(false);
@@ -129,7 +133,7 @@ export function createFolderRow(o: FolderRowOptions): FolderRow {
         }
       }
       if (pathText.textContent !== label) pathText.textContent = label;
-      pathEl.dataset.tip = tilde(current);
+      pathEl.dataset.tip = [current, ...more].map(tilde).join(', ');
       root.hidden = !current;
     },
     worktreeWanted: wanted,

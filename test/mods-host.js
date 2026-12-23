@@ -74,7 +74,7 @@ process.emitWarning = () => {};
     const windowSide = Object.keys(MOD_METHOD_PERMISSIONS).filter(L.isWindowMethod).sort();
     const { isWindowMethod: mainSide } = require(path.join(projectDir, 'dist/main/mods/permissions.js'));
     check('the window and the main process agree on the window methods', JSON.stringify(Object.keys(MOD_METHOD_PERMISSIONS).filter(mainSide).sort()) === JSON.stringify(windowSide));
-    check('window methods match the brief', JSON.stringify(windowSide) === JSON.stringify(['composer.insert', 'events.subscribe', 'events.unsubscribe', 'hello', 'hooks.subscribe', 'hooks.unsubscribe', 'log.error', 'outputs.open', 'sessions.create', 'sessions.open', 'ui.copy', 'ui.markdown', 'ui.open', 'ui.openExternal', 'ui.openPage', 'ui.openSettings', 'ui.resize', 'ui.setBadge', 'ui.setTitle', 'ui.theme', 'ui.toast']), windowSide);
+    check('window methods match the brief', JSON.stringify(windowSide) === JSON.stringify(['composer.insert', 'events.subscribe', 'events.unsubscribe', 'hello', 'hooks.subscribe', 'hooks.unsubscribe', 'log.error', 'outputs.open', 'sessions.create', 'sessions.open', 'tools.subscribe', 'tools.unsubscribe', 'ui.copy', 'ui.markdown', 'ui.open', 'ui.openExternal', 'ui.openPage', 'ui.openSettings', 'ui.resize', 'ui.setBadge', 'ui.setTitle', 'ui.theme', 'ui.toast']), windowSide);
     check('http(s) only for openExternal', L.isHttpUrl('https://a.b/x') && L.isHttpUrl('http://a') && !L.isHttpUrl('file:///etc/passwd') && !L.isHttpUrl('javascript:alert(1)') && !L.isHttpUrl('mod://x/y') && !L.isHttpUrl(3));
   }
 
@@ -173,6 +173,8 @@ process.emitWarning = () => {};
     check('hooks: null, undefined and {} decide nothing; anything else is an answer', L.isEmptyHookResult(null) && L.isEmptyHookResult(undefined) && L.isEmptyHookResult({}) && !L.isEmptyHookResult({ decision: 'block' }));
     check('hooks: the worker seat is a seat of its own', L.viewsFor([hm], 'worker').map((r) => r.key).join() === 'hk/worker' && L.viewsFor([hm], 'rail').length === 1);
     check('hooks: the hooks.* methods need the hooks permission and are the window\'s', MOD_METHOD_PERMISSIONS['hooks.subscribe'] === 'hooks' && MOD_METHOD_PERMISSIONS['hooks.unsubscribe'] === 'hooks' && L.isWindowMethod('hooks.subscribe') && L.methodNeeds(MOD_METHOD_PERMISSIONS, 'hooks.subscribe') === 'hooks');
+    const gives = L.askLines(mod('tl', [v('worker', 'worker', 'W')], { state: 'off', permissions: ['tools', 'network'], contributes: { tools: [{ name: 'find_page', description: 'd', parameters: {} }] } }));
+    check('tools: the card names them, and says what they mean with the network', gives.some((l) => /Give the agent tools.*\(find_page\)/.test(l.text)) && gives.some((l) => l.strong && /Together with tools for the agent, it could send what it is given/.test(l.text)), gives);
     const asks = L.askLines(mod('hk', [v('worker', 'worker', 'W')], { state: 'off', permissions: ['hooks'] }));
     check('hooks: the card says what the permission does, plainly', asks.some((l) => l.strong && /React to the agent's actions before and after they happen, and block them/.test(l.text) && /file contents/.test(l.text)), asks);
   }

@@ -74,9 +74,9 @@ A command reads one JSON object on stdin; an HTTP hook gets it as the POST body.
 
 `permission_mode` is Claude Code's name for the mode: `default` (Ask), `acceptEdits`, `auto`, `plan`, `bypassPermissions` (Bypass). `transcript_path` is the session's file, which may lag the conversation by a moment. The event's own fields: `tool_name`, `tool_input`, `tool_use_id` (tool events), `tool_response` (PostToolUse: the result text), `error` and `is_interrupt` (PostToolUseFailure), `prompt`, `silo_origin` and `silo_from_session` (UserPromptSubmit), `source` (SessionStart), `reason` (SessionEnd: `other`, with `silo_reason` `deleted` or `quit`), `message`, `notification_type` and `title` (Notification), `stop_hook_active` and `last_assistant_message` (Stop, SubagentStop; SubagentStop also `agent_id`, `agent_type` `"sub-session"` and `agent_transcript_path`, with the parent session as `session_id`), `trigger` and `custom_instructions` (PreCompact), `trigger` and `compact_summary` (PostCompact).
 
-`silo_origin` says where the prompt came from: `user` (typed), `queue` (typed while a run went on), `session` (another session's message or a sub-session's report), `schedule`, `checks` (Keep fixing until green on a pull request), `goal` (a check of the session's `/goal` that sends the agent on), `remote` (the phone), `mod`, `command` (a slash command's text) or `dream`. For `session`, `silo_from_session` is `{ "id": "…", "title": "…" }` of the sending session (both `null` when it is gone); a policy hook can block or annotate messages between sessions by it.
+`silo_origin` says where the prompt came from: `user` (typed), `queue` (typed while a run went on), `session` (another session's message or a sub-session's report), `schedule`, `checks` (Keep fixing until green on a pull request), `terminal` (a command the session left running in the Terminal pane ended), `goal` (a check of the session's `/goal` that sends the agent on), `remote` (the phone), `mod`, `command` (a slash command's text) or `dream`. For `session`, `silo_from_session` is `{ "id": "…", "title": "…" }` of the sending session (both `null` when it is gone); a policy hook can block or annotate messages between sessions by it.
 
-The hook runs in the session's folder with the app's environment plus `CLAUDE_PROJECT_DIR` and `SILO_PROJECT_DIR` (both the session's folder; for a session in a git worktree, the project's own folder, where the hooks' scripts are).
+The hook runs in the session's folder with the app's environment plus `CLAUDE_PROJECT_DIR` and `SILO_PROJECT_DIR` (both the session's folder; for a session in a git worktree, the project's own folder, where the hooks' scripts are). For a session [on another machine](reference.md#another-machine) the hook runs on your Mac, in your home folder: `cwd` and `CLAUDE_PROJECT_DIR` are the folder there, and `machine` in the input and `SILO_MACHINE` name the machine.
 
 ### Tool names
 
@@ -85,7 +85,7 @@ Where this app's tool is the same thing as one of Claude Code's, a hook sees Cla
 | This app | `tool_name` | `tool_input` |
 | --- | --- | --- |
 | `bash` | `Bash` | `command`, `timeout`, `description` |
-| `read_file` | `Read` | `file_path` (absolute), `offset`, `limit` |
+| `read_file` | `Read` | `file_path` (absolute), `offset`, `limit`, `pages` |
 | `write_file` | `Write` | `file_path`, `content` |
 | `edit_file` | `Edit` | `file_path`, `old_string`, `new_string`, `replace_all` |
 | `glob` | `Glob` | `pattern`, `path` |

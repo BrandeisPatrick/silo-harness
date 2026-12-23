@@ -4,12 +4,14 @@
 export { askUser, cleanAnswers } from './ask-user';
 export { editFile, fileShown, glob, grep, listDirectory, readFile, writeFile } from './fs';
 export { BROWSER_RULES, cleanGroups, FOLDED_GROUPS_HEADING, foldedGroups, GROUP_GUIDANCE, type GroupId, groupOfSpec, groupsForMessage, groupsPromptLine, isMcpGroup, isToolGroup, LOAD_TOOLS, loadToolsTool, type McpGroup, mcpGroupsForMessage, requestedGroups, TOOL_GROUPS, type ToolGroup, WEB_RULES } from './groups';
+export { isNotebookPath, notebookView } from './notebook';
 export { NEXT_STEP_NUDGE, nextStep, nextStepOrNull, SHOWN } from './next-step';
+export { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, schemaProblem } from './answer';
 export { submitPlan } from './plan';
 export { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from './proposals';
 export { cleanSavedOutput, safeSegment, savedOutputDir, saveOutput } from './saved-output';
-export { bash, COMMAND_OUTPUT, runShell, sandboxBash } from './shell';
+export { bash, bashThere, COMMAND_OUTPUT, keepSecretsFromCommands, runShell, sandboxBash, sitesBash } from './shell';
 export { updateTasks } from './tasks';
 export { terminalTools } from './terminal';
-export { TerminalManager } from './terminal-manager';
-export { type ApprovalResult, type ApproveOptions, type BrowserApproval, formatBytes, type SandboxPlan, type Tool, type ToolContext, type ToolResult, toSpec, truncate } from './types';
+export { type CommandEnd, TerminalManager } from './terminal-manager';
+export { type ApprovalResult, type ApproveOptions, type BrowserApproval, formatBytes, type SandboxPlan, type Tool, type ToolContext, type ToolResult, toSpec, truncate, truncateMiddle } from './types';

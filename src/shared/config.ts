@@ -4,6 +4,7 @@ import type { McpServerConfig } from './mcp';
 import type { BrowserConfig } from './browser';
 import type { DreamingConfig } from './dreaming';
 import type { ModsConfig } from './mods';
+import type { VoiceConfig } from './voice';
 
 export interface AppConfig {
   /** The provider in use: 'ollama', 'portkey' or a name in `providers` */
@@ -15,6 +16,8 @@ export interface AppConfig {
   /** Only in the window's copy: the providers resolved, keys reduced to set / not set. Never stored. */
   providerView?: ProvidersView;
   workingDirectory: string;
+  /** Only in a session's config and the window's copy: the session's other folders (Session.folders). Never stored. */
+  folders?: string[];
   /** See PermissionMode. Older files with 'readonly' map to 'plan'; older 'auto' maps to 'bypass'. */
   permissionMode: PermissionMode;
   maxTurns: number;
@@ -24,6 +27,8 @@ export interface AppConfig {
   theme: 'system' | 'light' | 'dark';
   /** After a session's first completed run, ask the model for a short title (like Claude Code's generated titles) */
   autoTitles: boolean;
+  /** Keys typed in Settings or given to the silo command go to the macOS Keychain (platform/keychain.ts). Default true */
+  keychain?: boolean;
   /** User-scope MCP servers by name (project ones come from <workingDirectory>/.mcp.json) */
   mcpServers: Record<string, McpServerConfig>;
   /** Project .mcp.json servers the user enabled, by working directory */
@@ -54,6 +59,8 @@ export interface AppConfig {
   keepAwake: 'off' | 'running' | 'always';
   /** Fraction of the context window at which a run compacts on its own (0.5 to 0.95) */
   compactThreshold: number;
+  /** Compact earlier on a model that costs more past a length, so that no request gets there */
+  compactBeforePriceStep: boolean;
   /** Shorten old tool results the model no longer needs word for word: in what it is sent past 48K tokens, and before summarising */
   pruneToolResults: boolean;
   /**
@@ -76,7 +83,7 @@ export interface AppConfig {
   /** Mods: which are on, their settings, and how the rail and background are arranged */
   mods: ModsConfig;
   /** Remote control: whether it is on, who can reach it (this Mac or the local network) and the port (0: any free one) */
-  remote: { enabled: boolean; bind: 'localhost' | 'lan'; port: number };
+  remote: { enabled: boolean; bind: 'localhost' | 'lan'; port: number; https?: boolean };
   /** Project settings.json files the user agreed to apply, by working directory: the SHA-256 of the content that was approved */
   settingsTrusted: Record<string, string>;
   /** Dreaming: once a day at a time (off by default), the mode, and what to look for (see src/shared/dreaming.ts) */
@@ -89,6 +96,8 @@ export interface AppConfig {
   sandbox?: SandboxConfig;
   /** web_search's backend (docs/web.md); absent: DuckDuckGo */
   webSearch?: WebSearchConfig;
+  /** Voice input in the chat bar (app/voice.ts); absent or without a provider: off */
+  voice?: VoiceConfig;
   /** Look for a newer release on GitHub once a day (absent: on) */
   checkForUpdates?: boolean;
   /** Append each run's timing (numbers only, docs/latency.md) to <profile>/timing/timing.jsonl: on unless false; SILO_TIMING=1 forces it on */
@@ -97,6 +106,8 @@ export interface AppConfig {
   toolConcurrency?: number;
   /** How many times a goal's check may send the agent back to work before the user's next message (absent: 25) */
   goalMaxChecks?: number;
+  /** `/worktree setup`: the command that runs in a new git worktree, by project folder; '' for none though a settings.json names one */
+  worktreeSetup?: Record<string, string>;
   /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */
   skillsOff?: string[];
   /** Custom agents turned off, by name (Settings → Agents): the model is not told of them and they do not start */

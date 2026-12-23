@@ -148,15 +148,22 @@ silo provider test
 | `config set <key> --stdin` | For a secret (`portkey.apiKey`, `env.SOME_API_KEY`): the value is read from standard input. |
 | `config unset <key>` | Removes a field from settings.json. |
 | `run [options] "<what to do>"` | Runs the agent once in this folder, without the window ([reference.md](reference.md#silo-run), `silo run --help`). |
+| `acp`, `acp --setup` | The agent in your editor's own panel (Zed, JetBrains), and what to put into its settings ([editors.md](editors.md)). |
 | `doctor` | What the app would use right now (files, provider, base URL, model, whether the key is set) and what is wrong. |
 
-Every command but `run`, which has its own output and exit codes, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, with a one-line reason.
+Every command but `run` and `acp`, which have their own output, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, with a one-line reason.
 
 A key is never taken from a command-line argument, which would stay in your shell history: `--key-env VAR` names the variable that holds it, and `--key-stdin` reads it from standard input (`pbpaste | silo provider add openrouter --type openrouter --key-stdin`, or type it at the prompt, where it is not shown) and stores it as `apiKey` in your settings.json.
 
-But for `run`, the command writes only your settings.json, atomically, keeping every key it does not know about, in two-space JSON. `SILO_HARNESS_CONFIG_DIR` moves the folder it uses, as it does for the app; `SILO_HARNESS_USER_DATA` tells it where the app's data folder (with config.json) is, if not in the usual place.
+But for `run` and `acp`, the command writes only your settings.json, atomically, keeping every key it does not know about, in two-space JSON. `SILO_HARNESS_CONFIG_DIR` moves the folder it uses, as it does for the app; `SILO_HARNESS_USER_DATA` tells it where the app's data folder (with config.json) is, if not in the usual place.
 
 ### silo run in CI
+
+On GitHub, the [action](github-action.md) does this for you and comments on the pull request. Elsewhere, install the command from the release (Node 20.19 or newer; Linux, macOS):
+
+```bash
+npm install -g https://github.com/BrandeisPatrick/silo-harness/releases/download/v0.24.0/silo-cli-0.24.0.tgz
+```
 
 A CI machine has no settings of yours, so keep them in the repository and give the key as a variable. `ci/silo/settings.json`:
 
@@ -170,12 +177,13 @@ A CI machine has no settings of yours, so keep them in the repository and give t
 
 ```bash
 export SILO_HARNESS_CONFIG_DIR="$PWD/ci/silo"   # OPENROUTER_API_KEY comes from the CI's secrets
-git diff origin/main | silo run --timeout 10m --max-turns 40 --json "review this change" > review.json
+git diff origin/main | silo run --no-secrets --timeout 10m --max-turns 40 --json "review this change" > review.json
 ```
 
-- The job needs `/bin/zsh`, which the agent's commands run in (a Mac has it; on Debian or Ubuntu `apt-get install zsh`). On Linux run it from a checkout of this repository: `npm ci && npm run build`, then `node bin/silo.js run`. The shell sandbox is macOS only.
+- The agent's commands run in zsh; on Linux in bash where there is no zsh, or else in sh. The shell sandbox is macOS only. On Linux Silo keeps its data in `~/.local/share/silo-harness`.
 - What a pull request brings (its diff, its files) can try to talk the agent into things. Keep `--mode ask` or `plan` for changes from people you do not know, allow only the commands the job needs, and give the job no secret but the model's key: `Bash(npm test:*)` runs whatever the pull request put in `npm test`.
-- The agent's commands get the job's environment, the key included.
+- With [`--schema`](reference.md#silo-run) the answer has a fixed shape, so the job's next step can read it.
+- The agent's commands get the job's environment. `--no-secrets` leaves out every variable whose name ends in `_KEY`, `_TOKEN`, `_SECRET` or `_PASSWORD`, the model's key among them.
 
 ## Reference
 
@@ -221,7 +229,7 @@ Fields of an entry (only `type` is required):
 | `model` | all | The model to run. |
 | `models` | all | Models to offer in the model picker. The window also asks the service (`GET /models`) where it can. |
 | `headers` | all but `chatgpt` | Extra request headers, `"Name": "value"`; `${VAR}` is expanded. |
-| `contextWindow` | all | The model's window in tokens (default 128000; for `chatgpt`, what OpenAI lists for the model): the context meter and auto-compaction go by it. For `ollama`, `numCtx` is the window instead. |
+| `contextWindow` | all | The model's window in tokens (default 128000; for `chatgpt`, what OpenAI lists for the model): the context meter and auto-compaction go by it. For `ollama`, `numCtx` is the window instead. A local server that says it gives the model less is believed (see [Context and compaction](reference.md#context-and-compaction)). |
 | `maxOutput` | all but `chatgpt` | The most tokens one reply may have, sent as `max_tokens`. Default: the service decides. |
 | `virtualKey`, `config`, `provider` | `portkey` | `x-portkey-virtual-key`, `x-portkey-config`, `x-portkey-provider`. With `provider`, put the upstream key in `headers` as `"Authorization": "Bearer ${UPSTREAM_KEY}"`. |
 | `numCtx`, `think` | `ollama` | `num_ctx` (also the context window) and the thinking mode, as in the `ollama` block. An `ollama` entry uses Ollama's native API, like the block. |
@@ -276,8 +284,8 @@ Changing the effort re-writes the cached prompt once, so the app never changes i
 ### Keys
 
 - Keys never appear whole in the window (Settings → Models shows dots and the last four characters, and where the key comes from), in logs, in the transcript, in what mods can read, or in the command's output.
-- A key typed in Settings → Models (under API key, or in Add provider) is saved where the app reads it from, in your own files only: in the provider's entry, or in the `env` block of your settings.json when the entry names an `apiKeyEnv`; for the built-in gateway, in the `portkey` block. A file that holds a key is readable by you only (mode 600); there is no keychain. A key from your shell's environment or from a project's settings.json is shown read-only, with where it comes from: change it there.
-- A key in the `env` block is in the app's environment, so the commands the agent runs see it too. A key stored as `apiKey` (what `--key-stdin` does) is not.
+- A key typed in Settings → Models (under API key, or in Add provider) is saved where the app reads it from, in your own files only: in the provider's entry, or in the `env` block of your settings.json when the entry names an `apiKeyEnv`; for the built-in gateway, in the `portkey` block. On a Mac the key itself goes to your Keychain ([below](#keys-in-the-keychain)); a file that holds one is readable by you only (mode 600). A key from your shell's environment or from a project's settings.json is shown read-only, with where it comes from: change it there.
+- A key in the `env` block is in the app's environment, so the commands the agent runs see it too. A key stored as `apiKey` (what `--key-stdin` does) is not. That holds in the Keychain too.
 - A project's settings.json (applied only once you trust it) can define providers and choose one, but a repository must not carry, override or redirect a secret. In a project's file:
   - a key is never accepted: `apiKey`, `portkey.apiKey`, `portkey.providerApiKey`, and `env` variables whose names end in `KEY`, `TOKEN`, `SECRET` or `PASSWORD` are ignored with a problem line;
   - the variable that holds the key is never chosen there: `apiKeyEnv` is ignored with a problem line and the type's usual variable is used (`OPENAI_API_KEY` for `openai`, …); an `openai-compatible` entry applies without a key;
@@ -285,6 +293,20 @@ Changing the effort re-writes the cached prompt once, so the app never changes i
   - a header value may not contain a `${VAR}` reference;
   - the built-in gateway block's `portkey.baseURL` is ignored (the gateway key would follow it); `portkey.model`, `virtualKey`, `provider` and `configId` still apply, since they go to the address you chose;
   - a `baseURL` for `ollama` or `lmstudio` (no key) is fine. For a provider with another variable or address, define it in your own settings.json and select it from the project with `"provider"`.
+
+#### Keys in the Keychain
+
+A key you type in Settings, or pipe into `silo provider add --key-stdin` or `silo config set … --stdin`, is stored in the macOS Keychain, as "Silo Harness: providers.openrouter.apiKey" in Keychain Access. The settings file then says where it is, so the file can go into a backup or a dotfiles repository without the key:
+
+```json
+{ "providers": { "openrouter": { "type": "openrouter", "apiKey": "keychain:providers.openrouter.apiKey" } } }
+```
+
+- **Keys from before** stay in their files until you press **Move** in Settings → Models → **Keep keys in your Keychain**, which takes all of them. A key that was in a synced folder or a backup is still there: replace it at the provider.
+- **What it covers:** providers' keys, keys in your `env` block, and the web search key. Sign-ins (a ChatGPT plan, MCP servers) and plugins' settings are still in owner-only files.
+- **What it does not do:** hide a key from other programs you run. They can ask macOS for it as Silo does, with Apple's `security` command. The agent cannot without asking you: the command counts as reading the keychain, and the [sandbox](reference.md#the-shell-sandbox) has no way to it.
+- **Another Mac** with the same settings file has its own Keychain, so it asks for the key once. Over SSH the Keychain is locked until you run `security unlock-keychain`.
+- `"keychain": false` in your settings.json keeps keys in the files. So does a copy of Silo with its own folders (`SILO_HARNESS_CONFIG_DIR`), such as a CI job.
 
 ### The browser
 
@@ -332,21 +354,22 @@ The `autoMode` block tells Auto mode's safety check about your setup (see [Auto 
 
 ### Shell sandbox
 
-The `sandbox` block turns on the shell sandbox (see [The shell sandbox](reference.md#the-shell-sandbox)). Settings → Permissions has the same three settings (Run commands in a sandbox, Local ports, Extra writable folders).
+The `sandbox` block turns on the shell sandbox (see [The shell sandbox](reference.md#the-shell-sandbox)). Settings → Permissions has the same four settings (Run commands in a sandbox, Local ports, Websites, Extra writable folders).
 
 | Field | Default | What it is |
 | --- | --- | --- |
 | `enabled` | `false` | In Auto mode, commands that stay in the project and temp folders run in a macOS sandbox without the safety check; Plan mode's reads run read-only. |
 | `loopback` | `false` | Sandboxed commands may reach this Mac's own ports, except databases, Docker, Ollama and Silo's own. |
+| `allowSites` | `[]` | Websites sandboxed commands may reach, by name: `registry.npmjs.org`, `*.pypi.org`, `nexus.corp:8443`. None: no network. |
 | `allowWrite` | `[]` | Folders sandboxed commands may also write: absolute or `~/…`, never `/`, your home folder or a folder above it. |
 
 ```json
 {
-  "sandbox": { "enabled": true, "loopback": true, "allowWrite": ["~/scratch"] }
+  "sandbox": { "enabled": true, "loopback": true, "allowSites": ["registry.npmjs.org"], "allowWrite": ["~/scratch"] }
 }
 ```
 
-**Only your own settings.json (or Settings) may set `sandbox`.** A project's file may not, since a repository could otherwise turn it on, open local ports or make more folders writable; it is ignored there with a problem line.
+**Only your own settings.json (or Settings) may set `sandbox`.** A project's file may not, since a repository could otherwise turn it on, open local ports, add websites or make more folders writable; it is ignored there with a problem line.
 
 ### Permission rules
 
@@ -372,10 +395,13 @@ The cost estimate (see [Cost](reference.md#cost)) knows Claude's list prices on 
 {
   "prices": {
     "qwen3:8b": { "input": 0, "output": 0 },
-    "example-model": { "input": 1, "output": 5, "cacheRead": 0.1 }
+    "example-model": { "input": 1, "output": 5, "cacheRead": 0.1 },
+    "long-model": { "input": 2, "output": 12, "long": { "over": 200000, "input": 4, "output": 18 } }
   }
 }
 ```
+
+`long` is for a model that costs more past a length: a request whose prompt is over `over` tokens is priced at those numbers, all of it, and a session is [shortened before it gets there](reference.md#context-and-compaction). A price without `long` says that the model has no such step.
 
 ### Bundled defaults
 
@@ -409,7 +435,7 @@ Precedence: defaults < bundled defaults < config.json < your settings.json < the
 
 ### The other settings
 
-`permissionMode`, `maxTurns`, `sendScreenshotsToModel`, `systemPromptExtra`, `theme`, `autoTitles`, `autoCompact`, `compactThreshold`, `pruneToolResults`, `toolSet`, `toolActivity`, `thinking` (see [Thinking](#thinking)), `notifications`, `keepAwake`, `historyTrashDays`; the `ollama` block (`baseURL`, `model`, `numCtx`, `think`), the `portkey` block (`baseURL`, `apiKey`, `model`, `virtualKey`, `provider`, `providerApiKey`, `configId`, `contextWindow`), `dreaming` (`daily`, `time`, `mode`, `skills`, `mods`, `memory`); `browser` (see [The browser](#the-browser)); `env`; `hooks`, commands run before and after the agent acts, in Claude Code's format (a project's run only once you trust its file; see [hooks.md](hooks.md)), and `disableAllHooks`; and in your own file `workingDirectory`, the folder the app opens in. The schema has the allowed values of each.
+`permissionMode`, `maxTurns`, `sendScreenshotsToModel`, `systemPromptExtra`, `theme`, `autoTitles`, `keychain` (see [Keys in the Keychain](#keys-in-the-keychain)), `autoCompact`, `compactThreshold`, `compactBeforePriceStep`, `pruneToolResults`, `toolSet`, `toolActivity`, `thinking` (see [Thinking](#thinking)), `notifications`, `keepAwake`, `historyTrashDays`; the `ollama` block (`baseURL`, `model`, `numCtx`, `think`), the `portkey` block (`baseURL`, `apiKey`, `model`, `virtualKey`, `provider`, `providerApiKey`, `configId`, `contextWindow`), `dreaming` (`daily`, `time`, `mode`, `skills`, `mods`, `memory`); `browser` (see [The browser](#the-browser)); `env`; `hooks`, commands run before and after the agent acts, in Claude Code's format (a project's run only once you trust its file; see [hooks.md](hooks.md)), and `disableAllHooks`; and in your own file `workingDirectory`, the folder the app opens in. The schema has the allowed values of each.
 
 `toolConcurrency` (1 to 10, default 4): how many read-only tool calls of one reply run at the same time; `1` runs every call one after another. See [latency.md](latency.md).
 
@@ -418,6 +444,10 @@ Precedence: defaults < bundled defaults < config.json < your settings.json < the
 `skillsOff` (a list of names, default none): skills that are turned off, as with the switches in Settings → Skills. See [skills.md](skills.md#turning-a-skill-off).
 
 `agentsOff` (a list of names, default none): custom agents that are turned off. `agentModels` (names to `"<provider>:<model>"` or `"inherit"`, in your own file only): the model each one runs on, whatever its file asks for. Both as in Settings → Agents. See [agents.md](agents.md#settings--agents).
+
+`voice` (in your own file only): `provider`, the name of the provider that writes down what you say in the chat bar (default `""`: off), and `model`, its speech-to-text model (default: the service's usual one), as `"voice": { "provider": "openai" }`. See [Voice input](reference.md#voice-input).
+
+`worktrees.setup` (a command, default none): runs in each new git worktree before the session's first message there, as `"worktrees": { "setup": "npm ci" }`. In a project's file it counts once you trust the file, which names it; `/worktree setup` wins over both files ([worktrees](reference.md#git-worktrees)).
 
 `timingLog` (on unless set to `false`; `SILO_TIMING=1` in the environment forces it on) appends each run's timing, numbers only, to `timing/timing.jsonl` in the app's data folder; `/timing` shows the last run's without it, and `/report` the whole session's from its history log. See [latency.md](latency.md).
 

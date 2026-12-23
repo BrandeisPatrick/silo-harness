@@ -8,18 +8,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SiloRunEvent, SessionGoal, SiloRunOptions, SiloRunResult } from '../shared/types';
-import { LearnedStore, MAX_GOAL_CHARS, newGoal } from './agent';
-import { setupGoal } from './agent/setup';
-import { createApp, type AppHost } from './app';
+import { MAX_GOAL_CHARS, newGoal } from './agent';
 import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
-import { setupHooks } from './hooks/setup';
-import { FileTokenStore, McpManager } from './mcp';
-import { actionLine, parseRule, probeSandbox, sandboxSettings, setAppDataDir } from './permissions';
-import { projectFolder, scrub, tilde } from './platform';
-import { pluginServers } from './workspace';
+import { headlessApp, serverNotices } from './headless';
+import { actionLine, parseRule, probeSandbox, sandboxSettings } from './permissions';
+import { hideKnown, scrub, tilde } from './platform';
+import { withFolder } from './workspace';
 import { errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
-import { savedOutputDir, saveOutput } from './tools';
+import { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, keepSecretsFromCommands, savedOutputDir, saveOutput } from './tools';
 
 /** What `--mode` takes */
 export const RUN_MODES: PermissionMode[] = ['ask', 'acceptEdits', 'auto', 'plan', 'bypass'];
@@ -29,6 +26,8 @@ const KEEP_RUNS = 50;
 const MAX_PIPED = 40_000;
 /** What a tool's result keeps in the event stream */
 const MAX_OUTPUT = 4_000;
+/** With a schema: how often the agent is asked for the answer when it ends without one that fits */
+const ASK_AGAIN = 2;
 /** After a stop, how long the run may take to end by itself */
 const STOP_GRACE_MS = 10_000;
 
@@ -129,31 +128,42 @@ function callLine(name: string, args: unknown): string {
   return what ? `${name} ${clip(String(what).replace(/\s+/g, ' '), 160)}` : name;
 }
 
-/** Why a server the user set up is not there, said once at the start */
-function serverNotices(app: AppHost): string[] {
-  return (app.mcp?.list() ?? [])
-    .filter((s) => s.status !== 'connected' && s.status !== 'disabled')
-    .map((s) => `MCP server ${s.name} is not available: ${s.status === 'blocked' ? 'this project adds it and you have not trusted it yet (Settings → MCP servers in the app)' : s.error || s.status}`);
-}
-
 const ENDED: Partial<Record<SiloRunResult['reason'], (cfg: AppConfig, o: SiloRunOptions) => string>> = {
   max_turns: (cfg) => `Stopped at the turn limit (${cfg.maxTurns}); raise it with --max-turns.`,
   loop: () => 'Stopped: the model made the same call again and again with the same result.',
   timeout: (_cfg, o) => `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).`,
   stopped: () => 'Stopped before it was done.',
+  no_answer: () => 'The agent gave no answer that fits the schema.',
 };
 
 /**
  * One run. Resolves with what came of it, also when it failed on the way (`ok`, `error`); throws SiloRunError when it
  * could not start. `signal` stops it: the agent and what it started end, and the result says `stopped`.
  */
-export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => void = () => {}, signal?: AbortSignal): Promise<SiloRunResult> {
+/** Where this ends up (a log, a comment) others may read it: no key the run used is in it */
+const shown = <T extends object>(v: T): T => JSON.parse(hideKnown(JSON.stringify(v), 16)) as T;
+
+export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => void = () => {}, signal?: AbortSignal): Promise<SiloRunResult> {
+  const onEvent = (ev: SiloRunEvent) => tell(shown(ev));
   if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
   const cwd = fs.realpathSync(o.cwd);
+  let folders: string[] = [];
+  for (const f of o.folders ?? []) {
+    const next = withFolder(f, cwd, folders);
+    if ('error' in next) throw new SiloRunError(`--add-dir: ${next.error}`, true);
+    folders = next.folders;
+  }
   o = { ...o, cwd };
   if (!o.prompt.trim()) throw new SiloRunError('Nothing to do: give a prompt.', true);
   if (o.goal !== undefined && (!o.goal.trim() || o.goal.length > MAX_GOAL_CHARS)) throw new SiloRunError(`--goal: say what must hold, in at most ${MAX_GOAL_CHARS} characters.`, true);
   if (o.goal && o.mode === 'plan') throw new SiloRunError('--goal needs a mode that does the work; --mode plan only looks.', true);
+  if (o.schema !== undefined && o.mode === 'plan') throw new SiloRunError('--schema needs a mode that answers; --mode plan answers with a plan. --mode ask (the default) only looks too.', true);
+  let answer: AnswerTool | null = null;
+  try {
+    if (o.schema !== undefined) answer = answerTool(o.schema);
+  } catch (err) {
+    throw new SiloRunError(`--schema: ${errorMessage(err)}`, true);
+  }
   useChatGptFile(path.join(o.dataDir, 'chatgpt.json'));
   let cfg = runConfig(o);
   if (o.sandbox && o.mode !== 'auto' && o.mode !== 'plan') throw new SiloRunError('--sandbox works with --mode auto and --mode plan; the other modes run no command they do not already allow.', true);
@@ -165,8 +175,6 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
   const run = o.resume ? findRun(o) : newRun(o.dataDir);
   const sessionsDir = path.join(runsDir(o.dataDir), run);
   fs.mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
-  // config.json there holds every project's permission rules: a write to it always asks, so here it is refused
-  setAppDataDir(o.dataDir);
 
   const refused: RefusedAction[] = [];
   const refuse = (r: RefusedAction, callId?: string) => {
@@ -175,34 +183,19 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
     if (!refused.some((x) => x.tool === r.tool && x.action === r.action)) refused.push(r);
     onEvent({ type: 'refused', ...(callId ? { id: callId } : {}), ...r });
   };
-  const app = createApp({
-    userData: o.dataDir,
-    appRoot: o.appRoot,
-    loadConfig: () => cfg,
-    // The run's mode, rules and folder are its own: nothing of them reaches config.json
-    saveConfig: () => {},
-    sessionsDir,
-    unattended: (_id, r, callId) => refuse(r, callId),
-    mcp: (self) =>
-      new McpManager({
-        getConfig: () => self.config(),
-        saveConfig: (patch) => void self.updateConfig(patch),
-        cwd: () => projectFolder(self.config().workingDirectory),
-        plugins: () => (o.mcp === false ? [] : pluginServers()),
-        version: o.version,
-        auth: { store: new FileTokenStore(path.join(o.dataDir, 'mcp-auth.json')), openExternal: () => Promise.reject(new Error('Sign in from the app: nobody is here to do it.')) },
-      }),
-  });
+  if (o.secrets === false) keepSecretsFromCommands();
+  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir, config: cfg, mcp: o.mcp, unattended: (_id, r, callId) => refuse(r, callId) });
   cfg = app.config();
-  setupHooks(app);
-  setupGoal(app);
-  // Read only: a run gives no answers to learn from (agent/approvals.ts refuseUnattended)
-  app.provide('auto-learned', new LearnedStore(path.join(o.dataDir, 'auto-learned.json')));
+  if (answer) {
+    app.tools.register(answer.tool);
+    app.prompt.add('answer', () => ANSWER_NOTE);
+  }
 
   const earlier = o.resume ? app.store.all().find((s) => s.messages.length > 0) : undefined;
   if (earlier) earlier.cwd = cwd;
   const id = (earlier ? app.runtime.setForeground(earlier.id) : app.store.get(app.runtime.foregroundId())!).id;
   const session = app.store.get(id)!;
+  if (folders.length) session.folders = folders;
   // A fixed title: no model call to make one up
   if (!session.titleLocked) Object.assign(session, { title: clip(o.prompt.replace(/\s+/g, ' ').trim(), 60), titleLocked: true });
 
@@ -229,48 +222,60 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
     halted();
     grace = setTimeout(gaveUp, STOP_GRACE_MS);
   };
-  const done = new Promise<Extract<AgentEvent, { type: 'run_end' }>>((resolve) => {
-    app.events.on((_sid, ev) => {
-      switch (ev.type) {
-        case 'user_message':
-          accepted = true;
-          if (session.turns?.length) turns.push(session.turns.at(-1)!);
-          if (ev.origin === 'goal' && session.goal) onEvent({ type: 'notice', text: `Goal check ${session.goal.checks}, not met yet: ${session.goal.reason}` });
-          break;
-        case 'assistant_message':
-          if (ev.text.trim()) onEvent({ type: 'text', text: ev.text, last: ev.toolCalls === 0 });
-          break;
-        case 'tool_start':
-          onEvent({ type: 'tool', id: ev.id, name: ev.name, action: callLine(ev.name, ev.args) });
-          break;
-        case 'tool_end':
-          onEvent({ type: 'tool_end', id: ev.id, name: ev.name, ok: ev.ok, ms: ev.durationMs ?? 0, output: clip(ev.result, MAX_OUTPUT) });
-          break;
-        case 'auto_blocked':
-          refuse({ tool: ev.block.name, action: ev.block.what, reason: ev.block.reason }, ev.block.id);
-          break;
-        case 'plan_proposed':
-          plan = ev.plan.markdown;
-          break;
-        case 'retry_status':
-          if (ev.text) onEvent({ type: 'notice', text: ev.text });
-          break;
-        case 'error':
-          lastError = ev.message;
-          if (ev.kind === 'notice') onEvent({ type: 'notice', text: ev.message });
-          break;
-        case 'run_end':
-          if (!ev.continued) resolve(ev);
-          break;
-      }
-    });
+  type RunEnd = Extract<AgentEvent, { type: 'run_end' }>;
+  /** What the run's parts came to: one, and one more each time the answer had to be asked for */
+  const ends: RunEnd[] = [];
+  let partOver: (ev: RunEnd) => void = () => {};
+  app.events.on((_sid, ev) => {
+    switch (ev.type) {
+      case 'user_message':
+        accepted = true;
+        if (session.turns?.length) turns.push(session.turns.at(-1)!);
+        if (ev.origin === 'goal' && session.goal) onEvent({ type: 'notice', text: `Goal check ${session.goal.checks}, not met yet: ${session.goal.reason}` });
+        break;
+      case 'assistant_message':
+        if (ev.text.trim()) onEvent({ type: 'text', text: ev.text, last: ev.toolCalls === 0 });
+        break;
+      case 'tool_start':
+        onEvent({ type: 'tool', id: ev.id, name: ev.name, action: callLine(ev.name, ev.args) });
+        break;
+      case 'tool_end':
+        onEvent({ type: 'tool_end', id: ev.id, name: ev.name, ok: ev.ok, ms: ev.durationMs ?? 0, output: clip(ev.result, MAX_OUTPUT) });
+        break;
+      case 'auto_blocked':
+        refuse({ tool: ev.block.name, action: ev.block.what, reason: ev.block.reason }, ev.block.id);
+        break;
+      case 'plan_proposed':
+        plan = ev.plan.markdown;
+        break;
+      case 'retry_status':
+        if (ev.text) onEvent({ type: 'notice', text: ev.text });
+        break;
+      case 'error':
+        lastError = ev.message;
+        if (ev.kind === 'notice') onEvent({ type: 'notice', text: ev.message });
+        break;
+      case 'run_end':
+        if (ev.continued) break;
+        ends.push(ev);
+        partOver(ev);
+        break;
+    }
   });
   const onStop = () => stop('stopped');
   if (signal?.aborted) onStop();
   signal?.addEventListener('abort', onStop, { once: true });
   const timer = o.timeoutMs ? setTimeout(() => stop('timeout'), o.timeoutMs) : undefined;
 
-  let end: Extract<AgentEvent, { type: 'run_end' }> | null = null;
+  let end: RunEnd | null = null;
+  let goal: SessionGoal | undefined = session.goal;
+  /** Sends one message and waits for what comes of it (null: it did not end in time after a stop) */
+  const part = async (text: string, opts: Parameters<typeof app.runtime.send>[3]): Promise<RunEnd | null> => {
+    const over = new Promise<RunEnd>((resolve) => (partOver = resolve));
+    const sent = app.runtime.send(id, text, [], opts);
+    if (!sent.ok) throw new SiloRunError(sent.error ?? 'The run could not start.');
+    return Promise.race([over, overdue]);
+  };
   try {
     onEvent({ type: 'start', ...info });
     if (o.mcp !== false) {
@@ -278,9 +283,12 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
       for (const text of ended ? [] : serverNotices(app)) onEvent({ type: 'notice', text });
     }
     if (!ended) {
-      const sent = app.runtime.send(id, o.prompt, [], o.piped ? { blocks: pipedBlock(o.piped, run) } : {});
-      if (!sent.ok) throw new SiloRunError(sent.error ?? 'The run could not start.');
-      end = await Promise.race([done, overdue]);
+      end = await part(o.prompt, o.piped ? { blocks: pipedBlock(o.piped, run) } : {});
+      goal = session.goal;
+      for (let i = 0; i < ASK_AGAIN && answer && !answer.given() && !ended && end?.reason === 'done' && !end.hook && accepted && (!goal || goal.state === 'met'); i++) {
+        onEvent({ type: 'notice', text: 'The agent ended without the answer; asking for it.' });
+        end = await part(ANSWER_MISSING, { origin: 'command' });
+      }
     }
   } finally {
     clearTimeout(timer);
@@ -291,28 +299,30 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
     await Promise.race([app.mcp?.close().catch(() => undefined), new Promise((r) => setTimeout(r, 3000).unref())]);
   }
 
-  const goal = session.goal;
   const reached = endReason(end, ended, accepted);
-  const reason = reached === 'done' && goal && goal.state !== 'met' ? 'goal' : reached;
+  const given = answer?.given() ?? null;
+  const reason = reached !== 'done' ? reached : goal && goal.state !== 'met' ? 'goal' : answer && !given ? 'no_answer' : reached;
   const ok = reason === 'done' || reason === 'plan';
-  const text = (reason === 'plan' ? plan : end?.text) ?? '';
+  const text = (reason === 'plan' ? plan : answer ? given && JSON.stringify(given.value, null, 2) : end?.text) ?? '';
   const error = ok ? '' : reason === 'hook' ? end?.hook || lastError || 'A hook stopped the run.' : reason === 'goal' ? `The goal was not met. ${goalNews(goal!)}` : ENDED[reason]?.(cfg, o) || lastError || 'The run failed.';
-  const r = end?.result;
-  const result: SiloRunResult = {
+  const parts = ends.map((e) => e.result);
+  const sum = (of: (r: NonNullable<RunEnd['result']>) => number): number => parts.reduce((n, p) => n + (p ? of(p) : 0), 0);
+  const result: SiloRunResult = shown({
     ok,
     result: text,
+    ...(given ? { answer: given.value } : {}),
     ...(error ? { error: scrub(error) } : {}),
     reason,
     ...info,
     changed: changedFiles(turns).map((f) => inFolder(cwd, f)).sort(),
     refused,
     seconds: Math.round((Date.now() - started) / 100) / 10,
-    modelCalls: r?.modelCalls ?? 0,
-    toolCalls: r?.toolCalls ?? 0,
-    tokens: r?.tokens ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    ...(r?.usd !== undefined ? { usd: r.usd } : {}),
+    modelCalls: sum((p) => p.modelCalls),
+    toolCalls: sum((p) => p.toolCalls),
+    tokens: { input: sum((p) => p.tokens.input), output: sum((p) => p.tokens.output), cacheRead: sum((p) => p.tokens.cacheRead), cacheWrite: sum((p) => p.tokens.cacheWrite) },
+    ...(parts.length && parts.every((p) => p?.usd !== undefined) ? { usd: sum((p) => p.usd!) } : {}),
     ...(goal ? { goal: { condition: goal.condition, met: goal.state === 'met', checks: goal.checks, ...(goal.reason ? { reason: scrub(goal.reason) } : {}) } } : {}),
-  };
+  });
   onEvent({ type: 'end', ...result });
   return result;
 }

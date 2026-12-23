@@ -3,13 +3,20 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { LookKind, ModCommandManifest, ModHookContribution, ModLayout, ModLookManifest, ModLookTarget, ModManifest, ModPermission, ModProblem, ModSeat, ModSettingField, ModViewManifest } from '../../shared/mods';
+import type { LookKind, ModCommandManifest, ModHookContribution, ModLayout, ModLookManifest, ModLookTarget, ModManifest, ModPermission, ModProblem, ModSeat, ModSettingField, ModToolManifest, ModViewManifest } from '../../shared/mods';
 import { MOD_LOOK_TARGETS, MOD_PERMISSIONS, MOD_SEATS, RESERVED_SEATS } from './permissions';
 import { HOOK_EVENTS, OTHER_CLAUDE_EVENTS, isHookEvent } from '../hooks';
 import { isRecord } from '../platform';
+import { schemaProblem } from '../tools';
 
 /** The longest a mod's hook handler may be given (seconds) */
 const MOD_HOOK_MAX_TIMEOUT = 600;
+
+/** Of a tool: a name the model can call, how long a call may take (seconds), how many a mod may give, how large a schema may be */
+const TOOL_NAME_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+const MOD_TOOL_MAX_TIMEOUT = 600;
+const MOD_TOOLS_MAX = 20;
+const MOD_TOOL_SCHEMA_MAX = 16_000;
 
 export const MOD_ID_RE = /^[a-z][a-z0-9-]{1,39}$/;
 /** View ids and command names: lower-case letters, digits and -, starting with a letter or digit */
@@ -289,6 +296,22 @@ export function validateManifest(raw: unknown, dir: string, folderName = path.ba
     }
   }
 
+  const tools: ModToolManifest[] = [];
+  if (contributes.tools !== undefined) {
+    if (!Array.isArray(contributes.tools)) bad('contributes.tools: must be a list of tools, e.g. [{ "name": "count_words", "description": "…", "parameters": { "type": "object", "properties": {} } }]');
+    else {
+      if (contributes.tools.length && !permissions.includes('tools')) bad('contributes.tools: giving the agent tools needs the "tools" permission; add it to "permissions"');
+      if (contributes.tools.length && !views.some((v) => v.seat !== 'background')) bad('contributes.tools: a view must answer them; add one, e.g. with "seat": "worker"');
+      if (contributes.tools.length > MOD_TOOLS_MAX) bad(`contributes.tools: at most ${MOD_TOOLS_MAX}`);
+      const names = new Set<string>();
+      contributes.tools.forEach((t, i) => {
+        const tool = toolEntry(t, `tools[${i}]`, names, bad);
+        if (tool) tools.push(tool);
+      });
+      if (tools.length && views.length && views.every((v) => v.seat === 'tab' || v.seat === 'background')) warn('contributes.tools: a tab is loaded only once it was opened, and its tools do not answer before; a "worker" view always does');
+    }
+  }
+
   if (problems.some((p) => !p.warning)) return { manifest: null, problems };
   const r = raw as Record<string, unknown>;
   const manifest: ModManifest = { protocol: 1, id: r.id as string, name: (r.name as string).trim(), version: r.version as string };
@@ -300,12 +323,38 @@ export function validateManifest(raw: unknown, dir: string, folderName = path.ba
   if (commands.length) c.commands = commands;
   if (settings.length) c.settings = settings;
   if (hooks.length) c.hooks = hooks;
+  if (tools.length) c.tools = tools;
   if (Object.keys(c).length) manifest.contributes = c;
   return { manifest, problems };
 }
 
 function ids(views: unknown): string[] {
   return Array.isArray(views) ? views.flatMap((v) => (isRecord(v) && typeof v.id === 'string' ? [v.id] : [])) : [];
+}
+
+function toolEntry(t: unknown, at: string, names: Set<string>, bad: (m: string) => void): ModToolManifest | null {
+  if (!isRecord(t)) return bad(`${at}: must be an object { "name", "description", "parameters" }`), null;
+  let ok = true;
+  const no = (m: string) => ((ok = false), bad(m));
+  if (typeof t.name !== 'string' || !TOOL_NAME_RE.test(t.name) || t.name.length > 40) no(`${at}.name: ${t.name === undefined ? 'missing' : JSON.stringify(t.name) + ' is not valid'}; use at most 40 lower-case letters, digits and single _, e.g. "count_words"`);
+  else if (names.has(t.name)) no(`${at}.name: "${t.name}" is used by another tool of this mod`);
+  else names.add(t.name);
+  if (typeof t.description !== 'string' || !t.description.trim()) no(`${at}.description: missing; say what the tool does and when to use it, for the agent`);
+  else if (t.description.length > 1000) no(`${at}.description: at most 1000 characters`);
+  const parameters = t.parameters === undefined ? { type: 'object', properties: {} } : t.parameters;
+  if (!isRecord(parameters) || parameters.type !== 'object') no(`${at}.parameters: must be a JSON schema of an object, e.g. { "type": "object", "properties": { "text": { "type": "string" } } }`);
+  else if (JSON.stringify(parameters).length > MOD_TOOL_SCHEMA_MAX) no(`${at}.parameters: at most ${MOD_TOOL_SCHEMA_MAX} characters of JSON`);
+  else {
+    const wrong = schemaProblem(parameters);
+    if (wrong) no(`${at}.parameters: not a valid JSON schema: ${wrong}`);
+  }
+  if (t.readOnly !== undefined && typeof t.readOnly !== 'boolean') no(`${at}.readOnly: must be true or false`);
+  if (t.timeout !== undefined && (typeof t.timeout !== 'number' || !(t.timeout >= 1) || t.timeout > MOD_TOOL_MAX_TIMEOUT)) no(`${at}.timeout: must be a number of seconds from 1 to ${MOD_TOOL_MAX_TIMEOUT}`);
+  if (!ok) return null;
+  const tool: ModToolManifest = { name: t.name as string, description: (t.description as string).trim(), parameters: parameters as Record<string, unknown> };
+  if (t.readOnly === true) tool.readOnly = true;
+  if (t.timeout !== undefined) tool.timeout = t.timeout as number;
+  return tool;
 }
 
 function settingField(f: unknown, at: string, keys: Set<string>, bad: (m: string) => void): ModSettingField | null {

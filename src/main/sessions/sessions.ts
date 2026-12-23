@@ -6,8 +6,9 @@ import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionAgent
 import type { ImageInfo } from '../../shared/images';
 import type { Snapshot } from '../workspace';
 import type { SessionCost } from '../providers';
-import { writeJsonAtomic } from '../platform';
-import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble } from './compact';
+import { diskOf } from '../machines';
+import { onMachine, writeJsonAtomic } from '../platform';
+import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble, isSyntheticUser } from './compact';
 import { imagesByCall } from '../outputs';
 import { FILE_BLOCK_RE, mentionedPaths, SKILL_NOTE_RE } from '../workspace';
 import { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from '../tools';
@@ -19,6 +20,18 @@ export type Msg = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
 /** When a reply was written (ms), kept on its stored message under this key for the window; never sent to a model */
 export const WRITTEN_AT = 'written_at';
+/** A reply's thinking as the window showed it, { text, ms } (agent/thoughts.ts); never sent to a model */
+export const THOUGHT = 'thought';
+/** The thinking blocks of Anthropic's own API, which go back to it with the reply (providers/anthropic.ts) */
+export const THINKING_KEY = 'anthropic_thinking';
+
+/** What the transcript shows of a reply's thinking, if there was any. */
+function thinkingItem(m: Msg): Extract<TranscriptItem, { role: 'thinking' }> | null {
+  const { [THOUGHT]: kept, [THINKING_KEY]: blocks } = m as unknown as Record<string, unknown>;
+  const { text: own, ms } = (kept ?? {}) as { text?: unknown; ms?: unknown };
+  const text = typeof own === 'string' ? own : Array.isArray(blocks) ? blocks.map((b: { thinking?: unknown }) => (typeof b?.thinking === 'string' ? b.thinking : '')).filter(Boolean).join('\n\n') : '';
+  return text.trim() ? { role: 'thinking', text, ...(typeof ms === 'number' && ms >= 0 ? { ms } : {}) } : null;
+}
 
 export interface Session {
   id: string;
@@ -28,6 +41,8 @@ export interface Session {
   forkedFrom?: string;
   /** The folder the agent works in for this session (absolute). Missing on sessions stored before folders were per session. */
   cwd?: string;
+  /** Other folders it works in as in `cwd` (absolute; workspace/folders.ts); unset: none. Never changed in place */
+  folders?: string[];
   /** Its own provider, model and effort, from its first reply or the user's choice on; unset: the app's (providers/session-model.ts) */
   model?: SessionModel;
   /** The custom agent it runs as: its instructions and tools, as they were when it started */
@@ -110,9 +125,10 @@ export interface Turn {
 const SNAPSHOT_LIMIT = 2 * 1024 * 1024;
 
 /** Records a file's content on the turn before the agent's first change to it in that turn. */
-export function turnSnapshot(turn: Turn, absPath: string): void {
+export function turnSnapshot(turn: Turn, absPath: string): void | Promise<void> {
   const key = path.resolve(absPath);
   if (key in turn.files || turn.skipped?.includes(key)) return;
+  if (onMachine(key)) return snapshotThere(turn, key);
   let buf: Buffer;
   try {
     const st = fs.statSync(key);
@@ -125,12 +141,21 @@ export function turnSnapshot(turn: Turn, absPath: string): void {
     turn.files[key] = null; // the agent is about to create it
     return;
   }
-  const head = buf.subarray(0, 8000);
-  if (head.includes(0)) {
-    (turn.skipped ??= []).push(key);
-    return;
-  }
-  turn.files[key] = buf.toString('utf8');
+  keepText(turn, key, buf);
+}
+
+function keepText(turn: Turn, key: string, buf: Buffer): void {
+  if (buf.subarray(0, 8000).includes(0)) (turn.skipped ??= []).push(key);
+  else turn.files[key] = buf.toString('utf8');
+}
+
+/** The same for a file on another machine */
+async function snapshotThere(turn: Turn, key: string): Promise<void> {
+  const { disk, at } = diskOf(key);
+  const st = await disk.stat(at);
+  if (!st) turn.files[key] = null;
+  else if (st.kind !== 'file' || st.size > SNAPSHOT_LIMIT) (turn.skipped ??= []).push(key);
+  else keepText(turn, key, await disk.read(at));
 }
 
 export interface RewindOutcome {
@@ -138,6 +163,8 @@ export interface RewindOutcome {
   restored: string[];
   deleted: string[];
   skipped: string[];
+  /** Files on another machine, still to be put back (rewindThere) */
+  there?: { abs: string; content: string | null }[];
 }
 
 /**
@@ -159,7 +186,12 @@ export function rewindSession(s: Session, cwd: string, turnIndex: number, store?
   const rel = (abs: string) => path.relative(cwd, abs) || abs;
   const restored: string[] = [];
   const deleted: string[] = [];
+  const there: { abs: string; content: string | null }[] = [];
   for (const [abs, content] of target) {
+    if (onMachine(abs)) {
+      there.push({ abs, content });
+      continue;
+    }
     try {
       if (content === null) {
         fs.rmSync(abs, { force: true });
@@ -180,7 +212,23 @@ export function rewindSession(s: Session, cwd: string, turnIndex: number, store?
   pruneTurnTimes(s);
   s.tasks = turn.tasks?.length ? structuredClone(turn.tasks) : undefined;
   if (s.lastPrompt && s.lastPrompt.at > s.messages.length) delete s.lastPrompt;
-  return { text: turn.text, restored: restored.sort(), deleted: deleted.sort(), skipped: [...skipped].map(rel).sort() };
+  return { text: turn.text, restored: restored.sort(), deleted: deleted.sort(), skipped: [...skipped].map(rel).sort(), ...(there.length ? { there } : {}) };
+}
+
+/** Puts back the files a rewind left to this: those on another machine, which cannot be written at once */
+export async function rewindThere({ there = [], ...out }: RewindOutcome, cwd: string): Promise<RewindOutcome> {
+  for (const { abs, content } of there) {
+    const { disk, at } = diskOf(abs);
+    const [list, work] = content === null ? [out.deleted, disk.remove(at)] : [out.restored, disk.write(at, content)];
+    await work.then(
+      () => void list.push(path.relative(cwd, abs)),
+      (err: unknown) => {
+        console.warn('[rewind] could not restore', abs, err);
+        out.skipped.push(path.relative(cwd, abs));
+      },
+    );
+  }
+  return out;
 }
 
 export interface StoredCompaction extends CompactionInfo {
@@ -367,6 +415,8 @@ function appendTranscript(s: Session, messages: Msg[], items: TranscriptItem[], 
       items.push(item);
     } else if (m.role === 'assistant') {
       const text = typeof m.content === 'string' ? m.content : '';
+      const thinking = thinkingItem(m);
+      if (thinking) items.push(thinking);
       const at = (m as unknown as Record<string, unknown>)[WRITTEN_AT];
       if (text) items.push({ role: 'assistant', text, ...(typeof at === 'number' && at > 0 ? { at } : {}) });
       for (const call of m.tool_calls ?? []) {
@@ -479,6 +529,7 @@ export type SessionMutation =
 
 export interface CreateSessionOptions {
   cwd?: string;
+  folders?: string[];
   parentId?: string;
   origin?: SessionOrigin;
   title?: string;
@@ -529,6 +580,7 @@ export class SessionStore {
     const now = Date.now();
     const s: Session = { id: randomUUID(), title: NEW_TITLE, createdAt: now, updatedAt: now, messages: [] };
     if (opts.cwd) s.cwd = opts.cwd;
+    if (opts.folders?.length) s.folders = opts.folders;
     if (opts.parentId) s.parentId = opts.parentId;
     if (opts.origin) s.origin = opts.origin;
     if (opts.model) s.model = { ...opts.model };
@@ -593,6 +645,7 @@ export class SessionStore {
       updatedAt: now,
       forkedFrom: src.id,
       cwd: src.cwd,
+      folders: src.folders,
       model: src.model ? { ...src.model } : undefined,
       agent: src.agent ? structuredClone(src.agent) : undefined,
       origin: 'fork',
@@ -662,7 +715,7 @@ export class SessionStore {
     if (!this.sessions.has(s.id)) return;
     if (touch) s.updatedAt = Date.now();
     if (!s.titleLocked && s.title === NEW_TITLE) {
-      const first = (s.compactions?.[0]?.folded ?? s.messages).find((m) => m.role === 'user' && !isCompactPreamble(m));
+      const first = (s.compactions?.[0]?.folded ?? s.messages).find((m) => m.role === 'user' && !isSyntheticUser(m));
       if (first) {
         const text = displayText(first.content).replace(/\s+/g, ' ').trim();
         if (text) s.title = text.length > 48 ? text.slice(0, 47) + '…' : text;

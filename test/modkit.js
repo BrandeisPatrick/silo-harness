@@ -471,6 +471,30 @@ async function readyPage(hello = HELLO) {
     check('h-md: a failed copy shows a toast and does not flip', toast.method === 'ui.toast' && toast.params.kind === 'error' && /clipboard busy/.test(toast.params.text) && !t2.btn.classList.contains('copied'), toast);
   }
 
+  // --- tools: harness.tools.on registers, the agent calls, the page answers ----------------------------------
+  {
+    const p = await readyPage(Object.assign({}, HELLO, { view: { id: 'w', seat: 'worker', title: 'W' }, granted: ['tools'] }));
+    const seen = [];
+    p.h.tools.on('count_words', async (input, call) => { seen.push([input, call]); return { words: input.text.split(' ').length }; });
+    await flush();
+    const sub = p.sent.find((m) => m.method === 'tools.subscribe');
+    check('tools.on: registers the tool with the host', sub && same(sub.params, { tools: ['count_words'] }), sub);
+    p.reply(sub.id, null);
+    p.deliver({ jsonrpc: '2.0', id: 'tool-1', method: 'tool', params: { tool: 'count_words', input: { text: 'a b' }, sessionId: 's1' } });
+    await flush();
+    await flush();
+    check('tool request: the handler gets the input and the session, and its value is the result', same(seen, [[{ text: 'a b' }, { sessionId: 's1' }]]) && same(p.sent.find((m) => m.id === 'tool-1'), { jsonrpc: '2.0', id: 'tool-1', result: { words: 2 } }), p.sent.at(-1));
+    p.h.tools.on('fails', () => { throw new Error('broken tool'); });
+    p.deliver({ jsonrpc: '2.0', id: 'tool-2', method: 'tool', params: { tool: 'fails' } });
+    await flush();
+    check('tool request: a handler that throws answers with an error', /broken tool/.test(p.sent.find((m) => m.id === 'tool-2')?.error?.message), p.sent.at(-1));
+    p.deliver({ jsonrpc: '2.0', id: 'tool-3', method: 'tool', params: { tool: 'other' } });
+    await flush();
+    check('tool request: one the page does not answer is an error, not silence', p.sent.find((m) => m.id === 'tool-3')?.error?.code === 4004);
+    p.h.tools.off('count_words');
+    await flush();
+    check('tools.off: unregisters', same(p.sent.find((m) => m.method === 'tools.unsubscribe')?.params, { tools: ['count_words'] }));
+  }
   // --- hooks: harness.hooks.on registers, the host asks, the page answers ------------------------------------
   {
     const p = await readyPage(Object.assign({}, HELLO, { view: { id: 'w', seat: 'worker', title: 'W' }, granted: ['hooks'] }));

@@ -6,19 +6,20 @@ import { app as electronApp, dialog, ipcMain, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AppConfig, ApprovalScope, Bounds, BrowserState, ImageAttachment, McpScope, McpServerInfo, ModelCapabilities, ProjectRules, RuleEntry, RuleList, StoredRules } from '../../shared/types';
+import type { AppConfig, ApprovalScope, Bounds, BrowserState, ChangeEntry, ChangePart, ImageAttachment, McpScope, McpServerInfo, ModelCapabilities, ProjectRules, RuleEntry, RuleList, StoredRules } from '../../shared/types';
 import { normalizeStoredRules, parseRule, storedLists } from '../permissions';
 import { projectFolder } from '../platform';
 import type { AppHost } from './app';
 import { ARTIFACT_SCHEME } from '../outputs';
 import type { BrowserController } from '../browser';
-import { diffOf, listChanges, revertChange } from '../workspace';
-import { searchFiles } from '../workspace';
+import { diffOf, listChanges, putChangeBack, revertChange, undoChangePart } from '../workspace';
+import { indexThere, searchFiles } from '../workspace';
+import { fileToOpen } from '../machines';
 import { appendInstruction } from '../workspace';
-import { acceptFromWindow, activeModel, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from '../providers';
+import { acceptFromWindow, activeModel, keepTypedKeys, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from '../providers';
 import { settingsLayer } from '../config';
 import { contextLimit } from '../providers';
-import { rewindSession, toMeta, toTranscript } from '../sessions';
+import { rewindSession, rewindThere, type Session, toMeta, toTranscript } from '../sessions';
 import { skillKey } from '../agent';
 import { loadSkills, toInfo } from '../workspace';
 import type { HistoryService } from './services';
@@ -74,8 +75,11 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   // The generic channel: features register their methods with app.rpc.handle (see src/shared/rpc.ts).
   ipcMain.handle('rpc', (_e, method: string, ...args: unknown[]) => app.invokeRpc(String(method), args));
 
-  // MCP project servers follow the app's folder (the session on screen), and the context meter follows the model.
-  // A background session keeps the servers of whatever folder is on screen: a known limit, see app.mcp.
+  // A project's MCP servers run for the folder on screen, and for a session that works elsewhere (its run starts them,
+  // agent.ts, and its end lets them go). The context meter follows the model.
+  app.events.on((id, ev) => {
+    if (ev.type === 'run_end') app.mcp?.ended(projectFolder(store.get(id)?.cwd ?? cfg().workingDirectory));
+  });
   app.onConfig((next, prev) => {
     if (next.workingDirectory !== prev.workingDirectory) reloadMcp();
     if (
@@ -100,6 +104,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         dreaming: { ...current.dreaming, ...next.dreaming },
         browser: { ...current.browser, ...next.browser },
         webSearch: { ...current.webSearch, ...next.webSearch },
+        voice: { ...current.voice, ...next.voice },
         autoMode: { ...current.autoMode, ...next.autoMode } as AppConfig['autoMode'],
         sandbox: { ...current.sandbox, ...next.sandbox },
         // Named providers change through the files, the command line and providers.setModel only.
@@ -114,11 +119,12 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         // Global permission rules come from the user's settings.json alone
         permissions: current.permissions,
         recentDirs: current.recentDirs,
+        worktreeSetup: current.worktreeSetup,
         settingsTrusted: current.settingsTrusted,
         mods: current.mods,
         remote: current.remote,
       };
-      return merged;
+      return keepTypedKeys(current, merged);
     });
     return app.windowConfig();
   });
@@ -216,13 +222,14 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     runtime.agentFor(String(id)).emitContext();
     return items;
   });
-  ipcMain.handle('sessions:rewind', (_e, turn: number) => {
+  ipcMain.handle('sessions:rewind', async (_e, turn: number) => {
     const s = fgSession();
     refuseRunning(s.id, 'rewound');
     const agent = fgAgent();
     if (agent.compacting) throw new Error('Wait for the compaction to finish, then rewind.');
-    const out = rewindSession(s, agent.cwd(), Math.floor(Number(turn)), store);
+    const left = rewindSession(s, agent.cwd(), Math.floor(Number(turn)), store);
     store.save(s, false);
+    const out = await rewindThere(left, agent.cwd());
     agent.notifyChanges();
     agent.emitContext();
     const meta = toMeta(s);
@@ -255,9 +262,12 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     app.updateConfig((c) => ({ ...c, skillTools: Object.fromEntries(Object.entries(c.skillTools ?? {}).filter(([k]) => k !== key)) }));
     return skills();
   });
-  ipcMain.handle('files:search', (_e, query: string, limit?: number) => searchFiles(cfg().workingDirectory, String(query ?? ''), Number(limit) || 50));
-  ipcMain.handle('instructions:append', (_e, text: string) => {
-    const added = appendInstruction(cfg().workingDirectory, String(text ?? ''));
+  ipcMain.handle('files:search', async (_e, query: string, limit?: number) => {
+    await indexThere(cfg().workingDirectory);
+    return searchFiles(cfg().workingDirectory, String(query ?? ''), Number(limit) || 50, fgSession().folders);
+  });
+  ipcMain.handle('instructions:append', async (_e, text: string) => {
+    const added = await appendInstruction(cfg().workingDirectory, String(text ?? ''));
     // In the session's log too, so a dream sees what the user asked to remember (and does not propose it again)
     app.service<HistoryService>('history')?.record(fg(), 'memory', { text: String(text ?? '').replace(/\s+/g, ' ').trim(), file: added.path });
     return added;
@@ -346,14 +356,18 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     const { session, cwd } = current();
     return diffOf(session, cwd, String(p));
   });
-  ipcMain.handle('changes:revert', async (_e, p: string) => {
+  /** A change of the user's own to the files: the window's counts follow */
+  const changing = async (change: (session: Session, cwd: string) => Promise<ChangeEntry[]>): Promise<ChangeEntry[]> => {
     const { session, cwd } = current();
-    const list = await revertChange(session, cwd, String(p));
+    const list = await change(session, cwd);
     app.window()?.webContents.send('agent:event', { type: 'changes_updated', count: list.length }, session.id);
     return list;
-  });
+  };
+  ipcMain.handle('changes:revert', (_e, p: string) => changing((session, cwd) => revertChange(session, cwd, String(p))));
+  ipcMain.handle('changes:undo-part', (_e, p: string, part: ChangePart) => changing((session, cwd) => undoChangePart(session, cwd, String(p), part)));
+  ipcMain.handle('changes:put-back', () => changing(putChangeBack));
   ipcMain.handle('changes:open', async (_e, p: string) => {
-    const err = await shell.openPath(String(p));
+    const err = await shell.openPath(await fileToOpen(String(p), current().cwd));
     if (err) throw new Error(err);
   });
 

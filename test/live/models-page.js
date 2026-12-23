@@ -79,7 +79,7 @@ const LOCAL_KEY = 'local-SECRET-key-0123456789';
     await app.click('#sp-nav-model');
     await sleep(600);
     const card = await app.evaluate(`[...document.querySelector('#sp-sec-model .sp-card').children].map((c) => c.dataset.row || (c.classList.contains('sp-advanced') ? 'connection' : c.id || c.className))`);
-    check('one card: Provider, Model, API key (or a ChatGPT account), Connection, the offer of a ChatGPT plan, Add provider (and the closed form)', card.slice(0, 8).join() === 'provider,provider-model,provider-apiKey,chatgpt-account,chatgpt-usage,connection,chatgpt-offer,provider-add', card);
+    check('one card: Provider, Model, API key and the offer to move it to the Keychain (or a ChatGPT account), Connection, the offer of a ChatGPT plan, Add provider (and the closed form)', card.slice(0, 9).join() === 'provider,provider-model,provider-apiKey,provider-keychain,chatgpt-account,chatgpt-usage,connection,chatgpt-offer,provider-add', card);
     check('without a ChatGPT plan its account stays out, and the plan is offered', await app.evaluate(`document.querySelector('#sp-row-chatgpt-account').hidden && document.querySelector('#sp-row-chatgpt-usage').hidden && !document.querySelector('#sp-row-chatgpt-offer').hidden`));
     check('Connection and Advanced are closed', !(await app.evaluate(`document.querySelector('#sp-sec-model .sp-connection').classList.contains('open')`)) && !(await app.evaluate(`document.querySelector('#sp-sec-model .sp-page-advanced').classList.contains('open')`)));
     check('the old groups are gone: no In use, Connected or per-model rows', !(await app.exists('#sp-sec-model .sp-provider')) && !(await app.exists('#sp-sec-model .sp-model')));

@@ -64,7 +64,7 @@ MCP servers · context meter, auto-compaction and `/compact` · project instruct
 | 21 | **Per-session project context**: MCP servers and the project settings file follow each session's folder, not the one on screen | Background sessions in another project | next |
 | 22 | **Mod protocol 2**: tools a mod provides to the model, a background page per mod, seats in the transcript and the status line | Mods that extend the agent, not only the window | next |
 | 23 | **History, further**: thinking blocks restored on reload; search over messages a rewind removed | The log already holds both | later |
-| 24 | **Remote control over HTTPS**, tried on real phone browsers | Plain HTTP is for networks you trust | later |
+| 24 | **Remote control over HTTPS**, tried on real phone browsers | Plain HTTP is for networks you trust | HTTPS done (0.24); real phones not tried yet |
 | 25 | **Sub-sessions in Auto mode**: decide whether starting one should still ask | Auto runs everything the guard does not flag, yet `session_spawn` shows a card | next |
 | 26 | **Many mod tabs**: let the pane's tab strip scroll or fold into a menu | Past icon-only, tabs at the end fall out of view | next |
 | 27 | **Provider wording**: "Gateway" instead of "Portkey" for any OpenAI-compatible endpoint; a long model name is cut in the sidebar footer | The label names one product among many | next |
@@ -77,6 +77,7 @@ MCP servers · context meter, auto-compaction and `/compact` · project instruct
 | 34 | **Browser: the downloads tray's progress ring** on a large file, and an agent's download allowed while it is still in progress (it resumes, then moves into the folder) | Fixture files finish at once | verify on a real build |
 | 35 | **Browser: USB, HID and serial refused** with a real device plugged in (WebUSB, WebHID, Web Serial pages) | The handlers are tested headless and with a page, not with a device | verify on a real build |
 | 36 | **Browser: the right click and the find bar by hand.** The native context menu's items (Print…, Save as PDF… with its dialog, Inspect Element, Copy Image, Save Image As…), the find bar's highlight in the page, and the focus going back to the page after Esc | A hidden window takes no mouse input and shows no native menu: the live check reads the menu's labels and the find count only | verify on a real build |
+| 37 | **Another machine, for real.** A session on a Linux server and on another Mac over a slow network: connecting with a passphrase key from the ssh agent, a terminal tab, sleep and wake, opening a picture and a PDF from there | The tests talk to an sshd on the same machine, on Linux | verify on a real build |
 
 Out of scope: hosted features (cloud sessions, remote control), Anthropic-specific fonts and branding, usage billing.
 

@@ -5,6 +5,7 @@ export { createConfirmDialog } from './confirm.js';
 export { type DiffRow, diffStats, lineDiff, numberRows, parseEditPreview, renderDiff, setDiffBaseDir, statHtml } from './diff.js';
 export { createFileCard, type FileCardParts } from './file-card.js';
 export { createFolderRow, dirName, folderChoices } from './folder-row.js';
+export { openMachineDialog } from './machine-dialog.js';
 export { closeMenu, initTooltips, isMenuOpen, menuAnchoredTo, type MenuHandle, type MenuItem, type MenuSection, openMenu } from './popover.js';
 export { createShortcutsSheet } from './shortcuts.js';
 export { fitStrip, type FitTab } from './strip-fit.js';

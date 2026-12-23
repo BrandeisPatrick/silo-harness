@@ -18,7 +18,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
 
 // The order of the modules (§2): each may value-import only the modules on lines above its own
-const MAIN_ORDER = [['platform'], ['permissions'], ['tools'], ['hooks', 'workspace', 'mcp', 'outputs', 'browser'], ['config'], ['sessions'], ['providers', 'web'], ['agent'], ['remote', 'mods'], ['app'], ['history', 'subagents', 'dreaming', 'schedules', 'plugins']];
+const MAIN_ORDER = [['platform'], ['machines'], ['permissions'], ['tools'], ['hooks', 'workspace', 'mcp', 'outputs', 'browser'], ['config'], ['sessions'], ['providers', 'web'], ['agent'], ['remote', 'mods'], ['app'], ['history', 'subagents', 'dreaming', 'schedules', 'plugins', 'editors']];
 /** Above the kit, below renderer.ts */
 const RENDERER_ORDER = ['widgets', 'composer', 'mcp', 'tool-calls', 'transcript', 'bars', 'side-pane', 'sessions', 'mods', 'settings', 'pages'];
 /** The renderer modules moved into their folders so far: checks 3, 4 and 6 hold for these (each R-stage adds its module) */
@@ -26,8 +26,8 @@ const RENDERER_MOVED = ['widgets', 'composer', 'mcp', 'tool-calls', 'transcript'
 /** src/renderer's top level besides *.css and index.html: the kit (each file its own front door) and the two entries */
 const KIT = ['dom.ts', 'icons.ts', 'highlight.ts', 'markdown.ts', 'rpc.ts', 'bus.ts', 'home.ts', 'xterm-globals.d.ts'];
 const ENTRY = ['renderer.ts', 'artifact-viewer.ts'];
-/** src/main's entries: the app, and one run without the window (silo run) */
-const MAIN_ENTRY = ['index.ts', 'run.ts'];
+/** src/main's entries: the app, one run without the window (silo run), an editor's panel (silo acp), and what the last two share */
+const MAIN_ENTRY = ['index.ts', 'run.ts', 'acp.ts', 'headless.ts'];
 /** The entry's first imports, run before anything reads config or a data folder */
 const LAUNCH_SIDE_EFFECT = ['config/carry-over.ts', 'config/reset-at-launch.ts'];
 /** One-line re-exports left at src/main's top level while a stage is half done; empty when the migration ends */
@@ -44,7 +44,7 @@ const BUDGETS = {
   'renderer/mods/mods-host.ts': 1750,
   'renderer/side-pane/terminal.ts': 1350,
   'main/browser/controller.ts': 1200,
-  'main/mcp/manager.ts': 1050,
+  'main/mcp/manager.ts': 1000,
   'main/subagents/service.ts': 900,
   'renderer/mcp/mcp.ts': 900,
   'main/agent/perf.ts': 850,

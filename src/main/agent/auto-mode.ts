@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent, AppConfig, CheckVerdictWord } from '../../shared/types';
 import type { AutoBlock } from '../../shared/auto-mode';
+import { onMachine, sitesOf } from '../platform';
 import { callSource, errorMessage, isConnectionError, type CallInfo, type CallSource, type Usage } from '../providers';
 import type { Session, SessionStore } from '../sessions';
 import type { ApprovalResult, BrowserApproval } from '../tools';
 import { actionDetails, actionKey, actionLine, allowedNote, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, probeSandbox, realish, sandboxableFolder, sandboxHostNow, sandboxSettings, UNAVAILABLE_REASON } from '../permissions';
-import { CLASSIFIER_TIMEOUT_MS, candidateRefused, classifierRequest, classifierTarget, isModelRefusal, parseVerdict, runClassifier, type ClassifiedAction, type ClassifierTarget, type Verdict } from './classifier';
+import { CLASSIFIER_TIMEOUT_MS, candidateRefused, classifierRequest, classifierTarget, isModelRefusal, parentsOf, parseVerdict, runClassifier, type ClassifiedAction, type ClassifierTarget, type Verdict } from './classifier';
 import { answerText, forCheck, type LearnedStore } from './learned';
 import { INTERRUPTED } from './approval-keys';
 import type { PermissionProbe } from './perf';
@@ -40,16 +41,18 @@ export interface AutoModeHost {
 
 // ---------- The shell sandbox ----------
 
-/** bash says it runs in the sandbox (and takes outside: true) while the setting is on and the probe has not failed */
-export function sandboxOffered(host: AutoModeHost, cfg: AppConfig): boolean {
-  if (!sandboxSettings(cfg.sandbox).enabled || process.platform !== 'darwin') return false;
+/** bash says it runs in the sandbox (and takes outside: true) while the setting is on and the probe has not failed; 'sites': with websites it may reach; 'there': on another machine, where there is none */
+export function sandboxOffered(host: AutoModeHost, cfg: AppConfig): boolean | 'sites' | 'there' {
+  if (onMachine(cfg.workingDirectory)) return 'there';
+  const box = sandboxSettings(cfg.sandbox);
+  if (!box.enabled || process.platform !== 'darwin') return false;
   void probeSandbox();
-  return sandboxHostNow() !== null;
+  return sandboxHostNow() !== null && (sitesOf(box.allowSites).length ? 'sites' : true);
 }
 
 /** The sandbox can run this session's bash calls: on in the user's settings, the probe worked, the profile has not failed this session, and the folder can be sandboxed. */
 export function sandboxOn(host: AutoModeHost, cfg: AppConfig): boolean {
-  if (!sandboxSettings(cfg.sandbox).enabled || !sandboxHostNow() || host.sandboxOff.has(host.session.id)) return false;
+  if (onMachine(cfg.workingDirectory) || !sandboxSettings(cfg.sandbox).enabled || !sandboxHostNow() || host.sandboxOff.has(host.session.id)) return false;
   return sandboxableFolder(realish(cfg.workingDirectory));
 }
 
@@ -96,7 +99,7 @@ export async function autoCheck(host: AutoModeHost, checker: ClassifierTarget, c
   try {
     const ask = (t: ClassifierTarget) => {
       const sent = Date.now();
-      return runClassifier(t, classifierRequest(host.session, cfg, action, host.learnedLines(cfg)), signal, undefined, (usage) => host.charge(callSource(t.cfg), usage, { for: 'check', ms: Date.now() - sent }));
+      return runClassifier(t, classifierRequest(host.session, cfg, action, host.learnedLines(cfg), undefined, parentsOf(host.session, (id) => host.store.get(id))), signal, undefined, (usage) => host.charge(callSource(t.cfg), usage, { for: 'check', ms: Date.now() - sent }));
     };
     let raw: string;
     try {

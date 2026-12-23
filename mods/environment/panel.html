@@ -35,6 +35,7 @@
 <body>
 <div id="root" hidden>
   <div class="info" id="folder"></div>
+  <div id="more-folders"></div>
   <div class="info" id="repo" hidden></div>
   <div class="info" id="branch" hidden></div>
   <div class="info" id="model"></div>
@@ -90,6 +91,11 @@
     const i = s.lastIndexOf('/');
     return i > 0 ? s.slice(0, i) : i === 0 ? '/' : '';
   }
+  /** A folder's row; one on another machine (/ssh:<host>:<path>) says which */
+  function folderRow(el, dir) {
+    const there = /^\/ssh:([^/:]+):(\/.*)$/.exec(dir);
+    info(el, ICON.folder, base(dir), there ? there[1] : tilde(parent(dir), config.home), there ? `${there[1]}:${there[2]}` : dir);
+  }
   /** A row: icon, the label, and optionally " · " and secondary text */
   function info(el, icon, main, sub, title) {
     el.innerHTML = icon;
@@ -110,7 +116,8 @@
     $('empty').hidden = !!config;
     if (!config) return;
     const dir = config.workingDirectory || '';
-    info($('folder'), ICON.folder, dir ? base(dir) : 'No folder', dir ? tilde(parent(dir), config.home) : '', dir);
+    if (dir) folderRow($('folder'), dir);
+    else info($('folder'), ICON.folder, 'No folder', '', '');
     const gear = document.createElement('button');
     gear.className = 'h-btn ghost sm icon gear end';
     gear.id = 'settings';
@@ -119,6 +126,13 @@
     gear.innerHTML = ICON.gear;
     gear.onclick = () => harness.ui.openSettings('general').catch((e) => harness.ui.toast(e.message, { kind: 'error' }));
     $('folder').appendChild(gear);
+    // The other folders this session works in (added from the folder menu in the top bar)
+    $('more-folders').replaceChildren(...(config.folders || []).map((f) => {
+      const row = document.createElement('div');
+      row.className = 'info';
+      folderRow(row, f);
+      return row;
+    }));
 
     const repo = git && git.repository;
     $('repo').hidden = !repo;
@@ -154,8 +168,8 @@
     $('remote-error').textContent = err;
   }
 
-  // The repository and branch of the session's folder, read again when the folder or the session changes and after a
-  // run (the agent may have switched branches)
+  // The repository and branch of the session's folder, read again when the folder or the session changes, after a
+  // run (the agent may have switched branches) and after a commit in the Diff pane
   let gitFor = null;
   async function loadGit(force) {
     const dir = config && config.workingDirectory;
@@ -197,6 +211,9 @@
     if (c) { config = c; render(); loadGit(true); }
   });
   harness.on('run.ended', () => loadGit(true));
+  // Files changed or were committed: the branch may be another (a burst of edits asks once)
+  let gitTimer = 0;
+  harness.on('outputs.changed', () => { clearTimeout(gitTimer); gitTimer = setTimeout(() => loadGit(true), 400); });
   harness.on('remote.changed', (r) => { if (r) { remote = r; remoteError = ''; render(); } });
   harness.ready.then(async () => {
     const [c, r] = await Promise.all([harness.config.get().catch(() => null), harness.remote.status().catch(() => null), loadAgent()]);

@@ -14,6 +14,8 @@ export interface ContextInfo {
   /** Fraction of the window at which a run compacts on its own (when autoCompact is on) */
   threshold: number;
   autoCompact: boolean;
+  /** Set when it compacts before the window fills because a request over this many tokens costs more */
+  priceStep?: number;
 }
 
 /** A session's own model: what it runs on whatever the app's is (providers/session-model.ts) */
@@ -96,8 +98,8 @@ export interface PlanInfo {
   kind?: 'dream';
 }
 
-/** Where a user-role message came from (`checks`: "Keep fixing until green" on a pull request's card; `goal`: the app, for a session's goal). */
-export type MessageOrigin = 'user' | 'queue' | 'schedule' | 'session' | 'remote' | 'mod' | 'command' | 'dream' | 'checks' | 'goal';
+/** Where a user-role message came from (`checks`: "Keep fixing until green" on a pull request's card; `goal`: the app, for a session's goal; `terminal`: a command that session left running ended). */
+export type MessageOrigin = 'user' | 'queue' | 'schedule' | 'session' | 'remote' | 'mod' | 'command' | 'dream' | 'checks' | 'goal' | 'terminal';
 
 /** A session's goal (/goal): it works until this holds (src/main/agent/goal.ts). */
 export interface SessionGoal {
@@ -242,6 +244,8 @@ export type TranscriptItem =
   | { role: 'user'; text: string; images?: string[]; mentions?: string[]; turn?: number; origin?: MessageOrigin; from?: string; worked?: number }
   /** at: when the reply was written, in ms, when known (a session from before 0.21 has none) */
   | { role: 'assistant'; text: string; at?: number }
+  /** The model's thinking before the reply or the calls that follow; ms: how long it took, when known */
+  | { role: 'thinking'; text: string; ms?: number }
   | { role: 'tool'; name: string; args: string; result: string; ok: boolean; sandbox?: SandboxMark }
   /** A submit_plan call is shown as a plan card instead of a tool row */
   | { role: 'plan'; plan: PlanInfo }

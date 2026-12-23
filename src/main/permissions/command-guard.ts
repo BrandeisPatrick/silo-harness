@@ -96,20 +96,32 @@ const WRITE_PROGRAMS = new Set(['cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'rsync
 
 /**
  * Why a shell command should pause for the user in auto mode, or null when it is routine development work
- * (builds, tests, git status/add/commit, file operations inside the working directory, package installs …).
+ * (builds, tests, git status/add/commit, file operations inside the working directory, package installs …). `more`:
+ * the session's other folders, where it works as in the working directory.
  * Looks at every simple command, those inside substitutions, sh -c and eval strings and xargs / find -exec too.
  */
-export function guardCommand(command: string, cwd: string): string | null {
+export function guardCommand(command: string, cwd: string, more: readonly string[] = []): string | null {
   const raw = command.trim();
   if (!raw) return null;
-  return guardLine(raw, cwd, lineFolders(raw, cwd), 0);
+  return guardLine(raw, cwd, more, lineFolders(raw, cwd), 0);
+}
+
+/** A variable that holds a secret by its name: OPENAI_API_KEY, GITHUB_TOKEN. Not a loop's $key */
+const SECRET_VARIABLE = /^[A-Z][A-Z0-9_]*_(?:KEY|TOKEN|SECRET|PASSWORD)$/;
+
+/** True when the shell puts such a variable's value into the words of `simple` */
+function printsSecret(simple: string): boolean {
+  // Single quotes hold text as it is, unless they stand inside double ones
+  const text = simple.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, (q) => (q[0] === '"' ? q : ''));
+  for (const m of text.matchAll(/(?<!\\)\$\{?[!#]?([A-Za-z_][A-Za-z0-9_]*)/g)) if (SECRET_VARIABLE.test(m[1])) return true;
+  return false;
 }
 
 /**
  * guardCommand for a line, with the folders the whole line may be in. A path the guard can place is checked at every
- * one of them ("inside" is always the session's folder); a write it cannot place counts as outside.
+ * one of them ("inside" is always the session's folder and its other ones, `more`); a write it cannot place counts as outside.
  */
-function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number): string | null {
+function guardLine(raw: string, cwd: string, more: readonly string[], folders: LineFolders, depth: number): string | null {
   if (/\b(curl|wget)\b[^|;&\n]*\|\s*(sudo\s+)?(sh|bash|zsh|ksh|dash|python3?|node|perl|ruby)\b/.test(raw)) return 'pipes a download into a shell';
   if (/\b(sh|bash|zsh)\s+-c\s+["']?\$\(\s*(curl|wget)\b/.test(raw)) return 'pipes a download into a shell';
   if (/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/.test(raw)) return 'fork bomb';
@@ -130,12 +142,12 @@ function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number
     for (const p of writtenOrLinked(prog, args, lexed)) {
       if (!p || NULL_DEVICES.has(p)) continue;
       for (const at of [p, ...(placements(p, folders) ?? [])]) {
-        const why = protectedWrite(at, cwd);
+        const why = protectedWrite(at, cwd, more);
         if (why) return why;
       }
     }
     // redirections: > path, 2> path, &> path, >| path (not 2>&1, >&2, /dev/null)
-    if (pathArgsOutsideCwd(lexed.writes, cwd).length || writesOutside(lexed.writes, folders, cwd)) return 'writes outside the working directory';
+    if (pathArgsOutsideCwd(lexed.writes, cwd, more).length || writesOutside(lexed.writes, folders, cwd, more)) return 'writes outside the working directory';
     if (lexed.reads.some((t) => secretAt(t, folders))) return 'reads secrets';
     if (!prog) continue;
 
@@ -143,15 +155,15 @@ function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number
     // sudo rm -rf ~); alwaysAskReason still asks "uses sudo"
     if (prog === 'sudo' || prog === 'doas') {
       const inner = depth < MAX_DEPTH ? sudoInner(argv) : null;
-      return (inner && guardLine(inner, cwd, folders, depth + 1)) || 'uses sudo';
+      return (inner && guardLine(inner, cwd, more, folders, depth + 1)) || 'uses sudo';
     }
     if (prog === 'rm') {
       const recursive = flags.some((f) => /^-[a-zA-Z]*[rR]/.test(f) || f === '--recursive');
       if (targets.some((t) => BROAD_TARGETS.has(t) || /^~?\/\*?$/.test(t))) return recursive ? 'recursive delete of a broad path' : 'deletes a broad path';
-      const outside = pathArgsOutsideCwd(targets, cwd);
+      const outside = pathArgsOutsideCwd(targets, cwd, more);
       if (outside.length) return 'deletes outside the working directory';
-      if (recursive && targets.some((t) => /^\.\.(\/|$)/.test(t) || t === '~')) return 'recursive delete of a broad path';
-      if (writesOutside(targets, folders, cwd)) return 'deletes outside the working directory';
+      if (recursive && targets.some((t) => (/^\.\.(\/|$)/.test(t) && !(more.length && !writesOutside([t], folders, cwd, more))) || t === '~')) return 'recursive delete of a broad path';
+      if (writesOutside(targets, folders, cwd, more)) return 'deletes outside the working directory';
     }
     if (prog === 'git') {
       const { sub, rest } = gitWords(argv);
@@ -167,7 +179,7 @@ function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number
     if (prog === 'crontab' && !(args.length === 1 && args[0] === '-l')) return 'system control';
     if (prog === 'kill' && flags.includes('-9') && targets.includes('-1')) return 'system control';
     if ((prog === 'chmod' || prog === 'chown' || prog === 'chgrp') && flags.some((f) => /^-[a-zA-Z]*R/.test(f) || f === '--recursive')) {
-      if (targets.some((t) => BROAD_TARGETS.has(t)) || pathArgsOutsideCwd(targets, cwd).length || writesOutside(targets.slice(1), folders, cwd)) return 'broad permission change';
+      if (targets.some((t) => BROAD_TARGETS.has(t)) || pathArgsOutsideCwd(targets, cwd, more).length || writesOutside(targets.slice(1), folders, cwd, more)) return 'broad permission change';
     }
     if (prog === 'osascript' || (prog === 'open' && (flags.includes('-a') || flags.includes('-b')))) return 'controls other apps';
     if (['ssh', 'scp', 'sftp', 'telnet'].includes(prog)) return 'remote access';
@@ -187,26 +199,29 @@ function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number
       if ((sub === 'system' && targets[1] === 'prune') || sub === 'rmi' || (sub === 'volume' && (targets[1] === 'rm' || targets[1] === 'prune')) || (sub === 'rm' && flags.some((f) => /^-[a-zA-Z]*f/.test(f) || f === '--force'))) return 'cloud or infrastructure change';
     }
     if ((prog === 'defaults' && targets[0] === 'write') || ['csrutil', 'spctl', 'tccutil', 'nvram', 'tmutil', 'pmset', 'networksetup', 'scutil', 'dscl'].includes(prog)) return 'changes macOS settings';
-    if (prog === 'security' && targets.some((t) => /^(find|dump|export|delete|add)-/.test(t))) return 'reads or changes the keychain';
-    if (prog === 'printenv' && !targets.length) return 'reads secrets';
+    if (prog === 'security' && (flags.some((f) => /^-[^-]*[ip]/.test(f)) || targets.some((t) => /^(find|dump|export|delete|add)-/.test(t)))) return 'reads or changes the keychain';
+    if (prog === 'printenv' && (!targets.length || targets.some((t) => SECRET_VARIABLE.test(t)))) return 'reads secrets';
+    if ((prog === 'set' && !args.length) || (['export', 'declare', 'typeset'].includes(prog) && !targets.length && flags.every((f) => f === '-p' || f === '-x'))) return 'reads secrets';
+    // Prints a key: echo $OPENAI_API_KEY (in single quotes it is only its name)
+    if ((prog === 'echo' || prog === 'printf' || prog === 'print') && printsSecret(simple)) return 'reads secrets';
     if (prog === 'env' && !targets.length && !flags.length) return 'reads secrets';
     if (!NO_READ_PROGRAMS.has(prog) && args.some((a) => pathsIn(a).some((p) => secretAt(p, folders)))) return 'reads secrets';
-    if (prog === 'sed' && flags.some((f) => /^-[a-zA-Z]*i/.test(f) || f === '--in-place') && pathArgsOutsideCwd(targets, cwd).length) return 'writes outside the working directory';
-    if (WRITE_PROGRAMS.has(prog) && pathArgsOutsideCwd(targets, cwd).length) return 'writes outside the working directory';
-    if (prog === 'tee' && pathArgsOutsideCwd(targets, cwd).length) return 'writes outside the working directory';
+    if (prog === 'sed' && flags.some((f) => /^-[a-zA-Z]*i/.test(f) || f === '--in-place') && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';
+    if (WRITE_PROGRAMS.has(prog) && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';
+    if (prog === 'tee' && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';
     // what it writes, relative paths too, at every folder the line may be in (rm said so above)
-    if (prog !== 'rm' && writesOutside(writtenOperands(prog, args, lexed), folders, cwd)) return 'writes outside the working directory';
+    if (prog !== 'rm' && writesOutside(writtenOperands(prog, args, lexed), folders, cwd, more)) return 'writes outside the working directory';
     if ((prog === 'cd' || prog === 'pushd') && args[0] !== '-') walkCwd = path.resolve(walkCwd, expandHome(targets[0] ?? '~'));
     soft ??= privacyReason(prog, args) ?? (scansHome(prog, args, walkCwd) ? SCAN_REASON : null);
   }
   return soft;
 }
 
-/** Why a file write should pause for the user, or null when the file is inside the working directory. */
-export function guardWrite(absPath: string, cwd: string): string | null {
+/** Why a file write should pause for the user, or null when the file is inside the working directory or another folder of the session (`more`). */
+export function guardWrite(absPath: string, cwd: string, more: readonly string[] = []): string | null {
   const abs = path.resolve(expandHome(absPath));
-  if (!insideCwd(abs, cwd)) return 'writes outside the working directory';
+  if (!insideCwd(abs, cwd, more)) return 'writes outside the working directory';
   // every .git, at any depth (sub/.git/config), as the shell sandbox refuses it
-  if (segmentsHold(path.relative(path.resolve(cwd), abs).split(path.sep), '.git')) return 'modifies the .git directory';
+  if ([cwd, ...more].some((f) => insideCwd(abs, f) && segmentsHold(path.relative(path.resolve(f), abs).split(path.sep), '.git'))) return 'modifies the .git directory';
   return null;
 }

@@ -1,13 +1,17 @@
-import { homeDir, tilde } from '../home.js';
+import { homeDir, machineOf, tilde } from '../home.js';
 import type { Args } from './labels.js';
 
 // ---------- Known file contents (for real line numbers in edit diffs) ----------
 
 export const files = new Map<string, string>();
 let cwd = '';
+/** The session works on another machine: paths are as they are there (the main process knows which), and what ~ is there is not known here */
+let away = false;
 
 export function setToolCwd(dir: string): void {
-  cwd = dir.replace(/\/+$/, '');
+  const there = machineOf(dir);
+  away = there !== null;
+  cwd = (there?.dir ?? dir).replace(/\/+$/, '');
 }
 /** Drops one file's cached content (e.g. after it was reverted on disk). */
 export function forgetFile(path: string): void {
@@ -64,7 +68,7 @@ export function absolutePath(p: string, base = cwd): string {
   let s = String(p ?? '').trim();
   if (!s) return '';
   if (s === '~' || s.startsWith('~/')) {
-    const home = homeDir(base);
+    const home = away ? '' : homeDir(base);
     if (!home) return '';
     s = home + s.slice(1);
   } else if (!s.startsWith('/')) {
@@ -101,7 +105,8 @@ export function linkPath(el: HTMLElement | null, rawPath: string): HTMLElement |
 }
 
 export function fileKey(p: string): string {
-  let k = p.trim().replace(/^\.\//, '');
+  const path = p.trim();
+  let k = (machineOf(path)?.dir ?? path).replace(/^\.\//, '');
   if (cwd && k.startsWith(cwd + '/')) k = k.slice(cwd.length + 1);
   return k;
 }
@@ -115,6 +120,8 @@ export function startLine(path: string, snippet: string): number | undefined {
 }
 
 export const READ_LINE = /^\s*(\d+)\| ?(.*)$/;
+/** The first line of a PDF read_file read: "[PDF: pages 1-3 of 12]" */
+export const PDF_HEAD = /^\[PDF: (pages? [\d-]+) of (\d+)\]/;
 
 export function rememberRead(path: string, result: string, args: Args): void {
   if (Number(args.offset) > 1 || /\n…\(\d+ lines total/.test(result) || /…\[truncated \d+ more characters\]$/.test(result)) return;

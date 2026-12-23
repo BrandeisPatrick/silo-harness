@@ -4,7 +4,7 @@
 //
 // Allow by default, then deny: writes outside the project, temp and extra folders; in each of them, at any depth,
 // protected names, secrets and every .git (last of all); reads of secrets; the network (this Mac's own ports only when
-// asked); other apps, launchd jobs, preferences, the keychain, the clipboard, notifications and signals to anything
+// asked, and one port for the websites the user listed); other apps, launchd jobs, preferences, the keychain, the clipboard, notifications and signals to anything
 // outside. What is protected is protected in every folder a command can write, temp folders included: otherwise a
 // command could move a folder out to a temp folder, change it there and move it back, or build it there and move it in.
 
@@ -47,6 +47,8 @@ export interface ProfileInput {
   /** Allow bind, accept and connect on this Mac's own ports (localhost), but `deniedPorts` */
   loopback: boolean;
   deniedPorts: number[];
+  /** The one port of this Mac that is open for the websites the user listed: the app's filter (web/site-filter.ts), which refuses the rest */
+  sitesPort?: number;
   /** Plan mode: nothing is writable but the null device and pipes */
   readOnly: boolean;
   /**
@@ -161,7 +163,8 @@ export function buildProfile(input: ProfileInput): Profile | null {
   out.push('');
 
   // ---------- Network ----------
-  out.push(input.loopback ? ';; Network: this Mac\'s own ports only (not the well-known services or Silo\'s own), Unix sockets in the project; no name lookups' : ';; Network: none, but Unix sockets in the project; no name lookups');
+  const sites = Number.isInteger(input.sitesPort) && input.sitesPort! > 0 && input.sitesPort! < 65536 ? input.sitesPort! : null;
+  out.push(input.loopback ? ';; Network: this Mac\'s own ports only (not the well-known services or Silo\'s own), Unix sockets in the project; no name lookups' : `;; Network: none, but ${sites ? "the port of Silo's website filter and " : ''}Unix sockets in the project; no name lookups`);
   out.push('(deny network*)');
   if (input.loopback) {
     // Allow and deny in the same kind of filter (ip4, ip6): a port deny written as tcp, tcp4 or ip after an allow
@@ -172,6 +175,7 @@ export function buildProfile(input: ProfileInput): Profile | null {
     const ports = [...new Set(input.deniedPorts.filter((p) => Number.isInteger(p) && p > 0 && p < 65536))];
     if (ports.length) out.push(`(deny network-outbound\n  ${ports.map((p) => `(remote ip4 "localhost:${p}") (remote ip6 "localhost:${p}")`).join('\n  ')})`);
   }
+  if (sites) out.push(`(allow network-outbound (remote ip4 "localhost:${sites}"))`);
   out.push('(allow network-bind network-inbound network-outbound (local unix-socket (subpath (param "PROJECT"))) (remote unix-socket (subpath (param "PROJECT"))))');
   out.push('');
 

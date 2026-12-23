@@ -424,6 +424,7 @@ kbd {
   font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400);
 }
 .cwd-btn #cwd-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cwd-btn #cwd-more { flex: none; white-space: nowrap; }
 .cwd-btn:hover { color: var(--text-200); }
 .cwd-btn:hover #cwd-label { text-decoration: underline; text-underline-offset: 2px; }
 .worktree-label {
@@ -1072,6 +1073,19 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 /* Nothing to send: the same glyph, muted */
 .send:disabled { color: var(--text-400); }
 
+/* Voice input: the microphone, then while it records its stop square, the level and the time */
+.composer-voice { flex: none; margin: 0 4px 8px 0; color: var(--text-200); }
+.composer-voice[data-state=recording] { color: var(--danger); }
+.composer-voice[data-state=recording] .icon { width: 12px; height: 12px; }
+.voice-live {
+  display: inline-flex; align-items: center; gap: 8px; flex: none; height: 28px; margin: 0 4px 8px 0;
+  font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); font-variant-numeric: tabular-nums; user-select: none;
+}
+.voice-live[hidden] { display: none; }
+.voice-bars { display: inline-flex; align-items: center; gap: 2px; height: 16px; }
+.voice-bars i { width: 2px; height: calc(3px + 13px * var(--level, 0)); border-radius: 1px; background: currentColor; transition: height 0.1s linear; }
+@media (prefers-reduced-motion: reduce) { .voice-bars i { transition: none; } }
+
 /* Under the bar, outside it: model · mode · context ring, right-aligned, quiet text that shows a fill on hover */
 .composer-foot {
   display: flex; align-items: center; justify-content: flex-end; gap: 4px;
@@ -1292,8 +1306,10 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 
 /* ---------- Diff pane ---------- */
 .changes { flex: 1; min-height: 0; display: flex; }
-.change-list { width: 220px; flex: none; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; border-right: 1px solid var(--border-subtle); }
-.change-list-head { padding: 12px 8px 4px; font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 400; color: var(--text-400); }
+.change-side { width: 220px; flex: none; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border-subtle); }
+.change-side[hidden] { display: none; }
+.change-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; }
+.change-list-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; padding: 0 8px 0 16px; font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 400; color: var(--text-400); }
 .change-item {
   display: flex; align-items: center; gap: 8px; flex: none; width: 100%; height: 32px; padding: 0 8px;
   border: 1px solid transparent; border-radius: var(--r-control);
@@ -1323,7 +1339,7 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .changes-empty-icon { display: inline-flex; opacity: 0.8; }
 @container side-pane (max-width: 600px) {
   .changes { flex-direction: column; }
-  .change-list { width: auto; max-height: 40%; border-right: none; border-bottom: 1px solid var(--border-subtle); }
+  .change-side { width: auto; max-height: 40%; border-right: none; border-bottom: 1px solid var(--border-subtle); }
   #change-open span { display: none; }
   #change-open { padding: 0 7px; }
 }
@@ -1339,6 +1355,47 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .diff .line:hover > .dc-add, .dc-add:focus-visible { opacity: 1; }
 .dc-add:hover { background: var(--button-fill-hover); }
 .dc-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* Undo at the end of a changed line, and the lines it is about */
+.btn.sm.du-undo {
+  position: absolute; right: 8px; top: 0; z-index: 1; height: 18px; padding: 0 6px; gap: 4px; border-radius: 4px;
+  background: var(--bg-000); font: var(--fs-small)/16px var(--font); opacity: 0;
+}
+.diff .line:hover > .du-undo, .dc-add:focus-visible ~ .du-undo, .du-undo:focus-visible { opacity: 1; }
+.btn.sm.du-undo:hover { background: var(--bg-200); }
+.diff .line.du-part { box-shadow: inset 2px 0 0 var(--accent); }
+.du-bar { flex: none; display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px 0 16px; border-top: 1px solid var(--border-subtle); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); }
+.du-bar[hidden] { display: none; }
+.du-said { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changes-empty .du-bar { border-top: none; }
+
+/* The commit form (it takes the pane) and the line that says what became of it */
+.changes.is-committing > :not(.commit-form) { display: none; }
+.commit-form { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg-100); }
+.commit-form[hidden] { display: none; }
+.commit-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border-subtle); }
+.commit-head h3 { margin: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 600; color: var(--text-100); }
+.commit-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 16px; }
+.commit-message { position: relative; }
+.commit-message textarea { min-height: 104px; }
+.commit-message textarea.is-asking::placeholder { animation: commit-asking 1.4s ease-in-out infinite; }
+@keyframes commit-asking { 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .commit-message textarea.is-asking::placeholder { animation: none; } }
+.commit-suggest { position: absolute; right: 8px; bottom: 8px; }
+.commit-hint { margin: 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.commit-files-head { display: flex; align-items: center; justify-content: space-between; }
+.commit-files { border: 1px solid var(--border-subtle); border-radius: var(--r-card); overflow: hidden; }
+.commit-file { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; font-size: var(--fs-ui); line-height: var(--lh-ui); }
+.commit-file + .commit-file { border-top: 1px solid var(--border-subtle); }
+.commit-file:hover { background: var(--hover); }
+.field .commit-file input { flex: none; width: 14px; height: 14px; margin: 0; padding: 0; accent-color: var(--accent); }
+.commit-file.deleted .change-base { color: var(--text-400); text-decoration: line-through; text-decoration-color: var(--git-del); }
+.commit-secret { flex: none; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--warn); }
+.commit-note { padding: 8px 12px; border-radius: var(--r-card); background: var(--bg-200); font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; }
+.commit-error { flex: none; padding: 12px 16px; border-top: 1px solid var(--border-subtle); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--danger); overflow-wrap: anywhere; }
+.commit-output { max-height: 160px; overflow: auto; margin: 8px 0 0; padding: 8px 10px; border-radius: var(--r-control); background: var(--bg-200); font: var(--fs-code)/var(--lh-code) var(--mono); color: var(--text-200); white-space: pre-wrap; }
+.commit-foot { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border-subtle); }
+.commit-hash { font-family: var(--mono); font-size: var(--fs-code); color: var(--text-400); }
+.commit-bad { color: var(--danger); }
 .dc-card, .dc-box {
   margin: 4px 12px 8px 40px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg-000);
   font: var(--fs-ui)/var(--lh-ui) var(--font); color: var(--text-100);
@@ -1534,6 +1591,15 @@ dialog.dialog.confirm-dialog { width: 440px; }
 .confirm-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-100); cursor: pointer; }
 .confirm-check input { margin: 0; accent-color: var(--danger); }
 .confirm-dialog .dialog-foot { border-top: none; padding-top: 8px; padding-bottom: 16px; }
+
+/* Work on another machine: which one, and which folder there (widgets/machine-dialog.ts) */
+dialog.dialog.machine-dialog { width: 440px; }
+.machine-dialog .dialog-body { display: flex; flex-direction: column; gap: 12px; padding-top: 20px; padding-bottom: 4px; }
+.machine-dialog h2 { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: 600; }
+.machine-note, .machine-problem { margin: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-400); }
+.machine-note { margin-top: -8px; }
+.machine-problem { color: var(--danger); overflow-wrap: anywhere; }
+.machine-dialog .dialog-foot { border-top: none; padding-top: 12px; padding-bottom: 16px; }
 
 /* ---------- Motion ---------- */
 @keyframes spin { to { transform: rotate(360deg); } }

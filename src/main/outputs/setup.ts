@@ -2,21 +2,22 @@ import { clipboard, ClipboardItem, dialog, nativeImage, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ImageInfo } from '../../shared/images';
+import { fileToOpen } from '../machines';
 import type { App } from '../app';
 import { clearLocalImages, localImagePath } from './images/local';
 import { MAX_IMAGE_BYTES, servableImage } from './images/sniff';
 import { copyImages, dropImages, imagesByCall, listImages, resolveUserPath } from './images/store';
 import type { ImagesService } from '../app';
 import { showImageTool } from './image';
-import { execFile } from 'node:child_process';
 import type { BrowserController } from '../browser';
 import type { DocumentOpened, PullRequestInfo } from '../../shared/chat-cards';
 import { ARTIFACT_SCHEME } from './artifacts';
 import { documentKind, documentViewerPath, MAX_VIEWER_BYTES } from './chat-cards/documents';
 import { fixMessage, gatherFailedChecks, keepFixingMessage } from './chat-cards/failed-checks';
 import { KeepFixingService } from './chat-cards/keep-fixing';
-import { PullRequestLookup, type GhExec } from './chat-cards/pull-requests';
+import { ghExec } from './chat-cards/gh';
 import { loginPath } from '../mcp';
+import { PullRequestLookup, type GhExec } from './chat-cards/pull-requests';
 import { cleanSavedOutput, savedOutputDir, saveOutput } from '../tools';
 
 // Feature: Images. The show_image tool, the stored copies and their artifact:// URLs, the window's images.* RPC,
@@ -58,15 +59,17 @@ export function setupImages(app: App): void {
 
   app.rpc.handle('images.list', (sessionId) => listImages(session(sessionId)));
 
-  app.rpc.handle('images.resolve', (ref, sessionId) => {
+  app.rpc.handle('images.resolve', async (ref, sessionId) => {
     const raw = String(ref ?? '').trim();
     if (!raw) return { error: 'no path' };
     // The window never loads images from the network: a remote image is a tracking and exfiltration channel.
     if (/^(?:[a-z]+:)?\/\//i.test(raw) && !/^file:\/\//i.test(raw)) return { error: 'remote images are not loaded' };
     if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^file:/i.test(raw)) return { error: 'only local image files can be shown' };
     const s = session(sessionId);
-    const file = resolveUserPath(raw, s?.cwd ?? app.config().workingDirectory);
+    const cwd = s?.cwd ?? app.config().workingDirectory;
+    let file = resolveUserPath(raw, cwd);
     try {
+      file = await fileToOpen(file, cwd);
       const st = fs.statSync(file);
       if (!st.isFile()) return { error: 'not a file' };
       if (st.size > MAX_IMAGE_BYTES) return { error: 'too large' };
@@ -112,28 +115,6 @@ export function setupImages(app: App): void {
 // failed checks printed, for the agent (chat-cards/failed-checks.ts), once or until they pass (chat-cards/keep-fixing.ts),
 // and opening or revealing a document (chat-cards/documents.ts). Contract: src/shared/chat-cards.ts.
 
-/** gh's output is a few KB; anything near this is not a pull request's JSON */
-const MAX_OUTPUT = 4 * 1024 * 1024;
-/** A job's whole log can be long, and its end is what matters */
-const MAX_LOG = 64 * 1024 * 1024;
-
-/**
- * Runs the GitHub CLI: `gh` on the user's login PATH (an app opened from the Dock has only the system's), or the
- * command SILO_HARNESS_GH names (the live tests point it at a fake). Never prompts, never colours, never updates.
- */
-export function ghExec(): GhExec {
-  return async (args, opts = {}) => {
-    const command = process.env.SILO_HARNESS_GH || 'gh';
-    const env = { ...process.env, PATH: await loginPath(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', CLICOLOR: '0' };
-    return new Promise<string>((resolve, reject) => {
-      execFile(command, args, { env, timeout: opts.log ? 60_000 : 15_000, maxBuffer: opts.log ? MAX_LOG : MAX_OUTPUT, windowsHide: true }, (err, stdout, stderr) => {
-        if (err) reject(Object.assign(err, { stderr: String(stderr ?? '') }));
-        else resolve(String(stdout ?? ''));
-      });
-    });
-  };
-}
-
 /** An absolute path to a file that exists, or an error that says what is wrong. */
 function existingFile(p: unknown): string {
   const file = String(p ?? '');
@@ -149,7 +130,7 @@ function existingFile(p: unknown): string {
 }
 
 export function setupChatCards(app: App, browser: () => BrowserController | null, opts: { exec?: GhExec } = {}): { lookup: PullRequestLookup; dispose(): void } {
-  const exec = opts.exec ?? ghExec();
+  const exec = opts.exec ?? ghExec(loginPath);
   const lookup = new PullRequestLookup({ exec });
 
   // What failed checks printed, beside the saved output of commands: readable by this user only, gone after a day
@@ -197,6 +178,9 @@ export function setupChatCards(app: App, browser: () => BrowserController | null
     return true;
   }
 
+  /** The folder of the session on screen */
+  const folder = () => app.store.get(app.runtime.foregroundId())?.cwd;
+
   const disposers = [
     app.rpc.handle('cards.pullRequest', async (url) => withKeepFixing(app.runtime.foregroundId(), await lookup.get(String(url ?? '')))),
     app.rpc.handle('cards.failedChecks', async (url) => {
@@ -219,14 +203,14 @@ export function setupChatCards(app: App, browser: () => BrowserController | null
     app.runtime.onForget((sessionId) => keepFixing.forget(sessionId)),
     () => keepFixing.dispose(),
     app.rpc.handle('cards.openDocument', async (p, o): Promise<DocumentOpened> => {
-      const file = existingFile(p);
+      const file = existingFile(await fileToOpen(p, folder()));
       if (o?.external !== true && (await showInPane(file))) return 'pane';
       const err = await shell.openPath(file);
       if (err) throw new Error(err);
       return 'external';
     }),
-    app.rpc.handle('cards.revealDocument', (p) => {
-      shell.showItemInFolder(existingFile(p));
+    app.rpc.handle('cards.revealDocument', async (p) => {
+      shell.showItemInFolder(existingFile(await fileToOpen(p, folder())));
     }),
   ];
   return {

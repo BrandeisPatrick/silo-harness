@@ -1,14 +1,17 @@
 // What the app reads in the project: the instruction files (instructions.ts), skills and slash commands (skills.ts),
-// their tools and files (skill-rules.ts) and the skill tool (skill-tool.ts), the file index for @-mentions (files.ts) and the mentions expanded into a message
-// (mentions.ts), what changed in the session and in git (changes.ts), and git worktrees (worktrees.ts).
+// their tools and files (skill-rules.ts) and the skill tool (skill-tool.ts), the session's other folders (folders.ts), the file index for @-mentions (files.ts) and the mentions expanded into a message
+// (mentions.ts), what changed in the session and in git (changes.ts; one change of a file: change-parts.ts), the commit of it (commit.ts), and git worktrees (worktrees.ts).
 export { allowsTool } from './agent-tools';
 export { agentInfo, agentsOfPlugin, agentsOn, agentsPrompt, type AgentFile, findAgent, loadAgents } from './agents';
-export { diffOf, gitInfo, listChanges, revertChange, type Snapshot, snapshotBeforeChange } from './changes';
-export { searchFiles } from './files';
-export { appendInstruction, INSTRUCTION_FILES, type InstructionFile, instructionsPrompt, loadInstructions, USER_INSTRUCTION_NAMES, userInstructionsFile } from './instructions';
+export { diffOf, gitInfo, listChanges, putChangeBack, repositories, revertChange, type Snapshot, snapshotBeforeChange, undoChangePart } from './changes';
+export { commitFiles, commitInfo, diffText, pushBranch, recentSubjects } from './commit';
+export { indexThere, searchFiles } from './files';
+export { repositoryOf, withFolder } from './folders';
+export { GitError } from './git-run';
+export { appendInstruction, INSTRUCTION_FILES, type InstructionFile, instructionsPrompt, loadInstructions, readInstructionsThere, USER_INSTRUCTION_NAMES, userInstructionsFile } from './instructions';
 export { expandMentions, FILE_BLOCK_RE, mentionedPaths } from './mentions';
-export { type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, type PackageOptions, pathInside, pluginData, PluginError, type PluginPackage, type PluginRecord, type PluginRecords, type PluginServer, pluginsDir, pluginServers, pluginsOn, readPackage, readRecords, recordsFile, writeRecords } from './plugins';
+export { type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, type PackageOptions, pathInside, pluginData, PluginError, type PluginPackage, type PluginParts, type PluginRecord, type PluginRecords, type PluginServer, pluginsDir, pluginServers, pluginsOn, readPackage, readRecords, recordsFile, writeRecords } from './plugins';
 export { hasSkill, SKILL_NOTE_RE, skillCovers, skillNote } from './skill-rules';
 export { skillText, skillTool } from './skill-tool';
 export { expandSlashCommand, findSkill, loadSkills, rescanSkill, type Skill, skillsOfPlugin, skillsOn, skillsPrompt, SLASH_RE, supportingFiles, toInfo, withSkillDir } from './skills';
-export { createWorktree, listWorktrees, type NewWorktree, removeUntouched, removeWorktree, whyNoWorktree, worktreeBranch, WorktreeError, worktreeInfo } from './worktrees';
+export { createWorktree, INCLUDE_FILE, listWorktrees, type NewWorktree, noteWorktree, removeUntouched, removeWorktree, whyNoWorktree, worktreeBranch, WorktreeError, worktreeInfo, worktreeNote } from './worktrees';

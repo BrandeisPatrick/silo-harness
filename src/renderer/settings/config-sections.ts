@@ -7,7 +7,7 @@ import { h } from '../dom.js';
 import { MODES } from '../bars/index.js';
 import { onPush } from '../rpc.js';
 import { COMPACT_AT, KEEP_AWAKE, nearestCompactStep, parseInteger, TOOL_ACTIVITY, TOOL_SET, type Parsed } from './model.js';
-import { advanced, button, card, pathDesc, row, sectionTitle, switchControl, type Row } from './ui.js';
+import { advanced, button, card, type Choice, pathDesc, row, sectionTitle, switchControl, type Row } from './ui.js';
 import type { Ctx, Section } from './ctx.js';
 import { learnedAnswers, recentlyBlocked } from './auto-blocked.js';
 import { homeDir } from '../home.js';
@@ -30,12 +30,47 @@ export function generalSection(ctx: Ctx): Section {
   updatesRow.el.classList.add('clickable');
   const keys = row({ id: 'about-shortcuts', title: 'Keyboard shortcuts', keywords: 'keys hotkeys sheet about' }, button('Show', () => ctx.openShortcuts(), { icon: 'keyboard' }));
 
+  // Voice input: the services that can write speech down are known once the page opened (load)
+  const services: Choice<string>[] = [{ value: '', label: 'Off' }];
+  let usual: Record<string, string> = {};
+  const voiceOf = (cfg: AppConfig) => cfg.voice?.provider ?? '';
+  const voice = ctx.selectField<string>({
+    id: 'voice-provider',
+    inputId: 'voice-provider',
+    title: 'Voice input',
+    desc: '',
+    keywords: 'voice speak speech microphone mic dictate dictation talk transcribe transcription whisper audio record',
+    field: 'voice.provider',
+    choices: services,
+    read: (v) => (typeof v === 'string' ? v : ''),
+    // A model is a service's own: the next one starts with its usual model
+    onSaved: () => {
+      if (ctx.config().voice?.model) void ctx.save(voiceModel, 'voice.model', '');
+      showVoice(ctx.config());
+    },
+  });
+  const voiceModel = ctx.textField({ id: 'voice-model', inputId: 'voice-model', title: 'Speech model', keywords: 'voice speech model transcribe whisper', field: 'voice.model', mono: true, parse: (t) => ({ ok: true, value: String(t ?? '').trim() }) });
+  const voiceSelect = voice.control.querySelector('select')!;
+  function showVoice(cfg: AppConfig): void {
+    const on = voiceOf(cfg);
+    // The one in use stays in the list when it cannot be used now (its key is gone)
+    if (on && !services.some((s) => s.value === on)) services.push({ value: on, label: on });
+    if (voiceSelect.options.length !== services.length) voiceSelect.replaceChildren(...services.map((s) => h('option', { value: s.value }, s.label)));
+    voiceSelect.value = on;
+    const label = services.find((s) => s.value === on)?.label ?? on;
+    voice.setDesc(on ? `What you say is sent to ${label} to become text.` : services.length > 1 ? 'A microphone in the chat bar.' : 'Needs OpenAI, Groq, Together AI, OpenRouter or a server of your own in Models.');
+    voiceModel.el.hidden = !on;
+    voiceModel.el.querySelector('input')!.placeholder = usual[on] ?? '';
+  }
+
   el.append(
     card(null, folder),
     card(
       null,
       ctx.switchField({ id: 'notifications', title: 'Notifications', desc: 'When a run finishes or needs you.', keywords: 'alert notify banner sound approval', field: 'notifications' }),
       awake,
+      voice,
+      voiceModel,
       updatesRow,
       keys,
     ),
@@ -67,8 +102,18 @@ export function generalSection(ctx: Ctx): Section {
     sync(cfg) {
       updatesSwitch.checked = updatesOn(cfg);
       pathDesc(folder, cfg.workingDirectory);
+      showVoice(cfg);
     },
     async load() {
+      try {
+        const found = await ctx.call('voice.services');
+        services.splice(1, Infinity, ...found.map((s) => ({ value: s.name, label: s.label })));
+        usual = Object.fromEntries(found.map((s) => [s.name, s.model]));
+        voiceSelect.replaceChildren();
+        showVoice(ctx.config());
+      } catch {
+        voice.el.hidden = true;
+      }
       try {
         showPower(await ctx.call('power.status'));
       } catch {
@@ -93,6 +138,17 @@ export function parseFolders(text: string): Parsed<string[]> {
     const bare = f.replace(/\/+$/, '');
     if (!bare || bare === '~' || bare === '/Users' || (home && (home === bare || home.startsWith(`${bare}/`)))) return { ok: false, error: `${f} would make your whole home folder writable.` };
     if (!f.startsWith('/') && !f.startsWith('~/')) return { ok: false, error: `${f}: write a full path, such as ~/scratch.` };
+  }
+  return { ok: true, value: list };
+}
+
+/** sandbox.allowSites as typed: one website per line, by name; an address pasted from the browser becomes its site */
+export function parseSites(text: string): Parsed<string[]> {
+  const site = (line: string) => line.trim().replace(/^[a-z]+:\/\//i, '').replace(/[/?#].*$/, '').replace(/^[^@]*@/, '').toLowerCase();
+  const list = [...new Set(String(text ?? '').split('\n').map(site).filter(Boolean))];
+  for (const s of list) {
+    if (/^(localhost|127(\.\d+){3}|0\.0\.0\.0|\[.*\])(:\d+)?$/.test(s)) return { ok: false, error: `${s} is this Mac: use Local ports.` };
+    if (!/^(\*\.[^\s:*]+\.)?[^\s:*]+(:\d{1,5})?$/.test(s)) return { ok: false, error: `${s}: write a name, such as registry.npmjs.org or *.pypi.org.` };
   }
   return { ok: true, value: list };
 }
@@ -132,11 +188,25 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
     format: (v) => (Array.isArray(v) ? v.join('\n') : ''),
     parse: parseFolders,
   });
+  const sites = ctx.textField({
+    id: 'sandbox-allowSites',
+    inputId: 'sandbox-allowSites',
+    title: 'Websites',
+    desc: 'All others are blocked. One per line.',
+    keywords: 'sandbox websites sites network domains hosts allow internet npm registry pypi install download commands may reach',
+    field: 'sandbox.allowSites',
+    multiline: true,
+    mono: true,
+    placeholder: 'registry.npmjs.org',
+    format: (v) => (Array.isArray(v) ? v.join('\n') : ''),
+    parse: parseSites,
+  });
   let probed: boolean | null = null;
   const showSandbox = (cfg: AppConfig) => {
     const on = cfg.sandbox?.enabled === true;
     loopback.el.hidden = !on;
     folders.el.hidden = !on;
+    sites.el.hidden = !on;
     mode.setDesc(MODES[modeOf(cfg.permissionMode)].desc + '.');
     if (on && probed === null) {
       probed = true;
@@ -161,7 +231,7 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
   const blockedCard = card('Recently blocked', blocked.el);
   blockedCard.hidden = true;
 
-  el.append(card(null, mode, sandbox, loopback, folders), card('Rules for this project', rules), advanced('permissions', card(null, learn), learnedCard, blockedCard));
+  el.append(card(null, mode, sandbox, loopback, sites, folders), card('Rules for this project', rules), advanced('permissions', card(null, learn), learnedCard, blockedCard));
   return {
     id: 'permissions',
     el,
@@ -189,6 +259,7 @@ export function contextRows(ctx: Ctx): Row[] {
       choices: COMPACT_AT.map((v) => ({ value: v, label: `${Math.round(v * 100)}%` })),
       read: (v) => nearestCompactStep(v),
     }),
+    ctx.switchField({ id: 'compactBeforePriceStep', title: 'Compact before a higher price', desc: 'Some models cost more past a length. Summarise before it.', keywords: 'context compaction price step cost cheaper long expensive tokens', field: 'compactBeforePriceStep' }),
     ctx.switchField({ id: 'pruneToolResults', title: 'Trim old tool output', desc: 'Shorten old results before summarising.', keywords: 'context prune shorten compaction tool results', field: 'pruneToolResults' }),
     ctx.segField({
       id: 'toolSet',

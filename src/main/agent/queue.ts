@@ -58,7 +58,7 @@ export function queue(host: QueueHost): QueuedMessage[] {
 
 /** A message as the model gets it: the files it mentions with @ and the skill it runs with /, filled in. */
 export function messageFor(host: Pick<QueueHost, 'session' | 'skillUse' | 'modelView'>, text: string, cwd: string, skills: Skill[]): string {
-  const { content, whole, mentions } = expandMentions(text, cwd);
+  const { content, whole, mentions } = expandMentions(text, cwd, host.session.folders);
   for (const file of whole) void fileShown(host.session.id, file);
   const run = expandSlashCommand(content, skills);
   if (run.skill) host.skillUse.loaded(run.skill);

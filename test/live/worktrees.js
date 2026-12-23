@@ -21,10 +21,13 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c',
   fs.mkdirSync(project);
   git(project, 'init', '-q', '-b', 'main');
   fs.writeFileSync(path.join(project, 'login.ts'), 'export const next = "/";\n');
+  fs.writeFileSync(path.join(project, '.gitignore'), '.env\ndeps/\n');
+  fs.writeFileSync(path.join(project, '.worktreeinclude'), '.env\n');
+  fs.writeFileSync(path.join(project, '.env'), 'KEY=1\n');
   git(project, 'add', '-A');
   git(project, 'commit', '-qm', 'first');
   fs.writeFileSync(path.join(project, 'login.ts'), 'export const next = "/home";\n');
-  const app = await launch({ mode: 'bypass', mock: true, project, size: { width: 1200, height: 800 }, args: (process.env.SILO_LIVE_ARGS || '').split(' ').filter(Boolean), config: { recentDirs: [project, plain] } });
+  const app = await launch({ mode: 'bypass', mock: true, project, size: { width: 1200, height: 800 }, args: (process.env.SILO_LIVE_ARGS || '').split(' ').filter(Boolean), config: { recentDirs: [project, plain], worktreeSetup: { [project]: 'sleep 4 && mkdir deps && echo ready > deps/log' } } });
   const tree = `document.querySelector('#folder-row-tree')`;
   const nothingRuns = `(async () => (await oc.sessions.list()).every((m) => !m.status?.running))()`;
   try {
@@ -46,13 +49,17 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c',
 
     app.mock.state.replies.push({ content: '', toolCalls: [{ id: 'w1', name: 'write_file', args: { path: 'redirect.ts', content: 'export const redirect = true;\n' } }] }, { content: 'The login redirect keeps its query now.' });
     await app.send('Fix the login redirect');
+    await app.waitFor(`/Setting up the worktree: sleep/.test(document.body.innerText)`, 10_000, 'the setup in the status line');
+    await app.screenshot(path.join(shots, 'worktree-setup.png'));
     await app.waitFor(`document.querySelector('#messages .msg.assistant')?.innerText.includes('keeps its query')`, 30_000, 'the answer');
     await app.waitFor(nothingRuns, 30_000, 'the run to end');
     await app.settle();
     const root = path.join(project, '.claude/worktrees/fix-the-login-redirect');
     check('the session works in the worktree: the new file is there, not in the project', fs.existsSync(path.join(root, 'redirect.ts')) && !fs.existsSync(path.join(project, 'redirect.ts')) && git(root, 'branch', '--show-current') === 'silo/fix-the-login-redirect');
+    check('with a copy of .env, and the setup command ran in it', fs.readFileSync(path.join(root, '.env'), 'utf8') === 'KEY=1\n' && fs.readFileSync(path.join(root, 'deps/log'), 'utf8') === 'ready\n' && !fs.existsSync(path.join(project, 'deps')));
     const said = (await app.transcript()).map((t) => t.text).join('\n');
-    check('a notice says where, and what stayed behind', /Working in a new git worktree, on silo\/fix-the-login-redirect\. 1 changed file not committed stays in /.test(said), said.slice(0, 400));
+    check('a notice says where, and what stayed behind', /Working in a new git worktree, on silo\/fix-the-login-redirect\. It has copies of \.env\. .*runs there first\. 1 changed file not committed stays in /.test(said), said.slice(0, 400));
+    check('the session has the name of its message', (await app.evaluate(`oc.sessions.list().then((l) => l.map((m) => m.title).join())`)).startsWith('Fix the login redirect'));
     const bar = await app.evaluate(`({ folder: document.querySelector('#cwd-label').textContent, tree: document.querySelector('#worktree-label').hidden ? null : document.querySelector('#worktree-label').innerText.trim() })`);
     check('the top bar: the project, then the worktree', /atlas-api$/.test(bar.folder) && bar.tree === 'fix-the-login-redirect', bar);
     await app.screenshotThemes(path.join(shots, 'worktree-session'));

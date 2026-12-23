@@ -1,18 +1,51 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, PlanInfo, QuestionAnswer, UserQuestion } from '../../shared/types';
-import type { McpManager } from '../mcp';
-import { projectFolder } from '../platform';
+import type { McpTools } from '../mcp';
+import { localPart, onMachine, projectFolder, tilde } from '../platform';
 import { clip, type Session, type SessionStore } from '../sessions';
+import { sitesOf } from '../platform';
 import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan } from '../tools';
 import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, probeSandbox, sandboxHostNow, sandboxSettings } from '../permissions';
+import { repositoryOf } from '../workspace';
 import { claudeToolName } from '../hooks';
-import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, UNATTENDED, type ApprovalDecision, type AutoLevel } from './permissions';
+import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, OUTSIDE_REASON, UNATTENDED, type ApprovalDecision, type AutoLevel } from './permissions';
 import { classifierTarget, type ClassifiedAction, type ClassifierTarget } from './classifier';
 import { browserActionKey, browserFacts, INTERRUPTED, learnKey, USER_ONLY_CARDS } from './approval-keys';
 import type { PermissionPath, PermissionProbe } from './perf';
 import type { SkillOffer, SkillUse } from './skill-use';
-import type { AgentOptions, ApprovalOutcome, AutoState, CallRef, PendingApproval } from './agent';
+import type { AgentOptions, AutoState, CallRef } from './agent';
 import { rulesThatAllow } from './unattended';
+
+/**
+ * What answering an approval card changes besides the pending call: a mode switch, or a rule to save for the project
+ * (kind 'site': a site's origin for AppConfig.browser.alwaysAllowed, saved on this Mac rather than for the project).
+ */
+export interface ApprovalOutcome {
+  setMode?: PermissionMode;
+  /** The user let the session work in this folder too */
+  folder?: string;
+  /** (skill: where a skill's agreed rules are kept) */
+  rule?: { kind: 'program' | 'reason' | 'edits' | 'mcp' | 'site' | 'skill'; values: string[]; skill?: string };
+}
+
+export interface PendingApproval {
+  resolve: (r: ApprovalResult) => void;
+  name: string;
+  programs: string[];
+  reason: string | null;
+  /** A tool's own question (ApproveOptions.custom): no "always" answers, except its own "for this session" one (sessionKey) */
+  custom?: boolean;
+  /** ApproveOptions.sessionKey: what "for this session" allows on a custom card */
+  sessionKey?: string;
+  /** A browser tool's card: what its answer allows (the site, or the sign-in page) */
+  browser?: BrowserApproval;
+  /** The skill in use whose list the card offers to agree to */
+  skill?: SkillOffer;
+  /** The repository of the file it asks to write, which the card offers to add to the session */
+  folder?: string;
+  /** What Auto mode learns from the answer (agent/learned.ts): the tool, its target and the card's line */
+  learn: { tool: string; key: string; line: string };
+}
 
 export interface ApprovalsHost {
   session: Session;
@@ -32,21 +65,27 @@ export interface ApprovalsHost {
   readonly getConfig: () => AppConfig;
   readonly store: SessionStore;
   readonly emit: (ev: AgentEvent) => void;
-  readonly mcp: McpManager | null;
+  readonly mcp: McpTools | null;
   readonly skillUse: SkillUse;
   sessionConfig(): AppConfig;
   dropQuestions(): void;
   sessionSet(map: Map<string, Set<string>>): Set<string>;
   requestApproval(name: string, detail: string, target?: string, opts?: ApproveOptions, hookAllowed?: boolean | 'rule', call?: CallRef): Promise<ApprovalResult>;
   sandboxOn(cfg: AppConfig): boolean;
-  sandboxPlan(cfg: AppConfig, readOnly: boolean): SandboxPlan | null;
+  sandboxPlan(cfg: AppConfig, readOnly: boolean): Promise<SandboxPlan | null>;
   autoState(): AutoState;
   autoNotice(kind: string, message: string): void;
   autoCheck(checker: ClassifierTarget, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult>;
   learnAnswer(learn: { tool: string; key: string; line: string } | undefined, decision: 'allow' | 'deny'): void;
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom?: boolean, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer): Promise<ApprovalResult>;
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom?: boolean, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string): Promise<ApprovalResult>;
   notifyHook(type: 'permission_prompt' | 'idle_prompt', message: string): void;
   inLane<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+/** "~/Code/api"; a long one by its last two names */
+function shortFolder(dir: string): string {
+  const at = tilde(dir);
+  return at.length > 40 ? `…/${at.split('/').slice(-2).join('/')}` : at;
 }
 
 /** True while the approval card `id` is waiting for this agent. */
@@ -98,6 +137,8 @@ export function resolveApproval(host: ApprovalsHost, id: string, ok: boolean, al
   // (a card that offered no skill has no such answer: this call alone)
   if (scope === 'skill' && !p.skill) always = false;
   if (ok && always && scope === 'skill') out.rule = { kind: 'skill', values: p.skill!.tools, skill: p.skill!.key };
+  // Its folder joins the session: the "writes outside" question stays for every other folder
+  else if (ok && always && p.folder && scope === 'session') out.folder = p.folder;
   else if (ok && always) {
     const isMcp = p.name.startsWith('mcp__') && !!p.programs[0];
     const isCmd = p.name === 'bash' || p.name === 'terminal_run';
@@ -184,9 +225,10 @@ export function planRefuses(host: ApprovalsHost, name: string, args: unknown): b
 export function requestApproval(host: ApprovalsHost, name: string, detail: string, target?: string, opts: ApproveOptions = {}, hookAllowed: boolean | 'rule' = false, call?: CallRef): Promise<ApprovalResult> {
   const cfg = host.sessionConfig();
   // The shell sandbox's probe runs once per app, before the first bash call it may apply to is decided
-  if (name === 'bash' && sandboxSettings(cfg.sandbox).enabled && sandboxHostNow() === undefined) return probeSandbox().then(() => host.requestApproval(name, detail, target, opts, hookAllowed, call));
+  if (name === 'bash' && !onMachine(cfg.workingDirectory) && sandboxSettings(cfg.sandbox).enabled && sandboxHostNow() === undefined) return probeSandbox().then(() => host.requestApproval(name, detail, target, opts, hookAllowed, call));
   const mode = cfg.permissionMode;
-  const cwd = cfg.workingDirectory;
+  // The rules judge a path as it is on the machine the session works on; what the user agreed to is kept per folder and machine
+  const cwd = localPart(cfg.workingDirectory);
   const st = host.autoState();
   // Timing: how the question was settled (agent/perf.ts). `before`: an answer the user gave earlier this session decided it
   const probe = call?.timing?.permission();
@@ -198,15 +240,19 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
   // (sandbox: whether this call may run in the shell sandbox; agent/permissions.ts decides when it does)
   // The project's saved rules, with those the user agreed to for the skills in use (read as they are now: an answer
   // given while this call waited counts)
-  const saved = cfg.allowRules?.[projectFolder(cwd)];
+  const saved = cfg.allowRules?.[projectFolder(cfg.workingDirectory)];
   const agreed = () => host.skillUse.rules(host.getConfig().skillTools);
+  const box = sandboxSettings(cfg.sandbox);
+  const sites = sitesOf(box.allowSites);
   const decide = (auto: AutoLevel, sandbox = name === 'bash' && host.sandboxOn(cfg), skillRules = agreed()) =>
     decideApproval(name, detail, target, opts, {
       mode,
       auto,
       sandbox,
-      loopback: sandboxSettings(cfg.sandbox).loopback,
+      loopback: box.loopback,
+      sites,
       cwd,
+      folders: cfg.folders,
       rules: skillRules.length ? { ...saved, allow: [...(saved?.allow ?? []), ...skillRules] } : saved,
       global: cfg.permissions,
       mcp: () => host.mcp?.lookup(name),
@@ -225,7 +271,7 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
   const settle = async (d: ApprovalDecision): Promise<ApprovalResult> => {
     if (d.kind === 'refuse') return done('refused', { ok: false, message: d.message });
     if (d.kind === 'sandbox') {
-      const plan = host.sandboxPlan(cfg, d.readOnly);
+      const plan = await host.sandboxPlan(cfg, d.readOnly);
       // (a profile that cannot be built: decided again as without the sandbox)
       return plan ? done('sandbox', { ok: true, sandbox: plan }) : settle(decide(level(), false));
     }
@@ -237,7 +283,9 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
     const session = d.custom && opts.sessionKey && opts.sessionLabel ? { key: opts.sessionKey, label: opts.sessionLabel } : undefined;
     // The card also offers the list of a skill in use when it covers this call
     const skill = d.custom || opts.browser ? null : host.skillUse.offer(host.getConfig().skillTools, (rules) => decide(level(), false, rules).kind === 'allow');
-    const answer = await host.ask(name, detail, mode, d.reason, d.programs, d.custom, opts.browser, session, probe, call?.id, opts.sandboxBlock?.line, skill ?? undefined);
+    // A file of another repository: the card offers to work there too, rather than to allow writes anywhere
+    const folder = !d.custom && d.reason === OUTSIDE_REASON && EDIT_TOOLS.has(name) && target && cwd === cfg.workingDirectory ? repositoryOf(target, cwd) : null;
+    const answer = await host.ask(name, detail, mode, d.reason, d.programs, d.custom, opts.browser, session, probe, call?.id, opts.sandboxBlock?.line, skill ?? undefined, folder ?? undefined);
     if (answer.ok && opts.sandboxBlock && call) host.sandboxBy.set(call.id, 'user');
     return done('card', answer);
   };
@@ -275,7 +323,7 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
       host.autoNotice('model', "No model for Auto mode's check: risky actions ask instead.");
       return settle(decide('guard'));
     }
-    const action: ClassifiedAction = { name, detail, args: call?.args, callId: call?.id, ...(opts.browser ? { browser: browserFacts(detail, opts.browser) } : {}), ...(opts.sandboxBlock ? { sandbox: { kind: opts.sandboxBlock.kind } } : {}) };
+    const action: ClassifiedAction = { name, detail, args: call?.args, callId: call?.id, ...(opts.browser ? { browser: browserFacts(detail, opts.browser) } : {}), ...(opts.sandboxBlock ? { sandbox: { kind: opts.sandboxBlock.kind, ...(sites.length ? { sites: true } : {}) } } : {}) };
     const r = await host.autoCheck(checker, cfg, action, () => settle(decide('guard')), { key: onceKey ?? actionKey(name, detail), browser: opts.browser }, probe);
     if (r.ok && opts.sandboxBlock && call && !host.sandboxBy.has(call.id)) host.sandboxBy.set(call.id, 'check');
     return probe ? done('check', r) : r;
@@ -295,7 +343,7 @@ function refuseUnattended(host: ApprovalsHost, name: string, detail: string, rea
  * Shows an approval card and waits for its answer. A custom card has Allow once and Deny, plus `session.label` when
  * the tool offers a "for this session" answer for its key.
  */
-export function ask(host: ApprovalsHost, name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer): Promise<ApprovalResult> {
+export function ask(host: ApprovalsHost, name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string): Promise<ApprovalResult> {
   if (host.opts.unattended) return Promise.resolve(refuseUnattended(host, name, detail, reason, callId));
   const id = randomUUID();
   const learn = { tool: name, key: learnKey(name, programs, browser, session?.key), line: actionLine(name, undefined, detail) };
@@ -317,9 +365,9 @@ export function ask(host: ApprovalsHost, name: string, detail: string, mode: Per
       host.emit({ type: 'approval_request', id, name, detail, mode, ...(reason ? { reason } : {}), alwaysLabel: session?.label ?? '', projectLabel: '', ...extra, ...owner });
     });
   }
-  const { alwaysLabel, projectLabel } = approvalLabels(name, reason, programs, browser?.card === 'site' ? browser.site : undefined);
+  const { alwaysLabel, projectLabel } = approvalLabels(name, reason, programs, browser?.card === 'site' ? browser.site : undefined, folder && shortFolder(folder), host.mcp?.names(name)?.server);
   return new Promise((resolve) => {
-    host.pendingApprovals.set(id, { resolve: answered(resolve), name, programs, reason, browser, learn, ...(skill ? { skill } : {}) });
+    host.pendingApprovals.set(id, { resolve: answered(resolve), name, programs, reason, browser, learn, ...(skill ? { skill } : {}), ...(folder ? { folder } : {}) });
     host.emit({ type: 'approval_request', id, name, detail, mode, reason: reason ?? undefined, alwaysLabel, projectLabel, ...extra, ...owner, ...(skill ? { skill: { name: skill.name, tools: skill.tools } } : {}) });
   });
 }

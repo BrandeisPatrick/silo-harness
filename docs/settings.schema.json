@@ -66,6 +66,10 @@
       "type": "boolean",
       "description": "Name a session from its first exchange."
     },
+    "keychain": {
+      "type": "boolean",
+      "description": "Keep keys typed in Settings or given to the silo command in the macOS Keychain (default true); false keeps them in the settings files. Not allowed in a project file."
+    },
     "autoCompact": {
       "type": "boolean",
       "description": "Summarise the conversation on its own when it nears the context window."
@@ -75,6 +79,10 @@
       "minimum": 0.5,
       "maximum": 0.95,
       "description": "How full the context window gets before the conversation is summarised."
+    },
+    "compactBeforePriceStep": {
+      "type": "boolean",
+      "description": "Summarise earlier on a model that costs more past a length (Claude Haiku 5.5: 100K tokens), so that no request gets there."
     },
     "pruneToolResults": {
       "type": "boolean",
@@ -357,6 +365,14 @@
             "minLength": 1
           },
           "description": "Folders sandboxed commands may also write: absolute or ~/…, not / or your home folder itself. Your own settings.json only."
+        },
+        "allowSites": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Websites sandboxed commands may reach: names such as registry.npmjs.org or *.pypi.org, with a port when it is not 80 or 443 (default none: no network). Your own settings.json only."
         }
       }
     },
@@ -382,6 +398,30 @@
         "baseUrl": {
           "type": "string",
           "description": "Your SearXNG instance, e.g. http://localhost:8888 (it may be on your own network). Not allowed in a project file."
+        }
+      }
+    },
+    "voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string",
+          "description": "The provider that writes down what you say in the chat bar, by name, e.g. openai or groq. Empty: voice input is off. Your own settings.json only."
+        },
+        "model": {
+          "type": "string",
+          "description": "Its speech-to-text model; empty: the service's usual one, e.g. gpt-transcribe for OpenAI. Your own settings.json only."
+        }
+      }
+    },
+    "worktrees": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "setup": {
+          "type": "string",
+          "description": "A command that runs in each new git worktree before the session starts there, e.g. \"npm ci\"."
         }
       }
     },
@@ -793,6 +833,43 @@
             "type": "number",
             "minimum": 0,
             "description": "Tokens written to the prompt cache (default: the input price)."
+          },
+          "long": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "over",
+              "input",
+              "output"
+            ],
+            "description": "What a request costs once its prompt is over a length, for a model priced that way.",
+            "properties": {
+              "over": {
+                "type": "number",
+                "minimum": 1,
+                "description": "The prompt length, in tokens."
+              },
+              "input": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Input tokens."
+              },
+              "output": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Output tokens."
+              },
+              "cacheRead": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Tokens read from the prompt cache (default: the input price)."
+              },
+              "cacheWrite": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Tokens written to the prompt cache (default: the input price)."
+              }
+            }
           }
         }
       }

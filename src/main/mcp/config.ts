@@ -315,7 +315,8 @@ let loginPathPromise: Promise<string> | null = null;
 
 /**
  * PATH as the user's login shell sets it. An app launched from the Dock inherits only the system PATH, so
- * "npx"/"uvx" installed through Homebrew, nvm or uv would not be found without this.
+ * "npx"/"uvx" installed through Homebrew, nvm or uv would not be found without this. Elsewhere than on a Mac Silo is
+ * started from a shell, a job or an editor, and has their PATH.
  */
 export function loginPath(): Promise<string> {
   loginPathPromise ??= new Promise((resolve) => {
@@ -327,6 +328,7 @@ export function loginPath(): Promise<string> {
       for (const dir of COMMON_BIN_DIRS.map(expandHome)) if (!parts.includes(dir) && fs.existsSync(dir)) parts.push(dir);
       resolve(parts.join(':'));
     };
+    if (process.platform !== 'darwin') return done('');
     try {
       execFile(shell, ['-ilc', 'echo "__OC_PATH__$PATH"'], { timeout: 6000, env: { ...process.env, DISABLE_AUTO_UPDATE: 'true' } }, (_err, stdout) => done(String(stdout ?? '')));
     } catch {

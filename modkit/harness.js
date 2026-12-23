@@ -83,6 +83,10 @@
       answerHook(m.id, m.params || {});
       return;
     }
+    if (m.method === 'tool' && m.id !== undefined && m.id !== null) {
+      answerTool(m.id, m.params || {});
+      return;
+    }
     if (m.id === undefined || m.id === null) return;
     var entry = pending[m.id];
     if (!entry) return;
@@ -174,6 +178,45 @@
     if (!hookHandlers[event] || (fn && hookHandlers[event] !== fn)) return Promise.resolve();
     delete hookHandlers[event];
     return call('hooks.unsubscribe', { events: [event] }).catch(function () {});
+  }
+
+  // ---------- tools (the agent calls, the page answers) ----------
+
+  var toolHandlers = {}; // tool name -> handler(input, call) returning text, any JSON value, a promise of one, or nothing
+
+  function answerTool(id, params) {
+    var fn = toolHandlers[params.tool];
+    function failed(e) {
+      report(e);
+      reply(id, { error: { code: 4000, message: String((e && e.message) || e) } });
+    }
+    if (!fn) return reply(id, { error: { code: 4004, message: 'The page no longer answers ' + params.tool } });
+    var out;
+    try {
+      out = fn(params.input || {}, { sessionId: params.sessionId });
+    } catch (e) {
+      return failed(e);
+    }
+    Promise.resolve(out).then(function (r) { reply(id, { result: r === undefined ? null : r }); }).catch(failed);
+  }
+
+  function toolOn(name, fn) {
+    if (typeof name !== 'string' || typeof fn !== 'function') throw new TypeError('harness.tools.on(name, handler)');
+    var had = !!toolHandlers[name];
+    toolHandlers[name] = fn;
+    if (!had) {
+      call('tools.subscribe', { tools: [name] }).catch(function (e) {
+        delete toolHandlers[name];
+        report(new Error('harness.tools.on("' + name + '"): ' + e.message));
+      });
+    }
+    return function () { toolOff(name, fn); };
+  }
+
+  function toolOff(name, fn) {
+    if (!toolHandlers[name] || (fn && toolHandlers[name] !== fn)) return Promise.resolve();
+    delete toolHandlers[name];
+    return call('tools.unsubscribe', { tools: [name] }).catch(function () {});
   }
 
   // ---------- theme ----------
@@ -447,6 +490,12 @@
       /** handler(input) gets what a command hook reads on stdin and returns what it would print (or nothing). */
       on: hookOn,
       off: function (event) { return hookOff(event); },
+    },
+
+    tools: {
+      /** handler(input, { sessionId }) answers a call of a tool that mod.json lists: text, any JSON value, or a promise of one. */
+      on: toolOn,
+      off: function (name) { return toolOff(name); },
     },
   };
 

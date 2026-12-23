@@ -7,7 +7,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { EffortLevel } from '../../shared/types';
 import type { ToolCall, ToolSpec, Usage } from './ollama';
-import type { Msg } from '../sessions';
+import { THINKING_KEY, type Msg } from '../sessions';
 import { parseArgs } from '../platform';
 import { foldedGroups, FOLDED_GROUPS_HEADING, groupOfSpec, LOAD_TOOLS, requestedGroups, type GroupId } from '../tools';
 import type { CompletionHost, Reply } from './complete';
@@ -31,7 +31,7 @@ export const GRID_POSITIONS = 12;
  * Thinking blocks of an assistant reply, kept on the stored message under this key and replayed only on this path
  * (the OpenAI-shaped and Ollama paths never send it): the API wants them back unchanged with the tool results.
  */
-export const THINKING_KEY = 'anthropic_thinking';
+export { THINKING_KEY };
 export type ThinkingBlock = { type: 'thinking'; thinking: string; signature: string } | { type: 'redacted_thinking'; data: string };
 
 /** The thinking blocks stored on a message, if any. */

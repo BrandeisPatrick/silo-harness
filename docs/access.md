@@ -20,7 +20,7 @@ Sessions read and write in the working folder. Anything outside it follows the p
 | Documents | The first launch, for `~/Documents/Silo`. |
 | Desktop, Downloads, a removable or network disk | A session or command works with files there. |
 | Local network | You point the app at something on your network: a model server, an MCP server, a local page, a SearXNG instance, or remote control from your phone. |
-| Camera, microphone, location | A page in the Browser pane asks, and you allow it on the bar first. Or a command run in a session uses them. |
+| Camera, microphone, location | A page in the Browser pane asks, and you allow it on the bar first. Or a command run in a session uses them. The microphone also for [voice input](reference.md#voice-input), once you turned it on and click its button. |
 | Notifications | The first time a run finishes or needs approval (Settings → General → Notifications). |
 | Control another app | A command run in a session uses AppleScript. |
 | Bluetooth | Only a command run in a session. Pages in the Browser pane are refused USB, HID, serial and Bluetooth devices. |
@@ -29,18 +29,22 @@ Each prompt says in a sentence why it appeared.
 
 ## Never asked
 
-Contacts, Calendars, Reminders, Photos, Accessibility, Screen Recording, Full Disk Access and the keychain. The app has no code that uses them, and no login item, global shortcut or default-app registration.
+Contacts, Calendars, Reminders, Photos, Accessibility, Screen Recording and Full Disk Access. The app has no code that uses them, and no login item, global shortcut or default-app registration.
+
+The Keychain holds [your API keys](configure.md#keys-in-the-keychain), stored and read with Apple's `security` command, so macOS does not ask. Silo reads nothing else in it.
 
 ## Network
 
 | Connection | When |
 | --- | --- |
 | Your model provider | Every request you send. |
+| Your speech service | [Voice input](reference.md#voice-input), off until you choose one: each recording, when you end it. |
 | GitHub, once a day | The update check in the packaged app. Off under Settings → General → Check for updates. |
 | A plugin's Git repository | When you look inside a link, or look for a newer version. |
 | Public websites | `web_fetch`, `web_search` and the Browser pane, each behind the site approval. See [web.md](web.md). |
 | MCP servers | The ones you add. See [mcp.md](mcp.md). |
-| Your phone | Remote control, off until you turn it on. It listens on your network only then. |
+| Other machines | Over your own `ssh`, when a session [works on one](reference.md#another-machine). |
+| Your phone | Remote control, off until you turn it on. It listens on your network only then, over [HTTPS](reference.md#remote-control) if you like. |
 
 There is no telemetry and no account.
 

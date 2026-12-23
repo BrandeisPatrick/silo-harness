@@ -98,6 +98,7 @@ What the manifest contributes decides where a mod shows: what adds something is 
 | `contributes.commands` | | slash commands |
 | `contributes.settings` | | options shown under the mod in Settings |
 | `contributes.hooks` | | hook events its views handle, e.g. `["PreToolUse", "Stop"]` or `[{ "event": "PreToolUse", "timeout": 30 }]`; needs the `hooks` permission (see Hooks) |
+| `contributes.tools` | | tools the agent can call, which its views answer; needs the `tools` permission (see Tools) |
 
 Unknown fields are ignored, so a mod written for a later protocol still loads with what this version understands. A look for a region this version does not know is left out with a warning (shown in Settings → Mods and by `mod_check`), and the rest of the mod loads.
 
@@ -114,7 +115,7 @@ A view is one HTML page in one seat.
 | `rail` | a section in the right-hand rail, between the chat and the side pane | sized to its content up to `maxHeight` (default 360); `order` sorts sections, lower first (bundled ones use 10 to 90); the user can collapse a section, and opens and closes the rail with the top bar's first icon (⌘⇧E) |
 | `tab` | a tab in the side pane's strip, beside the page tabs, Diff and Terminal | fills the pane; it is not sized to its content, so make the page `height: 100%` and scroll inside it (the `--h-inset-*` padding is for rail sections); the tab is in the strip only once opened (from the New tab page, the ⋯ menu, a command or `harness.ui.open`); its × (or Delete) takes it out of the strip and the page keeps running hidden |
 | `composer` | a strip directly above the composer | one row, sized to its content up to 120 px |
-| `worker` | nowhere: a hidden page, loaded whenever the mod is on | for a mod that handles hooks (or listens to events) without a panel; it is never visible, takes no input and does not report a size. *Added in 0.8.0.* |
+| `worker` | nowhere: a hidden page, loaded whenever the mod is on | for a mod that handles hooks, answers tools or listens to events without a panel; it is never visible, takes no input and does not report a size. *Added in 0.8.0.* |
 | `background` | behind the whole window | takes no clicks, but can follow the pointer (the `pointer` event); a look: one background is in use, chosen in Settings → Appearance → Background (with your own picture and Dim); the app's surfaces turn translucent over it |
 
 View fields: `id` (unique in the mod), `title`, `entry` (a file in the mod), `seat`, and optionally `order`, `maxHeight`, `icon`, and for a background `preview` (a PNG, JPEG, WebP, GIF or SVG in the mod: its card's picture in Settings; without one the card shows the background itself, drawn for a moment and then held still).
@@ -182,9 +183,10 @@ They are removed when the look goes away. A setting is how a look offers a choic
 | --- | --- |
 | `#composer` (`.composer`) | the box itself |
 | `#input` | the text field |
-| `.composer-row` | the row inside the box: the attach button, the field and the send button |
+| `.composer-row` | the row inside the box: the attach button, the field, the microphone (when voice input is on) and the send button |
 | `#send-btn` (`.send`) | the send button: `:disabled` while there is nothing to send, `.stop` while it stops the run |
 | `#attach-btn` (`.composer-plus`), `#attachments`, `.attach-thumb` | the attach button, the attached images (inside the box, above the text) and each thumbnail |
+| `#voice-btn` (`.composer-voice`), `#voice-live` | the microphone, there when voice input is on (`data-state`: `idle`, `starting`, `recording`, `writing`), and the level and time beside it while it records |
 | `#composer-foot` | the quiet row under the box, outside it |
 | `.foot-btn`: `#model-btn`, `#mode-btn`, `#context-meter` | its buttons: the model, the permission mode (`.plan`, `.bypass` for those modes) and the context ring |
 
@@ -233,6 +235,42 @@ A minimal look, with a choice in Settings:
 ```
 
 Types: `boolean`, `string`, `number` (`min`, `max`, `step`), `select` (`options`). The values are in `harness.settings.get()` and a `settings.changed` event follows every change.
+
+### Tools
+
+A mod can give the agent tools: the agent calls one, and a page of the mod answers.
+
+```json
+"permissions": ["tools"],
+"contributes": {
+  "views": [{ "id": "main", "title": "Notes", "entry": "panel.html", "seat": "rail" }],
+  "tools": [
+    {
+      "name": "add_note",
+      "description": "Add a line to the user's notes panel. Use it when the user asks to remember something.",
+      "parameters": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] }
+    },
+    { "name": "read_notes", "description": "Read the lines in the user's notes panel.", "readOnly": true }
+  ]
+}
+```
+
+| Field | | |
+| --- | --- | --- |
+| `name` | required | lower-case letters, digits and single `_`, at most 40 characters |
+| `description` | required | what the tool does and when to use it; the agent decides by this |
+| `parameters` | | a JSON schema of an object: what the tool takes; without it, nothing |
+| `readOnly` | | `true` when a call changes nothing (see below) |
+| `timeout` | | seconds a call may take, 1 to 600 (default 60) |
+
+At most 20 tools. The page answers with `harness.tools.on` (see [tools](#tools-1)).
+
+To the agent, a mod's tools are those of an MCP server named `mod_<id>`, and everything that holds for a server's tools holds for them:
+
+- **Names.** `mcp__mod_notes__add_note`, which is also what a [permission rule](reference.md#permission-rules) names. A project's mod is `mod_project_<id>` and a plugin's is `mod_plugin_<plugin>_<id>`, so a rule for one never covers another.
+- **Loaded when needed.** The agent sees the names, and loads the descriptions when it wants one.
+- **Cards.** A call asks first, like a server's, and the card's wider answers cover the whole mod. A tool marked `readOnly` runs without a card and works in Plan mode, unless the mod also holds `network`, `session:send`, `session:control`, `config:write`, `schedules` or `remote`: then what the agent hands it could leave, or change something.
+- **Where.** A project's mod gives its tools to that project's sessions only. `silo run` has no window, so there are none.
 
 ## The page
 
@@ -320,7 +358,7 @@ Events: `session.changed` (another session came on screen, or this one's title o
 
 ### config:read and config:write
 
-`harness.config.get()` → `{ provider, model, workingDirectory, home, permissionMode, theme, autoCompact, compactThreshold, keepAwake, notifications, background, contextLimit }` (`provider` and `model` are those of the session on screen: `ollama`, `portkey` or the name of a named provider such as `openrouter`, and a model id; `workingDirectory` is the folder of the session on screen, `home` the user's home folder for showing paths as `~/…`). Keys and other secrets are never included. Event `config.changed`, which is also sent when `workingDirectory`, `provider` or `model` change because another session came on screen.
+`harness.config.get()` → `{ provider, model, workingDirectory, folders, home, permissionMode, theme, autoCompact, compactThreshold, keepAwake, notifications, background, contextLimit }` (`provider` and `model` are those of the session on screen: `ollama`, `portkey` or the name of a named provider such as `openrouter`, and a model id; `workingDirectory` is the folder of the session on screen, `home` the user's home folder for showing paths as `~/…`). Keys and other secrets are never included. Event `config.changed`, which is also sent when `workingDirectory`, `provider` or `model` change because another session came on screen.
 
 `harness.project.git()` → `{ root, repository, branch }` for the folder of the session on screen: the repository's root folder, `owner/name` from the `origin` remote's URL and the branch checked out, each `null` when it is not known (not a repository, no such remote, a detached HEAD). It needs `config:read`.
 
@@ -356,6 +394,22 @@ harness.hooks.on('PreToolUse', (input) => {
 
 The host sends each request to every view of the mod that registered a handler for the event, in the order `contributes.views` lists them, and takes the first answer that is not empty. It waits at most 10 seconds in all (or the entry's `timeout`, up to 600); a mod that does not answer in time is skipped, with a log line and a "skipped" run in Settings → Developer → Recent hook runs, and decides nothing. A view only receives requests while it is loaded: a `worker` view always is while the mod is on, a rail section is, a tab only once it was opened. Without the window (the app has no window) mods' hooks are skipped.
 
+### tools
+
+Answers the calls of the tools in `contributes.tools` (see [Tools](#tools)):
+
+```js
+harness.tools.on('add_note', async ({ text }, { sessionId }) => {
+  notes.push(text);
+  await harness.storage.set('notes', notes);
+  return `Added. ${notes.length} notes in all.`;
+}); // returns an off function; harness.tools.off('add_note') does the same
+```
+
+`handler(input, { sessionId })` receives the arguments, already checked against `parameters`, and the session that calls. It returns, or resolves to, what the agent reads: text as it is, anything else as JSON, nothing as "Done.". What it throws reaches the agent as an error. A long answer is saved to a file and the agent gets the start of it.
+
+One view answers a call: the first in `contributes.views` that registered the tool. Register when the page loads, not after a click. A call made while the page is still loading waits for it up to 5 seconds. A `worker` view and a rail section are loaded while the mod is on, a tab only once it was opened.
+
 ## Permissions
 
 | Permission | Lets the mod |
@@ -372,6 +426,7 @@ The host sends each request to every view of the mod that registered a handler f
 | `remote` | see and switch remote control |
 | `network` | reach the internet |
 | `hooks` | react to the agent's actions before and after they happen, and block them: tool calls, prompts, the end of a turn. It sees every tool call's input, file contents included (0.8.0) |
+| `tools` | give the agent tools (`contributes.tools`): it sees what the agent hands them, and the agent reads what they answer |
 
 Not available to any mod, whatever it asks for: answering approval cards, changing the permission mode, reading API keys, trusting MCP servers, settings files or other mods, and reading or writing files outside its own folder.
 
@@ -400,6 +455,14 @@ page → app   { "jsonrpc": "2.0", "id": "hook-7", "result": { "hookSpecificOutp
 
 The answer is `result` (the output object, or `null` for no decision) or `error`. A page that never answers is skipped when the time runs out; `hooks.unsubscribe` takes a registration back. Both need the `hooks` permission.
 
+A tool call goes the same way, with the `tools` permission, `tools.subscribe` and `tools.unsubscribe`:
+
+```
+page → app   { "jsonrpc": "2.0", "id": 5, "method": "tools.subscribe", "params": { "tools": ["add_note"] } }
+app → page   { "jsonrpc": "2.0", "id": "tool-8", "method": "tool", "params": { "tool": "add_note", "input": { "text": "…" }, "sessionId": "…" } }
+page → app   { "jsonrpc": "2.0", "id": "tool-8", "result": "Added. 3 notes in all." }
+```
+
 Method names are the call names above (`ui.setBadge`, `storage.get`, `session.transcript`, `model.complete`, …) with their arguments as a `params` object. Every result is an object or nothing; `harness.js` hands most of them back as they are and unwraps three: `storage.get` (`{ value }`), `storage.keys` (`{ keys }`) and `skills.list` (`{ skills }`). `events.subscribe` for an event the mod has no permission for is refused with `4003`. Errors use `{ "code", "message", "data" }` with these codes: `-32601` unknown method, `-32602` bad params, `4003` permission needed (`data.permission`), `4004` not available right now, `4008` timed out, `4000` anything else. The app identifies the caller by the frame the message came from, never by what the message says.
 
 ## Building one with the agent
@@ -416,7 +479,7 @@ A mod is its folder. Copy it into `~/.silo-harness/mods/`, or use Settings → M
 
 - A mod's pages run in sandboxed frames on their own origin, with no access to the app's page, to Node, to your files or to other mods.
 - Every request to the app is checked against the permissions you granted that mod. The frame, not the message, says which mod is asking.
-- Without `network` a mod cannot make a request or navigate anywhere, so reading your session and sending it somewhere takes two permissions you can see.
+- Without `network` a mod cannot make a request or navigate anywhere, so reading your session and sending it somewhere takes two permissions you can see. The same goes for what the agent hands a mod's tool.
 - Mods never get the powers listed under Permissions as unavailable. In particular a mod, and therefore an agent that writes mods, cannot approve its own tool calls.
 - Mods that came from a project folder, or that the agent wrote, stay off until you turn them on, and their looks apply only once you used one and approved it. Growing a mod's permissions pauses it until you agree.
 - Looks are the exception to the sandbox: a look's stylesheet applies to the app's own page. It is scoped to its region, so its selectors cannot reach the rest of the app, but it is still CSS on the app's page, so it asks for approval at its first Use. Treat it like a browser extension from someone you trust.

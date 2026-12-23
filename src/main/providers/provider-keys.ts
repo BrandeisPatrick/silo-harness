@@ -11,16 +11,15 @@
 //
 // A key that comes from the real process environment (your shell) is read-only here: the window says so.
 //
-// The files that hold a key are mode 600 (config.ts saveConfig, editUserSettings below). No keychain: the app is
-// ad-hoc signed and must not prompt. The window never receives a whole key (providers.ts providerView: set or not, and
+// On a Mac the key itself goes to the Keychain and that place holds "keychain:<name>" (platform/keychain.ts), unless
+// "keychain" is false in the settings or macOS does not take it: then the place holds the key. The files that may hold
+// one are mode 600 (config.ts saveConfig, editUserSettings below). The window never receives a whole key (providers.ts providerView: set or not, and
 // the last four characters of a long one), and a key never reaches a log or an error text (secrets.ts).
 
 import fs from 'node:fs';
 import type { AppConfig, NamedProviderConfig } from '../../shared/types';
-import { isRecord } from '../platform';
-import { writeJsonAtomic } from '../platform';
-import { PRESETS } from '../config';
-import { bundledProviders } from '../config';
+import { dropSecret, isRecord, keepSecret, keychainName, writeJsonAtomic } from '../platform';
+import { bundledProviders, type EnvOwner, PRESETS } from '../config';
 
 /** A place a key can be kept: a field of config.json or of the user's settings.json (path from the top) */
 export interface KeySpot {
@@ -29,8 +28,8 @@ export interface KeySpot {
 }
 
 export interface KeyPlace {
-  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, your shell, a project's settings.json, or none */
-  from: 'app' | 'settings' | 'shell' | 'project' | null;
+  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, the Keychain, your shell, a project's settings.json, or none */
+  from: 'app' | 'settings' | 'keychain' | 'shell' | 'project' | null;
   /** Where a key typed in the window is saved; null: it cannot be (a key from your shell, a service that takes none) */
   save: KeySpot | null;
   /** Where the key in effect is kept, when the app can take it away (your own files only) */
@@ -38,18 +37,18 @@ export interface KeyPlace {
 }
 
 const NONE: KeyPlace = { from: null, save: null, remove: null };
-const fromOf = (spot: KeySpot): 'app' | 'settings' => (spot.file === 'config' ? 'app' : 'settings');
+const fromOf = (spot: KeySpot, key: string): 'app' | 'settings' | 'keychain' => (keychainName(key) ? 'keychain' : spot.file === 'config' ? 'app' : 'settings');
 
 /**
  * Where `name`'s key is kept and where one would be saved. `owned`: the fields a settings file sets (SettingsLayer);
  * `envBy`: which file set a variable (none: a value comes from the shell); `bundled`: the bundle's named providers (config.ts).
  */
-export function keyPlace(cfg: AppConfig, name: string, owned: Record<string, 'user' | 'project'>, envBy: Record<string, 'user' | 'project'>, env: NodeJS.ProcessEnv = process.env, bundled: Record<string, unknown> = bundledProviders()): KeyPlace {
+export function keyPlace(cfg: AppConfig, name: string, owned: Record<string, 'user' | 'project'>, envBy: Record<string, EnvOwner>, env: NodeJS.ProcessEnv = process.env, bundled: Record<string, unknown> = bundledProviders()): KeyPlace {
   const envSpot = (v: string): KeySpot => ({ file: 'settings', path: ['env', v] });
   /** The key comes from variable `v` when it is set: your settings.json's env block (editable), a project's, or the shell */
   const fromVar = (v: string, newSpot: KeySpot | null): KeyPlace => {
     if (!env[v]) return { from: null, save: newSpot, remove: null };
-    if (envBy[v] === 'user') return { from: 'settings', save: envSpot(v), remove: envSpot(v) };
+    if (envBy[v] === 'user' || envBy[v] === 'keychain') return { from: envBy[v] === 'keychain' ? 'keychain' : 'settings', save: envSpot(v), remove: envSpot(v) };
     return { from: envBy[v] === 'project' ? 'project' : 'shell', save: null, remove: null };
   };
 
@@ -58,7 +57,7 @@ export function keyPlace(cfg: AppConfig, name: string, owned: Record<string, 'us
     const owner = owned['portkey.apiKey'];
     if (owner === 'project') return cfg.portkey?.apiKey ? { from: 'project', save: null, remove: null } : fromVar('PORTKEY_API_KEY', null);
     const field: KeySpot = { file: owner === 'user' ? 'settings' : 'config', path: ['portkey', 'apiKey'] };
-    if (cfg.portkey?.apiKey) return { from: fromOf(field), save: field, remove: field };
+    if (cfg.portkey?.apiKey) return { from: fromOf(field, cfg.portkey.apiKey), save: field, remove: field };
     return fromVar('PORTKEY_API_KEY', field);
   }
 
@@ -79,7 +78,7 @@ export function keyPlace(cfg: AppConfig, name: string, owned: Record<string, 'us
     return variable === preset.keyEnv ? place : { ...place, save: null };
   }
   const entrySpot: KeySpot = { file: owner === 'user' ? 'settings' : 'config', path: ['providers', name, 'apiKey'] };
-  if (entry.apiKey) return { from: fromOf(entrySpot), save: entrySpot, remove: entrySpot };
+  if (entry.apiKey) return { from: fromOf(entrySpot, entry.apiKey), save: entrySpot, remove: entrySpot };
   // The variable the entry names is where its key belongs; without one, the entry's own apiKey field. So is a variable
   // a bundled defaults.json named: your key goes in the entry's apiKey in config.json, not into every process the app starts
   if (!variable) return { from: null, save: entrySpot, remove: null };
@@ -136,6 +135,26 @@ export function setIn(obj: Record<string, unknown>, keys: string[], value: unkno
   const last = keys[keys.length - 1];
   if (value === undefined) delete cur[last];
   else cur[last] = value;
+}
+
+/** The value at `keys` in a plain object, or undefined */
+export function getIn(obj: unknown, keys: string[]): unknown {
+  return keys.reduce<unknown>((v, k) => (isRecord(v) ? v[k] : undefined), obj);
+}
+
+/** Fields of config.json the window's settings write as they are typed, and that hold a key */
+export const TYPED_KEYS = [['portkey', 'providerApiKey'], ['webSearch', 'apiKey']];
+
+/** `next` with the keys typed since `current` put in the Keychain, as setup.ts does with a provider's */
+export function keepTypedKeys(current: AppConfig, next: AppConfig): AppConfig {
+  let out = next;
+  for (const keys of TYPED_KEYS) {
+    const [was, now] = [getIn(current, keys), getIn(next, keys)];
+    if (now === was || keychainName(now)) continue;
+    if (!now) dropSecret(was);
+    else if (typeof now === 'string' && next.keychain !== false) out = configWith(out, keys, keepSecret(keys.join('.'), now));
+  }
+  return out;
 }
 
 /** `cfg` with the field at `keys` set (or, undefined, deleted; the gateway's key is '' when it has none), copied on the way. */

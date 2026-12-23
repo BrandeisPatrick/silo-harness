@@ -11,7 +11,7 @@ import { agentApproval, agentArgFromApproval, agentArgFromResult, agentBrief, ag
 import { mcpProblem, problemText, type McpProblem } from '../mcp/index.js';
 import { answeredBody, answerMeta, questionsOf } from './questions.js';
 import { type Args, asArgs, bashShown, browserMeta, editPairs, isGroupable, KNOWN_TOOLS, mcpParts, str, tabArg, toolLabel } from './labels.js';
-import { displayPath, fileKey, files, linkPath, PATH_TOOLS, READ_LINE, rememberRead, startLine, stripCwd } from './paths.js';
+import { displayPath, fileKey, files, linkPath, PATH_TOOLS, PDF_HEAD, READ_LINE, rememberRead, startLine, stripCwd } from './paths.js';
 
 // ---------- Cards ----------
 
@@ -34,7 +34,7 @@ function sandboxNote(m: SandboxMark): HTMLElement {
   const el = document.createElement('div');
   el.className = 'tool-note tool-sandbox-note';
   if (!m.blocked) el.textContent = m.readOnly ? 'Ran in the sandbox, read-only' : 'Ran in the sandbox';
-  else el.textContent = ['Sandbox blocked', ...(m.outside ? [m.by === 'user' ? 'you allowed it' : 'checked', 'ran again outside'] : m.readOnly ? ['Plan mode is read-only'] : [])].join(' · ');
+  else el.textContent = [m.blocked.kind === 'site' ? `Sandbox blocked ${m.blocked.line.split(': ')[0]}` : 'Sandbox blocked', ...(m.outside ? [m.by === 'user' ? 'you allowed it' : 'checked', 'ran again outside'] : m.readOnly ? ['Plan mode is read-only'] : [])].join(' · ');
   return el;
 }
 
@@ -344,6 +344,11 @@ function metaHtml(name: string, a: Args, res: ToolResult, edit?: DiffRow[]): str
   else {
     switch (name) {
       case 'read_file': {
+        const pdf = PDF_HEAD.exec(r);
+        if (pdf) {
+          parts.push(`${pdf[1].replace('-', '–')} of ${pdf[2]}`);
+          break;
+        }
         const n = r.split('\n').filter((l) => READ_LINE.test(l)).length;
         parts.push(`${n} line${n === 1 ? '' : 's'}`);
         break;
@@ -560,6 +565,8 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
         if (failed) el.open = true;
       } else if (name === 'ask_user') {
         body.appendChild(answeredBody(questionsOf(a), res.result));
+      } else if (name === 'read_file' && PDF_HEAD.test(res.result)) {
+        body.appendChild(outBlock(clip(res.result.replace(/^[^\n]*\n/, ''))));
       } else if (name === 'read_file') {
         rememberRead(path, res.result, a);
         const lines = res.result.split('\n');

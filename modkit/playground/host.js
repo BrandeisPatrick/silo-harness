@@ -10,7 +10,7 @@
   /** Method → the permission it needs (null: always available). docs/mods.md "harness" and "Permissions". */
   var METHOD_PERMS = {
     hello: null, 'events.subscribe': null, 'events.unsubscribe': null, 'log.error': null,
-    'hooks.subscribe': 'hooks', 'hooks.unsubscribe': 'hooks',
+    'hooks.subscribe': 'hooks', 'hooks.unsubscribe': 'hooks', 'tools.subscribe': 'tools', 'tools.unsubscribe': 'tools',
     'ui.theme': null, 'ui.resize': null, 'ui.setTitle': null, 'ui.setBadge': null, 'ui.toast': null, 'ui.open': null,
     'ui.copy': null, 'ui.openExternal': null, 'ui.markdown': null, 'ui.openSettings': null,
     'storage.get': null, 'storage.set': null, 'storage.remove': null, 'storage.keys': null, 'settings.get': null,
@@ -413,6 +413,14 @@
         if (!Array.isArray(p.events) || p.events.some(function (e) { return typeof e !== 'string'; })) fail(ERR.PARAMS, '"events" must be an array of hook event names');
         view.hooks = view.hooks || {};
         p.events.forEach(function (e) { if (method === 'hooks.unsubscribe') delete view.hooks[e]; else view.hooks[e] = true; });
+        return null;
+      }
+      case 'tools.subscribe':
+      case 'tools.unsubscribe': {
+        // The same: noted, and never called.
+        if (!Array.isArray(p.tools) || p.tools.some(function (t) { return typeof t !== 'string'; })) fail(ERR.PARAMS, '"tools" must be an array of tool names');
+        view.tools = view.tools || {};
+        p.tools.forEach(function (t) { if (method === 'tools.unsubscribe') delete view.tools[t]; else view.tools[t] = true; });
         return null;
       }
       case 'events.subscribe':

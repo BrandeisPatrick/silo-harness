@@ -16,6 +16,7 @@ export const PERMISSION_WORDS: Record<ModPermission, string> = {
   remote: 'Turn remote control on or off',
   network: 'Reach the internet',
   hooks: "Watch and block the agent's actions",
+  tools: 'Give the agent tools, and see what it hands them',
 };
 
 export function permissionWords(p: string): string {
@@ -27,7 +28,7 @@ export const SEAT_WORDS: Record<ModSeat, string> = {
   tab: 'a tab in the side pane',
   composer: 'a strip above the composer',
   background: 'a background behind the window',
-  worker: 'a hidden page that handles its hooks',
+  worker: 'a hidden page that handles its hooks and tools',
 };
 
 export const LOOK_WORDS: Record<ModLookTarget, string> = {

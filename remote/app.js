@@ -327,6 +327,7 @@
     merged: /^\[Merged from "[\s\S]*?"\]\n\n([\s\S]*)$/,
     scheduled: /^\[Scheduled task "[\s\S]*?" \([^\n]*\)\. This message was sent automatically[^\n]*\]\n[^\n]*\n\n([\s\S]*)$/,
     dream: /^\[Dream\] [^\n]*\n[^\n]*\n([\s\S]*)$/,
+    ended: /^\[(Terminal [\w-]+: "[^\n]*" ended with exit code [^\n]*)\]\n/,
     checks: /^\[Keep fixing until green, (try \d+ of \d+)\.[^\]\n]*\]\n([\s\S]*)$/,
     goal: /^\[Goal (?:(check \d+)|resumed)\.[^\]\n]*\]\n([\s\S]*?)\n\nKeep working until the goal holds\.[\s\S]*$/,
   };
@@ -426,6 +427,7 @@
     // The app's own line about other sessions (an exchange paused, src/renderer/origin.ts appNotice): a quiet note
     const notice = origin === 'command' && from === 'sessions' ? /^\[([^\n]*)\]$/.exec(String(text == null ? '' : text).trim()) : null;
     if (notice) return note(notice[1]);
+    if (origin === 'terminal') return note((FRAME.ended.exec(String(text == null ? '' : text)) || [, 'A command ended'])[1]);
     const wrap = h('div', 'msg user');
     const bubble = h('div', 'bubble');
     const shown = unframe(origin, text);

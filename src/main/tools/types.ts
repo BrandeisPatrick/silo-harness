@@ -1,4 +1,4 @@
-import type { AppConfig, ArtifactInfo, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
+import type { AppConfig, ArtifactInfo, BlockKind, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
 import type { ArtifactInput } from '../outputs';
 import type { BrowserController } from '../browser';
 import type { BrowserCard, Site } from '../browser';
@@ -13,11 +13,16 @@ import { GROUP_OF } from './groups';
 export interface ApproveOptions {
   /**
    * A tool's own question rather than one of the built-in kinds (command, edit, MCP call): refused in plan mode,
-   * asked in ask, acceptEdits and auto, run without asking in bypass (unless alwaysAsk). The card has only Allow and Deny.
+   * asked in ask, acceptEdits and auto (unless autoRuns), run without asking in bypass (unless alwaysAsk). The card has only Allow and Deny.
    */
   custom?: boolean;
   /** With custom: ask even in bypass mode */
   alwaysAsk?: boolean;
+  /**
+   * With custom: Auto mode runs it with no card while its check is at work, since the check looks at everything that
+   * comes of it (a sub-session's own calls). An ask rule for the tool still asks.
+   */
+  autoRuns?: boolean;
   /**
    * With custom: what the card's "for this session" answer allows (e.g. `session_send:<target id>`). The card then
    * offers `sessionLabel` next to Allow once, and a later call with the same key runs without asking for the rest of
@@ -39,7 +44,7 @@ export interface ApproveOptions {
    * it. Auto mode's check decides on a run outside (a card while it is paused or cannot run), told it ran once and the
    * kind in fixed words, never the line (the command's own output); a card may show the line.
    */
-  sandboxBlock?: { kind: 'refused' | 'lookup'; line: string };
+  sandboxBlock?: { kind: BlockKind; line: string };
 }
 
 /**
@@ -51,6 +56,8 @@ export interface SandboxPlan {
   profile: { text: string; params: Record<string, string> };
   /** Plan mode: nothing is written; a blocked run is the result, never run again outside */
   readOnly: boolean;
+  /** Websites are listed (sandbox.allowSites): one run's way to them (web/site-filter.ts), closed when the run ends */
+  pass?(): { env: Record<string, string>; refused(): string[]; close(): void };
   /** The lines the login profile prints in this sandbox with no command (once per session), ignored when looking for a block */
   baseline(): Promise<string[]>;
   /** sandbox-exec refused the profile: the sandbox is off for the rest of the session */
@@ -105,7 +112,7 @@ export interface ToolContext {
   /** The sign-in pages (signInPageKey) the user allowed an action on this session: their password field asks no more */
   signInPagesAllowed?(): ReadonlySet<string>;
   /** Call before changing a file so the Diff pane can show (and revert) the change */
-  beforeChange(absPath: string): void;
+  beforeChange(absPath: string): void | Promise<void>;
   /** Plan mode: hand the proposed plan to the user */
   submitPlan(title: string, markdown: string): PlanInfo;
   /** create_artifact: store the artifact on the session and show it in the Browser pane */
@@ -146,8 +153,8 @@ export interface Tool {
   scoped?: boolean;
   /** Its run checks the arguments and words what is wrong with them itself; the agent's check against `parameters` (agent/tool-args.ts) leaves it alone */
   checksArgs?: boolean;
-  /** Set for tools an MCP server provides: which server, its own tool name and the annotations the approval rules use */
-  mcp?: { server: string; scope: 'user' | 'project' | 'plugin'; tool: string; readOnly: boolean; destructive: boolean };
+  /** Set for tools an MCP server provides: which server, its own tool name and the annotations the approval rules use. `mod`: a mod's (mods/tools.ts) */
+  mcp?: { server: string; scope: 'user' | 'project' | 'plugin'; tool: string; readOnly: boolean; destructive: boolean; mod?: true };
   /**
    * Called before the call is stored or shown: the arguments as the transcript, the tool row and hooks get them when
    * one holds a secret (browser_type's text for a password field), else null. The call itself runs on the real ones.

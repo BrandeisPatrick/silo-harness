@@ -5,6 +5,7 @@ import type { PluginCatalog, PluginFacts, PluginInfo, PluginPart, PluginPartKind
 import { h } from '../dom.js';
 import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
+import { settingRows } from './plugin-fields.js';
 import { actions, busy, button, card, chip, iconButton, labelControls, note, row, sectionTitle, switchControl, textControl, type Row } from './ui.js';
 
 /** What runs comes first: that is what the user agrees to */
@@ -25,8 +26,11 @@ const count = (parts: PluginPart[], kind: PluginPartKind): number => parts.filte
 
 /** "2 hooks, 1 MCP server, 3 skills" */
 export function partsLine(parts: PluginPart[]): string {
-  return KINDS.flatMap((k) => (count(parts, k.kind) ? [`${count(parts, k.kind)} ${count(parts, k.kind) === 1 ? k.one : k.many}`] : [])).join(', ') || 'Nothing this app uses';
+  return KINDS.flatMap((k) => (count(parts, k.kind) ? [`${count(parts, k.kind)} ${count(parts, k.kind) === 1 ? k.one : k.many}`] : [])).join(', ');
 }
+
+/** … or what else it is for */
+const holds = (p: PluginFacts): string => partsLine(p.parts) || (p.needs.length ? `Brings together ${p.needs.map((n) => n.name).join(', ')}` : 'Nothing this app uses');
 
 /** "github.com/acme/tools · 1.2.0 · 3f2a1bc" */
 export function originLine(p: Pick<PluginFacts, 'source' | 'version' | 'commit'>): string {
@@ -60,6 +64,18 @@ function partsList(p: PluginFacts): HTMLElement[] {
       ),
     ];
   });
+}
+
+/** A plugin that comes along, as the one that needs it is laid out */
+function broughtBlock(p: PluginFacts): HTMLElement {
+  return h(
+    'div',
+    { class: 'sp-plug-brought' },
+    h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-detail-title' }, `${p.title}, which it needs`), h('div', { class: 'sp-plug-origin' }, originLine(p))),
+    p.description ? h('div', { class: 'sp-plug-about' }, p.description) : null,
+    ...partsList(p),
+    ...remarks(p),
+  );
 }
 
 /** What is left out, and what is wrong */
@@ -132,14 +148,15 @@ export function pluginsSection(ctx: Ctx): Section {
   // ---------- One plugin, before it is installed ----------
 
   function reviewCard(r: PluginReview, back?: () => void): HTMLElement {
-    const runs = r.parts.some((p) => p.kind === 'hook' || p.kind === 'server');
+    const runs = [r, ...r.brings].some((x) => x.parts.some((p) => p.kind === 'hook' || p.kind === 'server'));
+    const values: Record<string, unknown> = {};
     const bad = h('div', { class: 'sp-problem', role: 'alert', hidden: true });
     const go = button(
       r.replaces ? (r.replaces.source === r.source ? 'Update' : 'Replace') : 'Install',
       (b) =>
         void busy(b, async () => {
           try {
-            render(await ctx.call('plugins.install', r.token));
+            render(await ctx.call('plugins.install', r.token, values));
             token = '';
             input.set('');
             drop();
@@ -160,9 +177,11 @@ export function pluginsSection(ctx: Ctx): Section {
       r.description ? h('div', { class: 'sp-plug-about' }, r.description) : null,
       was ? note(was.source === r.source ? `Takes the place of ${[was.version, was.commit].filter(Boolean).join(' · ') || 'the installed one'}. New and changed parts are marked; a script behind an unmarked one may have changed too.` : `A plugin ${r.name} from ${was.source} is installed. This one takes its place.`) : null,
       ...partsList(r),
+      ...r.brings.map(broughtBlock),
+      r.settings.length ? h('div', { class: 'sp-plug-block' }, h('div', { class: 'sp-detail-title' }, 'Settings'), ...settingRows(r.name, r.settings, (s, v) => void (values[s.key] = v), true).map((x) => x.el)) : null,
       r.gone.length ? note(`No longer in it: ${r.gone.join(', ')}.`) : null,
       ...remarks(r),
-      runs ? h('div', { class: 'sp-plug-warn' }, 'Its hooks and servers run on this Mac as you, outside the sandbox. Go on only if you trust who made it.') : null,
+      runs ? h('div', { class: 'sp-plug-warn' }, `${r.brings.length ? 'Their' : 'Its'} hooks and servers run on this Mac as you, outside the sandbox. Go on only if you trust who made ${r.brings.length ? 'them' : 'it'}.`) : null,
       bad,
       h('div', { class: 'sp-form-line end' }, back ? button('Back', back) : button('Cancel', () => drop()), r.same ? h('span', { class: 'sp-detail-muted' }, 'Already the newest version.') : go),
     );
@@ -223,10 +242,12 @@ export function pluginsSection(ctx: Ctx): Section {
   let plugins: PluginInfo[] = [];
   let rows: { name: string; row: Row }[] = [];
   const open = new Set<string>();
+  let fieldRows: { name: string; key: string; row: Row }[] = [];
+  const fieldOf = (name: string, key: string) => fieldRows.find((f) => f.name === name && f.key === key)?.row;
   const rowOf = (name: string) => rows.find((r) => r.name === name)?.row;
 
   function pluginRow(p: PluginInfo): Row {
-    const r = row({ id: `plugin-${p.name.replace(/[^\w-]+/g, '_')}`, title: p.title, desc: partsLine(p.parts), keywords: `plugin ${p.name} ${p.description} ${p.source} ${p.parts.map((x) => x.name).join(' ')}` });
+    const r = row({ id: `plugin-${p.name.replace(/[^\w-]+/g, '_')}`, title: p.title, desc: holds(p), keywords: `plugin ${p.name} ${p.description} ${p.source} ${p.parts.map((x) => x.name).join(' ')}` });
     if (p.version) r.el.querySelector('.sp-row-title')?.append(h('span', { class: 'sp-plug-version' }, p.version));
     const detail = h('div', { class: 'sp-plug-detail', hidden: !open.has(p.name) });
     const reveal = iconButton('folder', `Reveal ${p.title}`, () => void window.oc.changes.openInEditor(p.dir).catch((err: unknown) => r.problem(`Couldn't show the folder: ${ctx.cleanError(err)}`)));
@@ -264,15 +285,29 @@ export function pluginsSection(ctx: Ctx): Section {
     const remove = button(
       'Remove',
       async () => {
-        const ok = await ctx.confirm({ title: `Remove ${p.title}?`, description: 'Its folder, and what it kept, move to the Trash.', confirmLabel: 'Move to Trash', danger: true });
+        const ok = await ctx.confirm({ title: `Remove ${p.title}?`, description: `${users.length ? `${users.join(' and ')} need${users.length === 1 ? 's' : ''} it. ` : ''}Its folder, and what it kept, move to the Trash.`, confirmLabel: 'Move to Trash', danger: true });
         if (ok) await ctx.call('plugins.remove', p.name).then(render, (err) => r.problem(`Couldn't remove: ${ctx.cleanError(err)}`));
       },
       { icon: 'trash', danger: true },
     );
+    const fields = settingRows(p.name, p.settings, (s, v, f) => {
+      f.problem(null);
+      void ctx.call('plugins.setOptions', p.name, { [s.key]: v }).then(
+        (list) => {
+          render(list);
+          fieldOf(p.name, s.key)?.saved();
+        },
+        (err) => f.problem(ctx.cleanError(err)),
+      );
+    });
+    fieldRows.push(...fields.map((f, i) => ({ name: p.name, key: p.settings[i].key, row: f })));
+    const settings = fields.length ? [h('div', { class: 'sp-plug-block' }, h('div', { class: 'sp-detail-title' }, 'Settings'), ...fields.map((f) => f.el))] : [];
+    const users = plugins.filter((x) => x.name !== p.name && x.enabled && x.needs.some((n) => n.name === p.name)).map((x) => x.title);
     detail.append(
       h('div', { class: 'sp-plug-origin' }, [originLine(p), p.author && `by ${p.author}`].filter(Boolean).join(' · ')),
       ...(p.description ? [h('div', { class: 'sp-plug-about' }, p.description)] : []),
       ...partsList(p),
+      ...settings,
       ...(p.notes.length ? [note(`Not used here: ${p.notes.join('; ')}.`)] : []),
       actions(h('span', { class: 'spacer' }), remove),
     );
@@ -296,6 +331,7 @@ export function pluginsSection(ctx: Ctx): Section {
   function render(list: PluginInfo[]): void {
     plugins = list;
     listEl.innerHTML = '';
+    fieldRows = [];
     rows = plugins.map((p) => ({ name: p.name, row: pluginRow(p) }));
     if (rows.length) listEl.append(card('Installed', ...rows.map((r) => r.row)));
     else listEl.append(note('No plugins yet. A plugin brings skills, commands, agents, hooks, MCP servers and mods in one package. Those made for Claude Code work here.'));

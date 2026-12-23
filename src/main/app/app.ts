@@ -10,9 +10,9 @@ import type { RpcEvents, RpcMethods } from '../../shared/rpc';
 import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
 import { normalizeConfig, withRecentDir } from '../config';
-import { defaultWorkDir, projectFolder } from '../platform';
+import { defaultWorkDir, onMachine, projectFolder } from '../platform';
 import { windowConfig } from '../providers';
-import { settingsLayer } from '../config';
+import { settingsLayer, type SettingsLayer } from '../config';
 import type { McpManager } from '../mcp';
 import { SessionRuntime } from '../agent';
 import { SessionStore, toTranscript } from '../sessions';
@@ -35,6 +35,8 @@ export interface App {
   config(): AppConfig;
   /** The config a session runs with: config() with the session's own model, once it has one */
   configFor(sessionId: string): AppConfig;
+  /** The config of what works in a folder, which need not be the one on screen */
+  configIn(cwd: string): AppConfig;
   /** What the window gets: keys masked, the providers and the model of the session on screen resolved */
   windowConfig(): AppConfig;
   /** Applies a change, normalises, saves config.json, then tells subscribers and the window ('config:changed'). Returns the new config. */
@@ -83,6 +85,10 @@ export interface AppOptions {
   mcp?: (app: App) => McpManager | null;
   /** No window and nobody to answer a card (`silo run`): each action refused for that is told here */
   unattended?: (sessionId: string, refused: RefusedAction, callId?: string) => void;
+  /** No window, and its sessions are in an editor's panel (`silo acp`). `questions`: the editor can show ask_user's */
+  editor?: { questions: boolean };
+  /** The settings files it reads (default: the one layer of the process); one per app where a process has several */
+  settings?: SettingsLayer;
 }
 
 type SectionFn = (info: { cwd: string; mode: PermissionMode; sessionId: string }) => string;
@@ -90,6 +96,7 @@ type SectionFn = (info: { cwd: string; mode: PermissionMode; sessionId: string }
 type AnyFn = (...args: any[]) => unknown;
 
 const isDir = (p: string): boolean => {
+  if (onMachine(p)) return true; // known when it is worked in
   try {
     return fs.statSync(p).isDirectory();
   } catch {
@@ -153,6 +160,7 @@ export class AppHost implements App {
   private cfg: AppConfig;
   private win: BrowserWindow | null = null;
   private readonly saveFn: (cfg: AppConfig) => void;
+  private readonly settings: SettingsLayer;
   private readonly configListeners = new Set<(next: AppConfig, prev: AppConfig) => void>();
   private readonly handlers = new Map<string, AnyFn>();
   private readonly toolList: Tool[] = [];
@@ -175,6 +183,7 @@ export class AppHost implements App {
     this.appRoot = opts.appRoot;
     this.cfg = normalizeConfig(opts.loadConfig());
     this.saveFn = opts.saveConfig;
+    this.settings = opts.settings ?? settingsLayer;
     this.terminal = opts.terminal;
     this.artifacts = opts.artifacts;
     this.store = new SessionStore(opts.sessionsDir ?? path.join(opts.userData, 'sessions'));
@@ -238,7 +247,8 @@ export class AppHost implements App {
     this.runtime = new SessionRuntime({
       store: this.store,
       config: () => this.cfg,
-      skills: (cwd) => skillsOn(loadSkills(cwd, this.appRoot), this.cfg.skillsOff),
+      configIn: (cwd) => this.configIn(cwd),
+      skills: (cwd) => skillsOn(loadSkills(cwd, this.appRoot), this.configIn(cwd).skillsOff),
       browser: opts.browser ?? (() => null),
       terminal: opts.terminal,
       artifacts: opts.artifacts,
@@ -247,9 +257,12 @@ export class AppHost implements App {
       tools: () => this.tools.list(),
       prompt: (info) => this.promptFor(info),
       updateConfig: (fn) => this.updateConfig(fn),
+      setMode: (cwd, mode) => this.setMode(cwd, mode),
       unattended: opts.unattended,
+      editor: opts.editor,
     });
     this.mcp = opts.mcp?.(this) ?? null;
+    if (this.mcp) this.provide('mcp', this.mcp);
 
     // The window: every event, coalesced per session, tagged with its session.
     this.runtime.setSink((id, ev) => this.windowSink(id).send(ev));
@@ -258,9 +271,10 @@ export class AppHost implements App {
     // Invariant: config.workingDirectory is the folder of the session on screen.
     this.runtime.onForeground((id) => {
       this.followSession(id);
-      if (this.shownModel !== this.store.get(id)?.model) this.pushConfig();
+      const s = this.store.get(id);
+      if (this.shown.model !== s?.model || this.shown.folders !== s?.folders) this.pushConfig();
     });
-    // The pills under the chat bar show the model of the session on screen, and its context meter counts against it
+    // The window shows the model and the folders of the session on screen, and its context meter counts against the model
     this.runtime.onModel((id) => {
       if (id !== this.runtime.foregroundId()) return;
       this.pushConfig();
@@ -272,7 +286,8 @@ export class AppHost implements App {
       const s = this.store.get(this.runtime.foregroundId());
       if (s && s.cwd !== next.workingDirectory) {
         s.cwd = next.workingDirectory;
-        this.store.save(s, false);
+        if (s.folders?.includes(s.cwd)) this.runtime.setFolders(s.id, s.folders.filter((f) => f !== s.cwd));
+        else this.store.save(s, false);
       }
     });
 
@@ -316,21 +331,33 @@ export class AppHost implements App {
     return this.cfg;
   }
 
+  /** The config of what works in the folder `cwd`, which need not be the one on screen: its own project's settings, not those of the project on screen. */
+  configIn(cwd: string): AppConfig {
+    return this.settings.configIn(this.cfg, cwd, normalizeConfig);
+  }
+
+  /** Switches the permission mode, answered in a session of the folder `cwd` */
+  setMode(cwd: string, permissionMode: PermissionMode): void {
+    this.settings.keep(this.cfg, cwd, 'permissionMode', permissionMode);
+    this.updateConfig({ permissionMode });
+  }
+
   configFor(sessionId: string): AppConfig {
     return this.runtime.configFor(sessionId);
   }
 
-  /** The model of its own the session on screen had when the window last got the config */
-  private shownModel: SessionModel | undefined;
+  /** The model and the folders of its own the session on screen had when the window last got the config */
+  private shown: { model?: SessionModel; folders?: string[] } = {};
 
   windowConfig(): AppConfig {
     const id = this.runtime.foregroundId();
-    const own = this.store.get(id)?.model;
-    return windowConfig(this.cfg, settingsLayer.info().owned, settingsLayer.envOwners(), own && this.configFor(id));
+    const s = this.store.get(id);
+    return { ...windowConfig(this.cfg, this.settings.info().owned, this.settings.envOwners(), s?.model && this.configFor(id)), folders: s?.folders };
   }
 
   private pushConfig(): void {
-    this.shownModel = this.store.get(this.runtime.foregroundId())?.model;
+    const s = this.store.get(this.runtime.foregroundId());
+    this.shown = { model: s?.model, folders: s?.folders };
     this.push('config:changed', this.windowConfig());
   }
 
@@ -362,7 +389,7 @@ export class AppHost implements App {
   /**
    * The app's folder follows the session brought on screen, when that folder still exists. A session without a
    * folder (stored before folders were per session), or whose folder is gone, adopts the current one instead.
-   * The settings.json project layer is read at start-up for the folder then current and is not re-read here.
+   * The settings layer follows (config/setup.ts); a session that goes on in the folder left keeps its own (configIn).
    */
   private followSession(id: string): void {
     const s = this.store.get(id);

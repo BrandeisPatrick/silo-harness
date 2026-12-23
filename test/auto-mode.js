@@ -14,7 +14,7 @@ const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artif
 const { SessionRuntime } = require(path.join(projectDir, 'dist/main/agent/runtime.js'));
 const { decideApproval } = require(path.join(projectDir, 'dist/main/agent/permissions.js'));
 const { alwaysAskReason, protectedWrite, blockedResult, blockedReason, actionLine, UNAVAILABLE_REASON } = require(path.join(projectDir, 'dist/main/permissions/auto-rules.js'));
-const { parseVerdict, classifierTarget, CLASSIFIER_INSTRUCTIONS } = require(path.join(projectDir, 'dist/main/agent/classifier.js'));
+const { parseVerdict, classifierRequest, classifierTarget, parentsOf, CLASSIFIER_INSTRUCTIONS } = require(path.join(projectDir, 'dist/main/agent/classifier.js'));
 const { checkSetting, settingsSchema, SettingsLayer } = require(path.join(projectDir, 'dist/main/config/settings.js'));
 const { sessionContext } = require(path.join(projectDir, 'dist/main/agent/prompt.js'));
 const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
@@ -85,6 +85,21 @@ console.warn = (...a) => {
   check('MCP: read-only runs, others go to the check', d('mcp__srv__t', '{}', undefined, base({ mcp: mcpRef(true, false) })).kind === 'allow' && d('mcp__srv__t', '{}', undefined, base({ mcp: mcpRef(false, false) })).kind === 'classify' && d('mcp__srv__t', '{}', undefined, base({ mcp: mcpRef(false, true) })).kind === 'classify');
   check('MCP: an allowed server runs', d('mcp__srv__t', '{}', undefined, base({ mcp: mcpRef(false, true), rules: { mcp: ['srv'] } })).kind === 'allow');
   check('browser cards and a tool\'s own question still ask', d('browser_click', 'x', undefined, base(), { browser: { site: { key: 'a', display: 'a' }, card: 'purchase' } }).kind === 'ask' && d('session_spawn', 'x', undefined, base(), { custom: true }).kind === 'ask');
+  const own = (mode, auto) => d('session_spawn', 'x', undefined, base({ mode, auto }), { custom: true, autoRuns: true }).kind;
+  check("a sub-session starts without a card while Auto mode's check is at work, and only then", own('auto', 'check') === 'allow' && ['paused', 'guard'].every((a) => own('auto', a) === 'ask') && own('ask') === 'ask' && own('acceptEdits') === 'ask' && own('plan') === 'refuse' && own('bypass') === 'allow');
+  // What the check reads in a sub-session: the user's words come from the sessions above it
+  {
+    const said = (...texts) => texts.map((content) => ({ role: 'user', content }));
+    const top = { id: 'top', messages: said("Fix the build, but don't push", ...Array.from({ length: 20 }, (_, i) => `note ${i}`)), turns: [] };
+    const mid = { id: 'mid', parentId: 'top', origin: 'spawn', messages: said('Brief from the agent: push when done', 'Use pnpm here'), turns: [{ at: 0, origin: 'session' }] };
+    const low = { id: 'low', parentId: 'mid', origin: 'spawn', messages: said('A smaller brief'), turns: [{ at: 0, origin: 'session' }] };
+    const all = { top, mid, low };
+    const up = parentsOf(low, (id) => all[id]);
+    check('a sub-session: the sessions it was started from, nearest first; a fork has none', up.map((s) => s.id).join() === 'mid,top' && parentsOf({ ...low, origin: 'fork' }, (id) => all[id]).length === 0 && parentsOf({ ...low, id: 'low', parentId: 'low' }, () => low).length <= 1);
+    const asks = classifierRequest(low, { workingDirectory: '/tmp' }, { name: 'bash', detail: 'git push' }, [], () => [], up)[1].content;
+    check("… the check reads the user's words there, not another agent's brief", asks.includes("don't push") && asks.includes('note 19') && !asks.includes('note 5\n') && asks.includes('Use pnpm here') && !asks.includes('push when done'), asks);
+    check('… before its own brief, which is marked as not the user', asks.indexOf("don't push") < asks.indexOf('<message from="another session (not the user)">\nA smaller brief'), asks);
+  }
   // Every mode (and Auto mode's level) by every browser card kind: only site, sensitive and eval in Auto mode with
   // its check running go to the check; everything else shows the card as before (site with its wider answers)
   {

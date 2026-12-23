@@ -1,0 +1,104 @@
+// The third entry of src/main: Silo in an editor's own panel (`silo acp`, bin/silo.js), for Zed, the JetBrains IDEs and
+// any other editor that speaks the Agent Client Protocol. The editor starts it and talks to it over standard input and
+// output; each thread of the panel is a session with an app of its own (headless.ts), so its folder, mode, model and MCP
+// servers are its own too. The conversations are kept in <dataDir>/editor/.
+
+import path from 'node:path';
+import type { AppConfig, PermissionMode } from '../shared/types';
+import { normalizeConfig, readStoredConfig, SettingsLayer } from './config';
+import { Connection, EditorServer, type OpenedSession, type OpenSession } from './editors';
+import { headlessApp, serverNotices } from './headless';
+import { errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
+
+export interface AcpOptions {
+  dataDir: string;
+  appRoot: string;
+  version: string;
+  /** What a new session starts with, instead of what the app has */
+  mode?: PermissionMode;
+  provider?: string;
+  model?: string;
+  /** false: no MCP servers of Silo's own (the editor's stay) */
+  mcp?: boolean;
+  input: NodeJS.ReadableStream;
+  output: NodeJS.WritableStream;
+}
+
+/** Serves one editor, until it goes away */
+export async function serveEditor(o: AcpOptions): Promise<void> {
+  useChatGptFile(path.join(o.dataDir, 'chatgpt.json'));
+  const dir = path.join(o.dataDir, 'editor');
+
+  /** The settings as they are now. The layer stands in a folder without a project, so each session reads its own project's (App.configIn) */
+  const settings = (): { cfg: AppConfig; layer: SettingsLayer } => {
+    const layer = new SettingsLayer();
+    const stored = { ...readStoredConfig(path.join(o.dataDir, 'config.json')), workingDirectory: dir };
+    let cfg = layer.recompute({ ...layer.load(stored), workingDirectory: dir });
+    if (o.provider) cfg = { ...cfg, provider: o.provider };
+    if (o.model) cfg = withModel(cfg, cfg.provider, o.model);
+    return { cfg, layer };
+  };
+  const problem = (cfg: AppConfig): string | null => {
+    const r = resolveProvider(cfg);
+    if (r.error) return `${r.error} Set it up in Silo (Settings → Models), then try again.`;
+    return r.model ? null : `No model is set for ${r.label}. Choose one in Silo (Settings → Models), then try again.`;
+  };
+
+  const open = (s: OpenSession): OpenedSession => {
+    const { cfg, layer } = settings();
+    const why = problem(cfg);
+    if (why) throw new Error(why);
+    // What the app was left in, except that nothing goes unasked in a new place unless it is said here
+    const mode = o.mode ?? (cfg.permissionMode === 'bypass' ? 'ask' : cfg.permissionMode);
+    const app = headlessApp({
+      dataDir: o.dataDir,
+      appRoot: o.appRoot,
+      version: o.version,
+      sessionsDir: s.dir,
+      settings: layer,
+      config: normalizeConfig({
+        ...cfg,
+        workingDirectory: s.cwd,
+        permissionMode: mode,
+        timingLog: false,
+        // One of the same name in Silo's own settings stands
+        mcpServers: { ...s.servers, ...(o.mcp === false ? {} : cfg.mcpServers) },
+      }),
+      mcp: o.mcp,
+      editor: { questions: s.can.questions },
+    });
+    const earlier = app.store.all().find((x) => x.messages.length > 0);
+    if (earlier) {
+      earlier.cwd = s.cwd;
+      app.runtime.setForeground(earlier.id);
+    }
+    const id = app.runtime.foregroundId();
+    if (s.folders.length || earlier?.folders) app.runtime.setFolders(id, s.folders);
+    const servers = (app.mcp?.reload() ?? Promise.resolve()).then(
+      () => serverNotices(app),
+      (err: unknown) => [`MCP servers: ${errorMessage(err)}`],
+    );
+    return { app, servers };
+  };
+
+  const server = new EditorServer({
+    dir,
+    version: o.version,
+    open,
+    check: () => {
+      const why = problem(settings().cfg);
+      if (why) throw new Error(why);
+    },
+  });
+  const link = new Connection((line) => void o.output.write(line), server);
+  server.attach(link);
+  o.input.setEncoding('utf8');
+  o.input.on('data', (chunk: string) => link.data(chunk));
+  await new Promise<void>((resolve) => {
+    o.input.once('end', resolve);
+    o.input.once('close', resolve);
+    o.output.once('error', () => resolve());
+  });
+  link.close();
+  await server.end();
+}

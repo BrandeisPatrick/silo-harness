@@ -14,7 +14,7 @@ import type { ContextService, HistoryService, ImagesService, RemoteService, Sche
 import { kindLabel } from '../outputs';
 import { formatBytes } from '../tools';
 import { gitInfo, listChanges } from '../workspace';
-import { COMPACT_THRESHOLD } from '../sessions';
+import { COMPACT_THRESHOLD, reserveLabel } from '../sessions';
 import { callSource, chargeSession } from '../providers';
 import { loadSkills, skillsOn, toInfo } from '../workspace';
 import { latestPlan, toMeta, toTranscript, type Session } from '../sessions';
@@ -98,8 +98,11 @@ export function toModSession(m: SessionMeta, cwd: string): ModSession {
 const cut = (s: string, max = TRANSCRIPT_TEXT_MAX) => (s.length > max ? `${s.slice(0, max)} …[${s.length - max} more characters]` : s);
 
 export function toModTranscript(items: TranscriptItem[]): ModTranscriptItem[] {
-  return items.map((i): ModTranscriptItem => {
+  return items.flatMap((i): ModTranscriptItem | [] => {
     switch (i.role) {
+      // The model's thinking is the window's alone: a mod's transcript never had it
+      case 'thinking':
+        return [];
       case 'user': {
         const item: ModTranscriptItem = { role: 'user', text: cut(i.text) };
         if (i.images?.length) item.images = i.images.length;
@@ -130,14 +133,14 @@ export function toModTranscript(items: TranscriptItem[]): ModTranscriptItem[] {
 }
 
 /** A breakdown from the agent's own estimate, for when no context service is installed. */
-export function simpleBreakdown(info: { tokens: number; limit: number; threshold: number; autoCompact: boolean }, s: Session | undefined, reported: boolean, running = false): ContextBreakdown {
+export function simpleBreakdown(info: { tokens: number; limit: number; threshold: number; autoCompact: boolean; priceStep?: number }, s: Session | undefined, reported: boolean, running = false): ContextBreakdown {
   const limit = Math.max(1, info.limit);
   const used = Math.min(limit, Math.max(0, Math.round(info.tokens)));
   const reserve = Math.max(0, Math.min(limit - used, Math.round(limit * (1 - (info.threshold || COMPACT_THRESHOLD)))));
   const free = Math.max(0, limit - used - reserve);
   const slices: ContextSlice[] = [
     { key: 'messages', label: 'In use', tokens: used },
-    { key: 'reserve', label: 'Reserved for compaction', tokens: reserve },
+    { key: 'reserve', label: reserveLabel(info.priceStep), tokens: reserve },
     { key: 'free', label: 'Free', tokens: free },
   ];
   const last = s?.compactions?.[s.compactions.length - 1];
@@ -146,6 +149,7 @@ export function simpleBreakdown(info: { tokens: number; limit: number; threshold
     limit,
     threshold: info.threshold,
     autoCompact: info.autoCompact,
+    ...(info.priceStep ? { priceStep: info.priceStep } : {}),
     compactable: !running && (s?.messages.length ?? 0) >= 2,
     basis: reported ? 'reported' : 'estimated',
     slices,
@@ -337,13 +341,13 @@ export class ModBridgeHandler {
       }
 
       case 'config.get':
-        return publicConfig(this.app.configFor(fg), this.meta(fg)?.cwd);
+        return publicConfig(this.app.configFor(fg), this.app.store.get(fg));
       case 'config.set': {
         const patch = p.patch;
         const list = this.o.registry.list();
         applyPublicPatch(this.app.config(), patch, list); // validate before anything is written
         this.app.updateConfig((cur) => applyPublicPatch(cur, patch, list));
-        return publicConfig(this.app.configFor(fg), this.meta(fg)?.cwd);
+        return publicConfig(this.app.configFor(fg), this.app.store.get(fg));
       }
       case 'project.git':
         return gitInfo(this.meta(fg)?.cwd || this.cwd());

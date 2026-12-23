@@ -154,6 +154,8 @@ export function isWindowMethod(method: string): boolean {
     method === 'events.unsubscribe' ||
     method === 'hooks.subscribe' ||
     method === 'hooks.unsubscribe' ||
+    method === 'tools.subscribe' ||
+    method === 'tools.unsubscribe' ||
     method === 'log.error' ||
     method.startsWith('ui.') ||
     method === 'composer.insert' ||
@@ -275,6 +277,7 @@ const PERMISSION_WORDS: Record<ModPermission, string> = {
   remote: 'See and switch remote control',
   network: 'Reach the internet',
   hooks: "React to the agent's actions before and after they happen, and block them: tool calls, prompts, the end of a turn",
+  tools: 'Give the agent tools: it sees what the agent hands them, and the agent reads what they answer',
 };
 
 export interface AskLine {
@@ -287,14 +290,15 @@ export interface AskLine {
 export function askLines(mod: ModInfo): AskLine[] {
   const perms = mod.state === 'paused' && mod.wants.length ? mod.wants : (mod.manifest?.permissions ?? []);
   const lines: AskLine[] = [];
+  const c = mod.manifest?.contributes;
   for (const p of perms) {
     if (p === 'network') continue;
     const text = PERMISSION_WORDS[p];
     // Hooks see every tool call's input (commands, file contents) and can stop it: said as plainly as the network.
     if (p === 'hooks') lines.push({ text: `${text}. It sees what each tool call is given, file contents included.`, strong: true });
+    else if (p === 'tools' && c?.tools?.length) lines.push({ text: `${text} (${c.tools.map((t) => t.name).join(', ')})` });
     else if (text) lines.push({ text });
   }
-  const c = mod.manifest?.contributes;
   const hasLooks = !!c?.looks?.length;
   const hasBackground = !!c?.views?.some((v) => v.seat === 'background');
   // A look's approval is asked at its first Use: a mod with a switch says nothing of it here, a mod that is only looks does
@@ -309,7 +313,8 @@ export function askLines(mod: ModInfo): AskLine[] {
   }
   if (perms.includes('network')) {
     const reads = perms.some((p) => p === 'session:read' || p === 'sessions:read');
-    lines.push({ text: reads ? 'Reach the internet. Together with reading your sessions, it could send what it reads to a server.' : 'Reach the internet: its pages can load and send data over https.', strong: true });
+    const handed = perms.includes('tools');
+    lines.push({ text: reads || handed ? `Reach the internet. Together with ${[...(reads ? ['reading your sessions'] : []), ...(handed ? ['tools for the agent'] : [])].join(' and ')}, it could send what it ${reads ? 'reads' : 'is given'} to a server.` : 'Reach the internet: its pages can load and send data over https.', strong: true });
   }
   if (!lines.length) lines.push({ text: 'Nothing beyond its own panel: no access to your sessions, settings or the network' });
   return lines;
@@ -346,7 +351,7 @@ export function modSignature(mod: ModInfo): string {
   return JSON.stringify([mod.rev, mod.state, [...mod.granted].sort(), mod.origin]);
 }
 
-// ---------- Hooks ----------
+// ---------- Hooks and tools ----------
 
 /** The frames of a mod that registered a handler for `event`, in the order the manifest lists the views. */
 export function hookViewOrder<T extends { view: string; hooks: Iterable<string> }>(mod: Pick<ModInfo, 'manifest'>, frames: readonly T[], event: string): T[] {

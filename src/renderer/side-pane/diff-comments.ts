@@ -10,6 +10,8 @@ export interface DiffCommentsOptions {
   sessionId: () => string;
   /** Sends the message (it waits in the queue during a run); false: it was not sent, and the comments stay */
   send: (text: string) => Promise<boolean>;
+  /** The + went to a line: what else stands beside it follows */
+  onLine: (line: HTMLElement) => void;
   /** The set of comments changed: the file list's counts */
   onChange: () => void;
 }
@@ -232,6 +234,7 @@ export function createDiffComments(o: DiffCommentsOptions): DiffComments {
     const r = line ? rowOf(line) : undefined;
     if (!line || !r) return;
     if (add.parentElement !== line) line.prepend(add);
+    o.onLine(line);
     add.setAttribute('aria-label', `Comment on ${r.kind === 'del' ? 'removed line' : 'line'} ${r.no}: ${r.text.trim().slice(0, 80)}`);
     if (focus) {
       add.focus({ preventScroll: true });

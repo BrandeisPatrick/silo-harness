@@ -9,7 +9,7 @@ import { applySettings, withoutSettings } from './settings';
 import { isRecord } from '../platform';
 import { writeJsonAtomic } from '../platform';
 import { SECRET_FIELDS, settableFields } from './settings';
-import { bundledDefaultsPath, defaultWorkDir, projectFolder } from '../platform';
+import { bundledDefaultsPath, defaultWorkDir, onMachine, projectFolder } from '../platform';
 
 /** Bumped when stored values change meaning: v2 renamed the old "auto" (run everything) to "bypass" and "readonly" to "plan". */
 const SCHEMA_VERSION = 2;
@@ -51,6 +51,7 @@ export function defaultConfig(): AppConfig {
     recentDirs: [],
     keepAwake: 'running',
     compactThreshold: 0.8,
+    compactBeforePriceStep: true,
     pruneToolResults: true,
     toolSet: 'auto',
     toolActivity: 'summary',
@@ -74,10 +75,10 @@ export function defaultConfig(): AppConfig {
 }
 
 /** Trust and approval records: they record what a person agreed to, so a bundle cannot carry them. */
-const CONSENT_FIELDS = ['settingsTrusted', 'mcpTrusted', 'mcpTrustedEntries', 'mcpProjectValues', 'mcpPluginsOff', 'allowRules', 'skillTools', 'recentDirs'];
+const CONSENT_FIELDS = ['settingsTrusted', 'mcpTrusted', 'mcpTrustedEntries', 'mcpProjectValues', 'mcpPluginsOff', 'allowRules', 'skillTools', 'recentDirs', 'worktreeSetup'];
 
 /**
- * The top-level keys a bundle may set: those defaultConfig() fills in plus those settings.ts validates (so optional
+ * The top-level keys a bundle may set: those defaultConfig() fills in plus those settings-file.ts validates (so optional
  * fields like checkForUpdates count), without the settings-only ones that are not in config.json.
  */
 function bundledKeys(): Set<string> {
@@ -244,7 +245,8 @@ export function withRecentDir(list: string[] | undefined, dir: string, previous?
     if (!d || seen.has(d) || d === os.homedir()) continue;
     seen.add(d);
     try {
-      if (fs.statSync(d).isDirectory()) out.push(d);
+      // (one on another machine cannot be looked at here)
+      if (onMachine(d) || fs.statSync(d).isDirectory()) out.push(d);
     } catch {
       /* gone */
     }
@@ -319,10 +321,12 @@ export function readStoredConfig(file: string): AppConfig {
       permissionMode: migrateMode(raw.permissionMode ?? (autoApprove ? undefined : d.permissionMode), autoApprove, version),
       // Settings files written before generated titles existed have no flag: on by default.
       autoTitles: raw.autoTitles ?? d.autoTitles,
+      ...(raw.keychain === false ? { keychain: false } : {}),
       autoCompact: raw.autoCompact ?? d.autoCompact,
       notifications: raw.notifications ?? d.notifications,
       allowRules: normalizeAllowRules(raw.allowRules),
       skillTools: isRecord(raw.skillTools) ? Object.fromEntries(Object.entries(raw.skillTools).filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((r) => typeof r === 'string'))) : undefined,
+      worktreeSetup: isRecord(raw.worktreeSetup) ? Object.fromEntries(Object.entries(raw.worktreeSetup).filter((e): e is [string, string] => typeof e[1] === 'string')) : undefined,
       recentDirs: Array.isArray(raw.recentDirs) ? raw.recentDirs.filter((d): d is string => typeof d === 'string') : [],
       mcpServers: { ...d.mcpServers, ...(isRecord(raw.mcpServers) ? raw.mcpServers : {}) },
       mcpTrusted: raw.mcpTrusted && typeof raw.mcpTrusted === 'object' && !Array.isArray(raw.mcpTrusted) ? raw.mcpTrusted : {},
@@ -371,7 +375,7 @@ export function withWorkDir(cfg: AppConfig): AppConfig {
   const dir = cfg.workingDirectory;
   let usable = false;
   try {
-    usable = Boolean(dir) && path.resolve(dir) !== os.homedir() && fs.statSync(dir).isDirectory();
+    usable = Boolean(dir) && path.resolve(dir) !== os.homedir() && (!!onMachine(dir) || fs.statSync(dir).isDirectory());
   } catch {
     usable = false;
   }

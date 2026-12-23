@@ -1,16 +1,45 @@
-// The configured model's context window and what follows from the config: how many tokens a request may take,
-// whether the optional tool families are offered at all, and whether the tool groups come up front. Facts about the
+// The configured model's context window and what follows from the config: how many tokens a request may take, how many
+// a session may reach before it is shortened, whether the optional tool families are offered at all, and whether the tool groups come up front. Facts about the
 // provider and the config, read by the agent, the window's IPC, dreaming and mods alike.
 
 import type { AppConfig } from '../../shared/types';
+import { compactThreshold } from '../sessions';
+import { priceStep } from './cost';
+import { knownWindow } from './local-window';
 import { contextSize } from './ollama';
 import { ollamaOf, resolveProvider } from './providers';
 
-/** The context window the configured model has, in tokens. */
+/** The context window the configured model has, in tokens: as set, or less when a local server said it has less. */
 export function contextLimit(cfg: AppConfig): number {
   const r = resolveProvider(cfg);
-  if (r.type === 'ollama') return contextSize(ollamaOf(cfg).numCtx);
-  return Math.max(4096, Number(r.contextWindow) || 128000);
+  const set = r.type === 'ollama' ? contextSize(ollamaOf(cfg).numCtx) : Math.max(4096, Number(r.contextWindow) || 128000);
+  return Math.min(set, Math.max(2048, knownWindow(r)?.tokens ?? set));
+}
+
+/** How much of a price step a session may reach: the next request adds an answer and what its tools print */
+const STEP_SHARE = 0.9;
+
+export interface CompactPoint {
+  limit: number;
+  /** A session is shortened on its own once it takes this many tokens … */
+  at: number;
+  /** … to what suits a window of this size: the model's, or its price step */
+  room: number;
+  /** Set when the step comes first: a request over this many tokens costs more, all of it */
+  step?: number;
+}
+
+/** The point the window sets (config.compactThreshold). */
+export function windowPoint(cfg: AppConfig): CompactPoint {
+  const limit = contextLimit(cfg);
+  return { limit, at: limit * compactThreshold(cfg), room: limit };
+}
+
+/** Where a session on this model is shortened: before its window is full, or before each request costs more. */
+export function compactPoint(cfg: AppConfig): CompactPoint {
+  const p = windowPoint(cfg);
+  const step = cfg.compactBeforePriceStep === false ? undefined : priceStep(cfg);
+  return step && step * STEP_SHARE < p.at ? { limit: p.limit, at: step * STEP_SHARE, room: step, step } : p;
 }
 
 /**

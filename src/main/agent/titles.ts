@@ -1,7 +1,7 @@
 import type { AgentEvent, AppConfig } from '../../shared/types';
 import { clip, displayText, type Msg, type Session, type SessionStore, toMeta } from '../sessions';
 import { askText, type CallInfo, callSource, type CallSource, type Usage } from '../providers';
-import { isCompactPreamble } from '../sessions';
+import { isSyntheticUser } from '../sessions';
 
 const SYSTEM = 'You name chat sessions. Reply with only a title of at most six words. No quotes, no trailing period.';
 const MAX_INPUT = 1200;
@@ -15,7 +15,7 @@ const TRAILING_PUNCT = /[\s.,;:!?…。，；：！？、\-–—]+$/;
 /** The user turn of a title request (first user message plus first assistant text), or null before the first exchange. */
 export function titlePrompt(session: Session): string | null {
   const msgs = session.compactions?.[0]?.folded ?? session.messages;
-  const user = msgs.find((m) => m.role === 'user' && !isCompactPreamble(m));
+  const user = msgs.find((m) => m.role === 'user' && !isSyntheticUser(m));
   if (!user || !msgs.some((m) => m.role === 'assistant')) return null;
   const question = displayText(user.content).trim();
   if (!question) return null;

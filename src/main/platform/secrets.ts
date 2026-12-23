@@ -15,6 +15,13 @@ export function remember(value: unknown): void {
   while (known.size > 500) known.delete(known.values().next().value as string);
 }
 
+/** `text` with every remembered secret replaced by "…", and nothing else touched. `min`: only those this long (a local server's key may be the word "ollama") */
+export function hideKnown(text: string, min = 0): string {
+  let out = text;
+  for (const s of known) if (s.length >= min && out.includes(s)) out = out.split(s).join('…');
+  return out;
+}
+
 /** A URL's user:key@ part, and the value of a query parameter named like a key, token, secret or signature */
 const URL_USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]+@/gi;
 const URL_KEY_PARAM = /([?&][\w.-]*(?:key|token|secret|auth|sig|signature|password|passwd|pwd|credential)[\w.-]*=)[^\s&#"'<>)]+/gi;
@@ -24,9 +31,7 @@ const URL_KEY_PARAM = /([?&][\w.-]*(?:key|token|secret|auth|sig|signature|passwo
  * headers and OAuth fields carry.
  */
 export function scrub(text: string): string {
-  let out = String(text);
-  for (const s of known) if (out.includes(s)) out = out.split(s).join('…');
-  return out
+  return hideKnown(String(text))
     .replace(URL_USERINFO, '$1…@')
     .replace(URL_KEY_PARAM, '$1…')
     .replace(/(Bearer\s+)[A-Za-z0-9\-._~+/]+=*/gi, '$1…')

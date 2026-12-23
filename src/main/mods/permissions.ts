@@ -16,6 +16,7 @@ export const MOD_PERMISSIONS: readonly ModPermission[] = [
   'remote',
   'network',
   'hooks',
+  'tools',
 ];
 
 export const MOD_SEATS: readonly ModSeat[] = ['rail', 'tab', 'composer', 'background', 'worker'];
@@ -31,6 +32,8 @@ export const MOD_METHOD_PERMISSIONS: Record<ModMethod, ModPermission | null> = {
   'events.unsubscribe': null,
   'hooks.subscribe': 'hooks',
   'hooks.unsubscribe': 'hooks',
+  'tools.subscribe': 'tools',
+  'tools.unsubscribe': 'tools',
   'log.error': null,
   'ui.theme': null,
   'ui.resize': null,
@@ -100,6 +103,8 @@ export function isWindowMethod(method: string): boolean {
     method === 'events.unsubscribe' ||
     method === 'hooks.subscribe' ||
     method === 'hooks.unsubscribe' ||
+    method === 'tools.subscribe' ||
+    method === 'tools.unsubscribe' ||
     method === 'log.error' ||
     method.startsWith('ui.') ||
     method === 'composer.insert' ||

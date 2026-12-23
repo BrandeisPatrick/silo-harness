@@ -391,14 +391,26 @@ export function createTranscript({ messages: messagesEl, emptyState, workingDire
     return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
   }
 
+  function thinkingNode(label: string, live: boolean): HTMLDetailsElement {
+    const el = document.createElement('details');
+    el.className = live ? 'thinking live' : 'thinking';
+    el.innerHTML =
+      `<summary><span class="tool-chevron">${icon('chevron-right')}</span><span class="think-icon">${icon('lightbulb')}</span>` + `<span class="think-label">${label}</span></summary><div class="body"></div>`;
+    return el;
+  }
+
+  /** The thinking of a reply that is there already (a session opened again) */
+  function addThinking(text: string, ms?: number): void {
+    endAssistant();
+    const el = thinkingNode(ms === undefined ? 'Thought' : `Thought for ${seconds(ms)}`, false);
+    el.querySelector('.body')!.textContent = text;
+    addNode(el);
+  }
+
   function appendThinking(delta: string): void {
     if (!currentThinking) {
       endAssistant();
-      const el = document.createElement('details');
-      el.className = 'thinking live';
-      el.innerHTML =
-        `<summary><span class="tool-chevron">${icon('chevron-right')}</span><span class="think-icon">${icon('lightbulb')}</span>` +
-        `<span class="think-label">Thinking<span class="ellipsis"><i>.</i><i>.</i><i>.</i></span></span></summary><div class="body"></div>`;
+      const el = thinkingNode('Thinking<span class="ellipsis"><i>.</i><i>.</i><i>.</i></span>', true);
       currentThinking = { el, label: el.querySelector('.think-label')!, body: el.querySelector('.body')!, raw: '', startedAt: Date.now() };
       attemptNodes.push(el);
       addNode(el);
@@ -478,6 +490,7 @@ export function createTranscript({ messages: messagesEl, emptyState, workingDire
     appendAssistantText,
     endAssistant,
     appendThinking,
+    addThinking,
     finishThinking,
     keepReply,
     discardReply,

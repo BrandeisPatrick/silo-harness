@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { SkillInfo } from '../../shared/types';
 import { parseFrontmatter, type FmValue } from '../platform';
 import { projectFolders } from './instructions';
-import { type InstalledPlugin, pluginsOn } from './plugins';
+import { fillPluginText, type PluginParts, pluginsOn, pluginText, type PluginText } from './plugins';
 import { allowedTools, skillPaths } from './skill-rules';
 import { configDir, configDirOverride } from '../platform';
 
@@ -23,8 +23,8 @@ export interface Skill extends SkillInfo {
   problems: string[];
   /** 'command' for a .claude/commands/*.md file */
   kind: 'skill' | 'command';
-  /** Of a plugin: the plugin's folder and its own folder for what it keeps */
-  plugin?: { root: string; data: string };
+  /** Of a plugin: its folders and its settings, which its text may name */
+  plugin?: PluginText;
 }
 
 export const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -105,7 +105,7 @@ export function loadSkills(cwd: string, appRoot: string, opts: SkillOptions = {}
 }
 
 /** A plugin's skills and commands, named plugin:name (a command in a folder: plugin:folder:name) */
-export function skillsOfPlugin(p: Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'>): Skill[] {
+export function skillsOfPlugin(p: PluginParts): Skill[] {
   const read = (file: string): string | null => {
     try {
       return fs.readFileSync(file, 'utf8');
@@ -123,7 +123,7 @@ export function skillsOfPlugin(p: Pick<InstalledPlugin, 'name' | 'root' | 'data'
     const raw = read(c.file);
     if (raw !== null) out.push(parseCommand(raw, c.parts, c.file, 'plugin'));
   }
-  const plugin = { root: p.root, data: p.data };
+  const plugin = pluginText(p);
   return out.map((s) => ({ ...s, name: `${p.name}:${s.name}`, plugin, ...(s.allowedTools ? { allowedTools: s.allowedTools.map((r) => withSkillDir(r, s.dir, plugin)) } : {}) }));
 }
 
@@ -272,10 +272,10 @@ export function rescanSkill(cwd: string, name: string): Skill | undefined {
   return findSkill(loadSkills(cwd, lastAppRoot, lastOptions), name);
 }
 
-/** ${SKILL_DIR} and Claude Code's ${CLAUDE_SKILL_DIR} become the skill's folder; a plugin's skill also has its plugin's folders. */
+/** ${SKILL_DIR} and Claude Code's ${CLAUDE_SKILL_DIR} become the skill's folder; a plugin's skill also has its plugin's folders and settings. */
 export function withSkillDir(body: string, dir: string, plugin?: Skill['plugin']): string {
   const out = body.replace(/\$\{(?:CLAUDE_)?SKILL_DIR\}/g, () => dir);
-  return plugin ? out.replace(/\$\{(?:CLAUDE_)?PLUGIN_(ROOT|DATA)\}/g, (_all, which: string) => (which === 'ROOT' ? plugin.root : plugin.data)) : out;
+  return plugin ? fillPluginText(out, plugin) : out;
 }
 
 /** Splits typed arguments like a shell: spaces separate, quotes group. */

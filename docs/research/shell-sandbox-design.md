@@ -156,7 +156,8 @@ command's text), nested `.git` folders are protected, and Plan mode's reads are 
   `sandbox.allowWrite`. A project's `.silo-harness/settings.json` may not set them (skipped with a problem line, as
   `autoMode` is), and the agent cannot write the user's file (a rule file: firm card in every mode).
 - **Hosts** cannot be allowed one by one: Seatbelt matches IP and port, and only `localhost` or `*` as a host. A host
-  list needs a local proxy that the sandbox may reach (Codex does this, `seatbelt.rs` proxy ports). Later, not now.
+  list needs a local proxy that the sandbox may reach (Codex does this, `seatbelt.rs` proxy ports). Built since:
+  `sandbox.allowSites` and `src/main/web/site-filter.ts`, described in [reference.md](../reference.md#the-shell-sandbox).
 
 ## 7. macOS facts
 

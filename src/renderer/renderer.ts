@@ -25,7 +25,7 @@ import { MODES } from './bars/index.js';
 import { createCards, type PlanCard } from './transcript/index.js';
 import { attachmentLabel, createAttachmentTray, dataUrlToBlob, imageType } from './composer/index.js';
 import { createChatCards } from './transcript/index.js';
-import { createGoalStrip, createQueueList } from './composer/index.js';
+import { createGoalStrip, createQueueList, createVoiceInput } from './composer/index.js';
 import { normalizeContext } from './transcript/index.js';
 import { mockMcpSource, type MockMcpSource } from './mcp/index.js';
 import { rememberMcpNames } from './mcp/index.js';
@@ -276,7 +276,7 @@ function showInlineError(anchor: HTMLElement, message: string): void {
 }
 
 function dialogOpen(): boolean {
-  return settingsDialog.open || shortcutsDialog.open || confirmDialog.open || lightbox.open;
+  return settingsDialog.open || shortcutsDialog.open || confirmDialog.open || lightbox.open || document.querySelector('dialog.machine-dialog[open]') !== null;
 }
 
 /** A page (Scheduled tasks, Dreaming) is in the main column in place of the session */
@@ -310,7 +310,7 @@ const transcript = createTranscript({
   replyEnded: (msg, raw) => chatCards.replyEnded(msg, raw),
   nodeAdded: (el) => turnFold.nodeAdded(el),
 });
-const { scrollToBottom, showJump, addNode, bubbleImage, setTurn, turnOf, addUserMessage, addSystemMessage, addNoticeCard, addCompaction, assistantText, appendAssistantText, endAssistant, appendThinking, finishThinking } = transcript;
+const { scrollToBottom, showJump, addNode, addThinking, bubbleImage, setTurn, turnOf, addUserMessage, addSystemMessage, addNoticeCard, addCompaction, assistantText, appendAssistantText, endAssistant, appendThinking, finishThinking } = transcript;
 
 // The "Working for 18s" line over a turn's process, and the fold once it has its answer (turn-fold.ts)
 const turnFold = createTurnFold({ messages: messagesEl, config: () => config });
@@ -462,6 +462,8 @@ function renderTranscript(items: TranscriptItem[]): void {
       appendAssistantText(item.text);
       if (typeof item.at === 'number') stampReply(lastReply(), item.at);
       endAssistant();
+    } else if (item.role === 'thinking') {
+      addThinking(item.text, item.ms);
     } else if (item.role === 'plan') {
       addPlanCard(item.plan, { interactive: i === lastPlan && i > lastUser && item.plan?.status === 'proposed' });
     } else if (item.role === 'artifact') {
@@ -653,6 +655,12 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       }
       const notice = appNotice(ev.origin, ev.from, String(ev.text ?? ''));
       if (notice !== null) {
+        if (ev.origin === 'terminal') {
+          // It starts a turn, or is read in one
+          finishThinking();
+          endAssistant();
+          turnFold.turnStarted();
+        }
         addSystemMessage(notice, 'notice');
         break;
       }
@@ -947,6 +955,9 @@ const { updateSendButton, sendPlain, restoreComposerText, returnToComposer, regi
   syncBrowserView: () => syncBrowserView(),
 });
 
+const voiceInput = createVoiceInput({ button: $<HTMLButtonElement>('voice-btn'), live: $('voice-live'), inputEl, sendBtn, busyKeys: () => dialogOpen() || isMenuOpen(), failed: (anchor, message) => showInlineError(anchor, message) });
+bus.on('config', (cfg) => voiceInput.setOn(Boolean(cfg.voice?.provider)));
+
 /** ⌘F: the sidebar's Search row turns into the field (the sidebar opens first when collapsed). */
 function focusSearch(): void {
   sidebarView?.openSearch();
@@ -1017,6 +1028,10 @@ document.addEventListener('keydown', (e) => {
   } else if (k === 'b' && e.shiftKey) {
     e.preventDefault();
     togglePane('browser');
+  } else if (k === 'm' && e.shiftKey) {
+    if (dialogOpen() || pageOpen()) return;
+    e.preventDefault();
+    voiceInput.toggle();
   } else if (k === 'c' && e.shiftKey) {
     if (dialogOpen()) return;
     e.preventDefault();
@@ -1126,6 +1141,8 @@ const connection = createConnection({
   notice: (text, group) => void addSystemMessage(text, 'notice', group),
   applyConfigToUi,
   refreshContext,
+  hideBrowser: () => oc.browser.setVisible(false),
+  syncBrowser: () => syncBrowserView(),
   syncSpin,
 });
 const { checkConnection, chooseFolder } = connection;
@@ -1465,8 +1482,8 @@ function noticeProjectSettings(info: SettingsInfo | null | undefined): void {
   settingsNoticed.add(key);
   const env = f.keys.filter((k) => k.startsWith('env.')).length;
   const fields = f.keys.filter((k) => !k.startsWith('env.'));
-  const hooks = f.hookCommands?.length ? 'hooks that run commands' : '';
-  const plain = fields.filter((k) => !k.startsWith('hooks.'));
+  const hooks = f.hookCommands?.length ? 'commands to run' : '';
+  const plain = fields.filter((k) => !k.startsWith('hooks.') && k !== 'worktrees.setup');
   const sets = [plain.slice(0, 4).join(', ') + (plain.length > 4 ? ` and ${plain.length - 4} more` : ''), hooks, env ? `${env} environment variable${env === 1 ? '' : 's'}` : ''].filter(Boolean).join(', plus ');
   addSystemMessage(
     f.changed

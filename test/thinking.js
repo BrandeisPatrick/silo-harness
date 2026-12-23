@@ -315,6 +315,7 @@ const sent = (model, level, mode) => {
   config = { ...config, autoTitles: false };
 
   // ---------- 6: other providers: the setting changes nothing ----------
+  const native0 = { provider: config.provider, providers: config.providers };
   reset();
   agent.session = store.create();
   config = { ...config, provider: 'gw', providers: { gw: { type: 'openai-compatible', baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'sk-test-thinking', model: 'claude-haiku-5-5' } }, thinking: 'auto' };
@@ -323,6 +324,30 @@ const sent = (model, level, mode) => {
   const chat = state.requests.filter((r) => r.url === '/v1/chat/completions' && r.payload.stream === true);
   check('6: an OpenAI-compatible gateway gets no thinking field, as before', chat.length === 1 && !('thinking' in chat[0].payload) && !('reasoning_effort' in chat[0].payload) && !('reasoning' in chat[0].payload), chat[0] && Object.keys(chat[0].payload));
   check('6: run.start leaves the setting out where it does not apply', startRec() && startRec().thinking === undefined, startRec());
+
+  // ---------- 7: kept with the reply, for the window alone ----------
+  const { toTranscript } = dist('sessions/sessions.js');
+  const kinds = (s) => toTranscript(s).map((i) => (i.role === 'thinking' ? `thinking:${i.text}` : i.role));
+  reset();
+  agent.session = store.create();
+  state.replies.push({ reasoning: ['Look at ', 'the notes first.'], chunkDelayMs: 60, content: 'Looking.', toolCalls: [{ id: 'c1', name: 'read_file', args: { path: 'notes.txt' } }] });
+  state.replies.push({ content: 'Read.' });
+  await agent.run('Read the notes');
+  const kept = toTranscript(agent.session).find((i) => i.role === 'thinking');
+  check('7: a session shows the thinking before the reply and the calls it led to', same(kinds(agent.session), ['user', 'thinking:Look at the notes first.', 'assistant', 'tool', 'assistant']) && kept.ms >= 100 && kept.ms < 5000, [kinds(agent.session), kept]);
+  check('7: … also when it is read again from disk', same(kinds(new SessionStore(path.dirname(store.file(agent.session.id))).get(agent.session.id)), kinds(agent.session)));
+  check('7: … and no model is sent it', state.requests.length >= 2 && !JSON.stringify(state.requests).includes('Look at the notes') && !state.requests.some((r) => /"thought"|written_at/.test(JSON.stringify(r.payload))));
+  config = { ...config, provider: native0.provider, providers: native0.providers };
+  reset();
+  agent.session = store.create();
+  state.replies.push({ thinking: 'A plan.', signature: 'sig-k', content: 'Hello.' });
+  await agent.run('Hi');
+  state.replies.push({ content: 'Again.' });
+  await agent.run('Again');
+  check("7: on Anthropic's own API too, whose blocks go back as before and nothing else", same(kinds(agent.session), ['user', 'thinking:A plan.', 'assistant', 'user', 'assistant']) && JSON.stringify(streamed()[1].payload.messages).includes('sig-k') && !/"thought"|written_at/.test(JSON.stringify(streamed())), kinds(agent.session));
+  const old = structuredClone(agent.session);
+  for (const m of old.messages) delete m.thought;
+  check('7: a session from before shows what its blocks say, without a time', toTranscript(old).some((i) => i.role === 'thinking' && i.text === 'A plan.' && i.ms === undefined));
 
   await mock.close?.();
   done();

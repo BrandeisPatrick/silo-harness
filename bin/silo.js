@@ -53,6 +53,7 @@ Usage: silo <command> [options]
 
 Run
   run "<what to do>"                 run the agent once, without the window, for a script or CI (silo run --help)
+  acp                                the agent in your editor's own panel: Zed, a JetBrains IDE (silo acp --setup)
 
 Providers
   provider list                      every provider, the one in use marked with *
@@ -65,6 +66,7 @@ Plugins
   plugin list                        the installed ones
   plugin install <link>              show what a plugin holds, then install it: a Git link, owner/repo, or a folder
   plugin update [<name>]             look for a newer version of one, or of all
+  plugin set <name> [<key>=<value>]  its settings, or change one
   plugin enable|disable|remove <name>
 
 Settings
@@ -81,6 +83,21 @@ Options on every command
 
 A key is never taken from the command line (it would stay in your shell history): name its variable with
 --key-env, or pipe it in with --key-stdin. See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/configure.md`,
+  acp: `Usage: silo acp [options]
+
+Silo's agent in the agent panel of your editor: Zed, the JetBrains IDEs and any other that speaks the Agent Client
+Protocol. The editor starts this command and talks to it over standard input and output; you do not run it yourself.
+
+  silo acp --setup       print what to put into the editor's settings
+
+  --mode <mode>          what a new thread starts in: MODES
+                         (default: the mode the app is in; never bypass unless you say it here)
+  --provider <name>      the provider a new thread starts with (default: the one in use)
+  --model <id>           and its model
+  --no-mcp               without Silo's own MCP servers
+
+Each thread has its own folder, mode and model; you change them in the panel. Conversations are kept apart from the
+app's. See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/editors.md`,
   run: `Usage: silo run [options] "<what to do>"
 
 Runs the agent once in this folder, without the window: for a script, a git hook or a CI job. The answer goes to
@@ -105,17 +122,20 @@ which rule would allow it.
   --provider <name>   use this provider, and
   --model <id>        this model, for this run only
   --cwd <folder>      work in this folder instead
+  --add-dir <folder>  work in this folder too (may be repeated)
   --max-turns <n>     stop after this many turns
   --goal "<what>"     keep working until this holds, checked each time the agent stops (with no prompt it is the prompt)
+  --schema <file>     the answer is JSON that fits this JSON schema, for a program to read (a file, or the schema itself)
   --timeout <time>    stop after this long: 90 (seconds), 10m, 1h
   --sandbox           Auto and Plan mode's commands in the shell sandbox (macOS)
   --no-mcp            start no MCP servers
+  --no-secrets        the agent's commands do not get the variables whose names end in _KEY, _TOKEN, _SECRET, _PASSWORD
   --resume <run>      go on with an earlier run: its name (the first line shows it), or "last" for this folder's newest
   --json              one JSON object at the end: result, refused, changed, tokens, usd, ...
   --stream            a JSON object per line for everything that happens, the result last
   --quiet             only the answer, and errors
 
-Exit code: 0 done, 1 it failed or its goal was not met, 2 wrong usage, 3 stopped early (a turn or time limit, a loop, a hook),
+Exit code: 0 done, 1 it failed, its goal was not met or no answer fits the schema, 2 wrong usage, 3 stopped early (a turn or time limit, a loop, a hook),
 130 interrupted (Ctrl-C; 143 for a kill).`,
   provider: `Usage: silo provider <list|add|remove|use|test> ...
 
@@ -136,7 +156,7 @@ Adds a named provider to your settings.json ("providers": { "<name>": { ... } })
   --type <type>            TYPES
   --base-url <url>         the OpenAI-compatible endpoint (required for openai-compatible; others have one)
   --key-env <VAR>          the environment variable that holds the key (default: the type's, e.g. OPENROUTER_API_KEY)
-  --key-stdin              read the key from standard input and store it as apiKey in your settings.json
+  --key-stdin              read the key from standard input; it is kept in the macOS Keychain, elsewhere in your settings.json
   --model <id>             the model to run
   --models <id,id,...>     models to offer in the window's picker
   --header Name=Value      an extra request header (repeat it; \${VAR} in the value is expanded by the app)
@@ -165,11 +185,12 @@ The names "ollama" and "portkey" belong to the built-in providers.`,
   config unset <key>
 
 Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provider".`,
-  plugin: `Usage: silo plugin <list|install|update|enable|disable|remove> ...
+  plugin: `Usage: silo plugin <list|install|update|set|enable|disable|remove> ...
 
   plugin list
-  plugin install <link> [--pick <name>] [--yes]
+  plugin install <link> [--pick <name>] [--set <key>=<value>] [--yes]
   plugin update [<name>] [--yes]
+  plugin set <name> [<key>=<value> ...] [--set-env <key>=<VAR>]
   plugin enable <name>
   plugin disable <name>
   plugin remove <name>
@@ -179,6 +200,8 @@ Claude Code and those of agent-plugins.org both work. install and update first s
 commands its hooks and servers run, and then ask; with nobody to ask (a script) they only show it, unless --yes says so.
 
   --pick <name>   which plugin, when the link holds several (a marketplace)
+  --set k=v       a value for a setting the plugin asks for (repeat it; an empty value puts back the default)
+  --set-env k=VAR the same, taken from the environment variable VAR: the only way to give a secret
   --yes           install without asking
 
 The app sees a change at once when it is open.`,
@@ -194,19 +217,21 @@ function helpFor(topic) {
 // ---------- Arguments ----------
 
 /** What only `silo run` takes, and what it takes of the others */
-const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'max-turns', 'timeout', 'resume', 'goal'];
-const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'stream', 'quiet'];
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'timeout', 'resume', 'goal', 'schema'];
+const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help']);
+/** What `silo acp` takes */
+const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
 /** Flags that may be repeated: each value is kept */
-const LIST_FLAGS = new Set(['header', 'allow', 'deny']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', ...RUN_VALUE_FLAGS]);
-const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', ...RUN_BOOL_FLAGS]);
+const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir']);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', ...RUN_VALUE_FLAGS]);
+const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
 function parseArgs(argv) {
   const pos = [];
-  const flags = { header: [], allow: [], deny: [] };
+  const flags = { header: [], allow: [], deny: [], set: [], 'set-env': [], 'add-dir': [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') {
@@ -260,11 +285,12 @@ function settingsFile() {
 /**
  * config.json: SILO_HARNESS_USER_DATA (tests; OPEN_HARNESS_USER_DATA, its name before the rename, when it is unset),
  * else the app's data folder: Silo Harness, or Open Harness when only that one is there (the app has not started
- * since the rename).
+ * since the rename). Elsewhere than on a Mac there is no app: what the command keeps is in ~/.local/share/silo-harness.
  */
 function configJsonFile() {
   const override = process.env.SILO_HARNESS_USER_DATA?.trim() || process.env.OPEN_HARNESS_USER_DATA?.trim();
   let dir = override;
+  if (!dir && process.platform !== 'darwin') dir = path.join(process.env.XDG_DATA_HOME?.trim() || path.join(os.homedir(), '.local', 'share'), 'silo-harness');
   if (!dir) {
     const support = path.join(os.homedir(), 'Library', 'Application Support');
     const next = path.join(support, 'Silo Harness');
@@ -400,6 +426,11 @@ function redactEntry(e) {
   return out;
 }
 
+/** A key for a settings file: on a Mac it goes to the Keychain, and the file gets its name there */
+function keepKey(name, key) {
+  return effective().cfg.keychain === false ? key : load('platform/index.js').keepSecret(name, key);
+}
+
 // ---------- Commands ----------
 
 async function providerCmd(sub, pos, flags) {
@@ -458,6 +489,7 @@ async function providerCmd(sub, pos, flags) {
       // Checked before the key is asked for, so a typo does not cost a paste.
       const pre = validateProviderEntry(name, entry, { scope: 'user' });
       if (!pre.entry || pre.problems.length) fail(pre.problems.map((p) => `${p.key}: ${p.message}`).join('; '), 2);
+      let typed = false;
       const { file, data } = readSettings();
       const existing = isRecord(data.providers) ? data.providers[name] : undefined;
       if (existing !== undefined && !flags.replace) fail(`there is already a provider named "${name}" in ${file}; pass --replace to replace it, or remove it first`);
@@ -465,9 +497,12 @@ async function providerCmd(sub, pos, flags) {
         const key = await readSecretFromStdin(`the ${name} key`);
         if (!key) fail('no key on standard input; nothing was changed');
         entry.apiKey = key;
+        typed = true;
       }
       const checked = validateProviderEntry(name, entry, { scope: 'user' });
       if (!checked.entry || checked.problems.length) fail(checked.problems.map((p) => `${p.key}: ${p.message}`).join('; '), 2);
+      if (typed) entry.apiKey = keepKey(`providers.${name}.apiKey`, entry.apiKey);
+      else if (isRecord(existing)) load('platform/index.js').dropSecret(existing.apiKey);
       data.providers = { ...(isRecord(data.providers) ? data.providers : {}), [name]: entry };
       if (flags.use) data.provider = name;
       writeSettings(file, data);
@@ -490,6 +525,7 @@ async function providerCmd(sub, pos, flags) {
         const where = name === 'ollama' || name === 'portkey' ? 'is built in and cannot be removed' : cfg.providers && name in cfg.providers ? `is defined in ${ownerOf(info, name) === 'project settings.json' ? "the project's settings.json" : configJsonFile()}, not in your settings.json; remove it there` : 'does not exist';
         fail(`the provider "${name}" ${where}`);
       }
+      if (isRecord(data.providers[name])) load('platform/index.js').dropSecret(data.providers[name].apiKey);
       delete data.providers[name];
       if (!Object.keys(data.providers).length) delete data.providers;
       const wasUsed = data.provider === name;
@@ -617,7 +653,7 @@ async function configCmd(sub, pos, flags) {
         const name = key.slice(4);
         const { ENV_NAME } = load('platform/index.js');
         if (!ENV_NAME.test(name)) fail(`${name} is not a valid variable name`, 2);
-        data.env = { ...(isRecord(data.env) ? data.env : {}), [name]: String(value) };
+        data.env = { ...(isRecord(data.env) ? data.env : {}), [name]: secret ? keepKey(key, String(value)) : String(value) };
       } else if (key === 'workingDirectory') {
         const dir = path.resolve(String(value).replace(/^~(?=$|\/)/, os.homedir()));
         if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) fail(`no such folder: ${dir}`);
@@ -640,6 +676,7 @@ async function configCmd(sub, pos, flags) {
           }
         }
         if (msg) fail(`${key}: ${msg}`, 2);
+        if (secret) v = keepKey(key, v);
         const [a, b] = key.split('.');
         if (b === undefined) data[a] = v;
         else data[a] = { ...(isRecord(data[a]) ? data[a] : {}), [b]: v };
@@ -662,6 +699,7 @@ async function configCmd(sub, pos, flags) {
         delete data[a];
       } else if (isRecord(data[a])) {
         had = b in data[a];
+        load('platform/index.js').dropSecret(data[a][b]);
         delete data[a][b];
         if (!Object.keys(data[a]).length) delete data[a];
       }
@@ -802,6 +840,24 @@ function runSummary(r) {
   return lines.join('\n');
 }
 
+/** What --schema names: a file, or the schema itself when it starts with { */
+function schemaFlag(v) {
+  if (v === undefined) return undefined;
+  let text = v;
+  if (!v.trim().startsWith('{')) {
+    try {
+      text = fs.readFileSync(v, 'utf8');
+    } catch (err) {
+      fail(`--schema: ${v} could not be read (${err.code || err.message})`, 2);
+    }
+  }
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    fail(`--schema: ${text === v ? 'what follows it' : v} is not JSON: ${err.message}`, 2);
+  }
+}
+
 async function runCmd(words, flags) {
   const extra = Object.keys(flags).filter((f) => !RUN_FLAGS.has(f) && !(Array.isArray(flags[f]) && !flags[f].length));
   if (extra.length) fail(`run does not take --${extra[0]} (see: silo run --help)`, 2);
@@ -811,6 +867,7 @@ async function runCmd(words, flags) {
   if (!RUN_MODES.includes(mode)) fail(`--mode: expected ${RUN_MODES.join(', ')}, got "${mode}"`, 2);
   const timeoutMs = duration(flags.timeout);
   const maxTurns = int('max-turns', flags['max-turns']);
+  const schema = schemaFlag(flags.schema);
   // Standard output is the answer's alone: what the app's code logs goes to standard error
   console.log = console.info = console.error;
   const quiet = flags.quiet || flags.json || flags.stream;
@@ -841,11 +898,13 @@ async function runCmd(words, flags) {
       {
         dataDir: path.dirname(configJsonFile()),
         appRoot: path.join(__dirname, '..'),
-        version: JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version,
+        version: appVersion(),
         cwd: path.resolve(flags.cwd ?? '.'),
+        folders: flags['add-dir'].map((f) => path.resolve(f)),
         prompt: typed || piped,
         piped: typed && piped.trim() ? piped : undefined,
         goal: flags.goal,
+        schema,
         mode,
         provider: flags.provider,
         model: flags.model,
@@ -855,6 +914,7 @@ async function runCmd(words, flags) {
         deny: flags.deny,
         sandbox: flags.sandbox,
         mcp: !flags['no-mcp'],
+        secrets: !flags['no-secrets'],
         resume: flags.resume,
       },
       flags.stream ? line : follow,
@@ -873,6 +933,57 @@ async function runCmd(words, flags) {
   process.exit(status);
 }
 
+// ---------- In an editor ----------
+
+const appVersion = () => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version;
+
+function acpSetup() {
+  // In the app this file is inside the archive, and the command lies beside it: Contents/Resources/bin/silo
+  const command = path.join(__dirname, 'silo').replace(`${path.sep}app.asar${path.sep}`, path.sep);
+  const server = { command, args: ['acp'], env: {} };
+  const zed = { agent_servers: { Silo: { type: 'custom', ...server } } };
+  const jetbrains = { default_mcp_settings: {}, agent_servers: { Silo: server } };
+  const show = (v) => JSON.stringify(v, null, 2);
+  emit(
+    `Zed: open the settings file (zed: open settings file) and add
+${show(zed)}
+Then choose Silo under + in the agent panel.
+
+JetBrains IDEs: in AI Chat, open the menu in the upper right corner, choose Add Custom Agent, and add to ~/.jetbrains/acp.json
+${show(jetbrains)}
+
+Any other editor that speaks the Agent Client Protocol: it starts the command above, with the argument acp.`,
+    { zed, jetbrains },
+  );
+}
+
+async function acpCmd(words, flags) {
+  if (words.length) fail('acp takes no arguments (see: silo acp --help)', 2);
+  const extra = Object.keys(flags).filter((f) => !ACP_FLAGS.has(f) && f !== 'json' && !(Array.isArray(flags[f]) && !flags[f].length));
+  if (extra.length) fail(`acp does not take --${extra[0]} (see: silo acp --help)`, 2);
+  if (flags.setup) return acpSetup();
+  const { RUN_MODES } = load('run.js');
+  if (flags.mode && !RUN_MODES.includes(flags.mode)) fail(`--mode: expected ${RUN_MODES.join(', ')}, got "${flags.mode}"`, 2);
+  if (process.stdin.isTTY) process.stderr.write('silo: this is for an editor to start; it waits for one on standard input (see: silo acp --setup). Ctrl-C ends it.\n');
+  // Standard output is the protocol's alone: what the app's code logs goes to standard error
+  console.log = console.info = console.error;
+  const { serveEditor } = load('acp.js');
+  // An editor that is closed ends its agents: what they started ends with them
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => process.stdin.destroy());
+  await serveEditor({
+    dataDir: path.dirname(configJsonFile()),
+    appRoot: path.join(__dirname, '..'),
+    version: appVersion(),
+    mode: flags.mode,
+    provider: flags.provider,
+    model: flags.model,
+    mcp: !flags['no-mcp'],
+    input: process.stdin,
+    output: process.stdout,
+  });
+  process.exit(0);
+}
+
 // ---------- Plugins ----------
 
 const PART_WORDS = { hook: ['hook', 'hooks'], server: ['MCP server', 'MCP servers'], skill: ['skill', 'skills'], command: ['command', 'commands'], agent: ['agent', 'agents'], mod: ['mod', 'mods'] };
@@ -885,8 +996,41 @@ function partsLine(parts) {
   return words.join(', ') || 'nothing this app uses';
 }
 
+/** The values --set and --set-env give (and `plugin set`'s own arguments), by key */
+function settingsFrom(flags, settings, pairs = []) {
+  const values = {};
+  const split = (text, what) => {
+    const at = text.indexOf('=');
+    if (at < 1) fail(`${what} needs <key>=<${what === '--set-env' ? 'VAR' : 'value'}>, not "${at < 0 ? text : ''}"`, 2);
+    return [text.slice(0, at), text.slice(at + 1)];
+  };
+  for (const text of [...pairs, ...flags.set]) {
+    const [key, value] = split(text, '--set');
+    if (value && settings.find((s) => s.key === key)?.secret) fail(`${key} is a secret, which is never taken from the command line (it would stay in your shell history). Use --set-env ${key}=<VAR>.`, 2);
+    values[key] = value;
+  }
+  for (const text of flags['set-env']) {
+    const [key, name] = split(text, '--set-env');
+    if (!process.env[name]) fail(`--set-env ${key}: the environment variable ${name} is not set`, 2);
+    values[key] = process.env[name];
+  }
+  return values;
+}
+
+/** A plugin's settings, a line each: the key, what it is set to, what it is */
+function settingLines(settings) {
+  const wide = Math.max(0, ...settings.map((s) => s.key.length));
+  const shown = (s) => (s.secret ? (s.set ? '(saved)' : '') : s.value === undefined ? '' : [s.value].flat().join(', ')) || (s.required ? '(needed)' : '(not set)');
+  const most = Math.min(30, Math.max(0, ...settings.map((s) => shown(s).length)));
+  return settings.map((s) => `  ${s.key.padEnd(wide)}  ${shown(s).padEnd(most)}  ${s.title}${s.choices ? `: ${s.choices.join(', ')}` : ''}${s.secret ? ' (a secret)' : ''}`);
+}
+
 /** What a fetched plugin holds, for the terminal: first what runs, in full, then the rest, a line each */
 function reviewText(r) {
+  return [...r.brings.map((b) => `${factsText(b)}\n\n--- needed by ${r.name}:\n`), factsText(r)].join('\n');
+}
+
+function factsText(r) {
   const wide = Math.min(44, Math.max(0, ...r.parts.map((p) => p.name.length)));
   const line = (p) => {
     const text = p.kind === 'hook' || p.kind === 'server' ? p.detail : p.detail.length > 90 ? `${p.detail.slice(0, 89)}…` : p.detail;
@@ -901,8 +1045,9 @@ function reviewText(r) {
     ...(r.replaces ? [`Takes the place of ${[r.replaces.source, r.replaces.version, r.replaces.commit].filter(Boolean).join(' · ')}. What is new or changed is marked; a script behind the rest may have changed too.`] : []),
     ...(runs.length ? ['', 'Runs on this Mac as you, outside the sandbox:', ...runs.map(line)] : []),
     ...(rest.length ? ['', 'Adds:', ...rest.map(line)] : []),
-    ...(r.parts.length ? [] : ['', 'Holds nothing this app uses.']),
-    ...(r.gone.length ? ['', `No longer in it: ${r.gone.join(', ')}`] : []),
+    ...(r.parts.length ? [] : ['', r.needs.length ? `Brings together ${r.needs.map((n) => n.name).join(', ')}.` : 'Holds nothing this app uses.']),
+    ...(r.settings.length ? ['', 'Its settings:', ...settingLines(r.settings)] : []),
+    ...(r.gone?.length ? ['', `No longer in it: ${r.gone.join(', ')}`] : []),
     ...(r.notes.length ? ['', `Not used here: ${r.notes.join('; ')}`] : []),
     ...(r.problems.length ? ['', ...r.problems.map((p) => `Problem: ${p}`)] : []),
   ].join('\n');
@@ -921,6 +1066,7 @@ function askYesNo(question) {
 
 /** Shows a review, asks, installs. Without a terminal and without --yes it only shows it. */
 async function agreeAndInstall(svc, r, verb, flags) {
+  const values = settingsFrom(flags, r.settings);
   if (!JSON_OUT) process.stdout.write(`${reviewText(r)}\n\n`);
   const canAsk = process.stdin.isTTY && process.stdout.isTTY && !JSON_OUT;
   if (!flags.yes && !(canAsk && (await askYesNo(`${verb} ${r.name}?`)))) {
@@ -931,11 +1077,11 @@ async function agreeAndInstall(svc, r, verb, flags) {
     }
     return null;
   }
-  return svc.install(r.token);
+  return svc.install(r.token, values);
 }
 
 async function pluginCmd(sub, args, flags) {
-  if (!sub) fail('plugin needs a command: list, install, update, enable, disable or remove (see: silo plugin --help)', 2);
+  if (!sub) fail('plugin needs a command: list, install, update, set, enable, disable or remove (see: silo plugin --help)', 2);
   const { Plugins, REMOVED_DIR } = load('plugins/index.js');
   // The Trash is the app's to use: what is removed here waits in a folder until the app moves it there
   let aside = '';
@@ -1002,6 +1148,15 @@ async function pluginCmd(sub, args, flags) {
       }
       return emit('', { updated: results });
     }
+    if (sub === 'set') {
+      if (!name) fail('plugin set takes a name, then <key>=<value> (see: silo plugin --help)', 2);
+      const find = () => svc.list().find((p) => p.name === name);
+      if (!find()) fail(`there is no plugin "${name}"`, 1);
+      const values = settingsFrom(flags, find().settings, args.slice(1));
+      if (Object.keys(values).length) await svc.setOptions(name, values);
+      const { settings } = find();
+      return emit(settings.length ? settingLines(settings).map((l) => l.slice(2)).join('\n') : `${name} asks for no settings.`, { name, settings });
+    }
     if (sub === 'enable' || sub === 'disable') {
       only(1, 'one name');
       await svc.setEnabled(name, sub === 'enable');
@@ -1033,8 +1188,7 @@ async function main(argv) {
   JSON_OUT = Boolean(flags.json);
   const [cmd, sub, ...rest] = pos;
   if (flags.version) {
-    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-    return emit(pkg.version, { version: pkg.version });
+    return emit(appVersion(), { version: appVersion() });
   }
   if (flags.help || !cmd || cmd === 'help') {
     const topic = cmd === 'help' ? [sub, rest[0]].filter(Boolean).join(' ') : [cmd, sub].filter(Boolean).join(' ');
@@ -1044,6 +1198,7 @@ async function main(argv) {
     return;
   }
   if (cmd === 'run') return runCmd(pos.slice(1), flags);
+  if (cmd === 'acp') return acpCmd(pos.slice(1), flags);
   if (cmd === 'provider') return providerCmd(sub, rest, flags);
   if (cmd === 'config') return configCmd(sub, rest, flags);
   if (cmd === 'plugin' || cmd === 'plugins') return pluginCmd(sub, rest, flags);

@@ -1,6 +1,6 @@
 {
   "name": "silo-harness",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "description": "An open-source agent harness for macOS, in the style of Claude Code: local models via Ollama or any OpenAI-compatible provider, sessions that run side by side, and mods.",
   "main": "dist/main/index.js",
   "repository": "https://github.com/BrandeisPatrick/silo-harness",
@@ -17,17 +17,23 @@
     "dist": "npm run build && electron-builder --mac -c.mac.identity=null",
     "icon": "electron scripts/render-icon.js && scripts/make-icns.sh",
     "postinstall": "chmod +x node_modules/node-pty/prebuilds/*/spawn-helper 2>/dev/null || true",
+    "cli": "npm run build && node scripts/cli-package.js",
     "schema": "node scripts/settings-schema.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.7.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@xterm/headless": "^6.0.0",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "node-pty": "^1.1.0",
-    "openai": "^7.41.0"
+    "openai": "^7.41.0",
+    "semver": "^7.8.6",
+    "unpdf": "^3.1.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
+    "@types/semver": "^7.8.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-web-links": "^0.12.0",
     "@xterm/xterm": "^6.0.0",
@@ -52,7 +58,7 @@
         "NSLocalNetworkUsageDescription": "Reaches what you set up on your own network: a model server, an MCP server, a local page, or your phone for remote control.",
         "NSAppleEventsUsageDescription": "A command run in Silo Harness wants to control another app.",
         "NSCameraUsageDescription": "A page you allowed, or a command, asked for the camera. Silo Harness itself never uses it.",
-        "NSMicrophoneUsageDescription": "A page you allowed, or a command, asked for the microphone. Silo Harness itself never uses it.",
+        "NSMicrophoneUsageDescription": "For voice input, while its button is on. Or a page you allowed, or a command, asked for the microphone.",
         "NSAudioCaptureUsageDescription": "A page you allowed, or a command, asked to record audio. Silo Harness itself never does.",
         "NSLocationUsageDescription": "A page you allowed in the Browser pane asked for your location. Silo Harness itself never uses it.",
         "NSLocationWhenInUseUsageDescription": "A page you allowed in the Browser pane asked for your location. Silo Harness itself never uses it.",

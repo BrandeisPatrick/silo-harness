@@ -4,9 +4,9 @@
 import { setAppDataDir } from './permissions';
 import './config/carry-over';
 import './config/reset-at-launch';
-import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, protocol, shell, webContents } from 'electron';
+import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, protocol, session, shell, systemPreferences, webContents } from 'electron';
 import path from 'node:path';
-import { projectFolder } from './platform';
+import { envOf, projectFolder } from './platform';
 import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
 import { McpManager, PROJECT_FILE } from './mcp';
 import { FileTokenStore } from './mcp';
@@ -24,6 +24,7 @@ import { setupHooks } from './hooks/setup';
 import { setupHistory } from './history/setup';
 import { setupContext } from './agent/setup';
 import { setupAutoBlocks } from './agent/setup';
+import { setupCommandEnds } from './agent';
 import { setupImages } from './outputs/setup';
 import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, setupMods } from './mods/setup';
 import { setupSchedules } from './schedules/setup';
@@ -34,7 +35,7 @@ import { setupDreaming } from './dreaming/setup';
 import { useChatGptFile } from './providers';
 import { setupPlugins } from './plugins/setup';
 import { setupProviders } from './providers/setup';
-import { setupUpdates, setupWorktrees } from './app';
+import { setupCommit, setupFolders, setupMachines, setupUpdates, setupVoice, setupWorktrees } from './app';
 import { setupGoal, setupTiming } from './agent/setup';
 import { setupCost } from './providers/setup';
 import { setupReport } from './history/setup';
@@ -256,9 +257,11 @@ function buildApp(): AppHost {
         saveConfig: (patch) => void self.updateConfig(patch),
         // One set of servers per project: a session in a worktree has its project's (the same trust, the same processes)
         cwd: () => projectFolder(self.config().workingDirectory),
+        busy: () => self.runtime.busyFolders(),
+        env: (folder) => envOf(self.configIn(folder)),
         plugins: pluginServers,
         version: app.getVersion(),
-        // OAuth for remote servers: tokens in a 0600 file in the data folder (not the keychain: no system prompt).
+        // OAuth for remote servers: tokens in a 0600 file in the data folder.
         auth: { store: new FileTokenStore(path.join(userData, 'mcp-auth.json')), openExternal: (url) => shell.openExternal(url) },
       }),
   });
@@ -323,12 +326,17 @@ app.whenReady().then(() => {
   setupHistory(a);
   setupContext(a);
   setupAutoBlocks(a);
+  setupCommandEnds(a);
   setupImages(a);
   setupMods(a);
   setupPlugins(a);
   setupSchedules(a);
   setupSubagents(a);
   setupWorktrees(a);
+  setupCommit(a);
+  setupFolders(a);
+  setupMachines(a);
+  setupVoice(a, { session: session.defaultSession, macOS: process.platform === 'darwin' ? systemPreferences : undefined });
   void cleanSavedOutput(savedOutputDir(COMMAND_OUTPUT));
   setupRemote(a);
   setupPower(a);

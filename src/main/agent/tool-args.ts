@@ -3,7 +3,8 @@
 // list sent as JSON text, a line break left raw inside the JSON. argsProblem then says what still does not fit the
 // tool's schema. Such a call is not run: a tool fills a missing argument with an empty string, and a write_file with
 // no content would empty the file. Both run before the call is stored, shown, judged by a rule or seen by a hook, so
-// all of them see the call that runs. An MCP server checks its own arguments, so its calls are left as they are.
+// all of them see the call that runs. An MCP server checks its own arguments, so its calls are left as they are;
+// a mod's page does not, so its tools are treated as the app's own.
 
 import { claudeToolName, nativeToolInput } from '../hooks';
 import { isRecord } from '../platform';
@@ -11,6 +12,8 @@ import type { ToolCall } from '../providers';
 import type { Tool } from '../tools';
 
 type Schema = Record<string, unknown>;
+
+const serverChecks = (tool: Tool): boolean => !!tool.mcp && !tool.mcp.mod;
 
 /** Argument names other harnesses use for the same thing (hooks/tools.ts has Claude Code's) */
 const ALIASES = new Map([['filepath', 'path'], ['filename', 'path'], ['contents', 'content'], ['filetext', 'content'], ['oldstr', 'old_string'], ['newstr', 'new_string'], ['cmd', 'command']]);
@@ -117,7 +120,7 @@ function coerceObject(args: Record<string, unknown>, s: Schema): Record<string, 
     if (key === '__proto__') continue;
     if (Object.hasOwn(props, key)) {
       // null for an argument left out, as strict function calling sends it
-      if (v === null && !typesOf(props[key]).includes('null')) continue;
+      if (v === null && typesOf(props[key]).length && !typesOf(props[key]).includes('null')) continue;
       out[key] = coerce(v, props[key]);
       continue;
     }
@@ -131,7 +134,7 @@ function coerceObject(args: Record<string, unknown>, s: Schema): Record<string, 
 
 /** Arguments in the shape the tool's schema asks for, wherever what the model wrote has one meaning. */
 export function tidyArgs(tool: Tool, args: unknown): unknown {
-  if (tool.mcp || !isRecord(args)) return args;
+  if (serverChecks(tool) || !isRecord(args)) return args;
   return coerceObject(nativeToolInput(tool.name, args), tool.parameters);
 }
 
@@ -140,7 +143,7 @@ export function tidyCall(call: ToolCall, tools: readonly Tool[]): ToolCall {
   const name = toolName(call.function.name, tools);
   const tool = tools.find((t) => t.name === name);
   const raw = call.function.arguments;
-  const read = tool && !tool.mcp ? readArgs(raw) : undefined;
+  const read = tool && !serverChecks(tool) ? readArgs(raw) : undefined;
   let args = raw;
   if (tool && read !== undefined) {
     const tidy = JSON.stringify(tidyArgs(tool, read));
@@ -190,7 +193,7 @@ function objectProblems(args: Record<string, unknown>, s: Schema, prefix: string
  * words its own problems (Tool.checksArgs) and an MCP tool are left to say it themselves.
  */
 export function argsProblem(tool: Tool, args: unknown): string | null {
-  if (tool.mcp) return null;
+  if (serverChecks(tool)) return null;
   if (!isRecord(args)) return `Error: ${tool.name} was not run: its arguments must be a JSON object, not ${valueText(args)}.`;
   if (tool.checksArgs) return null;
   const list: string[] = [];

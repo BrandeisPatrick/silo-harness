@@ -637,6 +637,7 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
     for (const c of m.manifest?.contributes?.commands ?? []) adds.push(`/${c.name}: ${c.description}`);
     const hooks = m.manifest?.contributes?.hooks ?? [];
     if (hooks.length) adds.push(`Hooks: ${hooks.map((x) => x.event).join(', ')}`);
+    for (const t of m.manifest?.contributes?.tools ?? []) adds.push(`${t.name}, a tool for the agent: ${t.description}`);
     d.append(block('What it adds', adds.length ? h('ul', { class: 'sp-detail-list' }, ...adds.map((a) => h('li', {}, a))) : h('p', { class: 'sp-detail-muted' }, 'Nothing yet.')));
 
     // Permissions

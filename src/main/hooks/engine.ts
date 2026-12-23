@@ -2,12 +2,13 @@
 // run in parallel, each within its timeout, and their decisions merged: deny wins over ask wins over allow, and any
 // block blocks. It keeps the recent runs for Settings → Hooks. No Electron: the headless tests drive it directly.
 
+import os from 'node:os';
 import type { HookEntryInfo, HookEvent, HookRunInfo, HookSourceKind } from '../../shared/hooks';
 import { defaultTimeout, handlerKey, handlerLabel, MATCHER_EVENTS, SESSION_END_BUDGET_MS, SESSION_END_MAX_MS, TOOL_EVENTS, type HookGroup, type HookHandler } from './config';
 import { ifRuleMatches, matcherMatches } from './match';
 import { portableInput, readPortable } from './portable';
 import { readResult, runHandler, verdictFromOutput, outputProblem, type HookOutput, type HookPlugin, type RawResult, type Verdict } from './run';
-import { isRecord } from '../platform';
+import { isRecord, localPart, onMachine } from '../platform';
 
 const RUNS_MAX = 200;
 /** How long a mod's handler may take unless its manifest says otherwise (ms) */
@@ -49,6 +50,8 @@ export interface FireContext {
   cwd: string;
   /** $CLAUDE_PROJECT_DIR (default: cwd; a session in a git worktree gives its project's folder, where the hooks' scripts are) */
   projectDir?: string;
+  /** The session's environment (default: the app's) */
+  env?: NodeJS.ProcessEnv;
   transcriptPath: string;
   /** This app's permission mode; the input carries Claude Code's name for it */
   permissionMode: string;
@@ -65,6 +68,16 @@ export interface FireContext {
   status?: (text: string | null) => void;
   /** SessionEnd: the shared budget (ms) */
   budgetMs?: number;
+}
+
+/**
+ * Where a hook's process runs. Hooks are this Mac's: for a session on another machine theirs starts in the home folder, is
+ * told the project's path there, and finds the machine's name in $SILO_MACHINE.
+ */
+function whereOf(ctx: FireContext): { cwd: string; projectDir: string; env?: NodeJS.ProcessEnv } {
+  const there = onMachine(ctx.cwd);
+  if (!there) return { cwd: ctx.cwd, projectDir: ctx.projectDir ?? ctx.cwd, env: ctx.env };
+  return { cwd: os.homedir(), projectDir: localPart(ctx.projectDir ?? ctx.cwd), env: { ...(ctx.env ?? process.env), SILO_MACHINE: there.host } };
 }
 
 /** The merged decision of an event's hooks. */
@@ -185,7 +198,7 @@ export class HookEngine {
 
   /** The input JSON a handler receives. */
   input(event: HookEvent, ctx: FireContext): Record<string, unknown> {
-    return { session_id: ctx.sessionId, transcript_path: ctx.transcriptPath, cwd: ctx.cwd, permission_mode: claudePermissionMode(ctx.permissionMode), hook_event_name: event, ...ctx.fields };
+    return { session_id: ctx.sessionId, transcript_path: ctx.transcriptPath, cwd: localPart(ctx.cwd), ...(onMachine(ctx.cwd) ? { machine: onMachine(ctx.cwd)!.host } : {}), permission_mode: claudePermissionMode(ctx.permissionMode), hook_event_name: event, ...ctx.fields };
   }
 
   /** Runs the hooks of one occurrence and merges what they decided. Never throws. */
@@ -223,7 +236,7 @@ export class HookEngine {
         const t0 = Date.now();
         if (h.type === 'command' && h.async) {
           // In the background: no decision is waited for; its output is reported when it ends.
-          void runHandler(h, text, { cwd: ctx.cwd, projectDir: ctx.projectDir ?? ctx.cwd, timeoutMs: (h.timeout ?? defaultTimeout(event)) * 1000, plugin }).then((r) => {
+          void runHandler(h, text, { ...whereOf(ctx), timeoutMs: (h.timeout ?? defaultTimeout(event)) * 1000, plugin }).then((r) => {
             const v = read(r, {});
             this.record(c, event, target, v, Date.now() - t0, ctx.sessionId, r);
           });
@@ -234,7 +247,7 @@ export class HookEngine {
           this.record(c, event, target, v, Date.now() - t0, ctx.sessionId);
           return { c, v };
         }
-        const r = await runHandler(h, text, { cwd: ctx.cwd, projectDir: ctx.projectDir ?? ctx.cwd, timeoutMs, signal: ctx.signal, plugin });
+        const r = await runHandler(h, text, { ...whereOf(ctx), timeoutMs, signal: ctx.signal, plugin });
         const v = read(r, h);
         this.record(c, event, target, v, Date.now() - t0, ctx.sessionId, r);
         return { c, v };
@@ -253,7 +266,7 @@ export class HookEngine {
     if (rule) {
       // `if` belongs to tool events; elsewhere a handler with it never runs.
       if (!TOOL_EVENTS.has(event) || !ctx.tool) return false;
-      if (!ifRuleMatches(rule, ctx.tool.names, ctx.tool.input, ctx.cwd)) return false;
+      if (!ifRuleMatches(rule, ctx.tool.names, ctx.tool.input, localPart(ctx.cwd))) return false;
     }
     return true;
   }

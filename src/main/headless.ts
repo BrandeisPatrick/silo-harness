@@ -1,0 +1,68 @@
+// The app without its window, for the two entries that have none: one run for a script (run.ts, `silo run`) and the
+// sessions of an editor's panel (acp.ts, `silo acp`). The same App the window has (its providers, tools, skills, MCP
+// servers, hooks and permission rules), without the parts that need a window. Nothing here may load Electron, and
+// nothing of the app's is written: config.json, its sessions and what Auto mode learned stay as they are.
+
+import path from 'node:path';
+import type { AppConfig } from '../shared/types';
+import { LearnedStore } from './agent';
+import { setupGoal } from './agent/setup';
+import { type AppHost, createApp } from './app';
+import type { SettingsLayer } from './config';
+import { setupHooks } from './hooks/setup';
+import { FileTokenStore, McpManager } from './mcp';
+import { setAppDataDir } from './permissions';
+import { envOf, projectFolder } from './platform';
+import { pluginServers } from './workspace';
+
+export interface HeadlessOptions {
+  /** The app's data folder (config.json, mcp-auth.json, …) */
+  dataDir: string;
+  appRoot: string;
+  version: string;
+  sessionsDir: string;
+  config: AppConfig;
+  /** false: no plugin's MCP servers (the config says the others) */
+  mcp?: boolean;
+  settings?: SettingsLayer;
+  unattended?: Parameters<typeof createApp>[0]['unattended'];
+  editor?: Parameters<typeof createApp>[0]['editor'];
+}
+
+export function headlessApp(o: HeadlessOptions): AppHost {
+  // config.json there holds every project's permission rules: a write to it always asks
+  setAppDataDir(o.dataDir);
+  const app = createApp({
+    userData: o.dataDir,
+    appRoot: o.appRoot,
+    loadConfig: () => o.config,
+    // Its mode, rules and folder are its own: nothing of them reaches config.json
+    saveConfig: () => {},
+    sessionsDir: o.sessionsDir,
+    settings: o.settings,
+    unattended: o.unattended,
+    editor: o.editor,
+    mcp: (self) =>
+      new McpManager({
+        getConfig: () => self.config(),
+        saveConfig: (patch) => void self.updateConfig(patch),
+        cwd: () => projectFolder(self.config().workingDirectory),
+        env: (folder) => envOf(self.configIn(folder)),
+        plugins: () => (o.mcp === false ? [] : pluginServers()),
+        version: o.version,
+        auth: { store: new FileTokenStore(path.join(o.dataDir, 'mcp-auth.json')), openExternal: () => Promise.reject(new Error('Sign in from the app: nobody is here to do it.')) },
+      }),
+  });
+  setupHooks(app);
+  setupGoal(app);
+  // The app's file, read only: what is answered here is remembered as long as this process
+  app.provide('auto-learned', new LearnedStore(path.join(o.dataDir, 'auto-learned.json'), false));
+  return app;
+}
+
+/** Why a server the user set up is not there */
+export function serverNotices(app: AppHost): string[] {
+  return (app.mcp?.list() ?? [])
+    .filter((s) => s.status !== 'connected' && s.status !== 'disabled')
+    .map((s) => `MCP server ${s.name} is not available: ${s.status === 'blocked' ? 'this project adds it and you have not trusted it yet (Settings → MCP servers in the app)' : s.error || s.status}`);
+}

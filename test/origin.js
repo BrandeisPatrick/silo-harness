@@ -64,6 +64,12 @@ const { check, done } = require('./support/check.js');
   check('a merged summary is not a notice', appNotice('command', child.id, mergedText(child.title, 'r')) === null && appNotice('command', 'sessions', mergedText(child.title, 'r')) === null);
   check('nor is a message from a session, or a line of several lines', appNotice('session', 'sessions', paused) === null && appNotice('command', 'sessions', '[a\nb]') === null);
 
+  // ---------- a command that ended ----------
+  const { commandEndText } = require(path.join(projectDir, 'dist/main/agent/command-ends.js'));
+  const over = commandEndText('tab-2', { command: 'npm run build -- "a]b"\n  --all', output: '[done]\nok', exitCode: 1, elapsedMs: 200_400 });
+  check('a command that ended: its first line as a quiet notice, not what it printed', appNotice('terminal', 'tab-2', over) === 'Terminal tab-2: "npm run build -- "a]b" --all" ended with exit code 1 after 3 min 20 s', appNotice('terminal', 'tab-2', over));
+  check('the model gets the output too', over.endsWith(']\n[done]\nok') && commandEndText('tab-1', { command: 'true', output: '', exitCode: 0, elapsedMs: 9000 }) === '[Terminal tab-1: "true" ended with exit code 0 after 9 s]\n(it printed nothing)', over);
+
   // ---------- a merged summary ----------
   u = unframe('command', mergedText(child.title, '## What it did\n\n- Replayed an hour of traffic.'));
   check('a merge shows the summary only', u.text === '## What it did\n\n- Replayed an hour of traffic.', u);

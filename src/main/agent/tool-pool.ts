@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type { AppConfig } from '../../shared/types';
 import { allGroupsUpFront, essentialToolsOnly, errorMessage, isNativeAnthropic, resolveProvider, type ToolCall } from '../providers';
-import type { McpManager } from '../mcp';
+import type { McpTools } from '../mcp';
 import { clip, type Msg, type Session } from '../sessions';
 import { allowsTool } from '../workspace';
 import { FOLDED_GROUPS_HEADING, GROUP_GUIDANCE, LOAD_TOOLS, SHOWN as SHOWN_NEXT_STEP, TOOL_GROUPS, cleanGroups, isMcpGroup, isToolGroup, loadToolsTool, nextStepOrNull, requestedGroups, type GroupId, type McpGroup, type Tool } from '../tools';
-import { allTools, unattendedTools } from './tool-set';
+import { allTools, windowlessTools } from './tool-set';
 import type { AgentOptions } from './agent';
 
 export interface ToolPoolHost {
   session: Session;
-  readonly mcp: McpManager | null;
+  readonly mcp: McpTools | null;
   readonly opts: AgentOptions;
   ownTools(): string[] | undefined;
   toolPool(cfg: AppConfig): Tool[];
@@ -21,7 +21,7 @@ export interface ToolPoolHost {
   loadGroups(cfg: AppConfig, groups: readonly GroupId[], pool?: Tool[]): GroupId[];
   groupLoadText(cfg: AppConfig, group: GroupId, pool: Tool[]): string;
   loadToolsResult(cfg: AppConfig, pool: Tool[], asked: string[]): string;
-  sandboxOffered(cfg: AppConfig): boolean;
+  sandboxOffered(cfg: AppConfig): boolean | 'sites' | 'there';
 }
 
 /**
@@ -50,7 +50,8 @@ export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
   const extraTools = registered.filter((t) => !t.scoped && !(essential && t.optional));
   // next_step's card ends a turn the user reads; a sub-session's turns end in its parent instead
   const usual = allTools(cfg.permissionMode, host.sandboxOffered(cfg));
-  const builtIn = host.opts.unattended ? unattendedTools(usual) : usual.filter((t) => !(host.session.parentId && t.name === 'next_step'));
+  const { unattended, editor } = host.opts;
+  const builtIn = unattended || editor ? windowlessTools(usual, !unattended && editor?.questions) : usual.filter((t) => !(host.session.parentId && t.name === 'next_step'));
   const every = [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)];
   // A custom agent works with the tools its file allows
   return host.session.agent ? every.filter((t) => allowsTool(host.session.agent, t.name)) : every;

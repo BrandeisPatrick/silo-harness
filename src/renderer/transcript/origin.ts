@@ -28,12 +28,17 @@ const CHECKS = /^\[Keep fixing until green, (try \d+ of \d+)\.[^\]\n]*\]\n([\s\S
 /** The goal's messages (src/main/agent/goal.ts goalMessage, resumeMessage): what the check said, without what follows for the agent */
 const GOAL = /^\[Goal (?:(check \d+)|resumed)\.[^\]\n]*\]\n([\s\S]*?)\n\nKeep working until the goal holds\.[\s\S]*$/;
 
+/** The first line of a command's end: the tab, the command, its exit code and how long it took */
+const COMMAND_END = /^\[(Terminal [\w-]+: "[^\n]*" ended with exit code [^\n]*)\]\n/;
+
 /**
  * A line the app itself added to the conversation about other sessions (src/main/subagents/service.ts notice(): reports
  * paused, an exchange paused), "[…]" with origin 'command' from 'sessions': the line without its brackets, shown as a
- * quiet notice. null for anything else.
+ * quiet notice. So is a command of this session's that ended (src/main/agent/command-ends.ts), by its first line. null for
+ * anything else.
  */
 export function appNotice(origin: MessageOrigin | undefined, from: string | undefined, text: string): string | null {
+  if (origin === 'terminal') return COMMAND_END.exec(String(text ?? ''))?.[1] ?? 'A command ended';
   if (origin !== 'command' || from !== 'sessions') return null;
   const m = /^\[([^\n]*)\]$/.exec(String(text ?? '').trim());
   return m ? m[1] : null;

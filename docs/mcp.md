@@ -85,7 +85,7 @@ Safety: authorization, token and registration endpoints must be `https:` (or `ht
 
 `mcp-auth.json` in the app's data folder (`~/Library/Application Support/Silo Harness/`), mode 0600, written atomically. One entry per server (`<scope>:<name>`) with the server URL, tokens, client registration and discovery result; an entry whose URL no longer matches the server is ignored. Nothing is written until you sign in.
 
-Not the macOS keychain: the build is ad-hoc signed, so macOS would ask for keychain access again after every update. The store is an interface (`TokenStore` in `src/main/mcp/mcp-auth.ts`), so a keychain store can be added once the build is Developer ID signed.
+Not the macOS Keychain, where [API keys](configure.md#keys-in-the-keychain) are: tokens are renewed often and hold more than one line. The store is an interface (`TokenStore` in `src/main/mcp/mcp-auth.ts`), so a keychain store can be added once the build is Developer ID signed.
 
 ## Calls at the same time
 

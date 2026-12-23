@@ -67,6 +67,8 @@ export function keyFromWords(p: Pick<ProviderView, 'key' | 'keyFrom'>): string {
       return 'Saved in your settings';
     case 'settings':
       return 'Saved in your settings.json';
+    case 'keychain':
+      return 'Saved in your Keychain';
     case 'shell':
       return 'From your shell';
     case 'project':

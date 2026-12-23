@@ -109,13 +109,13 @@ function filesCard(ctx: Ctx, onInfo: (info: SettingsInfo | null) => void): { car
 
     const commands = f.hookCommands ?? [];
     if (project && f.exists && !f.error) {
-      const runsWhat = commands.length ? `Its hooks run commands on your Mac: ${commands.slice(0, 3).join('; ')}${commands.length > 3 ? ` and ${commands.length - 3} more` : ''}.` : '';
+      const runsWhat = commands.length ? `It runs commands on your Mac: ${commands.slice(0, 3).join('; ')}${commands.length > 3 ? ` and ${commands.length - 3} more` : ''}.` : '';
       const trusted = f.trusted && !f.changed;
       const trustRow: Row = row(
         {
           id: 'file-project-trust',
           title: trusted ? 'Applied to this project' : f.changed ? 'Changed since you approved' : 'Apply this file',
-          desc: trusted ? (commands.length ? 'In effect here; its hooks run commands.' : 'In effect while this project is open.') : 'It can change the model and mode.',
+          desc: trusted ? (commands.length ? 'In effect here; it runs commands.' : 'In effect while this project is open.') : 'It can change the model and mode.',
           keywords: 'trust approve apply project',
         },
         button(trusted ? 'Stop applying' : 'Trust and apply', async (b) => {

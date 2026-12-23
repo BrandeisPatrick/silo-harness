@@ -28,7 +28,8 @@ export type ModPermission =
   | 'schedules'
   | 'remote'
   | 'network'
-  | 'hooks';
+  | 'hooks'
+  | 'tools';
 
 /**
  * rail: a section in the right-hand rail. tab: a tab in the side pane. composer: a strip above the composer.
@@ -39,6 +40,20 @@ export type ModSeat = 'rail' | 'tab' | 'composer' | 'background' | 'worker';
 /** An event a mod handles (contributes.hooks), and how long its handler may take (seconds; default 10) */
 export interface ModHookContribution {
   event: HookEvent;
+  timeout?: number;
+}
+
+/** A tool the agent can call, answered by a view with harness.tools.on (contributes.tools; needs the tools permission) */
+export interface ModToolManifest {
+  /** Lower-case letters, digits and _ */
+  name: string;
+  /** What the agent reads to decide when to use it */
+  description: string;
+  /** JSON schema of its input, an object */
+  parameters: Record<string, unknown>;
+  /** It changes nothing: it runs without a card, unless the mod may reach the internet or change something */
+  readOnly?: boolean;
+  /** Seconds a call may take (default 60) */
   timeout?: number;
 }
 
@@ -116,6 +131,8 @@ export interface ModManifest {
     settings?: ModSettingField[];
     /** Hook events its views handle (needs the hooks permission) */
     hooks?: ModHookContribution[];
+    /** What the agent can call (needs the tools permission) */
+    tools?: ModToolManifest[];
   };
 }
 
@@ -280,6 +297,8 @@ export interface PublicConfig {
   model: string;
   /** The folder of the session on screen */
   workingDirectory: string;
+  /** The other folders that session works in */
+  folders: string[];
   /** The user's home folder, for showing paths as ~/… */
   home: string;
   permissionMode: PermissionMode;
@@ -324,6 +343,9 @@ export interface ModBridge {
   /** The view handles these hook events (the host then sends it "hook" requests) */
   'hooks.subscribe': (p: { events: string[] }) => void;
   'hooks.unsubscribe': (p: { events: string[] }) => void;
+  /** The view answers these tools (the host then sends it "tool" requests) */
+  'tools.subscribe': (p: { tools: string[] }) => void;
+  'tools.unsubscribe': (p: { tools: string[] }) => void;
   'log.error': (p: { message: string; stack?: string }) => void;
 
   'ui.theme': () => ModTheme;
@@ -509,11 +531,26 @@ export interface ModsRpc {
   'mods.call': (caller: ModCaller, method: string, params: unknown) => { result?: unknown; error?: { code: number; message: string; data?: unknown } };
   /** A page reported an uncaught error */
   'mods.report': (caller: ModCaller, problem: { message: string; stack?: string }) => void;
+  /** A view answered a tool call (the window relays it) */
+  'mods.toolResult': (id: string, reply: { result?: unknown; error?: string; skipped?: string }) => void;
   /** The active look of each region (its mod on, chosen in the layout), already scoped to the region */
   'mods.looks': () => { target: ModLookTarget; ref: string; mod: string; css: string }[];
 }
 
+/** A tool call for a mod's views: the window sends it to the first that answers `tool` */
+export interface ModToolRequest {
+  id: string;
+  /** ModInfo.key */
+  mod: string;
+  tool: string;
+  input: unknown;
+  sessionId?: string;
+  timeoutMs: number;
+}
+
 export interface ModsEvents {
+  /** Ask a mod's views to answer a tool call; the answer comes back with mods.toolResult */
+  'mods:tool': ModToolRequest;
   /** The list changed: a mod appeared, went away, was edited, turned on or off */
   'mods:changed': ModInfo[];
   /** An event for mod views, already filtered by permission: the renderer hands it to the views of `mod` that subscribed (all mods when `mod` is absent) */

@@ -110,7 +110,7 @@ export function setupContext(app: App): void {
   app.rpc.handle('context.breakdown', (sessionId?: string) => breakdown(typeof sessionId === 'string' && sessionId ? sessionId : app.runtime.foregroundId()));
   // The meter's mark and the breakdown's reserve follow the threshold setting (the core only re-sends the estimate for other changes).
   app.onConfig((next, prev) => {
-    if (next.compactThreshold === prev.compactThreshold && next.pruneToolResults === prev.pruneToolResults) return;
+    if (next.compactThreshold === prev.compactThreshold && next.compactBeforePriceStep === prev.compactBeforePriceStep && next.pruneToolResults === prev.pruneToolResults) return;
     const id = app.runtime.foregroundId();
     if (id && app.runtime.get(id)) app.runtime.agentFor(id).emitContext();
   });

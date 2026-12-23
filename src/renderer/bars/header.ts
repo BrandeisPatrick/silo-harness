@@ -5,8 +5,8 @@
 import type { AppConfig, PermissionMode, SiloHarnessApi } from '../../shared/types';
 import { bus } from '../bus.js';
 import { setDiffBaseDir } from '../widgets/index.js';
-import { byId, escapeHtml } from '../dom.js';
-import { shortPath, worktreeOf } from '../home.js';
+import { basename, byId, escapeHtml } from '../dom.js';
+import { shortPath, tilde, worktreeOf } from '../home.js';
 import { MODE_CHIP_CLASSES, MODE_CYCLE, MODES, modeOf, nextMode } from './modes.js';
 import { closeMenu, menuAnchoredTo, openChatGptUsage, openMenu, type MenuItem, type MenuSection } from '../widgets/index.js';
 import { activeProvider, allProviders, sessionProvider } from './provider-view.js';
@@ -47,6 +47,7 @@ export interface HeaderDeps {
 
 export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWrap, api, config, sessionId, setConfig, leavePlanPlaceholder, allowPendingApproval, renderRecent, connectionChanged, summaryMode, refoldAll, refreshVisionNote, refreshChanges, refreshContext, openSettings, focusComposer, notice, showError, cleanError }: HeaderDeps) {
   const cwdLabel = byId('cwd-label');
+  const cwdMore = byId('cwd-more');
   const worktreeLabel = byId('worktree-label');
 
   function currentMode(): PermissionMode {
@@ -185,7 +186,10 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     // A git worktree shows as its project and the worktree's name, not as the long folder in between
     const worktree = worktreeOf(config().workingDirectory);
     cwdLabel.textContent = shortPath(worktree?.project ?? config().workingDirectory);
-    cwdBtn.dataset.tip = `${config().workingDirectory} · click to change`;
+    const more = config().folders ?? [];
+    cwdMore.hidden = !more.length;
+    cwdMore.textContent = more.length === 1 ? `+ ${basename(more[0])}` : `+ ${more.length} folders`;
+    cwdBtn.dataset.tip = more.length ? `Works in ${[config().workingDirectory, ...more].map(tilde).join(', ')}` : config().workingDirectory;
     worktreeLabel.hidden = !worktree;
     worktreeLabel.querySelector('.worktree-name')!.textContent = worktree?.name ?? '';
     worktreeLabel.dataset.tip = worktree ? 'Works in a git worktree, on a branch of its own' : '';
@@ -211,7 +215,7 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     const prev = config();
     setConfig(next);
     applyConfigToUi();
-    if (prev && prev.workingDirectory !== next.workingDirectory) void refreshChanges();
+    if (prev && (prev.workingDirectory !== next.workingDirectory || String(prev.folders ?? '') !== String(next.folders ?? ''))) void refreshChanges();
     void refreshContext();
   });
 

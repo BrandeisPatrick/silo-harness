@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppHost, ModsService } from '../app';
-import { trashItem } from '../platform';
+import { isRecord, trashItem } from '../platform';
 import { readRecords, recordsFile } from '../workspace';
 import { Plugins, REMOVED_DIR } from './service';
 
@@ -53,10 +53,11 @@ export function setupPlugins(app: AppHost): Plugins {
   app.rpc.handle('plugins.list', () => svc.list());
   app.rpc.handle('plugins.fetch', (source) => svc.fetch(String(source ?? '')));
   app.rpc.handle('plugins.pick', (token, name) => svc.pick(String(token), String(name)));
-  app.rpc.handle('plugins.install', (token) => after(svc.install(String(token))));
+  app.rpc.handle('plugins.install', (token, values) => after(svc.install(String(token), isRecord(values) ? values : {})));
   app.rpc.handle('plugins.cancel', (token) => svc.cancel(String(token)));
   app.rpc.handle('plugins.check', (name) => svc.check(String(name)));
   app.rpc.handle('plugins.setEnabled', (name, on) => after(svc.setEnabled(String(name), on === true)));
+  app.rpc.handle('plugins.setOptions', (name, values) => after(svc.setOptions(String(name), isRecord(values) ? values : {})));
   app.rpc.handle('plugins.remove', (name) => after(svc.remove(String(name))));
   return svc;
 }

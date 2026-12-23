@@ -6,4 +6,5 @@ export { bundledProviders, DEFAULT_DREAMING, loadConfig, normalizeConfig, normal
 export { hooksOfPlugin, SettingsHooks } from './hooks-source';
 export { PRESETS, PROVIDER_TYPES, providerNameProblem, validateProviderEntry } from './provider-presets';
 export { finishReset, resetNotices, setupReset } from './reset';
-export { checkSetting, SECRET_FIELDS, settableFields, SettingsLayer, settingsLayer, userSettingsPath } from './settings';
+export { worktreeSetupOf } from './worktree-setup';
+export { checkSetting, type EnvOwner, SECRET_FIELDS, settableFields, SettingsLayer, settingsLayer, userSettingsPath } from './settings';

@@ -119,7 +119,7 @@
     const out = used.map((s) => ({ ...s, colour: s.tokens > 0 && rank < 3 ? `var(--c-${++rank})` : 'var(--c-grey)' }));
     for (const key of ['reserve', 'free']) {
       const s = slices.find((x) => x.key === key);
-      if (s) out.push({ ...s, label: LABELS[key], colour: key === 'reserve' ? 'var(--c-buffer)' : 'var(--track)' });
+      if (s) out.push({ ...s, label: key === 'reserve' && ctx.priceStep ? s.label : LABELS[key], colour: key === 'reserve' ? 'var(--c-buffer)' : 'var(--track)' });
     }
     return out;
   }
@@ -136,7 +136,7 @@
     $('pct').textContent = `${usedPct(ratio)} used`;
     $('sum').textContent = `${fmtTokens(used)} / ${fmtTokens(limit)}`;
     $('top').classList.toggle('danger', ratio >= threshold);
-    $('top').classList.toggle('warn', ratio < threshold && ratio >= threshold - 0.1);
+    $('top').classList.toggle('warn', ratio < threshold && ratio >= threshold * 0.875);
 
     const slices = ordered(Array.isArray(ctx.slices) ? ctx.slices : []);
     const bar = $('bar');
@@ -198,7 +198,7 @@
     btn.title = running ? 'Wait for the run' : !compactable() ? 'Nothing to compact yet' : 'Summarise to free up room';
     const left = Math.round(limit * threshold) - used;
     $('auto').textContent = ctx.autoCompact === false ? 'Auto-compact off' : left > 0 ? `${fmtRound(left)} until auto-compact` : 'Auto-compacts on the next turn';
-    $('auto').title = ctx.autoCompact === false ? 'Turn it on in Settings → Models → Advanced' : `Compacts at ${Math.round(threshold * 100)}% full`;
+    $('auto').title = ctx.autoCompact === false ? 'Turn it on in Settings → Models → Advanced' : ctx.priceStep ? `Compacts at ${fmtRound(Math.round(limit * threshold))}, before requests cost more (over ${fmtRound(ctx.priceStep)})` : `Compacts at ${Math.round(threshold * 100)}% full`;
     $('error').hidden = !error;
     $('error').textContent = error;
     renderFoot();

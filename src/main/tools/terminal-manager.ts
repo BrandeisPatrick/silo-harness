@@ -9,7 +9,8 @@ import path from 'node:path';
 import { Terminal as HeadlessTerminal, type IMarker } from '@xterm/headless';
 import type { TerminalTabInfo } from '../../shared/types';
 import { programsOf } from '../permissions';
-import { tilde } from '../platform';
+import { machine, quoted } from '../machines';
+import { onMachine, shownPath, tilde } from '../platform';
 
 type IPty = import('node-pty').IPty;
 
@@ -31,6 +32,16 @@ export interface RunResult {
   elapsedMs: number;
   /** False for shells without integration: output was captured once it went quiet */
   integration: boolean;
+  /** Set when it still runs: how it ends, or null when it is interrupted or its tab closes (whoever did that knows) */
+  ended?: Promise<CommandEnd | null>;
+}
+
+/** The end of a command that ran on after run() gave up waiting */
+export interface CommandEnd {
+  command: string;
+  output: string;
+  exitCode?: number;
+  elapsedMs: number;
 }
 
 /** Raw bytes kept per tab so a fresh xterm (after a reload) can replay what the tab showed. */
@@ -65,6 +76,8 @@ interface Tab {
   lastOutputAt: number;
   waiters: Set<() => void>;
   pending: Pending | null;
+  /** The command run() left running, until it ends */
+  left: { run: Pending; tell: (end: CommandEnd | null) => void } | null;
   /** Resolves at the shell's first prompt (zsh marker), or shortly after its first output for other shells */
   ready: Promise<void>;
   markReady: () => void;
@@ -171,19 +184,23 @@ export class TerminalManager extends EventEmitter {
 
   /**
    * Opens a shell tab. Without a size, the last size the renderer reported is used (or 120×30). `cwd` overrides the
-   * app's folder: the agent opens its tabs in its own session's folder, which may not be the one on screen.
+   * app's folder: the agent opens its tabs in its own session's folder, which may not be the one on screen, with that
+   * session's environment (`from`).
    */
-  create(cols?: number, rows?: number, agent = false, cwd = this.opts.cwd()): TerminalTabInfo {
+  create(cols?: number, rows?: number, agent = false, cwd = this.opts.cwd(), from: NodeJS.ProcessEnv = process.env): TerminalTabInfo {
     const shellPath = this.opts.shell ?? process.env.SHELL ?? '/bin/zsh';
     const shell = path.basename(shellPath);
-    const env = this.environment(shell);
+    const env = this.environment(shell, from);
     const id = `tab-${++this.seq}`;
     const wanted = cols && rows ? { cols, rows } : (this.lastSize ?? { cols: 120, rows: 30 });
     const size = { cols: Math.max(2, Math.floor(wanted.cols) || 120), rows: Math.max(1, Math.floor(wanted.rows) || 30) };
-    const pty = loadPty().spawn(shellPath, ['-l'], { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd, env });
+    const there = onMachine(cwd);
+    // On another machine: ssh itself, in a terminal where it may ask what it has to (a password, a new machine's key)
+    const [program, args] = there ? ['ssh', machine(there.host).argv([`cd ${quoted(there.dir)} && exec "$SHELL" -l`], true)] : [shellPath, ['-l']];
+    const pty = loadPty().spawn(program, args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: there ? os.homedir() : cwd, env });
     const screen = new HeadlessTerminal({ cols: size.cols, rows: size.rows, scrollback: SCROLLBACK, allowProposedApi: true });
     const tab: Tab = {
-      info: { id, title: shell, cwd, shell, pid: pty.pid, agent, createdAt: Date.now() },
+      info: { id, title: there?.host ?? shell, cwd: shownPath(cwd), shell: there ? `ssh ${there.host}` : shell, pid: pty.pid, agent, createdAt: Date.now() },
       pty,
       screen,
       history: [],
@@ -194,6 +211,7 @@ export class TerminalManager extends EventEmitter {
       lastOutputAt: 0,
       waiters: new Set(),
       pending: null,
+      left: null,
       ready: Promise.resolve(),
       markReady: () => undefined,
       seenOutput: false,
@@ -238,6 +256,7 @@ export class TerminalManager extends EventEmitter {
     if (!tab) return;
     this.tabs.delete(id);
     this.settlePending(tab, { finished: tab.info.exitCode !== undefined, exitCode: tab.info.exitCode });
+    this.settleLeft(tab, null);
     try {
       if (tab.info.exitCode === undefined) tab.pty.kill();
     } catch {
@@ -256,6 +275,7 @@ export class TerminalManager extends EventEmitter {
     const tab = this.must(id);
     if (tab.info.exitCode !== undefined) throw new Error(`The shell in ${id} has exited.`);
     const running = tab.info.running;
+    this.settleLeft(tab, null);
     tab.pty.write('\x03');
     return running;
   }
@@ -309,9 +329,9 @@ export class TerminalManager extends EventEmitter {
     return tab;
   }
 
-  private environment(shell: string): Record<string, string> {
+  private environment(shell: string, from: NodeJS.ProcessEnv): Record<string, string> {
     const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE') env[k] = v;
+    for (const [k, v] of Object.entries(from)) if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE') env[k] = v;
     env.TERM = 'xterm-256color';
     env.COLORTERM = 'truecolor';
     env.TERM_PROGRAM = 'Silo Harness';
@@ -409,6 +429,7 @@ export class TerminalManager extends EventEmitter {
       this.refreshTitle(tab);
       void this.settle(tab).then(() => {
         this.settlePending(tab, { finished: true, exitCode });
+        this.settleLeft(tab, { exitCode });
         this.emit('exit', info.id, exitCode);
         this.emitTabs();
       });
@@ -437,7 +458,10 @@ export class TerminalManager extends EventEmitter {
       tab.info.running = undefined;
       tab.osTitle = '';
       this.refreshTitle(tab);
-      if (tab.pending) this.settlePending(tab, { finished: true, exitCode: Number.isFinite(code) ? code : undefined });
+      const exitCode = Number.isFinite(code) ? code : undefined;
+      if (tab.pending) this.settlePending(tab, { finished: true, exitCode });
+      // 130: someone pressed Ctrl-C in the tab
+      this.settleLeft(tab, exitCode === 130 ? null : { exitCode });
       tab.outputStart = undefined;
       this.emitTabs();
     }
@@ -495,8 +519,19 @@ export class TerminalManager extends EventEmitter {
     clearTimeout(p.timer);
     if (p.quietTimer) clearTimeout(p.quietTimer);
     const output = this.capture(tab, p, how.finished, Boolean(how.quiet));
-    p.resolve({ output, finished: how.finished, exitCode: how.exitCode, elapsedMs: Date.now() - p.startedAt, integration: tab.integration });
-    p.promptRow?.dispose();
+    const runsOn = !how.finished && tab.integration && this.tabs.has(tab.info.id);
+    const ended = runsOn ? new Promise<CommandEnd | null>((tell) => (tab.left = { run: p, tell })) : undefined;
+    p.resolve({ output, finished: how.finished, exitCode: how.exitCode, elapsedMs: Date.now() - p.startedAt, integration: tab.integration, ...(ended ? { ended } : {}) });
+    if (!runsOn) p.promptRow?.dispose();
+  }
+
+  /** The command that was left running ended (null: there is nothing to tell). */
+  private settleLeft(tab: Tab, end: { exitCode: number | undefined } | null): void {
+    const l = tab.left;
+    if (!l) return;
+    tab.left = null;
+    l.tell(end && { command: l.run.command, output: this.capture(tab, l.run, true, false), exitCode: end.exitCode, elapsedMs: Date.now() - l.run.startedAt });
+    l.run.promptRow?.dispose();
   }
 
   /** Screen lines from the start of the command's output to the cursor. */

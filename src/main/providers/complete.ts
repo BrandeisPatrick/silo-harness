@@ -9,7 +9,7 @@ import type { AgentEvent, AppConfig, EffortLevel } from '../../shared/types';
 import { isContextLengthError } from '../sessions';
 import { contextSize, ollamaChat, type ToolCall, type ToolSpec, type Usage } from './ollama';
 import { ollamaOf, resolveProvider } from './providers';
-import { WRITTEN_AT, type Msg } from '../sessions';
+import { THOUGHT, WRITTEN_AT, type Msg } from '../sessions';
 import { completeAnthropic, withoutNative, type ThinkingBlock, type ThinkingMode } from './anthropic';
 import { compatEffortFields, dropEffort, effortRefused, isEffortRefusal } from './effort';
 import { cacheFields, cacheShape, isFieldRefusal, refusedCacheFields, type CacheShape } from './gateway-cache';
@@ -206,10 +206,10 @@ async function completeAttempt(
   const providerName = cfg.provider || 'ollama';
   // Anthropic's own API: the Messages path, which caches (anthropic.ts)
   if (native) return completeAnthropic({ ...host, effort: () => host.effort?.(providerName) }, native, model, history, specs, signal, turn);
-  // The thinking blocks kept for that path go to no other provider; when a reply was written goes to none
+  // The thinking blocks kept for that path go to no other provider; when a reply was written, and its thinking as the window showed it, to none
   history = withoutNative(history).map((m) => {
-    if (!(WRITTEN_AT in m)) return m;
-    const { [WRITTEN_AT]: _at, ...rest } = m as unknown as Record<string, unknown>;
+    if (!(WRITTEN_AT in m) && !(THOUGHT in m)) return m;
+    const { [WRITTEN_AT]: _at, [THOUGHT]: _thought, ...rest } = m as unknown as Record<string, unknown>;
     return rest as unknown as Msg;
   });
   if (!client) {

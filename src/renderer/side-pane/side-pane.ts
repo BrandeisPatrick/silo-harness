@@ -555,6 +555,8 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     onReverted: (entry) => forgetFile(entry.path),
     sessionId,
     sendComments,
+    commit: () => ({ info: (root) => rpc('commit.info', root), suggest: (files, root) => rpc('commit.suggest', files, root), run: (req) => rpc('commit.run', req), pullRequest: (root) => rpc('commit.pullRequest', root) }),
+    openLink: (url) => void browser.openExternal(url),
   });
 
   // Terminal tab

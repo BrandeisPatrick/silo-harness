@@ -10,8 +10,8 @@ const { setupSubagents } = require(path.join(projectDir, 'dist/main/subagents/se
 const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const { titleFromTask } = require(path.join(projectDir, 'dist/main/subagents/commands.js'));
 const { NOTE_CAP } = require(path.join(projectDir, 'dist/main/subagents/service.js'));
-const { startMock } = require('./support/mock-model.js');
-const { check, done, waitFor } = require('./support/check.js');
+const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
+const { check, done, same, waitFor } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
 
 (async () => {
@@ -71,6 +71,8 @@ const { testConfig } = require('./support/config.js');
 
   // ---- 1: spawn from a tool call; the child runs while the parent goes on; the note wakes the idle parent ----
   const P = rt.foregroundId();
+  const otherRepo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'silo-other-')));
+  rt.setFolders(P, [otherRepo]);
   reply('[P]', { toolCalls: [call('session_spawn', { title: 'Counter', prompt: 'Count the things [C1]' })] });
   reply('[P]', { content: 'spawned it, waiting', delayMs: 250 });
   reply('[C1]', { content: 'child answer: 42 things', delayMs: 700 });
@@ -79,6 +81,7 @@ const { testConfig } = require('./support/config.js');
   const C = await waitFor(() => rt.list().find((m) => m.parentId === P)?.id, 5000, 'the sub-session');
   const cMeta = rt.meta(C);
   check('1: sub-session meta: parentId, origin spawn, title, same folder', cMeta.parentId === P && cMeta.origin === 'spawn' && cMeta.title === 'Counter' && cMeta.cwd === dir, cMeta);
+  check('1: … and the same other folders', same(rt.get(C).folders, [otherRepo]), rt.get(C).folders);
   await waitFor(() => toolMsgs(P).length === 1, 5000, 'the spawn result');
   check('1: spawn returns at once with id, title and "background"', toolMsgs(P)[0].includes(C) && /"Counter"/.test(toolMsgs(P)[0]) && /background/.test(toolMsgs(P)[0]), toolMsgs(P)[0]);
   check('1: the child runs while the parent run goes on', rt.isRunning(C) && rt.isRunning(P));
@@ -414,6 +417,23 @@ const { testConfig } = require('./support/config.js');
   const sv = service.spawn(lone, { title: 'From service', prompt: 'svc [W1]' });
   check('9: service.spawn', sv.parentId === lone);
   await allIdle();
+
+  // ---------- 10: Auto mode ----------
+  app.updateConfig({ permissionMode: 'auto' });
+  events = [];
+  const A = rt.create({ cwd: dir, foreground: false }).id;
+  reply("don't push", { toolCalls: [call('session_spawn', { title: 'Pusher', prompt: 'Publish it [Z1]' })] });
+  reply('[Z1]', { toolCalls: [call('bash', { command: 'git push origin main' })] });
+  reply('[Z1]', { content: 'It was blocked.' });
+  state.replies.push(classifierReply('block', '[User Boundary] the user said not to push'));
+  rt.send(A, "Look into it, but don't push.");
+  await waitFor(() => svc.children(A).length === 1, 10000, 'the sub-session');
+  await allIdle();
+  const pusher = svc.children(A)[0].id;
+  check('10: Auto mode starts a sub-session with no card', !events.some((e) => e.ev.type === 'approval_request') && /^Started sub-session/.test(toolMsgs(A)[0]), toolMsgs(A)[0]);
+  const judged = state.requests.filter((r) => isClassifierRequest(r.payload)).map((r) => r.payload.messages.at(-1).content);
+  check('10: … whose own calls go to the check, with what the user said in the session above', judged.length === 1 && judged[0].includes("but don't push.") && /from="another session \(not the user\)">\nPublish it/.test(judged[0]) && /^Blocked by Auto mode/.test(toolMsgs(pusher)[0]), judged);
+  app.updateConfig({ permissionMode: 'bypass' });
 
   mock.close();
   done();

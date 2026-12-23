@@ -1,10 +1,14 @@
 // Change tracker: what the agent changed in a session (snapshots taken before the first write/edit of each
-// file) plus, when the working directory is a git repository, anything else git sees as changed.
+// file) plus anything else git sees as changed in the repositories of the session's folders.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import type { ChangeDiff, ChangeEntry } from '../../shared/types';
+import type { ChangeDiff, ChangeEntry, ChangePart } from '../../shared/types';
+import { diskOf } from '../machines';
+import { machinePath, onMachine } from '../platform';
+import { undoPart } from './change-parts';
+import { git as gitRun } from './git-run';
 
 export interface Snapshot {
   /** Content before the agent's first change; null when the file did not exist */
@@ -16,6 +20,8 @@ export interface Snapshot {
 export interface TrackedSession {
   id: string;
   changes?: Record<string, Snapshot>;
+  /** Other folders it works in (Session.folders) */
+  folders?: string[];
 }
 
 const MAX_SNAPSHOT = 2 * 1024 * 1024;
@@ -27,8 +33,10 @@ function isBinary(buf: Buffer): boolean {
   return false;
 }
 
-/** Reads a text file; '' when missing; null when binary or too large. */
-function readText(file: string): string | null | undefined {
+type Text = string | null | undefined;
+
+/** Reads a text file; undefined when missing; null when binary or too large. */
+export function readText(file: string): Text {
   let buf: Buffer;
   try {
     buf = fs.readFileSync(file);
@@ -39,18 +47,30 @@ function readText(file: string): string | null | undefined {
   return buf.toString('utf8');
 }
 
-/** Records the file's current content the first time the agent is about to change it in this session. */
-export function snapshotBeforeChange(session: TrackedSession, absPath: string): void {
-  const key = canon(absPath);
-  session.changes ??= {};
-  if (session.changes[key]) return;
-  const text = readText(key);
-  if (text === undefined) session.changes[key] = { original: null };
-  else if (text === null) session.changes[key] = { original: null, skipped: true };
-  else session.changes[key] = { original: text };
+/** The same for a file that may be on another machine. One that cannot be reached throws: it is not missing */
+export async function textOf(file: string): Promise<Text> {
+  if (!onMachine(file)) return readText(file);
+  const { disk, at } = diskOf(file);
+  const st = await disk.stat(at);
+  if (!st) return undefined;
+  if (st.kind !== 'file' || st.size > MAX_SNAPSHOT) return null;
+  const buf = await disk.read(at);
+  return isBinary(buf) ? null : buf.toString('utf8');
 }
 
-function splitLines(s: string): string[] {
+/** Records the file's current content the first time the agent is about to change it in this session (at once, for one on this Mac). */
+export function snapshotBeforeChange(session: TrackedSession, absPath: string): void | Promise<void> {
+  const key = canon(absPath);
+  const changes = (session.changes ??= {});
+  if (changes[key]) return;
+  const keep = (text: Text) => {
+    changes[key] ??= text === undefined ? { original: null } : text === null ? { original: null, skipped: true } : { original: text };
+  };
+  if (onMachine(key)) return textOf(key).then(keep);
+  keep(readText(key));
+}
+
+export function splitLines(s: string): string[] {
   if (!s) return [];
   return s.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
 }
@@ -85,6 +105,7 @@ export function countDiff(a: string, b: string): { additions: number; deletions:
 }
 
 function git(args: string[], cwd: string): Promise<string> {
+  if (onMachine(cwd)) return gitRun(args, cwd);
   return new Promise((resolve, reject) => {
     execFile('git', args, { cwd, timeout: GIT_TIMEOUT, maxBuffer: 20 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }, (err, stdout) => {
       if (err) reject(err);
@@ -102,6 +123,8 @@ export async function gitTop(cwd: string): Promise<string | null> {
   let top: string | null = null;
   try {
     top = (await git(['rev-parse', '--show-toplevel'], cwd)).trim() || null;
+    const there = onMachine(cwd);
+    if (top && there) top = machinePath(there.host, top);
   } catch {
     top = null;
   }
@@ -130,6 +153,9 @@ export function repoFromRemote(url: string): string | null {
 
 const infoCache = new Map<string, { at: number; info: GitInfo }>();
 
+/** A branch was made or switched to: what gitInfo() keeps is old */
+export const forgetGitInfo = (): void => infoCache.clear();
+
 /** The repository, its origin as owner/name and the branch, for the Environment section (cached for a few seconds). */
 export async function gitInfo(cwd: string): Promise<GitInfo> {
   const none: GitInfo = { root: null, repository: null, branch: null };
@@ -155,7 +181,7 @@ interface GitFile {
   untracked: boolean;
 }
 
-async function gitChangedFiles(top: string): Promise<GitFile[]> {
+export async function gitChangedFiles(top: string): Promise<GitFile[]> {
   const out = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'], top);
   const files: GitFile[] = [];
   for (const entry of out.split('\0')) {
@@ -173,20 +199,21 @@ async function gitChangedFiles(top: string): Promise<GitFile[]> {
   return files;
 }
 
-async function gitNumstat(top: string): Promise<Map<string, { additions: number; deletions: number; binary: boolean }>> {
+export async function gitNumstat(top: string): Promise<Map<string, { additions: number; deletions: number; binary: boolean }>> {
   const map = new Map<string, { additions: number; deletions: number; binary: boolean }>();
   let out = '';
   try {
-    out = await git(['diff', '--numstat', 'HEAD', '--'], top);
+    out = await git(['diff', '--numstat', '-z', '--no-renames', 'HEAD', '--'], top);
   } catch {
     try {
-      out = await git(['diff', '--numstat', '--'], top); // no commits yet
+      out = await git(['diff', '--numstat', '-z', '--no-renames', '--'], top); // no commits yet
     } catch {
       return map;
     }
   }
-  for (const line of out.split('\n')) {
-    const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
+  // (-z: git quotes a name with an accent or a space otherwise)
+  for (const line of out.split('\0')) {
+    const m = /^(\d+|-)\t(\d+|-)\t([^]+)$/.exec(line);
     if (!m) continue;
     const binary = m[1] === '-';
     map.set(path.join(top, m[3]), { additions: binary ? 0 : Number(m[1]), deletions: binary ? 0 : Number(m[2]), binary });
@@ -210,6 +237,8 @@ async function gitHeadContent(top: string, rel: string): Promise<string> {
  */
 function canon(p: string): string {
   const abs = path.resolve(p);
+  // (a file tool has resolved it on its machine)
+  if (onMachine(abs)) return abs;
   const rest: string[] = [];
   let head = abs;
   for (;;) {
@@ -232,28 +261,44 @@ function snapshotOf(session: TrackedSession, abs: string): Snapshot | undefined 
   return undefined;
 }
 
-function relTo(cwd: string, abs: string): string {
+const holds = (dir: string, abs: string): boolean => abs === dir || abs.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+
+/** A file by its path from the working directory, in the session's other folders too (../api/main.ts); any other whole */
+function relTo(session: TrackedSession, cwd: string, abs: string): string {
   const rel = path.relative(cwd, abs);
-  return rel && !rel.startsWith('..') ? rel : abs;
+  return rel && (!rel.startsWith('..') || session.folders?.some((f) => holds(canon(f), abs))) ? rel : abs;
 }
 
-function sessionEntry(session: TrackedSession, cwd: string, abs: string, snap: Snapshot): ChangeEntry | null {
-  const current = readText(abs);
+/** The repositories of the session's folders, that of `cwd` first */
+export async function repositories(session: Pick<TrackedSession, 'folders'>, cwd: string): Promise<string[]> {
+  const tops = await Promise.all([canon(cwd), ...(session.folders ?? []).map(canon)].map((d) => gitTop(d).catch(() => null)));
+  return [...new Set(tops.filter((t): t is string => !!t))];
+}
+
+/** The one of them a file is in: the innermost */
+async function repositoryFor(session: TrackedSession, cwd: string, abs: string): Promise<string> {
+  const top = (await repositories(session, cwd)).filter((t) => holds(t, abs)).sort((a, b) => b.length - a.length)[0];
+  if (!top) throw new Error(`${relTo(session, cwd, abs)} is not tracked in this session.`);
+  return top;
+}
+
+/** `current`: the file's text now (textOf) */
+function sessionEntry(session: TrackedSession, cwd: string, abs: string, snap: Snapshot, current: Text): ChangeEntry | null {
   const exists = current !== undefined;
   if (snap.skipped) {
     // unknown baseline: show it as modified if it exists, deleted otherwise, without counts
-    return { path: abs, relPath: relTo(cwd, abs), status: exists ? 'modified' : 'deleted', additions: 0, deletions: 0, source: 'session' };
+    return { path: abs, relPath: relTo(session, cwd, abs), status: exists ? 'modified' : 'deleted', additions: 0, deletions: 0, source: 'session' };
   }
   if (snap.original === null) {
     if (!exists) return null; // created and removed again
     const { additions } = countDiff('', current ?? '');
-    return { path: abs, relPath: relTo(cwd, abs), status: 'added', additions, deletions: 0, source: 'session' };
+    return { path: abs, relPath: relTo(session, cwd, abs), status: 'added', additions, deletions: 0, source: 'session' };
   }
-  if (!exists) return { path: abs, relPath: relTo(cwd, abs), status: 'deleted', additions: 0, deletions: splitLines(snap.original).length, source: 'session' };
-  if (current === null) return { path: abs, relPath: relTo(cwd, abs), status: 'modified', additions: 0, deletions: 0, source: 'session' };
+  if (!exists) return { path: abs, relPath: relTo(session, cwd, abs), status: 'deleted', additions: 0, deletions: splitLines(snap.original).length, source: 'session' };
+  if (current === null) return { path: abs, relPath: relTo(session, cwd, abs), status: 'modified', additions: 0, deletions: 0, source: 'session' };
   if (current === snap.original) return null;
   const { additions, deletions } = countDiff(snap.original, current);
-  return { path: abs, relPath: relTo(cwd, abs), status: 'modified', additions, deletions, source: 'session' };
+  return { path: abs, relPath: relTo(session, cwd, abs), status: 'modified', additions, deletions, source: 'session' };
 }
 
 /** Changed files: the session's snapshot entries that differ now, then git-only entries, sorted by relPath. */
@@ -261,41 +306,51 @@ export async function listChanges(session: TrackedSession, rawCwd: string): Prom
   const cwd = canon(rawCwd);
   const entries: ChangeEntry[] = [];
   const covered = new Set<string>();
-  for (const [key, snap] of Object.entries(session.changes ?? {})) {
-    const abs = canon(key);
+  const mine = Object.entries(session.changes ?? {}).map(([key, snap]) => ({ abs: canon(key), snap }));
+  const texts = await Promise.all(mine.map(({ abs }) => textOf(abs)));
+  for (const [i, { abs, snap }] of mine.entries()) {
     covered.add(abs);
-    const e = sessionEntry(session, cwd, abs, snap);
+    const e = sessionEntry(session, cwd, abs, snap, texts[i]);
     if (e) entries.push(e);
   }
-  const top = await gitTop(cwd).catch(() => null);
-  if (top) {
+  for (const top of await repositories(session, cwd)) {
     try {
       const [files, stats] = await Promise.all([gitChangedFiles(top), gitNumstat(top)]);
       for (const f of files) {
         if (covered.has(f.abs)) continue;
+        covered.add(f.abs);
         let additions = 0;
         let deletions = 0;
         if (f.untracked) {
-          const text = readText(f.abs);
+          const text = await textOf(f.abs);
           additions = typeof text === 'string' ? splitLines(text).length : 0;
         } else {
           const s = stats.get(f.abs);
           if (s) ({ additions, deletions } = s);
         }
-        entries.push({ path: f.abs, relPath: relTo(cwd, f.abs), status: f.status, additions, deletions, source: 'git' });
+        entries.push({ path: f.abs, relPath: relTo(session, cwd, f.abs), status: f.status, additions, deletions, source: 'git' });
+      }
+      // What git tracks and does not see as changed is committed (a file it ignores is neither)
+      const open = new Set(files.map((f) => f.abs));
+      const quietOnes = entries.filter((e) => e.source === 'session' && !open.has(e.path) && e.path.startsWith(top + path.sep));
+      if (quietOnes.length) {
+        const tracked = new Set((await git(['--literal-pathspecs', 'ls-files', '-z', '--', ...quietOnes.map((e) => path.relative(top, e.path))], top)).split('\0').map((p) => path.join(top, p)));
+        for (const e of quietOnes) if (tracked.has(e.path)) e.committed = true;
       }
     } catch (err) {
       console.warn('[changes] git listing failed:', err);
     }
   }
-  return entries.sort((a, b) => a.relPath.localeCompare(b.relPath));
+  // The session's own folder first
+  const away = (e: ChangeEntry) => Number(e.relPath.startsWith('..') || path.isAbsolute(e.relPath));
+  return entries.sort((a, b) => away(a) - away(b) || a.relPath.localeCompare(b.relPath));
 }
 
 /** Number of snapshot-tracked files that currently differ from their original (cheap enough for metadata). */
 export function changedFileCount(session: TrackedSession, rawCwd: string): number {
   const cwd = canon(rawCwd);
   let n = 0;
-  for (const [key, snap] of Object.entries(session.changes ?? {})) if (sessionEntry(session, cwd, canon(key), snap)) n++;
+  for (const [key, snap] of Object.entries(session.changes ?? {})) if (sessionEntry(session, cwd, canon(key), snap, readText(canon(key)))) n++;
   return n;
 }
 
@@ -303,44 +358,71 @@ export async function diffOf(session: TrackedSession, rawCwd: string, absPath: s
   const cwd = canon(rawCwd);
   const abs = canon(absPath);
   const snap = snapshotOf(session, abs);
-  const current = readText(abs);
+  const current = await textOf(abs);
   if (snap) {
-    const entry = sessionEntry(session, cwd, abs, snap) ?? { path: abs, relPath: relTo(cwd, abs), status: 'modified' as const, additions: 0, deletions: 0, source: 'session' as const };
+    const entry = sessionEntry(session, cwd, abs, snap, current) ?? { path: abs, relPath: relTo(session, cwd, abs), status: 'modified' as const, additions: 0, deletions: 0, source: 'session' as const };
     const binary = snap.skipped || current === null;
     return { ...entry, original: binary ? '' : snap.original ?? '', current: binary ? '' : current ?? '', binary: binary || undefined };
   }
-  const top = await gitTop(cwd);
-  if (!top) throw new Error(`${relTo(cwd, abs)} is not tracked in this session.`);
+  const top = await repositoryFor(session, cwd, abs);
   const rel = path.relative(top, abs);
   const original = await gitHeadContent(top, rel);
   const exists = current !== undefined;
   const binary = current === null || isBinary(Buffer.from(original, 'utf8'));
   const status: ChangeEntry['status'] = !exists ? 'deleted' : original ? 'modified' : 'added';
   const counts = binary ? { additions: 0, deletions: 0 } : countDiff(original, current ?? '');
-  return { path: abs, relPath: relTo(cwd, abs), status, ...counts, source: 'git', original: binary ? '' : original, current: binary ? '' : current ?? '', binary: binary || undefined };
+  return { path: abs, relPath: relTo(session, cwd, abs), status, ...counts, source: 'git', original: binary ? '' : original, current: binary ? '' : current ?? '', binary: binary || undefined };
 }
 
 /** Puts the file back the way it was before this session (or before the last commit for git-only entries). */
 export async function revertChange(session: TrackedSession, rawCwd: string, absPath: string): Promise<ChangeEntry[]> {
   const cwd = canon(rawCwd);
   const abs = canon(absPath);
+  const { disk, at } = diskOf(abs);
   const snap = snapshotOf(session, abs);
   if (snap) {
     if (snap.skipped) throw new Error('This file was too large or not text to snapshot, so it cannot be reverted here.');
-    if (snap.original === null) fs.rmSync(abs, { force: true });
-    else {
-      fs.mkdirSync(path.dirname(abs), { recursive: true });
-      fs.writeFileSync(abs, snap.original, 'utf8');
-    }
+    if (snap.original === null) await disk.remove(at);
+    else await disk.write(at, snap.original);
     return listChanges(session, cwd);
   }
-  const top = await gitTop(cwd);
-  if (!top) throw new Error(`${relTo(cwd, abs)} is not tracked in this session.`);
+  const top = await repositoryFor(session, cwd, abs);
   const rel = path.relative(top, abs);
   const files = await gitChangedFiles(top);
   const f = files.find((x) => x.abs === abs);
-  if (!f) throw new Error(`${relTo(cwd, abs)} has no git changes to revert.`);
-  if (f.untracked) fs.rmSync(abs, { force: true });
+  if (!f) throw new Error(`${relTo(session, cwd, abs)} has no git changes to revert.`);
+  if (f.untracked) await disk.remove(at);
   else await git(['checkout', 'HEAD', '--', rel], top);
   return listChanges(session, cwd);
+}
+
+/** The file as it was before a change was undone, per session (the last one only, in memory) */
+const undone = new Map<string, { abs: string; before: Buffer; after: Buffer }>();
+
+/** Undoes one change of a file, against the version diffOf() compares it with, and leaves its other changes. */
+export async function undoChangePart(session: TrackedSession, rawCwd: string, absPath: string, part: ChangePart): Promise<ChangeEntry[]> {
+  const { path: abs, relPath, status, original, binary } = await diffOf(session, rawCwd, absPath);
+  if (binary) throw new Error(`${relPath} is not text.`);
+  if (status !== 'modified') throw new Error(`${relPath} was ${status}: revert the whole file.`);
+  const { disk, at } = diskOf(abs);
+  const before = await disk.read(at);
+  const text = before.toString('utf8');
+  if (!Buffer.from(text, 'utf8').equals(before)) throw new Error(`${relPath} is not UTF-8 text.`);
+  const next = undoPart(original, text, part);
+  if (next === null) throw new Error(`${relPath} has changed since. Look at the diff again.`);
+  const after = Buffer.from(next, 'utf8');
+  // Written only over what was read: nothing the agent writes meanwhile is lost
+  if (!(await disk.swap(at, before, after))) throw new Error(`${relPath} has changed since. Look at the diff again.`);
+  undone.set(session.id, { abs, before, after });
+  return listChanges(session, rawCwd);
+}
+
+/** Puts back what undoChangePart() last undid in the session. */
+export async function putChangeBack(session: TrackedSession, rawCwd: string): Promise<ChangeEntry[]> {
+  const u = undone.get(session.id);
+  undone.delete(session.id);
+  if (!u) throw new Error('There is nothing to put back.');
+  const { disk, at } = diskOf(u.abs);
+  if (!(await disk.swap(at, u.after, u.before))) throw new Error(`${relTo(session, canon(rawCwd), u.abs)} has changed since.`);
+  return listChanges(session, rawCwd);
 }

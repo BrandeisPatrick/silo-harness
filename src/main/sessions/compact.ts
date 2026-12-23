@@ -31,6 +31,9 @@ export function compactThreshold(cfg: Pick<AppConfig, 'compactThreshold'> | unde
   return Math.min(0.95, Math.max(0.5, t));
 }
 
+/** The part of the window past the point a session compacts at, as the meter names it */
+export const reserveLabel = (priceStep?: number): string => (priceStep ? `Costs more (over ${formatTokens(priceStep)})` : 'Reserved for compaction');
+
 export function isCompactPreamble(m: Msg | undefined): boolean {
   return !!m && m.role === 'user' && typeof m.content === 'string' && m.content.startsWith(COMPACT_MARK);
 }

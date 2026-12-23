@@ -28,13 +28,21 @@ export interface AutoModeConfig {
  * command no rule settles runs in a macOS sandbox that writes only in the project and temp folders, with no network
  * and no secrets, instead of going to the safety check; Plan mode's reads run read-only. `loopback`: sandboxed
  * commands may use this Mac's own ports (but well-known services and Silo's own). `allowWrite`: folders they may
- * also write. Each absent: off, off, none.
+ * also write. `allowSites`: websites they may reach (platform/sites.ts), through a filter in the app; with none, no
+ * network. Each absent: off, off, none, none.
  */
 export interface SandboxConfig {
   enabled?: boolean;
   loopback?: boolean;
   allowWrite?: string[];
+  allowSites?: string[];
 }
+
+/**
+ * What a sandbox block was: an operation it refused (a write, a secret, a connection), a name it did not look up, or a
+ * website that is not on the user's list (`site`: known from the filter, not from the command's output).
+ */
+export type BlockKind = 'refused' | 'lookup' | 'site';
 
 /**
  * How a bash call went in the shell sandbox (its row's mark): it ran inside, read-only in Plan mode, or hit the
@@ -43,7 +51,7 @@ export interface SandboxConfig {
  */
 export interface SandboxMark {
   readOnly?: boolean;
-  blocked?: { kind: 'refused' | 'lookup'; line: string };
+  blocked?: { kind: BlockKind; line: string };
   outside?: boolean;
   by?: 'check' | 'user';
   first?: string;

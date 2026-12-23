@@ -14,7 +14,7 @@ export interface WorktreeInfo {
   uncommitted: number;
 }
 
-export type WorktreeStart = { ok: true; name: string; branch: string; /** Changed files that stayed in the project's folder */ uncommitted: number } | { ok: false; error: string };
+export type WorktreeStart = { ok: true; name: string; branch: string; /** Changed files that stayed in the project's folder */ uncommitted: number; /** What it got besides the commit, in sentences (' It has copies of .env.'), or '' */ extras: string } | { ok: false; error: string };
 
 export interface WorktreesRpc {
   /** Why the session on screen cannot start in a worktree of its folder, or null when it can */

@@ -17,7 +17,7 @@ import { instructionsFile, applyProposal, checkMemory, checkMod, checkSkill, Dre
 import { buildDigest, DIGEST_SHARE, listMods, sessionTurns, when, type DigestSession, type ExistingThings } from './digest';
 import { DreamStore, MAX_DREAMS, type DreamingData } from './store';
 import { dreamToolNames } from './tools';
-import { configDir, projectConfigDir, projectFolder } from '../platform';
+import { configDir, projectConfigDir, projectFolder, secretValue } from '../platform';
 import { loadSkills } from '../workspace';
 import { toMeta, type Session } from '../sessions';
 
@@ -218,7 +218,7 @@ export class Dreaming {
   /** Values that must never be copied into a skill or memory: the keys in the settings. */
   private knownSecrets(): string[] {
     const c = this.app.config();
-    return [c.portkey?.apiKey, c.portkey?.providerApiKey, c.portkey?.virtualKey, process.env.PORTKEY_API_KEY, process.env.ANTHROPIC_API_KEY].filter((k): k is string => typeof k === 'string' && k.length >= 8);
+    return [secretValue(c.portkey?.apiKey), secretValue(c.portkey?.providerApiKey), c.portkey?.virtualKey, process.env.PORTKEY_API_KEY, process.env.ANTHROPIC_API_KEY].filter((k): k is string => typeof k === 'string' && k.length >= 8);
   }
 
   // ---------- What to dream about ----------

@@ -2,49 +2,105 @@
 
 ## Unreleased
 
-Plugins from a Git link, Silo on a ChatGPT plan, from a script or CI, goals the agent works on until they hold, custom agents, a model for each session, sessions that work in git worktrees of their own, tool calls checked before they run, comments on the diff, a Fix button for failing pull request checks, and skills that hold through a long session, ask for the tools they need and can be turned off.
+### New
 
-### Highlights
+- **Speak to it.** A microphone in the chat bar writes down what you say, through your own OpenAI, Groq or local service ([details](docs/reference.md#voice-input)).
+- **Work on another machine.** A session can work in a folder on a server or another Mac, over your own SSH ([details](docs/reference.md#another-machine)).
+- **A GitHub Action.** Silo reviews each pull request with your model and key, in one comment that later pushes update ([details](docs/github-action.md)).
+- **The command on Linux.** `silo run` and `silo acp` install from one file, with Node and without the app ([details](docs/configure.md#silo-run-in-ci)).
+- **Silo in your editor.** The agent runs in the agent panel of Zed and the JetBrains IDEs, with your models, rules and skills ([details](docs/editors.md)).
+- **Mods that give the agent tools.** A mod's page can answer tools the agent calls, such as adding to a notes panel ([details](docs/mods.md#tools)).
+- **Cheaper long sessions.** On a model that costs more past a length, such as Claude Haiku 5.5 over 100K tokens, a session is shortened just before it ([details](docs/reference.md#context-and-compaction)).
+- **Commit from the Diff pane.** Tick files, take or change the message the model writes, and commit; one more button opens the pull request ([details](docs/reference.md#committing)).
+- **Fixed-shape answers.** `silo run --schema <file>` answers with JSON that fits your schema, for scripts to read ([details](docs/reference.md#silo-run)).
+- **More than one folder.** `/add-dir`, the top bar or the card lets a session work in a second repository, without a question for each edit ([details](docs/reference.md#more-than-one-folder)).
+- **Plugin settings.** A plugin's token, address or choices are filled in on its card; secrets never reach a model ([details](docs/plugins.md#settings-a-plugin-asks-for)).
+- **Plugins that need others.** What a plugin needs from its marketplace comes with it, each shown in full first.
+- **Sub-sessions in Auto mode.** They start without a card; Auto mode's check now also reads what you wrote in the session above ([details](docs/reference.md#auto-mode)).
+- **Thinking is kept.** "Thought for 12s" is still there when you open a session again.
+- **PDFs and notebooks.** The agent reads a PDF as the text of its pages and a Jupyter notebook as its cells, which it can also edit ([details](docs/reference.md#tools)).
+- **Worktrees that are ready to run.** A new worktree gets copies of the ignored files you name, such as `.env`, and runs your setup command first ([details](docs/reference.md#git-worktrees)).
+- **Long commands report back.** When a build or test the agent left in the Terminal pane ends, the agent is told and goes on.
+- **Undo one change.** In the Diff pane, Undo on a changed line takes back that change and leaves the rest of the file ([details](docs/reference.md#undoing-changes)).
 
-- **Plugins.** Paste a Git link in Settings → Plugins, or run `silo plugin install owner/repo`, and get skills, commands, agents, hooks, MCP servers and mods in one package. You see the exact command of every hook and server before anything is installed, and what changed before an update. Plugins and marketplaces made for Claude Code work ([details](docs/plugins.md)).
-- **Your ChatGPT plan.** Continue with ChatGPT signs in in your browser, and Silo runs on the plan you already pay for: no API key ([details](docs/configure.md#subscription-plans)).
-- **`silo run`.** Runs the agent once without the window, for a script, a git hook or a CI job: the answer on standard output, an exit code, `--json` ([details](docs/reference.md#silo-run)).
-- **`/goal`.** `/goal npm test passes` keeps the session at work until that holds: a check reads the transcript after each turn and sends the agent on with what is missing. It pauses when it needs you, and allows nothing the mode does not ([details](docs/reference.md#goals)).
-- **A model per session.** The model and the effort under the chat bar are the session's own: change them in one and the others stay as they are, so a small and a large model can work side by side ([details](docs/reference.md#a-model-per-session)).
-- **Custom agents.** A Markdown file in `.claude/agents` gives a sub-session its own instructions, tools and model: a reviewer with a few tools, on a small model. Claude Code's files work as they are; ask for one by name, or use `/agent`. Settings → Agents lists them ([details](docs/agents.md)).
-- **Git worktrees.** Press Worktree on the welcome screen and the session works in a copy of the repository on its own branch, so sessions can change the same files side by side ([details](docs/reference.md#git-worktrees)).
-- **Sub-sessions in worktrees.** The agent can give each sub-session a worktree, and merging one names the branch to merge.
-- **`/worktree`.** Lists a project's worktrees, starts a session in one, or removes one; nothing with uncommitted work is ever removed.
-- **Comments on the diff.** Comment on lines in the Diff pane and send them to the agent as one message ([details](docs/reference.md#comments-on-the-diff)).
-- **Failing checks.** The pull request card has Fix, which sends the agent what the failed checks printed, and Keep fixing until green, which tries up to three times ([details](docs/reference.md#pull-requests)).
-- **Checked tool calls.** A call with a missing or wrong argument is not run, and the model is told what to send; slips with one meaning (`Read` for `read_file`, `"10"` for 10) are put right.
-- **Long command output is kept.** Output too long for the model is saved whole to a file it can search and read, so the middle is no longer lost.
-- **Skill switches.** Settings → Skills turns each skill on or off ([details](docs/skills.md#turning-a-skill-off)).
-- **Skills can ask for tools.** A skill's `allowed-tools` work once you agree to the list on a card, and Settings → Skills takes it back ([details](docs/skills.md#tools-a-skill-asks-for)).
-- **Skills for certain files.** A skill with `paths` is offered when the agent gets to a file it is for ([details](docs/skills.md#skills-for-certain-files)).
-- **Read-only MCP calls run together.** Several in one reply no longer wait for each other ([details](docs/latency.md#calls-that-run-together)).
+### Improved
+
+- **Local models.** Silo goes by the window LM Studio, Ollama, llama.cpp or vLLM really gives a model, and says when it is too small to work in.
+- **Pictures and binaries.** Reading a file that is not text says what it is instead of filling the conversation with its bytes.
 
 ### Fixed
 
-- **Allow rules and pipes.** An allow rule for a command holds when the rest of the line only reads: `Bash(npm test:*)` now covers `npm test 2>&1 | tail -20`.
-- **Overwriting unread files.** `write_file` replaces a file only when the agent has read all of it as it is now.
-- **Skills in long sessions.** A loaded skill's instructions are no longer cut after more tool results, and stay after a compaction.
-- **Skill arguments.** A skill that counts its arguments from `$0`, as Claude Code's do, gets the right ones; `\$1` stays as text; the agent can pass arguments to a skill it loads.
-- **Skill files.** `/name` tells the agent where the skill's own files are.
-- **Edits without new text.** `edit_file` with `new_string` left out is refused instead of deleting the old text.
-- **Checks that ran again.** The pull request card counts a check as it ended last, not once per attempt, and follows running checks while it is in view.
-- **A model change mid-conversation.** Another model in Settings no longer moves every open conversation to it, and to another service: they keep the one that answered them.
+- **Two projects at once.** A session keeps its own project's settings, variables, hooks and MCP servers when another project is on screen ([details](docs/reference.md#sessions)).
+- **Session names.** A session whose start hook adds context is named after your message again, not after the hook's note.
+
+### Security
+
+- **HTTPS for the phone page.** One switch encrypts it; each phone installs Silo's certificate once ([details](docs/reference.md#remote-control)).
+- **Websites for the sandbox.** List the sites sandboxed commands may reach, such as npm's registry; installs then run inside, with nothing else open ([details](docs/reference.md#the-shell-sandbox)).
+- **Keys in the Keychain.** API keys you enter are kept in the macOS Keychain, and one click moves those in your settings files ([details](docs/configure.md#keys-in-the-keychain)).
+- **Printed keys.** A command that shows a key, such as `echo $OPENAI_API_KEY`, now asks first in Plan and Auto mode too.
+- **Keys in scripts.** `silo run --no-secrets` keeps keys and tokens from the agent's commands, and no answer shows the key a run used.
+
+## 0.23.0 — 2026-12-23
+
+Plugins from a Git link, Silo on your ChatGPT plan, and work that goes on without you: from a script, towards a goal, or side by side in worktrees.
+
+### Highlights
+
+- **Plugins from a link.** Paste a Git link in "Plugins" and get skills, commands, agents, hooks, servers and mods, after seeing every command they run ([details](docs/plugins.md)).
+- **Your ChatGPT plan.** "Continue with ChatGPT" signs in in your browser, and Silo runs on the plan you already pay for, with no API key ([details](docs/configure.md#subscription-plans)).
+- **Work without you.** `silo run` runs the agent once from a script or CI job, and `/goal` keeps a session at work until a condition holds ([details](docs/reference.md#goals)).
+
+### New
+
+- **A model per session.** Each session keeps its own model and effort, so a small and a large model can work side by side ([details](docs/reference.md#a-model-per-session)).
+- **Custom agents.** A file in `.claude/agents` gives a sub-session its own instructions, tools and model; Claude Code's files work as they are ([details](docs/agents.md)).
+- **Git worktrees.** "Worktree" on the welcome screen starts the session in a copy of the repository on its own branch ([details](docs/reference.md#git-worktrees)).
+- **Sub-sessions in worktrees.** The agent can give each sub-session a worktree, and merging one names the branch to merge.
+- **The `/worktree` command.** It lists a project's worktrees, starts a session in one, or removes one with nothing left to commit.
+- **Comments on the diff.** Comment on lines in the Diff pane and send them to the agent as one message ([details](docs/reference.md#comments-on-the-diff)).
+- **Fix failing checks.** The pull request card sends the agent what failed, once with "Fix" or up to three times with "Keep fixing until green" ([details](docs/reference.md#pull-requests)).
+- **Skill switches.** "Skills" in Settings turns each skill on or off ([details](docs/skills.md#turning-a-skill-off)).
+- **Skills for certain files.** A skill with `paths` is offered when the agent gets to a file it is for ([details](docs/skills.md#skills-for-certain-files)).
+
+### Improved
+
+- **Long command output.** Output too long for the model is kept whole in a file that the agent can search and read.
+- **Read-only MCP calls.** Several of them in one reply run together ([details](docs/latency.md#calls-that-run-together)).
+- **Slips in tool calls.** A slip with one clear meaning, such as `Read` for `read_file`, is put right instead of refused.
+
+### Fixed
+
+- **Allow rules and pipes.** `Bash(npm test:*)` also covers `npm test 2>&1 | tail -20`, where the rest of the line only reads.
+- **Incomplete tool calls.** A call with a missing or wrong argument does not run, so a write without its content no longer empties the file.
+- **Overwriting unread files.** The agent replaces a file only when it has read all of it as it is now.
+- **Edits without new text.** An edit with the new text left out is refused instead of deleting the old text.
+- **Skills in long sessions.** A loaded skill's instructions stay whole after many tool results and after a compaction.
+- **Skill arguments.** Skills that count their arguments from `$0` get the right ones, and the agent can pass arguments itself.
+- **Skill files.** Starting a skill with its `/name` tells the agent where the skill's own files are.
+- **Checks that ran again.** The pull request card counts each check once, as it ended last, and follows checks that are still running.
+- **Model changes mid-conversation.** A new model in Settings leaves open conversations on the model that answered them.
 - **Deleting the open session.** The new session that takes its place comes on screen like any other.
+
+### Security
+
+- **Tools a skill needs.** A skill's `allowed-tools` count only after you agree to the list on a card; "Skills" takes it back ([details](docs/skills.md#tools-a-skill-asks-for)).
 
 ### For developers
 
-- **`Session.agent`.** What a session that runs as a custom agent keeps of its file; mods read its name as `agent` in `harness.session.get()`.
-- **`app.configFor(sessionId)`.** The config with the session's own model in it (`src/main/providers/session-model.ts`). What acts for a session reads that; `app.config()` is what new sessions start with. `harness.config.get()` gives a mod the model of the session on screen.
-- **A second entry.** `src/main/run.ts` builds the app without Electron for `silo run`; an `App` made with `unattended` refuses what would ask, and is not offered the tools that need the window.
-- **Message origin `checks`.** Messages sent by Keep fixing until green carry it, in hooks, the history log and the phone page.
-- **Tool arguments.** `src/main/agent/tool-args.ts` checks a call against the tool's `parameters`; a tool that words its own problems sets `checksArgs`.
-- **Saved output.** `saveOutput` (`src/main/tools/saved-output.ts`) keeps a long result in a private file; commands and MCP results share it.
-- **`projectFolder`.** Whatever is stored per project goes by `projectFolder(cwd)` (`src/main/platform/worktree-path.ts`), so a worktree counts as its project.
+- **The `silo plugin` command.** `silo plugin install owner/repo` shows what a plugin holds and runs, asks, and installs it ([details](docs/plugins.md)).
+- **Results for scripts.** `silo run --json` ends with one JSON object, and `--stream` prints one for everything that happens ([details](docs/reference.md#silo-run)).
+- **Agent of a session.** Mods read the name of a session's custom agent as `agent` in `harness.session.get()`.
+- **Model of a session.** `harness.config.get()` gives a mod the model of the session on screen; in the source, `app.configFor(sessionId)` does.
+- **Running without Electron.** `src/main/run.ts` builds the app for `silo run`; an `App` made with `unattended` refuses whatever would ask.
+- **Message origin `checks`.** Messages from "Keep fixing until green" carry it in hooks, the history log and the phone page.
+- **Tool argument checks.** Each call is checked against the tool's `parameters`; a tool that words its own problems sets `checksArgs`.
+- **Saved output.** `saveOutput` in `src/main/tools/saved-output.ts` keeps a long result in a private file, for commands and MCP results.
+- **Folders and projects.** What is stored per project goes by `projectFolder(cwd)`, so a worktree counts as its project.
+
+### Known issues
+
+- **ChatGPT plan untried.** The sign-in is tested against a stand-in for OpenAI, not yet with a real account.
 
 ## 0.22.0 — 2026-12-20
 

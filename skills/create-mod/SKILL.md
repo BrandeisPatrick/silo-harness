@@ -12,6 +12,7 @@ A mod is a folder named by its id, holding `mod.json` and the files it names. A 
 | a full tab in the side pane's strip, beside the pages, Diff and Terminal | a view, `"seat": "tab"` (page `height: 100%`, scroll inside) |
 | one compact row above the composer | a view, `"seat": "composer"` (up to 120 px) |
 | something that reacts to tool calls or prompts, no UI | a view, `"seat": "worker"`, plus `contributes.hooks` and the `hooks` permission |
+| a tool the agent can call | `contributes.tools` and the `tools` permission, answered by any view with `harness.tools.on`; `"seat": "worker"` when there is nothing to show |
 | an animated or pictured backdrop | a view, `"seat": "background"` (takes no clicks; `pointer` event `{ x, y }`) |
 | the conversation or the chat bar to look different | `looks` with `target` `conversation` or `composer` |
 | `/something` | `commands`, usually with a view that handles it |
@@ -26,7 +27,7 @@ Backgrounds and looks have no switch, one in use per kind. Views (other seats) a
 - Each write into a mods folder asks the user, in every mode but Bypass. That is expected; do not work around it.
 
 ## 3. Write mod.json
-Required: `"protocol": 1`, `id`, `name`, `version` (`major.minor.patch`). Optional: `description`, `author`, `homepage`, `license`, `icon`, `permissions`, `contributes` (`views`, `styles`, `looks`, `commands`, `settings`, `hooks`). Paths are relative to the folder, use `/`, no `..`, no names starting with `.`, and the file must exist. Ask only for the permissions the page calls; a call without one rejects with `code: 'permission'`. Field rules: `reference.md`, "mod.json".
+Required: `"protocol": 1`, `id`, `name`, `version` (`major.minor.patch`). Optional: `description`, `author`, `homepage`, `license`, `icon`, `permissions`, `contributes` (`views`, `styles`, `looks`, `commands`, `settings`, `hooks`, `tools`). Paths are relative to the folder, use `/`, no `..`, no names starting with `.`, and the file must exist. Ask only for the permissions the page calls; a call without one rejects with `code: 'permission'`. Field rules: `reference.md`, "mod.json".
 
 ## 4. Write the page or the CSS
 Minimal rail panel, `~/.silo-harness/mods/word-count/`:

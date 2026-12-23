@@ -1,8 +1,9 @@
 import type { AgentEvent, AppConfig, MessageOrigin } from '../../shared/types';
 import type { HookEvent } from '../../shared/hooks';
+import type { WorktreeSetupService } from '../app';
 import type { FireContext, HookEngine, HookOutcome } from '../hooks';
 import { errorMessage } from '../providers';
-import { projectFolder } from '../platform';
+import { envOf, projectFolder } from '../platform';
 import { HOOK_NOTE_PREFIX, type Session, type SessionStore } from '../sessions';
 import { plainReason } from './approval-keys';
 import type { AgentOptions } from './agent';
@@ -14,6 +15,7 @@ export interface HooksHost {
   session: Session;
   sessionStarted: boolean;
   hookStop: string | null;
+  readonly abortController: AbortController | null;
   readonly getConfig: () => AppConfig;
   readonly store: SessionStore;
   readonly emit: (ev: AgentEvent) => void;
@@ -32,8 +34,11 @@ export function hookEngine(host: HooksHost): HookEngine | null {
   return app && typeof app.service === 'function' ? (app.service<HookEngine>('hooks') ?? null) : null;
 }
 
-/** Whether any hook could fire for the event in this session's folder. */
+const worktreeSetup = (host: HooksHost): WorktreeSetupService | undefined => (typeof host.opts.app?.service === 'function' ? host.opts.app.service<WorktreeSetupService>('worktree-setup') : undefined);
+
+/** Whether any hook could fire for the event in this session's folder; a new worktree's setup command counts as one of its start. */
 export function hasHooks(host: HooksHost, event: HookEvent): boolean {
+  if (event === 'SessionStart' && worktreeSetup(host)?.waits(host.cwd())) return true;
   try {
     return !!host.hookEngine()?.has(event, host.cwd());
   } catch {
@@ -56,6 +61,7 @@ export async function fireHook(host: HooksHost, event: HookEvent, fields: Record
       sessionId: sessionId ?? host.session.id,
       cwd,
       projectDir: projectFolder(cwd),
+      env: envOf(host.getConfig()),
       transcriptPath: transcriptPath ?? host.store.file(host.session.id),
       permissionMode: host.getConfig().permissionMode,
       sub: !!host.session.parentId,
@@ -121,6 +127,15 @@ export async function startSessionHooks(host: HooksHost): Promise<void> {
   if (host.sessionStarted) return;
   host.sessionStarted = true;
   const source = host.session.messages.length ? 'resume' : 'startup';
+  // First, so that the hooks find what it installs
+  const setup = worktreeSetup(host);
+  if (setup?.waits(host.cwd())) {
+    const done = await setup.run(host.cwd(), { signal: host.abortController?.signal, status: (text) => host.emit({ type: 'hook_status', text }) });
+    host.addHookNote('SessionStart', [done.note]);
+    if (done.problem) host.emit({ type: 'error', kind: 'notice', message: done.problem });
+    host.emit({ type: 'hook_status', text: '' });
+    if (host.abortController?.signal.aborted) return;
+  }
   const out = await host.fireHook('SessionStart', { source }, { match: [source] });
   if (out?.context.length) host.addHookNote('SessionStart', out.context);
   if (out?.block) host.emit({ type: 'error', kind: 'notice', message: out.block });
