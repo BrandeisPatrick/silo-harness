@@ -34,7 +34,7 @@ function sandboxNote(m: SandboxMark): HTMLElement {
   const el = document.createElement('div');
   el.className = 'tool-note tool-sandbox-note';
   if (!m.blocked) el.textContent = m.readOnly ? 'Ran in the sandbox, read-only' : 'Ran in the sandbox';
-  else el.textContent = ['Sandbox blocked', ...(m.outside ? [m.by === 'user' ? 'you allowed it' : 'checked', 'ran again outside'] : m.readOnly ? ['Plan mode is read-only'] : [])].join(' · ');
+  else el.textContent = [m.blocked.kind === 'site' ? `Sandbox blocked ${m.blocked.line.split(': ')[0]}` : 'Sandbox blocked', ...(m.outside ? [m.by === 'user' ? 'you allowed it' : 'checked', 'ran again outside'] : m.readOnly ? ['Plan mode is read-only'] : [])].join(' · ');
   return el;
 }
 

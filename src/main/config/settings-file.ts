@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { AppConfig, ModelPrice } from '../../shared/types';
 import type { SettingsFileInfo } from '../../shared/settings-info';
 import { ENV_NAME, expandEnvRefs, SECRET_ENV_NAME } from '../platform';
-import { isRecord } from '../platform';
+import { isRecord, parseSite } from '../platform';
 import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
 import { configDir, projectConfigDir, projectFolder } from '../platform';
@@ -73,6 +73,14 @@ const SCALARS: Record<string, Check> = {
   timingLog: describe(bool, "Write each run's timing (numbers only, no content) to timing/timing.jsonl in the app's data folder. On unless set to false."),
 };
 
+/** sandbox.allowSites: websites by name (platform/sites.ts) */
+const siteList: Check = Object.assign((v: unknown): string | null => {
+  const listed = stringList(v);
+  if (listed) return listed;
+  const i = (v as string[]).findIndex((s) => !parseSite(s));
+  return i < 0 ? null : `item ${i + 1}: expected a website's name (registry.npmjs.org, *.pypi.org), got "${(v as string[])[i]}"`;
+}, { schema: stringList.schema });
+
 /** sandbox.allowWrite: folders, absolute or under ~, never / or the home folder itself or a folder above it */
 const folderList: Check = Object.assign((v: unknown): string | null => {
   const listed = stringList(v);
@@ -131,6 +139,7 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
     enabled: describe(bool, "Run Auto mode's commands in a macOS sandbox that writes only in the project and temp folders, with no network and no secrets, instead of the safety check; Plan mode's reads run read-only (default false). Your own settings.json only."),
     loopback: describe(bool, "Let sandboxed commands use this Mac's own ports (localhost), but databases, Docker, Ollama and Silo's own (default false). Your own settings.json only."),
     allowWrite: describe(folderList, 'Folders sandboxed commands may also write: absolute or ~/…, not / or your home folder itself. Your own settings.json only.'),
+    allowSites: describe(siteList, 'Websites sandboxed commands may reach: names such as registry.npmjs.org or *.pypi.org, with a port when it is not 80 or 443 (default none: no network). Your own settings.json only.'),
   },
   webSearch: {
     provider: describe(oneOf('duckduckgo', 'brave', 'tavily', 'exa', 'searxng'), 'The web_search backend. duckduckgo needs no key.'),

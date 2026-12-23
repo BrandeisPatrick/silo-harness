@@ -365,6 +365,14 @@
             "minLength": 1
           },
           "description": "Folders sandboxed commands may also write: absolute or ~/…, not / or your home folder itself. Your own settings.json only."
+        },
+        "allowSites": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Websites sandboxed commands may reach: names such as registry.npmjs.org or *.pypi.org, with a port when it is not 80 or 443 (default none: no network). Your own settings.json only."
         }
       }
     },

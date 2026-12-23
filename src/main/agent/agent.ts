@@ -39,8 +39,8 @@ import {
 import { NEXT_STEP_NUDGE } from '../tools';
 import { builtInToolNames } from './tool-set';
 import { toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from '../tools';
-import { runShell } from '../tools';
-import { deniedPorts, outputLines, profileFor, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
+import { sandboxPlan } from './sandbox-plan';
+import { realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
 import { groupsForMessage, mcpGroupsForMessage, type GroupId } from '../tools';
 import type { BrowserController } from '../browser';
 import type { Skill } from '../workspace';
@@ -247,7 +247,7 @@ export class Agent {
   /** Sessions whose shell sandbox profile failed (sandbox-exec refused it): their commands are decided as without it */
   sandboxOff = new Set<string>();
   /** Per session and profile: what the login profile prints in the sandbox with no command (ignored when looking for a block) */
-  private sandboxBaselines = new Map<string, Promise<string[]>>();
+  sandboxBaselines = new Map<string, Promise<string[]>>();
   /** bash calls a sandbox block's question allowed, by call id: by the check or by the user on a card (the row says which) */
   sandboxBy = new Map<string, 'check' | 'user'>();
   /** Tokens the tool specs take on every request (measured at the start of each run). */
@@ -500,7 +500,7 @@ export class Agent {
     return requestApproval(this, name, detail, target, opts, hookAllowed, call);
   }
 
-  sandboxOffered(cfg: AppConfig): boolean {
+  sandboxOffered(cfg: AppConfig): boolean | 'sites' {
     return sandboxOffered(this, cfg);
   }
 
@@ -508,38 +508,8 @@ export class Agent {
     return sandboxOn(this, cfg);
   }
 
-  /** How an allowed bash call runs in the sandbox (tools/shell.ts), or null when its profile cannot be built. */
-  sandboxPlan(cfg: AppConfig, readOnly: boolean): SandboxPlan | null {
-    const host = sandboxHostNow();
-    if (!host) return null;
-    let live: number | null = null;
-    try {
-      live = this.opts.app?.service<{ status(): { port: number | null } }>('remote')?.status().port ?? null;
-    } catch {
-      live = null;
-    }
-    const cwd = cfg.workingDirectory;
-    const profile = profileFor({ cwd, folders: cfg.folders, settings: sandboxSettings(cfg.sandbox), host, readOnly, deniedPorts: deniedPorts(cfg, [cfg.remote?.port, live]) });
-    if (!profile) return null;
-    const sessionId = this.session.id;
-    const key = `${sessionId}\u0000${profile.text}\u0000${JSON.stringify(profile.params)}`;
-    return {
-      profile,
-      readOnly,
-      baseline: () => {
-        let b = this.sandboxBaselines.get(key);
-        if (!b) {
-          b = runShell('true', cwd, { timeout: 15_000, sandbox: profile }).then((r) => outputLines(r.stdout, r.stderr));
-          this.sandboxBaselines.set(key, b);
-        }
-        return b;
-      },
-      broken: () => {
-        this.sandboxOff.add(sessionId);
-        console.warn('[sandbox] sandbox-exec refused the profile: commands in this session are checked as without the sandbox');
-        if (this.session.id === sessionId) this.autoNotice('sandbox', 'The shell sandbox does not work here: commands are checked as without it.');
-      },
-    };
+  sandboxPlan(cfg: AppConfig, readOnly: boolean): Promise<SandboxPlan | null> {
+    return sandboxPlan(this, cfg, readOnly);
   }
 
   autoState(): AutoState {

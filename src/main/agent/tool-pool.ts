@@ -21,7 +21,7 @@ export interface ToolPoolHost {
   loadGroups(cfg: AppConfig, groups: readonly GroupId[], pool?: Tool[]): GroupId[];
   groupLoadText(cfg: AppConfig, group: GroupId, pool: Tool[]): string;
   loadToolsResult(cfg: AppConfig, pool: Tool[], asked: string[]): string;
-  sandboxOffered(cfg: AppConfig): boolean;
+  sandboxOffered(cfg: AppConfig): boolean | 'sites';
 }
 
 /**

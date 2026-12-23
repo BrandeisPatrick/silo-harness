@@ -3,6 +3,7 @@ import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, PlanInfo, Qu
 import type { McpTools } from '../mcp';
 import { projectFolder, tilde } from '../platform';
 import { clip, type Session, type SessionStore } from '../sessions';
+import { sitesOf } from '../platform';
 import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan } from '../tools';
 import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, probeSandbox, sandboxHostNow, sandboxSettings } from '../permissions';
 import { repositoryOf } from '../workspace';
@@ -71,7 +72,7 @@ export interface ApprovalsHost {
   sessionSet(map: Map<string, Set<string>>): Set<string>;
   requestApproval(name: string, detail: string, target?: string, opts?: ApproveOptions, hookAllowed?: boolean | 'rule', call?: CallRef): Promise<ApprovalResult>;
   sandboxOn(cfg: AppConfig): boolean;
-  sandboxPlan(cfg: AppConfig, readOnly: boolean): SandboxPlan | null;
+  sandboxPlan(cfg: AppConfig, readOnly: boolean): Promise<SandboxPlan | null>;
   autoState(): AutoState;
   autoNotice(kind: string, message: string): void;
   autoCheck(checker: ClassifierTarget, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult>;
@@ -240,12 +241,15 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
   // given while this call waited counts)
   const saved = cfg.allowRules?.[projectFolder(cwd)];
   const agreed = () => host.skillUse.rules(host.getConfig().skillTools);
+  const box = sandboxSettings(cfg.sandbox);
+  const sites = sitesOf(box.allowSites);
   const decide = (auto: AutoLevel, sandbox = name === 'bash' && host.sandboxOn(cfg), skillRules = agreed()) =>
     decideApproval(name, detail, target, opts, {
       mode,
       auto,
       sandbox,
-      loopback: sandboxSettings(cfg.sandbox).loopback,
+      loopback: box.loopback,
+      sites,
       cwd,
       folders: cfg.folders,
       rules: skillRules.length ? { ...saved, allow: [...(saved?.allow ?? []), ...skillRules] } : saved,
@@ -266,7 +270,7 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
   const settle = async (d: ApprovalDecision): Promise<ApprovalResult> => {
     if (d.kind === 'refuse') return done('refused', { ok: false, message: d.message });
     if (d.kind === 'sandbox') {
-      const plan = host.sandboxPlan(cfg, d.readOnly);
+      const plan = await host.sandboxPlan(cfg, d.readOnly);
       // (a profile that cannot be built: decided again as without the sandbox)
       return plan ? done('sandbox', { ok: true, sandbox: plan }) : settle(decide(level(), false));
     }
@@ -318,7 +322,7 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
       host.autoNotice('model', "No model for Auto mode's check: risky actions ask instead.");
       return settle(decide('guard'));
     }
-    const action: ClassifiedAction = { name, detail, args: call?.args, callId: call?.id, ...(opts.browser ? { browser: browserFacts(detail, opts.browser) } : {}), ...(opts.sandboxBlock ? { sandbox: { kind: opts.sandboxBlock.kind } } : {}) };
+    const action: ClassifiedAction = { name, detail, args: call?.args, callId: call?.id, ...(opts.browser ? { browser: browserFacts(detail, opts.browser) } : {}), ...(opts.sandboxBlock ? { sandbox: { kind: opts.sandboxBlock.kind, ...(sites.length ? { sites: true } : {}) } } : {}) };
     const r = await host.autoCheck(checker, cfg, action, () => settle(decide('guard')), { key: onceKey ?? actionKey(name, detail), browser: opts.browser }, probe);
     if (r.ok && opts.sandboxBlock && call && !host.sandboxBy.has(call.id)) host.sandboxBy.set(call.id, 'check');
     return probe ? done('check', r) : r;

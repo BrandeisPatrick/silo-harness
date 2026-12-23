@@ -97,6 +97,17 @@ export function parseFolders(text: string): Parsed<string[]> {
   return { ok: true, value: list };
 }
 
+/** sandbox.allowSites as typed: one website per line, by name; an address pasted from the browser becomes its site */
+export function parseSites(text: string): Parsed<string[]> {
+  const site = (line: string) => line.trim().replace(/^[a-z]+:\/\//i, '').replace(/[/?#].*$/, '').replace(/^[^@]*@/, '').toLowerCase();
+  const list = [...new Set(String(text ?? '').split('\n').map(site).filter(Boolean))];
+  for (const s of list) {
+    if (/^(localhost|127(\.\d+){3}|0\.0\.0\.0|\[.*\])(:\d+)?$/.test(s)) return { ok: false, error: `${s} is this Mac: use Local ports.` };
+    if (!/^(\*\.[^\s:*]+\.)?[^\s:*]+(:\d{1,5})?$/.test(s)) return { ok: false, error: `${s}: write a name, such as registry.npmjs.org or *.pypi.org.` };
+  }
+  return { ok: true, value: list };
+}
+
 export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
   const el = h('section', {}, sectionTitle('Permissions'));
   const order: PermissionMode[] = ['ask', 'acceptEdits', 'auto', 'plan', 'bypass'];
@@ -132,11 +143,25 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
     format: (v) => (Array.isArray(v) ? v.join('\n') : ''),
     parse: parseFolders,
   });
+  const sites = ctx.textField({
+    id: 'sandbox-allowSites',
+    inputId: 'sandbox-allowSites',
+    title: 'Websites',
+    desc: 'All others are blocked. One per line.',
+    keywords: 'sandbox websites sites network domains hosts allow internet npm registry pypi install download commands may reach',
+    field: 'sandbox.allowSites',
+    multiline: true,
+    mono: true,
+    placeholder: 'registry.npmjs.org',
+    format: (v) => (Array.isArray(v) ? v.join('\n') : ''),
+    parse: parseSites,
+  });
   let probed: boolean | null = null;
   const showSandbox = (cfg: AppConfig) => {
     const on = cfg.sandbox?.enabled === true;
     loopback.el.hidden = !on;
     folders.el.hidden = !on;
+    sites.el.hidden = !on;
     mode.setDesc(MODES[modeOf(cfg.permissionMode)].desc + '.');
     if (on && probed === null) {
       probed = true;
@@ -161,7 +186,7 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
   const blockedCard = card('Recently blocked', blocked.el);
   blockedCard.hidden = true;
 
-  el.append(card(null, mode, sandbox, loopback, folders), card('Rules for this project', rules), advanced('permissions', card(null, learn), learnedCard, blockedCard));
+  el.append(card(null, mode, sandbox, loopback, sites, folders), card('Rules for this project', rules), advanced('permissions', card(null, learn), learnedCard, blockedCard));
   return {
     id: 'permissions',
     el,

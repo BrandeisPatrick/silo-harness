@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { commandArgv, commandIn, shellStart, splitCommands } from '../permissions';
-import { brokenProfile, detectBlock, SANDBOX_EXEC, sandboxArgs, sandboxEnv, type Profile } from '../permissions';
+import { brokenProfile, detectBlock, SANDBOX_EXEC, sandboxArgs, sandboxEnv, siteBlock, type Profile } from '../permissions';
 import { envOf } from '../platform';
 import type { SandboxMark } from '../../shared/types';
 import { savedOutputDir, saveOutput } from './saved-output';
@@ -107,10 +107,12 @@ const OPTIONS: Record<string, string> = {
 
 /**
  * The program and arguments that run one command line. bash and sh keep the environment they are given: on a CI
- * machine it is the job's, and /etc/profile would set another PATH.
+ * machine it is the job's, and /etc/profile would set another PATH. `set`: variables set after the login profile, which
+ * may name a proxy of its own.
  */
-function shellArgv(command: string): string[] {
-  return [SHELL, SHELL_NAME === 'zsh' ? '-lc' : '-c', `${OPTIONS[SHELL_NAME]}${command}`];
+function shellArgv(command: string, set: Record<string, string> = {}): string[] {
+  const again = Object.entries(set).map(([k, v]) => `export ${k}='${v.replace(/'/g, `'\\''`)}'; `).join('');
+  return [SHELL, SHELL_NAME === 'zsh' ? '-lc' : '-c', `${OPTIONS[SHELL_NAME]}${again}${command}`];
 }
 
 let withoutSecrets = false;
@@ -134,7 +136,7 @@ export function runShell(command: string, cwd: string, opts: { timeout: number; 
     let stdout = '';
     let stderr = '';
     const env = { ...(withoutSecrets ? sandboxEnv(from) : from), PATH: buildPath(from), TERM: 'dumb', CI: '1', ...opts.env };
-    const argv = shellArgv(command);
+    const argv = shellArgv(command, opts.sandbox ? opts.env : {});
     // Its own process group, so that stopping the command also stops what it started (a sleep, a build, a server).
     // No stdin: a command that tries to read input sees end-of-file instead of waiting for ever.
     // An unmatched wildcard passes through as in bash (grep --include=*.ts), set after the login profile has run.
@@ -230,14 +232,14 @@ const BASE_PROPERTIES = {
 
 /**
  * The bash tool. `sandboxed`: the definition the model gets while the shell sandbox is on (sandbox.enabled), which
- * says what the sandbox allows and takes outside: true. Both run the same way: the approval decides whether a call
+ * says what the sandbox allows ('sites': the websites the user listed, too) and takes outside: true. Both run the same way: the approval decides whether a call
  * runs in the sandbox (ApprovalResult.sandbox).
  */
-function makeBash(sandboxed: boolean): Tool {
+function makeBash(sandboxed: boolean | 'sites'): Tool {
   return {
     name: 'bash',
     description: sandboxed
-      ? `${BASE_DESCRIPTION} Commands run in a sandbox that writes only in the session's folders and temp folders, with no network and no secrets; one that hits it is checked, then run again outside. Set outside: true to skip the sandbox (the command is checked first) when a run failed for lack of access its error did not show.`
+      ? `${BASE_DESCRIPTION} Commands run in a sandbox that writes only in the session's folders and temp folders, with no secrets and ${sandboxed === 'sites' ? 'no network but the websites the user listed (a package registry, say)' : 'no network'}; one that hits it is checked, then run again outside. Set outside: true to skip the sandbox (the command is checked first) when a run failed for lack of access its error did not show.`
       : BASE_DESCRIPTION,
     parameters: {
       type: 'object',
@@ -263,7 +265,8 @@ function makeBash(sandboxed: boolean): Tool {
       const outside = async () => ({ content: told(await runShell(command, start, { timeout, signal: ctx.signal, from })) });
       const plan = approval.sandbox;
       if (!plan) return outside();
-      const inside = await runShell(command, start, { timeout, signal: ctx.signal, sandbox: plan.profile, from });
+      const pass = plan.pass?.();
+      const inside = await runShell(command, start, { timeout, signal: ctx.signal, sandbox: plan.profile, from, env: pass?.env }).finally(() => pass?.close());
       if (brokenProfile(inside.code, inside.stderr)) {
         // Nothing ran: the sandbox is off for the session, and the call is decided again as without it
         plan.broken();
@@ -273,8 +276,9 @@ function makeBash(sandboxed: boolean): Tool {
       }
       const mark = (m: SandboxMark): SandboxMark => (plan.readOnly ? { readOnly: true, ...m } : m);
       // A block, unless only lines the login profile prints on its own show it (asked once per session, when needed)
-      let block = detectBlock(inside.code, inside.stdout, inside.stderr);
-      if (block) block = detectBlock(inside.code, inside.stdout, inside.stderr, await plan.baseline().catch(() => []));
+      const site = siteBlock(inside.code, pass?.refused() ?? []);
+      let block = site ?? detectBlock(inside.code, inside.stdout, inside.stderr);
+      if (block && !site) block = detectBlock(inside.code, inside.stdout, inside.stderr, await plan.baseline().catch(() => []));
       if (!block || ctx.signal?.aborted) return { content: told(inside), sandbox: mark({}) };
       const blocked = { kind: block.kind, line: block.line };
       if (plan.readOnly) return { content: `${told(inside)}\n${PLAN_SANDBOX_NOTE}`, sandbox: mark({ blocked }) };
@@ -290,3 +294,5 @@ function makeBash(sandboxed: boolean): Tool {
 export const bash: Tool = makeBash(false);
 /** bash as offered while the shell sandbox is on */
 export const sandboxBash: Tool = makeBash(true);
+/** …and as offered when the user listed websites it may reach (sandbox.allowSites) */
+export const sitesBash: Tool = makeBash('sites');

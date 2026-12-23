@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent, AppConfig, CheckVerdictWord } from '../../shared/types';
 import type { AutoBlock } from '../../shared/auto-mode';
+import { sitesOf } from '../platform';
 import { callSource, errorMessage, isConnectionError, type CallInfo, type CallSource, type Usage } from '../providers';
 import type { Session, SessionStore } from '../sessions';
 import type { ApprovalResult, BrowserApproval } from '../tools';
@@ -40,11 +41,12 @@ export interface AutoModeHost {
 
 // ---------- The shell sandbox ----------
 
-/** bash says it runs in the sandbox (and takes outside: true) while the setting is on and the probe has not failed */
-export function sandboxOffered(host: AutoModeHost, cfg: AppConfig): boolean {
-  if (!sandboxSettings(cfg.sandbox).enabled || process.platform !== 'darwin') return false;
+/** bash says it runs in the sandbox (and takes outside: true) while the setting is on and the probe has not failed; 'sites': with websites it may reach */
+export function sandboxOffered(host: AutoModeHost, cfg: AppConfig): boolean | 'sites' {
+  const box = sandboxSettings(cfg.sandbox);
+  if (!box.enabled || process.platform !== 'darwin') return false;
   void probeSandbox();
-  return sandboxHostNow() !== null;
+  return sandboxHostNow() !== null && (sitesOf(box.allowSites).length ? 'sites' : true);
 }
 
 /** The sandbox can run this session's bash calls: on in the user's settings, the probe worked, the profile has not failed this session, and the folder can be sandboxed. */

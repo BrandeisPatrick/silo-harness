@@ -10,8 +10,8 @@ import path from 'node:path';
 import { sandboxGuardPaths } from './paths';
 import { isReadOnlyCommand } from './read-only';
 import { allSimpleCommands, commandArgv } from './shell-words';
-import { SECRET_ENV_NAME } from '../platform';
-import type { SandboxMark, SandboxWord } from '../../shared/types';
+import { SECRET_ENV_NAME, siteFor, type AllowedSite } from '../platform';
+import type { BlockKind, SandboxMark, SandboxWord } from '../../shared/types';
 import { buildProfile, embeddable, SERVICE_PORTS, type Profile } from './sandbox-profile';
 
 export { buildProfile, embeddable, sandboxArgs, SERVICE_PORTS, type Profile, type ProfileInput } from './sandbox-profile';
@@ -27,15 +27,19 @@ export interface SandboxSettings {
   loopback: boolean;
   /** Folders sandboxed commands may also write (absolute or ~/…; not /, the home folder or a folder above it) */
   allowWrite: string[];
+  /** Websites sandboxed commands may reach (platform/sites.ts), through the app's filter. Default none: no network. */
+  allowSites: string[];
 }
 
-/** AppConfig.sandbox as it applies: each field its default (off, off, none) when absent or not the right type. */
+/** AppConfig.sandbox as it applies: each field its default (off, off, none, none) when absent or not the right type. */
 export function sandboxSettings(raw: unknown): SandboxSettings {
   const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : []);
   return {
     enabled: r.enabled === true,
     loopback: r.loopback === true,
-    allowWrite: Array.isArray(r.allowWrite) ? r.allowWrite.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : [],
+    allowWrite: list(r.allowWrite),
+    allowSites: list(r.allowSites),
   };
 }
 
@@ -180,7 +184,7 @@ export function deniedPorts(cfg: unknown, own: (number | null | undefined)[] = [
  * The profile for a session working in `cwd`, or null when that folder cannot be sandboxed (the home folder or above,
  * a system folder, a path the profile cannot hold): its commands then go to the check, as without the sandbox.
  */
-export function profileFor(o: { cwd: string; /** The session's other folders: writable like the project */ folders?: readonly string[]; settings: SandboxSettings; host: SandboxHost; readOnly: boolean; deniedPorts: number[] }): Profile | null {
+export function profileFor(o: { cwd: string; /** The session's other folders: writable like the project */ folders?: readonly string[]; settings: SandboxSettings; host: SandboxHost; readOnly: boolean; deniedPorts: number[]; /** The website filter's port, when websites are listed */ sitesPort?: number }): Profile | null {
   const home = realish(os.homedir());
   const project = realish(o.cwd);
   if (!sandboxableFolder(project, home)) return null;
@@ -191,6 +195,7 @@ export function profileFor(o: { cwd: string; /** The session's other folders: wr
     extra: extraFolders([...(o.folders ?? []), ...o.settings.allowWrite]),
     loopback: o.settings.loopback,
     deniedPorts: o.deniedPorts,
+    sitesPort: o.sitesPort,
     readOnly: o.readOnly,
     secretNames: g.secretNames,
     secretPaths: g.secretPaths,
@@ -208,12 +213,9 @@ export function sandboxEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 // ---------- Blocks ----------
 
-/**
- * What a block was, by the words that showed it: a refused operation (a write, a secret's content, a connection, a
- * signal: EPERM looks the same for each) or a refused name lookup. Only this reaches the safety check, never the
- * command's output, which the command chooses.
- */
-export type BlockKind = 'refused' | 'lookup';
+// A block's kind (BlockKind) is told by the words that showed it: a refused operation (a write, a secret's content, a
+// connection, a signal: EPERM looks the same for each) or a refused name lookup; the website filter tells its own. Only
+// the kind reaches the safety check, never the command's output nor the site's name, which the command chooses.
 
 /** Output that shows a refused write, read, connection or name lookup (Codex and DeepSeek look for the same words) */
 const BLOCK_SIGNS: { re: RegExp; kind: BlockKind }[] = [
@@ -230,6 +232,7 @@ const BLOCK_SIGNS: { re: RegExp; kind: BlockKind }[] = [
 export const BLOCK_KIND_WORDS: Record<BlockKind, string> = {
   refused: 'the sandbox refused an operation: a write outside the working directory and temp folders or to a protected file, reading a secret, a connection, or a signal to another process',
   lookup: 'the sandbox refused a name lookup: the command needs the network',
+  site: "the command asked for a website that is not on the user's list of websites for sandboxed commands",
 };
 
 /** What showed a block: its kind, and the line (for the person, never the check), cut to a readable length. */
@@ -256,6 +259,12 @@ export function detectBlock(code: string | number, stdout: string, stderr: strin
     }
   }
   return null;
+}
+
+/** The block of a run that failed after the filter refused it a website: the sites are for the person, never the check */
+export function siteBlock(code: string | number, refused: readonly string[]): SandboxBlock | null {
+  if (typeof code !== 'number' || code === 0 || !refused.length) return null;
+  return { kind: 'site', line: `${refused.join(', ')}: not on the sandbox's list of websites` };
 }
 
 /** True when sandbox-exec refused the profile itself (exit 65 and its own message): nothing ran. */
@@ -288,14 +297,33 @@ const JS_FETCH = new Set(['install', 'i', 'ci', 'add', 'update', 'up', 'upgrade'
 const GIT_READS = new Set(['status', 'log', 'diff', 'show', 'blame', 'rev-parse', 'ls-files', 'ls-tree', 'describe', 'shortlog', 'cat-file', 'grep', 'rev-list', 'count-objects', 'help', 'version', 'var', 'check-ignore', 'check-attr', 'merge-base', 'name-rev', 'for-each-ref', 'show-ref', 'whatchanged', 'reflog', 'diff-tree', 'diff-files', 'diff-index']);
 const GIT_LISTS = new Set(['branch', 'tag', 'remote', 'config', 'stash', 'worktree']);
 const LOCAL_URL = /^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i;
+/** Where each installer that can run inside fetches from, unless its settings say otherwise (then the filter refuses it, and the check decides) */
+const NPM_SITES = ['registry.npmjs.org'];
+const REGISTRIES: Record<string, string[]> = { npm: NPM_SITES, npx: NPM_SITES, bun: NPM_SITES, bunx: NPM_SITES, yarn: ['registry.yarnpkg.com'], pip: ['pypi.org', 'files.pythonhosted.org'], uv: ['pypi.org', 'files.pythonhosted.org'] };
+/** What an installer does with an account or for the whole Mac: never inside */
+const NEEDS_MORE = new Set(['publish', 'login', 'logout', 'adduser', 'unpublish', 'deprecate', 'tool', 'python', 'self']);
+
+/** True for a word of a curl or wget line that names a listed website */
+function listed(sites: readonly AllowedSite[], word: string): boolean {
+  if (!sites.length) return false;
+  try {
+    const u = new URL(/^[a-z]+:\/\//i.test(word) ? word : `http://${word}`);
+    return /^https?:$/.test(u.protocol) && siteFor(sites, u.hostname, Number(u.port) || (u.protocol === 'https:' ? 443 : 80)) !== null;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The program that sends a command straight to the check instead of a sandboxed first run, or null: installs,
  * network clients (curl and wget to a host other than localhost, or to localhost with local ports closed), git
  * commands that write or reach a remote, cloud CLIs, and what acts on other apps or processes (osascript, open, kill,
- * launchctl). A wrong entry only costs today's check; a missing one a blocked first run.
+ * launchctl). A wrong entry only costs today's check; a missing one a blocked first run. `sites`: the websites the
+ * sandbox may reach; an install or a curl that needs only those runs inside.
  */
-export function skipsSandbox(command: string, opts: { loopback?: boolean } = {}): string | null {
+export function skipsSandbox(command: string, opts: { loopback?: boolean; sites?: readonly AllowedSite[] } = {}): string | null {
+  const sites = opts.sites ?? [];
+  const reaches = (tool: string) => sites.length > 0 && REGISTRIES[tool].every((h) => siteFor(sites, h, 443));
   let simples: string[];
   try {
     simples = allSimpleCommands(command.trim());
@@ -307,17 +335,23 @@ export function skipsSandbox(command: string, opts: { loopback?: boolean } = {})
     const prog = path.basename(argv[0] ?? '');
     if (!prog) continue;
     const words = argv.slice(1).filter((a) => !a.startsWith('-'));
+    const more = argv.some((a) => a === '-g' || a === '--global' || a === '--location=global') || NEEDS_MORE.has(words[0] ?? '');
+    if (prog === 'uv' && !more && reaches('uv')) continue;
     if (OUTSIDE_PROGRAMS.has(prog)) return prog;
     if (prog === 'curl' || prog === 'wget') {
-      const urls = words.filter((w) => /^[a-z]+:\/\//i.test(w) || /^[\w.-]+(:\d+)?(\/|$)/.test(w));
-      if (!opts.loopback || !urls.length || urls.some((u) => !LOCAL_URL.test(u))) return prog;
+      // (with a whole address there, a bare word is more likely -o's file; were it a site, the sandbox stops it)
+      const whole = words.filter((w) => /^[a-z]+:\/\//i.test(w));
+      const urls = whole.length ? whole : words.filter((w) => /^[\w.-]+(:\d+)?(\/|$)/.test(w));
+      if (!urls.length || urls.some((u) => !(LOCAL_URL.test(u) ? opts.loopback : listed(sites, u)))) return prog;
       continue;
     }
     if (['npm', 'pnpm', 'yarn', 'bun'].includes(prog)) {
+      if (prog !== 'pnpm' && !more && reaches(prog)) continue;
       if ((prog === 'yarn' && !words.length) || JS_FETCH.has(words[0] ?? '')) return `${prog} ${words[0] ?? ''}`.trim();
       continue;
     }
     if (/^pip3?(\.\d+)?$/.test(prog) || (/^python3?(\.\d+)?$/.test(prog) && argv.includes('-m') && argv[argv.indexOf('-m') + 1] === 'pip')) {
+      if (!words.includes('uninstall') && reaches('pip')) continue;
       if (words.some((w) => ['install', 'download', 'uninstall', 'wheel', 'index', 'search'].includes(w))) return 'pip';
       continue;
     }

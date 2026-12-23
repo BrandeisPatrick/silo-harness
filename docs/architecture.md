@@ -19,7 +19,7 @@ platform/      a leaf: where data lives (paths.ts), environment overrides (env.t
                atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), keys in the macOS
                Keychain (keychain.ts), a sign-in's
                way back from the browser (oauth-callback.ts), the field checks settings are
-               validated with (checks.ts), frontmatter, the Trash, git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), the settings plugins ask for (plugin-options.ts), which project a folder in a git worktree belongs to (worktree-path.ts); it
+               validated with (checks.ts), frontmatter, the Trash, git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), the settings plugins ask for (plugin-options.ts), which project a folder in a git worktree belongs to (worktree-path.ts), the websites the sandbox may reach (sites.ts); it
                imports nothing else in src/main
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
                (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts (permission rules),
@@ -60,7 +60,8 @@ providers/     providers.ts (below), complete.ts (one model call, streamed or no
                ask.ts (one-shot questions), provider-keys.ts (where a key is saved), cost.ts and calls.ts (what calls cost);
                setup.ts: setupProviders and setupCost (/cost)
 web/           web_fetch and web_search without the Browser pane: the one checked way to the network (fetch.ts, address.ts),
-               HTML to Markdown (html.ts), the search backends (search.ts), the two tools (tools.ts)
+               HTML to Markdown (html.ts), the search backends (search.ts), the two tools (tools.ts); the filter a
+               sandboxed command reaches its listed websites through (site-filter.ts)
 agent/         agent.ts (Agent: one run loop bound to one session for its life: approvals, hooks, context accounting,
                compaction, tool execution), approval-keys.ts (what an approval answer concerned, the cards only the user answers, the
                words of an interrupted call and a hook's block),

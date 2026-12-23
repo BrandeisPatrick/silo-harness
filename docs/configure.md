@@ -354,21 +354,22 @@ The `autoMode` block tells Auto mode's safety check about your setup (see [Auto 
 
 ### Shell sandbox
 
-The `sandbox` block turns on the shell sandbox (see [The shell sandbox](reference.md#the-shell-sandbox)). Settings → Permissions has the same three settings (Run commands in a sandbox, Local ports, Extra writable folders).
+The `sandbox` block turns on the shell sandbox (see [The shell sandbox](reference.md#the-shell-sandbox)). Settings → Permissions has the same four settings (Run commands in a sandbox, Local ports, Websites, Extra writable folders).
 
 | Field | Default | What it is |
 | --- | --- | --- |
 | `enabled` | `false` | In Auto mode, commands that stay in the project and temp folders run in a macOS sandbox without the safety check; Plan mode's reads run read-only. |
 | `loopback` | `false` | Sandboxed commands may reach this Mac's own ports, except databases, Docker, Ollama and Silo's own. |
+| `allowSites` | `[]` | Websites sandboxed commands may reach, by name: `registry.npmjs.org`, `*.pypi.org`, `nexus.corp:8443`. None: no network. |
 | `allowWrite` | `[]` | Folders sandboxed commands may also write: absolute or `~/…`, never `/`, your home folder or a folder above it. |
 
 ```json
 {
-  "sandbox": { "enabled": true, "loopback": true, "allowWrite": ["~/scratch"] }
+  "sandbox": { "enabled": true, "loopback": true, "allowSites": ["registry.npmjs.org"], "allowWrite": ["~/scratch"] }
 }
 ```
 
-**Only your own settings.json (or Settings) may set `sandbox`.** A project's file may not, since a repository could otherwise turn it on, open local ports or make more folders writable; it is ignored there with a problem line.
+**Only your own settings.json (or Settings) may set `sandbox`.** A project's file may not, since a repository could otherwise turn it on, open local ports, add websites or make more folders writable; it is ignored there with a problem line.
 
 ### Permission rules
 

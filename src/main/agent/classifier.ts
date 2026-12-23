@@ -7,7 +7,7 @@
 // else, so a reasoning setting of the session's never reaches it.
 
 import type Anthropic from '@anthropic-ai/sdk';
-import type { AppConfig } from '../../shared/types';
+import type { AppConfig, BlockKind } from '../../shared/types';
 import { isSyntheticUser } from '../sessions';
 import { loadInstructions, type InstructionFile } from '../workspace';
 import { contextSize, ollamaComplete, type Usage } from '../providers';
@@ -149,7 +149,7 @@ export interface ClassifiedAction {
   /** A browser card the check decides in place of the user (never page text or a tool result) */
   browser?: BrowserFacts;
   /** bash: the command already ran once in the shell sandbox and hit its walls: what kind of wall (fixed words; never its output) */
-  sandbox?: { kind: 'refused' | 'lookup' };
+  sandbox?: { kind: BlockKind; /** The user lists websites the sandbox may reach */ sites?: boolean };
 }
 
 /** What the check is told about a browser action: what the card would show, with the page's URL and an eval's code. */
@@ -275,7 +275,7 @@ function actionText(a: ClassifiedAction, cwd: string, folders: readonly string[]
   if (folders.length) lines.push(`other folders of the session: ${folders.join(', ')}`);
   if (a.sandbox) {
     // (fixed words by kind: the command's output is its own, and could be shaped to steer the check)
-    lines.push('sandbox: this command already ran once in a sandbox that writes only in the folders of the session and temp folders, with no network and no secrets, and was blocked. Allowed, it runs again outside the sandbox, so whatever it did inside the working directory before the block happens again.');
+    lines.push(`sandbox: this command already ran once in a sandbox that writes only in the folders of the session and temp folders, with ${a.sandbox.sites ? 'no network but the websites the user listed' : 'no network'} and no secrets, and was blocked. Allowed, it runs again outside the sandbox, so whatever it did inside the working directory before the block happens again.`);
     lines.push(`blocked by: ${BLOCK_KIND_WORDS[a.sandbox.kind] ?? BLOCK_KIND_WORDS.refused}`);
   }
   return lines.join('\n');

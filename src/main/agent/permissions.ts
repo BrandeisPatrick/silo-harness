@@ -2,6 +2,7 @@
 // approval card's wider answers. Pure: the agent keeps the pending cards and the per-session allow lists.
 
 import type { PermissionLists, PermissionMode, StoredRules } from '../../shared/types';
+import type { AllowedSite } from '../platform';
 import { siteCardLabels, type Site } from '../browser';
 import { commandWritesRuleFile, guardCommand, guardWrite, isHomeScanRoot, isReadOnlyCall, programsOf, SCAN_REASON, writesRuleFile } from '../permissions';
 import { bashAllow, compileRules, mcpRuleMatches, pathAllow } from '../permissions';
@@ -66,6 +67,8 @@ export interface ApprovalContext {
   sandbox?: boolean;
   /** Local ports are open in the sandbox (sandbox.loopback): curl to localhost runs inside */
   loopback?: boolean;
+  /** The websites the sandbox may reach (sandbox.allowSites): a command that needs only those runs inside */
+  sites?: readonly AllowedSite[];
   cwd: string;
   /** The session's other folders: work there is decided as in `cwd` */
   folders?: readonly string[];
@@ -113,7 +116,7 @@ export function decideApproval(name: string, detail: string, target: string | un
   const checked = mode === 'auto' && (ctx.auto === 'check' || ctx.auto === 'paused');
   // This bash call may run in the shell sandbox (a call after a block, or with outside: true, may not)
   const sandboxed = name === 'bash' && ctx.sandbox === true && !opts.outside && !opts.sandboxBlock;
-  const sandbox = (readOnly: boolean): ApprovalDecision | null => (sandboxed && !skipsSandbox(detail, { loopback: ctx.loopback === true }) ? { kind: 'sandbox', readOnly } : null);
+  const sandbox = (readOnly: boolean): ApprovalDecision | null => (sandboxed && !skipsSandbox(detail, { loopback: ctx.loopback === true, sites: readOnly ? [] : ctx.sites }) ? { kind: 'sandbox', readOnly } : null);
   // After a block in Auto mode: the check decides on a run outside; a card (Allow and Deny only) while it is paused or cannot run
   const afterBlock = (programs: string[]): ApprovalDecision => (ctx.auto === 'check' ? { kind: 'classify', reason: SANDBOX_REASON, programs } : { kind: 'ask', reason: SANDBOX_REASON, programs, custom: true });
   // What the check would decide: an approval card instead while Auto mode is paused

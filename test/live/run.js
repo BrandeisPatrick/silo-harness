@@ -86,6 +86,7 @@ const SCRIPTS = [
   { name: 'auto-mode' },
   { name: 'cd-reads' },
   { name: 'sandbox', packaged: true },
+  { name: 'sandbox-sites' },
   { name: 'sandbox-real', needsApi: true, shots: 'none', packaged: true },
   { name: 'permission-rules' },
   { name: 'aws-reads', packaged: true },

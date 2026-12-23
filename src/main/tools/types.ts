@@ -1,4 +1,4 @@
-import type { AppConfig, ArtifactInfo, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
+import type { AppConfig, ArtifactInfo, BlockKind, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
 import type { ArtifactInput } from '../outputs';
 import type { BrowserController } from '../browser';
 import type { BrowserCard, Site } from '../browser';
@@ -44,7 +44,7 @@ export interface ApproveOptions {
    * it. Auto mode's check decides on a run outside (a card while it is paused or cannot run), told it ran once and the
    * kind in fixed words, never the line (the command's own output); a card may show the line.
    */
-  sandboxBlock?: { kind: 'refused' | 'lookup'; line: string };
+  sandboxBlock?: { kind: BlockKind; line: string };
 }
 
 /**
@@ -56,6 +56,8 @@ export interface SandboxPlan {
   profile: { text: string; params: Record<string, string> };
   /** Plan mode: nothing is written; a blocked run is the result, never run again outside */
   readOnly: boolean;
+  /** Websites are listed (sandbox.allowSites): one run's way to them (web/site-filter.ts), closed when the run ends */
+  pass?(): { env: Record<string, string>; refused(): string[]; close(): void };
   /** The lines the login profile prints in this sandbox with no command (once per session), ignored when looking for a block */
   baseline(): Promise<string[]>;
   /** sandbox-exec refused the profile: the sandbox is off for the rest of the session */
