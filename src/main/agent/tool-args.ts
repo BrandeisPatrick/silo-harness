@@ -117,7 +117,7 @@ function coerceObject(args: Record<string, unknown>, s: Schema): Record<string, 
     if (key === '__proto__') continue;
     if (Object.hasOwn(props, key)) {
       // null for an argument left out, as strict function calling sends it
-      if (v === null && !typesOf(props[key]).includes('null')) continue;
+      if (v === null && typesOf(props[key]).length && !typesOf(props[key]).includes('null')) continue;
       out[key] = coerce(v, props[key]);
       continue;
     }

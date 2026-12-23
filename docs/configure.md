@@ -175,6 +175,7 @@ git diff origin/main | silo run --timeout 10m --max-turns 40 --json "review this
 
 - The job needs `/bin/zsh`, which the agent's commands run in (a Mac has it; on Debian or Ubuntu `apt-get install zsh`). On Linux run it from a checkout of this repository: `npm ci && npm run build`, then `node bin/silo.js run`. The shell sandbox is macOS only.
 - What a pull request brings (its diff, its files) can try to talk the agent into things. Keep `--mode ask` or `plan` for changes from people you do not know, allow only the commands the job needs, and give the job no secret but the model's key: `Bash(npm test:*)` runs whatever the pull request put in `npm test`.
+- With [`--schema`](reference.md#silo-run) the answer has a fixed shape, so the job's next step can read it.
 - The agent's commands get the job's environment, the key included.
 
 ## Reference

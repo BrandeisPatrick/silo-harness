@@ -1,7 +1,7 @@
 // silo run: the agent without the window, started as a script starts it (a child process that has no electron, against
 // the mock model). What it prints and where, the exit codes, piped input, the refusals (what asks is not run, the rule
 // that would allow it is named and works, nothing is learned), the modes, stops and limits, MCP servers, hooks and
-// --resume, and that nothing of the app's is written. Run: npm run build && node test/silo-run.js
+// --resume, --goal, --schema, and that nothing of the app's is written. Run: npm run build && node test/silo-run.js
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -165,6 +165,11 @@ const json = (r) => {
     [['--json', '--stream', 'x'], 'do not go together'],
     [['--sandbox', 'x'], '--sandbox works with --mode auto'],
     [['--resume', 'nope', 'x'], 'There is no run nope'],
+    [['--schema', 'nowhere.json', 'x'], '--schema: nowhere.json could not be read'],
+    [['--schema', '{"type": ', 'x'], '--schema: what follows it is not JSON'],
+    [['--schema', '{"type": "thing"}', 'x'], '--schema: '],
+    [['--schema', '{"$ref": "https://example.com/a.json"}', 'x'], '--schema: '],
+    [['--schema', '{}', '--mode', 'plan', 'x'], '--schema needs a mode that answers'],
     [['--api-key', 'k', 'x'], 'never taken from the command line'],
   ];
   const answers = [];
@@ -296,7 +301,48 @@ const json = (r) => {
   r = await run(['--goal', 'x', '--mode', 'plan', 'y']);
   check('… Plan mode does no work toward one', r.code === 2 && r.err.includes('--goal needs a mode that does the work'), r.err);
 
-  // ---------- 11. The rules it names ----------
+  // ---------- 11. --schema ----------
+  const shape = {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    type: 'object',
+    properties: { verdict: { enum: ['good', 'bad'] }, notes: { type: 'array', items: { $ref: '#/$defs/note' } }, owner: { anyOf: [{ type: 'string' }, { type: 'null' }] } },
+    required: ['verdict', 'notes', 'owner'],
+    additionalProperties: false,
+    $defs: { note: { type: 'object', properties: { file: { type: 'string' }, line: { type: 'integer', minimum: 1 } }, required: ['file', 'line'] } },
+  };
+  write(path.join(cwd, 'review.json'), JSON.stringify(shape));
+  const give = (args) => calls(call('give_answer', args));
+  const good = { verdict: 'bad', notes: [{ file: 'sum.js', line: 1 }], owner: null };
+  reply(calls(call('read_file', { path: 'sum.js' })), give({ verdict: 'poor', notes: [{ file: 'sum.js', line: 0 }], owner: null, more: 1 }), give(good), { content: 'Done.' });
+  r = await run(['--schema', 'review.json', 'review sum.js']);
+  sent = requests();
+  check('--schema: standard output is the answer alone, as JSON', r.code === 0 && same(JSON.parse(r.out), good), r);
+  const form = sent[0].tools.find((t) => t.function.name === 'give_answer')?.function.parameters;
+  check('… which the model gives through a tool of that shape, and is told so', same(form.required, shape.required) && same(form.$defs, shape.$defs) && sent[0].messages.some((m) => /A program reads this run's answer/.test(JSON.stringify(m.content))), form);
+  const wrong1 = results(sent[2]).at(-1);
+  check('… one that does not fit goes back with everything that is wrong', wrong1.includes('verdict must be one of ["good","bad"]') && wrong1.includes('notes/0/line must be >= 1') && wrong1.includes('the answer has a field the schema does not: more'), wrong1);
+  reply({ content: 'It is bad.' }, give(good), { content: 'Done.' });
+  r = await run(['--json', '--schema', JSON.stringify(shape), 'review sum.js']);
+  j = json(r);
+  sent = requests();
+  check('an agent that only writes text is asked for it, and the numbers count both', j.ok && same(j.answer, good) && same(JSON.parse(j.result), good) && j.modelCalls === 3 && sent.length === 3 && sent[1].messages.at(-1).content.startsWith('[Sent by the app'), j);
+  reply({ content: 'No.' }, { content: 'No.' }, { content: 'No.' });
+  r = await run(['--json', '--schema', 'review.json', 'review sum.js']);
+  j = json(r);
+  check('… twice, then it is not ok: exit 1, nothing that does not fit is printed', r.code === 1 && j.reason === 'no_answer' && j.result === '' && !('answer' in j) && /no answer that fits/.test(j.error) && requests().length === 3, j);
+  reply(give({ answer: ['a.js', 'b.js'] }), { content: 'Done.' });
+  r = await run(['--schema', '{"type":"array","items":{"type":"string"}}', 'which files?']);
+  requests();
+  check('a list is an answer too', r.code === 0 && same(JSON.parse(r.out), ['a.js', 'b.js']), r);
+  reply({ content: 'Looked.' });
+  judge('met', 'It looked.');
+  reply(give({ n: 3 }), { content: 'Done.' });
+  r = await run(['--json', '--goal', 'you looked', '--schema', '{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}', 'look']);
+  j = json(r);
+  requests();
+  check('with a goal: first the goal, then the answer', j.ok && j.goal?.met === true && same(j.answer, { n: 3 }), j);
+
+  // ---------- 12. The rules it names ----------
   const works = (name, detail, mode = 'ask', target = undefined) => (allow) => decideApproval(name, detail, target, {}, { mode, cwd, rules: { allow }, mcp: () => (name.startsWith('mcp__') ? { server: 'github', readOnly: false } : undefined), allowed: { mcp: () => false, reason: () => false, program: () => false } }).kind === 'allow';
   const rules = (command, mode) => rulesThatAllow('bash', command, undefined, cwd, works('bash', command, mode));
   for (const [command, want] of [

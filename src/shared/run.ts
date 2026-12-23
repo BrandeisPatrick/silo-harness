@@ -26,6 +26,8 @@ export interface SiloRunOptions {
   prompt: string;
   /** What must hold before the run is done (/goal): the agent is sent back to work until it does */
   goal?: string;
+  /** The answer is read by a program: the JSON schema it must fit */
+  schema?: unknown;
   /** Text piped in: the agent gets it as data beside the prompt, never as the user's words */
   piped?: string;
   mode: PermissionMode;
@@ -56,12 +58,14 @@ export type SiloRunEvent =
 
 export interface SiloRunResult {
   ok: boolean;
-  /** The agent's last message; the plan in Plan mode */
+  /** The agent's last message; the plan in Plan mode; the answer's JSON with a schema */
   result: string;
   /** Why it is not ok */
   error?: string;
-  /** Why it ended: `stopped` by a signal, `timeout`, `hook` when a hook stopped it, `goal` when it ended without the goal met, else as the app's runs do */
-  reason: Exclude<RunEndReason, 'aborted'> | 'stopped' | 'timeout' | 'hook' | 'goal';
+  /** Why it ended: `stopped` by a signal, `timeout`, `hook` when a hook stopped it, `goal` when it ended without the goal met, `no_answer` when a schema was given and no answer that fits it came, else as the app's runs do */
+  reason: Exclude<RunEndReason, 'aborted'> | 'stopped' | 'timeout' | 'hook' | 'goal' | 'no_answer';
+  /** With a schema: the answer, once it fits */
+  answer?: unknown;
   /** For --resume */
   run: string;
   folder: string;

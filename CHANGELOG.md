@@ -5,6 +5,7 @@
 ### New
 
 - **Commit from the Diff pane.** Tick files, take or change the message the model writes, and commit; one more button opens the pull request ([details](docs/reference.md#committing)).
+- **Fixed-shape answers.** `silo run --schema <file>` answers with JSON that fits your schema, for scripts to read ([details](docs/reference.md#silo-run)).
 - **PDFs and notebooks.** The agent reads a PDF as the text of its pages and a Jupyter notebook as its cells, which it can also edit ([details](docs/reference.md#tools)).
 - **Worktrees that are ready to run.** A new worktree gets copies of the ignored files you name, such as `.env`, and runs your setup command first ([details](docs/reference.md#git-worktrees)).
 - **Long commands report back.** When a build or test the agent left in the Terminal pane ends, the agent is told and goes on.

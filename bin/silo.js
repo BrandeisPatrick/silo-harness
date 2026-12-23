@@ -107,6 +107,7 @@ which rule would allow it.
   --cwd <folder>      work in this folder instead
   --max-turns <n>     stop after this many turns
   --goal "<what>"     keep working until this holds, checked each time the agent stops (with no prompt it is the prompt)
+  --schema <file>     the answer is JSON that fits this JSON schema, for a program to read (a file, or the schema itself)
   --timeout <time>    stop after this long: 90 (seconds), 10m, 1h
   --sandbox           Auto and Plan mode's commands in the shell sandbox (macOS)
   --no-mcp            start no MCP servers
@@ -115,7 +116,7 @@ which rule would allow it.
   --stream            a JSON object per line for everything that happens, the result last
   --quiet             only the answer, and errors
 
-Exit code: 0 done, 1 it failed or its goal was not met, 2 wrong usage, 3 stopped early (a turn or time limit, a loop, a hook),
+Exit code: 0 done, 1 it failed, its goal was not met or no answer fits the schema, 2 wrong usage, 3 stopped early (a turn or time limit, a loop, a hook),
 130 interrupted (Ctrl-C; 143 for a kill).`,
   provider: `Usage: silo provider <list|add|remove|use|test> ...
 
@@ -194,7 +195,7 @@ function helpFor(topic) {
 // ---------- Arguments ----------
 
 /** What only `silo run` takes, and what it takes of the others */
-const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'max-turns', 'timeout', 'resume', 'goal'];
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'max-turns', 'timeout', 'resume', 'goal', 'schema'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'stream', 'quiet'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help']);
 /** Flags that may be repeated: each value is kept */
@@ -802,6 +803,24 @@ function runSummary(r) {
   return lines.join('\n');
 }
 
+/** What --schema names: a file, or the schema itself when it starts with { */
+function schemaFlag(v) {
+  if (v === undefined) return undefined;
+  let text = v;
+  if (!v.trim().startsWith('{')) {
+    try {
+      text = fs.readFileSync(v, 'utf8');
+    } catch (err) {
+      fail(`--schema: ${v} could not be read (${err.code || err.message})`, 2);
+    }
+  }
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    fail(`--schema: ${text === v ? 'what follows it' : v} is not JSON: ${err.message}`, 2);
+  }
+}
+
 async function runCmd(words, flags) {
   const extra = Object.keys(flags).filter((f) => !RUN_FLAGS.has(f) && !(Array.isArray(flags[f]) && !flags[f].length));
   if (extra.length) fail(`run does not take --${extra[0]} (see: silo run --help)`, 2);
@@ -811,6 +830,7 @@ async function runCmd(words, flags) {
   if (!RUN_MODES.includes(mode)) fail(`--mode: expected ${RUN_MODES.join(', ')}, got "${mode}"`, 2);
   const timeoutMs = duration(flags.timeout);
   const maxTurns = int('max-turns', flags['max-turns']);
+  const schema = schemaFlag(flags.schema);
   // Standard output is the answer's alone: what the app's code logs goes to standard error
   console.log = console.info = console.error;
   const quiet = flags.quiet || flags.json || flags.stream;
@@ -846,6 +866,7 @@ async function runCmd(words, flags) {
         prompt: typed || piped,
         piped: typed && piped.trim() ? piped : undefined,
         goal: flags.goal,
+        schema,
         mode,
         provider: flags.provider,
         model: flags.model,
