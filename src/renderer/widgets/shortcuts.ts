@@ -33,6 +33,7 @@ const SHORTCUTS: [string, string[], string[]?][] = [
   ['Go back a page', ['⌘', '[']],
   ['Rename session', ['F2']],
   ['New line in the composer', ['⇧', '↵']],
+  ['Speak a message, when voice input is on', ['⌘', '⇧', 'M']],
   ['Previous or next message you sent', ['⌘', '↑'], ['⌘', '↓']],
   ['Copy the last reply', ['⌘', '⇧', 'C']],
   ['Mention a file', ['@']],

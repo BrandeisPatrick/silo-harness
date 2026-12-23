@@ -104,6 +104,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         dreaming: { ...current.dreaming, ...next.dreaming },
         browser: { ...current.browser, ...next.browser },
         webSearch: { ...current.webSearch, ...next.webSearch },
+        voice: { ...current.voice, ...next.voice },
         autoMode: { ...current.autoMode, ...next.autoMode } as AppConfig['autoMode'],
         sandbox: { ...current.sandbox, ...next.sandbox },
         // Named providers change through the files, the command line and providers.setModel only.

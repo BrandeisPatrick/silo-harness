@@ -7,7 +7,7 @@ import { h } from '../dom.js';
 import { MODES } from '../bars/index.js';
 import { onPush } from '../rpc.js';
 import { COMPACT_AT, KEEP_AWAKE, nearestCompactStep, parseInteger, TOOL_ACTIVITY, TOOL_SET, type Parsed } from './model.js';
-import { advanced, button, card, pathDesc, row, sectionTitle, switchControl, type Row } from './ui.js';
+import { advanced, button, card, type Choice, pathDesc, row, sectionTitle, switchControl, type Row } from './ui.js';
 import type { Ctx, Section } from './ctx.js';
 import { learnedAnswers, recentlyBlocked } from './auto-blocked.js';
 import { homeDir } from '../home.js';
@@ -30,12 +30,47 @@ export function generalSection(ctx: Ctx): Section {
   updatesRow.el.classList.add('clickable');
   const keys = row({ id: 'about-shortcuts', title: 'Keyboard shortcuts', keywords: 'keys hotkeys sheet about' }, button('Show', () => ctx.openShortcuts(), { icon: 'keyboard' }));
 
+  // Voice input: the services that can write speech down are known once the page opened (load)
+  const services: Choice<string>[] = [{ value: '', label: 'Off' }];
+  let usual: Record<string, string> = {};
+  const voiceOf = (cfg: AppConfig) => cfg.voice?.provider ?? '';
+  const voice = ctx.selectField<string>({
+    id: 'voice-provider',
+    inputId: 'voice-provider',
+    title: 'Voice input',
+    desc: '',
+    keywords: 'voice speak speech microphone mic dictate dictation talk transcribe transcription whisper audio record',
+    field: 'voice.provider',
+    choices: services,
+    read: (v) => (typeof v === 'string' ? v : ''),
+    // A model is a service's own: the next one starts with its usual model
+    onSaved: () => {
+      if (ctx.config().voice?.model) void ctx.save(voiceModel, 'voice.model', '');
+      showVoice(ctx.config());
+    },
+  });
+  const voiceModel = ctx.textField({ id: 'voice-model', inputId: 'voice-model', title: 'Speech model', keywords: 'voice speech model transcribe whisper', field: 'voice.model', mono: true, parse: (t) => ({ ok: true, value: String(t ?? '').trim() }) });
+  const voiceSelect = voice.control.querySelector('select')!;
+  function showVoice(cfg: AppConfig): void {
+    const on = voiceOf(cfg);
+    // The one in use stays in the list when it cannot be used now (its key is gone)
+    if (on && !services.some((s) => s.value === on)) services.push({ value: on, label: on });
+    if (voiceSelect.options.length !== services.length) voiceSelect.replaceChildren(...services.map((s) => h('option', { value: s.value }, s.label)));
+    voiceSelect.value = on;
+    const label = services.find((s) => s.value === on)?.label ?? on;
+    voice.setDesc(on ? `What you say is sent to ${label} to become text.` : services.length > 1 ? 'A microphone in the chat bar.' : 'Needs OpenAI, Groq, Together AI, OpenRouter or a server of your own in Models.');
+    voiceModel.el.hidden = !on;
+    voiceModel.el.querySelector('input')!.placeholder = usual[on] ?? '';
+  }
+
   el.append(
     card(null, folder),
     card(
       null,
       ctx.switchField({ id: 'notifications', title: 'Notifications', desc: 'When a run finishes or needs you.', keywords: 'alert notify banner sound approval', field: 'notifications' }),
       awake,
+      voice,
+      voiceModel,
       updatesRow,
       keys,
     ),
@@ -67,8 +102,18 @@ export function generalSection(ctx: Ctx): Section {
     sync(cfg) {
       updatesSwitch.checked = updatesOn(cfg);
       pathDesc(folder, cfg.workingDirectory);
+      showVoice(cfg);
     },
     async load() {
+      try {
+        const found = await ctx.call('voice.services');
+        services.splice(1, Infinity, ...found.map((s) => ({ value: s.name, label: s.label })));
+        usual = Object.fromEntries(found.map((s) => [s.name, s.model]));
+        voiceSelect.replaceChildren();
+        showVoice(ctx.config());
+      } catch {
+        voice.el.hidden = true;
+      }
       try {
         showPower(await ctx.call('power.status'));
       } catch {

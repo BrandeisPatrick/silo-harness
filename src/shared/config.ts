@@ -4,6 +4,7 @@ import type { McpServerConfig } from './mcp';
 import type { BrowserConfig } from './browser';
 import type { DreamingConfig } from './dreaming';
 import type { ModsConfig } from './mods';
+import type { VoiceConfig } from './voice';
 
 export interface AppConfig {
   /** The provider in use: 'ollama', 'portkey' or a name in `providers` */
@@ -95,6 +96,8 @@ export interface AppConfig {
   sandbox?: SandboxConfig;
   /** web_search's backend (docs/web.md); absent: DuckDuckGo */
   webSearch?: WebSearchConfig;
+  /** Voice input in the chat bar (app/voice.ts); absent or without a provider: off */
+  voice?: VoiceConfig;
   /** Look for a newer release on GitHub once a day (absent: on) */
   checkForUpdates?: boolean;
   /** Append each run's timing (numbers only, docs/latency.md) to <profile>/timing/timing.jsonl: on unless false; SILO_TIMING=1 forces it on */

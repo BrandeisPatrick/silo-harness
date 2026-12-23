@@ -183,9 +183,10 @@ They are removed when the look goes away. A setting is how a look offers a choic
 | --- | --- |
 | `#composer` (`.composer`) | the box itself |
 | `#input` | the text field |
-| `.composer-row` | the row inside the box: the attach button, the field and the send button |
+| `.composer-row` | the row inside the box: the attach button, the field, the microphone (when voice input is on) and the send button |
 | `#send-btn` (`.send`) | the send button: `:disabled` while there is nothing to send, `.stop` while it stops the run |
 | `#attach-btn` (`.composer-plus`), `#attachments`, `.attach-thumb` | the attach button, the attached images (inside the box, above the text) and each thumbnail |
+| `#voice-btn` (`.composer-voice`), `#voice-live` | the microphone, there when voice input is on (`data-state`: `idle`, `starting`, `recording`, `writing`), and the level and time beside it while it records |
 | `#composer-foot` | the quiet row under the box, outside it |
 | `.foot-btn`: `#model-btn`, `#mode-btn`, `#context-meter` | its buttons: the model, the permission mode (`.plan`, `.bypass` for those modes) and the context ring |
 

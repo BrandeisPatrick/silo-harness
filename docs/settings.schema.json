@@ -401,6 +401,20 @@
         }
       }
     },
+    "voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string",
+          "description": "The provider that writes down what you say in the chat bar, by name, e.g. openai or groq. Empty: voice input is off. Your own settings.json only."
+        },
+        "model": {
+          "type": "string",
+          "description": "Its speech-to-text model; empty: the service's usual one, e.g. gpt-transcribe for OpenAI. Your own settings.json only."
+        }
+      }
+    },
     "worktrees": {
       "type": "object",
       "additionalProperties": false,

@@ -26,6 +26,7 @@ import type { WorktreesRpc } from './worktrees';
 import type { CommitRpc } from './commit';
 import type { FoldersRpc } from './folders';
 import type { MachinesRpc } from './machines';
+import type { VoiceRpc } from './voice';
 import type { GoalRpc } from './goal';
 import type { PluginsEvents, PluginsRpc } from './plugins';
 
@@ -46,5 +47,5 @@ export interface CoreEvents {
   'sessions:show': string;
 }
 
-export type RpcMethods = CoreRpc & CommitRpc & FoldersRpc & MachinesRpc & ModsRpc & ContextRpc & HistoryRpc & ImagesRpc & SchedulesRpc & PowerRpc & SubagentsRpc & RemoteRpc & SettingsRpc & DreamingRpc & ProvidersRpc & HooksRpc & BrowserRpc & ChatCardsRpc & AutoModeRpc & UpdatesRpc & WorktreesRpc & GoalRpc & PluginsRpc;
+export type RpcMethods = CoreRpc & CommitRpc & FoldersRpc & MachinesRpc & VoiceRpc & ModsRpc & ContextRpc & HistoryRpc & ImagesRpc & SchedulesRpc & PowerRpc & SubagentsRpc & RemoteRpc & SettingsRpc & DreamingRpc & ProvidersRpc & HooksRpc & BrowserRpc & ChatCardsRpc & AutoModeRpc & UpdatesRpc & WorktreesRpc & GoalRpc & PluginsRpc;
 export type RpcEvents = CoreEvents & ModsEvents & SchedulesEvents & PowerEvents & RemoteEvents & SettingsEvents & DreamingEvents & HooksEvents & BrowserEvents & ChatCardsEvents & UpdatesEvents & AutoModeEvents & PluginsEvents;

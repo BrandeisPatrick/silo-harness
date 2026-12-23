@@ -4,7 +4,7 @@
 import { setAppDataDir } from './permissions';
 import './config/carry-over';
 import './config/reset-at-launch';
-import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, protocol, shell, webContents } from 'electron';
+import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, protocol, session, shell, systemPreferences, webContents } from 'electron';
 import path from 'node:path';
 import { envOf, projectFolder } from './platform';
 import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
@@ -35,7 +35,7 @@ import { setupDreaming } from './dreaming/setup';
 import { useChatGptFile } from './providers';
 import { setupPlugins } from './plugins/setup';
 import { setupProviders } from './providers/setup';
-import { setupCommit, setupFolders, setupMachines, setupUpdates, setupWorktrees } from './app';
+import { setupCommit, setupFolders, setupMachines, setupUpdates, setupVoice, setupWorktrees } from './app';
 import { setupGoal, setupTiming } from './agent/setup';
 import { setupCost } from './providers/setup';
 import { setupReport } from './history/setup';
@@ -336,6 +336,7 @@ app.whenReady().then(() => {
   setupCommit(a);
   setupFolders(a);
   setupMachines(a);
+  setupVoice(a, { session: session.defaultSession, macOS: process.platform === 'darwin' ? systemPreferences : undefined });
   void cleanSavedOutput(savedOutputDir(COMMAND_OUTPUT));
   setupRemote(a);
   setupPower(a);

@@ -22,6 +22,7 @@ const ICONS = {
   // The chat bar: a full-size plus (attach), the return glyph (send) and a 12px stop square
   'plus-lg': '<path d="M8 1.5v13M1.5 8h13" stroke-width="1.25"/>',
   'corner-down-left': '<path d="M14.5 2.25v7H1.5M5.25 5.25l-3.75 4 3.75 4"/>',
+  mic: '<rect x="5.75" y="1.75" width="4.5" height="8" rx="2.25"/><path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2"/>',
   stop: '<rect x="2" y="2" width="12" height="12" rx="2.5" fill="currentColor" stroke="none"/>',
   'chevron-right': '<path d="M6.25 3.75L10.5 8l-4.25 4.25"/>',
   'chevron-down': '<path d="M3.75 6.25L8 10.5l4.25-4.25"/>',

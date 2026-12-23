@@ -56,7 +56,7 @@ sessions/      sessions.ts (Session, SessionStore: the only place messages chang
 providers/     providers.ts (below), complete.ts (one model call, streamed or not, and its fallbacks; anthropic.ts, effort.ts,
                gateway-cache.ts, ollama.ts and retry.ts under it), chatgpt.ts (a ChatGPT plan's sign-in and tokens),
                responses.ts (its requests: chat completions to OpenAI's Responses API and back, as the client's fetch),
-               errors.ts (what a run's errors say),
+               errors.ts (what a run's errors say), voice.ts (speech to text),
                progress.ts (what the window hears while a request streams: a tool call's input being written, a long silence),
                context-window.ts (contextLimit, essentialToolsOnly, allGroupsUpFront: facts about the provider and the config; compactPoint: where
                a session is shortened, by its window or its model's price step), local-window.ts (what a local server says the window is),
@@ -91,7 +91,7 @@ mods/          the main process's side of mods: discovery, manifests, permission
                the files beside it), tools.ts (the tools mods give the agent, which McpManager.setMods puts among a folder's servers); setup.ts: setupMods and the mod:// scheme
 app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),
                services.ts (the service interfaces), updates.ts (the update check and setupUpdates),
-               worktrees.ts (setupWorktrees: sessions in git worktrees, /worktree), commit.ts (setupCommit: commits and pull requests from the Diff pane), folders.ts (setupFolders: a session's other folders, /add-dir), machines.ts (setupMachines: a folder on another machine, /ssh); setup.ts: registerCoreIpc
+               worktrees.ts (setupWorktrees: sessions in git worktrees, /worktree), commit.ts (setupCommit: commits and pull requests from the Diff pane), folders.ts (setupFolders: a session's other folders, /add-dir), machines.ts (setupMachines: a folder on another machine, /ssh), voice.ts (setupVoice: voice input, and who in the window may have the microphone); setup.ts: registerCoreIpc
                (the existing typed channels (window.oc.*) + the generic 'rpc' channel)
 history/       the history log, search, the trash, export, report.ts (/report: numbers and fixed words from a session's log);
                setup.ts: setupHistory and setupReport (the report as a card)
@@ -445,7 +445,8 @@ widgets/          popover.ts (menus and tooltips), confirm.ts (the in-app confir
                   card of a file: tile, title, "Document · MD", for documents and artifacts), folder-row.ts, shortcuts.ts
                   (the shortcuts sheet), strip-fit.ts (how the strip shares its width: natural widths, shorter titles,
                   icon-only tools, icon-only pages; pure, test/strip-fit.js)
-composer/         the chat bar's parts: composer.ts, attachments.ts, queue.ts, mentions.ts (the @ picker), slash-menu.ts (the "/" menu)
+composer/         the chat bar's parts: composer.ts, attachments.ts, queue.ts, mentions.ts (the @ picker), slash-menu.ts (the "/" menu),
+                  voice.ts (the microphone button: records, mixes down to WAV, writes the text at the caret)
 mcp/              the MCP panel (mcp.ts) and MCP naming (mcp-model, mcp-labels, mcp-args, mcp-calls)
 tool-calls/       tool rows: tool-card.ts, their words (labels.ts, tool-labels.ts, tool-activity.ts) and paths (paths.ts);
                   tool-groups.ts (the runs that fold into one line: settleRun, updateGroup, refoldAll; the rows still running);

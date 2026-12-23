@@ -6,5 +6,6 @@ export { type AutoBlocksService, type ContextService, type HistoryService, type 
 export { setupCommit } from './commit';
 export { setupFolders } from './folders';
 export { setupMachines } from './machines';
+export { setupVoice, windowMayUse } from './voice';
 export { setupUpdates } from './updates';
 export { dropUntouched, makeWorktree, setupWorktrees, worktreeExtras, worktreeState } from './worktrees';

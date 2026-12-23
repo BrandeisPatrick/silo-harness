@@ -96,7 +96,7 @@ const folderList: Check = Object.assign((v: unknown): string | null => {
 }, { schema: stringList.schema });
 
 /** Sections a settings file may set field by field. */
-const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'worktrees', Record<string, Check>> = {
+const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'voice' | 'worktrees', Record<string, Check>> = {
   ollama: {
     baseURL: describe(str, "The Ollama server's OpenAI-compatible endpoint, e.g. http://localhost:11434/v1."),
     model: describe(str, 'The Ollama model tag, e.g. qwen3:8b.'),
@@ -145,6 +145,10 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
     provider: describe(oneOf('duckduckgo', 'brave', 'tavily', 'exa', 'searxng'), 'The web_search backend. duckduckgo needs no key.'),
     apiKey: describe(str, 'The key for brave, tavily or exa. Not allowed in a project file.'),
     baseUrl: describe(str, 'Your SearXNG instance, e.g. http://localhost:8888 (it may be on your own network). Not allowed in a project file.'),
+  },
+  voice: {
+    provider: describe(str, 'The provider that writes down what you say in the chat bar, by name, e.g. openai or groq. Empty: voice input is off. Your own settings.json only.'),
+    model: describe(str, "Its speech-to-text model; empty: the service's usual one, e.g. gpt-transcribe for OpenAI. Your own settings.json only."),
   },
   worktrees: {
     setup: describe(str, 'A command that runs in each new git worktree before the session starts there, e.g. "npm ci".'),
@@ -550,6 +554,11 @@ export function analyse(file: string, scope: Scope, opts: { trustedHash?: string
       bad(key, "a project's settings.json may not set sandbox; set it in your own settings.json");
       continue;
     }
+    if (key === 'voice' && scope === 'project') {
+      // Where recordings of the user go is the user's alone
+      bad(key, "a project's settings.json may not set voice; set it in Settings → General or your own settings.json");
+      continue;
+    }
     if (key === 'worktrees' && isRecord(value) && typeof value.setup === 'string') {
       // Read per project folder where a worktree is made (worktree-setup.ts); a command keeps its ${…} for the shell
       if (value.setup.trim()) info.hookCommands = [...(info.hookCommands ?? []), value.setup.trim()];
@@ -558,7 +567,7 @@ export function analyse(file: string, scope: Scope, opts: { trustedHash?: string
       if (!Object.keys(others).length) continue;
       value = others;
     }
-    if (key === 'worktrees' || key === 'ollama' || key === 'portkey' || key === 'dreaming' || key === 'browser' || key === 'autoMode' || key === 'sandbox' || key === 'webSearch') {
+    if (key === 'worktrees' || key === 'ollama' || key === 'portkey' || key === 'dreaming' || key === 'browser' || key === 'autoMode' || key === 'sandbox' || key === 'webSearch' || key === 'voice') {
       if (!isRecord(value)) {
         bad(key, `expected an object of ${key} fields, got ${kind(value)}`);
         continue;

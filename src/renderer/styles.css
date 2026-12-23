@@ -1073,6 +1073,19 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 /* Nothing to send: the same glyph, muted */
 .send:disabled { color: var(--text-400); }
 
+/* Voice input: the microphone, then while it records its stop square, the level and the time */
+.composer-voice { flex: none; margin: 0 4px 8px 0; color: var(--text-200); }
+.composer-voice[data-state=recording] { color: var(--danger); }
+.composer-voice[data-state=recording] .icon { width: 12px; height: 12px; }
+.voice-live {
+  display: inline-flex; align-items: center; gap: 8px; flex: none; height: 28px; margin: 0 4px 8px 0;
+  font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); font-variant-numeric: tabular-nums; user-select: none;
+}
+.voice-live[hidden] { display: none; }
+.voice-bars { display: inline-flex; align-items: center; gap: 2px; height: 16px; }
+.voice-bars i { width: 2px; height: calc(3px + 13px * var(--level, 0)); border-radius: 1px; background: currentColor; transition: height 0.1s linear; }
+@media (prefers-reduced-motion: reduce) { .voice-bars i { transition: none; } }
+
 /* Under the bar, outside it: model · mode · context ring, right-aligned, quiet text that shows a fill on hover */
 .composer-foot {
   display: flex; align-items: center; justify-content: flex-end; gap: 4px;

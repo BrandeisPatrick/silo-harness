@@ -93,6 +93,7 @@ const SCRIPTS = [
   { name: 'aws-reads', packaged: true },
   { name: 'remote-page', electron: true },
   { name: 'remote-https' },
+  { name: 'voice' },
   { name: 'browser-safety' },
   { name: 'browser-permissions', packaged: true },
   { name: 'browser-cert' },

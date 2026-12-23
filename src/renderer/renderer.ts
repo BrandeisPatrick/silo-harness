@@ -25,7 +25,7 @@ import { MODES } from './bars/index.js';
 import { createCards, type PlanCard } from './transcript/index.js';
 import { attachmentLabel, createAttachmentTray, dataUrlToBlob, imageType } from './composer/index.js';
 import { createChatCards } from './transcript/index.js';
-import { createGoalStrip, createQueueList } from './composer/index.js';
+import { createGoalStrip, createQueueList, createVoiceInput } from './composer/index.js';
 import { normalizeContext } from './transcript/index.js';
 import { mockMcpSource, type MockMcpSource } from './mcp/index.js';
 import { rememberMcpNames } from './mcp/index.js';
@@ -955,6 +955,9 @@ const { updateSendButton, sendPlain, restoreComposerText, returnToComposer, regi
   syncBrowserView: () => syncBrowserView(),
 });
 
+const voiceInput = createVoiceInput({ button: $<HTMLButtonElement>('voice-btn'), live: $('voice-live'), inputEl, sendBtn, busyKeys: () => dialogOpen() || isMenuOpen(), failed: (anchor, message) => showInlineError(anchor, message) });
+bus.on('config', (cfg) => voiceInput.setOn(Boolean(cfg.voice?.provider)));
+
 /** ⌘F: the sidebar's Search row turns into the field (the sidebar opens first when collapsed). */
 function focusSearch(): void {
   sidebarView?.openSearch();
@@ -1025,6 +1028,10 @@ document.addEventListener('keydown', (e) => {
   } else if (k === 'b' && e.shiftKey) {
     e.preventDefault();
     togglePane('browser');
+  } else if (k === 'm' && e.shiftKey) {
+    if (dialogOpen() || pageOpen()) return;
+    e.preventDefault();
+    voiceInput.toggle();
   } else if (k === 'c' && e.shiftKey) {
     if (dialogOpen()) return;
     e.preventDefault();

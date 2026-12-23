@@ -445,6 +445,8 @@ Precedence: defaults < bundled defaults < config.json < your settings.json < the
 
 `agentsOff` (a list of names, default none): custom agents that are turned off. `agentModels` (names to `"<provider>:<model>"` or `"inherit"`, in your own file only): the model each one runs on, whatever its file asks for. Both as in Settings → Agents. See [agents.md](agents.md#settings--agents).
 
+`voice` (in your own file only): `provider`, the name of the provider that writes down what you say in the chat bar (default `""`: off), and `model`, its speech-to-text model (default: the service's usual one), as `"voice": { "provider": "openai" }`. See [Voice input](reference.md#voice-input).
+
 `worktrees.setup` (a command, default none): runs in each new git worktree before the session's first message there, as `"worktrees": { "setup": "npm ci" }`. In a project's file it counts once you trust the file, which names it; `/worktree setup` wins over both files ([worktrees](reference.md#git-worktrees)).
 
 `timingLog` (on unless set to `false`; `SILO_TIMING=1` in the environment forces it on) appends each run's timing, numbers only, to `timing/timing.jsonl` in the app's data folder; `/timing` shows the last run's without it, and `/report` the whole session's from its history log. See [latency.md](latency.md).
