@@ -8,7 +8,7 @@ Silo from a script or CI, custom agents, a model for each session, sessions that
 
 - **`silo run`.** Runs the agent once without the window, for a script, a git hook or a CI job: the answer on standard output, an exit code, `--json` ([details](docs/reference.md#silo-run)).
 - **A model per session.** The model and the effort under the chat bar are the session's own: change them in one and the others stay as they are, so a small and a large model can work side by side ([details](docs/reference.md#a-model-per-session)).
-- **Custom agents.** A Markdown file in `.claude/agents` gives a sub-session its own instructions, tools and model: a reviewer that only reads, on a small model. Claude Code's files work as they are; ask for one by name, or use `/agent`. Settings → Agents lists them ([details](docs/agents.md)).
+- **Custom agents.** A Markdown file in `.claude/agents` gives a sub-session its own instructions, tools and model: a reviewer with a few tools, on a small model. Claude Code's files work as they are; ask for one by name, or use `/agent`. Settings → Agents lists them ([details](docs/agents.md)).
 - **Git worktrees.** Press Worktree on the welcome screen and the session works in a copy of the repository on its own branch, so sessions can change the same files side by side ([details](docs/reference.md#git-worktrees)).
 - **Sub-sessions in worktrees.** The agent can give each sub-session a worktree, and merging one names the branch to merge.
 - **`/worktree`.** Lists a project's worktrees, starts a session in one, or removes one; nothing with uncommitted work is ever removed.

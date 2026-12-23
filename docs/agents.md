@@ -1,6 +1,6 @@
 # Custom agents
 
-A custom agent is a Markdown file with a name, a description and instructions, and if you want its own tools and model. A [sub-session](reference.md#sessions) can run as one: a reviewer that only reads, on a small model, while the session that started it goes on. The format is Claude Code's, so files in `.claude/agents` load here unchanged.
+A custom agent is a Markdown file with a name, a description and instructions, and if you want its own tools and model. A [sub-session](reference.md#sessions) can run as one: a reviewer with a few tools, on a small model, while the session that started it goes on. The format is Claude Code's, so files in `.claude/agents` load here unchanged.
 
 ## The file
 
