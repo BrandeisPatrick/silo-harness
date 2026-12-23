@@ -197,6 +197,7 @@ export function toModSession(m: SessionMeta, cwd: string, running?: boolean): Mo
   };
   if (m.parentId) s.parentId = m.parentId;
   if (m.forkedFrom) s.forkedFrom = m.forkedFrom;
+  if (m.agent) s.agent = m.agent;
   if (m.status?.attention) s.attention = m.status.attention;
   return s;
 }

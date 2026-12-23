@@ -5,6 +5,7 @@
 // tells its parent when it has finished a turn. Merging brings a summary of what it did into the parent.
 
 import type { SessionMeta } from './session';
+import type { AgentInfo } from './workspace';
 
 export interface RelatedSessions {
   parent: SessionMeta | null;
@@ -17,6 +18,8 @@ export interface RelatedSessions {
 export interface SubagentsRpc {
   /** Starts a sub-session of `parentId` with `prompt` as its first message; it runs in the background */
   'sessions.spawn': (parentId: string, input: { title: string; prompt: string }) => SessionMeta;
+  /** The custom agents of the folder on screen, those that are off included */
+  'agents.list': () => AgentInfo[];
   /**
    * Brings `fromId` (a sub-session or a fork of `intoId`) into `intoId`: a summary of what it did since it split off is
    * added to `intoId`'s conversation, and `fromId` is marked merged. Fails while either is running.

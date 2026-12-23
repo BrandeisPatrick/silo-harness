@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type OpenAI from 'openai';
-import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
+import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionAgent, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
 import type { ImageInfo } from '../../shared/images';
 import type { Snapshot } from '../workspace';
 import type { SessionCost } from '../providers';
@@ -30,6 +30,8 @@ export interface Session {
   cwd?: string;
   /** Its own provider, model and effort, from its first reply or the user's choice on; unset: the app's (providers/session-model.ts) */
   model?: SessionModel;
+  /** The custom agent it runs as: its instructions and tools, as they were when it started */
+  agent?: SessionAgent;
   /** The session this one was spawned from (origin 'spawn') */
   parentId?: string;
   origin?: SessionOrigin;
@@ -254,6 +256,7 @@ export function toMeta(s: Session): SessionMeta {
     tasks: s.tasks?.length ? s.tasks.map((t) => ({ ...t })) : undefined,
     cwd: s.cwd,
     model: s.model,
+    agent: s.agent?.name,
     parentId: s.parentId,
     origin: s.origin,
     mergedInto: s.mergedInto,
@@ -478,6 +481,7 @@ export interface CreateSessionOptions {
   title?: string;
   /** The model it has from the start (a sub-session's: its parent's) */
   model?: SessionModel;
+  agent?: SessionAgent;
 }
 
 export class SessionStore {
@@ -525,6 +529,7 @@ export class SessionStore {
     if (opts.parentId) s.parentId = opts.parentId;
     if (opts.origin) s.origin = opts.origin;
     if (opts.model) s.model = { ...opts.model };
+    if (opts.agent) s.agent = structuredClone(opts.agent);
     const title = opts.title ? clip(opts.title.replace(/\s+/g, ' ').trim(), MAX_TITLE).trim() : '';
     if (title) {
       s.title = title;
@@ -586,6 +591,7 @@ export class SessionStore {
       forkedFrom: src.id,
       cwd: src.cwd,
       model: src.model ? { ...src.model } : undefined,
+      agent: src.agent ? structuredClone(src.agent) : undefined,
       origin: 'fork',
       titleLocked: src.titleLocked,
       messages: structuredClone(src.messages),

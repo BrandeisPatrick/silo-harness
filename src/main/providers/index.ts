@@ -3,6 +3,7 @@
 // model call with its fallbacks (complete.ts; Anthropic's native API in anthropic.ts, effort.ts, gateway-cache.ts),
 // retries (retry.ts), error words (errors.ts), streaming progress (progress.ts), one-shot questions (ask.ts) and what
 // calls cost (cost.ts, calls.ts). setup.ts answers the providers.* RPCs and /cost.
+export { agentModel } from './agent-model';
 export { isNativeAnthropic, nativeError, nativeUsage, THINKING_KEY, type ThinkingMode, thinkingModeOf, withoutNative } from './anthropic';
 export { askText } from './ask';
 export { CALL_PURPOSES, formatUsd, logModelId } from './calls';

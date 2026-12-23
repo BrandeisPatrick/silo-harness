@@ -1,9 +1,10 @@
 // The model's side: start sub-sessions, message other sessions, find, list and read them, merge a finished one, and
 // rename this session.
 
-import { worktreeState } from '../app';
+import { type App, worktreeState } from '../app';
 import type { Tool, ToolContext, ToolResult } from '../tools';
 import { worktreeInfo } from '../workspace';
+import { cardLines, modelWords, notesText, prepareAgent, whyNoAgentWorktree } from './agents';
 import { PEER_CAP, SubagentError, type Subagents } from './service';
 
 async function guarded(fn: () => Promise<ToolResult> | ToolResult): Promise<ToolResult> {
@@ -15,6 +16,13 @@ async function guarded(fn: () => Promise<ToolResult> | ToolResult): Promise<Tool
   }
 }
 
+const refuse = (err: Error): never => {
+  throw new SubagentError(err.message);
+};
+const refuseIf = (why: string | null): void => {
+  if (why) throw new SubagentError(why);
+};
+
 /** After a merged session's report, when its files are on a branch of their own: what is on it and how to get it */
 async function branchNote(here: string, there: string): Promise<string> {
   const w = there === here ? null : await worktreeInfo(there).catch(() => null);
@@ -24,7 +32,7 @@ async function branchNote(here: string, there: string): Promise<string> {
   return `\n\nIts files are not in this folder: it worked in the git worktree ${w.root}${w.branch ? `, on the branch ${w.branch}` : ''} (${worktreeState(w)}).${commit}${merge}`;
 }
 
-export function subagentTools(svc: Subagents): Tool[] {
+export function subagentTools(app: App, svc: Subagents): Tool[] {
   const spawn: Tool = {
     name: 'session_spawn',
     description:
@@ -38,10 +46,11 @@ export function subagentTools(svc: Subagents): Tool[] {
         title: { type: 'string', description: 'Short title for the sidebar, a few words' },
         prompt: { type: 'string', description: 'The complete, self-contained brief for the sub-session' },
         worktree: { type: 'boolean', description: 'Work in a git worktree of its own instead of this folder: a copy of the last commit on a new branch, which you merge with git afterwards. Commit first what it needs' },
+        agent: { type: 'string', description: 'Run it as this custom agent: with its instructions, tools and model. `prompt` is still the whole brief. Agents are Markdown files in .claude/agents: `name`, `description` and, if wanted, `tools` and `model` in the frontmatter, then the instructions' },
       },
       required: ['title', 'prompt'],
     },
-    run: (args: { title?: unknown; prompt?: unknown; worktree?: unknown }, ctx: ToolContext) =>
+    run: (args: { title?: unknown; prompt?: unknown; worktree?: unknown; agent?: unknown }, ctx: ToolContext) =>
       guarded(async () => {
         const title = String(args?.title ?? '').trim();
         const prompt = String(args?.prompt ?? '').trim();
@@ -49,13 +58,21 @@ export function subagentTools(svc: Subagents): Tool[] {
         if (!prompt) throw new SubagentError('give the sub-session a prompt: its whole, self-contained brief.');
         // Check the limits first, so the user is never asked about a sub-session that cannot start
         svc.checkSpawn(ctx.sessionId);
-        const worktree = args?.worktree === true;
-        if (worktree) await svc.checkWorktree(ctx.sessionId);
-        const ok = await ctx.approve('session_spawn', `Start sub-session "${title}"${worktree ? ' in a git worktree of its own' : ''}\n\n${prompt}`, undefined, { custom: true });
+        const name = String(args?.agent ?? '').trim();
+        const cwd = svc.cwdOf(ctx.sessionId);
+        const as = name ? await prepareAgent(app, ctx.sessionId, cwd, name).catch(refuse) : undefined;
+        // The call decides when it says so; else the agent's file does
+        const worktree = typeof args?.worktree === 'boolean' ? args.worktree : !!as?.worktree;
+        if (worktree && as?.worktree) refuseIf(await whyNoAgentWorktree(as, cwd));
+        else if (worktree) await svc.checkWorktree(ctx.sessionId);
+        const lines = [`Start sub-session "${title}"`, ...(as ? cardLines(as) : []), ...(worktree ? ['In a git worktree of its own'] : [])];
+        const ok = await ctx.approve('session_spawn', `${lines.join('\n')}\n\n${prompt}`, undefined, { custom: true });
         if (!ok.ok) return { content: `Not started: ${ok.message}` };
-        const { meta, made } = worktree ? await svc.spawnInWorktree(ctx.sessionId, { title, prompt }) : { meta: svc.spawn(ctx.sessionId, { title, prompt }), made: null };
+        const input = { title, prompt, as };
+        const { meta, made } = worktree ? await svc.spawnInWorktree(ctx.sessionId, input) : { meta: svc.spawn(ctx.sessionId, input), made: null };
+        const who = as ? ` as the agent "${as.agent.name}", on ${modelWords(as.model)}` : '';
         const where = made ? ` It works in the git worktree ${made.root}, on the new branch ${made.branch}.${made.uncommitted ? ` ${made.uncommitted} changed file${made.uncommitted === 1 ? '' : 's'} in this folder ${made.uncommitted === 1 ? 'is' : 'are'} not committed, so not in it.` : ''}` : '';
-        return { content: `Started sub-session "${meta.title}" (id ${meta.id}). It runs in the background and will report here when it finishes a turn; carry on with other work meanwhile.${where}` };
+        return { content: `Started sub-session "${meta.title}" (id ${meta.id})${who}. It runs in the background and will report here when it finishes a turn; carry on with other work meanwhile.${where}${as ? notesText(as.notes) : ''}` };
       }),
   };
 

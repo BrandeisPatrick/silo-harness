@@ -25,6 +25,24 @@ export interface SessionModel {
   effort?: EffortLevel;
 }
 
+/**
+ * The custom agent a session runs as (docs/agents.md): a copy made from its file when the session started, so what is
+ * edited later changes no session that is there already.
+ */
+export interface SessionAgent {
+  name: string;
+  /** Its instructions, with the text of the skills it names */
+  prompt: string;
+  /** The only tools it is offered (this app's names, or patterns with *); unset: all of them */
+  tools?: string[];
+  /** …and the ones it goes without */
+  disallowedTools?: string[];
+  /** The project's and the user's instructions files stay out of its prompt */
+  omitInstructions?: boolean;
+  /** Model calls one request may make, when that is less than the app's limit */
+  maxTurns?: number;
+}
+
 /** One compaction: the earlier messages were replaced by a summary (shown as a divider in the transcript). */
 export interface CompactionInfo {
   id: string;
@@ -177,6 +195,8 @@ export interface SessionMeta {
   cwd?: string;
   /** Its own model, once it has replied or the user chose one; unset: it follows the app's */
   model?: SessionModel;
+  /** The custom agent it runs as (its name) */
+  agent?: string;
   /** The session this one was spawned from */
   parentId?: string;
   origin?: SessionOrigin;

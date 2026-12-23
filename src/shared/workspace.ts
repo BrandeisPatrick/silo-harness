@@ -174,6 +174,21 @@ export interface SkillInfo {
   off?: boolean;
 }
 
+/** A custom agent's file (docs/agents.md) as the window shows it */
+export interface AgentInfo {
+  name: string;
+  description: string;
+  path: string;
+  source: 'project' | 'user';
+  /** The model its file asks for, as written: "haiku", an id, "<provider>:<model>", "inherit"; '' for none */
+  model: string;
+  /** This app's tool names (or patterns with *) it is limited to, and those it goes without */
+  tools?: string[];
+  disallowedTools?: string[];
+  /** What is wrong with the file, one short line each */
+  problems: string[];
+}
+
 export interface SkillsApi {
   list(): Promise<SkillInfo[]>;
 }

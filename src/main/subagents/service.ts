@@ -13,6 +13,7 @@ import { writeMergeReport } from './summary';
 import { callSource, chargeSession } from '../providers';
 import type { Usage } from '../providers';
 import { type NewWorktree, whyNoWorktree } from '../workspace';
+import type { SpawnInput } from './agents';
 import { TIERS, ago, matchTier, nameDistance, normName, unquote, type Tier } from './names';
 
 /** A sub-session of a sub-session may not spawn: depth counts the parent links above a session. */
@@ -621,13 +622,13 @@ export class Subagents {
   }
 
   /** Starts a sub-session in the parent's folder, or in `cwd`. */
-  spawn(parentId: string, input: { title: string; prompt: string }, cwd?: string): SessionMeta {
+  spawn(parentId: string, input: SpawnInput, cwd?: string): SessionMeta {
     const title = clip(String(input?.title ?? '').replace(/\s+/g, ' ').trim(), 80).trim();
     const prompt = String(input?.prompt ?? '').trim();
     if (!title) throw new SubagentError('A sub-session needs a title.');
     if (!prompt) throw new SubagentError('A sub-session needs a prompt: its whole brief.');
     const parent = this.checkSpawn(parentId);
-    const meta = this.app.runtime.create({ cwd: cwd ?? this.cwdOf(parent), parentId: parent.id, origin: 'spawn', title, foreground: false, model: parent.model });
+    const meta = this.app.runtime.create({ cwd: cwd ?? this.cwdOf(parent), parentId: parent.id, origin: 'spawn', title, foreground: false, model: input.as?.model ?? parent.model, agent: input.as?.agent });
     const r = this.app.runtime.send(meta.id, prompt, [], { origin: 'session', from: parent.id });
     if (!r.ok) {
       this.app.runtime.forget(meta.id);
@@ -644,7 +645,7 @@ export class Subagents {
   }
 
   /** Starts a sub-session in a new git worktree of the parent's repository (app/worktrees.ts). */
-  async spawnInWorktree(parentId: string, input: { title: string; prompt: string }): Promise<{ meta: SessionMeta; made: NewWorktree }> {
+  async spawnInWorktree(parentId: string, input: SpawnInput): Promise<{ meta: SessionMeta; made: NewWorktree }> {
     const parent = this.checkSpawn(parentId);
     const made = await makeWorktree(this.cwdOf(parent), input.title).catch((err: Error) => {
       throw new SubagentError(`The worktree could not be made: ${err.message}`);

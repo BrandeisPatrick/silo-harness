@@ -393,7 +393,7 @@ export class Agent {
   }
 
   private prompt(cfg: AppConfig, skills: Skill[]): string {
-    return systemPrompt(cfg, skills, this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), !!this.opts.unattended);
+    return systemPrompt(cfg, skills, this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), !!this.opts.unattended, this.session.agent);
   }
 
   /** What this session's context note says now (agent/prompt.ts sessionContext). */
@@ -1102,7 +1102,7 @@ export class Agent {
     const s = this.session;
     const limit = contextLimit(cfg);
     const threshold = compactThreshold(cfg);
-    const parts = systemPromptParts(cfg, this.getSkills(cfg.workingDirectory), this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), !!this.opts.unattended);
+    const parts = systemPromptParts(cfg, this.getSkills(cfg.workingDirectory), this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), !!this.opts.unattended, this.session.agent);
     const noTools = isOllama(cfg) && this.toolSupport.get(`${ollamaOf(cfg).baseURL}|${ollamaOf(cfg).model}`) === false;
     // The groups' tools the native path sends deferred take no room until a load brings them in
     const loaded = new Set(this.loadedGroups());

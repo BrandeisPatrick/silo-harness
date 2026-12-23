@@ -76,7 +76,7 @@ function runConfig(o: SiloRunOptions): AppConfig {
 // ---------- The runs kept for --resume ----------
 
 const runsDir = (dataDir: string): string => path.join(dataDir, 'runs');
-const RUN_NAME = /^\d{8}-\d{6}-[0-9a-f]{4}$/;
+const RUN_NAME = /^\d{8}-\d{6}-[0-9a-f]{4,7}$/;
 
 /** The runs kept, newest first (a name starts with when it began, in UTC) */
 function runNames(dataDir: string): string[] {
@@ -100,7 +100,9 @@ function findRun(o: SiloRunOptions): string {
 function newRun(dataDir: string): string {
   const old = runNames(dataDir).slice(KEEP_RUNS - 1);
   for (const name of old) fs.rmSync(path.join(runsDir(dataDir), name), { recursive: true, force: true });
-  return `${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}-${randomBytes(2).toString('hex')}`;
+  // To the millisecond: a script's runs may begin in the same second, and `last` is the newest
+  const [seconds, ms] = new Date().toISOString().slice(0, 23).split('.');
+  return `${seconds.replace(/[-:]/g, '').replace('T', '-')}-${ms}${randomBytes(2).toString('hex')}`;
 }
 
 // ---------- What the agent is told and what the caller sees ----------

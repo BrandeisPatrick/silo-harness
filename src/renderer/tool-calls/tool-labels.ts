@@ -99,7 +99,7 @@ const row = (verb: string, arg: string, icon: IconName, mono = false): AgentRow 
 /** The row's verb and argument from the call's arguments; null for a tool this module does not label. */
 export function agentToolLabel(name: string, a: Args, now = Date.now()): AgentRow | null {
   switch (name) {
-    case 'session_spawn': return row('Sub-session', str(a, 'title'), 'sub-session');
+    case 'session_spawn': return row('Sub-session', joinName(str(a, 'title'), str(a, 'agent')), 'sub-session');
     case 'session_send': {
       const to = str(a, 'to');
       return row('Message', to ? `to ${sessionName(to)}` : '', 'message');

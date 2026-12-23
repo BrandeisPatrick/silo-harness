@@ -6,7 +6,7 @@
 import { cardRules, normalizeStoredRules } from '../permissions';
 import { projectFolder } from '../platform';
 import { modelOf, sessionConfig } from '../providers';
-import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PlanInfo, RefusedAction, SendResult, SessionMeta, SessionModel, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
+import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PlanInfo, RefusedAction, SendResult, SessionMeta, SessionAgent, SessionModel, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
 import type { App, Disposer } from '../app';
 import type { ArtifactStore } from '../outputs';
@@ -62,6 +62,8 @@ export interface CreateOptions {
   title?: string;
   /** Its own model from the start (default: the app's until its first reply) */
   model?: SessionModel;
+  /** The custom agent it runs as */
+  agent?: SessionAgent;
   /** Bring it on screen */
   foreground?: boolean;
 }
@@ -112,7 +114,7 @@ export class SessionRuntime {
   private readonly forgetListeners = new Set<(id: string) => void>();
   private readonly modelListeners = new Set<(id: string) => void>();
   /** The last config made for a session (configFor), good while the app's config and the session's model are the same */
-  private readonly configs = new WeakMap<Session, { app: AppConfig; own: SessionModel; cfg: AppConfig }>();
+  private readonly configs = new WeakMap<Session, { app: AppConfig; own: SessionModel | undefined; cfg: AppConfig }>();
   private sink: ((sessionId: string, ev: AgentEvent) => void) | null = null;
   private readonly planClaims = new Set<PlanClaim>();
 
@@ -163,10 +165,12 @@ export class SessionRuntime {
   private sessionConfig(s: Session): AppConfig {
     const app = this.opts.config();
     const own = s.model;
-    if (!own) return app;
+    const turns = s.agent?.maxTurns;
+    if (!own && !turns) return app;
     const known = this.configs.get(s);
     if (known && known.app === app && known.own === own) return known.cfg;
-    const cfg = sessionConfig(app, own);
+    let cfg = sessionConfig(app, own);
+    if (turns && turns < cfg.maxTurns) cfg = { ...cfg, maxTurns: turns };
     this.configs.set(s, { app, own, cfg });
     return cfg;
   }
@@ -213,7 +217,7 @@ export class SessionRuntime {
 
   /** A new session. It is listed once it has messages (send to it, or bring it on screen). */
   create(opts: CreateOptions = {}): SessionMeta {
-    const s = this.opts.store.create({ cwd: opts.cwd ?? this.opts.config().workingDirectory, parentId: opts.parentId, origin: opts.origin ?? 'user', title: opts.title, model: opts.model });
+    const s = this.opts.store.create({ cwd: opts.cwd ?? this.opts.config().workingDirectory, parentId: opts.parentId, origin: opts.origin ?? 'user', title: opts.title, model: opts.model, agent: opts.agent });
     if (opts.foreground) this.setForeground(s.id);
     this.listChanged();
     return this.meta(s.id);

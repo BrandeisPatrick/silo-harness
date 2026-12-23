@@ -45,6 +45,7 @@ const { check, done } = require('./support/check.js');
 
   // ---------- Rows from the arguments ----------
   check('session_spawn', row('session_spawn', { title: 'Load-test the limiter', prompt: 'Load-test the new rate limiter' }) === 'Sub-session Load-test the limiter');
+  check('session_spawn: the agent it runs as', row('session_spawn', { title: 'Look for bugs', prompt: 'x', agent: 'reviewer' }) === 'Sub-session Look for bugs · reviewer');
   check('session_send: an id becomes the title', row('session_send', { to: SUB, message: 'hi' }) === 'Message to Load-test the limiter');
   check('session_send: a title stays', row('session_send', { to: 'Fix the tests', message: 'hi' }) === 'Message to Fix the tests');
   check('session_list', row('session_list', {}) === 'Sessions');
@@ -123,6 +124,7 @@ const { check, done } = require('./support/check.js');
 
   // ---------- Approval cards ----------
   const spawn = agentApproval('session_spawn', 'Start sub-session "Load-test the limiter"\n\nLoad-test the new rate limiter');
+  check('session_spawn card: the same with an agent and a worktree', agentApproval('session_spawn', 'Start sub-session "Load-test the limiter"\nAgent: reviewer\nModel: m\nIn a git worktree of its own\n\nLoad-test').title === spawn.title);
   check('session_spawn card', spawn.title === 'Start the sub-session “Load-test the limiter”?' && spawn.subject === 'start sub-session “Load-test the limiter”', spawn);
   const send = agentApproval('session_send', `Send to session "Fix the tests" (${SUB}):\n\nhello`);
   check('session_send card', send.title === 'Send a message to “Fix the tests”?' && send.subject === 'message “Fix the tests”', send);

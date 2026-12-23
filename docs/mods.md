@@ -284,7 +284,7 @@ Events: `theme.changed`, `settings.changed`, `visibility.changed` `{ visible }`,
 
 | Call | Result |
 | --- | --- |
-| `harness.session.get()` | `{ id, title, cwd, origin, parentId, forkedFrom, messageCount, createdAt, updatedAt, running, attention }` |
+| `harness.session.get()` | `{ id, title, cwd, origin, parentId, forkedFrom, agent, messageCount, createdAt, updatedAt, running, attention }` |
 | `harness.session.transcript({ limit })` | `{ items }`: `{ role: 'user' \| 'assistant' \| 'tool' \| 'plan' \| 'artifact' \| 'image' \| 'compaction', text, name?, ok? }`, oldest first |
 | `harness.session.tasks()` | `{ tasks: [{ id, title, status }] }` |
 | `harness.session.plan()` | `{ plan: { id, title, markdown, status } \| null }` |

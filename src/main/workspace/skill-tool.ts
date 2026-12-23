@@ -1,12 +1,16 @@
 import { findSkill, folderLines, isSkillOff, rescanSkill, substituteArguments, supportingFiles, unescapeArguments, withSkillDir, type Skill } from './skills';
 import type { Tool } from '../tools';
 
-/** What the skill tool returns for a skill: its body (with `args` in its placeholders), its folder and files, and any problems with it. */
-export function skillToolResult(skill: Skill, args = ''): string {
+/** A skill's body (with `args` in its placeholders), and where its files are */
+export function skillText(skill: Skill, args = ''): string {
   const body = withSkillDir(skill.body, skill.dir);
-  const parts = [`<skill name="${skill.name}">\n${args ? substituteArguments(body, args) : unescapeArguments(body)}\n</skill>`];
   const { files, total } = supportingFiles(skill);
-  parts.push(folderLines(skill, files, total).join('\n'));
+  return `<skill name="${skill.name}">\n${args ? substituteArguments(body, args) : unescapeArguments(body)}\n</skill>\n\n${folderLines(skill, files, total).join('\n')}`;
+}
+
+/** What the skill tool returns for a skill: its text, and any problems with it. */
+export function skillToolResult(skill: Skill, args = ''): string {
+  const parts = [skillText(skill, args)];
   if (skill.problems.length) parts.push(`Problems with this skill (see docs/skills.md):\n${skill.problems.map((p) => `- ${p}`).join('\n')}`);
   parts.push("Follow these instructions for the user's request now.");
   return parts.join('\n\n');

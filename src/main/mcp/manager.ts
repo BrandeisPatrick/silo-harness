@@ -180,11 +180,11 @@ export class McpManager extends EventEmitter {
   /**
    * The `instructions` of each server whose tools are offered (what it tells a client about using it), at most
    * MAX_INSTRUCTIONS characters; kept through a reconnect, as its tools are, so the system prompt does not change.
-   * Untrusted text from the server: the system prompt quotes it as such.
+   * Untrusted text from the server: the system prompt quotes it as such. `keep`: only tools of these names are offered.
    */
-  serverInstructions(): { server: string; scope: McpScope; instructions: string }[] {
+  serverInstructions(keep: (tool: string) => boolean = () => true): { server: string; scope: McpScope; instructions: string }[] {
     return this.sorted()
-      .filter((e) => this.offered(e) && e.instructions && e.tools.length > 0)
+      .filter((e) => this.offered(e) && e.instructions && e.tools.some((t) => keep(t.fullName)))
       .map((e) => ({ server: e.name, scope: e.scope, instructions: e.instructions! }));
   }
 
@@ -765,23 +765,24 @@ export class McpManager extends EventEmitter {
    * One line per server whose tools are offered, for the system prompt, or '' when there is none. A server that
    * reconnects keeps its line, as it keeps its tools, so the prompt does not change.
    */
-  describe(loadable = false): string {
+  describe(loadable = false, keep: (tool: string) => boolean = () => true): string {
     const lines: string[] = [];
     for (const e of this.sorted()) {
-      if (!this.offered(e) || !e.tools.length) continue;
+      const tools = e.tools.filter((t) => keep(t.fullName));
+      if (!this.offered(e) || !tools.length) continue;
       if (loadable && e.group) {
         // Loaded when needed: the server's group and its tools' names, each clipped (the names are the server's text)
-        const names = e.tools.map((t) => sanitizeName(t.name).slice(0, 40));
+        const names = tools.map((t) => sanitizeName(t.name).slice(0, 40));
         let shown = names.slice(0, 15).join(', ');
         if (shown.length > 300) shown = `${shown.slice(0, 300).replace(/,[^,]*$/, '')}, …`;
         else if (names.length > 15) shown += ', …';
-        lines.push(`- ${e.group} (${e.tools.length} tool${e.tools.length === 1 ? '' : 's'}): ${shown}`);
+        lines.push(`- ${e.group} (${tools.length} tool${tools.length === 1 ? '' : 's'}): ${shown}`);
         continue;
       }
       // The names are the server's text: only the characters a tool name may have, clipped, as in the line above
-      const names = e.tools.map((t) => sanitizeName(t.name).slice(0, 40));
+      const names = tools.map((t) => sanitizeName(t.name).slice(0, 40));
       const shown = names.slice(0, 15).join(', ') + (names.length > 15 ? `, … (${names.length} tools)` : '');
-      lines.push(`- ${e.name} (${e.tools.length} tool${e.tools.length === 1 ? '' : 's'}): ${shown}`);
+      lines.push(`- ${e.name} (${tools.length} tool${tools.length === 1 ? '' : 's'}): ${shown}`);
     }
     return lines.join('\n');
   }

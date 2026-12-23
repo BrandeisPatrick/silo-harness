@@ -71,7 +71,7 @@ const json = (r) => {
   let r = await run(['what', 'does sum.js do?']);
   let sent = requests();
   check('the answer is all of standard output, exit 0', r.code === 0 && r.out === 'It subtracts.\n', r);
-  check('what it does is on standard error: the run, its steps and what it was not allowed', /^\d{8}-\d{6}-[0-9a-f]{4}  mock-model \(Acme\), ask mode, /.test(r.err) && r.err.includes('Reading the code first.') && /ok {6}read_file sum\.js/.test(r.err) && r.err.includes('refused echo hi > made.txt') && !r.err.includes('It subtracts'), r.err);
+  check('what it does is on standard error: the run, its steps and what it was not allowed', /^\d{8}-\d{6}-\d{3}[0-9a-f]{4}  mock-model \(Acme\), ask mode, /.test(r.err) && r.err.includes('Reading the code first.') && /ok {6}read_file sum\.js/.test(r.err) && r.err.includes('refused echo hi > made.txt') && !r.err.includes('It subtracts'), r.err);
   check('the words of the command line are the prompt', sent[0].messages.at(-1).content === 'what does sum.js do?', sent[0].messages.at(-1));
   const offered = sent[0].tools.map((t) => t.function.name);
   check('no tool that needs a window or an answer', !offered.some((t) => /^(browser_|terminal_)|^(create_artifact|ask_user|next_step)$/.test(t)) && ['read_file', 'edit_file', 'bash', 'grep'].every((t) => offered.includes(t)), offered);

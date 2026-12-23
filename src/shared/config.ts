@@ -95,6 +95,10 @@ export interface AppConfig {
   toolConcurrency?: number;
   /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */
   skillsOff?: string[];
+  /** Custom agents turned off, by name (Settings → Agents): the model is not told of them and they do not start */
+  agentsOff?: string[];
+  /** The model the user picked for a custom agent, by its name: "<provider>:<model>" or "inherit". It wins over the agent's file. */
+  agentModels?: Record<string, string>;
   /**
    * The rules of a skill's `allowed-tools` the user agreed to on a card, by the skill's file: they hold while the skill
    * is in use. Written by the app alone, never read from a settings.json or a bundle.

@@ -170,12 +170,12 @@ export function mcpGroupsForMessage(text: string, servers: readonly { group: Mcp
   return out;
 }
 
-const OTHER_SESSIONS = /\b(?:sub-?sessions?|(?:other|another|new|parallel)\s+sessions?|sessions?\s+(?:called|named|titled)|(?:rename|call|name)\s+this\s+session)\b/i;
+const OTHER_SESSIONS = /@agent-\w|\b(?:sub-?sessions?|(?:sub-?|custom )agents?|(?:use|ask|run|start|spawn|launch|have) (?:the|an?|my) (?!user\b)[\w-]+ agent|(?:other|another|new|parallel)\s+sessions?|sessions?\s+(?:called|named|titled)|(?:rename|call|name)\s+this\s+session)\b/i;
 
 /**
  * The groups a user message clearly needs, loaded before the first request so the model does not spend a step on it:
  * the browser, for a web address the message asks to open or names together with the browser; sessions, for a message
- * about other sessions or this one's name. Anything less clear is left to the model (a wrong guess would cost the
+ * about other sessions, custom agents or this one's name. Anything less clear is left to the model (a wrong guess would cost the
  * group's tokens on every later request).
  */
 export function groupsForMessage(text: string): ToolGroup[] {

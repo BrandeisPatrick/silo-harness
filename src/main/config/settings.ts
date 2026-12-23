@@ -24,7 +24,7 @@ import type { AppConfig } from '../../shared/types';
 import type { SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
 import { ENV_NAME, expandEnvRefs, SECRET_ENV_NAME } from '../platform';
 import { isRecord } from '../platform';
-import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positiveInt, str, stringList, timeOfDay, type Check } from '../platform';
+import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
 import { configDir, projectConfigDir, projectFolder } from '../platform';
 import { hooksSchema, validateHooks } from '../hooks';
@@ -80,6 +80,8 @@ const SCALARS: Record<string, Check> = {
   checkForUpdates: describe(bool, 'Look for a newer release on GitHub once a day and show a quiet line when there is one.'),
   toolConcurrency: describe(intBetween(1, 10), 'How many read-only tool calls of one reply run at the same time; 1 runs every call one after another. Default 4.'),
   skillsOff: describe(stringList, 'Skills turned off, by name, e.g. ["release"]: the agent is not offered them and /name does not run them.'),
+  agentsOff: describe(stringList, 'Custom agents turned off, by name, e.g. ["release"]: the agent is not told of them and they do not start.'),
+  agentModels: describe(stringMap, 'The model each custom agent runs on, by its name: "<provider>:<model>", or "inherit" for the model of the session that starts it. It wins over the model in the agent\'s file. Your own settings.json only.'),
   timingLog: describe(bool, "Write each run's timing (numbers only, no content) to timing/timing.jsonl in the app's data folder. On unless set to false."),
 };
 
@@ -384,6 +386,11 @@ function analyse(file: string, scope: Scope, opts: { trustedHash?: string; apply
           info.keys.push(key);
         }
       }
+      continue;
+    }
+    if (key === 'agentModels' && scope === 'project') {
+      // Which service an agent's work goes to is the user's alone
+      bad(key, "a project's settings.json may not set agentModels; pick the model in Settings → Agents or your own settings.json");
       continue;
     }
     if (key in SCALARS) {

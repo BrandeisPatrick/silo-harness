@@ -27,7 +27,8 @@ tools/         the Tool contract (types.ts), the tool groups loaded when needed 
 hooks/         user hooks: the `hooks` block and its checks (config.ts), matchers (match.ts), running a handler (run.ts), the
                engine (engine.ts), Claude Code's tool names (tools.ts); setup.ts wires the engine into the app
 workspace/     what the app reads in the project: instruction files (instructions.ts), skills and slash commands (skills.ts),
-               the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), the file index
+               the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
+               agents' files (agents.ts) and the tools they allow (agent-tools.ts), the file index
                for @-mentions (files.ts, mentions.ts), what changed (changes.ts), git worktrees (worktrees.ts: every git command about them, with the repository's hooks off)
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what a call's result
                becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)
@@ -79,7 +80,8 @@ app/           app.ts (AppHost implements App: config, store, runtime, event bus
                (the existing typed channels (window.oc.*) + the generic 'rpc' channel)
 history/       the history log, search, the trash, export, report.ts (/report: numbers and fixed words from a session's log);
                setup.ts: setupHistory and setupReport (the report as a card)
-subagents/     sub-sessions and messages between sessions (below); setup.ts: setupSubagents
+subagents/     sub-sessions and messages between sessions (below), started as a custom agent (agents.ts); setup.ts:
+               setupSubagents
 dreaming/      dreams (below); setup.ts: setupDreaming
 schedules/     scheduled tasks; setup.ts: setupSchedules, and setupPower (keep the Mac awake)
 ```
@@ -176,6 +178,13 @@ context meter and the cost follow it without knowing; anything else that acts fo
 It is set by the first reply (the runtime notes the model at `run_start` and keeps it at the first
 `assistant_message`), by the RPCs `sessions.setModel` / `sessions.setEffort`, or at creation (forks, sub-sessions).
 The window reads it as `providerView.session`, beside `providerView.active`, the app's.
+
+A custom agent is a sub-session with `Session.agent`: its name, instructions, tool limits and turn limit, copied from its
+file by `prepareAgent` (subagents/agents.ts) when it starts, and kept with the session, its forks and its history log.
+`toolPool` leaves out the tools it may not have, so the groups and `load_tools` follow; `systemPromptParts` adds the
+instructions and leaves out the skills, servers and instructions files it has no use for. `agentModel`
+(providers/agent-model.ts) picks the model: the user's choice, the file's, the starting session's. A project's file
+never names another provider.
 
 `secrets.ts` `scrub` takes every key, OAuth token and search key the process has used out of a message, with the keys URLs and Bearer headers carry; the agent's errors, `plainError`, MCP errors and web search errors go through it.
 

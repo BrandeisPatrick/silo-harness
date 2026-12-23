@@ -203,6 +203,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     if (s.forkedFrom) d.forkedFrom = s.forkedFrom;
     if (s.seedLength !== undefined) d.seedLength = s.seedLength;
     if (s.model) d.model = s.model;
+    if (s.agent) d.agent = s.agent;
     return { ...d, ...extra };
   };
 
@@ -430,6 +431,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     if (typeof d.seedLength === 'number') s.seedLength = d.seedLength;
     const model = ([...records].reverse().find((r) => r.type === 'session.model')?.data as { model?: unknown } | undefined)?.model ?? d.model;
     if (isRecord(model) && typeof model.provider === 'string' && typeof model.model === 'string') s.model = model as unknown as Session['model'];
+    if (isRecord(d.agent) && typeof d.agent.name === 'string' && typeof d.agent.prompt === 'string') s.agent = d.agent as unknown as Session['agent'];
     return s;
   }
 

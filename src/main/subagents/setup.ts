@@ -3,6 +3,8 @@
 
 import type { App } from '../app';
 import type { SubagentsService } from '../app';
+import { agentInfo, agentsPrompt, loadAgents } from '../workspace';
+import { agentsIn, maySpawn } from './agents';
 import { Subagents, MAX_DEPTH, type SubagentsOptions } from './service';
 import { subagentTools } from './tools';
 import { subagentCommands } from './commands';
@@ -49,10 +51,13 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
   app.rpc.handle('sessions.spawn', (parentId, input) => svc.spawn(String(parentId), input));
   app.rpc.handle('sessions.merge', (intoId, fromId) => svc.merge(String(intoId), String(fromId)));
   app.rpc.handle('sessions.related', (id) => svc.related(String(id)));
+  app.rpc.handle('agents.list', () => loadAgents(app.config().workingDirectory).map(agentInfo));
 
-  for (const tool of subagentTools(svc)) app.tools.register({ ...tool, optional: true, group: 'sessions' });
+  for (const tool of subagentTools(app, svc)) app.tools.register({ ...tool, optional: true, group: 'sessions' });
   // How to use the session tools: comes with them (once the session loads the group, and not on a trimmed tool set).
   app.prompt.add('sessions', () => PROMPT_SECTION, { optional: true, group: 'sessions' });
+  // The custom agents it can start, as the skills are listed: always there, so the model knows of them before it loads the group
+  app.prompt.add('agents', ({ cwd, sessionId }) => (svc.depth(sessionId) < MAX_DEPTH && maySpawn(app.store.get(sessionId)?.agent) ? agentsPrompt(agentsIn(app, cwd)) : ''), { optional: true });
   // This session's name changes when it gets a title: at the end of the prompt, after what every session shares; it is
   // for the session tools, so it comes with them
   app.prompt.add(
@@ -81,6 +86,6 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
     const sub = me.origin === 'spawn' && !!me.parentId;
     return sub || (me.turns ?? []).some((t) => t.origin === 'session') ? MESSAGES_SECTION : '';
   }, { perSession: true });
-  for (const cmd of subagentCommands(svc)) app.commands.register(cmd);
+  for (const cmd of subagentCommands(app, svc)) app.commands.register(cmd);
   return svc;
 }

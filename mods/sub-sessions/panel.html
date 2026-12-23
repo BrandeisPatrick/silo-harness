@@ -47,7 +47,7 @@
     r.className = 'row' + (finished ? ' done' : '');
     const b = document.createElement('button');
     b.className = 'h-item';
-    b.title = `${s.title} · ${st.label}`;
+    b.title = `${s.title} · ${s.agent ? `${s.agent} · ` : ''}${st.label}`;
     const g = document.createElement('span');
     g.className = 'glyph';
     g.innerHTML = st.glyph;

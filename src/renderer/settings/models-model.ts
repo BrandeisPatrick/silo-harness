@@ -211,6 +211,42 @@ export function checkChoices(groups: CheckGroup[], current: string): CheckChoice
   return out;
 }
 
+// ---------- Settings → Agents: the model of a custom agent ----------
+
+export interface AgentModelGroup {
+  name: string;
+  label: string;
+  models: string[];
+}
+
+/** AppConfig.agentModels' word for "the model of the session that starts it" */
+export const INHERIT = 'inherit';
+const SESSION = 'Same as the session';
+const namesModel = (model: string): boolean => !!model && model.toLowerCase() !== INHERIT;
+
+/**
+ * What the picker of an agent lists: its file's model ('' as the value: nothing is stored), "Same as the session", then
+ * every provider's models as "<provider>:<model>". `file`: the model its file asks for; `picked`: what is stored.
+ */
+export function agentModelChoices(file: string, picked: string, groups: AgentModelGroup[], query = ''): { items: { value: string; label: string; title?: string; note?: string }[]; more: number } {
+  const top = namesModel(file) ? [{ value: '', label: file, note: 'Its file' }, { value: INHERIT, label: SESSION }] : [{ value: '', label: SESSION }];
+  const all = groups.flatMap((g) => [...new Set(g.models)].map((m) => ({ value: `${g.name}:${m}`, label: cutId(m, 38), title: `${m} through ${g.label}`, note: g.label })));
+  const hits = all.filter((c) => matchesModel(`${c.title}`, query));
+  const items = [...top.filter((c) => matchesModel(c.label, query)), ...hits.slice(0, MATCHES_SHOWN)].map((c) => (c.value === picked ? { ...c, note: 'In use' } : c));
+  return { items, more: Math.max(0, hits.length - MATCHES_SHOWN) };
+}
+
+/** What the picker's button says */
+export function agentModelWords(file: string, picked: string, labels: ReadonlyMap<string, string>): { label: string; title: string } {
+  if (picked === INHERIT) return { label: SESSION, title: 'The model of the session that starts it' };
+  if (!picked) return namesModel(file) ? { label: file, title: `${file}, as its file says` } : { label: SESSION, title: 'The model of the session that starts it' };
+  const provider = [...labels.keys()].find((n) => picked.startsWith(`${n}:`));
+  const model = provider ? picked.slice(provider.length + 1) : picked;
+  return { label: model, title: provider ? `${model} through ${labels.get(provider)}` : `${picked}: its provider is not there any more` };
+}
+
+// ---------- Settings → Models: the safety check ----------
+
 /** What the check runs on now (CheckModelInfo), as the row says it. */
 export interface CheckModelView {
   spec: string;

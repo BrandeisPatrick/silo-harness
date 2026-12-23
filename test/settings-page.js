@@ -23,7 +23,7 @@ const { check, done } = require('./support/check.js');
   // --- sections ---------------------------------------------------------------
   const nav = m.SECTIONS.filter((s) => !s.searchOnly);
   const groups = [0, 1, 2].map((g) => nav.filter((s) => s.group === g).map((s) => s.id).join());
-  check('eleven pages in three groups in the navigation', nav.length === 11 && groups.join(' | ') === 'general,model,permissions,appearance | browser,remote,mods,mcp,skills | history,developer', groups);
+  check('twelve pages in three groups in the navigation', nav.length === 12 && groups.join(' | ') === 'general,model,permissions,appearance | browser,remote,mods,mcp,skills,agents | history,developer', groups);
   check('Scheduled and Dreaming are pages now, not sections; a search-only Pages section stands for them', !m.SECTIONS.some((s) => s.id === 'scheduled' || s.id === 'dreaming') && m.SECTIONS.filter((s) => s.searchOnly).map((s) => s.id).join() === 'pages' && !m.isSectionId('pages') && !m.isSectionId('scheduled') && JSON.stringify(m.PAGE_SECTIONS) === JSON.stringify(['scheduled', 'dreaming']));
   check('Context, Configuration files, Hooks and About are pages no more', ['context', 'files', 'hooks', 'about'].every((id) => !m.isSectionId(id)));
   check('… and each lands where its rows are now', JSON.stringify(['context', 'files', 'hooks', 'about'].map((t) => m.landingFor(t))) === JSON.stringify([{ section: 'model', row: 'autoCompact' }, { section: 'developer', row: 'file-user' }, { section: 'developer', row: 'hooks-open' }, { section: 'developer', row: 'cli' }]), ['context', 'files', 'hooks', 'about'].map((t) => m.landingFor(t)));
@@ -293,6 +293,14 @@ const { check, done } = require('./support/check.js');
     cc = M.checkChoices(groups, 'claude-haiku-5-5');
     check('check choices: a value set by hand that is none of them stays, as it is', cc.at(-1).value === 'claude-haiku-5-5' && /your setting/.test(cc.at(-1).label) && cc.filter((c) => c.value === 'claude-haiku-5-5').length === 1);
     check('check choices: a chosen model that is listed is not added twice', M.checkChoices(groups, 'ollama:qwen3:8b').filter((c) => c.value === 'ollama:qwen3:8b').length === 1);
+    // Settings → Agents: the model of an agent
+    const lists = [{ name: 'gw', label: 'Gateway', models: ['anthropic/claude-haiku-5.5', 'openai/gpt-x'] }, { name: 'ollama', label: 'Ollama', models: ['qwen3:8b'] }];
+    const ac = M.agentModelChoices('haiku', '', lists);
+    check('agent model: what its file asks for first, marked as in use, then the session\'s, then every model', JSON.stringify(ac.items.map((c) => c.value)) === JSON.stringify(['', 'inherit', 'gw:anthropic/claude-haiku-5.5', 'gw:openai/gpt-x', 'ollama:qwen3:8b']) && ac.items[0].label === 'haiku' && ac.items[0].note === 'In use' && ac.more === 0, ac);
+    check('agent model: a file that names none has one way to say so', JSON.stringify(M.agentModelChoices('inherit', '', lists).items.slice(0, 2).map((c) => c.value)) === JSON.stringify(['', 'gw:anthropic/claude-haiku-5.5']) && M.agentModelChoices('', '', []).items[0].label === 'Same as the session');
+    check('agent model: the picked one is marked; typing narrows, by provider too', M.agentModelChoices('haiku', 'ollama:qwen3:8b', lists).items.at(-1).note === 'In use' && M.agentModelChoices('haiku', '', lists, 'ollama').items.map((c) => c.value).join() === 'ollama:qwen3:8b');
+    const labels = new Map(lists.map((g) => [g.name, g.label]));
+    check('agent model: the button', M.agentModelWords('haiku', '', labels).label === 'haiku' && M.agentModelWords('haiku', 'inherit', labels).label === 'Same as the session' && M.agentModelWords('', 'ollama:qwen3:8b', labels).label === 'qwen3:8b' && /not there any more/.test(M.agentModelWords('', 'gone:x', labels).title));
     // What the check runs on, in words
     check('check words: automatic', M.checkModelWords({ spec: '', none: false, automatic: true, providerLabel: 'Anthropic', model: 'claude-haiku-5-5', testCount: 24 }) === 'Runs on Claude Haiku 5.5 through Anthropic, automatic.');
     check('check words: the session’s own model', M.checkModelWords({ spec: '', none: false, automatic: false, providerLabel: 'Gateway', model: '@anthropic/claude-opus-5-5', testCount: 24 }) === "Runs on Claude Opus 5.5 through Gateway, the session's model.");

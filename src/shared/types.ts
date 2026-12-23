@@ -3,8 +3,8 @@
 export type { ApprovalScope, AutoModeConfig, BrowserCardInfo, PermissionLists, PermissionMode, ProjectRules, RuleEntry, RuleList, RulesApi, SandboxConfig, SandboxMark, SandboxWord, StoredRules } from './permissions';
 export type { EffortInfo, EffortLevel, ModelCapabilities, ModelPrice, NamedProviderConfig, OllamaConfig, PortkeyConfig, ProviderKind, ProvidersView, ProviderType, ProviderView, WebSearchConfig } from './providers';
 export type { McpApi, McpCallNames, McpOAuthConfig, McpScope, McpServerConfig, McpServerInfo, McpServerOptions, McpStatus, McpToolInfo } from './mcp';
-export type { ArtifactInfo, ArtifactKind, ArtifactsApi, ChangeDiff, ChangeEntry, ChangesApi, CommandInfo, CommandResult, FileHit, FilesApi, InstructionsApi, SkillInfo, SkillsApi, TerminalApi, TerminalTabInfo } from './workspace';
-export type { CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PlanApi, PlanInfo, QuestionAnswer, QueuedMessage, RewindResult, SendResult, SessionMeta, SessionModel, SessionOrigin, SessionsApi, SessionStatus, TaskItem, TranscriptItem, UserQuestion } from './session';
+export type { AgentInfo, ArtifactInfo, ArtifactKind, ArtifactsApi, ChangeDiff, ChangeEntry, ChangesApi, CommandInfo, CommandResult, FileHit, FilesApi, InstructionsApi, SkillInfo, SkillsApi, TerminalApi, TerminalTabInfo } from './workspace';
+export type { CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PlanApi, PlanInfo, QuestionAnswer, QueuedMessage, RewindResult, SendResult, SessionAgent, SessionMeta, SessionModel, SessionOrigin, SessionsApi, SessionStatus, TaskItem, TranscriptItem, UserQuestion } from './session';
 export type { AgentEvent, CheckVerdictWord, FailKindWord, LiveState, RetryInfo, RunEndReason } from './events';
 export type { AppConfig } from './config';
 export type { RefusedAction, SiloRunEvent, SiloRunOptions, SiloRunResult } from './run';

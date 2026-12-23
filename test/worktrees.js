@@ -179,7 +179,7 @@ const refusal = (p) => p.then(() => null, (e) => (e instanceof wt.WorktreeError 
   const spawned = (await tool('session_spawn').run({ title: 'Part A', prompt: 'BRIEF-A', worktree: true }, tctx)).content;
   await idle();
   const child = app.store.all().find((s) => s.title === 'Part A');
-  check('session_spawn with worktree: it works there, the card and the result say so', worktreeOf(child.cwd)?.name === 'part-a' && / in a git worktree of its own/.test(asked[0][1]) && spawned.includes('silo/part-a') && /changed files? in this folder/.test(spawned), spawned);
+  check('session_spawn with worktree: it works there, the card and the result say so', worktreeOf(child.cwd)?.name === 'part-a' && /^In a git worktree of its own$/m.test(asked[0][1]) && spawned.includes('silo/part-a') && /changed files? in this folder/.test(spawned), spawned);
   write(path.join(child.cwd, 'part-a.txt'), 'A');
   git(child.cwd, 'add', '-A');
   git(child.cwd, 'commit', '-qm', 'part a');

@@ -141,6 +141,22 @@
       },
       "description": "Skills turned off, by name, e.g. [\"release\"]: the agent is not offered them and /name does not run them."
     },
+    "agentsOff": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Custom agents turned off, by name, e.g. [\"release\"]: the agent is not told of them and they do not start."
+    },
+    "agentModels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "The model each custom agent runs on, by its name: \"<provider>:<model>\", or \"inherit\" for the model of the session that starts it. It wins over the model in the agent's file. Your own settings.json only."
+    },
     "timingLog": {
       "type": "boolean",
       "description": "Write each run's timing (numbers only, no content) to timing/timing.jsonl in the app's data folder. On unless set to false."

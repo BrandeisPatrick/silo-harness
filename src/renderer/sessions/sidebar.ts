@@ -131,7 +131,7 @@ function indicatorHtml(ind: Indicator): string {
     case 'fork':
       return `<span class="trail-meta kind" data-tip="Forked session">${icon('git-branch', 14)}</span>`;
     case 'spawn':
-      return `<span class="trail-meta kind" data-tip="Sub-session">${icon('sub-session', 14)}</span>`;
+      return `<span class="trail-meta kind" data-tip="${ind.agent ? escapeHtml(`Agent: ${ind.agent}`) : 'Sub-session'}">${icon('sub-session', 14)}</span>`;
     case 'dream':
       return ind.waiting ? '<span class="trail-meta dream" data-tip="Suggestions wait for you"><span class="status-dot attention" aria-label="Waiting for you"></span></span>' : '';
   }

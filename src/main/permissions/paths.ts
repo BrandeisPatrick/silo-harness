@@ -386,8 +386,8 @@ export function privacyReason(prog: string, args: string[]): string | null {
 
 /** Under the home folder: shell start-up files, git and ripgrep config, keys and credentials, launch agents */
 const PROTECTED_IN_HOME = ['.zshrc', '.zprofile', '.zshenv', '.zlogin', '.bashrc', '.bash_profile', '.bash_login', '.profile', '.gitconfig', '.config/git', '.ripgreprc', '.ssh', '.aws', '.gnupg', '.netrc', '.npmrc', '.config/gh', 'Library/LaunchAgents'];
-/** In the user's config folder (~/.silo-harness): skills and the instructions file hold no executable configuration */
-const OPEN_IN_CONFIG = ['skills', 'SILOHARNESS.md', 'OPENHARNESS.md'];
+/** In the user's config folder (~/.silo-harness): skills, agents and the instructions file hold no executable configuration */
+const OPEN_IN_CONFIG = ['skills', 'agents', 'SILOHARNESS.md', 'OPENHARNESS.md'];
 /** The app's data folder (config.json, with every project's saved rules), when the app has told the guard (index.ts) */
 let appDataDir: string | null = null;
 export function setAppDataDir(dir: string | null): void {

@@ -241,6 +241,8 @@ export interface ModSession {
   origin: SessionOrigin;
   parentId?: string;
   forkedFrom?: string;
+  /** The custom agent it runs as */
+  agent?: string;
   messageCount: number;
   createdAt: number;
   updatedAt: number;

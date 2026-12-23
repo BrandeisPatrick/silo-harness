@@ -28,7 +28,7 @@ function splitOutside(s: string, separator: RegExp): string[] {
 }
 
 /** A field that holds a list, as a YAML list or as text; null: neither */
-function entriesOf(v: FmValue | undefined, separator: RegExp): string[] | null {
+export function entriesOf(v: FmValue | undefined, separator: RegExp): string[] | null {
   if (v === undefined || v === null) return [];
   const items = Array.isArray(v) ? v : [v];
   if (!items.every((x): x is string => typeof x === 'string')) return null;

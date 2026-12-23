@@ -1,0 +1,128 @@
+// Live check of custom agents in the real app: asked in plain words, the model starts the project's reviewer; the
+// approval card says which agent, model and tools; the sub-session runs on the model its file asks for with those tools
+// only; the sidebar and the Environment card name the agent; /agent starts one by hand; Settings → Agents lists the
+// files, says what is wrong with one, picks another model and turns one off. With the mock model behind two providers.
+// Run: npm run build && node test/live/agents.js [screenshot-dir]      (as root on Linux: SILO_LIVE_ARGS=--no-sandbox)
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { launch, checker, sleep } = require('./rig.js');
+const { startMock } = require('../support/mock-model.js');
+
+const js = (v) => JSON.stringify(v);
+
+(async () => {
+  const { check, done } = checker();
+  const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-agents-'));
+  const project = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-agents-project-'))), 'lexer');
+  const write = (file, text) => (fs.mkdirSync(path.dirname(path.join(project, file)), { recursive: true }), fs.writeFileSync(path.join(project, file), text));
+  write('.claude/agents/code-reviewer.md', '---\nname: code-reviewer\ndescription: Reviews changed code for bugs and missing tests. Use it after a change, before a commit.\ntools: Read, Grep, Glob, Bash\nmodel: haiku\n---\nYou review code. Report each problem with its file and line. Change nothing.\n');
+  write('.claude/agents/docs-writer.md', '---\nname: docs-writer\ndescription: Writes and updates the docs.\ndisallowedTools: Bash\n---\nYou write docs in short, plain sentences.\n');
+  write('.claude/agents/release.md', '---\nname: release\ndescription: Prepares a release.\ntools: Read, Edit, Teleport\nmodel: sonnet\n---\nYou prepare releases.\n');
+  write('src/parse.js', 'module.exports = (s) => s.split(",");\n');
+  const mock = await startMock();
+  const { state } = mock;
+  const base = `http://127.0.0.1:${mock.port}/v1`;
+  state.models = ['claude-opus-5-5', 'claude-haiku-5-5', 'claude-haiku-4-5'];
+  state.anthropicModels = true;
+  const providers = {
+    claude: { type: 'anthropic', baseURL: base, apiKey: 'sk-mock-agents-0123456789', model: 'claude-opus-5-5' },
+    studio: { type: 'lmstudio', baseURL: `http://127.0.0.1:${mock.port}/none/v1`, model: 'qwen3-8b', models: ['qwen3-8b', 'gpt-oss-20b'] },
+  };
+  const app = await launch({ project, mock: true, mode: 'ask', size: { width: 1440, height: 900 }, config: { provider: 'claude', providers, autoTitles: false }, args: (process.env.SILO_LIVE_ARGS || '').split(' ').filter(Boolean) });
+  const ev = (x) => app.evaluate(x);
+  const list = () => ev('oc.sessions.list()');
+  const idle = () => app.waitFor(`(async () => { const l = await oc.sessions.list(); return l.length > 0 && l.every((m) => !m.status?.running); })()`, 15_000, 'every run to end');
+  const card = `document.querySelector('.approval.prompt-card:not(.done)')`;
+  const chat = () => state.requests.filter((r) => r.payload?.stream);
+  const on = (model, reply) => state.replies.push({ ...reply, when: (p) => p.model === model });
+  try {
+    await app.waitFor(`document.querySelector('#model-btn').innerText.includes('claude-opus-5-5')`, 15_000, 'the pill');
+    // More room for the conversation: the side pane is not part of this
+    if ((await ev(`document.querySelector('#pane-toggle').getAttribute('aria-pressed')`)) === 'true') await app.click('#pane-toggle');
+    const envHeight = () => ev(`Math.round([...document.querySelectorAll('iframe.mod-frame')].find((f) => /environment/i.test(f.title)).getBoundingClientRect().height)`);
+    const usual = await envHeight();
+    // ---------- The model starts one ----------
+    on('claude-opus-5-5', { toolCalls: [{ id: 'c1', name: 'session_spawn', args: js({ title: 'Review the parser', prompt: 'Review src/parse.js. It splits a line of CSV into fields. Look for bugs and missing tests, and report each with its line.', agent: 'code-reviewer' }) }] });
+    on('claude-opus-5-5', { content: 'The code-reviewer agent is on it. Its report comes back here.' });
+    on('claude-haiku-5-5', { content: 'One bug in `src/parse.js`, line 1: a comma inside quotes splits the field. There is no test for quoted fields.' });
+    on('claude-opus-5-5', { content: 'The review found one bug: quoted fields are split at their commas.' });
+    await app.send('Have the code-reviewer agent look at the CSV parser');
+    await app.waitFor(card, 10_000, 'the card');
+    const first = chat()[0].payload;
+    check('the model is told of the agents that can start', /code-reviewer: Reviews changed code/.test(js(first.system)) && /docs-writer: /.test(js(first.system)));
+    check('… and has the session tools from the first request, since the message asks for an agent', first.tools.some((t) => t.name === 'session_spawn'));
+    const said = await ev(`${card}.innerText`);
+    check('the card names the sub-session, the agent, its model and its tools', /Review the parser/.test(said) && /Agent: code-reviewer/.test(said) && /Model: claude-haiku-5-5/.test(said) && /Tools: read_file, grep, glob, list_directory, bash/.test(said), said);
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'agents-card'));
+    await app.click('.approval.prompt-card:not(.done) .allow');
+    await idle();
+    await app.waitFor(`/quoted fields are split/.test(document.querySelector('#messages').innerText)`, 10_000, 'the report');
+    const child = (await list()).find((m) => m.title === 'Review the parser');
+    const its = chat().find((r) => r.payload.model === 'claude-haiku-5-5');
+    check('it ran on the model of its file, with its instructions and tools only', child.agent === 'code-reviewer' && child.model.model === 'claude-haiku-5-5' && /You review code\./.test(js(its.payload.system)) && !its.payload.tools.some((t) => /edit_file|write_file|session_/.test(t.name)), its?.payload.tools.map((t) => t.name));
+    check('the row names the agent', /Review the parser · code-reviewer/.test(await ev(`document.querySelector('#messages').textContent`)));
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'agents-chat'));
+
+    // ---------- By hand ----------
+    on('claude-opus-5-5', { content: 'The README has a section on quoting.' });
+    await app.send('/agent docs-writer Add a section on quoting to the README');
+    await app.waitFor(`oc.sessions.list().then((l) => l.some((m) => m.agent === 'docs-writer'))`, 10_000, 'the second agent');
+    await idle();
+    check('/agent starts one, and says so', /Started "Add a section on quoting to" as docs-writer, on claude-opus-5-5/.test(await ev(`document.querySelector('#messages').innerText`)));
+
+    // ---------- Settings ----------
+    await app.openSettings('agents');
+    const row = (n) => `document.querySelector('#sp-row-agent-project-${n}')`;
+    await app.waitFor(row('release'), 5000, 'the rows');
+    const model = (n) => ev(`document.querySelector('#agent-project-${n}-model').innerText.trim()`);
+    check('each agent with the model its file asks for', js(await Promise.all(['code-reviewer', 'docs-writer', 'release'].map(model))) === js(['haiku', 'Same as the session', 'sonnet']), await Promise.all(['code-reviewer', 'docs-writer', 'release'].map(model)));
+    check('what is wrong with a file is said', /no such tool here: Teleport/.test(await ev(`${row('release')}.innerText`)));
+    await ev(`${row('code-reviewer')}.querySelector('.sp-row-text').click()`);
+    check('a click opens the whole description and the tools', /before a commit\.\s*Tools\s*read_file/.test(await ev(`${row('code-reviewer')}.querySelector('.sp-skill-full').innerText`)));
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'agents-settings'));
+
+    await app.click('#agent-project-code-reviewer-model');
+    const items = () => ev(`[...document.querySelectorAll('.sp-picker-item')].map((i) => i.innerText.replace(/\\s+/g, ' ').trim())`);
+    await app.waitFor(`[...document.querySelectorAll('.sp-picker-item')].some((i) => /claude-haiku-4-5/.test(i.innerText)) && !/Asking/.test(document.querySelector('.sp-picker-pop').innerText)`, 8000, 'the lists');
+    const choices = await items();
+    check('the picker: its file, the session, then every model with its provider', choices[0] === 'haiku In use' && choices[1] === 'Same as the session' && choices.some((c) => /^qwen3-8b LM Studio$/.test(c)), choices);
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'agents-picker'));
+    await ev(`[...document.querySelectorAll('.sp-picker-item')].find((i) => /^qwen3-8b/.test(i.innerText)).click()`);
+    await app.waitFor(`oc.getConfig().then((c) => c.agentModels?.['code-reviewer'] === 'studio:qwen3-8b')`, 5000, 'the save');
+    check('a picked model is saved and shown', (await model('code-reviewer')) === 'qwen3-8b');
+    await ev(`${row('docs-writer')}.querySelector('input[type=checkbox]').click()`);
+    await app.waitFor(`oc.getConfig().then((c) => (c.agentsOff ?? []).join() === 'docs-writer')`, 5000, 'the switch');
+    check('turned off', await ev(`${row('docs-writer')}.classList.contains('sp-off')`));
+    await app.click('#agent-project-code-reviewer-model');
+    await ev(`document.querySelector('.sp-picker-item').click()`);
+    await app.waitFor(`oc.getConfig().then((c) => !Object.keys(c.agentModels ?? {}).length)`, 5000, 'the way back');
+    check('its file again: nothing stored', (await model('code-reviewer')) === 'haiku');
+    await ev(`document.querySelector('#settings-close').click()`);
+    await sleep(200);
+
+    // ---------- The agent's own session ----------
+    await app.click(`.session-item[data-id="${child.id}"]`);
+    await app.waitFor(`document.querySelector('.session-item.active')?.dataset.id === ${js(child.id)}`, 8000, 'its session');
+    const tip = await ev(`document.querySelector('.session-item[data-id="${child.id}"] .trail-meta.kind')?.dataset.tip`);
+    check('the sidebar says which agent a sub-session is', tip === 'Agent: code-reviewer', tip);
+    check('its session runs on its own model', /claude-haiku-5-5/.test(await app.text('#model-btn')));
+    const tall = await app.waitFor(`(() => { const h = Math.round([...document.querySelectorAll('iframe.mod-frame')].find((f) => /environment/i.test(f.title)).getBoundingClientRect().height); return h > ${usual} && h; })()`, 8000, 'the Environment card to grow').catch(() => 0);
+    check('the Environment card has a row for the agent', tall > usual, { usual, tall: tall || (await envHeight()) });
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'agents-session'));
+    check('no errors in the window', app.errors().length === 0, app.errors());
+  } finally {
+    await app.close();
+    mock.close();
+    fs.rmSync(path.dirname(project), { recursive: true, force: true });
+  }
+  process.exit(done() ? 1 : 0);
+})().catch((err) => {
+  console.error('CRASH', err);
+  process.exit(1);
+});

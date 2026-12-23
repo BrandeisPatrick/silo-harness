@@ -585,7 +585,7 @@
       case 'update_tasks': return ['Tasks', '', false];
       case 'create_artifact': return ['Artifact', s('title'), false];
       case 'show_image': return ['Show image', s('path').split(/[\\/]/).pop() || '', true];
-      case 'session_spawn': return ['Sub-session', s('title'), false];
+      case 'session_spawn': return ['Sub-session', [s('title'), s('agent')].filter(Boolean).join(' · '), false];
       case 'session_send': return ['Message', s('to') ? 'to ' + sessionName(s('to')) : '', false];
       case 'session_list': return ['Sessions', s('query'), false];
       case 'session_read': return ['Read session', sessionName(s('id')), false];
