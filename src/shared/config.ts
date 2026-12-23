@@ -82,7 +82,7 @@ export interface AppConfig {
   /** Mods: which are on, their settings, and how the rail and background are arranged */
   mods: ModsConfig;
   /** Remote control: whether it is on, who can reach it (this Mac or the local network) and the port (0: any free one) */
-  remote: { enabled: boolean; bind: 'localhost' | 'lan'; port: number };
+  remote: { enabled: boolean; bind: 'localhost' | 'lan'; port: number; https?: boolean };
   /** Project settings.json files the user agreed to apply, by working directory: the SHA-256 of the content that was approved */
   settingsTrusted: Record<string, string>;
   /** Dreaming: once a day at a time (off by default), the mode, and what to look for (see src/shared/dreaming.ts) */

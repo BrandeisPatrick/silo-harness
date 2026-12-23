@@ -97,7 +97,7 @@ function seedSession(store, title, extra = []) {
   setupRemote(app);
 
   // --- registration and the default -------------------------------------------------------------------------
-  for (const m of ['remote.status', 'remote.start', 'remote.stop', 'remote.configure', 'remote.newLink']) check(`rpc ${m} registered`, typeof handlers[m] === 'function');
+  for (const m of ['remote.status', 'remote.start', 'remote.stop', 'remote.configure', 'remote.newLink', 'remote.certificate']) check(`rpc ${m} registered`, typeof handlers[m] === 'function');
   check('RemoteService provided', typeof f.services.remote?.status === 'function' && typeof f.services.remote?.start === 'function' && typeof f.services.remote?.stop === 'function');
   let st = handlers['remote.status']();
   check('off by default', st.enabled === false && st.running === false && st.urls.length === 0 && st.port === null, st);
@@ -514,6 +514,102 @@ function seedSession(store, title, extra = []) {
     check('after a restart: same port and token, links keep working', st2.port === st.port && st2.urls[0] === st.urls[0] && st2.urls[0].includes(token), [st.urls[0], st2.urls[0]]);
     check('the old link answers after the restart', (await request(st2.urls[0] + 'api/state')).status === 200);
     await g.quit();
+  }
+
+  // --- HTTPS: the certificate, one port for both, and what plain HTTP still gets --------------------------------
+  {
+    const cert = require(path.join(projectDir, 'dist/main/remote/certificate.js'));
+    const { X509Certificate } = require('node:crypto');
+    const c = cert.makeCertificate(['studio.local', '192.168.1.20'], 'Silo Harness on studio');
+    const root = new X509Certificate(c.root);
+    const own = new X509Certificate(c.cert);
+    check('certificate: a root that may sign one level, and under it one for the names', root.ca && root.verify(root.publicKey) && root.subject === 'CN=Silo Harness on studio' && !own.ca && own.verify(root.publicKey) && own.checkIssued(root) && own.checkHost('studio.local') === 'studio.local' && own.checkIP('192.168.1.20') === '192.168.1.20' && !own.checkHost('other.local') && !own.checkIP('192.168.1.21'), [root.toString().length, own.subjectAltName]);
+    const days = (Date.parse(own.validTo) - Date.parse(own.validFrom)) / 86_400_000;
+    check('certificate: for a web server, valid no longer than iOS takes, from a day back', days === 820 && Date.parse(own.validFrom) < Date.now() && own.keyUsage.join() === '1.3.6.1.5.5.7.3.1', [days, own.keyUsage]);
+    check("certificate: the root's key is kept nowhere", Object.keys(c).sort().join() === 'cert,key,names,root' && !root.checkPrivateKey(require('node:crypto').createPrivateKey(c.key)) && own.checkPrivateKey(require('node:crypto').createPrivateKey(c.key)));
+    const other = cert.makeCertificate(['studio.local'], 'x');
+    check('certificate: a stored one that is over, damaged or mixed up is not used', cert.validUntil(c) === Date.parse(own.validTo) && cert.validUntil(c, Date.now() + 830 * 86_400_000) === null && cert.validUntil({ ...c, key: other.key }) === null && cert.validUntil({ ...c, root: other.root }) === null && cert.validUntil({ ...c, cert: 'x' }) === null);
+
+    const https = require('node:https');
+    let macName = 'studio.local';
+    const shown = [];
+    const h = fakeApp(projectDir, { remote: { bind: 'lan' } });
+    seedSession(h.app.store, 'Over HTTPS');
+    setupRemote(h.app, { reveal: (file) => void shown.push(file), name: () => macName });
+    const call = h.handlers;
+    /** A request to 127.0.0.1 in this link's name, trusting the root as a phone does */
+    const ask = (url, o = {}) =>
+      new Promise((resolve) => {
+        const u = new URL(url);
+        const lib = u.protocol === 'https:' ? https : http;
+        const req = lib.request({ host: '127.0.0.1', port: u.port, path: u.pathname + (o.path ?? ''), method: o.method ?? 'GET', servername: u.hostname, ca: o.ca, agent: false, headers: { host: u.host, ...o.headers }, checkServerIdentity: (_n, crt) => require('node:tls').checkServerIdentity(u.hostname, crt) }, (res) => {
+          let text = '';
+          res.on('data', (d) => (text += d)).on('end', () => resolve({ status: res.statusCode, text }));
+        });
+        req.on('error', (e) => resolve({ error: e.code ?? e.message }));
+        req.end(o.body);
+      });
+    let s = await call['remote.start']();
+    const plainLink = s.urls[0];
+    check('https: off by default, no certificate made', s.https === false && !s.certificate && s.urls.every((u) => u.startsWith('http://')) && !fs.readFileSync(path.join(h.app.userData, 'remote.json'), 'utf8').includes('CERTIFICATE'), s);
+    s = await call['remote.configure']({ https: true });
+    const local = s.urls.find((u) => u.includes('studio.local'));
+    check("https: on: this Mac's own link stays plain, the network's are https, its name first", s.running && s.https && new URL(s.urls[0]).origin === `http://127.0.0.1:${s.port}` && s.urls[1] === local && s.urls.slice(1).every((u) => u.startsWith('https://')) && s.certificate && !s.certificate.stale && s.certificate.until > Date.now(), s);
+    check('https: links that went over the network in plain HTTP stop working', new URL(plainLink).pathname !== new URL(s.urls[0]).pathname && (await ask(plainLink)).status === 404);
+    const saved = JSON.parse(fs.readFileSync(path.join(h.app.userData, 'remote.json'), 'utf8'));
+    const ca = saved.certificate.root;
+    let r = await ask(local, { ca, path: 'api/state' });
+    check('https: a phone that trusts the root gets the page and its API', r.status === 200 && /Over HTTPS/.test(r.text) && (await ask(local, { ca })).text.includes('<title>Silo Harness</title>'), r);
+    check('https: one that does not refuses the connection', /UNABLE_TO_VERIFY|SELF_SIGNED/.test((await ask(local)).error ?? ''));
+    r = await ask(s.urls[0], { path: 'api/state' });
+    check('https: this Mac still reads its plain link on the same port', r.status === 200, r);
+    const id = h.app.store.list()[0].id;
+    const send = (url, origin, o) => ask(url, { ...o, path: `api/sessions/${id}/rename-nothing`, method: 'POST', body: '{}', headers: { ...POST_HEADERS, 'content-length': 2, origin } });
+    check('https: the Origin check goes by the scheme', (await send(local, new URL(local).origin, { ca })).status === 404 && (await send(local, new URL(local).origin.replace('https', 'http'), { ca })).status === 403 && (await send(s.urls[0], new URL(s.urls[0]).origin.replace('http', 'https'))).status === 403);
+    check('https: a foreign name is still a bare 404', (await ask(local, { ca, headers: { host: 'evil.example' } })).status === 404);
+    const lanIp = s.urls.map((u) => new URL(u)).find((u) => u.protocol === 'https:' && net.isIPv4(u.hostname))?.hostname;
+    if (lanIp) {
+      const viaNet = await request(`http://${lanIp}:${s.port}${new URL(local).pathname}api/state`);
+      check('https: plain HTTP from the network gets nothing, the right token included', viaNet.status === 404 && viaNet.text === '', viaNet);
+    }
+    const stream = await new Promise((resolve) => {
+      const u = new URL(local);
+      const req = https.get({ host: '127.0.0.1', port: u.port, path: `${u.pathname}api/events`, servername: u.hostname, ca, agent: false, headers: { host: u.host } }, (res) => {
+        const got = { status: res.statusCode, closed: false };
+        res.on('data', () => {}).on('close', () => (got.closed = true));
+        resolve(got);
+      });
+      req.on('error', () => {});
+    });
+    const noise = net.connect(s.port, '127.0.0.1');
+    let noiseEnded = false;
+    noise.on('close', () => (noiseEnded = true)).on('error', () => {});
+    await new Promise((res) => noise.once('connect', res));
+    const t0 = Date.now();
+    s = await call['remote.configure']({ bind: 'localhost' });
+    await eventually(() => stream.closed && noiseEnded);
+    check('https: turning it over closes a live stream and a silent connection at once', stream.status === 200 && stream.closed && noiseEnded && Date.now() - t0 < 2000);
+    check('https: this Mac only: plain, and nothing to install', s.urls.length === 1 && s.urls[0].startsWith('http://127.0.0.1') && s.https === true, s);
+    s = await call['remote.configure']({ bind: 'lan' });
+    check('https: the certificate and the link are kept, so the phone needs neither again', s.urls[1] === local && JSON.parse(fs.readFileSync(path.join(h.app.userData, 'remote.json'), 'utf8')).certificate.root === ca, s.urls);
+    await call['remote.certificate']();
+    check('certificate: its file is shown, the root alone, with no key', shown.length === 1 && path.basename(shown[0]) === 'Silo Harness.crt' && fs.readFileSync(shown[0], 'utf8') === ca && !/PRIVATE/.test(ca));
+    check('certificate: remote.json, with the key, is for its owner only', process.platform === 'win32' || (fs.statSync(path.join(h.app.userData, 'remote.json')).mode & 0o777) === 0o600);
+    // The Mac gets another name: said at the next start, and a click makes a new one while the page goes on
+    macName = 'attic.local';
+    await call['remote.stop']();
+    s = await call['remote.start']();
+    check('certificate: one for a name this Mac no longer has says so', s.certificate.stale === true, s);
+    s = await call['remote.certificate']('new');
+    const fresh = JSON.parse(fs.readFileSync(path.join(h.app.userData, 'remote.json'), 'utf8')).certificate.root;
+    const attic = s.urls.find((u) => u.includes('attic.local'));
+    check('certificate: a new one is served from then on', !s.certificate.stale && fresh !== ca && !!attic && (await ask(attic, { ca: fresh, path: 'api/state' })).status === 200 && !!(await ask(attic, { ca, path: 'api/state' })).error, s);
+    const bad = await Promise.all([call['remote.configure']({ https: 'yes' }), call['remote.certificate']('old')].map((p) => Promise.resolve(p).then(() => null, (e) => e.message)));
+    check('https: a wrong value is refused', bad.every(Boolean), bad);
+    s = await call['remote.configure']({ https: false });
+    check('https: off again: plain links, no certificate row', !s.https && !s.certificate && s.urls.every((u) => u.startsWith('http://')), s);
+    check('certificate: none is shown while HTTPS is off', /Turn on HTTPS/.test(await call['remote.certificate']().then(() => '', (e) => e.message)));
+    await h.quit();
   }
 
   // --- throttle: 10 wrong tokens in a minute → 429 (a fresh app: it locks 127.0.0.1 out) -----------------------

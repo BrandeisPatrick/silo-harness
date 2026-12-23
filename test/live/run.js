@@ -91,6 +91,7 @@ const SCRIPTS = [
   { name: 'permission-rules' },
   { name: 'aws-reads', packaged: true },
   { name: 'remote-page', electron: true },
+  { name: 'remote-https' },
   { name: 'browser-safety' },
   { name: 'browser-permissions', packaged: true },
   { name: 'browser-cert' },

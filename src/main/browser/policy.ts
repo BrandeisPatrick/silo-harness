@@ -313,8 +313,8 @@ function isThisMachine(host: string, localAddresses: readonly string[]): boolean
 
 /**
  * Whether the agent may open, read or act on `url` at all, given the ports the app itself listens on (its remote-control
- * server, a --remote-debugging-port, an --inspect port): one of those on this machine (any loopback name, or one of its
- * own LAN addresses) is refused, whatever the path or the mode. Every other local address is left to the exemption.
+ * server, a --remote-debugging-port, an --inspect port): one of those on this machine (any loopback name, a .local name,
+ * or one of its own LAN addresses) is refused, whatever the path or the mode. Every other local address is left to the exemption.
  */
 export function ownServerRule(url: string, ownPorts: readonly number[], localAddresses: readonly string[] = []): Allow | Refuse {
   const u = parse(url);
@@ -322,7 +322,8 @@ export function ownServerRule(url: string, ownPorts: readonly number[], localAdd
   const scheme = schemeOf(u);
   if (!['http', 'https', 'ws', 'wss'].includes(scheme)) return ALLOW;
   const port = Number(u.port || (scheme === 'https' || scheme === 'wss' ? 443 : 80));
-  if (!ownPorts.includes(port) || !isThisMachine(u.hostname, localAddresses)) return ALLOW;
+  // (a .local name on one of those ports is this Mac's own as good as always: its name can change while it runs)
+  if (!ownPorts.includes(port) || !(isThisMachine(u.hostname, localAddresses) || /\.local\.?$/i.test(u.hostname))) return ALLOW;
   return refuse(OWN_SERVER_REFUSAL);
 }
 

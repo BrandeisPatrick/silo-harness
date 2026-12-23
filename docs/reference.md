@@ -386,7 +386,18 @@ While a run goes on, the status line shows what the session has cost so far besi
 
 ## Remote control
 
-Settings → Remote control turns on a small web page, served by the app, for following and steering sessions from another device: read along live, send messages, stop a run, answer approval cards and plans, and allow an action Auto mode blocked. The browser's cards read as on the Mac ("Let the agent use example.com?", "Make a purchase?", with the model's reason and the amber note); the phone can allow a site once or for the session, never always. It is off until you turn it on, listens on this Mac only or on your network as you choose, and its links carry a long random token that you can replace. The remote cannot change settings, the permission mode, mods, schedules or trust, cannot save a project rule or a site, cannot answer the Browser pane's permission or download bars, and never receives a key. It is plain HTTP: use it on a network you trust.
+Settings → Remote control turns on a small web page, served by the app, for following and steering sessions from another device: read along live, send messages, stop a run, answer approval cards and plans, and allow an action Auto mode blocked. The browser's cards read as on the Mac ("Let the agent use example.com?", "Make a purchase?", with the model's reason and the amber note); the phone can allow a site once or for the session, never always. It is off until you turn it on, listens on this Mac only or on your network as you choose, and its links carry a long random token that you can replace. The remote cannot change settings, the permission mode, mods, schedules or trust, cannot save a project rule or a site, cannot answer the Browser pane's permission or download bars, and never receives a key.
+
+**HTTPS.** As it comes the page is plain HTTP: anyone on the same network could read along, link included. The **HTTPS** switch (shown for "This network") encrypts it. No authority vouches for a Mac at home, so Silo makes a certificate of its own, and each phone has to be told once to trust it:
+
+1. In Settings → Remote control turn on **HTTPS**, then **Show in Finder** next to Certificate, and send the file, `Silo Harness.crt`, to the phone with AirDrop (or any way you trust; it holds no secret).
+2. **iPhone, iPad:** Settings → Profile Downloaded → Install. Then Settings → General → About → Certificate Trust Settings, and switch on "Silo Harness on <your Mac>". **Android:** Settings → search "CA certificate" → Install, and pick the file.
+3. Copy the link "On the network" (`https://<your-mac>.local:…`) to the phone. It stays the same when your Mac's address changes.
+
+- Turning it on makes a new link, since the old one went over the network unencrypted. The plain link on this Mac still works; plain HTTP from the network gets nothing.
+- The key that signed the certificate is thrown away as soon as it is made, so nobody can make another one the phone would trust. The certificate lasts 820 days (iOS takes no longer one). If this Mac gets another name, the row says so and makes a new one, which the phone has to trust again.
+- To take it back, remove the profile (iPhone: Settings → General → VPN & Device Management) or the certificate (Android) from the phone.
+- Over Tailscale or another VPN the connection is encrypted already, and the plain link to that address will do.
 
 ## silo run
 

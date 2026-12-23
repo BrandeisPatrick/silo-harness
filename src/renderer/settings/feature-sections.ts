@@ -203,6 +203,32 @@ export function remoteSection(ctx: Ctx): Section {
   );
   const bindRow = row({ id: 'remote-bind', title: 'Who can reach it', desc: '', keywords: 'lan localhost network wifi bind devices on this network anyone on your wi-fi with the link' }, bindSeg);
 
+  const httpsInput = switchControl(false, async (on) => {
+    try {
+      status = await ctx.call('remote.configure', { https: on });
+      httpsRow.problem(status.error ?? null);
+      if (!status.error) httpsRow.saved();
+    } catch (err) {
+      httpsRow.problem(`Couldn't change it: ${ctx.cleanError(err)}`);
+    }
+    render();
+  });
+  const httpsRow = row({ id: 'remote-https', title: 'HTTPS', desc: 'Nobody on the network can read along. Makes a new link.', keywords: 'https tls ssl encrypted encryption secure certificate network wifi' }, httpsInput);
+  httpsRow.el.classList.add('clickable');
+  const certificateButton = button('Show in Finder', async (b) => {
+    b.disabled = true;
+    try {
+      status = await ctx.call('remote.certificate', ...(status?.certificate?.stale ? (['new'] as const) : []));
+      certificateRow.problem(null);
+      render();
+    } catch (err) {
+      certificateRow.problem(`Couldn't show it: ${ctx.cleanError(err)}`);
+    } finally {
+      b.disabled = false;
+    }
+  });
+  const certificateRow = row({ id: 'remote-certificate', title: 'Certificate', desc: '', keywords: 'https certificate install trust phone iphone android airdrop root profile' }, certificateButton);
+
   // The links, one row each, with the password line once (on the first)
   const linksEl = h('div', { class: 'sp-rows' });
   const devicesRow = row({ id: 'remote-clients', title: 'Devices', desc: '', keywords: 'clients phones connected devices' });
@@ -225,8 +251,8 @@ export function remoteSection(ctx: Ctx): Section {
     }, { icon: 'refresh' }),
   );
   // While it is off, the switch is all there is
-  const onParts = [bindRow.el, linksEl, devicesRow.el, newLinkRow.el];
-  el.append(card(null, onRow, bindRow, linksEl, devicesRow, newLinkRow));
+  const onParts = [bindRow.el, httpsRow.el, certificateRow.el, linksEl, devicesRow.el, newLinkRow.el];
+  el.append(card(null, onRow, bindRow, httpsRow, certificateRow, linksEl, devicesRow, newLinkRow));
 
   function render(): void {
     if (!status) return;
@@ -234,6 +260,13 @@ export function remoteSection(ctx: Ctx): Section {
     bindSeg.set(status.bind);
     for (const p of onParts) p.hidden = !status.enabled;
     bindRow.setDesc(status.bind === 'lan' ? 'Anyone on your Wi-Fi with the link.' : 'Only a browser on this Mac.');
+    const lan = status.bind === 'lan';
+    httpsInput.checked = status.https;
+    httpsRow.el.hidden = !status.enabled || !lan;
+    const cert = status.certificate;
+    certificateRow.el.hidden = !status.enabled || !lan || !status.https || !cert;
+    certificateRow.setDesc(cert?.stale ? 'This Mac has a new name or address: make a new one.' : 'Once per phone: AirDrop it, install it, then trust it.');
+    certificateButton.replaceChildren(cert?.stale ? 'New certificate' : 'Show in Finder');
     linksEl.replaceChildren();
     if (status.running && status.urls.length) {
       status.urls.forEach((u, i) => {
@@ -244,7 +277,9 @@ export function remoteSection(ctx: Ctx): Section {
             return '';
           }
         })();
-        const label = host === 'localhost' || host === '127.0.0.1' ? 'On this Mac' : status!.urls.length > 1 ? 'On the network' : 'Link';
+        // (over HTTPS the name comes first: it stays when the address changes)
+        const named = status!.urls.some((x) => /^https:\/\/[^/]+\.local:/.test(x));
+        const label = host === 'localhost' || host === '127.0.0.1' ? 'On this Mac' : named && !host.endsWith('.local') ? 'By address' : status!.urls.length > 1 ? 'On the network' : 'Link';
         const copy = h('button', { type: 'button', class: 'btn sm', 'aria-label': `Copy the link ${label}`, html: `${icon('copy', 14)}<span>Copy</span>` });
         copy.addEventListener('click', () => void copyWithFeedback(copy, u));
         const masked = u.replace(/\/r\/[^/]+/, '/r/••••••');
