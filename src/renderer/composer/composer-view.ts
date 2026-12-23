@@ -298,8 +298,8 @@ export function createComposerView(deps: ComposerViewDeps) {
       const registered = await registeredCommand(cmd[1]);
       if (registered) {
         endAssistant();
-        addUserMessage(text, [], null, { local: true });
-        await runCommand(registered, cmd[2]?.trim() ?? '');
+        const row = addUserMessage(text, [], null, { local: true });
+        await runCommand(registered, cmd[2]?.trim() ?? '', () => row.remove());
         return;
       }
     }
@@ -356,8 +356,11 @@ export function createComposerView(deps: ComposerViewDeps) {
     return (await registeredCommands()).find((c) => c.name === name);
   }
 
-  /** Runs a registered command and applies what it asks for: a notice or error row, composer text, the title edit, a message to send. */
-  async function runCommand(cmd: CommandInfo, args: string): Promise<void> {
+  /**
+   * Runs a registered command and applies what it asks for: a notice or error row, composer text, the title edit, a
+   * message to send. `dropRow` takes the typed command out of the transcript, when the message stands for it.
+   */
+  async function runCommand(cmd: CommandInfo, args: string, dropRow: () => void): Promise<void> {
     let res: CommandResult;
     try {
       res = (await rpc('commands.run', cmd.name, args)) ?? {};
@@ -373,6 +376,7 @@ export function createComposerView(deps: ComposerViewDeps) {
     }
     if (res.editTitle === true) startTitleEdit();
     if (typeof res.send === 'string' && res.send.trim()) {
+      if (res.replace === true) dropRow();
       const typed = inputEl.value;
       inputEl.value = res.send;
       commandSend = true;

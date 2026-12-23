@@ -66,11 +66,13 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                a skill with a file it is for),
                schedule.ts (which calls of one reply run together: read-only ones, the rest alone, results in call order),
                turn-guards.ts (what the model is told when a reply went wrong in a way it can mend), titles.ts (session titles),
+               goal.ts (/goal: what a turn's end means for the session's goal, its pauses and limits) and goal-check.ts (the model
+               call that reads the transcript and says whether the goal holds),
                perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log);
                setup.ts: setupAutoBlocks (the blocks of this app session: Allow, Settings → Permissions → Advanced →
                Recently blocked, the auto.* RPCs; the learned answers' store (auto-learned.json) and Settings → Permissions →
                Advanced → What it learned), setupContext (the context breakdown) and setupTiming (/timing, the last run's
-               breakdown as a local note)
+               breakdown as a local note), setupGoal (/goal, the goal.* RPCs and its part of the context note)
 remote/        the phone page: its server, API, event stream, guard and store; setup.ts: setupRemote
 mods/          the main process's side of mods: discovery, manifests, permissions, storage, the bridge's methods (mods.ts and
                the files beside it); setup.ts: setupMods and the mod:// scheme

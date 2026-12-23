@@ -81,6 +81,14 @@ const NOTE_HEAD = `${CONTEXT_NOTE_PREFIX} Set by the app, not typed by the user.
 /** What a note says when the session leaves a mode, or the model keeps obeying the note before */
 export const PLAN_ENDED = 'Plan mode is over: you may change files and run commands again, as the permission mode allows.';
 export const AUTO_ENDED = 'Auto mode is over: actions that need approval ask the user again.';
+export const GOAL_ENDED = 'The goal of the note before no longer counts: it was met, cleared or paused.';
+
+/** What a note's text starts a line with while a state holds, and what the next note says once it is gone */
+const ENDINGS: [mark: string, ended: string][] = [
+  ['PLAN MODE: ', PLAN_ENDED],
+  ['AUTO MODE: ', AUTO_ENDED],
+  ['## Goal\n', GOAL_ENDED],
+];
 
 /**
  * What the session's context note says: the working directory and date, the session's own sections (its name, its
@@ -95,22 +103,20 @@ export function sessionContext(cfg: AppConfig, extra: string | PromptExtra = '',
 export function contextNoteState(note: string): string {
   let body = note.startsWith(NOTE_HEAD) ? note.slice(NOTE_HEAD.length) : note.slice(CONTEXT_NOTE_PREFIX.length);
   body = body.replace(/^\s+/, '');
-  for (const ended of [PLAN_ENDED, AUTO_ENDED]) if (body.startsWith(ended)) body = body.slice(ended.length).replace(/^\s+/, '');
+  for (const [, ended] of ENDINGS) if (body.startsWith(ended)) body = body.slice(ended.length).replace(/^\s+/, '');
   return body;
 }
 
 /**
  * The context note to append before a model call, or null when `previous` (the newest one in the conversation) already
  * says the same. A note is never rewritten or moved: a change (a mode switch, a rename, a new day) appends a new one,
- * and leaving plan or Auto mode is said in so many words.
+ * and leaving plan or Auto mode, or a goal that is over, is said in so many words.
  */
 export function contextNote(state: string, previous?: string): string | null {
   const before = previous === undefined ? null : contextNoteState(previous);
   if (before === state) return null;
-  const left: string[] = [];
-  const has = (text: string, mark: string) => new RegExp(`^${mark}: `, 'm').test(text);
-  if (before !== null && has(before, 'PLAN MODE') && !has(state, 'PLAN MODE')) left.push(PLAN_ENDED);
-  if (before !== null && has(before, 'AUTO MODE') && !has(state, 'AUTO MODE')) left.push(AUTO_ENDED);
+  const has = (text: string, mark: string) => text.startsWith(mark) || text.includes(`\n${mark}`);
+  const left = before === null ? [] : ENDINGS.filter(([mark]) => has(before, mark) && !has(state, mark)).map(([, ended]) => ended);
   return [NOTE_HEAD, ...left, state].join('\n\n');
 }
 

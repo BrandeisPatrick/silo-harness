@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type OpenAI from 'openai';
-import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionAgent, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
+import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionAgent, SessionGoal, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
 import type { ImageInfo } from '../../shared/images';
 import type { Snapshot } from '../workspace';
 import type { SessionCost } from '../providers';
@@ -65,6 +65,8 @@ export interface Session {
   turns?: Turn[];
   /** The agent's task list (update_tasks) */
   tasks?: TaskItem[];
+  /** What it works toward (/goal, agent/goal.ts); not copied to a fork */
+  goal?: SessionGoal;
   /**
    * The names of the only tools this session's agent is offered, whatever the permission mode (a dream's session:
    * reading and proposing, nothing that changes a file). Unset: the usual tools.
@@ -257,6 +259,7 @@ export function toMeta(s: Session): SessionMeta {
     cwd: s.cwd,
     model: s.model,
     agent: s.agent?.name,
+    goal: s.goal ? { ...s.goal } : undefined,
     parentId: s.parentId,
     origin: s.origin,
     mergedInto: s.mergedInto,

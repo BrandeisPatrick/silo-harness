@@ -90,6 +90,8 @@ const ICONS = {
   // Navigation rows: Scheduled (a clock), Customize (two sliders); row glyphs: a sub-session (an arrow turning into
   // an indented line), Merge (two branches joining); export (a page with an arrow out). Task card: to do (a dashed
   // circle), done (a filled circle with the tick cut out in the card's colour).
+  // A goal (/goal)
+  target: `<circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="3.1"/>${dot(8, 8, 0.9)}`,
   clock: '<circle cx="8" cy="8" r="6"/><path d="M8 4.75V8l2.25 1.5"/>',
   sliders: `<path d="M2.5 5h4.25M10.25 5h3.25M2.5 11h1.75M7.75 11h5.75"/><circle cx="8.5" cy="5" r="1.75"/><circle cx="6" cy="11" r="1.75"/>`,
   'sub-session': '<path d="M4 2.5v5.25c0 1.1.9 2 2 2h6.5M10 7.25l2.5 2.5-2.5 2.5"/>',

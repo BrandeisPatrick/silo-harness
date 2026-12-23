@@ -1647,6 +1647,26 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
 .queue-send-now:disabled { opacity: 0.35; pointer-events: none; }
 .queue-send-now + .queue-remove { margin-left: -4px; }
 
+/* ---------- The session's goal, over the chat bar (goal-strip.ts) ---------- */
+.goal-strip {
+  display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0 17px 8px; padding: 7px 6px 7px 12px;
+  background: var(--bg-000); border: 1px solid var(--border-subtle); border-radius: var(--r-card-lg);
+  font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-100);
+}
+.goal-icon { flex: none; display: inline-flex; color: var(--text-400); }
+.goal-strip[data-state='active'] .goal-icon { color: var(--accent); }
+.goal-strip[data-state='met'] .goal-icon { color: var(--success); }
+.goal-strip[data-state='impossible'] .goal-icon { color: var(--danger); }
+.goal-lines { flex: 1 1 auto; min-width: 0; }
+.goal-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.goal-title { flex: none; font-weight: 500; }
+.goal-text, .goal-news { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goal-text { color: var(--text-200); }
+.goal-news, .goal-count { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.goal-count { flex: none; white-space: nowrap; }
+.goal-strip .btn.sm { flex: none; height: 26px; }
+.goal-clear { flex: none; color: var(--text-400); }
+
 /* ---------- File cards: artifacts and documents (file-card.ts), as Claude Code draws them ---------- */
 /* 72px tall, 520px at most; a page tile rises from the card's foot with the file's icon on it, cut by the card's
    edge; the title and "Document · MD" beside it. Measured from Claude Code at 1x. */

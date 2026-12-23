@@ -79,6 +79,7 @@ const SCALARS: Record<string, Check> = {
   historyTrashDays: describe(nonNegative, 'Days a deleted session stays in the trash.'),
   checkForUpdates: describe(bool, 'Look for a newer release on GitHub once a day and show a quiet line when there is one.'),
   toolConcurrency: describe(intBetween(1, 10), 'How many read-only tool calls of one reply run at the same time; 1 runs every call one after another. Default 4.'),
+  goalMaxChecks: describe(intBetween(1, 1000), 'How many times the check of a goal (/goal) may send the agent back to work before the goal is paused until your next message. Default 25.'),
   skillsOff: describe(stringList, 'Skills turned off, by name, e.g. ["release"]: the agent is not offered them and /name does not run them.'),
   agentsOff: describe(stringList, 'Custom agents turned off, by name, e.g. ["release"]: the agent is not told of them and they do not start.'),
   agentModels: describe(stringMap, 'The model each custom agent runs on, by its name: "<provider>:<model>", or "inherit" for the model of the session that starts it. It wins over the model in the agent\'s file. Your own settings.json only.'),

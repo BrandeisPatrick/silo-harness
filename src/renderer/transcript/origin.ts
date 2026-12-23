@@ -1,8 +1,8 @@
 // Messages that were not typed here (a sub-session's report, a message from another session, a merged summary, a
-// scheduled task, a pull request's failed checks) reach the conversation inside a frame written for the model: who sent it, its id, what to do next.
+// scheduled task, a pull request's failed checks, the check of the session's goal) reach the conversation inside a frame written for the model: who sent it, its id, what to do next.
 // The transcript shows what was said; the frame's news about the sender goes into the label above the bubble.
 // The frames are written in src/main/subagents/service.ts, src/main/schedules/service.ts, src/main/dreaming/digest.ts and
-// src/main/outputs/chat-cards/failed-checks.ts; test/origin.js runs
+// src/main/outputs/chat-cards/failed-checks.ts, src/main/agent/goal.ts; test/origin.js runs
 // their real output through this, so a change of wording there shows up as a failing test rather than as a raw frame
 // in the chat. A text that does not match is shown as it is.
 import type { MessageOrigin } from '../../shared/types.js';
@@ -25,6 +25,8 @@ const SCHEDULED = /^\[Scheduled task "[\s\S]*?" \([^\n]*\)\. This message was se
 const DREAM = /^\[Dream\] [^\n]*\n[^\n]*\n([\s\S]*)$/;
 /** "Keep fixing until green" on a pull request's card (src/main/outputs/chat-cards/failed-checks.ts keepFixingMessage) */
 const CHECKS = /^\[Keep fixing until green, (try \d+ of \d+)\.[^\]\n]*\]\n([\s\S]*)$/;
+/** The goal's messages (src/main/agent/goal.ts goalMessage, resumeMessage): what the check said, without what follows for the agent */
+const GOAL = /^\[Goal (?:(check \d+)|resumed)\.[^\]\n]*\]\n([\s\S]*?)\n\nKeep working until the goal holds\.[\s\S]*$/;
 
 /**
  * A line the app itself added to the conversation about other sessions (src/main/subagents/service.ts notice(): reports
@@ -56,6 +58,9 @@ export function unframe(origin: MessageOrigin | undefined, text: string): Unfram
   } else if (origin === 'checks') {
     const checks = CHECKS.exec(raw);
     if (checks) return { text: checks[2].trim(), note: checks[1] };
+  } else if (origin === 'goal') {
+    const goal = GOAL.exec(raw);
+    if (goal) return { text: goal[2].trim(), note: goal[1] };
   }
   return { text: raw };
 }

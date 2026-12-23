@@ -94,6 +94,14 @@ const { check, done } = require('./support/check.js');
   u = unframe('checks', keepFixingMessage(failed, '/tmp/x.txt', 2, 3));
   check('a message about failed checks shows as the Fix button sends it, the try in the label', u.text === fixMessage(failed, '/tmp/x.txt') && u.note === 'try 2 of 3', u);
 
+  // ---------- The check of the session's goal (/goal) ----------
+  const { goalMessage, resumeMessage, newGoal } = require(path.join(projectDir, 'dist/main/agent/goal.js'));
+  const goal = { ...newGoal('npm test passes\n\nand the linter is clean'), checks: 3 };
+  u = unframe('goal', goalMessage(goal, '2 tests fail [api].'));
+  check('a goal check shows what it said, its number in the label', u.text === 'Not met yet: 2 tests fail [api].' && u.note === 'check 3', u);
+  u = unframe('goal', resumeMessage(goal));
+  check('a goal the user resumed', u.text === 'Go on with the goal.' && u.note === undefined, u);
+
   // ---------- the phone page reads every frame above the same way ----------
   const page = fs.readFileSync(path.join(projectDir, 'remote/app.js'), 'utf8');
   const from = page.indexOf('  const FRAME = {');

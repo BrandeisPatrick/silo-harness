@@ -133,6 +133,12 @@
       "maximum": 10,
       "description": "How many read-only tool calls of one reply run at the same time; 1 runs every call one after another. Default 4."
     },
+    "goalMaxChecks": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "description": "How many times the check of a goal (/goal) may send the agent back to work before the goal is paused until your next message. Default 25."
+    },
     "skillsOff": {
       "type": "array",
       "items": {

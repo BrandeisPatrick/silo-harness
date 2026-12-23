@@ -32,7 +32,7 @@ import { setupPower } from './schedules/setup';
 import { setupDreaming } from './dreaming/setup';
 import { setupProviders } from './providers/setup';
 import { setupUpdates, setupWorktrees } from './app';
-import { setupTiming } from './agent/setup';
+import { setupGoal, setupTiming } from './agent/setup';
 import { setupCost } from './providers/setup';
 import { setupReport } from './history/setup';
 import { finishReset, resetNotices, setupReset } from './config';
@@ -204,7 +204,11 @@ function notify(a: AppHost, sessionId: string, ev: AgentEvent): void {
   if (ev.type === 'run_end') {
     // Stopped, or cut by "Send now" (the next run starts at once): nothing finished
     if (ev.reason === 'aborted' || ev.continued) return;
-    title = ev.reason === 'error' ? `${APP_NAME} hit an error` : ev.reason === 'plan' ? `${APP_NAME} has a plan for you` : ev.reason === 'max_turns' ? `${APP_NAME} stopped at the turn limit` : ev.reason === 'loop' ? `${APP_NAME} stopped a repeating call` : `${APP_NAME} finished`;
+    // Its sub-sessions still work toward its goal; and what came of the goal is the news when this run settled it
+    const goal = a.store.get(sessionId)?.goal;
+    if (goal?.waiting === 'sessions') return;
+    const settled = goal?.endedAt && Date.now() - goal.endedAt < 10_000;
+    title = ev.reason === 'error' ? `${APP_NAME} hit an error` : ev.reason === 'plan' ? `${APP_NAME} has a plan for you` : ev.reason === 'max_turns' ? `${APP_NAME} stopped at the turn limit` : ev.reason === 'loop' ? `${APP_NAME} stopped a repeating call` : settled && goal.state === 'met' ? `${APP_NAME} met its goal` : goal?.state === 'paused' ? `${APP_NAME} paused its goal` : `${APP_NAME} finished`;
     body = name;
   } else if (ev.type === 'approval_request') {
     title = `${APP_NAME} needs your approval`;
@@ -327,6 +331,7 @@ app.whenReady().then(() => {
   setupBrowser(a, () => browsers);
   setupChatCards(a, () => frontBrowser(true));
   setupUpdates(a);
+  setupGoal(a);
   setupTiming(a);
   setupCost(a);
   setupReport(a);

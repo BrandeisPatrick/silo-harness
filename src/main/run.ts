@@ -7,8 +7,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SiloRunEvent, SiloRunOptions, SiloRunResult } from '../shared/types';
-import { LearnedStore } from './agent';
+import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SiloRunEvent, SessionGoal, SiloRunOptions, SiloRunResult } from '../shared/types';
+import { LearnedStore, MAX_GOAL_CHARS, newGoal } from './agent';
+import { setupGoal } from './agent/setup';
 import { createApp, type AppHost } from './app';
 import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
 import { setupHooks } from './hooks/setup';
@@ -16,7 +17,7 @@ import { FileTokenStore, McpManager } from './mcp';
 import { actionLine, parseRule, probeSandbox, sandboxSettings, setAppDataDir } from './permissions';
 import { projectFolder, scrub, tilde } from './platform';
 import { errorMessage, resolveProvider, withModel } from './providers';
-import { clip, type Session, SessionStore } from './sessions';
+import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { savedOutputDir, saveOutput } from './tools';
 
 /** What `--mode` takes */
@@ -150,6 +151,8 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
   const cwd = fs.realpathSync(o.cwd);
   o = { ...o, cwd };
   if (!o.prompt.trim()) throw new SiloRunError('Nothing to do: give a prompt.', true);
+  if (o.goal !== undefined && (!o.goal.trim() || o.goal.length > MAX_GOAL_CHARS)) throw new SiloRunError(`--goal: say what must hold, in at most ${MAX_GOAL_CHARS} characters.`, true);
+  if (o.goal && o.mode === 'plan') throw new SiloRunError('--goal needs a mode that does the work; --mode plan only looks.', true);
   let cfg = runConfig(o);
   if (o.sandbox && o.mode !== 'auto' && o.mode !== 'plan') throw new SiloRunError('--sandbox works with --mode auto and --mode plan; the other modes run no command they do not already allow.', true);
   if (sandboxSettings(cfg.sandbox).enabled && (o.mode === 'auto' || o.mode === 'plan') && (await probeSandbox()) === null) {
@@ -189,6 +192,7 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
   });
   cfg = app.config();
   setupHooks(app);
+  setupGoal(app);
   // Read only: a run gives no answers to learn from (agent/approvals.ts refuseUnattended)
   app.provide('auto-learned', new LearnedStore(path.join(o.dataDir, 'auto-learned.json')));
 
@@ -199,10 +203,14 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
   // A fixed title: no model call to make one up
   if (!session.titleLocked) Object.assign(session, { title: clip(o.prompt.replace(/\s+/g, ' ').trim(), 60), titleLocked: true });
 
+  if (o.goal) session.goal = newGoal(o.goal.trim());
+
   const info = { run, folder: cwd, provider: provider.label, model: provider.model, mode: o.mode };
   const started = Date.now();
   let ended: 'stopped' | 'timeout' | null = null;
   let accepted = false;
+  /** Each message's turn (a goal's checks start more), which records what its files were */
+  const turns: Turn[] = [];
   let plan = '';
   let lastError = '';
   // A stop ends the wait for MCP servers at once, and the run itself, which gets a moment to end cleanly
@@ -223,6 +231,8 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
       switch (ev.type) {
         case 'user_message':
           accepted = true;
+          if (session.turns?.length) turns.push(session.turns.at(-1)!);
+          if (ev.origin === 'goal' && session.goal) onEvent({ type: 'notice', text: `Goal check ${session.goal.checks}, not met yet: ${session.goal.reason}` });
           break;
         case 'assistant_message':
           if (ev.text.trim()) onEvent({ type: 'text', text: ev.text, last: ev.toolCalls === 0 });
@@ -278,11 +288,12 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
     await Promise.race([app.mcp?.close().catch(() => undefined), new Promise((r) => setTimeout(r, 3000).unref())]);
   }
 
-  const reason = endReason(end, ended, accepted);
+  const goal = session.goal;
+  const reached = endReason(end, ended, accepted);
+  const reason = reached === 'done' && goal && goal.state !== 'met' ? 'goal' : reached;
   const ok = reason === 'done' || reason === 'plan';
   const text = (reason === 'plan' ? plan : end?.text) ?? '';
-  const error = ok ? '' : reason === 'hook' ? end?.hook || lastError || 'A hook stopped the run.' : ENDED[reason]?.(cfg, o) || lastError || 'The run failed.';
-  const turn = session.turns?.at(-1);
+  const error = ok ? '' : reason === 'hook' ? end?.hook || lastError || 'A hook stopped the run.' : reason === 'goal' ? `The goal was not met. ${goalNews(goal!)}` : ENDED[reason]?.(cfg, o) || lastError || 'The run failed.';
   const r = end?.result;
   const result: SiloRunResult = {
     ok,
@@ -290,13 +301,14 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
     ...(error ? { error: scrub(error) } : {}),
     reason,
     ...info,
-    changed: accepted && turn ? [...Object.keys(turn.files), ...(turn.skipped ?? [])].filter((f) => changedNow(f, turn.files[f])).map((f) => inFolder(cwd, f)).sort() : [],
+    changed: changedFiles(turns).map((f) => inFolder(cwd, f)).sort(),
     refused,
     seconds: Math.round((Date.now() - started) / 100) / 10,
     modelCalls: r?.modelCalls ?? 0,
     toolCalls: r?.toolCalls ?? 0,
     tokens: r?.tokens ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     ...(r?.usd !== undefined ? { usd: r.usd } : {}),
+    ...(goal ? { goal: { condition: goal.condition, met: goal.state === 'met', checks: goal.checks, ...(goal.reason ? { reason: scrub(goal.reason) } : {}) } } : {}),
   };
   onEvent({ type: 'end', ...result });
   return result;
@@ -307,6 +319,16 @@ function endReason(end: { reason: RunEndReason; hook?: string } | null, ended: '
   if (!end || end.reason === 'aborted') return 'stopped';
   if (end.hook || !accepted) return 'hook';
   return end.reason;
+}
+
+/** Why the goal is not met: what paused it, then what the last check said */
+const goalNews = (goal: SessionGoal): string => [goal.paused, goal.reason].filter(Boolean).join(' ');
+
+/** The files the turns changed, compared with what they held before the first change */
+function changedFiles(turns: Turn[]): string[] {
+  const before = new Map<string, string | null | undefined>();
+  for (const t of turns) for (const f of [...Object.keys(t.files), ...(t.skipped ?? [])]) if (!before.has(f)) before.set(f, t.files[f]);
+  return [...before].filter(([f, was]) => changedNow(f, was)).map(([f]) => f);
 }
 
 /** The turn kept what the file held before the first change (null: it was not there; undefined: too large or not text) */

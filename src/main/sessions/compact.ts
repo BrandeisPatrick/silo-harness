@@ -307,8 +307,18 @@ function stripFilesSection(s: string): string {
   return at >= 0 ? s.slice(0, at) : s.startsWith(FILES_HEADING) ? '' : s;
 }
 
-/** The conversation as plain text for a summariser (compaction, a merge report, a mod): tool arguments and results cut to `clip`. */
-export function renderForSummary(messages: Msg[], budgetChars: number, clip = { args: ARGS_CHARS, result: TOOL_RESULT_CHARS }): string {
+/** The start and, mostly, the end of a long result. */
+function clipEnds(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const head = Math.floor(max * 0.3);
+  return `${s.slice(0, head)} …[${s.length - max} characters left out]… ${s.slice(s.length - (max - head))}`;
+}
+
+/**
+ * The conversation as plain text for a summariser (compaction, a merge report, a mod) or the goal check: tool arguments
+ * and results cut to `clip`, a result at its end or, with `ends`, in its middle.
+ */
+export function renderForSummary(messages: Msg[], budgetChars: number, clip: { args: number; result: number; ends?: boolean } = { args: ARGS_CHARS, result: TOOL_RESULT_CHARS }): string {
   const names = new Map<string, string>();
   const lines: string[] = [];
   for (const m of messages) {
@@ -332,7 +342,7 @@ export function renderForSummary(messages: Msg[], budgetChars: number, clip = { 
       }
     } else if (m.role === 'tool') {
       const { text } = textOf(m.content);
-      lines.push(`RESULT OF ${names.get(m.tool_call_id) ?? 'tool'}: ${clipEnd(text.trim(), clip.result)}`);
+      lines.push(`RESULT OF ${names.get(m.tool_call_id) ?? 'tool'}: ${(clip.ends ? clipEnds : clipEnd)(text.trim(), clip.result)}`);
     }
   }
   return clipMiddle(lines.join('\n\n'), budgetChars);

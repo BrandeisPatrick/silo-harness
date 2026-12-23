@@ -386,6 +386,8 @@ Precedence: defaults < bundled defaults < config.json < your settings.json < the
 
 `toolConcurrency` (1 to 10, default 4): how many read-only tool calls of one reply run at the same time; `1` runs every call one after another. See [latency.md](latency.md).
 
+`goalMaxChecks` (1 to 1000, default 25): how many checks in a row may send the agent back to work toward a `/goal` before it is paused and waits for you. See [Goals](reference.md#goals).
+
 `skillsOff` (a list of names, default none): skills that are turned off, as with the switches in Settings → Skills. See [skills.md](skills.md#turning-a-skill-off).
 
 `agentsOff` (a list of names, default none): custom agents that are turned off. `agentModels` (names to `"<provider>:<model>"` or `"inherit"`, in your own file only): the model each one runs on, whatever its file asks for. Both as in Settings → Agents. See [agents.md](agents.md#settings--agents).

@@ -1,7 +1,6 @@
-import type { AppConfig } from '../../shared/types';
-import { clip, displayText, type Msg, type Session } from '../sessions';
-import type { Usage } from '../providers';
-import { askText } from '../providers';
+import type { AgentEvent, AppConfig } from '../../shared/types';
+import { clip, displayText, type Msg, type Session, type SessionStore, toMeta } from '../sessions';
+import { askText, type CallInfo, callSource, type CallSource, type Usage } from '../providers';
 import { isCompactPreamble } from '../sessions';
 
 const SYSTEM = 'You name chat sessions. Reply with only a title of at most six words. No quotes, no trailing period.';
@@ -56,4 +55,37 @@ export async function generateTitle(cfg: AppConfig, prompt: string, onUsage?: (u
     { role: 'user', content: prompt },
   ];
   return sanitizeTitle(await askText(cfg, messages, { maxTokens: 32, signal: AbortSignal.timeout(TIMEOUT_MS), onUsage }));
+}
+
+export interface TitleHost {
+  session: Session;
+  /** Sessions whose title generation has started: one attempt per session */
+  readonly titleAttempts: Set<string>;
+  readonly getConfig: () => AppConfig;
+  readonly store: SessionStore;
+  readonly emit: (ev: AgentEvent) => void;
+  charge(src: CallSource | null, usage: Usage, info: CallInfo): void;
+}
+
+/**
+ * Gives the session a short model-generated title after a completed run. The caller does not await it and
+ * only logs failures. `session` is the run's session, which may no longer be the current one when this ends.
+ */
+export async function generateSessionTitle(host: TitleHost, session: Session): Promise<void> {
+  const cfg = host.getConfig();
+  if (!cfg.autoTitles || session.titleLocked || host.titleAttempts.has(session.id)) return;
+  const prompt = titlePrompt(session);
+  if (!prompt) return;
+  host.titleAttempts.add(session.id);
+  const sent = Date.now();
+  const title = await generateTitle(cfg, prompt, (usage) => {
+    if (session === host.session) host.charge(callSource(cfg), usage, { for: 'title', ms: Date.now() - sent });
+  });
+  // The user may have renamed or deleted the session, or turned the feature off, while the model answered.
+  if (!title || title === session.title || session.titleLocked) return;
+  if (host.store.get(session.id) !== session || !host.getConfig().autoTitles) return;
+  session.title = title;
+  session.titleLocked = true;
+  host.store.save(session, false);
+  host.emit({ type: 'session_changed', session: toMeta(session) });
 }

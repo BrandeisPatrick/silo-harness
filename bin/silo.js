@@ -100,6 +100,7 @@ which rule would allow it.
   --model <id>        this model, for this run only
   --cwd <folder>      work in this folder instead
   --max-turns <n>     stop after this many turns
+  --goal "<what>"     keep working until this holds, checked each time the agent stops (with no prompt it is the prompt)
   --timeout <time>    stop after this long: 90 (seconds), 10m, 1h
   --sandbox           Auto and Plan mode's commands in the shell sandbox (macOS)
   --no-mcp            start no MCP servers
@@ -108,7 +109,7 @@ which rule would allow it.
   --stream            a JSON object per line for everything that happens, the result last
   --quiet             only the answer, and errors
 
-Exit code: 0 done, 1 it failed, 2 wrong usage, 3 stopped early (a turn or time limit, a loop, a hook),
+Exit code: 0 done, 1 it failed or its goal was not met, 2 wrong usage, 3 stopped early (a turn or time limit, a loop, a hook),
 130 interrupted (Ctrl-C; 143 for a kill).`,
   provider: `Usage: silo provider <list|add|remove|use|test> ...
 
@@ -170,7 +171,7 @@ function helpFor(topic) {
 // ---------- Arguments ----------
 
 /** What only `silo run` takes, and what it takes of the others */
-const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'max-turns', 'timeout', 'resume'];
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'max-turns', 'timeout', 'resume', 'goal'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'stream', 'quiet'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help']);
 /** Flags that may be repeated: each value is kept */
@@ -764,6 +765,7 @@ function runProgress(say, note) {
 function runSummary(r) {
   const tokens = r.tokens.input + r.tokens.output + r.tokens.cacheRead + r.tokens.cacheWrite;
   const lines = [[r.ok ? 'Done' : 'Ended', `in ${seconds(r.seconds)}:`, [some(r.toolCalls, 'tool call'), some(tokens, 'token'), ...(r.usd === undefined ? [] : [`$${r.usd.toFixed(r.usd < 0.01 ? 4 : 2)}`]), ...(r.changed.length ? [`changed ${r.changed.join(', ')}`] : [])].join(', ')].join(' ')];
+  if (r.goal) lines.push(`Goal ${r.goal.met ? 'met' : 'not met'} after ${some(r.goal.checks, 'check')}.`);
   if (r.refused.length) {
     lines.push(`${some(r.refused.length, 'action was', 'actions were')} refused, since nobody was there to allow ${r.refused.length === 1 ? 'it' : 'them'}:`);
     for (const x of r.refused) lines.push(`  ${x.action}${x.reason ? ` (${x.reason})` : ''}`);
@@ -788,7 +790,7 @@ async function runCmd(words, flags) {
   const dim = process.stderr.isTTY && !process.env.NO_COLOR ? (s) => `\x1b[2m${s}\x1b[22m` : (s) => s;
   const say = (text) => void (flags.quiet || process.stderr.write(`silo: ${text}\n`));
   const note = (text) => void process.stderr.write(`${dim(text)}\n`);
-  const typed = words.join(' ').trim();
+  const typed = words.join(' ').trim() || (flags.goal ?? '').trim();
   const piped = await readPiped(!typed, say);
   if (!typed && !piped.trim()) fail('run needs something to do: silo run "<what to do>" (see: silo run --help)', 2);
 
@@ -816,6 +818,7 @@ async function runCmd(words, flags) {
         cwd: path.resolve(flags.cwd ?? '.'),
         prompt: typed || piped,
         piped: typed && piped.trim() ? piped : undefined,
+        goal: flags.goal,
         mode,
         provider: flags.provider,
         model: flags.model,

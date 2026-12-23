@@ -116,6 +116,7 @@ When a turn leaves you a decision or a step, the agent shows a small card under 
 | `/spawn <task>` | Start a sub-session on that task |
 | `/agent [name] [task]` | Start a [custom agent](agents.md) on that task; alone, list them |
 | `/merge [name or id]` | Bring a finished sub-session or fork into this session |
+| `/goal <what must hold>` | Keep the agent at work until that holds; alone, where it stands; `/goal clear`, `/goal resume` ([goals](#goals)) |
 | `/worktree` | This project's git worktrees; `/worktree new <task>` starts a session in one, `/worktree remove [name]` removes one ([worktrees](#git-worktrees)) |
 | `/sessions [name]` | This session's parent, sub-sessions and forks; with a name, every session that matches it |
 | `/send <name or id>: <message>` | Send a message to another session |
@@ -178,6 +179,22 @@ Every tool offered is described to the model in every request, so the tools come
 - **Side by side.** Sessions on different models run at the same time. Titles, compaction summaries and Auto mode's check follow the session's model; a check model chosen in Settings → Models is used for every session.
 - **Who starts with what.** A fork, a sub-session and a session started with `/worktree new` begin with the model of the session they come from; a [custom agent](agents.md#model) can have its own. Scheduled tasks and dreams begin with the one in Settings.
 - **A provider you removed.** Its sessions say so and send nothing: another service never gets a conversation you did not give it. Choose a model under the chat bar to go on.
+
+### Goals
+
+`/goal <what must hold>` keeps a session at work until that is true, so you need not say "go on" after each turn:
+
+```
+/goal npm test passes and npm run lint reports nothing, without changing the tests
+```
+
+- **How it works.** The goal is your message, and the agent starts on it. Each time it ends a turn, a check, a second model call that runs nothing, reads the goal and the transcript. Not met yet: what is missing goes to the agent as a line in the chat, and it goes on. A line over the chat bar shows the goal, what the last check said and the count.
+- **What makes a good goal.** Something a command or a file can show ("`npm test` passes", "every call of `oldFetch` is gone"), since the check counts what tools returned after the last change, not what the agent says. Name what must not change, and a limit if you want one ("or stop after 20 turns"). Up to 4000 characters.
+- **It allows nothing.** The permission mode, the cards and the rules stay as they are, and a card waits for you as always. For work without you, use Auto mode or an allow rule for what it needs.
+- **When it ends.** Met, not possible, or at a limit you named: the line over the chat bar says which and why, and goes with your next message. ×, or `/goal clear`, ends it at any time; the run on screen goes on until its turn ends.
+- **When it pauses.** The agent needs an answer from you, you pressed Stop, the run failed, the check could not be made, the agent ended 3 turns in a row without calling a tool, 25 checks in a row sent it back to work ([`goalMaxChecks`](configure.md#the-other-settings)), or the app was closed. Your next message goes on with it, and so does **Resume**. In Plan mode, and while sub-sessions work for it, it waits without a check.
+- **Which model checks.** The session's own provider: on Anthropic's API the faster model Auto mode's check uses, else the session's model. Its tokens count in the session's [cost](#cost).
+- One goal per session; a new one takes the place of the old. A fork starts without it. The phone page shows it; set and clear it in the window. In a script: `silo run --goal` ([silo run](#silo-run)).
 
 ### Git worktrees
 
@@ -305,7 +322,7 @@ Where the start is cached, old tool output is set aside in batches (past 90K tok
 
 While a run goes on, the status line shows what the session has cost so far beside its tokens: `$0.04`, or `<$0.01` under a cent. It is an estimate from list prices; the provider's bill is the truth. `/cost` adds the token counts (uncached input, cache reads, cache writes, output).
 
-- **Counted:** every model call made for the session: its turns, Auto mode's checks (priced with the check's own model), the title, compaction summaries, the summary of a sub-session or fork merged into it, and a mod's model calls (counted to the session open beside it). A sub-session's own calls are its own. Not counted: Settings' provider test, and calls whose provider reports no token counts.
+- **Counted:** every model call made for the session: its turns, Auto mode's checks and a goal's (priced with the check's own model), the title, compaction summaries, the summary of a sub-session or fork merged into it, and a mod's model calls (counted to the session open beside it). A sub-session's own calls are its own. Not counted: Settings' provider test, and calls whose provider reports no token counts.
 - **Prices:** Claude models on Anthropic's own API (a base URL on `api.anthropic.com`) use a built-in table read from [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing) on 2026-11-10, with Claude Haiku 5.5's higher rates for prompts over 100,000 tokens applied per request. Any other model or provider shows nothing unless you set a price (`prices` in [configure.md](configure.md#prices)), which also overrides the table. Prices are never fetched.
 - If one call of the session has no known price, there is no figure at all, and `/cost` names the model. The totals are kept with the session and survive a restart; a session from before this was added counts only its calls from then on.
 
@@ -327,6 +344,7 @@ silo run --mode acceptEdits --allow "Bash(npm test:*)" "fix the failing test"
 - **Exit code.** 0 done, 1 it failed, 2 wrong usage, 3 stopped early (`--max-turns`, `--timeout`, a loop, a hook), 130 or 143 when it was interrupted. A run that ended with refused actions is still 0: check `refused` where that matters.
 - **Nobody is there to answer**, so an action that would show a card is refused. The agent is told, goes on without it, and the run ends with the rule that would have allowed it, to pass with `--allow`. The one exception is what no rule allows (`sudo`, a protected path): no rule is named for it.
 - **Modes.** The run's mode is `--mode`, never the window's: `ask` unless you say otherwise. `auto` has each command looked at by [Auto mode's check](#auto-mode), and what it blocks is refused with its reason. `plan` answers with the plan. `bypass` runs anything: only on a machine you can throw away.
+- **`--goal "<what must hold>"`** keeps it at work until that holds, checked each time the agent ends a turn ([goals](#goals)). Without a prompt the goal is the prompt. Not met is exit code 1, with the reason; `--json` has `goal`: `condition`, `met`, `checks`, `reason`. `--max-turns` then counts the model calls between two checks; `--timeout` limits the whole run. Not with `--mode plan`.
 - **What is piped in** goes to the agent beside the prompt, as data: Auto mode's check does not take it for your words. With no prompt on the command line it is the prompt. Over 40,000 characters it is cut, with all of it in a file the agent can read.
 - **What it cannot do.** No browser, Terminal pane, artifacts, questions, sub-sessions, schedules or mods. Web search and sites you have not always allowed in Settings → Browser are refused, since they ask. A project's MCP servers and its `settings.json` count only once you trusted them in the app.
 - **What it leaves behind.** Nothing in the app: not in its sessions, its settings or what Auto mode learned. The newest 50 runs keep their conversation in `runs/` in the data folder, so `--resume last` (this folder's newest) or `--resume <run>` goes on with one.

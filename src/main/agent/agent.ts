@@ -45,7 +45,8 @@ import { groupsForMessage, mcpGroupsForMessage, type GroupId } from '../tools';
 import type { BrowserController } from '../browser';
 import type { Skill } from '../workspace';
 import { latestPlan, toMeta, turnSnapshot, WRITTEN_AT, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
-import { generateTitle, titlePrompt } from './titles';
+import { GoalKeeper } from './goal';
+import { generateSessionTitle } from './titles';
 import { TerminalManager } from '../tools';
 import { ArtifactStore, type ArtifactInput } from '../outputs';
 import os from 'node:os';
@@ -230,6 +231,8 @@ export class Agent {
   abortController: AbortController | null = null;
   pendingApprovals = new Map<string, PendingApproval>();
   readonly skillUse = new SkillUse();
+  /** The session's goal (/goal): checked when the agent ends a turn */
+  readonly goal = new GoalKeeper(this);
   /** ask_user cards waiting for the user's answers */
   pendingQuestions = new Map<string, { resolve: (answers: QuestionAnswer[] | null) => void; questions: UserQuestion[] }>();
   /** Per session: programs ("git", "npm") the user allowed for the rest of the session. */
@@ -239,7 +242,7 @@ export class Agent {
   /** Set by submit_plan during a run so the loop ends with reason 'plan'. */
   planSubmitted = false;
   /** Sessions whose title generation has started: one attempt per session, never two at once. */
-  private titleAttempts = new Set<string>();
+  readonly titleAttempts = new Set<string>();
   /** base URL + model pairs that rejected stream_options; they stream without usage. */
   private noStreamUsage = new Set<string>();
   /** Ollama base URL + model → whether the model accepts tools (vision-only models do not); unknown until checked */
@@ -823,10 +826,16 @@ export class Agent {
       let continuations = 0;
       /** The newest tool calls, to stop one made again and again with the same result */
       const repeats = new RepeatWatch();
+      let lastTurn = cfg.maxTurns;
       for (let turn = 0; ; turn++) {
-        if (turn >= cfg.maxTurns) {
-          reason = 'max_turns';
-          break;
+        if (turn >= lastTurn) {
+          // A goal that does not hold yet gets as many turns again
+          const goal = await this.goal.turnEnded(signal, skills);
+          if (goal !== 'go') {
+            reason = signal.aborted ? 'aborted' : goal === 'met' ? 'done' : 'max_turns';
+            break;
+          }
+          lastTurn += cfg.maxTurns;
         }
         if (signal.aborted) {
           reason = 'aborted';
@@ -963,7 +972,15 @@ export class Agent {
             this.addHookNote(this.session.parentId ? 'SubagentStop' : 'Stop', [more], 'feedback');
             continue;
           }
-          break;
+          // The session's goal: until it holds, what is missing goes to the agent and the run goes on
+          if (signal.aborted || this.hookStop) break;
+          if ((await this.goal.turnEnded(signal, skills)) !== 'go') {
+            if (signal.aborted) reason = 'aborted';
+            break;
+          }
+          continuations = stopContinues = 0;
+          lastTurn = turn + 1 + cfg.maxTurns;
+          continue;
         }
 
         let looping = false;
@@ -1049,6 +1066,7 @@ export class Agent {
       this.currentTurn = null;
       this.shownArgs.clear();
       this.repairTail();
+      this.goal.runEnded(reason);
       this.store.save(this.session);
       const result = this.runResult(this.finishTiming(timer, reason), runSession);
       // "Send now": the session stays running (no other send can start a run, the queue stays) into the next run
@@ -1738,7 +1756,7 @@ export class Agent {
     return queue(this);
   }
 
-  private drainQueue(skills: Skill[]): Promise<boolean> {
+  drainQueue(skills: Skill[]): Promise<boolean> {
     return drainQueue(this, skills);
   }
 
@@ -1768,6 +1786,7 @@ export class Agent {
 
   startTurn(text: string, origin: MessageOrigin = 'user', from?: string): void {
     startTurn(this, text, origin, from);
+    this.goal.turnStarted(origin);
   }
 
   /** update_tasks: keep the list on the session and show it. */
@@ -1805,27 +1824,8 @@ export class Agent {
     }
   }
 
-  /**
-   * Gives the session a short model-generated title after a completed run. The caller does not await it and
-   * only logs failures. `session` is the run's session, which may no longer be the current one when this ends.
-   */
-  private async generateSessionTitle(session: Session): Promise<void> {
-    const cfg = this.getConfig();
-    if (!cfg.autoTitles || session.titleLocked || this.titleAttempts.has(session.id)) return;
-    const prompt = titlePrompt(session);
-    if (!prompt) return;
-    this.titleAttempts.add(session.id);
-    const sent = Date.now();
-    const title = await generateTitle(cfg, prompt, (usage) => {
-      if (session === this.session) this.charge(callSource(cfg), usage, { for: 'title', ms: Date.now() - sent });
-    });
-    // The user may have renamed or deleted the session, or turned the feature off, while the model answered.
-    if (!title || title === session.title || session.titleLocked) return;
-    if (this.store.get(session.id) !== session || !this.getConfig().autoTitles) return;
-    session.title = title;
-    session.titleLocked = true;
-    this.store.save(session, false);
-    this.emit({ type: 'session_changed', session: toMeta(session) });
+  private generateSessionTitle(session: Session): Promise<void> {
+    return generateSessionTitle(this, session);
   }
 
   private storedCalls(calls: ToolCall[], tools: Tool[], ctx: ToolContext): Promise<ToolCall[]> {

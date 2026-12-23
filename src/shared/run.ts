@@ -24,6 +24,8 @@ export interface SiloRunOptions {
   /** The folder the agent works in (absolute, there) */
   cwd: string;
   prompt: string;
+  /** What must hold before the run is done (/goal): the agent is sent back to work until it does */
+  goal?: string;
   /** Text piped in: the agent gets it as data beside the prompt, never as the user's words */
   piped?: string;
   mode: PermissionMode;
@@ -58,8 +60,8 @@ export interface SiloRunResult {
   result: string;
   /** Why it is not ok */
   error?: string;
-  /** Why it ended: `stopped` by a signal, `timeout`, `hook` when a hook stopped it, else as the app's runs do */
-  reason: Exclude<RunEndReason, 'aborted'> | 'stopped' | 'timeout' | 'hook';
+  /** Why it ended: `stopped` by a signal, `timeout`, `hook` when a hook stopped it, `goal` when it ended without the goal met, else as the app's runs do */
+  reason: Exclude<RunEndReason, 'aborted'> | 'stopped' | 'timeout' | 'hook' | 'goal';
   /** For --resume */
   run: string;
   folder: string;
@@ -75,4 +77,6 @@ export interface SiloRunResult {
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
   /** Only when every call's price is known */
   usd?: number;
+  /** With a goal: whether it was met, after how many checks, and what the last one said */
+  goal?: { condition: string; met: boolean; checks: number; reason?: string };
 }

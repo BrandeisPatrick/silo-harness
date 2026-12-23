@@ -38,6 +38,8 @@ export interface CommandResult {
   error?: string;
   /** Send this text as the user's message */
   send?: string;
+  /** With `send`: the message stands for the command, whose own row goes */
+  replace?: boolean;
   /** Put this text into the composer */
   insert?: string;
   /** Start the inline rename of the session's title in the top bar */

@@ -96,8 +96,30 @@ export interface PlanInfo {
   kind?: 'dream';
 }
 
-/** Where a user-role message came from (`checks`: "Keep fixing until green" on a pull request's card). */
-export type MessageOrigin = 'user' | 'queue' | 'schedule' | 'session' | 'remote' | 'mod' | 'command' | 'dream' | 'checks';
+/** Where a user-role message came from (`checks`: "Keep fixing until green" on a pull request's card; `goal`: the app, for a session's goal). */
+export type MessageOrigin = 'user' | 'queue' | 'schedule' | 'session' | 'remote' | 'mod' | 'command' | 'dream' | 'checks' | 'goal';
+
+/** A session's goal (/goal): it works until this holds (src/main/agent/goal.ts). */
+export interface SessionGoal {
+  /** In the user's words */
+  condition: string;
+  /**
+   * active: checked each time the agent ends a turn; paused: goes on with the user's next message; met, impossible,
+   * limit (the goal named one, and it was reached): over, kept until the user's next message so the window can say so.
+   */
+  state: 'active' | 'paused' | 'met' | 'impossible' | 'limit';
+  setAt: number;
+  /** When it was met or given up */
+  endedAt?: number;
+  /** Checks made so far */
+  checks: number;
+  /** What the last check said */
+  reason?: string;
+  /** Why it is paused */
+  paused?: string;
+  /** Active while its session is idle: its sub-sessions still work, or its plan waits for the user */
+  waiting?: 'sessions' | 'plan';
+}
 
 /** How a session came to be: started by the user, forked from another, spawned by an agent as a sub-session, or started by a schedule. */
 export type SessionOrigin = 'user' | 'fork' | 'spawn' | 'schedule' | 'dream';
@@ -197,6 +219,8 @@ export interface SessionMeta {
   model?: SessionModel;
   /** The custom agent it runs as (its name) */
   agent?: string;
+  /** What it works toward (/goal) */
+  goal?: SessionGoal;
   /** The session this one was spawned from */
   parentId?: string;
   origin?: SessionOrigin;

@@ -93,6 +93,8 @@ export interface AppConfig {
   timingLog?: boolean;
   /** How many read-only tool calls of one reply run at the same time (1 to 10; absent: 4; 1: one after another) */
   toolConcurrency?: number;
+  /** How many times a goal's check may send the agent back to work before the user's next message (absent: 25) */
+  goalMaxChecks?: number;
   /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */
   skillsOff?: string[];
   /** Custom agents turned off, by name (Settings → Agents): the model is not told of them and they do not start */

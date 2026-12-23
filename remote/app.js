@@ -21,6 +21,7 @@
     stop: $('stop'),
     statusText: $('status-text'),
     queue: $('queue'),
+    goal: $('goal'),
     tasks: $('tasks'),
     toast: $('toast'),
     sheet: $('sheet'),
@@ -71,6 +72,7 @@
   }
 
   const ICONS = {
+    target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
     chevron: '<path d="m9 18 6-6-6-6"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
@@ -313,7 +315,7 @@
   // Transcript pieces
   // ---------------------------------------------------------------------------------------------------------------
 
-  const ORIGIN_LABEL = { remote: 'Sent from this device', schedule: 'From a schedule', session: 'From another session', mod: 'From a mod', command: 'From a command', dream: 'From dreaming', checks: 'Keep fixing until green' };
+  const ORIGIN_LABEL = { remote: 'Sent from this device', schedule: 'From a schedule', session: 'From another session', mod: 'From a mod', command: 'From a command', dream: 'From dreaming', checks: 'Keep fixing until green', goal: 'Goal' };
 
   // A sub-session's report, a message from another session, a merged summary, a scheduled prompt and a dream's digest
   // reach the conversation inside a frame written for the model (the sender's id, which tools to use next). The page
@@ -326,6 +328,7 @@
     scheduled: /^\[Scheduled task "[\s\S]*?" \([^\n]*\)\. This message was sent automatically[^\n]*\]\n[^\n]*\n\n([\s\S]*)$/,
     dream: /^\[Dream\] [^\n]*\n[^\n]*\n([\s\S]*)$/,
     checks: /^\[Keep fixing until green, (try \d+ of \d+)\.[^\]\n]*\]\n([\s\S]*)$/,
+    goal: /^\[Goal (?:(check \d+)|resumed)\.[^\]\n]*\]\n([\s\S]*?)\n\nKeep working until the goal holds\.[\s\S]*$/,
   };
 
   function unframe(origin, text) {
@@ -342,6 +345,8 @@
       if ((m = FRAME.dream.exec(raw))) return { text: m[1].trim() };
     } else if (origin === 'checks') {
       if ((m = FRAME.checks.exec(raw))) return { text: m[2].trim(), note: m[1] };
+    } else if (origin === 'goal') {
+      if ((m = FRAME.goal.exec(raw))) return { text: m[2].trim(), note: m[1] };
     }
     return { text: raw };
   }
@@ -1480,6 +1485,7 @@
     document.title = meta ? `${meta.title} · Silo Harness` : 'Silo Harness';
     let state = stateOf(meta);
     if (state === 'idle' && S.running) state = 'running';
+    renderGoal(meta && meta.goal);
     el.mark.className = 'mark ' + state;
     el.mark.setAttribute('aria-label', STATE_LABEL[state]);
     el.statusText.innerHTML = state === 'running' ? '<span class="spinner sm"></span>' : state === 'waiting' ? 'Waiting for you' : '';
@@ -1589,6 +1595,23 @@
       el.queue.append(row);
     }
     el.queue.hidden = !S.queue.length;
+  }
+
+  const GOAL_TITLE = { active: 'Goal', paused: 'Goal paused', met: 'Goal met', impossible: 'Goal cannot be met', limit: 'Goal stopped at its limit' };
+
+  /** The session's goal (/goal in the window), as the strip over the Mac's chat bar says it; a message resumes a paused one */
+  function renderGoal(goal) {
+    const open = el.goal.querySelector('details')?.open ?? false;
+    el.goal.hidden = !goal;
+    el.goal.textContent = '';
+    if (!goal) return;
+    const d = h('details');
+    d.open = open;
+    const count = goal.checks ? `${goal.checks} check${goal.checks === 1 ? '' : 's'}` : '';
+    d.innerHTML = `<summary class="${esc(goal.state)}">${icon(goal.state === 'met' ? 'check' : 'target', 15)}<b>${GOAL_TITLE[goal.state] || 'Goal'}</b><span class="what">${esc(goal.condition)}</span><span class="count">${count}</span></summary>`;
+    const news = [goal.waiting === 'sessions' ? 'Waiting for its sub-sessions.' : goal.waiting === 'plan' ? 'Waiting for your answer to the plan.' : '', goal.state === 'paused' ? goal.paused : '', goal.reason ? `Last check: ${goal.reason}` : ''].filter(Boolean);
+    d.append(...[goal.condition, ...news].map((text) => Object.assign(h('p'), { textContent: text })));
+    el.goal.append(d);
   }
 
   function renderTasks(tasks) {

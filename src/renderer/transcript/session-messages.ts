@@ -2,6 +2,7 @@
 //
 //   Received message from Deploy fix ›     a message, a sub-session's report or its first brief (origin 'session')
 //   Messaged Deploy fix ›                  this session's session_send call
+//   Goal check 2 · Not met yet: … ›        what the check of the session's goal (/goal) told the agent
 //
 // The sender's (or receiver's) name is a link that opens that session. A line opens to the message, rendered as
 // Markdown; a sent one also says how it was delivered. A received line is still a user message of the transcript
@@ -124,6 +125,20 @@ export function createSessionMessages({ messages: messagesEl, sessions, openSess
     return addUserRow(wrap, shown.text, turn);
   }
 
+  /** The check of the session's goal sent the agent on: "Goal check 2 · Not met yet: …", which opens to the whole of it */
+  function addGoal(raw: string, turn?: number): HTMLElement {
+    const shown = unframe('goal', raw);
+    const wrap = document.createElement('div');
+    wrap.className = 'session-msg received goal';
+    const { el, words, body } = lineEl('session-msg-line');
+    words.textContent = shown.note ? `Goal ${shown.note} · ${shown.text}` : 'Goal resumed';
+    body.append(markdownEl(shown.text));
+    const actions = document.createElement('div');
+    actions.className = 'msg-actions';
+    wrap.append(el, actions);
+    return addUserRow(wrap, shown.text, turn);
+  }
+
   /** session_send's line: "Messaging <to>…", then "Messaged <to>" or "Message to <to> not sent". A ToolCard for tool-groups.ts. */
   function sentCard(rawArgs: unknown): ToolCard {
     const a = asArgs(rawArgs);
@@ -208,6 +223,7 @@ export function createSessionMessages({ messages: messagesEl, sessions, openSess
 
   return {
     addReceived,
+    addGoal,
     /** A row of its own for session_send; null for every other tool (tool-groups.ts draws those) */
     ownRow: (name: string, args: unknown): ToolCard | null => (name === 'session_send' ? sentCard(args) : null),
   };

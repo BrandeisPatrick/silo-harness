@@ -276,7 +276,27 @@ const json = (r) => {
   const kept = fs.readdirSync(path.join(data, 'runs'));
   check('the newest 50 runs are kept, and nothing else there is touched', kept.length === 51 && kept.includes(first.run) && kept.includes('mine') && !kept.includes('20200101-000000-abcd'), kept.length);
 
-  // ---------- 10. The rules it names ----------
+  // ---------- 10. --goal ----------
+  const judge = (decision, reason) => reply({ nonStream: true, when: (p) => String(p.messages[0].content).startsWith('You are the goal check of Silo Harness'), content: JSON.stringify({ decision, reason }) });
+  reply(calls(call('write_file', { path: 'one.txt', content: 'one\n' })), { content: 'One is there.' });
+  judge('not_yet', 'two.txt is missing.');
+  reply(calls(call('write_file', { path: 'two.txt', content: 'two\n' })), { content: 'Both are there.' });
+  judge('met', 'write_file made both files.');
+  r = await run(['--mode', 'acceptEdits', '--goal', 'one.txt and two.txt exist']);
+  sent = requests();
+  check('--goal: sent back to work until it holds; the goal is the prompt when there is no other', r.code === 0 && r.out === 'Both are there.\n' && sent[0].messages.at(-1).content === 'one.txt and two.txt exist' && sent.length === 6, r);
+  check('… told on the way, with what every part of it changed', r.err.includes('silo: Goal check 1, not met yet: two.txt is missing.') && r.err.includes('changed one.txt, two.txt') && r.err.includes('Goal met after 2 checks.'), r.err);
+  reply({ content: 'I cannot run npm here.' });
+  judge('impossible', 'npm test may not run in this mode.');
+  r = await run(['--json', '--goal', 'npm test passes', 'fix the test']);
+  again = json(r);
+  check('… not met: not ok, exit 1, and why', r.code === 1 && again.ok === false && again.reason === 'goal' && again.error === 'The goal was not met. npm test may not run in this mode.' && same(again.goal, { condition: 'npm test passes', met: false, checks: 1, reason: 'npm test may not run in this mode.' }), r);
+  sent = requests();
+  check('… beside a prompt it is in the notes the agent gets', sent[0].messages.at(-1).content === 'fix the test' && sent[0].messages.some((m) => /<goal>\nnpm test passes\n<\/goal>/.test(m.content)), sent[0].messages);
+  r = await run(['--goal', 'x', '--mode', 'plan', 'y']);
+  check('… Plan mode does no work toward one', r.code === 2 && r.err.includes('--goal needs a mode that does the work'), r.err);
+
+  // ---------- 11. The rules it names ----------
   const works = (name, detail, mode = 'ask', target = undefined) => (allow) => decideApproval(name, detail, target, {}, { mode, cwd, rules: { allow }, mcp: () => (name.startsWith('mcp__') ? { server: 'github', readOnly: false } : undefined), allowed: { mcp: () => false, reason: () => false, program: () => false } }).kind === 'allow';
   const rules = (command, mode) => rulesThatAllow('bash', command, undefined, cwd, works('bash', command, mode));
   for (const [command, want] of [

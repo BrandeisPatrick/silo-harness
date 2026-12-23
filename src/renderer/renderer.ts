@@ -25,7 +25,7 @@ import { MODES } from './bars/index.js';
 import { createCards, type PlanCard } from './transcript/index.js';
 import { attachmentLabel, createAttachmentTray, dataUrlToBlob, imageType } from './composer/index.js';
 import { createChatCards } from './transcript/index.js';
-import { createQueueList } from './composer/index.js';
+import { createGoalStrip, createQueueList } from './composer/index.js';
 import { normalizeContext } from './transcript/index.js';
 import { mockMcpSource, type MockMcpSource } from './mcp/index.js';
 import { rememberMcpNames } from './mcp/index.js';
@@ -217,6 +217,10 @@ const queueList = createQueueList({
   },
   onChange: () => syncQueueHeight(),
 });
+
+/** The session's goal (/goal), over the chat bar */
+const goalStrip = createGoalStrip({ root: $('goal-strip'), sessionId: () => currentSessionId(), failed: (button, text) => showInlineError(button, text) });
+bus.on('session-shown', (id) => goalStrip.show(sessions().find((m) => m.id === id)?.goal));
 
 /** The agent's task list, a card that is always last in the conversation (tasks_updated, SessionMeta.tasks) */
 const taskList = createTaskList({ root: taskListEl, home: messagesEl, after: emptyState, onChange: () => scrollToBottom() });
@@ -446,6 +450,7 @@ function renderTranscript(items: TranscriptItem[]): void {
       }
       let el: HTMLElement;
       if (item.origin === 'session') el = sessionMessages.addReceived(item.text ?? '', item.from, item.turn);
+      else if (item.origin === 'goal') el = sessionMessages.addGoal(item.text ?? '', item.turn);
       else {
         const images = Array.isArray(item.images) ? item.images.filter((src): src is string => typeof src === 'string' && Boolean(src)) : [];
         const shown = unframe(item.origin, item.text ?? '');
@@ -638,11 +643,12 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       setRunning(true);
       break;
     case 'user_message': {
-      if (ev.origin === 'session') {
+      if (ev.origin === 'session' || ev.origin === 'goal') {
         finishThinking();
         endAssistant();
         turnFold.turnStarted();
-        sessionMessages.addReceived(String(ev.text ?? ''), ev.from, ev.turn);
+        if (ev.origin === 'goal') sessionMessages.addGoal(String(ev.text ?? ''), ev.turn);
+        else sessionMessages.addReceived(String(ev.text ?? ''), ev.from, ev.turn);
         break;
       }
       const notice = appNotice(ev.origin, ev.from, String(ev.text ?? ''));
