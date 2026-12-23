@@ -3,8 +3,9 @@ import type { AppConfig } from '../../shared/types';
 import { allGroupsUpFront, essentialToolsOnly, errorMessage, isNativeAnthropic, resolveProvider, type ToolCall } from '../providers';
 import type { McpManager } from '../mcp';
 import { clip, type Msg, type Session } from '../sessions';
+import { allowsTool } from '../workspace';
 import { FOLDED_GROUPS_HEADING, GROUP_GUIDANCE, LOAD_TOOLS, SHOWN as SHOWN_NEXT_STEP, TOOL_GROUPS, cleanGroups, isMcpGroup, isToolGroup, loadToolsTool, nextStepOrNull, requestedGroups, type GroupId, type McpGroup, type Tool } from '../tools';
-import { allTools } from './tool-set';
+import { allTools, unattendedTools } from './tool-set';
 import type { AgentOptions } from './agent';
 
 export interface ToolPoolHost {
@@ -26,7 +27,8 @@ export interface ToolPoolHost {
 /**
  * The tools a run in this mode may use: built-in, registered and MCP ones (plan mode: the read-only ones), without
  * the optional ones when the tool set is trimmed. A session with a tool set of its own gets exactly the built-in and
- * registered tools it names, in every mode, and never an MCP tool; scoped tools are offered to no other session.
+ * registered tools it names, in every mode, and never an MCP tool; scoped tools are offered to no other session. A
+ * custom agent (Session.agent) gets what its file allows of the usual ones.
  * Of these, a request offers those of the tool groups the session has loaded (toolsFor).
  */
 export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
@@ -47,8 +49,11 @@ export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
   const essential = essentialToolsOnly(cfg);
   const extraTools = registered.filter((t) => !t.scoped && !(essential && t.optional));
   // next_step's card ends a turn the user reads; a sub-session's turns end in its parent instead
-  const builtIn = allTools(cfg.permissionMode, host.sandboxOffered(cfg)).filter((t) => !(host.session.parentId && t.name === 'next_step'));
-  return [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)];
+  const usual = allTools(cfg.permissionMode, host.sandboxOffered(cfg));
+  const builtIn = host.opts.unattended ? unattendedTools(usual) : usual.filter((t) => !(host.session.parentId && t.name === 'next_step'));
+  const every = [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)];
+  // A custom agent works with the tools its file allows
+  return host.session.agent ? every.filter((t) => allowsTool(host.session.agent, t.name)) : every;
 }
 
 /**

@@ -1,0 +1,325 @@
+// Settings → Plugins (docs/plugins.md): install from a Git link after seeing what is in it, and the installed ones, each
+// with a switch, what it brings, a look for a newer version, and Remove.
+
+import type { PluginCatalog, PluginFacts, PluginInfo, PluginPart, PluginPartKind, PluginReview } from '../../shared/plugins';
+import { h } from '../dom.js';
+import { onPush } from '../rpc.js';
+import type { Ctx, Section } from './ctx.js';
+import { actions, busy, button, card, chip, iconButton, labelControls, note, row, sectionTitle, switchControl, textControl, type Row } from './ui.js';
+
+/** What runs comes first: that is what the user agrees to */
+const KINDS: { kind: PluginPartKind; one: string; many: string }[] = [
+  { kind: 'hook', one: 'hook', many: 'hooks' },
+  { kind: 'server', one: 'MCP server', many: 'MCP servers' },
+  { kind: 'skill', one: 'skill', many: 'skills' },
+  { kind: 'command', one: 'command', many: 'commands' },
+  { kind: 'agent', one: 'agent', many: 'agents' },
+  { kind: 'mod', one: 'mod', many: 'mods' },
+];
+/** A marketplace this long has a search field */
+const SEARCH_FROM = 9;
+const MAX_SHOWN = 60;
+
+const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+const count = (parts: PluginPart[], kind: PluginPartKind): number => parts.filter((p) => p.kind === kind).length;
+
+/** "2 hooks, 1 MCP server, 3 skills" */
+export function partsLine(parts: PluginPart[]): string {
+  return KINDS.flatMap((k) => (count(parts, k.kind) ? [`${count(parts, k.kind)} ${count(parts, k.kind) === 1 ? k.one : k.many}`] : [])).join(', ') || 'Nothing this app uses';
+}
+
+/** "github.com/acme/tools · 1.2.0 · 3f2a1bc" */
+export function originLine(p: Pick<PluginFacts, 'source' | 'version' | 'commit'>): string {
+  return [p.source, p.version, p.commit].filter(Boolean).join(' · ');
+}
+
+/** Each part under its kind, the ones that run with exactly what they run */
+function partsList(p: PluginFacts): HTMLElement[] {
+  return KINDS.flatMap(({ kind, one, many }) => {
+    const its = p.parts.filter((x) => x.kind === kind);
+    if (!its.length) return [];
+    const runs = kind === 'hook' || kind === 'server';
+    return [
+      h(
+        'div',
+        { class: 'sp-plug-block' },
+        h('div', { class: 'sp-detail-title' }, cap(its.length === 1 ? one : many), kind === 'mod' ? h('span', { class: 'sp-plug-aside' }, `off until you turn ${its.length === 1 ? 'it' : 'them'} on in Mods`) : null),
+        h(
+          'ul',
+          { class: 'sp-plug-parts' },
+          ...its.map((x) =>
+            h(
+              'li',
+              { class: runs ? 'runs' : '' },
+              h('span', { class: 'sp-plug-name' }, x.name, x.isNew ? chip('New', 'warn') : null),
+              x.detail ? h(runs ? 'code' : 'span', { class: 'sp-plug-what' }, x.detail) : null,
+              x.reads?.length ? h('span', { class: 'sp-plug-reads' }, `Reads ${x.reads.join(', ')}`) : null,
+            ),
+          ),
+        ),
+      ),
+    ];
+  });
+}
+
+/** What is left out, and what is wrong */
+function remarks(p: PluginFacts): HTMLElement[] {
+  return [
+    p.notes.length ? note(`Not used here: ${p.notes.join('; ')}.`) : null,
+    p.problems.length ? h('div', { class: 'sp-problem sp-plug-problems' }, h('span', {}, p.problems.join('\n'))) : null,
+  ].filter((x): x is HTMLElement => !!x);
+}
+
+export function pluginsSection(ctx: Ctx): Section {
+  const el = h('section', {}, sectionTitle('Plugins'));
+  const reviewEl = h('div', { class: 'sp-plug-review-slot' });
+  const listEl = h('div', {});
+
+  // ---------- The link ----------
+
+  const input = textControl({ value: '', placeholder: 'https://github.com/owner/repo', width: 420, mono: true, onCommit: () => {} });
+  input.input.setAttribute('aria-label', 'Git link, or a folder');
+  const problem = h('div', { class: 'sp-problem', role: 'alert', hidden: true });
+  const say = (text: string | null) => {
+    problem.hidden = !text;
+    problem.textContent = text ?? '';
+  };
+  const look = button('Look inside', () => void fetchLink(), { primary: true });
+  const form = h('div', { class: 'sp-form sp-only-browse', role: 'group', 'aria-label': 'Add a plugin' }, h('div', { class: 'sp-form-title' }, 'Add a plugin'), h('div', { class: 'sp-form-line' }, input, look), problem);
+  // Escape and Enter belong to the field while it is used
+  input.input.addEventListener('keydown', (e) => {
+    if ((e as KeyboardEvent).key !== 'Enter') return;
+    e.preventDefault();
+    void fetchLink();
+  });
+  el.append(form, reviewEl, listEl);
+
+  /** The one thing being looked at; a newer look drops it */
+  let token = '';
+  let turn = 0;
+  function drop(): void {
+    turn++;
+    if (token) void ctx.call('plugins.cancel', token).catch(() => undefined);
+    token = '';
+    reviewEl.innerHTML = '';
+  }
+  function show(...what: HTMLElement[]): void {
+    reviewEl.replaceChildren(...what);
+    ctx.refreshSearch();
+  }
+
+  async function fetchLink(): Promise<void> {
+    const source = input.input.value.trim();
+    if (!source) return say('Enter a Git link, owner/repo, or a folder.');
+    if (look.disabled) return;
+    say(null);
+    drop();
+    const mine = turn;
+    await busy(look, async () => {
+      try {
+        const got = await ctx.call('plugins.fetch', source);
+        const t = 'review' in got ? got.review.token : got.catalog.token;
+        if (mine !== turn) return void ctx.call('plugins.cancel', t);
+        token = t;
+        if ('review' in got) show(reviewCard(got.review));
+        else show(catalogCard(got.catalog));
+      } catch (err) {
+        if (mine === turn) say(ctx.cleanError(err));
+      }
+    });
+  }
+
+  // ---------- One plugin, before it is installed ----------
+
+  function reviewCard(r: PluginReview, back?: () => void): HTMLElement {
+    const runs = r.parts.some((p) => p.kind === 'hook' || p.kind === 'server');
+    const bad = h('div', { class: 'sp-problem', role: 'alert', hidden: true });
+    const go = button(
+      r.replaces ? (r.replaces.source === r.source ? 'Update' : 'Replace') : 'Install',
+      (b) =>
+        void busy(b, async () => {
+          try {
+            render(await ctx.call('plugins.install', r.token));
+            token = '';
+            input.set('');
+            drop();
+            rowOf(r.name)?.el.scrollIntoView({ block: 'nearest' });
+            rowOf(r.name)?.saved();
+          } catch (err) {
+            bad.textContent = ctx.cleanError(err);
+            bad.hidden = false;
+          }
+        }),
+      { primary: true },
+    );
+    const was = r.replaces;
+    const el2 = h(
+      'div',
+      { class: 'sp-form sp-plug-review', role: 'group', 'aria-label': `What ${r.title} brings`, tabindex: '-1' },
+      h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-form-title' }, r.title), h('div', { class: 'sp-plug-origin' }, originLine(r))),
+      r.description ? h('div', { class: 'sp-plug-about' }, r.description) : null,
+      was ? note(was.source === r.source ? `Takes the place of ${[was.version, was.commit].filter(Boolean).join(' · ') || 'the installed one'}. New and changed parts are marked; a script behind an unmarked one may have changed too.` : `A plugin ${r.name} from ${was.source} is installed. This one takes its place.`) : null,
+      ...partsList(r),
+      r.gone.length ? note(`No longer in it: ${r.gone.join(', ')}.`) : null,
+      ...remarks(r),
+      runs ? h('div', { class: 'sp-plug-warn' }, 'Its hooks and servers run on this Mac as you, outside the sandbox. Go on only if you trust who made it.') : null,
+      bad,
+      h('div', { class: 'sp-form-line end' }, back ? button('Back', back) : button('Cancel', () => drop()), r.same ? h('span', { class: 'sp-detail-muted' }, 'Already the newest version.') : go),
+    );
+    queueMicrotask(() => el2.focus({ preventScroll: true }));
+    return el2;
+  }
+
+  // ---------- A marketplace ----------
+
+  function catalogCard(c: PluginCatalog): HTMLElement {
+    const list = h('div', { class: 'sp-plug-catalog' });
+    const foot = h('div', { class: 'sp-detail-muted' });
+    const search = textControl({ value: '', placeholder: 'Search', width: 200, onCommit: () => {} });
+    search.input.setAttribute('aria-label', `Search ${c.name || 'the marketplace'}`);
+    const whole = h(
+      'div',
+      { class: 'sp-form', role: 'group', 'aria-label': c.name || 'Marketplace' },
+      h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-form-title' }, `${c.plugins.length} plugins in ${c.name || c.source}`), h('div', { class: 'sp-plug-origin' }, c.source)),
+      c.plugins.length >= SEARCH_FROM ? h('div', { class: 'sp-form-line' }, search) : null,
+      list,
+      foot,
+      h('div', { class: 'sp-form-line end' }, button('Close', () => drop())),
+    );
+    function draw(): void {
+      const words = search.input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const hits = c.plugins.filter((p) => words.every((w) => `${p.name} ${p.description}`.toLowerCase().includes(w)));
+      list.replaceChildren(
+        ...hits.slice(0, MAX_SHOWN).map((p) => {
+          const r = row({ id: `plugin-pick-${p.name.replace(/[^\w-]+/g, '_')}`, title: p.name, desc: p.description, keywords: 'marketplace' });
+          if (p.installed) r.el.querySelector('.sp-row-title')?.append(chip('Installed', 'ok'));
+          const pick = button('Look inside', (b) =>
+            void busy(b, async () => {
+              const mine = turn;
+              try {
+                const review = await ctx.call('plugins.pick', c.token, p.name);
+                if (mine === turn) show(reviewCard(review, () => show(whole)));
+              } catch (err) {
+                r.problem(ctx.cleanError(err));
+              }
+            }),
+          );
+          pick.disabled = !!p.problem;
+          if (p.problem) r.problem(p.problem);
+          r.control.append(pick);
+          return r.el;
+        }),
+      );
+      foot.textContent = hits.length > MAX_SHOWN ? `${hits.length - MAX_SHOWN} more. Search to narrow.` : hits.length ? '' : 'Nothing matches.';
+      foot.hidden = !foot.textContent;
+    }
+    search.input.addEventListener('input', draw);
+    draw();
+    return whole;
+  }
+
+  // ---------- The installed ones ----------
+
+  let plugins: PluginInfo[] = [];
+  let rows: { name: string; row: Row }[] = [];
+  const open = new Set<string>();
+  const rowOf = (name: string) => rows.find((r) => r.name === name)?.row;
+
+  function pluginRow(p: PluginInfo): Row {
+    const r = row({ id: `plugin-${p.name.replace(/[^\w-]+/g, '_')}`, title: p.title, desc: partsLine(p.parts), keywords: `plugin ${p.name} ${p.description} ${p.source} ${p.parts.map((x) => x.name).join(' ')}` });
+    if (p.version) r.el.querySelector('.sp-row-title')?.append(h('span', { class: 'sp-plug-version' }, p.version));
+    const detail = h('div', { class: 'sp-plug-detail', hidden: !open.has(p.name) });
+    const reveal = iconButton('folder', `Reveal ${p.title}`, () => void window.oc.changes.openInEditor(p.dir).catch((err: unknown) => r.problem(`Couldn't show the folder: ${ctx.cleanError(err)}`)));
+    const check = iconButton('refresh', `Look for a newer ${p.title}`, (b) =>
+      void busy(b, async () => {
+        r.problem(null);
+        drop();
+        const mine = turn;
+        try {
+          const review = await ctx.call('plugins.check', p.name);
+          if (mine !== turn) return void ctx.call('plugins.cancel', review.token);
+          if (review.same) {
+            void ctx.call('plugins.cancel', review.token);
+            newest(r);
+            return;
+          }
+          token = review.token;
+          show(reviewCard(review));
+          reviewEl.scrollIntoView({ block: 'nearest' });
+        } catch (err) {
+          r.problem(ctx.cleanError(err));
+        }
+      }),
+    );
+    const sw = switchControl(p.enabled, (on, box) => {
+      void ctx.call('plugins.setEnabled', p.name, on).then(render, (err) => {
+        box.checked = !on;
+        r.problem(ctx.cleanError(err));
+      });
+    });
+    r.control.append(reveal, check, sw);
+    labelControls(sw, r.titleId, r.descEl.id);
+    r.el.classList.add('sp-skill', 'sp-plug');
+    r.el.classList.toggle('sp-off', !p.enabled);
+    const remove = button(
+      'Remove',
+      async () => {
+        const ok = await ctx.confirm({ title: `Remove ${p.title}?`, description: 'Its folder, and what it kept, move to the Trash.', confirmLabel: 'Move to Trash', danger: true });
+        if (ok) await ctx.call('plugins.remove', p.name).then(render, (err) => r.problem(`Couldn't remove: ${ctx.cleanError(err)}`));
+      },
+      { icon: 'trash', danger: true },
+    );
+    detail.append(
+      h('div', { class: 'sp-plug-origin' }, [originLine(p), p.author && `by ${p.author}`].filter(Boolean).join(' · ')),
+      ...(p.description ? [h('div', { class: 'sp-plug-about' }, p.description)] : []),
+      ...partsList(p),
+      ...(p.notes.length ? [note(`Not used here: ${p.notes.join('; ')}.`)] : []),
+      actions(h('span', { class: 'spacer' }), remove),
+    );
+    r.el.append(detail);
+    if (p.problems.length) r.problem(p.problems.join('\n'));
+    r.el.classList.add('sp-expandable');
+    r.el.querySelector('.sp-row-text')!.addEventListener('click', () => {
+      if (!open.delete(p.name)) open.add(p.name);
+      detail.hidden = !open.has(p.name);
+    });
+    return r;
+  }
+
+  /** "Newest version", beside the name for a moment */
+  function newest(r: Row): void {
+    const c = chip('Newest version', 'ok');
+    r.el.querySelector('.sp-row-title')?.append(c);
+    window.setTimeout(() => c.remove(), 4000);
+  }
+
+  function render(list: PluginInfo[]): void {
+    plugins = list;
+    listEl.innerHTML = '';
+    rows = plugins.map((p) => ({ name: p.name, row: pluginRow(p) }));
+    if (rows.length) listEl.append(card('Installed', ...rows.map((r) => r.row)));
+    else listEl.append(note('No plugins yet. A plugin brings skills, commands, agents, hooks, MCP servers and mods in one package. Those made for Claude Code work here.'));
+    ctx.refreshSearch();
+  }
+  onPush('plugins:changed', (list) => {
+    if (JSON.stringify(list) !== JSON.stringify(plugins)) render(list);
+  });
+
+  return {
+    id: 'plugins',
+    el,
+    async load() {
+      try {
+        render(await ctx.call('plugins.list'));
+      } catch (err) {
+        if (ctx.isUnknown(err)) return 'absent';
+        listEl.replaceChildren(note(`Couldn't list the plugins: ${ctx.cleanError(err)}`, 'error'));
+      }
+      return 'ok';
+    },
+    closed: () => {
+      drop();
+      say(null);
+    },
+  };
+}

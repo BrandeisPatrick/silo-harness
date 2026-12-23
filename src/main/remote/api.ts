@@ -127,6 +127,7 @@ export class Api {
       app: this.info,
       sessions: this.app.runtime.list(),
       foreground: this.app.runtime.foregroundId(),
+      // The app's: each session's own is in its meta (SessionMeta.model)
       model: activeModel(cfg),
       provider: cfg.provider,
       permissionMode: cfg.permissionMode,

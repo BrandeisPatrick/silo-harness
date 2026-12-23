@@ -187,6 +187,7 @@ const NOT_THE_USER: Record<string, string> = {
   session: 'another session (not the user)',
   mod: 'a mod (not the user)',
   dream: 'the app (not the user)',
+  goal: 'the app (not the user)',
 };
 
 /** The user's messages in the session, oldest first, each with who sent it when it was not the user. */
@@ -422,10 +423,11 @@ export function classifierTarget(cfg: AppConfig, candidate: string = CHECK_MODEL
  * One call of the check; resolves with the model's raw answer. Throws on a provider error or the timeout. `onUsage`
  * gets the tokens it used, when the provider reports them (the evals count them); `onCallUsage` gets them in the
  * agent's terms (the whole prompt, the cache counts of it), for the session's cost. `remember`
- * (default true): whether a gateway's refusal of the cache fields is kept for the rest of the process.
+ * (default true): whether a gateway's refusal of the cache fields is kept for the rest of the process. `maxTokens` and
+ * `timeoutMs`: for a caller whose answer needs more room or time (the goal check).
  */
-export async function runClassifier(target: ClassifierTarget, messages: Msg[], signal?: AbortSignal, onUsage?: (u: CheckUsage) => void, onCallUsage?: (u: Usage) => void, { remember = true }: { remember?: boolean } = {}): Promise<string> {
-  const timeout = signal ? AbortSignal.any([signal, AbortSignal.timeout(CLASSIFIER_TIMEOUT_MS)]) : AbortSignal.timeout(CLASSIFIER_TIMEOUT_MS);
+export async function runClassifier(target: ClassifierTarget, messages: Msg[], signal?: AbortSignal, onUsage?: (u: CheckUsage) => void, onCallUsage?: (u: Usage) => void, { remember = true, maxTokens = MAX_REPLY_TOKENS, timeoutMs = CLASSIFIER_TIMEOUT_MS }: { remember?: boolean; maxTokens?: number; timeoutMs?: number } = {}): Promise<string> {
+  const timeout = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
   const cfg = target.cfg;
   const counted = (u: Usage) => {
     const read = u.cacheReadTokens ?? 0;
@@ -442,7 +444,7 @@ export async function runClassifier(target: ClassifierTarget, messages: Msg[], s
         messages,
         think,
         // num_ctx as the agent's own requests: another value would make Ollama load the model again
-        options: { num_ctx: contextSize(ol.numCtx), num_predict: MAX_REPLY_TOKENS, temperature: 0 },
+        options: { num_ctx: contextSize(ol.numCtx), num_predict: maxTokens, temperature: 0 },
         signal: timeout,
         onUsage: counted,
       });
@@ -461,12 +463,12 @@ export async function runClassifier(target: ClassifierTarget, messages: Msg[], s
     // user's notes and the instruction files at the start of the user message (nativeMessage)
     const system = messages.filter((m) => m.role === 'system').map((m) => String(m.content)).join('\n\n');
     const rest = messages.filter((m) => m.role !== 'system').map((m) => nativeMessage(m, system.length));
-    const { thinking, effort, maxTokens } = checkReasoning(model);
+    const { thinking, effort, maxTokens: least } = checkReasoning(model);
     try {
       const res = await native.messages.create(
         {
           model,
-          max_tokens: maxTokens,
+          max_tokens: Math.max(least, maxTokens),
           system: [{ type: 'text', text: system, ...(system.length >= CACHE_MIN_CHARS ? { cache_control: { type: 'ephemeral' as const } } : {}) }],
           messages: rest,
           ...(thinking ? { thinking } : {}),
@@ -489,7 +491,7 @@ export async function runClassifier(target: ClassifierTarget, messages: Msg[], s
   const shape = cacheShape(resolveProvider(cfg), model);
   const withFields = shape !== null && !refusedCacheFields.has(client.baseURL);
   const ask = (body: { messages: Msg[]; extra: Record<string, unknown> }) =>
-    client.chat.completions.create({ model, messages: body.messages, max_tokens: MAX_REPLY_TOKENS, stream: false, ...body.extra } as OpenAI.ChatCompletionCreateParamsNonStreaming, { signal: timeout, maxRetries: 0 });
+    client.chat.completions.create({ model, messages: body.messages, max_tokens: maxTokens, stream: false, ...body.extra } as OpenAI.ChatCompletionCreateParamsNonStreaming, { signal: timeout, maxRetries: 0 });
   let res: OpenAI.ChatCompletion;
   if (withFields) {
     const system = messages.filter((m) => m.role === 'system').map((m) => String(m.content)).join('\n\n');

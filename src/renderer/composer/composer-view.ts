@@ -50,7 +50,7 @@ export interface ComposerViewDeps {
   setBasePlaceholder(text: string): void;
   composerHasContent(): boolean;
   searchFiles(query: string, limit: number): Promise<FileHit[]>;
-  activeProvider(config: AppConfig): { model: string };
+  sessionProvider(config: AppConfig): { name: string; model: string };
   scrollToBottom: Transcript['scrollToBottom'];
   endAssistant: Transcript['endAssistant'];
   addUserMessage: Transcript['addUserMessage'];
@@ -75,10 +75,12 @@ export interface ComposerViewDeps {
   dialogOpen(): boolean;
   pageOpen(): boolean;
   showInlineError(anchor: HTMLElement, message: string): void;
+  /** Moves an empty session into a git worktree first when the welcome screen asks for one; why it could not, or null */
+  startWorktree(text: string): Promise<string | null>;
 }
 
 export function createComposerView(deps: ComposerViewDeps) {
-  const { state, oc, inputEl, sendBtn, stopBtn, attachBtn, attachInput, attachNote, mentionMenu, slashMenu, messagesEl, emptyState, queueEl, transcriptWrap, lightbox, lightboxImg, lightboxCaption, statusFlash, tray, queueList, pickedPaths, transcript, statusLine, approvals, DEFAULT_PLACEHOLDER, setBasePlaceholder, composerHasContent, searchFiles, activeProvider, scrollToBottom, endAssistant, addUserMessage, bubbleImage, addSystemMessage, addNoticeCard, running, compacting, compactNow, statusState, setStatus, confirmAction, hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection, titleEditing, startTitleEdit, addMcpCard, syncBrowserView, openSettings, dialogOpen, pageOpen, showInlineError } = deps;
+  const { state, oc, inputEl, sendBtn, stopBtn, attachBtn, attachInput, attachNote, mentionMenu, slashMenu, messagesEl, emptyState, queueEl, transcriptWrap, lightbox, lightboxImg, lightboxCaption, statusFlash, tray, queueList, pickedPaths, transcript, statusLine, approvals, DEFAULT_PLACEHOLDER, setBasePlaceholder, composerHasContent, searchFiles, sessionProvider, scrollToBottom, endAssistant, addUserMessage, bubbleImage, addSystemMessage, addNoticeCard, running, compacting, compactNow, statusState, setStatus, confirmAction, hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection, titleEditing, startTitleEdit, addMcpCard, syncBrowserView, openSettings, dialogOpen, pageOpen, showInlineError, startWorktree } = deps;
 
   /**
    * The chat bar's action: the return glyph, muted with nothing to send and in the text colour once there is; while a
@@ -122,6 +124,31 @@ export function createComposerView(deps: ComposerViewDeps) {
     } catch (err) {
       return { ok: false, error: cleanError(err) };
     }
+  }
+
+  /**
+   * Text that goes straight to the agent (a reply's label, comments on the diff): never a command, note or mention, no
+   * images from the tray, the chat bar untouched. During a run it waits in the queue. False: it was not sent.
+   */
+  async function sendPlain(text: string): Promise<boolean> {
+    if (state.rewinding || state.sending) return false;
+    const waits = running();
+    if (!waits && state.activePlan?.pending()) await state.activePlan.decide('keep');
+    let bubble = waits ? null : addUserMessage(text, []);
+    if (bubble) endAssistant();
+    const res = await sendToAgent(text, []);
+    if (res.ok && res.queued && res.id) {
+      bubble?.remove();
+      queueList.add({ id: res.id, text, attachments: [], createdAt: Date.now() });
+    } else if (res.ok && !bubble) {
+      // The run ended in the meantime, so the message started a new one
+      endAssistant();
+      bubble = addUserMessage(text, []);
+    }
+    if (res.ok) return true;
+    bubble?.remove();
+    addSystemMessage(res.error ?? 'Could not start the run.', 'error');
+    return false;
   }
 
   /** Puts text back into the composer, on a new line after anything already typed. */
@@ -247,19 +274,25 @@ export function createComposerView(deps: ComposerViewDeps) {
       await addMcpCard();
       return;
     }
+    if (!images.length && text === '/plugins') {
+      openSettings('plugins');
+      return;
+    }
     if (!images.length && (text === '/skills' || text === '/help')) {
       endAssistant();
       addUserMessage(text, [], null, { local: true });
-      const list = await oc.skills.list();
+      const all = await oc.skills.list();
+      const list = all.filter((sk) => !sk.off);
+      const off = all.filter((sk) => sk.off).map((sk) => `\`${sk.name}\``);
       addNoticeCard(
-        list.length
+        all.length
           ? `**Skills**\n\n${list
               // A skill with `user-invocable: false` has no slash command: its name shows bare, marked as the agent's
               .map((sk) => {
                 const typed = sk.userInvocable !== false;
                 return `- \`${typed ? '/' : ''}${sk.name}\` ${sk.description || 'No description'} *(${sk.source}${typed ? '' : ', agent only'})*`;
               })
-              .join('\n')}`
+              .join('\n')}${off.length ? `\n\nTurned off in Settings → Skills: ${off.join(', ')}` : ''}`
           : 'No skills yet. Add one under `.silo-harness/skills`.',
       );
       return;
@@ -269,12 +302,24 @@ export function createComposerView(deps: ComposerViewDeps) {
       const registered = await registeredCommand(cmd[1]);
       if (registered) {
         endAssistant();
-        addUserMessage(text, [], null, { local: true });
-        await runCommand(registered, cmd[2]?.trim() ?? '');
+        const row = addUserMessage(text, [], null, { local: true });
+        await runCommand(registered, cmd[2]?.trim() ?? '', () => row.remove());
         return;
       }
     }
+    const skillName = images.length ? null : /^\/([\w:.-]+)(?:\s|$)/.exec(text)?.[1].toLowerCase();
+    if (skillName && (await oc.skills.list().catch(() => [])).some((sk) => sk.off && sk.name.toLowerCase() === skillName)) {
+      restoreComposerText(text);
+      showInlineError(sendBtn, `/${skillName} is turned off in Settings → Skills.`);
+      return;
+    }
     if (running()) return queueMessage(text, images);
+    const problem = await startWorktree(text);
+    if (problem) {
+      restoreComposerText(text);
+      showInlineError(sendBtn, `Couldn't start in a worktree: ${problem}`);
+      return;
+    }
     // Replying instead of approving sends the plan back, with this message as the feedback (as in Claude Code).
     if (state.activePlan?.pending()) await state.activePlan.decide('keep');
     setBasePlaceholder(DEFAULT_PLACEHOLDER);
@@ -315,8 +360,11 @@ export function createComposerView(deps: ComposerViewDeps) {
     return (await registeredCommands()).find((c) => c.name === name);
   }
 
-  /** Runs a registered command and applies what it asks for: a notice or error row, composer text, the title edit, a message to send. */
-  async function runCommand(cmd: CommandInfo, args: string): Promise<void> {
+  /**
+   * Runs a registered command and applies what it asks for: a notice or error row, composer text, the title edit, a
+   * message to send. `dropRow` takes the typed command out of the transcript, when the message stands for it.
+   */
+  async function runCommand(cmd: CommandInfo, args: string, dropRow: () => void): Promise<void> {
     let res: CommandResult;
     try {
       res = (await rpc('commands.run', cmd.name, args)) ?? {};
@@ -332,6 +380,7 @@ export function createComposerView(deps: ComposerViewDeps) {
     }
     if (res.editTitle === true) startTitleEdit();
     if (typeof res.send === 'string' && res.send.trim()) {
+      if (res.replace === true) dropRow();
       const typed = inputEl.value;
       inputEl.value = res.send;
       commandSend = true;
@@ -493,8 +542,10 @@ export function createComposerView(deps: ComposerViewDeps) {
   let visionCheck = 0;
 
   function currentModel(): string {
-    return activeProvider(state.config).model;
+    return sessionProvider(state.config).model;
   }
+
+  const modelKey = () => `${sessionProvider(state.config).name}|${currentModel()}`;
 
   function fetchCapabilities(key: string): Promise<ModelCapabilities | null> {
     let p = capsInFlight.get(key);
@@ -523,10 +574,10 @@ export function createComposerView(deps: ComposerViewDeps) {
       attachNote.hidden = true;
       return;
     }
-    const key = `${state.config.provider}|${currentModel()}`;
+    const key = modelKey();
     const caps = capsCache.get(key) ?? (await fetchCapabilities(key));
     if (my !== visionCheck) return;
-    if (caps?.vision !== false || `${state.config.provider}|${currentModel()}` !== key) {
+    if (caps?.vision !== false || modelKey() !== key) {
       attachNote.hidden = true;
       return;
     }
@@ -601,5 +652,5 @@ export function createComposerView(deps: ComposerViewDeps) {
     flashTimer = window.setTimeout(() => statusFlash.classList.remove('show'), 1200);
   }
 
-  return { updateSendButton, sendToAgent, restoreComposerText, returnToComposer, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus };
+  return { updateSendButton, sendPlain, restoreComposerText, returnToComposer, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus };
 }

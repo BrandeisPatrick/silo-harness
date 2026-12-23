@@ -1,8 +1,8 @@
-// Settings → Models: one card for the model sessions run on.
+// Settings → Models: one card for the model new sessions start with (the pills under the chat bar are the session's).
 //
 //   Provider   [ Gateway            ▾ ]   ● Ready
 //   Model      [ claude-opus-5-5    ▾ ]   [Test]
-//   API key    [ ••••••••3f2a         ]   [Replace]
+//   API key    [ ••••••••3f2a         ]   [Replace]     (a ChatGPT plan: its account, chatgpt-rows.ts)
 //   ▸ Connection
 //   + Add provider
 //
@@ -22,6 +22,7 @@ import { advanced as pageAdvanced, button, card, disclosure, iconButton, lockBut
 import { contextRows } from './config-sections.js';
 import { onPush } from '../rpc.js';
 import { activeProvider, allProviders } from '../bars/index.js';
+import { chatGptRows } from './chatgpt-rows.js';
 import { dot, picker } from './picker.js';
 import type { Ctx, Section } from './ctx.js';
 
@@ -63,7 +64,7 @@ export function modelSection(ctx: Ctx): Section {
   const catalogs = new Map<string, { at: number; sig: string; cat: ProviderCatalog }>();
   /** The latest list request per provider: an older one's result is dropped */
   const pending = new LatestRequests<ProviderCatalog>();
-  const sigOf = (p: ProviderView) => [p.type, p.baseURL, p.key, p.keyTail ?? '', p.models.join(','), p.headers.join(',')].join('\u0001');
+  const sigOf = (p: ProviderView) => [p.type, p.baseURL, p.key, p.keyTail ?? '', p.models.join(','), p.headers.join(','), p.chatgpt?.active ?? ''].join('\u0001');
   const viewOf = (name: string) => allProviders(cfgNow()).find((p) => p.name === name);
   const catOf = (name: string) => catalogs.get(name)?.cat;
   const catMap = () => new Map([...catalogs].map(([n, c]) => [n, c.cat]));
@@ -91,7 +92,7 @@ export function modelSection(ctx: Ctx): Section {
   /** "LM Studio" and "lmstudio" name the same thing: no "(lmstudio)" after it */
   const same = (a: string, b: string) => a.toLowerCase().replace(/[^a-z0-9]/g, '') === b.toLowerCase().replace(/[^a-z0-9]/g, '');
   const providerName = (p: ProviderView) =>
-    p.name === 'ollama' ? 'Ollama' : p.builtIn ? p.label : p.error?.startsWith('There is no provider') ? `${p.name} (not defined)` : same(p.label, p.name) || p.label.endsWith(`(${p.name})`) ? p.label : `${p.label} (${p.name})`;
+    p.name === 'ollama' ? 'Ollama' : p.builtIn || p.name === 'chatgpt' ? p.label : p.error?.startsWith('There is no provider') ? `${p.name} (not defined)` : same(p.label, p.name) || p.label.endsWith(`(${p.name})`) ? p.label : `${p.label} (${p.name})`;
   const statusOf = (p: ProviderView) => (pending.has(p.name) && !catOf(p.name) && p.key !== 'missing' ? providerStatus(p, null) : providerStatus(p, catOf(p.name)));
 
   const providerPicker = picker({
@@ -155,7 +156,7 @@ export function modelSection(ctx: Ctx): Section {
       const cat = catOf(p.name);
       const ids = modelIds(p, cat, [p.model]);
       const m = pickerMatches(ids, q);
-      const items = m.shown.map((id) => ({ value: id, label: cutId(id, id === p.model ? 42 : 50), title: id, note: id === p.model ? 'In use' : '' }));
+      const items = m.shown.map((id) => ({ value: id, label: p.modelNames?.[id] ?? cutId(id, id === p.model ? 42 : 50), title: id, note: id === p.model ? 'In use' : '' }));
       // What was typed, as it is: first when nothing listed matches, else after the matches (Enter takes the first)
       if (m.typed) items[m.shown.length ? 'push' : 'unshift']({ value: m.typed, label: cutId(m.typed, 38), title: m.typed, note: 'Use as typed' });
       const more = m.matched - m.shown.length;
@@ -224,13 +225,17 @@ export function modelSection(ctx: Ctx): Section {
       lastModelKey = key;
       modelResult.hidden = true;
     }
-    modelPicker.show(p.model ? cutId(p.model, 34) : 'Choose a model', { title: p.model || 'No model chosen', placeholder: !p.model });
-    modelRow.setDesc(!p.model && !p.error?.startsWith('There is no provider') ? 'Choose a model to start.' : '');
+    modelPicker.show(p.model ? (p.modelNames?.[p.model] ?? cutId(p.model, 34)) : 'Choose a model', { title: p.model || 'No model chosen', placeholder: !p.model });
+    // A session that has replied keeps its model: said when the one on screen runs on another (which, in the tooltip)
+    const own = cfgNow().providerView?.session;
+    const other = own && (own.name !== p.name || own.model !== p.model);
+    modelRow.setDesc(p.error?.startsWith('There is no provider') ? '' : !p.model ? 'Choose a model to start.' : other ? 'For new sessions. This one keeps its own.' : 'For new sessions.');
+    modelRow.descEl.title = other ? `This session: ${own.model} · ${own.label}` : '';
     const owner = ctx.ownerOf(modelField(p));
     setLock(modelRow, owner);
     modelPicker.disable(owner === 'project' || Boolean(p.error?.startsWith('There is no provider')));
     testBtn.disabled = testing || !p.model || p.key === 'missing';
-    testBtn.title = p.key === 'missing' ? 'Add its key first.' : 'Sends one short request';
+    testBtn.title = p.key === 'missing' ? (p.chatgpt ? 'Sign in first.' : 'Add its key first.') : 'Sends one short request';
     if (modelPicker.isOpen()) modelPicker.refresh();
   }
 
@@ -310,7 +315,7 @@ export function modelSection(ctx: Ctx): Section {
 
   function renderKey(): void {
     const p = active();
-    const takesKey = p.key !== 'none' || Boolean(p.keyEditable);
+    const takesKey = !p.chatgpt && (p.key !== 'none' || Boolean(p.keyEditable));
     keyRow.el.hidden = !takesKey;
     if (!takesKey) return;
     // No key yet and one can be saved: the field is open
@@ -339,6 +344,8 @@ export function modelSection(ctx: Ctx): Section {
     cancelKeyBtn.hidden = !open || p.key !== 'set';
     if (!editing) keyRow.setDesc(keyFromWords(p));
   }
+
+  const plan = chatGptRows(ctx, { active, width: FIELD, pair });
 
   // ---------- Connection: the address and the rest, per kind of provider ----------
 
@@ -396,7 +403,7 @@ export function modelSection(ctx: Ctx): Section {
 
   async function removeProvider(): Promise<void> {
     const p = active();
-    if (!(await ctx.confirm({ title: `Remove ${providerName(p)}?`, description: 'Its entry and saved key leave your settings.', confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await ctx.confirm({ title: `Remove ${providerName(p)}?`, description: p.chatgpt ? 'Signs you out and takes its entry out of your settings.' : 'Its entry and saved key leave your settings.', confirmLabel: 'Remove', danger: true }))) return;
     removeRow.problem(null);
     try {
       await ctx.call('providers.remove', p.name);
@@ -471,7 +478,8 @@ export function modelSection(ctx: Ctx): Section {
     addError.hidden = true;
     if (!presets.length) {
       try {
-        presets = await ctx.call('providers.presets');
+        // (a ChatGPT plan has a row of its own: it signs in)
+        presets = (await ctx.call('providers.presets')).filter((x) => x.type !== 'chatgpt');
       } catch (err) {
         addRow.problem(ctx.cleanError(err));
         return;
@@ -678,7 +686,7 @@ export function modelSection(ctx: Ctx): Section {
   // ---------- The page ----------
 
   el.append(
-    card(null, providerRow, modelRow, keyRow, connection, addRow, addForm),
+    card(null, providerRow, modelRow, keyRow, plan.accountRow, plan.usageRow, connection, plan.offerRow, addRow, addForm),
     pageAdvanced('model', card(null, thinkRow, checkRow), card('Context', ...contextRows(ctx))),
   );
 
@@ -686,6 +694,7 @@ export function modelSection(ctx: Ctx): Section {
     renderProvider();
     renderModel();
     renderKey();
+    plan.render();
     renderConnection();
   }
 
@@ -738,6 +747,7 @@ export function modelSection(ctx: Ctx): Section {
     closed() {
       providerPicker.close();
       modelPicker.close();
+      plan.close();
       editing = false;
       keyInput.value = '';
       addKeyInput.value = '';

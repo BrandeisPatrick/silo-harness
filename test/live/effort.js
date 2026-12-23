@@ -1,7 +1,7 @@
 // Live check of the effort pill under the chat bar (src/renderer/bars/effort.ts) against the mock model:
 //   - it shows after the model pill for a model that takes effort (Claude Haiku 5.5: Medium, its default) and hides
 //     for one that does not (Claude Haiku 4.5), for an Ollama provider and for LM Studio
-//   - the keyboard opens its menu, moves and chooses as in the model pill's; the choice is stored on the provider entry
+//   - the keyboard opens its menu, moves and chooses as in the model pill's; the choice is the session's
 //     and the next request carries it (a change while a run waits on a tool: test/effort.js)
 //   - an OpenAI-compatible provider offers Default, Low, Medium, High; a service that refuses the field is asked again
 //     without it, and the window says so once
@@ -60,7 +60,7 @@ const { startMock } = require('../support/mock-model.js');
     const chosenWord = active?.split(' ')[0];
     await app.waitFor(`document.querySelector('#effort-btn').innerText.trim() === ${JSON.stringify(chosenWord === 'Extra' ? 'Extra high' : chosenWord)}`, 5_000, 'the pill to follow the choice');
     let c = await cfg();
-    check('arrows and Enter choose a level; it is stored on the provider entry', active && /High/.test(active) && c.providers.claude.effort === 'high' && !(await app.exists('.popover[role=menu]')), { active, effort: c.providers.claude.effort });
+    check("arrows and Enter choose a level; it is the session's, not the provider entry's", active && /High/.test(active) && c.providerView.session.effort.chosen === 'high' && !c.providers.claude.effort && !(await app.exists('.popover[role=menu]')), { active, effort: c.providers.claude.effort });
     await app.evaluate(`document.querySelector('#effort-btn').click()`);
     await app.waitFor(`Boolean(document.querySelector('.popover[role=menu]'))`, 5_000, 'the menu again');
     await app.key('Escape');
@@ -78,7 +78,7 @@ const { startMock } = require('../support/mock-model.js');
     await app.send('/effort max');
     await app.waitFor(`document.querySelector('#effort-btn').innerText.trim() === 'Max'`, 5_000, '/effort max');
     c = await cfg();
-    check('/effort max sets it', c.providers.claude.effort === 'max');
+    check('/effort max sets it', c.providerView.session.effort.chosen === 'max' && !c.providers.claude.effort);
 
     // --- A sub-session's requests carry it ---
     state.requests.length = 0;

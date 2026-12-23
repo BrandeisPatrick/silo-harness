@@ -253,6 +253,32 @@ const err = (t, list) => parse(t, list).error;
       check(`folders: ${m}: ${cmd} under ${rules.allow.join(', ')} runs`, r.kind === 'allow', r);
     }
   }
+  // A part no rule covers runs along when it only reads, and only when the guard has nothing to say about it: the reason
+  // the guard gives for the line can be another part's, which the rule does cover
+  for (const [mode, auto] of [['ask', undefined], ['acceptEdits', undefined], ['auto', 'check']]) {
+    const m = auto ? `${mode} (${auto})` : mode;
+    const push = allowR('Bash(git push:*)');
+    for (const [cmd, rules] of [['git push && git log -3 | head', push], ['npm test 2>&1 | tail -20', allowR('Bash(npm test:*)')], ['git status && npm test', allowR('Bash(npm test)')], ['rm -rf build | tail', allowR('Bash(rm -rf build:*)')]]) {
+      const r = d('bash', cmd, undefined, { mode, auto, rules });
+      check(`reads along: ${m}: ${cmd} under ${rules.allow.join(', ')} runs`, r.kind === 'allow', r);
+    }
+    for (const [cmd, rules] of [
+      ['git push; cat ~/.ssh/id_rsa', push],
+      ['git push\ncat ~/.ssh/id_rsa', push],
+      ['git push; cat .env', allowR('Bash(git push)')],
+      ['git push; sh -c "cat ~/.ssh/id_rsa"', push],
+      ['git push; ls ~/.ssh | xargs cat', push],
+      ['git push && du -sh ~', push],
+      ['cd ~ && git push && find . -name x', allowR('Bash(git push:*)', 'Bash(cd:*)')],
+      ['cd ~/.ssh && git push && cat id_rsa', allowR('Bash(git push:*)', 'Bash(cd:*)')],
+      ['git push | tee log.txt', push],
+      ['git push | tail > log.txt', push],
+      ['git push; git commit -m x', push],
+    ]) {
+      const r = d('bash', cmd, undefined, { mode, auto, rules });
+      check(`reads along: ${m}: ${JSON.stringify(cmd)} under ${rules.allow.join(', ')} is not run unasked`, notRun(r), r);
+    }
+  }
   check('folders: Bypass runs a write outside after a cd (only rule files ask there)', d('bash', 'cd .. && echo x > out.txt', undefined, { mode: 'bypass' }).kind === 'allow');
   // deny and ask rules look through sudo and doas; allow rules do not
   for (const cmd of ['sudo rm x', 'sudo -u root rm x', 'sudo -- rm x', 'sudo -E -u root VAR=1 rm x', 'doas rm x', 'sudo sh -c "rm x"', 'echo y | sudo xargs rm'])

@@ -14,7 +14,9 @@
 ## Try it in a minute
 
 1. [Download the app](https://github.com/BrandeisPatrick/silo-harness/releases/latest) (Apple silicon), drag it into Applications and open it. It isn't notarized yet: the first time, macOS stops it; allow it in System Settings → Privacy & Security → Open Anyway.
-2. Give it a model, either way:
+2. Give it a model, one of three ways:
+
+   **Your ChatGPT plan.** Press **Continue with ChatGPT** on the welcome screen. No API key; it counts toward the plan you have ([details](docs/configure.md#subscription-plans)).
 
    **A hosted model.** Copy an [OpenRouter](https://openrouter.ai/keys) key, then run (the key is read from the clipboard, so it never lands in your shell history):
 
@@ -29,20 +31,20 @@
    ollama pull qwen3:8b
    ```
 
-The app picks the change up while it runs. Other providers (OpenAI, Anthropic, Portkey, Groq, DeepSeek, Together, LM Studio, any OpenAI-compatible service) are in [configure.md](docs/configure.md); a coding agent can do the setup for you from that page. Under the chat bar, the model pill switches models and the pill after it sets the reasoning effort where the model takes one.
+The app picks the change up while it runs. Other providers (OpenAI, Anthropic, Portkey, Groq, DeepSeek, Together, LM Studio, any OpenAI-compatible service) are in [configure.md](docs/configure.md); a coding agent can do the setup for you from that page. Under the chat bar, the model pill switches the model of that session and the pill after it sets its reasoning effort where the model takes one; other sessions keep theirs.
 
 ## Why
 
 - **Local first.** Runs on `qwen3:8b` through Ollama; nothing leaves your Mac. Built for small context windows: compaction that clears old tool output before it summarises, a context breakdown, and a tool set sized to the model.
 - **Made for reading.** One calm column of text on a measured type scale, a chat bar that is a single bar, tool activity folded into one line that opens to the rows. Few boxes, nothing competing with the words.
-- **The Claude Code workflow.** Permission modes, approval cards, plan mode, rewind, a task list in the chat, queued messages, `@` file mentions, `#` memory. A message you send while the agent works waits in a queue above the chat bar; its Send now stops the current step and sends it at once, and the rest of the queue keeps waiting.
-- **Sessions side by side.** Several run at once. The agent starts sub-sessions and merges them back; forks and sub-sessions nest in the sidebar; any session finds another by its name; scheduled tasks run on a rhythm; your phone can follow along.
+- **The Claude Code workflow.** Permission modes, approval cards, plan mode, rewind, a task list in the chat, queued messages, `/goal` to keep it at work until something holds, `@` file mentions, `#` memory. A message you send while the agent works waits in a queue above the chat bar; its Send now stops the current step and sends it at once, and the rest of the queue keeps waiting.
+- **Sessions side by side.** Several run at once. The agent starts sub-sessions and merges them back, as [custom agents](docs/agents.md) with their own tools and model if you like; forks and sub-sessions nest in the sidebar; any session finds another by its name; scheduled tasks run on a rhythm; your phone can follow along.
 - **Mods.** The rail, the tabs, the look of the conversation and of the chat bar, and the background are mods: sandboxed folders of web files with a documented protocol, reloaded when a file is saved. Ask the agent for one and turn it on.
 - **Dreaming.** Once a day, or when you ask, a dream reads your recent sessions and suggests skills, mods and memory lines from what you keep asking for, each with the evidence; you apply or dismiss them.
 - **A browser you can sign in with.** Tabs for each session, a profile of its own and sign-in popups. The agent asks before it uses each site (in Auto mode its safety check decides, and asks you when unsure), a purchase or a new account always waits for you, and what you type into a password, code or card field never reaches the agent.
 - **Nothing is lost.** An append-only history log survives crashes, rewinds and compactions; deleted sessions go to a trash.
-- **See everything.** Tool rows with diffs, images inline in replies, a Diff pane with revert, a real Terminal pane, a built-in browser the agent drives, artifacts beside the chat.
-- **Standard extensions.** MCP servers (`.mcp.json`), skills (`SKILL.md`), project instructions (`AGENTS.md` / `CLAUDE.md`), `settings.json`.
+- **See everything.** Tool rows with diffs, images inline in replies, a Diff pane with revert and comments on its lines, a real Terminal pane, a built-in browser the agent drives, artifacts beside the chat.
+- **Standard extensions.** MCP servers (`.mcp.json`), skills (`SKILL.md`), project instructions (`AGENTS.md` / `CLAUDE.md`), `settings.json`, and [plugins](docs/plugins.md) that bring several of these from one Git link, Claude Code's included.
 - **Small codebase.** Electron + TypeScript, no bundler, no framework.
 
 ## From source
@@ -66,7 +68,7 @@ npm install && npm start
 | <img src="docs/screenshots/approval.png" width="400"> | **Approvals.** Enter allows, `a` for the session, `p` for the project. Auto mode blocks only risky actions, with a reason. |
 | <img src="docs/screenshots/dreaming.png" width="400"> | **Dreaming.** Once a day, or when you ask, a dream reads your recent sessions and suggests skills, memory lines and mods, each quoting your words and linking the sessions it came from. You apply or dismiss each one, and can revert what you applied. |
 
-Also: scheduled tasks, plan mode, rewind, artifacts, skills, MCP servers, compaction, a history log with a trash, vision models, macOS notifications, keep-awake. Details, keys and tools: [docs/reference.md](docs/reference.md). What changed: [CHANGELOG.md](CHANGELOG.md).
+Also: [`silo run`](docs/reference.md#silo-run) for scripts and CI, scheduled tasks, plan mode, rewind, artifacts, skills, MCP servers, compaction, a history log with a trash, vision models, macOS notifications, keep-awake. Details, keys and tools: [docs/reference.md](docs/reference.md). What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## A mod in two files
 

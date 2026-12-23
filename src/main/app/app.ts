@@ -5,18 +5,18 @@
 import type { BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AgentEvent, AppConfig, CommandInfo, CommandResult, LiveState, PermissionMode, TranscriptItem } from '../../shared/types';
+import type { AgentEvent, AppConfig, CommandInfo, CommandResult, LiveState, PermissionMode, RefusedAction, SessionModel, TranscriptItem } from '../../shared/types';
 import type { RpcEvents, RpcMethods } from '../../shared/rpc';
 import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
 import { normalizeConfig, withRecentDir } from '../config';
-import { defaultWorkDir } from '../platform';
+import { defaultWorkDir, projectFolder } from '../platform';
 import { windowConfig } from '../providers';
 import { settingsLayer } from '../config';
 import type { McpManager } from '../mcp';
 import { SessionRuntime } from '../agent';
 import { SessionStore, toTranscript } from '../sessions';
-import { loadSkills } from '../workspace';
+import { loadSkills, skillsOn } from '../workspace';
 import type { TerminalManager } from '../tools';
 import type { Tool } from '../tools';
 import type { ToolGroup } from '../tools';
@@ -31,8 +31,12 @@ export interface App {
   readonly userData: string;
   /** app.getAppPath(): where the bundled skills/ (and later mods/) live */
   readonly appRoot: string;
-  /** The effective config */
+  /** The effective config; its provider and model are what new sessions start with */
   config(): AppConfig;
+  /** The config a session runs with: config() with the session's own model, once it has one */
+  configFor(sessionId: string): AppConfig;
+  /** What the window gets: keys masked, the providers and the model of the session on screen resolved */
+  windowConfig(): AppConfig;
   /** Applies a change, normalises, saves config.json, then tells subscribers and the window ('config:changed'). Returns the new config. */
   updateConfig(change: Partial<AppConfig> | ((current: AppConfig) => AppConfig)): AppConfig;
   onConfig(cb: (next: AppConfig, prev: AppConfig) => void): Disposer;
@@ -77,6 +81,8 @@ export interface AppOptions {
   artifacts?: ArtifactStore;
   /** Made once the app exists, since the manager reads and saves the config through it */
   mcp?: (app: App) => McpManager | null;
+  /** No window and nobody to answer a card (`silo run`): each action refused for that is told here */
+  unattended?: (sessionId: string, refused: RefusedAction, callId?: string) => void;
 }
 
 type SectionFn = (info: { cwd: string; mode: PermissionMode; sessionId: string }) => string;
@@ -232,7 +238,7 @@ export class AppHost implements App {
     this.runtime = new SessionRuntime({
       store: this.store,
       config: () => this.cfg,
-      skills: (cwd) => loadSkills(cwd, this.appRoot),
+      skills: (cwd) => skillsOn(loadSkills(cwd, this.appRoot), this.cfg.skillsOff),
       browser: opts.browser ?? (() => null),
       terminal: opts.terminal,
       artifacts: opts.artifacts,
@@ -241,6 +247,7 @@ export class AppHost implements App {
       tools: () => this.tools.list(),
       prompt: (info) => this.promptFor(info),
       updateConfig: (fn) => this.updateConfig(fn),
+      unattended: opts.unattended,
     });
     this.mcp = opts.mcp?.(this) ?? null;
 
@@ -249,7 +256,16 @@ export class AppHost implements App {
     this.runtime.onListChanged(() => this.scheduleListPush());
 
     // Invariant: config.workingDirectory is the folder of the session on screen.
-    this.runtime.onForeground((id) => this.followSession(id));
+    this.runtime.onForeground((id) => {
+      this.followSession(id);
+      if (this.shownModel !== this.store.get(id)?.model) this.pushConfig();
+    });
+    // The pills under the chat bar show the model of the session on screen, and its context meter counts against it
+    this.runtime.onModel((id) => {
+      if (id !== this.runtime.foregroundId()) return;
+      this.pushConfig();
+      this.runtime.agentFor(id).emitContext();
+    });
     this.onConfig((next, prev) => {
       if (next.workingDirectory === prev.workingDirectory) return;
       // The folder was changed from the UI (or followed the session): the session on screen works there from its next run on.
@@ -300,6 +316,24 @@ export class AppHost implements App {
     return this.cfg;
   }
 
+  configFor(sessionId: string): AppConfig {
+    return this.runtime.configFor(sessionId);
+  }
+
+  /** The model of its own the session on screen had when the window last got the config */
+  private shownModel: SessionModel | undefined;
+
+  windowConfig(): AppConfig {
+    const id = this.runtime.foregroundId();
+    const own = this.store.get(id)?.model;
+    return windowConfig(this.cfg, settingsLayer.info().owned, settingsLayer.envOwners(), own && this.configFor(id));
+  }
+
+  private pushConfig(): void {
+    this.shownModel = this.store.get(this.runtime.foregroundId())?.model;
+    this.push('config:changed', this.windowConfig());
+  }
+
   updateConfig(change: Partial<AppConfig> | ((current: AppConfig) => AppConfig)): AppConfig {
     const prev = this.cfg;
     let next = normalizeConfig(typeof change === 'function' ? change(prev) : { ...prev, ...change });
@@ -316,8 +350,7 @@ export class AppHost implements App {
         console.warn('[app] a config listener failed:', err);
       }
     }
-    // The window's copy: keys masked, the providers resolved (see providers.ts).
-    this.push('config:changed', windowConfig(next, settingsLayer.info().owned, settingsLayer.envOwners()));
+    this.pushConfig();
     return next;
   }
 
@@ -336,9 +369,11 @@ export class AppHost implements App {
     if (!s) return;
     const current = this.cfg.workingDirectory;
     if (!s.cwd || !isDir(s.cwd)) {
-      s.cwd = current;
+      // A git worktree that was removed: back to its project
+      const project = s.cwd ? projectFolder(s.cwd) : '';
+      s.cwd = project !== s.cwd && isDir(project) ? project : current;
       this.store.save(s, false);
-      return;
+      if (s.cwd === current) return;
     }
     if (s.cwd !== current) this.updateConfig({ workingDirectory: s.cwd });
   }

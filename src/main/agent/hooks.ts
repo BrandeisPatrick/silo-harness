@@ -2,6 +2,7 @@ import type { AgentEvent, AppConfig, MessageOrigin } from '../../shared/types';
 import type { HookEvent } from '../../shared/hooks';
 import type { FireContext, HookEngine, HookOutcome } from '../hooks';
 import { errorMessage } from '../providers';
+import { projectFolder } from '../platform';
 import { HOOK_NOTE_PREFIX, type Session, type SessionStore } from '../sessions';
 import { plainReason } from './approval-keys';
 import type { AgentOptions } from './agent';
@@ -54,9 +55,10 @@ export async function fireHook(host: HooksHost, event: HookEvent, fields: Record
     const out = await engine.fire(event, {
       sessionId: sessionId ?? host.session.id,
       cwd,
-      projectDir: cwd,
+      projectDir: projectFolder(cwd),
       transcriptPath: transcriptPath ?? host.store.file(host.session.id),
       permissionMode: host.getConfig().permissionMode,
+      sub: !!host.session.parentId,
       fields,
       ...rest,
       status: (text) => host.emit({ type: 'hook_status', text }),
@@ -102,8 +104,9 @@ export async function stopHooks(host: HooksHost, last: string, continues: number
   return out.block;
 }
 
-/** A Notification hook, not waited for: permission_prompt when an approval card waits, idle_prompt when a run ends unseen. */
+/** A Notification hook, not waited for: permission_prompt when an approval card waits, idle_prompt when a run ends unseen (never in a run nobody watches). */
 export function notifyHook(host: HooksHost, type: 'permission_prompt' | 'idle_prompt', message: string): void {
+  if (host.opts.unattended) return;
   void host.fireHook('Notification', { message, notification_type: type, title: 'Silo Harness' }, { match: [type] });
 }
 

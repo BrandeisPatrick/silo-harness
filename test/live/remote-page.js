@@ -68,6 +68,7 @@ function seed(store) {
   store.save(b);
 
   const c = store.create();
+  c.model = { provider: 'gateway', model: '@anthropic/claude-opus-5-5' };
   c.title = 'Refactor the API client';
   c.titleLocked = true;
   // The session, schedule and mod tools, and a command that exited non-zero: each gets a readable row on the phone.
@@ -204,6 +205,7 @@ async function main() {
   });
   await win.loadURL(url);
   check('page loaded', await waitFor(win, `document.querySelectorAll('.msg.assistant').length >= 2`), await js(win, 'document.body.innerText.slice(0, 200)'));
+  check('a session without a model of its own shows the app\'s', (await js(win, `document.getElementById('model').textContent`)) === 'claude-sonnet-5', await js(win, `document.getElementById('model').title`));
 
   // 1. A run starts and streams a reply, with thinking, while a tool runs. Like the real agent, the stored
   // conversation grows as messages complete, so a reload mid-run sees what a real one would.
@@ -280,6 +282,7 @@ async function main() {
   await tap(win, '#open-sessions');
   await tap(win, '#session-list li:nth-child(3) button');
   check('switching shows the third session', await waitFor(win, `document.getElementById('transcript').innerText.includes('Done: 6 modules')`));
+  check('the model shown is the session\'s own, without the gateway prefix', (await js(win, `document.getElementById('model').textContent`)) === 'claude-opus-5-5', await js(win, `document.getElementById('model').title`));
   const toolRows = await js(win, `[...document.querySelectorAll('#transcript .tool')].map((d) => ({ row: (d.querySelector('.tool-verb').textContent + ' ' + d.querySelector('.tool-arg').textContent).trim(), meta: d.querySelector('.tool-meta').textContent, err: d.querySelector('.tool-status').classList.contains('err') }))`);
   const wanted = [
     'Sub-session Split the users module',
@@ -443,6 +446,19 @@ async function main() {
   check('cards, live: the pull request under the reply, the artifact as a card that says it is on the Mac', JSON.stringify(cardsA.under) === JSON.stringify(['BrandeisPatrick/web #41']) && cardsA.artifact === 'Login fix notes | Artifact · HTML · on your Mac' && !cardsA.leaked, cardsA);
   check('the delivered message appears once', (await js(win, `[...document.querySelectorAll('.msg.user .bubble')].filter(b => b.textContent === 'Also add a test for three attempts').length`)) === 1);
   await shot(win, '6-done');
+
+  // 6a. A session with a goal (/goal in the window): its line over the message box, opened to why it is paused, and gone with it
+  f.app.store.get(A).goal = { condition: 'npm test passes five times in a row', state: 'paused', setAt: 1, checks: 3, reason: 'The last run still had 1 failure.', paused: 'It needs you.' };
+  f.emit(A, { type: 'user_message', text: '[Goal check 3. Sent by the app, not typed by the user.]\nNot met yet: 1 test still fails.\n\nKeep working until the goal holds. In the user\'s words it is:\nnpm test passes five times in a row', images: 0, origin: 'goal' });
+  f.emit(A, { type: 'session_changed', session: f.toMeta(f.app.store.get(A)) });
+  check('goal: its line, with the state and the count', await waitFor(win, `document.getElementById('goal').innerText.replace(/\\s+/g, ' ').trim() === 'Goal paused npm test passes five times in a row 3 checks'`), await js(win, `document.getElementById('goal').innerText`));
+  check("goal: the check's message shows without its frame", await js(win, `[...document.querySelectorAll('.msg.user')].pop().innerText.includes('Not met yet: 1 test still fails.') && !document.getElementById('transcript').innerText.includes('Sent by the app')`));
+  await js(win, `document.querySelector('#goal summary').click()`);
+  check('goal: opened, why it is paused and what the last check said', await js(win, `/It needs you\\.[\\s\\S]*Last check: The last run still had 1 failure\\./.test(document.getElementById('goal').innerText)`));
+  await shot(win, '6a-goal');
+  delete f.app.store.get(A).goal;
+  f.emit(A, { type: 'session_changed', session: f.toMeta(f.app.store.get(A)) });
+  check('goal: cleared, the line goes', await waitFor(win, `document.getElementById('goal').hidden`));
 
   // 6b. Calls Auto mode blocked: one of the turn's tool rows each ("Blocked <command>", never its description), the
   // count on the turn's line under its message, Allow inside the opened row.

@@ -5,7 +5,7 @@
 
 import path from 'node:path';
 import type { AutoBlock, CheckModelInfo, CheckTestReport, RecentBlock } from '../../shared/auto-mode';
-import type { AppConfig } from '../../shared/types';
+import type { AppConfig, SessionGoal } from '../../shared/types';
 import { CHECK_TEST_IDS, runCheckTest } from './check-test';
 import { classifierTarget } from './classifier';
 import { resolveProvider } from '../providers';
@@ -15,6 +15,7 @@ import type { App } from '../app';
 import type { AutoBlocksService } from '../app';
 import type { ContextService } from '../app';
 import { formatRun } from './perf';
+import { goalChanged, goalOver, goalPrompt, MAX_GOAL_CHARS, newGoal, resumeMessage } from './goal';
 
 /** How many blocks "Recently blocked" lists. */
 export const RECENT_BLOCKS = 20;
@@ -128,6 +129,77 @@ export function setupTiming(app: App): void {
       if (!sessionId || !app.runtime.get(sessionId)) return { notice: NO_TIMING };
       const record = app.runtime.agentFor(sessionId).lastTiming();
       return { notice: record ? formatRun(record) : NO_TIMING };
+    },
+  });
+}
+
+// /goal: what a session works toward (agent/goal.ts), set, shown and cleared by the user; the strip over the chat bar
+// clears and resumes it too.
+
+const CLEARS = new Set(['clear', 'stop', 'off', 'reset', 'none', 'cancel']);
+
+const minutes = (ms: number): string => {
+  const min = Math.max(0, Math.round(ms / 60_000));
+  return min < 1 ? 'under a minute' : min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+};
+
+/** /goal by itself: the goal and where it stands. */
+export function goalStatus(goal: SessionGoal, now = Date.now()): string {
+  const state = {
+    active: goal.waiting === 'sessions' ? 'Waiting for its sub-sessions.' : goal.waiting === 'plan' ? 'Waiting for the plan.' : 'Working on it.',
+    paused: ['Paused.', goal.paused, 'It goes on with your next message.'].filter(Boolean).join(' '),
+    met: 'Met.',
+    impossible: 'It cannot be met.',
+    limit: 'It reached its limit.',
+  }[goal.state];
+  const checks = goal.checks ? `Checked ${goal.checks} time${goal.checks === 1 ? '' : 's'} in ${minutes((goal.endedAt ?? now) - goal.setAt)}.` : 'Not checked yet.';
+  return [`Goal: ${goal.condition}`, `${state} ${checks}`, ...(goal.reason ? [`Last check: ${goal.reason}`] : [])].join('\n');
+}
+
+export function setupGoal(app: App): void {
+  // What was being worked on when the app closed does not go on by itself
+  for (const s of app.store.all()) if (s.goal?.state === 'active') Object.assign(s.goal, { state: 'paused', paused: 'Silo was closed.', waiting: undefined });
+
+  const changed = (id: string) => goalChanged(app.store, app.store.get(id)!, (ev) => app.runtime.emit(id, ev));
+  const clear = (id: string): boolean => {
+    const s = app.store.get(id);
+    if (!s?.goal) return false;
+    delete s.goal;
+    changed(id);
+    return true;
+  };
+  const resume = (id: string): { ok: boolean; error?: string } => {
+    const goal = app.store.get(id)?.goal;
+    if (!goal || goalOver(goal)) return { ok: false, error: 'There is no goal to go on with.' };
+    if (goal.state === 'active' && app.runtime.isRunning(id)) return { ok: true };
+    const sent = app.runtime.send(id, resumeMessage(goal), [], { origin: 'goal' });
+    return { ok: sent.ok, ...(sent.error ? { error: sent.error } : {}) };
+  };
+  app.rpc.handle('goal.clear', (id) => clear(String(id)));
+  app.rpc.handle('goal.resume', (id) => resume(String(id)));
+  app.prompt.add('goal', ({ sessionId }) => goalPrompt(app.store.get(sessionId)?.goal), { perSession: true });
+
+  app.commands.register({
+    name: 'goal',
+    description: 'Keep working until a condition holds; alone it shows the goal, "clear" ends it',
+    source: 'app',
+    argsHint: '<what must hold> | clear | resume',
+    run: (args, { sessionId }) => {
+      const text = args.trim();
+      const s = sessionId ? app.store.get(sessionId) : undefined;
+      if (!s) return { error: 'There is no session to give a goal.' };
+      const word = text.toLowerCase();
+      if (!text) return { notice: s.goal ? goalStatus(s.goal) : 'No goal. Give one with /goal and what must hold, e.g. "/goal npm test passes and the linter is clean".' };
+      if (CLEARS.has(word)) return { notice: clear(s.id) ? 'Goal cleared.' : 'There is no goal to clear.' };
+      if (word === 'resume') {
+        const r = resume(s.id);
+        return r.ok ? {} : { error: r.error };
+      }
+      if (text.length > MAX_GOAL_CHARS) return { error: `A goal can be ${MAX_GOAL_CHARS} characters long; this one has ${text.length}.` };
+      s.goal = newGoal(text);
+      changed(s.id);
+      // The goal is the message too: the run it starts works toward it
+      return { send: text, replace: true };
     },
   });
 }

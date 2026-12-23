@@ -131,7 +131,7 @@ export type Indicator =
   /** A session with sessions under it; `count` when collapsed; `hot` when a hidden one runs, waits or is unread */
   | { kind: 'family'; count?: number; hot?: boolean }
   | { kind: 'fork' }
-  | { kind: 'spawn' }
+  | { kind: 'spawn'; agent?: string }
   /** A dream's session whose proposals (or plan) wait for the user: the attention dot */
   | { kind: 'dream'; waiting: boolean }
   | null;
@@ -161,7 +161,7 @@ export function indicatorFor(
   if (opts.children) return opts.collapsed ? { kind: 'family', count: opts.children, hot: Boolean(opts.hiddenHot) } : { kind: 'family' };
   // A fork sitting under the session it was forked from needs no mark: its place in the tree already says so.
   if (meta.origin === 'fork' || (meta.forkedFrom && meta.origin !== 'spawn' && meta.origin !== 'schedule' && meta.origin !== 'dream')) return opts.nested ? null : { kind: 'fork' };
-  if (meta.origin === 'spawn') return { kind: 'spawn' };
+  if (meta.origin === 'spawn') return meta.agent ? { kind: 'spawn', agent: meta.agent } : { kind: 'spawn' };
   return null;
 }
 

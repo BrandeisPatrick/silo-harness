@@ -8,3 +8,4 @@ export { createFolderRow, dirName, folderChoices } from './folder-row.js';
 export { closeMenu, initTooltips, isMenuOpen, menuAnchoredTo, type MenuHandle, type MenuItem, type MenuSection, openMenu } from './popover.js';
 export { createShortcutsSheet } from './shortcuts.js';
 export { fitStrip, type FitTab } from './strip-fit.js';
+export { openChatGptUsage, usageLink } from './usage-link.js';

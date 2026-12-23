@@ -11,7 +11,7 @@ import { isModTab, type ChipTone, type ModTab } from '../mods/index.js';
 
 // ---------- Sections ----------
 
-export type SectionId = 'general' | 'model' | 'permissions' | 'appearance' | 'browser' | 'remote' | 'mods' | 'mcp' | 'skills' | 'history' | 'developer' | 'pages';
+export type SectionId = 'general' | 'model' | 'permissions' | 'appearance' | 'browser' | 'remote' | 'mods' | 'mcp' | 'skills' | 'agents' | 'plugins' | 'history' | 'developer' | 'pages';
 
 export interface SectionInfo {
   id: SectionId;
@@ -30,9 +30,11 @@ export const SECTIONS: SectionInfo[] = [
   { id: 'appearance', title: 'Appearance', icon: 'palette', group: 0 },
   { id: 'browser', title: 'Browser', icon: 'globe', group: 1 },
   { id: 'remote', title: 'Remote control', icon: 'smartphone', group: 1 },
+  { id: 'plugins', title: 'Plugins', icon: 'package', group: 1 },
   { id: 'mods', title: 'Mods', icon: 'puzzle', group: 1 },
   { id: 'mcp', title: 'MCP servers', icon: 'plug', group: 1 },
   { id: 'skills', title: 'Skills', icon: 'sparkles', group: 1 },
+  { id: 'agents', title: 'Agents', icon: 'sub-session', group: 1 },
   { id: 'history', title: 'History', icon: 'archive', group: 2 },
   { id: 'developer', title: 'Developer', icon: 'code', group: 2 },
   // Scheduled tasks and Dreaming have pages of their own; a search for them finds rows that open those pages
@@ -309,7 +311,7 @@ export function hookEntryLine(e: HookEntryInfo, tilde: (p: string) => string = (
   if (e.async) parts.push('in the background');
   if (e.onFailure === 'block') parts.push('blocks when it fails');
   parts.push(`${e.timeout} s`);
-  parts.push(e.source === 'mod' ? `from the mod ${e.sourceLabel}` : tilde(e.sourceLabel));
+  parts.push(e.source === 'mod' ? `from the mod ${e.sourceLabel}` : e.source === 'plugin' ? `from the plugin ${e.sourceLabel}` : tilde(e.sourceLabel));
   return parts.join(' · ');
 }
 

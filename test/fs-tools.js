@@ -9,7 +9,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'oh-home-'));
 process.env.HOME = fakeHome;
 const { decideApproval } = require(path.join(projectDir, 'dist/main/agent/permissions.js'));
-const { readFile, listDirectory, grep, glob, findRipgrep, setRipgrep } = require(path.join(projectDir, 'dist/main/tools/fs.js'));
+const { readFile, writeFile, editFile, fileShown, listDirectory, grep, glob, findRipgrep, setRipgrep, SHOWN_CHARS } = require(path.join(projectDir, 'dist/main/tools/fs.js'));
 const { check, done } = require('./support/check.js');
 
 (async () => {
@@ -54,6 +54,85 @@ const { check, done } = require('./support/check.js');
   check('glob over the tree does not ask and leaves secret files out', calls.length === 0 && out.includes('a.txt') && out.includes('.env.example') && !/(^|\n)\.env(\n|$)/.test(out) && !out.includes('id_rsa'), out);
   out = await run(glob, { pattern: '*', path: '.ssh' });
   check('glob rooted at .ssh asks', calls.length === 1 && calls[0][0] === 'glob', calls);
+
+  // write_file replaces only a file the session has read all of, as it is now
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oh-over-'));
+    const at = (f) => path.join(dir, f);
+    const on = (f) => fs.readFileSync(at(f), 'utf8');
+    const asked = [];
+    let whileAsking = null;
+    const c = (sessionId = 'w1') => ({ cwd: dir, sessionId, approve: async (...a) => (asked.push(a), whileAsking?.(), { ok: true }), beforeChange() {} });
+    const write = (f, content, s) => writeFile.run({ path: f, content }, c(s)).then((r) => r.content, (e) => `Error: ${e.message}`);
+    const read = (f, o = {}, s) => readFile.run({ path: f, ...o }, c(s));
+    fs.writeFileSync(at('a.md'), 'one\ntwo\n');
+    let w = await write('a.md', 'new\n');
+    check('write_file: a file the session has not read is not replaced, and no card is shown', /^Error: Not written: .*a\.md exists and you have not read it\. Read it first/.test(w) && on('a.md') === 'one\ntwo\n' && asked.length === 0, w);
+    await read('a.md');
+    w = await write('a.md', 'new\n');
+    check('… read, it is', /^Wrote 4 bytes/.test(w) && on('a.md') === 'new\n', w);
+    w = await write('a.md', 'newer\n');
+    check('… and again, as the session wrote it itself', /^Wrote/.test(w) && on('a.md') === 'newer\n', w);
+    w = await write('a.md', 'other\n', 'w2');
+    check('… but not by another session', /have not read it/.test(w) && on('a.md') === 'newer\n', w);
+    fs.writeFileSync(at('a.md'), 'changed by the user\n');
+    w = await write('a.md', 'x\n');
+    check('… nor after someone else changed it', /changed on disk since you read it/.test(w) && on('a.md') === 'changed by the user\n', w);
+    w = await write('new/b.md', 'b\n');
+    check('a new file needs no reading', /^Created/.test(w) && on('new/b.md') === 'b\n', w);
+    fs.writeFileSync(at('empty.md'), '');
+    check('nor does an empty one', /^Wrote/.test(await write('empty.md', 'x\n')));
+
+    // A part is not the whole
+    const lines = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`);
+    fs.writeFileSync(at('long.txt'), `${lines.join('\n')}\n`);
+    await read('long.txt', { limit: 100 });
+    w = await write('long.txt', 'short\n');
+    check('a part read: refused, saying how far it got', /read only the first 100 lines/.test(w) && on('long.txt').length > 1000, w);
+    await read('long.txt', { offset: 201, limit: 100 });
+    check('… a later part does not close the gap', /read only the first 100 lines/.test(await write('long.txt', 'short\n')));
+    await read('long.txt', { offset: 101, limit: 200 });
+    check('… read to its end in parts, it may be replaced', /^Wrote/.test(await write('long.txt', 'short\n')));
+    fs.writeFileSync(at('mid.txt'), `${lines.join('\n')}\n`);
+    await read('mid.txt', { offset: 50, limit: 10 });
+    check('only a middle part read: refused', /read only a part of/.test(await write('mid.txt', 'x\n')));
+    await editFile.run({ path: 'mid.txt', old_string: 'line 55\n', new_string: 'LINE 55\n' }, c());
+    check('… an edit there does not count as reading it', /read only a part of/.test(await write('mid.txt', 'x\n')) && on('mid.txt').includes('LINE 55'));
+    // What the model is not sent of a long read does not count
+    fs.writeFileSync(at('wide.txt'), `${Array.from({ length: 50 }, () => 'w'.repeat(1000)).join('\n')}\n`);
+    await read('wide.txt');
+    w = await write('wide.txt', 'x\n');
+    const got = Number(/first (\d+) lines/.exec(w)?.[1]);
+    check('a read longer than one result: counted up to where the model saw it', got > 20 && got < 30, w);
+    await read('wide.txt', { offset: got + 1 });
+    check('… and the rest of it', /^Wrote/.test(await write('wide.txt', 'x\n')));
+    check("SHOWN_CHARS is the model view's limit", SHOWN_CHARS === require(path.join(projectDir, 'dist/main/sessions/model-view.js')).MODEL_RESULT_CHARS);
+    fs.writeFileSync(at('min.js'), 'x'.repeat(200_000));
+    await read('min.js');
+    check('a file of one huge line counts as read', /^Wrote/.test(await write('min.js', 'x\n')));
+
+    // While the card waits
+    asked.length = 0;
+    fs.writeFileSync(at('race.md'), 'a\n');
+    await read('race.md');
+    whileAsking = () => fs.writeFileSync(at('race.md'), 'typed meanwhile\n');
+    w = await write('race.md', 'b\n');
+    check('a file that changes while the card waits is left alone', asked.length === 1 && /changed on disk/.test(w) && on('race.md') === 'typed meanwhile\n', w);
+    whileAsking = () => fs.writeFileSync(at('born.md'), 'made meanwhile\n');
+    w = await write('born.md', 'b\n');
+    check('… and so is one made meanwhile', /exists and you have not read it/.test(w) && on('born.md') === 'made meanwhile\n', w);
+    whileAsking = null;
+
+    // An @-mention carries the file
+    fs.writeFileSync(at('told.md'), 'told\n');
+    fs.writeFileSync(at('big.md'), 'b'.repeat(20_000));
+    const { expandMentions } = require(path.join(projectDir, 'dist/main/workspace/mentions.js'));
+    const told = expandMentions('rewrite @told.md and @big.md', dir);
+    check('mentions: the files that went in whole are named', told.whole.length === 1 && told.whole[0] === at('told.md'), told.whole);
+    await fileShown('w1', told.whole[0]);
+    check('… and may be replaced without reading them again', /^Wrote/.test(await write('told.md', 'x\n')));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 
   // glob: newest-modified first
   const g = fs.mkdtempSync(path.join(os.tmpdir(), 'oh-glob-'));

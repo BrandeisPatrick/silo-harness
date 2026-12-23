@@ -56,6 +56,12 @@ export interface ContextService {
   breakdown(sessionId: string): ContextBreakdown;
 }
 
+/** app.service<ModsService>('mods') */
+export interface ModsService {
+  /** A plugin was installed, updated, turned on or off, or removed: its mods are read again, and what one that is gone was granted is forgotten */
+  pluginsChanged(): void;
+}
+
 /** app.service<SkillUsageService>('skill-usage') */
 export interface SkillUsageService {
   usage(scope: 'session' | 'all', sessionId?: string): { name: string; count: number; lastUsedAt: number }[];

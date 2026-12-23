@@ -369,7 +369,7 @@ check('protected: with the check, it goes to the check', d.kind === 'classify' &
 for (const rel of ['.envrc', '.husky/pre-commit', '.github/workflows/ci.yml', '.github/ISSUE_TEMPLATE.md', '.gitmodules', '.mcp.json', '.claude/settings.json', '.silo-harness/settings.json', '.silo-harness/hooks/x.js']) {
   check(`protectedWrite: ${rel}`, protectedWrite(path.join(cwd, rel), cwd) !== null);
 }
-for (const rel of ['.claude/commands/x.md', '.claude/agents/a.md', '.claude/worktrees/w/src/a.ts', '.silo-harness/skills/s/SKILL.md', '.gitattributes', 'src/.env.ts']) {
+for (const rel of ['.claude/commands/x.md', '.claude/agents/a.md', '.claude/worktrees/w/src/a.ts', '.silo-harness/skills/s/SKILL.md', '.silo-harness/agents/a.md', '.gitattributes', 'src/.env.ts']) {
   check(`protectedWrite: not ${rel}`, protectedWrite(path.join(cwd, rel), cwd) === null);
 }
 for (const rel of ['.ripgreprc', '.bash_login', '.config/git/config', '.gitconfig', '.zshrc']) {

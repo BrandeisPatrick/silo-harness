@@ -1,4 +1,4 @@
-import type { BrowserCardInfo, PermissionMode, SandboxMark } from './permissions';
+import type { ApprovalScope, BrowserCardInfo, PermissionMode, SandboxMark } from './permissions';
 import type { McpCallNames } from './mcp';
 import type { ImageInfo } from './images';
 import type { AutoBlock } from './auto-mode';
@@ -35,9 +35,10 @@ export type AgentEvent =
    * for the "allow … for this session" button (e.g. "Allow git for this session", "Allow edits for this session").
    * A browser tool's card names its kind and the site in `browser`, and may carry `note`, the amber line ("This looks
    * like a sign-in site"); its detail is the action ("Click "Pay now" on shop.example"), then on a second line the
-   * model's reason when it gave one, then for browser_eval a blank line and the code.
+   * model's reason when it gave one, then for browser_eval a blank line and the code. `skill`: a skill in use whose
+   * `allowed-tools` cover the action; the card can agree to all of them (scope 'skill').
    */
-  | { type: 'approval_request'; id: string; name: string; detail: string; mode: PermissionMode; reason?: string; alwaysLabel: string; projectLabel: string; note?: string; browser?: BrowserCardInfo; mcp?: McpCallNames; callId?: string; sandboxLine?: string }
+  | { type: 'approval_request'; id: string; name: string; detail: string; mode: PermissionMode; reason?: string; alwaysLabel: string; projectLabel: string; note?: string; browser?: BrowserCardInfo; mcp?: McpCallNames; callId?: string; sandboxLine?: string; skill?: { name: string; tools: string[] } }
   /** The model submitted a plan (plan mode). The run ends right after this with reason 'plan'. */
   | { type: 'plan_proposed'; plan: PlanInfo }
   /** Files changed in this session (snapshot or git) may have changed; `count` is the current number of changed files. */
@@ -64,7 +65,7 @@ export type AgentEvent =
   /** The assistant finished one message: its full text (tool calls follow as tool_start events) */
   | { type: 'assistant_message'; text: string; toolCalls: number }
   /** An approval card was answered (here, on the phone) or, with `interrupted`, ended by a stop */
-  | { type: 'approval_resolved'; id: string; ok: boolean; scope: 'once' | 'session' | 'project'; interrupted?: boolean }
+  | { type: 'approval_resolved'; id: string; ok: boolean; scope: 'once' | ApprovalScope; interrupted?: boolean }
   /** ask_user: the model asks the user one to four questions and the run waits for the answers (question:response) */
   | { type: 'question_request'; id: string; questions: UserQuestion[] }
   /** The question card was answered (`answers`, one per question) or skipped; also sent when a stop ends it unanswered */
@@ -110,9 +111,9 @@ export type AgentEvent =
    * `text` is the last assistant text of the run, when it had any. `loop`: the model repeated one call 5 times.
    * `continued`: the user chose "Send now" on a queued message, so the run was cut (reason usually `aborted`) and the
    * next one, with that message, starts right after this event; the session never counts as idle in between.
-   * `result`: the run's times, counts, tokens and dollars, for the history log's run.end.
+   * `result`: the run's times, counts, tokens and dollars, for the history log's run.end. `hook`: a hook stopped it, and why.
    */
-  | { type: 'run_end'; reason: RunEndReason; text?: string; continued?: boolean; result?: RunResult };
+  | { type: 'run_end'; reason: RunEndReason; text?: string; continued?: boolean; hook?: string; result?: RunResult };
 
 /** Why an attempt at a model request failed, in the words the records keep (agent/perf.ts FailKind) */
 export type FailKindWord = 'idle' | 'connection' | 'rate_limited' | 'busy' | 'too_long' | 'other';

@@ -38,6 +38,8 @@ export interface CommandResult {
   error?: string;
   /** Send this text as the user's message */
   send?: string;
+  /** With `send`: the message stands for the command, whose own row goes */
+  replace?: boolean;
   /** Put this text into the composer */
   insert?: string;
   /** Start the inline rename of the session's title in the top bar */
@@ -155,7 +157,8 @@ export interface SkillInfo {
   description: string;
   /** The SKILL.md (or command file) */
   path: string;
-  source: 'project' | 'user' | 'bundled';
+  /** `plugin`: of an installed plugin; its name is plugin:skill */
+  source: 'project' | 'user' | 'plugin' | 'bundled';
   /** The skill's folder */
   dir?: string;
   /** Shown after /name in the slash menu (`argument-hint`) */
@@ -164,6 +167,30 @@ export interface SkillInfo {
   userInvocable?: boolean;
   /** What is wrong with the file, one short line each (docs/skills.md) */
   problems?: string[];
+  /** The permission rules it lists (`allowed-tools`): they count while it is in use, once the user agreed to them */
+  allowedTools?: string[];
+  /** …and the user did, on a card (Settings → Skills takes it back) */
+  toolsAgreed?: boolean;
+  /** The files it is for (`paths`): offered to the model with such a file, not in its list */
+  paths?: string[];
+  /** The user turned it off (Settings → Skills): not offered to the model, not in the slash menu */
+  off?: boolean;
+}
+
+/** A custom agent's file (docs/agents.md) as the window shows it */
+export interface AgentInfo {
+  name: string;
+  description: string;
+  path: string;
+  /** `plugin`: of an installed plugin; its name is plugin:agent */
+  source: 'project' | 'user' | 'plugin';
+  /** The model its file asks for, as written: "haiku", an id, "<provider>:<model>", "inherit"; '' for none */
+  model: string;
+  /** This app's tool names (or patterns with *) it is limited to, and those it goes without */
+  tools?: string[];
+  disallowedTools?: string[];
+  /** What is wrong with the file, one short line each */
+  problems: string[];
 }
 
 export interface SkillsApi {

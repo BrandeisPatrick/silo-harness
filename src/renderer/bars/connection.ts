@@ -2,10 +2,12 @@
 // model, the banner above the composer when it does not, the strip's lines with their fixes ("Start Ollama", "Pull a
 // model", …), the working-directory picker and the welcome screen's folder row with its menu of folders.
 
-import type { AppConfig, SiloHarnessApi } from '../../shared/types';
+import type { AppConfig, ProviderView, SiloHarnessApi } from '../../shared/types';
 import { byId } from '../dom.js';
-import { shortPath } from '../home.js';
-import { activeProvider, usesOllama } from './provider-view.js';
+import { shortPath, tilde } from '../home.js';
+import type { ConfirmOptions } from '../side-pane/index.js';
+import { chatGptSignIn, offersChatGpt } from './chatgpt.js';
+import { activeProvider, sessionProvider, usesOllama } from './provider-view.js';
 import { createFolderRow, dirName, folderChoices } from '../widgets/index.js';
 import { rpc } from '../rpc.js';
 import { cleanChecks, createSetupStrip, hasModel, isLocalOllama, ollamaAddress, ollamaServeCommand, pullCommand, type SetupChecks, type SetupId, type SetupLine } from './setup.js';
@@ -27,6 +29,7 @@ export interface ConnectionDeps {
   terminalSource(): { write(id: string, data: string): void } | null;
   showPaneTab(tab: 'terminal'): void;
   openSettings(section?: string): void;
+  confirmAction(opts: ConfirmOptions): Promise<boolean>;
   dialogOpen(): boolean;
   focusComposer(): void;
   showError(anchor: HTMLElement, message: string): void;
@@ -40,7 +43,7 @@ export interface ConnectionDeps {
   syncSpin(): void;
 }
 
-export function createConnection({ config, setConfig, api, emptyState, cwdBtn, modelBtn, terminalPane, terminalSource, showPaneTab, openSettings, dialogOpen, focusComposer, showError, cleanError, notice, applyConfigToUi, refreshContext, syncSpin }: ConnectionDeps) {
+export function createConnection({ config, setConfig, api, emptyState, cwdBtn, modelBtn, terminalPane, terminalSource, showPaneTab, openSettings, confirmAction, dialogOpen, focusComposer, showError, cleanError, notice, applyConfigToUi, refreshContext, syncSpin }: ConnectionDeps) {
   /** When "Start Ollama" ran `ollama serve` (ms), until Ollama answers or the wait runs out; 0 otherwise */
   let ollamaStartedAt = 0;
   const connBanner = byId('conn-banner');
@@ -72,13 +75,13 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
       models = null;
     }
     if (my !== connCheck) return;
-    const m = activeProvider(config()).model;
+    const m = sessionProvider(config()).model;
     if (models) {
       ollamaHealth = { reachable: true, models };
       connProblem = m && models.length && !hasModel(models, m) ? `${m} isn't downloaded. Run: ollama pull ${m}` : null;
     } else {
       ollamaHealth = { reachable: false, models: [] };
-      connProblem = `Can't reach Ollama at ${activeProvider(config()).baseURL.replace(/\/v1\/?$/, '')}. Run "ollama serve", then retry.`;
+      connProblem = `Can't reach Ollama at ${sessionProvider(config()).baseURL.replace(/\/v1\/?$/, '')}. Run "ollama serve", then retry.`;
     }
     syncConnection();
   }
@@ -102,11 +105,14 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   function setupChecks(): SetupChecks {
     if (debugSetup) return debugSetup;
     const h = usesOllama(config()) ? ollamaHealth : null;
-    return { ollama: !h || h.reachable, model: !h || !h.reachable || hasModel(h.models, activeProvider(config()).model) };
+    return { ollama: !h || h.reachable, model: !h || !h.reachable || hasModel(h.models, sessionProvider(config()).model) };
   }
 
+  /** The session on screen runs on another provider than the app's */
+  const ownProvider = () => sessionProvider(config()).name !== activeProvider(config()).name;
+
   function ollamaLine(): SetupLine {
-    const base = activeProvider(config()).baseURL;
+    const base = sessionProvider(config()).baseURL;
     const address = ollamaAddress(base);
     // Ollama on another machine cannot be started from here: the fix is the address.
     if (!isLocalOllama(base)) return { id: 'ollama', icon: 'server', title: "Can't reach Ollama", detail: address, action: 'Open settings', actionTip: 'Check the Ollama address' };
@@ -120,7 +126,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   }
 
   function modelLine(): SetupLine {
-    const model = activeProvider(config()).model.trim();
+    const model = sessionProvider(config()).model.trim();
     const models = ollamaHealth?.reachable ? ollamaHealth.models : [];
     if (!model && models.length) {
       return { id: 'model', icon: 'download', title: 'No model selected', detail: `${models.length} downloaded`, action: 'Choose model' };
@@ -139,16 +145,39 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   function setupLines(): SetupLine[] {
     const checks = setupChecks();
     const lines: SetupLine[] = [];
-    const active = activeProvider(config());
+    const active = sessionProvider(config());
     if (active.type === 'ollama') {
       if (!checks.ollama) lines.push(ollamaLine());
       if (!checks.model) lines.push(modelLine());
-    } else if (active.error && !debugSetup) {
-      // Any other provider: what stands in the way (no key, no model), with Settings at hand
-      lines.push({ id: 'provider', icon: active.key === 'missing' ? 'plug' : 'settings', title: active.key === 'missing' ? `${active.label} needs a key` : `No model set for ${active.label}`, detail: active.key === 'missing' ? active.keySource : undefined, action: 'Open settings', actionTip: active.error });
+    } else if (active.chatgpt && active.key === 'missing') lines.push(chatGptLine(active));
+    else if (active.error && !debugSetup) {
+      // Any other provider: what stands in the way (no key, no model, the provider gone), with Settings at hand. A
+      // session on another provider than the app's changes it in the model menu: Settings shows the app's.
+      const own = ownProvider();
+      const noKey = active.key === 'missing';
+      const gone = active.error.startsWith('There is no provider');
+      lines.push({
+        id: 'provider',
+        icon: noKey ? 'plug' : 'settings',
+        title: noKey ? `${active.label} needs a key` : gone ? `No provider named ${active.name}` : `No model set for ${active.label}`,
+        detail: noKey ? active.keySource : undefined,
+        action: own ? 'Choose model' : 'Open settings',
+        actionTip: active.error,
+      });
     }
+    // Something is in the way: a ChatGPT plan needs neither Ollama nor a key
+    if (lines.length && active.type !== 'chatgpt' && offersChatGpt(config())) lines.push(chatGptLine(null));
     return lines;
   }
+
+  /** "Continue with ChatGPT": the offer of a plan (null), or a plan in use whose account is signed out or has not allowed it */
+  function chatGptLine(plan: ProviderView | null): SetupLine {
+    const line = { id: 'chatgpt' as const, icon: 'message' as const };
+    if (chatGptSignIn.busy()) return { ...line, title: 'Waiting for your browser…', action: 'Cancel' };
+    const ask = plan?.chatgpt?.state === 'not-allowed';
+    return { ...line, title: ask ? 'Silo may not use your ChatGPT plan yet' : plan ? 'ChatGPT is signed out' : 'Use your ChatGPT plan', action: ask ? 'Allow plan use' : 'Continue with ChatGPT', actionTip: 'Signs in in your browser' };
+  }
+  chatGptSignIn.onChange(() => syncConnection());
 
   /** After a check, a config() change, the welcome screen showing or hiding, or the debug hook: the strip, the banner, the next check. */
   function syncConnection(): void {
@@ -199,11 +228,14 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   });
 
   async function setupAction(id: SetupId, button: HTMLButtonElement): Promise<void> {
-    if (id === 'model') {
+    if (id === 'model' || (id === 'provider' && ownProvider())) {
       // "Choose model" (a pull shows its command instead): the model chip's menu
       modelBtn.click();
+    } else if (id === 'chatgpt') {
+      if (chatGptSignIn.busy()) return chatGptSignIn.cancel();
+      await chatGptSignIn.start(confirmAction).catch((err) => showError(button, cleanError(err)));
     } else if (id === 'provider') openSettings('provider');
-    else if (!isLocalOllama(activeProvider(config()).baseURL)) openSettings(config().provider === 'ollama' ? 'ollama-baseURL' : 'provider');
+    else if (!isLocalOllama(sessionProvider(config()).baseURL)) openSettings(sessionProvider(config()).name === 'ollama' ? 'ollama-baseURL' : 'provider');
     else await startOllama(button);
   }
 
@@ -211,7 +243,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   async function startOllama(button: HTMLButtonElement): Promise<void> {
     const term = terminalSource();
     if (!term || ollamaStartedAt) return;
-    const command = ollamaServeCommand(activeProvider(config()).baseURL);
+    const command = ollamaServeCommand(sessionProvider(config()).baseURL);
     showPaneTab('terminal');
     const id = await terminalPane().newTab();
     if (!id) {
@@ -276,7 +308,22 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     onChoose: async () => {
       if ((await chooseFolder()) && !dialogOpen()) focusComposer();
     },
+    canWorktree: async () => (await rpc('worktrees.unavailable')) === null,
   });
+
+  /**
+   * Before an empty session's first message, when Worktree is pressed: the session moves into a new git worktree named
+   * after the message. Returns why it could not (the message is then not sent), or null.
+   */
+  async function startWorktree(text: string): Promise<string | null> {
+    if (emptyState.hidden || !folderRow.worktreeWanted()) return null;
+    const project = config().workingDirectory;
+    const res = await folderRow.makingWorktree(() => rpc('worktrees.start', text).catch((err: unknown) => ({ ok: false as const, error: cleanError(err) })));
+    if (!res.ok) return res.error;
+    const n = res.uncommitted;
+    notice(`Working in a new git worktree, on ${res.branch}.${n ? ` ${n} changed file${n === 1 ? '' : 's'} not committed ${n === 1 ? 'stays' : 'stay'} in ${tilde(project)}.` : ''}`);
+    return null;
+  }
 
   /** The folder row follows the working directory (its menu reads the recent folders when it opens). */
   function renderRecent(): void {
@@ -321,8 +368,8 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   /** After applyConfigToUi: a changed provider, address or model is checked again; the strip and the banner follow the config either way. */
   function configApplied(): void {
     const cfg = config();
-    const active = activeProvider(cfg);
-    const connKey = `${cfg.provider}|${active.baseURL}|${active.model}|${active.error ?? ''}`;
+    const active = sessionProvider(cfg);
+    const connKey = `${active.name}|${active.baseURL}|${active.model}|${active.error ?? ''}`;
     if (connKey !== lastConnKey) {
       lastConnKey = connKey;
       void checkConnection();
@@ -335,6 +382,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     checkConnection,
     configApplied,
     renderRecent,
+    startWorktree,
     chooseFolder,
     /** "Start Ollama" ran and Ollama has not answered yet */
     startingOllama: () => ollamaStartedAt > 0,

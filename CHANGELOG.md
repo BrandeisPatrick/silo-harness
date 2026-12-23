@@ -1,5 +1,51 @@
 # Changelog
 
+## Unreleased
+
+Plugins from a Git link, Silo on a ChatGPT plan, from a script or CI, goals the agent works on until they hold, custom agents, a model for each session, sessions that work in git worktrees of their own, tool calls checked before they run, comments on the diff, a Fix button for failing pull request checks, and skills that hold through a long session, ask for the tools they need and can be turned off.
+
+### Highlights
+
+- **Plugins.** Paste a Git link in Settings → Plugins, or run `silo plugin install owner/repo`, and get skills, commands, agents, hooks, MCP servers and mods in one package. You see the exact command of every hook and server before anything is installed, and what changed before an update. Plugins and marketplaces made for Claude Code work ([details](docs/plugins.md)).
+- **Your ChatGPT plan.** Continue with ChatGPT signs in in your browser, and Silo runs on the plan you already pay for: no API key ([details](docs/configure.md#subscription-plans)).
+- **`silo run`.** Runs the agent once without the window, for a script, a git hook or a CI job: the answer on standard output, an exit code, `--json` ([details](docs/reference.md#silo-run)).
+- **`/goal`.** `/goal npm test passes` keeps the session at work until that holds: a check reads the transcript after each turn and sends the agent on with what is missing. It pauses when it needs you, and allows nothing the mode does not ([details](docs/reference.md#goals)).
+- **A model per session.** The model and the effort under the chat bar are the session's own: change them in one and the others stay as they are, so a small and a large model can work side by side ([details](docs/reference.md#a-model-per-session)).
+- **Custom agents.** A Markdown file in `.claude/agents` gives a sub-session its own instructions, tools and model: a reviewer with a few tools, on a small model. Claude Code's files work as they are; ask for one by name, or use `/agent`. Settings → Agents lists them ([details](docs/agents.md)).
+- **Git worktrees.** Press Worktree on the welcome screen and the session works in a copy of the repository on its own branch, so sessions can change the same files side by side ([details](docs/reference.md#git-worktrees)).
+- **Sub-sessions in worktrees.** The agent can give each sub-session a worktree, and merging one names the branch to merge.
+- **`/worktree`.** Lists a project's worktrees, starts a session in one, or removes one; nothing with uncommitted work is ever removed.
+- **Comments on the diff.** Comment on lines in the Diff pane and send them to the agent as one message ([details](docs/reference.md#comments-on-the-diff)).
+- **Failing checks.** The pull request card has Fix, which sends the agent what the failed checks printed, and Keep fixing until green, which tries up to three times ([details](docs/reference.md#pull-requests)).
+- **Checked tool calls.** A call with a missing or wrong argument is not run, and the model is told what to send; slips with one meaning (`Read` for `read_file`, `"10"` for 10) are put right.
+- **Long command output is kept.** Output too long for the model is saved whole to a file it can search and read, so the middle is no longer lost.
+- **Skill switches.** Settings → Skills turns each skill on or off ([details](docs/skills.md#turning-a-skill-off)).
+- **Skills can ask for tools.** A skill's `allowed-tools` work once you agree to the list on a card, and Settings → Skills takes it back ([details](docs/skills.md#tools-a-skill-asks-for)).
+- **Skills for certain files.** A skill with `paths` is offered when the agent gets to a file it is for ([details](docs/skills.md#skills-for-certain-files)).
+- **Read-only MCP calls run together.** Several in one reply no longer wait for each other ([details](docs/latency.md#calls-that-run-together)).
+
+### Fixed
+
+- **Allow rules and pipes.** An allow rule for a command holds when the rest of the line only reads: `Bash(npm test:*)` now covers `npm test 2>&1 | tail -20`.
+- **Overwriting unread files.** `write_file` replaces a file only when the agent has read all of it as it is now.
+- **Skills in long sessions.** A loaded skill's instructions are no longer cut after more tool results, and stay after a compaction.
+- **Skill arguments.** A skill that counts its arguments from `$0`, as Claude Code's do, gets the right ones; `\$1` stays as text; the agent can pass arguments to a skill it loads.
+- **Skill files.** `/name` tells the agent where the skill's own files are.
+- **Edits without new text.** `edit_file` with `new_string` left out is refused instead of deleting the old text.
+- **Checks that ran again.** The pull request card counts a check as it ended last, not once per attempt, and follows running checks while it is in view.
+- **A model change mid-conversation.** Another model in Settings no longer moves every open conversation to it, and to another service: they keep the one that answered them.
+- **Deleting the open session.** The new session that takes its place comes on screen like any other.
+
+### For developers
+
+- **`Session.agent`.** What a session that runs as a custom agent keeps of its file; mods read its name as `agent` in `harness.session.get()`.
+- **`app.configFor(sessionId)`.** The config with the session's own model in it (`src/main/providers/session-model.ts`). What acts for a session reads that; `app.config()` is what new sessions start with. `harness.config.get()` gives a mod the model of the session on screen.
+- **A second entry.** `src/main/run.ts` builds the app without Electron for `silo run`; an `App` made with `unattended` refuses what would ask, and is not offered the tools that need the window.
+- **Message origin `checks`.** Messages sent by Keep fixing until green carry it, in hooks, the history log and the phone page.
+- **Tool arguments.** `src/main/agent/tool-args.ts` checks a call against the tool's `parameters`; a tool that words its own problems sets `checksArgs`.
+- **Saved output.** `saveOutput` (`src/main/tools/saved-output.ts`) keeps a long result in a private file; commands and MCP results share it.
+- **`projectFolder`.** Whatever is stored per project goes by `projectFolder(cwd)` (`src/main/platform/worktree-path.ts`), so a worktree counts as its project.
+
 ## 0.22.0 — 2026-12-20
 
 Safer saves and one set of protection rules, on code reorganised into one folder per feature; nothing looks different.

@@ -38,6 +38,7 @@ function profile() {
   put(path.join(userData, 'DevToolsActivePort'));
   put(path.join(config, 'settings.json'), '{"providers":{}}');
   put(path.join(config, 'mods', 'hello', 'mod.json'));
+  put(path.join(config, 'plugins', 'fmt', 'hook.js'));
   put(path.join(config, 'skills', 'mine', 'SKILL.md'));
   return { userData, config };
 }
@@ -61,8 +62,8 @@ const standItems = () => ls(stand);
     const left = ls(p.userData);
     check('full reset: the data folder keeps only the folder on its way to the Trash and Chromium’s own files', plan?.kind === 'full' && left.join() === '.silo-reset-1000,DevToolsActivePort,SingletonLock', left);
     const stage = path.join(p.userData, '.silo-reset-1000');
-    check('… everything else is in that folder, moved not copied: sessions, history, logs, browser data, learned answers, the saved settings', ['config.json', 'sessions', 'history', 'logs', 'Partitions', 'auto-learned.json', 'your-mods'].every((x) => ls(stage).includes(x)), ls(stage));
-    check('… your mods went with it; your settings.json and your skills stay', !ls(p.config).includes('mods') && ls(p.config).includes('settings.json') && ls(p.config).includes('skills'), ls(p.config));
+    check('… everything else is in that folder, moved not copied: sessions, history, logs, browser data, learned answers, the saved settings', ['config.json', 'sessions', 'history', 'logs', 'Partitions', 'auto-learned.json', 'your-mods', 'your-plugins'].every((x) => ls(stage).includes(x)), ls(stage));
+    check('… your mods and plugins went with it; your settings.json and your skills stay', !ls(p.config).includes('mods') && !ls(p.config).includes('plugins') && ls(p.config).includes('settings.json') && ls(p.config).includes('skills'), ls(p.config));
     check('… the mark is gone', !fs.existsSync(path.join(p.userData, R.RESET_MARK)));
     const sent = await R.finishReset(p.userData, log);
     const inTrash = standItems();
@@ -77,7 +78,7 @@ const standItems = () => ls(stand);
     fs.renameSync(p.config, inner);
     R.markReset(p.userData, { kind: 'full', settingsJson: false, at: 1500 });
     R.stageReset(p.userData, log, inner);
-    check('a config folder inside the data folder stays (settings.json, skills); only its mods go', ls(p.userData).includes('home-config') && ls(inner).join() === 'settings.json,skills' && ls(path.join(p.userData, '.silo-reset-1500')).includes('your-mods') && !ls(p.userData).includes('sessions'), { top: ls(p.userData), inner: ls(inner) });
+    check('a config folder inside the data folder stays (settings.json, skills); only its mods and plugins go', ls(p.userData).includes('home-config') && ls(inner).join() === 'settings.json,skills' && ls(path.join(p.userData, '.silo-reset-1500')).includes('your-mods') && !ls(p.userData).includes('sessions'), { top: ls(p.userData), inner: ls(inner) });
     await R.finishReset(p.userData, log);
   }
 

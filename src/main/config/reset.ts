@@ -1,7 +1,7 @@
 // Full reset and Reset settings (Settings → Developer → Reset).
 //
 //   Full reset       the app back to its first launch: everything in the data folder (sessions and history, logs, the
-//                    browser's data and sign-ins, learned answers, the app's saved settings) and your mods go to the
+//                    browser's data and sign-ins, learned answers, the app's saved settings), your mods and plugins go to the
 //                    Trash; with the box ticked, your settings.json (providers and keys) too. Projects and their files
 //                    and your skills are not touched.
 //   Reset settings   only the app's saved settings (config.json) go: back to defaults; sessions stay.
@@ -114,7 +114,7 @@ export function stageReset(userData: string, log: (line: string) => void = () =>
   const stage = path.join(userData, `${STAGE_PREFIX}${plan.at}`);
   fs.mkdirSync(stage, { recursive: true });
   // Your config folder (settings.json, skills, mods) may sit inside the data folder (a test's profile, a folder you
-  // chose): the entry that holds it stays, and only its mods (and settings.json when asked) go, as below
+  // chose): the entry that holds it stays, and only its mods and plugins (and settings.json when asked) go, as below
   // Compared as real paths: /var and /private/var are one folder on macOS
   const real = (p: string) => {
     try {
@@ -139,7 +139,7 @@ export function stageReset(userData: string, log: (line: string) => void = () =>
           .map((n) => [path.join(userData, n), path.join(stage, n)])
       : [[path.join(userData, 'config.json'), path.join(stage, 'config.json')]];
   if (plan.kind === 'full') {
-    moves.push([path.join(configFolder, 'mods'), path.join(stage, 'your-mods')]);
+    for (const n of ['mods', 'plugins']) moves.push([path.join(configFolder, n), path.join(stage, `your-${n}`)]);
     if (plan.settingsJson) moves.push([path.join(configFolder, 'settings.json'), path.join(stage, 'your-settings.json')]);
   }
   /** What could not be moved into the folder (another volume): sent to the Trash on its own once the app is ready */

@@ -8,7 +8,7 @@
 // below: at xhigh and max the request asks for adaptive thinking instead.
 //
 // OpenAI-compatible path: Low, Medium or High as the field each service documents (OpenRouter: `reasoning.effort`;
-// OpenAI, Groq, DeepSeek, Together, Portkey and openai-compatible: `reasoning_effort`). LM Studio documents no such
+// OpenAI, a ChatGPT plan, Groq, DeepSeek, Together, Portkey and openai-compatible: `reasoning_effort`). LM Studio documents no such
 // field and Ollama has its own think switch: no pill there.
 //
 // Not chosen: nothing is sent and the model's own default applies. Changing the level re-writes part of the prompt
@@ -79,7 +79,7 @@ export function clampEffort(level: EffortLevel, levels: readonly EffortLevel[]):
 /** The field an OpenAI-compatible service type documents for effort, or null (none). */
 export function compatEffortField(type: ProviderType): 'reasoning_effort' | 'reasoning.effort' | null {
   if (type === 'openrouter') return 'reasoning.effort';
-  if (type === 'openai' || type === 'groq' || type === 'deepseek' || type === 'together' || type === 'portkey' || type === 'openai-compatible') return 'reasoning_effort';
+  if (type === 'openai' || type === 'groq' || type === 'deepseek' || type === 'together' || type === 'portkey' || type === 'chatgpt' || type === 'openai-compatible') return 'reasoning_effort';
   return null;
 }
 

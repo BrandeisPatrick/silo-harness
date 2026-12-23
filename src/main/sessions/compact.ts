@@ -5,6 +5,8 @@
 
 import type { AppConfig, PlanInfo, TaskItem } from '../../shared/types';
 import type { Msg } from './sessions';
+import { textOf } from './message-text';
+import { isSkillResult, SKILL_KEEP_CHARS } from './skill-text';
 import { AUTO_NOTE_PREFIX } from '../permissions';
 
 /** First line of the user message that stands in for the folded conversation; the transcript hides it. */
@@ -31,20 +33,6 @@ export function compactThreshold(cfg: Pick<AppConfig, 'compactThreshold'> | unde
 
 export function isCompactPreamble(m: Msg | undefined): boolean {
   return !!m && m.role === 'user' && typeof m.content === 'string' && m.content.startsWith(COMPACT_MARK);
-}
-
-/** A message's text parts, one per line, and how many images it carries. */
-export function textOf(content: unknown): { text: string; images: number } {
-  if (typeof content === 'string') return { text: content, images: 0 };
-  const texts: string[] = [];
-  let images = 0;
-  if (Array.isArray(content)) {
-    for (const part of content) {
-      if (part && typeof part === 'object' && 'text' in part) texts.push(String((part as { text: unknown }).text));
-      else if (part && typeof part === 'object' && 'image_url' in part) images++;
-    }
-  }
-  return { text: texts.join('\n'), images };
 }
 
 /** Tokens of a text, the way the context meter estimates them: four characters a token. */
@@ -228,6 +216,8 @@ export function pruneMessages(messages: Msg[], o: PruneOptions = PRUNE_NORMAL): 
       if (i >= stop || seenResults <= o.keepRecent) continue;
       const text = textOf(m.content).text;
       if (text.length <= o.minChars) continue;
+      // A loaded skill is what the model works by, not old output: only the hard limits shorten it
+      if (o.protectTail && isSkillResult(text) && text.length <= SKILL_KEEP_CHARS) continue;
       if (PRUNE_MARK.test(text) && text.length <= o.head + o.tail + 120) continue;
       const short = shorten(text, o);
       if (short.length >= text.length) continue;
@@ -317,8 +307,18 @@ function stripFilesSection(s: string): string {
   return at >= 0 ? s.slice(0, at) : s.startsWith(FILES_HEADING) ? '' : s;
 }
 
-/** The conversation as plain text for a summariser (compaction, a merge report, a mod): tool arguments and results cut to `clip`. */
-export function renderForSummary(messages: Msg[], budgetChars: number, clip = { args: ARGS_CHARS, result: TOOL_RESULT_CHARS }): string {
+/** The start and, mostly, the end of a long result. */
+function clipEnds(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const head = Math.floor(max * 0.3);
+  return `${s.slice(0, head)} …[${s.length - max} characters left out]… ${s.slice(s.length - (max - head))}`;
+}
+
+/**
+ * The conversation as plain text for a summariser (compaction, a merge report, a mod) or the goal check: tool arguments
+ * and results cut to `clip`, a result at its end or, with `ends`, in its middle.
+ */
+export function renderForSummary(messages: Msg[], budgetChars: number, clip: { args: number; result: number; ends?: boolean } = { args: ARGS_CHARS, result: TOOL_RESULT_CHARS }): string {
   const names = new Map<string, string>();
   const lines: string[] = [];
   for (const m of messages) {
@@ -342,7 +342,7 @@ export function renderForSummary(messages: Msg[], budgetChars: number, clip = { 
       }
     } else if (m.role === 'tool') {
       const { text } = textOf(m.content);
-      lines.push(`RESULT OF ${names.get(m.tool_call_id) ?? 'tool'}: ${clipEnd(text.trim(), clip.result)}`);
+      lines.push(`RESULT OF ${names.get(m.tool_call_id) ?? 'tool'}: ${(clip.ends ? clipEnds : clipEnd)(text.trim(), clip.result)}`);
     }
   }
   return clipMiddle(lines.join('\n\n'), budgetChars);

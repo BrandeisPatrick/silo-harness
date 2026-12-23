@@ -76,7 +76,7 @@ const docs = require(path.join(projectDir, 'dist/main/outputs/chat-cards/documen
   // ---------- 5. The main process: the URL check and gh's arguments ----------
   check('5: the canonical URL', JSON.stringify(pr.parsePullRequestUrl(`${U(3)}/files?w=1`)) === JSON.stringify(ref) && pr.parsePullRequestUrl('http://www.github.com/BrandeisPatrick/tcg/pull/3').url === U(3));
   check('5: anything else is refused', ['', 'https://github.com/a/b/issues/3', 'https://github.com/a/b/pull/0', 'https://github.com/a/b/pull/3 && rm -rf /', 'https://github.com/-a/b/pull/3', 'https://github.com/a/../pull/3', 'https://evil.com/github.com/a/b/pull/3', 'file:///etc/passwd', 'https://github.com/a/b.git/pull/3', null].every((u) => pr.parsePullRequestUrl(u) === null));
-  check('5: gh pr view <url> --json with the fields the card shows', JSON.stringify(pr.ghArgs(ref)) === JSON.stringify(['pr', 'view', U(3), '--json', 'number,title,state,isDraft,author,createdAt,mergedAt,closedAt,additions,deletions,changedFiles,statusCheckRollup,reviewDecision,mergeable']));
+  check('5: gh pr view <url> --json with the fields the card shows', JSON.stringify(pr.ghArgs(ref)) === JSON.stringify(['pr', 'view', U(3), '--json', 'number,title,state,isDraft,author,createdAt,mergedAt,closedAt,additions,deletions,changedFiles,statusCheckRollup,reviewDecision,mergeable,headRefOid,isCrossRepository']));
 
   // ---------- 6. gh's JSON mapped ----------
   const gh = {
@@ -90,7 +90,7 @@ const docs = require(path.join(projectDir, 'dist/main/outputs/chat-cards/documen
     reviewDecision: 'APPROVED', mergeable: 'MERGEABLE',
   };
   const open = pr.pullRequestFromGh(gh, ref, NOW);
-  check('6: an open pull request', JSON.stringify(open) === JSON.stringify({ ref, found: true, title: 'Deck game, hero rebuild', state: 'open', author: 'BrandeisPatrick', at: Date.parse('2026-11-09T11:40:00Z'), files: 198, additions: 12349, deletions: 8032, checks: { state: 'passing', total: 3, passed: 3, failed: 0, pending: 0 }, review: 'approved', conflicts: false, fetchedAt: NOW }), open);
+  check('6: an open pull request', JSON.stringify(open) === JSON.stringify({ ref, found: true, title: 'Deck game, hero rebuild', state: 'open', author: 'BrandeisPatrick', at: Date.parse('2026-11-09T11:40:00Z'), files: 198, additions: 12349, deletions: 8032, checks: { state: 'passing', total: 3, passed: 3, failed: 0, pending: 0, broken: 0 }, review: 'approved', conflicts: false, fetchedAt: NOW }), open);
   check('6: a draft', pr.pullRequestFromGh({ ...gh, isDraft: true }, ref, NOW).state === 'draft');
   const merged = pr.pullRequestFromGh({ ...gh, state: 'MERGED', mergedAt: '2026-11-09T10:00:00Z', closedAt: '2026-11-09T10:00:00Z', mergeable: 'CONFLICTING' }, ref, NOW);
   check('6: merged: dated by its merge, never in conflict', merged.state === 'merged' && merged.at === Date.parse('2026-11-09T10:00:00Z') && merged.conflicts === false);
@@ -108,7 +108,7 @@ const docs = require(path.join(projectDir, 'dist/main/outputs/chat-cards/documen
     { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'NEUTRAL' },
     'junk',
   ]);
-  check('6: the checks counted: failed, running, passed', JSON.stringify(checks) === JSON.stringify({ state: 'failing', total: 7, passed: 1, failed: 3, pending: 3 }), checks);
+  check('6: the checks counted: failed, running, passed', JSON.stringify(checks) === JSON.stringify({ state: 'failing', total: 7, passed: 1, failed: 3, pending: 3, broken: 3 }), checks);
   check('6: running only: pending; none: null', pr.checksOf([{ status: 'IN_PROGRESS' }]).state === 'pending' && pr.checksOf([]) === null && pr.checksOf(null) === null);
   const sparse = pr.pullRequestFromGh({ state: 'OPEN', title: 'T' }, ref, NOW);
   check('6: what gh leaves out stays out', JSON.stringify(sparse) === JSON.stringify({ ref, found: true, title: 'T', state: 'open', checks: null, review: null, conflicts: false, fetchedAt: NOW }), sparse);

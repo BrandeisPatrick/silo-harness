@@ -10,11 +10,14 @@ import type { ImagesService } from '../app';
 import { showImageTool } from './image';
 import { execFile } from 'node:child_process';
 import type { BrowserController } from '../browser';
-import type { DocumentOpened } from '../../shared/chat-cards';
+import type { DocumentOpened, PullRequestInfo } from '../../shared/chat-cards';
 import { ARTIFACT_SCHEME } from './artifacts';
 import { documentKind, documentViewerPath, MAX_VIEWER_BYTES } from './chat-cards/documents';
+import { fixMessage, gatherFailedChecks, keepFixingMessage } from './chat-cards/failed-checks';
+import { KeepFixingService } from './chat-cards/keep-fixing';
 import { PullRequestLookup, type GhExec } from './chat-cards/pull-requests';
 import { loginPath } from '../mcp';
+import { cleanSavedOutput, savedOutputDir, saveOutput } from '../tools';
 
 // Feature: Images. The show_image tool, the stored copies and their artifact:// URLs, the window's images.* RPC,
 // and the 'images' service (the Outputs panel lists a session's images through it).
@@ -105,22 +108,25 @@ export function setupImages(app: App): void {
 
 // Feature: chat cards. The window draws a card for each GitHub pull request a reply or a tool result names, and for
 // each document the agent wrote (src/renderer/transcript/chat-cards.ts). This answers what the cards ask: a pull
-// request's data from the GitHub CLI (chat-cards/pull-requests.ts; gh's own sign-in, never a token of ours), and
-// opening or revealing a document (chat-cards/documents.ts). Contract: src/shared/chat-cards.ts.
+// request's data from the GitHub CLI (chat-cards/pull-requests.ts; gh's own sign-in, never a token of ours), what its
+// failed checks printed, for the agent (chat-cards/failed-checks.ts), once or until they pass (chat-cards/keep-fixing.ts),
+// and opening or revealing a document (chat-cards/documents.ts). Contract: src/shared/chat-cards.ts.
 
 /** gh's output is a few KB; anything near this is not a pull request's JSON */
 const MAX_OUTPUT = 4 * 1024 * 1024;
+/** A job's whole log can be long, and its end is what matters */
+const MAX_LOG = 64 * 1024 * 1024;
 
 /**
  * Runs the GitHub CLI: `gh` on the user's login PATH (an app opened from the Dock has only the system's), or the
  * command SILO_HARNESS_GH names (the live tests point it at a fake). Never prompts, never colours, never updates.
  */
 export function ghExec(): GhExec {
-  return async (args) => {
+  return async (args, opts = {}) => {
     const command = process.env.SILO_HARNESS_GH || 'gh';
     const env = { ...process.env, PATH: await loginPath(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', CLICOLOR: '0' };
     return new Promise<string>((resolve, reject) => {
-      execFile(command, args, { env, timeout: 15_000, maxBuffer: MAX_OUTPUT, windowsHide: true }, (err, stdout, stderr) => {
+      execFile(command, args, { env, timeout: opts.log ? 60_000 : 15_000, maxBuffer: opts.log ? MAX_LOG : MAX_OUTPUT, windowsHide: true }, (err, stdout, stderr) => {
         if (err) reject(Object.assign(err, { stderr: String(stderr ?? '') }));
         else resolve(String(stdout ?? ''));
       });
@@ -143,7 +149,39 @@ function existingFile(p: unknown): string {
 }
 
 export function setupChatCards(app: App, browser: () => BrowserController | null, opts: { exec?: GhExec } = {}): { lookup: PullRequestLookup; dispose(): void } {
-  const lookup = new PullRequestLookup({ exec: opts.exec ?? ghExec() });
+  const exec = opts.exec ?? ghExec();
+  const lookup = new PullRequestLookup({ exec });
+
+  // What failed checks printed, beside the saved output of commands: readable by this user only, gone after a day
+  const logs = savedOutputDir('check-logs');
+  void cleanSavedOutput(logs);
+  const gather = async (url: string, sessionId: string) => {
+    const save = (name: string, text: string) => saveOutput(text, { dir: logs, sessionId, name });
+    const failed = await gatherFailedChecks(exec, url, save);
+    return { failed, file: save('checks', failed.text) };
+  };
+  const keepFixing = new KeepFixingService({
+    look: (url) => lookup.get(url, { fresh: true }),
+    message: async (url, sessionId, tries, max) => {
+      const { failed, file } = await gather(url, sessionId);
+      return keepFixingMessage(failed, file, tries, max);
+    },
+    send: (sessionId, text) => app.runtime.send(sessionId, text, [], { origin: 'checks' }),
+    status: (sessionId) => (app.store.get(sessionId) ? app.runtime.status(sessionId) : null),
+    changed: show,
+    // The live test does not wait half a minute for each look
+    everyMs: Number(process.env.SILO_HARNESS_CHECKS_MS) || undefined,
+    ended: (sessionId, message) => app.runtime.emit(sessionId, { type: 'error', kind: 'notice', message }),
+  });
+  /** Tells the session's cards what a pull request is like now */
+  function show(sessionId: string, info: PullRequestInfo): void {
+    app.push('cards:pullRequest', { sessionId, info: withKeepFixing(sessionId, info) });
+  }
+  /** The card's data as the session shows it */
+  function withKeepFixing(sessionId: string, info: PullRequestInfo): PullRequestInfo {
+    const state = keepFixing.state(sessionId, info.ref.url);
+    return state ? { ...info, keepFixing: state } : info;
+  }
 
   /** Markdown and text in the viewer, HTML as itself, in the Browser pane; false when the pane cannot take it. */
   async function showInPane(file: string): Promise<boolean> {
@@ -160,7 +198,26 @@ export function setupChatCards(app: App, browser: () => BrowserController | null
   }
 
   const disposers = [
-    app.rpc.handle('cards.pullRequest', (url) => lookup.get(String(url ?? ''))),
+    app.rpc.handle('cards.pullRequest', async (url) => withKeepFixing(app.runtime.foregroundId(), await lookup.get(String(url ?? '')))),
+    app.rpc.handle('cards.failedChecks', async (url) => {
+      const sessionId = app.runtime.foregroundId();
+      try {
+        const { failed, file } = await gather(String(url ?? ''), sessionId);
+        return { text: fixMessage(failed, file) };
+      } catch (err) {
+        // The checks may have passed since the card was drawn
+        void lookup.get(String(url ?? ''), { fresh: true }).then((info) => show(sessionId, info), () => undefined);
+        throw err;
+      }
+    }),
+    app.rpc.handle('cards.keepFixing', async (url, on) => {
+      const sessionId = app.runtime.foregroundId();
+      keepFixing.set(sessionId, String(url ?? ''), on === true);
+      return withKeepFixing(sessionId, await lookup.get(String(url ?? '')));
+    }),
+    app.events.on((sessionId, ev) => keepFixing.onEvent(sessionId, ev)),
+    app.runtime.onForget((sessionId) => keepFixing.forget(sessionId)),
+    () => keepFixing.dispose(),
     app.rpc.handle('cards.openDocument', async (p, o): Promise<DocumentOpened> => {
       const file = existingFile(p);
       if (o?.external !== true && (await showInPane(file))) return 'pane';

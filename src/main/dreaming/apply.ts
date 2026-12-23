@@ -141,7 +141,7 @@ export interface KnownSkill {
   name: string;
   description: string;
   path: string;
-  source: 'project' | 'user' | 'bundled';
+  source: 'project' | 'user' | 'plugin' | 'bundled';
 }
 
 export function skillFile(name: string, description: string, body: string): string {

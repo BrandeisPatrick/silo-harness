@@ -1,7 +1,8 @@
 // The user's side: /spawn, /merge, /sessions, /send and /rename, on the session on screen.
 
-import type { Command } from '../app';
+import type { App, Command } from '../app';
 import type { CommandResult } from '../../shared/types';
+import { agentsIn, modelWords, notesText, prepareAgent, whyNoAgentWorktree } from './agents';
 import { SubagentError, type Relation, type Subagents } from './service';
 import { TIERS, type Tier } from './names';
 import type { Session } from '../sessions';
@@ -13,12 +14,28 @@ export function titleFromTask(task: string): string {
   return t.replace(/[\s.,;:!?]+$/, '') || 'Sub-session';
 }
 
+/** The first sentence of an agent's description, on one line */
+function firstSentence(text: string): string {
+  const one = text.replace(/\s+/g, ' ').trim();
+  const s = /^.*?[.!?](?=\s|$)/.exec(one)?.[0] ?? one;
+  return s.length > 140 ? `${s.slice(0, 139).trimEnd()}…` : s;
+}
+
 function refused(err: unknown): CommandResult {
   if (err instanceof SubagentError) return { error: err.message };
   throw err;
 }
 
-export function subagentCommands(svc: Subagents): Command[] {
+/** The agent a "/agent <name> <task>" names (names may hold spaces: the longest that fits wins), and the task */
+export function splitAgentArgs(args: string, names: string[]): { name: string; task: string } {
+  const text = args.trim().replace(/^@(?:agent-)?/, '');
+  const lower = text.toLowerCase();
+  const hit = [...names].sort((a, b) => b.length - a.length).find((n) => lower.startsWith(n.toLowerCase()) && /^(?:[\s:]|$)/.test(text.slice(n.length)));
+  const name = hit ?? text.split(/[\s:]/)[0];
+  return { name, task: text.slice(name.length).replace(/^[\s:]+/, '') };
+}
+
+export function subagentCommands(app: App, svc: Subagents): Command[] {
   return [
     {
       name: 'spawn',
@@ -33,6 +50,33 @@ export function subagentCommands(svc: Subagents): Command[] {
           return { notice: `Started sub-session "${meta.title}". It reports back here.` };
         } catch (err) {
           return refused(err);
+        }
+      },
+    },
+    {
+      name: 'agent',
+      description: 'Start a custom agent on a task, or list them',
+      source: 'app',
+      argsHint: '[name] [task]',
+      run: async (args, { sessionId }) => {
+        const cwd = svc.cwdOf(sessionId);
+        const agents = agentsIn(app, cwd);
+        if (!args.trim()) {
+          if (!agents.length) return { notice: 'No custom agents here. One is a Markdown file in .claude/agents (Settings → Agents).' };
+          return { notice: `${agents.length} agent${agents.length === 1 ? '' : 's'}. Start one with /agent <name> <task>:\n${agents.map((a) => (a.description ? `${a.name}: ${firstSentence(a.description)}` : a.name)).join('\n')}` };
+        }
+        const { name, task } = splitAgentArgs(args, agents.map((a) => a.name));
+        try {
+          svc.checkSpawn(sessionId);
+          const as = await prepareAgent(app, sessionId, cwd, name);
+          if (!task) return { error: `Usage: /agent ${as.agent.name} <task>` };
+          const why = as.worktree ? await whyNoAgentWorktree(as, cwd) : null;
+          if (why) return { error: why };
+          const input = { title: titleFromTask(task), prompt: task, as };
+          const { title } = as.worktree ? (await svc.spawnInWorktree(sessionId, input)).meta : svc.spawn(sessionId, input);
+          return { notice: `Started "${title}" as ${as.agent.name}, on ${modelWords(as.model)}. It reports back here.${notesText(as.notes)}` };
+        } catch (err) {
+          return { error: (err as Error).message };
         }
       },
     },

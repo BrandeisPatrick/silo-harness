@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AppConfig, ApprovalScope, Bounds, BrowserState, ImageAttachment, McpScope, McpServerInfo, ModelCapabilities, ProjectRules, RuleEntry, RuleList, StoredRules } from '../../shared/types';
 import { normalizeStoredRules, parseRule, storedLists } from '../permissions';
+import { projectFolder } from '../platform';
 import type { AppHost } from './app';
 import { ARTIFACT_SCHEME } from '../outputs';
 import type { BrowserController } from '../browser';
@@ -18,6 +19,7 @@ import { acceptFromWindow, activeModel, listOllamaModels, modelCapabilities, oll
 import { settingsLayer } from '../config';
 import { contextLimit } from '../providers';
 import { rewindSession, toMeta, toTranscript } from '../sessions';
+import { skillKey } from '../agent';
 import { loadSkills, toInfo } from '../workspace';
 import type { HistoryService } from './services';
 
@@ -84,10 +86,9 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   });
 
   // The window's copy of the config has its keys masked (windowConfig); acceptFromWindow keeps the real ones.
-  const forWindow = (c: AppConfig) => windowConfig(c, settingsLayer.info().owned, settingsLayer.envOwners());
-  ipcMain.handle('config:get', () => forWindow(cfg()));
-  ipcMain.handle('config:set', (_e, sent: AppConfig) =>
-    forWindow(app.updateConfig((current) => {
+  ipcMain.handle('config:get', () => app.windowConfig());
+  ipcMain.handle('config:set', (_e, sent: AppConfig) => {
+    app.updateConfig((current) => {
       const next = acceptFromWindow(current, sent ?? ({} as AppConfig));
       // MCP servers, trust, rules, recents, mods and remote control are changed through their own handlers only: a
       // stale copy sent with the rest of the settings must not undo them (or bring back an approval that was withdrawn).
@@ -107,7 +108,9 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         mcpTrusted: current.mcpTrusted,
         mcpTrustedEntries: current.mcpTrustedEntries,
         mcpProjectValues: current.mcpProjectValues,
+        mcpPluginsOff: current.mcpPluginsOff,
         allowRules: current.allowRules,
+        skillTools: current.skillTools,
         // Global permission rules come from the user's settings.json alone
         permissions: current.permissions,
         recentDirs: current.recentDirs,
@@ -116,8 +119,9 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         remote: current.remote,
       };
       return merged;
-    })),
-  );
+    });
+    return app.windowConfig();
+  });
   ipcMain.handle('cwd:choose', async () => {
     const win = app.window();
     if (!win) return null;
@@ -125,10 +129,10 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     if (res.canceled || !res.filePaths[0]) return null;
     return app.updateConfig({ workingDirectory: res.filePaths[0] }).workingDirectory;
   });
-  // The Ollama in use (the block, or a named entry of type ollama), else the block's
-  ipcMain.handle('models:list', async () => listOllamaModels(ollamaOf(cfg()).baseURL));
+  // The Ollama of the session on screen (the block, or a named entry of type ollama), else the block's
+  ipcMain.handle('models:list', async () => listOllamaModels(ollamaOf(app.configFor(fg())).baseURL));
   ipcMain.handle('models:capabilities', async () => {
-    const c = cfg();
+    const c = app.configFor(fg());
     const r = resolveProvider(c);
     const key = `${r.name}|${r.baseURL}|${r.model}`;
     const cached = capabilityCache.get(key);
@@ -154,6 +158,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   ipcMain.handle('chat:compact', (_e, focus?: string) => fgAgent().compactNow(String(focus ?? '').trim() || undefined));
   ipcMain.handle('chat:context', () => fgAgent().contextInfo());
 
+  const scopeOf = (scope: unknown): McpScope => (scope === 'project' || scope === 'plugin' ? scope : 'user');
   const requireMcp = () => {
     if (!app.mcp) throw new Error('No MCP manager');
     return app.mcp;
@@ -167,20 +172,20 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     if (headers && typeof headers === 'object' && !Array.isArray(headers)) for (const [k, v] of Object.entries(headers as Record<string, unknown>)) if (/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(k) && !/[\r\n]/.test(String(v))) cleanHeaders[k] = String(v);
     return requireMcp().add(String(name ?? ''), String(spec ?? ''), scope === 'project' ? 'project' : 'user', cleanEnv, cleanHeaders);
   });
-  ipcMain.handle('mcp:remove', (_e, name: string, scope: McpScope) => requireMcp().remove(String(name), scope === 'project' ? 'project' : 'user'));
-  ipcMain.handle('mcp:set-enabled', (_e, name: string, scope: McpScope, enabled: boolean) => requireMcp().setEnabled(String(name), scope === 'project' ? 'project' : 'user', Boolean(enabled)));
-  ipcMain.handle('mcp:reconnect', (_e, name: string, scope: McpScope) => requireMcp().reconnect(String(name), scope === 'project' ? 'project' : 'user'));
+  ipcMain.handle('mcp:remove', (_e, name: string, scope: McpScope) => requireMcp().remove(String(name), scopeOf(scope)));
+  ipcMain.handle('mcp:set-enabled', (_e, name: string, scope: McpScope, enabled: boolean) => requireMcp().setEnabled(String(name), scopeOf(scope), Boolean(enabled)));
+  ipcMain.handle('mcp:reconnect', (_e, name: string, scope: McpScope) => requireMcp().reconnect(String(name), scopeOf(scope)));
   // Sign-in waits for the browser: the handler returns at once (status "authorizing") and the list follows by push.
   ipcMain.handle('mcp:sign-in', (_e, name: string, scope: McpScope) => {
     const mcp = requireMcp();
-    const done = mcp.signIn(String(name), scope === 'project' ? 'project' : 'user');
+    const done = mcp.signIn(String(name), scopeOf(scope));
     done.catch(() => undefined);
     return Promise.race([done, new Promise<McpServerInfo[]>((r) => setImmediate(() => r(mcp.list())))]);
   });
-  ipcMain.handle('mcp:cancel-sign-in', (_e, name: string, scope: McpScope) => requireMcp().cancelSignIn(String(name), scope === 'project' ? 'project' : 'user'));
-  ipcMain.handle('mcp:set-tool-enabled', (_e, name: string, scope: McpScope, tool: string, enabled: boolean) => requireMcp().setToolEnabled(String(name), scope === 'project' ? 'project' : 'user', String(tool ?? ''), Boolean(enabled)));
-  ipcMain.handle('mcp:log', (_e, name: string, scope: McpScope) => requireMcp().log(String(name), scope === 'project' ? 'project' : 'user'));
-  ipcMain.handle('mcp:sign-out', (_e, name: string, scope: McpScope) => requireMcp().signOut(String(name), scope === 'project' ? 'project' : 'user'));
+  ipcMain.handle('mcp:cancel-sign-in', (_e, name: string, scope: McpScope) => requireMcp().cancelSignIn(String(name), scopeOf(scope)));
+  ipcMain.handle('mcp:set-tool-enabled', (_e, name: string, scope: McpScope, tool: string, enabled: boolean) => requireMcp().setToolEnabled(String(name), scopeOf(scope), String(tool ?? ''), Boolean(enabled)));
+  ipcMain.handle('mcp:log', (_e, name: string, scope: McpScope) => requireMcp().log(String(name), scopeOf(scope)));
+  ipcMain.handle('mcp:sign-out', (_e, name: string, scope: McpScope) => requireMcp().signOut(String(name), scopeOf(scope)));
 
   // ---------- Sessions: switching, creating and deleting no longer wait for runs; a running session is not forked, deleted or rewound ----------
 
@@ -190,7 +195,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   ipcMain.handle('sessions:list', () => runtime.list());
   ipcMain.handle('sessions:current', () => runtime.meta(fg()));
   ipcMain.handle('sessions:create', () => {
-    const meta = runtime.create({ foreground: true, cwd: cfg().workingDirectory, origin: 'user' });
+    const meta = runtime.create({ foreground: true, cwd: projectFolder(cfg().workingDirectory), origin: 'user' });
     runtime.agentFor(meta.id).emitContext();
     return meta;
   });
@@ -227,10 +232,11 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   ipcMain.handle('sessions:delete', (_e, id: string) => {
     const target = String(id);
     refuseRunning(target, 'deleted');
+    const onScreen = fg() === target;
     runtime.forget(target);
     store.delete(target);
     app.artifacts?.remove(target);
-    if (fg() === target || !store.get(fg())) runtime.create({ foreground: true, cwd: cfg().workingDirectory, origin: 'user' });
+    if (onScreen) runtime.create({ foreground: true, cwd: projectFolder(cfg().workingDirectory), origin: 'user' });
     return runtime.meta(fg());
   });
   // Allowed during a run: the store hands out the same Session object the agent holds, so the run's own saves keep the new title.
@@ -242,7 +248,13 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   });
 
   // The app's folder is the folder of the session on screen, so these read it.
-  ipcMain.handle('skills:list', () => loadSkills(cfg().workingDirectory, app.appRoot).map(toInfo));
+  const skills = () => loadSkills(cfg().workingDirectory, app.appRoot).map((s) => toInfo(s, cfg().skillsOff, !!s.allowedTools?.some((r) => cfg().skillTools?.[skillKey(s)]?.includes(r))));
+  ipcMain.handle('skills:list', skills);
+  app.rpc.handle('skills.forgetTools', (path) => {
+    const key = skillKey({ path: String(path ?? '') });
+    app.updateConfig((c) => ({ ...c, skillTools: Object.fromEntries(Object.entries(c.skillTools ?? {}).filter(([k]) => k !== key)) }));
+    return skills();
+  });
   ipcMain.handle('files:search', (_e, query: string, limit?: number) => searchFiles(cfg().workingDirectory, String(query ?? ''), Number(limit) || 50));
   ipcMain.handle('instructions:append', (_e, text: string) => {
     const added = appendInstruction(cfg().workingDirectory, String(text ?? ''));
@@ -253,7 +265,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
 
   const projectRules = (): ProjectRules => {
     const c = cfg();
-    const cwd = c.workingDirectory;
+    const cwd = projectFolder(c.workingDirectory);
     const l = storedLists(c.allowRules?.[cwd]);
     const entries = (list: RuleList, texts: string[]): RuleEntry[] =>
       texts.map((text) => {
@@ -274,7 +286,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   /** Changes the project's stored rules (in today's shape), dropping the folder's entry when nothing is left */
   const changeRules = (change: (r: StoredRules) => StoredRules) =>
     app.updateConfig((c) => {
-      const cwd = c.workingDirectory;
+      const cwd = projectFolder(c.workingDirectory);
       const next = normalizeStoredRules(change(normalizeStoredRules(c.allowRules?.[cwd]) ?? {}));
       const rules = { ...(c.allowRules ?? {}) };
       if (next) rules[cwd] = next;
@@ -311,8 +323,8 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     return projectRules();
   });
   ipcMain.handle('approval:response', (_e, id: string, ok: boolean, always?: boolean, scope?: ApprovalScope) => {
-    runtime.respondApproval(String(id), Boolean(ok), Boolean(always), scope === 'project' ? 'project' : 'session');
-    return forWindow(cfg());
+    runtime.respondApproval(String(id), Boolean(ok), Boolean(always), scope === 'project' || scope === 'skill' ? scope : 'session');
+    return app.windowConfig();
   });
   ipcMain.handle('question:response', (_e, id: string, answers: unknown) => runtime.respondQuestion(String(id), answers === null ? null : answers));
   ipcMain.handle('plan:respond', (_e, id: string, decision: string) => {

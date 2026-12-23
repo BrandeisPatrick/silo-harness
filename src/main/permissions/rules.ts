@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { PermissionLists, StoredRules } from '../../shared/types';
 import { judgedCommand } from './paths';
+import { isReadOnlyCommand } from './read-only';
 import { allSimpleCommands, commandShape, lineCommands, substitutions, words } from './shell-words';
 import { escapeRegex } from './sandbox-profile';
 
@@ -85,7 +86,7 @@ function parseBash(spec: string): BashSpec | string {
 }
 
 /** A gitignore-style glob as a regular expression over a path relative to its anchor. */
-function globSource(g: string): string | null {
+export function globSource(g: string): string | null {
   let out = '';
   for (let i = 0; i < g.length; i++) {
     const c = g[i];
@@ -331,7 +332,9 @@ export function opaqueCommand(command: string): boolean {
 }
 
 export interface BashAllow {
-  /** Every command the line runs is covered by an allow rule or a program the session allowed */
+  /** The parts no rule covers, which only read, with the line's `cd`s: the caller must find nothing to ask about in them */
+  reads: string;
+  /** Every command the line runs is covered by an allow rule or a program the session allowed, or only reads (`npm test | tail`) */
   covered: boolean;
   /** Every command matched a rule that names more than the program (or an exact command), with no redirection into a file: it also covers the guard's soft reasons */
   strong: boolean;
@@ -343,11 +346,13 @@ export interface BashAllow {
 
 /**
  * What the allow rules (and the programs the user allowed for the session) say about a shell command: every command
- * it runs (those inside sh -c, xargs and find -exec included) must be covered. A command the parser cannot see
+ * it runs (those inside sh -c, xargs and find -exec included) must be covered, but one that only reads, which runs
+ * without asking on its own too when the guard has nothing to say about it. The guard gives one reason for a whole line,
+ * so `git push; cat ~/.ssh/id_rsa` reads as a push: `reads` is for judging those parts alone. A command the parser cannot see
  * through is covered by the session's programs alone, as before rules had patterns.
  */
 export function bashAllow(command: string, rules: CompiledRules, sessionProgram: (p: string) => boolean): BashAllow {
-  const none: BashAllow = { covered: false, strong: false, exact: false, broad: false };
+  const none: BashAllow = { covered: false, strong: false, exact: false, broad: false, reads: '' };
   const raw = command.trim();
   const simples = allSimpleCommands(raw);
   if (!simples.length) return none;
@@ -359,9 +364,12 @@ export function bashAllow(command: string, rules: CompiledRules, sessionProgram:
   let strong = true;
   let exact = true;
   let broad = false;
+  let readOnly = 0;
+  const reads: string[] = [];
   for (const simple of simples) {
     const m = matchTexts(simple, false);
     if (!m.program) continue;
+    if (m.program === 'cd') reads.push(simple);
     let best: BashStrength | null = null;
     for (const r of allows) {
       // Only a whole-program rule (what "Always allow git" saves) matches past a leading VAR=value, as it always did
@@ -371,12 +379,20 @@ export function bashAllow(command: string, rules: CompiledRules, sessionProgram:
       if (best === null || RANK[s] > RANK[best]) best = s;
     }
     const bySession = sessionProgram(m.program);
-    if (best === null && !bySession) return none;
+    if (best === null && !bySession) {
+      if (!isReadOnlyCommand(simple)) return none;
+      readOnly++;
+      reads.push(simple);
+      exact = false;
+      continue;
+    }
     if (best === null || RANK[best] < RANK.strong || m.writes.length) strong = false;
     if (best !== 'exact' || m.writes.length) exact = false;
     if (!bySession && best === 'broad') broad = true;
   }
-  return { covered: true, strong, exact: exact && strong, broad };
+  // (a line that only reads is no rule's: the caller lets it run, or asks what it reads)
+  if (readOnly === simples.length) return none;
+  return { covered: true, strong, exact: exact && strong, broad, reads: readOnly ? reads.join(' && ') : '' };
 }
 
 // ---------- Paths ----------

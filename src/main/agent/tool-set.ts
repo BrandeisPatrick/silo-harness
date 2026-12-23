@@ -28,6 +28,17 @@ export function allTools(mode: PermissionMode = 'ask', sandbox = false): Tool[] 
 }
 
 /**
+ * The tools that need the window or an answer: a run without either (AgentOptions.unattended) is not offered them. Its
+ * long-running commands go through bash too, since a Terminal tab would outlive the reader.
+ */
+const WINDOW_TOOLS: ReadonlySet<Tool> = new Set([...browserTools, ...terminalTools, createArtifact, askUser, nextStep]);
+
+/** The tools of `allTools` that work with nobody there. */
+export function unattendedTools(tools: Tool[]): Tool[] {
+  return tools.filter((t) => !WINDOW_TOOLS.has(t));
+}
+
+/**
  * The names of the tools built into the app, in every mode, and load_tools: the names a timing record and the session
  * report keep as they are (agent/perf.ts toolLabel); any other tool is "mcp" or "other" there.
  */

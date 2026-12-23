@@ -72,7 +72,7 @@ const js = (v) => JSON.stringify(v);
 
     // ---------- Reset settings: Cancel first ----------
     let text = await ask('reset-settings');
-    check('Reset settings asks first, says sessions, mods and settings.json stay, and Cancel has the focus', /Reset settings\?/.test(text) && /Sessions, mods and your settings\.json stay/.test(text) && (await app.evaluate(`document.activeElement?.id`)) === 'confirm-cancel', text);
+    check('Reset settings asks first, says sessions, mods and settings.json stay, and Cancel has the focus', /Reset settings\?/.test(text) && /Sessions, mods, plugins and your settings\.json stay/.test(text) && (await app.evaluate(`document.activeElement?.id`)) === 'confirm-cancel', text);
     await app.screenshot(path.join(shots, 'reset-settings-confirm.png'));
     await app.click('#confirm-cancel');
     await sleep(500);
@@ -88,7 +88,7 @@ const js = (v) => JSON.stringify(v);
 
     // ---------- Full reset, settings.json kept ----------
     text = await ask('reset-full');
-    check('Full reset lists what goes, says projects are not touched, offers settings.json unticked, and Cancel has the focus', /Full reset\?/.test(text) && ['Sessions and history', 'Logs', 'Browser data and sign-ins', 'Learned answers', 'Your mods', "The app's saved settings"].every((x) => text.includes(x)) && /projects and their files are not touched/.test(text) && /Also my settings\.json \(providers and keys\)/.test(text) && !(await app.evaluate(`document.querySelector('#confirm-check-input').checked`)) && (await app.evaluate(`document.activeElement?.id`)) === 'confirm-cancel', text);
+    check('Full reset lists what goes, says projects are not touched, offers settings.json unticked, and Cancel has the focus', /Full reset\?/.test(text) && ['Sessions and history', 'Logs', 'Browser data and sign-ins', 'Learned answers', 'Your mods and plugins', "The app's saved settings"].every((x) => text.includes(x)) && /projects and their files are not touched/.test(text) && /Also my settings\.json \(providers and keys\)/.test(text) && !(await app.evaluate(`document.querySelector('#confirm-check-input').checked`)) && (await app.evaluate(`document.activeElement?.id`)) === 'confirm-cancel', text);
     await app.screenshot(path.join(shots, 'reset-full-confirm.png'));
     check('Confirm: the app quits to relaunch', await confirmAndRelaunch());
     check('after Full reset: no session but a fresh empty one', (await sessions()).length === 0);

@@ -100,12 +100,16 @@ export interface DiffOptions {
   className?: string;
   /** The header's +/− counts when `rows` is only the start of the diff (a cut tool row) */
   stat?: { added: number; removed: number };
+  /** Rows shown whatever `context` and `limit` fold away, by index */
+  keep?: ReadonlySet<number>;
+  /** Each line's element names its row's index (data-i), for what is put beside it */
+  indexed?: boolean;
 }
 
 const SIGN: Record<DiffKind, string> = { add: '+', del: '−', ctx: '' };
 
-function lineHtml(r: DiffRow, numbered: boolean, lang: string | null): string {
-  return `<div class="line ${r.kind}">${numbered ? `<span class="ln">${r.no ?? ''}</span>` : ''}<span class="sg">${SIGN[r.kind]}</span><span class="tx">${
+function lineHtml(r: DiffRow, numbered: boolean, lang: string | null, index?: number): string {
+  return `<div class="line ${r.kind}"${index === undefined ? '' : ` data-i="${index}"`}>${numbered ? `<span class="ln">${r.no ?? ''}</span>` : ''}<span class="sg">${SIGN[r.kind]}</span><span class="tx">${
     r.text ? highlight(r.text, lang) : '​'
   }</span></div>`;
 }
@@ -139,11 +143,13 @@ export function renderDiff(path: string, rows: DiffRow[], opts: DiffOptions = {}
       if (v && ++shown > opts.limit!) show[i] = false;
     });
   }
-  const gaps: DiffRow[][] = [];
+  opts.keep?.forEach((i) => (show[i] = true));
+  const at = (i: number) => (opts.indexed ? i : undefined);
+  const gaps: { from: number; run: DiffRow[] }[] = [];
   const parts: string[] = [];
   for (let i = 0; i < rows.length; ) {
     if (show[i]) {
-      parts.push(lineHtml(rows[i], numbered, lang));
+      parts.push(lineHtml(rows[i], numbered, lang, at(i)));
       i++;
       continue;
     }
@@ -151,22 +157,22 @@ export function renderDiff(path: string, rows: DiffRow[], opts: DiffOptions = {}
     while (j < rows.length && !show[j]) j++;
     const run = rows.slice(i, j);
     // Hiding fewer than 4 lines saves nothing; show them.
-    if (run.length < 4 && run.every((r) => r.kind === 'ctx')) parts.push(...run.map((r) => lineHtml(r, numbered, lang)));
+    if (run.length < 4 && run.every((r) => r.kind === 'ctx')) parts.push(...run.map((r, k) => lineHtml(r, numbered, lang, at(i + k))));
     else {
       const trailing = j === rows.length && run.some((r) => r.kind !== 'ctx');
       const n = run.length;
       const label = trailing ? `${n} more line${n === 1 ? '' : 's'}` : `${n} unchanged line${n === 1 ? '' : 's'}`;
       parts.push(gapHtml(gaps.length, n, label, numbered));
-      gaps.push(run);
+      gaps.push({ from: i, run });
     }
     i = j;
   }
   el.innerHTML = `<div class="diff-head">${pathHtml(path)}<span class="diff-stat">${statHtml(added, removed)}</span></div><div class="diff-body">${parts.join('')}</div>`;
   if (gaps.length) {
     const expand = (gap: HTMLElement) => {
-      const run = gaps[Number(gap.dataset.gap)];
-      if (!run) return;
-      gap.insertAdjacentHTML('afterend', run.map((r) => lineHtml(r, numbered, lang)).join(''));
+      const g = gaps[Number(gap.dataset.gap)];
+      if (!g) return;
+      gap.insertAdjacentHTML('afterend', g.run.map((r, k) => lineHtml(r, numbered, lang, at(g.from + k))).join(''));
       gap.remove();
     };
     el.addEventListener('click', (e) => {

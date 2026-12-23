@@ -40,9 +40,12 @@ export interface SidePaneDeps {
   showError(anchor: HTMLElement, message: string): void;
   cleanError(err: unknown): string;
   confirm: Parameters<typeof createChangesPane>[0]['confirm'];
+  /** The session on screen, and a message to its agent (comments on the diff); false: not sent */
+  sessionId(): string;
+  sendComments(text: string): Promise<boolean>;
 }
 
-export function createSidePane({ shell, main: mainEl, browserView, dialogs, browser, changesApi, terminalApi, dialogOpen, pageOpen, focusComposer, showError, cleanError, confirm }: SidePaneDeps) {
+export function createSidePane({ shell, main: mainEl, browserView, dialogs, browser, changesApi, terminalApi, dialogOpen, pageOpen, focusComposer, showError, cleanError, confirm, sessionId, sendComments }: SidePaneDeps) {
   const sidePane = byId('side-pane');
   const browserPane = byId('browser-pane');
   const diffPane = byId('diff-pane');
@@ -550,6 +553,8 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     confirm,
     cleanError,
     onReverted: (entry) => forgetFile(entry.path),
+    sessionId,
+    sendComments,
   });
 
   // Terminal tab

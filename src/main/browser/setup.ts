@@ -24,6 +24,11 @@ import { BUILT_IN_EXEMPT, SENSITIVE_PATTERNS } from './policy';
 import { browserSession, clearBrowsingData, clearPrivateData, dismissProfileNote, prepareBrowserSession, profileNoteDue } from './session';
 import type { SessionTabs } from './session-tabs';
 
+// What the entry makes the window's tabs and menu from: here, not in the front door, since each loads Electron
+export { BrowserController } from './controller';
+export { browserSession } from './session';
+export { zoomMenuItems } from './zoom';
+
 /** The window's per-session tab sets (null while there is no window). */
 export type Browsers = () => SessionTabs<BrowserController> | null;
 

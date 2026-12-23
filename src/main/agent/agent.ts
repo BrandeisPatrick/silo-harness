@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ContextBreakdown, ContextSlice } from '../../shared/context';
-import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, TaskItem, UserQuestion } from '../../shared/types';
-import { expandMentions } from '../workspace';
+import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, RefusedAction, TaskItem, UserQuestion } from '../../shared/types';
 import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolveProvider } from '../providers';
 import type { ToolCall, Usage } from '../providers';
 import { allGroupsUpFront, contextLimit, essentialToolsOnly } from '../providers';
@@ -21,6 +20,7 @@ import {
   estimateTokens,
   filesTouched,
   findCut,
+  foldedSkillsText,
   formatTokens,
   isCompactPreamble,
   isContextLengthError,
@@ -43,9 +43,10 @@ import { runShell } from '../tools';
 import { deniedPorts, outputLines, profileFor, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
 import { groupsForMessage, mcpGroupsForMessage, type GroupId } from '../tools';
 import type { BrowserController } from '../browser';
-import { expandSlashCommand, type Skill } from '../workspace';
+import type { Skill } from '../workspace';
 import { latestPlan, toMeta, turnSnapshot, WRITTEN_AT, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
-import { generateTitle, titlePrompt } from './titles';
+import { GoalKeeper } from './goal';
+import { generateSessionTitle } from './titles';
 import { TerminalManager } from '../tools';
 import { ArtifactStore, type ArtifactInput } from '../outputs';
 import os from 'node:os';
@@ -73,7 +74,9 @@ import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups,
 import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan } from './approvals';
 import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
-import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, queue, sendNow, startTurn, stopTurnClock, takeSendingNow, unqueue } from './queue';
+import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, messageFor, queue, sendNow, startTurn, stopTurnClock, takeSendingNow, unqueue } from './queue';
+import { SkillUse, type SkillOffer } from './skill-use';
+import { tidyCall } from './tool-args';
 import { inLane, outcomeOf, prepareTool, shareable, storedCalls } from './tool-run';
 import { actionKey } from '../permissions';
 import type { AutoBlock } from '../../shared/auto-mode';
@@ -100,7 +103,8 @@ const CHANGING_TOOLS = new Set(['write_file', 'edit_file', 'bash', 'terminal_run
  */
 export interface ApprovalOutcome {
   setMode?: PermissionMode;
-  rule?: { kind: 'program' | 'reason' | 'edits' | 'mcp' | 'site'; values: string[] };
+  /** (skill: where a skill's agreed rules are kept) */
+  rule?: { kind: 'program' | 'reason' | 'edits' | 'mcp' | 'site' | 'skill'; values: string[]; skill?: string };
 }
 
 export interface PendingApproval {
@@ -114,6 +118,8 @@ export interface PendingApproval {
   sessionKey?: string;
   /** A browser tool's card: what its answer allows (the site, or the sign-in page) */
   browser?: BrowserApproval;
+  /** The skill in use whose list the card offers to agree to */
+  skill?: SkillOffer;
   /** What Auto mode learns from the answer (agent/learned.ts): the tool, its target and the card's line */
   learn: { tool: string; key: string; line: string };
 }
@@ -182,6 +188,8 @@ export interface SendOptions {
   origin?: MessageOrigin;
   /** Who delivered it: the sending session's id, the schedule's or mod's name */
   from?: string;
+  /** <file> blocks that go with the text (what was piped into `silo run`): added after the files its @ names */
+  blocks?: string;
 }
 
 /** The final, optional constructor argument; the runtime passes all of it, bare tests none. */
@@ -202,6 +210,8 @@ export interface AgentOptions {
   now?: () => number;
   /** Where Auto mode keeps what it learns from the user's answers (default: the app's 'auto-learned' service; none in bare tests) */
   learned?: LearnedStore | null;
+  /** Nobody is there (`silo run`): what would show a card is refused and told here, and the tools that need the window go */
+  unattended?: (refused: RefusedAction, callId?: string) => void;
 }
 
 /**
@@ -220,6 +230,9 @@ export class Agent {
   session: Session;
   abortController: AbortController | null = null;
   pendingApprovals = new Map<string, PendingApproval>();
+  readonly skillUse = new SkillUse();
+  /** The session's goal (/goal): checked when the agent ends a turn */
+  readonly goal = new GoalKeeper(this);
   /** ask_user cards waiting for the user's answers */
   pendingQuestions = new Map<string, { resolve: (answers: QuestionAnswer[] | null) => void; questions: UserQuestion[] }>();
   /** Per session: programs ("git", "npm") the user allowed for the rest of the session. */
@@ -229,7 +242,7 @@ export class Agent {
   /** Set by submit_plan during a run so the loop ends with reason 'plan'. */
   planSubmitted = false;
   /** Sessions whose title generation has started: one attempt per session, never two at once. */
-  private titleAttempts = new Set<string>();
+  readonly titleAttempts = new Set<string>();
   /** base URL + model pairs that rejected stream_options; they stream without usage. */
   private noStreamUsage = new Set<string>();
   /** Ollama base URL + model → whether the model accepts tools (vision-only models do not); unknown until checked */
@@ -383,7 +396,7 @@ export class Agent {
   }
 
   private prompt(cfg: AppConfig, skills: Skill[]): string {
-    return systemPrompt(cfg, skills, this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg));
+    return systemPrompt(cfg, skills, this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), !!this.opts.unattended, this.session.agent);
   }
 
   /** What this session's context note says now (agent/prompt.ts sessionContext). */
@@ -594,8 +607,8 @@ export class Agent {
     return sessionList(this, map);
   }
 
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string): Promise<ApprovalResult> {
-    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine);
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer): Promise<ApprovalResult> {
+    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill);
   }
 
   private submitPlan(title: string, markdown: string): PlanInfo {
@@ -690,7 +703,8 @@ export class Agent {
     const info = this.runInfo(cfg);
 
     const skills = this.getSkills(cfg.workingDirectory);
-    const { content } = expandSlashCommand(expandMentions(userText, cfg.workingDirectory).content, skills);
+    this.skillUse.begin();
+    const content = messageFor(this, userText, cfg.workingDirectory, skills) + (opts.blocks ? `\n\n${opts.blocks}` : '');
     this.repairTail(); // a session saved mid-run (rename, generated title) and then quit may end in unanswered tool calls
     const origin = opts.origin ?? 'user';
     this.hookStop = null;
@@ -789,6 +803,7 @@ export class Agent {
         mode: cfg.permissionMode,
         browser: this.browser,
         skills,
+        skillLoaded: (skill) => this.skillUse.loaded(skill),
         terminal: this.terminal,
         approve: (name, detail, target, approveOpts) => this.requestApproval(name, detail, target, approveOpts),
         sitesAllowed: () => this.sessionSet(this.allowedSites),
@@ -811,10 +826,16 @@ export class Agent {
       let continuations = 0;
       /** The newest tool calls, to stop one made again and again with the same result */
       const repeats = new RepeatWatch();
+      let lastTurn = cfg.maxTurns;
       for (let turn = 0; ; turn++) {
-        if (turn >= cfg.maxTurns) {
-          reason = 'max_turns';
-          break;
+        if (turn >= lastTurn) {
+          // A goal that does not hold yet gets as many turns again
+          const goal = await this.goal.turnEnded(signal, skills);
+          if (goal !== 'go') {
+            reason = signal.aborted ? 'aborted' : goal === 'met' ? 'done' : 'max_turns';
+            break;
+          }
+          lastTurn += cfg.maxTurns;
         }
         if (signal.aborted) {
           reason = 'aborted';
@@ -836,6 +857,7 @@ export class Agent {
         }
         this.addContextNote(cfg);
         tt.step('context_note');
+        this.skillUse.nextTurn();
         const history: Msg[] = [{ role: 'system', content: this.prompt(cfg, skills) }, ...this.modelView()];
         const activeSpecs = toolless ? [] : specs;
         this.lastUsage = null;
@@ -869,7 +891,9 @@ export class Agent {
         this.cacheState().lastAt = this.now();
         let { text } = reply;
         // Ids unique within the session, so each result stays with its own call (Ollama reuses them across runs)
-        const toolCalls = uniqueCallIds(reply.toolCalls, this.session.messages);
+        // and each named and shaped as the tool it means takes it (tool-args.ts)
+        const pool = this.toolPool(cfg);
+        const toolCalls = uniqueCallIds(reply.toolCalls, this.session.messages).map((c) => tidyCall(c, pool));
         this.emit({ type: 'thinking_done' });
 
         // The model declined (Anthropic stop_reason "refusal"): what it wrote stays, one notice, and the run ends
@@ -915,7 +939,6 @@ export class Agent {
         // A group loaded for a call by name gets a load_tools call of the agent's own, first in the reply
         const implied = loads.implied.length ? this.syntheticLoad(loads.implied) : null;
         if (implied) {
-          const pool = this.toolPool(cfg);
           loads.results.set(implied.id, loads.implied.map((g) => this.groupLoadText(cfg, g, pool)).join('\n\n'));
         }
         const assistant: Msg = { role: 'assistant', content: text };
@@ -949,7 +972,15 @@ export class Agent {
             this.addHookNote(this.session.parentId ? 'SubagentStop' : 'Stop', [more], 'feedback');
             continue;
           }
-          break;
+          // The session's goal: until it holds, what is missing goes to the agent and the run goes on
+          if (signal.aborted || this.hookStop) break;
+          if ((await this.goal.turnEnded(signal, skills)) !== 'go') {
+            if (signal.aborted) reason = 'aborted';
+            break;
+          }
+          continuations = stopContinues = 0;
+          lastTurn = turn + 1 + cfg.maxTurns;
+          continue;
         }
 
         let looping = false;
@@ -1035,6 +1066,7 @@ export class Agent {
       this.currentTurn = null;
       this.shownArgs.clear();
       this.repairTail();
+      this.goal.runEnded(reason);
       this.store.save(this.session);
       const result = this.runResult(this.finishTiming(timer, reason), runSession);
       // "Send now": the session stays running (no other send can start a run, the queue stays) into the next run
@@ -1047,7 +1079,7 @@ export class Agent {
         this.dropQueue();
       }
       this.emit({ type: 'session_changed', session: toMeta(this.session) });
-      const end: AgentEvent = { type: 'run_end', reason, ...(lastText ? { text: lastText } : {}), ...(next ? { continued: true } : {}), ...result };
+      const end: AgentEvent = { type: 'run_end', reason, ...(lastText ? { text: lastText } : {}), ...(next ? { continued: true } : {}), ...(this.hookStop ? { hook: this.hookStop } : {}), ...result };
       this.emit(end);
       if (next) this.continueWith(next);
       else {
@@ -1088,7 +1120,7 @@ export class Agent {
     const s = this.session;
     const limit = contextLimit(cfg);
     const threshold = compactThreshold(cfg);
-    const parts = systemPromptParts(cfg, this.getSkills(cfg.workingDirectory), this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg));
+    const parts = systemPromptParts(cfg, this.getSkills(cfg.workingDirectory), this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), !!this.opts.unattended, this.session.agent);
     const noTools = isOllama(cfg) && this.toolSupport.get(`${ollamaOf(cfg).baseURL}|${ollamaOf(cfg).model}`) === false;
     // The groups' tools the native path sends deferred take no room until a load brings them in
     const loaded = new Set(this.loadedGroups());
@@ -1417,7 +1449,7 @@ export class Agent {
   }
 
   /** The stored conversation as the model is sent it (sessions/model-view.ts): long output cut, old screenshots left out. */
-  private modelView(): Msg[] {
+  modelView(): Msg[] {
     return modelMessages(this.session.messages, new Set(this.session.prunedResults ?? []), { batchShots: this.cachesPrefix(this.sessionConfig()) });
   }
 
@@ -1566,7 +1598,7 @@ export class Agent {
         const folded = s.messages.slice(0, cut);
         const summary = await this.summarize(cfg, folded, instructions, signal);
         if (signal.aborted) throw new Error('Compaction was stopped.');
-        const brief = compactedPreamble(summary, filesTouched(folded), this.requestToCarry(folded), this.foldedGroupsText(cfg, s.messages.slice(cut)));
+        const brief = compactedPreamble(summary, filesTouched(folded), this.requestToCarry(folded), this.foldedLoads(cfg, cut));
         if (estimateMessageTokens({ role: 'user', content: brief }) >= estimateTokens(folded)) throw new Error('The summary was not smaller than the messages.');
         const info = this.fold(cut, brief, summary, { reason, before, pruned, stage: 'summary' });
         await this.fireHook('PostCompact', { trigger: reason, compact_summary: summary }, { match: [reason] });
@@ -1593,7 +1625,7 @@ export class Agent {
     if (!dropAt) dropAt = findCut(s.messages, tail, { insideTurn: true });
     const dropped = s.messages.slice(0, dropAt);
     const count = dropped.filter((m) => !isCompactPreamble(m) && !isContextNote(m)).length;
-    const note = droppedPreamble(count, filesTouched(dropped), this.requestToCarry(dropped), this.foldedGroupsText(cfg, s.messages.slice(dropAt)));
+    const note = droppedPreamble(count, filesTouched(dropped), this.requestToCarry(dropped), this.foldedLoads(cfg, dropAt));
     if (!dropAt || estimateMessageTokens({ role: 'user', content: note }) >= estimateTokens(dropped)) {
       // Told once until the conversation has grown: every turn of the run would end up here again.
       if (this.stuckAt < 0 || s.messages.length >= this.stuckAt + 4) {
@@ -1605,6 +1637,13 @@ export class Agent {
     const info = this.fold(dropAt, note, `${count} earlier message${count === 1 ? ' was' : 's were'} dropped because a summary could not be produced.`, { reason, before, pruned: pruned + hard, stage: 'dropped' });
     this.emit({ type: 'error', kind: 'notice', message: `${why}. Dropped the ${count} oldest message${count === 1 ? '' : 's'}.` });
     return { ok: true, info };
+  }
+
+  /** What a brief carries of the loads before `cut`: the tool groups and the skills whose text goes with it */
+  private foldedLoads(cfg: AppConfig, cut: number): string {
+    const { messages } = this.session;
+    const kept = messages.slice(cut);
+    return [this.foldedGroupsText(cfg, kept), foldedSkillsText(messages.slice(0, cut), kept, contextLimit(cfg))].filter(Boolean).join('\n\n');
   }
 
   /**
@@ -1717,7 +1756,7 @@ export class Agent {
     return queue(this);
   }
 
-  private drainQueue(skills: Skill[]): Promise<boolean> {
+  drainQueue(skills: Skill[]): Promise<boolean> {
     return drainQueue(this, skills);
   }
 
@@ -1747,6 +1786,7 @@ export class Agent {
 
   startTurn(text: string, origin: MessageOrigin = 'user', from?: string): void {
     startTurn(this, text, origin, from);
+    this.goal.turnStarted(origin);
   }
 
   /** update_tasks: keep the list on the session and show it. */
@@ -1784,27 +1824,8 @@ export class Agent {
     }
   }
 
-  /**
-   * Gives the session a short model-generated title after a completed run. The caller does not await it and
-   * only logs failures. `session` is the run's session, which may no longer be the current one when this ends.
-   */
-  private async generateSessionTitle(session: Session): Promise<void> {
-    const cfg = this.getConfig();
-    if (!cfg.autoTitles || session.titleLocked || this.titleAttempts.has(session.id)) return;
-    const prompt = titlePrompt(session);
-    if (!prompt) return;
-    this.titleAttempts.add(session.id);
-    const sent = Date.now();
-    const title = await generateTitle(cfg, prompt, (usage) => {
-      if (session === this.session) this.charge(callSource(cfg), usage, { for: 'title', ms: Date.now() - sent });
-    });
-    // The user may have renamed or deleted the session, or turned the feature off, while the model answered.
-    if (!title || title === session.title || session.titleLocked) return;
-    if (this.store.get(session.id) !== session || !this.getConfig().autoTitles) return;
-    session.title = title;
-    session.titleLocked = true;
-    this.store.save(session, false);
-    this.emit({ type: 'session_changed', session: toMeta(session) });
+  private generateSessionTitle(session: Session): Promise<void> {
+    return generateSessionTitle(this, session);
   }
 
   private storedCalls(calls: ToolCall[], tools: Tool[], ctx: ToolContext): Promise<ToolCall[]> {

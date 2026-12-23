@@ -1,6 +1,8 @@
 // What the Settings page needs to know beyond the config itself: the settings.json files in play, which fields
 // they own, and facts about the app. Types only.
 
+import type { SkillInfo } from './workspace';
+
 /** One settings.json file. */
 export interface SettingsFileInfo {
   scope: 'user' | 'project';
@@ -54,8 +56,10 @@ export interface SettingsRpc {
   /** Opens the file in the default editor, creating it with {} when it does not exist */
   'settings.open': (scope: 'user' | 'project') => void;
   'app.info': () => AppInfo;
+  /** Takes back the user's agreement to what a skill's `allowed-tools` list (SkillInfo.path); the skills as they are then */
+  'skills.forgetTools': (path: string) => SkillInfo[];
   /** Shows a folder in Finder */
-  'app.reveal': (which: 'userData' | 'configDir' | 'project' | 'skills') => void;
+  'app.reveal': (which: 'userData' | 'configDir' | 'project' | 'skills' | 'agents') => void;
 }
 
 export interface SettingsEvents {

@@ -25,7 +25,7 @@ import { MODES } from './bars/index.js';
 import { createCards, type PlanCard } from './transcript/index.js';
 import { attachmentLabel, createAttachmentTray, dataUrlToBlob, imageType } from './composer/index.js';
 import { createChatCards } from './transcript/index.js';
-import { createQueueList } from './composer/index.js';
+import { createGoalStrip, createQueueList } from './composer/index.js';
 import { normalizeContext } from './transcript/index.js';
 import { mockMcpSource, type MockMcpSource } from './mcp/index.js';
 import { rememberMcpNames } from './mcp/index.js';
@@ -48,7 +48,7 @@ import { createScheduledPage } from './pages/index.js';
 import { createDreamingPage } from './pages/index.js';
 import { setNameLookup } from './tool-calls/index.js';
 import { appNotice, unframe } from './transcript/index.js';
-import { activeProvider } from './bars/index.js';
+import { sessionProvider } from './bars/index.js';
 import { createShortcutsSheet } from './widgets/index.js';
 import { createSlashMenu } from './composer/index.js';
 import { createConfirmDialog } from './widgets/index.js';
@@ -218,6 +218,10 @@ const queueList = createQueueList({
   onChange: () => syncQueueHeight(),
 });
 
+/** The session's goal (/goal), over the chat bar */
+const goalStrip = createGoalStrip({ root: $('goal-strip'), sessionId: () => currentSessionId(), failed: (button, text) => showInlineError(button, text) });
+bus.on('session-shown', (id) => goalStrip.show(sessions().find((m) => m.id === id)?.goal));
+
 /** The agent's task list, a card that is always last in the conversation (tasks_updated, SessionMeta.tasks) */
 const taskList = createTaskList({ root: taskListEl, home: messagesEl, after: emptyState, onChange: () => scrollToBottom() });
 
@@ -327,6 +331,8 @@ const chatCards = createChatCards({
   showPaneTab: (tab) => showPaneTab(tab),
   showError: (anchor, message) => showInlineError(anchor, message),
   cleanError,
+  sessionId: () => currentSessionId(),
+  send: (text) => sendPlain(text),
 });
 
 // Approval and question cards (approvals.ts)
@@ -444,6 +450,7 @@ function renderTranscript(items: TranscriptItem[]): void {
       }
       let el: HTMLElement;
       if (item.origin === 'session') el = sessionMessages.addReceived(item.text ?? '', item.from, item.turn);
+      else if (item.origin === 'goal') el = sessionMessages.addGoal(item.text ?? '', item.turn);
       else {
         const images = Array.isArray(item.images) ? item.images.filter((src): src is string => typeof src === 'string' && Boolean(src)) : [];
         const shown = unframe(item.origin, item.text ?? '');
@@ -511,6 +518,7 @@ function originLabel(origin: MessageOrigin, from?: string, note?: string): strin
   if (origin === 'schedule') return from ? `scheduled: ${from}` : 'scheduled';
   if (origin === 'remote') return 'from remote control';
   if (origin === 'dream') return 'from dreaming';
+  if (origin === 'checks') return `keep fixing until green${note ? ` · ${note}` : ''}`;
   // A slash command put this into the conversation; with a session behind it, it is that session's merged summary.
   if (origin === 'command') {
     const title = from ? sessions().find((m) => m.id === from)?.title : undefined;
@@ -635,11 +643,12 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       setRunning(true);
       break;
     case 'user_message': {
-      if (ev.origin === 'session') {
+      if (ev.origin === 'session' || ev.origin === 'goal') {
         finishThinking();
         endAssistant();
         turnFold.turnStarted();
-        sessionMessages.addReceived(String(ev.text ?? ''), ev.from, ev.turn);
+        if (ev.origin === 'goal') sessionMessages.addGoal(String(ev.text ?? ''), ev.turn);
+        else sessionMessages.addReceived(String(ev.text ?? ''), ev.from, ev.turn);
         break;
       }
       const notice = appNotice(ev.origin, ev.from, String(ev.text ?? ''));
@@ -880,7 +889,7 @@ function searchFiles(query: string, limit: number): Promise<FileHit[]> {
   return debugFiles ? Promise.resolve(debugFiles.slice(0, limit)) : oc.files.search(query, limit);
 }
 
-const { updateSendButton, sendToAgent, restoreComposerText, returnToComposer, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
+const { updateSendButton, sendPlain, restoreComposerText, returnToComposer, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
   state,
   oc,
   inputEl,
@@ -909,7 +918,7 @@ const { updateSendButton, sendToAgent, restoreComposerText, returnToComposer, re
   setBasePlaceholder,
   composerHasContent,
   searchFiles,
-  activeProvider,
+  sessionProvider,
   scrollToBottom,
   endAssistant,
   addUserMessage,
@@ -924,6 +933,7 @@ const { updateSendButton, sendToAgent, restoreComposerText, returnToComposer, re
   dialogOpen,
   pageOpen,
   showInlineError,
+  startWorktree: (text) => connection.startWorktree(text),
   openSettings,
   // Set up further down: reached once the composer is used, never at start-up
   confirmAction: (opts) => confirmAction(opts),
@@ -1051,6 +1061,7 @@ const header = createHeader({
   boundary: transcriptWrap,
   api: oc,
   config: () => config,
+  sessionId: () => currentSessionId(),
   setConfig: (next) => {
     config = next;
   },
@@ -1082,6 +1093,7 @@ createEffortPill({
   boundary: transcriptWrap,
   api: oc,
   config: () => config,
+  sessionId: () => currentSessionId(),
   setConfig: (next) => {
     config = next;
   },
@@ -1106,6 +1118,7 @@ const connection = createConnection({
   terminalSource: () => terminalSource(),
   showPaneTab: (tab) => showPaneTab(tab),
   openSettings,
+  confirmAction: (opts) => confirmAction(opts),
   dialogOpen,
   focusComposer: () => inputEl.focus(),
   showError: showInlineError,
@@ -1195,6 +1208,8 @@ const pane = createSidePane({
   showError: showInlineError,
   cleanError,
   confirm: confirmAction,
+  sessionId: () => currentSessionId() ?? '',
+  sendComments: sendPlain,
 });
 const { changesPane, terminalPane, terminalSource, showPaneTab, togglePane, toggleTerminal, openNewTerminal, paneTabsChanged, paneLayoutChanged, syncBrowserView, setBrowserVisible, reportBounds, trackBounds, applyBrowserState } = pane;
 
@@ -1508,23 +1523,8 @@ setupAutoBlocked({ messages: messagesEl });
 import { setupNextStep } from './transcript/index.js';
 setupNextStep({
   messages: messagesEl,
-  // A reply's label goes straight to the agent as plain text: never a command, note or mention, no images from the
-  // tray, the chat bar untouched. Not sent (a run going, an error): false, and the card stays live.
-  send: async (label) => {
-    if (running() || state.rewinding || state.sending) return false;
-    if (state.activePlan?.pending()) await state.activePlan.decide('keep');
-    const bubble = addUserMessage(label, []);
-    endAssistant();
-    const res = await sendToAgent(label, []);
-    if (res.ok && res.queued && res.id) {
-      bubble.remove();
-      queueList.add({ id: res.id, text: label, attachments: [], createdAt: Date.now() });
-    }
-    if (res.ok) return true;
-    bubble.remove();
-    addSystemMessage(res.error ?? 'Could not start the run.', 'error');
-    return false;
-  },
+  // A reply's label goes straight to the agent. Not sent (a run going, an error): false, and the card stays live.
+  send: async (label) => !running() && sendPlain(label),
   ready: () => !running() && !state.rewinding && !state.sending,
   canPick: (e) => {
     if (dialogOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || state.rewinding) return false;

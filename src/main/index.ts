@@ -6,15 +6,17 @@ import './config/carry-over';
 import './config/reset-at-launch';
 import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, protocol, shell, webContents } from 'electron';
 import path from 'node:path';
+import { projectFolder } from './platform';
 import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
 import { McpManager, PROJECT_FILE } from './mcp';
 import { FileTokenStore } from './mcp';
 import { ARTIFACT_SCHEME, ArtifactStore, serveArtifactRequest } from './outputs';
 import { loadConfig, saveConfig } from './config';
-import { BrowserController, browserSession, NO_TABS, SessionTabs, zoomMenuItems } from './browser';
-import { openChatLink, setupBrowser } from './browser/setup';
-import { TerminalManager } from './tools';
+import { NO_TABS, SessionTabs } from './browser';
+import { BrowserController, browserSession, openChatLink, setupBrowser, zoomMenuItems } from './browser/setup';
+import { cleanSavedOutput, COMMAND_OUTPUT, savedOutputDir, TerminalManager } from './tools';
 import { createApp, type AppHost } from './app';
+import { pluginServers } from './workspace';
 import { registerCoreIpc } from './app/setup';
 import { setupSettings } from './config/setup';
 import { setupChatCards } from './outputs/setup';
@@ -29,9 +31,11 @@ import { setupSubagents } from './subagents/setup';
 import { setupRemote } from './remote/setup';
 import { setupPower } from './schedules/setup';
 import { setupDreaming } from './dreaming/setup';
+import { useChatGptFile } from './providers';
+import { setupPlugins } from './plugins/setup';
 import { setupProviders } from './providers/setup';
-import { setupUpdates } from './app';
-import { setupTiming } from './agent/setup';
+import { setupUpdates, setupWorktrees } from './app';
+import { setupGoal, setupTiming } from './agent/setup';
 import { setupCost } from './providers/setup';
 import { setupReport } from './history/setup';
 import { finishReset, resetNotices, setupReset } from './config';
@@ -144,7 +148,7 @@ function createWindow(): void {
     if (w.isDestroyed()) return;
     w.webContents.send('mcp:servers', list);
     // Project servers never run until the user enables them: say so once per server.
-    const cwd = a.config().workingDirectory;
+    const cwd = projectFolder(a.config().workingDirectory);
     const fresh = list.filter((s) => s.status === 'blocked' && !notifiedBlocked.has(`${cwd}:${s.name}`));
     if (!fresh.length || w.webContents.isLoading()) return;
     for (const s of fresh) notifiedBlocked.add(`${cwd}:${s.name}`);
@@ -203,7 +207,11 @@ function notify(a: AppHost, sessionId: string, ev: AgentEvent): void {
   if (ev.type === 'run_end') {
     // Stopped, or cut by "Send now" (the next run starts at once): nothing finished
     if (ev.reason === 'aborted' || ev.continued) return;
-    title = ev.reason === 'error' ? `${APP_NAME} hit an error` : ev.reason === 'plan' ? `${APP_NAME} has a plan for you` : ev.reason === 'max_turns' ? `${APP_NAME} stopped at the turn limit` : ev.reason === 'loop' ? `${APP_NAME} stopped a repeating call` : `${APP_NAME} finished`;
+    // Its sub-sessions still work toward its goal; and what came of the goal is the news when this run settled it
+    const goal = a.store.get(sessionId)?.goal;
+    if (goal?.waiting === 'sessions') return;
+    const settled = goal?.endedAt && Date.now() - goal.endedAt < 10_000;
+    title = ev.reason === 'error' ? `${APP_NAME} hit an error` : ev.reason === 'plan' ? `${APP_NAME} has a plan for you` : ev.reason === 'max_turns' ? `${APP_NAME} stopped at the turn limit` : ev.reason === 'loop' ? `${APP_NAME} stopped a repeating call` : settled && goal.state === 'met' ? `${APP_NAME} met its goal` : goal?.state === 'paused' ? `${APP_NAME} paused its goal` : `${APP_NAME} finished`;
     body = name;
   } else if (ev.type === 'approval_request') {
     title = `${APP_NAME} needs your approval`;
@@ -233,6 +241,7 @@ function buildApp(): AppHost {
   const userData = app.getPath('userData');
   // config.json there holds every project's permission rules: a write to it by the agent always asks (permissions/paths.ts)
   setAppDataDir(userData);
+  useChatGptFile(path.join(userData, 'chatgpt.json'));
   const a = createApp({
     userData,
     appRoot: app.getAppPath(),
@@ -245,7 +254,9 @@ function buildApp(): AppHost {
       new McpManager({
         getConfig: () => self.config(),
         saveConfig: (patch) => void self.updateConfig(patch),
-        cwd: () => self.config().workingDirectory,
+        // One set of servers per project: a session in a worktree has its project's (the same trust, the same processes)
+        cwd: () => projectFolder(self.config().workingDirectory),
+        plugins: pluginServers,
         version: app.getVersion(),
         // OAuth for remote servers: tokens in a 0600 file in the data folder (not the keychain: no system prompt).
         auth: { store: new FileTokenStore(path.join(userData, 'mcp-auth.json')), openExternal: (url) => shell.openExternal(url) },
@@ -314,15 +325,19 @@ app.whenReady().then(() => {
   setupAutoBlocks(a);
   setupImages(a);
   setupMods(a);
+  setupPlugins(a);
   setupSchedules(a);
   setupSubagents(a);
+  setupWorktrees(a);
+  void cleanSavedOutput(savedOutputDir(COMMAND_OUTPUT));
   setupRemote(a);
   setupPower(a);
   setupDreaming(a);
-  setupProviders(a);
+  setupProviders(a, { openExternal: (url) => shell.openExternal(url) });
   setupBrowser(a, () => browsers);
   setupChatCards(a, () => frontBrowser(true));
   setupUpdates(a);
+  setupGoal(a);
   setupTiming(a);
   setupCost(a);
   setupReport(a);

@@ -38,3 +38,9 @@ export function shortPath(p: string): string {
   const parts = short.split('/');
   return parts.length > 4 ? `${parts[0]}/…/${parts.slice(-2).join('/')}` : short;
 }
+
+/** The git worktree a folder is in (<project>/.claude/worktrees/<name>), and the folder of the project it is a copy of; null elsewhere */
+export function worktreeOf(dir: string): { name: string; project: string } | null {
+  const m = /^(.*?)\/\.claude\/worktrees\/([^/]+)(\/.*)?$/.exec(String(dir ?? '').replace(/\/+$/, ''));
+  return m ? { name: m[2], project: `${m[1]}${m[3] ?? ''}` || '/' } : null;
+}

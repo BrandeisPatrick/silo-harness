@@ -47,6 +47,11 @@ export const stringList = mk({ type: 'array', items: { type: 'string', minLength
   const i = v.findIndex((x) => typeof x !== 'string' || !x.trim());
   return i < 0 ? null : `item ${i + 1}: expected a non-empty string, got ${typeof v[i] === 'string' ? 'an empty string' : kind(v[i])}`;
 });
+export const stringMap = mk({ type: 'object', additionalProperties: { type: 'string', minLength: 1 } }, (v) => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return `expected an object of "name": "value" pairs, got ${kind(v)}`;
+  const bad = Object.entries(v).find(([, x]) => typeof x !== 'string' || !x.trim());
+  return bad ? `${bad[0]}: expected a non-empty string, got ${typeof bad[1] === 'string' ? 'an empty string' : kind(bad[1])}` : null;
+});
 /** Header names as HTTP allows them (a token), values as strings */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 export const headerMap = mk({ type: 'object', propertyNames: { pattern: HEADER_NAME.source }, additionalProperties: { type: 'string' } }, (v) => {

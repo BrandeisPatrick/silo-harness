@@ -1529,7 +1529,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
       ${m?.description ? `<p class="mod-offer-desc">${escapeHtml(m.description)}</p>` : ''}
       <dl class="mod-offer-facts">
         ${adds.length ? `<dt>Adds</dt><dd>${escapeHtml(adds.join(', '))}</dd>` : ''}
-        <dt>Lives in</dt><dd><code>${escapeHtml(tilde(info.dir))}</code> <span class="mod-offer-scope">· ${escapeHtml(SCOPE_WORDS[info.scope] ?? info.scope)}</span></dd>
+        <dt>Lives in</dt><dd><code>${escapeHtml(tilde(info.dir))}</code> <span class="mod-offer-scope">· ${escapeHtml(info.plugin ? `the plugin ${info.plugin}` : (SCOPE_WORDS[info.scope] ?? info.scope))}</span></dd>
       </dl>
       <div class="mod-offer-asks-label">${asksLabel}</div>
       <ul class="mod-offer-asks">${lines}</ul>

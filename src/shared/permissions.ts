@@ -52,8 +52,8 @@ export interface SandboxMark {
 /** A sandboxed call in fixed words, for the timing log and /report: it stayed inside, was blocked, or ran again outside */
 export type SandboxWord = 'inside' | 'blocked' | 'rerun';
 
-/** What an approval card's "always" answer covers: the rest of this session, or this working directory from now on */
-export type ApprovalScope = 'session' | 'project';
+/** What an approval card's "always" answer covers: the rest of this session, this working directory from now on, or what the skill in use lists whenever it is used */
+export type ApprovalScope = 'session' | 'project' | 'skill';
 
 /**
  * A browser tool's approval card (approval_request.browser): `site` is the first approval of a site, with "Allow

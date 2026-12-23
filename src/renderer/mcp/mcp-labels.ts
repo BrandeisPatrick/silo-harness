@@ -38,11 +38,16 @@ export function rememberMcpNames(fullName: string, names: unknown): void {
   if (c && typeof fullName === 'string' && fullName.startsWith('mcp__')) known.set(fullName, c);
 }
 
+/** The name a call of the server goes by (what the main process sends): a plugin's with the plugin's before it */
+export function callServer(s: Pick<McpServerInfo, 'name' | 'plugin'>): string {
+  return s.plugin ? `${s.plugin.name}: ${s.plugin.server}` : s.name;
+}
+
 /** Records every tool of the current server list (called whenever the list is rendered). */
 export function noteMcpServers(servers: readonly McpServerInfo[]): void {
   for (const s of servers) {
     for (const t of s.tools ?? []) {
-      if (t && typeof t.fullName === 'string' && t.fullName) rememberMcpNames(t.fullName, { server: s.name, tool: t.name, title: t.title });
+      if (t && typeof t.fullName === 'string' && t.fullName) rememberMcpNames(t.fullName, { server: callServer(s), tool: t.name, title: t.title });
     }
   }
 }

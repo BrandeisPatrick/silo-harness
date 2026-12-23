@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent, ImageAttachment, MessageOrigin, QueuedMessage } from '../../shared/types';
 import type { HookEvent } from '../../shared/hooks';
+import { fileShown } from '../tools';
 import { expandMentions, expandSlashCommand, type Skill } from '../workspace';
-import { shownUserCount, type Session, type SessionStore, type Turn } from '../sessions';
+import { type Msg, shownUserCount, type Session, type SessionStore, type Turn } from '../sessions';
 import { userMessage } from './prompt';
 import type { SendOptions } from './agent';
+import type { SkillUse } from './skill-use';
 
 export interface QueueHost {
   session: Session;
@@ -16,6 +18,8 @@ export interface QueueHost {
   readonly emit: (ev: AgentEvent) => void;
   queued: QueuedMessage[];
   sendingNow: QueuedMessage | null;
+  readonly skillUse: SkillUse;
+  modelView(): Msg[];
   cwd(): string;
   stop(): void;
   addHookNote(event: HookEvent, lines: string[], what?: string): void;
@@ -52,6 +56,17 @@ export function queue(host: QueueHost): QueuedMessage[] {
   return host.queued.map((m) => ({ ...m, attachments: [...m.attachments] }));
 }
 
+/** A message as the model gets it: the files it mentions with @ and the skill it runs with /, filled in. */
+export function messageFor(host: Pick<QueueHost, 'session' | 'skillUse' | 'modelView'>, text: string, cwd: string, skills: Skill[]): string {
+  const { content, whole, mentions } = expandMentions(text, cwd);
+  for (const file of whole) void fileShown(host.session.id, file);
+  const run = expandSlashCommand(content, skills);
+  if (run.skill) host.skillUse.loaded(run.skill);
+  // The skills that are for a file it mentions (`paths`)
+  const notes = mentions.map((m) => host.skillUse.noteFor(m, skills, cwd, () => host.modelView())).filter(Boolean);
+  return [run.content, ...notes].join('\n\n');
+}
+
 /**
  * Moves queued messages into the conversation (in order), each past the UserPromptSubmit hooks. Returns true when
  * any was delivered.
@@ -67,7 +82,7 @@ export async function drainQueue(host: QueueHost, skills: Skill[]): Promise<bool
       host.emit({ type: 'queue_dropped', id: m.id });
       continue;
     }
-    const { content } = expandSlashCommand(expandMentions(m.text, cwd).content, skills);
+    const content = messageFor(host, m.text, cwd, skills);
     const origin = m.origin ?? 'queue';
     host.startTurn(m.text, origin, m.from);
     host.store.append(host.session, userMessage(content, m.attachments));

@@ -4,31 +4,40 @@ Feature code lives in its own files; `index.ts`, `preload.ts` and the core of `r
 
 ## Main process
 
-`src/main` is the entry, `index.ts`, and twenty modules, one folder each, listed here in their order: a module may
+`src/main` is the entry, `index.ts`, a second one for `silo run`, `run.ts`, and twenty-one modules, one folder each, listed here in their order: a module may
 value-import only the modules above it (see Module boundaries below). A module's `index.ts` is its front door, the
-names the rest of the app imports from it; its `setup.ts`, where it has one, is the wiring only the entry and other
+names the rest of the app imports from it; its `setup.ts`, where it has one, is the wiring only the entries and other
 setup files import (`setupX(app)`).
 
 ```
 index.ts       the entry: setAppDataDir (permissions), then the launch-order imports config/carry-over.ts and
                config/reset-at-launch.ts, then buildApp() → registerCoreIpc(app) → setupSettings … setupDreaming → createWindow()
+run.ts         one run without the window (`silo run`): the App without Electron, one message, what came of it
 platform/      a leaf: where data lives (paths.ts), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
-               atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), the field checks settings are
-               validated with (checks.ts), frontmatter, the Trash, MCP values (mcp-values.ts); it imports nothing else in src/main
+               atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), a sign-in's
+               way back from the browser (oauth-callback.ts), the field checks settings are
+               validated with (checks.ts), frontmatter, the Trash, git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), which project a folder in a git worktree belongs to (worktree-path.ts); it
+               imports nothing else in src/main
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
                (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts (permission rules),
                sandbox.ts and sandbox-profile.ts (the shell sandbox)
-tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the agent's
-               own tools: files (fs.ts), the shell (shell.ts), plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts)
-               and the PTYs behind them (terminal-manager.ts), and the dream's proposal tool names (proposals.ts)
+tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the
+               agent's own tools: files (fs.ts), the shell (shell.ts), long output saved to a file (saved-output.ts),
+               plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts) and the PTYs behind them
+               (terminal-manager.ts), and the dream's proposal tool names (proposals.ts)
 hooks/         user hooks: the `hooks` block and its checks (config.ts), matchers (match.ts), running a handler (run.ts), the
-               engine (engine.ts), Claude Code's tool names (tools.ts); setup.ts wires the engine into the app
-workspace/     what the app reads in the project: instruction files (instructions.ts), skills and slash commands (skills.ts)
-               and the skill tool (skill-tool.ts), the file index for @-mentions (files.ts, mentions.ts), what changed (changes.ts)
-mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what a call's result
+               engine (engine.ts), Claude Code's tool names (tools.ts), a plugin's hooks in the open format (portable.ts); setup.ts
+               wires the engine into the app
+workspace/     what the app reads in the project: instruction files (instructions.ts), skills and slash commands (skills.ts),
+               the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
+               agents' files (agents.ts) and the tools they allow (agent-tools.ts), installed plugins and what their folders hold (plugins.ts), the file index
+               for @-mentions (files.ts, mentions.ts), what changed (changes.ts), git worktrees (worktrees.ts: every git command about them, with the repository's hooks off)
+mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), the servers there should
+               be (wanted.ts), a plugin's (plugin-servers.ts), what a call's result
                becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)
 outputs/       what the agent hands the user: artifacts and the artifact:// server (artifacts.ts, artifact.ts), the images it
-               shows (images/, image.ts), the pull request and document cards (chat-cards/); setup.ts: setupImages,
+               shows (images/, image.ts), the pull request and document cards (chat-cards/: pull-requests.ts, failed-checks.ts, keep-fixing.ts,
+               documents.ts); setup.ts: setupImages,
                setupChatCards
 browser/       the Browser pane's main-process side and the browser_* tools (below)
 config/        config.json and the settings files: the stored config and its normalising (config.ts), the settings layer
@@ -36,9 +45,12 @@ config/        config.json and the settings files: the stored config and its nor
                reset and Reset settings (reset.ts), the launch-order carry-over.ts and reset-at-launch.ts; setup.ts:
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, rewindSession, the Msg
-               alias), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session)
+               alias), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session),
+               skill-text.ts (loaded skills: whole through pruning, carried over a compaction)
 providers/     providers.ts (below), complete.ts (one model call, streamed or not, and its fallbacks; anthropic.ts, effort.ts,
-               gateway-cache.ts, ollama.ts and retry.ts under it), errors.ts (what a run's errors say),
+               gateway-cache.ts, ollama.ts and retry.ts under it), chatgpt.ts (a ChatGPT plan's sign-in and tokens),
+               responses.ts (its requests: chat completions to OpenAI's Responses API and back, as the client's fetch),
+               errors.ts (what a run's errors say),
                progress.ts (what the window hears while a request streams: a tool call's input being written, a long silence),
                context-window.ts (contextLimit, essentialToolsOnly, allGroupsUpFront: facts about the provider and the config),
                ask.ts (one-shot questions), provider-keys.ts (where a key is saved), cost.ts and calls.ts (what calls cost);
@@ -54,24 +66,34 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                classifier.ts (Auto mode's safety check: its instructions, what it reads, its model, its answer),
                check-test.ts and check-eval-actions.ts (Test as safety check and the eval's actions),
                learned.ts (the user's answers on cards, which the check reads as earlier decisions),
+               tool-args.ts (a call's name and arguments against the tool: slips put right, misfits refused before a hook, rule or card),
+               skill-use.ts (the skills a run is using: the tools they ask for that the user agreed to, the notes that offer
+               a skill with a file it is for),
                schedule.ts (which calls of one reply run together: read-only ones, the rest alone, results in call order),
                turn-guards.ts (what the model is told when a reply went wrong in a way it can mend), titles.ts (session titles),
+               goal.ts (/goal: what a turn's end means for the session's goal, its pauses and limits) and goal-check.ts (the model
+               call that reads the transcript and says whether the goal holds),
                perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log);
                setup.ts: setupAutoBlocks (the blocks of this app session: Allow, Settings → Permissions → Advanced →
                Recently blocked, the auto.* RPCs; the learned answers' store (auto-learned.json) and Settings → Permissions →
                Advanced → What it learned), setupContext (the context breakdown) and setupTiming (/timing, the last run's
-               breakdown as a local note)
+               breakdown as a local note), setupGoal (/goal, the goal.* RPCs and its part of the context note)
 remote/        the phone page: its server, API, event stream, guard and store; setup.ts: setupRemote
 mods/          the main process's side of mods: discovery, manifests, permissions, storage, the bridge's methods (mods.ts and
                the files beside it); setup.ts: setupMods and the mod:// scheme
 app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),
-               services.ts (the service interfaces), updates.ts (the update check and setupUpdates); setup.ts: registerCoreIpc
+               services.ts (the service interfaces), updates.ts (the update check and setupUpdates),
+               worktrees.ts (setupWorktrees: sessions in git worktrees, /worktree); setup.ts: registerCoreIpc
                (the existing typed channels (window.oc.*) + the generic 'rpc' channel)
 history/       the history log, search, the trash, export, report.ts (/report: numbers and fixed words from a session's log);
                setup.ts: setupHistory and setupReport (the report as a card)
-subagents/     sub-sessions and messages between sessions (below); setup.ts: setupSubagents
+subagents/     sub-sessions and messages between sessions (below), started as a custom agent (agents.ts); setup.ts:
+               setupSubagents
 dreaming/      dreams (below); setup.ts: setupDreaming
 schedules/     scheduled tasks; setup.ts: setupSchedules, and setupPower (keep the Mac awake)
+plugins/       installing them (docs/plugins.md): what a link means (source.ts), fetching (fetch.ts), marketplaces (market.ts),
+               what is shown before installing (review.ts), install, update and remove (service.ts; the silo command uses it too);
+               setup.ts: setupPlugins. Reading an installed one is workspace/plugins.ts, below everything that uses its parts
 ```
 
 `tools/groups.ts` holds the tool groups loaded when needed, load_tools, and the groups a message clearly needs (below).
@@ -82,12 +104,12 @@ schedules/     scheduled tasks; setup.ts: setupSchedules, and setupPower (keep t
 
 - main and renderer never import each other; `preload.ts` imports only shared and electron; `src/shared` declares types
   only, and its files import each other, never the `types.ts` barrel.
-- An import into another module goes through its front door, `index.ts` (from the entry or a setup file, also its
+- An import into another module goes through its front door, `index.ts` (from an entry or a setup file, also its
   `setup.ts`); a front door holds only `export { … } from './…'` lines; a module's own files import each other directly.
 - A value import points up the order (main: the list above; renderer: the kit, then widgets, composer, mcp, tool-calls,
   transcript, bars, side-pane, sessions, mods, settings, pages, with `renderer.ts` on top). Type imports may point either
   way, still through the front door. No cycle runs through the value imports of main or of renderer.
-- `src/main`'s top level holds only `index.ts`; `src/renderer`'s only the kit, the two entries, the CSS and `index.html`.
+- `src/main`'s top level holds only `index.ts` and `run.ts`; `src/renderer`'s only the kit, the two entries, the CSS and `index.html`.
 - No file grows past its line budget (800 unless `BUDGETS` says more), and a budget comes down once its file is 100 lines under.
 - The `silo` command never reaches electron through a static import; every dist path in `test/`, `scripts/` and `bin/`
   names a file in `src`; every `path.join(__dirname, …)` in src/main names a built file; every name `bin/`, `scripts/` and
@@ -99,9 +121,10 @@ The mods host does not import settings: whoever creates it passes in the section
 ## The browser (src/main/browser/)
 
 ```
-index.ts         what the rest of the app imports: BrowserController, SessionTabs, browserSession, zoomMenuItems, browserTools,
-                 and policy.ts's siteDecision, READ_ONLY_BROWSER_TOOLS and the site card's words; the entry takes setupBrowser and
-                 openChatLink from setup.ts
+index.ts         what the rest of the app imports, none of it loading Electron: SessionTabs, browserTools, policy.ts's
+                 siteDecision, READ_ONLY_BROWSER_TOOLS and the site card's words, the type BrowserController; the entry takes
+                 setupBrowser, openChatLink, BrowserController, browserSession and zoomMenuItems from setup.ts
+address.ts       resolveTarget: what a typed address or a tool's url means (a site, a local file, a search)
 session-tabs.ts  SessionTabs: a BrowserController per session, made on first use; the pane shows the session in front's,
                  the others are parked (views off the window at the pane's size); deleting a session closes its tabs
 controller.ts    BrowserController: one session's tabs (MAX_TABS 12; one active, the others hidden), the active view's bounds,
@@ -157,12 +180,32 @@ settings layer, the JSON Schema and the command share; checks.ts holds the field
 
 Keys stay in the main process: `windowConfig(cfg, owned)` is the window's copy (keys and header values masked, the
 providers resolved in `providerView`), used by `config:get`/`config:set`/`config:changed`; `acceptFromWindow` puts the
-real keys back on the way in and ignores `providers` (changed by the files, the command and `providers.setModel`).
+real keys back on the way in and ignores `providers` (changed by the files, the command, `providers.setModel` and `sessions.useForNew`).
+
+A session's own model is `Session.model` (provider, model, effort), and session-model.ts lays it over the config
+(`sessionConfig`). The runtime gives each Agent `configFor(its session)` as its config, so runs, titles, compaction, the
+context meter and the cost follow it without knowing; anything else that acts for a session calls `app.configFor(id)`.
+It is set by the first reply (the runtime notes the model at `run_start` and keeps it at the first
+`assistant_message`), by the RPCs `sessions.setModel` / `sessions.setEffort`, or at creation (forks, sub-sessions).
+The window reads it as `providerView.session`, beside `providerView.active`, the app's.
+
+A custom agent is a sub-session with `Session.agent`: its name, instructions, tool limits and turn limit, copied from its
+file by `prepareAgent` (subagents/agents.ts) when it starts, and kept with the session, its forks and its history log.
+`toolPool` leaves out the tools it may not have, so the groups and `load_tools` follow; `systemPromptParts` adds the
+instructions and leaves out the skills, servers and instructions files it has no use for. `agentModel`
+(providers/agent-model.ts) picks the model: the user's choice, the file's, the starting session's. A project's file
+never names another provider.
+
 `secrets.ts` `scrub` takes every key, OAuth token and search key the process has used out of a message, with the keys URLs and Bearer headers carry; the agent's errors, `plainError`, MCP errors and web search errors go through it.
 
 `bin/silo.js` (the command, shipped as Contents/Resources/bin/silo and run by the app's Electron in
 Node mode) loads dist/main/config/index.js, providers/index.js and platform/index.js, none of which load Electron
-(config.ts requires it lazily in `configPath()`), and writes only the user's settings.json.
+(config.ts requires it lazily in `configPath()`), and writes only the user's settings.json. `silo run` loads
+dist/main/run.js, src/main's second entry: `runSilo(options, onEvent, signal)` makes the same `App` with its own
+`sessionsDir` (`<data folder>/runs/<run>`), a `saveConfig` that writes nothing and `unattended`, which turns every
+question into a refusal (approvals.ts `refuseUnattended`, with the rules unattended.ts finds would allow it) and leaves
+out the tools that need the window (tool-set.ts `WINDOW_TOOLS`); then hooks and MCP, one message, and the result.
+bin/silo.js reads the flags and the piped input and prints. Nothing it reaches may load Electron (test/modules.js).
 
 ## App (src/main/app/app.ts)
 
@@ -172,7 +215,9 @@ export type Command = CommandInfo & { run(args: string, ctx: { sessionId: string
 export interface App {
   readonly userData: string;                       // Electron's userData folder
   readonly appRoot: string;                        // app.getAppPath()
-  config(): AppConfig;
+  config(): AppConfig;                             // its provider and model: what new sessions start with
+  configFor(sessionId: string): AppConfig;         // with the session's own model in it
+  windowConfig(): AppConfig;                       // the window's copy: no keys, the providers resolved
   updateConfig(change: Partial<AppConfig> | ((current: AppConfig) => AppConfig)): AppConfig; // normalise, save, onConfig, push 'config:changed'
   onConfig(cb: (next: AppConfig, prev: AppConfig) => void): Disposer;
   window(): BrowserWindow | null;
@@ -240,6 +285,15 @@ export interface App {
   marks the plan decided and, when `fn` returns true, neither switches the permission mode nor starts a build run.
 - `AppHost` (the concrete class) adds `invokeRpc`, `showSession`, `promptFor`, `runQuit`, `setWindow`, `mcp`,
   `terminal`, `artifacts`. Features should use `App` only. `createApp(opts)` works without Electron (tests).
+
+## A pull request's failing checks (src/main/outputs/chat-cards)
+
+failed-checks.ts reads what the failed checks printed (`gh api …/actions/jobs/<id>/logs`, or a check's or status's own
+report) into a file of `savedOutputDir('check-logs')`, and words the message. The message counts as the user's words, for
+the model and for Auto mode's safety check, so nothing that came from GitHub is in it: the URL as parsed, two numbers, our
+path. Fix sends it from the window like any typed message. keep-fixing.ts repeats it from the main process (message
+origin `checks`, a frame line that origin.ts and remote/app.js take off), one session per pull request, in memory only;
+its rules are checked on a hand-moved clock by test/pr-fixes.js. It pushes `cards:pullRequest` to the cards.
 
 ## SessionRuntime (src/main/agent/runtime.ts)
 
@@ -373,7 +427,7 @@ transcript/       transcript.ts (following new content, user and system bubbles,
                   chat-cards.ts (the pull request and document cards under a reply: what a reply names, and what the calls
                   before it made; the rules and words in chat-cards-model.ts, checked headless by test/chat-cards.js; `gh pr
                   view` through the RPC `cards.pullRequest`, src/main/outputs/setup.ts and outputs/chat-cards/, contract
-                  src/shared/chat-cards.ts)
+                  src/shared/chat-cards.ts; Fix and "Keep fixing until green" on it: below)
 bars/             header.ts (the mode and model chips and their menus, applyConfigToUi, config:changed), modes.ts, effort.ts,
                   provider-view.ts, status-line.ts (run state, the status line, the spinners' one timer, compaction status,
                   /compact), connection.ts (the Ollama check and banner, the folder picker, the recent-projects row), setup.ts
@@ -383,7 +437,9 @@ side-pane/        side-pane.ts (the pane's one strip: page tabs, and Diff, Termi
                   profile note, zoom chip and blocked-popup strip), browser-bars.ts (the permission and download bars, the
                   certificate interstitial, the URL pill's lock, the downloads tray), browser-find.ts (the find bar under the
                   URL bar), new-tab-page.ts (a blank tab's page: the tools the strip can open), terminal.ts (the Terminal pane:
-                  an xterm per shell tab, and their own row of tabs, shown only while there are two or more), changes.ts (Diff)
+                  an xterm per shell tab, and their own row of tabs, shown only while there are two or more), changes.ts
+                  (Diff), diff-comments.ts (the comments on its lines; diff-comments-model.ts: where one sits after the file
+                  changed, and the message they make)
 sessions/         sidebar.ts (+ sidebar-model.ts), sessions-view.ts (the session list and statuses, the session on screen
                   (showSession), new/delete/fork, title editing)
 mods/             mods-host.ts (the seats, injected styles, the bridge, the cards), logic.ts (its pure parts), model.ts (the mod

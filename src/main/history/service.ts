@@ -10,6 +10,7 @@ import type { AgentEvent, SessionMeta } from '../../shared/types';
 import type { HistoryRecord, HistoryStats, SearchHit, TrashEntry } from '../../shared/history';
 import type { App, Disposer } from '../app';
 import type { HistoryService } from '../app';
+import { isRecord, projectFolder } from '../platform';
 import type { Msg, Session, SessionMutation } from '../sessions';
 import { pruneTurnTimes } from '../sessions';
 import { HistoryLog, safeId } from './log';
@@ -201,6 +202,8 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     if (s.parentId) d.parentId = s.parentId;
     if (s.forkedFrom) d.forkedFrom = s.forkedFrom;
     if (s.seedLength !== undefined) d.seedLength = s.seedLength;
+    if (s.model) d.model = s.model;
+    if (s.agent) d.agent = s.agent;
     return { ...d, ...extra };
   };
 
@@ -242,6 +245,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     else if (op.kind === 'replace') write(s.id, 'messages.replace', { reason: op.reason, messages: op.messages, removed: op.removed.length });
     else if (op.kind === 'save') write(s.id, 'snapshot', { messages: op.messages });
     else if (op.kind === 'rename') write(s.id, 'session.renamed', { title: op.title });
+    else if (op.kind === 'model') write(s.id, 'session.model', { model: op.model });
   }
 
   /** Fires before the store removes the session file: move everything into the trash (or remove it with 0 days). */
@@ -425,6 +429,9 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     if (typeof d.parentId === 'string') s.parentId = d.parentId;
     if (typeof d.forkedFrom === 'string') s.forkedFrom = d.forkedFrom;
     if (typeof d.seedLength === 'number') s.seedLength = d.seedLength;
+    const model = ([...records].reverse().find((r) => r.type === 'session.model')?.data as { model?: unknown } | undefined)?.model ?? d.model;
+    if (isRecord(model) && typeof model.provider === 'string' && typeof model.model === 'string') s.model = model as unknown as Session['model'];
+    if (isRecord(d.agent) && typeof d.agent.name === 'string' && typeof d.agent.prompt === 'string') s.agent = d.agent as unknown as Session['agent'];
     return s;
   }
 
@@ -552,7 +559,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
       if (recoveredIds.delete(s.id)) forgotten = true;
     }
     if (forgotten) saveRecovered();
-    const fresh = runtime.create({ foreground: true, cwd: app.config().workingDirectory, origin: 'user' });
+    const fresh = runtime.create({ foreground: true, cwd: projectFolder(app.config().workingDirectory), origin: 'user' });
     app.push('sessions:show', fresh.id);
     return { deleted, session: fresh };
   }
@@ -599,8 +606,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     if (!s) throw new Error(`No conversation ${id}`);
     let content: string;
     if (format === 'markdown') {
-      const cfg = app.config();
-      const model = activeModel(cfg);
+      const model = s.model?.model ?? activeModel(app.config());
       content = sessionMarkdown(s, { model });
     } else if (format === 'json') content = JSON.stringify(s, null, 2);
     else {

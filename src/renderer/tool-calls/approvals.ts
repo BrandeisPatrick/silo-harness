@@ -4,7 +4,7 @@
 // and the call's own row says what was decided (a call without a row keeps a one-line decided card). A browser card
 // shows the action, the model's reason in grey under it, a browser_eval's code, and the amber note of a sensitive site.
 
-import type { AgentEvent, AppConfig, PermissionMode, QuestionAnswer, SiloHarnessApi } from '../../shared/types';
+import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, QuestionAnswer, SiloHarnessApi } from '../../shared/types';
 import { lineDiff, numberRows, parseEditPreview, renderDiff } from '../widgets/index.js';
 import { basename, escapeHtml, isTextField } from '../dom.js';
 import { highlight } from '../highlight.js';
@@ -56,7 +56,7 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
     name: string;
     cancel: (reason: string) => void;
     allow: () => void;
-    resolved: (ok: boolean, scope: 'once' | 'session' | 'project') => void;
+    resolved: (ok: boolean, scope: 'once' | ApprovalScope) => void;
     dispose: () => void;
     /** A browser purchase or account card: the user answers it, in every mode */
     userOnly: boolean;
@@ -76,10 +76,10 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
   }
 
   /** The words a call's row shows for an approval's answer */
-  function decisionWords(ok: boolean, kind: 'once' | 'session' | 'project', alwaysLabel: string, projectLabel: string): string {
+  function decisionWords(ok: boolean, kind: 'once' | ApprovalScope, alwaysLabel: string, projectLabel: string, skillLabel: string): string {
     if (!ok) return 'Denied';
     if (kind === 'session') return alwaysLabel.replace(/^Allow\b/, 'Allowed');
-    if (kind === 'project') return projectLabel.replace(/^Always allow\b/, 'Always allowed');
+    if (kind === 'project' || kind === 'skill') return (kind === 'skill' ? skillLabel : projectLabel).replace(/^Always allow\b/, 'Always allowed');
     return 'Allowed once';
   }
 
@@ -185,13 +185,18 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
     const noProject = typeof ev.projectLabel === 'string' && !ev.projectLabel.trim();
     const alwaysLabel = typeof ev.alwaysLabel === 'string' && ev.alwaysLabel.trim() ? ev.alwaysLabel.trim() : 'Allow for this session';
     const projectLabel = typeof ev.projectLabel === 'string' && ev.projectLabel.trim() ? ev.projectLabel.trim() : 'Always allow in this project';
-    /** once: this action only; session: "allow … for this session"; project: saved for the working directory */
-    type Answer = 'once' | 'session' | 'project';
+    // A skill in use lists tools that cover this call: the card names them all, and can agree to them for good
+    const skill = ev.skill && typeof ev.skill.name === 'string' && Array.isArray(ev.skill.tools) && ev.skill.tools.length ? ev.skill : null;
+    if (skill) body.insertAdjacentHTML('beforeend', `<p class="prompt-text prompt-note prompt-skill">The skill ${escapeHtml(skill.name)} asks for ${skill.tools.map((t) => `<code class="prompt-line">${escapeHtml(t)}</code>`).join(' ')}</p>`);
+    const skillLabel = skill ? `Always allow what ${skill.name} asks for` : '';
+    /** once: this action only; session: "allow … for this session"; project: saved for the working directory; skill: what the skill lists, whenever it is in use */
+    type Answer = 'once' | ApprovalScope;
     const scopes: { label: string; key: string; kind: Answer }[] = [];
     if (!noAlways) scopes.push({ label: alwaysLabel, key: 'A', kind: 'session' });
     if (!noProject) scopes.push({ label: projectLabel, key: 'P', kind: 'project' });
+    if (skill) scopes.push({ label: skillLabel, key: 'S', kind: 'skill' });
     /** What the answer reads as on the row (a browser card names its site) */
-    const words = (ok: boolean, kind: Answer): string => (browser ? browserDecision(browser, ok, kind) : decisionWords(ok, kind, alwaysLabel, projectLabel));
+    const words = (ok: boolean, kind: Answer): string => (browser ? browserDecision(browser, ok, kind) : decisionWords(ok, kind, alwaysLabel, projectLabel, skillLabel));
 
     const foot = document.createElement('div');
     foot.className = 'row prompt-foot';
@@ -256,7 +261,7 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
       if (synthetic) return;
       const before = currentMode();
       try {
-        const next = kind === 'project' ? await api.respondApproval(ev.id, true, true, 'project') : await api.respondApproval(ev.id, ok, kind === 'session');
+        const next = kind === 'project' || kind === 'skill' ? await api.respondApproval(ev.id, true, true, kind) : await api.respondApproval(ev.id, ok, kind === 'session');
         if (next && typeof next === 'object' && 'permissionMode' in next) setConfig(next);
         else if (kind !== 'once') setConfig(await api.getConfig());
       } catch (err) {
@@ -298,6 +303,7 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
       if (k === 'Escape' && !menu) action = () => void decide(false);
       else if ((k === 'a' || k === 'A') && !noAlways) action = () => void decide(true, 'session');
       else if ((k === 'p' || k === 'P') && !noProject) action = () => void decide(true, 'project');
+      else if ((k === 's' || k === 'S') && skill) action = () => void decide(true, 'skill');
       if (!action) return;
       e.preventDefault();
       e.stopPropagation();

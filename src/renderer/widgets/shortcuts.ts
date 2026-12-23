@@ -25,6 +25,7 @@ const SHORTCUTS: [string, string[], string[]?][] = [
   ['Allow once, or submit answers', ['⌘', '↵']],
   ['Deny, or skip questions', ['Esc']],
   ['Allow for the session or project', ['A'], ['P']],
+  ['Always allow what the skill asks for', ['S']],
   ['Rewind to your last message', ['Esc', 'Esc']],
   ['Focus the composer', ['⌘', 'K']],
   ['Clear the terminal', ['⌘', 'K']],

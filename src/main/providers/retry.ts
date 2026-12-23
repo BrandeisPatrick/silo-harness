@@ -27,7 +27,7 @@ const CONNECTION_TEXT = /fetch failed|Connection error|socket hang up|getaddrinf
 /** Error types a provider sends in the body (or in a stream's error event, which has no status) for a passing fault */
 const BUSY_TYPES = new Set(['overloaded_error', 'rate_limit_error', 'api_error', 'server_error', 'timeout_error']);
 /** Out of credit: waiting does not help */
-const QUOTA = /insufficient_quota|billing|credit balance/i;
+const QUOTA = /insufficient_quota|billing|credit balance|subscription_sharing_usage_limit_exceeded/i;
 /** Refusals complete.ts answers with a changed request, never by sending the same one again */
 const FIELD_REFUSAL = /stream_options|include_usage|cache_control|prompt_cache_key|does not support tools/i;
 

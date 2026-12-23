@@ -133,6 +133,36 @@
       "maximum": 10,
       "description": "How many read-only tool calls of one reply run at the same time; 1 runs every call one after another. Default 4."
     },
+    "goalMaxChecks": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "description": "How many times the check of a goal (/goal) may send the agent back to work before the goal is paused until your next message. Default 25."
+    },
+    "skillsOff": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Skills turned off, by name, e.g. [\"release\"]: the agent is not offered them and /name does not run them."
+    },
+    "agentsOff": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Custom agents turned off, by name, e.g. [\"release\"]: the agent is not told of them and they do not start."
+    },
+    "agentModels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "The model each custom agent runs on, by its name: \"<provider>:<model>\", or \"inherit\" for the model of the session that starts it. It wins over the model in the agent's file. Your own settings.json only."
+    },
     "timingLog": {
       "type": "boolean",
       "description": "Write each run's timing (numbers only, no content) to timing/timing.jsonl in the app's data folder. On unless set to false."
@@ -386,6 +416,7 @@
               "together",
               "ollama",
               "lmstudio",
+              "chatgpt",
               "openai-compatible"
             ],
             "description": "The kind of service. Each type knows its base URL, its usual key variable and any headers."
@@ -503,6 +534,131 @@
           {
             "if": {
               "required": [
+                "baseURL"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "apiKey"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "apiKeyEnv"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "headers"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "maxOutput"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
                 "virtualKey"
               ]
             },
@@ -597,6 +753,7 @@
                     "groq",
                     "deepseek",
                     "together",
+                    "chatgpt",
                     "openai-compatible"
                   ]
                 }

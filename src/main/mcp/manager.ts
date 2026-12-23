@@ -1,6 +1,6 @@
 // MCP (Model Context Protocol) servers: external tool providers the model calls as mcp__<server>__<tool>, the
 // naming Claude Code uses. Servers come from the app's settings (user scope) and from <workingDirectory>/.mcp.json
-// (project scope, the file Claude Code reads too) and run as child processes (stdio) or over HTTP.
+// (project scope, the file Claude Code reads too) and from the installed plugins, and run as child processes (stdio) or over HTTP.
 
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
@@ -15,13 +15,17 @@ import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { AppConfig, McpCallNames, McpScope, McpServerConfig, McpServerInfo, McpStatus, McpToolInfo } from '../../shared/types';
 import type { Tool, ToolResult } from '../tools';
+import type { PluginServer } from '../workspace';
 import type { McpGroup } from '../tools';
+import { cleanSavedOutput, savedOutputDir } from '../tools';
 import { expandEnvRefs } from '../platform';
 import { maskedConfig } from '../platform';
 import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, NeedsSignInError, signIn as runSignIn, type TokenStore } from './mcp-auth';
 import { scrub } from '../platform';
-import { CHANGED_SINCE_TRUSTED, configVars, expandHome, loginPath, NAME_RE, normalizeServerConfig, NOT_TRUSTED_YET, parseServerSpec, PROJECT_FILE, projectKeys, projectValues, readProjectServers, refuseSecrets, targetOf, transportOf, writeProjectServers } from './config';
-import { approvalDetail, type CallResult, cleanOldResults, connectErrorText, contentToResult, errorText, firstLine, formatMs, isConnectionLoss, isOldServerAnswer, isTimeout, MAX_GROUP_NAME, sanitizeName, spillResult, toolTitle } from './results';
+import { CHANGED_SINCE_TRUSTED, configVars, expandHome, loginPath, NOT_TRUSTED_YET, parseServerSpec, PROJECT_FILE, projectKeys, projectValues, readProjectServers, refuseSecrets, targetOf, transportOf, writeProjectServers } from './config';
+import { pluginVars } from './plugin-servers';
+import { approvalDetail, type CallResult, connectErrorText, contentToResult, errorText, firstLine, formatMs, isConnectionLoss, isOldServerAnswer, isTimeout, MAX_GROUP_NAME, sanitizeName, spillResult, toolTitle } from './results';
+import { keyOf, type Wanted, wantedServers } from './wanted';
 
 const CONNECT_TIMEOUT_MS = 60_000; // "npx -y …" may download the server on first use
 const CALL_TIMEOUT_MS = 120_000;
@@ -37,6 +41,8 @@ export interface McpManagerOptions {
   /** Persists changed settings (user servers, trusted project servers) */
   saveConfig: (patch: Partial<AppConfig>) => void;
   cwd: () => string;
+  /** The servers of the plugins that are on */
+  plugins?: () => PluginServer[];
   version?: string;
   /** OAuth for remote servers: where tokens are kept, and how the authorization page is opened (shell.openExternal) */
   auth?: { store: TokenStore; openExternal: (url: string) => Promise<void>; signInTimeoutMs?: number };
@@ -53,6 +59,7 @@ export interface McpManagerOptions {
 interface Entry {
   name: string;
   scope: McpScope;
+  plugin?: PluginServer;
   config: McpServerConfig;
   /** JSON of the config: a changed signature means disconnect and reconnect */
   signature: string;
@@ -100,7 +107,9 @@ interface ToolIndexEntry {
   info: McpToolInfo;
 }
 
-const keyOf = (scope: McpScope, name: string) => `${scope}:${name}`;
+const SCOPES: McpScope[] = ['project', 'user', 'plugin'];
+/** Not something this server's row can do: it is the plugin's */
+const ofPlugin = (what: string) => new Error(`${what} belongs to a plugin: turn that off or remove it in Settings → Plugins.`);
 
 type ConnectMode = 'initial' | 'reconnect' | 'respawn';
 type ConnectOutcome = 'connected' | 'needs-auth' | 'failed' | 'stale';
@@ -122,19 +131,19 @@ export class McpManager extends EventEmitter {
     super();
     this.clientInfo = { name: 'Silo Harness', version: opts.version ?? '0.1.0' };
     this.store = opts.auth?.store ?? new MemoryTokenStore();
-    this.resultsDir = opts.resultsDir ?? path.join(os.tmpdir(), 'silo-harness', 'mcp-results');
+    this.resultsDir = opts.resultsDir ?? savedOutputDir('mcp-results');
     this.connectTimeout = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
-    void cleanOldResults(this.resultsDir).catch(() => undefined);
+    void cleanSavedOutput(this.resultsDir).catch(() => undefined);
   }
 
   list(): McpServerInfo[] {
     return this.sorted().map((e) => this.infoOf(e));
   }
 
-  /** The entries, project servers first, each scope by name. */
+  /** The entries, project servers first, the plugins' last, each scope by name. */
   private sorted(): Entry[] {
-    return [...this.entries.values()].sort((a, b) => (a.scope === b.scope ? a.name.localeCompare(b.name) : a.scope === 'project' ? -1 : 1));
+    return [...this.entries.values()].sort((a, b) => (a.scope === b.scope ? a.name.localeCompare(b.name) : SCOPES.indexOf(a.scope) - SCOPES.indexOf(b.scope)));
   }
 
   private infoOf(e: Entry): McpServerInfo {
@@ -147,7 +156,8 @@ export class McpManager extends EventEmitter {
       tools: e.status === 'connected' ? e.tools.map((t) => ({ ...t })) : [],
       config: maskedConfig(e.name, e.config),
     };
-    const vars = configVars(e.config, this.envFor(e));
+    if (e.plugin) info.plugin = { name: e.plugin.plugin, server: e.plugin.server };
+    const vars = e.plugin?.portable ? [] : configVars(e.config, this.envFor(e)).filter((v) => !e.plugin || !(v.name in this.pluginEnv(e.plugin)));
     if (vars.length) info.vars = vars;
     const unset = vars.filter((x) => !x.set).map((x) => x.name);
     if (unset.length) info.unset = [...new Set(unset)];
@@ -179,11 +189,11 @@ export class McpManager extends EventEmitter {
   /**
    * The `instructions` of each server whose tools are offered (what it tells a client about using it), at most
    * MAX_INSTRUCTIONS characters; kept through a reconnect, as its tools are, so the system prompt does not change.
-   * Untrusted text from the server: the system prompt quotes it as such.
+   * Untrusted text from the server: the system prompt quotes it as such. `keep`: only tools of these names are offered.
    */
-  serverInstructions(): { server: string; scope: McpScope; instructions: string }[] {
+  serverInstructions(keep: (tool: string) => boolean = () => true): { server: string; scope: McpScope; instructions: string }[] {
     return this.sorted()
-      .filter((e) => this.offered(e) && e.instructions && e.tools.length > 0)
+      .filter((e) => this.offered(e) && e.instructions && e.tools.some((t) => keep(t.fullName)))
       .map((e) => ({ server: e.name, scope: e.scope, instructions: e.instructions! }));
   }
 
@@ -198,44 +208,16 @@ export class McpManager extends EventEmitter {
     if (this.closed) return;
     const cfg = this.opts.getConfig();
     const cwd = this.opts.cwd();
-    const desired = new Map<string, { name: string; scope: McpScope; config: McpServerConfig; invalid?: string }>();
-    for (const [name, raw] of Object.entries(cfg.mcpServers ?? {})) {
-      if (!NAME_RE.test(name)) continue;
-      try {
-        desired.set(keyOf('user', name), { name, scope: 'user', config: normalizeServerConfig(raw) });
-      } catch (err) {
-        desired.set(keyOf('user', name), { name, scope: 'user', config: { command: '?' }, invalid: errorText(err) });
-      }
-    }
-    const project = readProjectServers(cwd);
-    if (project.fileError) console.warn('[mcp]', project.fileError);
-    for (const [name, config] of Object.entries(project.servers)) desired.set(keyOf('project', name), { name, scope: 'project', config });
-    for (const [name, reason] of Object.entries(project.invalid)) desired.set(keyOf('project', name), { name, scope: 'project', config: { command: '?' }, invalid: reason });
-
-    // Trust is the name (what older builds read) plus the fingerprint of the entry it was given for. A name with no
-    // fingerprint was trusted by an older build: it adopts the current entry's, so nobody is asked again on upgrade.
-    const names = new Set(cfg.mcpTrusted?.[cwd] ?? []);
-    const prints = { ...(cfg.mcpTrustedEntries?.[cwd] ?? {}) };
-    let adopted = false;
-    const trustOf = (name: string): 'yes' | 'no' | 'changed' => {
-      if (!names.has(name)) return 'no';
-      const now = project.fingerprints[name];
-      if (!prints[name] && now) {
-        prints[name] = now;
-        adopted = true;
-      }
-      return prints[name] === now ? 'yes' : 'changed';
-    };
-    const trust = new Map<string, 'yes' | 'no' | 'changed'>();
-    for (const want of desired.values()) if (want.scope === 'project') trust.set(want.name, trustOf(want.name));
-    if (adopted) this.opts.saveConfig({ mcpTrustedEntries: { ...(cfg.mcpTrustedEntries ?? {}), [cwd]: prints } });
+    const { servers: desired, adopted } = wantedServers(cfg, cwd, this.opts.plugins?.() ?? []);
+    if (adopted) this.opts.saveConfig({ mcpTrustedEntries: { ...(cfg.mcpTrustedEntries ?? {}), [cwd]: adopted } });
+    // Another copy of a plugin is another server, even when its entry reads the same
+    const signatureOf = (w: Wanted) => JSON.stringify({ c: w.config, i: w.invalid ?? null, t: w.trust, ...(w.plugin ? { p: [w.plugin.root, w.plugin.portable, w.plugin.rev] } : {}) });
     const pending: Promise<unknown>[] = [];
     const order = [...this.entries.keys()];
     // Drop entries that are gone or changed.
     for (const [key, e] of [...this.entries]) {
       const want = desired.get(key);
-      const signature = want ? JSON.stringify({ c: want.config, i: want.invalid ?? null, t: want.scope === 'project' ? trust.get(want.name) : 'yes' }) : '';
-      if (!want || signature !== e.signature) {
+      if (!want || signatureOf(want) !== e.signature) {
         this.entries.delete(key);
         pending.push(this.disconnect(e));
       }
@@ -243,12 +225,12 @@ export class McpManager extends EventEmitter {
     // Add new ones.
     for (const [key, want] of desired) {
       if (this.entries.has(key)) continue;
-      const signature = JSON.stringify({ c: want.config, i: want.invalid ?? null, t: want.scope === 'project' ? trust.get(want.name) : 'yes' });
       const e: Entry = {
         name: want.name,
         scope: want.scope,
+        plugin: want.plugin,
         config: want.config,
-        signature,
+        signature: signatureOf(want),
         status: 'connecting',
         tools: [],
         sdkTools: [],
@@ -264,9 +246,9 @@ export class McpManager extends EventEmitter {
         e.error = `Invalid entry: ${want.invalid}`;
       } else if (want.config.disabled) {
         e.status = 'disabled';
-      } else if (want.scope === 'project' && trust.get(want.name) !== 'yes') {
+      } else if (want.trust !== 'yes') {
         e.status = 'blocked';
-        e.error = trust.get(want.name) === 'changed' ? CHANGED_SINCE_TRUSTED : NOT_TRUSTED_YET;
+        e.error = want.trust === 'changed' ? CHANGED_SINCE_TRUSTED : NOT_TRUSTED_YET;
       } else {
         pending.push(this.connect(e));
       }
@@ -293,17 +275,27 @@ export class McpManager extends EventEmitter {
   }
 
   private urlOf(e: Entry): string {
-    return expandEnvRefs((e.config as Extract<McpServerConfig, { url: string }>).url, this.envFor(e));
+    return this.fill(e, (e.config as Extract<McpServerConfig, { url: string }>).url);
   }
 
   /**
    * What a server's ${VAR} references expand from: the app's environment, and for a project server the values typed
-   * for it on this Mac first (they are its own, never another server's).
+   * for it on this Mac first (they are its own, never another server's); for a plugin's, the plugin's folders.
    */
-  private envFor(e: Pick<Entry, 'name' | 'scope'>): NodeJS.ProcessEnv {
+  private envFor(e: Pick<Entry, 'name' | 'scope' | 'plugin'>): NodeJS.ProcessEnv {
+    if (e.plugin) return { ...process.env, ...this.pluginEnv(e.plugin) };
     if (e.scope !== 'project') return process.env;
     const own = this.opts.getConfig().mcpProjectValues?.[this.opts.cwd()]?.[e.name];
     return own && typeof own === 'object' ? { ...process.env, ...own } : process.env;
+  }
+
+  private pluginEnv(p: PluginServer): Record<string, string> {
+    return pluginVars(p, this.opts.cwd());
+  }
+
+  /** A value of a server's config, its references filled in (a portable plugin's is used as it stands) */
+  private fill(e: Entry, value: string): string {
+    return e.plugin?.portable ? value : expandEnvRefs(value, this.envFor(e));
   }
 
   /** OAuth applies to a remote server unless it sends its own Authorization header and has no "oauth" key. */
@@ -502,9 +494,8 @@ export class McpManager extends EventEmitter {
     if (kind === 'stdio') return this.makeStdio(e);
     const h = c as Extract<McpServerConfig, { url: string }>;
     const headers: Record<string, string> = {};
-    const vars = this.envFor(e);
-    for (const [k, v] of Object.entries(h.headers ?? {})) headers[k] = expandEnvRefs(v, vars);
-    const url = new URL(expandEnvRefs(h.url, vars));
+    for (const [k, v] of Object.entries(h.headers ?? {})) headers[k] = this.fill(e, v);
+    const url = new URL(this.fill(e, h.url));
     const authProvider = this.usesOAuth(e)
       ? new McpOAuthProvider({ key: this.authKey(e), serverUrl: this.urlOf(e), store: this.store, oauth: h.oauth, onChange: () => void this.refreshSignedIn(e) })
       : undefined;
@@ -516,15 +507,16 @@ export class McpManager extends EventEmitter {
   private async makeStdio(e: Entry): Promise<Transport> {
     const s = e.config as Extract<McpServerConfig, { command: string }>;
     const envExtra: Record<string, string> = {};
-    const vars = this.envFor(e);
-    for (const [k, v] of Object.entries(s.env ?? {})) envExtra[k] = expandEnvRefs(v, vars);
+    for (const [k, v] of Object.entries(s.env ?? {})) envExtra[k] = this.fill(e, v);
+    if (e.plugin) Object.assign(envExtra, this.pluginEnv(e.plugin));
+    if (e.plugin) fs.mkdirSync(e.plugin.data, { recursive: true });
     const base: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (typeof v === 'string') base[k] = v;
     base.PATH = await loginPath();
-    const cwd = s.cwd ? path.resolve(this.opts.cwd(), expandHome(expandEnvRefs(s.cwd, vars))) : this.opts.cwd();
+    const cwd = s.cwd ? path.resolve(this.opts.cwd(), expandHome(this.fill(e, s.cwd))) : this.opts.cwd();
     const t = new StdioClientTransport({
-      command: expandHome(expandEnvRefs(s.command, vars)),
-      args: (s.args ?? []).map((a) => expandHome(expandEnvRefs(a, vars))),
+      command: expandHome(this.fill(e, s.command)),
+      args: (s.args ?? []).map((a) => (e.plugin?.portable ? a : expandHome(this.fill(e, a)))),
       env: { ...base, ...envExtra },
       cwd: fs.existsSync(cwd) ? cwd : os.homedir(),
       stderr: 'pipe',
@@ -677,7 +669,8 @@ export class McpManager extends EventEmitter {
   names(fullName: string): McpCallNames | undefined {
     const hit = this.byFullName.get(fullName);
     if (!hit) return undefined;
-    return { server: hit.entry.name, tool: hit.tool.name, ...(hit.info.title ? { title: hit.info.title } : {}) };
+    const { name, plugin } = hit.entry;
+    return { server: plugin ? `${plugin.plugin}: ${plugin.server}` : name, tool: hit.tool.name, ...(hit.info.title ? { title: hit.info.title } : {}) };
   }
 
   /** Waits while a server connects or reconnects, up to `ms`; rejects on abort or when the time is up. */
@@ -764,23 +757,24 @@ export class McpManager extends EventEmitter {
    * One line per server whose tools are offered, for the system prompt, or '' when there is none. A server that
    * reconnects keeps its line, as it keeps its tools, so the prompt does not change.
    */
-  describe(loadable = false): string {
+  describe(loadable = false, keep: (tool: string) => boolean = () => true): string {
     const lines: string[] = [];
     for (const e of this.sorted()) {
-      if (!this.offered(e) || !e.tools.length) continue;
+      const tools = e.tools.filter((t) => keep(t.fullName));
+      if (!this.offered(e) || !tools.length) continue;
       if (loadable && e.group) {
         // Loaded when needed: the server's group and its tools' names, each clipped (the names are the server's text)
-        const names = e.tools.map((t) => sanitizeName(t.name).slice(0, 40));
+        const names = tools.map((t) => sanitizeName(t.name).slice(0, 40));
         let shown = names.slice(0, 15).join(', ');
         if (shown.length > 300) shown = `${shown.slice(0, 300).replace(/,[^,]*$/, '')}, …`;
         else if (names.length > 15) shown += ', …';
-        lines.push(`- ${e.group} (${e.tools.length} tool${e.tools.length === 1 ? '' : 's'}): ${shown}`);
+        lines.push(`- ${e.group} (${tools.length} tool${tools.length === 1 ? '' : 's'}): ${shown}`);
         continue;
       }
       // The names are the server's text: only the characters a tool name may have, clipped, as in the line above
-      const names = e.tools.map((t) => sanitizeName(t.name).slice(0, 40));
+      const names = tools.map((t) => sanitizeName(t.name).slice(0, 40));
       const shown = names.slice(0, 15).join(', ') + (names.length > 15 ? `, … (${names.length} tools)` : '');
-      lines.push(`- ${e.name} (${e.tools.length} tool${e.tools.length === 1 ? '' : 's'}): ${shown}`);
+      lines.push(`- ${e.name} (${tools.length} tool${tools.length === 1 ? '' : 's'}): ${shown}`);
     }
     return lines.join('\n');
   }
@@ -821,6 +815,7 @@ export class McpManager extends EventEmitter {
   }
 
   async remove(name: string, scope: McpScope): Promise<McpServerInfo[]> {
+    if (scope === 'plugin') throw ofPlugin(`"${name}"`);
     const cfg = this.opts.getConfig();
     if (scope === 'user') {
       if (!cfg.mcpServers?.[name]) throw new Error(`No server named "${name}".`);
@@ -848,10 +843,21 @@ export class McpManager extends EventEmitter {
     return this.list();
   }
 
-  /** User servers: the disabled flag. Project servers: trusted for this working directory, or not. */
+  /** Stops a plugin's servers and forgets their sign-ins, when the plugin is removed */
+  async forgetPlugin(plugin: string): Promise<void> {
+    for (const e of [...this.entries.values()].filter((x) => x.plugin?.plugin === plugin)) {
+      await this.disconnect(e);
+      await this.store.delete(this.authKey(e)).catch((err: unknown) => console.warn('[mcp] could not delete the sign-in of a removed server:', errorText(err)));
+    }
+  }
+
+  /** User servers: the disabled flag. Project servers: trusted for this working directory, or not. A plugin's: a list of those turned off. */
   async setEnabled(name: string, scope: McpScope, enabled: boolean): Promise<McpServerInfo[]> {
     const cfg = this.opts.getConfig();
-    if (scope === 'user') {
+    if (scope === 'plugin') {
+      const rest = (cfg.mcpPluginsOff ?? []).filter((n) => n !== name);
+      this.opts.saveConfig({ mcpPluginsOff: enabled ? rest : [...rest, name] });
+    } else if (scope === 'user') {
       const c = cfg.mcpServers?.[name];
       if (!c) throw new Error(`No server named "${name}".`);
       const next = { ...c } as McpServerConfig & { disabled?: boolean };
@@ -893,6 +899,7 @@ export class McpManager extends EventEmitter {
    * here: their file is shared.
    */
   async setToolEnabled(name: string, scope: McpScope, tool: string, enabled: boolean): Promise<McpServerInfo[]> {
+    if (scope === 'plugin') throw ofPlugin('The tool');
     if (scope !== 'user') throw new Error("A project server's tools are set in its .mcp.json.");
     const cfg = this.opts.getConfig();
     const c = cfg.mcpServers?.[name];

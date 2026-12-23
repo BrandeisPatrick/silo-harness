@@ -392,6 +392,15 @@ a.chat-card:active { background: var(--hover); }
 .queued .tag { flex: none; font-size: 11px; line-height: 14px; font-weight: 600; color: var(--text-400); text-transform: uppercase; letter-spacing: 0.04em; }
 .queued .text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.goal { margin-bottom: 6px; }
+.goal details { border: 1px solid var(--border-subtle); border-radius: var(--r-card); background: var(--bg-000); }
+.goal summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px; font-size: 13px; line-height: 18px; color: var(--text-400); cursor: pointer; }
+.goal summary::-webkit-details-marker { display: none; }
+.goal summary b { flex: none; font-weight: 500; color: var(--text-100); }
+.goal summary.met svg { color: var(--success); }
+.goal .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-200); }
+.goal .count { flex: none; margin-left: auto; }
+.goal p { margin: 0; padding: 0 10px 8px; font-size: 13px; line-height: 18px; color: var(--text-200); overflow-wrap: anywhere; }
 .tasks { margin-bottom: 6px; }
 .tasks details { border: 1px solid var(--border-subtle); border-radius: var(--r-card); background: var(--bg-000); }
 .tasks summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px; font-size: 13px; line-height: 18px; color: var(--text-200); cursor: pointer; }

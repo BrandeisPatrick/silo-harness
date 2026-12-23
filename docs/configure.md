@@ -1,6 +1,6 @@
 # Configure Silo Harness from a file or the command line
 
-Silo Harness works with any service that speaks the OpenAI chat-completions API: OpenRouter, Portkey, OpenAI, Anthropic, Groq, DeepSeek, Together, Ollama, LM Studio, or a gateway of your own. You can set all of it in Settings, or in a plain file, `~/.silo-harness/settings.json`, or with the `silo` command. The file and the command are made so that a coding agent (Claude Code, Codex, …) can do the setup for you: ask it to "set Silo Harness up for OpenRouter" and point it at [For coding agents](#for-coding-agents).
+Silo Harness works with any service that speaks the OpenAI chat-completions API: OpenRouter, Portkey, OpenAI, Anthropic, Groq, DeepSeek, Together, Ollama, LM Studio, or a gateway of your own, and with [a ChatGPT plan](#subscription-plans). You can set all of it in Settings, or in a plain file, `~/.silo-harness/settings.json`, or with the `silo` command. The file and the command are made so that a coding agent (Claude Code, Codex, …) can do the setup for you: ask it to "set Silo Harness up for OpenRouter" and point it at [For coding agents](#for-coding-agents).
 
 The running app reads the file again within a second of a change; nothing needs a restart.
 
@@ -11,7 +11,7 @@ The running app reads the file again within a second of a change; nothing needs 
 
 ## Shortest working examples
 
-Each block is a whole `~/.silo-harness/settings.json`. `provider` chooses the provider in use; `providers` names as many as you like. The key comes from an environment variable (`apiKeyEnv`, or the type's usual one); the `env` block of the same file counts, which is the reliable place for it, because the app started from the Dock or Finder does not see what your shell profile exports.
+Each block is a whole `~/.silo-harness/settings.json`. `provider` chooses the provider new sessions start with; `providers` names as many as you like. The key comes from an environment variable (`apiKeyEnv`, or the type's usual one); the `env` block of the same file counts, which is the reliable place for it, because the app started from the Dock or Finder does not see what your shell profile exports.
 
 ### OpenRouter
 
@@ -75,6 +75,10 @@ The built-in `portkey` block (Settings → Models → Connection, with the gatew
   }
 }
 ```
+
+### A ChatGPT plan
+
+No key: press **Continue with ChatGPT** on the welcome screen or in Settings → Models, sign in in your browser, and Silo's requests use your ChatGPT plan. The details are under [Subscription plans](#subscription-plans).
 
 ### Ollama
 
@@ -143,13 +147,35 @@ silo provider test
 | `config set <key> <value>` | Sets a field in settings.json, checked by the app's own rules (`config set theme dark`, `config set maxTurns 60`, `config set dreaming.time 04:30`). |
 | `config set <key> --stdin` | For a secret (`portkey.apiKey`, `env.SOME_API_KEY`): the value is read from standard input. |
 | `config unset <key>` | Removes a field from settings.json. |
+| `run [options] "<what to do>"` | Runs the agent once in this folder, without the window ([reference.md](reference.md#silo-run), `silo run --help`). |
 | `doctor` | What the app would use right now (files, provider, base URL, model, whether the key is set) and what is wrong. |
 
-Every command takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, with a one-line reason.
+Every command but `run`, which has its own output and exit codes, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, with a one-line reason.
 
 A key is never taken from a command-line argument, which would stay in your shell history: `--key-env VAR` names the variable that holds it, and `--key-stdin` reads it from standard input (`pbpaste | silo provider add openrouter --type openrouter --key-stdin`, or type it at the prompt, where it is not shown) and stores it as `apiKey` in your settings.json.
 
-The command writes only your settings.json, atomically, keeping every key it does not know about, in two-space JSON. `SILO_HARNESS_CONFIG_DIR` moves the folder it uses, as it does for the app; `SILO_HARNESS_USER_DATA` tells it where the app's data folder (with config.json) is, if not in the usual place.
+But for `run`, the command writes only your settings.json, atomically, keeping every key it does not know about, in two-space JSON. `SILO_HARNESS_CONFIG_DIR` moves the folder it uses, as it does for the app; `SILO_HARNESS_USER_DATA` tells it where the app's data folder (with config.json) is, if not in the usual place.
+
+### silo run in CI
+
+A CI machine has no settings of yours, so keep them in the repository and give the key as a variable. `ci/silo/settings.json`:
+
+```json
+{
+  "provider": "openrouter",
+  "providers": { "openrouter": { "type": "openrouter", "model": "anthropic/claude-sonnet-4.5" } },
+  "permissions": { "allow": ["Bash(npm test:*)"], "deny": ["Bash(git push:*)"] }
+}
+```
+
+```bash
+export SILO_HARNESS_CONFIG_DIR="$PWD/ci/silo"   # OPENROUTER_API_KEY comes from the CI's secrets
+git diff origin/main | silo run --timeout 10m --max-turns 40 --json "review this change" > review.json
+```
+
+- The job needs `/bin/zsh`, which the agent's commands run in (a Mac has it; on Debian or Ubuntu `apt-get install zsh`). On Linux run it from a checkout of this repository: `npm ci && npm run build`, then `node bin/silo.js run`. The shell sandbox is macOS only.
+- What a pull request brings (its diff, its files) can try to talk the agent into things. Keep `--mode ask` or `plan` for changes from people you do not know, allow only the commands the job needs, and give the job no secret but the model's key: `Bash(npm test:*)` runs whatever the pull request put in `npm test`.
+- The agent's commands get the job's environment, the key included.
 
 ## Reference
 
@@ -165,7 +191,7 @@ Precedence: defaults < config.json < your settings.json < the project's. A field
 
 ### Providers
 
-`"provider"` is the name of the provider in use: `ollama` (the `ollama` block), `portkey` (the `portkey` block, any gateway) or a key of `"providers"`. The names `ollama` and `portkey` cannot be used for a named entry.
+`"provider"` is the name of the provider in use, which new sessions start with ([a session that has replied keeps its own](reference.md#a-model-per-session)): `ollama` (the `ollama` block), `portkey` (the `portkey` block, any gateway) or a key of `"providers"`. The names `ollama` and `portkey` cannot be used for a named entry.
 
 | Type | Label | Base URL | Key variable | Source |
 | --- | --- | --- | --- | --- |
@@ -178,6 +204,7 @@ Precedence: defaults < config.json < your settings.json < the project's. A field
 | `together` | Together AI | `https://api.together.ai/v1` | `TOGETHER_API_KEY` | [OpenAI compatibility](https://docs.together.ai/docs/openai-api-compatibility) |
 | `ollama` | Ollama | `http://localhost:11434/v1` | none | [OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility) |
 | `lmstudio` | LM Studio | `http://localhost:1234/v1` | none | [OpenAI endpoints](https://lmstudio.ai/docs/app/api/endpoints/openai) |
+| `chatgpt` | ChatGPT plan | `https://api.openai.com/v1` | none: [you sign in](#subscription-plans) | [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) |
 | `openai-compatible` | OpenAI-compatible | none: `baseURL` is required | none unless `apiKeyEnv` or `apiKey` | |
 
 OpenRouter entries also send `HTTP-Referer` and `X-OpenRouter-Title` (OpenRouter's app attribution); an entry's own `headers` win.
@@ -188,14 +215,14 @@ Fields of an entry (only `type` is required):
 | --- | --- | --- |
 | `type` | all | One of the types above. |
 | `label` | all | How the window names it. Default: the type's label (with the entry's name when two entries share a type). |
-| `baseURL` | all | Overrides the type's endpoint; required for `openai-compatible`. |
-| `apiKeyEnv` | all | The variable that holds the key. Default: the type's. Naming one makes the key required. |
-| `apiKey` | all | The key itself. Allowed in your settings.json and config.json; ignored, with a problem line, in a project's file. |
+| `baseURL` | all but `chatgpt` | Overrides the type's endpoint; required for `openai-compatible`. |
+| `apiKeyEnv` | all but `chatgpt` | The variable that holds the key. Default: the type's. Naming one makes the key required. |
+| `apiKey` | all but `chatgpt` | The key itself. Allowed in your settings.json and config.json; ignored, with a problem line, in a project's file. |
 | `model` | all | The model to run. |
 | `models` | all | Models to offer in the model picker. The window also asks the service (`GET /models`) where it can. |
-| `headers` | all | Extra request headers, `"Name": "value"`; `${VAR}` is expanded. |
-| `contextWindow` | all | The model's window in tokens (default 128000): the context meter and auto-compaction go by it. For `ollama`, `numCtx` is the window instead. |
-| `maxOutput` | all | The most tokens one reply may have, sent as `max_tokens`. Default: the service decides. |
+| `headers` | all but `chatgpt` | Extra request headers, `"Name": "value"`; `${VAR}` is expanded. |
+| `contextWindow` | all | The model's window in tokens (default 128000; for `chatgpt`, what OpenAI lists for the model): the context meter and auto-compaction go by it. For `ollama`, `numCtx` is the window instead. |
+| `maxOutput` | all but `chatgpt` | The most tokens one reply may have, sent as `max_tokens`. Default: the service decides. |
 | `virtualKey`, `config`, `provider` | `portkey` | `x-portkey-virtual-key`, `x-portkey-config`, `x-portkey-provider`. With `provider`, put the upstream key in `headers` as `"Authorization": "Bearer ${UPSTREAM_KEY}"`. |
 | `numCtx`, `think` | `ollama` | `num_ctx` (also the context window) and the thinking mode, as in the `ollama` block. An `ollama` entry uses Ollama's native API, like the block. |
 | `effort` | all but `ollama`, `lmstudio` | Reasoning effort: `low`, `medium`, `high`, `xhigh` or `max`. Unset: the model's default. See [Effort](#effort). |
@@ -204,12 +231,34 @@ A bad field is skipped and reported; an entry without a usable `type`, or an `op
 
 What the model can do (images, tools) is detected for Ollama; for the other services it is unknown, so the app does not refuse an image it cannot be sure about.
 
+### Subscription plans
+
+**ChatGPT.** Silo uses OpenAI's sign-in for open-source apps, so a run counts toward your ChatGPT plan (or its credits) instead of an API bill.
+
+- Sign in: **Continue with ChatGPT**, on the welcome screen while nothing else is set up, or in Settings → Models. Your browser opens OpenAI's page, where you allow Silo to use your plan. The first model OpenAI lists for the account is chosen; the others are in the model menu.
+- While it is in use, the model menu says **Using ChatGPT plan**; **Manage usage** there and in Settings → Models opens [your usage in ChatGPT](https://chatgpt.com/settings/usage), where you can also set a limit for Silo. At a limit the run stops and says so; nothing moves to another provider on its own.
+- Settings → Models → Account: add another account, choose which one pays, sign out. Signing out ends the session at OpenAI too. If you did not allow the plan, **Allow plan use** asks again.
+- `silo run` uses the sign-in made in the app; it cannot sign in itself. `/cost` counts the tokens and gives no dollar figure.
+- The sign-in is kept in `chatgpt.json` in the app's data folder, readable by you only, and its tokens go to `auth.openai.com` and `api.openai.com` alone: an entry of type `chatgpt` takes no `baseURL`, `headers` or key, so no settings file can send them elsewhere. A trusted project may choose the entry, as any other.
+- In settings.json: `"provider": "chatgpt", "providers": { "chatgpt": { "type": "chatgpt", "model": "…" } }`; `silo provider add` refuses the type, since the sign-in is made in the app.
+
+**Plans that give you a key** work as an `openai-compatible` entry, with the plan's own address and the key from its page:
+
+| Plan | `baseURL` |
+| --- | --- |
+| [Kimi Code](https://www.kimi.com/code/docs/) | `https://api.kimi.com/coding/v1` |
+| [MiniMax Token Plan](https://platform.minimax.io/docs/token-plan/other-tools) | `https://api.minimax.io/v1` |
+| [OpenCode Go](https://opencode.ai/docs/go/) | `https://opencode.ai/inference/go/v1` |
+| [Ollama Cloud](https://docs.ollama.com/cloud) | `https://ollama.com/v1` |
+
+Read the plan's terms first: some allow only the tools they name. **Claude Pro and Max** cannot be used here: Anthropic [does not allow](https://code.claude.com/docs/en/legal-and-compliance) other apps to use those sign-ins, so Claude needs an API key.
+
 ### Effort
 
-The pill after the model under the chat bar sets the reasoning effort of the provider in use (stored as its entry's `effort`; `/effort <level>` does the same, `/effort default` clears it). It applies from the next model request, sub-sessions included; titles, compaction summaries and Auto mode's check keep their own settings.
+The pill after the model under the chat bar sets the reasoning effort of the session on screen (`/effort <level>` does the same, `/effort default` goes back to the model's own). New sessions start with the `effort` of the provider's entry, which **Use for new sessions** in the model menu writes. A change applies from the next model request, and to the sub-sessions started after it; titles, compaction summaries and Auto mode's check keep their own settings.
 
 - Anthropic: sent as `output_config.effort`, for the models that take it (Claude Opus 4.6 and later, Sonnet 4.6 and later, Haiku 5.5, Fable, Mythos). A level the model lacks runs as the nearest one (`xhigh` on the 4.6 models runs as `high`). Where the app turns thinking off, `xhigh` and `max` turn it on, since the API refuses the pair.
-- OpenRouter: `reasoning.effort`. OpenAI, Groq, DeepSeek, Together, Portkey and OpenAI-compatible services: `reasoning_effort`. There the levels are Default (nothing sent), Low, Medium and High. A service that refuses the field gets the request again without it, and the window says so once.
+- OpenRouter: `reasoning.effort`. OpenAI, a ChatGPT plan, Groq, DeepSeek, Together, Portkey and OpenAI-compatible services: `reasoning_effort`. There the levels are Default (nothing sent), Low, Medium and High. A service that refuses the field gets the request again without it, and the window says so once.
 - Ollama keeps its own Thinking setting; LM Studio documents no effort field. No pill for either, or for the built-in Gateway block.
 
 Changing the effort re-writes the cached prompt once, so the app never changes it on its own.
@@ -363,6 +412,12 @@ Precedence: defaults < bundled defaults < config.json < your settings.json < the
 `permissionMode`, `maxTurns`, `sendScreenshotsToModel`, `systemPromptExtra`, `theme`, `autoTitles`, `autoCompact`, `compactThreshold`, `pruneToolResults`, `toolSet`, `toolActivity`, `thinking` (see [Thinking](#thinking)), `notifications`, `keepAwake`, `historyTrashDays`; the `ollama` block (`baseURL`, `model`, `numCtx`, `think`), the `portkey` block (`baseURL`, `apiKey`, `model`, `virtualKey`, `provider`, `providerApiKey`, `configId`, `contextWindow`), `dreaming` (`daily`, `time`, `mode`, `skills`, `mods`, `memory`); `browser` (see [The browser](#the-browser)); `env`; `hooks`, commands run before and after the agent acts, in Claude Code's format (a project's run only once you trust its file; see [hooks.md](hooks.md)), and `disableAllHooks`; and in your own file `workingDirectory`, the folder the app opens in. The schema has the allowed values of each.
 
 `toolConcurrency` (1 to 10, default 4): how many read-only tool calls of one reply run at the same time; `1` runs every call one after another. See [latency.md](latency.md).
+
+`goalMaxChecks` (1 to 1000, default 25): how many checks in a row may send the agent back to work toward a `/goal` before it is paused and waits for you. See [Goals](reference.md#goals).
+
+`skillsOff` (a list of names, default none): skills that are turned off, as with the switches in Settings → Skills. See [skills.md](skills.md#turning-a-skill-off).
+
+`agentsOff` (a list of names, default none): custom agents that are turned off. `agentModels` (names to `"<provider>:<model>"` or `"inherit"`, in your own file only): the model each one runs on, whatever its file asks for. Both as in Settings → Agents. See [agents.md](agents.md#settings--agents).
 
 `timingLog` (on unless set to `false`; `SILO_TIMING=1` in the environment forces it on) appends each run's timing, numbers only, to `timing/timing.jsonl` in the app's data folder; `/timing` shows the last run's without it, and `/report` the whole session's from its history log. See [latency.md](latency.md).
 

@@ -5,7 +5,7 @@
 3. Check the suggested name and the scope (this Mac, or this project's `.mcp.json`); add environment variables for a command or headers for a URL.
 4. **Add**. A remote server that wants a sign-in shows **Sign in**; `/mcp` in a conversation lists every server and what it needs.
 
-Servers come from Settings → MCP servers (stored in the app's `config.json` under `mcpServers`) and from a project's `.mcp.json` (Claude Code's format; off until you turn each one on). The model calls their tools as `mcp__<server>__<tool>`.
+Servers come from Settings → MCP servers (stored in the app's `config.json` under `mcpServers`) and from a project's `.mcp.json` (Claude Code's format; off until you turn each one on), and from installed [plugins](plugins.md). The model calls their tools as `mcp__<server>__<tool>`.
 
 A session starts without a server's tools: the system prompt names each connected server (`mcp:<server>`) with its tools' names, and the model loads a server with `load_tools`, by calling one of its tools, or because your message names the server. It stays loaded for the session. Loading changes nothing about approvals: each call asks as before. With Tools offered set to all, every server's tools are sent from the start.
 
@@ -86,6 +86,10 @@ Safety: authorization, token and registration endpoints must be `https:` (or `ht
 `mcp-auth.json` in the app's data folder (`~/Library/Application Support/Silo Harness/`), mode 0600, written atomically. One entry per server (`<scope>:<name>`) with the server URL, tokens, client registration and discovery result; an entry whose URL no longer matches the server is ignored. Nothing is written until you sign in.
 
 Not the macOS keychain: the build is ad-hoc signed, so macOS would ask for keychain access again after every update. The store is an interface (`TokenStore` in `src/main/mcp/mcp-auth.ts`), so a keychain store can be added once the build is Developer ID signed.
+
+## Calls at the same time
+
+Calls of tools a server marks as read-only (`readOnlyHint`, and not `destructiveHint`) run at the same time as each other and as the app's own reads, up to `toolConcurrency` of them ([latency.md](latency.md#calls-that-run-together)). A call of any other tool runs alone. For a server that answers wrongly when it gets two calls at once, leave the mark off its tools or set `toolConcurrency` to 1.
 
 ## Large results
 

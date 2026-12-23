@@ -9,6 +9,7 @@ import type { AgentEvent, AppConfig, ModelPrice } from '../../shared/types';
 import type { Usage } from './ollama';
 import { resolveProvider } from './providers';
 import { formatUsd, logModelId, type CallPurpose, type CallRecord } from './calls';
+import { CHATGPT_USAGE_URL } from './chatgpt';
 import { num } from '../platform';
 
 export { formatUsd };
@@ -69,6 +70,8 @@ export function tableEntry(model: string): TableEntry | undefined {
 export interface CallSource {
   model: string;
   anthropic: boolean;
+  /** The user's ChatGPT plan covers it: tokens, never dollars */
+  plan?: true;
 }
 
 /** The source of a call made with a config's provider (and `model` when the call names its own). */
@@ -81,7 +84,7 @@ export function callSource(cfg: AppConfig, model?: string): CallSource {
     } catch {
       /* no usable base URL: not Anthropic's API */
     }
-    return { model: model || p.model, anthropic };
+    return { model: model || p.model, anthropic, ...(p.type === 'chatgpt' ? { plan: true as const } : {}) };
   } catch {
     return { model: model || '', anthropic: false };
   }
@@ -92,6 +95,8 @@ export interface CostBucket {
   model: string;
   /** The calls went to Anthropic's own API */
   anthropic?: true;
+  /** The calls ran on the user's ChatGPT plan */
+  plan?: true;
   /** The calls were over the table's price step for the model (Claude Haiku 5.5: prompts over 100K tokens) */
   long?: true;
   calls: number;
@@ -127,9 +132,9 @@ export function addCall(cost: SessionCost | undefined, src: CallSource, u: Usage
   const out: SessionCost = cost ?? { since: opts.now ?? Date.now(), buckets: [], ...(opts.before ? { partial: true as const } : {}) };
   const step = tableEntry(src.model)?.long;
   const long = Boolean(step && (Number(u.promptTokens) || 0) > step.over);
-  let b = out.buckets.find((x) => x.model === src.model && !!x.anthropic === src.anthropic && !!x.long === long);
+  let b = out.buckets.find((x) => x.model === src.model && !!x.anthropic === src.anthropic && x.plan === src.plan && !!x.long === long);
   if (!b) {
-    b = { model: src.model, ...(src.anthropic ? { anthropic: true as const } : {}), ...(long ? { long: true as const } : {}), calls: 0, input: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 0 };
+    b = { model: src.model, ...(src.anthropic ? { anthropic: true as const } : {}), ...(src.plan ? { plan: src.plan } : {}), ...(long ? { long: true as const } : {}), calls: 0, input: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 0 };
     out.buckets.push(b);
   }
   const t = splitUsage(u);
@@ -152,8 +157,9 @@ export function userRates(p: ModelPrice | undefined): Rates | null {
   return { input, output, cacheRead: num(p.cacheRead) ?? input, cacheWrite, cacheWrite1h: cacheWrite };
 }
 
-/** The rates a bucket is priced at: the user's price for its model, else the table's (Anthropic's API only), else null. */
-export function ratesFor(b: Pick<CostBucket, 'model' | 'anthropic' | 'long'>, prices: AppConfig['prices']): Rates | null {
+/** The rates a bucket is priced at: the user's price for its model, else the table's (Anthropic's API only), else null (a ChatGPT plan's calls have none). */
+export function ratesFor(b: Pick<CostBucket, 'model' | 'anthropic' | 'long' | 'plan'>, prices: AppConfig['prices']): Rates | null {
+  if (b.plan) return null;
   const own = prices && Object.prototype.hasOwnProperty.call(prices, b.model) ? userRates(prices[b.model]) : null;
   if (own) return own;
   if (!b.anthropic) return null;
@@ -320,8 +326,11 @@ const n0 = (n: number) => Math.round(n).toLocaleString('en-US');
 export function costNote(cost: SessionCost | undefined, prices: AppConfig['prices']): string {
   const s = summarize(cost, prices);
   if (!s.calls) return `No model calls counted in this session yet.\n${COUNTED}`;
+  const plan = cost?.buckets.some((b) => b.plan && b.calls);
+  const unpriced = s.unpriced.filter((m) => cost?.buckets.some((b) => !b.plan && b.calls && (b.model || '(no model)') === m));
   const lines = [
-    s.usd !== undefined ? `${formatUsd(s.usd)}, estimated from list prices (the provider's bill is the truth).` : `No dollar figure: no price for ${s.unpriced.join(', ')}. Set one under "prices" in settings.json.`,
+    ...(plan ? [`On your ChatGPT plan: no dollar figure for those calls. See ${CHATGPT_USAGE_URL}`] : []),
+    ...(plan && !unpriced.length ? [] : [s.usd !== undefined ? `${formatUsd(s.usd)}, estimated from list prices (the provider's bill is the truth).` : `No dollar figure: no price for ${unpriced.join(', ')}. Set one under "prices" in settings.json.`]),
     `${n0(s.input)} uncached input · ${n0(s.cacheRead)} cached · ${n0(s.cacheWrite)} cache write · ${n0(s.output)} output tokens · ${s.calls} call${s.calls === 1 ? '' : 's'}`,
   ];
   if (cost?.partial) lines.push(`Counted since ${new Date(cost.since).toISOString().slice(0, 10)}; earlier calls were not kept.`);

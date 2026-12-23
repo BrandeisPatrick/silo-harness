@@ -21,6 +21,8 @@ import type { Call, Ctx, Section } from './ctx.js';
 import { generalSection, permissionsSection } from './config-sections.js';
 import { modelSection } from './models-section.js';
 import { modsSection } from './mods-section.js';
+import { agentsSection } from './agents-section.js';
+import { pluginsSection } from './plugins-section.js';
 import { pagesSection, remoteSection, skillsSection } from './feature-sections.js';
 import { appearanceSection, historySection, mcpSection } from './info-sections.js';
 import { developerSection } from './developer-section.js';
@@ -354,6 +356,8 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
       mods.section,
       mcpSection(ctx, document.getElementById('mcp-section')!),
       skillsSection(ctx),
+      agentsSection(ctx),
+      pluginsSection(ctx),
       historySection(ctx),
       developerSection(ctx, { onInfo: (info) => applyOwned(info), onVersion: (v) => (footer.textContent = v ? `Silo Harness ${v}` : 'Silo Harness') }),
     ];

@@ -1,20 +1,25 @@
 import type { AgentEvent, AppConfig, PermissionMode, SandboxMark } from '../../shared/types';
 import type { HookEvent } from '../../shared/hooks';
 import { errorMessage, type ToolCall } from '../providers';
+import { projectFolder } from '../platform';
 import type { McpManager } from '../mcp';
-import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Session } from '../sessions';
+import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Msg, type Session } from '../sessions';
 import { truncate, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
 import { compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
 import { claudeToolInput, claudeToolName, nativeToolInput, toolMatchNames, type FireContext, type HookOutcome } from '../hooks';
 import { allTools } from './tool-set';
+import { argsProblem, readArgs, tidyArgs } from './tool-args';
 import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
 import type { Outcome, PermissionProbe, ToolTimer } from './perf';
 import type { CallRef, PreparedTool } from './agent';
+import type { SkillUse } from './skill-use';
 
 /** The built-in tools (the reads below are shared only when the tool is the built-in one, not a registered namesake) */
 const BUILT_IN_TOOLS: ReadonlySet<Tool> = new Set([...allTools('ask'), ...allTools('plan'), ...allTools('ask', true), ...allTools('plan', true)]);
 /** Built-in tools that only read, safe to run alongside each other (Agent.shareable; bash is judged per command) */
 const SHARED_READS = new Set(['read_file', 'grep', 'glob', 'list_directory', 'web_fetch']);
+/** The tools that work on one file, which may have skills of its own (`paths`) */
+const FILE_TOOLS = new Set(['read_file', 'write_file', 'edit_file']);
 
 /** What a PreToolUse hook decided about the approval card: skip it, or show it whatever the mode says. */
 type HookApproval = 'allow' | 'ask' | null;
@@ -27,6 +32,8 @@ export interface ToolRunHost {
   readonly getConfig: () => AppConfig;
   readonly emit: (ev: AgentEvent) => void;
   readonly mcp: McpManager | null;
+  readonly skillUse: SkillUse;
+  modelView(): Msg[];
   sessionConfig(): AppConfig;
   planRefuses(name: string, args: unknown): boolean;
   requestApproval(name: string, detail: string, target?: string, opts?: ApproveOptions, hookAllowed?: boolean | 'rule', call?: CallRef): Promise<ApprovalResult>;
@@ -66,13 +73,14 @@ export async function storedCalls(host: ToolRunHost, calls: ToolCall[], tools: T
  * Whether a call may run alongside the other reads of its reply (agent/schedule.ts), judged on `args` (after the
  * PreToolUse hook, which may have rewritten them): the built-in file reads; web_fetch (every call fetches on its own,
  * its page cache is changed only between awaits, and each site question is its own card); bash only for a
- * command the guard reads as read-only and has nothing to say about. Everything else runs alone: writes, any other
- * command, the terminal, the browser, sub-sessions, questions, plans, MCP tools (a server may not take two calls at
- * once), web_search (its own card and a provider's rate limit), and anything this cannot tell.
+ * command the guard reads as read-only and has nothing to say about; an MCP tool its server marks as read-only (the
+ * mark that also lets it run without a card). Everything else runs alone: writes, any other command, the terminal, the
+ * browser, sub-sessions, questions, plans, any other MCP tool, web_search (its own card and a provider's rate limit), and anything this cannot tell.
  */
 export function shareable(host: ToolRunHost, name: string, args: unknown, tools: Tool[], cwd: string): boolean {
   const tool = tools.find((t) => t.name === name);
-  if (!tool || tool.mcp || !BUILT_IN_TOOLS.has(tool)) return false;
+  if (tool?.mcp) return tool.mcp.readOnly && !tool.mcp.destructive;
+  if (!tool || !BUILT_IN_TOOLS.has(tool)) return false;
   if (SHARED_READS.has(name)) return true;
   if (name !== 'bash') return false;
   const command = judgedCommand(name, args, cwd);
@@ -85,8 +93,8 @@ export function shareable(host: ToolRunHost, name: string, args: unknown, tools:
 }
 
 /**
- * A call's first part, in call order: its arguments, the early exits (not JSON, the browser of a session not on
- * screen, an unknown tool), the PreToolUse hook (which may rewrite the arguments, block, deny, ask or allow) and
+ * A call's first part, in call order: its arguments, the early exits (not JSON, an unknown tool, arguments that do not
+ * fit the tool), the PreToolUse hook (which may rewrite the arguments, block, deny, ask or allow) and
  * tool_start. Returns the result of an early exit, or the call ready to run: its final arguments, `finish` (approval,
  * the tool, PostToolUse, tool_end) and `skip` (a stop came before it ran).
  */
@@ -97,12 +105,10 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     timing?.done(outcome);
     return { result: r };
   };
-  let args: unknown = {};
-  try {
-    args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
-  } catch {
+  let args: unknown = readArgs(call.function.arguments);
+  if (args === undefined) {
     host.emit({ type: 'tool_start', id: call.id, name, args: call.function.arguments });
-    const content = `Error: arguments for ${name} were not valid JSON: ${truncate(call.function.arguments, 500)}`;
+    const content = `Error: arguments for ${name} were not valid JSON, so it was not run. Send the call again with valid JSON. They were: ${truncate(call.function.arguments, 500)}`;
     host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
     return end({ content }, 'failed');
   }
@@ -124,19 +130,27 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
     return end({ content }, 'failed');
   }
+  // Arguments that do not fit the tool (tool-args.ts): nothing runs, no card and no hook; the model reads what to mend
+  const misfit = argsProblem(tool, args);
+  if (misfit) {
+    host.emit({ type: 'tool_start', id: call.id, name, args: visible(args) });
+    host.emit({ type: 'tool_end', id: call.id, name, result: misfit, ok: false, durationMs: 0 });
+    return end({ content: misfit }, 'failed');
+  }
 
   // PreToolUse: before the tool's own approval check. deny refuses the call, ask forces the card, allow skips it,
   // updatedInput replaces the arguments.
   const claudeName = claudeToolName(name);
   const names = toolMatchNames(name);
   const toolInput = () => claudeToolInput(name, visible(args), ctx.cwd);
-  const hookFields = () => ({ tool_name: claudeName, tool_input: toolInput(), tool_use_id: call.id, silo_tool_name: name, silo_tool_input: visible(args) });
+  const mcpTool = name.startsWith('mcp__') ? host.mcp?.names(name)?.tool : undefined;
+  const hookFields = () => ({ tool_name: claudeName, tool_input: toolInput(), tool_use_id: call.id, silo_tool_name: name, silo_tool_input: visible(args), ...(mcpTool ? { silo_mcp_tool: mcpTool } : {}) });
   const preAt = performance.now();
   const pre = await host.fireHook('PreToolUse', hookFields(), { match: names, tool: { names, input: toolInput() }, signal: ctx.signal });
   timing?.preHook(performance.now() - preAt);
   if (pre?.updatedInput && !pre.block && pre.permission !== 'deny') {
     const real = args as Record<string, unknown>;
-    args = nativeToolInput(name, pre.updatedInput);
+    args = tidyArgs(tool, nativeToolInput(name, pre.updatedInput));
     // A hook that hands the hidden value back as it saw it (•••) keeps the real one
     if (hidden.length && args && typeof args === 'object') {
       const o = args as Record<string, unknown>;
@@ -151,6 +165,13 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     host.emit({ type: 'error', kind: 'notice', message: `A PreToolUse hook blocked ${name}: ${pre.block ? plainReason(content) : pre.permissionReason || 'denied'}` });
     return end({ content }, 'blocked');
   }
+  // A hook's own arguments are checked like the model's
+  const rewritten = pre?.updatedInput ? argsProblem(tool, args) : null;
+  if (rewritten) {
+    const content = rewritten.replace(/^Error: /, 'Error: a PreToolUse hook changed the arguments. ');
+    host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    return end({ content }, 'failed');
+  }
   const hookContext = pre?.context ?? [];
   let hookApproval: HookApproval = pre?.permission === 'allow' ? 'allow' : pre?.permission === 'ask' ? 'ask' : null;
   let askReason = pre?.permissionReason || 'a PreToolUse hook asks you to confirm this call';
@@ -160,7 +181,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   // included; an ask rule shows a card in every mode (but where Plan mode refuses the call anyway). A hook's allow
   // beats neither.
   const scfg = host.sessionConfig();
-  const verdict = ruleVerdict(compileRules(scfg.allowRules?.[ctx.cwd], scfg.permissions), name, args, ctx.cwd, name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
+  const verdict = ruleVerdict(compileRules(scfg.allowRules?.[projectFolder(ctx.cwd)], scfg.permissions), name, args, ctx.cwd, name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
   if (verdict?.list === 'deny') {
     const content = deniedByRule(verdict.rule);
     host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
@@ -264,7 +285,10 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     if (extra.length) result = { ...result, content: `${result.content}\n\n${extra.join('\n\n')}` };
     host.emit({ type: 'tool_end', id: call.id, name, result: result.content, ok, image: result.image, durationMs, ...(sandbox ? { sandbox } : {}) });
     timing?.done(outcome);
-    return result;
+    // The skills that are for this file: for the model only, so after the row got its result
+    const file = (args as { path?: unknown } | null)?.path;
+    const note = ok && FILE_TOOLS.has(name) && typeof file === 'string' ? host.skillUse.noteFor(file, ctx.skills, ctx.cwd, () => host.modelView()) : '';
+    return note ? { ...result, content: `${result.content}\n\n${note}` } : result;
   };
   // A stop came before the call could run: its row ends, and the model reads that it did not run
   const skip = (): ToolResult => {

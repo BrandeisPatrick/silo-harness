@@ -5,6 +5,7 @@ import { isContextLengthError } from '../sessions';
 import { plainError, resolveProvider } from './providers';
 import { scrub } from '../platform';
 import { RetryGaveUp } from './retry';
+import { chatGptWords } from './responses';
 
 /**
  * What a run's error says: a service's refusal or an unreachable address in plain words, naming the provider and
@@ -14,7 +15,8 @@ export function providerErrorMessage(err: unknown, cfg: AppConfig): string {
   // The retry loop gave up: one sentence that says so, then the provider's own message
   if (err instanceof RetryGaveUp) return `${err.lead} ${providerErrorMessage(err.last, cfg)}`;
   const e = err as { status?: unknown; name?: unknown };
-  const fromService = typeof e?.status === 'number' || e?.name === 'APIConnectionError' || e?.name === 'APIConnectionTimeoutError';
+  // (a ChatGPT plan's limit can also be reached in the middle of a reply, which has no status)
+  const fromService = typeof e?.status === 'number' || chatGptWords(err) !== undefined || e?.name === 'APIConnectionError' || e?.name === 'APIConnectionTimeoutError';
   if (!fromService || isContextLengthError(err)) return errorMessage(err);
   try {
     return plainError(err, resolveProvider(cfg));

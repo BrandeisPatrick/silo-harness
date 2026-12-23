@@ -88,6 +88,20 @@ const { check, done } = require('./support/check.js');
   u = unframe('dream', digest);
   check('a dream\'s digest shows without its frame and the line that asks for the review', u.text.startsWith('Look for: skills, memory (mods turned off by the user).') && !/\[Dream\]|Review these sessions/.test(u.text), u.text.slice(0, 120));
 
+  // ---------- "Keep fixing until green" on a pull request's card ----------
+  const { keepFixingMessage, fixMessage } = require(path.join(projectDir, 'dist/main/outputs/chat-cards/failed-checks.js'));
+  const failed = { ref: { owner: 'acme', repo: 'api', number: 128, url: 'https://github.com/acme/api/pull/128' }, broken: 1, total: 6 };
+  u = unframe('checks', keepFixingMessage(failed, '/tmp/x.txt', 2, 3));
+  check('a message about failed checks shows as the Fix button sends it, the try in the label', u.text === fixMessage(failed, '/tmp/x.txt') && u.note === 'try 2 of 3', u);
+
+  // ---------- The check of the session's goal (/goal) ----------
+  const { goalMessage, resumeMessage, newGoal } = require(path.join(projectDir, 'dist/main/agent/goal.js'));
+  const goal = { ...newGoal('npm test passes\n\nand the linter is clean'), checks: 3 };
+  u = unframe('goal', goalMessage(goal, '2 tests fail [api].'));
+  check('a goal check shows what it said, its number in the label', u.text === 'Not met yet: 2 tests fail [api].' && u.note === 'check 3', u);
+  u = unframe('goal', resumeMessage(goal));
+  check('a goal the user resumed', u.text === 'Go on with the goal.' && u.note === undefined, u);
+
   // ---------- the phone page reads every frame above the same way ----------
   const page = fs.readFileSync(path.join(projectDir, 'remote/app.js'), 'utf8');
   const from = page.indexOf('  const FRAME = {');

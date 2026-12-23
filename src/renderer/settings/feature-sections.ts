@@ -6,7 +6,7 @@ import type { RemoteStatus } from '../../shared/remote';
 import { copyWithFeedback, dirname, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { onPush } from '../rpc.js';
-import { button, card, group, iconButton, note, row, sectionTitle, segmented, switchControl } from './ui.js';
+import { button, card, group, iconButton, labelControls, lockButton, note, row, sectionTitle, segmented, switchControl, type Row } from './ui.js';
 import type { Ctx, Section } from './ctx.js';
 
 // ---------- Skills ----------
@@ -29,12 +29,46 @@ export function skillsSection(ctx: Ctx): Section {
   const GROUPS: { source: SkillInfo['source']; title: string }[] = [
     { source: 'project', title: 'This project' },
     { source: 'user', title: 'Yours' },
+    { source: 'plugin', title: 'From plugins' },
     { source: 'bundled', title: 'Built-in' },
   ];
   const open = new Set<string>();
+  // Off is a list of names (skillsOff): each row's switch adds its name to it or takes it out
+  const names = (): string[] => ctx.config().skillsOff ?? [];
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  let switches: { name: string; input: HTMLInputElement; row: Row }[] = [];
+  function syncSwitches(): void {
+    const owner = ctx.ownerOf('skillsOff');
+    for (const s of switches) {
+      s.input.checked = !names().some((n) => same(n, s.name));
+      s.input.disabled = owner !== null;
+      s.row.el.classList.toggle('sp-off', !s.input.checked);
+      s.row.control.querySelector(':scope > .sp-lock')?.remove();
+      if (owner) s.input.before(lockButton('', () => ctx.show('developer', { row: owner === 'project' ? 'file-project' : 'file-user' })));
+    }
+  }
+
+  /** The tools the skill asks for, with the way back once the user agreed to them on a card, and the files it is for */
+  function facts(s: SkillInfo, r: Row): HTMLElement[] {
+    const line = (label: string, values: string[], ...rest: (HTMLElement | string)[]) => h('div', { class: 'sp-skill-fact' }, h('span', { class: 'sp-skill-label' }, label), h('span', { class: 'sp-skill-values' }, ...values.map((v) => h('code', {}, v)), ...rest));
+    const out: HTMLElement[] = [];
+    if (s.allowedTools?.length) {
+      const again = button('Ask me again', async () => {
+        try {
+          render(await ctx.call('skills.forgetTools', s.path));
+        } catch (err) {
+          r.problem(`Couldn't take that back: ${ctx.cleanError(err)}`);
+        }
+      }, { aria: `Ask me again before ${s.name} uses these tools` });
+      out.push(line('Asks for', s.allowedTools), s.toolsAgreed ? h('div', { class: 'sp-skill-agreed' }, 'You allow these while the skill is in use.', again) : h('div', { class: 'sp-skill-agreed' }, 'You are asked the first time it uses one.'));
+    }
+    if (s.paths?.length) out.push(line('Only for', s.paths));
+    return out;
+  }
 
   function render(skills: SkillInfo[]): void {
     listEl.innerHTML = '';
+    switches = [];
     for (const g of GROUPS) {
       const items = skills.filter((s) => s.source === g.source);
       if (!items.length) continue;
@@ -54,8 +88,15 @@ export function skillsSection(ctx: Ctx): Section {
             }
           }),
         );
+        const input = switchControl(true, (on) => {
+          const rest = names().filter((n) => !same(n, s.name));
+          void ctx.save(r, 'skillsOff', on ? rest : [...rest, s.name]).then(syncSwitches);
+        });
+        r.control.append(input);
+        labelControls(input, r.titleId, r.descEl.id);
+        switches.push({ name: s.name, input, row: r });
         r.el.title = s.path;
-        const full = h('div', { class: 'sp-skill-full', hidden: !open.has(id) }, whole);
+        const full = h('div', { class: 'sp-skill-full', hidden: !open.has(id) }, h('div', {}, whole), ...facts(s, r));
         r.descEl.after(full);
         const toggle = () => {
           const now = !open.has(id);
@@ -65,8 +106,8 @@ export function skillsSection(ctx: Ctx): Section {
           r.el.classList.toggle('open', now);
         };
         r.el.classList.toggle('open', open.has(id));
-        // Only a description longer than its first sentence has more to show
-        if (whole.trim() !== firstSentence(whole)) {
+        // A description longer than its first sentence, or the tools and files it names, are more to show
+        if (whole.trim() !== firstSentence(whole) || s.allowedTools?.length || s.paths?.length) {
           r.el.classList.add('sp-expandable');
           r.el.querySelector('.sp-row-text')!.addEventListener('click', toggle);
         }
@@ -78,6 +119,7 @@ export function skillsSection(ctx: Ctx): Section {
       }
       listEl.append(card(g.title, ...rows));
     }
+    syncSwitches();
     ctx.refreshSearch();
   }
 
@@ -93,6 +135,7 @@ export function skillsSection(ctx: Ctx): Section {
       }
       return 'ok';
     },
+    sync: syncSwitches,
   };
 }
 

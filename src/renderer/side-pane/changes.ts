@@ -4,6 +4,7 @@ import type { ChangeDiff, ChangeEntry, ChangesApi } from '../../shared/types';
 import { basename, dirname, escapeHtml } from '../dom.js';
 import { lineDiff, numberRows, renderDiff, statHtml, type DiffRow } from '../widgets/index.js';
 import { icon, type IconName } from '../icons.js';
+import { createDiffComments } from './diff-comments.js';
 
 export interface ConfirmOptions {
   title: string;
@@ -22,6 +23,8 @@ export interface ConfirmOptions {
   items?: string[];
   /** A choice the confirmation offers; after a confirm, `checked` holds the answer */
   checkbox?: { label: string; checked: boolean };
+  /** Something to know, not to decide: no Cancel */
+  notice?: boolean;
 }
 
 export interface ChangesPaneOptions {
@@ -37,6 +40,10 @@ export interface ChangesPaneOptions {
   cleanError: (err: unknown) => string;
   /** Called after a file was reverted on disk */
   onReverted?: (entry: ChangeEntry) => void;
+  /** The session on screen, whose comments on the lines are shown */
+  sessionId: () => string;
+  /** Sends the comments on the lines to the agent; false: not sent */
+  sendComments: (text: string) => Promise<boolean>;
 }
 
 export interface ChangesPane {
@@ -76,6 +83,25 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
   let refreshTimer: number | undefined;
   let busy = false;
 
+  const comments = createDiffComments({ sessionId: o.sessionId, send: o.sendComments, onChange: () => entries.forEach(syncCommentCount) });
+  /** What stands in the detail column: a diff or a message, and the comments' bar under it */
+  const setDetail = (el: HTMLElement | null): void => o.detail.replaceChildren(...(el ? [el, comments.bar] : []));
+  /** A message in the diff's place */
+  const setShell = (el: HTMLElement): void => {
+    comments.detach();
+    setDetail(el);
+  };
+
+  /** The number of comments on a file, in its row of the list */
+  function syncCommentCount(e: ChangeEntry): void {
+    const row = [...o.list.querySelectorAll<HTMLElement>('.change-item')].find((el) => el.dataset.path === e.path);
+    const n = comments.countOf(e.path);
+    row?.querySelector('.change-comments')?.remove();
+    if (!row || !n) return;
+    const label = `${n} comment${n === 1 ? '' : 's'}`;
+    row.querySelector('.change-name')!.insertAdjacentHTML('afterend', `<span class="change-comments" aria-label="${label}" data-tip="${label}">${icon('message', 12)}${n}</span>`);
+  }
+
   const setCount = (n: number) => {
     total = n;
     o.onCount(n);
@@ -92,10 +118,12 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     o.empty.hidden = !empty;
     o.list.hidden = empty;
     o.detail.hidden = empty;
+    comments.setFiles(entries.map((e) => e.path));
     if (empty) {
+      comments.detach();
       renderEmpty();
       o.list.innerHTML = '';
-      o.detail.innerHTML = '';
+      setDetail(null);
       return;
     }
     const head = `<div class="change-list-head">${entries.length} changed file${entries.length === 1 ? '' : 's'}</div>`;
@@ -117,6 +145,7 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       })
       .join('');
     o.list.innerHTML = head + rows;
+    entries.forEach(syncCommentCount);
   }
 
   function detailHead(e: ChangeEntry): HTMLElement {
@@ -149,27 +178,29 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     const e = entries.find((x) => x.path === selected);
     const token = ++diffToken;
     if (!e) {
-      o.detail.innerHTML = '';
+      comments.detach();
+      setDetail(null);
       return;
     }
     const api = o.source();
     // Keep the old diff on screen while a refresh of the same file loads; show a placeholder for a new file.
     if (o.detail.dataset.path !== e.path) {
       o.detail.dataset.path = e.path;
-      o.detail.replaceChildren(shell(e, '<span class="spinner sm"></span><span>Loading diff…</span>'));
+      setShell(shell(e, '<span class="spinner sm"></span><span>Loading diff…</span>'));
     }
     let d: ChangeDiff;
     try {
       d = await api.diff(e.path);
     } catch (err) {
       if (token !== diffToken) return;
-      o.detail.replaceChildren(shell(e, `${icon('circle-alert', 14)}<span>Couldn't load the diff: ${escapeHtml(o.cleanError(err))}</span>`, 'error'));
+      setShell(shell(e, `${icon('circle-alert', 14)}<span>Couldn't load the diff: ${escapeHtml(o.cleanError(err))}</span>`, 'error'));
       return;
     }
     if (token !== diffToken || selected !== e.path) return;
     const body = o.detail.querySelector('.diff-body');
     const scroll = o.detail.dataset.path === e.path && body ? body.scrollTop : 0;
     let el: HTMLElement;
+    let lines: DiffRow[] | null = null;
     if (d.binary) el = shell(e, `${icon('info', 14)}<span>Binary file, no text diff</span>`);
     else {
       const rows = diffRows(d);
@@ -177,15 +208,23 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       if (!rows.length || (!changed && d.status === 'modified')) {
         el = shell(e, `${icon('info', 14)}<span>${!rows.length ? 'Empty file.' : 'Only whitespace or line endings changed.'}</span>`);
       } else {
-        el = renderDiff(e.relPath, rows, { className: 'fill', context: d.status === 'modified' ? 3 : undefined, limit: MAX_ROWS });
+        el = renderDiff(e.relPath, rows, { className: 'fill', context: d.status === 'modified' ? 3 : undefined, limit: MAX_ROWS, keep: comments.keep(e.path, rows), indexed: true });
+        lines = rows;
         el.querySelector('.diff-stat')!.insertAdjacentHTML('beforebegin', kindTag(e));
         el.querySelector('.diff-head')!.appendChild(detailHead(e));
       }
     }
     o.detail.dataset.path = e.path;
-    o.detail.replaceChildren(el);
-    const nb = el.querySelector('.diff-body');
-    if (nb && scroll) nb.scrollTop = scroll;
+    const mount = () => {
+      setDetail(el);
+      const nb = el.querySelector('.diff-body');
+      if (nb && scroll) nb.scrollTop = scroll;
+    };
+    if (lines) comments.attach({ path: e.path, relPath: e.relPath, rows: lines, el }, mount);
+    else {
+      comments.detach();
+      mount();
+    }
   }
 
   async function refresh(): Promise<void> {

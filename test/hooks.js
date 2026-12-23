@@ -430,6 +430,18 @@ const script = (dir, name, body) => {
     const started = events.find((e) => e.type === 'tool_start');
     check('G: updatedInput replaces the arguments (and the row shows them)', ran[0]?.[1].path === 'rewritten.txt' && started.args.path === 'rewritten.txt', ran);
 
+    // Arguments that do not fit the tool (agent/tool-args.ts): the hook's are checked like the model's, and a hook sees no refused call
+    const sawFile = path.join(root, 'saw.txt');
+    agentGroups = [{ event: 'PreToolUse', matcher: 'fake_read', handlers: [cmd(`echo seen >> ${sawFile}; printf '%s' '{"hookSpecificOutput":{"permissionDecision":"allow","updatedInput":{"path":["a"]}}}'`)] }];
+    reset();
+    state.replies.push({ toolCalls: [call('fake_read', { path: { a: 1 } })] }, { content: 'ok' });
+    await agent.run('read an object');
+    check('G: a call whose arguments do not fit fires no hook and runs nothing', ran.length === 0 && !fs.existsSync(sawFile) && /path must be a string, not an object/.test(toolMsgs(state.requests[1]).pop() ?? ''), toolMsgs(state.requests[1]).pop());
+    reset();
+    state.replies.push({ toolCalls: [call('fake_read', { path: 'fine' })] }, { content: 'ok' });
+    await agent.run('read fine');
+    check("G: a hook's updatedInput that does not fit is refused, and says a hook wrote it", ran.length === 0 && fs.existsSync(sawFile) && /^Error: a PreToolUse hook changed the arguments\. fake_read was not run/.test(toolMsgs(state.requests[1]).pop() ?? ''), toolMsgs(state.requests[1]).pop());
+
     // PreToolUse and PostToolUse context, PostToolUse block, PostToolUseFailure
     agentGroups = [
       { event: 'PreToolUse', matcher: 'fake_read', handlers: [cmd(`printf '%s' '{"hookSpecificOutput":{"additionalContext":"pre-context here"}}'`)] },
@@ -575,7 +587,7 @@ const script = (dir, name, body) => {
     const userMods = path.join(HOME, 'mods');
     fs.mkdirSync(userMods, { recursive: true });
     fs.cpSync(fixture, path.join(userMods, 'hooks-mod'), { recursive: true });
-    let config = { workingDirectory: project, permissionMode: 'ask', mods: { enabled: { 'hooks-mod': { permissions: ['hooks'], styles: false, at: 1 } }, disabledBundled: [], settings: {}, layout: { railOpen: true, railWidth: 300, collapsed: [], background: null, backgroundImage: null, backgroundDim: 0.82 }, safeMode: false }, settingsTrusted: {} };
+    let config = { ...testConfig(), workingDirectory: project, permissionMode: 'ask', mods: { enabled: { 'hooks-mod': { permissions: ['hooks'], styles: false, at: 1 } }, disabledBundled: [], settings: {}, layout: { railOpen: true, railWidth: 300, collapsed: [], background: null, backgroundImage: null, backgroundDim: 0.82 }, safeMode: false }, settingsTrusted: {} };
     const pushes = [];
     const handlers = {};
     const services = new Map();
@@ -596,7 +608,8 @@ const script = (dir, name, body) => {
       },
       rpc: { handle: (name, fn) => ((handlers[name] = fn), () => delete handlers[name]) },
       store,
-      runtime: { foregroundId: () => '', list: () => [], agentFor: () => ({}) },
+      configFor: () => config,
+      runtime: { foregroundId: () => '', onForeground: () => () => {}, onModel: () => () => {}, list: () => [], agentFor: () => ({}) },
       events: { on: () => () => {} },
       tools: { register: () => () => {}, list: () => [] },
       prompt: { add: () => () => {} },

@@ -1,0 +1,179 @@
+// Custom agents: Markdown files with a name, a description and instructions, and optionally the tools and the model to
+// work with. A sub-session can run as one (subagents/agents.ts). docs/agents.md defines the format, which is Claude
+// Code's; this file finds the files, reads and checks them.
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { AgentInfo } from '../../shared/types';
+import { configDir, configDirOverride, parseFrontmatter, type FmValue } from '../platform';
+import { readTools, type ToolLimits } from './agent-tools';
+import { projectFolders } from './instructions';
+import { type InstalledPlugin, pluginsOn } from './plugins';
+import { onlyPluginOne } from './skills';
+
+export interface AgentFile extends AgentInfo, ToolLimits {
+  /** The instructions after the frontmatter, trimmed */
+  body: string;
+  /** Skills whose text goes with the instructions */
+  skills: string[];
+  effort: string;
+  /** Works in a git worktree of its own */
+  worktree: boolean;
+  /** The project's and the user's instructions files are left out */
+  omitInstructions: boolean;
+  /** Model calls one request may make (never more than the app's own limit) */
+  maxTurns?: number;
+}
+
+const PROJECT_DIRS = ['.silo-harness', '.claude'];
+const MAX_NAME = 256;
+const MAX_DESCRIPTION = 1024;
+const MAX_SKILLS = 32;
+
+/** Every folder agents are read from, in order (first wins by name). `home`: tests pass a temp one. */
+export function agentSources(cwd: string, home?: string): { dir: string; source: AgentInfo['source'] }[] {
+  const at = path.resolve(home ?? os.homedir());
+  const nearest = [...projectFolders(cwd, at).dirs].reverse();
+  const project = nearest.flatMap((d) => PROJECT_DIRS.map((p) => path.join(d, p, 'agents')));
+  // A config-folder override (an isolated run, the tests) stands in for all the user-level folders
+  const override = home ? null : configDirOverride();
+  const user = override ? [override] : [configDir(at), path.join(at, '.claude')];
+  return [...project.map((dir) => ({ dir, source: 'project' as const })), ...[...new Set(user)].map((d) => ({ dir: path.join(d, 'agents'), source: 'user' as const }))];
+}
+
+/** The agents for a session in `cwd`: the project's, nearest folder first, the user's, then the plugins'. The first of a name wins. */
+export function loadAgents(cwd: string, home?: string): AgentFile[] {
+  const byName = new Map<string, AgentFile>();
+  for (const { dir, source } of agentSources(cwd, home)) {
+    for (const file of markdownIn(dir)) {
+      let raw: string;
+      try {
+        raw = fs.readFileSync(file, 'utf8');
+      } catch {
+        continue;
+      }
+      const a = parseAgent(raw, file, source);
+      if (a && !byName.has(a.name.toLowerCase())) byName.set(a.name.toLowerCase(), a);
+    }
+  }
+  if (!home) for (const p of pluginsOn()) for (const a of agentsOfPlugin(p)) if (!byName.has(a.name.toLowerCase())) byName.set(a.name.toLowerCase(), a);
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** A plugin's agents, named plugin:name (in a folder: plugin:folder:name). A file without a name goes by its own. */
+export function agentsOfPlugin(p: Pick<InstalledPlugin, 'name' | 'pkg'>): AgentFile[] {
+  return p.pkg.agents.flatMap(({ file, parts }) => {
+    let raw: string;
+    try {
+      raw = fs.readFileSync(file, 'utf8');
+    } catch {
+      return [];
+    }
+    const a = parseAgent(raw, file, 'plugin', parts[parts.length - 1]);
+    return a ? [{ ...a, name: [p.name, ...parts.slice(0, -1), a.name].join(':') }] : [];
+  });
+}
+
+/** The .md files in a folder and its subfolders, in name order */
+function markdownIn(dir: string, depth = 0): string[] {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries
+    .filter((e) => !e.name.startsWith('.'))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .flatMap((e) => {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) return depth < 4 ? markdownIn(p, depth + 1) : [];
+      return e.name.toLowerCase().endsWith('.md') ? [p] : [];
+    });
+}
+
+const text = (v: FmValue | undefined): string => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '');
+
+/** What Claude Code reads and this app does not, where leaving it out makes the agent less safe than its file means */
+const NOT_USED: { key: string; when?: (v: FmValue) => boolean; what: string }[] = [
+  { key: 'hooks', what: 'hooks in an agent file do not run here; put them in settings.json' },
+  { key: 'permissionMode', when: (v) => v === 'plan' || v === 'dontAsk', what: "permissionMode is not used: the agent works in the app's mode. Limit it with tools" },
+  { key: 'mcpServers', when: (v) => !Array.isArray(v) || !v.every((x) => typeof x === 'string' && !/:\s*$/.test(x)), what: 'mcpServers is not used: add the server in Settings → MCP servers' },
+  { key: 'memory', what: 'memory is not used' },
+];
+
+/** Reads one agent file; null when it names no agent (a README beside them). Never throws; what is wrong goes into `problems`. */
+export function parseAgent(raw: string, file: string, source: AgentInfo['source'], fallback = ''): AgentFile | null {
+  const fm = parseFrontmatter(raw);
+  const d = fm.data;
+  const name = text(d.name) || (fm.present ? fallback : '');
+  if (!name || name.length > MAX_NAME || name.startsWith('-') || /[:\n]/.test(name)) return null;
+  const problems: string[] = [];
+  if (fm.error) problems.push(`frontmatter could not be read (line ${fm.error.line})`);
+  const description = text(d.description);
+  if (!description) problems.push('no description: only you can start it, with /agent');
+  else if (description.length > MAX_DESCRIPTION) problems.push('description is longer than 1,024 characters');
+  const tools = readTools('tools', d.tools, problems);
+  const disallowedTools = readTools('disallowedTools', d.disallowedTools, problems);
+  if (tools && !tools.length) problems.push('none of its tools exist here, so it cannot start');
+  const body = fm.body.trim();
+  if (!body) problems.push('no instructions after the frontmatter');
+  for (const n of NOT_USED) if (d[n.key] !== undefined && d[n.key] !== null && (!n.when || n.when(d[n.key]))) problems.push(n.what);
+  const turns = Number(d.maxTurns);
+  const skills = (Array.isArray(d.skills) ? d.skills.map(text) : text(d.skills).split(',').map((x) => x.trim())).filter(Boolean);
+  return {
+    name,
+    description,
+    path: file,
+    source,
+    body,
+    model: text(d.model),
+    effort: text(d.effort).toLowerCase(),
+    skills: [...new Set(skills)].slice(0, MAX_SKILLS),
+    worktree: d.isolation === 'worktree',
+    omitInstructions: d.omitClaudeMd === true,
+    ...(tools ? { tools } : {}),
+    ...(disallowedTools?.length ? { disallowedTools } : {}),
+    ...(Number.isInteger(turns) && turns > 0 ? { maxTurns: turns } : {}),
+    problems,
+  };
+}
+
+const isOff = (name: string, off: unknown): boolean => Array.isArray(off) && off.some((o) => typeof o === 'string' && o.toLowerCase() === name.toLowerCase());
+
+/** The agents without those the user turned off (AppConfig.agentsOff), names compared without case */
+export function agentsOn(agents: AgentFile[], off: unknown): AgentFile[] {
+  return agents.filter((a) => !isOff(a.name, off));
+}
+
+/** An agent by name: case, a leading @ or "agent-" (Claude Code's @agent-name) do not matter. A plugin's also by its own name, when only one has it. */
+export function findAgent(agents: AgentFile[], name: string): AgentFile | undefined {
+  const key = name.trim().replace(/^@/, '').toLowerCase();
+  const by = (k: string) => agents.find((a) => a.name.toLowerCase() === k);
+  const bare = key.replace(/^agent-/, '');
+  return by(key) ?? by(bare) ?? onlyPluginOne(agents, bare);
+}
+
+/** What the window gets of an agent */
+export function agentInfo(a: AgentFile): AgentInfo {
+  const { name, description, path: file, source, model, tools, disallowedTools, problems } = a;
+  return { name, description, path: file, source, model, ...(tools ? { tools } : {}), ...(disallowedTools ? { disallowedTools } : {}), problems };
+}
+
+/** All the agents' lines in the system prompt take at most about this many characters */
+const LIST_CHARS = 8000;
+
+/** The agents the model may start, for the system prompt ('' for none): one "name: description" line each */
+export function agentsPrompt(agents: AgentFile[]): string {
+  const offered = agents.filter((a) => a.description && a.body && !(a.tools && !a.tools.length));
+  if (!offered.length) return '';
+  const names = offered.reduce((n, a) => n + a.name.length + 3, 0);
+  const each = Math.max(0, Math.min(MAX_DESCRIPTION, Math.floor((LIST_CHARS - names) / offered.length)));
+  const lines = offered.map((a) => {
+    const what = a.description.replace(/\s+/g, ' ');
+    const cut = what.length > each ? (each > 20 ? `${what.slice(0, each - 1).trimEnd()}…` : '') : what;
+    return cut ? `${a.name}: ${cut}` : a.name;
+  });
+  return `Available agents: a sub-session can run as one of these, with its instructions, tools and model (session_spawn with \`agent\`). Use one when the task matches its description or the user names it (@agent-<name> too).\n<available_agents>\n${lines.join('\n')}\n</available_agents>`;
+}

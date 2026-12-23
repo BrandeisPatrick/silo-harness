@@ -8,6 +8,7 @@ import { attachmentLabel } from '../composer/index.js';
 import { createCompactionDivider } from './context.js';
 import { basename, byId, copyWithFeedback, escapeHtml } from '../dom.js';
 import { icon } from '../icons.js';
+import { usageLink } from '../widgets/index.js';
 import { renderMarkdown } from '../markdown.js';
 import { appendWithMentions } from '../composer/index.js';
 
@@ -235,7 +236,9 @@ export function createTranscript({ messages: messagesEl, emptyState, workingDire
     const el = document.createElement('div');
     el.className = `msg system${kind === 'info' ? '' : ` ${kind}`}`;
     // Line breaks kept: /sessions, /merge and a name that fits several sessions answer with one session per line
-    el.innerHTML = `${icon(kind === 'error' ? 'circle-alert' : 'info', kind === 'error' ? 16 : 14)}<span>${escapeHtml(text).replace(/\n/g, '<br>')}</span>`;
+    const usage = usageLink(text);
+    el.innerHTML = `${icon(kind === 'error' ? 'circle-alert' : 'info', kind === 'error' ? 16 : 14)}<span>${escapeHtml(usage?.text ?? text).replace(/\n/g, '<br>')}</span>`;
+    if (usage) el.append(usage.button);
     if (group) {
       el.dataset.group = group;
       let prev = messagesEl.lastElementChild as HTMLElement | null;

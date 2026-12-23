@@ -20,9 +20,10 @@ Settings → Developer → Hooks lists the hooks in effect, grouped by event (wi
 | --- | --- |
 | `~/.silo-harness/settings.json` | always |
 | `<project>/.silo-harness/settings.json` | only once you trust the file in Settings → Developer → Configuration files (Settings and the chat notice say the file defines hooks that run commands); an edit withdraws the trust |
+| an installed [plugin](plugins.md) | while the plugin is on |
 | a mod with the `hooks` permission | while the mod is on (see [mods.md](mods.md#hooks)) |
 
-Hooks from several places all run; the same handler defined in both files runs once. `"disableAllHooks": true` in a file turns off every hook from the settings files (a mod's still run; turn the mod off for that). Hooks of a project are those of the session's own folder.
+Hooks from several places all run; the same handler defined in both files runs once. `"disableAllHooks": true` in a file turns off every hook from the settings files and from plugins (a mod's still run; turn the mod off for that). Hooks of a project are those of the session's own folder.
 
 ## Events
 
@@ -73,9 +74,9 @@ A command reads one JSON object on stdin; an HTTP hook gets it as the POST body.
 
 `permission_mode` is Claude Code's name for the mode: `default` (Ask), `acceptEdits`, `auto`, `plan`, `bypassPermissions` (Bypass). `transcript_path` is the session's file, which may lag the conversation by a moment. The event's own fields: `tool_name`, `tool_input`, `tool_use_id` (tool events), `tool_response` (PostToolUse: the result text), `error` and `is_interrupt` (PostToolUseFailure), `prompt`, `silo_origin` and `silo_from_session` (UserPromptSubmit), `source` (SessionStart), `reason` (SessionEnd: `other`, with `silo_reason` `deleted` or `quit`), `message`, `notification_type` and `title` (Notification), `stop_hook_active` and `last_assistant_message` (Stop, SubagentStop; SubagentStop also `agent_id`, `agent_type` `"sub-session"` and `agent_transcript_path`, with the parent session as `session_id`), `trigger` and `custom_instructions` (PreCompact), `trigger` and `compact_summary` (PostCompact).
 
-`silo_origin` says where the prompt came from: `user` (typed), `queue` (typed while a run went on), `session` (another session's message or a sub-session's report), `schedule`, `remote` (the phone), `mod`, `command` (a slash command's text) or `dream`. For `session`, `silo_from_session` is `{ "id": "…", "title": "…" }` of the sending session (both `null` when it is gone); a policy hook can block or annotate messages between sessions by it.
+`silo_origin` says where the prompt came from: `user` (typed), `queue` (typed while a run went on), `session` (another session's message or a sub-session's report), `schedule`, `checks` (Keep fixing until green on a pull request), `goal` (a check of the session's `/goal` that sends the agent on), `remote` (the phone), `mod`, `command` (a slash command's text) or `dream`. For `session`, `silo_from_session` is `{ "id": "…", "title": "…" }` of the sending session (both `null` when it is gone); a policy hook can block or annotate messages between sessions by it.
 
-The hook runs in the session's folder with the app's environment plus `CLAUDE_PROJECT_DIR` and `SILO_PROJECT_DIR` (both the session's folder).
+The hook runs in the session's folder with the app's environment plus `CLAUDE_PROJECT_DIR` and `SILO_PROJECT_DIR` (both the session's folder; for a session in a git worktree, the project's own folder, where the hooks' scripts are).
 
 ### Tool names
 
@@ -163,4 +164,4 @@ npm test >/dev/null 2>&1 || { echo 'The tests fail; fix them before you stop.' >
 - No `/hooks` menu, no managed settings, no `allowedHttpHookUrls`; hooks in skills and agent files are not read; `terminalSequence`, `asyncRewake`'s wake-up and `once` are not supported; an async hook's output is recorded but not delivered to the model.
 - Shell-form commands run with `/bin/sh -c`; there is no PowerShell.
 - A Stop hook's exit code 2 sends a run back once per run (see Stop above).
-- Additions: the `silo_tool_name`, `silo_tool_input` and `silo_reason` fields, `SILO_PROJECT_DIR`, and mods as a hook source.
+- Additions: the `silo_tool_name`, `silo_tool_input`, `silo_mcp_tool` (an MCP call's real tool name) and `silo_reason` fields, `SILO_PROJECT_DIR`, and mods as a hook source.

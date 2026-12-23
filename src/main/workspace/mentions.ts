@@ -21,6 +21,8 @@ export interface MentionResult {
   content: string;
   /** The paths as the user wrote them, in order, that resolved inside the working directory */
   mentions: string[];
+  /** The files whose whole text went into the message (absolute paths) */
+  whole: string[];
 }
 
 /** The tokens the user typed, with trailing punctuation dropped ("@src/a.ts," → "src/a.ts"). */
@@ -63,9 +65,10 @@ function insideCwd(abs: string, cwd: string): boolean {
 /** Expands the mentions of a message against the working directory. Unknown or outside paths are left alone. */
 export function expandMentions(text: string, cwd: string): MentionResult {
   const tokens = findMentions(text);
-  if (!tokens.length) return { content: text, mentions: [] };
+  if (!tokens.length) return { content: text, mentions: [], whole: [] };
   const blocks: string[] = [];
   const mentions: string[] = [];
+  const whole: string[] = [];
   let total = 0;
   for (const token of tokens) {
     if (path.isAbsolute(token) || token.startsWith('~')) continue;
@@ -126,9 +129,10 @@ export function expandMentions(text: string, cwd: string): MentionResult {
       body = body.slice(0, room);
       note = ` note="first ${room} characters; ${cut} more not shown, use read_file for the rest"`;
     }
+    if (!note) whole.push(abs);
     total += body.length;
     blocks.push(`<file path="${label}"${note}>\n${body.replace(/<\/file>/g, '<\\/file>')}\n</file>`);
   }
-  if (!blocks.length) return { content: text, mentions: [] };
-  return { content: `${text}\n\n${blocks.join('\n\n')}`, mentions };
+  if (!blocks.length) return { content: text, mentions: [], whole: [] };
+  return { content: `${text}\n\n${blocks.join('\n\n')}`, mentions, whole };
 }

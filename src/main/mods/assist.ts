@@ -92,7 +92,7 @@ export function modCheckText(registry: ModRegistry, id?: string, layout?: Partia
   const describe = (m: ModInfo) => describeMod(m, layout);
   const all = registry.scan();
   const roots = registry.roots();
-  const where = roots.filter((r) => r.scope !== 'bundled').map((r) => `${r.scope}: ${r.dir}/<id>/`).join('; ');
+  const where = roots.filter((r) => r.scope === 'user' || r.scope === 'project').map((r) => `${r.scope}: ${r.dir}/<id>/`).join('; ');
   if (id) {
     const found = all.filter((m) => m.id === id || m.key === id);
     if (!found.length) return `No mod with the id "${id}". Mods are folders named by their id containing a mod.json (${where}). Write the folder, then call mod_check again.`;

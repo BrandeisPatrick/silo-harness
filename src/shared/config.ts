@@ -33,6 +33,8 @@ export interface AppConfig {
    * name. An entry that changes since is not trusted. (A separate key, so older builds still read mcpTrusted.)
    */
   mcpTrustedEntries?: Record<string, Record<string, string>>;
+  /** MCP servers of plugins turned off on their own (Settings → MCP servers), by name: plugin_<plugin>_<server> */
+  mcpPluginsOff?: string[];
   /**
    * Values typed for a project's MCP servers, kept on this Mac (the .mcp.json gets ${KEY} references): by working
    * directory, server name and variable. Used only to expand that server's own references.
@@ -93,6 +95,19 @@ export interface AppConfig {
   timingLog?: boolean;
   /** How many read-only tool calls of one reply run at the same time (1 to 10; absent: 4; 1: one after another) */
   toolConcurrency?: number;
+  /** How many times a goal's check may send the agent back to work before the user's next message (absent: 25) */
+  goalMaxChecks?: number;
+  /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */
+  skillsOff?: string[];
+  /** Custom agents turned off, by name (Settings → Agents): the model is not told of them and they do not start */
+  agentsOff?: string[];
+  /** The model the user picked for a custom agent, by its name: "<provider>:<model>" or "inherit". It wins over the agent's file. */
+  agentModels?: Record<string, string>;
+  /**
+   * The rules of a skill's `allowed-tools` the user agreed to on a card, by the skill's file: they hold while the skill
+   * is in use. Written by the app alone, never read from a settings.json or a bundle.
+   */
+  skillTools?: Record<string, string[]>;
   /** Prices the user set, by model id (src/main/providers/cost.ts): they override the built-in table and price any other model */
   prices?: Record<string, ModelPrice>;
 }

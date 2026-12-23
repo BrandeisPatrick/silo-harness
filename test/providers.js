@@ -55,7 +55,8 @@ const headersOf = (client) => {
       const client = P.clientFor(r);
       results.push({
         type,
-        ok: !r.error && r.baseURL === wantBase && r.label === preset.label && r.model === 'm-1' && r.apiKey === (env[preset.keyEnv] ?? '') && client.baseURL === wantBase && (preset.keyEnv ? client.apiKey === env[preset.keyEnv] : true),
+        // (a ChatGPT plan is signed in to: test/chatgpt.js)
+        ok: (type === 'chatgpt' ? /^Sign in with ChatGPT/.test(r.error) : !r.error) && r.baseURL === wantBase && r.label === preset.label && r.model === 'm-1' && r.apiKey === (env[preset.keyEnv] ?? '') && client.baseURL === wantBase && (preset.keyEnv ? client.apiKey === env[preset.keyEnv] : true),
         r: { error: r.error, baseURL: r.baseURL, label: r.label, key: r.apiKey ? 'set' : '' },
       });
     }
@@ -291,7 +292,11 @@ const headersOf = (client) => {
     check('the schema’s provider entry has every entry field and the types are the presets', JSON.stringify(entryProps) === JSON.stringify(Object.keys(presets.ENTRY_FIELDS)) && JSON.stringify(schema.properties.providers.additionalProperties.properties.type.enum) === JSON.stringify(presets.PROVIDER_TYPES));
 
     const md = fs.readFileSync(path.join(projectDir, 'docs', 'configure.md'), 'utf8');
-    const blocks = [...md.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]);
+    const found = [...md.matchAll(/```json\n([\s\S]*?)```/g)];
+    const blocks = found.map((m) => m[1]);
+    // The CI example's key comes from the job's secrets, as its text says; every other example brings its own
+    const inCi = (i) => md.lastIndexOf('\n### silo run in CI\n', found[i].index) > md.lastIndexOf('\n## ', found[i].index);
+    check('one example in configure.md is for CI, with its key in a variable', blocks.filter((_b, i) => inCi(i)).length === 1 && /OPENROUTER_API_KEY comes from the CI's secrets/.test(md));
     const results = blocks.map((b, i) => {
       const obj = JSON.parse(b);
       const errors = validate(schema, obj);
@@ -300,7 +305,7 @@ const headersOf = (client) => {
       const cfg = layer.load(cfgWith({}));
       const invalid = layer.info().files[0].invalid;
       layer.restoreEnv();
-      const resolved = P.resolveProvider(cfg, undefined, { ...process.env, ...(obj.env || {}) });
+      const resolved = P.resolveProvider(cfg, undefined, { ...process.env, ...(inCi(i) ? { OPENROUTER_API_KEY: 'k' } : {}), ...(obj.env || {}) });
       return { i, errors, invalid, resolveError: resolved.error };
     });
     check(`every example in configure.md (${blocks.length}) passes the schema and the app's validation, and resolves`, blocks.length >= 8 && results.every((r) => !r.errors.length && !r.invalid.length && !r.resolveError), results.filter((r) => r.errors.length || r.invalid.length || r.resolveError));

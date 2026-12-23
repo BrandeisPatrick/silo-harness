@@ -6,7 +6,7 @@
 import type { AppConfig, PermissionMode, SiloHarnessApi } from '../../shared/types';
 import { createContextMeter, normalizeContext } from '../transcript/index.js';
 import { byId, formatCount } from '../dom.js';
-import { activeProvider } from './provider-view.js';
+import { sessionProvider } from './provider-view.js';
 import { elapsedText as elapsed } from '../transcript/index.js';
 
 export interface StatusLineDeps {
@@ -261,7 +261,12 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
     boundary,
     busy: () => running || compacting !== null,
     compact: () => void compactNow(),
-    openSettings: () => openSettings(config()?.provider === 'portkey' ? 'portkey-contextWindow' : config()?.provider === 'ollama' ? 'ollama-numCtx' : 'provider'),
+    openSettings: () => {
+      const cfg = config();
+      // Settings has the window's size for the app's provider; a session on another one gets the provider's row
+      const block = cfg && sessionProvider(cfg).name === cfg.provider ? cfg.provider : '';
+      openSettings(block === 'portkey' ? 'portkey-contextWindow' : block === 'ollama' ? 'ollama-numCtx' : 'provider');
+    },
   });
 
   async function refreshContext(): Promise<void> {
@@ -278,7 +283,7 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
     if (known) return known;
     const cfg = config();
     if (!cfg) return 0;
-    return Number(activeProvider(cfg).contextWindow) || 0;
+    return Number(sessionProvider(cfg).contextWindow) || 0;
   }
 
   /** A usage event: the token counter (the context so far, and this run's output in its tooltip) */

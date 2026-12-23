@@ -12,6 +12,9 @@ import { skipsSandbox } from '../permissions';
 
 /** What the model is told when the user denies a card */
 export const DENIED = 'Not permitted: the user denied this action. Do not retry it; explain what you would have done and continue or stop.';
+/** What the model is told when nobody is there to answer the card (`silo run`) */
+export const UNATTENDED =
+  "Not permitted: this needs the user's approval, and nobody is here to give it. Do not retry it or look for another way to the same end; do what you can without it, and say in your answer what was left undone.";
 const PLAN_EDIT_BLOCKED = 'Not permitted in plan mode: describe this step in your plan instead.';
 const PLAN_CMD_BLOCKED = 'Not permitted in plan mode: only read-only commands (ls, cat, grep, git status/log/diff …) run while planning. Describe this step in your plan instead.';
 const PLAN_MCP_BLOCKED = 'Not permitted in plan mode: this MCP tool is not marked read-only. Describe this step in your plan instead.';
@@ -170,7 +173,10 @@ export function decideApproval(name: string, detail: string, target: string | un
   const reason = isCmd ? guardCommand(detail, cwd) : target ? guardWrite(target, cwd) : null;
   const programs = isCmd ? programsOf(detail) : [];
   // Commands: every command the line runs is covered by an allow rule or a program allowed for this session
-  const cmd = isCmd ? bashAllow(detail, rules, (p) => ctx.allowed.program(p)) : null;
+  // (a part no rule covers only reads, `npm test | tail`: the guard must have nothing to say about those parts alone)
+  const found = isCmd ? bashAllow(detail, rules, (p) => ctx.allowed.program(p)) : null;
+  const readsWhy = found?.reads ? guardCommand(found.reads, cwd) : null;
+  const cmd = readsWhy && !reasonAllowed(readsWhy) ? null : found;
   const always = isCmd ? alwaysAskReason(detail, cwd) : null;
   // A rule that names the command (two or more words, or the exact command) also covers the guard's soft reasons for
   // it, never sudo or deleting a critical folder, a protected path, a home-folder scan, and "reads secrets" only by an

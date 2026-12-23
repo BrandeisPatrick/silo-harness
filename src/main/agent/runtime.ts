@@ -4,7 +4,9 @@
 // needs the user (SessionStatus). No Electron here: the headless tests drive it directly.
 
 import { cardRules, normalizeStoredRules } from '../permissions';
-import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PlanInfo, SendResult, SessionMeta, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
+import { projectFolder } from '../platform';
+import { modelOf, sessionConfig } from '../providers';
+import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PlanInfo, RefusedAction, SendResult, SessionMeta, SessionAgent, SessionModel, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
 import type { App, Disposer } from '../app';
 import type { ArtifactStore } from '../outputs';
@@ -38,6 +40,8 @@ export interface RuntimeOptions {
    * save a project rule; without it (bare tests) those parts are skipped.
    */
   updateConfig?: (change: (current: AppConfig) => AppConfig) => AppConfig;
+  /** Nobody is there to answer (AgentOptions.unattended): the session and the action refused */
+  unattended?: (sessionId: string, refused: RefusedAction, callId?: string) => void;
   /** Registered prompt sections (app.prompt), joined */
   prompt?: (info: { cwd: string; mode: AppConfig['permissionMode']; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string }) => string;
 }
@@ -56,6 +60,10 @@ export interface CreateOptions {
   origin?: SessionOrigin;
   /** A fixed title (it is not replaced by a derived or generated one) */
   title?: string;
+  /** Its own model from the start (default: the app's until its first reply) */
+  model?: SessionModel;
+  /** The custom agent it runs as */
+  agent?: SessionAgent;
   /** Bring it on screen */
   foreground?: boolean;
 }
@@ -75,6 +83,8 @@ interface Live {
   questions: Map<string, Extract<AgentEvent, { type: 'question_request' }>>;
   /** The last run ended with a plan the user has not decided on yet */
   planWaiting: boolean;
+  /** What the run in progress began on, in a session with no model of its own: its first reply makes it the session's */
+  model?: SessionModel;
 }
 
 /**
@@ -102,6 +112,9 @@ export class SessionRuntime {
   private readonly listListeners = new Set<() => void>();
   private readonly foregroundListeners = new Set<(id: string, prev: string) => void>();
   private readonly forgetListeners = new Set<(id: string) => void>();
+  private readonly modelListeners = new Set<(id: string) => void>();
+  /** The last config made for a session (configFor), good while the app's config and the session's model are the same */
+  private readonly configs = new WeakMap<Session, { app: AppConfig; own: SessionModel | undefined; cfg: AppConfig }>();
   private sink: ((sessionId: string, ev: AgentEvent) => void) | null = null;
   private readonly planClaims = new Set<PlanClaim>();
 
@@ -141,6 +154,42 @@ export class SessionRuntime {
     return () => this.foregroundListeners.delete(cb);
   }
 
+  // ---------- A session's own model ----------
+
+  /** The app's config as the session runs with it: with its own model, once it has one. */
+  configFor(id: string): AppConfig {
+    const s = this.opts.store.get(id);
+    return s ? this.sessionConfig(s) : this.opts.config();
+  }
+
+  private sessionConfig(s: Session): AppConfig {
+    const app = this.opts.config();
+    const own = s.model;
+    const turns = s.agent?.maxTurns;
+    if (!own && !turns) return app;
+    const known = this.configs.get(s);
+    if (known && known.app === app && known.own === own) return known.cfg;
+    let cfg = sessionConfig(app, own);
+    if (turns && turns < cfg.maxTurns) cfg = { ...cfg, maxTurns: turns };
+    this.configs.set(s, { app, own, cfg });
+    return cfg;
+  }
+
+  /** Gives the session a model of its own: a run in progress keeps the one it began with, the next message has this one. */
+  setModel(id: string, model: SessionModel): void {
+    const s = this.opts.store.get(id);
+    if (!s) throw new Error(`No conversation ${id}`);
+    this.opts.store.setModel(s, model);
+    this.opts.store.save(s, false);
+    for (const cb of [...this.modelListeners]) cb(id);
+    this.listChanged();
+  }
+
+  onModel(cb: (id: string) => void): Disposer {
+    this.modelListeners.add(cb);
+    return () => this.modelListeners.delete(cb);
+  }
+
   // ---------- Sessions and their agents ----------
 
   get(id: string): Session | undefined {
@@ -154,12 +203,13 @@ export class SessionRuntime {
     const session = this.opts.store.get(id);
     if (!session) throw new Error(`No conversation ${id}`);
     const o = this.opts;
-    const agent = new Agent(o.config, browserHandle(() => o.browser(id)), o.store, o.skills, (ev) => this.dispatch(id, withMcpNames(ev, o.mcp?.())), o.terminal, o.artifacts, o.mcp?.() ?? undefined, {
+    const agent = new Agent(() => this.sessionConfig(session), browserHandle(() => o.browser(id)), o.store, o.skills, (ev) => this.dispatch(id, withMcpNames(ev, o.mcp?.())), o.terminal, o.artifacts, o.mcp?.() ?? undefined, {
       session,
       app: o.app,
       foreground: () => this.fg === id,
       tools: o.tools,
       prompt: o.prompt,
+      ...(o.unattended ? { unattended: (refused: RefusedAction, callId?: string) => o.unattended!(id, refused, callId) } : {}),
     });
     this.agents.set(id, agent);
     return agent;
@@ -167,7 +217,7 @@ export class SessionRuntime {
 
   /** A new session. It is listed once it has messages (send to it, or bring it on screen). */
   create(opts: CreateOptions = {}): SessionMeta {
-    const s = this.opts.store.create({ cwd: opts.cwd ?? this.opts.config().workingDirectory, parentId: opts.parentId, origin: opts.origin ?? 'user', title: opts.title });
+    const s = this.opts.store.create({ cwd: opts.cwd ?? this.opts.config().workingDirectory, parentId: opts.parentId, origin: opts.origin ?? 'user', title: opts.title, model: opts.model, agent: opts.agent });
     if (opts.foreground) this.setForeground(s.id);
     this.listChanged();
     return this.meta(s.id);
@@ -305,9 +355,9 @@ export class SessionRuntime {
   respondApproval(id: string, ok: boolean, always = false, scope: ApprovalScope = 'session'): boolean {
     const agent = this.findApproval(id);
     if (!agent) return false;
-    // The rule belongs to the folder of the session that asked, which need not be the one on screen.
-    const cwd = agent.cwd();
-    const outcome = agent.resolveApproval(id, ok, always, scope === 'project' ? 'project' : 'session');
+    // The rule belongs to the project of the session that asked, which need not be the one on screen.
+    const project = projectFolder(agent.cwd());
+    const outcome = agent.resolveApproval(id, ok, always, scope === 'project' || scope === 'skill' ? scope : 'session');
     const update = this.opts.updateConfig;
     if (!update) return true;
     if (outcome.setMode) {
@@ -318,10 +368,13 @@ export class SessionRuntime {
     if (rule?.kind === 'site') {
       // "Always allow example.com": saved on this Mac for every project (Settings → Browser lists it), not in allowRules
       update((c) => ({ ...c, browser: { ...c.browser, alwaysAllowed: [...new Set([...(c.browser?.alwaysAllowed ?? []), ...rule.values])] } }));
+    } else if (rule?.kind === 'skill') {
+      const key = rule.skill!;
+      update((c) => ({ ...c, skillTools: { ...c.skillTools, [key]: [...new Set([...(c.skillTools?.[key] ?? []), ...rule.values])] } }));
     } else if (rule) {
       update((c) => {
         // Saved as rule strings: "Always allow git" is Bash(git:*), edits Edit, a server mcp__server (permissions/rules.ts)
-        const r: StoredRules = normalizeStoredRules(c.allowRules?.[cwd]) ?? {};
+        const r: StoredRules = normalizeStoredRules(c.allowRules?.[project]) ?? {};
         const add = (list: string[] | undefined, values: string[]) => [...new Set([...(list ?? []), ...values])];
         if (rule.kind === 'reason') r.reasons = add(r.reasons, rule.values);
         else {
@@ -330,7 +383,7 @@ export class SessionRuntime {
           if (saved.programs.length) r.programs = add(r.programs, saved.programs);
           if (saved.mcp.length) r.mcp = add(r.mcp, saved.mcp);
         }
-        return { ...c, allowRules: { ...(c.allowRules ?? {}), [cwd]: r } };
+        return { ...c, allowRules: { ...(c.allowRules ?? {}), [project]: r } };
       });
     }
     return true;
@@ -432,7 +485,7 @@ export class SessionRuntime {
     let status = false;
     switch (ev.type) {
       case 'run_start':
-        Object.assign(l, { running: true, startedAt: Date.now(), turnStartedAt: undefined, turnSeen: false, text: '', thinking: '', planWaiting: false });
+        Object.assign(l, { running: true, startedAt: Date.now(), turnStartedAt: undefined, turnSeen: false, text: '', thinking: '', planWaiting: false, model: this.opts.store.get(id)?.model ? undefined : modelOf(this.opts.config()) });
         l.tools.clear();
         l.approvals.clear();
         l.questions.clear();
@@ -471,10 +524,16 @@ export class SessionRuntime {
         l.text = '';
         l.thinking = '';
         break;
-      case 'assistant_message':
+      case 'assistant_message': {
         l.text = '';
         l.thinking = '';
+        // The first reply: the session stays on what answered it, whatever new sessions start with later. Not before,
+        // so a session whose first message failed (no key, Ollama not running) follows the app's settings to the fix.
+        const s = l.model && this.opts.store.get(id);
+        if (s && !s.model) this.opts.store.setModel(s, l.model!);
+        l.model = undefined;
         break;
+      }
       case 'tool_start':
         l.tools.set(ev.id, { id: ev.id, name: ev.name, args: ev.args, ...(ev.mcp ? { mcp: ev.mcp } : {}) });
         break;

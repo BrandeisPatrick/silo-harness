@@ -56,6 +56,7 @@ Save the two files, turn the mod on in Settings → Mods (or on the card that ap
 | bundled | `mods/` inside the app | on (you can turn one off); its looks are available and in use once you choose them |
 | user | `~/.silo-harness/mods/<id>/` | off until you turn it on once; its looks are available, and the first Use of one asks first |
 | project | `<project>/.silo-harness/mods/<id>/` | off until you turn it on for that project; its looks as yours |
+| plugin | the `mods/` folder of an installed [plugin](plugins.md) | off until you turn it on once; it goes with its plugin |
 
 A user mod with the id of a bundled one replaces it, which is how you customise a built-in panel: Settings → Mods → Customise copies it into your folder, and you edit the copy.
 
@@ -284,7 +285,7 @@ Events: `theme.changed`, `settings.changed`, `visibility.changed` `{ visible }`,
 
 | Call | Result |
 | --- | --- |
-| `harness.session.get()` | `{ id, title, cwd, origin, parentId, forkedFrom, messageCount, createdAt, updatedAt, running, attention }` |
+| `harness.session.get()` | `{ id, title, cwd, origin, parentId, forkedFrom, agent, messageCount, createdAt, updatedAt, running, attention }` |
 | `harness.session.transcript({ limit })` | `{ items }`: `{ role: 'user' \| 'assistant' \| 'tool' \| 'plan' \| 'artifact' \| 'image' \| 'compaction', text, name?, ok? }`, oldest first |
 | `harness.session.tasks()` | `{ tasks: [{ id, title, status }] }` |
 | `harness.session.plan()` | `{ plan: { id, title, markdown, status } \| null }` |
@@ -311,7 +312,7 @@ Events: `session.changed` (another session came on screen, or this one's title o
 
 ### model
 
-`harness.model.complete({ messages, system, maxTokens, context }, onDelta)` → `{ text, usage }`. One reply from the configured model, with no tools. `messages` is `[{ role: 'user' | 'assistant', content }]`; `context: 'session'` puts the open session's conversation in front of them (read-only: nothing is added to the session); `onDelta(text)` receives the reply as it streams. `harness.model.cancel()` stops the call in progress, which then resolves with what had arrived and `stopped: true`. When no key or model is set up the call rejects with `unavailable`; when the provider cannot be reached or refuses, with `error` and the provider's message; after two minutes, with `timeout`. A mod may have two calls in flight. This spends tokens, which the permission says when the mod is turned on.
+`harness.model.complete({ messages, system, maxTokens, context }, onDelta)` → `{ text, usage }`. One reply from the model of the session on screen, with no tools. `messages` is `[{ role: 'user' | 'assistant', content }]`; `context: 'session'` puts the open session's conversation in front of them (read-only: nothing is added to the session); `onDelta(text)` receives the reply as it streams. `harness.model.cancel()` stops the call in progress, which then resolves with what had arrived and `stopped: true`. When no key or model is set up the call rejects with `unavailable`; when the provider cannot be reached or refuses, with `error` and the provider's message; after two minutes, with `timeout`. A mod may have two calls in flight. This spends tokens, which the permission says when the mod is turned on.
 
 ### skills:read
 
@@ -319,7 +320,7 @@ Events: `session.changed` (another session came on screen, or this one's title o
 
 ### config:read and config:write
 
-`harness.config.get()` → `{ provider, model, workingDirectory, home, permissionMode, theme, autoCompact, compactThreshold, keepAwake, notifications, background, contextLimit }` (`provider` is the name of the provider in use: `ollama`, `portkey` or the name of a named provider such as `openrouter`; `workingDirectory` is the folder of the session on screen, `home` the user's home folder for showing paths as `~/…`). Keys and other secrets are never included. Event `config.changed`, which is also sent when `workingDirectory` changes because a session in another folder came on screen.
+`harness.config.get()` → `{ provider, model, workingDirectory, home, permissionMode, theme, autoCompact, compactThreshold, keepAwake, notifications, background, contextLimit }` (`provider` and `model` are those of the session on screen: `ollama`, `portkey` or the name of a named provider such as `openrouter`, and a model id; `workingDirectory` is the folder of the session on screen, `home` the user's home folder for showing paths as `~/…`). Keys and other secrets are never included. Event `config.changed`, which is also sent when `workingDirectory`, `provider` or `model` change because another session came on screen.
 
 `harness.project.git()` → `{ root, repository, branch }` for the folder of the session on screen: the repository's root folder, `owner/name` from the `origin` remote's URL and the branch checked out, each `null` when it is not known (not a repository, no such remote, a detached HEAD). It needs `config:read`.
 

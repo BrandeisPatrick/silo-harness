@@ -91,6 +91,8 @@ export interface ToolContext {
   mode: PermissionMode;
   browser: BrowserController;
   skills: Skill[];
+  /** The skill tool loaded a skill: the run is using it (agent/skill-use.ts) */
+  skillLoaded?(skill: Skill): void;
   /** The Terminal pane's shell tabs (terminal_* tools) */
   terminal: TerminalManager;
   /**
@@ -142,8 +144,10 @@ export interface Tool {
   group?: GroupId;
   /** Offered only to a session whose own tool set (Session.tools) names it, never to the others (a dream's tools) */
   scoped?: boolean;
+  /** Its run checks the arguments and words what is wrong with them itself; the agent's check against `parameters` (agent/tool-args.ts) leaves it alone */
+  checksArgs?: boolean;
   /** Set for tools an MCP server provides: which server, its own tool name and the annotations the approval rules use */
-  mcp?: { server: string; scope: 'user' | 'project'; tool: string; readOnly: boolean; destructive: boolean };
+  mcp?: { server: string; scope: 'user' | 'project' | 'plugin'; tool: string; readOnly: boolean; destructive: boolean };
   /**
    * Called before the call is stored or shown: the arguments as the transcript, the tool row and hooks get them when
    * one holds a secret (browser_type's text for a password field), else null. The call itself runs on the real ones.

@@ -221,6 +221,9 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .sp-pair-side { display: flex; align-items: center; gap: 6px; width: 104px; }
 .sp-pair-side > [hidden] { display: none; }
 .sp-row-control.sp-pair-row > .btn { margin-left: 2px; }
+.sp-account { display: inline-flex; }
+.sp-account > [hidden] { display: none; }
+.sp-account > .btn { flex: 1; justify-content: center; }
 .sp-status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); white-space: nowrap; }
 .sp-dot { flex: none; color: var(--text-400); }
 .sp-dot.ok { color: var(--success); }
@@ -419,6 +422,11 @@ button.sp-mod-icon:focus-visible { outline: 2px solid var(--focus-ring); outline
 .sp-skill.sp-expandable > .sp-row-text { cursor: pointer; }
 .sp-skill-full { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; max-width: 600px; }
 .sp-skill.open > .sp-row-text > .sp-row-desc { display: none; }
+.sp-skill-fact { display: flex; gap: 8px; margin-top: 8px; }
+.sp-skill-label { flex: none; width: 56px; color: var(--text-400); }
+.sp-skill-values { display: flex; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.sp-skill-values code { font-family: var(--mono); overflow-wrap: anywhere; }
+.sp-skill-agreed { display: flex; align-items: center; gap: 10px; margin: 4px 0 0 64px; color: var(--text-400); }
 
 /* ---------- Remote control and lists ---------- */
 .sp-link-text { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-micro); color: var(--text-400); }
@@ -427,3 +435,28 @@ button.sp-mod-icon:focus-visible { outline: 2px solid var(--focus-ring); outline
 /* The project's rules: the card's title says whose they are */
 .sp-card #rules-section > .rules-for:first-child { display: none; }
 .sp-inner-fold > .sp-disclosure-row .sp-disclosure { font-size: var(--fs-small); color: var(--text-400); }
+
+/* ---------- Plugins ---------- */
+.sp-plug-review:focus { outline: none; }
+.sp-plug-head { display: flex; flex-direction: column; gap: 2px; }
+.sp-plug-origin { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
+.sp-plug-about { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; }
+.sp-plug-version { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); font-variant-numeric: tabular-nums; }
+.sp-plug-block { display: flex; flex-direction: column; gap: 4px; }
+.sp-plug-aside { margin-left: 8px; font-weight: 400; color: var(--text-400); }
+.sp-plug-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sp-plug-parts li { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); gap: 2px 12px; font-size: var(--fs-small); line-height: var(--lh-small); }
+.sp-plug-name { color: var(--text-100); overflow-wrap: anywhere; }
+.sp-plug-name .sp-chip { margin-left: 6px; }
+.sp-plug-what { min-width: 0; color: var(--text-400); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.sp-plug-parts li.runs .sp-plug-what { display: block; font-family: var(--mono); font-size: var(--fs-code); color: var(--text-200); white-space: pre-wrap; }
+.sp-plug-reads { grid-column: 2; color: var(--text-400); overflow-wrap: anywhere; }
+.sp-plug-warn { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--warn); }
+.sp-plug-problems { white-space: pre-line; }
+.sp-plug-review .sp-note { margin: 0; }
+.sp-plug-catalog > .sp-row:first-child { border-top: none; }
+.sp-plug.sp-expandable > .sp-row-text { cursor: pointer; }
+.sp-row.sp-plug { flex-wrap: wrap; row-gap: 12px; }
+.sp-plug > .sp-row-text { flex: 1 1 0; }
+.sp-plug-detail { flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 4px 0 8px; }
+.sp-plug-detail[hidden] { display: none; }

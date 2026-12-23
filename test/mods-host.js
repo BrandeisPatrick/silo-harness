@@ -112,6 +112,7 @@ process.emitWarning = () => {};
     const s = L.toModSession(meta, '/cwd');
     check('toModSession fills cwd, origin, state', s.cwd === '/cwd' && s.origin === 'user' && s.running && s.attention === 'approval' && !('parentId' in s));
     check('toModSession: the window says whether it runs', L.toModSession(meta, '/cwd', false).running === false);
+    check('toModSession: the custom agent it runs as', L.toModSession({ ...meta, agent: 'reviewer' }, '/cwd').agent === 'reviewer' && !('agent' in s));
     check('session signature follows title and state', L.sessionSignature(s) !== L.sessionSignature({ ...s, title: 'U' }) && L.sessionSignature(s) === L.sessionSignature({ ...s, updatedAt: 9 }));
     const list = [{ id: 'a', title: 'A', messageCount: 1, updatedAt: 1 }, { id: 'b', title: 'B', parentId: 'a', messageCount: 1, updatedAt: 1 }, { id: 'c', title: 'C', messageCount: 1, updatedAt: 1 }];
     check('related signature: none without relatives', L.relatedSignature(list, 'c') === '');

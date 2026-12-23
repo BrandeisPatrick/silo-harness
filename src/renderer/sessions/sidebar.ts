@@ -131,7 +131,7 @@ function indicatorHtml(ind: Indicator): string {
     case 'fork':
       return `<span class="trail-meta kind" data-tip="Forked session">${icon('git-branch', 14)}</span>`;
     case 'spawn':
-      return `<span class="trail-meta kind" data-tip="Sub-session">${icon('sub-session', 14)}</span>`;
+      return `<span class="trail-meta kind" data-tip="${ind.agent ? escapeHtml(`Agent: ${ind.agent}`) : 'Sub-session'}">${icon('sub-session', 14)}</span>`;
     case 'dream':
       return ind.waiting ? '<span class="trail-meta dream" data-tip="Suggestions wait for you"><span class="status-dot attention" aria-label="Waiting for you"></span></span>' : '';
   }
@@ -746,8 +746,8 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     const p = activeProvider(c);
     const text = `${p.model || 'No model'} · ${p.label}`;
     modelLabel.textContent = text;
-    modelChip.setAttribute('aria-label', `Model: ${text}. Open model settings`);
-    modelChip.dataset.tip = text;
+    modelChip.setAttribute('aria-label', `New sessions: ${text}. Open model settings`);
+    modelChip.dataset.tip = `New sessions: ${text}`;
   };
   bus.on('config', syncModel);
 

@@ -16,7 +16,7 @@ import { formatBytes } from '../tools';
 import { gitInfo, listChanges } from '../workspace';
 import { COMPACT_THRESHOLD } from '../sessions';
 import { callSource, chargeSession } from '../providers';
-import { loadSkills, toInfo } from '../workspace';
+import { loadSkills, skillsOn, toInfo } from '../workspace';
 import { latestPlan, toMeta, toTranscript, type Session } from '../sessions';
 import { MOD_METHOD_PERMISSIONS, ModError, isWindowMethod } from './permissions';
 import { ModStorage, StorageError } from './storage';
@@ -90,6 +90,7 @@ export function toModSession(m: SessionMeta, cwd: string): ModSession {
   };
   if (m.parentId) s.parentId = m.parentId;
   if (m.forkedFrom) s.forkedFrom = m.forkedFrom;
+  if (m.agent) s.agent = m.agent;
   if (m.status?.attention) s.attention = m.status.attention;
   return s;
 }
@@ -328,7 +329,7 @@ export class ModBridgeHandler {
       }
 
       case 'skills.list':
-        return { skills: loadSkills(this.cwd(), this.app.appRoot).map(toInfo) };
+        return { skills: skillsOn(loadSkills(this.cwd(), this.app.appRoot), this.app.config().skillsOff).map((s) => toInfo(s)) };
       case 'skills.usage': {
         const scope = p.scope ?? 'session';
         if (scope !== 'session' && scope !== 'all') throw badParams('scope: must be "session" or "all"');
@@ -336,13 +337,13 @@ export class ModBridgeHandler {
       }
 
       case 'config.get':
-        return publicConfig(this.app.config(), this.meta(fg)?.cwd);
+        return publicConfig(this.app.configFor(fg), this.meta(fg)?.cwd);
       case 'config.set': {
         const patch = p.patch;
         const list = this.o.registry.list();
         applyPublicPatch(this.app.config(), patch, list); // validate before anything is written
-        const next = this.app.updateConfig((cur) => applyPublicPatch(cur, patch, list));
-        return publicConfig(next, this.meta(fg)?.cwd);
+        this.app.updateConfig((cur) => applyPublicPatch(cur, patch, list));
+        return publicConfig(this.app.configFor(fg), this.meta(fg)?.cwd);
       }
       case 'project.git':
         return gitInfo(this.meta(fg)?.cwd || this.cwd());
@@ -419,7 +420,7 @@ export class ModBridgeHandler {
     mine.set(call.requestId, ctrl);
     this.calls.set(mod.key, mine);
     try {
-      const cfg = this.app.config();
+      const cfg = this.app.configFor(this.app.runtime.foregroundId());
       const messages = buildMessages(cfg, call, call.context === 'session' ? this.session()?.messages ?? null : null);
       const sent = Date.now();
       const r = await completeOnce(cfg, messages, call.maxTokens, ctrl.signal, (text) => this.o.emit(mod.key, 'model.delta', { requestId: call.requestId, text }));

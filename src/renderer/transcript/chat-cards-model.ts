@@ -187,6 +187,28 @@ export function diffLabels(additions: number, deletions: number): [string, strin
   return [`+${grouped(additions)}`, `−${grouped(deletions)}`];
 }
 
+/** What a card offers for failing checks: the Fix button, and the "Keep fixing until green" switch with a note. */
+export interface PrFixes {
+  fix: boolean;
+  keep: { on: boolean; note: string } | null;
+}
+
+/**
+ * Fix is there while a check fails in a way a change may mend, unless the switch does it already. The switch also while
+ * checks run, for an open pull request whose branch is in the repository itself: a fork's cannot be pushed to.
+ */
+export function prFixes(info: PullRequestInfo): PrFixes {
+  const c = info.checks;
+  const k = info.keepFixing;
+  if (!info.found || (info.state !== 'open' && info.state !== 'draft')) return { fix: false, keep: null };
+  const broken = Boolean(c && c.broken > 0);
+  const note = k?.on ? (k.tries ? `Try ${k.tries} of ${k.max}` : '') : k?.note ? `Stopped: ${k.note}` : '';
+  return {
+    fix: broken && !k?.on,
+    keep: !info.fork && (k?.on || broken || Boolean(c && !c.failed && c.pending > 0)) ? { on: k?.on === true, note } : null,
+  };
+}
+
 export type FooterTone = 'ok' | 'bad' | 'wait' | 'info';
 
 /**

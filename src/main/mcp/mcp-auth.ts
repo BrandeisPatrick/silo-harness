@@ -1,5 +1,5 @@
 // OAuth sign-in for remote MCP servers, on the SDK's own client auth (@modelcontextprotocol/sdk/client/auth.js):
-// the OAuthClientProvider the HTTP and SSE transports use, the 127.0.0.1 callback listener, and the token store.
+// the OAuthClientProvider the HTTP and SSE transports use, and the token store.
 //
 // A server that answers 401 is marked needs-auth and nothing more happens: the provider is "passive" then, so the
 // SDK may refresh stored tokens but never opens a browser or registers a client. Only signIn() (the user clicked
@@ -10,17 +10,14 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { auth, type OAuthClientProvider, type OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { McpOAuthConfig } from '../../shared/types';
-import { writeJsonAtomic } from '../platform';
-import { remember } from '../platform';
+import { remember, startCallbackListener, writeJsonAtomic } from '../platform';
 
 export const CALLBACK_PATH = '/callback';
-export const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
 const CLIENT_NAME = 'Silo Harness';
 
 // ---------- Endpoint safety ----------
@@ -321,82 +318,6 @@ export class McpOAuthProvider implements OAuthClientProvider {
   }
 }
 
-// ---------- The callback listener ----------
-
-export interface CallbackListener {
-  port: number;
-  redirectUrl: string;
-  /** Resolves with the authorization code of the one accepted callback */
-  code: Promise<string>;
-  close(): void;
-}
-
-const PAGE_HEADERS = { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Connection: 'close' };
-
-/**
- * Listens on 127.0.0.1 (a free port, or `port`) for the browser's return. Accepts one request on CALLBACK_PATH with
- * the expected state, answers it with a short plain page and closes. A wrong state or an error from the server fails
- * the sign-in. Closes after `timeoutMs` or on close().
- */
-export function startCallbackListener(opts: { state: string; port?: number; timeoutMs?: number }): Promise<CallbackListener> {
-  return new Promise((resolveListener, rejectListener) => {
-    let settle!: (err: Error | null, code?: string) => void;
-    const code = new Promise<string>((resolve, reject) => {
-      let done = false;
-      settle = (err, value) => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        server.close();
-        server.closeAllConnections?.();
-        if (err) reject(err);
-        else resolve(value!);
-      };
-    });
-    code.catch(() => undefined); // the caller awaits it; an unawaited rejection is not a crash
-    const server = http.createServer((req, res) => {
-      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-      if (req.method !== 'GET' || url.pathname !== CALLBACK_PATH) {
-        res.writeHead(404, PAGE_HEADERS).end('Not found.');
-        return;
-      }
-      const q = url.searchParams;
-      if (q.get('state') !== opts.state) {
-        res.writeHead(400, PAGE_HEADERS).end('Sign-in failed. You can close this tab.');
-        settle(new Error('Sign-in failed: the browser came back with an unexpected state.'));
-        return;
-      }
-      const error = q.get('error');
-      if (error) {
-        res.writeHead(400, PAGE_HEADERS).end('Sign-in failed. You can close this tab.');
-        const desc = (q.get('error_description') ?? '').replace(/[^\x20-\x7e]/g, '').slice(0, 200);
-        settle(new Error(`Sign-in failed: ${error.replace(/[^\w.-]/g, '').slice(0, 60)}${desc ? ` (${desc})` : ''}.`));
-        return;
-      }
-      const value = q.get('code');
-      if (!value) {
-        res.writeHead(400, PAGE_HEADERS).end('Sign-in failed. You can close this tab.');
-        settle(new Error('Sign-in failed: the browser came back without a code.'));
-        return;
-      }
-      remember(value);
-      res.writeHead(200, PAGE_HEADERS).end('Signed in. You can close this tab.');
-      settle(null, value);
-    });
-    const timer = setTimeout(() => settle(new Error('Sign-in timed out.')), opts.timeoutMs ?? SIGN_IN_TIMEOUT_MS);
-    timer.unref?.();
-    server.once('error', (err) => {
-      clearTimeout(timer);
-      const busy = (err as NodeJS.ErrnoException).code === 'EADDRINUSE';
-      rejectListener(new Error(busy ? `The callback port ${opts.port} is in use.` : `Could not start the sign-in callback: ${err.message}`));
-    });
-    server.listen(opts.port ?? 0, '127.0.0.1', () => {
-      const port = (server.address() as { port: number }).port;
-      resolveListener({ port, redirectUrl: `http://127.0.0.1:${port}${CALLBACK_PATH}`, code, close: () => settle(new Error('Sign-in cancelled.')) });
-    });
-  });
-}
-
 // ---------- The interactive flow ----------
 
 export interface SignInOptions {
@@ -418,7 +339,7 @@ export interface SignInOptions {
 export async function signIn(o: SignInOptions): Promise<void> {
   if (o.signal?.aborted) throw new Error('Sign-in cancelled.');
   const state = crypto.randomBytes(24).toString('base64url');
-  const listener = await startCallbackListener({ state, port: o.oauth?.callbackPort, timeoutMs: o.timeoutMs });
+  const listener = await startCallbackListener({ state, path: CALLBACK_PATH, port: o.oauth?.callbackPort, timeoutMs: o.timeoutMs });
   const onAbort = () => listener.close();
   o.signal?.addEventListener('abort', onAbort, { once: true });
   try {

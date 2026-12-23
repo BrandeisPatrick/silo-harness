@@ -182,7 +182,7 @@ function hooksCard(ctx: Ctx): { card: HTMLElement; load(): Promise<void> } {
     const r = row({ id: `hook-${e.event}-${i}`, title: e.command, desc: `${e.event} · ${line}`, keywords: `hook ${e.event} ${e.matcher} ${e.type} ${e.sourceLabel}` });
     r.el.classList.add('sp-hook');
     r.el.querySelector('.sp-row-name')?.classList.add('sp-hook-cmd');
-    r.el.querySelector('.sp-row-title')?.append(chip(e.source === 'mod' ? 'Mod' : e.source === 'project' ? 'Project' : 'Yours', e.source === 'project' ? 'warn' : 'neutral'));
+    r.el.querySelector('.sp-row-title')?.append(chip(e.source === 'mod' ? 'Mod' : e.source === 'plugin' ? 'Plugin' : e.source === 'project' ? 'Project' : 'Yours', e.source === 'project' ? 'warn' : 'neutral'));
     r.descEl.title = `${e.event} · ${line}`;
     return r.el;
   }
@@ -229,10 +229,12 @@ function hooksCard(ctx: Ctx): { card: HTMLElement; load(): Promise<void> } {
   onPush('hooks:changed', (info) => {
     if (info && typeof info === 'object' && Array.isArray(info.hooks) && wrap.isConnected) render(info);
   });
-  // A file changed on disk or was trusted: the hooks in effect may have too.
-  onPush('settings:changed', () => {
+  // A file changed on disk or was trusted, a plugin came or went: the hooks in effect may have too.
+  const again = () => {
     if (wrap.isConnected) void load();
-  });
+  };
+  onPush('settings:changed', again);
+  onPush('plugins:changed', again);
 
   async function load(): Promise<void> {
     try {

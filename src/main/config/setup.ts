@@ -14,7 +14,6 @@ import type { App } from '../app';
 import { normalizeConfig } from './config';
 import { configDir } from '../platform';
 import { settingsLayer, type SettingsLayer } from './settings';
-import { windowConfig } from '../providers';
 
 export interface SettingsServiceOptions {
   /** Default: the app's layer, the one config.ts loads and saves through */
@@ -126,7 +125,7 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     if (configChanged || !same(info, before)) app.push('settings:changed', info);
     // The files changed but the config did not (an env block, which fields are owned): the window's resolved
     // providers (key set or not, who owns an entry) may still have changed.
-    if (!configChanged && !same(info, before)) app.push('config:changed', windowConfig(app.config(), info.owned, layer.envOwners()));
+    if (!configChanged && !same(info, before)) app.push('config:changed', app.windowConfig());
     return info;
   }
 
@@ -160,8 +159,8 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     }),
     app.rpc.handle('app.info', () => appInfo(app)),
     app.rpc.handle('app.reveal', async (which) => {
-      // skills: your own skills folder (made when it is not there yet, so the button always opens something)
-      const dir = which === 'userData' ? app.userData : which === 'project' ? app.config().workingDirectory : which === 'skills' ? path.join(configDir(), 'skills') : configDir();
+      // skills, agents: your own folder of them (made when it is not there yet, so the button always opens something)
+      const dir = which === 'userData' ? app.userData : which === 'project' ? app.config().workingDirectory : which === 'skills' || which === 'agents' ? path.join(configDir(), which) : configDir();
       fs.mkdirSync(dir, { recursive: true });
       const err = await openPath(dir);
       if (err) throw new Error(`Could not open ${dir}: ${err}`);
