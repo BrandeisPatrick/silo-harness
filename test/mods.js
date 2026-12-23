@@ -633,7 +633,7 @@ const resetHome = () => {
     const pub = (await call(f, 'allperm', 'config.get')).result;
     const json = JSON.stringify(pub);
     check('config.get leaks no secret (portkey)', !/SECRET/.test(json), json);
-    check('config.get has exactly the public fields', Object.keys(pub).sort().join() === 'autoCompact,background,compactThreshold,contextLimit,home,keepAwake,model,notifications,permissionMode,provider,theme,workingDirectory', Object.keys(pub));
+    check('config.get has exactly the public fields', Object.keys(pub).sort().join() === 'autoCompact,background,compactThreshold,contextLimit,folders,home,keepAwake,model,notifications,permissionMode,provider,theme,workingDirectory', Object.keys(pub));
     check('config.get values', pub.provider === 'portkey' && pub.model === '@openai/gpt-4o' && pub.contextLimit === 200000 && pub.home === os.homedir() && pub.workingDirectory === f.project);
     f.setConfig({ ...f.app.config(), provider: 'ollama', ollama: { ...cfg.ollama, model: 'qwen3:8b' } });
     check('config.get leaks no secret (ollama)', !/SECRET/.test(JSON.stringify(publicConfig(f.app.config()))));

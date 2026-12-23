@@ -320,7 +320,7 @@ Events: `session.changed` (another session came on screen, or this one's title o
 
 ### config:read and config:write
 
-`harness.config.get()` → `{ provider, model, workingDirectory, home, permissionMode, theme, autoCompact, compactThreshold, keepAwake, notifications, background, contextLimit }` (`provider` and `model` are those of the session on screen: `ollama`, `portkey` or the name of a named provider such as `openrouter`, and a model id; `workingDirectory` is the folder of the session on screen, `home` the user's home folder for showing paths as `~/…`). Keys and other secrets are never included. Event `config.changed`, which is also sent when `workingDirectory`, `provider` or `model` change because another session came on screen.
+`harness.config.get()` → `{ provider, model, workingDirectory, folders, home, permissionMode, theme, autoCompact, compactThreshold, keepAwake, notifications, background, contextLimit }` (`provider` and `model` are those of the session on screen: `ollama`, `portkey` or the name of a named provider such as `openrouter`, and a model id; `workingDirectory` is the folder of the session on screen, `home` the user's home folder for showing paths as `~/…`). Keys and other secrets are never included. Event `config.changed`, which is also sent when `workingDirectory`, `provider` or `model` change because another session came on screen.
 
 `harness.project.git()` → `{ root, repository, branch }` for the folder of the session on screen: the repository's root folder, `owner/name` from the `origin` remote's URL and the branch checked out, each `null` when it is not known (not a repository, no such remote, a detached HEAD). It needs `config:read`.
 

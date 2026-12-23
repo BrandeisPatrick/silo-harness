@@ -8,7 +8,7 @@ import { shortPath, tilde } from '../home.js';
 import type { ConfirmOptions } from '../side-pane/index.js';
 import { chatGptSignIn, offersChatGpt } from './chatgpt.js';
 import { activeProvider, sessionProvider, usesOllama } from './provider-view.js';
-import { createFolderRow, dirName, folderChoices } from '../widgets/index.js';
+import { closeMenu, createFolderRow, dirName, folderChoices, menuAnchoredTo, openMenu } from '../widgets/index.js';
 import { rpc } from '../rpc.js';
 import { cleanChecks, createSetupStrip, hasModel, isLocalOllama, ollamaAddress, ollamaServeCommand, pullCommand, type SetupChecks, type SetupId, type SetupLine } from './setup.js';
 import type { createTerminalPane } from '../side-pane/index.js';
@@ -20,7 +20,7 @@ export interface ConnectionDeps {
   api: Pick<SiloHarnessApi, 'listOllamaModels' | 'chooseDirectory' | 'getConfig' | 'setConfig'>;
   /** The welcome screen (hidden once the conversation has a node) */
   emptyState: HTMLElement;
-  /** The top bar's folder chip: its click opens the picker, and errors about the folder show next to it */
+  /** The top bar's folder chip: its click opens a menu of the session's folders, and errors about them show next to it */
   cwdBtn: HTMLButtonElement;
   /** The model chip: "Choose model" opens its menu */
   modelBtn: HTMLButtonElement;
@@ -285,7 +285,30 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     folderChanged(dir);
     return true;
   }
-  cwdBtn.onclick = () => void chooseFolder();
+
+  // ---------- The session's other folders ----------
+
+  /** Adds a folder with the folder dialog; the config that comes back shows it */
+  async function addFolder(anchor: HTMLElement): Promise<void> {
+    const r = await rpc('folders.add').catch((err: unknown) => ({ ok: false as const, error: cleanError(err) }));
+    if (r && !r.ok) showError(anchor, r.error);
+  }
+
+  const ADD_FOLDER = 'Also work in another folder…';
+
+  /** The top bar's folder: a menu of the folders the session works in */
+  cwdBtn.onclick = () => {
+    if (menuAnchoredTo(cwdBtn)) return closeMenu();
+    const more = config().folders ?? [];
+    cwdBtn.setAttribute('aria-expanded', 'true');
+    openMenu(
+      [
+        ...(more.length ? [{ label: 'Also works in', items: more.map((dir) => ({ label: shortPath(dir), icon: 'folder' as const, hint: 'Remove', onSelect: () => void rpc('folders.remove', dir) })) }] : []),
+        { items: [{ label: ADD_FOLDER, onSelect: () => void addFolder(cwdBtn) }, { label: 'Choose another folder…', onSelect: () => void chooseFolder() }] },
+      ],
+      { anchor: cwdBtn, placement: 'bottom-start', minWidth: 240, className: 'folder-menu', onClose: () => cwdBtn.setAttribute('aria-expanded', 'false') },
+    );
+  };
 
   // ---------- The folder row: the welcome screen's working folder, and a menu of the Silo folder and the recent ones ----------
 
@@ -308,6 +331,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     onChoose: async () => {
       if ((await chooseFolder()) && !dialogOpen()) focusComposer();
     },
+    onAdd: (button) => addFolder(button),
     canWorktree: async () => (await rpc('worktrees.unavailable')) === null,
   });
 
@@ -328,7 +352,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   /** The folder row follows the working directory (its menu reads the recent folders when it opens). */
   function renderRecent(): void {
     if (!config()) return;
-    folderRow.render(config().workingDirectory);
+    folderRow.render(config().workingDirectory, config().folders);
   }
 
   /**

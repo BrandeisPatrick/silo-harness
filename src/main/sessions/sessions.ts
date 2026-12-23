@@ -40,6 +40,8 @@ export interface Session {
   forkedFrom?: string;
   /** The folder the agent works in for this session (absolute). Missing on sessions stored before folders were per session. */
   cwd?: string;
+  /** Other folders it works in as in `cwd` (absolute; workspace/folders.ts); unset: none. Never changed in place */
+  folders?: string[];
   /** Its own provider, model and effort, from its first reply or the user's choice on; unset: the app's (providers/session-model.ts) */
   model?: SessionModel;
   /** The custom agent it runs as: its instructions and tools, as they were when it started */
@@ -493,6 +495,7 @@ export type SessionMutation =
 
 export interface CreateSessionOptions {
   cwd?: string;
+  folders?: string[];
   parentId?: string;
   origin?: SessionOrigin;
   title?: string;
@@ -543,6 +546,7 @@ export class SessionStore {
     const now = Date.now();
     const s: Session = { id: randomUUID(), title: NEW_TITLE, createdAt: now, updatedAt: now, messages: [] };
     if (opts.cwd) s.cwd = opts.cwd;
+    if (opts.folders?.length) s.folders = opts.folders;
     if (opts.parentId) s.parentId = opts.parentId;
     if (opts.origin) s.origin = opts.origin;
     if (opts.model) s.model = { ...opts.model };
@@ -607,6 +611,7 @@ export class SessionStore {
       updatedAt: now,
       forkedFrom: src.id,
       cwd: src.cwd,
+      folders: src.folders,
       model: src.model ? { ...src.model } : undefined,
       agent: src.agent ? structuredClone(src.agent) : undefined,
       origin: 'fork',

@@ -1,17 +1,17 @@
 // The commit form of the Diff pane: the files to commit, the message (the session's model writes a first one), the branch,
 // and the bar that says what became of it. It takes the place of the list and the diff while it is open.
 
-import type { CommitFile, CommitInfo, CommitResult, PullRequestResult } from '../../shared/commit';
+import type { CommitFile, CommitInfo, CommitRequest, CommitResult, PullRequestResult } from '../../shared/commit';
 import { basename, dirname, escapeHtml } from '../dom.js';
 import { icon } from '../icons.js';
 import { statHtml } from '../widgets/index.js';
 
 /** The app's side of it (app/commit.ts) */
 export interface CommitSource {
-  info(): Promise<CommitInfo | null>;
-  suggest(files: string[]): Promise<string>;
-  run(req: { files: string[]; message: string; branch: string }): Promise<CommitResult>;
-  pullRequest(): Promise<PullRequestResult>;
+  info(root?: string): Promise<CommitInfo | null>;
+  suggest(files: string[], root: string): Promise<string>;
+  run(req: CommitRequest): Promise<CommitResult>;
+  pullRequest(root: string): Promise<PullRequestResult>;
 }
 
 export interface CommitFormOptions {
@@ -76,6 +76,7 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     `<div class="commit-head"><h3>Commit changes</h3><button type="button" class="icon-btn sm commit-close" aria-label="Close" data-tip="Close" data-tip-kbd="esc">${icon('x', 16)}</button></div>` +
     `<div class="commit-body">` +
     `<div class="commit-note commit-stop" role="alert" hidden></div>` +
+    `<div class="field commit-repository" hidden><label class="field-label" for="commit-repository">Repository</label><span class="select"><select id="commit-repository"></select><span class="select-chev">${icon('chevron-down', 14)}</span></span></div>` +
     `<div class="field commit-message"><label class="field-label" for="commit-message">Message</label><textarea id="commit-message" rows="5" spellcheck="true"></textarea>` +
     `<button type="button" class="btn sm commit-suggest">${icon('sparkles', 14)}<span>Write it for me</span></button></div>` +
     `<div class="field"><label class="field-label" for="commit-branch">Branch</label><input id="commit-branch" type="text" spellcheck="false" autocomplete="off"><p class="commit-hint" id="commit-branch-hint"></p></div>` +
@@ -87,6 +88,7 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
   const $ = <T extends HTMLElement>(sel: string): T => el.querySelector<T>(sel)!;
   const messageEl = $<HTMLTextAreaElement>('#commit-message');
   const branchEl = $<HTMLInputElement>('#commit-branch');
+  const repoEl = $<HTMLSelectElement>('#commit-repository');
   const goBtn = $<HTMLButtonElement>('.commit-go');
   const prBtn = $<HTMLButtonElement>('.commit-pr');
   const suggestBtn = $<HTMLButtonElement>('.commit-suggest');
@@ -161,6 +163,9 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
       .join('');
     box.scrollTop = scroll;
     if (focused) box.querySelector<HTMLElement>(`[data-file="${CSS.escape(focused)}"]`)?.focus();
+    $('.commit-repository').hidden = !info.repositories.length;
+    repoEl.innerHTML = info.repositories.map((r) => `<option value="${escapeHtml(r.root)}"${r.root === info!.root ? ' selected' : ''}${r.files ? '' : ' disabled'}>${escapeHtml(basename(r.root))} (${files(r.files)})</option>`).join('');
+    repoEl.disabled = busy;
     const stop = $('.commit-stop');
     stop.hidden = !info.unfinished;
     stop.textContent = info.unfinished ? `Git is in the middle of ${info.unfinished} here. Finish it first.` : '';
@@ -186,7 +191,7 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     let text = '';
     let failed = '';
     try {
-      text = await o.source().suggest(chosen().map((f) => f.path));
+      text = await o.source().suggest(chosen().map((f) => f.path), info!.root);
       if (!text) failed = 'The model wrote no message. Write one yourself.';
     } catch (err) {
       failed = `No message from the model: ${o.cleanError(err)}`;
@@ -200,21 +205,28 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     syncFoot();
   }
 
+  /** Another repository's files: nothing of the one before stays, but the user's own message */
+  function begin(): void {
+    if (!info) return;
+    asked = 0;
+    showError(null);
+    off = new Set();
+    on = new Set();
+    if (!typed) messageEl.value = '';
+    branchEl.value = info.branch ?? '';
+    draw();
+    if (!typed && info.suggests && chosen().length && !info.unfinished) void suggest();
+  }
+
   function show(): void {
     if (!info?.files.length) return;
     open = true;
     bar.hidden = true;
-    showError(null);
-    off = new Set();
-    on = new Set();
     typed = false;
-    messageEl.value = '';
-    branchEl.value = info.branch ?? '';
-    draw();
+    begin();
     el.hidden = false;
     o.onOpen(true);
     messageEl.focus();
-    if (info.suggests && chosen().length && !info.unfinished) void suggest();
   }
 
   function close(focus = false): void {
@@ -226,17 +238,17 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     if (focus) button.focus();
   }
 
-  async function openPullRequest(): Promise<void> {
+  async function openPullRequest(root: string): Promise<void> {
     barGo.disabled = true;
     let r: PullRequestResult;
     try {
-      r = await o.source().pullRequest();
+      r = await o.source().pullRequest(root);
     } catch (err) {
       r = { ok: false, error: o.cleanError(err) };
     }
     void refresh();
     if (!r.ok) {
-      say(`<span class="commit-bad" title="${escapeHtml(r.output ?? r.error)}">${escapeHtml(r.error)}</span>`, { label: 'Try again', run: () => void openPullRequest() });
+      say(`<span class="commit-bad" title="${escapeHtml(r.output ?? r.error)}">${escapeHtml(r.error)}</span>`, { label: 'Try again', run: () => void openPullRequest(root) });
       return;
     }
     const url = r.url;
@@ -257,7 +269,7 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     setBusy(true);
     let r: CommitResult;
     try {
-      r = await o.source().run({ files: chosen().map((f) => f.path), message: messageEl.value, branch: branch() });
+      r = await o.source().run({ root: info.root, files: chosen().map((f) => f.path), message: messageEl.value, branch: branch() });
     } catch (err) {
       r = { ok: false, error: o.cleanError(err) };
     }
@@ -267,25 +279,26 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
       void refresh();
       return;
     }
-    const { github, main } = info;
+    const { github, main, root } = info;
     const said = `Committed ${files(r.files)}${r.branch ? ` to ${escapeHtml(r.branch)}` : ''} <span class="commit-hash">${escapeHtml(r.hash)}</span>`;
     close();
     o.onCommitted();
     if (thenPullRequest) {
       say(`${said}. Opening the pull request…`);
-      await openPullRequest();
-    } else say(said, github && r.branch && r.branch !== main ? { label: 'Open pull request', run: () => void openPullRequest() } : undefined);
+      await openPullRequest(root);
+    } else say(said, github && r.branch && r.branch !== main ? { label: 'Open pull request', run: () => void openPullRequest(root) } : undefined);
   }
 
   async function refresh(): Promise<void> {
-    const next = await o.source().info().catch(() => null);
+    // (an open form stays with its repository)
+    const next = await o.source().info(open ? info?.root : undefined).catch(() => null);
     info = next;
     const n = next?.files.length ?? 0;
     // Nothing left to commit, but commits that no pull request has yet
     const waiting = !n && !!next?.github && next.ahead > 0 && !!next.branch && next.branch !== next.main;
     button.hidden = !n && !waiting;
     button.innerHTML = waiting ? `${icon('git-pull-request', 14)}<span>Open pull request</span>` : `<span>Commit…</span>`;
-    button.onclick = waiting ? () => (say('Opening the pull request…'), void openPullRequest()) : show;
+    button.onclick = waiting ? () => (say('Opening the pull request…'), void openPullRequest(next!.root)) : show;
     if (!open || busy) return;
     if (n) draw();
     else close();
@@ -321,6 +334,13 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     syncFoot();
   });
   branchEl.addEventListener('input', syncFoot);
+  repoEl.addEventListener('change', async () => {
+    const root = repoEl.value;
+    const next = await o.source().info(root).catch(() => null);
+    if (!open || busy || next?.root !== root) return draw();
+    info = next;
+    begin();
+  });
   el.addEventListener('keydown', (e) => {
     if (e.isComposing) return;
     if (e.key === 'Escape') {

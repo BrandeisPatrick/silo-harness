@@ -23,7 +23,7 @@ const INTERPRETERS = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'pytho
 /** The tools that read files: they ask only for a secret path, or grep and glob for a walk of the home folder (tools/fs.ts) */
 const READ_TOOLS = new Set(['read_file', 'grep', 'glob', 'list_directory']);
 const SECRET_REASON = 'reads secrets';
-const OUTSIDE_REASON = 'writes outside the working directory';
+export const OUTSIDE_REASON = 'writes outside the working directory';
 /** The guard's reasons a rule that names the command (Bash(gcloud compute instances list:*)) never covers */
 const NEVER_BY_PATTERN: ReadonlySet<string> = new Set([SCAN_REASON]);
 const PLAN_RULES_BLOCKED = 'Not permitted in plan mode: this changes the permission settings. Describe this step in your plan instead.';
@@ -67,6 +67,8 @@ export interface ApprovalContext {
   /** Local ports are open in the sandbox (sandbox.loopback): curl to localhost runs inside */
   loopback?: boolean;
   cwd: string;
+  /** The session's other folders: work there is decided as in `cwd` */
+  folders?: readonly string[];
   /** The project's saved rules for `cwd` ("Always allow … in this project", Settings → Permissions; the shape before 0.16 too) */
   rules: StoredRules | undefined;
   /** The rules for every project, from the user's settings.json */
@@ -101,7 +103,7 @@ export interface ApprovalContext {
  * (browser and custom cards, rule files, Bypass, MCP tools, read tools, protected paths, sudo) is unchanged.
  */
 export function decideApproval(name: string, detail: string, target: string | undefined, opts: ApproveOptions, ctx: ApprovalContext): ApprovalDecision {
-  const { mode, cwd } = ctx;
+  const { mode, cwd, folders = [] } = ctx;
   const rules = compileRules(ctx.rules, ctx.global);
   const isEdit = name === 'write_file' || name === 'edit_file';
   const isCmd = name === 'bash' || name === 'terminal_run';
@@ -163,7 +165,7 @@ export function decideApproval(name: string, detail: string, target: string | un
     if (isCmd) {
       if (!isReadOnlyCall(name, detail)) return refuse(PLAN_CMD_BLOCKED);
       // A read-only command the guard flags (cat ~/.aws/credentials: "reads secrets") asks with that reason
-      const r = guardCommand(detail, cwd);
+      const r = guardCommand(detail, cwd, folders);
       if (r && !reasonAllowed(r)) return ask(r, programsOf(detail));
       // With the sandbox, the rest runs in a read-only one (no writes, no network), but a read that needs the network
       return (!r && sandbox(true)) || allow;
@@ -171,14 +173,14 @@ export function decideApproval(name: string, detail: string, target: string | un
     return allow;
   }
   if (!isEdit && !isCmd) return allow;
-  const reason = isCmd ? guardCommand(detail, cwd) : target ? guardWrite(target, cwd) : null;
+  const reason = isCmd ? guardCommand(detail, cwd, folders) : target ? guardWrite(target, cwd, folders) : null;
   const programs = isCmd ? programsOf(detail) : [];
   // Commands: every command the line runs is covered by an allow rule or a program allowed for this session
   // (a part no rule covers only reads, `npm test | tail`: the guard must have nothing to say about those parts alone)
   const found = isCmd ? bashAllow(detail, rules, (p) => ctx.allowed.program(p)) : null;
-  const readsWhy = found?.reads ? guardCommand(found.reads, cwd) : null;
+  const readsWhy = found?.reads ? guardCommand(found.reads, cwd, folders) : null;
   const cmd = readsWhy && !reasonAllowed(readsWhy) ? null : found;
-  const always = isCmd ? alwaysAskReason(detail, cwd) : null;
+  const always = isCmd ? alwaysAskReason(detail, cwd, folders) : null;
   // A rule that names the command (two or more words, or the exact command) also covers the guard's soft reasons for
   // it, never sudo or deleting a critical folder, a protected path, a home-folder scan, and "reads secrets" only by an
   // exact command
@@ -212,14 +214,14 @@ export function decideApproval(name: string, detail: string, target: string | un
     }
     // Edits: inside the working directory they run; a protected path goes to the check even when a rule allows it;
     // elsewhere a saved "writes outside the working directory" rule, or an anchored Edit rule, runs it.
-    const guarded = target ? protectedWrite(target, cwd) : null;
+    const guarded = target ? protectedWrite(target, cwd, folders) : null;
     if (!reason && !guarded) return allow;
     if (!guarded && reason && (reasonAllowed(reason) || editCovers(reason))) return allow;
     return check(guarded ?? reason, []);
   }
   // A protected path (.vscode/tasks.json, .mcp.json, .git, ~/.zshrc …) asks every time, Allow and Deny only, whatever
   // the mode (but Bypass), the saved rules or the session allowed
-  const guarded = isEdit && target ? protectedWrite(target, cwd) : reason && PROTECTED_REASONS.has(reason) ? reason : null;
+  const guarded = isEdit && target ? protectedWrite(target, cwd, folders) : reason && PROTECTED_REASONS.has(reason) ? reason : null;
   if (guarded) return ask(guarded, programs, true);
   if (reason && !reasonAllowed(reason) && !(isCmd ? cmdCovers(reason) && cmd?.covered : editCovers(reason))) return ask(reason, programs);
   // sudo and deleting a critical folder ask unless that reason itself is allowed (the guard may name another reason first)
@@ -238,7 +240,7 @@ export function decideApproval(name: string, detail: string, target: string | un
  * The card's wider answers: "Allow git, npm for this session", "Always allow this server in this project"; for a
  * browser site card "Allow example.com for this session" and "Always allow example.com" (saved on this Mac, not per project).
  */
-export function approvalLabels(name: string, reason: string | null, programs: string[], site?: Site): { alwaysLabel: string; projectLabel: string } {
+export function approvalLabels(name: string, reason: string | null, programs: string[], site?: Site, folder?: string): { alwaysLabel: string; projectLabel: string } {
   if (site) return siteCardLabels(site);
   const what = name.startsWith('mcp__')
     ? programs[0] ?? 'this server'
@@ -247,5 +249,5 @@ export function approvalLabels(name: string, reason: string | null, programs: st
     : name === 'bash' || name === 'terminal_run'
       ? programs.join(', ') || 'this command'
       : 'edits';
-  return { alwaysLabel: `Allow ${what} for this session`, projectLabel: `Always allow ${what} in this project` };
+  return { alwaysLabel: folder ? `Add ${folder} to this session` : `Allow ${what} for this session`, projectLabel: `Always allow ${what} in this project` };
 }

@@ -35,7 +35,7 @@ import { setupDreaming } from './dreaming/setup';
 import { useChatGptFile } from './providers';
 import { setupPlugins } from './plugins/setup';
 import { setupProviders } from './providers/setup';
-import { setupCommit, setupUpdates, setupWorktrees } from './app';
+import { setupCommit, setupFolders, setupUpdates, setupWorktrees } from './app';
 import { setupGoal, setupTiming } from './agent/setup';
 import { setupCost } from './providers/setup';
 import { setupReport } from './history/setup';
@@ -334,6 +334,7 @@ app.whenReady().then(() => {
   setupSubagents(a);
   setupWorktrees(a);
   setupCommit(a);
+  setupFolders(a);
   void cleanSavedOutput(savedOutputDir(COMMAND_OUTPUT));
   setupRemote(a);
   setupPower(a);

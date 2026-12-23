@@ -80,7 +80,7 @@ async function hooksAmong(top: string, files: string[]): Promise<string[]> {
 }
 
 /** What there is to commit in the repository `cwd` is in, or null outside one */
-export async function commitInfo(cwd: string): Promise<Omit<CommitInfo, 'suggests'> | null> {
+export async function commitInfo(cwd: string): Promise<Omit<CommitInfo, 'suggests' | 'repositories'> | null> {
   const top = await gitTop(cwd);
   if (!top) return null;
   const branch = await branchOf(top);
@@ -89,6 +89,7 @@ export async function commitInfo(cwd: string): Promise<Omit<CommitInfo, 'suggest
   const base = main && remote ? `refs/remotes/${remote}/${main}` : null;
   const ahead = base ? Number((await quiet(['rev-list', '--count', `${base}..HEAD`], top)) ?? 0) : 0;
   return {
+    root: top,
     branch,
     main,
     files: files.map(({ untracked: _, ...f }) => f),

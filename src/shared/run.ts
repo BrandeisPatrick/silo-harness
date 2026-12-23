@@ -23,6 +23,8 @@ export interface SiloRunOptions {
   version: string;
   /** The folder the agent works in (absolute, there) */
   cwd: string;
+  /** Other folders it works in too */
+  folders?: string[];
   prompt: string;
   /** What must hold before the run is done (/goal): the agent is sent back to work until it does */
   goal?: string;

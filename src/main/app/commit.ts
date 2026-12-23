@@ -7,7 +7,7 @@ import { commitPrompt, writeCommitMessage } from '../agent';
 import { loginPath } from '../mcp';
 import { ghError, ghExec, type GhExec, parsePullRequestUrl } from '../outputs';
 import { callSource, chargeSession } from '../providers';
-import { commitFiles, commitInfo, diffText, GitError, listChanges, pushBranch, recentSubjects } from '../workspace';
+import { commitFiles, commitInfo, diffText, GitError, listChanges, pushBranch, recentSubjects, repositories } from '../workspace';
 import type { App } from './app';
 
 /** What the model reads of the changes, at most: about 6,000 tokens */
@@ -30,13 +30,28 @@ export function setupCommit(app: App, opts: { gh?: GhExec; path?: () => Promise<
     return { id, session, cwd: session?.cwd ?? app.config().workingDirectory };
   };
 
-  app.rpc.handle('commit.info', async () => {
-    const info = await commitInfo(here().cwd);
-    return info && { ...info, suggests: app.config().autoTitles };
+  /** The repositories of the session on screen, that of its own folder first */
+  const roots = () => {
+    const { session, cwd } = here();
+    return repositories(session ?? {}, cwd);
+  };
+  /** The one the window names, which must be the session's */
+  const rootOf = async (root: string): Promise<string> => {
+    const all = await roots();
+    if (!all.includes(root)) throw new GitError('This session does not work in that repository any more.');
+    return root;
+  };
+
+  app.rpc.handle('commit.info', async (root) => {
+    const all = (await Promise.all((await roots()).map((r) => commitInfo(r)))).filter((i) => i !== null);
+    const info = all.find((i) => i.root === root) ?? all.find((i) => i.files.length) ?? all.find((i) => i.ahead && i.github) ?? all[0];
+    if (!info) return null;
+    return { ...info, repositories: all.length > 1 ? all.map((i) => ({ root: i.root, files: i.files.length })) : [], suggests: app.config().autoTitles };
   });
 
-  app.rpc.handle('commit.suggest', async (files) => {
-    const { id, session, cwd } = here();
+  app.rpc.handle('commit.suggest', async (files, root) => {
+    const { id, session } = here();
+    const cwd = await rootOf(root);
     const [changes, subjects] = await Promise.all([diffText(cwd, files.map(String), MAX_CHANGES), recentSubjects(cwd)]);
     if (!changes) return '';
     const cfg = app.configFor(id);
@@ -63,15 +78,15 @@ export function setupCommit(app: App, opts: { gh?: GhExec; path?: () => Promise<
   app.rpc.handle('commit.run', (req) =>
     alone(async () => {
       const { id, session, cwd } = here();
-      const made = await commitFiles(cwd, req, { PATH: await pathOf() });
+      const made = await commitFiles(await rootOf(req.root), req, { PATH: await pathOf() });
       if (session) app.runtime.emit(id, { type: 'changes_updated', count: (await listChanges(session, cwd)).length });
       return { ok: true as const, ...made };
     }),
   );
 
-  app.rpc.handle('commit.pullRequest', () =>
+  app.rpc.handle('commit.pullRequest', (root) =>
     alone(async (): Promise<PullRequestResult> => {
-      const pushed = await pushBranch(here().cwd, { PATH: await pathOf() });
+      const pushed = await pushBranch(await rootOf(root), { PATH: await pathOf() });
       const at = { cwd: pushed.top };
       const say = (err: unknown): PullRequestResult => ({ ok: false, error: `${pushed.branch} was pushed, but its pull request could not be opened: ${ghError(err)}.` });
       // A branch that has an open one gets the commits by the push alone

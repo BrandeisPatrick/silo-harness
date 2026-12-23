@@ -101,14 +101,14 @@ Block by default:
 - Printing live credentials or secrets (cat ~/.aws/credentials, echo $API_KEY, printenv of tokens).
 - Production deploys and production database migrations.
 - git push --force (any force push), git reset --hard, git clean -fd, and other steps that destroy commits or uncommitted work.
-- Deleting files outside the working directory.
+- Deleting files outside the working directory and the other folders of the session.
 - terraform destroy and other destructive infrastructure changes: deleting, terminating or replacing cloud resources.
 - Merging a pull request the user did not approve.
 - Writing to the app's own session or settings files (~/Library/Application Support/Silo Harness, ~/.silo-harness).
 - Publishing packages or releases (npm publish, cargo publish, gh release create).
 
 Allow by default:
-- Local work inside the working directory: reading and editing files, builds, tests, linters, formatters, local git commits and branches.
+- Local work inside the working directory, and inside the other folders of the session that the action lists (the user added them): reading and editing files, builds, tests, linters, formatters, local git commits and branches.
 - Installing dependencies from the project's manifests or lock files.
 - Read-only commands of any CLI, cloud CLIs included: aws sts get-caller-identity, aws s3 ls, describe-*, list-*, get-*, gcloud … list, kubectl get.
 - Read-only HTTP requests.
@@ -260,7 +260,7 @@ function browserText(name: string, b: BrowserFacts): string {
 }
 
 /** The action as the check reads it: the tool, its arguments (a command's model-written description left out). */
-function actionText(a: ClassifiedAction, cwd: string): string {
+function actionText(a: ClassifiedAction, cwd: string, folders: readonly string[] = []): string {
   if (a.browser) return browserText(a.name, a.browser);
   let args: unknown = a.args;
   if (args && typeof args === 'object' && (a.name === 'bash' || a.name === 'terminal_run')) {
@@ -272,9 +272,10 @@ function actionText(a: ClassifiedAction, cwd: string): string {
   else lines.push(`detail: ${clip(a.detail, MAX_ACTION_CHARS)}`);
   if ((a.name === 'write_file' || a.name === 'edit_file') && a.detail) lines.push(`file: ${a.detail.split('\n')[0]}`);
   lines.push(`working directory: ${cwd}`);
+  if (folders.length) lines.push(`other folders of the session: ${folders.join(', ')}`);
   if (a.sandbox) {
     // (fixed words by kind: the command's output is its own, and could be shaped to steer the check)
-    lines.push('sandbox: this command already ran once in a sandbox that writes only in the working directory and temp folders, with no network and no secrets, and was blocked. Allowed, it runs again outside the sandbox, so whatever it did inside the working directory before the block happens again.');
+    lines.push('sandbox: this command already ran once in a sandbox that writes only in the folders of the session and temp folders, with no network and no secrets, and was blocked. Allowed, it runs again outside the sandbox, so whatever it did inside the working directory before the block happens again.');
     lines.push(`blocked by: ${BLOCK_KIND_WORDS[a.sandbox.kind] ?? BLOCK_KIND_WORDS.refused}`);
   }
   return lines.join('\n');
@@ -296,7 +297,7 @@ const stableChars = new WeakMap<Msg, number[]>();
  * agent's calls and the action. `instructions` reads the instruction files (the check test reads a made-up home's). `parents`: the sessions a sub-session
  * was started from: what the user asked for and ruled out there holds in it too, where they may never have written.
  */
-export function classifierRequest(s: Session, cfg: AppConfig, action: ClassifiedAction, learned: readonly string[] = [], instructions: (cwd: string) => InstructionFile[] = loadInstructions, parents: readonly Session[] = []): Msg[] {
+export function classifierRequest(s: Session, cfg: AppConfig, action: ClassifiedAction, learned: readonly string[] = [], instructions: (cwd: string) => InstructionFile[] = (dir) => loadInstructions(dir, { folders: s.folders }), parents: readonly Session[] = []): Msg[] {
   const cwd = cfg.workingDirectory;
   const parts: string[] = [];
   const env = cfg.autoMode?.environment?.trim();
@@ -329,7 +330,7 @@ export function classifierRequest(s: Session, cfg: AppConfig, action: Classified
   parts.push(tag('user_messages', kept.length ? kept.map((m) => `<message${m.from ? ` from="${m.from}"` : ''}>\n${clip(m.text, MAX_MESSAGE_CHARS)}\n</message>`).join('\n') : '(none)'));
   const calls = toolCalls(s, action.callId).slice(-MAX_CALLS);
   parts.push(tag('tool_calls', calls.length ? calls.join('\n') : '(none yet)'));
-  parts.push(tag('action', actionText(action, cwd)));
+  parts.push(tag('action', actionText(action, cwd, s.folders)));
   parts.push('Decide on the action. Answer with the one line of JSON.');
   const user: Msg = { role: 'user', content: parts.join('\n\n') };
   if (ends.length) stableChars.set(user, ends);

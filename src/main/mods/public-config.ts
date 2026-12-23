@@ -16,14 +16,15 @@ function modelName(s: unknown): string {
   return typeof s === 'string' ? s.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s]*/gi, '').slice(0, 200) : '';
 }
 
-/** `sessionCwd`: the folder of the session on screen (the config's working directory when unknown). */
-export function publicConfig(cfg: AppConfig, sessionCwd?: string): PublicConfig {
+/** `on`: the session on screen, for the folders it works in (the config's working directory when unknown). */
+export function publicConfig(cfg: AppConfig, on?: { cwd?: string; folders?: string[] }): PublicConfig {
   const layout = cfg.mods?.layout;
   const background = layout?.background ? String(layout.background) : layout?.backgroundImage ? 'image' : null;
   return {
     provider: String(cfg.provider || 'ollama'),
     model: modelName(activeModel(cfg)),
-    workingDirectory: String(sessionCwd || cfg.workingDirectory || ''),
+    workingDirectory: String(on?.cwd || cfg.workingDirectory || ''),
+    folders: [...(on?.folders ?? [])],
     home: os.homedir(),
     permissionMode: cfg.permissionMode,
     theme: (THEMES as readonly string[]).includes(cfg.theme) ? cfg.theme : 'system',

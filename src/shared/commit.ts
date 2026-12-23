@@ -11,7 +11,19 @@ export interface CommitFile {
   secret?: boolean;
 }
 
+/** A repository of the session's folders */
+export interface CommitRepository {
+  /** Its root folder, which the other calls take */
+  root: string;
+  /** Changed files */
+  files: number;
+}
+
 export interface CommitInfo {
+  /** The repository this is about: its root folder */
+  root: string;
+  /** All of the session's, when its folders are in more than one */
+  repositories: CommitRepository[];
   /** The branch checked out; null when it is on none */
   branch: string | null;
   /** The repository's main branch; null when it cannot be told */
@@ -30,6 +42,8 @@ export interface CommitInfo {
 }
 
 export interface CommitRequest {
+  /** The repository (CommitInfo.root) */
+  root: string;
   files: string[];
   message: string;
   /** Another name than the branch checked out: that branch is made first */
@@ -41,11 +55,11 @@ export type CommitResult = { ok: true; hash: string; branch: string | null; file
 export type PullRequestResult = { ok: true; url: string; /** The branch had one: the commits went to it */ existed: boolean } | { ok: false; error: string; output?: string };
 
 export interface CommitRpc {
-  /** Null when the session's folder is in no git repository */
-  'commit.info': () => CommitInfo | null;
+  /** About the repository named, else the first of the session's with something to commit; null when its folders are in none */
+  'commit.info': (root?: string) => CommitInfo | null;
   /** A message for these files, written by the session's model ('' when nothing usable came back) */
-  'commit.suggest': (files: string[]) => string;
+  'commit.suggest': (files: string[], root: string) => string;
   'commit.run': (req: CommitRequest) => CommitResult;
   /** Pushes the branch checked out and opens its pull request with gh */
-  'commit.pullRequest': () => PullRequestResult;
+  'commit.pullRequest': (root: string) => PullRequestResult;
 }

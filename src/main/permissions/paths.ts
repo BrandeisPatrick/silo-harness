@@ -9,11 +9,10 @@ export function expandHome(p: string): string {
   return p.replace(/^~(?=$|\/)/, os.homedir()).replace(/^\$\{?HOME\}?(?=$|\/)/, os.homedir());
 }
 
-/** True when `target` is the working directory or inside it (both resolved). */
-export function insideCwd(target: string, cwd: string): boolean {
+/** True when `target` is the working directory, one of the session's other folders (`folders`), or inside one of them (all resolved). */
+export function insideCwd(target: string, cwd: string, folders: readonly string[] = []): boolean {
   const abs = path.resolve(cwd, expandHome(target));
-  const root = path.resolve(cwd);
-  return abs === root || abs.startsWith(root + path.sep);
+  return [cwd, ...folders].some((f) => holds(path.resolve(f), abs));
 }
 
 const TMP_RE = /^(\/private)?\/tmp(\/|$)|^\/var\/folders\//;
@@ -22,8 +21,8 @@ function isAbsolutePathArg(a: string): boolean {
   return a.startsWith('/') || a.startsWith('~') || a.startsWith('$HOME') || a.startsWith('${HOME}');
 }
 
-export function pathArgsOutsideCwd(args: string[], cwd: string): string[] {
-  return args.filter((a) => isAbsolutePathArg(a) && !insideCwd(a, cwd) && !TMP_RE.test(expandHome(a)) && !NULL_DEVICES.has(a));
+export function pathArgsOutsideCwd(args: string[], cwd: string, folders: readonly string[] = []): string[] {
+  return args.filter((a) => isAbsolutePathArg(a) && !insideCwd(a, cwd, folders) && !TMP_RE.test(expandHome(a)) && !NULL_DEVICES.has(a));
 }
 
 /**
@@ -101,12 +100,12 @@ export function placements(p: string, folders: LineFolders): string[] | null {
   return [...new Set(out)];
 }
 
-/** True when a path written by the line may be outside the session's folder (not /tmp, not a null device), or cannot be placed. */
-export function writesOutside(paths: string[], folders: LineFolders, cwd: string): boolean {
+/** True when a path written by the line may be outside the session's folder and its other ones (not /tmp, not a null device), or cannot be placed. */
+export function writesOutside(paths: string[], line: LineFolders, cwd: string, folders: readonly string[] = []): boolean {
   return paths.some((p) => {
     if (!p || NULL_DEVICES.has(p)) return false;
-    const at = placements(p, folders);
-    return at === null || at.some((a) => !insideCwd(a, cwd) && !TMP_RE.test(a) && !NULL_DEVICES.has(a));
+    const at = placements(p, line);
+    return at === null || at.some((a) => !insideCwd(a, cwd, folders) && !TMP_RE.test(a) && !NULL_DEVICES.has(a));
   });
 }
 
@@ -457,18 +456,20 @@ function protectedInProject(file: string, root: string): string | null {
 }
 
 /**
- * Why a write to `abs` (resolved from `cwd`) is protected, or null. Inside the working directory, at any depth: .git,
- * the app's and other tools' project folders (not their skills, commands, agents or worktrees), .github,
+ * Why a write to `abs` (resolved from `cwd`) is protected, or null. Inside the working directory and the session's
+ * other folders, at any depth: .git, the app's and other tools' project folders (not their skills, commands, agents or worktrees), .github,
  * .husky, .envrc, .gitmodules, .mcp.json. Anywhere: shell start-up files, git config, keys and credentials, launch
  * agents, the app's own data and the user's config folder (not its skills and instructions).
  */
-export function protectedWrite(abs: string, cwd: string): string | null {
+export function protectedWrite(abs: string, cwd: string, folders: readonly string[] = []): string | null {
   const file = path.resolve(cwd, expandHome(abs));
   const root = path.resolve(cwd);
   // The files that hold permission rules, wherever the session works (even inside the config folder)
   if (writesRuleFile(file, cwd)) return 'writes a protected file';
-  const inProject = protectedInProject(file, root);
-  if (inProject) return inProject;
+  for (const dir of [root, ...folders.map((f) => path.resolve(f))]) {
+    const inProject = protectedInProject(file, dir);
+    if (inProject) return inProject;
+  }
   const h = os.homedir();
   for (const dir of new Set([configDir(), path.join(h, '.silo-harness'), path.join(h, '.open-harness')])) {
     // (a session that works inside the config folder itself edits it freely: the tests' default folder is there)

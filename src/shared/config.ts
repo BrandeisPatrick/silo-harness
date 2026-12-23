@@ -15,6 +15,8 @@ export interface AppConfig {
   /** Only in the window's copy: the providers resolved, keys reduced to set / not set. Never stored. */
   providerView?: ProvidersView;
   workingDirectory: string;
+  /** Only in a session's config and the window's copy: the session's other folders (Session.folders). Never stored. */
+  folders?: string[];
   /** See PermissionMode. Older files with 'readonly' map to 'plan'; older 'auto' maps to 'bypass'. */
   permissionMode: PermissionMode;
   maxTurns: number;

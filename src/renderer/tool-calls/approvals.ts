@@ -78,7 +78,7 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
   /** The words a call's row shows for an approval's answer */
   function decisionWords(ok: boolean, kind: 'once' | ApprovalScope, alwaysLabel: string, projectLabel: string, skillLabel: string): string {
     if (!ok) return 'Denied';
-    if (kind === 'session') return alwaysLabel.replace(/^Allow\b/, 'Allowed');
+    if (kind === 'session') return alwaysLabel.replace(/^Allow\b/, 'Allowed').replace(/^Add\b/, 'Added');
     if (kind === 'project' || kind === 'skill') return (kind === 'skill' ? skillLabel : projectLabel).replace(/^Always allow\b/, 'Always allowed');
     return 'Allowed once';
   }

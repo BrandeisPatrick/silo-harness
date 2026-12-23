@@ -41,7 +41,7 @@ Paths are gitignore patterns: `//abs/path` from `/`, `~/path` from the home fold
 
 - A [protected path](#protected-paths), `sudo`, deleting a critical folder, browser cards (sites, purchases, accounts, sign-ins) and a tool's own question: they ask as before. Plan mode's refusals stay.
 - `Bash(git:*)`, `Bash(git *)`, bare `Bash`, bare `Edit` and `mcp__server` mean what "Always allow" always meant: the program runs when the guard has nothing to say about the command, edits run inside the project. A rule that names more than the program (`Bash(git push --force-with-lease:*)`, `Bash(gcloud compute instances list:*)`) or an exact command also covers the guard's softer reasons for what it matches (a cloud change, a force push), never "scans the home folder", and "reads secrets" only as an exact command.
-- An edit outside the project needs a path rule anchored at `//`, `~/` or `/` with a literal first folder (`Edit(~/notes/**)`). Reading a secret file needs a `Read` rule with no wildcard (`Read(~/.aws/config)`).
+- An edit outside the project and the session's [other folders](#more-than-one-folder) needs a path rule anchored at `//`, `~/` or `/` with a literal first folder (`Edit(~/notes/**)`). Reading a secret file needs a `Read` rule with no wildcard (`Read(~/.aws/config)`).
 - Auto mode: a matching allow rule skips the check, but not for an interpreter (`python`, `node`, `sh` …), bare `Bash`, or a rule that starts with `*`.
 
 **Where rules live.** Your settings.json (`permissions`), for every project; the app's own store, per project (what cards and Settings save; the older "programs, edits, servers" entries read as `Bash(p:*)`, `Edit`, `mcp__s`), and per skill what you agreed to of its `allowed-tools`, which holds only while the skill is in use. A `permissions` block in a project's `.silo-harness/settings.json` is ignored, allow, ask and deny alike. Writing your settings.json or the app's `config.json`, by a tool or a command, asks in every mode, Bypass included: the agent cannot give itself a rule. Rules a hook's `if` field uses are matched more loosely (a hook fires when unsure).
@@ -80,7 +80,7 @@ In the project, at any depth (`sub/.git`, `pkg/.vscode/tasks.json`): `.git`, `.s
 
 Off by default. "Run commands in a sandbox" in Settings → Permissions, or `"sandbox": { "enabled": true }` in your own settings.json, turns it on (a project's file may not; see [configure.md](configure.md#shell-sandbox)). On macOS, `bash` commands then run under `/usr/bin/sandbox-exec` in a profile that:
 
-- **writes** only in the project, `/private/tmp`, your own folder in `/private/var/folders` (where `$TMPDIR` is) and the folders you list under "Extra writable folders". In each of them, at any depth, every `.git`, the protected names (`.github` whole, `.vscode`, `.envrc`, `.claude` but its skills, commands, agents and worktrees …) and every secret cannot be written, made, renamed or removed, so nothing can be moved out, changed and moved back. The project folder itself cannot be moved. Shell start-up files, launch agents, keys, the app's data and the files that hold permission rules stay unwritable wherever they are.
+- **writes** only in the project and the session's other folders, `/private/tmp`, your own folder in `/private/var/folders` (where `$TMPDIR` is) and the folders you list under "Extra writable folders". In each of them, at any depth, every `.git`, the protected names (`.github` whole, `.vscode`, `.envrc`, `.claude` but its skills, commands, agents and worktrees …) and every secret cannot be written, made, renamed or removed, so nothing can be moved out, changed and moved back. The project folder itself cannot be moved. Shell start-up files, launch agents, keys, the app's data and the files that hold permission rules stay unwritable wherever they are.
 - **reads** everything but secrets: `.env` files (not `.env.example`), `*.pem`, `*.p12`, `*.key`, `~/.ssh`, `~/.aws`, `~/.config/gh` and `~/.config/gcloud`, `~/.kube`, `~/.azure`, `~/.git-credentials`, cargo and Terraform credentials, shell history, the keychains, browser profiles, the app's data and the settings.json files. `ls` still lists them. The guard and the file tools treat the same names as secrets.
 - **reaches** no network and looks up no names. With "Local ports" on (`sandbox.loopback`) it may reach this Mac's own ports, except 5432, 3306, 6379, 27017, 2375, 2376, 9222, 11434 and Silo's own (the remote control, local model servers).
 - cannot send Apple Events, open apps or files, start launchd jobs, write preferences, use the keychain, the clipboard or notifications, or signal a process it did not start. Variables whose names end in `KEY`, `TOKEN`, `SECRET` or `PASSWORD` are left out of its environment.
@@ -119,6 +119,7 @@ When a turn leaves you a decision or a step, the agent shows a small card under 
 | `/agent [name] [task]` | Start a [custom agent](agents.md) on that task; alone, list them |
 | `/merge [name or id]` | Bring a finished sub-session or fork into this session |
 | `/goal <what must hold>` | Keep the agent at work until that holds; alone, where it stands; `/goal clear`, `/goal resume` ([goals](#goals)) |
+| `/add-dir [folder]` | Let this session work in another folder too; alone, it opens the folder dialog ([more than one folder](#more-than-one-folder)) |
 | `/worktree` | This project's git worktrees; `/worktree new <task>` starts a session in one, `/worktree remove [name]` removes one, `/worktree setup [command]` says what a new one gets ([worktrees](#git-worktrees)) |
 | `/sessions [name]` | This session's parent, sub-sessions and forks; with a name, every session that matches it |
 | `/send <name or id>: <message>` | Send a message to another session |
@@ -175,6 +176,16 @@ Every tool offered is described to the model in every request, so the tools come
 - **Thinking.** What a model thought before a reply shows as "Thought for 12s" and is kept with the session: it is there when you open it again. It is for the window alone; no model is sent it (Anthropic's own API gets its blocks back as it asks).
 - **Names.** Rename a session in the sidebar (F2, double-click, the menu), in the top bar, with `/rename`, or by asking the agent ("call this session deploy fix"). From any other session you can then name it in plain words ("read the session called deploy fix"): every command and tool that takes a session accepts its name or id. Lookup searches every session not in the trash and tries, in order: the exact id; the start of an id (6 characters or more); the name ignoring case, quotes, punctuation and spacing (`tcg fork`, `"TCG (fork)"` and `tcg-fork` all find `tcg (fork)`); the start of a name; a name holding every word; a small misspelling. When several sessions fit, a related one (parent, sub-session, fork) wins; otherwise the answer lists them with id, folder and last activity, and with no match at all it lists the closest names. Two sessions may share a name; the rename then says that lookup by it is ambiguous.
 
+### More than one folder
+
+A session can work in other folders besides its own: the API and the web app that uses it, say, each a repository of its own.
+
+- **Add one** with `/add-dir ~/Code/api`, or from the folder's name in the top bar (**Also work in another folder…**; on the welcome screen it is in **Choose folder**). When the agent wants to change a file of another repository, the card offers it too: **⌄**, **Add ~/Code/api to this session**.
+- **What that allows.** Edits and commands there are decided as in the session's own folder: Accept edits runs its edits, Auto mode its routine work, the [sandbox](#the-shell-sandbox) can write there. The [protected paths](#protected-paths) in it stay protected, and deleting the folder itself always asks. The home folder, a folder above it and system folders cannot be added.
+- **What the agent knows.** It is told of the folders, and reads their instruction files (`AGENTS.md`, `CLAUDE.md`, `SILOHARNESS.md`). `@` finds their files. Their settings, permission rules, hooks, skills and MCP servers are not used: those are the ones of the session's own folder.
+- **What changed.** The Diff pane lists the changes of every repository, and **Commit…** asks which one.
+- **Remove one** from the same menu. The folders belong to the session: a fork has them too, and so does a sub-session that works in the same folder (not one in a worktree). A new session starts without them. In a script: `silo run --add-dir ../api`.
+
 ### A model per session
 
 - **What it is.** Settings → Models holds what new sessions start with: provider, model and effort. From its first reply on, a session keeps the one that answered it, also after a restart; before that it follows Settings, so a first message that failed for want of a key works once the key is there.
@@ -221,10 +232,11 @@ A comment follows its line when the file changes. When the line itself is gone, 
 
 ## Committing
 
-**Commit…** over the file list of the Diff pane commits what is there, without the agent. The form has three parts:
+**Commit…** over the file list of the Diff pane commits what is there, without the agent. The form has these parts:
 
 - **Message.** The session's model writes a first one from the changes, the project's recent commits and the session's title (with automatic titles off, only when you press **Write it for me**). What you type is never replaced. It counts toward the session's [cost](#cost).
 - **Branch.** The one checked out; another name makes that branch first.
+- **Repository.** Only when the session works in [more than one](#more-than-one-folder): each commit is of one of them.
 - **Files.** Every file git sees as changed in the repository, ticked. A file whose name says it holds keys or passwords (`.env`, `*.pem`, `credentials.json` and the like) is not, and its content never goes to the model.
 
 The ticked files are committed as they are on disk, and whatever else you had staged stays staged. The project's git hooks run as they do in a terminal, and your signing settings apply. When a hook refuses, the form shows what it printed and the repository is as it was before. When a hook of the project is itself among the changes, the form says so first.
@@ -376,6 +388,7 @@ git diff main | silo run --schema review.json "review this change" | jq .verdict
 - **`--goal "<what must hold>"`** keeps it at work until that holds, checked each time the agent ends a turn ([goals](#goals)). Without a prompt the goal is the prompt. Not met is exit code 1, with the reason; `--json` has `goal`: `condition`, `met`, `checks`, `reason`. `--max-turns` then counts the model calls between two checks; `--timeout` limits the whole run. Not with `--mode plan`.
 - **`--schema <file>`** is for an answer a program reads: standard output is then JSON that fits this [JSON schema](https://json-schema.org) (draft 7 to 2020-12; the schema itself works in place of a file), and nothing else. The agent gives it through a tool of that shape; one that does not fit goes back to it with what is wrong. When it ends without one it is asked twice more, and then the run fails (exit code 1, `reason` `no_answer`). `--json` has it as `answer`. Not with `--mode plan`.
 - **What is piped in** goes to the agent beside the prompt, as data: Auto mode's check does not take it for your words. With no prompt on the command line it is the prompt. Over 40,000 characters it is cut, with all of it in a file the agent can read.
+- **`--add-dir <folder>`** lets it work in another folder too, and may be repeated ([more than one folder](#more-than-one-folder)).
 - **What it cannot do.** No browser, Terminal pane, artifacts, questions, sub-sessions, schedules or mods. Web search and sites you have not always allowed in Settings → Browser are refused, since they ask. A project's MCP servers and its `settings.json` count only once you trusted them in the app.
 - **What it leaves behind.** Nothing in the app: not in its sessions, its settings or what Auto mode learned. The newest 50 runs keep their conversation in `runs/` in the data folder, so `--resume last` (this folder's newest) or `--resume <run>` goes on with one.
 

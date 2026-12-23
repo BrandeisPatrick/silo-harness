@@ -259,7 +259,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     app.updateConfig((c) => ({ ...c, skillTools: Object.fromEntries(Object.entries(c.skillTools ?? {}).filter(([k]) => k !== key)) }));
     return skills();
   });
-  ipcMain.handle('files:search', (_e, query: string, limit?: number) => searchFiles(cfg().workingDirectory, String(query ?? ''), Number(limit) || 50));
+  ipcMain.handle('files:search', (_e, query: string, limit?: number) => searchFiles(cfg().workingDirectory, String(query ?? ''), Number(limit) || 50, fgSession().folders));
   ipcMain.handle('instructions:append', (_e, text: string) => {
     const added = appendInstruction(cfg().workingDirectory, String(text ?? ''));
     // In the session's log too, so a dream sees what the user asked to remember (and does not propose it again)

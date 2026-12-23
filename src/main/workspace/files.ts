@@ -1,5 +1,6 @@
-// File index for @-mentions: a bounded walk of the working directory (heavy folders and .gitignore'd names left
-// out) with a small fuzzy matcher, cached for a few seconds per directory.
+// File index for @-mentions: a bounded walk of the session's folders (heavy folders and .gitignore'd names left
+// out) with a small fuzzy matcher, cached for a few seconds per directory. Paths are from the working directory, those
+// in another folder of the session too (../api/src/main.ts).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,13 +17,12 @@ const MAX_DEPTH = 12;
 const TTL_MS = 10_000;
 
 interface Index {
-  cwd: string;
   entries: FileHit[];
   builtAt: number;
   truncated: boolean;
 }
 
-let cache: Index | null = null;
+const cache = new Map<string, Index>();
 
 /** A rough .gitignore reader: plain names, "dir/" and "*.ext" patterns at the root (no negations, no nested paths). */
 function readIgnore(cwd: string): { names: Set<string>; dirs: Set<string>; exts: Set<string> } {
@@ -47,9 +47,10 @@ function readIgnore(cwd: string): { names: Set<string>; dirs: Set<string>; exts:
   return { names, dirs, exts };
 }
 
-function build(cwd: string): Index {
-  const ignore = readIgnore(cwd);
-  const entries: FileHit[] = [];
+/** `at`: the folder's own path from the working directory ('' for that one) */
+function build(root: string, at: string): Index {
+  const ignore = readIgnore(root);
+  const entries: FileHit[] = at ? [{ path: at, name: path.basename(root), dir: path.dirname(at), isDir: true }] : [];
   let truncated = false;
   const walk = (dir: string, rel: string, depth: number) => {
     if (truncated || depth > MAX_DEPTH) return;
@@ -79,18 +80,25 @@ function build(cwd: string): Index {
       }
     }
   };
-  walk(cwd, '', 0);
-  return { cwd, entries, builtAt: Date.now(), truncated };
+  walk(root, at, 0);
+  return { entries, builtAt: Date.now(), truncated };
 }
 
-function index(cwd: string): Index {
-  if (!cache || cache.cwd !== cwd || Date.now() - cache.builtAt > TTL_MS) cache = build(cwd);
-  return cache;
+function index(cwd: string, folder = cwd): Index {
+  const at = path.relative(cwd, folder);
+  const key = `${folder}\0${at}`;
+  let hit = cache.get(key);
+  if (!hit || Date.now() - hit.builtAt > TTL_MS) {
+    // Only what is asked for now is kept: an index can be large
+    for (const [k, v] of cache) if (Date.now() - v.builtAt > TTL_MS) cache.delete(k);
+    cache.set(key, (hit = build(folder, at)));
+  }
+  return hit;
 }
 
 /** Drops the cached index (after the agent changed files, say). */
 export function invalidateFileIndex(): void {
-  cache = null;
+  cache.clear();
 }
 
 /**
@@ -121,18 +129,18 @@ export function fuzzyScore(query: string, hit: FileHit): number {
   return score + 100 - Math.min(99, hit.path.length * 0.2);
 }
 
-/** Best `limit` matches for a query; an empty query lists the root first, folders before files. */
-export function searchFiles(cwd: string, query: string, limit = 50): FileHit[] {
-  const idx = index(cwd);
+/** Best `limit` matches for a query, in the working directory and the session's other `folders`; an empty query lists the root first, folders before files. */
+export function searchFiles(cwd: string, query: string, limit = 50, folders: readonly string[] = []): FileHit[] {
+  const entries = [index(cwd), ...folders.map((f) => index(cwd, f))].flatMap((i) => i.entries);
   const q = query.trim();
   const max = Math.max(1, Math.min(200, limit));
   if (!q) {
-    return [...idx.entries]
+    return entries
       .sort((a, b) => depth(a) - depth(b) || Number(b.isDir) - Number(a.isDir) || a.path.localeCompare(b.path))
       .slice(0, max);
   }
   const scored: { hit: FileHit; score: number }[] = [];
-  for (const hit of idx.entries) {
+  for (const hit of entries) {
     const score = fuzzyScore(q, hit);
     if (score > 0) scored.push({ hit, score });
   }

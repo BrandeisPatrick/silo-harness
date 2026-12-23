@@ -214,7 +214,7 @@ function makeBash(sandboxed: boolean): Tool {
   return {
     name: 'bash',
     description: sandboxed
-      ? `${BASE_DESCRIPTION} Commands run in a sandbox that writes only in the working directory and temp folders, with no network and no secrets; one that hits it is checked, then run again outside. Set outside: true to skip the sandbox (the command is checked first) when a run failed for lack of access its error did not show.`
+      ? `${BASE_DESCRIPTION} Commands run in a sandbox that writes only in the session's folders and temp folders, with no network and no secrets; one that hits it is checked, then run again outside. Set outside: true to skip the sandbox (the command is checked first) when a run failed for lack of access its error did not show.`
       : BASE_DESCRIPTION,
     parameters: {
       type: 'object',

@@ -11,7 +11,7 @@ const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessi
 const { titleFromTask } = require(path.join(projectDir, 'dist/main/subagents/commands.js'));
 const { NOTE_CAP } = require(path.join(projectDir, 'dist/main/subagents/service.js'));
 const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
-const { check, done, waitFor } = require('./support/check.js');
+const { check, done, same, waitFor } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
 
 (async () => {
@@ -71,6 +71,8 @@ const { testConfig } = require('./support/config.js');
 
   // ---- 1: spawn from a tool call; the child runs while the parent goes on; the note wakes the idle parent ----
   const P = rt.foregroundId();
+  const otherRepo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'silo-other-')));
+  rt.setFolders(P, [otherRepo]);
   reply('[P]', { toolCalls: [call('session_spawn', { title: 'Counter', prompt: 'Count the things [C1]' })] });
   reply('[P]', { content: 'spawned it, waiting', delayMs: 250 });
   reply('[C1]', { content: 'child answer: 42 things', delayMs: 700 });
@@ -79,6 +81,7 @@ const { testConfig } = require('./support/config.js');
   const C = await waitFor(() => rt.list().find((m) => m.parentId === P)?.id, 5000, 'the sub-session');
   const cMeta = rt.meta(C);
   check('1: sub-session meta: parentId, origin spawn, title, same folder', cMeta.parentId === P && cMeta.origin === 'spawn' && cMeta.title === 'Counter' && cMeta.cwd === dir, cMeta);
+  check('1: … and the same other folders', same(rt.get(C).folders, [otherRepo]), rt.get(C).folders);
   await waitFor(() => toolMsgs(P).length === 1, 5000, 'the spawn result');
   check('1: spawn returns at once with id, title and "background"', toolMsgs(P)[0].includes(C) && /"Counter"/.test(toolMsgs(P)[0]) && /background/.test(toolMsgs(P)[0]), toolMsgs(P)[0]);
   check('1: the child runs while the parent run goes on', rt.isRunning(C) && rt.isRunning(P));

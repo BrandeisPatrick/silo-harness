@@ -35,6 +35,7 @@
 <body>
 <div id="root" hidden>
   <div class="info" id="folder"></div>
+  <div id="more-folders"></div>
   <div class="info" id="repo" hidden></div>
   <div class="info" id="branch" hidden></div>
   <div class="info" id="model"></div>
@@ -119,6 +120,13 @@
     gear.innerHTML = ICON.gear;
     gear.onclick = () => harness.ui.openSettings('general').catch((e) => harness.ui.toast(e.message, { kind: 'error' }));
     $('folder').appendChild(gear);
+    // The other folders this session works in (added from the folder menu in the top bar)
+    $('more-folders').replaceChildren(...(config.folders || []).map((f) => {
+      const row = document.createElement('div');
+      row.className = 'info';
+      info(row, ICON.folder, base(f), tilde(parent(f), config.home), f);
+      return row;
+    }));
 
     const repo = git && git.repository;
     $('repo').hidden = !repo;

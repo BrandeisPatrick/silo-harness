@@ -14,7 +14,7 @@ import type { BrowserController } from '../browser';
 import type { McpManager } from '../mcp';
 import { sessionServers, withMcpNames } from '../mcp';
 import { toMeta, type Session, type SessionStore } from '../sessions';
-import type { Skill } from '../workspace';
+import { type Skill, withFolder } from '../workspace';
 import type { TerminalManager } from '../tools';
 import type { Tool } from '../tools';
 
@@ -59,6 +59,8 @@ export type PlanClaim = (sessionId: string, plan: PlanInfo, decision: 'build-ask
 export interface CreateOptions {
   /** Default: the app's folder */
   cwd?: string;
+  /** Other folders it works in */
+  folders?: string[];
   parentId?: string;
   /** Default 'user' */
   origin?: SessionOrigin;
@@ -192,6 +194,16 @@ export class SessionRuntime {
     this.listChanged();
   }
 
+  /** Sets the session's other folders (workspace/folders.ts): a run in progress works in them from its next step on. */
+  setFolders(id: string, folders: string[]): void {
+    const s = this.opts.store.get(id);
+    if (!s) throw new Error(`No conversation ${id}`);
+    s.folders = folders.length ? folders : undefined;
+    this.opts.store.save(s, false);
+    for (const cb of [...this.modelListeners]) cb(id);
+  }
+
+  /** Called when a session's own model or its folders changed */
   onModel(cb: (id: string) => void): Disposer {
     this.modelListeners.add(cb);
     return () => this.modelListeners.delete(cb);
@@ -226,7 +238,7 @@ export class SessionRuntime {
 
   /** A new session. It is listed once it has messages (send to it, or bring it on screen). */
   create(opts: CreateOptions = {}): SessionMeta {
-    const s = this.opts.store.create({ cwd: opts.cwd ?? this.opts.config().workingDirectory, parentId: opts.parentId, origin: opts.origin ?? 'user', title: opts.title, model: opts.model, agent: opts.agent });
+    const s = this.opts.store.create({ cwd: opts.cwd ?? this.opts.config().workingDirectory, folders: opts.folders, parentId: opts.parentId, origin: opts.origin ?? 'user', title: opts.title, model: opts.model, agent: opts.agent });
     if (opts.foreground) this.setForeground(s.id);
     this.listChanged();
     return this.meta(s.id);
@@ -372,6 +384,11 @@ export class SessionRuntime {
     // The rule belongs to the project of the session that asked, which need not be the one on screen.
     const project = projectFolder(agent.cwd());
     const outcome = agent.resolveApproval(id, ok, always, scope === 'project' || scope === 'skill' ? scope : 'session');
+    if (outcome.folder) {
+      const s = agent.session;
+      const next = withFolder(outcome.folder, agent.cwd(), s.folders);
+      if ('folders' in next) this.setFolders(s.id, next.folders);
+    }
     const update = this.opts.updateConfig;
     if (!update) return true;
     if (outcome.setMode) {

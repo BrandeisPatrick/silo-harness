@@ -16,7 +16,7 @@ import { setupHooks } from './hooks/setup';
 import { FileTokenStore, McpManager } from './mcp';
 import { actionLine, parseRule, probeSandbox, sandboxSettings, setAppDataDir } from './permissions';
 import { projectFolder, scrub, tilde } from './platform';
-import { pluginServers } from './workspace';
+import { pluginServers, withFolder } from './workspace';
 import { errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, savedOutputDir, saveOutput } from './tools';
@@ -153,6 +153,12 @@ const ENDED: Partial<Record<SiloRunResult['reason'], (cfg: AppConfig, o: SiloRun
 export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => void = () => {}, signal?: AbortSignal): Promise<SiloRunResult> {
   if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
   const cwd = fs.realpathSync(o.cwd);
+  let folders: string[] = [];
+  for (const f of o.folders ?? []) {
+    const next = withFolder(f, cwd, folders);
+    if ('error' in next) throw new SiloRunError(`--add-dir: ${next.error}`, true);
+    folders = next.folders;
+  }
   o = { ...o, cwd };
   if (!o.prompt.trim()) throw new SiloRunError('Nothing to do: give a prompt.', true);
   if (o.goal !== undefined && (!o.goal.trim() || o.goal.length > MAX_GOAL_CHARS)) throw new SiloRunError(`--goal: say what must hold, in at most ${MAX_GOAL_CHARS} characters.`, true);
@@ -217,6 +223,7 @@ export async function runSilo(o: SiloRunOptions, onEvent: (ev: SiloRunEvent) => 
   if (earlier) earlier.cwd = cwd;
   const id = (earlier ? app.runtime.setForeground(earlier.id) : app.store.get(app.runtime.foregroundId())!).id;
   const session = app.store.get(id)!;
+  if (folders.length) session.folders = folders;
   // A fixed title: no model call to make one up
   if (!session.titleLocked) Object.assign(session, { title: clip(o.prompt.replace(/\s+/g, ' ').trim(), 60), titleLocked: true });
 

@@ -54,9 +54,9 @@ const SYSTEM_DIRS = ['/System', '/Library', '/Applications', '/Users', '/Volumes
 /**
  * True when deleting `target` (as an rm or rmdir argument, from `base`: the working directory or a folder a cd in the
  * line moved to) takes a critical folder or everything in one: the root, the home folder, the working directory `cwd`
- * itself or a folder above it or the home folder, or a system folder.
+ * itself, another folder of the session (`more`) or a folder above one of them or the home folder, or a system folder.
  */
-export function criticalTarget(target: string, cwd: string, base = cwd): boolean {
+export function criticalTarget(target: string, cwd: string, base = cwd, more: readonly string[] = []): boolean {
   let t = expandHome(target.trim());
   if (!t) return false;
   // "dir/*" deletes everything in dir; "*" everything in the working directory
@@ -65,8 +65,7 @@ export function criticalTarget(target: string, cwd: string, base = cwd): boolean
   if (t.length > 1) t = t.replace(/\/+$/, '');
   const abs = path.resolve(base, t);
   if (abs === '/') return true;
-  const root = path.resolve(cwd);
-  if (holds(abs, root) || holds(abs, home())) return true;
+  if ([cwd, ...more].some((f) => holds(abs, path.resolve(f))) || holds(abs, home())) return true;
   return SYSTEM_DIRS.includes(abs);
 }
 
@@ -76,7 +75,7 @@ export function criticalTarget(target: string, cwd: string, base = cwd): boolean
  * may have moved to), or it uses sudo; the first wins (sudo rm -rf ~ deletes a critical folder). Null otherwise.
  * Commands inside substitutions, sh -c and eval strings, what xargs or find -exec runs, and what sudo runs, count too.
  */
-export function alwaysAskReason(command: string, cwd: string): string | null {
+export function alwaysAskReason(command: string, cwd: string, more: readonly string[] = []): string | null {
   const folders = lineFolders(command, cwd);
   let sudo = false;
   for (const simple of lineCommands(command)) {
@@ -87,7 +86,7 @@ export function alwaysAskReason(command: string, cwd: string): string | null {
       const args = argv.slice(1);
       const dash = args.indexOf('--');
       const targets = dash >= 0 ? [...args.slice(0, dash).filter((a) => !a.startsWith('-')), ...args.slice(dash + 1)] : args.filter((a) => !a.startsWith('-'));
-      if (targets.some((t) => folders.dirs.some((d) => criticalTarget(t, cwd, d)))) return 'deletes a critical folder';
+      if (targets.some((t) => folders.dirs.some((d) => criticalTarget(t, cwd, d, more)))) return 'deletes a critical folder';
     }
   }
   return sudo ? 'uses sudo' : null;

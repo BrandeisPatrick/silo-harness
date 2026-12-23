@@ -180,7 +180,7 @@ export function deniedPorts(cfg: unknown, own: (number | null | undefined)[] = [
  * The profile for a session working in `cwd`, or null when that folder cannot be sandboxed (the home folder or above,
  * a system folder, a path the profile cannot hold): its commands then go to the check, as without the sandbox.
  */
-export function profileFor(o: { cwd: string; settings: SandboxSettings; host: SandboxHost; readOnly: boolean; deniedPorts: number[] }): Profile | null {
+export function profileFor(o: { cwd: string; /** The session's other folders: writable like the project */ folders?: readonly string[]; settings: SandboxSettings; host: SandboxHost; readOnly: boolean; deniedPorts: number[] }): Profile | null {
   const home = realish(os.homedir());
   const project = realish(o.cwd);
   if (!sandboxableFolder(project, home)) return null;
@@ -188,7 +188,7 @@ export function profileFor(o: { cwd: string; settings: SandboxSettings; host: Sa
   return buildProfile({
     project,
     temp: o.host.temp,
-    extra: extraFolders(o.settings.allowWrite),
+    extra: extraFolders([...(o.folders ?? []), ...o.settings.allowWrite]),
     loopback: o.settings.loopback,
     deniedPorts: o.deniedPorts,
     readOnly: o.readOnly,

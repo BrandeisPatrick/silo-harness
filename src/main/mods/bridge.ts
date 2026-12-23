@@ -340,13 +340,13 @@ export class ModBridgeHandler {
       }
 
       case 'config.get':
-        return publicConfig(this.app.configFor(fg), this.meta(fg)?.cwd);
+        return publicConfig(this.app.configFor(fg), this.app.store.get(fg));
       case 'config.set': {
         const patch = p.patch;
         const list = this.o.registry.list();
         applyPublicPatch(this.app.config(), patch, list); // validate before anything is written
         this.app.updateConfig((cur) => applyPublicPatch(cur, patch, list));
-        return publicConfig(this.app.configFor(fg), this.meta(fg)?.cwd);
+        return publicConfig(this.app.configFor(fg), this.app.store.get(fg));
       }
       case 'project.git':
         return gitInfo(this.meta(fg)?.cwd || this.cwd());

@@ -4,5 +4,6 @@
 export { type App, type AppHost, type Command, createApp, type Disposer } from './app';
 export { type AutoBlocksService, type ContextService, type HistoryService, type ImagesService, type ModsService, type RemoteService, type SchedulesService, type SkillUsageService, type SubagentsService, type WorktreeSetupService } from './services';
 export { setupCommit } from './commit';
+export { setupFolders } from './folders';
 export { setupUpdates } from './updates';
 export { dropUntouched, makeWorktree, setupWorktrees, worktreeExtras, worktreeState } from './worktrees';

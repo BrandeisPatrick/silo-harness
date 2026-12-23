@@ -424,6 +424,7 @@ kbd {
   font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400);
 }
 .cwd-btn #cwd-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cwd-btn #cwd-more { flex: none; white-space: nowrap; }
 .cwd-btn:hover { color: var(--text-200); }
 .cwd-btn:hover #cwd-label { text-decoration: underline; text-underline-offset: 2px; }
 .worktree-label {

@@ -280,6 +280,8 @@ export interface PublicConfig {
   model: string;
   /** The folder of the session on screen */
   workingDirectory: string;
+  /** The other folders that session works in */
+  folders: string[];
   /** The user's home folder, for showing paths as ~/… */
   home: string;
   permissionMode: PermissionMode;

@@ -265,9 +265,10 @@ export class AppHost implements App {
     // Invariant: config.workingDirectory is the folder of the session on screen.
     this.runtime.onForeground((id) => {
       this.followSession(id);
-      if (this.shownModel !== this.store.get(id)?.model) this.pushConfig();
+      const s = this.store.get(id);
+      if (this.shown.model !== s?.model || this.shown.folders !== s?.folders) this.pushConfig();
     });
-    // The pills under the chat bar show the model of the session on screen, and its context meter counts against it
+    // The window shows the model and the folders of the session on screen, and its context meter counts against the model
     this.runtime.onModel((id) => {
       if (id !== this.runtime.foregroundId()) return;
       this.pushConfig();
@@ -279,7 +280,8 @@ export class AppHost implements App {
       const s = this.store.get(this.runtime.foregroundId());
       if (s && s.cwd !== next.workingDirectory) {
         s.cwd = next.workingDirectory;
-        this.store.save(s, false);
+        if (s.folders?.includes(s.cwd)) this.runtime.setFolders(s.id, s.folders.filter((f) => f !== s.cwd));
+        else this.store.save(s, false);
       }
     });
 
@@ -332,17 +334,18 @@ export class AppHost implements App {
     return this.runtime.configFor(sessionId);
   }
 
-  /** The model of its own the session on screen had when the window last got the config */
-  private shownModel: SessionModel | undefined;
+  /** The model and the folders of its own the session on screen had when the window last got the config */
+  private shown: { model?: SessionModel; folders?: string[] } = {};
 
   windowConfig(): AppConfig {
     const id = this.runtime.foregroundId();
-    const own = this.store.get(id)?.model;
-    return windowConfig(this.cfg, settingsLayer.info().owned, settingsLayer.envOwners(), own && this.configFor(id));
+    const s = this.store.get(id);
+    return { ...windowConfig(this.cfg, settingsLayer.info().owned, settingsLayer.envOwners(), s?.model && this.configFor(id)), folders: s?.folders };
   }
 
   private pushConfig(): void {
-    this.shownModel = this.store.get(this.runtime.foregroundId())?.model;
+    const s = this.store.get(this.runtime.foregroundId());
+    this.shown = { model: s?.model, folders: s?.folders };
     this.push('config:changed', this.windowConfig());
   }
 

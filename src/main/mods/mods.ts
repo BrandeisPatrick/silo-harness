@@ -186,7 +186,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
   /** What config.get answers now, as last told (config.changed goes out when it differs) */
   const shown = () => {
     const id = app.runtime.foregroundId();
-    return publicConfig(app.configFor(id), app.store.get(id)?.cwd);
+    return publicConfig(app.configFor(id), app.store.get(id));
   };
   let told = JSON.stringify(shown());
   const configChanged = () => {

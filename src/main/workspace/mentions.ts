@@ -1,6 +1,6 @@
-// @-mentions: an "@path" token in a user message names a file or folder of the working directory; its contents
+// @-mentions: an "@path" token in a user message names a file or folder of the session's folders; its contents
 // (or listing) are appended to the message as a <file> block so the model sees it with the request, as in
-// Claude Code. Only paths inside the working directory are expanded; anything else stays plain text.
+// Claude Code. Only paths inside those folders are expanded; anything else stays plain text.
 // The transcript shows the original text: sessions.ts strips the blocks again for display.
 
 import fs from 'node:fs';
@@ -22,7 +22,7 @@ const MAX_DIR_ENTRIES = 200;
 export interface MentionResult {
   /** The text with the file blocks appended (unchanged when nothing resolved) */
   content: string;
-  /** The paths as the user wrote them, in order, that resolved inside the working directory */
+  /** The paths as the user wrote them, in order, that resolved inside the session's folders */
   mentions: string[];
   /** The files whose whole text went into the message (absolute paths) */
   whole: string[];
@@ -59,14 +59,13 @@ function attr(s: string): string {
   return s.replace(/"/g, '&quot;');
 }
 
-/** True when `abs` is the working directory or inside it (both resolved; symlinks not followed). */
-function insideCwd(abs: string, cwd: string): boolean {
-  const root = path.resolve(cwd);
-  return abs === root || abs.startsWith(root + path.sep);
+/** True when `abs` is one of the folders or inside it (both resolved; symlinks not followed). */
+function insideAny(abs: string, folders: readonly string[]): boolean {
+  return folders.map((f) => path.resolve(f)).some((root) => abs === root || abs.startsWith(root + path.sep));
 }
 
-/** Expands the mentions of a message against the working directory. Unknown or outside paths are left alone. */
-export function expandMentions(text: string, cwd: string): MentionResult {
+/** Expands the mentions of a message: paths from the working directory, in it or in another of the session's `folders`. Unknown or outside paths are left alone. */
+export function expandMentions(text: string, cwd: string, folders: readonly string[] = []): MentionResult {
   const tokens = findMentions(text);
   if (!tokens.length) return { content: text, mentions: [], whole: [] };
   const blocks: string[] = [];
@@ -76,7 +75,7 @@ export function expandMentions(text: string, cwd: string): MentionResult {
   for (const token of tokens) {
     if (path.isAbsolute(token) || token.startsWith('~')) continue;
     const abs = path.resolve(cwd, token);
-    if (!insideCwd(abs, cwd)) continue;
+    if (!insideAny(abs, [cwd, ...folders])) continue;
     let st: fs.Stats;
     try {
       st = fs.statSync(abs);

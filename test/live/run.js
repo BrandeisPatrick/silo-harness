@@ -40,6 +40,7 @@ const SCRIPTS = [
   { name: 'diff-undo' },
   { name: 'commit' },
   { name: 'thinking' },
+  { name: 'folders' },
   { name: 'settings-delete', packaged: true },
   { name: 'providers', packaged: true },
   { name: 'models-page' },

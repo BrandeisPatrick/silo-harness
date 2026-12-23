@@ -627,7 +627,7 @@ export class Subagents {
     if (!title) throw new SubagentError('A sub-session needs a title.');
     if (!prompt) throw new SubagentError('A sub-session needs a prompt: its whole brief.');
     const parent = this.checkSpawn(parentId);
-    const meta = this.app.runtime.create({ cwd: cwd ?? this.cwdOf(parent), parentId: parent.id, origin: 'spawn', title, foreground: false, model: input.as?.model ?? parent.model, agent: input.as?.agent });
+    const meta = this.app.runtime.create({ cwd: cwd ?? this.cwdOf(parent), folders: cwd ? undefined : parent.folders, parentId: parent.id, origin: 'spawn', title, foreground: false, model: input.as?.model ?? parent.model, agent: input.as?.agent });
     const r = this.app.runtime.send(meta.id, prompt, [], { origin: 'session', from: parent.id });
     if (!r.ok) {
       this.app.runtime.forget(meta.id);

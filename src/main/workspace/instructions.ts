@@ -86,9 +86,13 @@ export interface InstructionFile {
   label: string;
   text: string;
   truncated: boolean;
+  /** Of one of the session's other folders: that folder */
+  folder?: string;
 }
 
 export interface InstructionOptions {
+  /** The session's other folders: theirs are read too */
+  folders?: readonly string[];
   /** The home folder (tests pass a temp one) */
   home?: string;
   /** The user-level config folder; configDir() by default */
@@ -177,7 +181,8 @@ function importFile(ref: string, from: string, ctx: ImportCtx, stack: string[]):
 
 /**
  * The instruction files for a session in `cwd`: the user-level file first, then the project's from the outermost
- * folder to the session folder (the nearest has the last word). Duplicates (a symlink, a copy, a file already
+ * folder to the session folder (the nearest has the last word), with those of the session's other folders before them.
+ * Duplicates (a symlink, a copy, a file already
  * imported) are read once. Everything shares one budget; when it is over, the outermost files are cut first.
  */
 export function loadInstructions(cwd: string, opts: InstructionOptions = {}): InstructionFile[] {
@@ -186,7 +191,8 @@ export function loadInstructions(cwd: string, opts: InstructionOptions = {}): In
   const budget = opts.budget ?? INSTRUCTIONS_BUDGET;
   const { root, dirs } = projectFolders(cwd, home);
   const userRoots = [conf, ...['.silo-harness', '.open-harness', '.claude', '.agents'].map((d) => path.join(home, d))];
-  const ctx: ImportCtx = { home, roots: [root, ...userRoots], seen: new Set() };
+  const others = (opts.folders ?? []).map((folder) => ({ folder, ...projectFolders(folder, home) }));
+  const ctx: ImportCtx = { home, roots: [root, ...others.map((o) => o.root), ...userRoots], seen: new Set() };
   const seenText = new Set<string>();
 
   const take = (file: string, label: string): InstructionFile | null => {
@@ -212,17 +218,14 @@ export function loadInstructions(cwd: string, opts: InstructionOptions = {}): In
     user ??= take(file, label);
   }
 
-  const project: InstructionFile[] = [];
-  for (const dir of dirs) {
-    const names = [...SHARED_NAMES];
-    const own = OWN_NAMES.find((n) => isFile(path.join(dir, n)));
-    if (own) names.push(own);
-    for (const name of names) {
-      const file = path.join(dir, name);
-      const hit = take(file, path.relative(root, file) || name);
-      if (hit) project.push(hit);
-    }
-  }
+  const filesOf = (top: string, folders: string[], label: (rel: string) => string): InstructionFile[] =>
+    folders.flatMap((dir) => {
+      const own = OWN_NAMES.find((n) => isFile(path.join(dir, n)));
+      return [...SHARED_NAMES, ...(own ? [own] : [])].flatMap((name) => take(path.join(dir, name), label(path.relative(top, path.join(dir, name)) || name)) ?? []);
+    });
+  const mine = filesOf(root, dirs, (rel) => rel);
+  const theirs = others.flatMap((o) => filesOf(o.root, o.dirs, (rel) => `${path.basename(o.root)}/${rel}`).map((f) => ({ ...f, folder: o.folder })));
+  const project = [...theirs, ...mine];
   fitBudget(project, user, budget);
   return [...(user ? [user] : []), ...project.filter((f) => f.text)];
 }
@@ -276,5 +279,5 @@ export function appendInstruction(cwd: string, text: string): { path: string; la
 /** The system-prompt section for the files, or '' when there is none. */
 export function instructionsPrompt(files: InstructionFile[]): string {
   if (!files.length) return '';
-  return files.map((f) => `\n\nInstructions from ${f.label} (follow them for this ${f.label.startsWith('~') ? 'user' : 'project'}):\n${f.text}`).join('');
+  return files.map((f) => `\n\nInstructions from ${f.label} (follow them for ${f.folder ? `work in ${f.folder}` : `this ${f.label.startsWith('~') ? 'user' : 'project'}`}):\n${f.text}`).join('');
 }

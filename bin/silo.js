@@ -106,6 +106,7 @@ which rule would allow it.
   --provider <name>   use this provider, and
   --model <id>        this model, for this run only
   --cwd <folder>      work in this folder instead
+  --add-dir <folder>  work in this folder too (may be repeated)
   --max-turns <n>     stop after this many turns
   --goal "<what>"     keep working until this holds, checked each time the agent stops (with no prompt it is the prompt)
   --schema <file>     the answer is JSON that fits this JSON schema, for a program to read (a file, or the schema itself)
@@ -199,11 +200,11 @@ function helpFor(topic) {
 // ---------- Arguments ----------
 
 /** What only `silo run` takes, and what it takes of the others */
-const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'max-turns', 'timeout', 'resume', 'goal', 'schema'];
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'timeout', 'resume', 'goal', 'schema'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'stream', 'quiet'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help']);
 /** Flags that may be repeated: each value is kept */
-const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env']);
+const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir']);
 const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', ...RUN_VALUE_FLAGS]);
 const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
@@ -211,7 +212,7 @@ const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
 function parseArgs(argv) {
   const pos = [];
-  const flags = { header: [], allow: [], deny: [], set: [], 'set-env': [] };
+  const flags = { header: [], allow: [], deny: [], set: [], 'set-env': [], 'add-dir': [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') {
@@ -867,6 +868,7 @@ async function runCmd(words, flags) {
         appRoot: path.join(__dirname, '..'),
         version: JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version,
         cwd: path.resolve(flags.cwd ?? '.'),
+        folders: flags['add-dir'].map((f) => path.resolve(f)),
         prompt: typed || piped,
         piped: typed && piped.trim() ? piped : undefined,
         goal: flags.goal,

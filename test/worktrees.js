@@ -176,6 +176,8 @@ const refusal = (p) => p.then(() => null, (e) => (e instanceof wt.WorktreeError 
   // A sub-session with a worktree of its own, from the project's folder
   const parent = rt.create({ cwd: app1, foreground: true }).id;
   check('a new session: the app is back in the project', app.config().workingDirectory === app1);
+  const beside = repo('beside', { 's.txt': 'one\n' });
+  rt.setFolders(parent, [beside]);
   const asked = [];
   const tctx = { sessionId: parent, cwd: app1, app, approve: async (...a) => (asked.push(a), { ok: true }) };
   state.replies.push({ when: (p) => String(firstUser(p)?.content).includes('BRIEF-A'), content: 'Did A.' });
@@ -183,6 +185,7 @@ const refusal = (p) => p.then(() => null, (e) => (e instanceof wt.WorktreeError 
   await idle();
   const child = app.store.all().find((s) => s.title === 'Part A');
   check('session_spawn with worktree: it works there, the card and the result say so', worktreeOf(child.cwd)?.name === 'part-a' && /^In a git worktree of its own$/m.test(asked[0][1]) && spawned.includes('silo/part-a') && /changed files? in this folder/.test(spawned), spawned);
+  check('… and only there: the other folders stay with the session above', rt.get(parent).folders?.[0] === beside && !child.folders?.length, child.folders);
   write(path.join(child.cwd, 'part-a.txt'), 'A');
   git(child.cwd, 'add', '-A');
   git(child.cwd, 'commit', '-qm', 'part a');

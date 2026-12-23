@@ -72,7 +72,7 @@ import { parseArgs, withEnvKept } from '../platform';
 import { type ClassifiedAction, type ClassifierTarget } from './classifier';
 import { plainReason } from './approval-keys';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
-import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan } from './approvals';
+import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan, type ApprovalOutcome, type PendingApproval } from './approvals';
 import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
 import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, messageFor, queue, sendNow, startTurn, stopTurnClock, takeSendingNow, unqueue } from './queue';
@@ -97,33 +97,6 @@ const SUMMARY_TIMEOUT_MS = 240_000;
 const MIN_COMPACT_MESSAGES = 2;
 
 const CHANGING_TOOLS = new Set(['write_file', 'edit_file', 'bash', 'terminal_run']);
-
-/**
- * What answering an approval card changes besides the pending call: a mode switch, or a rule to save for the project
- * (kind 'site': a site's origin for AppConfig.browser.alwaysAllowed, saved on this Mac rather than for the project).
- */
-export interface ApprovalOutcome {
-  setMode?: PermissionMode;
-  /** (skill: where a skill's agreed rules are kept) */
-  rule?: { kind: 'program' | 'reason' | 'edits' | 'mcp' | 'site' | 'skill'; values: string[]; skill?: string };
-}
-
-export interface PendingApproval {
-  resolve: (r: ApprovalResult) => void;
-  name: string;
-  programs: string[];
-  reason: string | null;
-  /** A tool's own question (ApproveOptions.custom): no "always" answers, except its own "for this session" one (sessionKey) */
-  custom?: boolean;
-  /** ApproveOptions.sessionKey: what "for this session" allows on a custom card */
-  sessionKey?: string;
-  /** A browser tool's card: what its answer allows (the site, or the sign-in page) */
-  browser?: BrowserApproval;
-  /** The skill in use whose list the card offers to agree to */
-  skill?: SkillOffer;
-  /** What Auto mode learns from the answer (agent/learned.ts): the tool, its target and the card's line */
-  learn: { tool: string; key: string; line: string };
-}
 
 let versionCache: string | null = null;
 /** The app's version (Electron's, else package.json's), for run.start: digits, letters, dots, + and - only. */
@@ -357,11 +330,11 @@ export class Agent {
     return this.runCwd ?? this.session.cwd ?? this.getConfig().workingDirectory;
   }
 
-  /** The app's config with the session's folder as the working directory, which is all the agent reads it for. */
+  /** The app's config with the session's folder as the working directory, which is all the agent reads it for, and its other folders. */
   sessionConfig(): AppConfig {
     const cfg = this.getConfig();
     const cwd = this.cwd();
-    return cwd === cfg.workingDirectory ? cfg : { ...cfg, workingDirectory: cwd };
+    return cwd === cfg.workingDirectory && !this.session.folders ? cfg : { ...cfg, workingDirectory: cwd, folders: this.session.folders };
   }
 
   private isForeground(): boolean {
@@ -543,7 +516,7 @@ export class Agent {
       live = null;
     }
     const cwd = cfg.workingDirectory;
-    const profile = profileFor({ cwd, settings: sandboxSettings(cfg.sandbox), host, readOnly, deniedPorts: deniedPorts(cfg, [cfg.remote?.port, live]) });
+    const profile = profileFor({ cwd, folders: cfg.folders, settings: sandboxSettings(cfg.sandbox), host, readOnly, deniedPorts: deniedPorts(cfg, [cfg.remote?.port, live]) });
     if (!profile) return null;
     const sessionId = this.session.id;
     const key = `${sessionId}\u0000${profile.text}\u0000${JSON.stringify(profile.params)}`;
@@ -610,8 +583,8 @@ export class Agent {
     return sessionList(this, map);
   }
 
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer): Promise<ApprovalResult> {
-    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill);
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string): Promise<ApprovalResult> {
+    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder);
   }
 
   private submitPlan(title: string, markdown: string): PlanInfo {
@@ -689,7 +662,7 @@ export class Agent {
     if (!this.session.cwd) this.session.cwd = this.getConfig().workingDirectory;
     this.runCwd = this.session.cwd;
     this.cacheState(); // before the run touches the session, so a reloaded one keeps its last activity time
-    const cfg = withEnvKept(this.sessionConfig());
+    let cfg = withEnvKept(this.sessionConfig());
     // The thinking setting holds for the whole run, so one tool loop never switches between thinking and not
     this.runThinking = thinkingModeOf(cfg);
     let reason: 'done' | 'aborted' | 'max_turns' | 'error' | 'plan' | 'loop' = 'done';
@@ -858,6 +831,8 @@ export class Agent {
           reason = 'aborted';
           break;
         }
+        // (a folder the user added meanwhile: the note and the instructions say so from here on)
+        if (cfg.folders !== this.session.folders) cfg = { ...cfg, folders: this.session.folders };
         this.addContextNote(cfg);
         tt.step('context_note');
         this.skillUse.nextTurn();
