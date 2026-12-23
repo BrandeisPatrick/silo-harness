@@ -2,10 +2,11 @@
 // they are on disk, whatever is staged) and the push of its branch. The project's git hooks run, as they do in a terminal.
 // A commit that fails leaves the repository as it was: no new branch, nothing staged that was not. Never forced.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import type { CommitFile, CommitInfo, CommitRequest } from '../../shared/commit';
-import { forgetGitInfo, gitChangedFiles, gitNumstat, gitTop, readText, repoFromRemote, splitLines } from './changes';
+import { diskOf } from '../machines';
+import { onMachine } from '../platform';
+import { forgetGitInfo, gitChangedFiles, gitNumstat, gitTop, textOf, repoFromRemote, splitLines } from './changes';
 import { git, GitError, type GitOptions, quiet } from './git-run';
 
 /** Hooks may run the project's tests; a push may be large */
@@ -51,7 +52,9 @@ const UNFINISHED: [file: string, what: string][] = [
 
 async function unfinishedIn(top: string): Promise<string | null> {
   const at = ((await quiet(['rev-parse', ...UNFINISHED.flatMap(([f]) => ['--git-path', f])], top)) ?? '').split('\n');
-  return UNFINISHED.find((_, i) => at[i] && fs.existsSync(path.resolve(top, at[i])))?.[1] ?? null;
+  const { disk, at: root } = diskOf(top);
+  const there = await Promise.all(UNFINISHED.map((_, i) => (at[i] ? disk.stat(path.resolve(root, at[i])) : null)));
+  return UNFINISHED.find((_, i) => there[i])?.[1] ?? null;
 }
 
 const branchOf = (top: string): Promise<string | null> => quiet(['symbolic-ref', '--quiet', '--short', 'HEAD'], top).then((b) => b || null);
@@ -59,9 +62,10 @@ const rel = (top: string, abs: string): string => path.relative(top, abs).split(
 
 async function changed(top: string): Promise<(CommitFile & { untracked: boolean })[]> {
   const [files, stats] = await Promise.all([gitChangedFiles(top), gitNumstat(top)]);
+  const texts = await Promise.all(files.map((f) => (f.untracked ? textOf(f.abs) : undefined)));
   return files
-    .map((f) => {
-      const text = f.untracked ? readText(f.abs) : undefined;
+    .map((f, i) => {
+      const text = texts[i];
       const s = stats.get(f.abs) ?? { additions: typeof text === 'string' ? splitLines(text).length : 0, deletions: 0 };
       const file = rel(top, f.abs);
       return { path: file, status: f.status, additions: s.additions, deletions: s.deletions, ...(looksSecret(file) ? { secret: true } : {}), untracked: f.untracked };
@@ -77,6 +81,13 @@ async function hooksAmong(top: string, files: string[]): Promise<string[]> {
   // husky sets .husky/_ and calls the scripts beside it
   const dir = path.posix.normalize(set.replace(/\/+$/, '')).replace(/\/_$/, '');
   return files.filter((f) => f.startsWith(`${dir}/`));
+}
+
+/** A remote's repository as gh takes it: owner/name, with the host before it when that is not github.com */
+function ghRepo(url: string): string | null {
+  const repo = repoFromRemote(url);
+  const host = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([\w.-]+\.[a-z]+)[:/]/i.exec(url)?.[1];
+  return repo && host && host.toLowerCase() !== 'github.com' ? `${host}/${repo}` : repo;
 }
 
 /** What there is to commit in the repository `cwd` is in, or null outside one */
@@ -152,7 +163,7 @@ export async function diffText(cwd: string, wanted: string[], max: number): Prom
     const share = Math.max(400, Math.floor(left / (files.length - i)));
     let text = `${f.status} ${f.path} (+${f.additions} −${f.deletions})`;
     if (left <= 0) text = `${f.status} ${f.path}`;
-    else if (f.untracked && !f.secret) text += `\n${(readText(path.join(top, f.path)) ?? '(not text)').slice(0, share)}`;
+    else if (f.untracked && !f.secret) text += `\n${((await textOf(path.join(top, f.path))) ?? '(not text)').slice(0, share)}`;
     else if (!f.secret) text += `\n${((await quiet(['--literal-pathspecs', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--', f.path], top)) ?? '').split('\n').slice(4).join('\n').slice(0, share)}`;
     parts.push(text);
     left -= text.length;
@@ -168,6 +179,8 @@ export interface Pushed {
   top: string;
   branch: string;
   main: string;
+  /** owner/name, for a repository on another machine: this Mac's gh opens the pull request, with no checkout to read it from */
+  repo: string | null;
   /** For the pull request: the commit's own words, or the latest one's and the list of them */
   title: string;
   body: string;
@@ -187,5 +200,6 @@ export async function pushBranch(cwd: string, opts: GitOptions = {}): Promise<Pu
   if (!log.length) throw new GitError(`${branch} has no commits that ${main} does not have.`);
   await git(['push', '--set-upstream', remote, `HEAD:refs/heads/${branch}`], top, { ...opts, timeout: LONG, hooks: true });
   const [subject, ...rest] = log[log.length - 1].split('\n');
-  return { top, branch, main, title: subject, body: log.length === 1 ? rest.join('\n').trim() : log.map((c) => `- ${c.split('\n')[0]}`).join('\n') };
+  const url = onMachine(top) ? await quiet(['remote', 'get-url', remote], top) : null;
+  return { top, branch, main, repo: url && ghRepo(url), title: subject, body: log.length === 1 ? rest.join('\n').trim() : log.map((c) => `- ${c.split('\n')[0]}`).join('\n') };
 }

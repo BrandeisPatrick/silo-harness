@@ -8,7 +8,7 @@ import { shortPath, tilde } from '../home.js';
 import type { ConfirmOptions } from '../side-pane/index.js';
 import { chatGptSignIn, offersChatGpt } from './chatgpt.js';
 import { activeProvider, sessionProvider, usesOllama } from './provider-view.js';
-import { closeMenu, createFolderRow, dirName, folderChoices, menuAnchoredTo, openMenu } from '../widgets/index.js';
+import { closeMenu, createFolderRow, dirName, folderChoices, menuAnchoredTo, openMachineDialog, openMenu } from '../widgets/index.js';
 import { rpc } from '../rpc.js';
 import { cleanChecks, createSetupStrip, hasModel, isLocalOllama, ollamaAddress, ollamaServeCommand, pullCommand, type SetupChecks, type SetupId, type SetupLine } from './setup.js';
 import type { createTerminalPane } from '../side-pane/index.js';
@@ -39,11 +39,14 @@ export interface ConnectionDeps {
   /** The config changed here: the top bar, the strip and the folder row follow */
   applyConfigToUi(): void;
   refreshContext(): Promise<void>;
+  /** The native browser view, which floats above the page: away while a dialog is open, then back */
+  hideBrowser(): void;
+  syncBrowser(): void;
   /** The spinners follow "Starting Ollama…" */
   syncSpin(): void;
 }
 
-export function createConnection({ config, setConfig, api, emptyState, cwdBtn, modelBtn, terminalPane, terminalSource, showPaneTab, openSettings, confirmAction, dialogOpen, focusComposer, showError, cleanError, notice, applyConfigToUi, refreshContext, syncSpin }: ConnectionDeps) {
+export function createConnection({ config, setConfig, api, emptyState, cwdBtn, modelBtn, terminalPane, terminalSource, showPaneTab, openSettings, confirmAction, dialogOpen, focusComposer, showError, cleanError, notice, applyConfigToUi, refreshContext, hideBrowser, syncBrowser, syncSpin }: ConnectionDeps) {
   /** When "Start Ollama" ran `ollama serve` (ms), until Ollama answers or the wait runs out; 0 otherwise */
   let ollamaStartedAt = 0;
   const connBanner = byId('conn-banner');
@@ -286,6 +289,21 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     return true;
   }
 
+  /** The dialog for a folder on another machine */
+  function goToMachine(): void {
+    openMachineDialog({
+      hosts: () => rpc('machines.hosts'),
+      open: async (host, folder) => {
+        const { dir } = await rpc('machines.open', host, folder);
+        setConfig(await api.getConfig());
+        folderChanged(tilde(dir));
+      },
+      cleanError,
+      hideBrowser,
+      afterClose: syncBrowser,
+    });
+  }
+
   // ---------- The session's other folders ----------
 
   /** Adds a folder with the folder dialog; the config that comes back shows it */
@@ -304,7 +322,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     openMenu(
       [
         ...(more.length ? [{ label: 'Also works in', items: more.map((dir) => ({ label: shortPath(dir), icon: 'folder' as const, hint: 'Remove', onSelect: () => void rpc('folders.remove', dir) })) }] : []),
-        { items: [{ label: ADD_FOLDER, onSelect: () => void addFolder(cwdBtn) }, { label: 'Choose another folder…', onSelect: () => void chooseFolder() }] },
+        { items: [{ label: ADD_FOLDER, onSelect: () => void addFolder(cwdBtn) }, { label: 'Choose another folder…', onSelect: () => void chooseFolder() }, { label: 'On another machine…', onSelect: goToMachine }] },
       ],
       { anchor: cwdBtn, placement: 'bottom-start', minWidth: 240, className: 'folder-menu', onClose: () => cwdBtn.setAttribute('aria-expanded', 'false') },
     );
@@ -332,6 +350,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
       if ((await chooseFolder()) && !dialogOpen()) focusComposer();
     },
     onAdd: (button) => addFolder(button),
+    onMachine: goToMachine,
     canWorktree: async () => (await rpc('worktrees.unavailable')) === null,
   });
 

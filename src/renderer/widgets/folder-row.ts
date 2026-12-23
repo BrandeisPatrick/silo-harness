@@ -47,6 +47,8 @@ export interface FolderRowOptions {
   onChoose(button: HTMLButtonElement): Promise<void> | void;
   /** "Also work in another folder…": the folder dialog, for a folder besides this one */
   onAdd(button: HTMLButtonElement): Promise<void> | void;
+  /** "On another machine…": the dialog for a folder there, over SSH */
+  onMachine(): void;
   /** Whether a session can start in a git worktree of the folder on screen */
   canWorktree(): Promise<boolean>;
 }
@@ -104,7 +106,7 @@ export function createFolderRow(o: FolderRowOptions): FolderRow {
     openMenu(
       [
         { items: o.choices().map((dir) => ({ label: shortPath(dir), icon: 'folder' as const, checked: dir === here, onSelect: () => void run(() => (dir === here ? undefined : o.onPick(dir, button))) })) },
-        { items: [{ label: 'Choose another folder…', onSelect: () => void run(() => o.onChoose(button)) }, { label: 'Also work in another folder…', onSelect: () => void run(() => o.onAdd(button)) }] },
+        { items: [{ label: 'Choose another folder…', onSelect: () => void run(() => o.onChoose(button)) }, { label: 'Also work in another folder…', onSelect: () => void run(() => o.onAdd(button)) }, { label: 'On another machine…', onSelect: () => o.onMachine() }] },
       ],
       { anchor: button, placement: 'bottom-start', minWidth: 240, className: 'folder-menu', onClose: () => button.setAttribute('aria-expanded', 'false') },
     );

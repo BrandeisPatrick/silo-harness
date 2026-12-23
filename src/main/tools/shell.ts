@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { commandArgv, commandIn, shellStart, splitCommands } from '../permissions';
 import { brokenProfile, detectBlock, SANDBOX_EXEC, sandboxArgs, sandboxEnv, siteBlock, type Profile } from '../permissions';
-import { envOf } from '../platform';
+import { machine, quoted } from '../machines';
+import { envOf, onMachine } from '../platform';
 import type { SandboxMark } from '../../shared/types';
 import { savedOutputDir, saveOutput } from './saved-output';
 import type { Tool } from './types';
@@ -190,6 +191,20 @@ export function runShell(command: string, cwd: string, opts: { timeout: number; 
   });
 }
 
+/**
+ * Runs one command line on another machine, in the user's own shell there as its login profile sets it up, in `dir`. A stop,
+ * the timeout or a lost connection ends it and everything it started. This Mac's environment does not go along.
+ */
+async function runThere(host: string, command: string, dir: string, opts: { timeout: number; signal?: AbortSignal }): Promise<ShellRun> {
+  const m = machine(host);
+  const { shell } = await m.connect();
+  const name = path.basename(shell);
+  const line = `${OPTIONS[name] ?? OPTIONS.sh}PATH="$PATH:$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"; ${command}`;
+  const r = await m.run(`cd ${quoted(dir)} || exit 1\nexport TERM=dumb CI=1\n${quoted(shell)} -lc ${quoted(line)}`, { ...opts, max: MAX_BUFFER });
+  const code = r.stopped === 'signal' ? 'stopped by the user' : r.stopped ? `killed (timeout after ${opts.timeout} ms)` : r.lost ? `unknown: the connection to ${host} was lost, and the command ended with it` : (r.code ?? 0);
+  return { stdout: r.stdout, stderr: r.stderr, code, ...(r.stdout.length >= MAX_BUFFER || r.stderr.length >= MAX_BUFFER ? { cut: true } : {}) };
+}
+
 /** A run as the model reads it: the output cut to size, a hint, the exit code; `note` says where the whole of it is */
 function rendered(r: ShellRun, timeout: number, note: string | null = null): string {
   return shellResult(r.stdout, r.stderr, r.code, [note, hintFor(r.code, r.stderr, timeout)].filter(Boolean).join('\n') || null);
@@ -220,8 +235,9 @@ export function rerunNote(line: string): string {
   return `[sandbox: blocked (${line}); allowed, ran again outside]`;
 }
 
-const BASE_DESCRIPTION =
-  `Run a ${SHELL_NAME} command; returns stdout, stderr, exit code. It starts in the working directory, so no need to cd there; path starts it in another folder. Edit files with edit_file or write_file, not scripts. Non-interactive only: nothing that waits for input; a sign-in (aws sso login, gh auth login) needs terminal_run. Default timeout 120 s, max 600 s.${MAC ? ' To find a file anywhere on this Mac: mdfind -name <name>, not find ~.' : ''}`;
+const describe = (what: string, last: string): string =>
+  `Run ${what}; returns stdout, stderr, exit code. It starts in the working directory, so no need to cd there; path starts it in another folder. Edit files with edit_file or write_file, not scripts. Non-interactive only: nothing that waits for input; a sign-in (aws sso login, gh auth login) needs terminal_run. Default timeout 120 s, max 600 s.${last}`;
+const BASE_DESCRIPTION = describe(`a ${SHELL_NAME} command`, MAC ? ' To find a file anywhere on this Mac: mdfind -name <name>, not find ~.' : '');
 
 const BASE_PROPERTIES = {
   command: { type: 'string', description: 'The command line to execute' },
@@ -235,15 +251,15 @@ const BASE_PROPERTIES = {
  * says what the sandbox allows ('sites': the websites the user listed, too) and takes outside: true. Both run the same way: the approval decides whether a call
  * runs in the sandbox (ApprovalResult.sandbox).
  */
-function makeBash(sandboxed: boolean | 'sites'): Tool {
+function makeBash(sandboxed: boolean | 'sites' | 'there'): Tool {
   return {
     name: 'bash',
-    description: sandboxed
+    description: sandboxed === 'there' ? describe('a shell command on the machine this session works on, over SSH', '') : sandboxed
       ? `${BASE_DESCRIPTION} Commands run in a sandbox that writes only in the session's folders and temp folders, with no secrets and ${sandboxed === 'sites' ? 'no network but the websites the user listed (a package registry, say)' : 'no network'}; one that hits it is checked, then run again outside. Set outside: true to skip the sandbox (the command is checked first) when a run failed for lack of access its error did not show.`
       : BASE_DESCRIPTION,
     parameters: {
       type: 'object',
-      properties: sandboxed ? { ...BASE_PROPERTIES, outside: { type: 'boolean', description: 'Run outside the sandbox; the command is checked first' } } : BASE_PROPERTIES,
+      properties: sandboxed && sandboxed !== 'there' ? { ...BASE_PROPERTIES, outside: { type: 'boolean', description: 'Run outside the sandbox; the command is checked first' } } : BASE_PROPERTIES,
       required: ['command'],
     },
     async run(args, ctx) {
@@ -253,12 +269,19 @@ function makeBash(sandboxed: boolean | 'sites'): Tool {
       const login = interactiveLogin(command);
       if (login) return { content: loginRedirect(login) };
       // Another folder (path) is approved, checked and shown as `cd '<folder>' && <command>` (permissions/paths.ts commandIn)
-      const start = shellStart(args.path, ctx.cwd);
-      const judged = commandIn(command, start, ctx.cwd);
+      const there = onMachine(ctx.cwd);
+      const cwd = there?.dir ?? ctx.cwd;
+      const folder = there && typeof args.path === 'string' ? args.path.trim().replace(/^~(?=$|\/)/, (await machine(there.host).connect()).home) : args.path;
+      const start = shellStart(folder, cwd);
+      const judged = commandIn(command, start, cwd);
       const approval = await ctx.approve('bash', judged, undefined, args.outside === true ? { outside: true } : undefined);
       if (!approval.ok) return { content: approval.message };
-      if (start !== path.resolve(ctx.cwd) && !(await fs.stat(start).then((st) => st.isDirectory(), () => false))) throw new Error(`path is not a folder: ${start}`);
       const timeout = Math.min(Math.max(1000, Number(args.timeout_ms) || 120_000), 600_000);
+      if (there) {
+        const r = await runThere(there.host, command, start, { timeout, signal: ctx.signal });
+        return { content: rendered(r, timeout, savedNote(r, ctx.sessionId)) };
+      }
+      if (start !== path.resolve(cwd) && !(await fs.stat(start).then((st) => st.isDirectory(), () => false))) throw new Error(`path is not a folder: ${start}`);
       /** The result the model gets, a long output saved first */
       const told = (r: ShellRun) => rendered(r, timeout, savedNote(r, ctx.sessionId));
       const from = envOf(ctx.config);
@@ -296,3 +319,5 @@ export const bash: Tool = makeBash(false);
 export const sandboxBash: Tool = makeBash(true);
 /** …and as offered when the user listed websites it may reach (sandbox.allowSites) */
 export const sitesBash: Tool = makeBash('sites');
+/** …and in a session that works on another machine: no sandbox there, which is this Mac's */
+export const bashThere: Tool = makeBash('there');

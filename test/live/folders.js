@@ -72,8 +72,8 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false',
     const rail = await app.waitFor(`document.querySelector('iframe.mod-frame') && true`, 8000, 'the Environment panel').then(() => app.frameEval('environment', 'document.body.innerText'));
     check('the Environment panel too', /shop-web/.test(rail) && /shop-api/.test(rail), rail);
     await app.realClick(`document.querySelector('#cwd-btn')`);
-    await app.waitFor(`document.querySelectorAll('.folder-menu [role^="menuitem"]').length === 3`, 4000, 'the folder menu');
-    check('its menu: the other folder to remove, one more to add, another working folder', js(await menu()) === js(['~/Code/shop-api Remove', 'Also work in another folder…', 'Choose another folder…']), await menu());
+    await app.waitFor(`document.querySelectorAll('.folder-menu [role^="menuitem"]').length === 4`, 4000, 'the folder menu');
+    check('its menu: the other folder to remove, one more to add, another working folder, here or on another machine', js(await menu()) === js(['~/Code/shop-api Remove', 'Also work in another folder…', 'Choose another folder…', 'On another machine…']), await menu());
     await app.settle();
     await app.screenshotThemes(path.join(shots, 'folder-menu'));
     await app.key('Escape');
@@ -111,7 +111,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false',
     await app.waitFor(`document.querySelector('#cwd-btn').innerText.includes('2 folders')`, 6000, 'the second folder');
     check('/add-dir adds one', (await ev(`document.querySelector('#messages').textContent`)).includes('This session works in ~/Code/shop-docs too.'));
     await app.realClick(`document.querySelector('#cwd-btn')`);
-    await app.waitFor(`document.querySelectorAll('.folder-menu [role^="menuitem"]').length === 4`, 4000, 'both in the menu');
+    await app.waitFor(`document.querySelectorAll('.folder-menu [role^="menuitem"]').length === 5`, 4000, 'both in the menu');
     await pick('shop-api');
     await app.waitFor(`document.querySelector('#cwd-btn').innerText.includes('+ shop-docs')`, 6000, 'one folder less');
     check('the menu removes one', !(await menu()).length);

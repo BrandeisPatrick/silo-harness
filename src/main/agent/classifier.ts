@@ -9,6 +9,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import type { AppConfig, BlockKind } from '../../shared/types';
 import { isSyntheticUser } from '../sessions';
+import { localPart, onMachine } from '../platform';
 import { loadInstructions, type InstructionFile } from '../workspace';
 import { contextSize, ollamaComplete, type Usage } from '../providers';
 import { isOllama, makeClient, ollamaOf, providerNames, resolveProvider, withModel } from '../providers';
@@ -271,7 +272,7 @@ function actionText(a: ClassifiedAction, cwd: string, folders: readonly string[]
   if (args !== undefined) lines.push(`arguments: ${clip(JSON.stringify(args), MAX_ACTION_CHARS)}`);
   else lines.push(`detail: ${clip(a.detail, MAX_ACTION_CHARS)}`);
   if ((a.name === 'write_file' || a.name === 'edit_file') && a.detail) lines.push(`file: ${a.detail.split('\n')[0]}`);
-  lines.push(`working directory: ${cwd}`);
+  lines.push(`working directory: ${localPart(cwd)}${onMachine(cwd) ? ` on ${onMachine(cwd)!.host}, another machine reached over SSH: the action runs there` : ''}`);
   if (folders.length) lines.push(`other folders of the session: ${folders.join(', ')}`);
   if (a.sandbox) {
     // (fixed words by kind: the command's output is its own, and could be shaped to steer the check)

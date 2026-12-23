@@ -4,6 +4,7 @@
 
 ### New
 
+- **Work on another machine.** A session can work in a folder on a server or another Mac, over your own SSH ([details](docs/reference.md#another-machine)).
 - **A GitHub Action.** Silo reviews each pull request with your model and key, in one comment that later pushes update ([details](docs/github-action.md)).
 - **The command on Linux.** `silo run` and `silo acp` install from one file, with Node and without the app ([details](docs/configure.md#silo-run-in-ci)).
 - **Silo in your editor.** The agent runs in the agent panel of Zed and the JetBrains IDEs, with your models, rules and skills ([details](docs/editors.md)).

@@ -5,6 +5,7 @@
 import path from 'node:path';
 import type { AgentEvent } from '../../shared/types';
 import type { App } from '../app';
+import { fileToOpen } from '../machines';
 import { describeImage, resolveUserPath, SHOWN_PREFIX, storeImage } from './images/store';
 import type { Tool } from '../tools';
 
@@ -33,7 +34,7 @@ export function showImageTool(app: App): Tool {
       if (!source.trim()) throw new Error('path is required: the image file to show');
       const session = app.store.get(ctx.sessionId);
       if (!session) throw new Error('this conversation is not stored yet; try again');
-      const file = resolveUserPath(source, ctx.cwd);
+      const file = await fileToOpen(resolveUserPath(source, ctx.cwd), ctx.cwd);
       const info = storeImage(root, session, { file, source, caption: typeof args?.caption === 'string' ? args.caption : undefined });
       app.store.save(session, false);
       emitFor(app, ctx.sessionId, { type: 'image', image: info });

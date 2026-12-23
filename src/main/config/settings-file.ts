@@ -11,7 +11,7 @@ import { ENV_NAME, expandEnvRefs, SECRET_ENV_NAME } from '../platform';
 import { isRecord, parseSite } from '../platform';
 import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
-import { configDir, projectConfigDir, projectFolder } from '../platform';
+import { configDir, onMachine, projectConfigDir, projectFolder } from '../platform';
 import { hooksSchema, validateHooks } from '../hooks';
 import { parseRule } from '../permissions';
 
@@ -396,7 +396,7 @@ export function analyse(file: string, scope: Scope, opts: { trustedHash?: string
       else if (typeof value !== 'string') bad(key, `expected a path to a folder, got ${kind(value)}`);
       else {
         const dir = path.resolve(expandHome(expandEnvRefs(value)));
-        if (!isDir(dir)) bad(key, 'no such folder');
+        if (!onMachine(dir) && !isDir(dir)) bad(key, 'no such folder');
         else {
           out.workingDirectory = dir;
           info.keys.push(key);

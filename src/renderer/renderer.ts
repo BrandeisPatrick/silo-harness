@@ -276,7 +276,7 @@ function showInlineError(anchor: HTMLElement, message: string): void {
 }
 
 function dialogOpen(): boolean {
-  return settingsDialog.open || shortcutsDialog.open || confirmDialog.open || lightbox.open;
+  return settingsDialog.open || shortcutsDialog.open || confirmDialog.open || lightbox.open || document.querySelector('dialog.machine-dialog[open]') !== null;
 }
 
 /** A page (Scheduled tasks, Dreaming) is in the main column in place of the session */
@@ -1134,6 +1134,8 @@ const connection = createConnection({
   notice: (text, group) => void addSystemMessage(text, 'notice', group),
   applyConfigToUi,
   refreshContext,
+  hideBrowser: () => oc.browser.setVisible(false),
+  syncBrowser: () => syncBrowserView(),
   syncSpin,
 });
 const { checkConnection, chooseFolder } = connection;

@@ -4,7 +4,7 @@ Feature code lives in its own files; `index.ts`, `preload.ts` and the core of `r
 
 ## Main process
 
-`src/main` is the entry, `index.ts`, two more for what runs without a window, `run.ts` (`silo run`) and `acp.ts` (`silo acp`), and twenty-two modules, one folder each, listed here in their order: a module may
+`src/main` is the entry, `index.ts`, two more for what runs without a window, `run.ts` (`silo run`) and `acp.ts` (`silo acp`), and twenty-three modules, one folder each, listed here in their order: a module may
 value-import only the modules above it (see Module boundaries below). A module's `index.ts` is its front door, the
 names the rest of the app imports from it; its `setup.ts`, where it has one, is the wiring only the entries and other
 setup files import (`setupX(app)`).
@@ -21,6 +21,9 @@ platform/      a leaf: where data lives (paths.ts), environment overrides (env.t
                way back from the browser (oauth-callback.ts), the field checks settings are
                validated with (checks.ts), frontmatter, the Trash, git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), the settings plugins ask for (plugin-options.ts), which project a folder in a git worktree belongs to (worktree-path.ts), the websites the sandbox may reach (sites.ts); it
                imports nothing else in src/main
+machines/      other machines over SSH, for a session whose folder is on one (platform/machine-path.ts: the folder as one string,
+               /ssh:<host>:<path>, which finds nothing locally by itself): the connection and commands (ssh.ts), files over SFTP
+               (sftp.ts), `diskOf(path)`: the same few file operations here and there (disk.ts), opening a folder there (open.ts)
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
                (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts (permission rules),
                sandbox.ts and sandbox-profile.ts (the shell sandbox)
@@ -88,7 +91,7 @@ mods/          the main process's side of mods: discovery, manifests, permission
                the files beside it), tools.ts (the tools mods give the agent, which McpManager.setMods puts among a folder's servers); setup.ts: setupMods and the mod:// scheme
 app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),
                services.ts (the service interfaces), updates.ts (the update check and setupUpdates),
-               worktrees.ts (setupWorktrees: sessions in git worktrees, /worktree), commit.ts (setupCommit: commits and pull requests from the Diff pane), folders.ts (setupFolders: a session's other folders, /add-dir); setup.ts: registerCoreIpc
+               worktrees.ts (setupWorktrees: sessions in git worktrees, /worktree), commit.ts (setupCommit: commits and pull requests from the Diff pane), folders.ts (setupFolders: a session's other folders, /add-dir), machines.ts (setupMachines: a folder on another machine, /ssh); setup.ts: registerCoreIpc
                (the existing typed channels (window.oc.*) + the generic 'rpc' channel)
 history/       the history log, search, the trash, export, report.ts (/report: numbers and fixed words from a session's log);
                setup.ts: setupHistory and setupReport (the report as a card)

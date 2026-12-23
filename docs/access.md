@@ -42,6 +42,7 @@ The Keychain holds [your API keys](configure.md#keys-in-the-keychain), stored an
 | A plugin's Git repository | When you look inside a link, or look for a newer version. |
 | Public websites | `web_fetch`, `web_search` and the Browser pane, each behind the site approval. See [web.md](web.md). |
 | MCP servers | The ones you add. See [mcp.md](mcp.md). |
+| Other machines | Over your own `ssh`, when a session [works on one](reference.md#another-machine). |
 | Your phone | Remote control, off until you turn it on. It listens on your network only then, over [HTTPS](reference.md#remote-control) if you like. |
 
 There is no telemetry and no account.

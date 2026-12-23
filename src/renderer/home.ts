@@ -18,9 +18,17 @@ export function homeDir(hint = ''): string {
   return home || (/^\/(?:Users|home)\/[^/]+/.exec(hint)?.[0] ?? '');
 }
 
+/** A folder on another machine, /ssh:<host>:/home/me/app (platform/machine-path.ts in the main process); null for one on this Mac */
+export function machineOf(p: string): { host: string; dir: string } | null {
+  const m = /^\/ssh:([^/:]+):(\/.*)$/.exec(p);
+  return m && { host: m[1], dir: m[2] };
+}
+
 /** "/Users/me/src/app" → "~/src/app"; a path outside the home folder is returned as it is */
 export function tilde(p: string): string {
   const s = String(p ?? '');
+  const there = machineOf(s);
+  if (there) return `${there.host}:${there.dir}`;
   if (!home) return s.replace(/^\/Users\/[^/]+(?=\/|$)/, '~');
   if (s === home) return '~';
   return s.startsWith(home + '/') ? '~' + s.slice(home.length) : s;

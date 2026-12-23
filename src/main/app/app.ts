@@ -10,7 +10,7 @@ import type { RpcEvents, RpcMethods } from '../../shared/rpc';
 import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
 import { normalizeConfig, withRecentDir } from '../config';
-import { defaultWorkDir, projectFolder } from '../platform';
+import { defaultWorkDir, onMachine, projectFolder } from '../platform';
 import { windowConfig } from '../providers';
 import { settingsLayer, type SettingsLayer } from '../config';
 import type { McpManager } from '../mcp';
@@ -96,6 +96,7 @@ type SectionFn = (info: { cwd: string; mode: PermissionMode; sessionId: string }
 type AnyFn = (...args: any[]) => unknown;
 
 const isDir = (p: string): boolean => {
+  if (onMachine(p)) return true; // known when it is worked in
   try {
     return fs.statSync(p).isDirectory();
   } catch {

@@ -13,12 +13,13 @@ import type { AppHost } from './app';
 import { ARTIFACT_SCHEME } from '../outputs';
 import type { BrowserController } from '../browser';
 import { diffOf, listChanges, putChangeBack, revertChange, undoChangePart } from '../workspace';
-import { searchFiles } from '../workspace';
+import { indexThere, searchFiles } from '../workspace';
+import { fileToOpen } from '../machines';
 import { appendInstruction } from '../workspace';
 import { acceptFromWindow, activeModel, keepTypedKeys, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from '../providers';
 import { settingsLayer } from '../config';
 import { contextLimit } from '../providers';
-import { rewindSession, type Session, toMeta, toTranscript } from '../sessions';
+import { rewindSession, rewindThere, type Session, toMeta, toTranscript } from '../sessions';
 import { skillKey } from '../agent';
 import { loadSkills, toInfo } from '../workspace';
 import type { HistoryService } from './services';
@@ -220,13 +221,14 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     runtime.agentFor(String(id)).emitContext();
     return items;
   });
-  ipcMain.handle('sessions:rewind', (_e, turn: number) => {
+  ipcMain.handle('sessions:rewind', async (_e, turn: number) => {
     const s = fgSession();
     refuseRunning(s.id, 'rewound');
     const agent = fgAgent();
     if (agent.compacting) throw new Error('Wait for the compaction to finish, then rewind.');
-    const out = rewindSession(s, agent.cwd(), Math.floor(Number(turn)), store);
+    const left = rewindSession(s, agent.cwd(), Math.floor(Number(turn)), store);
     store.save(s, false);
+    const out = await rewindThere(left, agent.cwd());
     agent.notifyChanges();
     agent.emitContext();
     const meta = toMeta(s);
@@ -259,9 +261,12 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     app.updateConfig((c) => ({ ...c, skillTools: Object.fromEntries(Object.entries(c.skillTools ?? {}).filter(([k]) => k !== key)) }));
     return skills();
   });
-  ipcMain.handle('files:search', (_e, query: string, limit?: number) => searchFiles(cfg().workingDirectory, String(query ?? ''), Number(limit) || 50, fgSession().folders));
-  ipcMain.handle('instructions:append', (_e, text: string) => {
-    const added = appendInstruction(cfg().workingDirectory, String(text ?? ''));
+  ipcMain.handle('files:search', async (_e, query: string, limit?: number) => {
+    await indexThere(cfg().workingDirectory);
+    return searchFiles(cfg().workingDirectory, String(query ?? ''), Number(limit) || 50, fgSession().folders);
+  });
+  ipcMain.handle('instructions:append', async (_e, text: string) => {
+    const added = await appendInstruction(cfg().workingDirectory, String(text ?? ''));
     // In the session's log too, so a dream sees what the user asked to remember (and does not propose it again)
     app.service<HistoryService>('history')?.record(fg(), 'memory', { text: String(text ?? '').replace(/\s+/g, ' ').trim(), file: added.path });
     return added;
@@ -361,7 +366,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   ipcMain.handle('changes:undo-part', (_e, p: string, part: ChangePart) => changing((session, cwd) => undoChangePart(session, cwd, String(p), part)));
   ipcMain.handle('changes:put-back', () => changing(putChangeBack));
   ipcMain.handle('changes:open', async (_e, p: string) => {
-    const err = await shell.openPath(String(p));
+    const err = await shell.openPath(await fileToOpen(String(p), current().cwd));
     if (err) throw new Error(err);
   });
 

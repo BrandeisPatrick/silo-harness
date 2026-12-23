@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { WorktreeInfo } from '../../shared/worktrees';
-import { projectFolder, worktreeOf, WORKTREES_DIR } from '../platform';
+import { onMachine, projectFolder, worktreeOf, WORKTREES_DIR } from '../platform';
 import { git, GitError, type GitOptions, quiet } from './git-run';
 
 /** What the user (or the model) reads: not a repository, no commit yet, what git said */
@@ -56,6 +56,7 @@ interface Source {
 
 /** Whether a worktree can be made from a folder, and from what; throws a WorktreeError that says why not. */
 async function sourceOf(from: string): Promise<Source> {
+  if (onMachine(from)) throw new GitError('Worktrees are made on this Mac only. This session works on another machine.');
   const top = await quiet(['rev-parse', '--show-toplevel'], from);
   if (!top) throw new GitError('This folder is not in a git repository.');
   const sub = ((await quiet(['rev-parse', '--show-prefix'], from)) ?? '').replace(/\/+$/, '');

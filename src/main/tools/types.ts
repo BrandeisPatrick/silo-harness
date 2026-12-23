@@ -112,7 +112,7 @@ export interface ToolContext {
   /** The sign-in pages (signInPageKey) the user allowed an action on this session: their password field asks no more */
   signInPagesAllowed?(): ReadonlySet<string>;
   /** Call before changing a file so the Diff pane can show (and revert) the change */
-  beforeChange(absPath: string): void;
+  beforeChange(absPath: string): void | Promise<void>;
   /** Plan mode: hand the proposed plan to the user */
   submitPlan(title: string, markdown: string): PlanInfo;
   /** create_artifact: store the artifact on the session and show it in the Browser pane */

@@ -2,7 +2,7 @@ import type { PermissionMode } from '../../shared/types';
 import type { Tool } from '../tools';
 import { LOAD_TOOLS } from '../tools';
 import { readFile, writeFile, editFile, listDirectory, glob, grep } from '../tools';
-import { bash, sandboxBash, sitesBash } from '../tools';
+import { bash, bashThere, sandboxBash, sitesBash } from '../tools';
 import { browserTools } from '../browser';
 import { READ_ONLY_BROWSER_TOOLS } from '../browser';
 import { skillTool } from '../workspace';
@@ -21,8 +21,8 @@ const planBrowserTools = browserTools.filter((t) => READ_ONLY_BROWSER_TOOLS.has(
  * The tools offered to the model. Plan mode swaps the file-changing tools for submit_plan and keeps only the browser
  * tools that read; ask_user and next_step are in every mode (next_step for top-level sessions only: Agent.toolPool). `sandbox`: the shell sandbox is on, and bash says so (and takes outside); 'sites': it reaches the websites the user listed.
  */
-export function allTools(mode: PermissionMode = 'ask', sandbox: boolean | 'sites' = false): Tool[] {
-  const sh = sandbox === 'sites' ? sitesBash : sandbox ? sandboxBash : bash;
+export function allTools(mode: PermissionMode = 'ask', sandbox: boolean | 'sites' | 'there' = false): Tool[] {
+  const sh = sandbox === 'there' ? bashThere : sandbox === 'sites' ? sitesBash : sandbox ? sandboxBash : bash;
   if (mode === 'plan') return [readFile, listDirectory, glob, grep, sh, skillTool, ...planBrowserTools, ...terminalTools, createArtifact, updateTasks, askUser, nextStep, submitPlan, ...webTools];
   return [readFile, writeFile, editFile, listDirectory, glob, grep, sh, skillTool, ...browserTools, ...terminalTools, createArtifact, updateTasks, askUser, nextStep, ...webTools];
 }

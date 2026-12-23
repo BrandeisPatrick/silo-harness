@@ -77,6 +77,7 @@ MCP servers · context meter, auto-compaction and `/compact` · project instruct
 | 34 | **Browser: the downloads tray's progress ring** on a large file, and an agent's download allowed while it is still in progress (it resumes, then moves into the folder) | Fixture files finish at once | verify on a real build |
 | 35 | **Browser: USB, HID and serial refused** with a real device plugged in (WebUSB, WebHID, Web Serial pages) | The handlers are tested headless and with a page, not with a device | verify on a real build |
 | 36 | **Browser: the right click and the find bar by hand.** The native context menu's items (Print…, Save as PDF… with its dialog, Inspect Element, Copy Image, Save Image As…), the find bar's highlight in the page, and the focus going back to the page after Esc | A hidden window takes no mouse input and shows no native menu: the live check reads the menu's labels and the find count only | verify on a real build |
+| 37 | **Another machine, for real.** A session on a Linux server and on another Mac over a slow network: connecting with a passphrase key from the ssh agent, a terminal tab, sleep and wake, opening a picture and a PDF from there | The tests talk to an sshd on the same machine, on Linux | verify on a real build |
 
 Out of scope: hosted features (cloud sessions, remote control), Anthropic-specific fonts and branding, usage billing.
 

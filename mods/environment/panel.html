@@ -91,6 +91,11 @@
     const i = s.lastIndexOf('/');
     return i > 0 ? s.slice(0, i) : i === 0 ? '/' : '';
   }
+  /** A folder's row; one on another machine (/ssh:<host>:<path>) says which */
+  function folderRow(el, dir) {
+    const there = /^\/ssh:([^/:]+):(\/.*)$/.exec(dir);
+    info(el, ICON.folder, base(dir), there ? there[1] : tilde(parent(dir), config.home), there ? `${there[1]}:${there[2]}` : dir);
+  }
   /** A row: icon, the label, and optionally " · " and secondary text */
   function info(el, icon, main, sub, title) {
     el.innerHTML = icon;
@@ -111,7 +116,8 @@
     $('empty').hidden = !!config;
     if (!config) return;
     const dir = config.workingDirectory || '';
-    info($('folder'), ICON.folder, dir ? base(dir) : 'No folder', dir ? tilde(parent(dir), config.home) : '', dir);
+    if (dir) folderRow($('folder'), dir);
+    else info($('folder'), ICON.folder, 'No folder', '', '');
     const gear = document.createElement('button');
     gear.className = 'h-btn ghost sm icon gear end';
     gear.id = 'settings';
@@ -124,7 +130,7 @@
     $('more-folders').replaceChildren(...(config.folders || []).map((f) => {
       const row = document.createElement('div');
       row.className = 'info';
-      info(row, ICON.folder, base(f), tilde(parent(f), config.home), f);
+      folderRow(row, f);
       return row;
     }));
 

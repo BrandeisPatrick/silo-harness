@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent, AppConfig, CheckVerdictWord } from '../../shared/types';
 import type { AutoBlock } from '../../shared/auto-mode';
-import { sitesOf } from '../platform';
+import { onMachine, sitesOf } from '../platform';
 import { callSource, errorMessage, isConnectionError, type CallInfo, type CallSource, type Usage } from '../providers';
 import type { Session, SessionStore } from '../sessions';
 import type { ApprovalResult, BrowserApproval } from '../tools';
@@ -41,8 +41,9 @@ export interface AutoModeHost {
 
 // ---------- The shell sandbox ----------
 
-/** bash says it runs in the sandbox (and takes outside: true) while the setting is on and the probe has not failed; 'sites': with websites it may reach */
-export function sandboxOffered(host: AutoModeHost, cfg: AppConfig): boolean | 'sites' {
+/** bash says it runs in the sandbox (and takes outside: true) while the setting is on and the probe has not failed; 'sites': with websites it may reach; 'there': on another machine, where there is none */
+export function sandboxOffered(host: AutoModeHost, cfg: AppConfig): boolean | 'sites' | 'there' {
+  if (onMachine(cfg.workingDirectory)) return 'there';
   const box = sandboxSettings(cfg.sandbox);
   if (!box.enabled || process.platform !== 'darwin') return false;
   void probeSandbox();
@@ -51,7 +52,7 @@ export function sandboxOffered(host: AutoModeHost, cfg: AppConfig): boolean | 's
 
 /** The sandbox can run this session's bash calls: on in the user's settings, the probe worked, the profile has not failed this session, and the folder can be sandboxed. */
 export function sandboxOn(host: AutoModeHost, cfg: AppConfig): boolean {
-  if (!sandboxSettings(cfg.sandbox).enabled || !sandboxHostNow() || host.sandboxOff.has(host.session.id)) return false;
+  if (onMachine(cfg.workingDirectory) || !sandboxSettings(cfg.sandbox).enabled || !sandboxHostNow() || host.sandboxOff.has(host.session.id)) return false;
   return sandboxableFolder(realish(cfg.workingDirectory));
 }
 

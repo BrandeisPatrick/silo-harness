@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { configDir } from '../platform';
+import { configDir, homes, localPart } from '../platform';
 import { escapeRegex, OPEN_NAMES, PROTECTED_NAMES } from './sandbox-profile';
 import { argvOf, lineCommands, NULL_DEVICES, splitParts } from './shell-words';
 
@@ -182,6 +182,7 @@ export function commandIn(command: string, start: string, cwd: string): string {
 export function judgedCommand(name: string, args: unknown, cwd: string): string | null {
   const a = args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
   if (typeof a.command !== 'string') return null;
+  cwd = localPart(cwd);
   return name === 'bash' ? commandIn(a.command, shellStart(a.path, cwd), cwd) : a.command;
 }
 
@@ -237,9 +238,10 @@ export function isSecretPath(p: string, cwd = '/'): boolean {
   if (SECRET_PATH_RE.test(e)) return true;
   const abs = path.resolve(cwd, e);
   if (PROCESS_ENV_RE.test(abs)) return true;
-  const h = os.homedir();
-  if ([...APP_DATA, ...SECRET_IN_HOME].some((d) => holds(path.join(h, d), abs))) return true;
-  for (const dir of [configDir(), path.join(h, '.silo-harness'), path.join(h, '.open-harness')]) if (abs === path.join(dir, 'settings.json')) return true;
+  for (const h of homes()) {
+    if ([...APP_DATA, ...SECRET_IN_HOME].some((d) => holds(path.join(h, d), abs))) return true;
+    for (const dir of [configDir(), path.join(h, '.silo-harness'), path.join(h, '.open-harness')]) if (abs === path.join(dir, 'settings.json')) return true;
+  }
   return false;
 }
 
@@ -418,9 +420,8 @@ function realish(p: string): string {
  * the app's config.json (each project's saved rules). The agent must never write them itself.
  */
 export function ruleFiles(): string[] {
-  const h = os.homedir();
-  const out = [configDir(), path.join(h, '.silo-harness'), path.join(h, '.open-harness')].map((d) => path.join(d, 'settings.json'));
-  for (const d of APP_DATA) out.push(path.join(h, d, 'config.json'));
+  const out = [configDir(), ...homes().flatMap((h) => [path.join(h, '.silo-harness'), path.join(h, '.open-harness')])].map((d) => path.join(d, 'settings.json'));
+  for (const h of homes()) for (const d of APP_DATA) out.push(path.join(h, d, 'config.json'));
   if (appDataDir) out.push(path.join(appDataDir, 'config.json'));
   return [...new Set(out.map((f) => path.resolve(f)))];
 }
@@ -473,12 +474,11 @@ export function protectedWrite(abs: string, cwd: string, folders: readonly strin
     const inProject = protectedInProject(file, dir);
     if (inProject) return inProject;
   }
-  const h = os.homedir();
-  for (const dir of new Set([configDir(), path.join(h, '.silo-harness'), path.join(h, '.open-harness')])) {
+  for (const dir of new Set([configDir(), ...homes().flatMap((h) => [path.join(h, '.silo-harness'), path.join(h, '.open-harness')])])) {
     // (a session that works inside the config folder itself edits it freely: the tests' default folder is there)
     if (holds(dir, file) && !holds(dir, root) && !OPEN_IN_CONFIG.some((p) => holds(path.join(dir, p), file))) return 'writes a protected file';
   }
-  for (const p of [...PROTECTED_IN_HOME, ...APP_DATA]) if (holds(path.join(h, p), file)) return 'writes a protected file';
+  for (const h of homes()) for (const p of [...PROTECTED_IN_HOME, ...APP_DATA]) if (holds(path.join(h, p), file)) return 'writes a protected file';
   return null;
 }
 

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, PlanInfo, QuestionAnswer, UserQuestion } from '../../shared/types';
 import type { McpTools } from '../mcp';
-import { projectFolder, tilde } from '../platform';
+import { localPart, onMachine, projectFolder, tilde } from '../platform';
 import { clip, type Session, type SessionStore } from '../sessions';
 import { sitesOf } from '../platform';
 import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan } from '../tools';
@@ -225,9 +225,10 @@ export function planRefuses(host: ApprovalsHost, name: string, args: unknown): b
 export function requestApproval(host: ApprovalsHost, name: string, detail: string, target?: string, opts: ApproveOptions = {}, hookAllowed: boolean | 'rule' = false, call?: CallRef): Promise<ApprovalResult> {
   const cfg = host.sessionConfig();
   // The shell sandbox's probe runs once per app, before the first bash call it may apply to is decided
-  if (name === 'bash' && sandboxSettings(cfg.sandbox).enabled && sandboxHostNow() === undefined) return probeSandbox().then(() => host.requestApproval(name, detail, target, opts, hookAllowed, call));
+  if (name === 'bash' && !onMachine(cfg.workingDirectory) && sandboxSettings(cfg.sandbox).enabled && sandboxHostNow() === undefined) return probeSandbox().then(() => host.requestApproval(name, detail, target, opts, hookAllowed, call));
   const mode = cfg.permissionMode;
-  const cwd = cfg.workingDirectory;
+  // The rules judge a path as it is on the machine the session works on; what the user agreed to is kept per folder and machine
+  const cwd = localPart(cfg.workingDirectory);
   const st = host.autoState();
   // Timing: how the question was settled (agent/perf.ts). `before`: an answer the user gave earlier this session decided it
   const probe = call?.timing?.permission();
@@ -239,7 +240,7 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
   // (sandbox: whether this call may run in the shell sandbox; agent/permissions.ts decides when it does)
   // The project's saved rules, with those the user agreed to for the skills in use (read as they are now: an answer
   // given while this call waited counts)
-  const saved = cfg.allowRules?.[projectFolder(cwd)];
+  const saved = cfg.allowRules?.[projectFolder(cfg.workingDirectory)];
   const agreed = () => host.skillUse.rules(host.getConfig().skillTools);
   const box = sandboxSettings(cfg.sandbox);
   const sites = sitesOf(box.allowSites);
@@ -283,7 +284,7 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
     // The card also offers the list of a skill in use when it covers this call
     const skill = d.custom || opts.browser ? null : host.skillUse.offer(host.getConfig().skillTools, (rules) => decide(level(), false, rules).kind === 'allow');
     // A file of another repository: the card offers to work there too, rather than to allow writes anywhere
-    const folder = !d.custom && d.reason === OUTSIDE_REASON && EDIT_TOOLS.has(name) && target ? repositoryOf(target, cwd) : null;
+    const folder = !d.custom && d.reason === OUTSIDE_REASON && EDIT_TOOLS.has(name) && target && cwd === cfg.workingDirectory ? repositoryOf(target, cwd) : null;
     const answer = await host.ask(name, detail, mode, d.reason, d.programs, d.custom, opts.browser, session, probe, call?.id, opts.sandboxBlock?.line, skill ?? undefined, folder ?? undefined);
     if (answer.ok && opts.sandboxBlock && call) host.sandboxBy.set(call.id, 'user');
     return done('card', answer);

@@ -2,6 +2,7 @@ import { clipboard, ClipboardItem, dialog, nativeImage, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ImageInfo } from '../../shared/images';
+import { fileToOpen } from '../machines';
 import type { App } from '../app';
 import { clearLocalImages, localImagePath } from './images/local';
 import { MAX_IMAGE_BYTES, servableImage } from './images/sniff';
@@ -58,15 +59,17 @@ export function setupImages(app: App): void {
 
   app.rpc.handle('images.list', (sessionId) => listImages(session(sessionId)));
 
-  app.rpc.handle('images.resolve', (ref, sessionId) => {
+  app.rpc.handle('images.resolve', async (ref, sessionId) => {
     const raw = String(ref ?? '').trim();
     if (!raw) return { error: 'no path' };
     // The window never loads images from the network: a remote image is a tracking and exfiltration channel.
     if (/^(?:[a-z]+:)?\/\//i.test(raw) && !/^file:\/\//i.test(raw)) return { error: 'remote images are not loaded' };
     if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^file:/i.test(raw)) return { error: 'only local image files can be shown' };
     const s = session(sessionId);
-    const file = resolveUserPath(raw, s?.cwd ?? app.config().workingDirectory);
+    const cwd = s?.cwd ?? app.config().workingDirectory;
+    let file = resolveUserPath(raw, cwd);
     try {
+      file = await fileToOpen(file, cwd);
       const st = fs.statSync(file);
       if (!st.isFile()) return { error: 'not a file' };
       if (st.size > MAX_IMAGE_BYTES) return { error: 'too large' };
@@ -175,6 +178,9 @@ export function setupChatCards(app: App, browser: () => BrowserController | null
     return true;
   }
 
+  /** The folder of the session on screen */
+  const folder = () => app.store.get(app.runtime.foregroundId())?.cwd;
+
   const disposers = [
     app.rpc.handle('cards.pullRequest', async (url) => withKeepFixing(app.runtime.foregroundId(), await lookup.get(String(url ?? '')))),
     app.rpc.handle('cards.failedChecks', async (url) => {
@@ -197,14 +203,14 @@ export function setupChatCards(app: App, browser: () => BrowserController | null
     app.runtime.onForget((sessionId) => keepFixing.forget(sessionId)),
     () => keepFixing.dispose(),
     app.rpc.handle('cards.openDocument', async (p, o): Promise<DocumentOpened> => {
-      const file = existingFile(p);
+      const file = existingFile(await fileToOpen(p, folder()));
       if (o?.external !== true && (await showInPane(file))) return 'pane';
       const err = await shell.openPath(file);
       if (err) throw new Error(err);
       return 'external';
     }),
-    app.rpc.handle('cards.revealDocument', (p) => {
-      shell.showItemInFolder(existingFile(p));
+    app.rpc.handle('cards.revealDocument', async (p) => {
+      shell.showItemInFolder(existingFile(await fileToOpen(p, folder())));
     }),
   ];
   return {

@@ -5,7 +5,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FileHit } from '../../shared/types';
-import { WORKTREES_DIR } from '../platform';
+import { filesThere } from '../machines';
+import { onMachine, WORKTREES_DIR } from '../platform';
+import { git } from './git-run';
 
 const IGNORED_DIRS = new Set([
   'node_modules', '.git', '.hg', '.svn', 'dist', 'build', 'out', 'target', 'vendor', '.next', '.nuxt', '.svelte-kit', '.cache', '.turbo', '.parcel-cache',
@@ -94,6 +96,23 @@ function index(cwd: string, folder = cwd): Index {
     cache.set(key, (hit = build(folder, at)));
   }
   return hit;
+}
+
+/** Reads the index of a folder on another machine, for searchFiles to find it in the cache: what git knows of there, else what `find` finds */
+export async function indexThere(cwd: string): Promise<void> {
+  const at = onMachine(cwd);
+  const hit = cache.get(`${cwd}\0`);
+  if (!at || (hit && Date.now() - hit.builtAt <= TTL_MS)) return;
+  const known = await git(['ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd).then((s) => s.split('\0').filter(Boolean), () => null);
+  const files = (known ?? (await filesThere(at.host, at.dir, IGNORED_DIRS))).filter((p) => !IGNORED_FILES.has(path.basename(p)));
+  const entries = new Map<string, FileHit>();
+  const add = (p: string, isDir: boolean) => {
+    if (!p || p === '.' || entries.has(p)) return;
+    add(path.dirname(p), true);
+    entries.set(p, { path: p, name: path.basename(p), dir: path.dirname(p) === '.' ? '' : path.dirname(p), isDir });
+  };
+  for (const p of files.slice(0, MAX_ENTRIES)) add(p, false);
+  cache.set(`${cwd}\0`, { entries: [...entries.values()], builtAt: Date.now(), truncated: files.length > MAX_ENTRIES });
 }
 
 /** Drops the cached index (after the agent changed files, say). */

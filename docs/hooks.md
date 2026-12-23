@@ -76,7 +76,7 @@ A command reads one JSON object on stdin; an HTTP hook gets it as the POST body.
 
 `silo_origin` says where the prompt came from: `user` (typed), `queue` (typed while a run went on), `session` (another session's message or a sub-session's report), `schedule`, `checks` (Keep fixing until green on a pull request), `terminal` (a command the session left running in the Terminal pane ended), `goal` (a check of the session's `/goal` that sends the agent on), `remote` (the phone), `mod`, `command` (a slash command's text) or `dream`. For `session`, `silo_from_session` is `{ "id": "…", "title": "…" }` of the sending session (both `null` when it is gone); a policy hook can block or annotate messages between sessions by it.
 
-The hook runs in the session's folder with the app's environment plus `CLAUDE_PROJECT_DIR` and `SILO_PROJECT_DIR` (both the session's folder; for a session in a git worktree, the project's own folder, where the hooks' scripts are).
+The hook runs in the session's folder with the app's environment plus `CLAUDE_PROJECT_DIR` and `SILO_PROJECT_DIR` (both the session's folder; for a session in a git worktree, the project's own folder, where the hooks' scripts are). For a session [on another machine](reference.md#another-machine) the hook runs on your Mac, in your home folder: `cwd` and `CLAUDE_PROJECT_DIR` are the folder there, and `machine` in the input and `SILO_MACHINE` name the machine.
 
 ### Tool names
 

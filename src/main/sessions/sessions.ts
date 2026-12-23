@@ -6,7 +6,8 @@ import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionAgent
 import type { ImageInfo } from '../../shared/images';
 import type { Snapshot } from '../workspace';
 import type { SessionCost } from '../providers';
-import { writeJsonAtomic } from '../platform';
+import { diskOf } from '../machines';
+import { onMachine, writeJsonAtomic } from '../platform';
 import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble, isSyntheticUser } from './compact';
 import { imagesByCall } from '../outputs';
 import { FILE_BLOCK_RE, mentionedPaths, SKILL_NOTE_RE } from '../workspace';
@@ -124,9 +125,10 @@ export interface Turn {
 const SNAPSHOT_LIMIT = 2 * 1024 * 1024;
 
 /** Records a file's content on the turn before the agent's first change to it in that turn. */
-export function turnSnapshot(turn: Turn, absPath: string): void {
+export function turnSnapshot(turn: Turn, absPath: string): void | Promise<void> {
   const key = path.resolve(absPath);
   if (key in turn.files || turn.skipped?.includes(key)) return;
+  if (onMachine(key)) return snapshotThere(turn, key);
   let buf: Buffer;
   try {
     const st = fs.statSync(key);
@@ -139,12 +141,21 @@ export function turnSnapshot(turn: Turn, absPath: string): void {
     turn.files[key] = null; // the agent is about to create it
     return;
   }
-  const head = buf.subarray(0, 8000);
-  if (head.includes(0)) {
-    (turn.skipped ??= []).push(key);
-    return;
-  }
-  turn.files[key] = buf.toString('utf8');
+  keepText(turn, key, buf);
+}
+
+function keepText(turn: Turn, key: string, buf: Buffer): void {
+  if (buf.subarray(0, 8000).includes(0)) (turn.skipped ??= []).push(key);
+  else turn.files[key] = buf.toString('utf8');
+}
+
+/** The same for a file on another machine */
+async function snapshotThere(turn: Turn, key: string): Promise<void> {
+  const { disk, at } = diskOf(key);
+  const st = await disk.stat(at);
+  if (!st) turn.files[key] = null;
+  else if (st.kind !== 'file' || st.size > SNAPSHOT_LIMIT) (turn.skipped ??= []).push(key);
+  else keepText(turn, key, await disk.read(at));
 }
 
 export interface RewindOutcome {
@@ -152,6 +163,8 @@ export interface RewindOutcome {
   restored: string[];
   deleted: string[];
   skipped: string[];
+  /** Files on another machine, still to be put back (rewindThere) */
+  there?: { abs: string; content: string | null }[];
 }
 
 /**
@@ -173,7 +186,12 @@ export function rewindSession(s: Session, cwd: string, turnIndex: number, store?
   const rel = (abs: string) => path.relative(cwd, abs) || abs;
   const restored: string[] = [];
   const deleted: string[] = [];
+  const there: { abs: string; content: string | null }[] = [];
   for (const [abs, content] of target) {
+    if (onMachine(abs)) {
+      there.push({ abs, content });
+      continue;
+    }
     try {
       if (content === null) {
         fs.rmSync(abs, { force: true });
@@ -194,7 +212,23 @@ export function rewindSession(s: Session, cwd: string, turnIndex: number, store?
   pruneTurnTimes(s);
   s.tasks = turn.tasks?.length ? structuredClone(turn.tasks) : undefined;
   if (s.lastPrompt && s.lastPrompt.at > s.messages.length) delete s.lastPrompt;
-  return { text: turn.text, restored: restored.sort(), deleted: deleted.sort(), skipped: [...skipped].map(rel).sort() };
+  return { text: turn.text, restored: restored.sort(), deleted: deleted.sort(), skipped: [...skipped].map(rel).sort(), ...(there.length ? { there } : {}) };
+}
+
+/** Puts back the files a rewind left to this: those on another machine, which cannot be written at once */
+export async function rewindThere({ there = [], ...out }: RewindOutcome, cwd: string): Promise<RewindOutcome> {
+  for (const { abs, content } of there) {
+    const { disk, at } = diskOf(abs);
+    const [list, work] = content === null ? [out.deleted, disk.remove(at)] : [out.restored, disk.write(at, content)];
+    await work.then(
+      () => void list.push(path.relative(cwd, abs)),
+      (err: unknown) => {
+        console.warn('[rewind] could not restore', abs, err);
+        out.skipped.push(path.relative(cwd, abs));
+      },
+    );
+  }
+  return out;
 }
 
 export interface StoredCompaction extends CompactionInfo {

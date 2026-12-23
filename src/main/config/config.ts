@@ -9,7 +9,7 @@ import { applySettings, withoutSettings } from './settings';
 import { isRecord } from '../platform';
 import { writeJsonAtomic } from '../platform';
 import { SECRET_FIELDS, settableFields } from './settings';
-import { bundledDefaultsPath, defaultWorkDir, projectFolder } from '../platform';
+import { bundledDefaultsPath, defaultWorkDir, onMachine, projectFolder } from '../platform';
 
 /** Bumped when stored values change meaning: v2 renamed the old "auto" (run everything) to "bypass" and "readonly" to "plan". */
 const SCHEMA_VERSION = 2;
@@ -245,7 +245,8 @@ export function withRecentDir(list: string[] | undefined, dir: string, previous?
     if (!d || seen.has(d) || d === os.homedir()) continue;
     seen.add(d);
     try {
-      if (fs.statSync(d).isDirectory()) out.push(d);
+      // (one on another machine cannot be looked at here)
+      if (onMachine(d) || fs.statSync(d).isDirectory()) out.push(d);
     } catch {
       /* gone */
     }
@@ -374,7 +375,7 @@ export function withWorkDir(cfg: AppConfig): AppConfig {
   const dir = cfg.workingDirectory;
   let usable = false;
   try {
-    usable = Boolean(dir) && path.resolve(dir) !== os.homedir() && fs.statSync(dir).isDirectory();
+    usable = Boolean(dir) && path.resolve(dir) !== os.homedir() && (!!onMachine(dir) || fs.statSync(dir).isDirectory());
   } catch {
     usable = false;
   }

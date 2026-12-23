@@ -5,6 +5,7 @@
 
 import type OpenAI from 'openai';
 import type { AppConfig, ImageAttachment, SessionAgent } from '../../shared/types';
+import { onMachine } from '../platform';
 import { CONTEXT_NOTE_PREFIX } from '../sessions';
 import { allowsTool, instructionsPrompt, loadInstructions } from '../workspace';
 import type { McpTools } from '../mcp';
@@ -63,6 +64,8 @@ const block = (text: string): string => (text.trim() ? `\n\n${text.trim()}` : ''
 /** Where the session works and when (its context note: it differs per project and per day). */
 function envText(cfg: AppConfig): string {
   const others = cfg.folders?.length ? `\nOther folders of this session, to work in as in the working directory (name their files by absolute path): ${cfg.folders.join(', ')}` : '';
+  const there = onMachine(cfg.workingDirectory);
+  if (there) return `Working directory: ${there.dir} on ${there.host}, another machine: read_file, write_file, edit_file, list_directory, glob, grep, bash and new terminal tabs work there, over SSH. Everything else (the browser, MCP servers, the user's skills) is on the user's Mac.\nToday: ${new Date().toISOString().slice(0, 10)}`;
   return `Working directory: ${cfg.workingDirectory}${others}\nToday: ${new Date().toISOString().slice(0, 10)}`;
 }
 

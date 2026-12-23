@@ -53,7 +53,7 @@ import { ArtifactStore, type ArtifactInput } from '../outputs';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { listChanges, snapshotBeforeChange } from '../workspace';
+import { listChanges, readInstructionsThere, snapshotBeforeChange } from '../workspace';
 import type { App } from '../app';
 import type { HookEvent } from '../../shared/hooks';
 import type { FireContext, HookEngine, HookOutcome } from '../hooks';
@@ -68,7 +68,7 @@ import type { RunInfo, RunResult } from '../../shared/history';
 import { isNativeAnthropic, thinkingModeOf, withoutNative, type ThinkingMode } from '../providers';
 import { CONTINUE_TEXT, CUT_CALL_TEXT, isCompleteJson, MAX_CONTINUATIONS, REFUSAL_NOTICE, REPEAT_STOP, REPEAT_STOP_NOTICE, REPEAT_WARN, REPEAT_WARNING, RepeatWatch } from './turn-guards';
 import { LearnedStore } from './learned';
-import { parseArgs, withEnvKept } from '../platform';
+import { onMachine, parseArgs, withEnvKept } from '../platform';
 import { type ClassifiedAction, type ClassifierTarget } from './classifier';
 import { plainReason } from './approval-keys';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
@@ -500,7 +500,7 @@ export class Agent {
     return requestApproval(this, name, detail, target, opts, hookAllowed, call);
   }
 
-  sandboxOffered(cfg: AppConfig): boolean | 'sites' {
+  sandboxOffered(cfg: AppConfig): ReturnType<typeof sandboxOffered> {
     return sandboxOffered(this, cfg);
   }
 
@@ -704,6 +704,8 @@ export class Agent {
     this.emit({ type: 'session_changed', session: toMeta(this.session) });
 
     try {
+      // On another machine: connected first (one that cannot be reached ends the run here), with the instructions kept there
+      if (onMachine(cfg.workingDirectory)) await readInstructionsThere(cfg.workingDirectory);
       const { client, model, maxOutput, native } = isOllama(cfg) ? { client: null, model: ollamaOf(cfg).model, maxOutput: undefined, native: undefined } : makeClient(cfg);
       this.maxOutput = maxOutput;
       if (!model) throw new Error('No model selected. Open Settings and pick one.');
@@ -757,9 +759,9 @@ export class Agent {
         approve: (name, detail, target, approveOpts) => this.requestApproval(name, detail, target, approveOpts),
         sitesAllowed: () => this.sessionSet(this.allowedSites),
         signInPagesAllowed: () => this.sessionSet(this.signInPages),
-        beforeChange: (abs) => {
-          snapshotBeforeChange(this.session, abs);
-          if (this.currentTurn) turnSnapshot(this.currentTurn, abs);
+        beforeChange: async (abs) => {
+          await snapshotBeforeChange(this.session, abs);
+          if (this.currentTurn) await turnSnapshot(this.currentTurn, abs);
         },
         setTasks: (tasks) => this.setTasks(tasks),
         submitPlan: (title, markdown) => this.submitPlan(title, markdown),

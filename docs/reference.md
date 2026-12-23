@@ -126,6 +126,7 @@ When a turn leaves you a decision or a step, the agent shows a small card under 
 | `/merge [name or id]` | Bring a finished sub-session or fork into this session |
 | `/goal <what must hold>` | Keep the agent at work until that holds; alone, where it stands; `/goal clear`, `/goal resume` ([goals](#goals)) |
 | `/add-dir [folder]` | Let this session work in another folder too; alone, it opens the folder dialog ([more than one folder](#more-than-one-folder)) |
+| `/ssh <machine>:<folder>` | Work in a folder on another machine ([another machine](#another-machine)) |
 | `/worktree` | This project's git worktrees; `/worktree new <task>` starts a session in one, `/worktree remove [name]` removes one, `/worktree setup [command]` says what a new one gets ([worktrees](#git-worktrees)) |
 | `/sessions [name]` | This session's parent, sub-sessions and forks; with a name, every session that matches it |
 | `/send <name or id>: <message>` | Send a message to another session |
@@ -191,6 +192,18 @@ A session can work in other folders besides its own: the API and the web app tha
 - **What the agent knows.** It is told of the folders, and reads their instruction files (`AGENTS.md`, `CLAUDE.md`, `SILOHARNESS.md`). `@` finds their files. Their settings, permission rules, hooks, skills and MCP servers are not used: those are the ones of the session's own folder.
 - **What changed.** The Diff pane lists the changes of every repository, and **Commit…** asks which one.
 - **Remove one** from the same menu. The folders belong to the session: a fork has them too, and so does a sub-session that works in the same folder (not one in a worktree). A new session starts without them. In a script: `silo run --add-dir ../api`.
+
+### Another machine
+
+A session can work in a folder on another machine: a server, a build box, a Mac in the next room. Silo runs on your Mac; the files and the commands are there.
+
+- **Go there** with **On another machine…** in the folder menu (the folder's name in the top bar, or **Choose folder** on the welcome screen), or `/ssh build-box:~/shop-api`. It takes what `ssh` takes: a name from `~/.ssh/config` (these are suggested), a host name or `me@example.com`. The folder joins the recent ones.
+- **It is your own `ssh`,** with your config, keys and known hosts. Silo never types a password: it needs a key, in the ssh agent when it has a passphrase. A machine you never connected to is refused until you connect to it once in a terminal and check its key. Nothing is installed there; it needs `sh`, and `git` for what uses git. `rg` is used when it is there, `grep` otherwise.
+- **What works there:** the file tools, `bash`, new terminal tabs, `@` files, the project's instruction files (`AGENTS.md`, `CLAUDE.md`, `SILOHARNESS.md`), the Diff pane with undo and revert, commits, and rewinding. Pictures, documents and files you open come over as copies that cannot be edited. **Open pull request** pushes from there and uses your Mac's `gh`.
+- **What stays on your Mac:** the model's requests, the browser, MCP servers, your skills, your hooks (they are given `machine` in their input and `$SILO_MACHINE`), your settings and their `env`. The settings, rules, hooks, skills and MCP servers in the project's folder there are not read.
+- **Permissions** are decided as on your Mac, and "for this project" answers are kept for that folder on that machine. `~` in a rule that asks or denies covers the home folder there too. **There is no [sandbox](#the-shell-sandbox) there:** Auto mode checks each command instead.
+- **When the connection is lost,** the running command ends there too, and the agent is told. The next call connects again.
+- **Not there:** [worktrees](#git-worktrees), a session across [several folders](#more-than-one-folder), Dreaming, and `silo run`.
 
 ### A model per session
 

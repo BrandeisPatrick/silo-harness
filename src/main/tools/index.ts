@@ -10,7 +10,7 @@ export { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, schemaProblem
 export { submitPlan } from './plan';
 export { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from './proposals';
 export { cleanSavedOutput, safeSegment, savedOutputDir, saveOutput } from './saved-output';
-export { bash, COMMAND_OUTPUT, keepSecretsFromCommands, runShell, sandboxBash, sitesBash } from './shell';
+export { bash, bashThere, COMMAND_OUTPUT, keepSecretsFromCommands, runShell, sandboxBash, sitesBash } from './shell';
 export { updateTasks } from './tasks';
 export { terminalTools } from './terminal';
 export { type CommandEnd, TerminalManager } from './terminal-manager';

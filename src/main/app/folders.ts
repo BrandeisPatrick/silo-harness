@@ -3,7 +3,7 @@
 // (agent/approvals.ts). The rules of what can be added are in workspace/folders.ts.
 
 import type { FoldersResult } from '../../shared/folders';
-import { tilde } from '../platform';
+import { onMachine, tilde } from '../platform';
 import { withFolder } from '../workspace';
 import type { App } from './app';
 
@@ -16,6 +16,7 @@ export function setupFolders(app: App): void {
   const add = async (id: string, dir: string): Promise<FoldersResult> => {
     const s = here(id);
     if (!s) return { ok: false, error: 'There is no session to add a folder to.' };
+    if (onMachine(s.cwd)) return { ok: false, error: 'A session on another machine works in one folder. Open the folder that holds both.' };
     if (!dir.trim()) {
       const win = app.window();
       if (!win) return { ok: false, error: 'Which folder?' };

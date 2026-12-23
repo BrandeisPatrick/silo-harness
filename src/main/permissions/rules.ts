@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { homes } from '../platform';
 import type { PermissionLists, StoredRules } from '../../shared/types';
 import { judgedCommand } from './paths';
 import { isReadOnlyCommand } from './read-only';
@@ -416,8 +417,9 @@ export function realPath(p: string): string {
 
 export const expandHome = (p: string): string => p.replace(/^~(?=$|\/)/, os.homedir());
 
-function anchorBase(p: PathPattern, cwd: string): string {
-  return p.anchor === 'abs' ? '/' : p.anchor === 'home' ? os.homedir() : path.resolve(cwd);
+/** Where a pattern starts. `~` in a rule that asks or denies is the home folder of each machine; one that allows is about this one */
+function anchorBases(p: PathPattern, cwd: string, list: RuleListName): string[] {
+  return p.anchor === 'abs' ? ['/'] : p.anchor === 'home' ? (list === 'allow' ? [os.homedir()] : homes()) : [path.resolve(cwd)];
 }
 
 function underBase(pattern: PathPattern, base: string, file: string): boolean {
@@ -432,10 +434,9 @@ function underBase(pattern: PathPattern, base: string, file: string): boolean {
 }
 
 /** One path against a pattern: at the anchor as written and at its real location (/tmp is /private/tmp). */
-function pathMatches(pattern: PathPattern, cwd: string, file: string): boolean {
-  const base = anchorBase(pattern, cwd);
-  const bases = [...new Set([base, realPath(base)])];
-  return bases.some((b) => underBase(pattern, b, file));
+function pathMatches(pattern: PathPattern, cwd: string, file: string, list: RuleListName): boolean {
+  const bases = new Set(anchorBases(pattern, cwd, list).flatMap((base) => [base, realPath(base)]));
+  return [...bases].some((b) => underBase(pattern, b, file));
 }
 
 /**
@@ -446,7 +447,7 @@ export function pathRuleMatches(rule: Rule & { kind: 'path' }, target: string, c
   if (!rule.pattern) return true;
   const requested = path.resolve(cwd, expandHome(target));
   const real = realPath(requested);
-  const m = (f: string) => pathMatches(rule.pattern!, cwd, f);
+  const m = (f: string) => pathMatches(rule.pattern!, cwd, f, rule.list);
   return rule.list === 'allow' ? m(requested) && m(real) : m(requested) || m(real);
 }
 
@@ -469,7 +470,7 @@ export function pathAllow(tool: 'Read' | 'Edit', target: string, cwd: string, ru
   for (const r of rules.allow) {
     if (r.kind !== 'path' || r.tool !== tool) continue;
     for (const [file, out] of [[requested, req], [real, rea]] as const) {
-      if (r.pattern && !pathMatches(r.pattern, cwd, file)) continue;
+      if (r.pattern && !pathMatches(r.pattern, cwd, file, 'allow')) continue;
       out.any = true;
       if (r.pattern?.anchoredLiteral) out.anchored = true;
       if (r.pattern && !r.pattern.wild) out.exact = true;

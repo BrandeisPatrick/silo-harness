@@ -2,10 +2,12 @@
 // session's model suggests one) and commits (workspace/commit.ts); the branch is then pushed and gh opens its pull
 // request, with the user's own sign-ins. Everything here follows a click: the agent has no part in it.
 
+import os from 'node:os';
 import type { PullRequestResult } from '../../shared/commit';
 import { commitPrompt, writeCommitMessage } from '../agent';
 import { loginPath } from '../mcp';
 import { ghError, ghExec, type GhExec, parsePullRequestUrl } from '../outputs';
+import { onMachine } from '../platform';
 import { callSource, chargeSession } from '../providers';
 import { commitFiles, commitInfo, diffText, GitError, listChanges, pushBranch, recentSubjects, repositories } from '../workspace';
 import type { App } from './app';
@@ -87,13 +89,14 @@ export function setupCommit(app: App, opts: { gh?: GhExec; path?: () => Promise<
   app.rpc.handle('commit.pullRequest', (root) =>
     alone(async (): Promise<PullRequestResult> => {
       const pushed = await pushBranch(await rootOf(root), { PATH: await pathOf() });
-      const at = { cwd: pushed.top };
+      const at = { cwd: onMachine(pushed.top) ? os.homedir() : pushed.top };
+      const of = pushed.repo ? ['--repo', pushed.repo] : [];
       const say = (err: unknown): PullRequestResult => ({ ok: false, error: `${pushed.branch} was pushed, but its pull request could not be opened: ${ghError(err)}.` });
       // A branch that has an open one gets the commits by the push alone
-      const known = await gh(['pr', 'list', '--head', pushed.branch, '--state', 'open', '--json', 'url', '--limit', '1'], at).then((s) => (JSON.parse(s) as { url?: string }[])[0]?.url, () => undefined);
+      const known = await gh(['pr', 'list', ...of, '--head', pushed.branch, '--state', 'open', '--json', 'url', '--limit', '1'], at).then((s) => (JSON.parse(s) as { url?: string }[])[0]?.url, () => undefined);
       if (known && parsePullRequestUrl(known)) return { ok: true, url: known, existed: true };
       try {
-        const out = await gh(['pr', 'create', '--head', pushed.branch, '--base', pushed.main, '--title', pushed.title, '--body', pushed.body], at);
+        const out = await gh(['pr', 'create', ...of, '--head', pushed.branch, '--base', pushed.main, '--title', pushed.title, '--body', pushed.body], at);
         const url = out.split(/\s+/).reverse().find((w) => parsePullRequestUrl(w));
         return url ? { ok: true, url, existed: false } : say(new Error('gh gave no address'));
       } catch (err) {
