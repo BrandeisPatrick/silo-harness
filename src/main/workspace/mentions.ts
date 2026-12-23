@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { formatBytes, isNotebookPath, notebookView } from '../tools';
 
 /** Every <file …>…</file> block appended to a user message (for display stripping) */
 export const FILE_BLOCK_RE = /\n*<file path="[^"]*"(?: note="[^"]*")?>\n?[\s\S]*?<\/file>/g;
@@ -14,6 +15,8 @@ const MENTION_RE = /(^|[\s(,;])@(?:"([^"\n]+)"|([^\s@"'`<>()[\]{}]+))/g;
 const MAX_FILE_CHARS = 12_000;
 const MAX_TOTAL_CHARS = 40_000;
 const MAX_FILE_BYTES = 512 * 1024;
+/** A notebook is mostly pictures, which are left out */
+const MAX_NOTEBOOK_BYTES = 20 * 1024 * 1024;
 const MAX_DIR_ENTRIES = 200;
 
 export interface MentionResult {
@@ -106,7 +109,11 @@ export function expandMentions(text: string, cwd: string): MentionResult {
       mentions.pop();
       continue;
     }
-    if (st.size > MAX_FILE_BYTES) {
+    if (/\.pdf$/i.test(abs)) {
+      blocks.push(`<file path="${label}" note="a PDF, ${formatBytes(st.size)}: read_file gives its text">\n</file>`);
+      continue;
+    }
+    if (st.size > (isNotebookPath(abs) ? MAX_NOTEBOOK_BYTES : MAX_FILE_BYTES)) {
       blocks.push(`<file path="${label}" note="not inlined: ${Math.round(st.size / 1024)} KB; use read_file for the parts you need">\n</file>`);
       continue;
     }
@@ -121,7 +128,9 @@ export function expandMentions(text: string, cwd: string): MentionResult {
       blocks.push(`<file path="${label}" note="binary, ${Math.round(st.size / 1024)} KB">\n</file>`);
       continue;
     }
-    let body = buf.toString('utf8');
+    const raw = buf.toString('utf8');
+    const cells = isNotebookPath(abs) ? notebookView(raw)?.text : undefined;
+    let body = cells ?? raw;
     const room = Math.min(MAX_FILE_CHARS, MAX_TOTAL_CHARS - total);
     let note = '';
     if (body.length > room) {
@@ -129,7 +138,8 @@ export function expandMentions(text: string, cwd: string): MentionResult {
       body = body.slice(0, room);
       note = ` note="first ${room} characters; ${cut} more not shown, use read_file for the rest"`;
     }
-    if (!note) whole.push(abs);
+    // A notebook's cells are not all of its file
+    if (!note && cells === undefined) whole.push(abs);
     total += body.length;
     blocks.push(`<file path="${label}"${note}>\n${body.replace(/<\/file>/g, '<\\/file>')}\n</file>`);
   }

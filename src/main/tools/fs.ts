@@ -6,7 +6,9 @@ import { execFile } from 'node:child_process';
 import { isHomeScanRoot, isSecretPath } from '../permissions';
 import { WORKTREES_DIR } from '../platform';
 import type { Tool, ToolContext } from './types';
-import { truncate } from './types';
+import { cellSources, isNotebookPath, notebookView, withSources } from './notebook';
+import { readPdf } from './pdf';
+import { formatBytes, truncate } from './types';
 
 const IGNORED_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.venv', 'venv', '__pycache__', '.cache', 'target']);
 /** A path below a search's root that is another session's copy of the project (a search in the worktree itself starts there) */
@@ -37,6 +39,8 @@ interface Stamp {
 interface Seen extends Stamp {
   /** How many of its lines the model has seen, from the first on; Infinity: all of it */
   lines: number;
+  /** It was shown as something else than what is in the file: a notebook's cells */
+  asCells?: boolean;
 }
 /** What the model is sent of one result (MODEL_RESULT_CHARS in sessions/model-view.ts); a longer read counts up to there */
 export const SHOWN_CHARS = 30_000;
@@ -50,7 +54,7 @@ async function stat(file: string): Promise<Stamp | null> {
 }
 
 /** Records what a session saw of a file (read_file, and the agent's own writes and edits): `lines` of it, from the first on. */
-async function remember(sessionId: string, file: string, lines: number): Promise<void> {
+async function remember(sessionId: string, file: string, lines: number, asCells = false): Promise<void> {
   const st = await stat(file);
   if (!st) return;
   let files = seen.get(sessionId);
@@ -59,7 +63,7 @@ async function remember(sessionId: string, file: string, lines: number): Promise
   seen.set(sessionId, files);
   if (seen.size > MAX_SESSIONS) seen.delete(seen.keys().next().value as string);
   files.delete(file);
-  files.set(file, { ...st, lines });
+  files.set(file, { ...st, lines, ...(asCells ? { asCells } : {}) });
   if (files.size > MAX_FILES) files.delete(files.keys().next().value as string);
 }
 
@@ -89,19 +93,40 @@ async function overwriteError(sessionId: string, file: string): Promise<string |
   const instead = 'To change part of it, use edit_file.';
   if (!was) return `Not written: ${file} exists and you have not read it. Read it first, then write it. ${instead}`;
   if (!same(was, now)) return `Not written: ${file} changed on disk since you read it. Read it again first. ${instead}`;
+  if (was.asCells) return `Not written: you have seen ${file} as cells, not as the JSON it is, and this would replace all of it. Change its cells with edit_file.`;
   if (was.lines === Infinity) return null;
   return `Not written: you have read only ${was.lines ? `the first ${was.lines} lines` : 'a part'} of ${file}, and this replaces all of it. Read the rest first. ${instead}`;
 }
 
+/** What a file is by its first bytes: a PDF, text, or the words for what else ("a PNG image", "a binary file") */
+async function kindOf(file: string): Promise<'text' | 'pdf' | { other: string }> {
+  const h = await fs.open(file);
+  try {
+    const { bytesRead, buffer: b } = await h.read(Buffer.alloc(8000), 0, 8000, 0);
+    const head = b.subarray(0, bytesRead);
+    const starts = (...bytes: number[]) => bytes.every((x, i) => head[i] === x);
+    if (head.subarray(0, 1024).includes('%PDF-')) return 'pdf';
+    if (starts(0x89, 0x50, 0x4e, 0x47)) return { other: 'a PNG image' };
+    if (starts(0xff, 0xd8, 0xff)) return { other: 'a JPEG image' };
+    if (starts(0x47, 0x49, 0x46, 0x38)) return { other: 'a GIF image' };
+    if (starts(0x52, 0x49, 0x46, 0x46) && head.subarray(8, 12).equals(Buffer.from('WEBP'))) return { other: 'a WebP image' };
+    // UTF-16 has zero bytes too, and says so at its start
+    return head.includes(0) && !starts(0xff, 0xfe) && !starts(0xfe, 0xff) ? { other: 'a binary file' } : 'text';
+  } finally {
+    await h.close();
+  }
+}
+
 export const readFile: Tool = {
   name: 'read_file',
-  description: 'Read a text file and return its contents with line numbers. Use offset/limit to page through large files.',
+  description: 'Read a file: text with line numbers (page through a large one with offset/limit), a PDF as its text, a Jupyter notebook as its cells.',
   parameters: {
     type: 'object',
     properties: {
       path: { type: 'string', description: 'File path, absolute or relative to the working directory' },
       offset: { type: 'integer', description: '1-based line number to start at (default 1)' },
       limit: { type: 'integer', description: 'Maximum number of lines to return (default 2000)' },
+      pages: { type: 'string', description: 'PDF only: the pages to read, as "3" or "5-12"' },
     },
     required: ['path'],
   },
@@ -109,7 +134,12 @@ export const readFile: Tool = {
     const file = resolvePath(ctx.cwd, String(args.path));
     const refused = await approveRead(ctx, 'read_file', file);
     if (refused) return { content: refused };
-    const data = await fs.readFile(file, 'utf8');
+    const kind = await kindOf(file);
+    if (kind === 'pdf') return { content: await readPdf(file, args.pages, ctx.signal) };
+    if (kind !== 'text') throw new Error(`${file} is ${kind.other} (${formatBytes((await fs.stat(file)).size)}), not text.${/image/.test(kind.other) ? ' show_image shows it to the user.' : ''}`);
+    const raw = await fs.readFile(file, 'utf8');
+    const view = isNotebookPath(file) ? notebookView(raw) : null;
+    const data = view ? view.text : raw;
     const lines = data.split('\n');
     const start = Math.max(1, Number(args.offset) || 1);
     const limit = Math.max(1, Number(args.limit) || 2000);
@@ -125,9 +155,10 @@ export const readFile: Tool = {
       for (let used = 0; shown < numbered.length && (shown === 0 || used + numbered[shown].length < SHOWN_CHARS); shown++) used += numbered[shown].length + 1;
       to = Math.max(to, start - 1 + shown);
     }
-    await remember(ctx.sessionId, file, to >= lines.length - (lines[lines.length - 1] === '' ? 1 : 0) ? Infinity : to);
+    await remember(ctx.sessionId, file, to >= lines.length - (lines[lines.length - 1] === '' ? 1 : 0) ? Infinity : to, Boolean(view));
     let out = numbered.join('\n');
     if (start - 1 + limit < lines.length) out += `\n…(${lines.length} lines total; continue with offset=${start + limit})`;
+    if (view) out += `\n[Jupyter notebook, ${view.cells} cell${view.cells === 1 ? '' : 's'}. To change a cell, use edit_file with its text as shown here.]`;
     return { content: truncate(out) };
   },
 };
@@ -198,7 +229,7 @@ export const editFile: Tool = {
     const done: Applied[] = [];
     for (const [i, e] of edits.entries()) {
       try {
-        const r = applyEdit(updated, e, file);
+        const r = (isNotebookPath(file) && applyToCells(updated, e, file)) || applyEdit(updated, e, file);
         updated = r.text;
         done.push(r);
       } catch (err) {
@@ -217,7 +248,8 @@ export const editFile: Tool = {
     if (!same(after, before)) throw new Error(`${file} changed on disk since you read it; read it again before editing.`);
     ctx.beforeChange(file);
     await fs.writeFile(file, updated, 'utf8');
-    await remember(ctx.sessionId, file, seenOf(ctx.sessionId, file)?.lines ?? 0);
+    const was = seenOf(ctx.sessionId, file);
+    await remember(ctx.sessionId, file, was?.lines ?? 0, was?.asCells);
     const count = done.reduce((n, r) => n + r.count, 0);
     const notes = done.map((r, i) => (r.note ? `; ${multi ? `edits[${i}] ` : ''}${r.note}` : '')).join('');
     return { content: `Edited ${file} (${multi ? `${edits.length} edits, ` : ''}${count} replacement${count === 1 ? '' : 's'}${notes})` };
@@ -289,6 +321,28 @@ function applyEdit(data: string, e: OneEdit, file: string): Applied {
   if (count > 1 && !e.all) throw new Error(`old_string occurs ${count} times; make it unique or set replace_all=true`);
   const text = e.all ? data.split(target).join(e.newStr) : data.replace(target, () => e.newStr);
   return { text, count, target, note };
+}
+
+/**
+ * The same in a notebook's cells, whose text the model saw instead of the file's JSON. Null when the file is not a
+ * notebook, or when the text is the JSON's own (the model read that with a command): it is then edited as any file.
+ */
+function applyToCells(data: string, e: OneEdit, file: string): Applied | null {
+  const cells = cellSources(data);
+  if (!cells) return null;
+  const has = cells.filter((c) => c.text.includes(e.oldStr));
+  if (!has.length && data.includes(e.oldStr)) return null;
+  // One text of all cells for the search: what is not found, or found in several places, is then said as for any file
+  const mark = '\n\u0000\n';
+  const all = applyEdit(cells.map((c) => c.text).join(mark), e, file);
+  const texts = all.text.split(mark);
+  if (texts.length !== cells.length) throw new Error('old_string spans two cells; change one cell at a time.');
+  const changed = cells.map((at, i) => ({ at, text: texts[i] })).filter((c) => c.text !== c.at.text);
+  const names = changed.map((c) => c.at.cell).join(', ');
+  const stale = changed.some((c) => c.at.hasOutput) ? ', whose saved output is from before this' : '';
+  const where = changed.length ? `${changed.length === 1 ? 'cell' : 'cells'} ${names}${stale}` : '';
+  // The line numbers of a loose match are the joined text's: the cell says where
+  return { ...all, text: withSources(data, changed), note: [all.note.replace(/ at lines? [\d–]+$/, ''), where].filter(Boolean).join('; ') };
 }
 
 /** The whole lines of `before` that differ from `after`, and what they became: the span from the first change to the last. */

@@ -22,7 +22,7 @@ permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, th
                (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts (permission rules),
                sandbox.ts and sandbox-profile.ts (the shell sandbox)
 tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the
-               agent's own tools: files (fs.ts), the shell (shell.ts), long output saved to a file (saved-output.ts),
+               agent's own tools: files (fs.ts; notebook.ts for Jupyter's, pdf.ts and the process that parses, pdf-child.ts, for PDFs), the shell (shell.ts), long output saved to a file (saved-output.ts),
                plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts) and the PTYs behind them
                (terminal-manager.ts), and the dream's proposal tool names (proposals.ts)
 hooks/         user hooks: the `hooks` block and its checks (config.ts), matchers (match.ts), running a handler (run.ts), the

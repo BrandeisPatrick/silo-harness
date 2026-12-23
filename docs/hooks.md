@@ -85,7 +85,7 @@ Where this app's tool is the same thing as one of Claude Code's, a hook sees Cla
 | This app | `tool_name` | `tool_input` |
 | --- | --- | --- |
 | `bash` | `Bash` | `command`, `timeout`, `description` |
-| `read_file` | `Read` | `file_path` (absolute), `offset`, `limit` |
+| `read_file` | `Read` | `file_path` (absolute), `offset`, `limit`, `pages` |
 | `write_file` | `Write` | `file_path`, `content` |
 | `edit_file` | `Edit` | `file_path`, `old_string`, `new_string`, `replace_all` |
 | `glob` | `Glob` | `pattern`, `path` |

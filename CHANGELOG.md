@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **PDFs and notebooks.** The agent reads a PDF as the text of its pages and a Jupyter notebook as its cells, which it can also edit ([details](docs/reference.md#tools)).
+
+### Improved
+
+- **Pictures and binaries.** Reading a file that is not text says what it is instead of filling the conversation with its bytes.
+
 ## 0.23.0 — 2026-12-23
 
 Plugins from a Git link, Silo on your ChatGPT plan, and work that goes on without you: from a script, towards a goal, or side by side in worktrees.

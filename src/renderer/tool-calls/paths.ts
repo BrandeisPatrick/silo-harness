@@ -115,6 +115,8 @@ export function startLine(path: string, snippet: string): number | undefined {
 }
 
 export const READ_LINE = /^\s*(\d+)\| ?(.*)$/;
+/** The first line of a PDF read_file read: "[PDF: pages 1-3 of 12]" */
+export const PDF_HEAD = /^\[PDF: (pages? [\d-]+) of (\d+)\]/;
 
 export function rememberRead(path: string, result: string, args: Args): void {
   if (Number(args.offset) > 1 || /\n…\(\d+ lines total/.test(result) || /…\[truncated \d+ more characters\]$/.test(result)) return;
