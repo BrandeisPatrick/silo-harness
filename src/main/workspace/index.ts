@@ -1,10 +1,12 @@
 // What the app reads in the project: the instruction files (instructions.ts), skills and slash commands (skills.ts),
 // their tools and files (skill-rules.ts) and the skill tool (skill-tool.ts), the file index for @-mentions (files.ts) and the mentions expanded into a message
-// (mentions.ts), what changed in the session and in git (changes.ts; one change of a file: change-parts.ts), and git worktrees (worktrees.ts).
+// (mentions.ts), what changed in the session and in git (changes.ts; one change of a file: change-parts.ts), the commit of it (commit.ts), and git worktrees (worktrees.ts).
 export { allowsTool } from './agent-tools';
 export { agentInfo, agentsOfPlugin, agentsOn, agentsPrompt, type AgentFile, findAgent, loadAgents } from './agents';
 export { diffOf, gitInfo, listChanges, putChangeBack, revertChange, type Snapshot, snapshotBeforeChange, undoChangePart } from './changes';
+export { commitFiles, commitInfo, diffText, pushBranch, recentSubjects } from './commit';
 export { searchFiles } from './files';
+export { GitError } from './git-run';
 export { appendInstruction, INSTRUCTION_FILES, type InstructionFile, instructionsPrompt, loadInstructions, USER_INSTRUCTION_NAMES, userInstructionsFile } from './instructions';
 export { expandMentions, FILE_BLOCK_RE, mentionedPaths } from './mentions';
 export { type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, type PackageOptions, pathInside, pluginData, PluginError, type PluginPackage, type PluginRecord, type PluginRecords, type PluginServer, pluginsDir, pluginServers, pluginsOn, readPackage, readRecords, recordsFile, writeRecords } from './plugins';

@@ -44,7 +44,7 @@ import type { SessionMeta } from './session';
  * summary, a merge summary, a mod's call, the check of the session's goal. A usage record with no `for` (written before the field was added, when only the agent's
  * turns had one) is a turn.
  */
-export type CallPurpose = 'turn' | 'check' | 'title' | 'compaction' | 'merge' | 'mod' | 'goal';
+export type CallPurpose = 'turn' | 'check' | 'title' | 'compaction' | 'merge' | 'mod' | 'goal' | 'commit';
 
 /** A usage record's data: one counted model call, numbers, the model's id and what it was for. Never text. */
 export interface CallRecord {

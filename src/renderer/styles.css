@@ -1292,8 +1292,10 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 
 /* ---------- Diff pane ---------- */
 .changes { flex: 1; min-height: 0; display: flex; }
-.change-list { width: 220px; flex: none; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; border-right: 1px solid var(--border-subtle); }
-.change-list-head { padding: 12px 8px 4px; font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 400; color: var(--text-400); }
+.change-side { width: 220px; flex: none; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border-subtle); }
+.change-side[hidden] { display: none; }
+.change-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; }
+.change-list-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; padding: 0 8px 0 16px; font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 400; color: var(--text-400); }
 .change-item {
   display: flex; align-items: center; gap: 8px; flex: none; width: 100%; height: 32px; padding: 0 8px;
   border: 1px solid transparent; border-radius: var(--r-control);
@@ -1323,7 +1325,7 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .changes-empty-icon { display: inline-flex; opacity: 0.8; }
 @container side-pane (max-width: 600px) {
   .changes { flex-direction: column; }
-  .change-list { width: auto; max-height: 40%; border-right: none; border-bottom: 1px solid var(--border-subtle); }
+  .change-side { width: auto; max-height: 40%; border-right: none; border-bottom: 1px solid var(--border-subtle); }
   #change-open span { display: none; }
   #change-open { padding: 0 7px; }
 }
@@ -1351,6 +1353,35 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .du-bar[hidden] { display: none; }
 .du-said { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changes-empty .du-bar { border-top: none; }
+
+/* The commit form (it takes the pane) and the line that says what became of it */
+.changes.is-committing > :not(.commit-form) { display: none; }
+.commit-form { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg-100); }
+.commit-form[hidden] { display: none; }
+.commit-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border-subtle); }
+.commit-head h3 { margin: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 600; color: var(--text-100); }
+.commit-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 16px; }
+.commit-message { position: relative; }
+.commit-message textarea { min-height: 104px; }
+.commit-message textarea.is-asking::placeholder { animation: commit-asking 1.4s ease-in-out infinite; }
+@keyframes commit-asking { 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .commit-message textarea.is-asking::placeholder { animation: none; } }
+.commit-suggest { position: absolute; right: 8px; bottom: 8px; }
+.commit-hint { margin: 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.commit-files-head { display: flex; align-items: center; justify-content: space-between; }
+.commit-files { border: 1px solid var(--border-subtle); border-radius: var(--r-card); overflow: hidden; }
+.commit-file { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; font-size: var(--fs-ui); line-height: var(--lh-ui); }
+.commit-file + .commit-file { border-top: 1px solid var(--border-subtle); }
+.commit-file:hover { background: var(--hover); }
+.field .commit-file input { flex: none; width: 14px; height: 14px; margin: 0; padding: 0; accent-color: var(--accent); }
+.commit-file.deleted .change-base { color: var(--text-400); text-decoration: line-through; text-decoration-color: var(--git-del); }
+.commit-secret { flex: none; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--warn); }
+.commit-note { padding: 8px 12px; border-radius: var(--r-card); background: var(--bg-200); font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; }
+.commit-error { flex: none; padding: 12px 16px; border-top: 1px solid var(--border-subtle); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--danger); overflow-wrap: anywhere; }
+.commit-output { max-height: 160px; overflow: auto; margin: 8px 0 0; padding: 8px 10px; border-radius: var(--r-control); background: var(--bg-200); font: var(--fs-code)/var(--lh-code) var(--mono); color: var(--text-200); white-space: pre-wrap; }
+.commit-foot { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border-subtle); }
+.commit-hash { font-family: var(--mono); font-size: var(--fs-code); color: var(--text-400); }
+.commit-bad { color: var(--danger); }
 .dc-card, .dc-box {
   margin: 4px 12px 8px 40px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg-000);
   font: var(--fs-ui)/var(--lh-ui) var(--font); color: var(--text-100);

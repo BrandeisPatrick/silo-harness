@@ -29,7 +29,7 @@ function isBinary(buf: Buffer): boolean {
 }
 
 /** Reads a text file; '' when missing; null when binary or too large. */
-function readText(file: string): string | null | undefined {
+export function readText(file: string): string | null | undefined {
   let buf: Buffer;
   try {
     buf = fs.readFileSync(file);
@@ -51,7 +51,7 @@ export function snapshotBeforeChange(session: TrackedSession, absPath: string): 
   else session.changes[key] = { original: text };
 }
 
-function splitLines(s: string): string[] {
+export function splitLines(s: string): string[] {
   if (!s) return [];
   return s.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
 }
@@ -131,6 +131,9 @@ export function repoFromRemote(url: string): string | null {
 
 const infoCache = new Map<string, { at: number; info: GitInfo }>();
 
+/** A branch was made or switched to: what gitInfo() keeps is old */
+export const forgetGitInfo = (): void => infoCache.clear();
+
 /** The repository, its origin as owner/name and the branch, for the Environment section (cached for a few seconds). */
 export async function gitInfo(cwd: string): Promise<GitInfo> {
   const none: GitInfo = { root: null, repository: null, branch: null };
@@ -156,7 +159,7 @@ interface GitFile {
   untracked: boolean;
 }
 
-async function gitChangedFiles(top: string): Promise<GitFile[]> {
+export async function gitChangedFiles(top: string): Promise<GitFile[]> {
   const out = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'], top);
   const files: GitFile[] = [];
   for (const entry of out.split('\0')) {
@@ -174,20 +177,21 @@ async function gitChangedFiles(top: string): Promise<GitFile[]> {
   return files;
 }
 
-async function gitNumstat(top: string): Promise<Map<string, { additions: number; deletions: number; binary: boolean }>> {
+export async function gitNumstat(top: string): Promise<Map<string, { additions: number; deletions: number; binary: boolean }>> {
   const map = new Map<string, { additions: number; deletions: number; binary: boolean }>();
   let out = '';
   try {
-    out = await git(['diff', '--numstat', 'HEAD', '--'], top);
+    out = await git(['diff', '--numstat', '-z', '--no-renames', 'HEAD', '--'], top);
   } catch {
     try {
-      out = await git(['diff', '--numstat', '--'], top); // no commits yet
+      out = await git(['diff', '--numstat', '-z', '--no-renames', '--'], top); // no commits yet
     } catch {
       return map;
     }
   }
-  for (const line of out.split('\n')) {
-    const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
+  // (-z: git quotes a name with an accent or a space otherwise)
+  for (const line of out.split('\0')) {
+    const m = /^(\d+|-)\t(\d+|-)\t([^]+)$/.exec(line);
     if (!m) continue;
     const binary = m[1] === '-';
     map.set(path.join(top, m[3]), { additions: binary ? 0 : Number(m[1]), deletions: binary ? 0 : Number(m[2]), binary });
@@ -284,6 +288,13 @@ export async function listChanges(session: TrackedSession, rawCwd: string): Prom
           if (s) ({ additions, deletions } = s);
         }
         entries.push({ path: f.abs, relPath: relTo(cwd, f.abs), status: f.status, additions, deletions, source: 'git' });
+      }
+      // What git tracks and does not see as changed is committed (a file it ignores is neither)
+      const open = new Set(files.map((f) => f.abs));
+      const quietOnes = entries.filter((e) => e.source === 'session' && !open.has(e.path) && e.path.startsWith(top + path.sep));
+      if (quietOnes.length) {
+        const tracked = new Set((await git(['--literal-pathspecs', 'ls-files', '-z', '--', ...quietOnes.map((e) => e.path)], top)).split('\0').map((p) => path.join(top, p)));
+        for (const e of quietOnes) if (tracked.has(e.path)) e.committed = true;
       }
     } catch (err) {
       console.warn('[changes] git listing failed:', err);

@@ -8,15 +8,15 @@ import { MAX_IMAGE_BYTES, servableImage } from './images/sniff';
 import { copyImages, dropImages, imagesByCall, listImages, resolveUserPath } from './images/store';
 import type { ImagesService } from '../app';
 import { showImageTool } from './image';
-import { execFile } from 'node:child_process';
 import type { BrowserController } from '../browser';
 import type { DocumentOpened, PullRequestInfo } from '../../shared/chat-cards';
 import { ARTIFACT_SCHEME } from './artifacts';
 import { documentKind, documentViewerPath, MAX_VIEWER_BYTES } from './chat-cards/documents';
 import { fixMessage, gatherFailedChecks, keepFixingMessage } from './chat-cards/failed-checks';
 import { KeepFixingService } from './chat-cards/keep-fixing';
-import { PullRequestLookup, type GhExec } from './chat-cards/pull-requests';
+import { ghExec } from './chat-cards/gh';
 import { loginPath } from '../mcp';
+import { PullRequestLookup, type GhExec } from './chat-cards/pull-requests';
 import { cleanSavedOutput, savedOutputDir, saveOutput } from '../tools';
 
 // Feature: Images. The show_image tool, the stored copies and their artifact:// URLs, the window's images.* RPC,
@@ -112,28 +112,6 @@ export function setupImages(app: App): void {
 // failed checks printed, for the agent (chat-cards/failed-checks.ts), once or until they pass (chat-cards/keep-fixing.ts),
 // and opening or revealing a document (chat-cards/documents.ts). Contract: src/shared/chat-cards.ts.
 
-/** gh's output is a few KB; anything near this is not a pull request's JSON */
-const MAX_OUTPUT = 4 * 1024 * 1024;
-/** A job's whole log can be long, and its end is what matters */
-const MAX_LOG = 64 * 1024 * 1024;
-
-/**
- * Runs the GitHub CLI: `gh` on the user's login PATH (an app opened from the Dock has only the system's), or the
- * command SILO_HARNESS_GH names (the live tests point it at a fake). Never prompts, never colours, never updates.
- */
-export function ghExec(): GhExec {
-  return async (args, opts = {}) => {
-    const command = process.env.SILO_HARNESS_GH || 'gh';
-    const env = { ...process.env, PATH: await loginPath(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', CLICOLOR: '0' };
-    return new Promise<string>((resolve, reject) => {
-      execFile(command, args, { env, timeout: opts.log ? 60_000 : 15_000, maxBuffer: opts.log ? MAX_LOG : MAX_OUTPUT, windowsHide: true }, (err, stdout, stderr) => {
-        if (err) reject(Object.assign(err, { stderr: String(stderr ?? '') }));
-        else resolve(String(stdout ?? ''));
-      });
-    });
-  };
-}
-
 /** An absolute path to a file that exists, or an error that says what is wrong. */
 function existingFile(p: unknown): string {
   const file = String(p ?? '');
@@ -149,7 +127,7 @@ function existingFile(p: unknown): string {
 }
 
 export function setupChatCards(app: App, browser: () => BrowserController | null, opts: { exec?: GhExec } = {}): { lookup: PullRequestLookup; dispose(): void } {
-  const exec = opts.exec ?? ghExec();
+  const exec = opts.exec ?? ghExec(loginPath);
   const lookup = new PullRequestLookup({ exec });
 
   // What failed checks printed, beside the saved output of commands: readable by this user only, gone after a day

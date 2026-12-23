@@ -7,44 +7,17 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
 import type { WorktreeInfo } from '../../shared/worktrees';
 import { projectFolder, worktreeOf, WORKTREES_DIR } from '../platform';
+import { git, GitError, type GitOptions, quiet } from './git-run';
 
 /** What the user (or the model) reads: not a repository, no commit yet, what git said */
-export class WorktreeError extends Error {}
+export { GitError as WorktreeError };
 
 const BRANCH_PREFIX = 'silo/';
-/** Checking out a big repository takes a while; anything else is quick */
+/** Checking out a big repository takes a while */
 const ADD_TIMEOUT = 5 * 60_000;
-const TIMEOUT = 15_000;
 
-export interface GitOptions {
-  /** PATH for git, whose checkout may need a filter that is only on the login shell's (git-lfs) */
-  PATH?: string;
-}
-
-/**
- * Runs git with the repository's hooks and file monitor off: they are programs, some of them files of the project
- * (.husky), and this runs outside the shell sandbox.
- */
-function git(args: string[], cwd: string, opts: GitOptions & { timeout?: number; input?: string } = {}): Promise<string> {
-  const env = { ...process.env, ...(opts.PATH ? { PATH: opts.PATH } : {}), GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' };
-  // A git command that runs the app (a hook, an alias) must not point these at its own repository
-  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete (env as Record<string, string | undefined>)[k];
-  return new Promise((resolve, reject) => {
-    const child = execFile('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args], { cwd, env, timeout: opts.timeout ?? TIMEOUT, maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (!err) return resolve(stdout);
-      const said = String(stderr).split('\n').map((l) => l.trim()).filter(Boolean);
-      const line = said.find((l) => /^(fatal|error):/.test(l)) ?? said[said.length - 1];
-      const e = err as Error & { killed?: boolean; code?: unknown };
-      reject(new WorktreeError(line ? line.replace(/^(fatal|error):\s*/, 'git: ') : e.killed ? 'git took too long.' : e.code === 'ENOENT' ? 'git could not be run (is it installed, and is the folder still there?).' : `git failed: ${e.message.split('\n')[0]}`));
-    });
-    if (opts.input !== undefined) child.stdin?.on('error', () => undefined).end(opts.input);
-  });
-}
-
-const quiet = (args: string[], cwd: string): Promise<string | null> => git(args, cwd).then((s) => s.trim(), () => null);
 const lines = (s: string): string[] => s.split('\n').filter((l) => l.trim());
 /** What git prints with -z */
 const names = (s: string): string[] => s.split('\0').filter(Boolean);
@@ -84,16 +57,16 @@ interface Source {
 /** Whether a worktree can be made from a folder, and from what; throws a WorktreeError that says why not. */
 async function sourceOf(from: string): Promise<Source> {
   const top = await quiet(['rev-parse', '--show-toplevel'], from);
-  if (!top) throw new WorktreeError('This folder is not in a git repository.');
+  if (!top) throw new GitError('This folder is not in a git repository.');
   const sub = ((await quiet(['rev-parse', '--show-prefix'], from)) ?? '').replace(/\/+$/, '');
   const head = await quiet(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], from);
-  if (!head) throw new WorktreeError('The repository has no commit yet. Commit something first: a worktree starts from the last commit.');
-  if (sub && (await quiet(['cat-file', '-t', `HEAD:${sub}`], top)) !== 'tree') throw new WorktreeError(`${sub} is not in the last commit, so it would be missing in the worktree. Commit it first.`);
+  if (!head) throw new GitError('The repository has no commit yet. Commit something first: a worktree starts from the last commit.');
+  if (sub && (await quiet(['cat-file', '-t', `HEAD:${sub}`], top)) !== 'tree') throw new GitError(`${sub} is not in the last commit, so it would be missing in the worktree. Commit it first.`);
   // The root as the session's own path names it (/tmp/x, not git's /private/tmp/x): rules and trust go by that path
   const clean = from.replace(/\/+$/, '');
   const root = !sub ? clean : clean.endsWith(`/${sub}`) ? clean.slice(0, -sub.length - 1) : top;
   const home = worktreeOf(root)?.home ?? root;
-  if (path.join(projectFolder(root), sub) !== projectFolder(clean)) throw new WorktreeError(`This folder is a link into a repository. Open ${path.join(top, sub)} itself to use a worktree.`);
+  if (path.join(projectFolder(root), sub) !== projectFolder(clean)) throw new GitError(`This folder is a link into a repository. Open ${path.join(top, sub)} itself to use a worktree.`);
   return { home, sub, head };
 }
 
@@ -103,7 +76,7 @@ export async function whyNoWorktree(from: string): Promise<string | null> {
     await sourceOf(from);
     return null;
   } catch (err) {
-    if (err instanceof WorktreeError) return err.message;
+    if (err instanceof GitError) return err.message;
     throw err;
   }
 }
@@ -305,7 +278,7 @@ export async function worktreeInfo(dir: string): Promise<WorktreeInfo | null> {
 /** The project's worktrees under .claude/worktrees, by name (Claude Code's are in the same folder and listed too) */
 export async function listWorktrees(from: string): Promise<WorktreeInfo[]> {
   const top = await quiet(['rev-parse', '--show-toplevel'], from);
-  if (!top) throw new WorktreeError('This folder is not in a git repository.');
+  if (!top) throw new GitError('This folder is not in a git repository.');
   const home = worktreeOf(from)?.home ?? top;
   const base = real(path.join(home, WORKTREES_DIR));
   const roots = lines(await git(['worktree', 'list', '--porcelain'], home))
@@ -329,7 +302,7 @@ export interface RemovedWorktree {
 export async function removeWorktree(w: WorktreeInfo): Promise<RemovedWorktree> {
   const status = await statusLines(w.root, true);
   const open = status.filter((l) => !l.startsWith('!! ')).length;
-  if (open) throw new WorktreeError(`${w.name} has ${open} file${open === 1 ? '' : 's'} with changes that are not committed. Commit them (or undo them) first.`);
+  if (open) throw new GitError(`${w.name} has ${open} file${open === 1 ? '' : 's'} with changes that are not committed. Commit them (or undo them) first.`);
   await git(['worktree', 'remove', w.root], w.home, { timeout: ADD_TIMEOUT });
   // -d, never -D: git keeps a branch with commits that are merged nowhere
   const branchDeleted = !!w.branch && w.ahead === 0 && (await quiet(['branch', '-d', w.branch], w.home)) !== null;

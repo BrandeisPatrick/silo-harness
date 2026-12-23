@@ -154,8 +154,8 @@
     $('remote-error').textContent = err;
   }
 
-  // The repository and branch of the session's folder, read again when the folder or the session changes and after a
-  // run (the agent may have switched branches)
+  // The repository and branch of the session's folder, read again when the folder or the session changes, after a
+  // run (the agent may have switched branches) and after a commit in the Diff pane
   let gitFor = null;
   async function loadGit(force) {
     const dir = config && config.workingDirectory;
@@ -197,6 +197,9 @@
     if (c) { config = c; render(); loadGit(true); }
   });
   harness.on('run.ended', () => loadGit(true));
+  // Files changed or were committed: the branch may be another (a burst of edits asks once)
+  let gitTimer = 0;
+  harness.on('outputs.changed', () => { clearTimeout(gitTimer); gitTimer = setTimeout(() => loadGit(true), 400); });
   harness.on('remote.changed', (r) => { if (r) { remote = r; remoteError = ''; render(); } });
   harness.ready.then(async () => {
     const [c, r] = await Promise.all([harness.config.get().catch(() => null), harness.remote.status().catch(() => null), loadAgent()]);

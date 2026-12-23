@@ -217,6 +217,20 @@ In the Diff pane, point at a line and press the `+` beside it (or click its numb
 
 A comment follows its line when the file changes. When the line itself is gone, the comment moves above the diff with the old line quoted. Comments belong to their session and are kept until you send or remove them, or quit the app. With the keyboard: `Tab` to a line's `+`, `↑` `↓` to move, `↵` to write, `Esc` to cancel.
 
+## Committing
+
+**Commit…** over the file list of the Diff pane commits what is there, without the agent. The form has three parts:
+
+- **Message.** The session's model writes a first one from the changes, the project's recent commits and the session's title (with automatic titles off, only when you press **Write it for me**). What you type is never replaced. It counts toward the session's [cost](#cost).
+- **Branch.** The one checked out; another name makes that branch first.
+- **Files.** Every file git sees as changed in the repository, ticked. A file whose name says it holds keys or passwords (`.env`, `*.pem`, `credentials.json` and the like) is not, and its content never goes to the model.
+
+The ticked files are committed as they are on disk, and whatever else you had staged stays staged. The project's git hooks run as they do in a terminal, and your signing settings apply. When a hook refuses, the form shows what it printed and the repository is as it was before. When a hook of the project is itself among the changes, the form says so first.
+
+**Commit and open pull request** also pushes the branch (never the main one, never by force) and opens the pull request with the [GitHub CLI](https://cli.github.com) (`gh`) and your own sign-in; a branch that has one open gets the new commits there. Its title and text are the commit's, or a list of the commits when there are several. After a plain commit, **Open pull request** at the bottom does the same later. `⌘↵` commits, `Esc` closes the form.
+
+A file changed in the session that is committed now keeps its row, marked `committed`.
+
 ## Undoing changes
 
 In the Diff pane, point at a changed line and press **Undo** at its end: that change alone goes (the lines it marks), and the file's other changes stay. **Put it back** at the bottom brings the last one back, as long as nothing else has changed the file. **Revert** at the top puts the whole file back. When the file has changed since the diff was drawn, nothing is written and the pane shows the diff as it is now. With the keyboard: `Tab` to a line's `+`, `↑` `↓` to move, `Tab` again to its Undo.

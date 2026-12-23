@@ -57,6 +57,8 @@ export interface ChangeEntry {
   deletions: number;
   /** session: snapshot taken before the agent's first write/edit; git: seen in `git status` but not snapshotted (e.g. changed by a command) */
   source: 'session' | 'git';
+  /** Changed in this session, and git has it committed as it is now */
+  committed?: boolean;
 }
 
 export interface ChangeDiff extends ChangeEntry {

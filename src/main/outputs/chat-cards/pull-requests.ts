@@ -158,8 +158,8 @@ export function ghError(err: unknown): string {
   return line ? line.slice(0, 160) : 'gh failed';
 }
 
-/** Runs gh with these arguments; resolves to its stdout, rejects like child_process.execFile. `log`: a long answer. */
-export type GhExec = (args: string[], opts?: { log?: boolean }) => Promise<string>;
+/** Runs gh with these arguments; resolves to its stdout, rejects like child_process.execFile. `log`: a long answer. `cwd`: in this repository. */
+export type GhExec = (args: string[], opts?: { log?: boolean; cwd?: string }) => Promise<string>;
 
 export interface LookupOptions {
   exec: GhExec;
