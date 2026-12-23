@@ -647,7 +647,7 @@ export class Subagents {
   /** Starts a sub-session in a new git worktree of the parent's repository (app/worktrees.ts). */
   async spawnInWorktree(parentId: string, input: SpawnInput): Promise<{ meta: SessionMeta; made: NewWorktree }> {
     const parent = this.checkSpawn(parentId);
-    const made = await makeWorktree(this.cwdOf(parent), input.title).catch((err: Error) => {
+    const made = await makeWorktree(this.app, this.cwdOf(parent), input.title).catch((err: Error) => {
       throw new SubagentError(`The worktree could not be made: ${err.message}`);
     });
     try {

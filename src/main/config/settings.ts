@@ -101,7 +101,7 @@ const folderList: Check = Object.assign((v: unknown): string | null => {
 }, { schema: stringList.schema });
 
 /** Sections a settings file may set field by field. */
-const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch', Record<string, Check>> = {
+const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'worktrees', Record<string, Check>> = {
   ollama: {
     baseURL: describe(str, "The Ollama server's OpenAI-compatible endpoint, e.g. http://localhost:11434/v1."),
     model: describe(str, 'The Ollama model tag, e.g. qwen3:8b.'),
@@ -149,6 +149,9 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
     provider: describe(oneOf('duckduckgo', 'brave', 'tavily', 'exa', 'searxng'), 'The web_search backend. duckduckgo needs no key.'),
     apiKey: describe(str, 'The key for brave, tavily or exa. Not allowed in a project file.'),
     baseUrl: describe(str, 'Your SearXNG instance, e.g. http://localhost:8888 (it may be on your own network). Not allowed in a project file.'),
+  },
+  worktrees: {
+    setup: describe(str, 'A command that runs in each new git worktree before the session starts there, e.g. "npm ci".'),
   },
 };
 
@@ -409,7 +412,7 @@ function analyse(file: string, scope: Scope, opts: { trustedHash?: string; apply
       const block = validateHooks(value);
       for (const pr of block.problems) bad(pr.key, pr.message);
       info.keys.push(...block.keys);
-      if (block.commands.length) info.hookCommands = block.commands;
+      if (block.commands.length) info.hookCommands = [...(info.hookCommands ?? []), ...block.commands];
       continue;
     }
     if (key === 'permissions') {
@@ -531,7 +534,15 @@ function analyse(file: string, scope: Scope, opts: { trustedHash?: string; apply
       bad(key, "a project's settings.json may not set sandbox; set it in your own settings.json");
       continue;
     }
-    if (key === 'ollama' || key === 'portkey' || key === 'dreaming' || key === 'browser' || key === 'autoMode' || key === 'sandbox' || key === 'webSearch') {
+    if (key === 'worktrees' && isRecord(value) && typeof value.setup === 'string') {
+      // Read per project folder where a worktree is made (worktree-setup.ts); a command keeps its ${…} for the shell
+      if (value.setup.trim()) info.hookCommands = [...(info.hookCommands ?? []), value.setup.trim()];
+      info.keys.push('worktrees.setup');
+      const { setup: _setup, ...others } = value;
+      if (!Object.keys(others).length) continue;
+      value = others;
+    }
+    if (key === 'worktrees' || key === 'ollama' || key === 'portkey' || key === 'dreaming' || key === 'browser' || key === 'autoMode' || key === 'sandbox' || key === 'webSearch') {
       if (!isRecord(value)) {
         bad(key, `expected an object of ${key} fields, got ${kind(value)}`);
         continue;

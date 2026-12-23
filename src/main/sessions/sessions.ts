@@ -7,7 +7,7 @@ import type { ImageInfo } from '../../shared/images';
 import type { Snapshot } from '../workspace';
 import type { SessionCost } from '../providers';
 import { writeJsonAtomic } from '../platform';
-import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble } from './compact';
+import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble, isSyntheticUser } from './compact';
 import { imagesByCall } from '../outputs';
 import { FILE_BLOCK_RE, mentionedPaths, SKILL_NOTE_RE } from '../workspace';
 import { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from '../tools';
@@ -662,7 +662,7 @@ export class SessionStore {
     if (!this.sessions.has(s.id)) return;
     if (touch) s.updatedAt = Date.now();
     if (!s.titleLocked && s.title === NEW_TITLE) {
-      const first = (s.compactions?.[0]?.folded ?? s.messages).find((m) => m.role === 'user' && !isCompactPreamble(m));
+      const first = (s.compactions?.[0]?.folded ?? s.messages).find((m) => m.role === 'user' && !isSyntheticUser(m));
       if (first) {
         const text = displayText(first.content).replace(/\s+/g, ' ').trim();
         if (text) s.title = text.length > 48 ? text.slice(0, 47) + '…' : text;

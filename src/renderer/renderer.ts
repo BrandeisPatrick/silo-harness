@@ -1465,8 +1465,8 @@ function noticeProjectSettings(info: SettingsInfo | null | undefined): void {
   settingsNoticed.add(key);
   const env = f.keys.filter((k) => k.startsWith('env.')).length;
   const fields = f.keys.filter((k) => !k.startsWith('env.'));
-  const hooks = f.hookCommands?.length ? 'hooks that run commands' : '';
-  const plain = fields.filter((k) => !k.startsWith('hooks.'));
+  const hooks = f.hookCommands?.length ? 'commands to run' : '';
+  const plain = fields.filter((k) => !k.startsWith('hooks.') && k !== 'worktrees.setup');
   const sets = [plain.slice(0, 4).join(', ') + (plain.length > 4 ? ` and ${plain.length - 4} more` : ''), hooks, env ? `${env} environment variable${env === 1 ? '' : 's'}` : ''].filter(Boolean).join(', plus ');
   addSystemMessage(
     f.changed

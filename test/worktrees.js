@@ -1,6 +1,7 @@
 // Git worktrees for sessions, with real git in a temp folder: the path helpers, making, listing and removing one, what
 // a session in one keeps of its project (rules, trust, hooks, recent folders), the window's calls, /worktree,
-// session_spawn with worktree and session_merge after it, and a deleted session's worktree. No model: the mock's.
+// session_spawn with worktree and session_merge after it, a deleted session's worktree, the copies .worktreeinclude
+// asks for and the setup command (/worktree setup, settings.json). No model: the mock's.
 // Run: npm run build && node test/worktrees.js
 const fs = require('node:fs');
 const os = require('node:os');
@@ -14,6 +15,8 @@ const { createApp } = dist('app/app.js');
 const { setupWorktrees, worktreePrompt } = dist('app/worktrees.js');
 const { setupSubagents } = dist('subagents/setup.js');
 const { SettingsHooks } = dist('config/hooks-source.js');
+const { SettingsLayer } = dist('config/settings.js');
+const { worktreeSetupOf } = dist('config/worktree-setup.js');
 const { withRecentDir, withWorkDir } = dist('config/config.js');
 const { searchFiles } = dist('workspace/files.js');
 const { glob, grep, setRipgrep } = dist('tools/fs.js');
@@ -232,6 +235,97 @@ const refusal = (p) => p.then(() => null, (e) => (e instanceof wt.WorktreeError 
   rt.setForeground(rt.create({ cwd: plain }).id);
   rt.setForeground(lost);
   check('a session whose worktree is gone opens in its project', app.store.get(lost).cwd === app1 && app.config().workingDirectory === app1, app.store.get(lost).cwd);
+
+  // ---------- 8. Ready to run: copies of ignored files, and the setup command ----------
+  const app8 = repo('ready', { 'a.txt': 'one\n', 'packages/web/b.txt': 'two\n', '.gitignore': 'node_modules/\n.env*\n!.env.example\ncerts/\n*.log\n' });
+  write(path.join(app8, '.env'), 'KEY=1');
+  write(path.join(app8, 'packages/web/.env.local'), 'KEY=2');
+  write(path.join(app8, '.env.example'), 'KEY=');
+  write(path.join(app8, 'certs/dev.pem'), 'pem');
+  write(path.join(app8, 'big.log'), 'log');
+  fs.symlinkSync('certs/dev.pem', path.join(app8, '.env.pem'));
+  fs.symlinkSync('../elsewhere', path.join(app8, '.env.shared'));
+  write(path.join(app8, 'node_modules/pkg/.env'), 'not asked for by its folder');
+  const none = await wt.createWorktree(app8, 'nothing named');
+  check('8: without .worktreeinclude nothing is copied', none.copied.length === 0 && !fs.existsSync(path.join(none.root, '.env')) && wt.worktreeNote(none.root) === null, none);
+  write(path.join(app8, '.worktreeinclude'), '# what a copy needs\n.env*\n/certs/\n!node_modules/**\n');
+  const ready = await wt.createWorktree(app8, 'ready');
+  const has = (f) => fs.existsSync(path.join(ready.root, f));
+  check('8: the ignored files it names are copied, at any depth, folders too', ready.copied.join() === '.env,.env.pem,.env.shared,certs/dev.pem,packages/web/.env.local' && fs.readFileSync(path.join(ready.root, 'packages/web/.env.local'), 'utf8') === 'KEY=2' && has('certs/dev.pem') && !has('big.log') && !has('node_modules'), ready.copied);
+  check('8: a file git does not ignore is not: it would show as a change', !has('.env.example') && git(ready.root, 'status', '--porcelain') === '');
+  check('8: a link within the project leads within the copy, one out of it where it led', fs.readlinkSync(path.join(ready.root, '.env.pem')) === 'certs/dev.pem' && fs.readlinkSync(path.join(ready.root, '.env.shared')) === path.join(tmp, 'elsewhere'));
+  const second = await wt.createWorktree(ready.root, 'from inside');
+  check('8: one made from a worktree gets the project\'s', second.copied.length === 5 && !second.copied.some((f) => f.includes('worktrees')), second.copied);
+  check('8: the prompt says what was copied', /but for copies of \.env, \.env\.pem, \.env\.shared, certs\/dev\.pem, packages\/web\/\.env\.local\. Install or build/.test(worktreePrompt(ready.root)), worktreePrompt(ready.root));
+  check('8: copies are not work: the worktree still goes', (await wt.removeUntouched(second.root)) === true && !fs.existsSync(second.root));
+  write(path.join(ready.root, '.env'), 'KEY=changed');
+  check('8: a changed copy is work: it stays', (await wt.removeUntouched(ready.root)) === false && has('.env'));
+
+  app.updateConfig({ workingDirectory: app8 });
+  rt.setForeground(rt.create({ cwd: app8 }).id);
+  const shown = (await cmd('setup')).card;
+  check('8: /worktree setup says what a new one gets', /\*\*Runs first:\*\* nothing/.test(shown) && /\*\*Gets copies of:\*\* `\.env\*`, `\/certs\/`, `!node_modules\/\*\*` \(`\.worktreeinclude`\)/.test(shown), shown);
+  const COMMAND = 'mkdir -p node_modules/dep && cp "$SILO_PROJECT_DIR/big.log" node_modules/dep/ && pwd > where.log && echo installed';
+  const set = await cmd(`setup ${COMMAND}`);
+  check('8: /worktree setup <command> is kept for the project', set.notice.includes(COMMAND) && cfg.worktreeSetup[app8] === COMMAND && (await cmd('setup')).card.includes(COMMAND), cfg.worktreeSetup);
+  const events = [];
+  const off = app.events.on((id, ev) => events.push(ev));
+  const sid = rt.foregroundId();
+  const made8 = await rpc('worktrees.start', 'Set me up');
+  check('8: the window is told what it has and what runs', made8.ok && made8.extras.startsWith(' It has copies of .env, .env.pem') && made8.extras.includes('” runs there first.'), made8);
+  check('8: nothing ran before the first message', !fs.existsSync(path.join(app.store.get(sid).cwd, 'where.log')));
+  state.replies.push({ content: 'ok' });
+  const seen = state.requests.length;
+  rt.send(sid, 'go');
+  await idle();
+  const s8 = app.store.get(sid);
+  const say = (n = seen) => JSON.stringify(state.requests.slice(n).map((r) => r.payload.messages));
+  check('8: the command ran in the worktree before the model was asked', fs.readFileSync(path.join(s8.cwd, 'where.log'), 'utf8').trim() === fs.realpathSync(s8.cwd) && fs.existsSync(path.join(s8.cwd, 'node_modules/dep/big.log')) && /ran before your first message: .*exit code 0/.test(say()), say().slice(0, 1500));
+  check('8: the session is named after the message, not after the note before it', s8.title === 'go', s8.title);
+  check('8: the status line said so', events.some((e) => e.type === 'hook_status' && e.text.startsWith('Setting up the worktree: mkdir')) && !events.some((e) => e.type === 'error'), events.filter((e) => e.type === 'error'));
+  check('8: and the prompt, from then on', /setup command ran here when it was made: “mkdir/.test(worktreePrompt(s8.cwd)), worktreePrompt(s8.cwd));
+  fs.rmSync(path.join(s8.cwd, 'where.log'));
+  fs.writeFileSync(path.join(s8.cwd, 'where.log'), 'x');
+  state.replies.push({ content: 'ok' });
+  rt.send(sid, 'again');
+  await idle();
+  check('8: once only', fs.readFileSync(path.join(s8.cwd, 'where.log'), 'utf8') === 'x');
+
+  // It fails: the model gets what it printed, the user a line
+  await cmd('setup echo half done; echo no such package >&2; exit 3');
+  events.length = 0;
+  const failing = await cmd('new Fails to set up');
+  await idle();
+  const f8 = app.store.all().find((s) => worktreeOf(s.cwd)?.name === 'fails-to-set-up');
+  const told = f8.messages.find((m) => String(m.content).startsWith('[Hook '))?.content ?? '';
+  check('8: a command that fails: the model is told, with what it printed', /did not succeed: .*exit code 3\..*\nIt printed:\nhalf done\nno such package/s.test(told) && f8.messages.length > 2, told);
+  check('8: and the user, in one line', events.some((e) => e.type === 'error' && e.kind === 'notice' && /setup command did not succeed: .*exit code 3\. The agent was told\./.test(e.message)) && /runs there first/.test(failing.notice), failing);
+
+  // Stop while it runs
+  await cmd('setup sleep 30');
+  rt.setForeground(rt.create({ cwd: app8 }).id);
+  const stopId = rt.foregroundId();
+  await rpc('worktrees.start', 'Stopped');
+  const t0 = Date.now();
+  rt.send(stopId, 'go');
+  await waitFor(() => events.some((e) => e.type === 'hook_status' && /sleep 30/.test(e.text)), 5000, 'the setup to start');
+  rt.stop(stopId);
+  await idle();
+  check('8: Stop ends it, and the model learns so with the next message', Date.now() - t0 < 6000 && /stopped by the user/.test(JSON.stringify(app.store.get(stopId).messages)), app.store.get(stopId).messages);
+
+  // Whose command it is
+  await cmd('setup off');
+  check('8: /worktree setup off', !(app8 in cfg.worktreeSetup) && worktreeSetupOf(cfg, app8) === null, cfg.worktreeSetup);
+  const theirs = JSON.stringify({ worktrees: { setup: 'npm ci "${HOME}"' } });
+  write(path.join(app8, '.silo-harness/settings.json'), theirs);
+  const trusted = { ...cfg, settingsTrusted: { [app8]: crypto.createHash('sha256').update(theirs).digest('hex') } };
+  check("8: a project's settings.json names one only once it is trusted, as it stands", worktreeSetupOf(cfg, app8) === null && worktreeSetupOf(trusted, path.join(app8, '.claude/worktrees/x')).command === 'npm ci "${HOME}"' && worktreeSetupOf(trusted, app8).from === 'project', worktreeSetupOf(trusted, app8));
+  check('8: yours wins, off included', worktreeSetupOf({ ...trusted, worktreeSetup: { [app8]: 'make deps' } }, app8).command === 'make deps' && worktreeSetupOf({ ...trusted, worktreeSetup: { [app8]: '' } }, app8) === null);
+  const layer = new SettingsLayer({ userFile: path.join(tmp, 'none.json') });
+  layer.load({ ...cfg, workingDirectory: app8 });
+  const file8 = layer.info().files.find((f) => f.scope === 'project');
+  check('8: the card that asks for the trust shows the command', file8.keys.join() === 'worktrees.setup' && file8.hookCommands.join() === 'npm ci "${HOME}"' && !file8.invalid.length, file8);
+  off();
 
   await mock.close?.();
   fs.rmSync(tmp, { recursive: true, force: true });

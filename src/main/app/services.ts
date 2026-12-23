@@ -36,6 +36,14 @@ export interface SchedulesService {
   runNow(id: string): Schedule;
 }
 
+/** app.service<WorktreeSetupService>('worktree-setup'): makes a new git worktree ready before a session's first message there */
+export interface WorktreeSetupService {
+  /** Whether a command is still to run in the worktree `cwd` is in */
+  waits(cwd: string | undefined): boolean;
+  /** Runs it. `note`: what the model is told of it; `problem`: what the user is, when it failed */
+  run(cwd: string, opts: { signal?: AbortSignal; status: (text: string) => void }): Promise<{ note: string; problem?: string }>;
+}
+
 /** app.service<RemoteService>('remote') */
 export interface RemoteService {
   status(): RemoteStatus;

@@ -97,6 +97,8 @@ export interface AppConfig {
   toolConcurrency?: number;
   /** How many times a goal's check may send the agent back to work before the user's next message (absent: 25) */
   goalMaxChecks?: number;
+  /** `/worktree setup`: the command that runs in a new git worktree, by project folder; '' for none though a settings.json names one */
+  worktreeSetup?: Record<string, string>;
   /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */
   skillsOff?: string[];
   /** Custom agents turned off, by name (Settings → Agents): the model is not told of them and they do not start */

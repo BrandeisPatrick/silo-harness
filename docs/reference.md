@@ -118,7 +118,7 @@ When a turn leaves you a decision or a step, the agent shows a small card under 
 | `/agent [name] [task]` | Start a [custom agent](agents.md) on that task; alone, list them |
 | `/merge [name or id]` | Bring a finished sub-session or fork into this session |
 | `/goal <what must hold>` | Keep the agent at work until that holds; alone, where it stands; `/goal clear`, `/goal resume` ([goals](#goals)) |
-| `/worktree` | This project's git worktrees; `/worktree new <task>` starts a session in one, `/worktree remove [name]` removes one ([worktrees](#git-worktrees)) |
+| `/worktree` | This project's git worktrees; `/worktree new <task>` starts a session in one, `/worktree remove [name]` removes one, `/worktree setup [command]` says what a new one gets ([worktrees](#git-worktrees)) |
 | `/sessions [name]` | This session's parent, sub-sessions and forks; with a name, every session that matches it |
 | `/send <name or id>: <message>` | Send a message to another session |
 | `/rename [new name]` | Rename this session; alone, it makes the title in the top bar editable |
@@ -204,9 +204,11 @@ A session can work in a git worktree: a copy of the repository with a branch of 
 - **Start one** with **Worktree** on the welcome screen (pressed, your first message starts the session there), or with `/worktree new <task>`, which starts it beside the session on screen. The agent gives a sub-session one with `session_spawn` and `worktree: true`. The top bar shows the project's folder, then the worktree's name.
 - It is at `<repository>/.claude/worktrees/<name>`, on the branch `silo/<name>`, named after the task. The repository's private `.git/info/exclude` keeps that folder out of `git status`; no file of yours changes.
 - **It starts from your last commit.** Changes you have not committed stay where they are (the session says how many files), and files git ignores are not there: no `node_modules`, no `.env`. The repository's git hooks do not run while it is made.
+- **Give it the ignored files it needs.** Name them in `.worktreeinclude` at the repository's root, in `.gitignore`'s syntax (`.env*`, `/certs/`); each new worktree gets a copy. Claude Code reads the same file. Only files git ignores are copied.
+- **Make it ready to run.** `/worktree setup npm ci` sets a command for this project that runs in each new worktree before the session's first message there (15 minutes at most; Stop ends it). It runs in your login shell, outside the sandbox, with the project's folder in `$SILO_PROJECT_DIR`. When it fails, the agent gets what it printed. `/worktree setup` shows what a new worktree gets; `/worktree setup off` takes the command away. To share one with your team, put `"worktrees": { "setup": "npm ci" }` in the project's `settings.json`: it runs only for those who trusted that file ([settings](configure.md#settings-files)).
 - **It keeps what the project has**: permission rules, trust, hooks, mods and MCP servers (which run in the project's own folder).
 - **Merge it yourself**, from the project's folder: `git merge silo/<name>`. `session_merge` brings a sub-session's report, and names its branch, its commits and what it left uncommitted.
-- **Nothing is removed by force.** `/worktree remove` refuses while a file is not committed, and keeps a branch with commits your own branch lacks; files git ignores go with the folder, and it names them. Deleting a session removes its worktree only when nothing was done in it.
+- **Nothing is removed by force.** `/worktree remove` refuses while a file is not committed, and keeps a branch with commits your own branch lacks; files git ignores go with the folder, and it names them. Deleting a session removes its worktree only when nothing was done in it (the copies and what the setup command made do not count).
 - Not in a folder without a repository or without a commit, nor in one reached through a link into the middle of a repository. Submodules are not checked out in it.
 
 ## Comments on the diff

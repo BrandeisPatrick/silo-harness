@@ -11,4 +11,4 @@ export { type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, 
 export { hasSkill, SKILL_NOTE_RE, skillCovers, skillNote } from './skill-rules';
 export { skillText, skillTool } from './skill-tool';
 export { expandSlashCommand, findSkill, loadSkills, rescanSkill, type Skill, skillsOfPlugin, skillsOn, skillsPrompt, SLASH_RE, supportingFiles, toInfo, withSkillDir } from './skills';
-export { createWorktree, listWorktrees, type NewWorktree, removeUntouched, removeWorktree, whyNoWorktree, worktreeBranch, WorktreeError, worktreeInfo } from './worktrees';
+export { createWorktree, INCLUDE_FILE, listWorktrees, type NewWorktree, noteWorktree, removeUntouched, removeWorktree, whyNoWorktree, worktreeBranch, WorktreeError, worktreeInfo, worktreeNote } from './worktrees';

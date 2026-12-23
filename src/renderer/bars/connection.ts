@@ -321,7 +321,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     const res = await folderRow.makingWorktree(() => rpc('worktrees.start', text).catch((err: unknown) => ({ ok: false as const, error: cleanError(err) })));
     if (!res.ok) return res.error;
     const n = res.uncommitted;
-    notice(`Working in a new git worktree, on ${res.branch}.${n ? ` ${n} changed file${n === 1 ? '' : 's'} not committed ${n === 1 ? 'stays' : 'stay'} in ${tilde(project)}.` : ''}`);
+    notice(`Working in a new git worktree, on ${res.branch}.${res.extras}${n ? ` ${n} changed file${n === 1 ? '' : 's'} not committed ${n === 1 ? 'stays' : 'stay'} in ${tilde(project)}.` : ''}`);
     return null;
   }
 

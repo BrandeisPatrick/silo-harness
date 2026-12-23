@@ -114,6 +114,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         // Global permission rules come from the user's settings.json alone
         permissions: current.permissions,
         recentDirs: current.recentDirs,
+        worktreeSetup: current.worktreeSetup,
         settingsTrusted: current.settingsTrusted,
         mods: current.mods,
         remote: current.remote,

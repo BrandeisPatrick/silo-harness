@@ -6,9 +6,15 @@
 
 - **PDFs and notebooks.** The agent reads a PDF as the text of its pages and a Jupyter notebook as its cells, which it can also edit ([details](docs/reference.md#tools)).
 
+- **Worktrees that are ready to run.** A new worktree gets copies of the ignored files you name, such as `.env`, and runs your setup command first ([details](docs/reference.md#git-worktrees)).
+
 ### Improved
 
 - **Pictures and binaries.** Reading a file that is not text says what it is instead of filling the conversation with its bytes.
+
+### Fixed
+
+- **Session names.** A session whose start hook adds context is named after your message again, not after the hook's note.
 
 ## 0.23.0 — 2026-12-23
 

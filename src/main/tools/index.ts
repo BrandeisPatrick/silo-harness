@@ -13,4 +13,4 @@ export { bash, COMMAND_OUTPUT, runShell, sandboxBash } from './shell';
 export { updateTasks } from './tasks';
 export { terminalTools } from './terminal';
 export { TerminalManager } from './terminal-manager';
-export { type ApprovalResult, type ApproveOptions, type BrowserApproval, formatBytes, type SandboxPlan, type Tool, type ToolContext, type ToolResult, toSpec, truncate } from './types';
+export { type ApprovalResult, type ApproveOptions, type BrowserApproval, formatBytes, type SandboxPlan, type Tool, type ToolContext, type ToolResult, toSpec, truncate, truncateMiddle } from './types';

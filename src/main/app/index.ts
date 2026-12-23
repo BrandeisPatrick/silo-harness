@@ -2,6 +2,6 @@
 // share through app.service() (services.ts), the update check's wiring (updates.ts), and git worktrees for sessions
 // (worktrees.ts). The entry takes registerCoreIpc from setup.ts.
 export { type App, type AppHost, type Command, createApp, type Disposer } from './app';
-export { type AutoBlocksService, type ContextService, type HistoryService, type ImagesService, type ModsService, type RemoteService, type SchedulesService, type SkillUsageService, type SubagentsService } from './services';
+export { type AutoBlocksService, type ContextService, type HistoryService, type ImagesService, type ModsService, type RemoteService, type SchedulesService, type SkillUsageService, type SubagentsService, type WorktreeSetupService } from './services';
 export { setupUpdates } from './updates';
-export { dropUntouched, makeWorktree, setupWorktrees, worktreeState } from './worktrees';
+export { dropUntouched, makeWorktree, setupWorktrees, worktreeExtras, worktreeState } from './worktrees';

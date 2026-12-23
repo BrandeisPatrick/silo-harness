@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { HistoryRecord } from '../../shared/history';
 import type { DreamMode } from '../../shared/dreaming';
 import type { MessageOrigin } from '../../shared/types';
-import { FAILED_RESULT, isCompactPreamble, isContextNote, textOf, tokensOf } from '../sessions';
+import { FAILED_RESULT, isCompactPreamble, textOf, tokensOf, isSyntheticUser } from '../sessions';
 import { displayText, type Msg, type Session } from '../sessions';
 
 /** How much of each piece a digest keeps */
@@ -72,9 +72,9 @@ class TurnBuilder {
 
   message(m: Msg, t: number): void {
     if (m.role === 'user') {
-      if (isCompactPreamble(m) || isContextNote(m)) return;
+      if (isSyntheticUser(m)) return;
       const text = displayText(m.content).trim();
-      if (!text || text.startsWith('[Screenshot returned by') || text.startsWith('You returned an empty response.')) return;
+      if (!text) return;
       const turn: DigestTurn = { sessionId: this.sessionId, t, text, tools: {}, failed: [], denied: [], memory: [] };
       if (this.origin && this.origin !== 'user' && this.origin !== 'queue') turn.origin = this.origin;
       this.origin = undefined;

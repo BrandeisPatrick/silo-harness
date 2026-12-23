@@ -101,14 +101,14 @@ export function shellLine(command: string): string {
  * /usr/bin/sandbox-exec with that profile and an environment without secret-named variables. A stop (the signal) or
  * the timeout ends it and everything it started.
  */
-export function runShell(command: string, cwd: string, opts: { timeout: number; signal?: AbortSignal; sandbox?: Profile }): Promise<ShellRun> {
+export function runShell(command: string, cwd: string, opts: { timeout: number; signal?: AbortSignal; sandbox?: Profile; env?: Record<string, string> }): Promise<ShellRun> {
   const { timeout } = opts;
   return new Promise((resolve) => {
     let stopped: 'user' | 'timeout' | null = null;
     let settled = false;
     let stdout = '';
     let stderr = '';
-    const env = { ...process.env, PATH: buildPath(), TERM: 'dumb', CI: '1' };
+    const env = { ...process.env, PATH: buildPath(), TERM: 'dumb', CI: '1', ...opts.env };
     const zsh = ['/bin/zsh', '-lc', shellLine(command)];
     // Its own process group, so that stopping the command also stops what it started (a sleep, a build, a server).
     // No stdin: a command that tries to read input sees end-of-file instead of waiting for ever.
