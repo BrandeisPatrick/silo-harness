@@ -120,8 +120,13 @@ export function startLine(path: string, snippet: string): number | undefined {
 }
 
 export const READ_LINE = /^\s*(\d+)\| ?(.*)$/;
-/** The first line of a PDF read_file read: "[PDF: pages 1-3 of 12]" */
-export const PDF_HEAD = /^\[PDF: (pages? [\d-]+) of (\d+)\]/;
+/** What read_file read of a PDF or an office file, by its first line ("[PDF: pages 1-3 of 12]"): "pages 1–3 of 12"; null for any other file */
+export function documentRead(result: string): string | null {
+  const m = /^\[(?:(?:PDF|PowerPoint|Word document): ((?:page|slide|line)s? [\d-]+ of \d+)|Excel workbook: (\d+ sheets?)|(?:CSV|TSV) table: (\d+ rows))|^--- sheet "([^"]*)"[^:]*:(?:.*, read (\S+))?/.exec(result);
+  if (!m) return /^Image \d+(?= of .* \(image\/)/.exec(result)?.[0].toLowerCase() ?? null;
+  const range = (m[5] ?? '').replace(/[;:]$/, '');
+  return m[1]?.replace('-', '–') ?? m[2] ?? m[3] ?? [m[4], range].filter(Boolean).join(' ');
+}
 
 export function rememberRead(path: string, result: string, args: Args): void {
   if (Number(args.offset) > 1 || /\n…\(\d+ lines total/.test(result) || /…\[truncated \d+ more characters\]$/.test(result)) return;

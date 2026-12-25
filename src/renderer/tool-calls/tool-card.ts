@@ -11,7 +11,7 @@ import { agentApproval, agentArgFromApproval, agentArgFromResult, agentBrief, ag
 import { mcpProblem, problemText, type McpProblem } from '../mcp/index.js';
 import { answeredBody, answerMeta, questionsOf } from './questions.js';
 import { type Args, asArgs, bashShown, browserMeta, editPairs, isGroupable, KNOWN_TOOLS, mcpParts, str, tabArg, toolLabel } from './labels.js';
-import { displayPath, fileKey, files, linkPath, PATH_TOOLS, PDF_HEAD, READ_LINE, rememberRead, startLine, stripCwd } from './paths.js';
+import { displayPath, documentRead, fileKey, files, linkPath, PATH_TOOLS, READ_LINE, rememberRead, startLine, stripCwd } from './paths.js';
 
 // ---------- Cards ----------
 
@@ -344,9 +344,9 @@ function metaHtml(name: string, a: Args, res: ToolResult, edit?: DiffRow[]): str
   else {
     switch (name) {
       case 'read_file': {
-        const pdf = PDF_HEAD.exec(r);
-        if (pdf) {
-          parts.push(`${pdf[1].replace('-', '–')} of ${pdf[2]}`);
+        const read = documentRead(r);
+        if (read !== null) {
+          parts.push(escapeHtml(read));
           break;
         }
         const n = r.split('\n').filter((l) => READ_LINE.test(l)).length;
@@ -565,8 +565,8 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
         if (failed) el.open = true;
       } else if (name === 'ask_user') {
         body.appendChild(answeredBody(questionsOf(a), res.result));
-      } else if (name === 'read_file' && PDF_HEAD.test(res.result)) {
-        body.appendChild(outBlock(clip(res.result.replace(/^[^\n]*\n/, ''))));
+      } else if (name === 'read_file' && documentRead(res.result) !== null) {
+        body.appendChild(outBlock(clip(res.result.replace(/^\[[^\n]*\n/, ''))));
       } else if (name === 'read_file') {
         rememberRead(path, res.result, a);
         const lines = res.result.split('\n');
@@ -614,11 +614,12 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
       if (res.image) {
         const img = document.createElement('img');
         img.src = res.image;
-        img.alt = label.server ? `Image from ${label.server}` : 'Screenshot of the browser pane';
+        const inFile = name === 'read_file';
+        img.alt = label.server ? `Image from ${label.server}` : inFile ? 'A picture in the file' : 'Screenshot of the browser pane';
         img.className = 'shot';
         const saved = /Screenshot saved to (\S+?\.png)/.exec(res.result)?.[1];
-        if (label.server) {
-          // An image an MCP server returned opens in the app's lightbox (see renderer.ts)
+        if (label.server || inFile) {
+          // An image an MCP server returned, or one from a document, opens in the app's lightbox (see renderer.ts)
           img.classList.add('openable');
           img.dataset.lightbox = '1';
           img.title = 'Open the image';

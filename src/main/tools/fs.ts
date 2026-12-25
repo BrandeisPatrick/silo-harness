@@ -5,9 +5,11 @@ import { execFile } from 'node:child_process';
 import { isHomeScanRoot, leadsToSecret } from '../permissions';
 import { type Disk, diskOf, filesThere, machine, quoted } from '../machines';
 import { allCrlf, asCrlf, BOM, encodeText, localPart, WORKTREES_DIR } from '../platform';
+import { isOffice, isOfficePath } from '../office';
 import type { Tool, ToolContext } from './types';
 import { closestLines, fuzzyMatch } from './find-text';
 import { cellSources, isNotebookPath, notebookView, withSources } from './notebook';
+import { isCsvPath, officeImage, officeText, tableOf, wantsCells } from './office-files';
 import { readPdf } from './pdf';
 import { savedOutputDir } from './saved-output';
 import { likeBefore, textToEdit } from './text-kept';
@@ -139,10 +141,11 @@ async function overwriteError(sessionId: string, file: string): Promise<string |
 }
 
 /** What a file is by its first bytes: a PDF, text, or the words for what else ("a PNG image", "a binary file") */
-async function kindOf({ disk, file }: Place): Promise<'text' | 'pdf' | { other: string }> {
+async function kindOf({ disk, file }: Place): Promise<'text' | 'pdf' | 'office' | { other: string }> {
   const head = await disk.read(file, 8000);
   const starts = (...bytes: number[]) => bytes.every((x, i) => head[i] === x);
   if (head.subarray(0, 1024).includes('%PDF-')) return 'pdf';
+  if (isOffice(file, head)) return 'office';
   if (starts(0x89, 0x50, 0x4e, 0x47)) return { other: 'a PNG image' };
   if (starts(0xff, 0xd8, 0xff)) return { other: 'a JPEG image' };
   if (starts(0x47, 0x49, 0x46, 0x38)) return { other: 'a GIF image' };
@@ -166,14 +169,17 @@ async function pdfText({ disk, file }: Place, pages: unknown, signal?: AbortSign
 
 export const readFile: Tool = {
   name: 'read_file',
-  description: 'Read a file: text with line numbers (page through a large one with offset/limit), a PDF as its text, a Jupyter notebook as its cells.',
+  description: 'Read a file: text with line numbers (page through a large one with offset/limit), a PDF, Word, Excel or PowerPoint file as its text, a Jupyter notebook as its cells.',
   parameters: {
     type: 'object',
     properties: {
       path: { type: 'string', description: 'File path, absolute or relative to the working directory' },
       offset: { type: 'integer', description: '1-based line number to start at (default 1)' },
       limit: { type: 'integer', description: 'Maximum number of lines to return (default 2000)' },
-      pages: { type: 'string', description: 'PDF only: the pages to read, as "3" or "5-12"' },
+      pages: { type: 'string', description: 'PDF, PowerPoint: the pages or slides to read, as "3" or "5-12"' },
+      sheet: { type: 'string', description: 'Excel: the sheet to read (default: the first)' },
+      range: { type: 'string', description: 'Excel, CSV: the cells to read, as "A1:F40"' },
+      image: { type: 'integer', description: 'Office files: look at the picture their text calls [image N]' },
     },
     required: ['path'],
   },
@@ -185,8 +191,17 @@ export const readFile: Tool = {
     if (refused) return { content: refused };
     const kind = await kindOf(place);
     if (kind === 'pdf') return { content: await pdfText(place, args.pages, ctx.signal) };
+    if (kind === 'office') {
+      const bytes = await disk.read(file);
+      const result = args.image ? await officeImage(file, bytes, Number(args.image), ctx) : { content: await officeText(file, bytes, args, ctx.signal) };
+      // (for edit_document, which finds what this showed)
+      await remember(ctx.sessionId, key, 0);
+      return result;
+    }
     if (kind !== 'text') throw new Error(`${file} is ${kind.other} (${formatBytes((await disk.stat(file))?.size ?? 0)}), not text.${/image/.test(kind.other) && !disk.host ? ' show_image shows it to the user.' : ''}`);
-    const raw = (await disk.read(file)).toString('utf8');
+    const table = isCsvPath(file);
+    if (table && wantsCells(args)) return { content: await officeText(file, await disk.read(file), args, ctx.signal) };
+    const raw = table ? tableOf(await disk.read(file)) : (await disk.read(file)).toString('utf8');
     const view = isNotebookPath(file) ? notebookView(raw) : null;
     const data = view ? view.text : raw;
     const lines = data.split('\n');
@@ -227,6 +242,7 @@ export const writeFile: Tool = {
     const { disk, file } = await placeOf(ctx, args.path);
     const key = disk.full(file);
     const content = String(args.content ?? '');
+    if (isOfficePath(file)) throw new Error(`Not written: ${path.basename(file)} would be a text file that its program cannot open. write_document makes Word and Excel files (load_tools: documents).`);
     const refused = await overwriteError(ctx.sessionId, key);
     if (refused) throw new Error(refused);
     const approval = await ctx.approve('write_file', `${file}\n(${content.length} characters)`, file);
@@ -271,6 +287,7 @@ export const editFile: Tool = {
     const { disk, file } = await placeOf(ctx, args.path);
     const key = disk.full(file);
     const { edits, multi } = editList(args);
+    if (isOfficePath(file)) throw new Error(`${path.basename(file)} is not a text file. edit_document changes Word and Excel files (load_tools: documents).`);
     const stale = await staleError(ctx.sessionId, key);
     if (stale) throw new Error(stale);
     const before = await stat(key);

@@ -54,7 +54,7 @@ export function claudeToolInput(native: string, args: unknown, cwd: string): Rec
     case 'terminal_run':
       return defined({ command: a.command, tab_id: a.tab_id, timeout: a.timeout_ms });
     case 'read_file':
-      return defined({ file_path: abs(cwd, a.path), offset: a.offset, limit: a.limit, pages: a.pages });
+      return defined({ file_path: abs(cwd, a.path), offset: a.offset, limit: a.limit, pages: a.pages, sheet: a.sheet, range: a.range, image: a.image });
     case 'write_file':
       return defined({ file_path: abs(cwd, a.path), content: a.content });
     case 'edit_file':
