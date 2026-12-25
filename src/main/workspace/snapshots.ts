@@ -27,7 +27,7 @@ export interface Snapshot {
   latin1?: true;
   /** Too large or not text: tracked by name only */
   skipped?: boolean;
-  /** What the session last wrote there, and what that replaced. Unset on sessions from before 0.24 */
+  /** What the session last wrote there, and what that replaced. Unset on sessions saved before these were kept */
   wrote?: Mark;
   over?: Mark;
   /** Something else changed the file between two changes of the session's own */

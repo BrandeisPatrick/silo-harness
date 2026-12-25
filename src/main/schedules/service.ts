@@ -337,7 +337,7 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
       const why = fire(s, now(), true);
       if (why) throw new ScheduleError('busy', why);
       // Out of rhythm: the next scheduled time stays as it was, unless this is the run it was waiting for
-      if (waits) moveOn(s, now());
+      if (waits && s.lastStatus !== 'skipped') moveOn(s, now());
       changed();
       return copy(s);
     },

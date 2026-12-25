@@ -635,6 +635,8 @@ function rig(opts = {}) {
   const sid = svc.runNow(early.id).lastSessionId;
   r.advance(10 * MIN);
   check('a one-time task whose run by hand still goes is not lost', svc.get(early.id).runs === 1 && svc.get(early.id).enabled);
+  svc.runNow(early.id);
+  check('… nor by Run now meanwhile', svc.get(early.id).runs === 1 && svc.get(early.id).enabled);
   h.end(sid);
   r.advance(15_000);
   check('… it runs after it', svc.get(early.id).runs === 2 && !svc.get(early.id).enabled);
