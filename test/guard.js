@@ -213,6 +213,28 @@ for (const cmd of readOnly) {
   check(`stays read-only: ${cmd}`, gotRo === true && gotReason === null && alwaysAskReason(cmd, cwd) === null, { readOnly: gotRo, guard: gotReason });
 }
 
+// Options of programs on the read-only list that write a file or start a program, in the spellings those programs take: a long
+// option cut short (GNU's own and git's), Go's one dash or two, awk's programs in its options
+const writesOrRuns = [
+  'sort --outp=x f', 'sort --o x f', 'sort --compress-prog=./x f', 'sort --compress-program ./x f',
+  "sed --expr='w x' f", "sed --e 'w x' f", 'sed --in-pl s/a/b/ f', 'sed --fil=x f',
+  'file --comp -m x', 'bat cache --build',
+  "awk '@load \"filefuncs\"; BEGIN{}' f", "awk '@include \"./x\"' f", "awk 'BEGIN{f=\"sys\" \"tem\"; @f(\"x\")}'", 'awk -l ./x 1 f', 'awk --load=./x 1 f', 'awk -ox 1 f', 'awk --pretty-print=x 1 f', 'awk -px 1 f', 'awk --prof=x 1 f', 'awk -dx 1 f', 'awk --dump-variables=x 1 f', 'awk -D 1 f',
+  "yq -s '.name' f.yml", "yq --split-exp '.name' f.yml", "yq --security-enable-system-operator 'system(\"x\")' f.yml",
+  'git grep --open-files=./x a', 'git grep --op=./x a', 'git remote -v update', 'git remote -v add x y', 'git remote --verbose prune x',
+  'git branch --edit-description', 'git branch --edit-d', 'git branch --set-upstream-to=origin/x', 'git branch --unset-upstream', 'git branch -uorigin/x', 'git help --we log', 'git diff --ext-d', 'git diff --outp=x',
+  'go list -toolexec ./x ./...', 'go list --toolexec=./x ./...', 'go list -export ./...', 'go list -compiled ./...', 'go list -mod=mod ./...', 'go list -mod mod ./...', 'go list -modfile=x ./...', 'go env --w GOPATH=/x', 'go doc -http',
+  "cargo metadata --config 'build.rustc-wrapper=\"./x\"'", 'cargo --config x.toml tree', 'yarn list --use-yarnrc=./x', 'yarn --cwd=../x list', 'pnpm ls --pnpmfile=./x', 'pnpm ls --config.pnpmfile=./x', 'pnpm --dir=../x ls', 'npm ls --script-sh=x',
+  'cmake --version -P x.cmake', 'tsc --noEmit false', 'tsc --noEmit @args', 'tsc --noEmit --tsBuildInfoFile x', 'tsc --noEmit -TSBUILDINFOFILE x', 'tsc --noEmit -generateTrace x', 'tsc --noEmit --B',
+];
+for (const cmd of writesOrRuns) check(`not a read: ${cmd}`, !isReadOnlyCommand(cmd));
+const stillReads = [
+  'sort -k2 -n f', 'sort --reverse f', 'sort --key=2 f', "sed --expression='s/a/b/' f", 'sed --quiet 5p f', "awk -F: '{print $1}' f", "awk -Fd '{print $1}' f", "awk -vlo=3 '{print lo}' f", "awk '/@override/' f", "yq '.a' f.yml",
+  'git diff --text', 'git rev-list --filter=blob:none HEAD', 'git log --oneline --stat', 'git log --exit-code', 'git remote -v', 'git remote show origin', 'git remote get-url origin', 'git branch -avv', 'git branch --all', 'git branch --show-current', 'git status --help', 'git grep -n --or -e a -e b',
+  'go list ./...', 'go list -m -json all', 'go list -mod=readonly ./...', 'go list -mod=vendor ./...', 'go env GOPATH', 'go doc fmt', 'cargo tree -e features', 'cargo metadata --no-deps --format-version 1', 'yarn list --depth=0', 'pnpm ls -r --depth 0', 'pnpm why x', 'npm ls --prod', 'npm ls --all', 'cmake --version', 'tsc --noEmit -p tsconfig.json --pretty false', 'file -b x', 'bat -n x',
+];
+for (const cmd of stillReads) check(`still a read: ${cmd}`, isReadOnlyCommand(cmd));
+
 // What zsh, which runs the command, reads differently from the guard or expands into code or into other words is
 // never read-only (plainForShell, namesStayNames in read-only.ts). Each family below ran a hidden command or wrote a
 // file in zsh while the guard called the line read-only.

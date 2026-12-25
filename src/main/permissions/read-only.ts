@@ -18,8 +18,13 @@ const GIT_UNSAFE_GLOBAL = /^(-c|--config-env|--exec-path|--git-dir|--work-tree)(
 
 /** A short-option cluster (-abc, not --long) that holds one of `letters` */
 const shortHas = (a: string, letters: string): boolean => /^-[^-]/.test(a) && [...a.slice(1)].some((c) => letters.includes(c));
-/** An option given as `--name` or `--name=value` */
-const longIs = (a: string, ...names: string[]): boolean => names.some((n) => a === n || a.startsWith(n + '='));
+/** Options that are whole although a longer one starts with them (git diff --text, rev-list --filter) */
+const WHOLE = new Set(['--text', '--filter']);
+/** An option given as `--name` or `--name=value`, or cut short as GNU's programs, git and npm take it: --outp=x for --output */
+const longIs = (a: string, ...names: string[]): boolean => {
+  const given = a.split('=')[0];
+  return given.length > 2 && given.startsWith('--') && names.some((n) => n === given || (n.startsWith(given) && !WHOLE.has(given)));
+};
 
 /**
  * True when a sed script only prints or edits the stream: no w/W/e/r/R commands, no s///w or s///e flag. Anything it
@@ -86,9 +91,9 @@ export function sedScriptReadOnly(script: string): boolean {
   return true;
 }
 
-/** True when an awk program text only reads: no system(), pipes, output redirection or getline. */
+/** True when an awk program text only reads: no system(), pipes, output redirection or getline, no other file or extension, no function called by a name it makes up. */
 function awkTextReadOnly(text: string): boolean {
-  return !/system|\||>|getline/.test(text);
+  return !/system|\||>|getline|@\s*(load|include)\b|@\s*\w+\s*\(/.test(text);
 }
 
 /** False when a read-only program's arguments make it write or run something. */
@@ -102,6 +107,8 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
       const scripts: string[] = [];
       let sawE = false;
       for (let i = 0; i < args.length; i++) {
+        const e = args[i].split('=')[0];
+        if (e !== '--expression' && longIs(e, '--expression')) return false;
         if (args[i] === '-e' || args[i] === '--expression') {
           sawE = true;
           scripts.push(args[++i] ?? '');
@@ -117,7 +124,8 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
       return scripts.every(sedScriptReadOnly);
     }
     case 'awk':
-      if (flags.some((f) => shortHas(f, 'fiE') || longIs(f, '--file', '--include', '--exec', '--load'))) return false;
+      // (after -F or -v the rest of the word is its value; gawk's -l, -o, -p, -d and -D load, write and debug)
+      if (flags.some((f) => shortHas(f.replace(/^(-[^-Fv]*)[Fv].*/s, '$1'), 'fiElopdD') || longIs(f, '--file', '--include', '--exec', '--load', '--pretty-print', '--profile', '--dump-variables', '--debug'))) return false;
       return args.every(awkTextReadOnly);
     case 'sort':
       return !flags.some((f) => /^-[^-]*o/.test(f) || longIs(f, '--output', '--compress-program'));
@@ -136,11 +144,11 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
     case 'fd':
       return !flags.some((f) => shortHas(f, 'xX') || longIs(f, '--exec', '--exec-batch'));
     case 'bat':
-      return !flags.some((f) => longIs(f, '--pager'));
+      return !flags.some((f) => longIs(f, '--pager')) && targets[0] !== 'cache';
     case 'ag':
       return !flags.some((f) => longIs(f, '--pager'));
     case 'yq':
-      return !flags.some((f) => longIs(f, '--inplace') || shortHas(f, 'i'));
+      return !flags.some((f) => longIs(f, '--inplace', '--split-exp', '--split-exp-file', '--security-enable-system-operator') || shortHas(f, 'is'));
     case 'file':
       return !flags.some((f) => shortHas(f, 'C') || longIs(f, '--compile'));
     case 'hostname':
@@ -150,18 +158,21 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
     case 'rg':
       return !flags.some((f) => longIs(f, '--pre', '--pre-glob', '--hostname-bin'));
     case 'tsc':
-      return flags.includes('--noEmit') && !flags.some((f) => longIs(f, '--generateTrace', '--generateCpuProfile', '--build') || f === '-b' || f === '-w' || f === '--watch');
+      // (its options in any case, with one dash or two; @file holds more of them)
+      if (!flags.includes('--noEmit') || args[args.indexOf('--noEmit') + 1] === 'false' || args.some((a) => a.startsWith('@'))) return false;
+      return !flags.some((f) => ['generatetrace', 'generatecpuprofile', 'build', 'b', 'watch', 'w', 'init', 'tsbuildinfofile', 'outfile', 'outdir'].includes(f.replace(/^--?/, '').toLowerCase()));
     case 'git': {
       const { sub, rest, globals } = gitWords(argv);
       if (globals.some((g) => GIT_UNSAFE_GLOBAL.test(g))) return false;
       if (!GIT_READ_ONLY.has(sub)) return false;
       if (rest.some((a) => longIs(a, '--output', '--ext-diff', '--textconv', '--filters'))) return false;
       if (sub === 'grep' && rest.some((a) => longIs(a, '--open-files-in-pager') || /^-O/.test(a) || shortHas(a, 'O'))) return false;
-      if (sub === 'help' && rest.some((a) => a === '-w' || a === '--web')) return false;
-      if (sub === 'branch' && rest.some((a) => /^-[a-zA-Z]*[dDmMcC]/.test(a) || !a.startsWith('-'))) return false; // creating/deleting/renaming
+      if (sub === 'help' && rest.some((a) => a === '-w' || longIs(a, '--web'))) return false;
+      // creating, deleting, renaming; what it follows; its description, which opens the editor
+      if (sub === 'branch' && rest.some((a) => /^-[a-zA-Z]*[dDmMcCu]/.test(a) || !a.startsWith('-') || longIs(a, '--set-upstream-to', '--unset-upstream', '--edit-description'))) return false;
       if (sub === 'tag' && rest.some((a) => !a.startsWith('-') || /^-[a-zA-Z]*[dfa]/.test(a))) return false;
       if (sub === 'stash' && rest[0] !== 'list' && rest[0] !== 'show') return false;
-      if (sub === 'remote' && rest.length && rest[0] !== '-v' && rest[0] !== 'show' && rest[0] !== 'get-url') return false;
+      if (sub === 'remote' && !['', 'show', 'get-url'].includes(rest.find((a) => !a.startsWith('-')) ?? '')) return false;
       if (sub === 'config' && !rest.some((a) => a === '--get' || a === '--list' || a === '-l' || a === '--get-all')) return false;
       if (sub === 'worktree' && rest[0] !== 'list') return false;
       // (reflog expire and reflog delete drop entries)
@@ -175,6 +186,8 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
       if (!PKG_READ_ONLY.has(sub)) return false;
       // Another registry, proxy, config file or shell: the request, and what runs, would no longer be the user's own
       if (flags.some((f) => longIs(f, '--registry', '--userconfig', '--globalconfig', '--proxy', '--https-proxy', '--noproxy', '--cafile', '--ca', '--script-shell', '--shell', '--node-options'))) return false;
+      // …or the files that yarn and pnpm run would be those of another folder, or named here
+      if (prog !== 'npm' && flags.some((f) => longIs(f, '--use-yarnrc', '--cwd', '--pnpmfile', '--global-pnpmfile', '--dir') || f.startsWith('--config.') || f === '-C')) return false;
       // view reads a package from the registry by name; a URL, a path or a git spec is fetched (and may be built)
       if (['view', 'info', 'show'].includes(sub) && !targets.slice(targets[0] === sub ? 1 : 0).every((t) => PKG_SPEC.test(t))) return false;
       if (sub === 'config') return ['get', 'list', 'ls'].includes(targets[1] ?? '');
@@ -194,12 +207,16 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
     case 'cargo': {
       const sub = targets[0] ?? flags[0] ?? '';
       if (!['tree', 'metadata', 'version', '--version', '-V', 'search'].includes(sub)) return false;
+      if (flags.some((f) => longIs(f, '--config'))) return false;
       return !(sub === 'search' && flags.some((f) => longIs(f, '--registry', '--index')));
     }
     case 'go': {
       const sub = targets[0] ?? flags[0] ?? '';
       if (!['version', 'env', 'list', 'doc'].includes(sub)) return false;
-      return !(sub === 'env' && flags.some((f) => f === '-w' || f === '-u'));
+      // (Go's options take one dash or two)
+      const given = (re: string) => args.some((a) => new RegExp(`^--?(${re})(=|$)`).test(a));
+      if (sub === 'list') return !given('toolexec|exec|export|compiled|vettool|modfile|overlay') && !(given('mod') && !args.some((a) => /^--?mod=(readonly|vendor)$/.test(a)));
+      return !(sub === 'env' && given('w|u')) && !(sub === 'doc' && given('http'));
     }
     case 'node':
     case 'python3':
@@ -214,7 +231,7 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
     case 'xcodebuild':
       return flags.includes('-list') || flags.includes('-version') || flags.includes('-showsdks');
     case 'cmake':
-      return flags.includes('--version');
+      return args.length === 1 && args[0] === '--version';
     default:
       return true;
   }

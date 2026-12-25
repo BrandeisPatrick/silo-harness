@@ -6,7 +6,7 @@
 
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { configEnv, diskOf, type Look, lookAt, quieted, type Setting, startedBy } from '../machines';
+import { configEnv, type Disk, diskOf, type Look, lookAt, quieted, type Setting, startedBy } from '../machines';
 import { expandHome, gitWords, leadingCd, lineFolders } from './paths';
 import { isReadOnlyCommand } from './read-only';
 import { argvOf, lineCommands } from './shell-words';
@@ -44,7 +44,7 @@ export async function repoPrograms(command: string, cwd: string, o: RepoLook = {
   const starts: RepoProgram[] = [];
   const settings: Setting[] = [];
   // Most commands: nothing to look for (a quote or a backslash inside a name does not hide it)
-  if (!/git|go|cargo|rustc|yarn|pnpm/.test(command.replace(/['"\\]/g, ''))) return { env: {}, starts };
+  if (!/git|go|cargo|rustc|yarn|pnpm|tsc/.test(command.replace(/['"\\]/g, ''))) return { env: {}, starts };
   const { disk, at } = diskOf(cwd);
   const reads = isReadOnlyCommand(command);
   const cd = leadingCd(command);
@@ -86,6 +86,8 @@ export async function repoPrograms(command: string, cwd: string, o: RepoLook = {
           if (repo.takesEnv) settings.push(...quieted(repo, reads));
         }
       }
+    } else if (alone && by === 'tsc') {
+      for (const folder of folders) for (const file of await buildInfo(argv, folder, at, disk)) add(`writes ${shown(file)} (tsBuildInfoFile in tsconfig.json)`, false);
     } else if (alone && FILES[by]) for (const folder of folders) for (const f of await fromFiles(by, folder, disk)) add(f.text, f.usual);
   }
   const env = o.terminal ? {} : configEnv([...new Map(settings.map((s) => [s[0], s])).values()], o.from);
@@ -156,7 +158,7 @@ FILES.cargo = [
   })),
 ];
 
-async function fromFiles(by: string, folder: string, disk: ReturnType<typeof diskOf>['disk']): Promise<{ text: string; usual: boolean }[]> {
+async function fromFiles(by: string, folder: string, disk: Disk): Promise<{ text: string; usual: boolean }[]> {
   const home = await disk.home();
   const out: { text: string; usual: boolean }[] = [];
   // (the home folder's own files are the user's)
@@ -169,3 +171,48 @@ async function fromFiles(by: string, folder: string, disk: ReturnType<typeof dis
   }
   return out;
 }
+
+/**
+ * The file outside the project (the session's folder, or the repository's) that `tsc --noEmit` would write: with incremental on it keeps what it knows where
+ * tsBuildInfoFile says, any path at all. Read from the config it takes (-p, or the nearest one up) and those that extends.
+ */
+async function buildInfo(argv: string[], folder: string, cwd: string, disk: Disk): Promise<string[]> {
+  const given = argv.findIndex((a) => /^--?(p|project)$/i.test(a));
+  const read = (p: string) => disk.read(p, 500_000).then(String, () => null);
+  const left: string[] = [];
+  if (given > 0) {
+    const p = path.resolve(folder, argv[given + 1] ?? '.');
+    left.push((await disk.stat(p))?.kind === 'dir' ? path.join(p, 'tsconfig.json') : p);
+  } else for (let dir = folder; ; dir = path.dirname(dir)) {
+    if (await disk.stat(path.join(dir, 'tsconfig.json'))) left.push(path.join(dir, 'tsconfig.json'));
+    if (left.length || dir === path.dirname(dir)) break;
+  }
+  const home = path.dirname(left[0] ?? '');
+  for (let i = 0; i < left.length && i < 20; i++) {
+    const text = (await read(left[i])) ?? '';
+    const strings = (from: string) => [...from.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map((m) => unquoted(m[0]));
+    const all = strings(text);
+    // (the first that sets it wins, as the nearest config does)
+    const file = all[all.indexOf('tsBuildInfoFile') + 1];
+    if (all.includes('tsBuildInfoFile') && file) {
+      const at = path.resolve(path.dirname(left[i]), file.replace(/^\$\{configDir\}/, home));
+      let top = home;
+      while (top !== path.dirname(top) && !(await disk.stat(path.join(top, '.git')))) top = path.dirname(top);
+      return [home, cwd, ...(top === path.dirname(top) ? [] : [top])].some((dir) => at.startsWith(`${dir}/`)) ? [] : [at];
+    }
+    const bases = /"extends"\s*:\s*("(?:[^"\\\n]|\\.)*"|\[[^\]]*\])/.exec(text)?.[1] ?? '';
+    for (const base of strings(bases)) {
+      if (/^\.{0,2}\//.test(base)) left.push(...['', '.json'].map((end) => path.resolve(path.dirname(left[i]), base + end)));
+      else for (let dir = path.dirname(left[i]); dir !== path.dirname(dir); dir = path.dirname(dir)) if (await disk.stat(path.join(dir, 'node_modules', base))) left.push(...['', '.json', '/tsconfig.json'].map((end) => path.join(dir, 'node_modules', base + end)));
+    }
+  }
+  return [];
+}
+
+const unquoted = (s: string): string => {
+  try {
+    return String(JSON.parse(s));
+  } catch {
+    return s.slice(1, -1);
+  }
+};
