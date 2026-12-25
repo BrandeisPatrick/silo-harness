@@ -57,6 +57,7 @@ const ASKED: Record<NonNullable<WorkerMode['looserBy']>, string> = {
   user: ': your own agent file asks for it',
   project: ": this project's agent file asks for it",
   plugin: ": the plugin's agent file asks for it",
+  builtin: '',
 };
 
 /** What the model is told when a run nobody watches does not give a sub-session the mode that was asked for, or '' */

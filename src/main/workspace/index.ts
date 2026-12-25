@@ -1,7 +1,8 @@
 // What the app reads in the project: the instruction files (instructions.ts), skills and slash commands (skills.ts),
 // their tools and files (skill-rules.ts) and the skill tool (skill-tool.ts), the session's other folders (folders.ts), the file index for @-mentions (files.ts) and the mentions expanded into a message
-// (mentions.ts), what changed in the session and in git (changes.ts; one change of a file: change-parts.ts; what is kept of a file before a change: snapshots.ts), the commit of it (commit.ts), and git worktrees (worktrees.ts).
+// (mentions.ts), custom agents (agents.ts, those of the app: builtin-agents.ts, writing one: agent-edit.ts), what changed in the session and in git (changes.ts; one change of a file: change-parts.ts; what is kept of a file before a change: snapshots.ts), the commit of it (commit.ts), and git worktrees (worktrees.ts).
 export { allowsTool, readTools } from './agent-tools';
+export { openAgent, saveAgent } from './agent-edit';
 export { agentInfo, agentsOfPlugin, agentsOn, agentsPrompt, type AgentFile, findAgent, loadAgents } from './agents';
 export { diffOf, gitInfo, listChanges, putChangeBack, repositories, revertChange, undoChangePart } from './changes';
 export { commitFiles, commitInfo, diffText, pushBranch, recentSubjects } from './commit';

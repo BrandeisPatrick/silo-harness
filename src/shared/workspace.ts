@@ -204,9 +204,10 @@ export interface SkillInfo {
 export interface AgentInfo {
   name: string;
   description: string;
+  /** '' for one that comes with the app */
   path: string;
-  /** `plugin`: of an installed plugin; its name is plugin:agent */
-  source: 'project' | 'user' | 'plugin';
+  /** `plugin`: of an installed plugin; its name is plugin:agent. `builtin`: comes with the app */
+  source: 'project' | 'user' | 'plugin' | 'builtin';
   /** The model its file asks for, as written: "haiku", an id, "<provider>:<model>", "inherit"; '' for none */
   model: string;
   /** The permission mode its file asks for */

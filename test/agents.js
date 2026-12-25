@@ -83,13 +83,22 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
   put(path.join(repo, '.claude'), 'review/three.md', 'three', 'in a subfolder');
   put(path.join(deep, '.claude'), 'x.md', 'One', 'nearest');
   write(path.join(repo, '.claude', 'agents', 'README.md'), '# Agents\n');
-  const found = (cwd) => Object.fromEntries(loadAgents(cwd, home).map((x) => [x.name, x.description]));
+  // (the app's own come after all of them)
+  const own = (cwd) => loadAgents(cwd, home).filter((x) => x.source !== 'builtin');
+  const found = (cwd) => Object.fromEntries(own(cwd).map((x) => [x.name, x.description]));
   check('3: the project first, then your own; in subfolders too', same(found(repo), { one: 'repo', three: 'in a subfolder', two: 'home .silo-harness' }), found(repo));
   check('3: the folder nearest the session wins, names without case', same(found(deep), { One: 'nearest', three: 'in a subfolder', two: 'home .silo-harness' }), found(deep));
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'conf');
   check('3: with a config folder of its own, only that one', same(agentSources(repo).filter((s) => s.source === 'user').map((s) => s.dir), [path.join(tmp, 'conf', 'agents')]));
-  const some = loadAgents(repo, home);
+  const some = own(repo);
   check('3: found as "@agent-three", "Three" or "@three"', ['@agent-three', 'Three', '@three', 'agent-three'].every((n) => findAgent(some, n)?.name === 'three') && !findAgent(some, 'four'));
+  {
+    const ours = loadAgents(repo, home).filter((x) => x.source === 'builtin');
+    check('3: three come with the app: two that look only, and one with every tool', same(ours.map((x) => [x.name, x.mode, x.tools?.length ?? 0, x.path, x.problems.length]), [['Explore', 'plan', 6, '', 0], ['General', undefined, 0, '', 0], ['Plan', 'plan', 6, '', 0]]) && ours.every((x) => !(x.tools ?? []).some((t) => /bash|edit|write|terminal/.test(t))), ours.map((x) => [x.name, x.mode, x.tools]));
+    put(path.join(home, '.claude'), 'plan.md', 'plan', 'mine');
+    check('3: … and one of yours with the name of one goes before it', same(loadAgents(repo, home).filter((x) => /^plan$/i.test(x.name)).map((x) => [x.source, x.description]), [['user', 'mine']]));
+    fs.rmSync(path.join(home, '.claude', 'agents', 'plan.md'));
+  }
   check('3: turned off by name', agentsOn(some, ['ONE']).length === 2 && agentsOn(some, 'one').length === 3);
   const long = agentsPrompt(Array.from({ length: 40 }, (_, i) => ({ name: `agent${i}`, description: 'word '.repeat(150), body: 'x' })));
   check('3: a long list is cut, no name lost', long.length < 9000 && Array.from({ length: 40 }, (_, i) => `agent${i}: word`).every((w) => long.includes(w)), long.length);
@@ -114,7 +123,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
   check('4: an id as Anthropic writes it', (await on({ model: 'claude-sonnet-4-5-20250929' })).model.model === 'anthropic/claude-sonnet-4.5');
   check('4: the effort of the file', same((await on({ model: 'haiku', effort: 'low' })).model, { provider: 'gw', model: 'anthropic/claude-haiku-5.5', effort: 'low' }) && (await on({ effort: 'huge' })).model.effort === 'high');
   const gone = await on({ model: 'claude-mythical-9' });
-  check('4: a model that is not listed: that of the session, and it says so', same(gone.model, opus) && /claude-mythical-9, which Gateway does not list/.test(gone.note), gone);
+  check('4: a model that is not listed: that of the session, and it says so', same(gone.model, opus) && /claude-mythical-9, which Gateway does not list/.test(gone.note) && gone.missing === 'claude-mythical-9 not found', gone);
   const cross = await on({ model: 'other:o-one' });
   check("4: a project's file cannot move the work to another provider", same(cross.model, opus) && /another provider/.test(cross.note), cross);
   check('4: … your own can, and so can your choice in Settings', same((await on({ model: 'other:o-one', own: true })).model, { provider: 'other', model: 'o-one' }) && same((await on({ model: 'haiku', picked: 'other:o-two' })).model, { provider: 'other', model: 'o-two' }));
@@ -198,7 +207,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
 
   const before = app.store.all().length;
   const no = await spawn({ agent: 'nobody' });
-  check('6: an agent that is not there', /^Error: There is no agent named "nobody"\. Available: apart, broken, reviewer, writer\./.test(no.content), no.content);
+  check('6: an agent that is not there', /^Error: There is no agent named "nobody"\. Available: apart, broken, Explore, General, Plan, reviewer, writer\./.test(no.content), no.content);
   check('6: one with no tool that exists does not start with all of them', /^Error: None of the tools the agent "broken" lists exist here/.test((await spawn({ agent: 'broken' })).content));
   check('6: not started when the user says no, or without a repository for its worktree', /^Not started/.test((await spawn({ agent: 'reviewer' }, { ok: false, message: 'no' })).content) && /^Error: The agent "apart" works in a git worktree of its own/.test((await spawn({ agent: 'apart' })).content) && app.store.all().length === before);
   check('6: … the call may say to work in the folder', /Started/.test((await spawn({ title: 'Here', agent: 'apart', worktree: false })).content) && childOf('Here').cwd === project);
@@ -218,7 +227,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
   const Q = rt.create({ foreground: true }).id;
   const agentCmd = (args) => rpc('commands.run', 'agent', args);
   const list = await agentCmd('');
-  check('7: /agent lists them', /^4 agents\./.test(list.notice) && list.notice.includes('reviewer: Reviews a change for bugs.\n'), list);
+  check('7: /agent lists them', /^7 agents\./.test(list.notice) && list.notice.includes('reviewer: Reviews a change for bugs.\n'), list);
   check('7: /agent <name> without a task', /Usage: \/agent reviewer <task>/.test((await agentCmd('reviewer')).error));
   const ran = await agentCmd('reviewer Check the parser for bugs');
   await idle();
@@ -227,7 +236,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
   app.updateConfig({ agentsOff: ['Reviewer'], agentModels: { WRITER: 'other:o-two' } });
   check('7: turned off: it does not start, and is not offered', /turned off/.test((await agentCmd('reviewer x')).error) && !/reviewer: /.test(app.promptFor({ cwd: project, mode: 'bypass', sessionId: Q })) && /writer: /.test(app.promptFor({ cwd: project, mode: 'bypass', sessionId: Q })));
   const infos = await rpc('agents.list');
-  check('7: Settings still lists it, with what is wrong', infos.length === 4 && infos.find((x) => x.name === 'reviewer').model === 'haiku' && /cannot start/.test(infos.find((x) => x.name === 'broken').problems.join()) && !('body' in infos[0]), infos);
+  check('7: Settings still lists it, with what is wrong', infos.length === 7 && infos.find((x) => x.name === 'reviewer').model === 'haiku' && /cannot start/.test(infos.find((x) => x.name === 'broken').problems.join()) && !('body' in infos[0]), infos);
   await agentCmd('writer A line');
   await idle();
   check('7: the model picked in Settings', same(childOf('A line').model, { provider: 'other', model: 'o-two' }), childOf('A line').model);

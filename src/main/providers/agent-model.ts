@@ -53,31 +53,39 @@ export function newestOf(family: string, ids: readonly string[]): string | undef
   return ids.find((id) => id.toLowerCase() === family) ?? ids.filter((id) => familyOf(id) === family).sort(newer)[0];
 }
 
+export interface AgentModelFound {
+  model: SessionModel;
+  /** Why it is not the one asked for */
+  note?: string;
+  /** The same in two or three words, for a line that names the model it uses: "sonnet not found" */
+  missing?: string;
+}
+
 /**
  * The model a custom agent runs on when a session on `base` starts it, and a `note` when it is not the one asked for:
  * then it is the starting session's, never another provider's. An effort in the file holds on whichever it is; without
  * one, the starting session's effort goes with its model only.
  */
-export async function agentModel(cfg: AppConfig, base: SessionModel, wish: AgentModelWish): Promise<{ model: SessionModel; note?: string }> {
+export async function agentModel(cfg: AppConfig, base: SessionModel, wish: AgentModelWish): Promise<AgentModelFound> {
   const effort = isEffortLevel(wish.effort) ? wish.effort : undefined;
   const on = (provider: string, model: string): SessionModel => {
     const level = effort ?? (provider === base.provider && model === base.model ? base.effort : undefined);
     return { provider, model, ...(level ? { effort: level } : {}) };
   };
-  const inherit = (note?: string) => ({ model: on(base.provider, base.model), ...(note ? { note } : {}) });
+  const inherit = (missing?: string, note?: string): AgentModelFound => ({ model: on(base.provider, base.model), ...(note ? { note, missing } : {}) });
 
   const picked = (wish.picked ?? '').trim();
   if (picked === 'inherit') return inherit();
   if (picked) {
     const m = namedModel(cfg, picked);
-    return m ? { model: on(m.provider, m.model) } : inherit(`the model picked for it in Settings, ${picked}, is not there any more`);
+    return m ? { model: on(m.provider, m.model) } : inherit(`${picked} not found`, `the model picked for it in Settings, ${picked}, is not there any more`);
   }
 
   const spec = (wish.model ?? '').trim();
   if (!spec || spec.toLowerCase() === 'inherit' || spec === base.model) return inherit();
   const m = namedModel(cfg, spec);
   if (m && (wish.own || m.provider === base.provider)) return { model: on(m.provider, m.model) };
-  if (m) return inherit(`its file asks for ${spec}, another provider than this session's; the user can pick that in Settings → Agents`);
+  if (m) return inherit(`${spec} not used`, `its file asks for ${spec}, another provider than this session's; the user can pick that in Settings → Agents`);
   const family = FAMILY.exec(spec.toLowerCase())?.[1];
   if (family && familyOf(base.model) === family) return inherit();
   const label = resolveProvider(cfg, base.provider).label;
@@ -85,8 +93,8 @@ export async function agentModel(cfg: AppConfig, base: SessionModel, wish: Agent
   try {
     ids = await modelsOf(cfg, base.provider);
   } catch {
-    return inherit(`its file asks for ${spec}, and ${label} could not say which models it has`);
+    return inherit(`${spec} not found`, `its file asks for ${spec}, and ${label} could not say which models it has`);
   }
   const hit = family ? newestOf(family, ids) : (ids.find((id) => id === spec) ?? ids.find((id) => plain(id) === plain(spec)));
-  return hit ? { model: on(base.provider, hit) } : inherit(`its file asks for ${spec}, which ${label} does not list`);
+  return hit ? { model: on(base.provider, hit) } : inherit(`${spec} not found`, `its file asks for ${spec}, which ${label} does not list`);
 }

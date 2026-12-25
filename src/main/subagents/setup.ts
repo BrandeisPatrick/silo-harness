@@ -3,8 +3,9 @@
 
 import type { App } from '../app';
 import type { SubagentsService } from '../app';
-import { agentInfo, agentsPrompt, loadAgents } from '../workspace';
+import { agentsPrompt } from '../workspace';
 import { tally } from '../parts';
+import { setupAgentFiles } from './agent-files';
 import { agentsIn, maySpawn, prepareAgent } from './agents';
 import { Subagents, type SubagentsOptions } from './service';
 import { subagentTools } from './tools';
@@ -57,7 +58,7 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
   app.rpc.handle('sessions.spawn', (parentId, input) => service.spawn(String(parentId), input));
   app.rpc.handle('sessions.merge', (intoId, fromId) => svc.merge(String(intoId), String(fromId)));
   app.rpc.handle('sessions.related', (id) => svc.directory.related(String(id)));
-  app.rpc.handle('agents.list', () => loadAgents(app.config().workingDirectory).map(agentInfo));
+  setupAgentFiles(app);
 
   for (const tool of subagentTools(app, svc)) app.tools.register(Object.assign(tool, { optional: true, group: 'sessions' as const, asksItself: true }));
   // How to use the session tools: comes with them (once the session loads the group, and not on a trimmed tool set).

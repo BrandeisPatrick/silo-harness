@@ -4,15 +4,17 @@
 import path from 'node:path';
 import type { PermissionMode, SessionAgent, SessionModel } from '../../shared/types';
 import { agentPrompt } from '../agent';
-import type { App } from '../app';
+import { type App, makeWorktree } from '../app';
 import { agentModel, modelOf } from '../providers';
 import { type AgentFile, agentsOn, allowsTool, findAgent, loadAgents, loadSkills, skillsOn, skillText, whyNoWorktree } from '../workspace';
-import type { FileMode } from './mode';
+import { decideMode, type FileMode, needsWord } from './mode';
 
 /** What a sub-session starts with when it runs as a custom agent */
 export interface AgentStart {
   agent: SessionAgent;
   model: SessionModel;
+  /** In place of the model's name where the user reads it: "sonnet not found, uses mock-model" */
+  modelNote?: string;
   /** The permission mode its file asks for */
   mode?: FileMode;
   /** Its file asks for a git worktree of its own */
@@ -52,7 +54,7 @@ export function agentNamed(cwd: string, off: unknown, name: string): AgentFile {
   const a = findAgent(on, name);
   if (!a) {
     if (findAgent(all, name)) throw new Error(`The agent "${name}" is turned off (Settings → Agents).`);
-    throw new Error(`There is no agent named "${name}". ${on.length ? `Available: ${on.map((x) => x.name).join(', ')}.` : 'There are no custom agents here.'}`);
+    throw new Error(`There is no agent named "${name}". ${on.length ? `Available: ${on.map((x) => x.name).join(', ')}.` : 'All of them are turned off (Settings → Agents).'}`);
   }
   const why = whyNotAgent(a);
   if (why) throw new Error(why);
@@ -63,12 +65,7 @@ export function agentNamed(cwd: string, off: unknown, name: string): AgentFile {
 export async function prepareAgent(app: App, parentId: string, cwd: string, name: string): Promise<AgentStart> {
   const a = agentNamed(cwd, app.configIn(cwd).agentsOff, name);
   const cfg = app.configFor(parentId);
-  const { model, note } = await agentModel(cfg, app.store.get(parentId)?.model ?? modelOf(cfg), {
-    picked: pickedModel(app, a.name),
-    model: a.model,
-    effort: a.effort,
-    own: a.source === 'user',
-  });
+  const { model, note, missing } = await modelFor(app, parentId, a);
   const notes = note ? [note] : [];
   // The skills it names go in whole; those only the user may use, or turned off, stay out as everywhere else
   const skills = a.skills.length ? skillsOn(loadSkills(cwd, app.appRoot), cfg.skillsOff).filter((s) => s.modelInvocable) : [];
@@ -92,10 +89,42 @@ export async function prepareAgent(app: App, parentId: string, cwd: string, name
       ...(prompt ? { promptChanges: prompt.changes } : {}),
     },
     model,
+    ...(missing ? { modelNote: `${missing}, uses ${modelWords(model)}` } : {}),
     ...(a.mode ? { mode: { mode: a.mode, source: a.source } } : {}),
     worktree: a.worktree,
     notes,
   };
+}
+
+/** The model an agent runs on when the session `parentId` starts it */
+function modelFor(app: App, parentId: string, a: AgentFile) {
+  const cfg = app.configFor(parentId);
+  return agentModel(cfg, app.store.get(parentId)?.model ?? modelOf(cfg), { picked: pickedModel(app, a.name), model: a.model, effort: a.effort, own: a.source === 'user' });
+}
+
+/** The agents of the folder on screen whose model is not to be had, each with what it uses in its place */
+export async function missingModels(app: App): Promise<Record<string, string>> {
+  const all = await Promise.all(
+    loadAgents(app.config().workingDirectory).map(async (a) => {
+      const { model, missing } = await modelFor(app, app.runtime.foregroundId(), a);
+      return missing ? [[a.name, `${missing}, uses ${model.model}`]] : [];
+    }),
+  );
+  return Object.fromEntries(all.flat());
+}
+
+/**
+ * A new session of the user's that runs as an agent, to try it: in the folder on screen, or in a worktree when its file
+ * asks for one. Its file may loosen the mode only when it is the user's own, as with /agent, since no card asks here.
+ */
+export async function tryAgent(app: App, name: string): Promise<string> {
+  const cwd = app.config().workingDirectory;
+  const as = await prepareAgent(app, app.runtime.foregroundId(), cwd, name);
+  const why = as.worktree ? await whyNoAgentWorktree(as, cwd) : null;
+  if (why) throw new Error(why);
+  const works = decideMode({ parent: app.config().permissionMode, file: as.mode });
+  const dir = as.worktree ? (await makeWorktree(app, cwd, as.agent.name)).dir : cwd;
+  return app.runtime.create({ cwd: dir, origin: 'user', agent: as.agent, model: as.model, ...(as.mode ? { mode: needsWord(works) ? works.usual : works.mode } : {}) }).id;
 }
 
 /** The model the user picked for an agent in Settings → Agents, its name compared without case */
@@ -132,7 +161,7 @@ export function cardLines(start: AgentStart): string[] {
   const { agent, model } = start;
   return [
     `Agent: ${agent.name}`,
-    `Model: ${modelWords(model)}`,
+    `Model: ${start.modelNote ?? modelWords(model)}`,
     ...(agent.tools ? [`Tools: ${agent.tools.join(', ')}`] : []),
     ...(agent.disallowedTools ? [`Not these tools: ${agent.disallowedTools.join(', ')}`] : []),
   ];

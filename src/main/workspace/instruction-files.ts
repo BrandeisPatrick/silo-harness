@@ -6,6 +6,7 @@ import type { InstructionFileInfo, InstructionsInfo } from '../../shared/instruc
 import { diskOf } from '../machines';
 import { onMachine } from '../platform';
 import { INSTRUCTION_FILES, INSTRUCTIONS_BUDGET, loadInstructions, readInstructionsThere, userInstructionsFile } from './instructions';
+import { refuseLinkOut } from './own-file';
 
 /** Bigger than any instructions; the budget cuts them long before */
 const MAX_BYTES = 256 * 1024;
@@ -36,11 +37,9 @@ async function known(cwd: string, folders: string[] | undefined, file: string) {
   if (!f) throw new Error('This file is not one of the instructions here.');
   const name = path.basename(file);
   const { disk, at } = diskOf(file);
-  // A repository's file may be a link: one that leads out of it would show, and overwrite, a file that is not its own
   if (f.scope === 'project') {
     const rel = f.folder ? f.label.slice(f.label.indexOf('/') + 1) : f.label;
-    const top = await disk.real(at.slice(0, at.length - rel.length));
-    if (!(await disk.real(at)).startsWith(top.endsWith('/') ? top : `${top}/`)) throw new Error(`${name} is a link to a file outside this project. Open it in your editor.`);
+    await refuseLinkOut(disk, at.slice(0, at.length - rel.length), at, name);
   }
   const st = await disk.stat(at);
   if (st && st.kind !== 'file') throw new Error(`${name} is not a file.`);

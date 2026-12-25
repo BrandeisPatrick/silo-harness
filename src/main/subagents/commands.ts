@@ -66,7 +66,7 @@ export function subagentCommands(app: App, svc: Subagents): Command[] {
         const cwd = dir.cwdOf(sessionId);
         const agents = agentsIn(app, cwd);
         if (!args.trim()) {
-          if (!agents.length) return { notice: 'No custom agents here. One is a Markdown file in .claude/agents (Settings → Agents).' };
+          if (!agents.length) return { notice: 'All agents are turned off (Settings → Agents).' };
           return { notice: `${agents.length} agent${agents.length === 1 ? '' : 's'}. Start one with /agent <name> <task>:\n${agents.map((a) => (a.description ? `${a.name}: ${firstSentence(a.description)}` : a.name)).join('\n')}` };
         }
         const { name, task } = splitAgentArgs(args, agents.map((a) => a.name));

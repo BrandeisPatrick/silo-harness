@@ -35,6 +35,44 @@ export function parseFrontmatter(raw: string): Frontmatter {
   return { present: true, data, body: lines.slice(end + 1).join('\n'), error };
 }
 
+/** Where a header ends: the line of its closing --- (1 for a text with none, which gets an empty one first) */
+function headerOf(text: string): { lines: string[]; end: number } {
+  const lines = text.split('\n');
+  if (/^---[ \t]*$/.test(lines[0] ?? '')) {
+    const end = lines.findIndex((l, i) => i > 0 && /^(---|\.\.\.)[ \t]*$/.test(l));
+    if (end > 0) return { lines, end };
+  }
+  return { lines: ['---', '---', ...lines], end: 1 };
+}
+
+/**
+ * The same file with some keys of its header set (null: taken out) and, when given, another text under it. Every other
+ * line stays as it is: the keys this app does not know, the comments, the order and the line ends.
+ */
+export function editFrontmatter(raw: string, set: Record<string, string | null>, body?: string): string {
+  const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const { lines, end } = headerOf(raw.slice(bom.length).replace(/\r\n?/g, '\n'));
+  const head = lines.slice(1, end);
+  for (const [key, value] of Object.entries(set)) {
+    // (the last of two of one name is the one that counts)
+    const at = head.map((l) => KEY_RE.exec(l)?.[1]).lastIndexOf(key);
+    const to = value === null ? [] : `${key}: ${yamlText(value)}`.split('\n');
+    if (at < 0) head.push(...to);
+    else head.splice(at, endOfKey(head, at) - at, ...to);
+  }
+  let rest = lines.slice(end + 1).join('\n');
+  if (body !== undefined && body.trim() !== rest.trim()) rest = `${/^\n*/.exec(rest)![0]}${body.trim()}\n`;
+  const out = [lines[0], ...head, lines[end], rest].join('\n');
+  return bom + (raw.includes('\r\n') ? out.replace(/\n/g, '\r\n') : out);
+}
+
+/** A text as a YAML value: bare when no reader could take it for anything else, a block for several lines, else in quotes */
+function yamlText(v: string): string {
+  if (v.includes('\n') && /^\S/.test(v) && /\S$/.test(v) && !/[\t\r]/.test(v)) return `|-\n${v.split('\n').map((l) => (l.trim() ? `  ${l}` : '')).join('\n')}`;
+  const bare = /^[\p{L}\p{N}]/u.test(v) && !/:(\s|$)|\s#|[\t\r\n]|\s$/.test(v) && !/^([\d.:_-]+|true|false|yes|no|on|off|null|y|n)$/i.test(v);
+  return bare ? v : JSON.stringify(v);
+}
+
 /** Reads the key/value lines of a frontmatter block. `firstLine` is the file line number of lines[0]. */
 export function parseYamlSubset(lines: string[], firstLine = 1): { data: Record<string, FmValue>; error?: { line: number; message: string } } {
   const data: Record<string, FmValue> = {};

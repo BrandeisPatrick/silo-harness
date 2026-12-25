@@ -2,7 +2,7 @@
 // the browser, the way to the network (network.ts, with its certificates, words and fetch beside it), git for what a link points at, and the field checks settings are validated with. A leaf: it imports nothing else in src/main, and loads electron only when trashItem runs.
 export { between, bool, type Check, describe, envName, headerMap, httpUrl, intBetween, type JsonSchema, kind, nonEmpty, nonNegative, oneOf, positive, positiveInt, str, stringList, stringMap, timeOfDay } from './checks';
 export { ENV_NAME, envOf, expandEnvRefs, SECRET_ENV_NAME, withEnv, withEnvKept } from './env';
-export { type FmValue, parseFrontmatter } from './frontmatter';
+export { editFrontmatter, type FmValue, parseFrontmatter } from './frontmatter';
 export { isRecord, num, parseArgs } from './json';
 export { readJson, sweepTemps, writeJsonAtomic } from './json-file';
 export { dropSecret, dropSpaceKeys, forgetKeychain, keepSecret, keyChanged, keychainName, keychainOn, keychainProblem, onKeyChange, primeKeychain, secretValue } from './keychain';

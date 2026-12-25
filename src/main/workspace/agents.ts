@@ -9,6 +9,7 @@ import type { AgentInfo, PermissionMode, PromptChanges, SessionAgent } from '../
 import { configDirOverride, outerConfigDir, parseFrontmatter, type FmValue, userFolders } from '../platform';
 import { modeNamed } from '../permissions';
 import { readTools, type ToolLimits } from './agent-tools';
+import { BUILTIN_AGENTS } from './builtin-agents';
 import { projectFolders } from './instructions';
 import { namesFile, partProblem } from './prompt-names';
 import { fillPluginText, type PluginParts, pluginsOn, pluginText } from './plugins';
@@ -44,17 +45,20 @@ export function agentSources(cwd: string, home?: string): { dir: string; source:
   return [...project.map((dir) => ({ dir, source: 'project' as const })), ...[...new Set(user)].map((d) => ({ dir: path.join(d, 'agents'), source: 'user' as const }))];
 }
 
-/** The agents for a session in `cwd`: the project's, nearest folder first, the user's, then the plugins'. The first of a name wins. */
+/** The agents for a session in `cwd`: the project's, nearest folder first, the user's, the plugins', then the app's own. The first of a name wins. */
 export function loadAgents(cwd: string, home?: string): AgentFile[] {
   const byName = new Map<string, AgentFile>();
+  const add = (a: AgentFile | null) => {
+    if (a && !byName.has(a.name.toLowerCase())) byName.set(a.name.toLowerCase(), a);
+  };
   for (const { dir, source } of agentSources(cwd, home)) {
     for (const file of markdownIn(dir)) {
       const raw = readOwn(file);
-      const a = raw === null ? null : parseAgent(raw, file, source);
-      if (a && !byName.has(a.name.toLowerCase())) byName.set(a.name.toLowerCase(), a);
+      if (raw !== null) add(parseAgent(raw, file, source));
     }
   }
-  if (!home) for (const p of pluginsOn()) for (const a of agentsOfPlugin(p)) if (!byName.has(a.name.toLowerCase())) byName.set(a.name.toLowerCase(), a);
+  if (!home) for (const p of pluginsOn()) agentsOfPlugin(p).forEach(add);
+  for (const raw of BUILTIN_AGENTS) add(parseAgent(raw, '', 'builtin'));
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
