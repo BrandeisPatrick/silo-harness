@@ -2,7 +2,8 @@
 // person accepts or rejects in Word, or at once. The text of a paragraph is in many pieces ("{{na" "me}}"), which the
 // words to be found go across; what is put in looks like what stood there.
 
-import { attr, type El, els, first, isEl, textIn } from './xml';
+import { firstOther, type Own, type Said, sameThings, whatItSays } from './docx-check';
+import { attr, type El, els, first, isEl, parse, textIn, write } from './xml';
 import { OfficeError } from './zip';
 
 export interface TextEdit {
@@ -56,17 +57,25 @@ function runsOf(p: El): { text: string; runs: Run[] } {
   return { text, runs };
 }
 
-/** Every paragraph below, in tables and text boxes too, with what it is in */
-export function paragraphs(root: El): { p: El; parent: El }[] {
-  const out: { p: El; parent: El }[] = [];
-  const walk = (el: El) => {
+interface Paragraph {
+  p: El;
+  /** What it is in */
+  parent: El;
+  /** In a text box, which stands in a paragraph itself */
+  boxed: boolean;
+}
+
+/** Every paragraph below, in tables and text boxes too */
+export function paragraphs(root: El): Paragraph[] {
+  const out: Paragraph[] = [];
+  const walk = (el: El, boxed: boolean) => {
     for (const k of els(el)) {
       if (k.tag === 'mc:Fallback') continue;
-      if (k.tag === 'w:p') out.push({ p: k, parent: el });
-      walk(k);
+      if (k.tag === 'w:p') out.push({ p: k, parent: el, boxed });
+      walk(k, boxed || k.tag === 'w:p');
     }
   };
-  walk(root);
+  walk(root, false);
   return out;
 }
 
@@ -124,8 +133,11 @@ function markEnd(p: El, name: 'ins' | 'del', by: Tracker): void {
   rPr.kids.unshift(trackedBy(p, name, by));
 }
 
-/** Puts `text` in the place of the characters from `a` to `b`. `parent`: of the paragraph, where new ones go */
-function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tracker | null): void {
+/**
+ * Puts `text` in the place of the characters from `a` to `b`. `parent`: of the paragraph, where new ones go. Returns the
+ * paragraph that has the characters before `a` now: another one when it was cut in two.
+ */
+function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tracker | null): El {
   const whole = runsOf(p).text;
   const all = a === 0 && b === whole.length;
   splitAt(p, a);
@@ -152,7 +164,8 @@ function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tr
     return by ? trackedBy(p, 'ins', by, [run]) : run;
   };
   const [line, ...more] = by || /[\n]/.test(text) ? text.split('\n') : [text];
-  const rest = whole.slice(b);
+  /** Whether words come after it, for which the paragraph is cut in two. Spaces at its end are none */
+  const rest = /[^ ]/.test(whole.slice(b));
 
   // Where it goes: behind what was taken out, else behind the text before it, else at the start
   const anchor = gone[gone.length - 1] ?? [...runs].reverse().find((r) => r.to <= a && r.to > r.from);
@@ -161,7 +174,7 @@ function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tr
   if (anchor) {
     const way = wayTo(p, anchor.run);
     // An addition cannot stand in somebody's addition: that is cut in two there. So is whatever is around it when the paragraph is
-    const cut = more.length && rest.trim() ? Math.min(1, way.length - 1) : by ? way.findIndex((el) => /^w:(ins|moveTo)$/.test(el.tag)) : 0;
+    const cut = more.length && rest ? Math.min(1, way.length - 1) : by ? way.findIndex((el) => /^w:(ins|moveTo)$/.test(el.tag)) : 0;
     box = cut > 0 ? way[cut - 1] : anchor.parent;
     if (cut > 0) {
       const tail = cutBehind(way[cut], anchor.run);
@@ -187,7 +200,7 @@ function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tr
       own.kids = own.kids.filter((k) => !isEl(k) || !/^w:(sectPr|rPr|pPrChange)$/.test(k.tag));
       return [own];
     };
-    if (!rest.trim()) {
+    if (!rest) {
       // New paragraphs after this one. After a heading they look like the text that follows, not like the heading
       const next = els(parent)[els(parent).indexOf(p) + 1];
       const heading = /head|title|titel|berschrift|titre/i.test(attr(first(pPr, 'w:pStyle'), 'val') ?? '');
@@ -213,14 +226,16 @@ function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tr
       });
       if (more[more.length - 1]) p.kids.splice(pPr ? 1 : 0, 0, made(more[more.length - 1]));
       parent.kids.splice(spot, 0, ...heads);
+      return heads[0];
     }
   } else if (all && !text && whole) {
     // Nothing is left of it: the paragraph goes too, but for the last one of a cell or of a section
     const alone = els(parent, 'w:p').length < 2 || Boolean(first(p, 'w:pPr', 'w:sectPr'));
-    if (alone) return;
+    if (alone) return p;
     if (by) markEnd(p, 'del', by);
     else if (!runsOf(p).runs.length) parent.kids.splice(parent.kids.indexOf(p), 1);
   }
+  return p;
 }
 
 const holds = (el: El, inner: El): boolean => el.kids.some((k) => isEl(k) && (k === inner || holds(k, inner)));
@@ -249,12 +264,40 @@ const alike = (s: string): string => s.replace(/[‘’‚′]/g, "'").replace(/
 /** The text as it is in the paragraph, without the marks read_file put into it */
 const unmarked = (s: string): string => s.replace(/\[comment \d+\]|\[\^\d+\]/g, '').replace(/\[([^\]]*)\]\((?:https?:|mailto:)[^)\s]*\)/g, '$1').replace(/^(?:#{1,6} |\s*- )/, '');
 
-function* placesOf(list: { p: El; parent: El }[], wanted: string): Generator<{ p: El; parent: El; at: number }> {
-  for (const { p, parent } of list) {
-    const text = alike(runsOf(p).text);
-    for (let at = text.indexOf(wanted); at >= 0; at = text.indexOf(wanted, at + wanted.length)) yield { p, parent, at };
-  }
+/** A paragraph and what it says before a change, with the change of its words: the places, and what goes there */
+interface Told extends Paragraph {
+  text: string;
+  changes: { from: number; to: number; next: string }[];
 }
+
+/** Where `wanted` stands in a paragraph */
+function placesIn({ text }: Told, wanted: string): number[] {
+  const [out, seen]: [number[], string] = [[], alike(text)];
+  for (let at = seen.indexOf(wanted); at >= 0; at = seen.indexOf(wanted, at + wanted.length)) out.push(at);
+  return out;
+}
+
+/** What the document is to say after the changes: the same but for them. A new line begins a paragraph */
+function expected(list: Told[]): string[] {
+  const of = (some: Told[]) => some.flatMap(({ text, changes }) => {
+    let [from, out] = [0, ['']];
+    const put = (s: string) => void (out[out.length - 1] += s);
+    for (const c of changes) {
+      put(text.slice(from, c.from));
+      const [line, ...more] = c.next.split('\n');
+      put(line);
+      out = [...out, ...more];
+      from = c.to;
+    }
+    put(text.slice(from));
+    return out;
+  });
+  return [...of(list.filter((t) => !t.boxed)), ...of(list.filter((t) => t.boxed))];
+}
+
+/** No change is worth a word that nobody named: nothing is written then */
+const spoiled = (word: string | null): OfficeError =>
+  new OfficeError(`was not changed: ${word === null ? 'a picture, a note, a page break or somebody else’s change' : `other words ("${short(word)}")`} would have been changed or lost with it. Change fewer words with one edit, or ask the user to make this change in Word`);
 
 /** Whether a place in a text is inside a word, or inside a number as 1,200.50 */
 const inWord = (s: string, i: number): boolean => /[\p{L}\p{N}]$/u.test(s.slice(Math.max(0, i - 2), i)) && /^[\p{L}\p{N}]/u.test(s.slice(i, i + 2)) || (/\d[.,]?$/.test(s.slice(0, i).slice(-2)) && /^[.,]?\d/.test(s.slice(i, i + 2)));
@@ -272,36 +315,65 @@ function differing(old: string, next: string, seen: (s: string) => string): { fr
 }
 
 /** Makes one change in these trees (the body first, then headers, notes); how many places it had */
-export function editText(roots: El[], edit: TextEdit, by: Tracker | null): number {
-  const list = roots.flatMap(paragraphs);
+function editText(roots: El[], edit: TextEdit, by: Tracker | null): number {
+  const list = roots.flatMap(paragraphs).map((t): Told => ({ ...t, text: runsOf(t.p).text, changes: [] }));
   let old = alike(edit.old_text.replace(/\r\n/g, '\n'));
   let next = edit.new_text.replace(/\r\n/g, '\n');
-  let places = [...placesOf(list, old)];
-  if (!places.length) {
+  const find = () => list.map((t) => ({ t, at: placesIn(t, old) })).filter(({ at }) => at.length);
+  let hits = find();
+  if (!hits.length) {
     old = alike(unmarked(edit.old_text));
     next = unmarked(edit.new_text);
-    places = old.trim() ? [...placesOf(list, old)] : [];
+    hits = old.trim() ? find() : [];
   }
-  if (!places.length && /\n/.test(old.trim())) {
+  if (!hits.length && /\n/.test(old.trim())) {
     // Several paragraphs, each changed to one: one change in each
     const [from, to] = [edit.old_text, edit.new_text].map((s) => s.trim().split(/\n+/));
     if (from.length !== to.length) throw new OfficeError('was not changed: old_text goes over several paragraphs. Change one paragraph with each edit; new_text may hold several');
     return from.reduce((n, line, i) => n + (line === to[i] ? 0 : editText(roots, { old_text: line, new_text: to[i], all: false }, by)), 0);
   }
-  if (!places.length) {
+  if (!hits.length) {
     const marked = /\{(\+\+|--)|(\+\+|--)\}/.test(edit.old_text);
     throw new OfficeError(`was not changed: "${short(edit.old_text)}" is not in it${marked ? '. Give the text without the marks of tracked changes; what somebody deleted cannot be changed' : '. Copy the words as read_file shows them'}`);
   }
-  if (places.length > 1 && !edit.all) throw new OfficeError(`was not changed: "${short(edit.old_text)}" is in it ${places.length} times. Give more of the text around it, or set all`);
-  // From the end, so that the places before stay where they are
-  for (const { p, parent, at } of places.reverse()) {
-    const there = runsOf(p).text.slice(at, at + old.length);
-    // (a quote the document has as ’ stays one when the model wrote ', but for a change that is about nothing else)
-    let d = differing(there, next, alike);
-    if (d.old === d.next && next !== edit.old_text) d = differing(there, next, (s) => s);
-    if (d.old !== d.next) replaceAt(p, parent, at + d.from, at + d.from + d.old.length, d.next, by);
+  const places = hits.reduce((n, { at }) => n + at.length, 0);
+  if (places > 1 && !edit.all) throw new OfficeError(`was not changed: "${short(edit.old_text)}" is in it ${places} times. Give more of the text around it, or set all`);
+  for (const { t, at } of hits) {
+    for (const from of at) {
+      const there = t.text.slice(from, from + old.length);
+      // (a quote the document has as ’ stays one when the model wrote ', but for a change that is about nothing else)
+      let d = differing(there, next, alike);
+      if (d.old === d.next && next !== edit.old_text) d = differing(there, next, (s) => s);
+      if (d.old !== d.next) t.changes.push({ from: from + d.from, to: from + d.from + d.old.length, next: d.next });
+    }
+    // From the end, so that the places before stay where they are
+    let { p } = t;
+    for (const c of [...t.changes].reverse()) p = replaceAt(p, t.parent, c.from, c.to, c.next, by);
   }
-  return places.length;
+  const other = firstOther(expected(list), whatItSays(roots).words);
+  if (other !== null) throw spoiled(other);
+  return places;
+}
+
+/**
+ * Makes these changes one after another; how many places they had. What comes out is read again as it will be written:
+ * it says what it said, but for the words of the changes, and with these rejected it is the document from before.
+ */
+export function editDocument(roots: El[], edits: TextEdit[], track: { author: string; date: string } | null): number {
+  const before = whatItSays(roots);
+  const by = track && { ...track, id: nextId(roots) };
+  const own: Own = { from: by?.id ?? 0, to: 0 };
+  const places = edits.reduce((n, e) => n + editText(roots, e, by), 0);
+  own.to = by?.id ?? 0;
+  const now = whatItSays(roots, own);
+  const written = roots.map((r) => parse(write(r)));
+  const check = (want: string[], there: Said) => {
+    const other = firstOther(want, there.words);
+    if (other !== null || !sameThings(before, there)) throw spoiled(other);
+  };
+  check(now.words, whatItSays(written, own));
+  if (by) check(before.words, whatItSays(written, own, true));
+  return places;
 }
 const short = (s: string): string => (s.length > 80 ? `${s.slice(0, 80)}…` : s).replace(/\s+/g, ' ');
 

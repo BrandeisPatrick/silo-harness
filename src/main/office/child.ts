@@ -3,7 +3,7 @@
 // app: with a memory limit, a time limit, none of the app's environment and no word of where the file is.
 
 import { readCsv } from './csv';
-import { editText, nextId, type TextEdit } from './docx-edit';
+import { editDocument, type TextEdit } from './docx-edit';
 import { readDocx } from './docx-read';
 import { fromTemplate, newDocx } from './docx-write';
 import { pageOf } from './html';
@@ -226,9 +226,7 @@ function edit(ask: Extract<OfficeAsk, { do: 'edit' }>, bytes: Buffer): OfficeAns
   const parts = [main, ...file.rels(main).filter((r) => !r.external && /^(header|footer|footnotes|endnotes)$/.test(r.type)).map((r) => r.target)];
   const roots = parts.map((p) => file.tree(p));
   const was = roots.map(write);
-  const by = ask.track ? { ...ask.track, id: nextId(roots) } : null;
-  let places = 0;
-  for (const e of ask.edits) places += editText(roots, e, by);
+  const places = editDocument(roots, ask.edits, ask.track ?? null);
   parts.forEach((p, i) => write(roots[i]) !== was[i] && file.put(p, roots[i]));
   return { bytes: file.zip.bytes(), text: String(places) };
 }
