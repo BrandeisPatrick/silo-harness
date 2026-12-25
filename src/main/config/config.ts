@@ -327,6 +327,8 @@ export function readStoredConfig(file: string): AppConfig {
     delete raw.autoApprove;
     // Global permission rules come from the user's settings.json only, never from config.json
     delete raw.permissions;
+    // These are a session's own (Session.folders): from here every session would work in them
+    delete raw.folders;
     return normalizeConfig({
       ...d,
       ...raw,

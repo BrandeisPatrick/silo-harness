@@ -410,10 +410,14 @@ export function windowConfig(cfg: AppConfig, owned: Record<string, 'user' | 'pro
   };
 }
 
-/** A config sent back by the window, over the current one: masks keep the current keys, providers stay as they are. */
+/**
+ * A config sent back by the window, over the current one: masks keep the current keys, providers stay as they are, and
+ * what windowConfig adds of the session on screen stays that session's.
+ */
 export function acceptFromWindow<T extends Partial<AppConfig>>(current: AppConfig, next: T): T {
   const out = { ...next } as T & { providerView?: unknown };
   delete out.providerView;
+  delete (out as Partial<AppConfig>).folders;
   delete (out as Partial<AppConfig>).providers;
   if (next.portkey) {
     const pk = { ...next.portkey };

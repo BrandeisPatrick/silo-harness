@@ -26,6 +26,8 @@ const { classifierRequest } = dist('agent/classifier.js');
 const { createApp } = dist('app/app.js');
 const { setupCommit } = dist('app/commit.js');
 const { setupFolders } = dist('app/folders.js');
+const { acceptFromWindow } = dist('providers/providers.js');
+const { readStoredConfig } = dist('config/config.js');
 
 const put = (file, text) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, text), file);
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -138,6 +140,13 @@ function repo(dir, files) {
   check("the system prompt has the folder's instructions from then on", !mock.state.requests[0].payload.messages[0].content.includes('Api rules.') && mock.state.requests[1].payload.messages[0].content.includes('Api rules.'));
   check('the window gets the folders with the config', pushed.some(([c, p]) => c === 'config:changed' && p.folders?.includes(api)) && app.windowConfig().folders.length === 2);
   check('they are never stored in the config', !('folders' in cfg) && !('folders' in app.config()), Object.keys(cfg));
+  // (as app/setup.ts config:set does it: the window sends its whole copy back with the one field it changes)
+  app.updateConfig((c) => ({ ...c, ...acceptFromWindow(c, { ...app.windowConfig(), theme: 'dark' }) }));
+  const beside = app.runtime.create({ cwd: web, foreground: false }).id;
+  check('… nor when the window sends its copy of the config back, so no other session works in them', app.config().theme === 'dark' && !('folders' in cfg) && app.configFor(beside).folders === undefined, app.configFor(beside).folders);
+  const old = path.join(tmp, 'config.json');
+  fs.writeFileSync(old, JSON.stringify({ schemaVersion: 2, theme: 'dark', folders: [api] }));
+  check('… and folders found in config.json are not read', readStoredConfig(old).theme === 'dark' && !('folders' in readStoredConfig(old)));
 
   same('remove one', await rpc('folders.remove', other), { ok: true, folders: [api] });
   answer = [true, false, 'once'];
