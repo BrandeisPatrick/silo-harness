@@ -1,7 +1,9 @@
 // The main process entry: build the App, register the core IPC, run the feature setups, open the window.
 // Features never edit this file; they get `app` in their setup function (see docs/architecture.md).
-// First: carry over the folders of the app's older names, before any other module reads them.
+// First: the space this window is for, then what older versions left under the app's older names, before any other module
+// reads a folder.
 import { setAppDataDir } from './permissions';
+import './config/space-at-launch';
 import './config/carry-over';
 import './config/reset-at-launch';
 import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, protocol, session, shell, systemPreferences, webContents } from 'electron';
@@ -9,7 +11,7 @@ import path from 'node:path';
 import { envOf, projectFolder } from './platform';
 import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
 import { McpManager, PROJECT_FILE } from './mcp';
-import { FileTokenStore } from './mcp';
+import { FileTokenStore, myServers } from './mcp';
 import { ARTIFACT_SCHEME, ArtifactStore, serveArtifactRequest } from './outputs';
 import { loadConfig, saveConfig } from './config';
 import { NO_TABS, SessionTabs } from './browser';
@@ -269,6 +271,7 @@ function buildApp(tokens: FileTokenStore): AppHost {
         busy: () => self.runtime.busyFolders(),
         env: (folder) => envOf(self.configIn(folder)),
         plugins: pluginServers,
+        mine: myServers,
         version: app.getVersion(),
         // OAuth for remote servers: tokens in a 0600 file in the data folder.
         auth: { store: tokens, openExternal: (url) => shell.openExternal(url) },

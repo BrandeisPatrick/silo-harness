@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { AppConfig } from '../../shared/types';
 import { deniedPorts, outputLines, profileFor, realish, sandboxHostNow, sandboxSettings } from '../permissions';
-import { envOf, sitesOf } from '../platform';
+import { envOf, sitesOf, tempDir } from '../platform';
 import { runShell, type SandboxPlan } from '../tools';
 import { siteFilter } from '../web';
 import type { Session } from '../sessions';
@@ -24,7 +23,7 @@ export interface SandboxHostSession {
  * another project's install reads.
  */
 function cacheEnv(project: string): Record<string, string> {
-  const dir = path.join(realish(os.tmpdir()), 'silo-harness-cache', createHash('sha256').update(realish(project)).digest('hex').slice(0, 16));
+  const dir = path.join(realish(tempDir('cache')), createHash('sha256').update(realish(project)).digest('hex').slice(0, 16));
   try {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   } catch {

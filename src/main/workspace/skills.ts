@@ -9,7 +9,7 @@ import { parseFrontmatter, type FmValue } from '../platform';
 import { projectFolders } from './instructions';
 import { fillPluginText, type PluginParts, pluginsOn, pluginText, type PluginText } from './plugins';
 import { allowedTools, skillPaths } from './skill-rules';
-import { configDir, configDirOverride } from '../platform';
+import { configDirOverride, outerConfigDir, userFolders } from '../platform';
 
 export interface Skill extends SkillInfo {
   /** The instructions after the frontmatter, trimmed */
@@ -53,11 +53,13 @@ export function skillSources(cwd: string, appRoot: string, opts: SkillOptions = 
   for (const d of nearest) out.push({ dir: path.join(d, '.claude', 'commands'), source: 'project', kind: 'command' });
   // A config-folder override (an isolated run, the tests) stands in for all the user-level folders
   const override = opts.home ? null : configDirOverride();
-  const userDirs = override
+  const mine = override
     ? [override]
-    : [configDir(home), ...['.silo-harness', '.open-harness', '.openagent', '.opencoder', '.agents', '.claude'].map((p) => path.join(home, p))];
+    : [outerConfigDir(home), ...['.silo-harness', '.open-harness', '.openagent', '.opencoder', '.agents', '.claude'].map((p) => path.join(home, p))];
+  // A space has skills of its own, and yours when it says so
+  const userDirs = userFolders('skills', mine);
   for (const d of [...new Set(userDirs)]) out.push({ dir: path.join(d, 'skills'), source: 'user', kind: 'skill' });
-  if (!override) out.push({ dir: path.join(home, '.claude', 'commands'), source: 'user', kind: 'command' });
+  if (!override && userDirs.includes(path.join(home, '.claude'))) out.push({ dir: path.join(home, '.claude', 'commands'), source: 'user', kind: 'command' });
   if (appRoot) out.push({ dir: path.join(appRoot, 'skills'), source: 'bundled', kind: 'skill' });
   return out;
 }

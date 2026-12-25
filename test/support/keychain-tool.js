@@ -10,7 +10,8 @@ const save = () => fs.writeFileSync(file, JSON.stringify(state));
 state.calls.push(args);
 const run = (words) => {
   const opt = (f) => (words.includes(f) ? words[words.indexOf(f) + 1] : undefined);
-  const id = `${opt('-s')} ${opt('-a')}`;
+  // (without -a: the first one of that service, as security takes it)
+  const id = opt('-a') === undefined ? Object.keys(state.items).find((k) => k.slice(0, k.lastIndexOf(' ')) === opt('-s')) : `${opt('-s')} ${opt('-a')}`;
   if (state.locked) return 51;
   if (words[0] === 'add-generic-password') {
     if (state.items[id] !== undefined && !words.includes('-U')) return 45;

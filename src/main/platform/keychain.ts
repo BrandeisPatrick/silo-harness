@@ -8,9 +8,10 @@
 
 import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { configDirOverride, envVar } from './paths';
+import { configDirOverride, envVar, spaceName } from './paths';
 
-const SERVICE = 'Silo Harness';
+/** The name the items are under. A space's say its name, so it has keys of its own */
+const service = (space: string | null = spaceName()): string => (space ? `Silo Harness (${space})` : 'Silo Harness');
 const REF = /^keychain:([\w.-]{1,200})$/;
 /** `security -i` reads a line of at most 4096 bytes, and the key is in it as hex */
 const MAX_SECRET = 1800;
@@ -25,7 +26,7 @@ type Found = { value: string } | { problem: 'gone' | 'refused'; at: number };
 const found = new Map<string, Found>();
 
 const tool = (): string => envVar('KEYCHAIN_TOOL') || '/usr/bin/security';
-const findArgs = (name: string): string[] => ['find-generic-password', '-s', SERVICE, '-a', name, '-w'];
+const findArgs = (name: string): string[] => ['find-generic-password', '-s', service(), '-a', name, '-w'];
 /** How a key that is not plain ASCII is written: `security -w` prints such a value as hex, and nothing says that it did */
 const ENCODED = 'hex:';
 const encoded = (key: string): string => (/^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/.test(key) && !key.startsWith(ENCODED) ? key : ENCODED + Buffer.from(key, 'utf8').toString('hex'));
@@ -40,11 +41,12 @@ export const keychainName = (v: unknown): string | null => (typeof v === 'string
 
 /**
  * Whether a key can be put there: on a Mac, for the app's own folders. A copy with folders of its own (the tests, a CI
- * job) leaves your Keychain alone and keeps its keys in its files.
+ * job) leaves your Keychain alone and keeps its keys in its files. A space is in the app's own folders, and no variable
+ * moves its data.
  */
-export function keychainOn(): boolean {
+export function keychainOn(space: string | null = spaceName()): boolean {
   if (envVar('KEYCHAIN_TOOL')) return true;
-  return process.platform === 'darwin' && !configDirOverride() && !envVar('USER_DATA') && fs.existsSync(tool());
+  return process.platform === 'darwin' && !configDirOverride() && (!!space || !envVar('USER_DATA')) && fs.existsSync(tool());
 }
 
 function read(name: string): Found {
@@ -78,7 +80,7 @@ export function keychainProblem(v: string | undefined): string | null {
 
 /** Writes one item, over one of the same name; whether it worked shows only when it is read back. */
 function write(name: string, key: string): void {
-  const line = `add-generic-password -U -s "${SERVICE}" -a "${name}" -l "${SERVICE}: ${name}" -X "${Buffer.from(encoded(key), 'utf8').toString('hex')}"\n`;
+  const line = `add-generic-password -U -s "${service()}" -a "${name}" -l "${service()}: ${name}" -X "${Buffer.from(encoded(key), 'utf8').toString('hex')}"\n`;
   try {
     execFileSync(tool(), ['-i'], { input: line, timeout: TIMEOUT_MS, stdio: ['pipe', 'ignore', 'ignore'] });
   } catch {
@@ -112,10 +114,26 @@ export function dropSecret(v: unknown): void {
   if (!name) return;
   found.delete(name);
   try {
-    execFileSync(tool(), ['delete-generic-password', '-s', SERVICE, '-a', name], { timeout: TIMEOUT_MS, stdio: 'ignore' });
+    execFileSync(tool(), ['delete-generic-password', '-s', service(), '-a', name], { timeout: TIMEOUT_MS, stdio: 'ignore' });
   } catch {
     /* not there */
   }
+}
+
+/** More than a space can have: an end for a tool that says "removed" for ever */
+const MAX_ITEMS = 1000;
+
+/** Takes every key of a space out of the Keychain, those no file names any more too. How many there were, and whether that was all of them. */
+export function dropSpaceKeys(space: string): { removed: number; all: boolean } {
+  if (!keychainOn(space)) return { removed: 0, all: true };
+  for (let removed = 0; removed < MAX_ITEMS; removed++) {
+    try {
+      execFileSync(tool(), ['delete-generic-password', '-s', service(space)], { timeout: TIMEOUT_MS, stdio: 'ignore' });
+    } catch (err) {
+      return { removed, all: (err as { status?: number }).status === NOT_FOUND };
+    }
+  }
+  return { removed: MAX_ITEMS, all: false };
 }
 
 /** Reads these fields' keys ahead, beside the app's start, so the first use does not wait for them */

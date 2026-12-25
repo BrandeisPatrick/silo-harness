@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { machinePath, onMachine } from '../platform';
+import { machinePath, onMachine, tempDir } from '../platform';
 import { machine, MachineError, quoted } from './ssh';
 import type { Attrs } from './sftp';
 
@@ -169,7 +169,7 @@ export async function fileToOpen(p: string, cwd: string | undefined): Promise<st
   // (a long command's saved output is a file of this Mac, in such a session too)
   if (!(await disk.stat(at)) && !onMachine(p) && fs.existsSync(p)) return p;
   const data = await disk.read(at);
-  const dir = path.join(os.tmpdir(), 'silo-harness', 'from-machines', createHash('sha256').update(`${m.host}:${path.dirname(at)}`).digest('hex').slice(0, 16));
+  const dir = path.join(tempDir(), 'from-machines', createHash('sha256').update(`${m.host}:${path.dirname(at)}`).digest('hex').slice(0, 16));
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const copy = path.join(dir, path.basename(at));
   fs.rmSync(copy, { force: true });

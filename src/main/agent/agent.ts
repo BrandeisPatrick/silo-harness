@@ -18,7 +18,6 @@ import { runGoalCommand, type CommandVerdict } from './goal-command';
 import { Thoughts } from './thoughts';
 import { generateSessionTitle } from './titles';
 import { ArtifactStore, type ArtifactInput } from '../outputs';
-import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { listChanges, readInstructionsThere } from '../workspace';
@@ -35,7 +34,7 @@ import type { RunInfo, RunResult } from '../../shared/history';
 import { isNativeAnthropic, thinkingModeOf, type ThinkingMode } from '../providers';
 import { CUT_CALL_TEXT, cutWhileWriting, REFUSAL_NOTICE, TurnGuards } from './turn-guards';
 import { LearnedStore } from './learned';
-import { onMachine, parseArgs, withEnvKept } from '../platform';
+import { onMachine, parseArgs, tempDir, withEnvKept } from '../platform';
 import type { Checker } from './checker';
 import type { ClassifiedAction } from './classifier';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
@@ -261,8 +260,8 @@ export class Agent {
     this.session = opts.session ?? store.create();
     this.opts = opts;
     this.mcp = mcp ?? null;
-    this.terminal = terminal ?? new TerminalManager({ dataDir: path.join(os.tmpdir(), 'silo-harness'), cwd: () => this.getConfig().workingDirectory });
-    this.artifacts = artifacts ?? new ArtifactStore({ root: path.join(os.tmpdir(), 'silo-harness', 'artifacts'), rendererDir: path.join(__dirname, '..', '..', 'renderer') });
+    this.terminal = terminal ?? new TerminalManager({ dataDir: tempDir(), cwd: () => this.getConfig().workingDirectory });
+    this.artifacts = artifacts ?? new ArtifactStore({ root: path.join(tempDir(), 'artifacts'), rendererDir: path.join(__dirname, '..', '..', 'renderer') });
   }
 
   /** The Terminal pane's tabs, shared with the window's IPC handlers */

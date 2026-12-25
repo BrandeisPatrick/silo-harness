@@ -7,7 +7,7 @@ import { parseServerSpec, projectKeys, projectValues, readProjectServers, refuse
 import type { McpManagerOptions } from './manager';
 
 /** The settings, and the project folder on screen */
-type Place = Pick<McpManagerOptions, 'getConfig' | 'saveConfig' | 'cwd'>;
+type Place = Pick<McpManagerOptions, 'getConfig' | 'saveConfig' | 'cwd' | 'mine'>;
 
 /** Not something this server's row can do: it is the plugin's */
 const ofPlugin = (what: string) => new Error(`${what} belongs to a plugin: turn that off or remove it in Settings → Plugins.`);
@@ -44,6 +44,7 @@ export function removeServer(at: Place, name: string, scope: McpScope): void {
   if (scope === 'plugin') throw ofPlugin(`"${name}"`);
   const cfg = at.getConfig();
   if (scope === 'user') {
+    if (!cfg.mcpServers?.[name] && at.mine?.()[name]) throw new Error(`"${name}" is one of your own servers, which this space shares: turn it off here, or remove it outside the space.`);
     if (!cfg.mcpServers?.[name]) throw new Error(`No server named "${name}".`);
     const next = { ...cfg.mcpServers };
     delete next[name];
@@ -72,7 +73,7 @@ export function enableServer(at: Place, name: string, scope: McpScope, enabled: 
     const rest = (cfg.mcpPluginsOff ?? []).filter((n) => n !== name);
     at.saveConfig({ mcpPluginsOff: enabled ? rest : [...rest, name] });
   } else if (scope === 'user') {
-    const c = cfg.mcpServers?.[name];
+    const c = cfg.mcpServers?.[name] ?? at.mine?.()[name];
     if (!c) throw new Error(`No server named "${name}".`);
     const next = { ...c } as McpServerConfig & { disabled?: boolean };
     if (enabled) delete next.disabled;
@@ -105,7 +106,7 @@ export function enableTool(at: Place, name: string, scope: McpScope, tool: strin
   if (scope === 'plugin') throw ofPlugin('The tool');
   if (scope !== 'user') throw new Error("A project server's tools are set in its .mcp.json.");
   const cfg = at.getConfig();
-  const c = cfg.mcpServers?.[name];
+  const c = cfg.mcpServers?.[name] ?? at.mine?.()[name];
   if (!c) throw new Error(`No server named "${name}".`);
   const toolName = String(tool).trim();
   if (!toolName) throw new Error('No tool named.');

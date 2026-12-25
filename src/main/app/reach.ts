@@ -6,7 +6,7 @@
 
 import type { AppConfig } from '../../shared/types';
 import type { ReachKind, ReachResult } from '../../shared/network';
-import { type FileTokenStore, McpManager } from '../mcp';
+import { type FileTokenStore, McpManager, myServers } from '../mcp';
 import { envOf, isGitUrl, isOffline, offlineWords, projectFolder, safeGit, scrub, seeHost, tilde, waysTo } from '../platform';
 import { providerCatalog, resolveProvider, testProvider } from '../providers';
 import { providerHost, runSearch, searchLabel, searchSettings } from '../web';
@@ -130,6 +130,7 @@ async function mcpLooks(cfg: AppConfig, deps: ReachDeps): Promise<{ looks: Look[
     cwd: () => folder,
     env: () => envOf(cfg),
     plugins: pluginServers,
+    mine: myServers,
     remoteOnly: true,
     version: deps.version,
     auth: { store: deps.tokens, openExternal: () => Promise.reject(new Error('a check signs in nowhere')) },

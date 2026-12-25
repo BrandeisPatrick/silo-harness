@@ -23,6 +23,7 @@ import { searchUrl, showContextMenu, type ContextAction } from './context-menu';
 import { applySavedZoom, stepZoom, type ZoomChange } from './zoom';
 // Browser safety: the certificate interstitial, the agent's downloads, the permission bar's tabs
 import type { CertErrorState } from '../../shared/browser';
+import { tempDir } from '../platform';
 import { certificateSentence, proceeded } from './certificates';
 import { sanitizeFilename, startedByAgent, type ActingStamps } from './downloads';
 import { ownerTabId } from './permissions';
@@ -1036,7 +1037,7 @@ export class BrowserController {
     // The user's copy on disk keeps every pixel; what goes into the conversation (and to the model, when Settings
     // allow) is a JPEG at CSS scale, its longest side at most 1280 px: a fraction of the image tokens.
     const png = image.toPNG();
-    const dir = path.join(app.getPath('temp'), 'silo-harness-screenshots');
+    const dir = tempDir('screenshots');
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `shot-${Date.now()}.png`);
     fs.writeFileSync(file, png);

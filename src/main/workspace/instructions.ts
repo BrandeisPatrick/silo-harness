@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { leadsToSecret } from '../permissions';
 import { diskOf, MachineError } from '../machines';
-import { configDir, onMachine, tilde } from '../platform';
+import { configDir, currentSpace, onMachine, outerConfigDir, spaceFolder, tilde } from '../platform';
 
 /**
  * The app's own names for the project file, new first (the app was Open Harness, OpenAgent, and OpenCoder before
@@ -180,6 +180,22 @@ function importFile(ref: string, from: string, ctx: ImportCtx, stack: string[]):
   return expandImports(text.trim(), abs, ctx, [...stack, real]);
 }
 
+/** The user-level files' places: one's own outside every space, the space's, and in a space one's own only when it says so */
+function userPlaces(opts: InstructionOptions, home: string): { roots: string[]; files: { path: string; label: string }[][] } {
+  // (a home or config folder that was given is all there is)
+  const space = opts.home !== undefined || opts.configDir !== undefined ? null : currentSpace();
+  const conf = opts.configDir ?? outerConfigDir(home);
+  const mine = !space || space.useMine.includes('instructions');
+  return {
+    roots: [...(mine ? [conf, ...['.silo-harness', '.open-harness', '.claude', '.agents'].map((d) => path.join(home, d))] : []), ...(space ? [spaceFolder(space.name)] : [])],
+    files: [
+      // One's own file, or the one from before the renames
+      ...(mine ? [[userInstructionsFile(conf), { path: path.join(home, '.openagent', 'OPENAGENT.md'), label: '~/.openagent/OPENAGENT.md' }, { path: path.join(home, '.opencoder', 'OPENCODER.md'), label: '~/.opencoder/OPENCODER.md' }]] : []),
+      ...(space ? [[userInstructionsFile(spaceFolder(space.name))]] : []),
+    ],
+  };
+}
+
 /**
  * The instruction files for a session in `cwd`: the user-level file first, then the project's from the outermost
  * folder to the session folder (the nearest has the last word), with those of the session's other folders before them.
@@ -188,12 +204,11 @@ function importFile(ref: string, from: string, ctx: ImportCtx, stack: string[]):
  */
 export function loadInstructions(cwd: string, opts: InstructionOptions = {}): InstructionFile[] {
   const home = opts.home ?? os.homedir();
-  const conf = opts.configDir ?? configDir();
   const budget = opts.budget ?? INSTRUCTIONS_BUDGET;
   const { root, dirs } = projectFolders(cwd, home);
-  const userRoots = [conf, ...['.silo-harness', '.open-harness', '.claude', '.agents'].map((d) => path.join(home, d))];
+  const places = userPlaces(opts, home);
   const others = (opts.folders ?? []).map((folder) => ({ folder, ...projectFolders(folder, home) }));
-  const ctx: ImportCtx = { home, roots: [root, ...others.map((o) => o.root), ...userRoots], seen: new Set() };
+  const ctx: ImportCtx = { home, roots: [root, ...others.map((o) => o.root), ...places.roots], seen: new Set() };
   const seenText = new Set<string>();
 
   const take = (file: string, label: string): InstructionFile | null => {
@@ -209,16 +224,12 @@ export function loadInstructions(cwd: string, opts: InstructionOptions = {}): In
     return { path: file, label, text, truncated: false };
   };
 
-  // The user-level file, then the ones from before the renames
-  let user: InstructionFile | null = null;
-  const u = userInstructionsFile(conf);
-  for (const [file, label] of [
-    [u.path, u.label],
-    [path.join(home, '.openagent', 'OPENAGENT.md'), '~/.openagent/OPENAGENT.md'],
-    [path.join(home, '.opencoder', 'OPENCODER.md'), '~/.opencoder/OPENCODER.md'],
-  ] as const) {
-    user ??= take(file, label);
-  }
+  // Of each place the first file there is
+  const user = places.files.flatMap((files) => {
+    let found: InstructionFile | null = null;
+    for (const f of files) found ??= take(f.path, f.label);
+    return found ?? [];
+  });
 
   const filesOf = (top: string, folders: string[], label: (rel: string) => string): InstructionFile[] =>
     folders.flatMap((dir) => {
@@ -229,7 +240,7 @@ export function loadInstructions(cwd: string, opts: InstructionOptions = {}): In
   const theirs = others.flatMap((o) => filesOf(o.root, o.dirs, (rel) => `${path.basename(o.root)}/${rel}`).map((f) => ({ ...f, folder: o.folder })));
   const project = [...theirs, ...mine];
   fitBudget(project, user, budget);
-  return [...(user ? [user] : []), ...project.filter((f) => f.text)];
+  return [...user, ...project.filter((f) => f.text)];
 }
 
 /** The instruction files of folders on other machines, as the last run that started there read them */
@@ -269,9 +280,9 @@ async function readThere(cwd: string): Promise<void> {
   there.set(cwd, found.flat().filter((f) => !seen.has(f.text) && seen.add(f.text)));
 }
 
-/** Cuts the outermost project files first, then the user file, until the total fits; notes it in the text. */
-function fitBudget(project: InstructionFile[], user: InstructionFile | null, budget: number): void {
-  const all = [...project, ...(user ? [user] : [])];
+/** Cuts the outermost project files first, then the user's, until the total fits; notes it in the text. */
+function fitBudget(project: InstructionFile[], user: InstructionFile[], budget: number): void {
+  const all = [...project, ...user];
   let over = all.reduce((n, f) => n + f.text.length, 0) - budget;
   if (over <= 0) return;
   const note = `\n[… cut to fit the ${Math.round(budget / 1024)} KiB instructions budget]`;
@@ -292,7 +303,6 @@ function fitBudget(project: InstructionFile[], user: InstructionFile | null, bud
   }
   const first = all.find((f) => f.text);
   if (dropped.length && first) first.text = `[Left out to fit the ${Math.round(budget / 1024)} KiB instructions budget: ${dropped.join(', ')}]\n${first.text}`;
-  if (user && !user.text) user.text = '';
 }
 
 /**

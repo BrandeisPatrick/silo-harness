@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentInfo, PermissionMode, PromptChanges, SessionAgent } from '../../shared/types';
-import { configDir, configDirOverride, parseFrontmatter, type FmValue } from '../platform';
+import { configDirOverride, outerConfigDir, parseFrontmatter, type FmValue, userFolders } from '../platform';
 import { modeNamed } from '../permissions';
 import { readTools, type ToolLimits } from './agent-tools';
 import { projectFolders } from './instructions';
@@ -40,7 +40,7 @@ export function agentSources(cwd: string, home?: string): { dir: string; source:
   const project = nearest.flatMap((d) => PROJECT_DIRS.map((p) => path.join(d, p, 'agents')));
   // A config-folder override (an isolated run, the tests) stands in for all the user-level folders
   const override = home ? null : configDirOverride();
-  const user = override ? [override] : [configDir(at), path.join(at, '.claude')];
+  const user = userFolders('agents', override ? [override] : [outerConfigDir(at), path.join(at, '.claude')]);
   return [...project.map((dir) => ({ dir, source: 'project' as const })), ...[...new Set(user)].map((d) => ({ dir: path.join(d, 'agents'), source: 'user' as const }))];
 }
 

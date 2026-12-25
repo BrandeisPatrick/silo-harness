@@ -24,8 +24,8 @@ export const keyOf = (scope: McpScope, name: string): string => `${scope}:${name
 /** Two projects may each have a server of one name */
 export const entryKey = (scope: McpScope, name: string, folder: string): string => (folder ? `${keyOf(scope, name)}\n${folder}` : keyOf(scope, name));
 
-/** By key. `folders`: the projects whose servers run. `adopted`: a folder's fingerprints, when a server trusted by an older build took its entry's. */
-export function wantedServers(cfg: AppConfig, folders: string[], plugins: PluginServer[]): { servers: Map<string, Wanted>; adopted?: Record<string, Record<string, string>> } {
+/** By key. `folders`: the projects whose servers run. `adopted`: a folder's fingerprints, when a server trusted by an older build took its entry's. `mine`: in a space, your own that it shares. */
+export function wantedServers(cfg: AppConfig, folders: string[], plugins: PluginServer[], mine: Record<string, McpServerConfig> = {}): { servers: Map<string, Wanted>; adopted?: Record<string, Record<string, string>> } {
   const servers = new Map<string, Wanted>();
   const add = (w: Wanted) => servers.set(entryKey(w.scope, w.name, w.folder), w);
   const read = (w: Omit<Wanted, 'config' | 'trust' | 'folder'>, config: () => McpServerConfig) => {
@@ -35,7 +35,7 @@ export function wantedServers(cfg: AppConfig, folders: string[], plugins: Plugin
       add({ ...w, folder: '', config: { command: '?' }, invalid: errorText(err), trust: 'yes' });
     }
   };
-  for (const [name, raw] of Object.entries(cfg.mcpServers ?? {})) if (NAME_RE.test(name)) read({ name, scope: 'user' }, () => normalizeServerConfig(raw));
+  for (const [name, raw] of Object.entries({ ...mine, ...cfg.mcpServers })) if (NAME_RE.test(name)) read({ name, scope: 'user' }, () => normalizeServerConfig(raw));
 
   // Trust is the name (what older builds read) plus the fingerprint of the entry it was given for. A name with no
   // fingerprint was trusted by an older build: it adopts the current entry's, so nobody is asked again on upgrade.

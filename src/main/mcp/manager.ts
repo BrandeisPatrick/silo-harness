@@ -54,6 +54,8 @@ export interface McpManagerOptions {
   keepMs?: number;
   /** The environment in a project folder (default: the app's) */
   env?: (folder: string) => NodeJS.ProcessEnv;
+  /** In a space: your own servers, which it shares (mine.ts) */
+  mine?: () => Record<string, McpServerConfig>;
   /** The servers of the plugins that are on */
   plugins?: () => PluginServer[];
   /** A check of the connections (app/reach.ts): no program is started, only remote servers are asked */
@@ -247,7 +249,7 @@ export class McpManager extends EventEmitter {
   private async doReload(): Promise<void> {
     if (this.closed) return;
     const cfg = this.opts.getConfig();
-    const { servers: desired, adopted } = wantedServers(cfg, this.folders(), this.opts.plugins?.() ?? []);
+    const { servers: desired, adopted } = wantedServers(cfg, this.folders(), this.opts.plugins?.() ?? [], this.opts.mine?.());
     if (adopted) this.opts.saveConfig({ mcpTrustedEntries: { ...(cfg.mcpTrustedEntries ?? {}), ...adopted } });
     // Another copy of a plugin is another server, even when its entry reads the same
     const signatureOf = (w: Wanted) => JSON.stringify({ c: w.config, i: w.invalid ?? null, t: w.trust, ...(w.plugin ? { p: [w.plugin.root, w.plugin.portable, w.plugin.rev] } : {}) });

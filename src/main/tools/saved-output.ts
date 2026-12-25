@@ -1,16 +1,16 @@
 // Output too long for the conversation, kept whole in a file the agent can read in parts: what a command printed
-// (shell.ts) and an MCP server's result (mcp/results.ts). One folder per session under <os tmp>/silo-harness, readable
-// by this user only; files older than a day go when the app starts.
+// (shell.ts) and an MCP server's result (mcp/results.ts). One folder per session under <os tmp>/silo-harness (a space's
+// own in a space: tempDir), readable by this user only; files older than a day go when the app starts.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { tempDir } from '../platform';
 
 const MAX_AGE_MS = 24 * 3600_000;
 
 /** Where one kind of output is kept: 'command-output' or 'mcp-results' */
 export function savedOutputDir(kind: string): string {
-  return path.join(os.tmpdir(), 'silo-harness', kind);
+  return path.join(tempDir(), kind);
 }
 
 /** A path segment from a name: no separators, no leading dots. */
@@ -64,4 +64,11 @@ export async function cleanSavedOutput(root: string, maxAgeMs = MAX_AGE_MS, now 
     }
     if (!kept) await fs.promises.rmdir(dir).catch(() => undefined);
   }
+}
+
+/** The same for a space's whole folder of them, which no system empties: pictures lie in their kind's folder, the rest one deeper */
+export async function cleanSpaceOutput(root: string): Promise<void> {
+  const kinds = await fs.promises.readdir(root, { withFileTypes: true }).catch(() => [] as fs.Dirent[]);
+  for (const kind of kinds) if (kind.isDirectory()) await cleanSavedOutput(path.join(root, kind.name));
+  await cleanSavedOutput(root);
 }
