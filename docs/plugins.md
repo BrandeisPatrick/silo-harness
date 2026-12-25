@@ -28,7 +28,7 @@ A plugin can ask for an address, a token, a folder or a choice. The fields are o
 
 - They go where the plugin's own files name them: its servers, its hooks, the text of its skills and agents. The card says which address each one is sent to.
 - **Secrets** are never shown again, and a model is never given one: a skill that names it reads `[the plugin's secret "API token"]`. They are kept [in your Keychain](configure.md#keys-in-the-keychain), as your providers' keys are; without one, in `.installed.json`, which only your account can read.
-- An update keeps what still fits. Another plugin of the same name does not get your values.
+- An update keeps what still fits. A version that no longer calls something a secret does not get the one you typed: it asks for it again. Another plugin of the same name gets none of your values.
 
 ### Plugins that need others
 

@@ -139,11 +139,16 @@ const key = (p: PluginPart): string => `${p.kind}\0${p.name}\0${p.kind === 'hook
 export const unsetText = (p: Pick<InstalledPlugin, 'pkg' | 'record'>): string[] => unsetOptions(p.pkg.options, p.record.options).map((o) => `It needs its setting "${plain(o.title)}".`);
 
 /** An update beside what is installed: its new parts marked (a hook or a server that runs something else is new), and the names of those gone */
-export function against(next: PluginFacts, now: PluginFacts): Pick<PluginReview, 'parts' | 'sets' | 'gone'> {
+export function against(next: PluginFacts, now: PluginFacts): Pick<PluginReview, 'parts' | 'sets' | 'settings' | 'gone'> {
   const had = new Set(now.parts.map(key));
   const has = new Set(next.parts.map(key));
   const set = new Set(now.sets.map((s) => `${s.key}\0${s.after}`));
+  const setting = (s: PluginSetting): PluginSetting => {
+    const was = now.settings.find((x) => x.key === s.key);
+    return was?.secret && was.set && !s.secret ? { ...s, says: 'It is no longer a secret in this version, so it does not get what you typed. Type it again if it should have it.' } : s;
+  };
   return {
+    settings: next.settings.map(setting),
     sets: next.sets.map((s) => (set.has(`${s.key}\0${s.after}`) ? s : { ...s, isNew: true })),
     parts: next.parts.map((p) => (had.has(key(p)) ? p : { ...p, isNew: true })),
     gone: now.parts.filter((p) => !has.has(key(p)) && !next.parts.some((n) => n.kind === p.kind && n.name === p.name)).map((p) => p.name),

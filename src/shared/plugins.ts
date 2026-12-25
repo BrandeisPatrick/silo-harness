@@ -42,6 +42,8 @@ export interface PluginOption {
 export interface PluginSetting extends PluginOption {
   value?: PluginOptionValue;
   set?: boolean;
+  /** In an update's review: what becomes of the value it has, a sentence or two */
+  says?: string;
 }
 
 /** Another plugin this one needs */

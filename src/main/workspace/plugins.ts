@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginNeed, PluginOption } from '../../shared/plugins';
-import { configDir, fillForModel, isRecord, keychainName, type OptionValues, readJson, readOptions, remember, secretValue, writeJsonAtomic } from '../platform';
+import { configDir, fillForModel, isRecord, keptFor, type KeptOptions, keychainName, type OptionValues, readJson, readOptions, remember, secretValue, writeJsonAtomic } from '../platform';
 import { layLocal } from './plugin-local';
 import { PROMPT_PARTS } from './prompt-names';
 
@@ -30,6 +30,8 @@ export interface PluginRecord {
   enabled: boolean;
   /** The values given for its settings, by key; a secret one as "keychain:<name>" where there is a Keychain (this file is the user's alone to read) */
   options?: OptionValues;
+  /** Which of them are secrets: the setting they were typed for said so, whatever a later version of it says */
+  secrets?: string[];
   /** When they were last changed: a new secret has the old one's name */
   setAt?: number;
   /** What the user said yes to of its settings.json: by field, each value as text (config/plugin-settings.ts) */
@@ -135,13 +137,19 @@ export function readRecords(dir = pluginsDir()): PluginRecords {
       ...versionIn(r),
       installedAt: Number(r.installedAt) || 0,
       enabled: r.enabled === true,
-      ...(isRecord(r.options) ? { options: r.options as OptionValues } : {}),
+      ...optionsIn(r),
       ...(Number(r.setAt) ? { setAt: Number(r.setAt) } : {}),
       ...(isRecord(r.before) && typeof r.before.source === 'string' ? { before: { ...versionIn(r.before), version: String(r.before.version ?? '') } } : {}),
     };
   }
   return out;
 }
+
+/** The values a record has for a plugin's settings */
+const optionsIn = (r: Record<string, unknown>): KeptOptions => ({
+  ...(isRecord(r.options) ? { options: r.options as OptionValues } : {}),
+  ...(Array.isArray(r.secrets) ? { secrets: r.secrets.map(String) } : {}),
+});
 
 /** What a record says of one version */
 function versionIn(r: Record<string, unknown>): Omit<PluginVersion, 'version'> {
@@ -174,7 +182,10 @@ function real(p: string): string {
 
 const packages = new Map<string, { key: string; pkg: PluginPackage }>();
 
-/** Every installed plugin whose folder can be read, by name. A package is read once for each copy that was installed. */
+/**
+ * Every installed plugin whose folder can be read, by name. A package is read once for each copy that was installed. In
+ * its record are the values its settings get (keptFor), not all that the file may hold.
+ */
 export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
   const out: InstalledPlugin[] = [];
   for (const [name, record] of Object.entries(readRecords(dir)).sort(([a], [b]) => a.localeCompare(b))) {
@@ -190,8 +201,11 @@ export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
       }
       packages.set(root, known);
     }
-    for (const o of known.pkg.options) if (o.secret && !keychainName(record.options?.[o.key])) remember(record.options?.[o.key]);
-    out.push({ name, root, data: pluginData(name, dir), record, pkg: known.pkg });
+    const { options } = known.pkg;
+    // (a record from before the app wrote down which are secrets: those the copy it was typed for says)
+    const secrets = record.secrets ?? options.filter((o) => o.secret && record.options?.[o.key] !== undefined).map((o) => o.key);
+    for (const key of secrets) if (!keychainName(record.options?.[key])) remember(record.options?.[key]);
+    out.push({ name, root, data: pluginData(name, dir), record: { ...record, options: keptFor(options, { options: record.options, secrets }), secrets }, pkg: known.pkg });
   }
   return out;
 }

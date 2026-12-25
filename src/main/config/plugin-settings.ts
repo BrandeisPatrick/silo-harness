@@ -11,7 +11,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { AppConfig, FileRules } from '../../shared/types';
 import type { PluginOption } from '../../shared/plugins';
-import { ENV_NAME, isRecord, keychainName, kind, OPTION_REF, optionValue } from '../platform';
+import { ENV_NAME, isRecord, kind, OPTION_REF, optionValue } from '../platform';
 import { fileRules, parseRule } from '../permissions';
 import { byNeeds, fillPluginText, type InstalledPlugin, MAX_PART, namesFile, partProblem, pathInside, pluginsOn, pluginText, type PluginRecord, PROMPT_PARTS } from '../workspace';
 import { asksFor, pluginEnvProblem, pluginRule } from './plugin-scope';
@@ -111,14 +111,12 @@ function option(p: Source, key: string): PluginOption {
   return o;
 }
 
-/** A key's field: a secret setting of the plugin's as its whole value, which you typed. Never a key in the file, nor one of your Keychain. */
+/** A key's field: a secret setting of the plugin's as its whole value, which you typed. Never a key in the file. */
 function fillKey(raw: unknown, p: Source): Filled {
   const key = typeof raw === 'string' && /^\$\{user_config\.([^}]*)\}$/.exec(raw)?.[1];
   const o = key ? option(p, key) : null;
   if (!o?.secret) throw new Skip('a plugin may not hold a key: ask for it with a secret setting (userConfig), and write "${user_config.…}" here');
-  const typed = p.record?.options && Object.hasOwn(p.record.options, o.key);
   const v = optionValue(o, p.record?.options);
-  if (!typed && keychainName(v)) throw new Skip('a plugin may not name a key of your Keychain');
   return { value: v, shown: named(o), waits: v === undefined };
 }
 

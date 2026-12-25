@@ -23,7 +23,7 @@ function control(s: PluginSetting, set: (value: unknown) => void): HTMLElement {
 /** A row for each setting; `set` gets a value when a field is left, or a choice made (`typing`: at every key as well, for a form with a button of its own) */
 export function settingRows(plugin: string, settings: PluginSetting[], set: (setting: PluginSetting, value: unknown, r: Row) => void, typing = false): Row[] {
   return settings.map((s) => {
-    const desc = [s.description, s.multiple ? 'One on each line.' : ''].filter(Boolean).join(' ');
+    const desc = [s.description, s.multiple ? 'One on each line.' : '', s.says ?? ''].filter(Boolean).join(' ');
     const r: Row = row({ id: `plugin-set-${plugin}-${s.key}`.replace(/[^\w-]+/g, '_'), title: s.title, desc, keywords: `plugin setting ${s.key}`, ...(s.required ? { pill: 'Required' } : {}) }, control(s, (v) => set(s, v, r)));
     if (s.secret && s.set) r.control.append(button('Clear', () => set(s, null, r)));
     const field = r.control.querySelector<HTMLInputElement | HTMLTextAreaElement>('.sp-input');

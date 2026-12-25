@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginAnswers, PluginCatalog, PluginFetched, PluginInfo, PluginReview } from '../../shared/plugins';
 import { agreeTo, belowPlugin, type SettingsLayer } from '../config';
-import { checkOption, dropSecret, keepSecret, keychainName, type OptionValues, tilde, unsetOptions } from '../platform';
+import { checkOption, dropSecret, keepSecret, keptFor, type KeptOptions, keychainName, namesKey, type OptionValues, tilde, unsetOptions } from '../platform';
 import { type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
 import { asInstalled, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, keptOf, placeFor, read } from './edits';
 import { copyPlugin, type Fetched, fetchSource, folderIn } from './fetch';
@@ -40,7 +40,7 @@ interface Staged {
   name: string;
   copy: string;
   pkg: PluginPackage;
-  record: Omit<PluginRecord, 'installedAt' | 'updatedAt' | 'enabled' | 'options' | 'setAt' | 'agreed' | 'before'>;
+  record: Omit<PluginRecord, 'installedAt' | 'updatedAt' | 'enabled' | 'options' | 'secrets' | 'setAt' | 'agreed' | 'before'>;
   /** The plugins it needs that go in with it, in that order */
   brings: Staged[];
 }
@@ -141,14 +141,10 @@ export class Plugins {
       const s = f.staged;
       if (!s || token !== tokenOf(token, s)) throw new PluginError(NOT_THIS_ONE);
       for (const x of [s, ...s.brings]) mustAllow(x.record);
-      const was = this.installedAs(s.name);
-      const options = withValues(s.pkg, was && sameOrigin(was, s.record) ? was.options : undefined, values);
+      const options = withValues(s.pkg, this.given(s), values);
       const unset = unsetOptions(s.pkg.options, options);
       if (unset.length) throw new PluginError(`${unset.map((o) => `"${plain(o.title)}"`).join(' and ')} must be filled in first.`);
-      for (const b of s.brings.splice(0)) {
-        const had = this.installedAs(b.name);
-        await this.place(f, b, withValues(b.pkg, had && sameOrigin(had, b.record) ? had.options : undefined, {}), answers);
-      }
+      for (const b of s.brings.splice(0)) await this.place(f, b, withValues(b.pkg, this.given(b), {}), answers);
       await this.place(f, s, options, answers);
       if (f.staged === s) f.staged = null;
       if (!f.market || f.market.plugins.length === 1) this.cancel(token);
@@ -189,7 +185,7 @@ export class Plugins {
           installedAt: same ? old.installedAt : now,
           updatedAt: now,
           enabled: old?.enabled ?? true,
-          ...(Object.keys(options).length ? { options: this.stow(s.name, s.pkg, options), setAt: now } : {}),
+          ...this.kept(s.name, s.pkg, options, now),
           ...(Object.keys(yes).length ? { agreed: yes } : {}),
           ...(before ? { before } : {}),
         };
@@ -293,10 +289,22 @@ export class Plugins {
     return installedPlugins(this.dir).filter((p) => p.record.enabled);
   }
 
+  /** The values the installed copy has that this one gets too: none when it is from somewhere else */
+  private given(s: Pick<Staged, 'name' | 'pkg' | 'record'>): OptionValues | undefined {
+    const old = this.installedAs(s.name) && installedPlugins(this.dir).find((p) => p.name === s.name)?.record;
+    return old && sameOrigin(old, s.record) ? keptFor(s.pkg.options, old) : undefined;
+  }
+
   /** The values as the record holds them: a secret goes to the Keychain, and its name there takes its place */
-  private stow(name: string, pkg: PluginPackage, options: OptionValues): OptionValues {
-    if (this.o.keychain?.() === false) return options;
-    return Object.fromEntries(Object.entries(options).map(([key, v]) => [key, pkg.options.some((o) => o.key === key && o.secret && o.type === 'string') && typeof v === 'string' && !keychainName(v) ? keepSecret(secretName(name, key), v) : v]));
+  private kept(name: string, pkg: PluginPackage, values: OptionValues, now: number): KeptOptions & Pick<PluginRecord, 'setAt'> {
+    if (!Object.keys(values).length) return {};
+    const secrets = pkg.options.filter((o) => o.secret && Object.hasOwn(values, o.key));
+    const options = { ...values };
+    for (const { key, type } of this.o.keychain?.() === false ? [] : secrets) {
+      const v = values[key];
+      if (type === 'string' && typeof v === 'string' && !keychainName(v)) options[key] = keepSecret(secretName(name, key), v);
+    }
+    return { options, ...(secrets.length ? { secrets: secrets.map((o) => o.key) } : {}), setAt: now };
   }
 
   /** Puts the version before back, as it was installed, with the user's own files over it */
@@ -313,7 +321,8 @@ export class Plugins {
         await fs.promises.cp(from, copy, { recursive: true, verbatimSymlinks: true });
         if ((await read(copy)).hash !== record.hash) throw new PluginError(`The copy kept of the version before is not as it was installed, so it was not put back. Install it again from ${showSource({ url: record.source, ref: record.commit ?? record.ref, path: record.path })}.`);
         const pkg = { ...readPackage(copy, { entry: record.entry, fallback: name }), name };
-        await this.place({ dir }, { id: '', name, copy, pkg, record, brings: [] }, withValues(pkg, r.options, {}), {}, agreed ?? {});
+        const s: Staged = { id: '', name, copy, pkg, record, brings: [] };
+        await this.place({ dir }, s, withValues(pkg, this.given(s), {}), {}, agreed ?? {});
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
@@ -380,17 +389,15 @@ export class Plugins {
     return this.write(async () => {
       this.mustRecord(name);
       const p = installedPlugins(this.dir).find((x) => x.name === name)!;
-      const had = p.record.options ?? {};
-      const options = this.stow(name, p.pkg, withValues(p.pkg, had, values));
       const records = readRecords(this.dir);
-      records[name].options = options;
-      if (!Object.keys(options).length) delete records[name].options;
-      records[name].setAt = (this.o.now ?? Date.now)();
+      const { options: had = {}, secrets: _was, ...rest } = records[name];
+      const now = (this.o.now ?? Date.now)();
+      const kept = this.kept(name, p.pkg, withValues(p.pkg, p.record.options, values), now);
       // What you agreed to with the old value of a setting holds with the one you typed
-      const agreed = agreeTo({ ...p, record: { ...p.record, options } }, belowPlugin(p, this.on()), [], p);
-      if (Object.keys(agreed).length) records[name].agreed = agreed;
+      const agreed = agreeTo({ ...p, record: { ...p.record, options: kept.options } }, belowPlugin(p, this.on()), [], p);
+      records[name] = { ...rest, ...kept, setAt: now, ...(Object.keys(agreed).length ? { agreed } : {}) };
       writeRecords(records, this.dir);
-      for (const [key, v] of Object.entries(had)) if (options[key] !== v) dropSecret(v);
+      for (const [key, v] of Object.entries(had)) if (kept.options?.[key] !== v) dropSecret(v);
     });
   }
 
@@ -574,16 +581,16 @@ export class Plugins {
   private review(token: string, s: Staged): PluginReview {
     const old = this.installedAs(s.name);
     const shown = (name: string, root: string, pkg: PluginPackage, record: Staged['record'] & Pick<PluginRecord, 'options' | 'agreed'>) => this.facts({ name, root, data: pluginData(name, this.dir), pkg, record });
-    const own = old && sameOrigin(old, s.record) ? { options: old.options, agreed: old.agreed } : {};
-    const facts = shown(s.name, s.copy, s.pkg, { ...s.record, ...own });
+    const own = (x: Staged) => {
+      const had = this.installedAs(x.name);
+      return { ...x.record, ...(had && sameOrigin(had, x.record) ? { options: this.given(x), agreed: had.agreed } : {}) };
+    };
+    const facts = shown(s.name, s.copy, s.pkg, own(s));
     const now: InstalledPlugin | undefined = old ? installedPlugins(this.dir).find((p) => p.name === s.name) : undefined;
     // What will be there: its needs that this leaves unmet are said now
     const after = [...installedPlugins(this.dir).filter((p) => !s.brings.some((b) => b.name === p.name)), ...s.brings.map((b) => ({ name: b.name, pkg: b.pkg, record: { ...b.record, enabled: true } as PluginRecord }))];
     facts.problems.push(...unmet(s.pkg.needs, after));
-    const brings = s.brings.map((b) => {
-      const had = this.installedAs(b.name);
-      return shown(b.name, b.copy, b.pkg, { ...b.record, ...(had && sameOrigin(had, b.record) ? { options: had.options, agreed: had.agreed } : {}) });
-    });
+    const brings = s.brings.map((b) => shown(b.name, b.copy, b.pkg, own(b)));
     if (!old || !now) return { ...facts, token, brings, gone: [] };
     const was = shown(now.name, now.root, now.pkg, now.record);
     return { ...facts, ...against(facts, was), token, brings, replaces: { version: was.version, commit: was.commit, source: was.source }, ...(!s.brings.length && old.hash === s.record.hash && JSON.stringify(old.entry) === JSON.stringify(s.record.entry) ? { same: true } : {}) };
@@ -615,7 +622,7 @@ function withValues(pkg: PluginPackage, had: OptionValues | undefined, next: Rec
   for (const o of pkg.options) {
     const given = Object.hasOwn(next, o.key);
     // (what stands for one in the Keychain is the app's to write: typed, it could name a key of another service)
-    if (given && o.secret && keychainName(next[o.key])) throw new PluginError(`"${plain(o.title)}" cannot be a name of the Keychain: type the value itself.`);
+    if (given && namesKey(next[o.key])) throw new PluginError(`"${plain(o.title)}" cannot be a name of the Keychain: type the value itself.`);
     const r = checkOption(o, given ? next[o.key] : had && Object.hasOwn(had, o.key) ? had[o.key] : undefined);
     if ('problem' in r) {
       // One it had may not fit a newer version's setting: the default then

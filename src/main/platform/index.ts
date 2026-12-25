@@ -16,7 +16,7 @@ export { inWords, netFetch, networkMessage, openSocket, proxyHeaders, reachMessa
 export { gitHint, gitNetwork, proxyEnv } from './network-git';
 export { clientCert, extraCa } from './network-tls';
 export { NetworkError, networkCause, proxyName } from './network-words';
-export { checkOption, fillForModel, OPTION_REF, optionTexts, optionValue, type OptionValues, optionVar, readOptions, unsetOptions } from './plugin-options';
+export { checkOption, fillForModel, keptFor, type KeptOptions, namesKey, OPTION_REF, optionTexts, optionValue, type OptionValues, optionVar, readOptions, unsetOptions } from './plugin-options';
 export { isOurs } from './process';
 export { isGitUrl, safeGit } from './safe-git';
 export { asRefusal, refusalIn } from './refusal';
