@@ -2,7 +2,8 @@
 // Pure, and the only place that knows what a line of the journal means.
 
 import type { FlowInfo, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
-import type { AskWhy, Base, Entry, GoBack, Out } from './journal';
+import type { ProjectMark } from '../workspace';
+import type { AskWhy, Entry, GoBack, Out } from './journal';
 import { clip, entriesOf, fill, shownFor } from './material';
 import { allSteps } from './parse';
 
@@ -58,7 +59,7 @@ export interface RunState {
   sessionId?: string;
   words: Record<string, string>;
   limits: FlowLimits;
-  base?: Base;
+  base?: ProjectMark;
   worktree?: { path: string; branch: string };
   startedAt: number;
   endedAt?: number;
@@ -74,6 +75,8 @@ export interface RunState {
   ask?: { step: string; why: AskWhy; hash: string; files?: string[] };
   /** A person's answer that the run has not acted on yet */
   verdict?: { step: string; why: AskWhy; approve: boolean; note?: string; entries?: number[] };
+  /** The agent of the session it was started from is still to hear how it went */
+  tell?: boolean;
   over?: 'done' | 'stopped';
 }
 
@@ -109,6 +112,7 @@ export function replay(entries: readonly Entry[]): RunState | null {
     words: { today: dayOf(first.at), ...first.answers },
     limits: first.limits,
     ...(first.base ? { base: first.base } : {}),
+    ...(first.tell ? { tell: true } : {}),
     startedAt: first.at,
     at: 0,
     steps,
@@ -134,6 +138,7 @@ export function apply(state: RunState, e: Entry): void {
     case 'copy':
       state.cwd = e.cwd;
       state.worktree = { path: e.path, branch: e.branch };
+      state.base = e.base;
       break;
     case 'open':
       open(state, step!, e.at);
@@ -212,6 +217,9 @@ export function apply(state: RunState, e: Entry): void {
     case 'resume':
       state.paused = undefined;
       if (e.limits) state.limits = { ...state.limits, ...e.limits };
+      break;
+    case 'told':
+      state.tell = undefined;
       break;
     case 'stop':
     case 'end':

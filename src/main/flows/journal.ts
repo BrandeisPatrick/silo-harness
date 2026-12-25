@@ -11,6 +11,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { FlowInfo, FlowLimits } from '../../shared/flows';
 import { isRecord } from '../platform';
+import type { ProjectMark } from '../workspace';
 
 /** What a step handed over */
 export interface Out {
@@ -26,14 +27,6 @@ export interface Out {
   exit?: number;
 }
 
-/** What the project's files were when the run began, so that a signature names only what the run changed (signature.ts) */
-export interface Base {
-  /** The commit; none: not a git repository */
-  head?: string;
-  /** The files that were already changed then, and the hash of what they held */
-  dirty: Record<string, string>;
-}
-
 /** One session's part of a step: the step, and the entry of its `each` */
 export interface UnitId {
   step: string;
@@ -41,9 +34,10 @@ export interface UnitId {
 }
 
 export type Fact =
-  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; base?: Base }
+  /** `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went */
+  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; base?: ProjectMark; tell?: true }
   /** copy: the worktree the run works in */
-  | { t: 'copy'; path: string; branch: string; cwd: string }
+  | { t: 'copy'; path: string; branch: string; cwd: string; base: ProjectMark }
   /** The run came to this step */
   | { t: 'open'; step: string }
   | { t: 'skip'; step: string; why: string }
@@ -69,6 +63,8 @@ export type Fact =
   /** Nothing runs any more until the user says so */
   | { t: 'pause'; reason: string; reached?: keyof FlowLimits }
   | { t: 'resume'; limits?: FlowLimits }
+  /** The agent that started it has heard */
+  | { t: 'told' }
   | { t: 'stop' }
   | { t: 'end' };
 
@@ -88,7 +84,7 @@ export interface GoBack {
 export type Entry = Fact & { at: number; ms: number };
 
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
-const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'pause', 'resume', 'stop', 'end'] satisfies Fact['t'][]);
+const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'pause', 'resume', 'told', 'stop', 'end'] satisfies Fact['t'][]);
 /** Written often, and nothing is lost with the last one of them: they do not wait for the disk */
 const LIGHT = new Set<Fact['t']>(['spent', 'wait']);
 

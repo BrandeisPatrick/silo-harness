@@ -36,7 +36,8 @@ export function fill(text: string, words: Record<string, string>): string {
   return text.replace(/\{([\w-]+)\}/g, (all, word: string) => (Object.hasOwn(words, word) ? words[word] : all));
 }
 
-const outText = (out: Out | undefined): string => {
+/** What was handed over as one text, a check's problems with it */
+export const outText = (out: Out | undefined): string => {
   if (!out) return '';
   return out.problems?.length ? `${out.text.trim()}\n\nProblems:\n${numbered(out.problems)}`.trim() : out.text;
 };
@@ -86,13 +87,19 @@ export function entriesOf(state: RunState, step: FlowStep): { entries: { label: 
 /** The word a step gave, for `only if` */
 export const wordOf = (s: StepState | undefined): unknown => (s && s.phase !== 'skipped' ? s.units[0]?.out?.value : undefined);
 
+/** A command that did not end well, with what it printed: whoever puts it right sees the failing test itself */
+function commandProblem(step: FlowStep, out: Out): string {
+  const printed = out.text.replace(/\n?\[exit code: [^\]\n]*\]\s*$/, '').trim();
+  return `\`${step.command}\` ${out.exit === undefined ? 'did not end by itself' : `ended with exit code ${out.exit}`}. ${printed ? `What it printed:\n${printed}` : 'It printed nothing.'}`;
+}
+
 /** What is wrong, one list for each unit of a check (a group: one list for all its steps together) */
 export function openProblems(state: RunState, name: string): { entry?: number; problems: string[] }[] {
   const s = state.steps.get(name)!;
   const members = membersOf(state, name);
   const of = (m: StepState, out: Out | undefined): string[] => {
     if (!out || out.approved !== false) return [];
-    const said = out.problems?.length ? out.problems : [out.text.trim() || 'It did not say why.'];
+    const said = m.step.kind === 'command' ? [commandProblem(m.step, out)] : out.problems?.length ? out.problems : [out.text.trim() || 'It did not say why.'];
     return members.length > 1 ? said.map((p) => `${m.step.name}: ${p}`) : said;
   };
   if (s.step.each) return s.units.flatMap((u) => (u.out?.approved === false ? [{ entry: u.entry, problems: of(s, u.out) }] : []));

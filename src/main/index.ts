@@ -29,6 +29,7 @@ import { setupImages } from './outputs/setup';
 import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, setupMods } from './mods/setup';
 import { setupSchedules } from './schedules/setup';
 import { setupSubagents } from './subagents/setup';
+import { setupFlows } from './flows/setup';
 import { setupRemote } from './remote/setup';
 import { setupPower } from './schedules/setup';
 import { setupDreaming } from './dreaming/setup';
@@ -207,6 +208,8 @@ function notify(a: AppHost, sessionId: string, ev: AgentEvent): void {
   let title: string;
   let body: string;
   if (ev.type === 'run_end') {
+    // A step of a flow: the run says when it is over or needs somebody (flows/setup.ts), not each of its steps
+    if (a.store.get(sessionId)?.origin === 'flow') return;
     // Stopped, or cut by "Send now" (the next run starts at once): nothing finished
     if (ev.reason === 'aborted' || ev.continued) return;
     // Its sub-sessions still work toward its goal; and what came of the goal is the news when this run settled it
@@ -222,6 +225,11 @@ function notify(a: AppHost, sessionId: string, ev: AgentEvent): void {
     title = `${APP_NAME} has a question for you`;
     body = `${name}: ${(ev.questions[0]?.question ?? '').slice(0, 120)}`;
   } else return;
+  tellUser(a, sessionId, title, body);
+}
+
+/** The notification itself; a click brings the session to the front */
+function tellUser(a: AppHost, sessionId: string | undefined, title: string, body: string): void {
   try {
     const n = new Notification({ title, body, silent: false });
     n.on('click', () => {
@@ -229,7 +237,7 @@ function notify(a: AppHost, sessionId: string, ev: AgentEvent): void {
       if (!cur) return;
       cur.show();
       cur.focus();
-      if (a.store.get(sessionId) && sessionId !== a.runtime.foregroundId()) a.push('sessions:show', sessionId);
+      if (sessionId && a.store.get(sessionId) && sessionId !== a.runtime.foregroundId()) a.push('sessions:show', sessionId);
     });
     n.show();
     app.dock?.bounce('informational');
@@ -335,6 +343,13 @@ app.whenReady().then(() => {
   const schedules = setupSchedules(a);
   setupSubagents(a);
   setupWorktrees(a);
+  setupFlows(a, {
+    notify: (sessionId, title, body) => {
+      const w = a.window();
+      if (w && !w.isFocused() && a.config().notifications && Notification.isSupported()) tellUser(a, sessionId, title, body);
+    },
+    reveal: (file) => shell.showItemInFolder(file),
+  });
   setupCommit(a);
   setupFolders(a);
   setupMachines(a);

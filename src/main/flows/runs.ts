@@ -1,0 +1,284 @@
+// All runs: those that go on now, each with a runner, and those that are over, read from their journals. A run is
+// started here after everything that would stop it at its first step was looked at.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import type { FlowAsk, FlowConsent, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
+import type { App } from '../app';
+import { MAX_RUNNING } from '../agent';
+import { onMachine } from '../platform';
+import { providerNames } from '../providers';
+import { markProject, whyNoWorktree } from '../workspace';
+import { Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
+import { limitsFor } from './limits';
+import { allSteps, mayStart } from './parse';
+import { type Answer, Runner, type RunnerHost, type Signature } from './runner';
+import { replay, runOf, summaryOf } from './state';
+import { modelOfSpec, prepareStep } from './step';
+
+/** Places that stay free for what the user does beside the flows */
+const FREE = 1;
+/** Older runs keep their files and leave the lists */
+const LISTED = 300;
+
+export interface StartInput {
+  flow: FlowInfo;
+  /** The file's text: the run keeps a copy */
+  raw: string;
+  cwd: string;
+  sessionId?: string;
+  answers?: Record<string, unknown>;
+  /** What the settings say where the file says nothing */
+  limits?: FlowLimits;
+  /** The agent of that session hears how it went, once */
+  tell?: boolean;
+}
+
+export type Started = { ok: true; runId: string; notes: string[] } | { ok: false; error: string; asks?: FlowAsk[]; consent?: FlowConsent };
+
+export interface RunsOptions {
+  now?: () => number;
+  /** How many sessions may run at once, the user's included */
+  places?: number;
+}
+
+const no = (error: string) => ({ ok: false as const, error });
+const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** The answers a run starts with, defaults filled in; or what is missing */
+export function answersFor(flow: FlowInfo, given: Record<string, unknown> = {}): { answers: Record<string, string> } | { error: string; missing?: FlowAsk[] } {
+  const known = flow.asks.map((a) => a.name);
+  const strange = Object.keys(given).filter((k) => !known.includes(k));
+  if (strange.length) return { error: `"${flow.name}" does not ask for ${strange.map((s) => `"${s}"`).join(' or ')}. ${known.length ? `It asks for: ${known.join(', ')}.` : 'It asks for nothing.'}` };
+  const answers: Record<string, string> = {};
+  const missing: FlowAsk[] = [];
+  for (const a of flow.asks) {
+    const said = given[a.name];
+    const text = (typeof said === 'string' ? said : said === undefined || said === null ? '' : String(said)).trim() || a.default || '';
+    if (text) answers[a.name] = text;
+    else missing.push(a);
+  }
+  return missing.length ? { error: `"${flow.name}" needs an answer to: ${missing.map((a) => `${a.question} (${a.name})`).join('; ')}.`, missing } : { answers };
+}
+
+export class Runs {
+  private readonly root: string;
+  private readonly going = new Map<string, Runner>();
+  /** Runs that are over do not change: their lines for the lists are kept */
+  private readonly past = new Map<string, FlowRunSummary | null>();
+  private readonly listeners = new Set<(run: Runner) => void>();
+  private readonly restListeners = new Set<(run: Runner) => void>();
+  /** How each run last came to rest, so that each rest is told once */
+  private readonly rests = new Map<string, string>();
+  private readonly host: RunnerHost;
+  /** Not opened yet, or the app ends */
+  private closed = true;
+  private ended = false;
+  /** The window there was when it ended (a Mac app may be left without one, and get another) */
+  private lastWindow: unknown = null;
+
+  constructor(
+    private readonly app: App,
+    opts: RunsOptions = {},
+  ) {
+    this.root = runsFolder(app.userData);
+    const places = opts.places ?? MAX_RUNNING - FREE;
+    this.host = {
+      app,
+      root: this.root,
+      now: opts.now ?? Date.now,
+      mayStart: () => app.runtime.running().length < places,
+      changed: (run) => {
+        for (const cb of [...this.listeners]) cb(run);
+        const rest = run.rest();
+        if (rest === (this.rests.get(run.id) ?? null)) return;
+        if (rest === null) this.rests.delete(run.id);
+        else {
+          this.rests.set(run.id, rest);
+          // (after what brought it there is finished)
+          setImmediate(() => {
+            if (run.rest() === rest) for (const cb of [...this.restListeners]) cb(run);
+          });
+        }
+      },
+    };
+    app.events.on((id, ev) => {
+      for (const r of [...this.going.values()]) r.onEvent(id, ev);
+    });
+    app.runtime.onStatus((id, status) => {
+      for (const r of [...this.going.values()]) r.onStatus(id, status);
+    });
+    app.runtime.onStopAll(() => this.close());
+  }
+
+  /** A run changed: it stands otherwise, or time or money was used */
+  onChange(cb: (run: Runner) => void): () => void {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
+  }
+
+  /** A run no longer goes on by itself: it is over, paused, failed, or a person has to decide */
+  onRest(cb: (run: Runner) => void): () => void {
+    this.restListeners.add(cb);
+    return () => this.restListeners.delete(cb);
+  }
+
+  folderOf(id: string): string {
+    return path.join(this.root, id);
+  }
+
+  // ---------- The app opens and closes ----------
+
+  /** The runs that were not over when the app closed go on. `only`: that one alone, or none (a command that is there for one run) */
+  open(only?: string | null): void {
+    this.closed = false;
+    for (const id of only === null ? [] : runIds(this.root)) {
+      if ((only !== undefined && id !== only) || this.going.has(id)) continue;
+      const state = replay(readJournal(this.folderOf(id)));
+      if (!state || state.over) {
+        this.past.set(id, state && summaryOf(state));
+        continue;
+      }
+      const run = new Runner(this.host, state);
+      this.going.set(id, run);
+      const rest = run.rest();
+      if (rest !== null) this.rests.set(id, rest);
+      run.wake();
+    }
+  }
+
+  private close(): void {
+    this.closed = true;
+    this.ended = true;
+    this.lastWindow = this.app.window();
+    for (const r of this.going.values()) r.close();
+    this.going.clear();
+  }
+
+  /** A while after the app started */
+  wakeUp(): void {
+    this.awake();
+  }
+
+  /** Whoever asks for something finds the runs open. Not when the app ends: nothing may start then. */
+  private awake(): void {
+    if (!this.closed) return;
+    const w = this.app.window();
+    if (!this.ended || (w !== null && w !== this.lastWindow)) {
+      this.ended = false;
+      this.open();
+    }
+  }
+
+  // ---------- What there is ----------
+
+  list(sessionId?: string): FlowRunSummary[] {
+    this.awake();
+    const out: FlowRunSummary[] = [];
+    for (const id of runIds(this.root).slice(0, LISTED)) {
+      const going = this.going.get(id);
+      if (going && !going.over) out.push({ ...summaryOf(going.now), state: going.run().state });
+      else {
+        if (!this.past.has(id)) {
+          const state = replay(readJournal(this.folderOf(id)));
+          this.past.set(id, state && summaryOf(state));
+        }
+        const one = this.past.get(id);
+        if (one) out.push(one);
+      }
+    }
+    return sessionId === undefined ? out : out.filter((r) => r.sessionId === sessionId);
+  }
+
+  run(id: string): FlowRun | null {
+    this.awake();
+    const going = this.going.get(id);
+    if (going) return going.run();
+    if (!runIds(this.root).includes(id)) return null;
+    const state = replay(readJournal(this.folderOf(id)));
+    return state && runOf(state);
+  }
+
+  // ---------- Start ----------
+
+  /** Why the flow cannot start here, or null; with the notes of its agents (one that gets another model than its file asks for) */
+  private async whyNot(flow: FlowInfo, cwd: string, sessionId?: string): Promise<{ error: string } | { notes: string[] }> {
+    if (!mayStart(flow)) {
+      const p = flow.problems.filter((x) => !x.warning);
+      return { error: `"${flow.name}" cannot start. Line ${p[0].line}: ${p[0].text}${p.length > 1 ? ` (${p.length - 1} more)` : ''}` };
+    }
+    if (!onMachine(cwd) && !fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return { error: `The folder ${cwd} is not there.` };
+    const cfg = this.app.configIn(cwd);
+    if (cfg.permissionMode === 'plan') return { error: 'Plan mode is on, and nothing is done in it. Switch to another mode, then start the flow.' };
+    const steps = allSteps(flow.steps);
+    const providers = providerNames(cfg);
+    for (const s of steps) {
+      const spec = s.kind === 'agent' ? (s.model ?? flow.model) : undefined;
+      if (spec && !providers.includes(modelOfSpec(spec).provider)) return { error: `"${s.name}" is to run on ${spec}, and there is no provider "${modelOfSpec(spec).provider}" here. They are: ${providers.join(', ')}.` };
+    }
+    if (flow.copy) {
+      const why = await whyNoWorktree(cwd);
+      if (why) return { error: `"${flow.name}" works in a copy of the project (copy: yes). ${why}` };
+    }
+    const notes = new Set<string>();
+    for (const s of steps) {
+      if (!s.agent) continue;
+      try {
+        const { notes: said = [] } = await prepareStep(this.app, s, { sessionId, cwd, model: flow.model });
+        for (const n of said) notes.add(`${s.agent}: ${n}`);
+      } catch (err) {
+        return { error: `"${s.name}" cannot start. ${message(err)}` };
+      }
+    }
+    return { notes: [...notes] };
+  }
+
+  async start(input: StartInput): Promise<Started> {
+    this.awake();
+    const { flow, cwd, sessionId } = input;
+    const looked = await this.whyNot(flow, cwd, sessionId);
+    if ('error' in looked) return no(looked.error);
+    const said = answersFor(flow, input.answers);
+    if ('error' in said) return { ...no(said.error), ...(said.missing ? { asks: said.missing } : {}) };
+    const base = flow.copy ? undefined : await markProject(cwd);
+    if (this.closed) return no('The app is closing.');
+    const id = newRunId(this.host.now());
+    try {
+      const journal = Journal.create(this.root, id, input.raw);
+      const entry = journal.add(
+        { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers: said.answers, limits: limitsFor(flow.limits, input.limits), ...(base ? { base } : {}), ...(input.tell ? { tell: true } : {}) },
+        this.host.now(),
+        0,
+      );
+      journal.close();
+      const run = new Runner(this.host, replay([entry])!);
+      this.going.set(id, run);
+      this.host.changed(run);
+      run.pump();
+    } catch (err) {
+      return no(`The run could not be written down, so it did not start: ${message(err)}`);
+    }
+    return { ok: true, runId: id, notes: looked.notes };
+  }
+
+  // ---------- What a person does ----------
+
+  private find(id: string): Runner | null {
+    this.awake();
+    return this.going.get(id) ?? null;
+  }
+
+  private gone = (id: string): { ok: false; error: string } => no(runIds(this.root).includes(id) ? 'This run is over.' : 'There is no such run.');
+
+  stop(id: string): Answer {
+    return this.find(id)?.stop() ?? this.gone(id);
+  }
+
+  resume(id: string, limits?: FlowLimits): Answer {
+    return this.find(id)?.resume(limits) ?? this.gone(id);
+  }
+
+  async sign(id: string, answer: Signature): Promise<Answer> {
+    return (await this.find(id)?.sign(answer)) ?? this.gone(id);
+  }
+}

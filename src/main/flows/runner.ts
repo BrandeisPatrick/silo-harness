@@ -1,0 +1,463 @@
+// One run of a flow. It writes down what happens, asks next.ts what comes then, and does that: a session starts, a
+// person is asked, the run goes back. The line is on the disk before anything is done with it, so a run that is cut off
+// anywhere goes on from its journal. Nothing here asks a model what to do.
+
+import path from 'node:path';
+import type { FlowLimits, FlowRun } from '../../shared/flows';
+import type { AgentEvent, SessionStatus } from '../../shared/types';
+import { type App, makeWorktree } from '../app';
+import { markProject } from '../workspace';
+import { WorkClock } from './clock';
+import { type Fact, Journal, readJournal } from './journal';
+import { badLimits, limitReached } from './limits';
+import { outText } from './material';
+import { type Move, nextMove, type Start } from './next';
+import { whatIsShown } from './signature';
+import { apply, replay, runOf, type RunState, standing, type StepState, type Unit } from './state';
+import { handsOver, prepareStep, sessionFor, StepAtWork } from './step';
+
+export type Answer = { ok: boolean; error?: string };
+export interface Signature {
+  step: string;
+  hash: string;
+  approve: boolean;
+  note?: string;
+  /** Sent back: only these entries of the step it goes back to (from 0) */
+  entries?: number[];
+}
+
+export interface RunnerHost {
+  app: App;
+  root: string;
+  now(): number;
+  /** Whether one more session may start */
+  mayStart(): boolean;
+  changed(run: Runner): void;
+}
+
+const no = (error: string): Answer => ({ ok: false, error });
+const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** The journal could not be written: what was to be done is not done */
+class NotWritten extends Error {}
+
+export class Runner {
+  private journal: Journal | null = null;
+  private clock: WorkClock;
+  /** What runs now, by its session */
+  private readonly live = new Map<string, StepAtWork>();
+  private pumping = false;
+  private again = false;
+  /** Counts what makes work begun before it void: a pause, a stop, the end of the app */
+  private epoch = 0;
+  private closed = false;
+  /** Something could start and has no place, or its session is busy */
+  private waiting = false;
+  /** Why the journal cannot be written; nothing goes on until it can */
+  private broken = '';
+  /** A limit was reached in the middle of a step, which may still hand over what it has */
+  private atLimit = false;
+
+  constructor(
+    private readonly host: RunnerHost,
+    private state: RunState,
+  ) {
+    this.clock = this.clockOf(state);
+  }
+
+  private clockOf(state: RunState): WorkClock {
+    const left = (): number | null => (state.limits.minutes === undefined ? null : state.limits.minutes * 60_000 - this.clock.ms());
+    return new WorkClock(state.ms, this.host.now, left, () => {
+      if (limitReached(this.state, this.clock.ms())) this.pauseAtLimit();
+      else this.host.changed(this);
+    });
+  }
+
+  get id(): string {
+    return this.state.id;
+  }
+
+  get over(): boolean {
+    return this.state.over !== undefined;
+  }
+
+  /** The run as it stands, for those who ask from outside */
+  get now(): RunState {
+    return this.state;
+  }
+
+  run(): FlowRun {
+    const run = runOf(this.state);
+    const minutes = Math.round(this.clock.ms() / 600) / 100;
+    return { ...run, spent: { ...run.spent, minutes }, ...(this.broken && !this.over ? { state: 'paused' as const, reason: this.broken } : {}) };
+  }
+
+  /** The sessions at work now */
+  sessions(): string[] {
+    return [...this.live.keys()];
+  }
+
+  // ---------- The journal ----------
+
+  private write(fact: Fact): void {
+    try {
+      this.journal ??= Journal.open(this.host.root, this.id);
+      const entry = this.journal.add(fact, this.host.now(), this.clock.ms());
+      apply(this.state, entry);
+    } catch (err) {
+      this.cannotWrite(err);
+      throw new NotWritten();
+    }
+    this.host.changed(this);
+  }
+
+  private cannotWrite(err: unknown): void {
+    console.error('[flows] could not write a journal:', err);
+    this.broken = `The run stands still: its journal could not be written (${message(err)}). Make room on the disk, then go on.`;
+    this.letGo(true);
+    this.shut();
+    this.host.changed(this);
+  }
+
+  private shut(): void {
+    try {
+      this.journal?.close();
+    } catch {
+      /* closed is closed */
+    }
+    this.journal = null;
+  }
+
+  /** Forgets what runs; `stop`: ends it too */
+  private letGo(stop: boolean): void {
+    this.epoch++;
+    const all = [...this.live.values()];
+    this.live.clear();
+    this.atLimit = false;
+    this.clock.run(false);
+    for (const s of all) s.drop(stop);
+  }
+
+  // ---------- What is next ----------
+
+  /** Does what can be done now. Called whenever something changed; it never runs twice at once. */
+  pump(): void {
+    if (this.pumping) {
+      this.again = true;
+      return;
+    }
+    this.pumping = true;
+    void (async () => {
+      do {
+        this.again = false;
+        try {
+          while (!this.closed && !this.broken && (await this.one()));
+        } catch (err) {
+          if (!(err instanceof NotWritten)) this.trouble(err);
+        }
+      } while (this.again);
+      this.pumping = false;
+      if (this.over) this.shut();
+    })();
+  }
+
+  /** A mistake of ours must not leave a run that looks as if it worked */
+  private trouble(err: unknown): void {
+    console.error('[flows] a run failed:', err);
+    if (this.closed || this.over || this.state.paused) return;
+    this.pause(`Something went wrong in the app: ${message(err)}`);
+  }
+
+  /** One move; false: nothing more to do now */
+  private async one(): Promise<boolean> {
+    const { state } = this;
+    this.waiting = false;
+    // A step that handed over is over when its session is: what it still does must not run beside the next one
+    if ([...this.live.values()].some((s) => s.handed)) return false;
+    if (state.flow.copy && !state.worktree && !state.over && !state.paused) return this.makeCopy();
+    const move: Move | null = nextMove(state, this.clock.ms());
+    if (!move) return false;
+    if ('write' in move) {
+      if (move.write.t === 'pause') this.pause(move.write.reason, move.write.reached);
+      else this.write(move.write);
+      return true;
+    }
+    if ('ask' in move) {
+      const { epoch } = this;
+      const { step, why } = move.ask;
+      const shown = await whatIsShown(state, step, why, this.edited());
+      if (epoch === this.epoch && !state.over) this.write({ t: 'ask', step, why, ...shown });
+      return true;
+    }
+    // (one, then a new look: what this one brought may have changed what comes next)
+    return this.begin(move.begin[0]);
+  }
+
+  private async makeCopy(): Promise<boolean> {
+    const { epoch, state } = this;
+    try {
+      const w = await makeWorktree(this.host.app, state.cwd, state.flow.name);
+      const base = await markProject(w.dir);
+      if (epoch === this.epoch) this.write({ t: 'copy', path: w.root, branch: w.branch, cwd: w.dir, base });
+    } catch (err) {
+      if (err instanceof NotWritten) throw err;
+      if (epoch === this.epoch) this.pause(`The copy of the project could not be made: ${message(err)}`);
+    }
+    return true;
+  }
+
+  /** Starts one session's part of a step. false: not now, look again when a session ends. */
+  private async begin({ step, unit }: Start): Promise<boolean> {
+    const { app } = this.host;
+    const { epoch, state } = this;
+    const waits = (): boolean => {
+      const old = sessionFor(app, unit);
+      return !this.host.mayStart() || (old !== undefined && (app.runtime.isRunning(old) || app.runtime.agentFor(old).compacting));
+    };
+    const id = { step: step.step.name, ...(unit.entry === undefined ? {} : { entry: unit.entry }) };
+    if (waits()) {
+      this.waiting = true;
+      return false;
+    }
+    if (app.configIn(state.cwd).permissionMode === 'plan') {
+      this.pause('Plan mode is on, and nothing is done in it. Switch to another mode, then go on.');
+      return true;
+    }
+    const old = sessionFor(app, unit);
+    let made = {};
+    if (!old && step.step.kind === 'agent') {
+      try {
+        made = await prepareStep(app, step.step, { sessionId: state.sessionId, cwd: state.cwd, model: state.flow.model });
+      } catch (err) {
+        if (epoch === this.epoch) this.write({ t: 'fail', ...id, why: message(err) });
+        return true;
+      }
+      if (epoch !== this.epoch) return true;
+      if (waits()) {
+        this.waiting = true;
+        return false;
+      }
+    }
+    // From here to the first message nothing waits: the line, the session and its message belong together
+    const session = old ?? StepAtWork.newSession(app, state, step, unit, made);
+    this.write({ t: 'begin', ...id, session });
+    const at = this.at(step, unit, session, old !== undefined);
+    this.live.set(session, at);
+    this.clock.run(true);
+    const bad = at.start();
+    if (!bad) return true;
+    this.live.delete(session);
+    at.drop(false);
+    this.clock.run(this.works());
+    this.write({ t: 'fail', ...id, why: bad });
+    return true;
+  }
+
+  private at(step: StepState, unit: Unit, session: string, goesOn: boolean): StepAtWork {
+    const id = { step: step.step.name, ...(unit.entry === undefined ? {} : { entry: unit.entry }) };
+    const number = [...this.state.steps.keys()].indexOf(step.step.name) + 1;
+    const at: StepAtWork = new StepAtWork(this.host.app, this.state, step, unit, session, goesOn, {
+      hand: (out) => {
+        this.write({ t: 'done', ...id, out });
+        this.journal?.result(step.step.name, number, step.round, unit.entry, outText(out));
+      },
+      over: ({ why }) => {
+        this.live.delete(session);
+        this.clock.run(this.works());
+        this.atLimit = false;
+        if (why !== undefined) this.tryWrite({ t: 'fail', ...id, why });
+        this.pump();
+      },
+      stopped: () => this.pause(`You stopped "${step.step.name}". Go on, and it takes up where it was; or stop the run.`),
+      mayGoOn: () => {
+        if (!limitReached(this.state, this.clock.ms())) return true;
+        this.pauseAtLimit();
+        return false;
+      },
+    });
+    return at;
+  }
+
+  private tryWrite(fact: Fact): boolean {
+    try {
+      this.write(fact);
+      return true;
+    } catch (err) {
+      if (err instanceof NotWritten) return false;
+      throw err;
+    }
+  }
+
+  /** Files the steps' own tools changed, whether git knows them or not */
+  private edited(): string[] {
+    return [...this.state.steps.values()].flatMap((s) => s.sessions).flatMap((x) => Object.keys(this.host.app.store.get(x.id)?.changes ?? {}));
+  }
+
+  /** Something of it works, and not only waits for the user */
+  private works(): boolean {
+    return [...this.live.values()].some((s) => !s.unit.waits);
+  }
+
+  // ---------- What happens in its sessions ----------
+
+  onEvent(session: string, ev: AgentEvent): void {
+    // A session that ended may have left a place, or was the one a step waits for
+    if (this.waiting && ((ev.type === 'run_end' && !ev.continued) || ev.type === 'compact_end')) setImmediate(() => this.pump());
+    const at = this.live.get(session);
+    if (!at || this.closed) return;
+    if (ev.type === 'cost') {
+      this.tryWrite({ t: 'spent', session, ...at.spent() });
+      if (limitReached(this.state, this.clock.ms())) this.atLimit = true;
+    } else if (this.atLimit && ev.type === 'tool_start' && !handsOver(ev)) this.pauseAtLimit();
+    if (this.live.get(session) === at) at.onEvent(ev);
+  }
+
+  onStatus(session: string, status: SessionStatus): void {
+    const at = this.live.get(session);
+    if (!at || this.closed || at.handed) return;
+    const on = status.attention === 'approval' || status.attention === 'question' ? status.attention : null;
+    if (on === (at.unit.waits ?? null)) return;
+    this.tryWrite({ t: 'wait', step: at.step.step.name, ...(at.unit.entry === undefined ? {} : { entry: at.unit.entry }), on });
+    this.clock.run(this.works());
+  }
+
+  // ---------- What a person does ----------
+
+  private pauseAtLimit(): void {
+    const limit = limitReached(this.state, this.clock.ms());
+    if (limit) this.pause(limit.reason, limit.reached);
+  }
+
+  private pause(reason: string, reached?: keyof FlowLimits): void {
+    if (this.over || this.state.paused || this.closed) return;
+    // Written before the sessions end: what they did up to now is cut off, not failed
+    this.tryWrite({ t: 'pause', reason, ...(reached ? { reached } : {}) });
+    this.letGo(true);
+    this.host.changed(this);
+  }
+
+  stop(): Answer {
+    if (this.over) return no('This run is over already.');
+    if (this.broken && !this.reread()) return no(this.broken);
+    if (!this.tryWrite({ t: 'stop' })) return no(this.broken);
+    this.letGo(true);
+    this.shut();
+    this.host.changed(this);
+    return { ok: true };
+  }
+
+  resume(limits?: FlowLimits): Answer {
+    if (this.over) return no('This run is over. Start the flow again.');
+    const bad = badLimits(limits);
+    if (bad) return no(bad);
+    if (this.broken) {
+      if (this.reread()) this.wake();
+      return this.broken ? no(this.broken) : { ok: true };
+    }
+    const { state } = this;
+    const raised = limits && Object.keys(limits).length ? { limits } : {};
+    const next = { ...state, limits: { ...state.limits, ...limits } };
+    const still = limitReached(next, this.clock.ms());
+    if (still && (state.paused || limits)) return no(state.paused?.reached && !limits ? still.reason : `That is not enough. ${still.reason}`);
+    const failed = [...state.steps.values()].filter((s) => s.units.some((u) => u.state === 'failed'));
+    const nowhere = state.verdict && !state.verdict.approve ? state.verdict.step : undefined;
+    try {
+      if (state.paused || limits) this.write({ t: 'resume', ...raised });
+      else if (state.ask) return no(`"${state.ask.step}" waits for an answer: approve it, or send it back with a note.`);
+      else if (!failed.length && !nowhere) return no('This run is not paused.');
+      else if (this.live.size) return no('Its other sessions are still at work. Go on when they are done.');
+      if (!this.live.size) for (const step of [...failed.map((s) => s.step.name), ...(nowhere ? [nowhere] : [])]) this.write({ t: 'again', step });
+    } catch (err) {
+      if (err instanceof NotWritten) return no(this.broken);
+      throw err;
+    }
+    this.pump();
+    return { ok: true };
+  }
+
+  /** The disk had no room: what is on it counts, as after a restart */
+  private reread(): boolean {
+    const state = replay(readJournal(path.join(this.host.root, this.id)));
+    if (!state) return false;
+    this.broken = '';
+    this.state = state;
+    this.clock = this.clockOf(state);
+    return true;
+  }
+
+  async sign(answer: Signature): Promise<Answer> {
+    const { state } = this;
+    const { ask } = state;
+    if (!ask || ask.step !== answer.step) return no(this.over ? 'This run is over.' : ask ? `"${ask.step}" is what waits now, not "${answer.step}".` : 'Nothing waits for a signature here.');
+    if (this.broken) return no(this.broken);
+    const note = (answer.note ?? '').trim();
+    if (answer.hash !== ask.hash) return no('This is not what waits for a signature now. Look at it again.');
+    const { epoch } = this;
+    const shown = await whatIsShown(state, ask.step, ask.why, this.edited());
+    // (somebody else was quicker, or the run was stopped meanwhile)
+    if (epoch !== this.epoch || state.ask !== ask) return no('Something changed while you answered. Look at it again.');
+    // Who sends it back has seen that it is wrong; who approves must have seen exactly this
+    const changed = answer.approve && shown.hash !== ask.hash;
+    try {
+      if (changed) this.write({ t: 'ask', step: ask.step, why: ask.why, ...shown });
+      else this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}) });
+    } catch (err) {
+      if (err instanceof NotWritten) return no(this.broken);
+      throw err;
+    }
+    if (changed) return no('A file changed since this was shown. Look at it again, then sign.');
+    this.pump();
+    return { ok: true };
+  }
+
+  /**
+   * Why nothing goes on by itself any more, or null: it is over, paused, failed, or a person has to decide. Two rests
+   * are the same when their text is.
+   */
+  rest(): string | null {
+    const { state } = this;
+    if (this.broken) return `broken ${this.broken}`;
+    if (state.over) return state.over;
+    if (state.paused) return `paused ${state.paused.reason}`;
+    if (state.ask) return `ask ${state.ask.step} ${state.ask.hash}`;
+    const now = standing(state).state;
+    return now === 'failed' || now === 'stuck' ? now : null;
+  }
+
+  /** The agent that started it was told how it stands */
+  told(): void {
+    this.tryWrite({ t: 'told' });
+    if (this.over) this.shut();
+  }
+
+  // ---------- The app opens and closes ----------
+
+  /**
+   * Goes on where the journal says it was. What was cut off starts again in its session. A step that acts outside, or a
+   * command, asks first: what it had done by then nobody knows, and doing it twice may do harm.
+   */
+  wake(): void {
+    if (this.over) return;
+    const cut = [...this.state.steps.values()].flatMap((step) => step.units.filter((u) => u.state === 'running').map((unit) => ({ step, unit })));
+    const risky = cut.find(({ step: { step } }) => step.kind === 'command' || step.may === 'outside');
+    try {
+      if (risky) {
+        const { step } = risky.step;
+        this.write({ t: 'pause', reason: `The app was closed in the middle of "${step.name}", which ${step.kind === 'command' ? 'runs a command' : 'acts outside'}. Look at what it did already. Go on, and ${step.kind === 'command' ? 'the command runs again' : 'it takes up where it was'}; or stop the run.` });
+        return;
+      }
+      for (const { step, unit } of cut) this.write({ t: 'cut', step: step.step.name, ...(unit.entry === undefined ? {} : { entry: unit.entry }) });
+    } catch (err) {
+      if (!(err instanceof NotWritten)) throw err;
+      return;
+    }
+    this.pump();
+  }
+
+  /** The app ends, and its sessions with it. Nothing is written: the journal says what was going on. */
+  close(): void {
+    this.closed = true;
+    this.letGo(false);
+    this.shut();
+  }
+}

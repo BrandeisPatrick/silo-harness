@@ -22,7 +22,7 @@
 
 import type { Tool } from './types';
 
-export const TOOL_GROUPS = ['browser', 'terminal', 'sessions', 'schedules', 'mods', 'web'] as const;
+export const TOOL_GROUPS = ['browser', 'terminal', 'sessions', 'schedules', 'mods', 'web', 'flows'] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 /** An MCP server's group: `mcp:` and the server's name, sanitised (McpManager), lower case */
 export type McpGroup = `mcp:${string}`;
@@ -48,6 +48,7 @@ const GROUP_LINES: Record<ToolGroup, string> = {
   schedules: 'run a prompt later or on a schedule',
   mods: "write, change and check the app's mods (panels, looks, slash commands)",
   web: 'web_search the web and web_fetch a public page as text, without the Browser pane',
+  flows: 'write a flow (several agents that work step by step after a file, with checks and signatures) and start one',
 };
 
 /** The browser's rules: in the system prompt when every group is offered up front, else in the browser load's result. */

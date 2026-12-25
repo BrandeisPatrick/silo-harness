@@ -144,9 +144,9 @@ const loop = '## Write\nx\n\n## Polish\n- gets: Write\nx\n\n## Check\n- gets: Po
 // ---------- A check of several, and a command ----------
 {
   const p = new Play('## Fix\nx\n\n## Review\n- if not approved: back to Fix, at most 3 times\n\n### Right\nx\n\n### Safe\nx\n\n### Tests\n- run: npm test\n');
-  const run = p.go({ Right: ({ round }) => (round === 1 ? no('a case fails') : yes), Safe: yes, Tests: ({ round }) => (round === 1 ? { text: '1 failed\n[exit code: 1]', approved: false, exit: 1, problems: ['`npm test` ended with exit code 1'] } : { text: '48 passed\n[exit code: 0]', approved: true, exit: 0 }) });
+  const run = p.go({ Right: ({ round }) => (round === 1 ? no('a case fails') : yes), Safe: yes, Tests: ({ round }) => (round === 1 ? { text: '1 failed\n[exit code: 1]', approved: false, exit: 1 } : { text: '48 passed\n[exit code: 0]', approved: true, exit: 0 }) });
   const back = p.began.filter((b) => b.step === 'Fix')[1];
-  check('a group is judged together, and each problem names its step', run.state === 'done' && same(back.again.problems, ['Right: a case fails', 'Tests: `npm test` ended with exit code 1']), back.again.problems);
+  check('a group is judged together, and each problem names its step', run.state === 'done' && same(back.again.problems, ['Right: a case fails', 'Tests: `npm test` ended with exit code 1. What it printed:\n1 failed']), back.again.problems);
   check('a command says what it printed last', p.step('Tests').note === '48 passed', p.step('Tests').note);
 }
 

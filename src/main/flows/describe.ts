@@ -1,0 +1,63 @@
+// A flow and a run in words, for cards, /flow and the command line. Pure.
+
+import type { FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
+import { limitsText } from './limits';
+import { clip } from './material';
+import { allSteps } from './parse';
+
+const MAY: Record<FlowStep['may'], string> = { look: '', commands: 'runs commands', files: 'changes files', outside: 'acts outside' };
+
+/** "Write: an agent, changes files; back to Draft, at most 3 times" */
+function stepLine(s: FlowStep, flow: FlowInfo): string {
+  const who = s.kind === 'person' ? `${s.person || 'you'} sign${s.person && s.person !== 'you' ? 's' : ''}` : s.kind === 'command' ? `runs \`${s.command}\`` : s.kind === 'group' ? 'side by side' : s.agent ? `agent ${s.agent}` : 'an agent';
+  const model = s.kind === 'agent' ? (s.model ?? flow.model) : undefined;
+  const parts = [
+    who,
+    ...(s.kind === 'agent' && MAY[s.may] ? [MAY[s.may]] : []),
+    ...(model ? [`on ${model}`] : []),
+    ...(s.each ? [`one for each ${s.each.word} in ${s.each.in}, at most ${s.each.max}`] : []),
+    ...(s.onlyIf ? [`only if ${s.onlyIf.step} is ${s.onlyIf.is}`] : []),
+    ...(s.back ? [`if not approved back to ${s.back.to}${s.back.max ? `, at most ${s.back.max} ${s.back.max === 1 ? 'time' : 'times'}` : ''}`] : []),
+  ];
+  return `${s.name}: ${parts.join('; ')}`;
+}
+
+export function stepLines(flow: FlowInfo): string[] {
+  return flow.steps.flatMap((s, i) => [`${i + 1}. ${stepLine(s, flow)}`, ...(s.steps ?? []).map((k) => `   - ${stepLine(k, flow)}`)]);
+}
+
+/** What the flow does that the user should know before it starts, a line each */
+export function whatItRuns(flow: FlowInfo, limits: FlowLimits): string[] {
+  const steps = allSteps(flow.steps);
+  const names = (of: FlowStep[]): string => of.map((s) => s.name).join(', ');
+  const outside = steps.filter((s) => s.may === 'outside');
+  const files = steps.filter((s) => s.may === 'files');
+  const models = [...new Set(steps.flatMap((s) => (s.kind === 'agent' && (s.model ?? flow.model) ? [s.model ?? flow.model!] : [])))];
+  return [
+    ...stepLines(flow),
+    `Stops and asks at: ${limitsText(limits)}`,
+    flow.copy ? 'Works in a copy of the project (a git worktree)' : 'Works in this folder',
+    ...(files.length ? [`Changes files: ${names(files)}`] : []),
+    outside.length ? `Acts outside (sends, pushes, uses the browser): ${names(outside)}` : 'Nothing acts outside this folder',
+    ...(models.length ? [`Sends its work to these models: ${models.join(', ')}`] : []),
+  ];
+}
+
+/** "Line 12: Nothing fills in {wek}. …" */
+export const problemLines = (flow: FlowInfo): string[] => flow.problems.map((p) => `Line ${p.line}${p.warning ? ' (it can run, but look at this)' : ''}: ${p.text}`);
+
+const STATE: Record<FlowRun['state'], string> = { running: 'at work', waiting: 'waits for you', paused: 'paused', done: 'done', stuck: 'stuck: you decide', failed: 'ended in an error', stopped: 'stopped' };
+
+export const runLine = (r: FlowRunSummary): string => `${r.name} (${r.id}): ${STATE[r.state]}${r.at && r.state !== 'done' ? `, at "${r.at}"` : ''}`;
+
+export function spentText(run: FlowRun): string {
+  const { usd, tokens, minutes } = run.spent;
+  return [usd === undefined ? '' : `$${usd.toFixed(2)}`, `${tokens.toLocaleString('en-US')} tokens`, `${Math.max(minutes < 1 ? 0 : 1, Math.round(minutes))} min`].filter(Boolean).join(', ');
+}
+
+/** How a run stands, in a sentence or two */
+export function standingText(run: FlowRun): string {
+  if (run.signoff && run.state === 'waiting') return `"${run.flow.name}" waits for a signature on "${run.signoff.step}" (${run.signoff.person}).`;
+  if (run.state === 'done') return `"${run.flow.name}" is done (${spentText(run)}).${run.worktree ? ` What it made is on the branch ${run.worktree.branch}, in ${run.worktree.path}.` : ''}`;
+  return `"${run.flow.name}" ${STATE[run.state].replace(': you decide', '')}. ${run.reason ? clip(run.reason, 600) : ''}`.trim();
+}
