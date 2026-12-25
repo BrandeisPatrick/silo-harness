@@ -138,6 +138,22 @@ export function isTimeout(err: unknown): boolean {
   return err instanceof McpError && err.code === ErrorCode.RequestTimeout;
 }
 
+/** Reads what a server writes to its standard error, and keeps its last `max` lines without their colours in the list `into` gives */
+export function lastLines(into: () => string[], max: number): (chunk: Buffer) => void {
+  let buf = '';
+  return (chunk) => {
+    const lines = (buf + chunk.toString()).split('\n');
+    buf = lines.pop() ?? '';
+    for (const line of lines) {
+      const clean = line.replace(/\x1b\[[0-9;]*m/g, '').trim();
+      if (!clean) continue;
+      const kept = into();
+      kept.push(clean.slice(0, 300));
+      if (kept.length > max) kept.shift();
+    }
+  };
+}
+
 export function formatMs(ms: number): string {
   return ms % 60_000 === 0 ? `${ms / 60_000} min` : `${Math.round(ms / 1000)} s`;
 }

@@ -71,6 +71,8 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   };
   const cfg = () => app.config();
   const reloadMcp = () => void app.mcp?.reload().catch((err: unknown) => console.warn('[mcp] reload failed:', err));
+  // (a server the organisation no longer allows ends, one it allows again starts)
+  policy.onChange(reloadMcp);
 
   // The generic channel: features register their methods with app.rpc.handle (see src/shared/rpc.ts).
   ipcMain.handle('rpc', (_e, method: string, ...args: unknown[]) => app.invokeRpc(String(method), args));

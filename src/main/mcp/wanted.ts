@@ -3,7 +3,7 @@
 
 import type { AppConfig, McpScope, McpServerConfig } from '../../shared/types';
 import type { PluginServer } from '../workspace';
-import { NAME_RE, normalizeServerConfig, readProjectServers } from './config';
+import { expandHome, NAME_RE, normalizeServerConfig, readProjectServers } from './config';
 import { pluginServerConfig, pluginServerName } from './plugin-servers';
 import { errorText } from './results';
 
@@ -19,6 +19,17 @@ export interface Wanted {
   /** A project's server runs only when trusted as it is now; the others are the user's own doing */
   trust: 'yes' | 'no' | 'changed';
 }
+
+/** A server as it is started or called: its address, or its command and arguments */
+export interface AsRun {
+  url?: string;
+  command?: string;
+  args?: string[];
+}
+
+/** `fill` puts in what the references in the entry stand for; `home`: ~ in an argument is the home folder */
+export const asRun = (c: McpServerConfig, fill: (value: string) => string, home: boolean): AsRun =>
+  'url' in c ? { url: fill(c.url) } : { command: expandHome(fill(c.command)), args: (c.args ?? []).map((a) => (home ? expandHome(fill(a)) : fill(a))) };
 
 export const keyOf = (scope: McpScope, name: string): string => `${scope}:${name}`;
 /** Two projects may each have a server of one name */
