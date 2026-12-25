@@ -7,6 +7,7 @@ import type { FlowAccess } from '../../shared/flows';
 import type { ImageInfo } from '../../shared/images';
 import type { Snapshot } from '../workspace';
 import type { SessionCost } from '../providers';
+import { policy } from '../config';
 import { writeJsonAtomic } from '../platform';
 import { FAILED_RESULT, isSyntheticUser } from './compact';
 import { imagesByCall } from '../outputs';
@@ -249,7 +250,7 @@ export function toMeta(s: Session): SessionMeta {
     tasks: s.tasks?.length ? s.tasks.map((t) => ({ ...t })) : undefined,
     cwd: s.cwd,
     model: s.model,
-    mode: s.mode,
+    mode: s.mode && policy.mode(s.mode),
     agent: s.agent?.name,
     goal: s.goal ? { ...s.goal } : undefined,
     parentId: s.parentId,

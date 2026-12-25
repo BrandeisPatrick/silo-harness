@@ -305,8 +305,15 @@ export function segmented<T extends string | number>(choices: Choice<T>[], value
   return root;
 }
 
+export type SelectControl<T> = HTMLElement & {
+  select: HTMLSelectElement;
+  set(v: T): void;
+  /** Choices nobody may take, each with the reason */
+  refuse(why: Partial<Record<string, string>>): void;
+};
+
 /** A select with the app's chevron. */
-export function selectControl<T extends string | number>(choices: Choice<T>[], value: T, onChange: (v: T) => void, width = 220): HTMLElement & { select: HTMLSelectElement; set(v: T): void } {
+export function selectControl<T extends string | number>(choices: Choice<T>[], value: T, onChange: (v: T) => void, width = 220): SelectControl<T> {
   const select = h('select', {});
   for (const c of choices) select.append(h('option', { value: String(c.value) }, c.label));
   select.value = String(value);
@@ -314,12 +321,17 @@ export function selectControl<T extends string | number>(choices: Choice<T>[], v
     const c = choices.find((x) => String(x.value) === select.value);
     if (c) onChange(c.value);
   });
-  const wrap = h('span', { class: 'select sp-select', style: `width:${width}px` }, select, h('span', { class: 'select-chev', html: icon('chevron-down', 14) })) as unknown as HTMLElement & {
-    select: HTMLSelectElement;
-    set(v: T): void;
-  };
+  const wrap = h('span', { class: 'select sp-select', style: `width:${width}px` }, select, h('span', { class: 'select-chev', html: icon('chevron-down', 14) })) as unknown as SelectControl<T>;
   wrap.select = select;
   wrap.set = (v) => (select.value = String(v));
+  wrap.refuse = (why) => {
+    [...select.options].forEach((o, i) => {
+      const no = why[o.value];
+      o.disabled = !!no;
+      o.title = no ?? '';
+      o.textContent = no ? `${choices[i].label} (not allowed)` : choices[i].label;
+    });
+  };
   return wrap;
 }
 

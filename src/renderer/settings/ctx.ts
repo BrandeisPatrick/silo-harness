@@ -58,7 +58,7 @@ export interface Ctx {
   /** A switch for a boolean field, or for a field of two values: `values` names the one stored when on and when off (only the off one reads as off); `unset`: what an absent field means, off unless said */
   switchField(opts: FieldOptions & { invert?: boolean; unset?: boolean; values?: { on: string; off: string } }): Row;
   textField(opts: FieldOptions & { parse: (text: string) => Parsed<unknown>; format?: (v: unknown) => string; placeholder?: string; type?: 'text' | 'password' | 'number'; width?: number; mono?: boolean; inputId?: string; multiline?: boolean }): Row;
-  selectField<T extends string | number>(opts: FieldOptions & { choices: Choice<T>[]; width?: number; read?: (v: unknown) => T; inputId?: string; onSaved?: (v: T) => void }): Row;
+  selectField<T extends string | number>(opts: FieldOptions & { choices: Choice<T>[]; width?: number; read?: (v: unknown) => T; inputId?: string; onSaved?: (v: T) => void; refused?: () => Partial<Record<string, string>> }): Row;
   segField<T extends string | number>(opts: FieldOptions & { choices: Choice<T>[]; read?: (v: unknown) => T; onSaved?: (v: T) => void; refused?: () => Partial<Record<string, string>> }): Row;
 
   /** Brings a section on screen (clears the search), at one of its tabs, or at a row */

@@ -89,6 +89,8 @@ const root = path.join(__dirname, '..', '..');
     await page('model');
     check('the safety check: a model not allowed cannot be chosen', await app.evaluate(`(() => { const o = [...document.querySelectorAll('#autoMode-model option')].find((x) => /mock-large/.test(x.value)); return !!o && o.disabled && /\\(not allowed\\)/.test(o.textContent); })()`), await text('#autoMode-model'));
     await app.screenshot(path.join(shots, 'model.png'));
+    await page('agents');
+    check('sub-sessions: the modes not allowed cannot be chosen', (await app.evaluate(`[...document.querySelectorAll('#subagents-mode option')].filter((o) => o.disabled && /\\(not allowed\\)$/.test(o.textContent) && /does not allow/.test(o.title)).map((o) => o.value).join()`)) === 'auto,bypass', await text('#subagents-mode'));
     await close();
 
     // A command that asks: this time or not at all
@@ -106,7 +108,7 @@ const root = path.join(__dirname, '..', '..');
     org.write({ ...FILE, policy: { ...POLICY, allowedModes: ['ask', 'plan'] } });
     await app.waitFor(`oc.getConfig().then((c) => !!c.managed?.modes.acceptEdits)`, 8000, 'the new file');
     app.mock.state.replies.push({ toolCalls: [{ name: 'submit_plan', args: { title: 'A plan', markdown: '1. Do it.' } }] }, { content: 'There.' });
-    await app.evaluate(`oc.getConfig().then((c) => oc.setConfig({ ...c, permissionMode: 'plan' }))`);
+    await app.evaluate(`oc.sessions.list().then((l) => oc.rpc('sessions.setMode', l[0].id, 'plan'))`);
     await app.evaluate(`void oc.send('Plan it', [])`);
     await app.waitFor(`document.querySelector('#plan-build-accept')`, 10_000, 'the plan');
     await app.waitFor(`oc.sessions.list().then((l) => l.every((m) => !m.status?.running))`, 10_000, 'the run to end');

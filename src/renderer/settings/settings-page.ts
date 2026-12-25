@@ -330,7 +330,9 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
       }, o.width);
       if (o.inputId) ctl.select.id = o.inputId;
       const r = row(o, ctl);
-      bind(o.field, r, (v) => ctl.set(read(v)));
+      const refuse = () => ctl.refuse(o.refused?.() ?? {});
+      refuse();
+      bind(o.field, r, (v) => ctl.set(read(v)), refuse);
       return r;
     },
     segField(o) {

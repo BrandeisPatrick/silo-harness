@@ -54,6 +54,7 @@ export function agentsSection(ctx: Ctx): Section {
     width: 180,
     choices: [{ value: '', label: 'Same as the session' }, ...MODE_ORDER.map((m) => ({ value: m, label: MODES[m].label }))],
     read: (v) => MODE_ORDER.find((m) => m === v) ?? '',
+    refused: () => ctx.managed()?.modes ?? {},
   });
   el.append(tools.el, formEl, listEl, advanced('agents', card('Sub-sessions', mode, ...limits)));
 

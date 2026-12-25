@@ -120,7 +120,23 @@ const failed = async (fn) => {
   check('an edit: no "for this session" where that mode is not allowed, and why', card.alwaysLabel === '' && /does not allow Accept edits mode/.test(card.once), card);
   app.runtime.respondApproval(card.id, true, true, 'session');
   await eventually(() => !app.runtime.running().length, 15000, 'the run to end');
-  check('… an answer that says so anyway changes no mode', app.config().permissionMode === 'ask' && fs.existsSync(path.join(project, 'a.txt')));
+  check('… an answer that says so anyway changes no mode', app.runtime.get(here).mode === 'ask' && fs.existsSync(path.join(project, 'a.txt')));
+
+  // A session has a mode of its own, and starts others in one (docs/agents.md)
+  no = await failed(() => app.runtime.setMode(here, 'auto'));
+  check('a session is not given a mode that is not allowed', /does not allow Auto mode/.test(no) && app.runtime.get(here).mode === 'ask', no);
+  app.store.setMode(app.runtime.get(here), 'auto');
+  const inList = app.runtime.list().find((s) => s.id === here);
+  check('one that has it from before works in the nearest stricter, and every list says that one', app.configFor(here).permissionMode === 'ask' && inList.mode === 'ask' && app.windowConfig().sessionMode === 'ask', [inList.mode, app.windowConfig().sessionMode]);
+  check('… and keeps its own for the day it is allowed again', app.runtime.get(here).mode === 'auto');
+  const { workerMode, needsWord, modeLine } = require(path.join(root, 'dist/main/subagents/mode.js'));
+  let works = workerMode(app, here, { call: 'bypass' });
+  check('a sub-session is asked for in a mode that is not allowed: the card names the one it gets', works.mode === 'ask' && !needsWord(works) && /^Mode: Ask\./.test(modeLine(works)), works);
+  works = workerMode(app, here, { file: { mode: 'auto', source: 'user' } });
+  check('… and so with an agent’s own file', works.mode === 'ask' && !works.looserBy, works);
+  open(cfg({ subagents: { mode: 'auto' } }));
+  works = workerMode(app, app.runtime.foregroundId());
+  check('… and with your setting for sub-sessions', works.mode === 'ask' && works.usual === 'ask', works);
   org.clear();
 
   // ---------- Services and models ----------

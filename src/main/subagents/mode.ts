@@ -5,7 +5,7 @@
 
 import type { AgentInfo, PermissionMode } from '../../shared/types';
 import type { App } from '../app';
-import { subagentMode } from '../config';
+import { policy, subagentMode } from '../config';
 import { looser, modeWords, narrower } from '../permissions';
 
 /** What an agent's file asks for, and whose file it is */
@@ -39,10 +39,12 @@ export function decideMode(from: { parent: PermissionMode; setting?: PermissionM
   return { mode, usual, bySetting, ...(looser(mode, usual) ? { looserBy: file ? file.source : 'call' } : {}) };
 }
 
-/** The mode a sub-session of `parentId` works in */
+/** The mode a sub-session of `parentId` works in; a wish for one that is not allowed (config/policy.ts) is for the nearest stricter */
 export function workerMode(app: App, parentId: string, wish: { call?: PermissionMode; file?: FileMode } = {}): WorkerMode {
   const parent = app.configFor(parentId).permissionMode;
-  const works = decideMode({ parent, setting: subagentMode(app.config()), ...wish });
+  const may = (m?: PermissionMode) => m && policy.mode(m);
+  const file = wish.file && { ...wish.file, mode: policy.mode(wish.file.mode) };
+  const works = decideMode({ parent, setting: may(subagentMode(app.config())), call: may(wish.call), file });
   if (!app.unattended || !looser(works.mode, parent)) return works;
   return { mode: parent, usual: parent, bySetting: false, ...(wish.call || wish.file ? { wanted: works.mode } : {}) };
 }
