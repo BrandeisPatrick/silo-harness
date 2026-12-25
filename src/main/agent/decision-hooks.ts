@@ -1,9 +1,10 @@
 // The decisions of the app that a hook may take part in (docs/hooks.md): the answer to an approval card
-// (PermissionRequest) and Auto mode's verdict on an action (SafetyCheck). What a hook's yes never settles is not here but
-// where the decision is: approvals.ts mayHookAllow, auto-mode.ts autoCheck. A hook that fails, is late or says nothing
-// leaves the card where it was, and allows nothing.
+// (PermissionRequest), Auto mode's verdict on an action (SafetyCheck), whether a goal is met (GoalCheck) and the summary
+// that takes the earlier messages' place (Compact). What a hook's yes never settles is not here but where the decision
+// is: approvals.ts mayHookAllow, auto-mode.ts autoCheck. A hook that fails, is late or says nothing leaves the card and
+// the model's summary where they were, allows nothing and pauses a goal.
 
-import type { AgentEvent, AppConfig } from '../../shared/types';
+import type { AgentEvent, AppConfig, SessionGoal } from '../../shared/types';
 import type { HookEvent } from '../../shared/hooks';
 import type { McpTools } from '../mcp';
 import { claudeToolInput, claudeToolName, type HookEngine, toolMatchNames, type FireContext, type HookOutcome } from '../hooks';
@@ -12,6 +13,8 @@ import type { ApprovalResult } from '../tools';
 import { INTERRUPTED, plainReason } from './approval-keys';
 import type { Checker } from './checker';
 import type { ClassifiedAction } from './classifier';
+import { cleanReason } from './goal-check';
+import type { CommandVerdict } from './goal-command';
 
 export interface DecisionHost {
   readonly abortController: AbortController | null;
@@ -88,4 +91,23 @@ export function safetyChecker(host: DecisionHost, action: ClassifiedAction, mode
       return decide ? null : model!.check(on, facts, signal);
     },
   };
+}
+
+/**
+ * GoalCheck, as a goal is about to be checked (one with a command: once that passed). null: the hooks leave it to the
+ * goal's own check. A hook that breaks or gives no answer pauses the goal.
+ */
+export async function goalHooks(host: Pick<DecisionHost, 'hasHooks' | 'fireHook'>, goal: SessionGoal, last: string, signal: AbortSignal): Promise<CommandVerdict | null> {
+  if (!host.hasHooks('GoalCheck')) return null;
+  const out = await host.fireHook('GoalCheck', { goal: goal.condition, ...(goal.check ? { goal_command: goal.check } : {}), goal_checks: goal.checks, goal_set_at: new Date(goal.setAt).toISOString(), last_assistant_message: last }, { signal });
+  if (!out || out.failed) return { pause: 'A GoalCheck hook failed.' };
+  if (out.goal) return { decision: out.goal.decision, reason: cleanReason(out.goal.reason) || (out.goal.decision === 'met' ? '' : 'A GoalCheck hook says so.') };
+  return out.deciders ? { pause: 'A GoalCheck hook gave no answer.' } : null;
+}
+
+/** Compact, as the earlier messages are about to be summarised: a hook's summary, a refusal, or neither, and the model writes it. */
+export async function compactHooks(host: Pick<DecisionHost, 'hasHooks' | 'fireHook'>, what: { trigger: 'auto' | 'manual'; custom_instructions: string; conversation(): string }, signal: AbortSignal): Promise<{ summary?: string; block?: string }> {
+  if (!host.hasHooks('Compact')) return {};
+  const out = await host.fireHook('Compact', { ...what, conversation: what.conversation() }, { match: [what.trigger], signal });
+  return out?.block ? { block: whyNot(out) } : { summary: out?.summary };
 }

@@ -83,7 +83,7 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                checker.ts (Checker: who judges an action in Auto mode: a model, or hooks, decision-hooks.ts), classifier.ts (that model's
                instructions, what it reads, which model it is, its answer),
                decision-hooks.ts (the app's decisions a hook takes part in: the approval card's answer, Auto
-               mode's check),
+               mode's check, whether a goal is met, the summary of a compaction),
                check-test.ts and check-eval-actions.ts (Test as safety check and the eval's actions),
                learned.ts (the user's answers on cards, which the check reads as earlier decisions),
                tool-args.ts (a call's name and arguments against the tool: slips put right, misfits refused before a hook, rule or card),

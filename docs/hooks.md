@@ -42,7 +42,9 @@ Hooks from several places all run; the same handler defined in both files runs o
 | `Notification` | `permission_prompt` when an approval card waits; `idle_prompt` when a run ends while the window is in the background | the type | no |
 | `Stop` | a run ended with the model's answer | none | yes: the reason is sent to the model and the run goes on |
 | `SubagentStop` | a sub-session's run ended (instead of `Stop`) | `sub-session` | yes, as Stop |
+| `GoalCheck` | the agent ended a turn and its session has a [goal](reference.md#goals) | none | it says whether the goal is met. No answer pauses the goal ([below](#checking-a-goal)) |
 | `PreCompact` | before the conversation is summarised | `manual`, `auto` | yes: that compaction is skipped; stdout is instructions for the summary |
+| `Compact` | the summary is about to be written, after `PreCompact` | `manual`, `auto` | it writes the summary, or skips that compaction as `PreCompact` can. No answer: the model writes it ([below](#writing-the-summary)) |
 | `PostCompact` | after a summary replaced the earlier messages | `manual`, `auto` | no |
 | `SessionEnd` | a session is deleted, or the app quits | `other`, and `deleted` or `quit` | no; all SessionEnd hooks share 1.5 s (a longer `timeout` raises it, up to 60 s) |
 
@@ -77,7 +79,7 @@ A command reads one JSON object on stdin; an HTTP hook gets it as the POST body.
 { "session_id": "…", "transcript_path": "~/Library/Application Support/Silo Harness/sessions/<id>.json", "cwd": "/the/session/folder", "permission_mode": "default", "hook_event_name": "PreToolUse" }
 ```
 
-`permission_mode` is Claude Code's name for the mode: `default` (Ask), `acceptEdits`, `auto`, `plan`, `bypassPermissions` (Bypass). `transcript_path` is the session's file, which may lag the conversation by a moment. The event's own fields: `tool_name`, `tool_input`, `tool_use_id` (tool events), `tool_response` (PostToolUse: the result text), `error` and `is_interrupt` (PostToolUseFailure), `silo_card` (PermissionRequest: `text` and `reason`, what the card would say), `reason` and `silo_denied_by` (PermissionDenied: `user`, `check`, `hook`, `rule`, `mode` or `unattended`), `silo_action` (SafetyCheck: what an approval card would show; `silo_browser` for a browser action, `silo_sandbox` for a command the sandbox stopped), `prompt`, `silo_origin` and `silo_from_session` (UserPromptSubmit), `source` (SessionStart), `reason` (SessionEnd: `other`, with `silo_reason` `deleted` or `quit`), `message`, `notification_type` and `title` (Notification), `stop_hook_active` and `last_assistant_message` (Stop, SubagentStop; SubagentStop also `agent_id`, `agent_type` `"sub-session"` and `agent_transcript_path`, with the parent session as `session_id`), `trigger` and `custom_instructions` (PreCompact), `trigger` and `compact_summary` (PostCompact).
+`permission_mode` is Claude Code's name for the mode: `default` (Ask), `acceptEdits`, `auto`, `plan`, `bypassPermissions` (Bypass). `transcript_path` is the session's file, which may lag the conversation by a moment. The event's own fields: `tool_name`, `tool_input`, `tool_use_id` (tool events), `tool_response` (PostToolUse: the result text), `error` and `is_interrupt` (PostToolUseFailure), `silo_card` (PermissionRequest: `text` and `reason`, what the card would say), `reason` and `silo_denied_by` (PermissionDenied: `user`, `check`, `hook`, `rule`, `mode` or `unattended`), `silo_action` (SafetyCheck: what an approval card would show; `silo_browser` for a browser action, `silo_sandbox` for a command the sandbox stopped), `prompt`, `silo_origin` and `silo_from_session` (UserPromptSubmit), `source` (SessionStart), `reason` (SessionEnd: `other`, with `silo_reason` `deleted` or `quit`), `message`, `notification_type` and `title` (Notification), `stop_hook_active` and `last_assistant_message` (Stop, SubagentStop; SubagentStop also `agent_id`, `agent_type` `"sub-session"` and `agent_transcript_path`, with the parent session as `session_id`), `goal`, `goal_command` (with `--check`), `goal_checks` (how many there were), `goal_set_at` and `last_assistant_message` (GoalCheck), `trigger` and `custom_instructions` (PreCompact, Compact; Compact also `conversation`, the messages to sum up as text), `trigger` and `compact_summary` (PostCompact).
 
 `silo_origin` says where the prompt came from: `user` (typed), `queue` (typed while a run went on), `session` (another session's message or a sub-session's report), `schedule`, `checks` (Keep fixing until green on a pull request), `terminal` (a command the session left running in the Terminal pane ended), `goal` (a check of the session's `/goal` that sends the agent on), `remote` (the phone), `mod`, `command` (a slash command's text) or `dream`. For `session`, `silo_from_session` is `{ "id": "…", "title": "…" }` of the sending session (both `null` when it is gone); a policy hook can block or annotate messages between sessions by it.
 
@@ -151,6 +153,28 @@ What Auto mode's rules do not settle goes to a [safety check](reference.md#auto-
 - It is the check for the tools its `matcher` and `if` cover; the model checks the rest. To refuse a few actions and leave the others to the model, use `PreToolUse`.
 - An `allow` for a [protected path](reference.md#protected-paths), or from a project's hook, is no opinion: the model checks too. A project's `deny` blocks.
 
+### Checking a goal
+
+A `GoalCheck` hook decides whether a session's goal is met, in place of the model. With `/goal --check` your command runs first, and the hook is asked once that passed.
+
+```json
+{ "hookSpecificOutput": { "hookEventName": "GoalCheck", "goalDecision": "not_yet", "goalDecisionReason": "Two checks of the pull request are red" } }
+```
+
+- `goalDecision` is `met`, `not_yet` (the reason goes to the agent, which goes on), `impossible` (the goal ends), `user` (the goal pauses until you write) or `limit` (it reached a limit the goal names). Exit code 2 is `not_yet`, with stderr as the reason. Of several hooks one that does not say `met` counts.
+- No answer, a crash or a timeout pauses the goal: it is never met without a yes.
+- A project's `met` is no opinion, so the model or your command decides; anything else it says counts.
+
+### Writing the summary
+
+A `Compact` hook can write what takes the place of the earlier messages when a conversation is [compacted](reference.md#context-and-compaction):
+
+```json
+{ "hookSpecificOutput": { "hookEventName": "Compact", "summary": "## Decisions so far\n…" } }
+```
+
+Your latest request, the plan and the files touched are added to it, as to the model's. No answer, a crash, a timeout, plain text or a summary no shorter than the messages: the model writes one. A project's summary is not used.
+
 **Stop.** A block sends the run back to the model with the reason as a note, and Stop fires again when it ends, with `stop_hook_active: true`. An exit code 2 sends a run back once; after that only a JSON `"decision": "block"` does, so a script that checks `stop_hook_active` decides for itself, and no run is sent back more than 8 times. A message that comes in while a Stop hook runs (yours, a sub-session's report, a schedule) is delivered in the same run, and Stop fires again after it.
 
 **When the user presses Stop.** The run ends at once, whatever hook it waits for: a hook that runs then is ended and decides nothing. `PostToolUse` or `PostToolUseFailure` of the call that was cut still runs and gets 2 seconds; `SessionEnd` and `Notification` are left alone. A `SessionStart` hook that was cut runs again with the next message. A message whose hooks had not let it through yet goes back to the composer.
@@ -198,5 +222,5 @@ npm test >/dev/null 2>&1 || { echo 'The tests fail; fix them before you stop.' >
 - No `/hooks` menu, no managed settings, no `allowedHttpHookUrls`; hooks in skills and agent files are not read; `terminalSequence`, `asyncRewake`'s wake-up and `once` are not supported; an async hook's output is recorded but not delivered to the model.
 - Shell-form commands run with `/bin/sh -c`; there is no PowerShell.
 - A Stop hook's exit code 2 sends a run back once per run (see Stop above).
-- Additions: the `SafetyCheck` event, the `silo_tool_name`, `silo_tool_input`, `silo_mcp_tool` (an MCP call's real tool name) and `silo_reason` fields, `SILO_PROJECT_DIR`, `failClosed`, and mods as a hook source.
-- A project's hook cannot allow a call.
+- Additions: the events `SafetyCheck`, `GoalCheck` and `Compact`, the `silo_tool_name`, `silo_tool_input`, `silo_mcp_tool` (an MCP call's real tool name) and `silo_reason` fields, `SILO_PROJECT_DIR`, `failClosed`, and mods as a hook source.
+- A project's hook cannot allow a call, call a goal met or write a summary.

@@ -6,7 +6,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ContextBreakdown, ContextSlice } from '../../shared/context';
 import type { AgentEvent, AppConfig, CompactionInfo, ContextInfo } from '../../shared/types';
-import type { HookOutcome } from '../hooks';
 import { askFor, askText, type CallInfo, callSource, type CallSource, type CompactPoint, compactPoint, contextLimit, errorMessage, isOllama, makeClient, MAX_ATTEMPTS, ollamaOf, resolveProvider, type Usage, windowPoint, withoutNative } from '../providers';
 import {
   batchMarks,
@@ -41,6 +40,7 @@ import {
   pruneMessages,
   type PruneOptions,
   pruneSaving,
+  renderForSummary,
   reserveLabel,
   resultsToPrune,
   scaleTo,
@@ -56,13 +56,14 @@ import {
 } from '../sessions';
 import { type Tool, toSpec } from '../tools';
 import { plainReason } from './approval-keys';
+import { compactHooks, type DecisionHost } from './decision-hooks';
 import { joinPrompt, type PromptParts } from './prompt';
 import { smallWindow } from './window';
 
 const SUMMARY_TIMEOUT_MS = 240_000;
 const MIN_COMPACT_MESSAGES = 2;
 
-export interface ContextHost {
+export interface ContextHost extends Pick<DecisionHost, 'hasHooks' | 'fireHook'> {
   session: Session;
   /** The checkpoint of the run's latest user message: gone once a compaction folds that message away */
   currentTurn: Turn | null;
@@ -84,7 +85,6 @@ export interface ContextHost {
   foldedGroupsText(cfg: AppConfig, kept: Msg[]): string;
   /** Where the native path stopped sending kept thinking: starts over with a folded history */
   sessionThinking(): { stripBefore: number };
-  fireHook(event: 'PreCompact' | 'PostCompact', fields: Record<string, unknown>, opts: { match: string[]; signal?: AbortSignal }): Promise<HookOutcome | null>;
   charge(src: CallSource | null, usage: Usage, info: CallInfo): void;
 }
 
@@ -526,10 +526,26 @@ export class ContextKeeper {
       this.host.emit({ type: 'compact_start', reason });
       try {
         const folded = s.messages.slice(0, cut);
-        const summary = await this.summarize(cfg, folded, instructions, signal);
+        const briefFor = (text: string) => compactedPreamble(text, filesTouched(folded), this.requestToCarry(folded), this.foldedLoads(cfg, cut));
+        const smaller = (text: string) => estimateMessageTokens({ role: 'user', content: text }) < estimateTokens(folded);
+        // Compact: a hook may write the summary, or refuse it as one of PreCompact does
+        const conversation = () => renderForSummary(folded, summaryBudgetChars(contextLimit(cfg)));
+        const theirs = await compactHooks(this.host, { trigger: reason, custom_instructions: instructions ?? '', conversation }, signal);
         if (signal.aborted) throw new Error('Compaction was stopped.');
-        const brief = compactedPreamble(summary, filesTouched(folded), this.requestToCarry(folded), this.foldedLoads(cfg, cut));
-        if (estimateMessageTokens({ role: 'user', content: brief }) >= estimateTokens(folded)) throw new Error('The summary was not smaller than the messages.');
+        if (theirs.block !== undefined) {
+          const message = `A Compact hook blocked the compaction${theirs.block ? `: ${theirs.block}` : ''}`;
+          if (reason === 'auto') this.autoCompactFailed = true;
+          this.host.emit({ type: 'compact_end', error: message });
+          return { ok: false, error: message };
+        }
+        if (theirs.summary && !smaller(briefFor(theirs.summary))) {
+          this.host.emit({ type: 'error', kind: 'notice', message: "A Compact hook's summary was not smaller than the messages, so the model writes one." });
+          theirs.summary = undefined;
+        }
+        const summary = theirs.summary ?? (await this.summarize(cfg, folded, instructions, signal));
+        if (signal.aborted) throw new Error('Compaction was stopped.');
+        const brief = briefFor(summary);
+        if (!smaller(brief)) throw new Error('The summary was not smaller than the messages.');
         const info = this.fold(cut, brief, summary, { reason, before, pruned, stage: 'summary' });
         await this.host.fireHook('PostCompact', { trigger: reason, compact_summary: summary }, { match: [reason], signal });
         return { ok: true, info };

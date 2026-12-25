@@ -12,6 +12,7 @@ import { callSource, type CallInfo, type CallSource, errorMessage, type Usage } 
 import { type Session, type SessionStore, toMeta } from '../sessions';
 import type { Skill } from '../workspace';
 import type { AgentOptions, SendOptions } from './agent';
+import { type DecisionHost, goalHooks } from './decision-hooks';
 import { checkGoal } from './goal-check';
 import type { CommandVerdict } from './goal-command';
 
@@ -26,7 +27,7 @@ const MESSAGE_GOAL_CHARS = 1000;
 /** Messages that are the user's: they resume a paused goal and put away one that is over. */
 const FROM_USER: ReadonlySet<MessageOrigin> = new Set(['user', 'queue', 'remote', 'command', 'goal']);
 
-export interface GoalHost {
+export interface GoalHost extends Pick<DecisionHost, 'hasHooks' | 'fireHook'> {
   session: Session;
   sendingNow: QueuedMessage | null;
   hookStop: string | null;
@@ -96,6 +97,12 @@ function usedTools(s: Session): boolean {
   return s.messages.slice(at).some((m) => m.role === 'tool');
 }
 
+/** What the agent said last */
+function lastWords(s: Session): string {
+  const last = s.messages.filter((m) => m.role === 'assistant').at(-1)?.content;
+  return typeof last === 'string' ? last : '';
+}
+
 /** The goal of a session changed: kept with the session, and the window and the phone are told. */
 export function goalChanged(store: SessionStore, session: Session, emit: (ev: AgentEvent) => void): void {
   // (a session is on disk from its first message on)
@@ -159,7 +166,11 @@ export class GoalKeeper {
     let verdict: CommandVerdict;
     try {
       const progress = { turns: goal.checks + 1, minutes: Math.floor((Date.now() - goal.setAt) / 60_000) };
-      verdict = goal.check ? await host.goalCommand(goal) : await checkGoal(cfg, goal, progress, session.messages, signal, (on, usage, ms) => host.charge(callSource(on), usage, { for: 'goal', ms }));
+      const read = () => checkGoal(cfg, goal, progress, session.messages, signal, (on, usage, ms) => host.charge(callSource(on), usage, { for: 'goal', ms }));
+      // The hooks (GoalCheck) decide in the model's place; a command that failed has said it, one that passed they may still overrule
+      const ran = goal.check ? await host.goalCommand(goal) : null;
+      const open = !ran || ('decision' in ran && ran.decision === 'met');
+      verdict = (open && !signal.aborted && (await goalHooks(host, goal, lastWords(session), signal))) || ran || (await read());
     } catch (err) {
       if (signal.aborted) return 'end';
       return this.pause(goal, `The goal could not be checked. ${errorMessage(err)}`);

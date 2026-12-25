@@ -37,6 +37,7 @@
 - **A system prompt of your own.** Replace the parts that make it a coding agent, for support or analysis, in your settings, in files or in an agent's file; `/prompt` shows the result ([details](docs/configure.md#the-system-prompt)).
 - **A hook can answer an approval card.** `PermissionRequest` runs before the card, and in `silo run` before the refusal: it allows, denies with a reason, or leaves it to the person. `PermissionDenied` hears of every refusal. An allow never beats a deny rule, Plan mode, a protected path or a purchase. ([details](docs/hooks.md#answering-an-approval-card))
 - **Your own policy service can be Auto mode's check.** A `SafetyCheck` hook, a command or an address of yours, judges each action in place of the model. It fails closed: no answer blocks. ([details](docs/hooks.md#checking-actions-in-auto-mode))
+- **A hook can say whether a goal is met, or write a compaction's summary.** `GoalCheck` decides in the model's place, and no answer pauses the goal. `Compact` gets the messages and returns the summary; without one the model writes it. ([details](docs/hooks.md#checking-a-goal))
 
 ### Improved
 

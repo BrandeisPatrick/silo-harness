@@ -161,6 +161,14 @@ export function runHandler(h: HookHandler, input: string, o: RunOptions): Promis
 
 // ---------- Reading the output ----------
 
+/** What a GoalCheck hook says of the session's goal, in the words of the app's own check (agent/goal-check.ts) */
+export interface GoalSaid {
+  decision: 'met' | 'not_yet' | 'impossible' | 'user' | 'limit';
+  reason: string;
+}
+/** Of several hooks' words the first in this list counts: a goal is met when nobody says otherwise */
+export const GOAL_WORDS: readonly GoalSaid['decision'][] = ['user', 'impossible', 'limit', 'not_yet', 'met'];
+
 /** The JSON output fields this app reads. */
 export interface HookOutput {
   continue?: boolean;
@@ -179,6 +187,11 @@ export interface HookOutput {
     decision?: { behavior: 'allow' | 'deny'; message?: string; interrupt?: boolean; updatedInput?: Record<string, unknown> };
     /** PermissionDenied */
     retry?: boolean;
+    /** GoalCheck */
+    goalDecision?: GoalSaid['decision'];
+    goalDecisionReason?: string;
+    /** Compact: what stands in place of the earlier messages */
+    summary?: string;
   };
 }
 
@@ -200,6 +213,9 @@ export function outputProblem(o: Record<string, unknown>): string | null {
     if (s.permissionDecisionReason !== undefined && typeof s.permissionDecisionReason !== 'string') return 'hookSpecificOutput.permissionDecisionReason: expected a string';
     if (s.updatedInput !== undefined && !isRecord(s.updatedInput)) return 'hookSpecificOutput.updatedInput: expected an object';
     if (s.additionalContext !== undefined && typeof s.additionalContext !== 'string') return 'hookSpecificOutput.additionalContext: expected a string';
+    if (s.goalDecision !== undefined && !(GOAL_WORDS as readonly unknown[]).includes(s.goalDecision)) return `hookSpecificOutput.goalDecision: expected ${GOAL_WORDS.map((w) => `"${w}"`).join(', ')}`;
+    if (s.goalDecisionReason !== undefined && typeof s.goalDecisionReason !== 'string') return 'hookSpecificOutput.goalDecisionReason: expected a string';
+    if (s.summary !== undefined && typeof s.summary !== 'string') return 'hookSpecificOutput.summary: expected a string';
     if (s.retry !== undefined && typeof s.retry !== 'boolean') return 'hookSpecificOutput.retry: expected true or false';
     if (s.decision !== undefined) {
       const at = 'hookSpecificOutput.decision';
@@ -262,10 +278,14 @@ export interface Verdict {
   stop?: { reason: string };
   /** PermissionDenied: the model may try the call again */
   retry?: boolean;
+  /** GoalCheck */
+  goal?: GoalSaid;
+  /** Compact */
+  summary?: string;
   exitCode?: number;
   /** The first line of stderr */
   stderr?: string;
-  /** For the runs list: allow, deny, ask, retry, block, context, timeout, stopped, error, or "" */
+  /** For the runs list: allow, deny, ask, a goal's word, summary, retry, block, context, timeout, stopped, error, or "" */
   label: string;
 }
 
@@ -295,12 +315,17 @@ export function verdictFromOutput(event: HookEvent, out: HookOutput, base: Parti
     }
     const updated = own?.updatedInput ?? s.updatedInput;
     if (updated) v.updatedInput = updated;
+  } else if (event === 'GoalCheck') {
+    // (decision "block" is a Stop hook's way to say that there is more to do)
+    const said = s.goalDecision ?? (out.decision === 'block' ? 'not_yet' : undefined);
+    if (said) v.goal = { decision: said, reason: (s.goalDecisionReason ?? out.reason ?? '').trim() };
   } else if (out.decision === 'block') {
     v.block = out.reason?.trim() || 'Blocked by a hook.';
   }
   if (event === 'PermissionDenied' && s.retry) v.retry = true;
+  if (event === 'Compact' && s.summary?.trim()) v.summary = s.summary.trim();
   if (typeof s.additionalContext === 'string' && s.additionalContext.trim()) v.context = s.additionalContext.trim();
-  v.label = v.block ? 'block' : v.permission ?? (v.retry ? 'retry' : v.stop ? 'stop' : v.context ? 'context' : v.systemMessage ? 'message' : '');
+  v.label = v.block ? 'block' : v.permission ?? v.goal?.decision ?? (v.summary ? 'summary' : v.retry ? 'retry' : v.stop ? 'stop' : v.context ? 'context' : v.systemMessage ? 'message' : '');
   return v;
 }
 
@@ -329,6 +354,8 @@ export function readResult(event: HookEvent, h: { onFailure?: 'continue' | 'bloc
       return { ...base, failure: `Failed with non-blocking status code: ${stderr}`, label: 'error' };
     }
     const v: Verdict = 'json' in parsed ? verdictFromOutput(event, parsed.json, base) : { label: '', ...base };
+    // A goal's check that ends with 2 says "not yet", as `/goal --check` would read it: that is an answer, and blocks nothing
+    if (event === 'GoalCheck') return { ...v, goal: { decision: 'not_yet', reason: (v.goal?.decision === 'not_yet' && v.goal.reason) || r.stderr.trim() }, label: 'not_yet' };
     // Exit 2 blocks whatever the JSON says; a JSON blocking decision's reason is used when it gives one.
     const jsonReason = 'json' in parsed ? (ASKS_PERMISSION.has(event) && v.permission === 'deny' ? v.permissionReason : v.block) : undefined;
     v.block = jsonReason || r.stderr.trim() || 'Blocked by a hook (exit code 2).';

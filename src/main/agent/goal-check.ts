@@ -82,7 +82,7 @@ function decisionOf(v: unknown): GoalVerdict['decision'] | null {
   return DECISIONS.find((x) => x === d) ?? null;
 }
 
-const cleanReason = (v: unknown): string => {
+export const cleanReason = (v: unknown): string => {
   const text = String(v ?? '').replace(/\s+/g, ' ').trim();
   return text.length > MAX_REASON_CHARS ? `${text.slice(0, MAX_REASON_CHARS - 1).trimEnd()}…` : text;
 };

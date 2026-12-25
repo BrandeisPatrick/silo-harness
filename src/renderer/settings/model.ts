@@ -314,7 +314,7 @@ export function fileState(f: SettingsFileInfo): { label: string; tone: ChipTone 
 
 // ---------- Hooks ----------
 
-export const HOOK_EVENT_ORDER: HookEvent[] = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PermissionDenied', 'SafetyCheck', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'SubagentStop', 'PreCompact', 'PostCompact', 'SessionEnd'];
+export const HOOK_EVENT_ORDER: HookEvent[] = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PermissionDenied', 'SafetyCheck', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'SubagentStop', 'GoalCheck', 'PreCompact', 'Compact', 'PostCompact', 'SessionEnd'];
 
 /** "Bash · command · if Bash(rm *) · 60 s · ~/.silo-harness/settings.json" */
 export function hookEntryLine(e: HookEntryInfo, tilde: (p: string) => string = (p) => p): string {

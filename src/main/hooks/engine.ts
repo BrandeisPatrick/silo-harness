@@ -7,7 +7,7 @@ import type { HookEntryInfo, HookEvent, HookRunInfo, HookSourceKind } from '../.
 import { defaultTimeout, handlerKey, handlerLabel, MATCHER_EVENTS, SESSION_END_BUDGET_MS, SESSION_END_MAX_MS, TOOL_EVENTS, type HookGroup, type HookHandler } from './config';
 import { ifRuleMatches, matcherMatches } from './match';
 import { portableInput, readPortable } from './portable';
-import { readResult, runHandler, verdictFromOutput, outputProblem, type HookOutput, type HookPlugin, type RawResult, type RunOptions, type Verdict } from './run';
+import { GOAL_WORDS, type GoalSaid, readResult, runHandler, verdictFromOutput, outputProblem, type HookOutput, type HookPlugin, type RawResult, type RunOptions, type Verdict } from './run';
 import { isRecord, localPart, onMachine } from '../platform';
 
 const RUNS_MAX = 200;
@@ -108,6 +108,10 @@ export interface HookOutcome {
   stop?: { reason: string };
   /** PermissionDenied: the model may try the call again */
   retry?: boolean;
+  /** GoalCheck: what they say of the goal */
+  goal?: GoalSaid;
+  /** Compact: the summary, the first hook's that has one */
+  summary?: string;
 }
 
 interface Candidate {
@@ -119,13 +123,15 @@ interface Candidate {
   plugin?: HookPlugin;
 }
 
-/** Whether a hook's yes counts. A project's file is someone else's text: its hooks may refuse, ask and add, never allow. */
+/** Whether a hook's yes counts. A project's file is someone else's text: its hooks may refuse, ask and add, never allow, call a goal met or write the summary. */
 const mayAllow = (c: Candidate): boolean => c.source !== 'project';
 
 /** What a hook said, as far as it has a say (mayAllow) */
 function asHeard(c: Candidate, v: Verdict): Verdict {
-  if (mayAllow(c) || v.permission !== 'allow') return v;
-  return { ...v, permission: undefined, permissionReason: undefined, label: v.context ? 'context' : '', stderr: v.stderr ?? "a project's hook cannot allow" };
+  const yes = v.permission === 'allow' ? 'allow' : v.goal?.decision === 'met' ? 'say that a goal is met' : v.summary ? 'write the summary' : null;
+  if (mayAllow(c) || !yes) return v;
+  const { permission, permissionReason, goal, summary, ...rest } = v;
+  return { ...rest, label: v.context ? 'context' : '', stderr: v.stderr ?? `a project's hook cannot ${yes}` };
 }
 
 const PERMISSION_MODES: Record<string, string> = { ask: 'default', bypass: 'bypassPermissions' };
@@ -359,6 +365,8 @@ export class HookEngine {
       if (v.systemMessage) out.notices.push(v.systemMessage);
       if (v.stop && !out.stop) out.stop = v.stop;
       if (v.retry) out.retry = true;
+      if (v.goal && (!out.goal || GOAL_WORDS.indexOf(v.goal.decision) < GOAL_WORDS.indexOf(out.goal.decision))) out.goal = v.goal;
+      out.summary ??= v.summary;
     }
     // A hook that leaves the permission alone may still rewrite the input; one that denies takes any rewrite away.
     if (out.permission === 'deny') delete out.updatedInput;
