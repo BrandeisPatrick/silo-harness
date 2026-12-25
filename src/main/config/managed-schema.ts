@@ -12,9 +12,9 @@ const HOSTS = 'A host (api.example.com), every name under one (*.example.com), l
 const ENTRIES: Record<UseKind, [what: string, entry: string]> = {
   provider: ['Model services, by host.', HOSTS],
   model: ['Models, by id.', 'A model id, with * for any part of it: claude-*'],
-  mcp: ['MCP servers, by address or command.', 'An address (https://mcp.example.com/*) or a command with its arguments (npx -y @example/server *).'],
+  mcp: ['MCP servers, by address or command.', 'An address (https://mcp.example.com/*) or a command with its arguments (npx -y @example/server *). A variable that decides what it runs is refused unless it stands before the command: NODE_OPTIONS=* /opt/acme/server *.'],
   plugin: ['Plugins, by repository.', 'A repository (github.com/acme/tools, github.com/acme/*) or a folder (/opt/plugins/*).'],
-  hook: ["Hooks of anybody else, by address or command. The organisation's own always run.", 'An address (https://hooks.example.com/*) or a command with its arguments (/opt/acme/check *). A command that uses the shell (; | $ …) is matched by its whole text.'],
+  hook: ["Hooks of anybody else, by address or command. The organisation's own always run.", 'An address (https://hooks.example.com/*) or a command with its arguments (/opt/acme/check *). A command that uses the shell (; | $ …) is matched by its whole text. A variable that decides what it runs is refused unless it stands before the command.'],
   web: ['Websites, by host: the Browser pane, web pages the agent reads, and commands in the sandbox.', HOSTS],
 };
 

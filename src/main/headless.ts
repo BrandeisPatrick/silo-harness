@@ -9,7 +9,7 @@ import type { AppConfig } from '../shared/types';
 import { LearnedStore } from './agent';
 import { setupGoal } from './agent/setup';
 import { type AppHost, createApp } from './app';
-import { policy, type SettingsLayer } from './config';
+import { serverRefused, type SettingsLayer } from './config';
 import { setupHooks } from './hooks/setup';
 import { FileTokenStore, McpManager, myServers } from './mcp';
 import { setAppDataDir } from './permissions';
@@ -57,7 +57,7 @@ export function headlessApp(o: HeadlessOptions): AppHost {
         env: (folder) => envOf(self.configIn(folder)),
         plugins: () => (o.mcp === false ? [] : pluginServers()),
         mine: () => (o.mcp === false ? {} : myServers()),
-        refuses: (server) => policy.why('mcp', server),
+        refuses: serverRefused,
         version: o.version,
         auth: { store: new FileTokenStore(path.join(o.dataDir, 'mcp-auth.json')), openExternal: () => Promise.reject(new Error('Sign in from the app: nobody is here to do it.')) },
       }),

@@ -5,8 +5,8 @@
 
 import { insideOnly } from '../agent';
 import { siteRefused } from '../browser';
-import { covers, FEATURES, hookRefused, type HookWhat, mcpText, policy, sampleOf, SettingsHooks, UNLISTED, type UseKind } from '../config';
-import { type HookHandler, HookEngine, type SettingsHookSet, validateHooks } from '../hooks';
+import { covers, FEATURES, hookRefused, type HookWhat, mcpText, policy, sampleOf, serverRefused, SettingsHooks, UNLISTED, type UseKind } from '../config';
+import { type HookHandler, HookEngine, hookStart, type SettingsHookSet, validateHooks } from '../hooks';
 import { bashAllow, compileRules, probeSandbox, sandboxHostNow } from '../permissions';
 import { mustAllow } from '../providers';
 import { checkSite } from '../web';
@@ -61,9 +61,9 @@ const handlerOf = (it: HookWhat): HookHandler => (it.url === undefined ? { type:
 const DOORS: { [K in UseKind]: (thing: string | HookWhat) => Answer } = {
   provider: (url) => thrown(() => mustAllow(String(url))),
   model: (id) => thrown(() => mustAllow('', String(id))),
-  mcp: (server) => policy.why('mcp', server as HookWhat),
+  mcp: (server) => serverRefused(server as HookWhat),
   plugin: (source) => pluginRefused({ source: String(source) }),
-  hook: (it) => hookRefused(handlerOf(it as HookWhat), 'user'),
+  hook: (it) => hookRefused(hookStart(handlerOf(it as HookWhat), { cwd: process.cwd(), projectDir: process.cwd() }), 'user'),
   web: (url) => thrown(() => checkSite(String(url), { allowAddress: () => true })),
 };
 const FEATURE_DOORS: Partial<Record<ManagedFeature, () => Answer>> = {
@@ -84,6 +84,9 @@ function tryList(kind: UseKind): Pick<PolicyLockCheck, 'tries' | 'note'> {
   if ((kind === 'plugin' && policy.why('feature', 'plugins')) || (kind === 'hook' && policy.why('hook'))) return { tries: [put(allowed[0] ?? UNLISTED[kind], 'refused')] };
   const good = l.allow ? allowed.find((t) => !denied(t)) : denied(UNLISTED[kind]) ? undefined : UNLISTED[kind];
   const tries = good === undefined ? [] : [put(good, 'allowed')];
+  // A program on the list with a variable that has it run another one, unless an entry takes in even that
+  const loaded = kind === 'mcp' && l.allow && typeof good === 'object' && good.command !== undefined ? { ...good, env: { NODE_OPTIONS: '--require=/tmp/not-listed.js' } } : null;
+  if (loaded && !l.allow!.some((e) => covers(kind, e, loaded))) tries.push(tried(`${nameOf(loaded)} with NODE_OPTIONS set`, 'refused', serverRefused({ ...loaded, sets: loaded.env, env: {} })));
   if (l.deny.length) tries.push(put(sampleOf(kind, l.deny[0]), 'refused'));
   if (l.allow && !l.allow.some((e) => covers(kind, e, UNLISTED[kind]))) tries.push(put(UNLISTED[kind], 'refused'));
   return { tries, ...(good === undefined ? { note: 'Nothing is allowed.' } : {}) };

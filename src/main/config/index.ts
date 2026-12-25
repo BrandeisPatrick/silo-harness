@@ -3,7 +3,8 @@
 // the settings files' hooks (hooks-source.ts) and Full reset and Reset settings (reset.ts). setup.ts answers Settings;
 // carry-over.ts (with migrate.ts) and reset-at-launch.ts run first at launch, imported by the entry directly.
 export { baseConfig, bundledProviders, DEFAULT_DREAMING, loadConfig, normalizeConfig, normalizeDreaming, readStoredConfig, saveConfig, withRecentDir } from './config';
-export { hookRefused, hooksOfPlugin, SettingsHooks } from './hooks-source';
+export { hooksOfPlugin, SettingsHooks } from './hooks-source';
+export { hookRefused, serverRefused } from './starts';
 export { policy } from './gates';
 export { FEATURES, type HookWhat, type McpWhat, type PolicyAction, type UseKind } from './policy';
 export { mostDays, toolsTaken } from './managed';

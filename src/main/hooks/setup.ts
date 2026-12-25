@@ -6,8 +6,10 @@ import type { App, SettingsFilesService } from '../app';
 import type { HooksInfo } from '../../shared/hooks';
 import { hookRefused, settingsLayer, SettingsHooks } from '../config';
 import { tally } from '../parts';
+import { envOf } from '../platform';
 import { withHook, withoutHook } from './edit';
 import { HookEngine } from './engine';
+import { hookStart } from './run';
 
 export type { HookEngine } from './engine';
 
@@ -53,7 +55,7 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
       return info();
     }),
     app.rpc.handle('hooks.add', (hook) => {
-      const change = withHook(hook, (h) => hookRefused(h, hook.scope === 'project' ? 'project' : 'user'));
+      const change = withHook(hook, (h) => hookRefused(hookStart(h, { cwd: cwd(), projectDir: cwd(), env: envOf(app.config()) }), hook.scope === 'project' ? 'project' : 'user'));
       const { applied } = files().edit(hook.scope === 'project' ? 'project' : 'user', change);
       return { info: info(), applied };
     }),

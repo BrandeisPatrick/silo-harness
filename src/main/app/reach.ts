@@ -8,7 +8,7 @@ import type { AppConfig } from '../../shared/types';
 import type { ReachKind, ReachResult } from '../../shared/network';
 import { type FileTokenStore, McpManager, myServers } from '../mcp';
 import { envOf, isGitUrl, isOffline, offlineWords, projectFolder, safeGit, scrub, seeHost, tilde, waysTo } from '../platform';
-import { policy } from '../config';
+import { policy, serverRefused } from '../config';
 import { providerCatalog, resolveProvider, testProvider } from '../providers';
 import { providerHost, runSearch, searchLabel, searchSettings } from '../web';
 import { installedPlugins, pluginRefused, pluginServers } from '../workspace';
@@ -139,7 +139,7 @@ async function mcpLooks(cfg: AppConfig, deps: ReachDeps): Promise<{ looks: Look[
     mine: myServers,
     remoteOnly: true,
     refuses: (server) => {
-      const no = policy.why('mcp', server);
+      const no = serverRefused(server);
       if (no) refusals.add(no);
       return no;
     },

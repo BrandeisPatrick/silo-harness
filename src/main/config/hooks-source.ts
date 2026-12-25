@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import type { AppConfig } from '../../shared/types';
 import { contentHash, projectSettingsPath, trustKey, userSettingsPath } from './settings';
 import { validateHooks, validatePortableHooks, type HooksBlock } from '../hooks';
-import type { HookHandler, HooksInEffect, SettingsHookSet } from '../hooks';
+import type { HooksInEffect, SettingsHookSet } from '../hooks';
 import { type InstalledPlugin, pluginsOn, pluginValues } from '../workspace';
 import { isRecord, optionTexts } from '../platform';
 import type { ManagedSource } from './managed-file';
@@ -27,12 +27,6 @@ export function hooksOfPlugin(p: Pick<InstalledPlugin, 'root' | 'pkg'>): (HooksB
     const block = h.portable ? validatePortableHooks(h.raw, p.root) : validateHooks(h.raw);
     return { ...block, portable: h.portable, problems: block.problems.map((x) => ({ ...x, message: `${x.message} (${h.from})` })) };
   });
-}
-
-/** Why an organisation's list does not let this hook run (HookEngine's `refuses`), or null. Its own always may. */
-export function hookRefused(h: HookHandler, source: SettingsHookSet['source'] | 'mod'): string | null {
-  if (source === 'managed') return null;
-  return policy.why('hookTarget', h.type === 'http' ? { url: h.url } : { command: h.command, ...(h.args ? { args: h.args } : { line: true }) });
 }
 
 export class SettingsHooks {

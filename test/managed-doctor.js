@@ -89,6 +89,10 @@ const silo = (...args) => {
   r = silo('doctor', '--policy', '--json');
   check('… and where no other hook runs at all, one that is on it does not either', r.json.ok && r.json.locks.every((l) => l.holds), r.json.locks);
 
+  org.write({ policy: { use: { mcp: { allow: ['npx -y @acme/server *'] } } } });
+  r = silo('doctor', '--policy', '--json');
+  check('a server on the list is tried with a variable that has it run something else', r.json.ok && r.json.locks[0].tries.map((t) => `${t.is} ${t.what}`).join() === 'allowed npx -y @acme/server sample,refused npx -y @acme/server sample with NODE_OPTIONS set,refused https://not-listed.example/mcp', r.json.locks[0]);
+
   // ---------- What is wrong ----------
   org.write({ policy: { use: { web: { deny: [3] }, plugin: { allow: ['*'] } }, features: { plugins: false } } });
   r = silo('doctor', '--policy');

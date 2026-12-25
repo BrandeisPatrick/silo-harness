@@ -12,7 +12,7 @@ import { gte, valid } from 'semver';
 import type { AppConfig } from '../../shared/config';
 import type { PermissionMode } from '../../shared/permissions';
 import type { ManagedFeature, ManagedInfo, ManagedLock, ManagedProblem } from '../../shared/settings-info';
-import { isRecord } from '../platform';
+import { isRecord, scrub } from '../platform';
 import { managedFile, type ManagedRead, type ManagedSource, readManaged } from './managed-file';
 import { covers, entryProblem, type HookWhat, hostOf, type McpWhat, mcpText, repositoryOf, type UseKind } from './policy-lists';
 
@@ -241,16 +241,29 @@ export const forgetPolicy = (): void => void (last = null);
 
 // ---------- The answers ----------
 
+const onList = (l: UseList, kind: UseKind, thing: string | HookWhat): boolean =>
+  !l.deny.some((e) => covers(kind, e, thing, true)) && (l.allow === null || l.allow.some((e) => covers(kind, e, thing)));
+
 function useWhy(p: Policy, kind: UseKind, thing: string | HookWhat): string | null {
   const l = p.use[kind];
   if (!l) return null;
   if (l.shut) return `Your organisation's list "${l.shut}" cannot be read, so no ${KINDS[kind]} is allowed. ${ASK}`;
-  if (!l.deny.some((e) => covers(kind, e, thing, true)) && (l.allow === null || l.allow.some((e) => covers(kind, e, thing)))) return null;
-  return `Your organisation does not allow ${named(kind, thing)}.`;
+  if (onList(l, kind, thing)) return null;
+  return codeWhy(l, kind, thing) ?? `Your organisation does not allow ${named(kind, thing)}.`;
+}
+
+/** The sentence for a program that is on the list, but is given variables that decide what it runs; null when it is not on it anyway */
+function codeWhy(l: UseList, kind: UseKind, thing: string | HookWhat): string | null {
+  if (typeof thing === 'string' || !thing.env || !Object.keys(thing.env).length) return null;
+  const { env, ...bare } = thing;
+  if (!onList(l, kind, bare)) return null;
+  const names = Object.keys(env).filter((n) => !onList(l, kind, { ...bare, env: { [n]: env[n] } }));
+  return `Your organisation does not allow ${named(kind, bare)} with ${list(names)} set, which can make it run something else. Take ${names.length === 1 ? 'it' : 'them'} out of the "env" ${names.length === 1 ? 'it comes' : 'they come'} from.`;
 }
 
 function named(kind: UseKind, thing: string | HookWhat): string {
-  if (typeof thing !== 'string') return `this ${KINDS[kind]} (${mcpText(thing)})`;
+  // (its settings are filled in, and one may be a secret)
+  if (typeof thing !== 'string') return `this ${KINDS[kind]} (${scrub(mcpText(thing))})`;
   if (kind === 'model') return `the model ${thing}`;
   if (kind === 'plugin') {
     const r = repositoryOf(thing);

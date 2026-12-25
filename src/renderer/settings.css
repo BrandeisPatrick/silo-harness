@@ -348,6 +348,7 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .sp-hook-run { min-height: 56px; }
 /* A connection's line is what the check found: all of it is to be read */
 .sp-card-group.sp-net .sp-row:not(.full) > .sp-row-text > .sp-row-desc { white-space: normal; overflow-wrap: anywhere; }
+.sp-hook-runs { font-family: var(--mono); font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
 .sp-hook-last { display: flex; align-items: center; gap: 5px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
 .sp-hook-last.bad { color: var(--danger); }
 

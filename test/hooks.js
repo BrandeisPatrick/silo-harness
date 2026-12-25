@@ -265,7 +265,7 @@ const script = (dir, name, body) => {
 
     // an organisation's list of the addresses a hook may post to is asked here (EngineOptions.refuses)
     const post = (more) => ({ type: 'http', url: 'http://127.0.0.1:1/hook', ...more });
-    const refuses = (h, source) => (h.type === 'http' && source === 'user' ? 'that address is not on the list' : null);
+    const refuses = (at, source) => ('url' in at && source === 'user' ? 'that address is not on the list' : null);
     out = await pre(from([['user', post()]], { refuses }));
     check('F: a hook that may not run counts as one that cannot start', !out.block && out.failed && /could not run: that address is not on the list/.test(out.notices[0]), out);
     out = await pre(from([['user', post({ onFailure: 'block' })]], { refuses }));
