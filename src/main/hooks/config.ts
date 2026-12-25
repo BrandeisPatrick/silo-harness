@@ -257,7 +257,7 @@ export function hooksSchema(): JsonSchema {
     if: { type: 'string', description: 'Tool events only: one permission rule, e.g. "Bash(git *)" or "Edit(*.ts)". The handler runs only when the tool call matches it.' },
     statusMessage: { type: 'string', description: 'Shown in the status line while the hook runs.' },
     onFailure: { enum: ['continue', 'block'], description: 'Whether the action goes ahead when the hook fails, times out or cannot start (default "continue").' },
-    failClosed: { type: 'boolean', description: 'true: a hook that fails, times out or cannot start refuses the action. The same as onFailure "block".' },
+    failClosed: { type: 'boolean', description: 'true: a hook that fails, times out or cannot start refuses the action, or withholds what a tool call returned. The same as onFailure "block".' },
   };
   const handler = {
     type: 'object',

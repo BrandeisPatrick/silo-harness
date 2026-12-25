@@ -308,6 +308,10 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     await ctx.afterHooks?.(Boolean(post?.ran)).catch((err: unknown) => console.warn('[agent] what the hooks made of a file could not be noted:', err));
     timing?.postHook(performance.now() - postAt);
     const event = ok ? 'PostToolUse' : 'PostToolUseFailure';
+    // What a hook puts in the result's place is what the row, the model and the saved conversation get. No image then:
+    // what the hook took out of the text may be in it
+    if (post?.withheld) result = { ...result, content: `${ok ? '' : 'Error: '}The call ran, and what it returned is withheld: a ${event} hook that has to see it failed.`, image: undefined };
+    else if (post?.output !== undefined) result = { ...result, content: truncate(ok || FAILED_RESULT.test(post.output) ? post.output : `Error: ${post.output}`), image: undefined };
     if (post?.block) {
       extra.push(post.block);
       host.emit({ type: 'error', kind: 'notice', message: `A ${event} hook flagged ${name}: ${plainReason(post.block)}` });

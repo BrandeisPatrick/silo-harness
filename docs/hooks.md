@@ -37,7 +37,7 @@ Hooks from several places all run; the same handler defined in both files runs o
 | `PermissionRequest` | an approval card is about to come up; in `silo run`, where nobody could answer one, the call is about to be refused | the tool name | it answers the card: `allow` or `deny`. No answer leaves it to the person ([below](#answering-an-approval-card)) |
 | `PermissionDenied` | a tool call was refused: by you, Auto mode's check, a hook, a deny rule or the mode, or since nobody was there | the tool name | no; `retry: true` tells the model that it may try a call again that the check blocked |
 | `SafetyCheck` | Auto mode is about to have an action checked | the tool name | it is the check: `allow` or `deny`. No answer blocks the action ([below](#checking-actions-in-auto-mode)) |
-| `PostToolUse` | after a tool call that succeeded | the tool name | the tool already ran: a block's reason and `additionalContext` reach the model with the result |
+| `PostToolUse` | after a tool call that succeeded | the tool name | the tool already ran: a block's reason and `additionalContext` reach the model with the result; `updatedToolOutput` takes the result's place ([below](#changing-what-a-tool-returned)) |
 | `PostToolUseFailure` | after a tool call that failed (its result starts with `Error:`, `Not permitted` …) | the tool name | as PostToolUse |
 | `Notification` | `permission_prompt` when an approval card waits; `idle_prompt` when a run ends while the window is in the background | the type | no |
 | `Stop` | a run ended with the model's answer | none | yes: the reason is sent to the model and the run goes on |
@@ -67,7 +67,7 @@ Claude Code's other events (`FileChanged`, `ConfigChange`, …) are not fired; a
 | `url` | http | POSTed the input; `headers` may use `$VAR` from `allowedEnvVars` only |
 | `timeout` | | seconds (default 600; 30 on UserPromptSubmit, 60 on SafetyCheck). A hook past it is stopped and decides nothing |
 | `async` | | run in the background; nothing waits for its decision (its run is still listed) |
-| `failClosed` | | `true`: a hook that fails, times out or cannot start refuses the action (not on Stop and SubagentStop), for a guard that must not be passed by breaking it. `"onFailure": "block"` is the same |
+| `failClosed` | | `true`: a hook that fails, times out or cannot start refuses the action (not on Stop and SubagentStop) and, after a tool call, withholds what it returned, for a guard that must not be passed by breaking it. `"onFailure": "block"` is the same |
 | `statusMessage` | | said in the status line while the hook runs |
 
 `shell` is accepted (shell-form commands always run with `sh`); `asyncRewake` is read as `async`; `once` is ignored, as in Claude Code's settings files.
@@ -124,7 +124,7 @@ Credentials never reach a hook. When `browser_type` types into a password, one-t
 
 A block on a tool call reaches the model as Claude Code words it: `PreToolUse:Bash hook error: [<command>]: <stderr>`. A non-blocking error, a block and a hook's `systemMessage` each leave a quiet notice in the conversation. An HTTP hook's 2xx body is its stdout; another status is a non-blocking error.
 
-JSON fields: `continue` (`false` ends the run after the current step; `stopReason` is shown), `stopReason`, `suppressOutput` (accepted), `systemMessage` (a notice), `decision: "block"` with `reason` (PostToolUse, PostToolUseFailure, UserPromptSubmit, Stop, SubagentStop), and `hookSpecificOutput` with `permissionDecision` (`allow`, `deny`, `ask`), `permissionDecisionReason` and `updatedInput` (PreToolUse; the older `decision: "approve"`/`"block"` is read as allow/deny) and `additionalContext` (PreToolUse, PostToolUse, UserPromptSubmit, SessionStart).
+JSON fields: `continue` (`false` ends the run after the current step; `stopReason` is shown), `stopReason`, `suppressOutput` (accepted), `systemMessage` (a notice), `decision: "block"` with `reason` (PostToolUse, PostToolUseFailure, UserPromptSubmit, Stop, SubagentStop, SubagentStart, PreCompact, Compact), and `hookSpecificOutput` with `permissionDecision` (`allow`, `deny`, `ask`), `permissionDecisionReason` and `updatedInput` (PreToolUse; the older `decision: "approve"`/`"block"` is read as allow/deny) and `additionalContext` (PreToolUse, PostToolUse, UserPromptSubmit, SessionStart, SubagentStart). The answers of the other events are below.
 
 The hooks of one event run in parallel, each within its own timeout. Their decisions merge: `deny` wins over `ask`, which wins over `allow`; any block blocks; context is joined in order. `allow` skips the approval card, but what the mode refuses outright (edits in Plan mode) stays refused. `ask` shows the card in every mode, Bypass included, with the hook's reason on it. A hook that says nothing leaves the usual approval rules in charge: staying silent does not approve. No `allow` counts from a project's hook.
 
@@ -153,6 +153,17 @@ What Auto mode's rules do not settle goes to a [safety check](reference.md#auto-
 - **It fails closed.** No answer, a crash or a timeout blocks. The pause after 3 blocks in a row, your Allow on a blocked action and the rules before the check stay as they are.
 - It is the check for the tools its `matcher` and `if` cover; the model checks the rest. To refuse a few actions and leave the others to the model, use `PreToolUse`.
 - An `allow` for a [protected path](reference.md#protected-paths), or from a project's hook, is no opinion: the model checks too. A project's `deny` blocks.
+
+### Changing what a tool returned
+
+A `PostToolUse` or `PostToolUseFailure` hook can put another text in the result's place, to take out a card number or a customer's name:
+
+```json
+{ "hookSpecificOutput": { "hookEventName": "PostToolUse", "updatedToolOutput": "Paid with card [redacted]" } }
+```
+
+- The row in the chat, the model and the saved conversation get that text, and no image. `updatedMCPToolOutput` and `updatedOutput` are the same; of several hooks the first that has one counts. A failed call stays a failed one.
+- Give a hook that redacts `failClosed: true`: when it breaks, is late or a Stop cuts it, the result is withheld.
 
 ### Checking a goal
 
@@ -220,7 +231,7 @@ npm test >/dev/null 2>&1 || { echo 'The tests fail; fix them before you stop.' >
 - `Notification` has `permission_prompt` and `idle_prompt` only, and fires whatever the Notifications setting says.
 - `PermissionRequest` runs before the card, not beside it; it has no `permission_suggestions`, and its `updatedInput` and `updatedPermissions` are not applied. `PermissionDenied` hears of every refusal, not only of Auto mode's check.
 - `SubagentStart` runs before the sub-session is there, so it has no `agent_id`, and it may refuse. The steps of a [flow](flows.md) are not sub-sessions and do not fire it.
-- `tool_response` is the tool's result text, not a structured object.
+- `tool_response` is the tool's result text, not a structured object, and so is `updatedToolOutput` (an object is read as `{ stdout, stderr }`, as text parts or as JSON).
 - No `/hooks` menu, no managed settings, no `allowedHttpHookUrls`; hooks in skills and agent files are not read; `terminalSequence`, `asyncRewake`'s wake-up and `once` are not supported; an async hook's output is recorded but not delivered to the model.
 - Shell-form commands run with `/bin/sh -c`; there is no PowerShell.
 - A Stop hook's exit code 2 sends a run back once per run (see Stop above).

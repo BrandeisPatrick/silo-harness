@@ -192,6 +192,10 @@ export interface HookOutput {
     goalDecisionReason?: string;
     /** Compact: what stands in place of the earlier messages */
     summary?: string;
+    /** PostToolUse, PostToolUseFailure: what the call returned instead (Claude Code's name; the second for an MCP tool, the third this app's) */
+    updatedToolOutput?: unknown;
+    updatedMCPToolOutput?: unknown;
+    updatedOutput?: unknown;
   };
 }
 
@@ -282,10 +286,14 @@ export interface Verdict {
   goal?: GoalSaid;
   /** Compact */
   summary?: string;
+  /** PostToolUse, PostToolUseFailure: what stands for the call's result */
+  output?: string;
+  /** … and a hook that must see the result (failClosed) could not: nobody gets it */
+  withheld?: true;
   exitCode?: number;
   /** The first line of stderr */
   stderr?: string;
-  /** For the runs list: allow, deny, ask, a goal's word, summary, retry, block, context, timeout, stopped, error, or "" */
+  /** For the runs list: allow, deny, ask, a goal's word, summary, output, retry, block, context, timeout, stopped, error, or "" */
   label: string;
 }
 
@@ -323,10 +331,25 @@ export function verdictFromOutput(event: HookEvent, out: HookOutput, base: Parti
     v.block = out.reason?.trim() || 'Blocked by a hook.';
   }
   if (event === 'PermissionDenied' && s.retry) v.retry = true;
+  if (AFTER_TOOL.has(event)) {
+    const output = s.updatedToolOutput ?? s.updatedOutput ?? s.updatedMCPToolOutput;
+    if (output !== undefined && output !== null) v.output = asText(output);
+  }
   if (event === 'Compact' && s.summary?.trim()) v.summary = s.summary.trim();
   if (typeof s.additionalContext === 'string' && s.additionalContext.trim()) v.context = s.additionalContext.trim();
-  v.label = v.block ? 'block' : v.permission ?? v.goal?.decision ?? (v.summary ? 'summary' : v.retry ? 'retry' : v.stop ? 'stop' : v.context ? 'context' : v.systemMessage ? 'message' : '');
+  v.label = v.block ? 'block' : v.permission ?? v.goal?.decision ?? (v.summary ? 'summary' : v.output !== undefined ? 'output' : v.retry ? 'retry' : v.stop ? 'stop' : v.context ? 'context' : v.systemMessage ? 'message' : '');
   return v;
+}
+
+const AFTER_TOOL: ReadonlySet<HookEvent> = new Set<HookEvent>(['PostToolUse', 'PostToolUseFailure']);
+
+/** A tool's result as a hook writes it: text, Claude Code's `{ stdout, stderr }` or an MCP result's text parts; anything else as JSON */
+function asText(v: unknown): string {
+  if (typeof v === 'string') return v;
+  if (isRecord(v) && typeof v.stdout === 'string') return [v.stdout, v.stderr].filter((x): x is string => typeof x === 'string' && !!x).join('\n');
+  const parts = isRecord(v) && Array.isArray(v.content) ? v.content : v;
+  if (Array.isArray(parts) && parts.length && parts.every((p) => isRecord(p) && typeof p.text === 'string')) return parts.map((p: { text: string }) => p.text).join('\n');
+  return JSON.stringify(v, null, 2);
 }
 
 /** Reads a raw result into a verdict, by the exit-code table of Claude Code's reference. */
@@ -338,11 +361,13 @@ export function readResult(event: HookEvent, h: { onFailure?: 'continue' | 'bloc
     if (blocksOnFailure) {
       v.block = `${what === 'timed out' ? 'timed out' : 'failed'}; blocking because onFailure is "block"${detail ? `\n${firstLine(detail)}` : ''}`;
       v.label = 'block';
+      if (AFTER_TOOL.has(event)) v.withheld = true;
     }
     return v;
   };
-  // No failure to tell of, nor one that blocks: the action does not come about in a run that was stopped
-  if (r.kind === 'stopped') return { label: 'stopped' };
+  // No failure to tell of, nor one that blocks: the action does not come about in a run that was stopped. A call's result
+  // would still go into the conversation
+  if (r.kind === 'stopped') return { label: 'stopped', ...(blocksOnFailure && AFTER_TOOL.has(event) ? { withheld: true as const } : {}) };
   if (r.kind === 'timeout') return fail('timed out', '', 'timeout');
   if (r.kind === 'error') return fail('could not run', r.message, 'error');
   const parsed = parseStdout(r.stdout);

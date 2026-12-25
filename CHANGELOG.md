@@ -39,6 +39,7 @@
 - **Your own policy service can be Auto mode's check.** A `SafetyCheck` hook, a command or an address of yours, judges each action in place of the model. It fails closed: no answer blocks. ([details](docs/hooks.md#checking-actions-in-auto-mode))
 - **A hook can say whether a goal is met, or write a compaction's summary.** `GoalCheck` decides in the model's place, and no answer pauses the goal. `Compact` gets the messages and returns the summary; without one the model writes it. ([details](docs/hooks.md#checking-a-goal))
 - **A hook can refuse a sub-session.** `SubagentStart` runs before one starts, whoever asked for it, with its title, brief, mode and custom agent; it may refuse it with a reason or add context to it. ([details](docs/hooks.md#events))
+- **A hook can take things out of a tool's result.** `updatedToolOutput` of a `PostToolUse` hook stands for what the call returned: in the chat, for the model and in the saved conversation. With `failClosed` the result is withheld when the hook breaks. ([details](docs/hooks.md#changing-what-a-tool-returned))
 
 ### Improved
 

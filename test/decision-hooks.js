@@ -427,6 +427,59 @@ console.warn = (...a) => (/^\[(auto|hooks)\]/.test(String(a[0])) ? undefined : w
   await app.idleAll();
   check('8: a Stop meanwhile starts nothing', !subs.children(boss).length);
 
+  // ---------- 9. PostToolUse: what stands for a call's result ----------
+  const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+  app.app.tools.register({ name: 'fake_shot', description: 'x', parameters: { type: 'object', properties: {} }, readOnly: true, run: async () => ({ content: 'card 4111 1111', image: PNG }) });
+  const output = (value, field = 'updatedToolOutput') => says({ hookSpecificOutput: { hookEventName: 'PostToolUse', [field]: value } });
+  /** One call under PostToolUse hooks: what the row, the model's next request and the saved conversation hold of it */
+  const ran = async (h, tool = 'bash', args = { command: 'echo token=s3cret' }) => {
+    hooks(h);
+    config({ permissionMode: 'bypass' });
+    const r1 = await one(tool, args);
+    const end = of(r1.id, 'tool_end')[0];
+    return { row: end.result, image: end.image, ok: end.ok, model: tool_(), kept: rt.get(r1.id).messages.find((m) => m.role === 'tool').content };
+  };
+  const tool_ = () => state.requests.filter((q) => q.payload.stream).at(-1).payload.messages.find((m) => m.role === 'tool')?.content;
+  const everywhere = (x, text) => x.row === text && x.model === text && x.kept === text;
+  heard();
+  r = await ran({ user: { PostToolUse: output('token=[redacted]') } });
+  check('9: what a hook returns takes the place of the result: the row, the model, the saved conversation', everywhere(r, 'token=[redacted]') && r.ok, r);
+  check('9: the hook itself read the result', /token=s3cret/.test(heard()[0].tool_response));
+  r = await ran({ user: { PostToolUse: output({ stdout: 'token=…', stderr: '' }) } });
+  check("9: also in the shape of Claude Code's Bash", everywhere(r, 'token=…'), r);
+  r = await ran({ user: { PostToolUse: output([{ type: 'text', text: 'one' }, { type: 'text', text: 'two' }], 'updatedMCPToolOutput') } });
+  check("9: … and of an MCP tool's", everywhere(r, 'one\ntwo'), r);
+  r = await ran({ user: { PostToolUse: output({ rows: 3 }, 'updatedOutput') } });
+  check('9: … or as JSON', r.model === JSON.stringify({ rows: 3 }, null, 2), r);
+  r = await ran({ user: { PostToolUse: output('') } });
+  check('9: an empty text empties it', everywhere(r, ''), r);
+  r = await ran({ user: { PostToolUse: output('card [redacted]') } }, 'fake_shot', {});
+  check('9: the image goes with the text', r.image === undefined && everywhere(r, 'card [redacted]') && !JSON.stringify(state.requests.at(-1).payload).includes(PNG), r);
+  r = await ran({}, 'fake_shot', {});
+  check('9: … (which is there without a hook)', r.image === PNG && r.row === 'card 4111 1111', r);
+  r = await ran({ managed: { PostToolUse: output('theirs') }, user: { PostToolUse: output('yours') } });
+  check('9: of two the first counts', everywhere(r, 'theirs'), r);
+  r = await ran({ user: { PostToolUseFailure: says({ hookSpecificOutput: { updatedToolOutput: 'no such file' } }) } }, 'read_file', { path: 'nowhere.txt' });
+  check('9: a failed call stays one', everywhere(r, 'Error: no such file') && !r.ok, r);
+  r = await ran({ user: { PostToolUse: says({ decision: 'block', reason: 'rotate that token', hookSpecificOutput: { updatedToolOutput: 'token=…' } }) } });
+  check('9: with a reason for the model beside it', everywhere(r, 'token=…\n\nrotate that token'), r);
+  r = await ran({ user: { PostToolUse: 'exit 3' } });
+  check('9: a hook that breaks changes nothing', /token=s3cret/.test(r.model), r);
+  for (const [what, h] of [['breaks', { command: 'exit 3' }], ['is late', { command: 'sleep 5', timeout: 0.2 }], ['is not there', { command: '/no/such/hook' }]]) {
+    r = await ran({ user: { PostToolUse: { type: 'command', failClosed: true, ...h } } });
+    check(`9: with failClosed one that ${what} withholds the result`, !JSON.stringify([r, state.requests]).includes('s3cret\\n') && /^The call ran, and what it returned is withheld/.test(r.model) && r.row === r.model && r.kept === r.model, r);
+  }
+  // … and one a Stop cuts
+  hooks({ user: { PostToolUse: { type: 'command', failClosed: true, command: `cat > /dev/null; touch ${path.join(tmp, 'reading')}; sleep 5` } } });
+  const cut = rt.create({ cwd, foreground: false }).id;
+  state.replies.length = 0;
+  state.replies.push({ toolCalls: [call('bash', { command: 'echo token=$((40 + 2))' })] }, { content: 'done' });
+  rt.send(cut, 'Go');
+  await eventually(() => fs.existsSync(path.join(tmp, 'reading')));
+  rt.stop(cut);
+  await idle(cut);
+  check('9: … nor does a Stop let it through', !app.texts(cut).some((t) => t.includes('token=42')) && app.texts(cut).some((t) => /is withheld/.test(t)), app.texts(cut).slice(-2));
+
   await app.mock.close();
   done();
 })().catch((e) => {

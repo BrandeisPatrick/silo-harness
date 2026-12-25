@@ -1214,7 +1214,7 @@
                   },
                   "failClosed": {
                     "type": "boolean",
-                    "description": "true: a hook that fails, times out or cannot start refuses the action. The same as onFailure \"block\"."
+                    "description": "true: a hook that fails, times out or cannot start refuses the action, or withholds what a tool call returned. The same as onFailure \"block\"."
                   }
                 },
                 "allOf": [

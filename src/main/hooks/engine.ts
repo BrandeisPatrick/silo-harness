@@ -112,6 +112,10 @@ export interface HookOutcome {
   goal?: GoalSaid;
   /** Compact: the summary, the first hook's that has one */
   summary?: string;
+  /** PostToolUse, PostToolUseFailure: what stands for the call's result, the first hook's that has one */
+  output?: string;
+  /** … and a hook that must see it (failClosed) could not: nobody gets the result */
+  withheld?: true;
 }
 
 interface Candidate {
@@ -367,6 +371,8 @@ export class HookEngine {
       if (v.retry) out.retry = true;
       if (v.goal && (!out.goal || GOAL_WORDS.indexOf(v.goal.decision) < GOAL_WORDS.indexOf(out.goal.decision))) out.goal = v.goal;
       out.summary ??= v.summary;
+      out.output ??= v.output;
+      if (v.withheld) out.withheld = true;
     }
     // A hook that leaves the permission alone may still rewrite the input; one that denies takes any rewrite away.
     if (out.permission === 'deny') delete out.updatedInput;
