@@ -8,8 +8,9 @@ import { subagentLimits } from '../config';
 import { isPermissionMode } from '../permissions';
 import { appClosed, projectFolder } from '../platform';
 import { modelOf, sessionConfig } from '../providers';
-import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ErrorHelp, ImageAttachment, LiveState, PermissionMode, PlanInfo, RefusedAction, RunEndReason, SendResult, SessionMeta, SessionAgent, SessionModel, SessionNote, SessionOrigin, SessionStatus } from '../../shared/types';
+import type { AgentEvent, AppConfig, ApprovalScope, ErrorHelp, ImageAttachment, LiveState, PermissionMode, PlanInfo, RefusedAction, RunEndReason, SendResult, SessionMeta, SessionAgent, SessionModel, SessionNote, SessionOrigin, SessionStatus } from '../../shared/types';
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
+import { follow, type Live, liveState, newLive } from './live';
 import { savedBetween, withRule } from './saved-answer';
 import type { App, Disposer } from '../app';
 import type { ArtifactStore } from '../outputs';
@@ -78,28 +79,6 @@ export interface CreateOptions {
   flow?: Session['flow'];
   /** Bring it on screen */
   foreground?: boolean;
-}
-
-/** What the runtime keeps per session about the run in progress (see LiveState). */
-interface Live {
-  running: boolean;
-  startedAt?: number;
-  /** When the turn going on now began (a message delivered during the run starts one), and whether one has begun */
-  turnStartedAt?: number;
-  turnSeen?: boolean;
-  /** Since when a card waits for the user */
-  waitingSince?: number;
-  text: string;
-  thinking: string;
-  tools: Map<string, { id: string; name: string; args: unknown; mcp?: McpCallNames }>;
-  approvals: Map<string, Extract<AgentEvent, { type: 'approval_request' }>>;
-  /** ask_user cards waiting for an answer */
-  questions: Map<string, Extract<AgentEvent, { type: 'question_request' }>>;
-  compacting?: LiveState['compacting'];
-  /** The error the run in progress has told */
-  error?: string;
-  /** What the run in progress began on, in a session with no model of its own: its first reply makes it the session's */
-  model?: SessionModel;
 }
 
 /**
@@ -458,26 +437,7 @@ export class SessionRuntime {
 
   /** What is in flight in the session (all empty when it is idle). */
   live(id: string): LiveState {
-    const l = this.lives.get(id);
-    const agent = this.agents.get(id);
-    const running = agent?.running === true;
-    const compacting = l?.compacting ? { compacting: { ...l.compacting } } : {};
-    if (!l || !running) return { running: false, text: '', thinking: '', tools: [], approvals: [], questions: [], queue: [], ...compacting };
-    // The clock stands still while a card waits (waitClock)
-    const waiting = l.waitingSince === undefined ? 0 : Date.now() - l.waitingSince;
-    const later = (at?: number) => (at === undefined ? undefined : at + waiting);
-    return {
-      running: true,
-      ...compacting,
-      startedAt: later(l.startedAt),
-      turnStartedAt: later(l.turnStartedAt),
-      text: l.text,
-      thinking: l.thinking,
-      tools: [...l.tools.values()].map((t) => ({ ...t })),
-      approvals: [...l.approvals.values()].map((a) => ({ ...a })),
-      questions: [...l.questions.values()].map((q) => ({ ...q })),
-      queue: agent?.queue() ?? [],
-    };
+    return liveState(this.lives.get(id), this.isRunning(id), this.agents.get(id)?.queue() ?? []);
   }
 
   meta(id: string): SessionMeta {
@@ -626,7 +586,7 @@ export class SessionRuntime {
   private liveOf(id: string): Live {
     let l = this.lives.get(id);
     if (!l) {
-      l = { running: false, text: '', thinking: '', tools: new Map(), approvals: new Map(), questions: new Map() };
+      l = newLive();
       this.lives.set(id, l);
     }
     return l;
@@ -656,21 +616,6 @@ export class SessionRuntime {
     return reason === 'max_turns' ? 'Stopped at the tool turn limit. Raise it in Settings.' : undefined;
   }
 
-  /** A card came or went: the time the user takes to answer is not the agent's, so the clocks of the run begin that much later. */
-  private waitClock(id: string, l: Live): void {
-    if (l.approvals.size || l.questions.size) {
-      l.waitingSince ??= Date.now();
-      return;
-    }
-    if (l.waitingSince === undefined) return;
-    const waited = Date.now() - l.waitingSince;
-    l.waitingSince = undefined;
-    if (l.startedAt !== undefined) l.startedAt += waited;
-    if (l.turnStartedAt !== undefined) l.turnStartedAt += waited;
-    const clock = this.agents.get(id)?.turnClock;
-    if (clock) clock.startedAt += waited;
-  }
-
   /** Notes what the event changes in the session's LiveState and status, then hands it on. */
   private dispatch(id: string, event: AgentEvent): void {
     // Said before the run's end, and before those that were queued behind it
@@ -678,24 +623,17 @@ export class SessionRuntime {
     const l = this.liveOf(id);
     const message = event.type === 'run_end' && !event.continued ? this.endWords(l, event.reason) : undefined;
     const ev = message ? ({ ...event, message } as AgentEvent) : event;
-    let status = false;
+    const { waited, card } = follow(l, ev);
+    const clock = waited ? this.agents.get(id)?.turnClock : undefined;
+    if (clock) clock.startedAt += waited;
+    let status = card;
     switch (ev.type) {
       case 'error':
-        if (ev.kind !== 'notice') l.error = ev.message;
         this.note(id, ev.kind === 'notice' ? 'notice' : 'error', ev.message, ev);
         break;
       case 'run_start':
-        Object.assign(l, { running: true, error: undefined, startedAt: Date.now(), turnStartedAt: undefined, turnSeen: false, waitingSince: undefined, text: '', thinking: '', model: this.opts.store.get(id)?.model ? undefined : modelOf(this.opts.config()) });
-        l.tools.clear();
-        l.approvals.clear();
-        l.questions.clear();
+        l.model = this.opts.store.get(id)?.model ? undefined : modelOf(this.opts.config());
         status = true;
-        break;
-      case 'compact_start':
-        l.compacting = { reason: ev.reason, startedAt: Date.now() };
-        break;
-      case 'compact_end':
-        l.compacting = undefined;
         break;
       case 'queue_delivered':
         this.opts.drafts?.release(id, ev.id);
@@ -705,11 +643,6 @@ export class SessionRuntime {
         break;
       case 'user_message': {
         this.started(id, true);
-        // The run's first message is its first turn; each one after it starts a turn of its own
-        if (l.running) {
-          if (l.turnSeen) l.turnStartedAt = Date.now();
-          l.turnSeen = true;
-        }
         // A message from another session reached a session that is not on screen: the sidebar marks it at once
         const s = ev.origin === 'session' && id !== this.fg ? this.opts.store.get(id) : undefined;
         if (s && !s.unread) {
@@ -719,27 +652,7 @@ export class SessionRuntime {
         }
         break;
       }
-      case 'text_delta':
-        l.text += ev.text;
-        break;
-      case 'thinking_delta':
-        l.thinking += ev.text;
-        break;
-      case 'reply_discarded':
-        // A failed model call's text and thinking are not the answer: a window that switches here does not see them
-        l.text = '';
-        l.thinking = '';
-        break;
-      case 'thinking_done':
-        // Emitted once the model call is complete: its text is about to become a message (assistant_message) or be
-        // dropped (an empty reply), so nothing of it is in flight any more. A finished thought is not kept: the
-        // transcript does not store thinking, so a window that switches here sees what a reload would.
-        l.text = '';
-        l.thinking = '';
-        break;
       case 'assistant_message': {
-        l.text = '';
-        l.thinking = '';
         // The first reply: the session stays on what answered it, whatever new sessions start with later. Not before,
         // so a session whose first message failed (no key, Ollama not running) follows the app's settings to the fix.
         const s = l.model && this.opts.store.get(id);
@@ -747,47 +660,13 @@ export class SessionRuntime {
         l.model = undefined;
         break;
       }
-      case 'tool_start':
-        l.tools.set(ev.id, { id: ev.id, name: ev.name, args: ev.args, ...(ev.mcp ? { mcp: ev.mcp } : {}) });
-        break;
-      case 'tool_end':
-        l.tools.delete(ev.id);
-        break;
-      case 'approval_request':
-        l.approvals.set(ev.id, ev);
-        this.waitClock(id, l);
-        status = true;
-        break;
-      case 'approval_resolved':
-        status = l.approvals.delete(ev.id);
-        this.waitClock(id, l);
-        break;
-      case 'question_request':
-        l.questions.set(ev.id, ev);
-        this.waitClock(id, l);
-        status = true;
-        break;
-      case 'question_resolved':
-        status = l.questions.delete(ev.id);
-        this.waitClock(id, l);
-        break;
       case 'plan_proposed':
         // A plan put on a session between runs (a dream's) waits for the user from now on
         status = !this.isRunning(id);
         break;
       case 'run_end': {
         // Cut by "Send now": the next run starts at once (the agent is still running), so no unread mark, no status
-        if (ev.continued) {
-          l.tools.clear();
-          l.approvals.clear();
-          l.questions.clear();
-          this.waitClock(id, l);
-          break;
-        }
-        Object.assign(l, { running: false, startedAt: undefined, turnStartedAt: undefined, turnSeen: false, waitingSince: undefined, text: '', thinking: '' });
-        l.tools.clear();
-        l.approvals.clear();
-        l.questions.clear();
+        if (ev.continued) break;
         const s = this.opts.store.get(id);
         if (s) {
           const unseen = id !== this.fg && !s.unread;
