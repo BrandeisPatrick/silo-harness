@@ -127,6 +127,8 @@ export interface FlowStepRun {
   sessions: FlowSession[];
   /** state waiting: for a signature, for an answer to a card, or for an answer to a question (in the step's last session) */
   waits?: 'signature' | 'approval' | 'question';
+  /** kind command: the last lines of what its last round printed (4000 characters at most): it has no session to read them in */
+  output?: string;
 }
 
 /** What a person is asked to sign: the run stands still, on disk, until they do */
@@ -199,7 +201,7 @@ export interface FlowConsent {
 export interface FlowsRpc {
   /** The flows a session can start: its project's, the user's, and plugins' (those with mistakes included) */
   'flows.list': (sessionId: string) => FlowInfo[];
-  /** Runs that belong to a session, newest first; without an id, every run */
+  /** Runs a session started, and runs it works in as the session of a step, newest first; without an id, every run */
   'flows.runs': (sessionId?: string) => FlowRunSummary[];
   'flows.run': (runId: string) => FlowRun | null;
   /**
@@ -208,7 +210,7 @@ export interface FlowsRpc {
    */
   'flows.start': (sessionId: string, name: string, answers: Record<string, string>, agreed?: string) => { ok: true; runId: string } | { ok: false; error: string; consent?: FlowConsent };
   'flows.stop': (runId: string) => { ok: boolean; error?: string };
-  /** Goes on after a pause; `limits` raises the ones named */
+  /** Goes on after a pause; `limits` are the new limits for the ones named (not what is added), the others stay */
   'flows.resume': (runId: string, limits?: FlowLimits) => { ok: boolean; error?: string };
   /**
    * Signs, or sends back with a note. `hash` is the one that was shown: refused when something changed since. `entries`:
