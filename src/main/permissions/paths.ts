@@ -512,7 +512,7 @@ function protectedInProject(file: string, root: string): string | null {
 
 /**
  * Why a write to `abs` (resolved from `cwd`) is protected, or null. Inside the working directory and the session's
- * other folders, at any depth: .git, the app's and other tools' project folders (not their skills, commands, agents or worktrees), .github,
+ * other folders, at any depth: .git, the app's and other tools' project folders (not their skills, commands, agents, flows or worktrees), .github,
  * .husky, .envrc, .gitmodules, .mcp.json. Anywhere: shell start-up files, git config, keys and credentials, launch
  * agents, the app's own data and the user's config folder (not its skills and instructions).
  */
@@ -530,6 +530,8 @@ export function protectedWrite(abs: string, cwd: string, folders: readonly strin
     if (holds(dir, file) && !holds(dir, root) && !OPEN_IN_CONFIG.some((p) => holds(path.join(dir, p), file))) return 'writes a protected file';
   }
   for (const h of homes()) for (const p of [...PROTECTED_IN_HOME, ...APP_DATA]) if (holds(path.join(h, p), file)) return 'writes a protected file';
+  // The journals of the flows' runs, where the app's data is elsewhere: a signature in one is a person's
+  if (appDataDir && holds(path.join(appDataDir, 'flows'), file)) return 'writes a protected file';
   return null;
 }
 

@@ -15,7 +15,7 @@
  */
 export const PROTECTED_NAMES = ['.silo-harness', '.open-harness', '.claude', '.vscode', '.idea', '.husky', '.github', '.mcp.json', '.envrc', '.gitmodules'];
 /** …except the folders in them that hold skills, commands, agents or worktrees, no executable configuration */
-export const OPEN_NAMES = ['.claude/skills', '.claude/commands', '.claude/agents', '.claude/worktrees', '.silo-harness/skills', '.silo-harness/agents', '.open-harness/skills'];
+export const OPEN_NAMES = ['.claude/skills', '.claude/commands', '.claude/agents', '.claude/worktrees', '.silo-harness/skills', '.silo-harness/agents', '.silo-harness/flows', '.open-harness/skills'];
 
 /** Local ports a sandboxed command never reaches, even with local ports on: databases, Docker, a browser's debugger, Ollama */
 export const SERVICE_PORTS = [5432, 3306, 6379, 27017, 2375, 2376, 9222, 11434];
