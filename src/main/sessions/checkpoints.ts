@@ -153,41 +153,64 @@ export interface RewindOutcome {
 }
 
 /**
- * Puts the session back to the checkpoint `turnIndex`: files the agent wrote or edited from then on go back to their
- * content at that point (a file that did not exist is removed), and the messages from that user message on are dropped.
- * Returns the message's text so it can be edited and sent again. Paths in the result are relative to `cwd`.
- * A file that something else may have changed since stays as it is, unless `agreed` names it: what it holds then goes to
- * the Trash first.
+ * Puts the files of `steps` back: one that did not exist is removed, and one that something else may have changed since
+ * stays as it is, unless `agreed` names it: what it holds then goes to the Trash first. The files that stayed are in `kept`.
  */
-export async function rewindSession(s: Session, cwd: string, turnIndex: number, store?: SessionStore, agreed: string[] = []): Promise<RewindOutcome> {
-  const { turn, steps, skipped } = await stepsTo(s, cwd, turnIndex);
-  const out: RewindOutcome = { text: turn.text, restored: [], deleted: [], skipped, changed: [], trashed: [] };
+async function putBack(s: Session, steps: Step[], skipped: string[], agreed: string[]): Promise<{ out: Omit<RewindOutcome, 'text'>; kept: Step[] }> {
+  const out = { restored: [] as string[], deleted: [] as string[], skipped: [...skipped], changed: [] as string[], trashed: [] as string[] };
+  const kept: Step[] = [];
   for (const f of steps) {
-    const snap = snapshotOf(s, f.abs);
-    const leave = () => {
-      out.changed.push(f.rel);
-      // The turns that knew of it go: what the file holds stays not the session's own for a rewind further back
-      if (snap) {
-        delete snap.wrote;
-        delete snap.over;
-      }
-    };
-    if (f.others && !agreed.includes(f.rel)) {
-      leave();
-      continue;
-    }
     try {
-      if (!(await replaceFile(f.abs, f.now, f.want, f.others))) {
-        leave();
+      if ((f.others && !agreed.includes(f.rel)) || !(await replaceFile(f.abs, f.now, f.want, f.others))) {
+        out.changed.push(f.rel);
+        kept.push(f);
         continue;
       }
       if (f.others && f.now) out.trashed.push(f.rel);
       (f.want ? out.restored : out.deleted).push(f.rel);
+      const snap = snapshotOf(s, f.abs);
       if (snap) setLeft(snap, f.want);
     } catch (err) {
       console.warn('[rewind] could not restore', f.abs, err);
       out.skipped.push(f.rel);
+      kept.push(f);
     }
+  }
+  for (const list of Object.values(out)) list.sort();
+  return { out, kept };
+}
+
+/**
+ * Takes back the file changes of the turn `turnIndex`, the newest that made any, as putBack does; the conversation stays.
+ * The files that stayed remain the turn's, for a rewind. `undone` is false when every file stayed.
+ */
+export async function undoTurn(s: Session, cwd: string, turnIndex: number, agreed: string[] = []): Promise<Omit<RewindOutcome, 'text'> & { undone: boolean }> {
+  const turn = s.turns?.[turnIndex];
+  if (!turn || turn.undone || !Object.keys(turn.files).length) throw new Error('There is nothing to undo in that turn.');
+  if (s.turns!.slice(turnIndex + 1).some((t) => !t.undone && Object.keys(t.files).length)) throw new Error('Later turns changed files too. Rewind to that message instead.');
+  const { steps, skipped } = await stepsTo(s, cwd, turnIndex);
+  const { out, kept } = await putBack(s, steps, skipped, agreed);
+  if (steps.length && kept.length === steps.length) return { ...out, undone: false };
+  const stays = new Set(kept.map((f) => f.abs));
+  turn.files = Object.fromEntries(Object.entries(turn.files).filter(([file]) => stays.has(realFile(file))));
+  turn.undone = true;
+  return { ...out, undone: true };
+}
+
+/**
+ * Puts the session back to the checkpoint `turnIndex`: files the agent wrote or edited from then on go back to their
+ * content at that point, as putBack does, and the messages from that user message on are dropped.
+ * Returns the message's text so it can be edited and sent again. Paths in the result are relative to `cwd`.
+ */
+export async function rewindSession(s: Session, cwd: string, turnIndex: number, store?: SessionStore, agreed: string[] = []): Promise<RewindOutcome> {
+  const { turn, steps, skipped } = await stepsTo(s, cwd, turnIndex);
+  const { out, kept } = await putBack(s, steps, skipped, agreed);
+  // The turns that knew of a file left as it is go: what it holds stays not the session's own for a rewind further back
+  for (const f of kept) {
+    const snap = out.changed.includes(f.rel) ? snapshotOf(s, f.abs) : undefined;
+    if (!snap) continue;
+    delete snap.wrote;
+    delete snap.over;
   }
   if (store) store.truncate(s, turn.at);
   else s.messages.splice(turn.at);
@@ -195,6 +218,5 @@ export async function rewindSession(s: Session, cwd: string, turnIndex: number, 
   pruneTurnTimes(s);
   s.tasks = turn.tasks?.length ? structuredClone(turn.tasks) : undefined;
   if (s.lastPrompt && s.lastPrompt.at > s.messages.length) delete s.lastPrompt;
-  for (const list of [out.restored, out.deleted, out.skipped, out.changed, out.trashed]) list.sort();
-  return out;
+  return { text: turn.text, ...out };
 }

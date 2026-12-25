@@ -1,10 +1,9 @@
 // Live check of the question card (ask_user) and the approval card's keys in the real window, with the mock model
 // scripted to call ask_user and bash (which keys a card takes from where: approval-keys.js). The question card: its
-// parts and names, a click and the number keys pick, ⌘↵
-// submits, "Other" takes the user's own words, Esc skips, several questions go one at a time (Next, Back, checkboxes),
-// Plan mode asks too, and a card survives a switch to another session and back; each answer reaches the model as the
-// tool's result, and the answered call folds to one line ("Asked a question") with the answers inside. The approval
-// card: the description and the Auto-mode note in muted text, Deny and "Allow once ⌘↵" with ⌄ for the scopes (A, P),
+// parts and names, a click and the number keys pick, ⌘↵ submits, "Other" takes the user's own words, Esc skips, several
+// questions go one at a time (Next, Back, checkboxes), Plan mode asks too, and a card survives a switch to another
+// session and back; each answer reaches the model as the tool's result, and stands in the conversation with its question.
+// The approval card: the description and the Auto-mode note in muted text, Deny and "Allow once ⌘↵" with ⌄ for the scopes (A, P),
 // ⌘↵ allows once, Esc denies, and the decision lands in the call's row instead of a line of its own.
 // Run: npm run build && node test/live/questions.js [screenshot-dir]
 const fs = require('node:fs');
@@ -44,6 +43,9 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
   const gone = () => app.waitFor(`!document.querySelector('.question-card')`, 10_000, 'the card to go');
   const opts = `[...document.querySelectorAll('.question-card .q-option')]`;
   const checked = () => app.evaluate(`${opts}.map((o) => o.getAttribute('aria-checked') === 'true')`);
+  /** The last answers in the conversation: question, answer, question, … */
+  const said = () => app.evaluate(`[...([...document.querySelectorAll('#messages > .answers:not([hidden])')].pop()?.querySelectorAll('.qa > *') ?? [])].map((e) => e.textContent)`);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   /** The newest folded line, and the row inside it */
   const lastLine = () =>
     app.evaluate(`(() => {
@@ -102,13 +104,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await gone();
     await app.waitIdle(30_000);
     check('⌘↵ sent the answer: the model read the header and the label', answered('- Library: Chart.js (Recommended)'), lastTool());
-    let line = await lastLine();
-    check('answered, the call folds to one line: "Asked a question"', line && line.words === 'Asked a question' && line.rows === 1 && !line.open, line);
-    check('…its row: the question, "answered", and the answer inside', line && line.verb === 'Question' && line.arg === LIB.question && line.rowMeta === 'answered' && line.body === 'Chart.js (Recommended)', line);
-    await app.evaluate(`[...document.querySelectorAll('#messages > .tool-group')].pop().querySelector(':scope > summary').click()`);
-    // The row opens on the line's own toggle event, which comes after the click
-    await until(async () => (line = await lastLine()).rowOpen, 2000);
-    check('opening the line opens the call\'s row with it', line.open && line.rowOpen, line);
+    check('answered, the question and the answer stand in the conversation, with no row to open', same(await said(), [LIB.question, 'Chart.js (Recommended)']) && !(await app.exists('#messages .tool')), await said());
     check('the status line is back to the run, then off', await app.evaluate(`document.querySelector('#status-line').hidden`));
 
     // ---------- 2. Other: the user's own words replace the options ----------
@@ -123,8 +119,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await gone();
     await app.waitIdle(30_000);
     check('Enter in the field sends it: the model reads the user\'s own words', answered(/^- Library: .*"Recharts, with a dark theme"$/), lastTool());
-    line = await lastLine();
-    check('…and the row shows them in quotes', line.body === '“Recharts, with a dark theme”', line.body);
+    check('…and the answer shows them in quotes', same(await said(), [LIB.question, '“Recharts, with a dark theme”']), await said());
 
     // ---------- 3. Esc skips ----------
     replies.push(askUserReply([LIB]));
@@ -135,8 +130,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await gone();
     await app.waitIdle(30_000);
     check('Esc skips: the model reads that the user skipped it, and the run goes on', /skipped/.test(lastTool() ?? '') && !answered(/^- Library/) && /Chart\.js/.test(await app.lastReply()), lastTool());
-    line = await lastLine();
-    check('…the row says skipped', line.rowMeta === 'skipped' && /Skipped/.test(line.body), line);
+    check('…the question stays, as skipped', same(await said(), [LIB.question, 'Skipped']), await said());
 
     // ---------- 4. Several questions: one at a time, Next and Back, checkboxes ----------
     replies.push(askUserReply([LIB, FEAT, WHEN]));
@@ -166,8 +160,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await gone();
     await app.waitIdle(30_000);
     check('the answers reach the model together, one line per header', answered('- Library: D3', /^- Features: Export, Filters, .*"A dark theme"$/, '- Refresh: Every hour'), lastTool());
-    line = await lastLine();
-    check('…the row names the headers and holds each question with its answer', line.verb === 'Questions' && line.arg === 'Library, Features, Refresh' && /Which features should ship first\?\s*Export, Filters, “A dark theme”/.test(line.body), line);
+    check('…each question stands with its answer', same((await said()).slice(0, 4), [LIB.question, 'D3', FEAT.question, 'Export, Filters, “A dark theme”']), await said());
 
     // ---------- 5. Plan mode asks too, and a card survives a switch to another session ----------
     await setConfig({ permissionMode: 'plan' });
@@ -230,7 +223,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await app.waitFor(`!document.querySelector('.approval.prompt-card')`, 10_000, 'the card to go');
     await app.waitIdle(30_000);
     check('Esc denied it (the run went on): the command did not run', !fs.existsSync(path.join(project, 'a.txt')) && /Not made/.test(await app.lastReply()));
-    line = await lastLine();
+    let line = await lastLine();
     check('…no line of its own: the call folds to "Denied a command", the row says Denied', line.words === 'Denied a command' && line.decision === 'Denied' && line.rowMeta.startsWith('denied') && !(await app.exists('.approval')), line);
 
     replies.push({ content: '', toolCalls: [{ id: 'b2', name: 'bash', args: { command: 'touch b.txt' } }] });

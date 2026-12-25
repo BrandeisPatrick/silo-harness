@@ -409,12 +409,15 @@ export function submitPlan(host: ApprovalsHost, title: string, markdown: string)
   return plan;
 }
 
-/** Marks the current session's plan approved (build) or rejected (keep planning). The caller changes the mode and starts the build. */
-export function respondPlan(host: ApprovalsHost, id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep'): PlanInfo {
+/** Marks the current session's plan approved (build, with the text as the user `edited` it) or rejected (keep planning). The caller changes the mode and starts the build. */
+export function respondPlan(host: ApprovalsHost, id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep', edited = ''): PlanInfo {
   const plan = host.session.plans?.[id];
   if (!plan) throw new Error('No such plan in this conversation.');
   if (plan.status !== 'proposed') throw new Error('This plan was already decided.');
   plan.status = decision === 'keep' ? 'rejected' : 'approved';
+  plan.decidedAt = Date.now();
+  // Built as the user changed it: the model reads that text with the go-ahead (runtime.ts)
+  if (decision !== 'keep' && edited.trim() && edited.trim() !== plan.markdown) Object.assign(plan, { proposed: plan.markdown, markdown: edited.trim() });
   host.store.save(host.session, false);
   return plan;
 }

@@ -72,6 +72,7 @@ const SCRIPTS = [
   { name: 'interim-replies' },
   { name: 'typed-text' },
   { name: 'run-ends' },
+  { name: 'turn-done' },
   { name: 'queue-look' },
   { name: 'queue-send-now' },
   { name: 'quiet' },

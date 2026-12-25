@@ -381,15 +381,13 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
 
   // Question card (ask_user): the approval card's frame around the questions. The run waits for it like an approval:
   // ⌘↵ goes on (Next, then Submit), Esc skips, and with the focus on the card 1–4 pick an option. Answered, it goes, and
-  // the call's row (in Summary the line "Asked a question") holds the answers.
+  // the questions with their answers stand in its place (answers.ts).
   function addQuestionCard(ev: Extract<AgentEvent, { type: 'question_request' }>, synthetic = false): void {
     const questions = Array.isArray(ev.questions) ? ev.questions.filter((q) => q && typeof q === 'object' && Array.isArray(q.options)) : [];
     if (!questions.length) return;
     endAssistant();
     finishThinking();
     pendingQuestion?.dispose();
-    const lastToolCard = lastCard();
-    const row = lastToolCard && lastToolCard.running && lastToolCard.name === 'ask_user' ? lastToolCard : null;
     let settled = false;
     const close = () => {
       if (settled) return;
@@ -400,7 +398,6 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
       waitChanged();
       const hadFocus = card.el.contains(document.activeElement);
       card.el.remove();
-      if (row?.el.isConnected) settleRun(row.el);
       if (hadFocus) focusBar();
     };
     const send = (answers: QuestionAnswer[] | null) => {

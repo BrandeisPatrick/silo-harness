@@ -1,5 +1,6 @@
 // Plan card: a plan the model proposed in plan mode, with Build it / Build, accept edits / Keep planning. A dream's
 // plan (kind 'dream') gathers its suggestions instead: Apply all / Keep planning, and approving it builds nothing.
+// Edit makes the text a field: building then builds what it says.
 
 import type { PlanInfo } from '../../shared/types';
 import { escapeHtml } from '../dom.js';
@@ -16,6 +17,8 @@ export interface PlanCard {
   /** Applies a newer copy of the plan (session_changed, a reloaded transcript) */
   update(plan: PlanInfo): void;
   decide(decision: PlanDecision): Promise<void>;
+  /** The text in the open field, when the user changed it */
+  edited(): string | undefined;
   /** Drops the buttons of a proposed plan that a newer plan replaced */
   retire(): void;
 }
@@ -23,8 +26,8 @@ export interface PlanCard {
 export interface PlanCardOptions {
   /** Only the newest proposed plan gets buttons (and the #plan-* ids) */
   interactive: boolean;
-  /** Sends the decision; resolves false when it failed (the buttons come back) */
-  respond: (card: PlanCard, decision: PlanDecision, button: HTMLElement) => Promise<boolean>;
+  /** Sends the decision, with the plan's text when the user changed it; resolves false when it failed (the buttons come back) */
+  respond: (card: PlanCard, decision: PlanDecision, button: HTMLElement, edited?: string) => Promise<boolean>;
   /** Label of the permission mode a build decision switches to */
   modeLabel: (decision: Exclude<PlanDecision, 'keep'>) => string;
 }
@@ -49,6 +52,36 @@ export function createPlanCard(plan: PlanInfo, opts: PlanCardOptions): PlanCard 
   let decided: PlanDecision | null = null;
   let inFlight = false;
   let renderedMarkdown: string | null = null;
+  /** The field while the user edits the plan. What it holds comes back with the session (a switch, a reload). */
+  let field: HTMLTextAreaElement | null = null;
+  const kept = keptText(`oc.plan.${plan.id}`);
+
+  const fit = () => {
+    if (!field) return;
+    field.style.height = 'auto';
+    field.style.height = `${field.scrollHeight}px`;
+  };
+  const edit = (text = card.plan.markdown) => {
+    field = document.createElement('textarea');
+    field.value = text;
+    field.spellcheck = true;
+    field.setAttribute('aria-label', 'The plan');
+    field.oninput = () => {
+      kept.set(field!.value === card.plan.markdown ? null : field!.value);
+      fit();
+    };
+    const box = document.createElement('div');
+    box.className = 'field';
+    box.append(field);
+    bodyEl.replaceChildren(box);
+    requestAnimationFrame(fit);
+    renderFoot();
+  };
+  const closeEdit = () => {
+    kept.set(null);
+    field = null;
+    renderedMarkdown = null;
+  };
 
   const statusLine = (ok: boolean | null, text: string) => {
     footEl.className = 'plan-foot plan-status';
@@ -79,10 +112,21 @@ export function createPlanCard(plan: PlanInfo, opts: PlanCardOptions): PlanCard 
       return;
     }
     footEl.innerHTML =
-      button('plan-keep', 'Keep planning', 'btn', 'esc') +
+      (field ? button('plan-cancel', 'Cancel', 'btn') : button('plan-edit', 'Edit', 'btn') + button('plan-keep', 'Keep planning', 'btn', 'esc')) +
       button('plan-build-accept', 'Build, accept edits', 'btn') +
       button('plan-build', 'Build it', 'btn primary', '↵');
-    footEl.querySelector<HTMLButtonElement>('#plan-keep')!.onclick = () => void card.decide('keep');
+    if (field) {
+      footEl.querySelector<HTMLButtonElement>('#plan-cancel')!.onclick = () => {
+        closeEdit();
+        render();
+      };
+    } else {
+      footEl.querySelector<HTMLButtonElement>('#plan-keep')!.onclick = () => void card.decide('keep');
+      footEl.querySelector<HTMLButtonElement>('#plan-edit')!.onclick = () => {
+        edit();
+        field!.focus({ preventScroll: true });
+      };
+    }
     footEl.querySelector<HTMLButtonElement>('#plan-build-accept')!.onclick = () => void card.decide('build-acceptEdits');
     footEl.querySelector<HTMLButtonElement>('#plan-build')!.onclick = () => void card.decide('build-ask');
   };
@@ -95,7 +139,7 @@ export function createPlanCard(plan: PlanInfo, opts: PlanCardOptions): PlanCard 
     titleEl.textContent = p.title?.trim() || 'Plan';
     chipEl.className = `plan-chip ${status}`;
     chipEl.textContent = CHIP[status] ?? status;
-    if (renderedMarkdown !== p.markdown) {
+    if (!field && renderedMarkdown !== p.markdown) {
       renderedMarkdown = p.markdown;
       bodyEl.innerHTML = renderMarkdown(p.markdown || '_The plan is empty._');
     }
@@ -105,6 +149,7 @@ export function createPlanCard(plan: PlanInfo, opts: PlanCardOptions): PlanCard 
   const card: PlanCard = {
     el,
     plan,
+    edited: () => (field && field.value.trim() && field.value.trim() !== card.plan.markdown ? field.value.trim() : undefined),
     pending: () => interactive && !decided && !inFlight && card.plan.status === 'proposed',
     update(next: PlanInfo) {
       if (next.id !== card.plan.id) return;
@@ -115,16 +160,18 @@ export function createPlanCard(plan: PlanInfo, opts: PlanCardOptions): PlanCard 
       if (!interactive || decided || inFlight || card.plan.status !== 'proposed') return;
       const id = decision === 'keep' ? 'plan-keep' : decision === 'build-ask' ? 'plan-build' : 'plan-build-accept';
       const btn = footEl.querySelector<HTMLElement>(`#${id}`) ?? footEl;
+      const edited = card.edited();
       inFlight = true;
       footEl.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.disabled = true));
-      const ok = await opts.respond(card, decision, btn);
+      const ok = await opts.respond(card, decision, btn, edited);
       inFlight = false;
       if (!ok) {
         footEl.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.disabled = false));
         return;
       }
       decided = decision;
-      card.plan = { ...card.plan, status: decision === 'keep' ? 'rejected' : 'approved' };
+      closeEdit();
+      card.plan = { ...card.plan, status: decision === 'keep' ? 'rejected' : 'approved', ...(edited && decision !== 'keep' ? { markdown: edited } : {}) };
       render();
     },
     retire() {
@@ -134,5 +181,27 @@ export function createPlanCard(plan: PlanInfo, opts: PlanCardOptions): PlanCard 
     },
   };
   render();
+  if (interactive && !dream && plan.status === 'proposed' && kept.get()) edit(kept.get()!);
   return card;
+}
+
+/** Text that stays while the window does, under a key; null: gone */
+function keptText(key: string): { get(): string | null; set(text: string | null): void } {
+  return {
+    get() {
+      try {
+        return sessionStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    set(text) {
+      try {
+        if (text === null) sessionStorage.removeItem(key);
+        else sessionStorage.setItem(key, text);
+      } catch {
+        /* storage is off: the field starts from the plan */
+      }
+    },
+  };
 }

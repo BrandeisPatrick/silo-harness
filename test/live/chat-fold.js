@@ -180,7 +180,7 @@ const { check, done } = checker();
     await idle();
     t = await lastTurn();
     const left = t.nodes.filter((n) => n.shown);
-    check('answered and done: the turn folds; the answer and the file\'s card show', t.expanded === 'false' && left.length === 2 && /Wrote summary/.test(left[0].text) && /chat-cards/.test(left[1].cls) && t.nodes.some((n) => /tool-group/.test(n.cls) && !n.shown), left);
+    check('answered and done: the turn folds; the answer and the file\'s card show', t.expanded === 'false' && left.length === 2 && /Wrote summary/.test(left[0].text) && /chat-cards/.test(left[1].cls) && t.nodes.some((n) => /^tool\b/.test(n.cls) && !n.shown), left);
     await app.evaluate(`(async () => { const c = await oc.getConfig(); await oc.setConfig({ ...c, permissionMode: 'bypass' }); })()`);
 
     // ---------- 5. An interrupted turn stays open ----------

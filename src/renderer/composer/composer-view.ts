@@ -164,7 +164,8 @@ export function createComposerView(deps: ComposerViewDeps) {
    * Hands one message to the agent of its session. During a run it waits in the queue. What the chat bar or the
    * transcript show of it is drawn only while that session is on screen. Returns why it was not sent, or null.
    */
-  async function sendMessage(session: string, { text, images, rest, worktree, plan }: Outgoing): Promise<string | null> {
+  async function sendMessage(session: string, { text: typed, images, rest, worktree, plan }: Outgoing): Promise<string | null> {
+    let text = typed;
     const id = messageId();
     let all = images;
     // It can take seconds: the app keeps the message meanwhile
@@ -200,7 +201,12 @@ export function createComposerView(deps: ComposerViewDeps) {
     if (problem) return refused(`Couldn't start in a worktree: ${problem}`);
     if (starts) {
       // Replying instead of approving sends the plan back, with this message as the feedback (as in Claude Code).
-      if (plan?.pending()) await plan.decide('keep');
+      if (plan?.pending()) {
+        // What was changed on the card goes along
+        const edited = plan.edited();
+        await plan.decide('keep');
+        if (edited) text += `\n\nThe plan as I changed it:\n\n${edited}`;
+      }
       if (shown(session) && !running()) {
         setBasePlaceholder(DEFAULT_PLACEHOLDER);
         if (statusState() !== 'run') setStatus('off');

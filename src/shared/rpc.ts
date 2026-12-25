@@ -4,7 +4,7 @@
 // nor index.ts changes when a feature does. Types only.
 
 import type { CommandInfo, CommandResult } from './workspace';
-import type { SessionMeta, TranscriptItem } from './session';
+import type { RewindResult, SessionMeta, TranscriptItem } from './session';
 import type { LiveState } from './events';
 import type { AppConfig } from './config';
 import type { PermissionMode } from './permissions';
@@ -41,6 +41,11 @@ export interface CoreRpc {
   'sessions.live': (id: string) => LiveState;
   /** A session's transcript without bringing it on screen (sessions.switch does both) */
   'sessions.transcript': (id: string) => TranscriptItem[];
+  /**
+   * Takes back the file changes of the turn a message (by its checkpoint) started; the conversation stays. Only between
+   * runs, and only for the newest turn that changed files. A file something else changed since stays, unless `agreed` names it
+   */
+  'sessions.undoTurn': (session: string, turn: number, agreed?: string[]) => Pick<RewindResult, 'restored' | 'deleted' | 'skipped' | 'changed' | 'trashed'> & { undone: boolean };
   /** The files a rewind of the session to this checkpoint leaves as they are unless told otherwise: something else may have changed them since */
   'sessions.changedSince': (session: string, turn: number) => string[];
   /** Gives a session its own permission mode, from its next step on. The window follows config:changed */

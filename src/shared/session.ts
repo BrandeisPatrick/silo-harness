@@ -103,6 +103,10 @@ export interface PlanInfo {
   markdown: string;
   status: 'proposed' | 'approved' | 'rejected';
   createdAt: number;
+  /** When the user approved it or sent it back */
+  decidedAt?: number;
+  /** The user changed the text before building: what the model proposed */
+  proposed?: string;
   /** dream: a dream gathered its proposals into this plan; approving it applies them (no build run) */
   kind?: 'dream';
 }
@@ -168,9 +172,9 @@ export interface SessionStatus {
 export interface PlanApi {
   /**
    * build-ask / build-acceptEdits: mark the plan approved, switch the permission mode accordingly and start a
-   * run that implements it. keep: mark it rejected and stay in plan mode so the user can refine it.
+   * run that implements it, as the user `edited` it when they did. keep: mark it rejected and stay in plan mode so the user can refine it.
    */
-  respond(id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep'): Promise<void>;
+  respond(id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep', edited?: string): Promise<void>;
 }
 
 /** An image attached to a user message (pasted, dropped or picked). The renderer downscales it before sending. */
@@ -268,9 +272,9 @@ export type TranscriptItem =
    * images: data URLs of the attached images, in order; mentions: @-mentioned paths whose contents went to the model;
    * turn: the message's checkpoint index, present when the conversation can be rewound to it (sessions.rewind);
    * origin/from: set when the message was not typed in the window (see MessageOrigin); worked: how long the turn it
-   * started worked, in ms, when that was recorded (the "Worked for 53s" line)
+   * started worked, in ms, when that was recorded (the "Worked for 53s" line); undone: its file changes were taken back
    */
-  | { role: 'user'; text: string; images?: string[]; mentions?: string[]; turn?: number; origin?: MessageOrigin; from?: string; worked?: number }
+  | { role: 'user'; text: string; images?: string[]; mentions?: string[]; turn?: number; origin?: MessageOrigin; from?: string; worked?: number; undone?: true }
   /** at: when the reply was written, in ms, when known (a session from before 0.21 has none) */
   | { role: 'assistant'; text: string; at?: number }
   /** The model's thinking before the reply or the calls that follow; ms: how long it took, when known */

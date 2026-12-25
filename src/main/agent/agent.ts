@@ -489,8 +489,8 @@ export class Agent {
     return submitPlan(this, title, markdown);
   }
 
-  respondPlan(id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep'): PlanInfo {
-    return respondPlan(this, id, decision);
+  respondPlan(id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep', edited?: string): PlanInfo {
+    return respondPlan(this, id, decision, edited);
   }
 
   /** Recomputes the changed-file count in the background and tells the renderer. */

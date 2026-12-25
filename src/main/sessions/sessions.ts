@@ -148,6 +148,8 @@ export interface Turn {
   skipped?: string[];
   /** Files of this turn that something else changed after it, before the session wrote them again (checkpoints.ts) */
   others?: string[];
+  /** Its file changes were taken back (undoTurn) */
+  undone?: true;
   /** The agent's task list when the turn started (restored by a rewind) */
   tasks?: TaskItem[];
   /** Set when the message was not typed in the window (a schedule, another session, …) */
@@ -287,6 +289,7 @@ export function toTranscript(s: Session, opts: { running?: boolean } = {}): Tran
     if (it.role !== 'user') continue;
     const ms = s.turnTimes?.[n++];
     if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) it.worked = ms;
+    if (it.turn !== undefined && s.turns?.[it.turn]?.undone) it.undone = true;
   }
   return withNotes(items, s.notes);
 }
@@ -440,8 +443,8 @@ function markChosenReplies(items: TranscriptItem[]): void {
   });
 }
 
-/** The stored plan that a submit_plan call produced (matched by title and body), or a synthetic proposed one. */
-function planForCall(s: Session, rawArgs: string): PlanInfo | null {
+/** The stored plan that a submit_plan call produced (matched by title and body, as the model wrote it), or a synthetic proposed one. */
+export function planForCall(s: Session, rawArgs: string): PlanInfo | null {
   let args: { title?: unknown; markdown?: unknown } = {};
   try {
     args = JSON.parse(rawArgs) as typeof args;
@@ -451,7 +454,7 @@ function planForCall(s: Session, rawArgs: string): PlanInfo | null {
   const markdown = typeof args.markdown === 'string' ? args.markdown.trim() : '';
   if (!markdown) return null;
   const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : 'Plan';
-  const stored = Object.values(s.plans ?? {}).find((p) => p.markdown === markdown && p.title === clip(title, MAX_TITLE));
+  const stored = Object.values(s.plans ?? {}).find((p) => (p.proposed ?? p.markdown) === markdown && p.title === clip(title, MAX_TITLE));
   return stored ?? { id: '', title, markdown, status: 'proposed', createdAt: s.updatedAt };
 }
 
@@ -597,6 +600,8 @@ export class SessionStore {
 
   /** Adds a message at the end of the conversation. */
   append(s: Session, message: Msg): void {
+    // When the user answered a question card: the export says it, as it does for a plan
+    if (message.role === 'tool' && typeof message.content === 'string' && message.content.startsWith('The user answered your question')) (message as unknown as Record<string, unknown>)[WRITTEN_AT] = Date.now();
     s.messages.push(message);
     this.notify(s, { kind: 'append', message, index: s.messages.length - 1 });
   }

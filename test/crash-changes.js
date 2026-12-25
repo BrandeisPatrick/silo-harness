@@ -32,7 +32,7 @@ const { check, done, same, waitFor } = require('./support/check.js');
   };
   let n = 0;
   const call = (name, args) => ({ id: `c${++n}`, name, args });
-  const notesIn = (ud) => fs.readdirSync(path.join(ud, 'sessions')).filter((x) => !x.endsWith('.json'));
+  const notesIn = (ud) => fs.readdirSync(path.join(ud, 'sessions')).filter((x) => x.endsWith('.changes.jsonl'));
 
   const ud = path.join(tmp, 'ud');
   const h = open(ud);

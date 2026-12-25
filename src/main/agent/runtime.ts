@@ -575,14 +575,14 @@ export class SessionRuntime {
    * none can start now they are refused, and the plan still waits).
    * A plan a feature claims (a dream's) is marked decided here and handed to it instead.
    */
-  respondPlan(sessionId: string, planId: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep'): void {
+  respondPlan(sessionId: string, planId: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep', edited?: string): void {
     if (decision !== 'build-ask' && decision !== 'build-acceptEdits' && decision !== 'keep') throw new Error(`Unknown plan decision ${decision}`);
     const agent = this.agentFor(sessionId);
     if (agent.running) throw new Error('Wait for the current run to finish before deciding on the plan.');
     const proposed = agent.session.plans?.[planId];
     const wait = decision !== 'keep' && proposed?.status === 'proposed' && !proposed.kind ? this.whyWait(agent) : null;
     if (wait) throw new Error(wait.error);
-    const plan = agent.respondPlan(planId, decision);
+    const plan = agent.respondPlan(planId, decision, edited);
     this.planDecided(sessionId);
     for (const claim of [...this.planClaims]) {
       if (!claim(sessionId, plan, decision)) continue;
@@ -594,7 +594,7 @@ export class SessionRuntime {
     const s = this.opts.store.get(sessionId);
     if (s) this.dispatch(sessionId, { type: 'session_changed', session: toMeta(s) });
     if (decision === 'keep') return;
-    const r = this.send(sessionId, PLAN_APPROVED_TEXT);
+    const r = this.send(sessionId, plan.proposed ? `${PLAN_APPROVED_TEXT} I changed the plan first. Follow this version:\n\n${plan.markdown}` : PLAN_APPROVED_TEXT);
     if (!r.ok) throw new Error(r.error ?? 'Could not start the build.');
   }
 

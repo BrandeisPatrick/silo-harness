@@ -19,7 +19,7 @@ import { appendInstruction } from '../workspace';
 import { acceptFromWindow, activeModel, keepTypedKeys, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from '../providers';
 import { settingsLayer } from '../config';
 import { contextLimit } from '../providers';
-import { changedSince, rewindSession, type Session, toMeta, toTranscript } from '../sessions';
+import { changedSince, rewindSession, type Session, toMeta, toTranscript, undoneNote, undoTurn } from '../sessions';
 import { skillKey } from '../agent';
 import { loadSkills, toInfo } from '../workspace';
 import type { HistoryService } from './services';
@@ -216,7 +216,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
 
   const refuseRunning = (id: string, what: string) => {
     if (runtime.isRunning(id)) throw new Error(`Stop the run first: a running session cannot be ${what}.`);
-    if (runtime.isHeld(id)) throw new Error('This session is being rewound. Try again in a moment.');
+    if (runtime.isHeld(id)) throw new Error('The files of this session are being put back. Try again in a moment.');
   };
   ipcMain.handle('sessions:list', () => runtime.list(true));
   ipcMain.handle('sessions:current', () => runtime.meta(fg()));
@@ -259,6 +259,19 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     const meta = toMeta(s);
     app.window()?.webContents.send('agent:event', { type: 'session_changed', session: meta }, s.id);
     return { transcript: toTranscript(s), session: meta, ...out };
+  });
+  app.rpc.handle('sessions.undoTurn', async (id, turn, agreed) => {
+    const s = named(id);
+    refuseRunning(s.id, 'changed back');
+    const agent = runtime.agentFor(s.id);
+    if (agent.compacting) throw new Error('Wait for the compaction to finish.');
+    const files = Array.isArray(agreed) ? agreed.map(String) : [];
+    const out = await runtime.hold(s.id, () => undoTurn(s, agent.cwd(), Math.floor(Number(turn)), files));
+    const back = [...out.restored, ...out.deleted];
+    if (back.length) store.append(s, { role: 'user', content: undoneNote(back) });
+    store.save(s, false);
+    agent.notifyChanges();
+    return out;
   });
   ipcMain.handle('sessions:delete', (_e, id: string) => {
     const target = String(id);
@@ -365,11 +378,11 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     return app.windowConfig();
   });
   ipcMain.handle('question:response', (_e, id: string, answers: unknown) => runtime.respondQuestion(String(id), answers === null ? null : answers));
-  ipcMain.handle('plan:respond', (_e, id: string, decision: string) => {
+  ipcMain.handle('plan:respond', (_e, id: string, decision: string, edited?: string) => {
     // The plan is on screen, so it is normally the foreground session's; look further in case the window lags behind.
     const planId = String(id);
     const owner = store.get(fg())?.plans?.[planId] ? fg() : runtime.list().find((m) => store.get(m.id)?.plans?.[planId])?.id ?? fg();
-    runtime.respondPlan(owner, planId, decision as 'build-ask' | 'build-acceptEdits' | 'keep');
+    runtime.respondPlan(owner, planId, decision as 'build-ask' | 'build-acceptEdits' | 'keep', typeof edited === 'string' ? edited : undefined);
   });
 
   ipcMain.handle('changes:list', (_e, id: string) => {

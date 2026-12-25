@@ -38,11 +38,28 @@ export interface RewindDeps {
   refreshContext(): Promise<void>;
 }
 
+/** Said over the files that a rewind or an undo leaves as they are, and the box that takes them along */
+export const LEFT_ALONE = 'These files may hold later changes by you, another session or a command, so they stay as they are:';
+export const putBackToo = (): { label: string; checked: boolean } => ({ label: 'Put them back too. What they hold now goes to the Trash.', checked: false });
+
+/** What became of the files: "2 files restored", "1 removed", "1 left as it is", and the paths for a tooltip. */
+export function filesBack(res: Pick<RewindResult, 'restored' | 'deleted' | 'skipped' | 'changed' | 'trashed'>): { parts: string[]; tip: string } {
+  const paths = (v: unknown): string[] => (Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string' && Boolean(p)) : []);
+  const [restored, removed, skipped, left] = [res.restored, res.deleted, res.skipped, res.changed].map(paths);
+  const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
+  const parts: string[] = [];
+  if (restored.length) parts.push(`${files(restored.length)} restored`);
+  if (removed.length) parts.push(parts.length ? `${removed.length} removed` : `${files(removed.length)} removed`);
+  if (skipped.length) parts.push(parts.length ? `${skipped.length} could not be restored` : `${files(skipped.length)} could not be restored`);
+  if (left.length) parts.push(`${parts.length ? left.length : files(left.length)} left as ${left.length === 1 ? 'it is' : 'they are'}`);
+  const list = (label: string, a: string[]) => (a.length ? `${label}: ${a.slice(0, 8).join(', ')}${a.length > 8 ? ` and ${a.length - 8} more` : ''}` : '');
+  return { parts, tip: [list('Restored', restored), list('Removed', removed), list('Not restored', skipped), list('Left as they are', left), list('What they held is in the Trash', paths(res.trashed))].filter(Boolean).join('\n') };
+}
+
 export function createRewind(deps: RewindDeps) {
   const { state, oc, shell, messagesEl, sendBtn, inputEl, transcript, setTurn, turnOf, taskList, currentSessionId, running, compacting, confirmAction, renderTranscript, showTasks, addSystemMessage, giveBack, dialogOpen, showInlineError, refreshSessions, changesPane, refreshContext } = deps;
 
   const REWIND_DESCRIPTION = "Removes later messages and undoes the agent's file edits since then, but not changes made by commands.";
-  const LEFT_ALONE = 'These files may hold later changes by you, another session or a command, so they stay as they are:';
 
   const sameText = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 
@@ -103,22 +120,8 @@ export function createRewind(deps: RewindDeps) {
 
   /** "Rewound · 2 files restored · 1 removed · 1 left as it is", and the paths for its tooltip. */
   function rewindNotice(res: RewindResult): { text: string; tip: string } {
-    const paths = (v: unknown): string[] => (Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string' && Boolean(p)) : []);
-    const restored = paths(res.restored);
-    const removed = paths(res.deleted);
-    const skipped = paths(res.skipped);
-    const left = paths(res.changed);
-    const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
-    const parts: string[] = [];
-    if (restored.length) parts.push(`${files(restored.length)} restored`);
-    if (removed.length) parts.push(parts.length ? `${removed.length} removed` : `${files(removed.length)} removed`);
-    if (skipped.length) parts.push(parts.length ? `${skipped.length} could not be restored` : `${files(skipped.length)} could not be restored`);
-    if (left.length) parts.push(`${parts.length ? left.length : files(left.length)} left as ${left.length === 1 ? 'it is' : 'they are'}`);
-    const list = (label: string, a: string[]) => (a.length ? `${label}: ${a.slice(0, 8).join(', ')}${a.length > 8 ? ` and ${a.length - 8} more` : ''}` : '');
-    return {
-      text: `Rewound · ${parts.length ? parts.join(' · ') : 'no files changed'}`,
-      tip: [list('Restored', restored), list('Removed', removed), list('Not restored', skipped), list('Left as they are', left), list('What they held is in the Trash', paths(res.trashed))].filter(Boolean).join('\n'),
-    };
+    const { parts, tip } = filesBack(res);
+    return { text: `Rewound · ${parts.length ? parts.join(' · ') : 'no files changed'}`, tip };
   }
 
   /** The bubble's images, ready for the composer: they were made smaller when they were first attached */
@@ -164,7 +167,7 @@ export function createRewind(deps: RewindDeps) {
     // (when it cannot be told now, the rewind itself leaves such files and says so)
     const left = await rpc('sessions.changedSince', session, turn).catch(() => []);
     if (session !== currentSessionId()) return;
-    const too = { label: 'Put them back too. What they hold now goes to the Trash.', checked: false };
+    const too = putBackToo();
     const ok = await confirmAction({
       title: 'Rewind to this message?',
       quote: rewindQuote(msg),

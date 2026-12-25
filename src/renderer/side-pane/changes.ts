@@ -59,6 +59,8 @@ export interface ChangesPane {
   setVisible(visible: boolean): void;
   /** A changes_updated event: update the count, and refresh soon if visible (showing the pane always refreshes) */
   updated(count: number): void;
+  /** Lists only these files (a turn's), the first one selected, until the user asks for all of them */
+  showOnly(paths: string[], first: string): void;
   /** Session switched: forget the selection and reload */
   reset(): void;
   count(): number;
@@ -84,6 +86,8 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
   /** The session `entries` belong to: what is done to one of them names it, whatever is on screen by then */
   let owner = '';
   let selected: string | null = null;
+  /** The list is cut down to these files */
+  let only: Set<string> | null = null;
   let visible = false;
   let total = 0;
   let unavailable: string | null = null;
@@ -160,8 +164,11 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       setDetail(null);
       return;
     }
-    side.querySelector('.change-total')!.textContent = `${entries.length} changed file${entries.length === 1 ? '' : 's'}`;
-    const rows = entries
+    const shown = only ? entries.filter((e) => only!.has(e.path)) : entries;
+    side.querySelector('.change-total')!.innerHTML = only
+      ? `${shown.length} file${shown.length === 1 ? '' : 's'} of this turn · <button type="button" class="link-btn change-all">Show all ${entries.length}</button>`
+      : `${entries.length} changed file${entries.length === 1 ? '' : 's'}`;
+    const rows = shown
       .map((e) => {
         const dir = dirname(e.relPath).replace(/\/$/, '');
         const active = e.path === selected;
@@ -290,8 +297,14 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     entries = list;
     owner = session;
     setCount(list.length);
-    if (!list.some((e) => e.path === selected)) {
-      selected = list.length ? list[Math.max(0, Math.min(preferIndex ?? 0, list.length - 1))].path : null;
+    let shown = only ? list.filter((e) => only!.has(e.path)) : list;
+    // Every changed file is the turn's, or none is left of it: the list is the usual one
+    if (!shown.length || shown.length === list.length) {
+      only = null;
+      shown = list;
+    }
+    if (!shown.some((e) => e.path === selected)) {
+      selected = shown.length ? shown[Math.max(0, Math.min(preferIndex ?? 0, shown.length - 1))].path : null;
     }
     renderList();
     if (visible) void loadDiff();
@@ -383,6 +396,11 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     }
   }
 
+  side.addEventListener('click', (ev) => {
+    if (!(ev.target as HTMLElement).closest('.change-all')) return;
+    only = null;
+    renderList();
+  });
   o.list.addEventListener('click', (ev) => {
     const item = (ev.target as HTMLElement).closest<HTMLElement>('.change-item');
     if (item?.dataset.path) select(item.dataset.path);
@@ -410,7 +428,10 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       if (v === visible) return;
       visible = v;
       if (v) void refresh();
-      else undo.undone(null);
+      else {
+        undo.undone(null);
+        only = null;
+      }
     },
     updated(count: number) {
       if (Number.isFinite(count)) setCount(count);
@@ -418,7 +439,14 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(() => void refresh(), 120);
     },
+    showOnly(paths: string[], first: string) {
+      only = new Set(paths);
+      selected = first;
+      o.detail.dataset.path = '';
+      void refresh();
+    },
     reset() {
+      only = null;
       selected = null;
       o.detail.dataset.path = '';
       undo.undone(null);

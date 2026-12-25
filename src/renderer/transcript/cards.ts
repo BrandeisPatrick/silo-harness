@@ -17,8 +17,9 @@ export interface CardsDeps {
   slashMenu: HTMLElement;
   MODES: Record<'acceptEdits' | 'ask', { label: string }>;
   approvals: { pending(): unknown };
-  KEEP_PLACEHOLDER: string;
+  /** The chat bar's placeholder while no run is going, and the usual one */
   setBasePlaceholder(text: string): void;
+  DEFAULT_PLACEHOLDER: string;
   endAssistant(): void;
   finishThinking(): void;
   addNode(el: HTMLElement): void;
@@ -35,10 +36,18 @@ export interface CardsDeps {
   showInlineError(anchor: HTMLElement, message: string): void;
 }
 
+/** The chat bar while a plan waits, and after "Keep planning" */
+const PLAN_PLACEHOLDER = 'Say what to change, or press Enter to build';
+const KEEP_PLACEHOLDER = 'What should change in the plan?';
+
 export function createCards(deps: CardsDeps) {
-  const { state, oc, inputEl, modeBtn, slashMenu, MODES, approvals, KEEP_PLACEHOLDER, setBasePlaceholder, endAssistant, finishThinking, addNode, running, statusState, setStatus, currentMode, applyConfigToUi, titleEditing, showPaneTab, dialogOpen, composerEmpty, composerHasContent, showInlineError } = deps;
+  const { state, oc, inputEl, modeBtn, slashMenu, MODES, approvals, setBasePlaceholder, DEFAULT_PLACEHOLDER, endAssistant, finishThinking, addNode, running, statusState, setStatus, currentMode, applyConfigToUi, titleEditing, showPaneTab, dialogOpen, composerEmpty, composerHasContent, showInlineError } = deps;
 
   const planCards = new Map<string, PlanCard>();
+  /** The usual placeholder again, unless a plan waits */
+  const leavePlanPlaceholder = (): void => {
+    if (!state.activePlan?.pending()) setBasePlaceholder(DEFAULT_PLACEHOLDER);
+  };
 
   function addPlanCard(plan: PlanInfo, opts: { synthetic?: boolean; interactive?: boolean } = {}): PlanCard | null {
     if (!plan || typeof plan !== 'object' || !plan.id) return null;
@@ -53,19 +62,20 @@ export function createCards(deps: CardsDeps) {
     if (interactive) state.activePlan?.retire();
     const card = createPlanCard(plan, {
       interactive,
-      respond: (c, decision, btn) => respondPlan(c, decision, btn, Boolean(opts.synthetic)),
+      respond: (c, decision, btn, edited) => respondPlan(c, decision, btn, Boolean(opts.synthetic), edited),
       modeLabel: (d) => MODES[d === 'build-acceptEdits' ? 'acceptEdits' : 'ask'].label,
     });
     planCards.set(plan.id, card);
     if (interactive) state.activePlan = card;
     addNode(card.el);
+    if (card.pending() && plan.kind !== 'dream') setBasePlaceholder(PLAN_PLACEHOLDER);
     return card;
   }
 
-  async function respondPlan(card: PlanCard, decision: PlanDecision, btn: HTMLElement, synthetic: boolean): Promise<boolean> {
+  async function respondPlan(card: PlanCard, decision: PlanDecision, btn: HTMLElement, synthetic: boolean, edited?: string): Promise<boolean> {
     if (!synthetic) {
       try {
-        await oc.plan.respond(card.plan.id, decision);
+        await oc.plan.respond(card.plan.id, decision, edited);
       } catch (err) {
         showInlineError(btn, `Couldn't ${decision === 'keep' ? 'send the plan back' : 'start building'}: ${cleanError(err)}`);
         return false;
@@ -75,7 +85,10 @@ export function createCards(deps: CardsDeps) {
     if (decision === 'keep') {
       setBasePlaceholder(KEEP_PLACEHOLDER);
       if (!dialogOpen()) inputEl.focus();
-    } else if (!synthetic && card.plan.kind !== 'dream') {
+      return true;
+    }
+    leavePlanPlaceholder();
+    if (!synthetic && card.plan.kind !== 'dream') {
       // A dream's plan builds nothing: approving it applied its suggestions, and the mode stays as it was
       const before = currentMode();
       try {
@@ -160,6 +173,8 @@ export function createCards(deps: CardsDeps) {
       if (composerHasContent()) return;
       if (e.key === 'Enter' && (t instanceof HTMLButtonElement || t.closest('[role="tab"]'))) return;
       if (!isLastCard(state.activePlan.el) || !cardSeen(state.activePlan.el)) return;
+      // Esc never throws away what was changed on the card
+      if (e.key === 'Escape' && state.activePlan.edited()) return;
       e.preventDefault();
       e.stopPropagation();
       void state.activePlan.decide(e.key === 'Enter' ? 'build-ask' : 'keep');
@@ -167,5 +182,5 @@ export function createCards(deps: CardsDeps) {
     true,
   );
 
-  return { planCards, addPlanCard, artifactCards, addArtifactCard, isLastCard };
+  return { planCards, addPlanCard, artifactCards, addArtifactCard, isLastCard, leavePlanPlaceholder };
 }

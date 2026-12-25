@@ -90,7 +90,7 @@ const api: SiloHarnessApi = {
     openInEditor: (p: string): Promise<void> => ipcRenderer.invoke('changes:open', p),
   },
   plan: {
-    respond: (id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep'): Promise<void> => ipcRenderer.invoke('plan:respond', id, decision),
+    respond: (id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep', edited?: string): Promise<void> => ipcRenderer.invoke('plan:respond', id, decision, edited),
   },
   terminal: {
     list: (): Promise<TerminalTabInfo[]> => ipcRenderer.invoke('terminal:list'),

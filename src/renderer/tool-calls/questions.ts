@@ -39,36 +39,12 @@ export function answersFromResult(questions: UserQuestion[], result: string): st
 }
 
 /** One answer for reading: what was typed is shown in quotes, without the words the model gets around it. */
-function answerHtml(text: string): string {
+export function answerHtml(text: string): string {
   if (!text || text === '(no answer)') return '<span class="qa-none">No answer</span>';
   const m = /^(.*?)(?:,? ?(?:and )?in their own words: "([\s\S]*)")$/.exec(text);
   if (!m) return escapeHtml(text);
   const picked = m[1].replace(/,\s*$/, '').trim();
   return `${picked ? `${escapeHtml(picked)}, ` : ''}“${escapeHtml(m[2])}”`;
-}
-
-/** The body of an answered (or skipped) ask_user row: each question, then its answer. */
-export function answeredBody(questions: UserQuestion[], result: string): HTMLElement {
-  const box = document.createElement('div');
-  box.className = 'qa-list';
-  const answers = answersFromResult(questions, result);
-  if (!answers) {
-    box.innerHTML = `<div class="tool-note">${/skipped/.test(result) ? 'Skipped: the model went on without an answer.' : escapeHtml(result.trim())}</div>`;
-    return box;
-  }
-  // One question the row's own line already shows in full: only its answer
-  const lone = questions.length === 1 && (questions[0].question || questions[0].header).length <= 80;
-  box.innerHTML = questions
-    .map((q, i) => `<div class="qa">${lone ? '' : `<div class="qa-q">${escapeHtml(q.question || q.header)}</div>`}<div class="qa-a">${answerHtml(answers[i])}</div></div>`)
-    .join('');
-  return box;
-}
-
-/** The row's meta once the call is over: answered or skipped */
-export function answerMeta(questions: UserQuestion[], result: string): string {
-  const r = result.trim();
-  if (/^The user skipped/.test(r)) return 'skipped';
-  return answersFromResult(questions, r) ? 'answered' : '';
 }
 
 export interface QuestionCard {

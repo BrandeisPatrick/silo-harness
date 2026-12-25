@@ -46,6 +46,10 @@
 - **Local models.** Silo goes by the window LM Studio, Ollama, llama.cpp or vLLM really gives a model, and says when it is too small to work in.
 - **Sessions that wait for you.** They have an amber dot, also while they run or sit in a folded session, and a group of their own on top of the sidebar ([details](docs/reference.md#sessions)).
 - **One sign that a card waits.** The line over the chat bar says so with the card's keys, nothing spins, and the turn's time leaves out your own ([details](docs/reference.md#approval-cards)).
+- **What a turn changed.** Its line names the files, failures and denials first, and a card under the answer lists the files, with Review and Undo ([details](docs/reference.md#undoing-changes)).
+- **Each changed file has its line.** An edit is never folded in with commands or reads, so its +/− stands by its own name ([details](docs/reference.md#tools)).
+- **Your answers stay.** A question and what you answered remain in the conversation, and the Markdown export has them, and your decisions on plans, with the time ([details](docs/reference.md#questions)).
+- **Change a plan before it is built.** Edit on the plan card makes it a text field; Build it builds your version ([details](docs/reference.md#plans)).
 - **Pictures and binaries.** Reading a file that is not text says what it is instead of filling the conversation with its bytes.
 - **Plugins you changed.** An update names the plugin files you edited before it replaces them, and keeps yours beside the plugin ([details](docs/plugins.md#updating-turning-off-removing)).
 - **When a run goes in circles.** How often a cut reply is continued, and after how many identical calls the agent is stopped, are settings now ([details](docs/reference.md#retries)).

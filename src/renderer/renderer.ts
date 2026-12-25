@@ -55,7 +55,7 @@ import { createConfirmDialog } from './widgets/index.js';
 import { createSidePane, type PaneTab } from './side-pane/index.js';
 import { createConnection } from './bars/index.js';
 import { createToolGroups } from './tool-calls/index.js';
-import { createTurnFold } from './transcript/index.js';
+import { createTurnChanges, createTurnFold } from './transcript/index.js';
 import { createApprovals } from './tool-calls/index.js';
 import { createTranscript } from './transcript/index.js';
 import { createRewind } from './transcript/index.js';
@@ -311,7 +311,11 @@ const transcript = createTranscript({
 const { scrollToBottom, showJump, addNode, addThinking, bubbleImage, setTurn, turnOf, addUserMessage, addSystemMessage, addNoticeCard, addCompaction, assistantText, appendAssistantText, endAssistant, appendThinking, finishThinking } = transcript;
 
 // The "Working for 18s" line over a turn's process, and the fold once it has its answer (turn-fold.ts)
-const turnFold = createTurnFold({ messages: messagesEl, config: () => config });
+const turnFold = createTurnFold({
+  messages: messagesEl,
+  config: () => config,
+  changes: createTurnChanges({ messages: messagesEl, sessionId: () => currentSessionId(), review: (paths, first) => (changesPane.showOnly(paths, first), showPaneTab('diff')), confirm: (opts) => confirmAction(opts), showError: (anchor, message) => showInlineError(anchor, message) }),
+});
 
 // Messages between sessions: "Received message from …" and "Messaged …" lines (session-messages.ts)
 const sessionMessages = createSessionMessages({ messages: messagesEl, sessions: () => sessions(), openSession: (id) => void openFromPage(id), addUserRow: transcript.addUserRow });
@@ -365,10 +369,9 @@ const approvals = createApprovals({
 const { addApprovalCard, addQuestionCard } = approvals;
 
 // Plan cards: the newest proposed plan has the buttons; Enter builds and Esc keeps planning while it is the last card.
-const KEEP_PLACEHOLDER = 'What should change in the plan?';
 const DEFAULT_PLACEHOLDER = inputEl.placeholder;
 const RUNNING_PLACEHOLDER = 'Queue a message…';
-/** The placeholder while no run is going (the default, or the "keep planning" prompt) */
+/** The placeholder while no run is going (the default, or a plan's: cards.ts) */
 let basePlaceholder = DEFAULT_PLACEHOLDER;
 
 function setBasePlaceholder(text: string): void {
@@ -379,7 +382,7 @@ function setBasePlaceholder(text: string): void {
 function syncPlaceholder(): void {
   inputEl.placeholder = running() ? RUNNING_PLACEHOLDER : basePlaceholder;
 }
-const { planCards, addPlanCard, artifactCards, addArtifactCard, isLastCard } = createCards({
+const { planCards, addPlanCard, artifactCards, addArtifactCard, isLastCard, leavePlanPlaceholder } = createCards({
   state,
   oc,
   inputEl,
@@ -387,7 +390,7 @@ const { planCards, addPlanCard, artifactCards, addArtifactCard, isLastCard } = c
   slashMenu,
   MODES,
   approvals,
-  KEEP_PLACEHOLDER,
+  DEFAULT_PLACEHOLDER,
   setBasePlaceholder,
   endAssistant,
   finishThinking,
@@ -457,6 +460,7 @@ function renderTranscript(items: TranscriptItem[]): void {
       }
       // How long the turn it starts worked: its header reads it (turn-fold.ts)
       if (typeof item.worked === 'number') el.dataset.worked = String(item.worked);
+      if (item.undone) el.dataset.undone = 'true';
     } else if (item.role === 'assistant') {
       appendAssistantText(item.text);
       if (typeof item.at === 'number') stampReply(lastReply(), item.at);
@@ -1081,9 +1085,7 @@ const header = createHeader({
   setConfig: (next) => {
     config = next;
   },
-  leavePlanPlaceholder: () => {
-    if (basePlaceholder === KEEP_PLACEHOLDER) setBasePlaceholder(DEFAULT_PLACEHOLDER);
-  },
+  leavePlanPlaceholder,
   allowPendingApproval: () => approvals.allowPending(),
   renderRecent: () => connection.renderRecent(),
   connectionChanged: () => connection.configApplied(),

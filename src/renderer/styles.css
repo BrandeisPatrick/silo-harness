@@ -996,7 +996,8 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .plan-chip.proposed { color: var(--text-200); }
 .plan-chip.approved { color: var(--success); }
 .plan-body { max-height: 480px; overflow-y: auto; padding: 12px 12px 16px; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--text-100); }
-.plan-foot { }
+/* The plan as text, while the user changes it (Edit) */
+.plan-body .field textarea { width: 100%; min-height: 160px; font-size: var(--fs-ui); resize: none; }
 .plan-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 12px 12px; }
 .plan-status { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 12px 12px; font-size: var(--fs-act); line-height: var(--lh-act); color: var(--text-400); }
 .plan-status > span:first-child { display: inline-flex; flex: none; }
@@ -1038,6 +1039,9 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .status-line:is(.idle, .waiting) .status-hint { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); white-space: nowrap; }
 .status-hint span { margin-right: 6px; }
 .status-hint span:last-child { margin-right: 2px; }
+/* A narrow chat keeps the words (the card's buttons show the keys too); in a plan's open field the keys are text */
+@container status-line (max-width: 400px) { .status-line:is(.idle, .waiting) .status-hint { display: none; } }
+body:has(.plan-card textarea) .status-line:is(.idle, .waiting) .status-hint { display: none; }
 .status-time { margin-left: -4px; color: var(--text-400); font-variant-numeric: tabular-nums; }
 .status-tokens { color: var(--text-400); font-size: var(--fs-small); line-height: var(--lh-small); font-variant-numeric: tabular-nums; cursor: default; }
 .status-tokens.near-limit { color: var(--warn); }

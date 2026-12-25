@@ -1,0 +1,20 @@
+/* What a turn leaves behind besides its answer: the card of the files it changed (transcript/turn-changes.ts) and what
+   the user answered to its questions (tool-calls/answers.ts). Both stay in sight when the turn's work folds. */
+.turn-changes { container-type: inline-size; display: flex; flex-direction: column; min-width: 0; margin-bottom: 16px; border: 1px solid var(--border); border-radius: var(--r-card-lg); background: var(--bg-000); }
+.turn-changes-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 8px 8px 16px; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-100); }
+/* In a narrow window the total goes, the files below keep their own */
+@container (max-width: 380px) { .turn-changes-head > .turn-file-stat { display: none; } }
+.turn-changes-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.turn-changes-head .btn { flex: none; }
+.turn-changes-head .undone { flex: none; padding: 0 8px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.turn-files { display: flex; flex-direction: column; min-width: 0; padding: 0 8px 8px; }
+.turn-file { display: flex; align-items: baseline; gap: 8px; min-width: 0; height: 28px; padding: 4px 8px; border-radius: var(--r-control); font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); text-align: left; transition: background-color 0.1s; }
+.turn-file:hover { background: var(--surface-hover); }
+.turn-file-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-file-dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-400); }
+.turn-file-new, .turn-file.more { flex: none; color: var(--text-400); }
+.turn-file-stat { flex: none; font-size: var(--fs-small); line-height: var(--lh-small); font-variant-numeric: tabular-nums; }
+.turn-file > .turn-file-stat { margin-left: auto; }
+
+.answers { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-bottom: 16px; padding-left: 4px; }
+.answers[hidden] { display: none; }
