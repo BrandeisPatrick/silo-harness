@@ -187,6 +187,31 @@ const failed = async (fn) => {
   check('Auto mode’s check stays on the session’s model when the faster one is not allowed', classifierTarget(claude, 'claude-haiku-4-5').cfg.providers.claude.model === 'claude-opus-4-8');
   check('… and has none when its own is not: then it asks', classifierTarget({ ...c, autoMode: { ...c.autoMode, model: 'bad:fine' } }) === null);
 
+  // The small jobs, each with a model of its own (`models`), and what they fall back to
+  {
+    const jobs = {
+      title: (on) => dist('agent/titles.js').generateTitle(on, 'A title for: hello'),
+      commit: (on) => dist('agent/commit-message.js').writeCommitMessage(on, 'one change'),
+      report: (on) => dist('subagents/summary.js').writeMergeReport(on, 'A job', 'fork', [{ role: 'user', content: 'hello' }]),
+      goal: (on) => dist('agent/goal-check.js').checkGoal(on, { condition: 'it works' }, { checks: 0 }, [{ role: 'user', content: 'hello' }], new AbortController().signal, () => {}),
+      compaction: (on) => providers.askFor(on, 'compaction', (use) => providers.askText(use, [{ role: 'user', content: 'Sum it up' }], { maxTokens: 50, tries: 1 })),
+    };
+    for (const [job, run] of Object.entries(jobs)) {
+      for (const [what, spec] of [['service', 'bad:fine'], ['model', 'good:secret-1']]) {
+        const n = good.state.requests.length;
+        good.state.replies.push({ nonStream: true, content: job === 'goal' ? '{"decision":"met","reason":""}' : 'Done here' });
+        const e = await failed(() => run({ ...c, provider: 'good', models: { [job]: spec } }));
+        const got = good.state.requests.slice(n).map((r) => r.payload.model);
+        check(`${job}: a ${what} that is not allowed is not asked, the session’s does it`, !e && got.join() === 'fine' && bad.state.requests.length === 0, [e, got]);
+      }
+      const n = good.state.requests.length;
+      const e = await failed(() => run({ ...c, provider: 'bad', models: {} }));
+      check(`${job}: … and when that is not allowed either, nobody is`, !!e && good.state.requests.length === n && bad.state.requests.length === 0, e);
+    }
+    const lines = providers.modelProblems({ ...c, models: { title: 'bad:fine', goal: 'good:secret-1', commit: 'good:fine' } });
+    check('Settings says so of each', lines.length === 2 && lines.every((l) => /^Your organisation does not allow [^.]*(\d+\.){0,3}[^.]*\. The session's model is used\.$/.test(l.message)), lines);
+  }
+
   // ---------- Adding and choosing ----------
   const off = setupProviders(app);
   const rpc = (m, ...args) => failed(() => app.invokeRpc(m, args));
