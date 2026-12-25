@@ -22,7 +22,7 @@ Keys while a card waits: `⌘↵` allows once and `Esc` denies (instead of stopp
 
 ## Plans
 
-In Plan mode the agent ends with a plan on a card: **Build it** (`↵`) builds it asking before each action, **Build, accept edits** lets edits run, **Keep planning** (`Esc`) sends it back. What you type instead goes to the agent as what to change. **Edit** makes the plan a text field: building then builds your version, which the agent reads with the go-ahead, and a typed message takes it along. The text is kept over a switch to another session and a reload, and `Esc` does not throw it away. The session keeps both versions and the time of your decision.
+In Plan mode the agent ends with a plan on a card: **Build it** (`⌘↵`) builds it asking before each action, **Build, accept edits** lets edits run, **Keep planning** (`Esc`) sends it back. What you type instead goes to the agent as what to change. **Edit** makes the plan a text field: building then builds your version, which the agent reads with the go-ahead, and a typed message takes it along. The text is kept over a switch to another session and a reload, and `Esc` does not throw it away. The session keeps both versions and the time of your decision.
 
 ## Permission rules
 
