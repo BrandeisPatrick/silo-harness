@@ -31,6 +31,8 @@ export interface HistoryService {
 export interface AuditService {
   /** Adds a line. It never throws, and nothing waits for it */
   note(line: AuditNote): void;
+  /** Adds a line before it returns, also while the log is off: for what the log is not whole without. False: it could not be written now */
+  noteNow(line: AuditNote): boolean;
 }
 
 /** app.service<ImagesService>('images') */

@@ -38,9 +38,9 @@ Each line also has the time, your account's name on this Mac, Silo's version, an
 
 **What is not in it:** prompts, answers, file contents, search words, session names. Keys and tokens in a command are hidden where Silo recognises them, so do not write a password into a command.
 
-**Where:** `audit/` in the [data folder](reference.md#configuration), a file for each day (in UTC) with a JSON object per line, readable by you only. Files are kept until you delete them, or for as long as you [set](#how-long-things-are-kept); a full reset moves them to the Trash with everything else.
+**Where:** `audit/` in the [data folder](reference.md#configuration), a file for each day (in UTC) with a JSON object per line, readable by you only. Files are kept, or go after as many days as you [set](#how-long-things-are-kept); a full reset moves them to the Trash with everything else.
 
-**Each line carries the hash of the line before it.** `silo audit` checks them all: a line that was changed, removed or put in between is said on standard error, and the exit code is 1. This shows tampering; it does not prevent it. Whoever can write to your files, a command the agent runs among them, can also work out new hashes, and lines cut off the end leave no trace. Where that matters, copy the files somewhere else as they are written.
+**Each line carries the hash of the line before it.** `silo audit` checks them all: a line that was changed, removed or put in between is said on standard error, and the exit code is 1. So are lines missing at the beginning: when `auditDays` removes old days, a line says where it cut the log (`cut`, the hash of the last line that went), and nothing else explains a beginning that is gone. Files you delete by hand show as missing too. This shows tampering; it does not prevent it. Whoever can write to your files, a command the agent runs among them, can also work out new hashes, and lines cut off the end leave no trace. Where that matters, copy the files somewhere else as they are written.
 
 **What it cannot see:** a change made to a settings file while neither the app nor the `silo` command runs, and what a program started by a command does on its own.
 
@@ -76,7 +76,7 @@ Nothing goes by itself unless you say so, but for the trash, which keeps a delet
 
 A session stays, however old, while it runs or is on screen, while a scheduled task goes on in it, while a dream in it has proposals for you, and while a flow that waits for somebody needs it. A run of a flow that is not over stays too. The usage totals stay: they are numbers.
 
-It is done shortly after the app opens and once a day; `silo run` and `silo acp` do it as they start, for runs and the log only. The audit log gets one line with how much went. A project's file may not set any of it.
+It is done shortly after the app opens and once a day; `silo run` and `silo acp` do it as they start, for runs and the log only. The audit log gets a line with how much went, and one more when days of its own go; when that one cannot be written, those days stay. A project's file may not set any of it.
 
 ## Usage
 

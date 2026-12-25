@@ -100,7 +100,7 @@ export function auditText(lines: readonly AuditLine[]): string {
     .join('\n');
 }
 
-const COLUMNS = ['time', 'user', 'app', 'source', 'event', 'session', 'parent', 'run', 'folder', 'origin', 'mode', 'model', 'provider', 'tool', 'target', 'decision', 'by', 'rule', 'hook', 'from', 'scope', 'ok', 'reason', 'ms', 'change', 'was', 'value'] as const;
+const COLUMNS = ['time', 'user', 'app', 'source', 'event', 'session', 'parent', 'run', 'folder', 'origin', 'mode', 'model', 'provider', 'tool', 'target', 'decision', 'by', 'rule', 'hook', 'from', 'scope', 'ok', 'reason', 'ms', 'change', 'was', 'value', 'cut'] as const;
 
 export function auditCsv(lines: readonly AuditLine[]): string {
   return [csvRow([...COLUMNS, 'count']), ...lines.map((l) => csvRow([...COLUMNS.map((c) => l[c]), Object.entries(l.count ?? {}).map(([k, n]) => `${k}=${n}`).join(' ')]))].join('\n');

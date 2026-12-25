@@ -80,6 +80,8 @@ export interface AuditNote {
   value?: string;
   /** Whatever a line counts */
   count?: Record<string, number>;
+  /** retention: the hash of the last line that went, which the first one left carries as its `prev` */
+  cut?: string;
 }
 
 /** One line of <userData>/audit/<YYYY-MM-DD>.jsonl (days in UTC) */
@@ -91,7 +93,7 @@ export interface AuditLine extends AuditNote {
   /** Silo's version */
   app: string;
   source: AuditSource;
-  /** The SHA-256 of the line before, as it is in the file; '' for the first line there ever was */
+  /** The SHA-256 of the line before, as it is in the file; '' for the first line there ever was. That of one that is gone is the `cut` of a later line */
   prev: string;
 }
 

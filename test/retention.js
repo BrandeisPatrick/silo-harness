@@ -145,8 +145,19 @@ const runName = (days, n = 0) => `${new Date(ago(days)).toISOString().slice(0, 1
   keep({ auditDays: 60 });
   count = applyRetention(app);
   await new Promise((r) => setTimeout(r, 1200));
-  const { out, broken } = lines();
+  let { out, broken } = lines();
   check('old days of the log go, and the rest still fits together', count.days === 3 && dayFiles(auditFolder)[0] === `${new Date(ago(40)).toISOString().slice(0, 10)}.jsonl` && broken.length === 0 && same(out.at(-1).count, { days: 3 }), [count, dayFiles(auditFolder), broken]);
+  check('… and the line about it says where it was cut, which is all that explains why the first line is not the first', out.at(-1).cut === out[0].prev && !!out[0].prev, [out[0], out.at(-1)]);
+  // A line that could not be written explains nothing: the days stay until it can be
+  for (const days of [500, 499]) appendToLog(path.join(tmp, 'unsaid', 'audit'), [{ event: 'mode' }], new Date(ago(days)));
+  const unsaid = (ok) => applyRetention({ userData: path.join(tmp, 'unsaid'), config: () => ({ retention: { auditDays: 1 } }), service: (n) => (n === 'audit' ? { note: () => {}, noteNow: () => ok } : undefined) });
+  check('… and no day goes before that line is written', !unsaid(false).days && dayFiles(path.join(tmp, 'unsaid', 'audit')).length === 2 && unsaid(true).days === 1 && dayFiles(path.join(tmp, 'unsaid', 'audit')).length === 1);
+  keep({ auditDays: 20 });
+  app.updateConfig((c) => ({ ...c, audit: { off: true } }));
+  applyRetention(app);
+  app.updateConfig((c) => ({ ...c, audit: undefined }));
+  ({ out, broken } = lines());
+  check('… nor without it when the log is off', dayFiles(auditFolder).length === 1 && broken.length === 0 && out.filter((l) => l.event === 'retention' && l.cut).length === 2, [dayFiles(auditFolder), broken, out.slice(-3)]);
   const lone = path.join(tmp, 'lone', 'audit');
   appendToLog(lone, [{ event: 'mode' }], new Date(ago(400)));
   applyRetention({ userData: path.join(tmp, 'lone'), config: () => ({ retention: { auditDays: 1 } }), service: () => undefined });

@@ -47,7 +47,7 @@ export function setupAudit(app: App, o: AuditOptions): AuditService {
     copy: o.copy,
     tell: (message) => app.runtime.emit(app.runtime.foregroundId(), { type: 'error', kind: 'notice', message }),
   });
-  const service: AuditService = { note: (n) => log.note(n) };
+  const service: AuditService = { note: (n) => log.note(n), noteNow: (n) => log.noteNow(n) };
   app.provide('audit', service);
   const off = follow(app, (n, always) => log.note(n, always), o.run);
   app.onQuit(() => {

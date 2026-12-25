@@ -42,6 +42,21 @@ const pick = (o, ...keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== un
   check('a changed line shows at the next one', same(linesOf(dir).broken.map((b) => [b.file, b.line]), [['2026-01-01.jsonl', 2]]), linesOf(dir).broken);
   fs.writeFileSync(file, `${raw[0]}\n`);
   check('… and the last line of a day taken out, at the next day', same(linesOf(dir).broken.map((b) => [b.file, b.line]), [['2026-01-03.jsonl', 1]]), linesOf(dir).broken);
+  // Nothing comes before the first line: when it carries a hash, something did
+  const early = (b) => b.length === 1 && /before it are missing/.test(b[0].why) && [b[0].file, b[0].line].join();
+  fs.writeFileSync(file, `${raw[1]}\n`);
+  check('… the first line taken out, at the one that is first now', early(linesOf(dir).broken) === '2026-01-01.jsonl,1', linesOf(dir).broken);
+  fs.rmSync(file);
+  check('… and the first day', early(linesOf(dir).broken) === '2026-01-03.jsonl,1', linesOf(dir).broken);
+  const third = path.join(dir, '2026-01-03.jsonl');
+  const asWas = fs.readFileSync(third, 'utf8');
+  appendToLog(dir, [{ event: 'retention', cut: hashOf('another line') }], day(3));
+  check('… which a line about other days that went does not explain', early(linesOf(dir).broken) === '2026-01-03.jsonl,1', linesOf(dir).broken);
+  appendToLog(dir, [{ event: 'mode', cut: hashOf(raw[1]) }, { event: 'tool', target: hashOf(raw[1]) }], day(3));
+  check('… nor any other line that names the hash', linesOf(dir).broken.length === 1);
+  appendToLog(dir, [{ event: 'retention', cut: hashOf(raw[1]) }], day(3));
+  check('… and the one that was written when they went does', !linesOf(dir).broken.length, linesOf(dir).broken);
+  fs.writeFileSync(third, asWas);
   fs.writeFileSync(file, good);
   fs.appendFileSync(path.join(dir, '2026-01-03.jsonl'), '{"n":4,"cut');
   appendToLog(dir, [{ n: 5 }], day(3));

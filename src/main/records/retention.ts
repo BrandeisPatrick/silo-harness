@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AppConfig } from '../../shared/types';
 import type { App, AuditService, FlowsService, HistoryService } from '../app';
-import { auditDir, dayFiles } from './audit-file';
+import { auditDir, dayFiles, endOf } from './audit-file';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The window, the flows and the MCP servers come first */
@@ -49,10 +49,15 @@ function removeFolders(root: string, name: RegExp, before: number): number {
   return gone;
 }
 
-/** The log's days older than that. The newest stays whatever its age: the next line carries the hash of its last one */
-function removeDays(dir: string, before: number): number {
+/**
+ * The log's days older than that. The newest stays whatever its age: the next line carries the hash of its last one. Where
+ * the log is cut is written into it first: without that line it would look as if somebody had taken them.
+ */
+function removeDays(app: App, before: number): number {
+  const dir = auditDir(app.userData);
   const first = new Date(before).toISOString().slice(0, 10);
   const old = dayFiles(dir).slice(0, -1).filter((f) => f.slice(0, 10) < first);
+  if (!old.length || !app.service<AuditService>('audit')?.noteNow({ event: 'retention', by: 'settings', count: { days: old.length }, cut: endOf(dir, old) })) return 0;
   for (const f of old) fs.rmSync(path.join(dir, f), { force: true });
   return old.length;
 }
@@ -91,8 +96,9 @@ export function applyRetention(app: App, now = Date.now()): Record<string, numbe
     step('editor sessions', () => add('runs', removeFolders(path.join(app.userData, 'editor'), EDITOR_SESSION, ago(runsDays))));
     step('runs of flows', () => add('runs', app.service<FlowsService>('flows')?.expire(ago(runsDays))));
   }
-  if (auditDays) step('the audit log', () => add('days', removeDays(auditDir(app.userData), ago(auditDays))));
-  if (Object.keys(count).length) app.service<AuditService>('audit')?.note({ event: 'retention', by: 'settings', count });
+  if (Object.keys(count).length) app.service<AuditService>('audit')?.note({ event: 'retention', by: 'settings', count: { ...count } });
+  // (this has a line of its own: removeDays)
+  if (auditDays) step('the audit log', () => add('days', removeDays(app, ago(auditDays))));
   return count;
 }
 
