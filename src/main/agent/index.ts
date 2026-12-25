@@ -7,7 +7,7 @@
 export { CHECK_VERDICTS, count, duration, FAIL_KINDS, type FailKind, failKindLabel, type RequestTiming, toolLabel, verdictLabel } from './perf';
 export { setupCommandEnds } from './command-ends';
 export { commitPrompt, writeCommitMessage } from './commit-message';
-export { MAX_GOAL_CHARS, newGoal } from './goal';
+export { MAX_GOAL_CHARS, newGoal, pauseGoal } from './goal';
 export { type Delivery, type Handover, handoverOf, type HandoverResult } from './handover';
 export { LearnedStore } from './learned';
 export { SessionRuntime } from './runtime';

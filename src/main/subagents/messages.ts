@@ -3,7 +3,7 @@
 // it; the directory says who is who, and agent/handover.ts hands over what is sent, or holds it until it may go.
 
 import type { AgentEvent, MessageOrigin } from '../../shared/types';
-import { type Handover, handoverOf, type HandoverResult } from '../agent';
+import { type Handover, handoverOf, type HandoverResult, pauseGoal } from '../agent';
 import type { App } from '../app';
 import { clip, toMeta, type Session, type Turn } from '../sessions';
 import type { SessionDirectory } from './directory';
@@ -75,8 +75,15 @@ export function reportText(child: Session, ev: Extract<AgentEvent, { type: 'run_
     `[Sub-session "${child.title}" (${child.id}) finished a turn: ${reason}]`,
     reply,
     '',
-    `Next: read more with session_read, answer it with session_send, or bring the result in with session_merge (id ${child.id}).`,
+    child.mergedInto
+      ? `Next: read more with session_read, or answer it with session_send (id ${child.id}). It was merged before, so there is no merging it again.`
+      : `Next: read more with session_read, answer it with session_send, or bring the result in with session_merge (id ${child.id}).`,
   ].join('\n');
+}
+
+/** What a parent whose goal waits for a sub-session reads in place of its report when the user deletes that one */
+export function goneText(child: Pick<Session, 'title' | 'id'>): string {
+  return `[Sub-session "${child.title}" (${child.id}) finished a turn: it was deleted]\n(no reply text)\n\nNext: it cannot be read any more, and no other sub-session is at work: go on without it.`;
 }
 
 export class SessionMessages {
@@ -103,6 +110,8 @@ export class SessionMessages {
     private readonly directory: SessionDirectory,
   ) {
     this.handover = handoverOf(app);
+    // A goal that waits for sub-sessions goes on with what comes from them, also when it came as the run was ending
+    this.handover.setRules('session', { leftOver: (to) => (this.goalWaits(to) ? 'room' : 'run') });
   }
 
   // ---------- Events: who started each run, reports, the cap ----------
@@ -139,7 +148,27 @@ export class SessionMessages {
         return;
       }
       this.reportEnd(sessionId, ev, origin === 'session');
+      // The report that should have sent this session's goal on was refused by a hook
+      if (this.goalWaits(sessionId) && !this.awaits(sessionId)) this.pauseGoal(sessionId, 'What its sub-sessions reported did not reach it.');
     }
+  }
+
+  // ---------- A goal that waits for sub-sessions ----------
+
+  /** The session's goal waits for its sub-sessions: one of them has to start its next run, or say why none comes. */
+  private goalWaits(id: string): boolean {
+    const goal = this.app.store.get(id)?.goal;
+    return goal?.state === 'active' && goal.waiting === 'sessions';
+  }
+
+  /** Something from a sub-session is still to come to `id`: one runs (other than `but`), or what one sent is on its way. */
+  private awaits(id: string, but?: string): boolean {
+    return this.handover.coming(id) || this.directory.children(id).some((c) => c.id !== but && this.app.runtime.isRunning(c.id));
+  }
+
+  private pauseGoal(id: string, why: string): void {
+    const s = this.app.store.get(id);
+    if (s) pauseGoal(this.app.store, s, why, (ev) => this.app.runtime.emit(id, ev));
   }
 
   // ---------- Held messages ----------
@@ -158,6 +187,11 @@ export class SessionMessages {
   /** A session is being deleted. Wired to the store by setupSubagents. */
   forget(s: Session): void {
     const { id } = s;
+    // Its stopped run reports to nobody, and its parent's goal may wait for it alone. Once it is gone: the parent may be next
+    const parentId = s.origin === 'spawn' ? s.parentId : undefined;
+    if (parentId && this.goalWaits(parentId)) {
+      setImmediate(() => this.goalWaits(parentId) && !this.awaits(parentId) && this.handover.deliver(parentId, { text: goneText(s), from: id }));
+    }
     this.afterRun.delete(id);
     for (const key of [...this.exchanges.keys(), ...this.pauseNoticed]) {
       if (key.split('|').includes(id)) {
@@ -231,14 +265,15 @@ export class SessionMessages {
 
   /**
    * A sub-session's run ended. A run another session started (the spawn, or a session_send) reports to the parent; a turn
-   * the user drove by hand does not, nor one of a sub-session that was merged before.
+   * the user drove by hand does not, nor one of a sub-session that was merged before, unless the parent's goal waits
+   * and nothing else would send it on.
    */
   private reportEnd(childId: string, ev: Extract<AgentEvent, { type: 'run_end' }>, asked: boolean): void {
     const child = this.app.store.get(childId);
     if (!child || child.origin !== 'spawn' || !child.parentId) return;
     const parentId = child.parentId;
     if (!this.app.store.get(parentId)) return;
-    if (!asked || child.mergedInto) return;
+    if ((!asked || child.mergedInto) && (!this.goalWaits(parentId) || this.awaits(parentId, childId))) return;
     const count = this.notes.get(parentId) ?? 0;
     if (count >= NOTE_CAP) {
       if (!this.capNoticed.has(parentId)) {
@@ -248,6 +283,7 @@ export class SessionMessages {
           `[Reports from sub-sessions are paused: ${NOTE_CAP} arrived here without a message from the user in between. They resume after the user's next message; session_list and session_read still show what the sub-sessions did.]`,
         );
       }
+      if (this.goalWaits(parentId)) this.pauseGoal(parentId, `Its sub-sessions reported ${NOTE_CAP} times with no message from you in between.`);
       return;
     }
     this.notes.set(parentId, count + 1);

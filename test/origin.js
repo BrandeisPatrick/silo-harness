@@ -40,6 +40,10 @@ const { check, done } = require('./support/check.js');
   u = unframe('session', note('done', 'Fine.', odd));
   check('a title with quotes, brackets and parentheses does not confuse it', u.text === 'Fine.' && u.note === 'finished a turn', u);
 
+  const { goneText } = require(path.join(projectDir, 'dist/main/subagents/messages.js'));
+  u = unframe('session', goneText(odd));
+  check('a sub-session deleted at work: said in the same line', u.sender === odd.title && u.note === 'it was deleted' && u.text === '(no reply text)', u);
+
   // ---------- a message from another session ----------
   u = unframe('session', `${messageHead(child, 'sub-session')}\nThe replay is done: 429s only for one client.`);
   check('a message shows its text only', u.text === 'The replay is done: 429s only for one client.' && u.note === undefined, u);

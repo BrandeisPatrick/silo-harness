@@ -89,6 +89,13 @@ export function goalChanged(store: SessionStore, session: Session, emit: (ev: Ag
   emit({ type: 'session_changed', session: toMeta(session) });
 }
 
+/** Pauses the goal of an idle session: what it waited for will not come. */
+export function pauseGoal(store: SessionStore, session: Session, why: string, emit: (ev: AgentEvent) => void): void {
+  if (session.goal?.state !== 'active') return;
+  Object.assign(session.goal, { state: 'paused', paused: why, waiting: undefined });
+  goalChanged(store, session, emit);
+}
+
 /** One per agent: the goal of its session across runs. */
 export class GoalKeeper {
   /** Checks that sent the agent back to work since the user last wrote */

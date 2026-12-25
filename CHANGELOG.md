@@ -48,6 +48,7 @@
 - **Session names.** A session whose start hook adds context is named after your message again, not after the hook's note.
 - **Reports from sub-sessions.** None is lost when the parent is busy compacting or as many sessions run as may, and a goal that waits for it goes on ([details](docs/reference.md#sessions)).
 - **Quitting.** Closing the app while a sub-session waits for you, or right after "Send now", no longer starts a run; a report is there with your next message.
+- **Goals that wait.** A goal no longer stays on "Waiting for its sub-sessions" when you drove the last one yourself, merged it before or deleted it.
 - **Long commands.** The news that a command ended is no longer lost when every session slot is busy for long, or when you quit.
 - **Rewind and Revert keep your work.** A file that you or another session changed after the agent stays unless you say so, and what is replaced then goes to the Trash ([details](docs/reference.md#undoing-changes)).
 - **Rewind after a crash.** The file changes of a run that a crash cut short are in the Diff pane and can be undone.

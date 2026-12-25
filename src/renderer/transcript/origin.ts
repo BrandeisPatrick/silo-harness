@@ -16,7 +16,7 @@ export interface Unframed {
   sender?: string;
 }
 
-const REPORT = /^\[Sub-session "([\s\S]*?)" \([\w-]+\) finished a turn: ([^\]\n]+)\]\n([\s\S]*?)\n\nNext: read more with session_read[^\n]*$/;
+const REPORT = /^\[Sub-session "([\s\S]*?)" \([\w-]+\) finished a turn: ([^\]\n]+)\]\n([\s\S]*?)\n\nNext: [^\n]*$/;
 /** The head line (src/main/subagents/messages.ts messageHead): the sender, then a one-line note without "]" */
 const MESSAGE = /^\[Message from (?:another session|session "([\s\S]*?)" \([\w-]+\))[^\]\n]*\]\n([\s\S]*)$/;
 const MERGED = /^\[Merged from "[\s\S]*?"\]\n\n([\s\S]*)$/;

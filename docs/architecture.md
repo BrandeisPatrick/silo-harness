@@ -429,7 +429,9 @@ is held is in the session's file (`Session.held`), so it outlasts the app: `shut
 quit waits for the stopped sub-sessions to end (`reportsKept`), and after the next start all of it joins the receiver's
 next run. All of that is agent/handover.ts (`handoverOf(app)`, one per app), which command-ends.ts uses too: the end of a
 command left running is origin 'terminal', and its rules (`setRules`) let it start no run after a Stop, while a plan
-waits or past `MAX_WAKES`. The prompt section `session-messages` (not optional) is
+waits or past `MAX_WAKES`. While a goal waits for sub-sessions, whichever ends last sends it on: a turn the user drove
+and one of a merged sub-session then report too, a deleted one leaves `goneText`, and past `NOTE_CAP` the goal is paused
+and says so. The prompt section `session-messages` (not optional) is
 there once the session has a turn with origin 'session' or is a sub-session. The runtime sets `unread` on an off-screen
 session as soon as such a message reaches it. In the window an item or event with origin 'session' is a
 `.msg.user.session-msg` line (`transcript.addUserRow` keeps Copy, Rewind and the matching to transcript items), and a

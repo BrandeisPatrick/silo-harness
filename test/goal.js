@@ -11,6 +11,7 @@ const dist = (f) => require(path.join(projectDir, 'dist/main', f));
 const { createApp } = dist('app/app.js');
 const { setupGoal, goalStatus } = dist('agent/setup.js');
 const { setupSubagents } = dist('subagents/setup.js');
+const { NOTE_CAP } = dist('subagents/service.js');
 const { ArtifactStore } = dist('outputs/artifacts.js');
 const { goalCheckRequest, goalCheckTarget, parseGoalVerdict, GOAL_CHECK_MARK } = dist('agent/goal-check.js');
 const { goalMessage, newGoal } = dist('agent/goal.js');
@@ -69,9 +70,10 @@ process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   let cfg = base;
   const userData = path.join(tmp, 'data');
   const events = [];
+  let subs;
   const open = () => {
     const app = createApp({ userData, appRoot: projectDir, loadConfig: () => cfg, saveConfig: (c) => (cfg = c), artifacts: new ArtifactStore({ root: path.join(userData, 'artifacts'), rendererDir: path.join(projectDir, 'dist/renderer') }) });
-    setupSubagents(app);
+    subs = setupSubagents(app);
     setupGoal(app);
     app.events.on((id, ev) => events.push({ id, ...ev }));
     return app;
@@ -315,6 +317,107 @@ process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
     await waitFor(() => goal(slow).state === 'met', 3000, 'the goal');
     await idle();
     check('7: … and starts the run that is checked once that is over', packed.ok && goal(slow).checks === 1 && turnsOf(slow).at(-1) === 'session', turnsOf(slow));
+  }
+
+  // ---------- 7b. A wait for sub-sessions always ends ----------
+  {
+    const svc = app.service('subagents');
+    const isParent = (p) => p.stream === true && js(p.messages).includes('both parts');
+    const isPart = (p) => p.stream === true && js(p.messages).includes('second half') && !isParent(p);
+    const by = (when, reply) => state.replies.push({ when, ...reply });
+    /** A session whose goal waits for one sub-session, which works until `finish` (its first turn is over when `again` is set) */
+    const waiting = async (again) => {
+      reset();
+      let finish;
+      const held = new Promise((r) => (finish = r));
+      by(isParent, { toolCalls: [{ id: 's3', name: 'session_spawn', args: js({ title: 'Part two', prompt: 'Do the second half.' }) }] });
+      by(isParent, { content: 'Part two is on its way.' });
+      by((p) => isPart(p) && !js(p.messages).includes('once more'), { content: 'Second half done.', ...(again ? { delayMs: 300 } : { held }) });
+      by((p) => isPart(p) && js(p.messages).includes('once more'), { content: 'Done once more.', held });
+      const id = await start('both parts are done');
+      await waitFor(() => goal(id).waiting === 'sessions' && !rt().isRunning(id), 8000, 'the wait');
+      const child = svc.related(id).children[0].id;
+      if (again) {
+        // Its first report is what sends the goal on; the parent then waits for the second turn, which `again` starts
+        by(isParent, { content: 'One part is there.', delayMs: 300 });
+        await waitFor(() => rt().isRunning(id), 8000, 'the report');
+        await again(id, child);
+        await waitFor(() => goal(id).waiting === 'sessions' && !rt().isRunning(id) && rt().isRunning(child), 8000, 'the second wait');
+      }
+      return { id, child, finish };
+    };
+    const met = async (id, what) => {
+      by(isParent, { content: 'Everything is there.' });
+      judge('met', 'Both parts are done.');
+      await waitFor(() => goal(id)?.state === 'met', 4000, what).catch(() => undefined);
+      await idle();
+    };
+
+    let w = await waiting(async (_id, child) => rt().send(child, 'And once more, by hand'));
+    w.finish();
+    await met(w.id, 'the goal after a turn the user drove');
+    check('7b: the last sub-session at work was driven by the user: it reports all the same, and the goal goes on', goal(w.id).state === 'met' && /finished a turn: done\]\nDone once more\./.test(app.store.get(w.id).turns.at(-1).text), [goal(w.id), app.store.get(w.id).turns.at(-1).text]);
+
+    w = await waiting(async (_id, child) => {
+      app.store.get(child).mergedInto = _id;
+      rt().send(child, 'And once more', [], { origin: 'session', from: _id });
+    });
+    w.finish();
+    await met(w.id, 'the goal after a merged sub-session');
+    const last = app.store.get(w.id).turns.at(-1).text;
+    check('7b: … merged before: the same, and its report asks for no second merge', goal(w.id).state === 'met' && /Done once more\./.test(last) && !/session_merge/.test(last), [goal(w.id), last]);
+
+    w = await waiting();
+    rt().forget(w.child);
+    app.store.delete(w.child);
+    await met(w.id, 'the goal after a deleted sub-session');
+    check('7b: … deleted while it worked: the session is told, and the goal goes on', goal(w.id).state === 'met' && /^\[Sub-session "Part two" \([\w-]+\) finished a turn: it was deleted\]/.test(app.store.get(w.id).turns.at(-1).text), [goal(w.id), app.store.get(w.id).turns.at(-1).text]);
+    w.finish();
+
+    w = await waiting();
+    // As many reports as are taken without a word from the user
+    subs.messages.notes.set(w.id, NOTE_CAP);
+    w.finish();
+    await waitFor(() => goal(w.id).state === 'paused', 4000, 'the pause').catch(() => undefined);
+    await idle();
+    check('7b: … no more reports are taken: the goal is paused and says why', goal(w.id).state === 'paused' && !goal(w.id).waiting && goal(w.id).paused === `Its sub-sessions reported ${NOTE_CAP} times with no message from you in between.`, goal(w.id));
+    say('Everything is there.');
+    judge('met', 'ok');
+    rt().send(w.id, 'Go on');
+    await idle();
+    check('7b: … and goes on with the next message', goal(w.id).state === 'met');
+
+    // A hook that refuses the report leaves nothing to wait for
+    w = await waiting();
+    const agent = rt().agentFor(w.id);
+    const hooks = agent.promptHooks;
+    agent.promptHooks = async (text, origin, from) => (origin === 'session' ? { ok: false, context: [] } : hooks.call(agent, text, origin, from));
+    agent.hasHooks = () => true;
+    w.finish();
+    await waitFor(() => goal(w.id).state === 'paused', 4000, 'the pause').catch(() => undefined);
+    await idle();
+    check('7b: … a hook refused the report: paused, and it says so', goal(w.id).state === 'paused' && /did not reach it/.test(goal(w.id).paused), goal(w.id));
+
+    // The report comes in the moment the parent's run is ending: it is left in its queue, and still sends the goal on
+    reset();
+    by(isParent, { toolCalls: [{ id: 's4', name: 'session_spawn', args: js({ title: 'Part two', prompt: 'Do the second half.' }) }] });
+    by(isParent, { content: 'Part two is on its way.' });
+    let let2;
+    by(isPart, { content: 'Second half done.', held: new Promise((r) => (let2 = r)) });
+    const id = rt().create({ foreground: true }).id;
+    const keeper = rt().agentFor(id).goal;
+    const ended = keeper.turnEnded.bind(keeper);
+    keeper.turnEnded = async (...a) => {
+      const r = await ended(...a);
+      if (goal(id).waiting === 'sessions') {
+        let2();
+        await waitFor(() => rt().live(id).queue.length, 4000, 'the report in the queue');
+      }
+      return r;
+    };
+    await start('both parts are done', id);
+    await met(id, 'the goal after a report at the last moment');
+    check('7b: a report that comes as the run is ending sends it on too', goal(id).state === 'met', goal(id));
   }
 
   // ---------- 8. A new goal, a fork, a restart ----------
