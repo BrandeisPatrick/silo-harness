@@ -41,7 +41,7 @@ export interface PluginRecord {
 }
 
 /** What a record says of one version of a plugin */
-export type PluginVersion = Pick<PluginRecord, 'source' | 'ref' | 'path' | 'pick' | 'entry' | 'commit' | 'hash' | 'agreed' | 'updatedAt'> & { version: string };
+export type PluginVersion = Pick<PluginRecord, 'source' | 'ref' | 'path' | 'pick' | 'entry' | 'commit' | 'hash' | 'agreed' | 'updatedAt' | 'options' | 'secrets'> & { version: string };
 
 export type PluginRecords = Record<string, PluginRecord>;
 
@@ -139,11 +139,14 @@ export function readRecords(dir = pluginsDir()): PluginRecords {
       enabled: r.enabled === true,
       ...optionsIn(r),
       ...(Number(r.setAt) ? { setAt: Number(r.setAt) } : {}),
-      ...(isRecord(r.before) && typeof r.before.source === 'string' ? { before: { ...versionIn(r.before), version: String(r.before.version ?? '') } } : {}),
+      ...(isRecord(r.before) && typeof r.before.source === 'string' ? { before: { ...versionIn(r.before), ...optionsIn(r.before), version: String(r.before.version ?? '') } } : {}),
     };
   }
   return out;
 }
+
+/** Which of a record's values are secrets. One from before the app wrote that down: those the copy they were typed for says. */
+export const secretsIn = (options: readonly PluginOption[], r: KeptOptions): string[] => r.secrets ?? options.filter((o) => o.secret && r.options?.[o.key] !== undefined).map((o) => o.key);
 
 /** The values a record has for a plugin's settings */
 const optionsIn = (r: Record<string, unknown>): KeptOptions => ({
@@ -202,9 +205,8 @@ export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
       packages.set(root, known);
     }
     const { options } = known.pkg;
-    // (a record from before the app wrote down which are secrets: those the copy it was typed for says)
-    const secrets = record.secrets ?? options.filter((o) => o.secret && record.options?.[o.key] !== undefined).map((o) => o.key);
-    for (const key of secrets) if (!keychainName(record.options?.[key])) remember(record.options?.[key]);
+    const secrets = secretsIn(options, record);
+    for (const of of [{ options: record.options, secrets }, record.before]) for (const key of of?.secrets ?? []) if (!keychainName(of?.options?.[key])) remember(of?.options?.[key]);
     out.push({ name, root, data: pluginData(name, dir), record: { ...record, options: keptFor(options, { options: record.options, secrets }), secrets }, pkg: known.pkg });
   }
   return out;

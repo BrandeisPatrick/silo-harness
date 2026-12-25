@@ -73,7 +73,7 @@ A skill or an agent of your own, or of the project, always keeps its name. What 
 - **Files you changed** are yours to keep. The review names each, with your change and theirs:
   - **Keep mine** (the default): your file moves to `~/.silo-harness/plugins/local/<plugin>/`, and is used in place of the plugin's file of that name. No update writes there. One that changes the same file says so, and shows the difference.
   - **Take theirs:** the new version's is used. Yours is kept in `~/.silo-harness/plugins/<plugin>.edits-<date>`; the plugin's row says where.
-- **Back to the version before:** the button in its row's details, or `silo plugin rollback <name>`. The settings you had agreed to then hold again, and your own files stay. One version is kept, so a second click goes forward again.
+- **Back to the version before:** the button in its row's details, or `silo plugin rollback <name>`. The settings you had agreed to then hold again, but for a yes you took back since, and your own files stay. It has the values and secrets it had, with what you typed or cleared since; a secret typed for a new address does not go to the old one. One version is kept, so a second click goes forward again.
 - **Off:** its switch. Nothing of it is used, and nothing is lost: your settings are as they were without it.
 - **Remove:** its folder, and what it kept, move to the Trash, your files in `local/<plugin>` too. Permissions given to its mods are forgotten.
 - **Two at once:** the app and any number of `silo` commands change the plugins one after another; each waits for the one before.

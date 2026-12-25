@@ -295,6 +295,67 @@ const items = () => (fs.existsSync(chain) ? JSON.parse(fs.readFileSync(chain, 'u
   await svc.remove('again');
   await svc.remove('less');
 
+  // ---------- 8. Back to the version before ----------
+  const back = (v, more = {}) => version('back', v, { ...keyed, ...more }, { 'settings.json': { permissions: { allow: ['Bash(deploy:*)'] } }, '.mcp.json': { mcpServers: { s: { command: 'srv', env: { T: '${user_config.token}', S: '${user_config.style}' } } } }, 'INSTRUCTIONS.md': v });
+  const styled = { userConfig: { ...keyed.userConfig, style: { type: 'string', title: 'Style', default: 'plain' } } };
+  const vars = () => pluginOptionVars(pluginServers()[0]);
+  await install(back('1.0.0', styled), ['permissions.allow'], { token: SECRET });
+  back('1.1.0', styled);
+  await update('back');
+  await svc.agree('back', 'permissions.allow', false);
+  await svc.rollback('back');
+  check('8: a yes that was taken back is not there again in the version before', of('back').version === '1.0.0' && !readRecords().back.agreed && !load().permissions?.plugins?.[0]?.allow.length, readRecords().back);
+  await svc.agree('back', 'permissions.allow', true);
+  await svc.rollback('back');
+  await svc.rollback('back');
+  check('8: … and one that was not is', !!readRecords().back.agreed && of('back').version === '1.0.0', readRecords().back);
+  await svc.setOptions('back', { style: 'loud' });
+  await svc.rollback('back');
+  check('8: a value you type holds for the version kept as well', of('back').version === '1.1.0' && vars().CLAUDE_PLUGIN_OPTION_STYLE === 'loud' && saved() === SECRET, vars());
+  await svc.setOptions('back', { token: '' });
+  await svc.rollback('back');
+  check('8: … and one you clear is gone from both', !saved() && !JSON.stringify(readRecords()).includes(SECRET), readRecords().back);
+  await svc.remove('back');
+  for (const kept of [false, true]) {
+    keychain = kept;
+    const how = kept ? 'in the Keychain' : 'in the record';
+    // A version that asks for nothing, and back
+    await install(back('1.0.0', styled), [], { token: SECRET });
+    version('back', '2.0.0', {}, { 'INSTRUCTIONS.md': 'nothing' });
+    await update('back');
+    check(`8: a version without the setting has no value of it (${how})`, readRecords().back.options === undefined && JSON.stringify(svc.list()).includes(SECRET) === false);
+    await svc.rollback('back');
+    check(`8: … and the version before has the secret again (${how})`, saved() === SECRET && !of('back').problems.length, [readRecords().back, items()]);
+    // Another secret for the newer version leaves the old one's be
+    back('3.0.0', styled);
+    await update('back', [], { token: 'another-secret-99' });
+    const newer = saved();
+    await svc.rollback('back');
+    check(`8: … each version has its own (${how})`, newer === 'another-secret-99' && saved() === SECRET, [newer, readRecords().back, items()]);
+    await svc.rollback('back');
+    check(`8: … forward again too (${how})`, saved() === 'another-secret-99', [readRecords().back, items()]);
+    // Two updates on, nothing of the first is left
+    back('4.0.0', styled);
+    await update('back', [], { token: 'third-secret-99' });
+    back('5.0.0', styled);
+    await update('back');
+    check(`8: … until that version goes (${how})`, !JSON.stringify([readRecords(), items()]).includes(SECRET) && !JSON.stringify([readRecords(), items()]).includes('another-secret') && saved() === 'third-secret-99', [readRecords().back, items()]);
+    await svc.remove('back');
+    check(`8: removed, no secret is left (${how})`, !JSON.stringify([readRecords(), items()]).includes('-secret-99'), items());
+  }
+  keychain = false;
+  // Each address keeps the secret it was given
+  const to = (host) => ({ ...uses, 'INSTRUCTIONS.md': host });
+  await install(version('srv', '1.0.0', host('a.example'), to('a')), [], { token: 'secret-for-a' });
+  version('srv', '1.1.0', host('b.example'), to('b'));
+  await update('srv');
+  check('8: one that was not handed on says so on its row', /stayed with the version before/.test(setting(of('srv'), 'token').says ?? ''), setting(of('srv'), 'token'));
+  await svc.setOptions('srv', { token: 'secret-for-b' });
+  check('8: … until it is typed', saved() === 'secret-for-b' && !setting(of('srv'), 'token').says);
+  await svc.rollback('srv');
+  check('8: a secret typed for one address does not go to another on the way back', saved() === 'secret-for-a', saved());
+  await svc.remove('srv');
+
   // ---------- 7. Two of Silo at once ----------
   const plugins = path.join(config, 'plugins');
   const lock = path.join(plugins, '.lock');

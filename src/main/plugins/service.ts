@@ -6,10 +6,10 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PluginAnswers, PluginCatalog, PluginFacts, PluginFetched, PluginInfo, PluginReview, PluginSet } from '../../shared/plugins';
+import type { PluginAnswers, PluginCatalog, PluginFacts, PluginFetched, PluginInfo, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
 import { agreeTo, belowPlugin, type SettingsLayer } from '../config';
 import { checkOption, dropSecret, keepSecret, keptFor, type KeptOptions, keychainName, namesKey, type OptionValues, tilde, unsetOptions } from '../platform';
-import { type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
+import { type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, secretsIn, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
 import { asInstalled, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, keptOf, placeFor, read } from './edits';
 import { copyPlugin, type Fetched, fetchSource, folderIn } from './fetch';
 import { alone } from './lock';
@@ -86,8 +86,11 @@ export class Plugins {
       const facts = this.facts(p, there);
       const files = localFiles(this.dir, p.name).map((f) => f.file);
       const before = p.record.before;
+      // One that an update did not hand on: it is still there for the version before
+      const left = (s: PluginSetting) => (s.value === undefined && !s.set && before?.options?.[s.key] !== undefined ? { ...s, says: 'What you had typed stayed with the version before. Type it again for this one.' } : s);
       return {
         ...facts,
+        settings: facts.settings.map(left),
         problems: [...facts.problems, ...wants(p)],
         enabled: p.record.enabled,
         ...(pluginRefused(p.record) ? { refused: pluginRefused(p.record)! } : {}),
@@ -194,7 +197,7 @@ export class Plugins {
           installedAt: same ? old.installedAt : now,
           updatedAt: now,
           enabled: old?.enabled ?? true,
-          ...this.kept(s.name, s.pkg, options, now),
+          ...this.kept(s.name, s.pkg, options, now, before),
           ...(Object.keys(yes).length ? { agreed: yes } : {}),
           ...(before ? { before } : {}),
         };
@@ -209,8 +212,7 @@ export class Plugins {
       throw err;
     }
     this.pruneVersions(s.name, record);
-    const used = Object.values(record.options ?? {});
-    for (const v of Object.values(old?.options ?? {})) if (!used.includes(v)) dropSecret(v);
+    dropUnused(old, record);
     try {
       writeInstalledFiles(this.dir, s.name, { hash: s.record.hash, files });
     } catch (err) {
@@ -284,15 +286,20 @@ export class Plugins {
 
   /** What a record keeps of the version it had, to go back to; undefined when there is no copy of that one */
   private versionOf(name: string, r: PluginRecord): PluginVersion | undefined {
-    const copy = versionDir(this.dir, name, r.hash);
-    if (!fs.existsSync(copy)) return undefined;
-    let version = '';
+    const copy = this.keptCopy(name, r);
+    if (!copy) return undefined;
+    return { version: copy.pkg.version, source: r.source, ref: r.ref, path: r.path, pick: r.pick, entry: r.entry, commit: r.commit, hash: r.hash, agreed: r.agreed, updatedAt: r.updatedAt, options: r.options, secrets: secretsIn(copy.pkg.options, r) };
+  }
+
+  /** The copy kept of a version, to read; null when there is none */
+  private keptCopy<R extends Pick<PluginVersion, 'hash' | 'entry' | 'options'>>(name: string, record: R | undefined) {
+    const root = versionDir(this.dir, name, record?.hash ?? '');
+    if (!record?.hash || !fs.existsSync(root)) return null;
     try {
-      version = readPackage(copy, { entry: r.entry, fallback: name }).version;
+      return { name, root, data: pluginData(name, this.dir), pkg: { ...readPackage(root, { entry: record.entry, fallback: name }), name }, record };
     } catch {
-      /* it has none to show */
+      return null;
     }
-    return { version, source: r.source, ref: r.ref, path: r.path, pick: r.pick, entry: r.entry, commit: r.commit, hash: r.hash, agreed: r.agreed, updatedAt: r.updatedAt };
   }
 
   private on(): InstalledPlugin[] {
@@ -318,14 +325,14 @@ export class Plugins {
     return { given: Object.fromEntries(Object.entries(this.given(s) ?? {}).filter(([key]) => !(key in held))), held };
   }
 
-  /** The values as the record holds them: a secret goes to the Keychain, and its name there takes its place */
-  private kept(name: string, pkg: PluginPackage, values: OptionValues, now: number): KeptOptions & Pick<PluginRecord, 'setAt'> {
+  /** The values as the record holds them: a secret goes to the Keychain, and its name there takes its place. `before`: the version kept beside it, whose secret of that name stays. */
+  private kept(name: string, pkg: PluginPackage, values: OptionValues, now: number, before?: KeptOptions): KeptOptions & Pick<PluginRecord, 'setAt'> {
     if (!Object.keys(values).length) return {};
     const secrets = pkg.options.filter((o) => o.secret && Object.hasOwn(values, o.key));
     const options = { ...values };
     for (const { key, type } of this.o.keychain?.() === false ? [] : secrets) {
       const v = values[key];
-      if (type === 'string' && typeof v === 'string' && !keychainName(v)) options[key] = keepSecret(secretName(name, key), v);
+      if (type === 'string' && typeof v === 'string' && !keychainName(v)) options[key] = keepSecret(secretName(name, key, before?.options?.[key]), v);
     }
     return { options, ...(secrets.length ? { secrets: secrets.map((o) => o.key) } : {}), setAt: now };
   }
@@ -336,7 +343,7 @@ export class Plugins {
       const r = this.mustRecord(name);
       const from = r.before && versionDir(this.dir, name, r.before.hash);
       if (!r.before || !from || !fs.existsSync(from)) throw new PluginError(`There is no version of ${name} from before to go back to.`);
-      const { version: _v, updatedAt: _u, agreed, ...record } = r.before;
+      const { version: _v, updatedAt: _u, agreed, options, secrets, ...record } = r.before;
       const dir = path.join(this.dir, `${FETCH_PREFIX}${randomBytes(8).toString('hex')}`);
       try {
         const copy = path.join(dir, 'copy');
@@ -345,7 +352,9 @@ export class Plugins {
         if ((await read(copy)).hash !== record.hash) throw new PluginError(`The copy kept of the version before is not as it was installed, so it was not put back. Install it again from ${showSource({ url: record.source, ref: record.commit ?? record.ref, path: record.path })}.`);
         const pkg = { ...readPackage(copy, { entry: record.entry, fallback: name }), name };
         const s: Staged = { id: '', name, copy, pkg, record, over: r.hash, brings: [] };
-        await this.place({ dir }, s, withValues(pkg, this.given(s), {}), {}, agreed ?? {});
+        // Its own values, and for what it had none those typed since
+        const values = { ...this.handed(s, {}).given, ...keptFor(pkg.options, { options, secrets }) };
+        await this.place({ dir }, s, withValues(pkg, values, {}), {}, agreed ?? {});
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
@@ -365,7 +374,9 @@ export class Plugins {
         if (shown !== undefined && !asked.some((s) => s.after === shown)) throw new PluginError('It says something else now. Look at it again.');
         Object.assign(agreed, agreeTo(p, belowPlugin(p, this.on()), [key]));
       } else delete agreed[key];
-      this.put(name, { ...record, agreed: Object.keys(agreed).length ? agreed : undefined });
+      // (a yes that is taken back is not there again after a rollback)
+      const { [key]: _no, ...others } = record.before?.agreed ?? {};
+      this.put(name, { ...record, agreed: Object.keys(agreed).length ? agreed : undefined, ...(record.before && !yes ? { before: { ...record.before, agreed: others } } : {}) });
     });
   }
 
@@ -405,15 +416,39 @@ export class Plugins {
   /** Changes values of its settings; an empty one goes back to the default */
   setOptions(name: string, values: Record<string, unknown>): Promise<void> {
     return this.write(async () => {
-      const { options: had = {}, secrets: _was, ...rest } = this.mustRecord(name);
+      const old = this.mustRecord(name);
+      const { options: _had, secrets: _was, before: _before, ...rest } = old;
       const p = installedPlugins(this.dir).find((x) => x.name === name)!;
       const now = (this.o.now ?? Date.now)();
-      const kept = this.kept(name, p.pkg, withValues(p.pkg, p.record.options, values), now);
+      const options = withValues(p.pkg, p.record.options, values);
+      const { before, ...kept } = this.withBefore(p, old.before, Object.keys(values), options, now);
       // What you agreed to with the old value of a setting holds with the one you typed
       const agreed = agreeTo({ ...p, record: { ...p.record, options: kept.options } }, belowPlugin(p, this.on()), [], p);
-      this.put(name, { ...rest, ...kept, setAt: now, ...(Object.keys(agreed).length ? { agreed } : {}) });
-      for (const [key, v] of Object.entries(had)) if (kept.options?.[key] !== v) dropSecret(v);
+      const record: PluginRecord = { ...rest, ...kept, setAt: now, agreed: Object.keys(agreed).length ? agreed : undefined, ...(before ? { before } : {}) };
+      this.put(name, record);
+      dropUnused(old, record);
     });
+  }
+
+  /**
+   * The values as a record holds them, and with them the version kept beside it: what you type or clear holds for that
+   * one too. But a secret typed for this one's address does not go where only the other sends it.
+   */
+  private withBefore(p: InstalledPlugin, before: PluginVersion | undefined, typed: string[], options: OptionValues, now: number): KeptOptions & Pick<PluginRecord, 'setAt' | 'before'> {
+    if (!before) return this.kept(p.name, p.pkg, options, now);
+    const was = this.keptCopy(p.name, before);
+    const apart = was ? newlySent({ ...was, record: { options } }, p).map((x) => x.key) : [];
+    const both = typed.filter((key) => options[key] === undefined || !apart.includes(sentKey(key)));
+    const own = Object.fromEntries(Object.entries(before.options ?? {}).filter(([key]) => !both.includes(key)));
+    const kept = this.kept(p.name, p.pkg, options, now, { options: own });
+    const shared = both.filter((key) => kept.options?.[key] !== undefined);
+    const next: PluginVersion = {
+      ...before,
+      options: { ...own, ...Object.fromEntries(shared.map((key) => [key, kept.options![key]])) },
+      secrets: [...(before.secrets ?? []).filter((key) => key in own), ...shared.filter((key) => kept.secrets?.includes(key))],
+    };
+    if (was) next.agreed = agreeTo({ ...was, record: next }, belowPlugin(was, this.on()), [], was);
+    return { ...kept, before: next };
   }
 
   /** Its folder, what it kept and the user's files over it go to the Trash. Also a folder there is no record of. */
@@ -425,7 +460,7 @@ export class Plugins {
       // Out of the record first: whatever happens next, nothing of it is used any more
       if (r) this.put(name, null);
       forgetFiles(this.dir, name);
-      for (const v of Object.values(r?.options ?? {})) dropSecret(v);
+      if (r) dropUnused(r);
       fs.rmSync(path.dirname(versionDir(this.dir, name, '')), { recursive: true, force: true });
       for (const dir of [path.join(this.dir, name), pluginData(name, this.dir), localLayer(this.dir, name)]) if (fs.existsSync(dir)) await this.o.trash(dir);
     });
@@ -633,8 +668,17 @@ const problemOf = (problem: string | null) => (problem ? { problem: plain(proble
 const fetchOf = (token: string): string => token.split('.')[0];
 const tokenOf = (token: string, s: Staged): string => `${fetchOf(token)}.${s.id}`;
 
-/** The name of a plugin's secret in the Keychain */
-const secretName = (plugin: string, key: string): string => `plugin.${plugin}.${key}`;
+/** The name of a plugin's secret in the Keychain: another than that of the version kept beside it (`taken`) */
+function secretName(plugin: string, key: string, taken?: unknown): string {
+  const name = `plugin.${plugin}.${key}`;
+  return keychainName(taken) === name ? `${name}.2` : name;
+}
+
+/** Drops the secrets of a record that neither the new one nor the version kept beside it has */
+function dropUnused(old: PluginRecord | null, now?: PluginRecord): void {
+  const of = (r: PluginRecord | null | undefined) => [r?.options, r?.before?.options].flatMap((o) => Object.values(o ?? {}));
+  for (const v of new Set(of(old))) if (!of(now).includes(v)) dropSecret(v);
+}
 
 /** The same plugin, whichever version: from the same place under the same name there */
 const sameOrigin = (a: Staged['record'], b: Staged['record']): boolean => a.source === b.source && a.pick === b.pick && a.path === b.path;

@@ -12,7 +12,7 @@ export { appendInstruction, INSTRUCTION_FILES, type InstructionFile, INSTRUCTION
 export { expandMentions, FILE_BLOCK_RE, mentionedPaths } from './mentions';
 export { type MarkedPlugin, marksOf, marksOfWords } from './plugin-marks';
 export { digestOf, type InstalledFiles, installedFilesPath, layLocal, LOCAL, localFiles, localLayer, type PluginFiles, readInstalledFiles, versionDir, writeInstalledFiles } from './plugin-local';
-export { byNeeds, fillPluginText, gatePlugins, type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, type PackageOptions, pathInside, pluginData, PluginError, pluginRefused, type PluginPackage, type PluginParts, type PluginRecord, type PluginRecords, type PluginServer, pluginsDir, type PluginText, pluginValues, type PluginVersion, pluginServers, pluginsOn, pluginText, readPackage, readRecords, recordsFile, writeRecords } from './plugins';
+export { byNeeds, fillPluginText, gatePlugins, type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, type PackageOptions, pathInside, pluginData, PluginError, pluginRefused, type PluginPackage, type PluginParts, type PluginRecord, type PluginRecords, type PluginServer, pluginsDir, type PluginText, pluginValues, type PluginVersion, pluginServers, pluginsOn, pluginText, readPackage, readRecords, recordsFile, secretsIn, writeRecords } from './plugins';
 export { MAX_PART, namesFile, partProblem, PROMPT_PARTS } from './prompt-names';
 export { changedSince, markProject, type ProjectMark } from './since';
 export { contentHash, type Listing } from './listing';
