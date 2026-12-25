@@ -7,7 +7,7 @@ export { hooksOfPlugin, SettingsHooks } from './hooks-source';
 export { hookRefused, serverRefused } from './starts';
 export { policy } from './gates';
 export { FEATURES, type HookWhat, LOOK_MS, type McpWhat, type PolicyAction, type UseKind } from './policy';
-export { mostDays, toolsTaken } from './managed';
+export { mostDays, readManagedSettings, toolsTaken, withManaged } from './managed';
 export { managedText } from './managed-file';
 export { covers, mcpText, sampleOf, UNLISTED } from './policy-lists';
 export { agreeTo, belowPlugin, hasSettings, pluginLayer, type PluginValue, readPluginSettings, textOf } from './plugin-settings';

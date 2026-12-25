@@ -76,6 +76,7 @@ const silo = (...args) => {
   const sides = (k) => locks[k].tries.map((t) => t.is).join();
   check('each was tried with a thing that is not allowed', wanted.every((k) => locks[k].tries.some((t) => t.is === 'refused' && t.said)), locks);
   check('… and, where there is one, with a thing that is', ['allowedModes', 'managedRulesOnly', 'managedHooksOnly', 'minimumVersion', 'use.provider', 'use.model', 'use.mcp', 'use.plugin', 'use.web'].every((k) => sides(k).startsWith('allowed')), locks);
+  check('… Auto mode’s check too, which a person must not bring', locks.managedRulesOnly.tries.filter((t) => t.is === 'refused' && /autoMode\.(model|environment)/.test(t.what)).length === 2, locks.managedRulesOnly);
   check('a list of both is tried with one of each and one it does not name', locks['use.provider'].tries.map((t) => t.what).join() === 'https://sample.acme.com/,https://old.acme.com/,https://not-listed.example/', locks['use.provider']);
   r = silo('doctor', '--policy');
   check('as text', r.code === 0 && /Every lock holds\./.test(r.out) && r.out.includes(org.file) && /maxTurns = 40/.test(r.out) && /prompt: replaces permissions; leaves out tasks; adds a text at the end/.test(r.out) && /refused  bypass mode/.test(r.out) && !r.out.includes('top-secret'), r);

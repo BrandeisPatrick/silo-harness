@@ -936,7 +936,7 @@ async function doctorPolicy() {
     ...(m.stop ? ['', m.stop] : []),
     '',
     'Settings',
-    ...Object.entries(settings).map(([k, v]) => (v === null ? `  ${k}: not set, and nobody else sets it` : `  ${k} = ${typeof v === 'string' ? v : JSON.stringify(v)}`)),
+    ...Object.entries(settings).map(([k, v]) => (v === null || v === '' ? `  ${k}: not set, and nobody else sets it` : `  ${k} = ${typeof v === 'string' ? v : JSON.stringify(v)}`)),
     ...Object.entries(added).map(([k, v]) => `  ${k}: adds ${v.join(', ')}`),
     ...env.map((name) => `  env.${name}`),
     ...(promptText ? [`  prompt: ${promptText}`] : []),

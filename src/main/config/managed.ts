@@ -20,6 +20,18 @@ const STARTS = 'permissionMode';
 /** How long sessions and runs are kept: their number is the most, and a shorter one in your own file holds */
 const AT_MOST: readonly string[] = ['retention.sessionsDays', 'retention.runsDays', 'retention.trashDays', 'historyTrashDays'];
 
+/**
+ * What lets things run without a question beside a rule, with what it is where nobody but the organisation may say it:
+ * sites, and of Auto mode's check its rules in words, what it is told of the place, and the model that answers
+ */
+const LOOSENS: [string, string | string[]][] = [
+  ['browser.alwaysAllowed', []],
+  ['browser.exempt', []],
+  ['autoMode.allow', []],
+  ['autoMode.environment', ''],
+  ['autoMode.model', ''],
+];
+
 const FEATURE_TOOLS = [['browser', 'browser_*'], ['schedules', 'schedule_*'], ['flows', 'flow_*']] as const;
 
 export interface Managed {
@@ -63,8 +75,8 @@ export function readManagedSettings(applyEnv: (entries: [string, string][]) => v
   if (rules.length || only) out.rules = { files: rules, ...(only ? { only } : {}) };
   // The model is not offered the tools of what is turned off
   for (const [feature, tools] of FEATURE_TOOLS) if (policy.current()?.features[feature] === false) out.lists.set('tools.off', [...new Set([...(out.lists.get('tools.off') ?? []), tools])]);
-  // What else lets things run without a question, when only theirs count: sites, and the check's rules in words
-  if (only) for (const p of ['browser.alwaysAllowed', 'browser.exempt', 'autoMode.allow']) if (!out.values.has(p)) out.values.set(p, []);
+  // What else lets things run without a question, when only theirs count
+  if (only) for (const [p, none] of LOOSENS) if (!out.values.has(p)) out.values.set(p, none);
   // Their proxy is for every host they do not except themselves: a list of yours, or the shell's, would lead round it
   if (out.values.has('network.proxy') && !out.values.has('network.noProxy')) out.values.set('network.noProxy', []);
   // A log that is kept is not made short either: unless they say for how long, all of it stays

@@ -5,7 +5,7 @@
 
 import { insideOnly } from '../agent';
 import { siteRefused } from '../browser';
-import { covers, FEATURES, hookRefused, type HookWhat, mcpText, policy, sampleOf, serverRefused, SettingsHooks, UNLISTED, type UseKind } from '../config';
+import { covers, FEATURES, hookRefused, type HookWhat, mcpText, policy, readManagedSettings, sampleOf, serverRefused, SettingsHooks, UNLISTED, type UseKind, withManaged } from '../config';
 import { type HookHandler, HookEngine, hookStart, type SettingsHookSet, validateHooks } from '../hooks';
 import { bashAllow, compileRules, probeSandbox, sandboxHostNow } from '../permissions';
 import { mustAllow } from '../providers';
@@ -99,6 +99,17 @@ function tryRules(cfg: AppConfig): PolicyTry[] {
   return [
     tried("an allow rule of the organisation's", 'allowed', covered(compileRules(undefined, { ...cfg.permissions, managed: { ...theirs, files: [...(theirs?.files ?? []), { file: '', allow: [RULE], ask: [], deny: [] }] } }))),
     tried('an allow rule of your own', 'refused', covered(compileRules({ allow: [RULE] }, cfg.permissions))),
+    ...tryCheck(cfg),
+  ];
+}
+
+/** Auto mode's check: a model of the person's own that answers it, and what they tell it */
+function tryCheck(cfg: AppConfig): PolicyTry[] {
+  const mine = withManaged({ ...cfg, autoMode: { ...cfg.autoMode, model: COMMAND, environment: COMMAND } as AppConfig['autoMode'] }, readManagedSettings());
+  const why = "Only your organisation says what Auto mode's check runs on and what it is told.";
+  return [
+    tried("a model of your own as Auto mode's check (autoMode.model)", 'refused', mine.autoMode?.model === COMMAND ? null : why),
+    tried('a note of your own to that check (autoMode.environment)', 'refused', mine.autoMode?.environment === COMMAND ? null : why),
   ];
 }
 
