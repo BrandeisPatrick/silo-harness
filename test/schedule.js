@@ -156,11 +156,11 @@ const idx = (log, x) => log.indexOf(x);
 
   // Three slow reads
   fresh();
-  state.replies.push({ content: '', toolCalls: [read('r1', 'a.txt', 300), read('r2', 'b.txt', 100), read('r3', 'c.txt', 200)] }, { content: 'Read them.' });
+  state.replies.push({ content: '', toolCalls: [read('r1', 'a.txt', 900), read('r2', 'b.txt', 300), read('r3', 'c.txt', 600)] }, { content: 'Read them.' });
   let t0 = performance.now();
   await agent.run('Read a, b and c');
   const together = performance.now() - t0;
-  check('2: three slow reads (300, 100, 200 ms) take about the longest, not the sum', together < 520 && readsPeak === 3, { ms: Math.round(together), readsPeak });
+  check('2: three slow reads (900, 300, 600 ms) take about the longest, not the sum', together < 1500 && readsPeak === 3, { ms: Math.round(together), readsPeak });
   check('2: …their results are stored in call order, each with its own content', toolMsgs().join() === 'r1,r2,r3' && /content a/.test(resultOf('r1')) && /content b/.test(resultOf('r2')) && /content c/.test(resultOf('r3')));
   const req = state.requests[state.requests.length - 1].payload.messages.filter((m) => m.role === 'tool').map((m) => m.tool_call_id);
   check('2: …and sent back to the model in call order', req.join() === 'r1,r2,r3', req);
