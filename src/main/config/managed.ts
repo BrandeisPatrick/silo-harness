@@ -54,6 +54,8 @@ export function readManagedSettings(applyEnv: (entries: [string, string][]) => v
   for (const [feature, tools] of FEATURE_TOOLS) if (policy.current()?.features[feature] === false) out.lists.set('tools.off', [...new Set([...(out.lists.get('tools.off') ?? []), tools])]);
   // What else lets things run without a question, when only theirs count: sites, and the check's rules in words
   if (only) for (const p of ['browser.alwaysAllowed', 'browser.exempt', 'autoMode.allow']) if (!out.values.has(p)) out.values.set(p, []);
+  // Their proxy is for every host they do not except themselves: a list of yours, or the shell's, would lead round it
+  if (out.values.has('network.proxy') && !out.values.has('network.noProxy')) out.values.set('network.noProxy', []);
   // A command of Auto mode runs in the sandbox or not at all: so it is on, whatever anybody set
   if (policy.current()?.flags.sandboxRequired) out.values.set('sandbox.enabled', true);
   return out;

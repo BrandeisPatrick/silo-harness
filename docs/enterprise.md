@@ -24,7 +24,7 @@ There is no telemetry, no account and no server of ours. Sessions, logs and sett
 
 ## Hosts to allow
 
-Only the ones you use:
+Only the ones you use. `silo doctor --reach` [calls each](configure.md#check-the-connections) and says which answer:
 
 | For | Hosts |
 | --- | --- |
@@ -64,6 +64,8 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | --- | --- | --- |
 | Code goes to our gateway only | `policy.use.provider`: hosts, `localhost` for models on the Mac | Settings → Models: another service is grey, with the reason |
 | Only models we approved | `policy.use.model`: ids, `*` for any part | The model menu greys the others. Also counts for voice input and Auto mode's check |
+| Everything goes through our proxy | `network.proxy`, with `network.noProxy` for the hosts that need none and `network.caFile` for our certificate authority ([the network](configure.md#the-network)) | Settings → Developer → Network |
+| Nothing from the public internet | `"network": { "offline": true }` ([what that is](configure.md#offline)) | Settings → Developer → Network |
 | Keys are typed in, never fetched by a command | `policy.features`: `keyCommand` `false`. The [command](configure.md#a-key-from-a-command) of a service in this file still runs | Settings → Models: a service with one is grey |
 | Nobody runs without questions | `policy.allowedModes`: `plan`, `ask`, `acceptEdits`, `auto`, `bypass` | `silo run --mode bypass "hi"` ends with exit code 5 |
 | Auto mode's commands stay in a sandbox | `policy.sandboxRequired` | `silo doctor --policy` |
@@ -76,9 +78,12 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | Only some websites, or all but some | `policy.use.web`: hosts, for the Browser pane, pages the agent reads, the search service, mods and commands in the sandbox | Open one that is not allowed |
 | No remote control, voice, mods, browser, plugins, schedules or other machines | `policy.features`: `remoteControl`, `voice`, `mods`, `browser`, `plugins`, `schedules`, `machines`, each `false` | The page in Settings says so |
 | No old versions | `policy.minimumVersion`; raise it when everyone has the new one | `silo doctor --policy` |
+| What one request may cost | `limits`: `usd`, `tokens` ([what counts](reference.md#a-spending-limit)). `flows.limits` is only for a flow whose own file names none | It stops there and asks |
 | We hand out new versions ourselves | `"checkForUpdates": false` | Settings → General |
 
 With `sandboxRequired`, a command that cannot run in the sandbox does not run in Auto mode. The sandbox is macOS's own, so on Linux Auto mode then runs no command.
+
+A proxy set here is for every host: only the exceptions in this file count, not those of the person or their shell. Write it under `network`, not in `env`, where it would be skipped and reported. The Browser pane believes the certificates macOS believes, so hand your authority to macOS too.
 
 An `allow` list for websites also closes `localhost`, the search service and the hosts a page loads its parts from. Name the ones people need.
 

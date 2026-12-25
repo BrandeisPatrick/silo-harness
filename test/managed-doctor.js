@@ -43,6 +43,7 @@ const silo = (...args) => {
     maxTurns: 40,
     skillsOff: ['review'],
     env: { ACME_TOKEN: 'top-secret' },
+    network: { proxy: 'http://org:top-secret@proxy.acme.com:8080', offline: true },
     permissions: { allow: ['Bash(git status)'], deny: ['Read(~/.ssh/**)', 'Bash(curl:*)'] },
     hooks: { Stop: [{ hooks: [{ type: 'command', command: '/usr/bin/true' }] }] },
     policy: {
@@ -66,7 +67,7 @@ const silo = (...args) => {
   r = silo('doctor', '--policy', '--json');
   const texts = [org.file, path.join(org.dir, 'managed-settings.d', '20-more.json')].map((f) => fs.readFileSync(f));
   check('the files, in their order, and the hash of what they hold', r.code === 0 && r.json.ok && r.json.files.length === 2 && r.json.sha256 === crypto.createHash('sha256').update(Buffer.concat(texts)).digest('hex'), r.json);
-  check('each setting, what is added to lists, rules and hooks counted; a variable by its name alone', r.json.settings.maxTurns === 40 && r.json.added.skillsOff.join() === 'review' && r.json.env.join() === 'ACME_TOKEN' && !r.out.includes('top-secret') && r.json.rules.allow === 1 && r.json.rules.deny === 2 && r.json.hooks === 1, r.json);
+  check('each setting, what is added to lists, rules and hooks counted; a variable by its name alone', r.json.settings.maxTurns === 40 && r.json.settings['network.proxy'] === 'http://…@proxy.acme.com:8080' && r.json.settings['network.offline'] === true && r.json.added.skillsOff.join() === 'review' && r.json.env.join() === 'ACME_TOKEN' && !r.out.includes('top-secret') && r.json.rules.allow === 1 && r.json.rules.deny === 2 && r.json.hooks === 1, r.json);
   const locks = Object.fromEntries(r.json.locks.map((l) => [l.key.replace('policy.', ''), l]));
   const wanted = [...Object.keys(FILE.policy).filter((k) => k !== 'features' && k !== 'use'), ...Object.keys(FILE.policy.features).filter((f) => f !== 'plugins').map((f) => `features.${f}`), ...Object.keys(FILE.policy.use).map((k) => `use.${k}`)];
   check('every lock is there, and holds', wanted.every((k) => locks[k]?.holds) && Object.keys(locks).length === wanted.length, locks);

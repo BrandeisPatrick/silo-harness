@@ -17,7 +17,7 @@ import { SUBAGENT_LIMITS } from './subagent-limits';
 import { handlerLabel, hooksSchema, validateHooks } from '../hooks';
 import { fileRules, parseRule } from '../permissions';
 import { namesFile, PROMPT_PARTS, readTools } from '../workspace';
-import { addressOf, keyReadProblem, newAddress, projectEnvProblem, projectValue, projectValueProblem, yoursAlone } from './project-scope';
+import { addressOf, keyReadProblem, managedEnvProblem, newAddress, projectEnvProblem, projectValue, projectValueProblem, yoursAlone } from './project-scope';
 
 /** managed: an organisation's files, over the other two (managed.ts) */
 export type Scope = SettingOwner;
@@ -526,7 +526,7 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
     else {
       const entries: [string, string][] = [];
       for (const [name, v] of Object.entries(parsed.env)) {
-        const refused = own && projectEnvProblem(name, v);
+        const refused = own ? projectEnvProblem(name, v) : managed && managedEnvProblem(name);
         if (!ENV_NAME.test(name)) bad(`env.${name}`, 'not a valid variable name (letters, digits and _, not starting with a digit)');
         else if (refused) bad(`env.${name}`, refused);
         else if (typeof v !== 'string') bad(`env.${name}`, `expected a string, got ${kind(v)}`);

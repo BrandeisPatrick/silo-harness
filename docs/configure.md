@@ -399,7 +399,7 @@ For a company's network: a proxy, a certificate authority of its own, or no inte
 - **A proxy that wants a password:** `"http://name:${PROXY_PASSWORD}@proxy.example.com:8080"`, or the whole address through `silo config set network.proxy --stdin`. Write special characters as in a web address (`@` is `%40`). It is not shown in the window or in logs, but the programs Silo starts need it, so the agent's commands can read it.
 - **Changes apply at once**, without a restart.
 
-**Only your own settings.json may set `network`.** A project's file may not, nor may its `env` block set the variables above: a proxy or a certificate authority of a repository's choosing could read everything you send. Both are ignored there with a problem line.
+**Only your own settings.json and your [organisation's](enterprise.md) may set `network`.** A project's file may not, nor may its `env` block set the variables above: a proxy or a certificate authority of a repository's choosing could read everything you send. Both are ignored there with a problem line.
 
 #### Check the connections
 

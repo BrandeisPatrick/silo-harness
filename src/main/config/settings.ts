@@ -303,7 +303,7 @@ export class SettingsLayer {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
-    useNetwork(cfg.network);
+    useNetwork(cfg.network, this.ownedBy['network.offline'] === 'managed' ? "your organisation's settings" : undefined);
     return cfg;
   }
 

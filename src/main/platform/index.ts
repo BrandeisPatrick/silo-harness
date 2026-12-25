@@ -11,7 +11,7 @@ export { loginPath } from './login-path';
 export { headerVarName, maskedConfig, VAR_REF } from './mcp-values';
 export { bundledDefaultsPath, CONFIG_DIR_NAME, configDir, configDirOverride, defaultWorkDir, envVar, OLD_CONFIG_DIR_NAME, OLD_PROJECT_DIR_NAME, outerConfigDir, PROJECT_DIR_NAME, projectConfigDir, spaceFolder, spaceName, spacesDir, tilde } from './paths';
 export { SignInRefused, startCallbackListener } from './oauth-callback';
-export { envProxy, exceptions, exempt, forNode, isLoopback, isOffline, NETWORK_ENV_NAME, networkEnv, networkSettings, noProxyCheck, fileCheck, offlineWords, parseProxy, proxyAuth, proxyCheck, proxyInUse, proxyLogin, shownProxy, useNetwork, useSystemProxy, type Way, waysTo, windowProxy } from './network';
+export { envProxy, exceptions, exempt, forNode, isLoopback, isOffline, NETWORK_ENV_NAME, networkEnv, networkSettings, noProxyCheck, fileCheck, offlineWhy, offlineWords, parseProxy, proxyAuth, proxyCheck, proxyInUse, proxyLogin, shownProxy, useNetwork, useSystemProxy, type Way, waysTo, windowProxy } from './network';
 export { inWords, netFetch, networkMessage, openSocket, proxyHeaders, reachMessage, seeHost } from './network-fetch';
 export { gitHint, gitNetwork, proxyEnv } from './network-git';
 export { clientCert, extraCa } from './network-tls';

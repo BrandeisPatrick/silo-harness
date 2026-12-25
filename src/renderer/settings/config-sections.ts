@@ -29,7 +29,7 @@ export function generalSection(ctx: Ctx): Section {
   const updatesRow = row({ id: 'checkForUpdates', title: 'Check for updates', desc: '', keywords: 'update updates new version release download github once a day silo harness about macos', field: 'checkForUpdates' }, updatesSwitch);
   updatesRow.el.classList.add('clickable');
   let version = '';
-  const showUpdates = (cfg: AppConfig) => updatesRow.setDesc([version, cfg.network?.offline ? 'not checked, because network.offline is on in settings.json' : ''].filter(Boolean).join(' · '));
+  const showUpdates = (cfg: AppConfig) => updatesRow.setDesc([version, cfg.network?.offline ? `not checked, because network.offline is on in ${ctx.ownerOf('network.offline') === 'managed' ? "your organisation's settings" : 'settings.json'}` : ''].filter(Boolean).join(' · '));
   const keys = row({ id: 'about-shortcuts', title: 'Keyboard shortcuts', keywords: 'keys hotkeys sheet about' }, button('Show', () => ctx.openShortcuts(), { icon: 'keyboard' }));
 
   // Voice input: the services that can write speech down are known once the page opened (load)
