@@ -13,7 +13,7 @@ import { worktreeSetupOf } from '../config';
 import { loginPath } from '../mcp';
 import { envOf, projectFolder, tilde, worktreeOf } from '../platform';
 import { runShell, truncateMiddle } from '../tools';
-import { createWorktree, INCLUDE_FILE, listWorktrees, type NewWorktree, noteWorktree, removeUntouched, removeWorktree, whyNoWorktree, worktreeBranch, WorktreeError, worktreeNote } from '../workspace';
+import { createWorktree, INCLUDE_FILE, inWorktree, listWorktrees, type NewWorktree, noteWorktree, removeUntouched, removeWorktree, whyNoWorktree, worktreeBranch, WorktreeError, worktreeNote } from '../workspace';
 import type { App } from './app';
 import type { WorktreeSetupService } from './services';
 
@@ -106,7 +106,9 @@ function setupService(app: App): WorktreeSetupService {
 /** Takes back a worktree nothing was done in, never anything else; does not throw. */
 export async function dropUntouched(app: App, dir: string | undefined): Promise<void> {
   const w = worktreeOf(dir);
-  if (!w || app.store.all().some((s) => worktreeOf(s.cwd)?.root === w.root)) return;
+  if (!w) return;
+  const inIt = inWorktree(w.root);
+  if (app.store.all().some((s) => inIt(s.cwd))) return;
   await removeUntouched(w.root).catch((err: unknown) => console.warn('[worktrees] left in place:', w.root, message(err)));
 }
 
@@ -148,10 +150,10 @@ export function setupWorktrees(app: App): void {
   async function list(): Promise<CommandResult> {
     const all = await listWorktrees(here());
     if (!all.length) return { notice: 'No worktrees in this project. /worktree new <task> starts a session in one.' };
-    const mine = worktreeOf(here())?.root;
     const rows = all.map((w) => {
-      const names = store.all().filter((s) => s.messages.length && worktreeOf(s.cwd)?.root === w.root).map((s) => `"${s.title}"`);
-      return `- **${w.name}**${w.root === mine ? ' (this session)' : ''}: ${w.branch ? `\`${w.branch}\`` : 'no branch'}, ${worktreeState(w)}${names.length ? ` · ${names.join(', ')}` : ''}`;
+      const inIt = inWorktree(w.root);
+      const names = store.all().filter((s) => s.messages.length && inIt(s.cwd)).map((s) => `"${s.title}"`);
+      return `- **${w.name}**${inIt(here()) ? ' (this session)' : ''}: ${w.branch ? `\`${w.branch}\`` : 'no branch'}, ${worktreeState(w)}${names.length ? ` · ${names.join(', ')}` : ''}`;
     });
     return { card: `**Worktrees**\n\n${rows.join('\n')}\n\nMerge one from the project's folder with \`git merge <branch>\`; \`/worktree remove <name>\` removes one that has nothing left to commit.` };
   }
@@ -176,7 +178,9 @@ export function setupWorktrees(app: App): void {
     const wanted = name || own!.name;
     const w = (await listWorktrees(here())).find((x) => x.name === wanted || x.branch === wanted);
     if (!w) return { error: `No worktree "${wanted}" in this project. /worktree lists them.` };
-    const inside = store.all().filter((s) => worktreeOf(s.cwd)?.root === w.root);
+    const inIt = inWorktree(w.root);
+    const mine = inIt(here());
+    const inside = store.all().filter((s) => inIt(s.cwd));
     const busy = inside.find((s) => runtime.isRunning(s.id));
     if (busy) return { error: `"${busy.title}" is running in ${w.name}. Stop it first.` };
     const done = await removeWorktree(w);
@@ -185,7 +189,7 @@ export function setupWorktrees(app: App): void {
       s.cwd = projectFolder(s.cwd!);
       store.save(s, false);
     }
-    if (own?.root === w.root) app.updateConfig({ workingDirectory: projectFolder(here()) });
+    if (mine) app.updateConfig({ workingDirectory: projectFolder(here()) });
     const branch = done.branchDeleted ? ` and its branch ${done.branch}` : done.branch ? `. Its branch ${done.branch} stays${done.ahead ? `, with ${count(done.ahead, 'commit')} to merge` : ''}` : '';
     return { notice: `Removed the worktree ${w.name}${branch}.${done.ignored.length ? ` Files git ignores went with it: ${done.ignored.slice(0, 4).join(', ')}${done.ignored.length > 4 ? ', …' : ''}.` : ''}` };
   }

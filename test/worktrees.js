@@ -219,6 +219,31 @@ const refusal = (p) => p.then(() => null, (e) => (e instanceof wt.WorktreeError 
   const own = await cmd('remove');
   check('/worktree remove with no name: this session\'s, and the app follows it to the project', /^Removed the worktree add-a-dark-theme/.test(own.notice) && themed.cwd === app1 && app.config().workingDirectory === app1, own);
 
+  // The project opened through a link, as every folder below /var or /tmp is on a Mac
+  const alias = path.join(tmp, 'alias');
+  fs.symlinkSync(app1, alias);
+  const viaLink = rt.create({ cwd: alias }).id;
+  rt.setForeground(viaLink);
+  const byLink = await rpc('worktrees.start', 'By another path');
+  const lk = app.store.get(viaLink);
+  lk.title = 'Linked';
+  lk.messages.push({ role: 'user', content: 'hi' });
+  check('through a link: the session keeps the path it was opened by', byLink.ok && lk.cwd === path.join(alias, '.claude/worktrees/by-another-path'), lk.cwd);
+  const row = (r) => r.card.split('\n').find((l) => l.includes('**by-another-path**')) ?? '';
+  const fromLink = row(await cmd(''));
+  check('…/worktree lists it as this session\'s, by name', /\(this session\)/.test(fromLink) && /"Linked"/.test(fromLink), fromLink);
+  const besideIt = rt.create({ cwd: path.join(app1, '.claude/worktrees/by-another-path') }).id;
+  rt.forget(besideIt);
+  app.store.delete(besideIt);
+  await new Promise((r) => setTimeout(r, 400));
+  check('…it stays when a session that named it by its real path is deleted', fs.existsSync(lk.cwd));
+  rt.setForeground(parent);
+  const fromReal = row(await cmd(''));
+  check('…and from the project\'s real path it is listed with its session too', /"Linked"/.test(fromReal) && !/this session/.test(fromReal), fromReal);
+  rt.setForeground(viaLink);
+  const goneToo = await cmd('remove');
+  check('…/worktree remove: the session and the app go on in the project, by the link', /^Removed the worktree by-another-path/.test(goneToo.notice) && lk.cwd === alias && app.config().workingDirectory === alias, [goneToo, lk.cwd, app.config().workingDirectory]);
+
   // Deleting a session
   rt.setForeground(rt.create({ cwd: app1 }).id);
   const idleStart = await rpc('worktrees.start', 'Nothing done here');

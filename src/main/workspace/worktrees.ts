@@ -23,7 +23,7 @@ const lines = (s: string): string[] => s.split('\n').filter((l) => l.trim());
 const names = (s: string): string[] => s.split('\0').filter(Boolean);
 const real = (p: string): string => {
   try {
-    return fs.realpathSync(p);
+    return fs.realpathSync.native(p);
   } catch {
     return p;
   }
@@ -281,6 +281,19 @@ async function describe(home: string, root: string, name: string): Promise<Workt
 export async function worktreeInfo(dir: string): Promise<WorktreeInfo | null> {
   const w = worktreeOf(dir);
   return w && fs.existsSync(path.join(w.root, '.git')) ? describe(w.home, w.root, w.name) : null;
+}
+
+/**
+ * Whether a session's folder is in this worktree. A session keeps the path it was opened by and git prints real ones, so
+ * the two are compared by where they are: on a Mac /tmp and /var are links, and a project's folder can be one anywhere.
+ * Ask before the worktree is removed; a path that is gone leads nowhere.
+ */
+export function inWorktree(root: string): (dir: string | undefined) => boolean {
+  const at = real(root);
+  return (dir) => {
+    const own = worktreeOf(dir)?.root;
+    return !!own && (own === root || real(own) === at);
+  };
 }
 
 /** The project's worktrees under .claude/worktrees, by name (Claude Code's are in the same folder and listed too) */
