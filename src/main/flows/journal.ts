@@ -35,14 +35,14 @@ export interface UnitId {
 }
 
 export type Fact =
-  /** `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went */
-  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; mode?: PermissionMode; base?: ProjectMark; tell?: true }
+  /** `by`: the user account it was started in, `from` where. `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went */
+  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: ProjectMark; tell?: true }
   /** copy: the worktree the run works in */
   | { t: 'copy'; path: string; branch: string; cwd: string; base: ProjectMark }
   /** The run came to this step */
   | { t: 'open'; step: string }
   | { t: 'skip'; step: string; why: string }
-  | ({ t: 'begin'; session: string } & UnitId)
+  | ({ t: 'begin'; session: string; with?: DoneBy } & UnitId)
   /** It waits for the user in its session, or (null) no longer does */
   | ({ t: 'wait'; on: 'approval' | 'question' | null } & UnitId)
   /** All a session has cost so far: the last one of a session counts */
@@ -60,16 +60,34 @@ export type Fact =
   | { t: 'go'; from: string; back?: GoBack }
   /** A person is asked: to sign, or what to do now that a loop ran out or a step is stuck */
   | { t: 'ask'; step: string; why: AskWhy; hash: string; files?: string[] }
-  | { t: 'signed'; step: string; hash: string; approve: boolean; note?: string; entries?: number[] }
+  | { t: 'signed'; step: string; hash: string; approve: boolean; note?: string; entries?: number[]; by?: string; via?: 'phone' }
+  /** Something a step was not allowed to do, and something it did outside this computer: for the record (record.ts) */
+  | ({ t: 'refused'; session: string; why: string } & Did & UnitId)
+  | ({ t: 'acted'; session: string; how: 'ok' | 'failed' | 'cut' } & Did & UnitId)
   /** Nothing runs any more until the user says so */
   | { t: 'pause'; reason: string; reached?: keyof FlowLimits }
-  | { t: 'resume'; limits?: FlowLimits }
+  | { t: 'resume'; limits?: FlowLimits; by?: string }
   /** From here on its steps work in another permission mode: the user said so */
   | { t: 'mode'; mode: PermissionMode }
   /** The agent that started it has heard */
   | { t: 'told' }
   | { t: 'stop' }
   | { t: 'end' };
+
+/** Who does a part of a step, and how; a command has only the mode */
+export interface DoneBy {
+  agent?: string;
+  model?: string;
+  provider?: string;
+  mode: PermissionMode;
+}
+
+/** One call of a tool: a line for people, and what it was given (cut at some length) */
+export interface Did {
+  tool: string;
+  what: string;
+  given?: string;
+}
 
 export type AskWhy = 'sign' | 'loop' | 'stuck';
 
@@ -87,7 +105,7 @@ export interface GoBack {
 export type Entry = Fact & { at: number; ms: number };
 
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
-const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'pause', 'resume', 'mode', 'told', 'stop', 'end'] satisfies Fact['t'][]);
+const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'pause', 'resume', 'mode', 'told', 'stop', 'end'] satisfies Fact['t'][]);
 /** Written often, and nothing is lost with the last one of them: they do not wait for the disk */
 const LIGHT = new Set<Fact['t']>(['spent', 'wait']);
 

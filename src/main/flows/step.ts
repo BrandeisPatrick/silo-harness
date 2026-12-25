@@ -4,13 +4,15 @@
 
 import type { FlowAccess, FlowStep } from '../../shared/flows';
 import type { AgentEvent, PermissionMode, SessionAgent, SessionModel } from '../../shared/types';
-import { overLimit } from '../agent';
+import { accessOf, actsOutside, overLimit } from '../agent';
 import type { App, Disposer, SubagentsService } from '../app';
-import { narrower } from '../permissions';
-import { summarize } from '../providers';
+import type { McpManager } from '../mcp';
+import { actionDetails, actionLine, BASH_TOOLS, narrower } from '../permissions';
+import { isRecord, parseArgs, scrub } from '../platform';
+import { resolveProvider, summarize } from '../providers';
 import { firstMessage, type Message, nextMessage, reminder } from './brief';
 import { FINISH, finishTool } from './finish';
-import type { Out } from './journal';
+import type { Did, DoneBy, Out } from './journal';
 import { clip } from './material';
 import type { RunState, StepState, Unit } from './state';
 
@@ -22,6 +24,8 @@ const COMMAND_MS = 600_000;
 export interface StepHost {
   /** Writes down what was handed over; throws when it cannot */
   hand(out: Out): void;
+  /** It was refused something, or did something outside this computer */
+  did(fact: Noted): void;
   /** Its session is done with it. `why`: it ended in an error */
   over(end: { why?: string }): void;
   /** The user stopped it, in its session */
@@ -31,6 +35,9 @@ export interface StepHost {
   /** Whether it may go on: at a limit it is not reminded */
   mayGoOn(): boolean;
 }
+
+/** For the record of the run */
+export type Noted = (Did & { t: 'refused'; why: string }) | (Did & { t: 'acted'; how: 'ok' | 'failed' | 'cut' });
 
 /** What a session for a step is made with, worked out before it is made (an agent's model is looked up) */
 export interface Made {
@@ -72,6 +79,37 @@ export function worksIn(run: PermissionMode, may: FlowAccess, asks?: PermissionM
   return asks === 'plan' ? { mode: narrower(run, 'ask'), may: 'look' } : { mode: asks ? narrower(run, asks) : run, may };
 }
 
+/** Who does this part, for the record: read when it begins, since the user may change a session's model or mode by hand */
+export function doneBy(app: App, session: string, command: boolean): DoneBy | undefined {
+  const cfg = app.configFor(session);
+  const mode = cfg.permissionMode;
+  if (command) return { mode };
+  const agent = app.store.get(session)?.agent?.name;
+  try {
+    const { model, label } = resolveProvider(cfg);
+    return { ...(agent ? { agent } : {}), model, provider: label, mode };
+  } catch {
+    // (no provider that works: the request says why)
+    return { ...(agent ? { agent } : {}), mode };
+  }
+}
+
+/** How a command ended: the last such line of what it gave */
+const exitOf = (text: string): string | undefined => [...text.matchAll(/\[exit code: ([^\]\n]*)\]/g)].pop()?.[1];
+
+/** The most of a call's arguments the record keeps */
+const MAX_GIVEN = 2000;
+
+/** A call for people to read, without the secrets the app knows */
+function told(name: string, args: unknown): Did {
+  const shown = scrub(actionDetails(name, args).full ?? actionLine(name, args)) || name;
+  const given = BASH_TOOLS.has(name) || !isRecord(args) || !Object.keys(args).length ? '' : scrub(JSON.stringify(args));
+  return { tool: name, what: shown.length > MAX_GIVEN ? `${shown.slice(0, MAX_GIVEN)}…` : shown, ...(given ? { given: given.length > MAX_GIVEN ? `${given.slice(0, MAX_GIVEN)}…` : given } : {}) };
+}
+
+/** Why it was refused, without what the model is told to do about it */
+const whyNot = (result: string): string => clip(scrub(result).replace(/^(?:Not permitted[^:]*|Blocked by [^:]+): /, '').split(/(?<=[.!?])\s|\n/)[0].replace(/\.$/, ''), 300);
+
 function titleOf(state: RunState, s: StepState, unit: Unit): string {
   const of = [unit.label ? clip(unit.label, 40) : '', s.round > 1 ? `round ${s.round}` : ''].filter(Boolean).join(', ');
   return `${state.flow.name}: ${s.step.name}${of ? ` (${of})` : ''}`;
@@ -88,6 +126,8 @@ export class StepAtWork {
   private dropped = false;
   private takeBack: Disposer | null = null;
   private readonly forgotten: { tokens: number; usd: number };
+  /** Its calls that have not ended; asks: a card is up for it, so it has not run */
+  private readonly calls = new Map<string, { name: string; args: unknown; asks?: string }>();
 
   /** `session`: the one it goes on in (sessionFor), or a new one */
   constructor(
@@ -155,6 +195,7 @@ export class StepAtWork {
 
   onEvent(ev: AgentEvent): void {
     if (this.dropped) return;
+    this.note(ev);
     if (ev.type === 'error' && ev.kind !== 'notice') this.error = ev.message;
     if (ev.type === 'run_start') this.error = '';
     if (ev.type !== 'run_end' || ev.continued) return;
@@ -178,11 +219,37 @@ export class StepAtWork {
     });
   }
 
+  /** What the record keeps of its calls */
+  private note(ev: AgentEvent): void {
+    if (ev.type === 'tool_start') this.calls.set(ev.id, { name: ev.name, args: ev.args });
+    else if (ev.type === 'approval_request') Object.assign(this.calls.get(ev.callId ?? '') ?? {}, { asks: ev.id });
+    else if (ev.type === 'approval_resolved') for (const c of this.calls.values()) if (c.asks === ev.id) c.asks = undefined;
+    if (ev.type !== 'tool_end') return;
+    const call = this.calls.get(ev.id);
+    this.calls.delete(ev.id);
+    if (!call || call.name === FINISH || ev.halted === 'skipped') return;
+    // (as the session keeps it: a secret that was found while it ran is hidden there)
+    const kept = this.app.store.get(this.session)?.messages.flatMap((m) => (m.role === 'assistant' ? (m.tool_calls ?? []) : [])).filter((c) => c.id === ev.id).pop();
+    const did = told(call.name, kept?.type === 'function' ? parseArgs(kept.function.arguments) : call.args);
+    if (ev.halted === 'refused') this.host.did({ t: 'refused', ...did, why: whyNot(ev.result) });
+    else if (this.isOutside(call)) {
+      // (a command that did not end by itself has a word there, not a number)
+      const code = BASH_TOOLS.has(call.name) ? exitOf(ev.result) : undefined;
+      const how = ev.halted === 'stopped' || (code !== undefined && !/^\d+$/.test(code)) ? 'cut' : ev.ok && (code === undefined || code === '0') ? 'ok' : 'failed';
+      this.host.did({ t: 'acted', ...did, how });
+    }
+  }
+
+  private isOutside({ name, args }: { name: string; args: unknown }): boolean {
+    const session = this.app.store.get(this.session);
+    return actsOutside((session && accessOf(session)) ?? 'look', name, args, this.app.service<McpManager>('mcp')?.view(this.state.cwd).lookup(name));
+  }
+
   private commandOver(reason: string): void {
     const { command } = this.step.step;
     const said = this.app.store.get(this.session)?.messages.filter((m) => m.role === 'tool').pop()?.content;
     const text = typeof said === 'string' ? said : '';
-    const code = [...text.matchAll(/\[exit code: ([^\]\n]*)\]/g)].pop()?.[1];
+    const code = exitOf(text);
     if (reason === 'aborted' || code === 'stopped by the user') return this.host.stopped();
     if (reason === 'error' && code === undefined) return this.over({ why: this.error || 'It gave no reason.' });
     // Not allowed, or it is a sign-in that waits for the user: nothing was tried, so nothing goes back to be put right
@@ -219,6 +286,8 @@ export class StepAtWork {
 
   /** The run no longer wants it: it is stopped, and nothing more is heard from it */
   drop(stop: boolean): void {
+    // (what it was in the middle of: nobody knows how far that got)
+    if (!this.dropped) for (const c of this.calls.values()) if (!c.asks && this.isOutside(c)) this.host.did({ t: 'acted', ...told(c.name, c.args), how: 'cut' });
     this.leave();
     if (stop) this.app.runtime.stop(this.session);
   }

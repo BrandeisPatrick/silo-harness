@@ -10,6 +10,7 @@ import { onMachine } from '../platform';
 import { flowCommand } from './commands';
 import { standingText } from './describe';
 import { placeFor, stampOfFlows } from './files';
+import { type RecordFormat, writeRecord } from './record-file';
 import type { Runner } from './runner';
 import { Runs, type RunsOptions } from './runs';
 import { Flows } from './service';
@@ -27,6 +28,8 @@ export interface FlowsOptions extends RunsOptions {
   notify?(sessionId: string | undefined, title: string, body: string): void;
   /** Shows a file in the Finder */
   reveal?(file: string): void;
+  /** Where a run's record goes, or null: they changed their mind. Default: the window's save dialog */
+  chooseRecord?(name: string, format: RecordFormat): Promise<string | null>;
 }
 
 /** The first flow a project gets with "New flow": it runs as it is */
@@ -52,6 +55,16 @@ Is every sentence true and needed? Name each one that is not.
 - if not approved: back to Write
 Is this what you want?
 `;
+
+/** The save dialog, in the Downloads folder */
+async function chooseIn(app: App, name: string, format: RecordFormat): Promise<string | null> {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { app: electron, dialog } = require('electron') as typeof import('electron');
+  const options = { title: 'The record of a run', defaultPath: path.join(electron.getPath('downloads'), name), filters: [format === 'json' ? { name: 'JSON', extensions: ['json'] } : { name: 'Markdown', extensions: ['md'] }] };
+  const win = app.window();
+  const r = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+  return r.canceled || !r.filePath ? null : r.filePath;
+}
 
 export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   const runs = new Runs(app, opts);
@@ -88,6 +101,21 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     }
     opts.reveal?.(file);
     return { ok: true };
+  });
+
+  app.rpc.handle('flows.record', async (runId, as) => {
+    const run = runs.run(id(runId));
+    if (!run) return { ok: false, error: 'There is no such run.' };
+    const format: RecordFormat = as === 'json' ? 'json' : 'markdown';
+    const name = `${run.flow.name.replace(/[\\/:*?"<>|\s]+/g, '-')} ${run.id}.${format === 'json' ? 'json' : 'md'}`;
+    try {
+      const file = await (opts.chooseRecord ?? ((n, f) => chooseIn(app, n, f)))(name, format);
+      if (!file) return { ok: true };
+      writeRecord(runs.folderOf(run.id), file, format, { now: runs.now(), by: runs.who() });
+      return { ok: true, file };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
   });
 
   // A run's events: the first at once, then the newest at most every `everyMs`

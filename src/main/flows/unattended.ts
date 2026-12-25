@@ -165,7 +165,7 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
       const said = answersFor(file.info, answers);
       if ('error' in said) throw new FlowError(`${said.error}${said.missing ? ` Answer with ${said.missing.map((a) => `--answer ${a.name}="…"`).join(' ')}` : ''}`);
       runs.open(null);
-      const r = await flows.startFile(file, { cwd: d.cwd, answers, agreed: file.hash, id, mode: d.mode });
+      const r = await flows.startFile(file, { cwd: d.cwd, answers, agreed: file.hash, id, mode: d.mode, from: 'silo run' });
       if (!r.ok) throw new FlowError(r.error, false);
       for (const n of r.notes) d.notice(n);
     } else if (await goOn(d)) rest();

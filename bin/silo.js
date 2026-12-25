@@ -54,6 +54,7 @@ Usage: silo <command> [options]
 Run
   run "<what to do>"                 run the agent once, without the window, for a script or CI (silo run --help)
   acp                                the agent in your editor's own panel: Zed, a JetBrains IDE (silo acp --setup)
+  flow record <run> [<file>]         what was done in the run of a flow, step by step, and who signed what
 
 Providers
   provider list                      every provider, the one in use marked with *
@@ -157,9 +158,26 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
   --yes               agree to what the flow of a project or a plugin runs; without it, that is shown and nothing starts
   --resume <run>      go on with the run of a flow; with --approve, or --send-back "<note>", when it waits for a person
   --limits "<what>"   with --resume, for a run that reached a limit: "$10, 2 h"
+  --record <file>     write the record of the run here when it ends or waits (JSON when the name ends in .json);
+                      later: silo flow record <run>
 
 Exit code: 0 done, 1 it failed, its goal was not met or no answer fits the schema, 2 wrong usage, 3 stopped early (a turn or time limit, a loop, a hook),
 4 a flow waits for a person or a run stopped at --max-usd or --max-tokens, 130 interrupted (Ctrl-C; 143 for a kill).`,
+  flow: `Usage: silo flow record <run> [<file>]
+
+The record of a run of a flow, to keep or to hand over: the flow file as it was, each step with its model, agent, time
+and cost, each round's problems, every signature with name, time, note and hash, what was refused, and what was done
+outside this computer. It is printed as Markdown, or written to <file> (JSON when the name ends in .json).
+
+  silo flow record last record.md
+  silo flow record 20261225-195746-1a2b3c record.json
+
+<run> is a run of "silo run --flow" or of the app, or "last" for this folder's newest.
+
+  --cwd <folder>   the folder "last" is about
+  --json           {"ok": true, "record": {...}}
+
+A name in it is that of the user account; who sat there is not checked, and the file is not sealed.`,
   provider: `Usage: silo provider <list|add|remove|use|test> ...
 
   provider list
@@ -277,11 +295,11 @@ function helpFor(topic) {
 // ---------- Arguments ----------
 
 /** What only `silo run` takes, and what it takes of the others */
-const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'limits'];
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'limits', 'record'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve', 'show-prompt'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes', 'space']);
 /** Those only a flow takes, and those it does not */
-const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'limits', 'yes'];
+const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'limits', 'record', 'yes'];
 const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens', 'show-prompt'];
 /** What `silo acp` takes */
 const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp', 'space']);
@@ -966,7 +984,7 @@ function flowOptions(words, flags, given) {
   const not = NOT_A_FLOW.find(given);
   if (not) fail(`--${not} does not go with a flow: its file says ${not.startsWith('max-') ? 'where it stops (limits:)' : 'what is done'}`, 2);
   if (words.length) fail(`a flow takes no prompt ("${words.join(' ')}"): what it asks for goes in --answer name="…"`, 2);
-  if (given('flow') === given('resume')) fail(given('flow') ? '--flow starts a new run and --resume goes on with one: give one of them' : '--approve, --send-back, --answer, --limits and --yes are for a flow: silo run --flow <name>, or --resume <run>', 2);
+  if (given('flow') === given('resume')) fail(given('flow') ? '--flow starts a new run and --resume goes on with one: give one of them' : '--approve, --send-back, --answer, --limits, --record and --yes are for a flow: silo run --flow <name>, or --resume <run>', 2);
   const sign = given('approve') || given('send-back');
   if (given('approve') && given('send-back')) fail('--approve and --send-back do not go together', 2);
   if (given('flow') && (sign || given('limits'))) fail(`--${given('limits') ? 'limits' : given('approve') ? 'approve' : 'send-back'} is for a run that waits: silo run --resume <run>`, 2);
@@ -977,7 +995,7 @@ function flowOptions(words, flags, given) {
     if (at < 1) fail(`--answer: expected name=value, got "${a}"`, 2);
     answers[a.slice(0, at).trim()] = a.slice(at + 1);
   }
-  return { flow: flags.flow, answers, agree: flags.yes === true, limits: flags.limits, ...(sign ? { sign: { approve: flags.approve === true, ...(given('send-back') ? { note: flags['send-back'] } : {}) } } : {}) };
+  return { flow: flags.flow, answers, agree: flags.yes === true, limits: flags.limits, ...(given('record') ? { record: flags.record && path.resolve(flags.record) } : {}), ...(sign ? { sign: { approve: flags.approve === true, ...(given('send-back') ? { note: flags['send-back'] } : {}) } } : {}) };
 }
 
 /** The flow as a person follows it, on standard error: a line for each step that begins or ends */
@@ -994,10 +1012,37 @@ function flowSummary(r) {
   const money = r.spent.usd === undefined ? [] : [`$${r.spent.usd.toFixed(r.spent.usd < 0.01 ? 4 : 2)}`];
   return [
     `${r.ok ? 'Done' : 'Ended'} in ${seconds(Math.round(r.spent.minutes * 60))} of work: ${[some(r.spent.tokens, 'token'), ...money].join(', ')}. Each step's result: ${r.results}`,
+    ...(r.record ? [`The record of the run: ${r.record}`] : []),
     ...(r.worktree ? [`It worked in ${r.worktree.path}, on the branch ${r.worktree.branch}.`] : []),
     ...(r.waits?.files ? [`Changed so far: ${r.waits.files.join(', ')}`] : []),
     ...refusedLines(r.refused),
   ].join('\n');
+}
+
+/** `silo flow record`: what is kept of a run, printed or written to a file */
+function flowCmd(sub, args, flags) {
+  if (sub !== 'record') fail(`${sub ? `unknown command "flow ${sub}"` : 'flow needs a command: record'} (see: silo flow --help; a flow is started with silo run --flow <name>)`, 2);
+  const extra = Object.keys(flags).filter((f) => !['cwd', 'json'].includes(f) && !(Array.isArray(flags[f]) && !flags[f].length));
+  if (extra.length) fail(`flow record does not take --${extra[0]} (see: silo flow --help)`, 2);
+  const [run, file, more] = args;
+  if (!run || more) fail('flow record takes a run and, if you like, a file: silo flow record <run|last> [<file>]', 2);
+  const { flowRecord } = load('run.js');
+  const json = file ? /\.json$/i.test(file) : JSON_OUT;
+  // Standard output is the record's alone
+  console.log = console.info = console.error;
+  let text;
+  try {
+    text = flowRecord({ dataDir: path.dirname(configJsonFile()), cwd: path.resolve(flags.cwd ?? '.'), run, format: json ? 'json' : 'markdown' });
+  } catch (err) {
+    fail(err.message, err.usage ? 2 : 1);
+  }
+  if (!file) return emit(text, json ? { record: JSON.parse(text) } : {});
+  try {
+    fs.writeFileSync(file, text);
+  } catch (err) {
+    fail(`${file} could not be written (${err.code || err.message})`);
+  }
+  emit(`Written to ${file}`, { file: path.resolve(file) });
 }
 
 /** What --schema names: a file, or the schema itself when it starts with { */
@@ -1511,6 +1556,7 @@ async function main(argv) {
   if (cmd === 'space' || cmd === 'spaces') return spaceCmd(sub, rest, flags);
   if (cmd === 'run') return runCmd(pos.slice(1), flags);
   if (cmd === 'acp') return acpCmd(pos.slice(1), flags);
+  if (cmd === 'flow') return flowCmd(sub, rest, flags);
   if (cmd === 'provider') return providerCmd(sub, rest, flags);
   if (cmd === 'config') return configCmd(sub, rest, flags);
   if (cmd === 'plugin' || cmd === 'plugins') return pluginCmd(sub, rest, flags);

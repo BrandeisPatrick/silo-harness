@@ -111,6 +111,8 @@ export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' 
   sign?: { approve: boolean; note?: string };
   /** With resume: raised limits, as the file writes them: "$10, 2 h" */
   limits?: string;
+  /** Writes the record of the run here when it ends or rests: JSON for a name that ends in .json, else Markdown */
+  record?: string;
 }
 
 export type SiloFlowEvent =
@@ -144,4 +146,6 @@ export interface SiloFlowResult {
   refused: RefusedAction[];
   /** Where each step's result is */
   results: string;
+  /** Where its record was written, when one was asked for */
+  record?: string;
 }

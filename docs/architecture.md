@@ -122,7 +122,8 @@ flows/         several agents working together after a file (docs/flows.md): the
                all of them (runs.ts), one step's session (step.ts) with what it is told (brief.ts, material.ts) and the tool it hands
                over with (finish.ts), signatures (signature.ts), limits.ts and clock.ts, the files and consent to them (files.ts),
                the way to start one for everybody (service.ts), /flow (commands.ts), flow_write and flow_start (tools.ts), the one
-               message to the agent that started it (tell.ts), a run for `silo run --flow` (unattended.ts); setup.ts: setupFlows.
+               message to the agent that started it (tell.ts), a run for `silo run --flow` (unattended.ts), what is kept of one
+               (record.ts, pure, from the journal alone; record-text.ts as Markdown; record-file.ts); setup.ts: setupFlows.
                What a step may do is decided lower down: agent/flow-wall.ts, from the session's `flow` field
 schedules/     scheduled tasks; flow-runs.ts: those that start a flow, whose state is the run's (through
                app.service('flows')); setup.ts: setupSchedules, and setupPower (keep the Mac awake)

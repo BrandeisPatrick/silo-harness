@@ -62,7 +62,8 @@ class Replies extends Array {
   }
 }
 
-async function flowApp(name, { cfg: over = {}, places, mcp, ...more } = {}) {
+/** `hooks`: the user's hooks run too (settings.json in `home`) */
+async function flowApp(name, { cfg: over = {}, places, mcp, hooks, ...more } = {}) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `${name}-`)));
   const home = path.join(tmp, 'home-config');
   process.env.SILO_HARNESS_CONFIG_DIR = home;
@@ -92,6 +93,7 @@ async function flowApp(name, { cfg: over = {}, places, mcp, ...more } = {}) {
   t.open = (opts = {}) => {
     const app = createApp({ userData: path.join(tmp, 'data'), appRoot: projectDir, loadConfig: () => cfg, saveConfig: (c) => (cfg = c), ...(mcp ? { mcp } : {}) });
     app.setWindow({ isDestroyed: () => false, webContents: { send: (_c, channel, payload) => t.pushes.push({ channel, payload, at: Date.now() }) } });
+    if (hooks) dist('hooks/setup.js').setupHooks(app);
     setupSubagents(app);
     const flows = setupFlows(app, { wakeMs: 5, everyMs: 20, pollMs: 50, ...(places ? { places } : {}), notify: (session, title, body) => t.notices.push({ session, title, body }), ...more, ...opts });
     app.events.on((id, ev) => t.events.push({ ...ev, sid: id }));

@@ -1,0 +1,301 @@
+// The record of a run: one file that a person can read and keep, worked out from the run's folder alone. As Markdown,
+// or as JSON with the same content. It says what the app knows, and what that is worth: a name in it is the name of a
+// user account. Pure.
+
+import { createHash } from 'node:crypto';
+import type { FlowLimits, FlowRunState, FlowStep, FlowStepState } from '../../shared/flows';
+import type { PermissionMode } from '../../shared/types';
+import { modeWords } from '../permissions';
+import { scrub } from '../platform';
+import { limitsText } from './limits';
+import type { AskWhy, DoneBy, Entry } from './journal';
+import { shownFor } from './material';
+import { apply, replay, runOf, type RunState } from './state';
+
+/** One session's work on a step in one round. With `each` there is one for every entry. */
+export interface RecordPart {
+  round: number;
+  /** each: which entry, from 1, and a few words of it */
+  entry?: number;
+  of?: string;
+  /** The session it was done in: its whole conversation is there as long as nobody deletes it */
+  session: string;
+  agent?: string;
+  model?: string;
+  provider?: string;
+  mode?: PermissionMode;
+  startedAt: string;
+  endedAt?: string;
+  /** Seconds the run worked in between: the time it waited for a person or was closed is not in it */
+  seconds?: number;
+  tokens?: number;
+  /** Not there when the price of the model is unknown */
+  usd?: number;
+  outcome: 'done' | 'approved' | 'not approved' | 'stuck' | 'failed' | 'not finished';
+  /** A command */
+  exit?: number;
+  result?: string;
+  problems?: string[];
+}
+
+export interface RecordStep {
+  step: string;
+  /** The ## heading it is under, side by side with others */
+  under?: string;
+  what: 'agent' | 'command' | 'signature' | 'side by side';
+  command?: string;
+  state: FlowStepState;
+  note?: string;
+  tokens?: number;
+  usd?: number;
+  parts: RecordPart[];
+  /** It sent the run back */
+  back: { at: string; to: string; round: number; problems: string[]; note?: string }[];
+}
+
+/** What a person was asked, and what they answered */
+export interface RecordAnswer {
+  step: string;
+  /** signature: a step that asks for one. decision: a check did not approve after its last round, or a step was stuck */
+  what: 'signature' | 'decision';
+  /** Who it is for, as the file says */
+  person?: string;
+  question: string;
+  askedAt: string;
+  /** What was on the screen, by its title; `round`: of that step */
+  shown: { title: string; round?: number }[];
+  files: string[];
+  /** Of the results and changed files that were shown */
+  hash: string;
+  answer: 'approved' | 'sent back' | 'not answered';
+  at?: string;
+  by?: string;
+  via?: 'phone';
+  note?: string;
+  /** Sent back: only these entries, from 1 */
+  entries?: number[];
+}
+
+export interface RecordAction {
+  at: string;
+  step: string;
+  /** each: which entry, from 1 */
+  entry?: number;
+  session: string;
+  tool: string;
+  what: string;
+  given?: string;
+}
+
+export interface FlowRecord {
+  /** The form of this file, for programs that read it */
+  record: 1;
+  flow: string;
+  description?: string;
+  run: string;
+  state: FlowRunState;
+  reason?: string;
+  startedAt: string;
+  startedBy?: string;
+  startedFrom?: string;
+  endedAt?: string;
+  folder: string;
+  /** It worked in a copy of the project: the worktree and its branch */
+  copy?: { path: string; branch: string };
+  mode?: PermissionMode;
+  answers: Record<string, string>;
+  limits: FlowLimits;
+  spent: { usd?: number; tokens: number; minutes: number };
+  proves: string[];
+  steps: RecordStep[];
+  signatures: RecordAnswer[];
+  refused: (RecordAction & { why: string })[];
+  /** how: ok, failed, or cut: the step was stopped before it ended, and how far it got is not known */
+  outside: (RecordAction & { how: 'ok' | 'failed' | 'cut' })[];
+  /** Pauses, raised limits, a restart in the middle of a step, … */
+  events: { at: string; what: string }[];
+  file: { path: string; sha256: string; text: string };
+  written: { at: string; by: string };
+}
+
+const PROVES = [
+  'Silo Harness wrote this from the journal the run kept on the computer it ran on.',
+  'A name here is that of the user account of that computer. That the person at the keyboard was its owner is not checked.',
+  'A signature is for what its hash stands for: the results and changed files that were on the screen. Had one of them changed before the answer, it would have been asked again.',
+  'Where a … stands in place of a key or a password, the app knew it and left it out.',
+  'The file is not sealed. Whoever has it can change it, so keep it where that would be noticed.',
+];
+
+const pad = (n: number): string => String(n).padStart(2, '0');
+
+/** "2026-12-25T19:57:46+01:00": the time on the wall there, and which that was */
+export function stamp(ms: number): string {
+  const d = new Date(ms);
+  const off = -d.getTimezoneOffset();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${off < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`;
+}
+
+const cents = (usd: number): number => Math.round(usd * 10_000) / 10_000;
+
+const kindOf = (s: FlowStep): RecordStep['what'] => (s.kind === 'group' ? 'side by side' : s.kind === 'person' ? 'signature' : s.kind);
+
+/** null: the journal does not say how the run began */
+export function recordOf(entries: readonly Entry[], raw: string, made: { now: number; by: string }): FlowRecord | null {
+  const first = entries[0];
+  const state = replay(entries.slice(0, 1));
+  if (!state || first.t !== 'start') return null;
+  const steps = new Map<string, RecordStep>();
+  for (const [name, { step, top }] of state.steps) {
+    const above = state.flow.steps[top];
+    steps.set(name, { step: name, ...(above.name === name ? {} : { under: above.name }), what: kindOf(step), ...(step.command ? { command: step.command } : {}), state: 'todo', parts: [], back: [] });
+  }
+  const signatures: RecordAnswer[] = [];
+  const refused: FlowRecord['refused'] = [];
+  const outside: FlowRecord['outside'] = [];
+  const events: FlowRecord['events'] = [];
+  /** By session: the part it works on, when that began, and what the session had cost before */
+  const at = new Map<string, { part: RecordPart; ms: number; before: { tokens: number; usd?: number } }>();
+  const happened = (e: Entry, what: string): void => void events.push({ at: stamp(e.at), what });
+  const action = (e: Entry & { t: 'refused' | 'acted' }) => ({ at: stamp(e.at), step: e.step, ...(e.entry === undefined ? {} : { entry: e.entry + 1 }), session: e.session, tool: e.tool, what: e.what, ...(e.given ? { given: e.given } : {}) });
+
+  for (const e of entries.slice(1)) {
+    const s = 'step' in e ? state.steps.get(e.step) : undefined;
+    if ('step' in e && !s) continue;
+    const unit = s?.units.find((u) => u.entry === ('entry' in e ? e.entry : undefined));
+    switch (e.t) {
+      case 'copy':
+        happened(e, `A copy of the project was made: ${e.path}, branch ${e.branch}.`);
+        break;
+      case 'begin': {
+        const known = at.get(e.session);
+        // Cut off in the middle, and it goes on: the same work
+        if (known && known.part.outcome === 'not finished' && known.part.round === s!.round) break;
+        const part: RecordPart = { round: s!.round, ...(e.entry === undefined ? {} : { entry: e.entry + 1, ...(unit?.label ? { of: unit.label } : {}) }), session: e.session, ...whoOf(e.with), startedAt: stamp(e.at), outcome: 'not finished' };
+        steps.get(e.step)!.parts.push(part);
+        at.set(e.session, { part, ms: e.ms, before: { ...(state.spent.get(e.session) ?? { tokens: 0, usd: 0 }) } });
+        break;
+      }
+      case 'spent': {
+        const now = at.get(e.session);
+        if (!now) break;
+        now.part.tokens = e.tokens - now.before.tokens;
+        if (e.usd === undefined || now.before.usd === undefined) delete now.part.usd;
+        else now.part.usd = cents(e.usd - now.before.usd);
+        break;
+      }
+      case 'done':
+      case 'fail': {
+        const now = unit?.session ? at.get(unit.session) : undefined;
+        if (!now) break;
+        Object.assign(now.part, { endedAt: stamp(e.at), seconds: Math.round((e.ms - now.ms) / 1000) });
+        if (e.t === 'fail') Object.assign(now.part, { outcome: 'failed', result: e.why });
+        else {
+          const { stuck, approved, text, problems, exit } = e.out;
+          Object.assign(now.part, { outcome: stuck ? 'stuck' : approved === undefined ? 'done' : approved ? 'approved' : 'not approved', ...(exit === undefined ? {} : { exit }), result: text, ...(problems?.length ? { problems } : {}) });
+        }
+        break;
+      }
+      case 'cut':
+        happened(e, `The app was closed in the middle of "${e.step}"${e.entry === undefined ? '' : `, entry ${e.entry + 1}`}. It went on in its session.`);
+        break;
+      case 'again':
+        happened(e, `"${e.step}" was tried again${e.note ? `, with the note: ${e.note}` : '.'}`);
+        break;
+      case 'accept':
+        happened(e, `"${e.step}" was let through as it was.`);
+        break;
+      case 'go':
+        if (e.back) steps.get(e.from)?.back.push({ at: stamp(e.at), to: e.back.to, round: state.steps.get(e.from)?.round ?? 0, problems: e.back.problems.flat(), ...(e.back.note ? { note: e.back.note } : {}) });
+        break;
+      case 'ask': {
+        const last = signatures.at(-1);
+        // A file changed while they looked: they were asked again, and only what they answered counts
+        if (last?.step === e.step && last.answer === 'not answered') signatures.pop();
+        signatures.push(asked(state, e.step, e.why, e));
+        break;
+      }
+      case 'signed': {
+        const last = signatures.at(-1);
+        if (last?.step !== e.step || last.answer !== 'not answered') break;
+        Object.assign(last, { answer: e.approve ? 'approved' : 'sent back', at: stamp(e.at), ...(e.by ? { by: e.by } : {}), ...(e.via ? { via: e.via } : {}), ...(e.note ? { note: e.note } : {}), ...(e.entries ? { entries: e.entries.map((n) => n + 1) } : {}) });
+        break;
+      }
+      case 'refused':
+        refused.push({ ...action(e), why: e.why });
+        break;
+      case 'acted':
+        outside.push({ ...action(e), how: e.how });
+        break;
+      case 'pause':
+        happened(e, `It paused. ${e.reason}`);
+        break;
+      case 'resume':
+        happened(e, `It went on${e.by ? `, ${e.by} said so` : ''}${e.limits && Object.keys(e.limits).length ? `. Its limits from then on: ${limitsText({ ...state.limits, ...e.limits })}` : ''}.`);
+        break;
+      case 'mode':
+        happened(e, `From here on its steps worked in the permission mode ${modeWords(e.mode).name}.`);
+        break;
+      case 'stop':
+        happened(e, 'It was stopped.');
+        break;
+    }
+    apply(state, e);
+  }
+
+  const run = runOf(state);
+  for (const r of run.steps) {
+    const to = steps.get(r.step)!;
+    Object.assign(to, { state: r.state, ...(r.note ? { note: r.note } : {}), ...(r.tokens === undefined ? {} : { tokens: r.tokens }), ...(r.usd === undefined ? {} : { usd: cents(r.usd) }) });
+  }
+  return hidden({
+    record: 1,
+    flow: run.flow.name,
+    ...(run.flow.description ? { description: run.flow.description } : {}),
+    run: run.id,
+    state: run.state,
+    ...(run.reason ? { reason: run.reason } : {}),
+    startedAt: stamp(run.startedAt),
+    ...(first.by ? { startedBy: first.by } : {}),
+    ...(first.from ? { startedFrom: first.from } : {}),
+    ...(run.endedAt === undefined ? {} : { endedAt: stamp(run.endedAt) }),
+    folder: first.cwd,
+    ...(run.worktree ? { copy: run.worktree } : {}),
+    ...(first.mode ? { mode: first.mode } : {}),
+    answers: first.answers,
+    limits: run.limits,
+    spent: { ...(run.spent.usd === undefined ? {} : { usd: cents(run.spent.usd) }), tokens: run.spent.tokens, minutes: run.spent.minutes },
+    proves: PROVES,
+    steps: [...steps.values()],
+    signatures,
+    refused,
+    outside,
+    events,
+    file: { path: run.flow.file, sha256: createHash('sha256').update(raw).digest('hex'), text: raw },
+    written: { at: stamp(made.now), by: made.by },
+  });
+}
+
+const whoOf = (w: DoneBy | undefined): Partial<RecordPart> => (w ? { ...(w.agent ? { agent: w.agent } : {}), ...(w.model ? { model: w.model } : {}), ...(w.provider ? { provider: w.provider } : {}), mode: w.mode } : {});
+
+function asked(state: RunState, step: string, why: AskWhy, e: { at: number; hash: string; files?: string[] }): RecordAnswer {
+  const { text, person, shows } = shownFor(state, step, why);
+  return {
+    step,
+    what: why === 'sign' ? 'signature' : 'decision',
+    ...(person ? { person } : {}),
+    question: text,
+    askedAt: stamp(e.at),
+    shown: shows.map(({ title }) => ({ title, ...(state.steps.has(title) ? { round: state.steps.get(title)!.round } : {}) })),
+    files: e.files ?? [],
+    hash: e.hash,
+    answer: 'not answered',
+  };
+}
+
+/** Every text without the secrets the app knows, and the shapes they take in text */
+function hidden<T>(v: T): T {
+  if (typeof v === 'string') return scrub(v) as T;
+  if (Array.isArray(v)) return v.map(hidden) as T;
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, hidden(x)])) as T;
+  return v;
+}

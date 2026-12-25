@@ -6,6 +6,7 @@
 
 - **Flows.** Several agents work together after a file you can read and change: checks that send work back, limits, and a person who signs ([details](docs/flows.md)).
 - **Flows on a schedule.** A scheduled task can start a flow; it says how the run stands, and one that waits for you holds up nothing ([details](docs/flows.md#on-a-schedule)).
+- **The record of a flow.** `silo flow record` writes what each step did, with which model and at what cost, and who signed what, into one file to keep ([details](docs/flows.md#the-record-of-a-run)).
 - **Speak to it.** A microphone in the chat bar writes down what you say, through your own OpenAI, Groq or local service ([details](docs/reference.md#voice-input)).
 - **Work on another machine.** A session can work in a folder on a server or another Mac, over your own SSH ([details](docs/reference.md#another-machine)).
 - **A GitHub Action.** Silo reviews each pull request with your model and key, in one comment that later pushes update ([details](docs/github-action.md)).

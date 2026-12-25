@@ -14,7 +14,7 @@ import { outText } from './material';
 import { type Move, nextMove, type Start } from './next';
 import { whatIsShown } from './signature';
 import { apply, replay, runOf, type RunState, standing, type StepState, type Unit } from './state';
-import { handsOver, type Made, prepareStep, sessionFor, StepAtWork } from './step';
+import { doneBy, handsOver, type Made, prepareStep, sessionFor, StepAtWork } from './step';
 
 export type Answer = { ok: boolean; error?: string };
 export interface Signature {
@@ -24,12 +24,16 @@ export interface Signature {
   note?: string;
   /** Sent back: only these entries of the step it goes back to (from 0) */
   entries?: number[];
+  /** Not at this computer */
+  via?: 'phone';
 }
 
 export interface RunnerHost {
   app: App;
   root: string;
   now(): number;
+  /** The user account the app runs in */
+  who(): string;
   /** Whether one more session may start */
   mayStart(): boolean;
   changed(run: Runner): void;
@@ -242,7 +246,8 @@ export class Runner {
     }
     // From here to the first message nothing waits: the line, the session and its message belong together
     const session = old ?? StepAtWork.newSession(app, state, step, unit, made, mode);
-    this.write({ t: 'begin', ...id, session });
+    const by = doneBy(app, session, step.step.kind === 'command');
+    this.write({ t: 'begin', ...id, session, ...(by ? { with: by } : {}) });
     const at = this.at(step, unit, session, old !== undefined);
     this.live.set(session, at);
     this.clock.run(true);
@@ -263,6 +268,7 @@ export class Runner {
         this.write({ t: 'done', ...id, out });
         this.journal?.result(step.step.name, number, step.round, unit.entry, outText(out));
       },
+      did: (fact) => void (this.broken || this.tryWrite({ ...fact, session, ...id })),
       over: ({ why }) => {
         this.live.delete(session);
         this.clock.run(this.works());
@@ -279,6 +285,11 @@ export class Runner {
       },
     });
     return at;
+  }
+
+  private by(): { by?: string } {
+    const by = this.host.who();
+    return by ? { by } : {};
   }
 
   private tryWrite(fact: Fact): boolean {
@@ -365,7 +376,7 @@ export class Runner {
     const failed = [...state.steps.values()].filter((s) => s.units.some((u) => u.state === 'failed'));
     const nowhere = state.verdict && !state.verdict.approve ? state.verdict.step : undefined;
     try {
-      if (state.paused || limits) this.write({ t: 'resume', ...raised });
+      if (state.paused || limits) this.write({ t: 'resume', ...raised, ...this.by() });
       else if (state.ask) return no(`"${state.ask.step}" waits for an answer: approve it, or send it back with a note.`);
       else if (!failed.length && !nowhere) return no('This run is not paused.');
       else if (this.live.size) return no('Its other sessions are still at work. Go on when they are done.');
@@ -403,7 +414,7 @@ export class Runner {
     const changed = answer.approve && shown.hash !== ask.hash;
     try {
       if (changed) this.write({ t: 'ask', step: ask.step, why: ask.why, ...shown });
-      else this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}) });
+      else this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}) });
     } catch (err) {
       if (err instanceof NotWritten) return no(this.broken);
       throw err;

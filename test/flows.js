@@ -248,7 +248,7 @@ Send it.
     const now = t.run(id);
     check('changed since: refused, and shown again with another hash', !bad.ok && /changed since/.test(bad.error) && now.state === 'waiting' && now.signoff.hash !== at.signoff.hash, bad);
     check('the old hash does not do any more', !(await t.rpc('flows.sign', id, { step: 'Sign', hash: at.signoff.hash, approve: true })).ok);
-    check('what is there now can be signed', (await t.sign(id, true)).ok && (await t.until(id, 'done')).steps[1].note === 'signed');
+    check('what is there now can be signed', (await t.sign(id, true)).ok && (await t.until(id, 'done')).steps[1].note.startsWith('signed by '));
     // Sent back, with nowhere to go
     const lone = await t.start('letter');
     await t.until(lone, 'waiting');

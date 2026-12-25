@@ -1,0 +1,145 @@
+// The record of a run (record.ts) as Markdown: everything the JSON says, for people. What a model, a command or a
+// person wrote stands in a block of its own or is escaped, so that nothing in it can look like a line of the record.
+
+import type { FlowRunState, FlowStepState } from '../../shared/flows';
+import { modeWords } from '../permissions';
+import { limitsText } from './limits';
+import type { FlowRecord, RecordAction, RecordAnswer, RecordPart, RecordStep } from './record';
+
+/** More backticks than the text has in a row, and at least `least` */
+function ticksFor(text: string, least: number): string {
+  let n = least;
+  while (text.includes('`'.repeat(n))) n++;
+  return '`'.repeat(n);
+}
+
+/** As a block of its own */
+function block(text: string): string {
+  const ticks = ticksFor(text, 3);
+  return `${ticks}\n${text.replace(/\n+$/, '')}\n${ticks}`;
+}
+
+const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+/** In a line of the record: no line break, and nothing that Markdown would read as its own */
+const line = (text: string): string => oneLine(text).replace(/[\\`*[\]<>|]/g, '\\$&').replace(/^([#+-]|\d+(?=\.))/, '\\$1');
+
+/** Code in a line: a command or a path */
+function code(text: string): string {
+  const one = oneLine(text);
+  const ticks = ticksFor(one, 1);
+  return ticks.length > 1 ? `${ticks} ${one} ${ticks}` : `${ticks}${one}${ticks}`;
+}
+
+/** Somebody's words: in the line when they are one line, else as a block under it */
+const said = (text: string): string => (text.trim().includes('\n') ? `\n\n${block(text)}\n` : ` ${line(text)}`);
+
+const when = (iso: string): string => iso.replace('T', ' ');
+const number = (n: number): string => n.toLocaleString('en-US');
+const money = (usd: number): string => `$${usd}`;
+const cost = (x: { tokens?: number; usd?: number }): string => [x.tokens === undefined ? '' : `${number(x.tokens)} tokens`, x.usd === undefined ? '' : money(x.usd)].filter(Boolean).join(', ');
+const list = (texts: string[]): string => texts.map((t, i) => `${i + 1}.${said(t)}`).join('\n');
+
+const STATE: Record<FlowStepState, string> = {
+  todo: 'not reached',
+  running: 'at work',
+  waiting: 'waits for a person',
+  done: 'done',
+  refused: 'not approved',
+  stuck: 'stuck',
+  failed: 'failed',
+  skipped: 'skipped',
+  stopped: 'stopped',
+};
+
+const RUN_STATE: Record<FlowRunState, string> = {
+  running: 'at work when this was written',
+  waiting: 'waits for a signature',
+  paused: 'paused',
+  stuck: 'stuck: a person has to decide',
+  done: 'done',
+  failed: 'failed',
+  stopped: 'stopped',
+};
+
+const HOW = { ok: 'It went through.', failed: 'It failed.', cut: 'It was cut off, and how far it got is not known.' };
+
+function partText(p: RecordPart): string {
+  const by = [p.agent ? `agent "${line(p.agent)}"` : '', p.model ? line(p.model) + (p.provider ? ` (${line(p.provider)})` : '') : '', p.mode ? `mode ${modeWords(p.mode).name}` : ''].filter(Boolean).join(', ');
+  const entry = p.entry === undefined ? '' : `, entry ${p.entry}${p.of ? ` (${line(p.of)})` : ''}`;
+  const who = p.agent || p.model ? `By: ${by}` : by && `In the ${by}`;
+  const facts = [`${when(p.startedAt)}${p.endedAt ? ` to ${when(p.endedAt)}` : ''}${p.seconds === undefined ? '' : `, ${number(p.seconds)} s of work`}`, who, cost(p) && `Used: ${cost(p)}`, `Session: ${p.session}`];
+  const out = [`#### Round ${p.round}${entry}: ${p.outcome}${p.exit === undefined ? '' : `, exit code ${p.exit}`}`, facts.filter(Boolean).map((f) => `- ${f}`).join('\n')];
+  if (p.result) out.push(p.outcome === 'failed' || p.outcome === 'stuck' ? 'Why:' : p.exit === undefined ? 'Result:' : 'What it printed:', block(p.result));
+  if (p.problems) out.push('Problems:', list(p.problems));
+  return out.join('\n\n');
+}
+
+function stepText(s: RecordStep, i: number): string {
+  const what = s.what === 'agent' ? 'An agent' : s.what === 'command' ? `Runs ${code(s.command ?? '')}` : s.what === 'signature' ? 'A person signs' : 'Steps side by side';
+  const out = [`### ${i + 1}. ${line(s.step)}`, `${what}${s.under ? `, under "${line(s.under)}"` : ''}. State: ${STATE[s.state]}${s.note ? ` (${line(s.note)})` : ''}.${cost(s) ? ` In all: ${cost(s)}.` : ''}`, ...s.parts.map(partText)];
+  for (const b of s.back) {
+    out.push(`Sent back to "${line(b.to)}" after round ${b.round}, ${when(b.at)}${b.problems.length ? ':' : '.'}`);
+    if (b.problems.length) out.push(list(b.problems));
+    if (b.note) out.push(`Note:${said(b.note)}`);
+  }
+  return out.join('\n\n');
+}
+
+function answerText(a: RecordAnswer): string {
+  const shown = a.shown.map((s) => `${line(s.title)}${s.round === undefined ? '' : ` (round ${s.round})`}`).join(', ');
+  const facts = [
+    `A ${a.what}${a.person ? `, for ${line(a.person)}` : ''}, asked for at ${when(a.askedAt)}:${said(a.question)}`,
+    shown && `Shown: ${shown}`,
+    a.files.length ? `Changed files: ${a.files.map(code).join(', ')}` : '',
+    `Hash of what was shown: ${a.hash}`,
+    a.at ? `Answer: ${a.answer}${a.by ? `, by ${line(a.by)}` : ''}, ${when(a.at)}${a.via ? `, on a ${a.via}` : ''}` : '',
+    a.entries ? `Only these entries went back: ${a.entries.join(', ')}` : '',
+    a.note ? `Note:${said(a.note)}` : '',
+  ];
+  return `### ${line(a.step)}: ${a.answer}\n\n${facts.filter(Boolean).map((f) => `- ${f}`).join('\n')}`;
+}
+
+const actionText = (x: RecordAction, how: string): string => `- ${when(x.at)}, "${line(x.step)}"${x.entry === undefined ? '' : `, entry ${x.entry}`}: ${code(x.what)} (${x.tool}, session ${x.session}). ${how}${x.given ? `\n\n${block(x.given)}\n` : ''}`;
+
+/** `text` when there is nothing to list */
+const orNone = (items: string[], text: string): string => (items.length ? items.join('\n') : text);
+
+export function recordText(r: FlowRecord): string {
+  const { usd, tokens, minutes } = r.spent;
+  const rows: [string, string | undefined][] = [
+    ['Run', r.run],
+    ['State', `${RUN_STATE[r.state]}${r.reason ? `: ${line(r.reason)}` : ''}`],
+    ['Started', `${when(r.startedAt)}${r.startedBy ? `, by ${line(r.startedBy)}` : ''}${r.startedFrom ? `, from ${line(r.startedFrom)}` : ''}`],
+    ['Ended', r.endedAt && when(r.endedAt)],
+    ['Folder', code(r.folder)],
+    ['In a copy', r.copy && `${code(r.copy.path)}, branch ${code(r.copy.branch)}`],
+    ['Permission mode', r.mode && modeWords(r.mode).name],
+    ...Object.entries(r.answers).map(([k, v]): [string, string] => [`Answer: ${line(k)}`, line(v)]),
+    ['Limits', limitsText(r.limits)],
+    ['Used', `${number(tokens)} tokens${usd === undefined ? '' : `, ${money(usd)}`}, ${minutes} min of work`],
+  ];
+  const out = [
+    `# ${line(r.flow)}: the record of a run`,
+    ...(r.description ? [line(r.description)] : []),
+    ['| | |', '| --- | --- |', ...rows.filter(([, v]) => v).map(([k, v]) => `| ${k} | ${v} |`)].join('\n'),
+    '## What this record is worth',
+    r.proves.map((p) => `- ${p}`).join('\n'),
+    '## Steps',
+    ...r.steps.map(stepText),
+    '## Signatures',
+    ...(r.signatures.length ? r.signatures.map(answerText) : ['Nobody was asked for one.']),
+    '## Refused',
+    orNone(r.refused.map((x) => actionText(x, `Refused: ${line(x.why)}.`)), 'Nothing a step wanted to do was refused.'),
+    '## Done outside this computer',
+    orNone(r.outside.map((x) => actionText(x, HOW[x.how])), 'Nothing that the app knows of.'),
+    'Listed here: acts on web pages, MCP tools that do more than read, and the commands of steps that may act outside. A command of another step can reach outside too, and the app cannot tell from the command.',
+    '## What else happened',
+    orNone(r.events.map((e) => `- ${when(e.at)}: ${line(e.what)}`), 'Nothing.'),
+    '## The flow file as it was',
+    `${code(r.file.path)}, SHA-256 ${r.file.sha256}`,
+    block(r.file.text),
+    `Written ${when(r.written.at)} by ${line(r.written.by)}.`,
+  ];
+  return `${out.join('\n\n')}\n`;
+}

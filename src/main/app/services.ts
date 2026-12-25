@@ -71,7 +71,7 @@ export interface FlowsService {
    * Starts one and returns as soon as it runs; onRest says how it went. Nobody is asked here: a flow of the project
    * the user has not agreed to yet is refused (it is started by hand once), as is one with an open question.
    */
-  start(input: { name: string; cwd: string; answers?: Record<string, unknown>; sessionId?: string; mode?: PermissionMode }): Promise<{ ok: true; runId: string } | { ok: false; error: string }>;
+  start(input: { name: string; cwd: string; answers?: Record<string, unknown>; sessionId?: string; mode?: PermissionMode; from?: string }): Promise<{ ok: true; runId: string } | { ok: false; error: string }>;
   /**
    * What it runs, a line each, for those who ask the user before. `error`: why it cannot start with these answers;
    * `agree`: the user has not agreed to a file that came with the project, and how they do.

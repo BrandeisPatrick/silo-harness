@@ -11,13 +11,13 @@ import { randomBytes } from 'node:crypto';
 import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SessionGoal, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from '../shared/types';
 import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, unpricedNote } from './agent';
 import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
-import { commandRuns, drive, findCommandRun, FlowError, flowNamed, lockRun, modeOfRun, newCommandRun, nextStep, toAgree } from './flows';
+import { commandRuns, drive, findCommandRun, FlowError, flowNamed, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, toAgree, writeRecord } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
 import { actionLine, parseRule, probeSandbox, sandboxSettings } from './permissions';
 import { hideKnown, scrub, tilde } from './platform';
 import { withFolder } from './workspace';
-import { callSource, errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
+import { callSource, errorMessage, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { setupSubagents } from './subagents/setup';
 import { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, keepSecretsFromCommands, savedOutputDir, saveOutput } from './tools';
@@ -423,6 +423,8 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
   const onEvent = (ev: SiloFlowEvent) => tell(shown(ev));
   if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
   const cwd = fs.realpathSync(o.cwd);
+  // Known before the work is done, not after it
+  if (o.record !== undefined && (!o.record || isDir(o.record) || !isDir(path.dirname(o.record)))) throw new SiloRunError(`--record: ${!o.record ? 'name a file' : isDir(o.record) ? `${o.record} is a folder; name a file in it` : `there is no folder ${path.dirname(o.record)}`}.`, true);
   const root = commandRuns(o.dataDir);
   // Who goes on with a run and names no mode goes on in the one it is in
   const mode = o.mode ?? (o.resume ? modeOfRun(root, o.resume, cwd) : undefined) ?? 'ask';
@@ -500,10 +502,20 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     const now = came.run;
     const cut = ended !== undefined && now.state === 'running';
     const { signoff } = now;
+    let unwritten = '';
+    if (o.record) {
+      try {
+        writeRecord(dir, o.record);
+      } catch (err) {
+        unwritten = errorMessage(err);
+      }
+    }
+    const why = now.state === 'done' ? '' : cut ? `${ended === 'timeout' ? `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).` : 'Stopped before it was done.'}\nTo go on: silo run --resume ${run}` : nextStep(now);
+    const error = [why, unwritten && `${unwritten} The run is kept: silo flow record ${run} <file>`].filter(Boolean).join('\n');
     const result: SiloFlowResult = shown({
-      ok: now.state === 'done',
+      ok: !error,
       result: came.text,
-      ...(now.state === 'done' ? {} : { error: cut ? `${ended === 'timeout' ? `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).` : 'Stopped before it was done.'}\nTo go on: silo run --resume ${run}` : nextStep(now) }),
+      ...(error ? { error } : {}),
       state: cut ? 'paused' : now.state,
       ...(cut ? { reason: ended } : {}),
       run,
@@ -515,6 +527,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       ...(now.worktree ? { worktree: now.worktree } : {}),
       refused,
       results: path.join(dir, 'results'),
+      ...(o.record && !unwritten ? { record: o.record } : {}),
     });
     onEvent({ type: 'end', ...result });
     return result;
@@ -531,5 +544,23 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     unlock();
     // (it did not start: nothing of it stays)
     if (dir && !fs.existsSync(path.join(dir, 'journal.jsonl'))) fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The record of a run, of the app's or a command's, as text (`silo flow record`). The keys of the user's providers are
+ * looked up first: what the run said may quote one.
+ */
+export function flowRecord(o: { dataDir: string; cwd: string; run: string; format: RecordFormat }): string {
+  if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
+  const cwd = fs.realpathSync(o.cwd);
+  try {
+    const dir = recordedRun(o.dataDir, o.run, cwd);
+    useChatGptFile(path.join(o.dataDir, 'chatgpt.json'));
+    const cfg = settingsLayer.load({ ...readStoredConfig(path.join(o.dataDir, 'config.json')), workingDirectory: cwd });
+    for (const provider of providerNames(cfg)) resolveProvider({ ...cfg, provider });
+    return recordAs(readRecord(dir), o.format);
+  } catch (err) {
+    throw err instanceof FlowError ? new SiloRunError(err.message, err.usage) : err;
   }
 }

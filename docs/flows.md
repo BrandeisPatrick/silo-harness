@@ -131,6 +131,19 @@ silo run --resume <run> --send-back "The second table is last month's."
 
 At a signature the command prints what there is to sign and ends with exit code 4. `--resume` goes on from there, also after Ctrl-C. A run that reached a limit goes on with `--resume <run> --limits "$10"`. A project's flow needs `--yes`. Nobody is there to answer cards, so give a `--mode` and `--allow` rules that let the steps do their work; what was refused is listed at the end with the rule it needed. A run goes on in the mode it was started in, unless `--resume` comes with another `--mode`. The other options are those of [`silo run`](reference.md#silo-run). These runs are not the app's: each goes on only where it was started.
 
+## The record of a run
+
+```
+silo flow record last record.md
+silo run --flow weekly-report --record record.json
+```
+
+One file to keep, or to hand over with the work: the flow file as it was; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; every signature with name, time, note and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
+
+`silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest. `--record` writes the file when the run ends or waits for you.
+
+It says itself what it is worth. A name in it is that of the user account on that computer, and nobody checks who sat there. The file is not sealed: whoever has it can change it. Keys and passwords that Silo knows are left out.
+
 ## Five examples
 
 Whole files, in [skills/create-flow/examples](../skills/create-flow/examples). Copy one into `.silo-harness/flows/` and change it. Their `agent:` lines name agents of your own: make those, or take the lines out.

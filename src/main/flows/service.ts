@@ -16,6 +16,8 @@ export interface FlowStart {
   sessionId?: string;
   /** The permission mode its steps work in; default: that of the session that starts it */
   mode?: PermissionMode;
+  /** Where it is started from, for its record; default: that session */
+  from?: string;
   answers?: Record<string, unknown>;
   /** The hash of what the user was shown and agreed to (its first letters do) */
   agreed?: string;
@@ -88,12 +90,15 @@ export class Flows implements FlowsService {
       }
       agree(this.app, cwd, f);
     }
+    const title = this.app.store.get(input.sessionId ?? '')?.title;
+    const from = input.from ?? (title ? `the session "${title}"${input.tell ? ', by its agent' : ''}` : undefined);
     return this.runs.start({
       flow: f.info,
       raw: f.raw,
       cwd,
       ...(input.sessionId ? { sessionId: input.sessionId } : {}),
       mode,
+      ...(from ? { from } : {}),
       answers: input.answers,
       limits: this.app.configIn(cwd).flows?.limits,
       ...(input.tell ? { tell: true } : {}),

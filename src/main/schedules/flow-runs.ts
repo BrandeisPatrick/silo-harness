@@ -145,7 +145,7 @@ export class FlowRuns {
     s.lastSessionId = r.sessionId;
     this.starting.add(s.id);
     flows
-      .start({ name: flow.name, cwd: s.cwd, sessionId: r.sessionId, answers: flow.answers, mode: app.configFor(r.sessionId).permissionMode })
+      .start({ name: flow.name, cwd: s.cwd, sessionId: r.sessionId, answers: flow.answers, mode: app.configFor(r.sessionId).permissionMode, from: `the schedule "${s.name}"` })
       .then(
         (got) => {
           if (!got.ok) return fail(got.error);

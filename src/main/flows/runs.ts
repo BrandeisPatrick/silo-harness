@@ -15,6 +15,7 @@ import { Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
 import { limitsFor } from './limits';
 import { allSteps, mayStart } from './parse';
 import { type Answer, Runner, type RunnerHost, type Signature } from './runner';
+import { localUser } from './signature';
 import { replay, runOf, summaryOf } from './state';
 import { modelOfSpec, prepareStep } from './step';
 
@@ -31,6 +32,8 @@ export interface StartInput {
   sessionId?: string;
   /** The permission mode its steps work in; default: that of the session, or without one what new sessions start in */
   mode?: PermissionMode;
+  /** Where it is started from, for the record: "silo run", "the session …" */
+  from?: string;
   answers?: Record<string, unknown>;
   /** What the settings say where the file says nothing */
   limits?: FlowLimits;
@@ -44,6 +47,8 @@ export type Started = { ok: true; runId: string; notes: string[] } | { ok: false
 
 export interface RunsOptions {
   now?: () => number;
+  /** The user account the app runs in */
+  who?: () => string;
   /** Where the runs are kept; default: <userData>/flows */
   root?: string;
   /** How many sessions may run at once, the user's included */
@@ -102,6 +107,7 @@ export class Runs {
       app,
       root: this.root,
       now: opts.now ?? Date.now,
+      who: opts.who ?? localUser,
       mayStart: () => app.runtime.running().length < places(),
       changed: (run) => {
         for (const cb of [...this.listeners]) cb(run);
@@ -137,6 +143,11 @@ export class Runs {
     this.restListeners.add(cb);
     return () => this.restListeners.delete(cb);
   }
+
+  now = (): number => this.host.now();
+
+  /** The user account the app runs in */
+  who = (): string => this.host.who();
 
   folderOf(id: string): string {
     return path.join(this.root, id);
@@ -283,10 +294,11 @@ export class Runs {
     const base = flow.copy ? undefined : await markProject(cwd);
     if (this.closed) return no('The app is closing.');
     const id = input.id ?? newRunId(this.host.now());
+    const by = this.host.who();
     try {
       const journal = Journal.create(this.root, id, input.raw);
       const entry = journal.add(
-        { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers: said.answers, limits: limitsFor(flow.limits, input.limits), mode, ...(base ? { base } : {}), ...(input.tell ? { tell: true } : {}) },
+        { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers: said.answers, limits: limitsFor(flow.limits, input.limits), ...(by ? { by } : {}), ...(input.from ? { from: input.from } : {}), mode, ...(base ? { base } : {}), ...(input.tell ? { tell: true } : {}) },
         this.host.now(),
         0,
       );

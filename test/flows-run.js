@@ -21,9 +21,9 @@ for (const k of ['ELECTRON_RUN_AS_NODE', 'SILO_HARNESS_DEFAULTS']) delete env[k]
 fs.mkdirSync(env.HOME, { recursive: true });
 fs.mkdirSync(cwd);
 
-function start(args) {
+function start(args, command = 'run') {
   // (its standard input is a pipe nobody closes: a flow reads none)
-  const child = spawn(process.execPath, [silo, 'run', ...args], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [silo, command, ...args], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const r = { child, out: '', err: '' };
   child.stdout.on('data', (d) => (r.out += d));
   child.stderr.on('data', (d) => (r.err += d));
@@ -31,6 +31,7 @@ function start(args) {
   return r;
 }
 const run = (...args) => start(args).ended;
+const record = (...args) => start(['record', ...args], 'flow').ended;
 const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About ${name}.\n${top}---\n${body}`;
 const mine = (name, body, top) => write(path.join(config, 'flows', `${name}.md`), flow(name, body, top));
 const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
@@ -193,6 +194,42 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
   s = runName(await run('--flow', 'two'));
   r = await run('--resume', s, '--send-back', 'Now act.', '--mode', 'bypass');
   check("its sessions go along, but one whose agent's file asks for a tighter mode", r.code === 4 && fs.existsSync(path.join(cwd, 'plain.txt')) && !fs.existsSync(path.join(cwd, 'careful.txt')), r);
+
+  // ---------- The record of a run ----------
+  const KEY = 'sk-in-the-settings-4711';
+  const settled = JSON.parse(fs.readFileSync(path.join(config, 'settings.json'), 'utf8'));
+  settled.providers.acme.apiKey = KEY;
+  write(path.join(config, 'settings.json'), JSON.stringify(settled));
+  mine('kept', '## Make\n- may: run commands\nDo.\n\n## Sign\n- person: legal\n- gets: Make\nGood?');
+  script.Make = ({ n }) => (n === 1 ? call('bash', { command: 'touch no.txt' }) : gives(`Made with ${KEY}.`));
+  const md = path.join(tmp, 'kept.md');
+  r = await run('--flow', 'kept', '--record', path.join(tmp, 'nowhere', 'kept.md'));
+  check('--record: a folder that is not there is said before anything runs, exit 2', r.code === 2 && r.err.includes('nowhere') && !state.requests.some((q) => JSON.stringify(q.payload.messages ?? '').includes('Flow \\"kept\\"')), r);
+  r = await run('--flow', 'kept', '--record', md);
+  s = runName(r);
+  const waiting = fs.readFileSync(md, 'utf8');
+  check('it is there when the run waits for a person', r.code === 4 && r.err.includes(md) && /waits for a signature/.test(waiting) && /### Sign: not answered/.test(waiting), waiting.slice(0, 300));
+  const { username } = os.userInfo();
+  r = await run('--resume', s, '--approve', '--json', '--record', path.join(tmp, 'kept.json'));
+  const kept = JSON.parse(fs.readFileSync(path.join(tmp, 'kept.json'), 'utf8'));
+  check('and when it is over, as JSON for a .json, with who started and who signed', r.code === 0 && JSON.parse(r.out).record === path.join(tmp, 'kept.json') && kept.record === 1 && kept.state === 'done' && kept.startedFrom === 'silo run' && kept.startedBy === username && kept.signatures[0].by === username && kept.mode === 'ask', kept);
+  check('what nobody was there to allow is in it', kept.refused.length === 1 && kept.refused[0].what === 'touch no.txt', kept.refused);
+  r = await record(s);
+  check('silo flow record prints it, as it stands now', r.code === 0 && r.out.startsWith('# kept: the record of a run') && /### Sign: approved/.test(r.out) && !r.err, r);
+  const all = [r.out, waiting, JSON.stringify(kept)];
+  check('no key of a provider is in it, by either way', all.every((x) => x.includes('Made with …') && !x.includes(KEY)), all.map((x) => /Made with .{12}/.exec(x)?.[0]));
+  r = await record('last', 'last.json', '--cwd', cwd);
+  check('last is the newest of this folder; a file is written where the command stands', r.code === 0 && JSON.parse(fs.readFileSync(path.join(cwd, 'last.json'), 'utf8')).run === s && r.out.includes('last.json'), r);
+  r = await record(s, '--json');
+  check('--json: the record in one object', JSON.parse(r.out).ok && JSON.parse(r.out).record.run === s, r.out.slice(0, 200));
+  // One of the app's is found too
+  fs.mkdirSync(path.join(data, 'flows'));
+  const own = '20200101-000000-abcdef';
+  fs.cpSync(path.join(data, 'runs', 'flows', s), path.join(data, 'flows', own), { recursive: true });
+  r = await record(own);
+  check("a run of the app's is found by its name", r.code === 0 && r.out.includes('## Signatures'), r);
+  const wrong = await Promise.all([record('20200101-000000-000000'), record(), record(s, 'a', 'b'), record(s, '--mode', 'ask'), start(['show'], 'flow').ended, start([], 'flow').ended, run('--record', 'x', 'do it')]);
+  check('what does not do is said, exit 2', wrong.every((w) => w.code === 2 && w.err.startsWith('silo: ') && !w.out), wrong.map((w) => [w.code, w.err]));
 
   mock.close();
   fs.rmSync(tmp, { recursive: true, force: true });

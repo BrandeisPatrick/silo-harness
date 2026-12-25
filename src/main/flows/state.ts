@@ -48,6 +48,8 @@ export interface StepState {
   why?: string;
   /** A person's step: what was signed, with the note */
   signed?: string;
+  /** …and by whom */
+  signedBy?: string;
   startedAt?: number;
   endedAt?: number;
   sessions: FlowSession[];
@@ -209,6 +211,7 @@ export function apply(state: RunState, e: Entry): void {
       if (state.ask.why === 'sign' && e.approve) {
         const shows = shownFor(state, e.step, 'sign').shows;
         step!.signed = [...shows.map((s) => (shows.length > 1 ? `### ${s.title}\n${s.markdown}` : s.markdown)), ...(e.note ? [`The person who signed adds: ${e.note}`] : [])].join('\n\n') || 'Signed.';
+        step!.signedBy = e.by;
       }
       state.ask = undefined;
       break;
@@ -334,7 +337,7 @@ const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : '
 
 function noteOf(state: RunState, s: StepState, shown: FlowStepState): string | undefined {
   if (shown === 'skipped') return s.why;
-  if (s.step.kind === 'person') return shown === 'done' ? 'signed' : undefined;
+  if (s.step.kind === 'person') return shown === 'done' ? `signed${s.signedBy ? ` by ${s.signedBy}` : ''}` : undefined;
   const units = family(state, s).flatMap((x) => x.units);
   const failed = units.find((u) => u.state === 'failed');
   if (failed && shown === 'failed') return clip(failed.why ?? '', 200);

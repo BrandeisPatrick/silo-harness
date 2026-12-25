@@ -2,6 +2,7 @@
 // changed. The hash is worked out again when they sign, and one for anything else is refused.
 
 import { createHash } from 'node:crypto';
+import os from 'node:os';
 import path from 'node:path';
 import { changedSince } from '../workspace';
 import type { AskWhy } from './journal';
@@ -10,6 +11,18 @@ import type { RunState } from './state';
 
 /** More names than anybody reads; the hash is of all of them */
 const MAX_NAMED = 200;
+
+/**
+ * Who sits here, as far as the app can tell: the name of the user account. Nobody proves more to it than that, and the
+ * record says so.
+ */
+export function localUser(): string {
+  try {
+    return os.userInfo().username;
+  } catch {
+    return process.env.USER ?? '';
+  }
+}
 
 export interface Shown {
   hash: string;
