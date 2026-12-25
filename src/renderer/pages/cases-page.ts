@@ -13,7 +13,7 @@ import { banner, keepFocus, pageHead, type PageHandle, type PageRoute } from './
 
 export interface CasesPageDeps extends Omit<CaseDialogDeps, 'saved'> {
   openPage(route: PageRoute): void;
-  openSession(id: string): void;
+  openSession(id: string): Promise<void>;
   confirm(opts: ConfirmOptions): Promise<boolean>;
   showError(anchor: HTMLElement, message: string): void;
 }
@@ -94,7 +94,7 @@ export function createCasesPage(d: CasesPageDeps): CasesPage {
     const opens = t.opens
       ? button('Open session', `try:${c.name}:${i}`, async (b) => {
           const r = await rpc('cases.openTry', c.name, i);
-          if (r.ok) d.openSession(r.sessionId);
+          if (r.ok) await d.openSession(r.sessionId);
           else d.showError(b, r.error);
         }, false, 'link-btn')
       : null;
@@ -188,7 +188,8 @@ export function createCasesPage(d: CasesPageDeps): CasesPage {
     save: (sessionId) =>
       openCaseDialog(sessionId, {
         ...d,
-        saved: (name) => {
+        saved: async (name, elsewhere) => {
+          if (elsewhere) await d.openSession(sessionId);
           open.clear();
           d.openPage({ page: 'cases', name });
         },

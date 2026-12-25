@@ -239,8 +239,8 @@ export interface CasesRpc {
   'cases.openTry': (name: string, nth: number) => { ok: true; sessionId: string } | { ok: false; error: string };
   'cases.openFile': (name: string) => { ok: boolean; error?: string };
   'cases.draft': (sessionId: string) => CaseDraft;
-  /** Writes the file; the case has `name` from then on */
-  'cases.save': (sessionId: string, c: CaseSave) => { ok: true; name: string } | { ok: false; error: string };
+  /** Writes the file; the case has `name` from then on. `elsewhere`: it is one of another project than that on screen */
+  'cases.save': (sessionId: string, c: CaseSave) => { ok: true; name: string; elsewhere?: true } | { ok: false; error: string };
 }
 
 export interface CasesEvents {

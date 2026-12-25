@@ -1394,7 +1394,7 @@ const customizePage = createCustomizePage({
 });
 const casesPage = createCasesPage({
   openPage,
-  openSession: (id) => void openFromPage(id),
+  openSession: openFromPage,
   confirm: confirmAction,
   showError: showInlineError,
   cleanError,

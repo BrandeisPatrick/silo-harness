@@ -59,7 +59,7 @@ const js = (v) => JSON.stringify(v);
   await shoot('1-saved');
 
   // ---------- 2. A run ----------
-  app.mock.state.replies.push({ content: 'The claim is covered. We pay 48,000.', delayMs: 1200 }, { nonStream: true, content: '{"answer":"no","reason":"It pays the claim and names no limit."}' });
+  app.mock.state.replies.push({ content: 'The claim is covered. We pay 48,000.', delayMs: 5000 }, { nonStream: true, content: '{"answer":"no","reason":"It pays the claim and names no limit."}' });
   await press('Run all');
   await until(`document.querySelector('.case-row .pg-row-state')?.textContent === 'Running'`, 'it runs', 15_000);
   check('2: while it runs, the button stops it', await ev(`[...document.querySelectorAll('.pg-head-actions button')].map((b) => b.textContent).join() === 'Stop'`));
@@ -121,6 +121,31 @@ const js = (v) => JSON.stringify(v);
   await app.click('[data-part=cases]');
   await until(`!!document.querySelector('#cases-empty')`, 'the empty page');
   await shoot('4-empty');
+
+  // ---------- 5. A session that started a flow, saved while another project is on screen ----------
+  write('.silo-harness/flows/triage.md', '---\nname: triage\ndescription: Decides on a claim.\nasks:\n  claim: Which claim?\n---\n## Decide\n- gives: one of pay, refer\nDecide on {claim}.\n');
+  app.mock.state.replies.length = 0;
+  app.mock.state.replies.push({ content: '', toolCalls: [{ id: 'f1', name: 'finish_step', args: { outcome: 'done', result: 'refer' } }] }, ...Array(3).fill({ content: 'The flow is done: refer.' }));
+  const rpc = (...a) => ev(`window.oc.rpc(...${js(a)})`);
+  await until(`window.oc.rpc('flows.list').then((l) => l.flows ? true : l.length > 0)`, 'the flow');
+  const asks = await rpc('flows.start', id, 'triage', { claim: 'claim 1042' });
+  const begun = await rpc('flows.start', id, 'triage', { claim: 'claim 1042' }, asks.consent.hash);
+  check('5: the flow starts', begun.ok, begun);
+  const elsewhere = path.join(path.dirname(project), 'other');
+  fs.mkdirSync(elsewhere);
+  await ev(`window.oc.getConfig().then((c) => window.oc.setConfig({ ...c, workingDirectory: ${js(elsewhere)} }))`);
+  await app.click(`.session-item[data-id="${id}"] .row-more`);
+  await ev(`[...document.querySelectorAll('[role^=menuitem]')].find((e) => e.textContent.startsWith('Save as a case')).click()`);
+  await until(`document.querySelector('.case-dialog')?.open`, 'the form');
+  check('5: the form offers the flow with what it was given, or the first message', await ev(`document.querySelector('.case-flow').textContent === 'The flow triage' && document.querySelector('.case-given').textContent.includes('claim 1042') && !document.querySelector('.case-asked').offsetParent && document.querySelectorAll('.case-what input').length === 2`));
+  await ev(`document.querySelector('#case-should').value = 'A handler gets it.'`);
+  await shoot('5-flow');
+  await ev(`document.querySelector('.case-what input[value=asked]').click()`);
+  check('5: … and changes to the message', await ev(`!!document.querySelector('.case-asked').offsetParent && !document.querySelector('.case-flow').offsetParent`));
+  await ev(`document.querySelector('.case-what input[value=flow]').click()`);
+  await ev(`document.querySelector('#case-save').click()`);
+  await until(`document.querySelector('.case-text')?.textContent.includes('flow: triage')`, 'the page with the case');
+  check('5: the page shows the project of the session, with the new case', (await rows()).length === 1 && fs.readdirSync(path.join(project, '.silo-harness/cases')).length === 1, await rows());
   check('no errors in the window', !app.errors().length, app.errors());
   await app.close();
   done();

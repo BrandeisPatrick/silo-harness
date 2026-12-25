@@ -12,7 +12,8 @@ export interface CaseDialogDeps {
   /** The native browser view floats above the page; it is hidden while the dialog is open */
   hideBrowser(): void;
   afterClose(): void;
-  saved(name: string): void;
+  /** `elsewhere`: the session is of another project than that on screen, and the case with it */
+  saved(name: string, elsewhere: boolean): void;
 }
 
 const field = (label: string, ...inner: HTMLElement[]): HTMLElement => h('label', { class: 'field' }, h('span', { class: 'field-label' }, label), ...inner);
@@ -101,7 +102,7 @@ export async function openCaseDialog(sessionId: string, d: CaseDialogDeps): Prom
       .then((r) => {
         if (r.ok) {
           dlg.close();
-          return d.saved(r.name);
+          return d.saved(r.name, r.elsewhere === true);
         }
         problem.textContent = r.error;
         problem.hidden = false;

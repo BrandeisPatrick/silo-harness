@@ -49,6 +49,11 @@ const dist = (p) => require(path.join(projectDir, 'dist', 'main', p));
   r = await save({ where: 'user', name: 'readme' });
   check('… and yours go into your own folder, under a name that is read', r.ok && r.name === 'case' && fs.existsSync(path.join(t.home, 'cases', 'case.md')), r);
   for (const f of [path.join(t.home, 'cases', 'case.md'), path.join(project, '.silo-harness/cases/Claim 1042 water damage-2.md')]) fs.rmSync(f);
+  const other = path.join(t.tmp, 'other');
+  fs.mkdirSync(other);
+  const far = app.store.create({ cwd: other });
+  r = await t.rpc('cases.save', far.id, { name: 'far', asked: 'Go.', files: [], should: 'It goes.', flow: false, where: 'project' });
+  check('a session of another project keeps its case there, and says so', r.ok && r.elsewhere === true && fs.existsSync(path.join(other, '.silo-harness/cases/far.md')) && !(await one('far')), r);
   await t.rpc('cases.openFile', 'Claim 1042 water damage');
   check('its file opens', opened.length === 1 && opened[0].endsWith('Claim 1042 water damage.md'), opened);
 

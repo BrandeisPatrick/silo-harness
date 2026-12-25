@@ -181,7 +181,7 @@ export function setupCases(app: App, opts: CasesOptions): Cases {
   app.rpc.handle('cases.draft', (sessionId) => draftOf(app, String(sessionId)));
   app.rpc.handle('cases.save', (sessionId, c) => {
     try {
-      const { name } = saveCase(app, String(sessionId), {
+      const { name, file } = saveCase(app, String(sessionId), {
         name: String(c?.name ?? ''),
         asked: String(c?.asked ?? ''),
         files: Array.isArray(c?.files) ? c.files.map(String) : [],
@@ -190,7 +190,8 @@ export function setupCases(app: App, opts: CasesOptions): Cases {
         where: c?.where === 'user' ? 'user' : 'project',
       });
       changed();
-      return { ok: true, name };
+      const there = fs.realpathSync(file);
+      return { ok: true, name, ...(cases.files(here()).some((f) => fs.realpathSync(f.info.file) === there) ? {} : { elsewhere: true as const }) };
     } catch (err) {
       return { ok: false, error: said(err) };
     }

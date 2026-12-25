@@ -52,7 +52,7 @@ const write = (file, text) => {
   let list = await rows();
   const row = (id) => list.find((r) => r.id === id);
   check('1: the sidebar opens the page in the main column, and its row is selected', await ev(`!document.querySelector('#settings').open && document.querySelector('#customize-row').getAttribute('aria-current') === 'page' && document.querySelector('#page-title').textContent === 'Customize'`));
-  check('1: every part, under its heading', list.map((r) => r.name).join() === 'Model,Instructions,Tools,Permissions,Limits,Agents,Flows,Skills and commands,Hooks,MCP servers,Plugins,Mods,Window' && (await ev(`[...document.querySelectorAll('.part-group h2')].map((e) => e.textContent).join()`)) === 'The agent,What you can add,The app', list.map((r) => r.name));
+  check('1: every part, under its heading', list.map((r) => r.name).join() === 'Model,Instructions,Tools,Permissions,Limits,Agents,Flows,Cases,Skills and commands,Hooks,MCP servers,Plugins,Mods,Window' && (await ev(`[...document.querySelectorAll('.part-group h2')].map((e) => e.textContent).join()`)) === 'The agent,What you can add,The app', list.map((r) => r.name));
   check('1: what holds now, and whose it is', row('instructions').now === 'SILOHARNESS.md and AGENTS.md' && row('instructions').from === 'This project, You', row('instructions'));
   check('1: … of the rules, the hooks and the window', /^Ask: /.test(row('permissions').now) && row('hooks').now === '1 hook' && row('hooks').from === 'You' && /^Light, /.test(row('window').now), [row('permissions'), row('hooks'), row('window')]);
   await shoot('1-page');
