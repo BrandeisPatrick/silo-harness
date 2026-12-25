@@ -11,6 +11,7 @@ import type { SessionMeta } from './session';
  *   message.append    { index, message }            a message was added at `index` (the exact chat message)
  *   messages.truncate { length, removed }            a rewind cut the conversation back to `length` messages
  *   messages.replace  { reason, messages, removed }  a compaction or a prune replaced the conversation
+ *                     (in a fork both also say how many messages are its source's now: seedLength)
  *   snapshot          { messages }                   the session file was saved with this many messages
  *
  * Everything else is context for people and tools:

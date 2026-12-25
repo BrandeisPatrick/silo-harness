@@ -398,7 +398,9 @@ artifact is stored without navigating). Terminal tabs and MCP servers are shared
 - `SessionStore.append(s, msg)`, `truncate(s, length)`, `replaceAll(s, msgs, reason)` are the only writes to
   `session.messages`. `onMutation(cb: (session, op: SessionMutation) => void)` also reports `save`, `create`,
   `fork { from, seedLength }`, `rename { title }` and `delete` (before the file goes). Compaction uses reason 'compaction'.
-- `Session` has `cwd`, `parentId`, `origin`, `unread`, `seedLength`; checkpoints (`Turn`) keep a message's `origin`/`from`,
+- A fork's `seedLength` is how many of its live messages are its source's, a stored compaction's `seeded` how many of its
+  folded ones (sessions/split.ts, `ownMessages`; counted anew at each fold and rewind, and logged with them).
+- `Session` has `cwd`, `parentId`, `origin`, `unread`; checkpoints (`Turn`) keep a message's `origin`/`from`,
   which `toTranscript` puts on the user item. `toTranscript(s, { running })` leaves out tool calls still in flight.
 
 ## Messages between sessions (src/main/subagents/, src/renderer/transcript/session-messages.ts)

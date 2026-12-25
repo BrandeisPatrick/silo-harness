@@ -6,7 +6,7 @@
 import type { AgentEvent, SessionMeta, SubagentLimits } from '../../shared/types';
 import { dropUntouched, makeWorktree, type App } from '../app';
 import { subagentLimits } from '../config';
-import { clip, toMeta, type Msg, type Session } from '../sessions';
+import { clip, ownMessages, toMeta, type Msg, type Session } from '../sessions';
 import { writeMergeReport } from './summary';
 import { callSource, chargeSession, type Usage } from '../providers';
 import { type NewWorktree, whyNoWorktree } from '../workspace';
@@ -175,13 +175,7 @@ export class Subagents {
     if (this.merging.has(from.id)) throw new SubagentError(`"${from.title}" is being merged right now.`);
     if (this.app.runtime.isRunning(from.id)) throw new SubagentError(`"${from.title}" is still running. Wait for it to report, then merge it.`);
     if (!viaTool && this.app.runtime.isRunning(into.id)) throw new SubagentError(`"${into.title}" is running. Wait for the run to end, then merge.`);
-    let messages: Msg[];
-    if (kind === 'sub-session') messages = [...(from.compactions ?? []).flatMap((c) => c.folded), ...from.messages];
-    else {
-      // A fork that compacted after the split no longer has its seed in front; its live messages are then all its own.
-      const seed = from.seedLength ?? 0;
-      messages = seed <= from.messages.length ? from.messages.slice(seed) : from.messages;
-    }
+    const messages = ownMessages(from);
     if (!messages.some((m) => m.role === 'assistant')) throw new SubagentError(`Nothing to merge: "${from.title}" has done nothing ${kind === 'fork' ? 'since it split off' : 'yet'}.`);
     return { into, from, kind, messages };
   }

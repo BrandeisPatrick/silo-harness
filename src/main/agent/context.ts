@@ -24,6 +24,7 @@ import {
   filesTouched,
   findCut,
   foldedSkillsText,
+  foldSeed,
   formatTokens,
   isCompactPreamble,
   isContextLengthError,
@@ -616,6 +617,7 @@ export class ContextKeeper {
     // they go, and the native path's mark of where it stopped sending thinking starts over with the new history.
     const kept = withoutNative(s.messages.slice(cut));
     this.host.sessionThinking().stripBefore = 0;
+    const seeded = foldSeed(s, cut);
     this.host.store.replaceAll(s, [{ role: 'user', content: brief }, ...kept], 'compaction');
     s.lastPrompt = undefined;
     // Checkpoints in the kept part move with it (the brief takes index 0); earlier ones cannot be rewound to any more.
@@ -640,7 +642,7 @@ export class ContextKeeper {
     };
     if (o.pruned > 0) info.pruned = o.pruned;
     s.compactions ??= [];
-    s.compactions.push({ ...info, folded });
+    s.compactions.push({ ...info, folded, ...(seeded === undefined ? {} : { seeded }) });
     this.compactedAt = s.messages.length;
     this.host.store.save(s, false);
     this.host.emit({ type: 'compact_end', compaction: info });

@@ -239,10 +239,12 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
         return;
     }
     baseline(s, op);
+    // Both can change how many of a fork's messages are its source's (sessions/split.ts)
+    const seed = s.seedLength === undefined ? {} : { seedLength: s.seedLength };
     // Images inside user messages stay inline here, as they are in the session file: a known cost, not solved yet.
     if (op.kind === 'append') write(s.id, 'message.append', { index: op.index, message: op.message });
-    else if (op.kind === 'truncate') write(s.id, 'messages.truncate', { length: op.length, removed: op.removed.length });
-    else if (op.kind === 'replace') write(s.id, 'messages.replace', { reason: op.reason, messages: op.messages, removed: op.removed.length });
+    else if (op.kind === 'truncate') write(s.id, 'messages.truncate', { length: op.length, removed: op.removed.length, ...seed });
+    else if (op.kind === 'replace') write(s.id, 'messages.replace', { reason: op.reason, messages: op.messages, removed: op.removed.length, ...seed });
     else if (op.kind === 'save') write(s.id, 'snapshot', { messages: op.messages });
     else if (op.kind === 'rename') write(s.id, 'session.renamed', { title: op.title });
     else if (op.kind === 'model') write(s.id, 'session.model', { model: op.model });
@@ -410,6 +412,13 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     }
   };
 
+  /** What the last of these records that says so gives for how many of a fork's messages are its source's */
+  const lastSeed = (records: HistoryRecord[]): number | undefined =>
+    records
+      .map((r) => (r.data as { seedLength?: unknown } | undefined)?.seedLength)
+      .filter((n) => typeof n === 'number')
+      .at(-1);
+
   /** A session object rebuilt from a log whose session file is gone. */
   function rebuildSession(id: string, records: HistoryRecord[]): Session {
     const created = records.find((r) => r.type === 'session.created');
@@ -428,7 +437,6 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     if (typeof d.origin === 'string') s.origin = d.origin as Session['origin'];
     if (typeof d.parentId === 'string') s.parentId = d.parentId;
     if (typeof d.forkedFrom === 'string') s.forkedFrom = d.forkedFrom;
-    if (typeof d.seedLength === 'number') s.seedLength = d.seedLength;
     const model = ([...records].reverse().find((r) => r.type === 'session.model')?.data as { model?: unknown } | undefined)?.model ?? d.model;
     if (isRecord(model) && typeof model.provider === 'string' && typeof model.model === 'string') s.model = model as unknown as Session['model'];
     if (isRecord(d.agent) && typeof d.agent.name === 'string' && typeof d.agent.prompt === 'string') s.agent = d.agent as unknown as Session['agent'];
@@ -443,6 +451,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     // The interrupted run's file changes, which its session never got to save: the Diff pane and Rewind have them again
     let noted = false;
     let next: Msg[];
+    let seed: number | undefined;
     if (!s) {
       // No session file (never saved, or torn): rebuild it from the log, unless the log ends in a delete.
       const life = [...records].reverse().find((r) => r.type.startsWith('session.'));
@@ -452,6 +461,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
       const rebuilt = rebuildSession(id, records);
       noted = readNotes(rebuilt, store);
       s = store.adopt(rebuilt);
+      seed = lastSeed(records);
       changed = true;
     } else {
       noted = readNotes(s, store);
@@ -459,6 +469,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
       const after = records.slice(lastSnapshot(records) + 1).filter((r) => CONVERSATION_TYPES.has(r.type));
       const onFile = replayConversation(after, s.messages);
       next = onFile.messages;
+      seed = lastSeed(after);
       if (onFile.gap) {
         // The file is behind the log by more than the records after the snapshot: the whole log decides.
         const whole = replayConversation(records);
@@ -469,6 +480,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
       store.replaceAll(s, next, RECOVERY_REASON);
       changed = true;
     }
+    if (seed !== undefined) s.seedLength = seed;
     // New messages, so they are logged like any other (the log then still replays to exactly the session).
     const missing = missingToolResults(s.messages);
     for (const m of missing) store.append(s, m);

@@ -15,6 +15,7 @@ import { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from '../tools';
 import { actionDetails, actionLine, blockedReason } from '../permissions';
 import { LOAD_TOOLS } from '../tools';
 import { nextStepOrNull } from '../tools';
+import { countSeed } from './split';
 import { type SavedListener, Unsaved } from './unsaved';
 
 export type Msg = OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -66,7 +67,7 @@ export interface Session {
   origin?: SessionOrigin;
   /** A run ended while the session was not on screen and it has not been opened since */
   unread?: boolean;
-  /** For a fork: how many messages it was seeded with from its source */
+  /** For a fork: how many of `messages` came from its source (split.ts keeps count) */
   seedLength?: number;
   /** Set once this session (a sub-session or fork) was merged into another: that session's id, and when (see subagents) */
   mergedInto?: string;
@@ -146,11 +147,13 @@ export interface Turn {
 
 export interface StoredCompaction extends CompactionInfo {
   folded: Msg[];
+  /** In a fork: how many of `folded` came from its source */
+  seeded?: number;
 }
 
-/** The public part of a stored compaction (without the folded messages). */
+/** The public part of a stored compaction (without the folded messages and their count). */
 export function compactionInfo(c: StoredCompaction): CompactionInfo {
-  const { folded: _folded, ...info } = c;
+  const { folded: _folded, seeded: _seeded, ...info } = c;
   return info;
 }
 
@@ -492,7 +495,9 @@ export class SessionStore {
       if (!file.endsWith('.json')) continue;
       try {
         const s = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as Session;
-        if (s && s.id && Array.isArray(s.messages)) this.sessions.set(s.id, s);
+        if (!s?.id || !Array.isArray(s.messages)) continue;
+        countSeed(s);
+        this.sessions.set(s.id, s);
       } catch (err) {
         console.warn(`[sessions] could not read ${file}:`, err);
       }
@@ -580,6 +585,7 @@ export class SessionStore {
     const at = Math.max(0, Math.min(s.messages.length, Math.floor(length)));
     if (at >= s.messages.length) return;
     const removed = s.messages.splice(at);
+    if (s.seedLength !== undefined) s.seedLength = Math.min(s.seedLength, at);
     this.notify(s, { kind: 'truncate', length: at, removed });
   }
 
@@ -625,7 +631,7 @@ export class SessionStore {
       messages: structuredClone(src.messages),
       plans: src.plans ? structuredClone(src.plans) : undefined,
       changes: src.changes ? structuredClone(src.changes) : undefined,
-      compactions: src.compactions ? structuredClone(src.compactions) : undefined,
+      compactions: src.compactions?.map((c) => ({ ...structuredClone(c), seeded: c.folded.length })),
       lastPrompt: src.lastPrompt ? { ...src.lastPrompt } : undefined,
       prunedResults: src.prunedResults ? [...src.prunedResults] : undefined,
       turns: src.turns ? structuredClone(src.turns) : undefined,
@@ -647,6 +653,7 @@ export class SessionStore {
   adopt(s: Session): Session {
     if (!s?.id || !Array.isArray(s.messages)) throw new Error('Not a session.');
     if (this.sessions.has(s.id)) throw new Error(`A session ${s.id} already exists.`);
+    countSeed(s);
     this.sessions.set(s.id, s);
     this.save(s, false);
     return s;
