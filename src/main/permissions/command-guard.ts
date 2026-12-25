@@ -6,7 +6,7 @@
 
 import path from 'node:path';
 import { isAwsRead } from './aws';
-import { BROAD_TARGETS, expandHome, gitWords, insideCwd, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, SCAN_REASON, scansHome, secretAt, segmentsHold, writesOutside, writesRuleFile, type LineFolders } from './paths';
+import { BROAD_TARGETS, expandHome, gitWords, insideCwd, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, reachesSpaceAt, SCAN_REASON, scansHome, secretAt, segmentsHold, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
 import { followsToSecret } from './links';
 import { isReadOnlyCommand } from './read-only';
 import { allSimpleCommands, argvOf, lineCommands, MAX_DEPTH, NULL_DEVICES, sudoInner, type Lexed } from './shell-words';
@@ -138,6 +138,7 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
     const args = argv.slice(1);
     const flags = args.filter((a) => a.startsWith('-'));
     const targets = args.filter((a) => !a.startsWith('-'));
+    if ([...args.flatMap(pathsIn), ...lexed.reads, ...lexed.writes].some((p) => reachesSpaceAt(p, folders))) return SPACE_REASON;
     // a protected file written by a redirection, cp, mv, tee, sed -i, rm, dd of=, or linked to by ln, at every
     // folder the line may be in
     for (const p of writtenOrLinked(prog, args, lexed)) {

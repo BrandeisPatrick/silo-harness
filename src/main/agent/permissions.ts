@@ -4,7 +4,7 @@
 import type { PermissionLists, PermissionMode, StoredRules } from '../../shared/types';
 import type { AllowedSite } from '../platform';
 import { siteCardLabels, type Site } from '../browser';
-import { commandWritesRuleFile, guardCommand, guardWrite, isHomeScanRoot, isReadOnlyCall, programsOf, SCAN_REASON, writesRuleFile } from '../permissions';
+import { commandWritesRuleFile, guardCommand, guardWrite, isHomeScanRoot, isReadOnlyCall, programsOf, reachesSpace, SCAN_REASON, SPACE_REASON, writesRuleFile } from '../permissions';
 import { bashAllow, compileRules, mcpRuleMatches, pathAllow, type RepoProgram } from '../permissions';
 import type { McpToolRef } from '../mcp';
 import type { ApproveOptions } from '../tools';
@@ -209,6 +209,8 @@ function byTheRules(name: string, detail: string, target: string | undefined, op
   // that; the reason follows from the root): every mode, Plan included, asks unless that reason is allowed (or, for a
   // secret, a Read rule names the exact path); Auto mode with its check sends it to the check.
   if (READ_TOOLS.has(name)) {
+    // (another customer's space is the user's to open, each time: no rule, session answer or check does)
+    if (target && reachesSpace(target, cwd)) return ask(SPACE_REASON, [], true);
     const why = (name === 'grep' || name === 'glob') && target && isHomeScanRoot(target, cwd) ? SCAN_REASON : SECRET_REASON;
     if (reasonAllowed(why)) return allow;
     if (why === SECRET_REASON && target && pathAllow('Read', target, cwd, rules).exact) return allow;
@@ -220,7 +222,7 @@ function byTheRules(name: string, detail: string, target: string | undefined, op
       if (!isReadOnlyCall(name, detail)) return refuse(PLAN_CMD_BLOCKED);
       // A read-only command the guard flags (cat ~/.aws/credentials: "reads secrets") asks with that reason
       const r = guardCommand(detail, cwd, folders);
-      if (r && !reasonAllowed(r)) return ask(r, programsOf(detail));
+      if (r && !reasonAllowed(r)) return ask(r, programsOf(detail), r === SPACE_REASON);
       // With the sandbox, the rest runs in a read-only one (no writes, no network), but a read that needs the network
       return (!r && sandbox(true)) || allow;
     }
@@ -246,6 +248,7 @@ function byTheRules(name: string, detail: string, target: string | undefined, op
   const edit = isEdit && target ? pathAllow('Edit', target, cwd, rules) : null;
   const editCovers = (r: string): boolean => r === OUTSIDE_REASON && !!edit?.anchored;
   if (checked) {
+    if (reason === SPACE_REASON || (isEdit && target && reachesSpace(target, cwd))) return ask(SPACE_REASON, programs, true);
     // Auto mode with its check. Commands: sudo and deleting a critical folder ask whatever the check would say; read-only
     // commands run; then the user's allow rules: a guard reason they allowed, or rules that cover the command, but
     // never an interpreter, which runs anything, nor bare Bash or a rule that starts with a wildcard (as Claude Code

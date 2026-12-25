@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { configDir, homes, localPart, OLD_PROJECT_DIR_NAME, PROJECT_DIR_NAME, projectFolder } from '../platform';
+import { configDir, forASecond, homes, inOtherSpace, localPart, OLD_PROJECT_DIR_NAME, otherSpaceFolders, outerConfigDir, outerDataDir, PROJECT_DIR_NAME, projectFolder, spaceDataDir, spaceName, tempDir } from '../platform';
 import { escapeRegex, OPEN_NAMES, PROTECTED_NAMES } from './sandbox-profile';
 import { argvOf, lineCommands, NULL_DEVICES, splitParts } from './shell-words';
 
@@ -120,9 +120,19 @@ export function secretAt(p: string, folders: LineFolders): boolean {
   const own = realish(folders.dirs[0]);
   return (placements(p, folders) ?? []).flatMap(filesNamed).some((f) => {
     const real = realish(f);
-    return holds(own, real) ? isSecretPath(path.relative(own, real)) : leadsToSecret(f, '/', real);
+    return holds(own, real) ? isSecretPath(path.relative(own, real)) || inOtherSpace(real) : leadsToSecret(f, '/', real);
   });
 }
+
+/**
+ * Why a call that reaches into another space than this one asks: what is there is another customer's (platform/space.ts).
+ * The names of the files say a lot already, so ls asks too.
+ */
+export const SPACE_REASON = 'reaches into another space';
+
+/** True for a path in another space, or the folder of them all (not the one above it) */
+export const reachesSpace = (p: string, cwd = '/'): boolean => inOtherSpace(path.join(realish(path.resolve(cwd, expandHome(p))), '.in'));
+export const reachesSpaceAt = (p: string, folders: LineFolders): boolean => (placements(p, folders) ?? []).flatMap(filesNamed).some((f) => reachesSpace(f));
 
 /** Files looked at for one word of a command, at most */
 const MAX_NAMED = 500;
@@ -299,20 +309,30 @@ function holds(a: string, b: string): boolean {
   return a === b || b.startsWith(a.endsWith(path.sep) ? a : a + path.sep);
 }
 
+/** In a space: its data folder, which is to it what APP_DATA is to the app, and what the app keeps outside every space: its data, plugins (and their secrets) and long output */
+const spaceSecrets = forASecond(() => {
+  const space = spaceName();
+  if (!space) return [];
+  const outside = [outerDataDir(), path.join(outerConfigDir(), 'plugins'), tempDir('', null)];
+  // (a test's data folder may have the config folder in it)
+  return [spaceDataDir(space), ...outside.filter((d) => !holds(d, configDir()))];
+});
+
+/** The config folders: the one in use, and the user's under every name it has had, in each home folder. Not those of other spaces */
+const configDirs = forASecond(() => [...new Set([configDir(), outerConfigDir(), ...homes().flatMap((h) => [path.join(h, '.silo-harness'), path.join(h, '.open-harness')])])]);
+
 /**
  * True when a path names keys or credentials: ~/.ssh, ~/.aws, .env files (not .env.example and the like), *.pem …,
- * or the app's own data (config.json holds provider keys) and the user's settings.json (its env block may).
+ * or the app's own data (config.json holds provider keys) and the user's settings.json (its env block may), or is in
+ * another space than this one (platform/space.ts).
  */
 export function isSecretPath(p: string, cwd = '/'): boolean {
   const e = expandHome(p);
   if (SECRET_PATH_RE.test(e)) return true;
   const abs = path.resolve(cwd, e);
-  if (PROCESS_ENV_RE.test(abs)) return true;
-  for (const h of homes()) {
-    if ([...APP_DATA, ...SECRET_IN_HOME].some((d) => holds(path.join(h, d), abs))) return true;
-    for (const dir of [configDir(), path.join(h, '.silo-harness'), path.join(h, '.open-harness')]) if (abs === path.join(dir, 'settings.json')) return true;
-  }
-  return false;
+  if (PROCESS_ENV_RE.test(abs) || inOtherSpace(abs) || spaceSecrets().some((d) => holds(d, abs))) return true;
+  if (homes().some((h) => [...APP_DATA, ...SECRET_IN_HOME].some((d) => holds(path.join(h, d), abs)))) return true;
+  return configDirs().some((dir) => abs === path.join(dir, 'settings.json'));
 }
 
 /**
@@ -525,7 +545,7 @@ export function realish(p: string): string {
  * settings.json (writesRuleFile): its ask and deny rules hold.
  */
 export function ruleFiles(): string[] {
-  const out = [configDir(), ...homes().flatMap((h) => [path.join(h, '.silo-harness'), path.join(h, '.open-harness')])].map((d) => path.join(d, 'settings.json'));
+  const out = configDirs().map((d) => path.join(d, 'settings.json'));
   for (const h of homes()) for (const d of APP_DATA) out.push(path.join(h, d, 'config.json'));
   if (appDataDir) out.push(path.join(appDataDir, 'config.json'));
   return [...new Set(out.map((f) => path.resolve(f)))];
@@ -543,7 +563,7 @@ export function writesRuleFile(p: string, cwd: string): boolean {
 }
 
 /** The reasons no allow rule or "for this session" answer covers */
-export const PROTECTED_REASONS: ReadonlySet<string> = new Set(['writes a protected file', 'modifies the .git directory']);
+export const PROTECTED_REASONS: ReadonlySet<string> = new Set(['writes a protected file', 'modifies the .git directory', SPACE_REASON]);
 
 /** True when the path's segments hold `name` (one or more segments, a/b) starting at some depth, in any case (APFS ignores case). */
 export function segmentsHold(segs: string[], name: string): boolean {
@@ -576,14 +596,24 @@ export function protectedWrite(abs: string, cwd: string, folders: readonly strin
   const root = path.resolve(cwd);
   // The files that hold permission rules, wherever the session works (even inside the config folder)
   if (writesRuleFile(file, cwd)) return 'writes a protected file';
+  if (reachesSpace(file)) return SPACE_REASON;
   for (const dir of [root, ...folders.map((f) => path.resolve(f))]) {
     const inProject = protectedInProject(file, dir);
     if (inProject) return inProject;
   }
-  for (const dir of new Set([configDir(), ...homes().flatMap((h) => [path.join(h, '.silo-harness'), path.join(h, '.open-harness')])])) {
-    // (a session that works inside the config folder itself edits it freely: the tests' default folder is there)
-    if (holds(dir, file) && !holds(dir, root) && !OPEN_IN_CONFIG.some((p) => holds(path.join(dir, p), file))) return 'writes a protected file';
+  const own = configDir();
+  for (const dir of configDirs()) {
+    if (!holds(dir, file)) continue;
+    // (a session that works inside the config folder itself edits it freely: the tests' default folder is there. In a space
+    // everyone's is, <space>/Silo, so it is free only below the folder it works in)
+    if (holds(dir, root) && (spaceName() ? holds(root, file) : !inOtherSpace(file))) continue;
+    // In a space its own folder is judged by itself, and what is yours outside it is not for the agent to change there
+    if (spaceName() && dir !== own && holds(own, file)) continue;
+    const open = spaceName() && dir !== own ? [] : OPEN_IN_CONFIG;
+    if (!open.some((p) => holds(path.join(dir, p), file))) return 'writes a protected file';
   }
+  // (a session in a space's own folder still does not write what the app keeps beside it, nor what the space shares)
+  if ([...spaceSecrets(), ...(spaceName() ? [path.join(own, 'space.json')] : [])].some((d) => holds(d, file))) return 'writes a protected file';
   for (const h of homes()) for (const p of [...PROTECTED_IN_HOME, ...APP_DATA]) if (holds(path.join(h, p), file)) return 'writes a protected file';
   // The journals of the flows' runs, where the app's data is elsewhere: a signature in one is a person's
   if (appDataDir && ['flows', 'runs/flows'].some((d) => holds(path.join(appDataDir!, d), file))) return 'writes a protected file';
@@ -600,15 +630,16 @@ export function sandboxGuardPaths(cwd: string): { secretNames: string[]; secretP
   const h = os.homedir();
   const root = path.resolve(cwd);
   const both = (list: string[]) => [...new Set(list.flatMap((p) => [path.resolve(p), realish(path.resolve(p))]))];
-  const configs = [...new Set([configDir(), path.join(h, '.silo-harness'), path.join(h, '.open-harness')])];
-  const data = [...APP_DATA.map((d) => path.join(h, d)), ...(appDataDir ? [appDataDir] : [])];
+  const configs = [...new Set([configDir(), outerConfigDir(), path.join(h, '.silo-harness'), path.join(h, '.open-harness')])];
+  const data = [...APP_DATA.map((d) => path.join(h, d)), ...(appDataDir ? [appDataDir] : []), ...spaceSecrets()];
+  const others = otherSpaceFolders();
   const rules = ruleFiles();
   // (a path inside another one on the same list adds nothing)
   const outermost = (list: string[]) => list.filter((p) => !list.some((q) => q !== p && holds(q, p)));
-  const protectedPaths = outermost(both([...PROTECTED_IN_HOME.map((p) => path.join(h, p)), ...data, ...configs.filter((d) => !holds(d, root)), ...rules]));
+  const protectedPaths = outermost(both([...PROTECTED_IN_HOME.map((p) => path.join(h, p)), ...data, ...configs.filter((d) => !holds(d, root)), ...others, ...rules]));
   return {
     secretNames: [...SECRET_NAMES],
-    secretPaths: outermost(both([...data, ...SECRET_IN_HOME.map((d) => path.join(h, d)), ...configs.map((d) => path.join(d, 'settings.json'))])),
+    secretPaths: outermost(both([...data, ...others, ...SECRET_IN_HOME.map((d) => path.join(h, d)), ...configs.map((d) => path.join(d, 'settings.json'))])),
     protectedPaths,
     protectedFolders: both(rules.map((f) => path.dirname(f))).filter((d) => !protectedPaths.some((p) => holds(p, d))),
   };
