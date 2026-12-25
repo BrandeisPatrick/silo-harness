@@ -14,6 +14,8 @@ const { runApp } = require('./support/run-app.js');
   const MAX_RUNNING = r.dist('config/index.js').subagentLimits(r.app.config()).maxTotal;
   const { PLAN_APPROVED_TEXT } = r.dist('agent/agent.js');
   const mode = () => app.config().permissionMode;
+  /** (a plan's answer changes the mode of its own session only) */
+  const modeOf = (id) => app.configFor(id).permissionMode;
   const planned = async (markdown = '1. Do it.') => {
     const S = rt.create({ foreground: false }).id;
     state.replies.push({ toolCalls: [call('submit_plan', { title: 'The plan', markdown })] });
@@ -60,7 +62,7 @@ const { runApp } = require('./support/run-app.js');
   busy.held.open();
   await waitFor(() => rt.running().length === 0, 5000, 'the others to end');
   state.replies.push({ content: 'built' });
-  check('1: when there is room again it is approved', decide(a.S, a.plan, 'build-acceptEdits') === 'ok' && a.plan.status === 'approved' && mode() === 'acceptEdits');
+  check('1: when there is room again it is approved', decide(a.S, a.plan, 'build-acceptEdits') === 'ok' && a.plan.status === 'approved' && modeOf(a.S) === 'acceptEdits' && mode() === 'plan', [modeOf(a.S), mode()]);
   await idle(a.S);
   check('1: … and built', of(a.S, 'assistant_message').at(-1)?.text === 'built' && sent(-1).some((t) => t.includes(PLAN_APPROVED_TEXT)));
   check('1: a decided plan cannot be decided again', decide(a.S, a.plan, 'build-ask') === 'This plan was already decided.');
@@ -72,7 +74,7 @@ const { runApp } = require('./support/run-app.js');
   check('2: refused while the session compacts, with nothing changed', /^Compacting the context\. Try again in a moment\.$/.test(decide(d.S, d.plan, 'build-ask')) && d.plan.status === 'proposed' && mode() === 'plan');
   rt.agentFor(d.S).compacting = false;
   state.replies.push({ content: 'built too' });
-  check('2: and approved after it', decide(d.S, d.plan, 'build-ask') === 'ok' && mode() === 'ask');
+  check('2: and approved after it', decide(d.S, d.plan, 'build-ask') === 'ok' && modeOf(d.S) === 'ask', modeOf(d.S));
   await idle(d.S);
 
   r.mock.close();
