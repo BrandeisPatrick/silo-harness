@@ -108,7 +108,7 @@ export function openProblems(state: RunState, name: string): { entry?: number; p
 }
 
 /** What a person sees before deciding */
-export function shownFor(state: RunState, name: string, why: 'sign' | 'loop' | 'stuck'): Pick<FlowSignoff, 'person' | 'text' | 'shows'> {
+export function shownFor(state: RunState, name: string, why: 'sign' | 'loop' | 'stuck'): Pick<FlowSignoff, 'person' | 'text' | 'why' | 'shows'> {
   const s = state.steps.get(name)!;
   if (why === 'sign') {
     return {
@@ -121,6 +121,7 @@ export function shownFor(state: RunState, name: string, why: 'sign' | 'loop' | '
     const stuck = membersOf(state, name).flatMap((m) => m.units.filter((u) => u.state === 'stuck').map((u) => ({ title: u.label ? `${m.step.name}: ${u.label}` : m.step.name, markdown: outText(u.out) })));
     return {
       person: 'you',
+      why,
       text: s.step.kind === 'command' ? `"${name}" did not end well. Put it right and send it back: it runs again. Or approve it as it is, and the flow goes on.` : `"${name}" could not be done. Send it back with what it needs to know, and it tries again. Or approve it as it is, and the flow goes on without it.`,
       shows: stuck,
     };
@@ -129,6 +130,7 @@ export function shownFor(state: RunState, name: string, why: 'sign' | 'loop' | '
   const problems = openProblems(state, name);
   return {
     person: 'you',
+    why,
     text: `"${name}" still does not approve after ${back.max} ${back.max === 1 ? 'try' : 'tries'}. Approve it as it is, and the flow goes on. Or send it back with a note: "${back.to}" is done again, and the count starts anew.`,
     shows: [
       { title: 'Still open', markdown: problems.map((p) => (p.entry === undefined ? '' : `**${s.units[p.entry].label}**\n`) + numbered(p.problems)).join('\n\n') },

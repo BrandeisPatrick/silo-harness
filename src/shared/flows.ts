@@ -136,6 +136,8 @@ export interface FlowSignoff {
   person: string;
   /** The question, from the step's text */
   text: string;
+  /** Not for a signature: a check that still does not approve after its last round (loop), or a step that cannot go on (stuck) */
+  why?: 'loop' | 'stuck';
   /** What is signed: the results the step gets, as Markdown, and the files changed when there are any */
   shows: { title: string; markdown: string }[];
   files?: string[];
@@ -156,7 +158,7 @@ export interface FlowRun {
   state: FlowRunState;
   /** Why it is paused, stuck or failed, in a sentence */
   reason?: string;
-  /** The session it was started from; none: from a schedule or a script */
+  /** The session it was started from (a schedule's run has one of its own); none: from a script */
   sessionId?: string;
   cwd: string;
   /** copy: the worktree it works in, and its branch */
