@@ -55,10 +55,10 @@ Each row has one action before its switch; the rest (Reconnect, Sign out, Show l
 | --- | --- | --- | --- |
 | `connecting` | Connecting… | | |
 | `connected` | Connected | *n* tools | |
-| `reconnecting` | Reconnecting… | | A remote server's connection dropped. The app tries 5 times, waiting 1 s, 2 s, 4 s, 8 s, 16 s (doubling, at most 30 s). A tool call made meanwhile waits up to 60 s, then fails with one line. Then `error`. |
+| `reconnecting` | Reconnecting… | | A remote server's connection dropped. The app tries 5 times, waiting 1 s, 2 s, 4 s, 8 s, 16 s (doubling, at most 30 s). A tool call made meanwhile waits up to 60 s, then fails with one line. Then `error`, where it goes on trying while the server cannot be reached. |
 | `needs-auth` | Needs sign-in | Sign in | The server answered 401. Nothing more happens until you click Sign in. |
 | `authorizing` | Signing in… | Cancel | Sign-in is open in your browser. |
-| `error` | Failed | Retry | One line says why: for a local server, the last line it printed (Show log has the rest). A stdio server that exited after it was connected starts again on its next tool call, once; if that fails it stays here. |
+| `error` | Failed | Retry | One line says why: for a local server, the last line it printed (Show log has the rest). A stdio server that exited after it was connected starts again on its next tool call, once; if that fails it stays here. A remote server that cannot be reached (no network, a VPN that is off, HTTP 502 to 504), "Not reachable: … Silo keeps trying.", is tried every minute, and at once by Retry, a tool call, a run that starts, or your Mac waking up. The model keeps its tools meanwhile, and a call says that it is not connected. Any other answer, such as 403 or 404, ends the tries. |
 | `disabled` | Off | | |
 | `blocked` | Not trusted | Trust | A project server nobody trusted yet, or one whose entry changed since. Trust first shows what will run, that its read-only tools run without asking, and which `${VAR}`s it reads and where it sends them. |
 

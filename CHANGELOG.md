@@ -43,6 +43,8 @@
 - **Scheduled tasks wait their turn.** One that is due while six sessions run starts as soon as one ends, instead of being dropped; a run that gave no answer no longer counts as done ([details](docs/reference.md#scheduled-tasks)).
 - **Plans after a restart.** A session whose plan waits for you still says so when you open Silo again.
 
+- **MCP servers after a lost network.** A server that could not be reached for half a minute comes back by itself, and the model keeps its tools meanwhile ([details](docs/mcp.md#statuses)).
+
 ### Security
 
 - **Reading other sessions.** The agent lists only sessions of its own project, and asks before it reads one that is not its parent, a sub-session or a fork ([details](docs/reference.md#tools)).

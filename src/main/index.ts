@@ -4,7 +4,7 @@
 import { setAppDataDir } from './permissions';
 import './config/carry-over';
 import './config/reset-at-launch';
-import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, protocol, session, shell, systemPreferences, webContents } from 'electron';
+import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, protocol, session, shell, systemPreferences, webContents } from 'electron';
 import path from 'node:path';
 import { envOf, projectFolder } from './platform';
 import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
@@ -311,6 +311,7 @@ app.whenReady().then(() => {
   applyBranding();
   host = buildApp();
   const a = host;
+  powerMonitor.on('resume', () => a.mcp?.woke());
   // Every artifact: response carries the artifact CSP (artifacts.ts): an HTML artifact sends nothing anywhere.
   const serveArtifact = (req: Request): Promise<Response> => serveArtifactRequest(req.url, a.artifacts, (url) => net.fetch(url));
   protocol.handle(ARTIFACT_SCHEME, serveArtifact);

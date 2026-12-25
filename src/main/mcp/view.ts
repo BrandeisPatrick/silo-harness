@@ -39,8 +39,10 @@ export interface Entry {
   instructions?: string;
   /** A stdio server that exited after it was connected: respawned once on the next tool call */
   respawn?: boolean;
-  /** The automatic reconnection in progress, if any */
-  loop?: { cancelled: boolean } | null;
+  /** The automatic reconnection in progress, if any: the quick tries it has left, and what ends its wait before the next one */
+  loop?: { cancelled: boolean; quick: number; wake?: () => void } | null;
+  /** The last try found no way to the server (results.ts isAway) */
+  away?: boolean;
   /** The sign-in in progress, if any */
   signIn?: AbortController | null;
   /** OAuth tokens are stored for this server */
@@ -104,10 +106,11 @@ export const byScope = (a: Entry, b: Entry): number => (a.scope === b.scope ? a.
 
 /**
  * Whether a server's tools are offered to the model: connected, reconnecting (a call waits), an exited stdio server
- * (the next call starts it again), or one being started again with its tools kept.
+ * (the next call starts it again), one that cannot be reached now (the next call tries), or one being started again with
+ * its tools kept. What stays offered keeps the request as it was, and the provider's cache of it.
  */
 export function offered(e: Entry): boolean {
-  return e.status === 'connected' || e.status === 'reconnecting' || (e.status === 'error' && !!e.respawn) || (e.status === 'connecting' && e.tools.length > 0);
+  return e.status === 'connected' || e.status === 'reconnecting' || (e.status === 'error' && (!!e.respawn || (!!e.away && e.tools.length > 0))) || (e.status === 'connecting' && e.tools.length > 0);
 }
 
 interface Row {

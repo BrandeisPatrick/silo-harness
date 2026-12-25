@@ -306,16 +306,16 @@ async function robustness() {
   check('…and the prompt text is the same after it', remoteText() === rtext0);
   check('backoff 1 s, 2 s, 4 s …', delays.slice(0, 3).join(',') === '1000,2000,4000', delays);
 
-  // give up after 5 tries
+  // after 5 quick tries it goes on slowly (test/mcp-away.js)
   delays.length = 0;
-  onSleep = null;
+  onSleep = (n) => (n > 5 ? new Promise(() => {}) : null);
   await mock.stopMcp();
   await rejectsWith(rm.call('mcp__remote__whoami', {}), /reconnecting/);
-  check('gives up after 5 tries with an error', await eventually(() => rs().status === 'error', 8000) && /Could not reconnect after 5 tries/.test(rs().error) && delays.join(',') === '1000,2000,4000,8000,16000', [rs().status, rs().error, delays]);
-  check('…and the tools are gone', !rm.tools().some((t) => t.name === 'mcp__remote__whoami'));
+  check('after 5 tries it says so and tries once a minute', await eventually(() => rs().status === 'error', 8000) && rs().error === 'Not reachable: fetch failed. Silo keeps trying.' && delays.join(',') === '1000,2000,4000,8000,16000,60000', [rs().status, rs().error, delays]);
+  check('…with its tools offered', rm.tools().some((t) => t.name === 'mcp__remote__whoami') && remoteText() === rtext0);
   await mock.startMcp();
   await rm.reconnect('remote', 'user');
-  check('manual Reconnect after giving up', rs().status === 'connected');
+  check('manual Reconnect meanwhile', rs().status === 'connected');
   await rm.close();
 
   // cap at 30 s; a waiting call times out; disabling stops the loop
@@ -341,13 +341,13 @@ async function robustness() {
   check('disabling during reconnect stops the loop', rm2.list()[0].status === 'disabled' && mock.state.mcpRequests === before && delays.length === 2, [rm2.list()[0].status, delays]);
   await rm2.close();
   const capDelays = [];
-  const rm3 = new McpManager({ getConfig: () => ({ mcpServers: { remote: { type: 'http', url: mock.mcpUrl } }, mcpTrusted: {} }), saveConfig: () => {}, cwd: () => cwd2, connectTimeoutMs: 400, reconnect: { tries: 7 }, sleep: async (ms) => { capDelays.push(ms); } });
+  const rm3 = new McpManager({ getConfig: () => ({ mcpServers: { remote: { type: 'http', url: mock.mcpUrl } }, mcpTrusted: {} }), saveConfig: () => {}, cwd: () => cwd2, connectTimeoutMs: 400, reconnect: { tries: 7 }, sleep: async (ms) => { capDelays.push(ms); if (ms > 30_000) await new Promise(() => {}); } });
   await mock.startMcp();
   await rm3.reload();
   await mock.stopMcp();
   await rejectsWith(rm3.call('mcp__remote__whoami', {}), /reconnecting/);
   await eventually(() => rm3.list()[0].status === 'error', 8000);
-  check('backoff doubles to a 30 s cap', capDelays.join(',') === '1000,2000,4000,8000,16000,30000,30000', capDelays);
+  check('backoff doubles to a 30 s cap', capDelays.join(',') === '1000,2000,4000,8000,16000,30000,30000,60000', capDelays);
   await rm3.close();
   await mock.close();
 }

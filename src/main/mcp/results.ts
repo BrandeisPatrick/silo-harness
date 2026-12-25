@@ -113,6 +113,13 @@ export function isConnectionLoss(err: unknown): boolean {
   return /fetch failed|ECONNREFUSED|ECONNRESET|EPIPE|ETIMEDOUT|EHOSTUNREACH|ENOTFOUND|socket hang up|other side closed|terminated|SSE stream disconnected|Failed to reconnect|Maximum reconnection attempts|SSE error/i.test(text);
 }
 
+/** No way to the server just now (no network, a VPN that is off, a restart): it may be there later. An answer that says no (401, 404) is one. */
+export function isAway(err: unknown): boolean {
+  const code = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
+  if (typeof code === 'number' && code >= 400) return code >= 502 && code <= 504;
+  return code === ErrorCode.ConnectionClosed || isTimeout(err) || isConnectionLoss(err) || (err instanceof Error && /^No answer within/.test(err.message));
+}
+
 /**
  * The answers the MCP spec's backwards-compatibility section names for a server that only speaks the older HTTP+SSE
  * transport: a 4xx to the streamable POST, such as 400, 404 or 405. Never 401 or 403: those are about credentials, and

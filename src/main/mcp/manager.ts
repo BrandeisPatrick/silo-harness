@@ -20,13 +20,11 @@ import type { Tool, ToolResult } from '../tools';
 import type { PluginServer } from '../workspace';
 import type { McpGroup } from '../tools';
 import { cleanSavedOutput, savedOutputDir } from '../tools';
-import { expandEnvRefs } from '../platform';
-import { maskedConfig } from '../platform';
+import { expandEnvRefs, maskedConfig, scrub } from '../platform';
 import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, NeedsSignInError, signIn as runSignIn, type TokenStore } from './mcp-auth';
-import { scrub } from '../platform';
 import { CHANGED_SINCE_TRUSTED, configVars, expandHome, loginPath, NOT_TRUSTED_YET, parseServerSpec, PROJECT_FILE, projectKeys, projectValues, readProjectServers, refuseSecrets, targetOf, transportOf, writeProjectServers } from './config';
 import { pluginOptionVars, pluginVars } from './plugin-servers';
-import { approvalDetail, type CallResult, connectErrorText, contentToResult, errorText, firstLine, formatMs, isConnectionLoss, isOldServerAnswer, isTimeout, MAX_GROUP_NAME, sanitizeName, spillResult, toolTitle } from './results';
+import { approvalDetail, type CallResult, connectErrorText, contentToResult, errorText, firstLine, formatMs, isAway, isConnectionLoss, isOldServerAnswer, isTimeout, MAX_GROUP_NAME, sanitizeName, spillResult, toolTitle } from './results';
 import { byScope, type Entry, McpView, modEntry, type ModServer } from './view';
 import { entryKey, keyOf, type Wanted, wantedServers } from './wanted';
 
@@ -39,6 +37,8 @@ const STDERR_LINES = 12;
 const KEEP_MS = 5 * 60_000;
 /** How long a run in such a folder waits for its servers to start */
 const START_WAIT_MS = 15_000;
+/** The quick tries for a server whose connection dropped */
+const TRIES = 5;
 /** Server instructions kept (untrusted text from the server) */
 export const MAX_INSTRUCTIONS = 2000;
 
@@ -62,7 +62,7 @@ export interface McpManagerOptions {
   /** Where big tool results are written (default <os tmp>/silo-harness/mcp-results) */
   resultsDir?: string;
   /** Automatic reconnection of remote servers (tests shorten it) */
-  reconnect?: { tries?: number; baseMs?: number; maxMs?: number };
+  reconnect?: { tries?: number; baseMs?: number; maxMs?: number; slowMs?: number };
   /** How long a connect may take, and how long a call waits for a reconnecting server (default 60 s) */
   connectTimeoutMs?: number;
   /** Waits between reconnection tries (tests inject one) */
@@ -71,6 +71,8 @@ export interface McpManagerOptions {
 
 /** Not something this server's row can do: it is the plugin's */
 const ofPlugin = (what: string) => new Error(`${what} belongs to a plugin: turn that off or remove it in Settings → Plugins.`);
+
+const noTools = (e: Entry): void => void Object.assign(e, { tools: [], sdkTools: [], hiddenTools: [] });
 
 type ConnectMode = 'initial' | 'reconnect' | 'respawn';
 type ConnectOutcome = 'connected' | 'needs-auth' | 'failed' | 'stale';
@@ -100,7 +102,7 @@ export class McpManager extends EventEmitter {
     this.store = opts.auth?.store ?? new MemoryTokenStore();
     this.resultsDir = opts.resultsDir ?? savedOutputDir('mcp-results');
     this.connectTimeout = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
-    this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.sleep = opts.sleep ?? ((ms) => new Promise((r) => void setTimeout(r, ms).unref()));
     void cleanSavedOutput(this.resultsDir).catch(() => undefined);
   }
 
@@ -224,6 +226,7 @@ export class McpManager extends EventEmitter {
    * there is nothing to wait for.
    */
   start(folder: string, signal?: AbortSignal): Promise<void> | undefined {
+    for (const e of this.entriesOf(folder)) if (e.status === 'error') this.retry(e);
     if (folder === this.opts.cwd() || this.closed) return undefined;
     const known = this.used.has(folder);
     this.used.set(folder, Date.now());
@@ -369,11 +372,7 @@ export class McpManager extends EventEmitter {
       e.status = 'connecting';
       e.error = undefined;
     }
-    if (mode === 'initial') {
-      e.tools = [];
-      e.sdkTools = [];
-      e.hiddenTools = [];
-    }
+    if (mode === 'initial') noTools(e);
     e.stderr = [];
     e.respawn = false;
     this.notify();
@@ -442,6 +441,7 @@ export class McpManager extends EventEmitter {
       e.status = 'connected';
       e.error = undefined;
       e.lastError = undefined;
+      e.away = false;
       this.notify();
       return 'connected';
     } catch (err) {
@@ -458,9 +458,8 @@ export class McpManager extends EventEmitter {
         // Nothing more until the user clicks "Sign in": no browser, no retry loop.
         e.status = 'needs-auth';
         e.error = undefined;
-        e.tools = [];
-        e.sdkTools = [];
-        e.hiddenTools = [];
+        e.away = false;
+        noTools(e);
         e.signedIn = await hasTokens(this.store, this.authKey(e), this.urlOf(e));
         this.notify();
         return 'needs-auth';
@@ -469,13 +468,13 @@ export class McpManager extends EventEmitter {
       if (/connection closed/i.test(text)) text = e.transport === 'stdio' ? 'The server exited right after starting.' : 'The server closed the connection.';
       text += e.stderr.length ? `\n${e.stderr.slice(-4).join('\n')}` : '';
       e.lastError = text;
-      if (mode === 'reconnect') return 'failed'; // the loop decides; the status stays "reconnecting"
+      e.away = this.isRemote(e) && isAway(err);
+      if (mode === 'reconnect') return 'failed'; // the loop decides; the status stays as it is
       e.status = 'error';
       e.error = text;
-      e.tools = [];
-      e.sdkTools = [];
-      e.hiddenTools = [];
+      noTools(e);
       this.notify();
+      if (e.away) this.scheduleReconnect(e, text, 0);
       return 'failed';
     }
   }
@@ -494,41 +493,62 @@ export class McpManager extends EventEmitter {
     this.scheduleReconnect(e, reason);
   }
 
-  /** Reconnects a remote server: up to `tries` attempts, waiting baseMs, doubling up to maxMs, before each. */
-  private scheduleReconnect(e: Entry, reason: string): void {
+  /**
+   * Reconnects a remote server: `quick` attempts, waiting baseMs, doubling up to maxMs, before each. While what fails is the
+   * way to it, it goes on after them, every slowMs: a laptop may be back in an hour.
+   */
+  private scheduleReconnect(e: Entry, reason: string, quick = this.opts.reconnect?.tries ?? TRIES): void {
     if (this.closed || e.loop || !this.isLive(e) || !this.isRemote(e)) return;
-    const loop = { cancelled: false };
+    const loop: NonNullable<Entry['loop']> = { cancelled: false, quick };
     e.loop = loop;
     const old = e.client;
     e.client = null;
     e.generation++; // the old client's callbacks no longer count
     void old?.close().catch(() => undefined);
-    e.status = 'reconnecting';
-    e.error = `Connection lost: ${firstLine(reason)}`;
-    this.notify();
-    const { tries = 5, baseMs = 1000, maxMs = 30_000 } = this.opts.reconnect ?? {};
+    if (quick) {
+      e.status = 'reconnecting';
+      e.error = `Connection lost: ${firstLine(reason)}`;
+      this.notify();
+    }
+    const { baseMs = 1000, maxMs = 30_000, slowMs = 60_000 } = this.opts.reconnect ?? {};
     void (async () => {
-      let last = firstLine(reason);
-      for (let i = 0; i < tries; i++) {
-        await this.sleep(Math.min(baseMs * 2 ** i, maxMs));
+      for (let n = 0; loop.quick || e.away; ) {
+        let wait = slowMs;
+        if (loop.quick) {
+          loop.quick--;
+          wait = Math.min(baseMs * 2 ** n++, maxMs);
+        } else {
+          n = 0;
+          e.status = 'error';
+          e.error = `Not reachable: ${firstLine(e.lastError ?? reason)}. Silo keeps trying.`;
+          this.notify();
+        }
+        await Promise.race([this.sleep(wait), new Promise<void>((r) => (loop.wake = r))]);
         if (loop.cancelled || !this.isLive(e)) return;
         const outcome = await this.connect(e, 'reconnect');
         if (loop.cancelled) return;
-        if (outcome !== 'failed') {
-          e.loop = null;
-          return;
-        }
-        last = firstLine(e.lastError ?? last);
+        if (outcome !== 'failed') return void (e.loop = null);
       }
-      if (loop.cancelled || !this.isLive(e)) return;
       e.loop = null;
       e.status = 'error';
-      e.error = `Could not reconnect after ${tries} tries: ${last}`;
-      e.tools = [];
-      e.sdkTools = [];
-      e.hiddenTools = [];
+      e.error = `Could not reconnect: ${firstLine(e.lastError ?? reason)}`;
+      noTools(e);
       this.notify();
     })();
+  }
+
+  /** A server that is away is tried now, and some more times soon (`quick`) */
+  private retry(e: Entry, quick = 0): void {
+    if (!e.loop) return;
+    e.loop.quick = Math.max(e.loop.quick, quick);
+    e.status = 'reconnecting';
+    this.notify();
+    e.loop.wake?.();
+  }
+
+  /** The computer woke up: the network is back, or will be in a moment */
+  woke(): void {
+    for (const e of this.entries.values()) this.retry(e, this.opts.reconnect?.tries ?? TRIES);
   }
 
   private makeTransport(e: Entry, kind: 'stdio' | 'http' | 'sse'): Promise<Transport> | Transport {
@@ -624,11 +644,10 @@ export class McpManager extends EventEmitter {
     if (e.signIn) e.signIn.abort();
     e.signIn = null;
     e.respawn = false;
+    e.away = false;
     const client = e.client;
     e.client = null;
-    e.tools = [];
-    e.sdkTools = [];
-    e.hiddenTools = [];
+    noTools(e);
     if (client) await client.close().catch(() => undefined);
   }
 
@@ -668,7 +687,10 @@ export class McpManager extends EventEmitter {
 
   private async callTool(e: Entry, toolName: string, args: unknown, signal?: AbortSignal, sessionId?: string): Promise<ToolResult> {
     if (e.mod) return spillResult(contentToResult(await e.mod.call(toolName, args, signal, sessionId)), { dir: this.resultsDir, sessionId, server: e.name, tool: toolName });
-    if (e.status === 'reconnecting' || e.status === 'connecting') await this.waitSettled(e, this.connectTimeout, signal);
+    // (one that is away is tried once more, and not waited for as long as one that was there a moment ago)
+    const away = e.status === 'error' && !!e.loop;
+    if (away) this.retry(e);
+    if (e.status === 'reconnecting' || e.status === 'connecting') await this.waitSettled(e, away ? Math.min(START_WAIT_MS, this.connectTimeout) : this.connectTimeout, signal);
     else if (e.respawn && !e.client && this.isLive(e)) await this.connect(e, 'respawn'); // once: connect clears the flag
     const client = e.client;
     if (!client || e.status !== 'connected') throw new Error(this.notConnectedText(e));
@@ -709,9 +731,7 @@ export class McpManager extends EventEmitter {
     void client?.close().catch(() => undefined);
     e.status = 'needs-auth';
     e.error = undefined;
-    e.tools = [];
-    e.sdkTools = [];
-    e.hiddenTools = [];
+    noTools(e);
     this.notify();
     void this.refreshSignedIn(e);
   }
@@ -853,8 +873,13 @@ export class McpManager extends EventEmitter {
     const e = this.find(name, scope);
     if (!e) throw new Error(`No ${scope} server named "${name}".`);
     if (e.status === 'disabled' || e.status === 'blocked') return this.list();
-    await this.disconnect(e);
-    await this.connect(e);
+    if (e.loop) {
+      this.retry(e); // (with the tools it had)
+      await this.waitSettled(e, this.connectTimeout).catch(() => undefined);
+    } else {
+      await this.disconnect(e);
+      await this.connect(e);
+    }
     return this.list();
   }
 
@@ -886,9 +911,7 @@ export class McpManager extends EventEmitter {
     e.signIn = ctl;
     e.status = 'authorizing';
     e.error = undefined;
-    e.tools = [];
-    e.sdkTools = [];
-    e.hiddenTools = [];
+    noTools(e);
     this.notify();
     const url = this.urlOf(e);
     try {
