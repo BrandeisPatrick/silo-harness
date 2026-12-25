@@ -8,7 +8,7 @@
 
 import { spawn } from 'node:child_process';
 import os from 'node:os';
-import { forNode, isRecord, netFetch, remember, scrub } from '../platform';
+import { forNode, isRecord, loginPath, netFetch, remember, scrub } from '../platform';
 
 /** What stands where the key belongs until the request leaves */
 export const KEY_FROM_COMMAND = 'key-from-command';
@@ -67,8 +67,6 @@ export function readToken(printed: string, now = Date.now()): Token {
 function run(command: string): Promise<Token> {
   return new Promise((resolve, reject) => {
     void (async () => {
-      // (loaded here: the login shell's PATH comes with the whole MCP client, which `silo` need not load to list providers)
-      const { loginPath } = require('../mcp') as typeof import('../mcp');
       const env = { ...process.env, ...forNode(process.env), PATH: await loginPath() };
       const p = spawn('/bin/sh', ['-c', command], { cwd: os.homedir(), env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
       let out = '';

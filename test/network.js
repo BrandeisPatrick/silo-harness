@@ -268,10 +268,10 @@ const words = (url, init) => P.netFetch(url, init).then(() => 'it worked', (err)
     await m3.reload();
     const [gone, nowhere] = ['gone', 'nowhere'].map((n) => m3.list().find((r) => r.name === n).error);
     await m3.close();
-    check("a server that is not there: its row names the host and what to look at", gone === `Could not reach 127.0.0.1:${dead}: nothing answers there (ECONNREFUSED). Check the address, and that the server is running.`, gone);
-    check('… or whose name nobody knows', /^Could not reach nowhere\.invalid: this (Mac|machine) does not find that name \((ENOTFOUND|EAI_AGAIN)\)\. Check the address and your connection\.$/.test(nowhere), nowhere);
+    check("a server that is not there: its row names the host and what to look at", gone === `Could not reach 127.0.0.1:${dead}: nothing answers there (ECONNREFUSED). Check the address, and that the server is running. Silo keeps trying.`, gone);
+    check('… or whose name nobody knows', /^Could not reach nowhere\.invalid: this (Mac|machine) does not find that name \((ENOTFOUND|EAI_AGAIN)\)\. Check the address and your connection\. Silo keeps trying\.$/.test(nowhere), nowhere);
     const deaf = await runHttp({ type: 'http', url: `http://127.0.0.1:${dead}/hook` }, '{}', { timeoutMs: 5000 });
-    check('… and the same for an HTTP hook', deaf.kind === 'error' && deaf.message === gone, deaf);
+    check('… and the same for an HTTP hook', deaf.kind === 'error' && `${deaf.message} Silo keeps trying.` === gone, deaf);
     const { testProvider, resolveProvider } = dist('providers/providers.js');
     const { isRetryable } = dist('providers/retry.js');
     const { defaultConfig } = dist('config/config.js');

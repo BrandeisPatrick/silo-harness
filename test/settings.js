@@ -390,7 +390,7 @@ const fileOf = (layer, scope) => layer.info().files.find((f) => f.scope === scop
       ollama: { model: '${OA_T_FINE}' },
     });
     check('project: a key of yours is not read into another variable or a text', r.env.OA_T_COPY === undefined && r.cfg.systemPromptExtra === '' && /may not read your keys/.test(r.skipped['env.OA_T_COPY'] || '') && /may not read your keys/.test(r.skipped.systemPromptExtra || ''), r.skipped);
-    check('project: the variables Silo and your providers go by are not its to set', ['HOME', 'SILO_HARNESS_CONFIG_DIR', 'HTTPS_PROXY', 'NODE_TLS_REJECT_UNAUTHORIZED', 'ANTHROPIC_BASE_URL', 'TMPDIR'].every((n) => /go by/.test(r.skipped[`env.${n}`] || '')) && r.env.HOME === process.env.HOME && r.env.SILO_HARNESS_CONFIG_DIR === process.env.SILO_HARNESS_CONFIG_DIR, r.skipped);
+    check('project: the variables Silo and your providers go by are not its to set', ['HOME', 'SILO_HARNESS_CONFIG_DIR', 'HTTPS_PROXY', 'NODE_TLS_REJECT_UNAUTHORIZED', 'ANTHROPIC_BASE_URL', 'TMPDIR'].every((n) => (/PROXY|TLS/.test(n) ? /proxy or a certificate/ : /go by/).test(r.skipped[`env.${n}`] || '')) && r.env.HOME === process.env.HOME && r.env.SILO_HARNESS_CONFIG_DIR === process.env.SILO_HARNESS_CONFIG_DIR, r.skipped);
     check('… any other variable applies, and may be used in the file', r.env.OA_T_FINE === 'yes' && r.cfg.ollama.model === 'yes');
     delete process.env.OA_T_SECRET_KEY;
 

@@ -60,9 +60,9 @@ function serve(port = 0) {
   check('it is connected', now().status === 'connected' && (await ping()) === 'pong', now());
 
   await away();
-  check('after the quick tries (31 s) it is away, and says that Silo keeps trying', waits.join() === '1000,2000,4000,8000,16000,60000' && now().error === 'Not reachable: fetch failed. Silo keeps trying.', [now().error, waits]);
+  check('after the quick tries (31 s) it is away, and says that Silo keeps trying', waits.join() === '1000,2000,4000,8000,16000,60000' && /^Could not reach 127\.0\.0\.1:\d+: nothing answers there \(ECONNREFUSED\)\. Check the address, and that the server is running\. Silo keeps trying\.$/.test(now().error), [now().error, waits]);
   check('the model has its tools, their line and its notes as before', model() === before && before.includes('mcp__linear__ping'));
-  check('a call tries once more and says what is wrong', (await ping()) === 'MCP server "linear" is not connected (Not reachable: fetch failed. Silo keeps trying.)' && now().status === 'error');
+  check('a call tries once more and says what is wrong', (await ping()) === `MCP server "linear" is not connected (${now().error})` && now().status === 'error');
   await back();
   tick();
   check('once the network is back, the next slow try connects it', await eventually(() => now().status === 'connected'), now());

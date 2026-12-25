@@ -546,6 +546,43 @@
         }
       }
     },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "proxy": {
+          "type": "string",
+          "description": "The HTTP proxy for everything the app asks of the network, e.g. \"http://proxy.example.com:8080\" (with name:password@ when it wants them), or \"none\" for no proxy at all. Without it: HTTPS_PROXY and HTTP_PROXY, else the one macOS uses. Your own settings.json only."
+        },
+        "noProxy": {
+          "type": [
+            "array",
+            "string"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Hosts reached without the proxy: [\"example.com\", \"10.0.0.0/8\"], or one string as in NO_PROXY. This Mac itself is always among them. Your own settings.json only."
+        },
+        "caFile": {
+          "type": "string",
+          "description": "A PEM file with your company's certificate authority, trusted beside the public ones and those of macOS. Without it: NODE_EXTRA_CA_CERTS. Your own settings.json only."
+        },
+        "clientCert": {
+          "type": "string",
+          "description": "A client certificate (PEM file) for servers that ask for one. Your own settings.json only."
+        },
+        "clientKey": {
+          "type": "string",
+          "description": "Its private key (PEM file, without a password); not needed when the key is in the same file. Your own settings.json only."
+        },
+        "offline": {
+          "type": "boolean",
+          "description": "The app asks nothing of the public internet by itself: no update check, no web search or fetch, no CDN in artifacts (default false). Your model, MCP servers and commands still go where you point them. Your own settings.json only."
+        }
+      }
+    },
     "providers": {
       "type": "object",
       "description": "Named providers. \"provider\" selects one by its name. The names \"ollama\" and \"portkey\" are taken by the built-in blocks.",

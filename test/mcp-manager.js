@@ -311,7 +311,7 @@ async function robustness() {
   onSleep = (n) => (n > 5 ? new Promise(() => {}) : null);
   await mock.stopMcp();
   await rejectsWith(rm.call('mcp__remote__whoami', {}), /reconnecting/);
-  check('after 5 tries it says so and tries once a minute', await eventually(() => rs().status === 'error', 8000) && rs().error === 'Not reachable: fetch failed. Silo keeps trying.' && delays.join(',') === '1000,2000,4000,8000,16000,60000', [rs().status, rs().error, delays]);
+  check('after 5 tries it says so and tries once a minute', await eventually(() => rs().status === 'error', 8000) && /^Could not reach 127\.0\.0\.1:\d+: nothing answers there \(ECONNREFUSED\)\. Check the address, and that the server is running\. Silo keeps trying\.$/.test(rs().error) && delays.join(',') === '1000,2000,4000,8000,16000,60000', [rs().status, rs().error, delays]);
   check('…with its tools offered', rm.tools().some((t) => t.name === 'mcp__remote__whoami') && remoteText() === rtext0);
   await mock.startMcp();
   await rm.reconnect('remote', 'user');

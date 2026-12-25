@@ -525,7 +525,8 @@ export class McpManager extends EventEmitter {
         } else {
           n = 0;
           e.status = 'error';
-          e.error = `Not reachable: ${firstLine(e.lastError ?? reason)}. Silo keeps trying.`;
+          const why = firstLine(e.lastError ?? reason).replace(/\.$/, '');
+          e.error = `${why.startsWith('Could not reach') ? '' : 'Not reachable: '}${why}. Silo keeps trying.`;
           this.notify();
         }
         await Promise.race([this.sleep(wait), new Promise<void>((r) => (loop.wake = r))]);
