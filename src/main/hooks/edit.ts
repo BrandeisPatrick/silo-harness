@@ -3,12 +3,12 @@
 
 import type { NewHook } from '../../shared/hooks';
 import { isRecord } from '../platform';
-import { handlerLabel, hookName, isHookEvent, MATCHER_EVENTS, validateHooks } from './config';
+import { handlerLabel, type HookHandler, hookName, isHookEvent, MATCHER_EVENTS, validateHooks } from './config';
 
 type Change = (data: Record<string, unknown>) => void;
 
-/** The change that adds a hook; throws, in words for the form, when it cannot be one */
-export function withHook(hook: NewHook): Change {
+/** The change that adds a hook; throws, in words for the form, when it cannot be one, or `refuses` says why it would not run */
+export function withHook(hook: NewHook, refuses?: (h: HookHandler) => string | null): Change {
   const { event } = hook;
   if (!isHookEvent(event)) throw new Error('Choose when it runs.');
   const run = String(hook.run ?? '').trim();
@@ -16,8 +16,11 @@ export function withHook(hook: NewHook): Change {
   const matcher = MATCHER_EVENTS.has(event) ? String(hook.matcher ?? '').trim() : '';
   const handler = /^https?:\/\//i.test(run) ? { type: 'http', url: run } : { type: 'command', command: run };
   const group = { ...(matcher ? { matcher } : {}), hooks: [handler] };
-  const problem = validateHooks({ [event]: [group] }).problems[0];
+  const { groups: made, problems } = validateHooks({ [event]: [group] });
+  const problem = problems[0];
   if (problem) throw new Error(problem.key.endsWith('.matcher') ? `Which ones: ${problem.message}.` : `${problem.message}.`);
+  const no = made[0] && refuses?.(made[0].handlers[0]);
+  if (no) throw new Error(no);
   const name = hookName(event, matcher, run);
   return (data) => {
     if (data.hooks !== undefined && !isRecord(data.hooks)) throw new Error('"hooks" in this settings.json is not an object. Fix it first; nothing was changed.');

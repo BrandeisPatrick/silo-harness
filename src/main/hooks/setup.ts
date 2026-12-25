@@ -4,11 +4,10 @@
 
 import type { App, SettingsFilesService } from '../app';
 import type { HooksInfo } from '../../shared/hooks';
-import { settingsLayer } from '../config';
+import { hookRefused, settingsLayer, SettingsHooks } from '../config';
 import { tally } from '../parts';
 import { withHook, withoutHook } from './edit';
 import { HookEngine } from './engine';
-import { hookRefused, SettingsHooks } from '../config';
 
 export type { HookEngine } from './engine';
 
@@ -54,7 +53,7 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
       return info();
     }),
     app.rpc.handle('hooks.add', (hook) => {
-      const change = withHook(hook);
+      const change = withHook(hook, (h) => hookRefused(h, hook.scope === 'project' ? 'project' : 'user'));
       const { applied } = files().edit(hook.scope === 'project' ? 'project' : 'user', change);
       return { info: info(), applied };
     }),
@@ -78,7 +77,7 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
       now(cwd) {
         const off = engine.disabled(cwd);
         const there = engine.entries(cwd);
-        const all = tally(there.filter((h) => !h.off), 'hook', off || there.length ? 'All turned off' : 'None yet');
+        const all = tally(there.filter((h) => !h.off && !h.refused), 'hook', off || there.length ? 'All turned off' : 'None yet');
         return off && there.length ? { ...all, text: `${all.text}, the others turned off` } : all;
       },
       project: (cwd) => ({ text: tally(engine.entries(cwd).filter((h) => h.source === 'project'), 'hook', '').text }),

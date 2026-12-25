@@ -163,6 +163,14 @@
       },
       "description": "Custom agents turned off, by name, e.g. [\"release\"]: the agent is not told of them and they do not start. A project file adds to yours."
     },
+    "hooksOff": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Hooks turned off, by name, as Settings → Hooks writes them, e.g. [\"PreToolUse(Bash) ./check.sh\"]: the event, the matcher if there is one, and the command or URL. Your own settings.json only."
+    },
     "agentModels": {
       "type": "object",
       "additionalProperties": {

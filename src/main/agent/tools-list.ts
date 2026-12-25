@@ -4,7 +4,7 @@
 import type { PartSource } from '../../shared/parts';
 import type { ToolInfo } from '../../shared/tools-list';
 import type { App } from '../app';
-import { settingsLayer } from '../config';
+import { policy, settingsLayer, toolsTaken } from '../config';
 import type { McpTools } from '../mcp';
 import { compileRules, refusesWhole, rulesOfTool } from '../permissions';
 import { isRecord, projectFolder } from '../platform';
@@ -39,12 +39,13 @@ function every(app: App): Tool[] {
 export function listTools(app: App, cwd: string): ToolInfo[] {
   const cfg = app.configIn(cwd);
   const mine = settingsLayer.yours('tools.off');
+  const theirs = toolsTaken().map((t) => t.tool);
   const rules = compileRules(cfg.allowRules?.[projectFolder(cwd)], cfg.permissions);
   return every(app).map((t): ToolInfo => {
     const server = t.mcp?.server;
     const from: PartSource = t.mcp ? (t.mcp.mod ? 'plugin' : t.mcp.scope) : 'builtin';
     const denied = refusesWhole(rules, t.name, server);
-    const off = takes(mine, t.name) ? ({ by: 'you' } as const) : takes(cfg.tools?.off, t.name) ? ({ by: 'project' } as const) : denied ? ({ by: 'rule', ...denied } as const) : undefined;
+    const off = takes(theirs, t.name) || policy.owns(denied?.file) ? ({ by: 'managed', ...(takes(theirs, t.name) ? {} : denied) } as const) : takes(mine, t.name) ? ({ by: 'you' } as const) : takes(cfg.tools?.off, t.name) ? ({ by: 'project' } as const) : denied ? ({ by: 'rule', ...denied } as const) : undefined;
     const { whole, count } = rulesOfTool(rules, t.name, server);
     const goes = whole && whole.list !== 'deny' ? whole.list : FREE.has(t.name) || (t.mcp ? t.mcp.readOnly : t.readOnly && t.group !== 'web' && t.group !== 'browser') ? 'free' : 'mode';
     return {
@@ -84,6 +85,6 @@ export function toolsOffChange(app: App, names: string[], off: boolean): (data: 
 /** "31 tools, 2 off", and everyone who has a hand in it */
 export function toolsLine(tools: ToolInfo[]): { text: string; from: PartSource[] } {
   const off = tools.filter((t) => t.off);
-  const hands = new Set<PartSource>([...tools.map((t) => t.from), ...off.map((t): PartSource => (t.off!.by === 'project' || t.off!.file ? 'project' : 'user'))]);
+  const hands = new Set<PartSource>([...tools.map((t) => t.from), ...off.map((t): PartSource => (t.off!.by === 'managed' ? 'managed' : t.off!.by === 'project' || t.off!.file ? 'project' : 'user'))]);
   return { text: `${tools.length - off.length} tools${off.length ? `, ${off.length} off` : ''}`, from: (['project', 'user', 'plugin', 'managed', 'builtin'] as const).filter((s) => hands.has(s)) };
 }

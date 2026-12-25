@@ -263,10 +263,10 @@ const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable'];
  * has one, the one it names now, then every provider's models, and last what was typed when it is none of them. A
  * project's file names a model without a provider: it may not choose one for whoever opens the project.
  */
-export function fileModelChoices(now: string, groups: AgentModelGroup[], query: string, project: boolean): { items: { value: string; label: string; title?: string; note?: string }[]; more: number } {
+export function fileModelChoices(now: string, groups: AgentModelGroup[], query: string, project: boolean): { items: { value: string; label: string; title?: string; note?: string; off?: string }[]; more: number } {
   const ids = groups.flatMap((g) => g.models.map((m) => m.toLowerCase()));
   const families = FAMILIES.filter((f) => f === now.toLowerCase() || ids.some((m) => m.includes('claude') && m.includes(f)));
-  const all = groups.flatMap((g) => g.models.map((m) => ({ value: project ? m : `${g.name}:${m}`, label: cutId(m, 38), title: `${m} through ${g.label}`, note: g.label })));
+  const all = groups.flatMap((g) => g.models.map((m) => ({ value: project ? m : `${g.name}:${m}`, label: cutId(m, 38), title: `${m} through ${g.label}`, ...(g.refused?.(m) ? { note: 'Not allowed', off: g.refused(m) } : { note: g.label }) })));
   const listed = [...new Map(all.map((c) => [c.value, c])).values()];
   const known = new Set(['', ...families, ...listed.map((c) => c.value)]);
   const top = [{ value: '', label: SESSION }, ...families.map((f) => ({ value: f, label: f, note: 'The newest one' })), ...(known.has(now) ? [] : [{ value: now, label: cutId(now, 38), title: now }])];

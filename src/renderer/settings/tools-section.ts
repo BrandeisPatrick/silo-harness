@@ -13,6 +13,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** How a call goes when no rule names the tool, or the one that does */
 export function howItGoes(t: ToolInfo): string {
+  if (t.off?.by === 'managed') return t.off.rule ? `Refused by your organisation: ${t.off.rule}` : 'Off by your organisation';
   if (t.off) return t.off.by === 'rule' ? `Refused by ${t.off.rule}` : t.off.by === 'project' ? 'Off in this project' : 'Off';
   if (t.goes === 'allow') return `Allowed by ${t.rule}`;
   if (t.goes === 'ask') return `Always asks: ${t.rule}`;
@@ -38,6 +39,7 @@ export function toolsSection(ctx: Ctx): Section {
   /** Where one that you did not turn off is changed */
   const locked = (t: ToolInfo): HTMLElement | null => {
     if (!t.off || t.off.by === 'you') return null;
+    if (t.off.by === 'managed') return ctx.lock('managed');
     const inFile = t.off.by === 'project' || Boolean(t.off.file);
     const lock = lockButton('', '', () => (inFile ? ctx.show('developer', { row: 'file-project' }) : ctx.show('permissions', { row: 'rules' })));
     lock.title = inFile ? 'Set in the project’s settings.json' : 'A permission rule';

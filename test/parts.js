@@ -175,6 +175,27 @@ const folder = (name) => (fs.mkdirSync(path.join(tmp, name, '.git'), { recursive
   check('6: one turned off counts no more', (await rpc('hooks.info')).hooks.find((h) => h.command === './check.sh').off && now(await partsOf(), 'hooks')[0] === '1 hook', now(await partsOf(), 'hooks'));
   check('6: taken out of your file', !(await rpc('hooks.remove', 'user', 'PreToolUse(Bash) ./check.sh')).hooks.some((h) => h.command === './check.sh') && file().hooks.PreToolUse === undefined && file().hooks.Stop.length === 1);
 
+  // ---------- 7. What an organisation set ----------
+  const org = require('./support/managed.js').place(projectDir);
+  write(mine, { ...file(), tools: { off: ['glob'] }, hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'mine' }, { type: 'command', command: 'theirs' }] }] } });
+  org.write({
+    tools: { off: ['web_fetch'] }, permissions: { deny: ['NotebookEdit', 'web_search'] },
+    hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'theirs' }] }] }, hooksOff: ['PreToolUse other'],
+    policy: { features: { browser: false }, use: { hook: { allow: ['theirs', 'mine', 'other'] } } },
+  });
+  await rpc('settings.reload');
+  app.updateConfig((c) => ({ ...c, hooksOff: ['PreToolUse theirs'], allowRules: {} }));
+  tools = await rpc('tools.list');
+  check('7: a tool it took away says so, by its list, a feature or a rule; yours stays yours', same(['web_fetch', 'browser_click', 'web_search', 'glob'].map((n) => tool(n).off), [{ by: 'managed' }, { by: 'managed' }, { by: 'managed', rule: 'web_search', file: org.file }, { by: 'you' }]), ['web_fetch', 'browser_click', 'web_search', 'glob'].map((n) => tool(n).off));
+  check('7: … and the overview says who has a hand in it, not the project', now(await partsOf(), 'tools')[1].includes('managed') && !(await partsOf()).find((p) => p.id === 'tools').project?.text, (await partsOf()).find((p) => p.id === 'tools'));
+  const hooks = (await rpc('hooks.info')).hooks.filter((h) => h.event === 'PreToolUse');
+  check('7: its hook runs, whatever name you turn off, and once where you have the same', same(hooks.map((h) => [h.source, h.command, !!h.off]), [['managed', 'theirs', false], ['user', 'mine', false]]), hooks);
+  check('7: a hook it turned off by name stays off', app.config().hooksOff.includes('PreToolUse other') && !!(await rpc('hooks.add', { event: 'PreToolUse', matcher: '', run: 'other', scope: 'user' })).info.hooks.find((h) => h.command === 'other').off, app.config().hooksOff);
+  const before7 = fs.readFileSync(mine, 'utf8');
+  const refused = await rpc('hooks.add', { event: 'PreToolUse', matcher: '', run: 'curl x', scope: 'user' }).then(() => '', (e) => e.message);
+  check('7: one it does not allow is not added, and says why', /Your organisation does not allow this hook/.test(refused) && fs.readFileSync(mine, 'utf8') === before7, refused);
+  org.end();
+
   settings.dispose();
   app.quit?.();
   fs.rmSync(tmp, { recursive: true, force: true });

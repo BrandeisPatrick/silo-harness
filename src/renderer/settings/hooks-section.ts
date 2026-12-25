@@ -29,11 +29,13 @@ export function hooksSection(ctx: Ctx): Section {
   let rows: { entry: HookEntryInfo; input: HTMLInputElement; row: Row }[] = [];
   const off = (): string[] => ctx.config().hooksOff ?? [];
 
-  /** The switches follow the config; a settings.json that has the list locks them */
+  /** The switches follow the config; a settings.json that has the list locks them. An organisation's own hooks stay on, and what it does not allow or turned off stays off */
   function sync(): void {
-    const owner = ctx.ownerOf('hooksOff');
+    const theirs = ctx.managed()?.lists?.hooksOff ?? [];
     for (const { entry, input, row: r } of rows) {
-      input.checked = !off().includes(entry.name);
+      const held = entry.source === 'managed' || Boolean(entry.refused) || theirs.includes(entry.name);
+      const owner = held ? 'managed' : ctx.ownerOf('hooksOff');
+      input.checked = entry.source === 'managed' || (!entry.refused && !off().includes(entry.name));
       input.disabled = owner !== null;
       r.el.classList.toggle('sp-off', !input.checked);
       r.control.querySelector(':scope > .sp-lock')?.remove();
@@ -156,6 +158,7 @@ export function hooksSection(ctx: Ctx): Section {
     rows = [];
     const out: HTMLElement[] = [];
     const only = ctx.managed()?.hooks;
+    add.hidden = Boolean(only);
     if (only) out.push(note(only));
     else if (info.disabled) out.push(note(`disableAllHooks is set in your settings.json, so only mod hooks${ctx.managed() ? ' and those of your organisation' : ''} run.`, 'error'));
     const last = new Map(info.runs.map((r) => [`${r.source} ${r.name}`, r]));

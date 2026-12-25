@@ -104,6 +104,7 @@ export function agentForm(o: AgentFormOptions): AgentForm {
     follow();
   }, 200);
   modes.select.id = 'agent-form-mode';
+  modes.refuse(ctx.managed()?.modes ?? {});
   const modeField = formField('Permission mode', modes);
   const apart = switchControl(d.worktree, () => undefined);
   apart.id = 'agent-form-worktree';

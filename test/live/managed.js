@@ -32,6 +32,7 @@ const root = path.join(__dirname, '..', '..');
     maxTurns: 12,
     network: { proxy: 'http://org:secret-word@proxy.example.com:8080', offline: true },
     skillsOff: ['review'],
+    tools: { off: ['write_file'] },
     browser: { sensitive: ['mail.example.com'] },
     permissions: { allow: ['Bash(git status)'], deny: ['Read(~/secrets/**)'] },
     hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: '/usr/bin/true' }] }] },
@@ -73,13 +74,21 @@ const root = path.join(__dirname, '..', '..');
     await app.screenshotThemes(path.join(shots, 'permissions'));
     await page('developer');
     check('Developer: this copy is managed, with the file and each lock', (await text('#sp-row-file-managed')).includes('Managed by your organisation') && (await app.evaluate(`document.querySelector('#sp-row-file-managed .sp-row-desc').title`)) === org.file && /Off: voice input/.test(await text('#sp-row-file-managed .sp-managed-locks')), await text('#sp-row-file-managed'));
-    await app.waitFor(`/Organisation/.test(document.querySelector('.sp-hooks-wrap')?.textContent ?? '')`, 5000, 'its hook');
-    check('… its hook, and that no other runs', /allows only its own hooks/.test(await text('.sp-hooks-wrap')));
     check('… the way to the network it set, with its lock and without the password', /proxy\.example\.com:8080/.test(await text('#sp-row-network-proxy')) && !/secret-word/.test(await text('#sp-sec-developer')) && (await lockOf('network-proxy')) === 'Set by your organisation' && (await lockOf('network-offline')) === 'Set by your organisation' && (await app.evaluate(`!document.querySelector('#sp-row-network-offline').hidden`)), await text('#sp-row-network-proxy'));
     await app.screenshotThemes(path.join(shots, 'developer'));
     await app.evaluate(`document.querySelector('#sp-row-network-proxy').scrollIntoView({ block: 'center' })`);
     await app.settle();
     await app.screenshot(path.join(shots, 'network.png'));
+    await page('hooks');
+    await app.waitFor(`document.querySelector('#sp-sec-hooks .sp-hook')`, 5000, 'its hook');
+    check('Hooks: its own is on and locked, no other runs, and none can be added', /Organisation/.test(await text('#sp-sec-hooks .sp-hook')) && (await app.evaluate(`(() => { const i = document.querySelector('#sp-sec-hooks .sp-hook input.switch'); return i.checked && i.disabled && i.parentElement.querySelector('.sp-lock').title; })()`)) === 'Set by your organisation' && /allows only its own hooks/.test(await text('#sp-sec-hooks')) && (await app.evaluate(`document.querySelector('#hooks-add').hidden`)), await text('#sp-sec-hooks'));
+    await app.screenshotThemes(path.join(shots, 'hooks'));
+    await page('tools');
+    await app.waitFor(`document.querySelector('#sp-row-tool-browser_click')`, 5000, 'the tools');
+    check('Tools: what it took away is off and locked, and says whose word it is', (await lockOf('tool-write_file')) === 'Set by your organisation' && /Off by your organisation/.test(await text('#sp-row-tool-write_file')) && (await app.evaluate(`document.querySelector('#sp-row-tool-write_file input.switch').disabled && !document.querySelector('#sp-row-tool-read_file input.switch').disabled`)), await text('#sp-row-tool-write_file'));
+    await app.evaluate(`document.querySelector('#sp-row-tool-write_file').closest('.sp-advanced, .sp-disclosure, .sp-tools')?.dispatchEvent(new CustomEvent('sp-open'))`);
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'tools'));
     await page('remote');
     check('Remote control: grey, with the reason', /turned off remote control/.test(await text('#sp-row-remote-enabled')) && (await app.evaluate(`document.querySelector('#sp-row-remote-enabled input').disabled`)));
     await app.screenshot(path.join(shots, 'remote.png'));
