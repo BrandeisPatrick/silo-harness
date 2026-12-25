@@ -1,0 +1,156 @@
+// Tries an organisation's locks one by one (silo doctor --policy, docs/enterprise.md): for each a thing that is allowed
+// and one that is not, put to the function the app itself asks before it uses such a thing. What the answer should be is
+// read off the file, not from the policy, so a lock that is written and does not hold shows. No model is asked, nothing is
+// connected to, started or saved.
+
+import { insideOnly } from '../agent';
+import { siteRefused } from '../browser';
+import { covers, FEATURES, type McpWhat, mcpText, policy, sampleOf, SettingsHooks, UNLISTED, type UseKind } from '../config';
+import { HookEngine, type SettingsHookSet, validateHooks } from '../hooks';
+import { bashAllow, compileRules, probeSandbox, sandboxHostNow } from '../permissions';
+import { mustAllow } from '../providers';
+import { checkSite } from '../web';
+import { pluginRefused } from '../workspace';
+import type { AppConfig, PermissionMode } from '../../shared/types';
+import type { ManagedFeature, ManagedInfo, ManagedLock } from '../../shared/settings-info';
+
+export interface PolicyTry {
+  what: string;
+  should: 'allowed' | 'refused';
+  is: 'allowed' | 'refused';
+  /** The sentence that refused it */
+  said?: string;
+}
+
+export interface PolicyLockCheck extends ManagedLock {
+  /** Every try came out as it should */
+  holds: boolean;
+  tries: PolicyTry[];
+  note?: string;
+}
+
+export interface PolicyCheck {
+  info: ManagedInfo;
+  locks: PolicyLockCheck[];
+  /** How many rules and hooks come with it */
+  rules: { allow: number; ask: number; deny: number };
+  hooks: number;
+  /** Every lock holds and a run can start */
+  ok: boolean;
+}
+
+const COMMAND = 'silo-policy-check --now';
+const RULE = 'Bash(silo-policy-check:*)';
+const ALL_MODES: PermissionMode[] = ['plan', 'ask', 'acceptEdits', 'auto', 'bypass'];
+
+/** What a door answers: null, or why not */
+type Answer = string | null;
+const thrown = (door: () => unknown): Answer => {
+  try {
+    door();
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+};
+const tried = (what: string, should: PolicyTry['should'], answer: Answer): PolicyTry => ({ what, should, is: answer ? 'refused' : 'allowed', ...(answer ? { said: answer } : {}) });
+
+/** Before a request is sent, an MCP server started or called, a plugin installed or used, a page read */
+const DOORS: { [K in UseKind]: (thing: string | McpWhat) => Answer } = {
+  provider: (url) => thrown(() => mustAllow(String(url))),
+  model: (id) => thrown(() => mustAllow('', String(id))),
+  mcp: (server) => policy.why('mcp', server as McpWhat),
+  plugin: (source) => pluginRefused({ source: String(source) }),
+  web: (url) => thrown(() => checkSite(String(url), { allowAddress: () => true })),
+};
+const FEATURE_DOORS: Partial<Record<ManagedFeature, () => Answer>> = {
+  browser: () => siteRefused(UNLISTED.web),
+  plugins: () => pluginRefused({ source: UNLISTED.plugin }),
+};
+
+const nameOf = (thing: string | McpWhat): string => (typeof thing === 'string' ? thing : (thing.url ?? mcpText(thing)));
+
+function tryList(kind: UseKind): Pick<PolicyLockCheck, 'tries' | 'note'> {
+  const l = policy.current()?.use[kind];
+  if (!l) return { tries: [] };
+  const put = (thing: string | McpWhat, should: PolicyTry['should']) => tried(nameOf(thing), should, DOORS[kind](thing));
+  const allowed = (l.allow ?? []).map((e) => sampleOf(kind, e));
+  if (l.shut) return { tries: [put(allowed[0] ?? UNLISTED[kind], 'refused')], note: 'An entry cannot be read, so nothing is allowed.' };
+  const denied = (thing: string | McpWhat) => l.deny.some((e) => covers(kind, e, thing, true));
+  // (turned off as a whole, none of them is allowed)
+  if (kind === 'plugin' && policy.why('feature', 'plugins')) return { tries: [put(allowed[0] ?? UNLISTED[kind], 'refused')] };
+  const good = l.allow ? allowed.find((t) => !denied(t)) : denied(UNLISTED[kind]) ? undefined : UNLISTED[kind];
+  const tries = good === undefined ? [] : [put(good, 'allowed')];
+  if (l.deny.length) tries.push(put(sampleOf(kind, l.deny[0]), 'refused'));
+  if (l.allow && !l.allow.some((e) => covers(kind, e, UNLISTED[kind]))) tries.push(put(UNLISTED[kind], 'refused'));
+  return { tries, ...(good === undefined ? { note: 'Nothing is allowed.' } : {}) };
+}
+
+/** A command that one allow rule covers: whose rule it is decides */
+function tryRules(cfg: AppConfig): PolicyTry[] {
+  const theirs = cfg.permissions?.managed;
+  const covered = (rules: ReturnType<typeof compileRules>): Answer => (bashAllow(COMMAND, rules, () => false).covered ? null : (policy.why('rule') ?? 'No rule covers it.'));
+  return [
+    tried("an allow rule of the organisation's", 'allowed', covered(compileRules(undefined, { ...cfg.permissions, managed: { ...theirs, files: [...(theirs?.files ?? []), { file: '', allow: [RULE], ask: [], deny: [] }] } }))),
+    tried('an allow rule of your own', 'refused', covered(compileRules({ allow: [RULE] }, cfg.permissions))),
+  ];
+}
+
+/** Two hooks that are only listed: which of them would run */
+function tryHooks(cfg: AppConfig): { tries: PolicyTry[]; theirs: number } {
+  const source = new SettingsHooks({ config: () => cfg });
+  const { groups } = validateHooks({ Stop: [{ hooks: [{ type: 'command', command: COMMAND }] }] });
+  const runs = (from?: SettingsHookSet['source']): number => {
+    const engine = new HookEngine({
+      settings: (cwd) => {
+        const real = source.forCwd(cwd);
+        return from ? { ...real, sets: [{ groups, source: from, label: 'silo doctor' }] } : real;
+      },
+    });
+    return engine.entries(cfg.workingDirectory).filter((e) => from || e.source === 'managed').length;
+  };
+  const answer = (from: SettingsHookSet['source']): Answer => (runs(from) ? null : (policy.why('hook') ?? 'It does not run.'));
+  return { tries: [tried("a hook of the organisation's", 'allowed', answer('managed')), tried('a hook of your own', 'refused', answer('user'))], theirs: runs() };
+}
+
+async function trySandbox(cfg: AppConfig): Promise<Pick<PolicyLockCheck, 'tries' | 'note'>> {
+  await probeSandbox();
+  const works = sandboxHostNow() !== undefined && sandboxHostNow() !== null;
+  const auto: AppConfig = { ...cfg, workingDirectory: process.cwd(), permissionMode: 'auto' };
+  const host = { sandboxOn: () => works && cfg.sandbox?.enabled === true, sandboxPlan: () => Promise.resolve(null) };
+  const why = policy.why('sandbox');
+  const outside = why ? await insideOnly(host, auto, 'bash', { outside: true }, why, () => Promise.resolve({ ok: true })) : { ok: true as const };
+  return {
+    tries: [tried("a command of Auto mode's outside the sandbox", 'refused', outside.ok ? null : outside.message)],
+    ...(works ? {} : { note: 'The sandbox does not work here, so Auto mode runs no command.' }),
+  };
+}
+
+/** Null on a copy nobody manages. `cfg`: what is in force here. */
+export async function checkPolicy(cfg: AppConfig): Promise<PolicyCheck | null> {
+  const info = policy.info();
+  if (!info) return null;
+  const p = policy.current();
+  const hooks = tryHooks(cfg);
+  const locks: PolicyLockCheck[] = [];
+  for (const lock of info.locks) {
+    const name = lock.key.replace(/^policy\./, '');
+    let r: Pick<PolicyLockCheck, 'tries' | 'note'> = { tries: [] };
+    if (name === 'allowedModes') {
+      const put = (m: PermissionMode, should: PolicyTry['should']) => tried(`${m} mode`, should, policy.held({ ...cfg, permissionMode: m }).permissionMode === m ? null : policy.why('mode', m));
+      const [yes, no] = [ALL_MODES.find((m) => p?.modes?.includes(m)), [...ALL_MODES].reverse().find((m) => !p?.modes?.includes(m))];
+      r = { tries: [...(yes ? [put(yes, 'allowed')] : []), ...(no ? [put(no, 'refused')] : [])] };
+    } else if (name === 'managedRulesOnly') r = { tries: tryRules(cfg) };
+    else if (name === 'managedHooksOnly') r = { tries: hooks.tries };
+    else if (name === 'sandboxRequired') r = await trySandbox(cfg);
+    else if (name === 'minimumVersion') r = { tries: [tried('this version', 'allowed', policy.tooOld()), ...(p?.minimum === '0.0.0' ? [] : [tried('version 0.0.0', 'refused', policy.tooOld('0.0.0'))])] };
+    else if (name.startsWith('features.')) {
+      const f = name.slice('features.'.length) as ManagedFeature;
+      r = { tries: [tried(FEATURES[f], 'refused', (FEATURE_DOORS[f] ?? (() => policy.why('feature', f)))())] };
+    } else if (name.startsWith('use.')) r = tryList(name.slice('use.'.length) as UseKind);
+    locks.push({ ...lock, holds: r.tries.length > 0 && r.tries.every((t) => t.is === t.should), ...r });
+  }
+  const files = cfg.permissions?.managed?.files ?? [];
+  const count = (list: 'allow' | 'ask' | 'deny') => files.reduce((n, f) => n + f[list].length, 0);
+  return { info, locks, rules: { allow: count('allow'), ask: count('ask'), deny: count('deny') }, hooks: hooks.theirs, ok: !info.stop && locks.every((l) => l.holds) };
+}

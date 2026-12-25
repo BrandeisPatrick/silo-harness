@@ -5,7 +5,8 @@
 export { baseConfig, bundledProviders, DEFAULT_DREAMING, loadConfig, normalizeConfig, normalizeDreaming, readStoredConfig, saveConfig, withRecentDir } from './config';
 export { hooksOfPlugin, SettingsHooks } from './hooks-source';
 export { policy } from './gates';
-export { type McpWhat, type PolicyAction } from './policy';
+export { FEATURES, type McpWhat, type PolicyAction, type UseKind } from './policy';
+export { covers, mcpText, sampleOf, UNLISTED } from './policy-lists';
 export { namedModel, PRESETS, PROVIDER_TYPES, providerNameProblem, providerNames, validateProviderEntry } from './provider-presets';
 export { envChanges } from './env-changes';
 export { finishReset, resetNotices, setupReset } from './reset';

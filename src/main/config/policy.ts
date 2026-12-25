@@ -44,7 +44,7 @@ export type PolicyAction = keyof PolicyQuestions;
 /** From the one that lets the least run without a question to the one that lets everything run */
 const MODES: readonly PermissionMode[] = ['plan', 'ask', 'acceptEdits', 'auto', 'bypass'];
 const MODE_NAMES: Record<PermissionMode, string> = { plan: 'Plan', ask: 'Ask', acceptEdits: 'Accept edits', auto: 'Auto', bypass: 'Bypass' };
-const FEATURES: Record<ManagedFeature, string> = {
+export const FEATURES: Record<ManagedFeature, string> = {
   remoteControl: 'remote control',
   voice: 'voice input',
   mods: 'mods',
@@ -202,6 +202,12 @@ interface Now {
   blind: boolean;
 }
 
+/** Why a copy of this version starts no run, or null */
+function tooOld(p: Policy, v: string): string | null {
+  if (!p.minimum || (valid(v) && gte(v, p.minimum))) return null;
+  return `No run can start: your organisation asks for Silo Harness ${p.minimum} or newer, and this is ${v || 'of an unknown version'}. Update the app.`;
+}
+
 let last: Now | null = null;
 
 function now(): Now {
@@ -213,12 +219,9 @@ function now(): Now {
     last = { read, policy: last?.policy ?? null, files: last?.files ?? [], stop, blind: !last || last.blind };
   } else {
     const p = readPolicy(read.files);
-    const old = p.minimum && !(valid(ownVersion()) && gte(ownVersion(), p.minimum));
     const stop = p.unkept
       ? `No run can start: this copy of Silo Harness cannot keep a rule of your organisation (${p.unkept}). Update the app; if it is the newest, ask whoever looks after ${COMPUTER}.`
-      : old
-        ? `No run can start: your organisation asks for Silo Harness ${p.minimum} or newer, and this is ${ownVersion() || 'of an unknown version'}. Update the app.`
-        : null;
+      : tooOld(p, ownVersion());
     last = { read, policy: p, files: read.files, stop, blind: false };
   }
   return last;
@@ -320,6 +323,15 @@ export const policy = {
     const no = policy.why('mode', mode);
     return no && `${no} This session goes on in ${MODE_NAMES[policy.mode(mode)]}.`;
   },
+
+  /** Why a copy of version `v` (this one's by itself) would start no run, or null */
+  tooOld: (v = ownVersion()): string | null => {
+    const p = now().policy;
+    return p && tooOld(p, v);
+  },
+
+  /** Where the managed settings are looked for; '' on a system that has no place for them */
+  place: (): string => managedFile(),
 
   /** The files that hold now (none: nothing is managed); the same list while they are the same */
   files: (): readonly ManagedSource[] => now().files,

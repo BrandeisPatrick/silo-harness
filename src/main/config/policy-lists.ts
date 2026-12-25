@@ -179,6 +179,32 @@ export function entryProblem(kind: UseKind, entry: unknown): string | null {
   }
 }
 
+/** A thing an entry covers, to try the list with (app/policy-check.ts): `*` becomes a word */
+export function sampleOf(kind: UseKind, entry: string): string | McpWhat {
+  const text = entry.trim();
+  const fill = (s: string): string => s.replace(/\*+/g, 'sample');
+  if (kind === 'model') return fill(text);
+  if (kind === 'plugin') return text === '*' ? UNLISTED.plugin : fill(text);
+  if (kind === 'mcp') {
+    if (text === '*') return UNLISTED.mcp;
+    if (isAddress(text)) return { url: fill(text) };
+    const [command = '', ...args] = words(text).map(fill);
+    return { command, args };
+  }
+  const e = hostEntry(text);
+  if (!e || e.name === '*') return UNLISTED[kind];
+  return `${here(e.name) ? 'http' : 'https'}://${e.wide ? 'sample.' : ''}${e.name}${e.port ? `:${e.port}` : ''}/`;
+}
+
+/** A thing of each kind that no list names (.example is nobody's) */
+export const UNLISTED = {
+  provider: 'https://not-listed.example/',
+  model: 'not-listed',
+  mcp: { url: 'https://not-listed.example/mcp' } as McpWhat,
+  plugin: 'https://github.com/not-listed/not-listed',
+  web: 'https://not-listed.example/',
+} as const satisfies Record<UseKind, string | McpWhat>;
+
 /** Ollama's qwen3 is qwen3:latest */
 const modelNames = (id: string): string[] => (id.includes(':') ? [id, id.replace(/:latest$/i, '')] : [id, `${id}:latest`]);
 
