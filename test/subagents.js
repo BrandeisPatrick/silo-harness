@@ -197,7 +197,12 @@ const { testConfig } = require('./support/config.js');
   r = await tool('session_list').run({}, ctxFor(P).ctx);
   check('4: session_list: related first, with relation and state', r.content.indexOf(`${C}  "Counter"  sub-session  idle`) > 0 && r.content.indexOf('Other recent') > r.content.indexOf('Counter'), r.content);
   check('4: session_list: last reply line', new RegExp(`${C}.*last: `).test(r.content));
-  check('4: session_list: others listed as other', new RegExp(`${U}  "[^"]*"  other`).test(r.content), r.content);
+  check('4: session_list: others of the same project folder listed as other', new RegExp(`${big.id}  "Big"  other`).test(r.content), r.content);
+  check('4: … one that works in another folder is not, only said', !r.content.includes(U) && /^Sessions of other project folders are not listed; session_read and session_send take one by its name or id, and the user is asked first\.$/.test(r.content.split('\n').at(-1)), r.content);
+  const tree = app.store.create({ cwd: path.join(dir, '.claude/worktrees/side'), title: 'In a worktree' });
+  app.store.append(tree, { role: 'user', content: 'x' });
+  check('4: … one in a git worktree of the project is', (await tool('session_list').run({}, ctxFor(P).ctx)).content.includes(tree.id));
+  app.store.delete(tree.id);
   r = await tool('session_list').run({}, ctxFor(C).ctx);
   check('4: from the child: the parent and its own sub-session', new RegExp(`${P}  "[^"]*"  parent`).test(r.content) && new RegExp(`${G}  "Grandchild"  sub-session`).test(r.content), r.content);
 

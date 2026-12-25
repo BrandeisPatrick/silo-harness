@@ -393,7 +393,10 @@ question with `session_send`, anyone else answers in its reply and messages back
 `runtime.send(…, { origin: 'session', from })` starts a run or queues it for the next turn boundary (through
 UserPromptSubmit, which sees `silo_origin`/`silo_from_session`). Parent and own sub-sessions need no approval
 (`closeKin`); any other target asks with `sessionKey: 'session_send:<id>'`; a session with a schedule or a dream in its
-parent chain (`unattended`) is refused anything but its kin, without a card. While the receiver's plan waits
+parent chain (`unattended`) is refused anything but its kin, without a card. Reading goes by `readRule`: the `family`
+(kin, siblings, forks) is free, any other session asks with `sessionKey: 'session_read:<id>'` (`readOnly`, so Plan mode asks
+as well), and an unattended session is refused outside Bypass. `session_list`, and what a failed lookup tells a model
+(`byModel`), go by `mayList`: the family and the sessions of the same `projectFolder`; `/sessions` shows the user all. While the receiver's plan waits
 (`attention === 'plan'`) messages and sub-session reports are held, in order, and handed over on the tick
 after `onStatus` says it no longer waits (so a build run starts first); a message still queued when a run ends is held
 again rather than dropped; a deleted session's go with it. A report the parent refuses (it compacts, or every run slot

@@ -130,7 +130,7 @@ export function decideApproval(name: string, detail: string, target: string | un
     return ask(opts.browser.reason ?? null, [], opts.browser.card !== 'site');
   }
   if (opts.custom) {
-    if (mode === 'plan') return refuse(PLAN_CUSTOM_BLOCKED);
+    if (mode === 'plan' && !opts.readOnly) return refuse(PLAN_CUSTOM_BLOCKED);
     if (mode === 'bypass' && !opts.alwaysAsk) return allow;
     if (mode === 'auto' && ctx.auto === 'check' && opts.autoRuns) return allow;
     // The user answered a card for this very action "for this session" already

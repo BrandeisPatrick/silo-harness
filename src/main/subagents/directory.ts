@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { RelatedSessions } from '../../shared/subagents';
 import type { SessionMeta } from '../../shared/types';
 import type { App } from '../app';
+import { projectFolder } from '../platform';
 import { clip, toMeta, type Session } from '../sessions';
 import { TIERS, ago, matchTier, nameDistance, normName, unquote, type Tier } from './names';
 
@@ -15,8 +16,19 @@ export type Relation = 'parent' | 'sub-session' | 'fork' | 'forked from' | 'this
 /** A refusal the caller (tool, command, RPC) shows as it is. */
 export class SubagentError extends Error {}
 
-/** How a session may message another: freely (close kin), after the user's approval, or not at all. */
-export type MessageRule = { kind: 'free' } | { kind: 'ask' } | { kind: 'refuse'; message: string };
+/** How a session may message or read another: freely (kin), after the user's approval, or not at all. */
+export type AccessRule = { kind: 'free' } | { kind: 'ask' } | { kind: 'refuse'; message: string };
+
+interface FindOptions {
+  /** Who asks: a session related to it wins a tie */
+  from?: string;
+  /** Search only these (default: every session not in the trash) */
+  among?: Session[];
+  /** What to call that set when nothing matches */
+  what?: string;
+  /** The model of `from` asks, not the user: a session it may not list gives way to one it may, and no error names it */
+  byModel?: boolean;
+}
 
 const one = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -96,10 +108,9 @@ export class SessionDirectory {
    * The one session `ref` names, and how (names.ts): an exact id, a unique id prefix, the name written loosely, a
    * unique name prefix, a name holding every word, a close misspelling; the first tier with a hit wins. Several hits
    * in it: a session related to `from` beats an unrelated one, which beats `from` itself; still several is an error
-   * listing them. `among` narrows the search (default: every session not in the trash); `what` names that set in
-   * the error when nothing matches.
+   * listing them.
    */
-  find(ref: string, opts: { from?: string; among?: Session[]; what?: string } = {}): { session: Session; tier: Tier } {
+  find(ref: string, opts: FindOptions = {}): { session: Session; tier: Tier } {
     const key = unquote(String(ref ?? ''));
     if (!key) throw new SubagentError('Name a session by its name or id.');
     const pool = opts.among ?? this.all();
@@ -110,9 +121,14 @@ export class SessionDirectory {
       const t = matchTier(key, s);
       if (t) tiers.set(t, [...(tiers.get(t) ?? []), s]);
     }
+    const { from } = opts;
+    const shown = (s: Session) => !opts.byModel || !from || this.mayList(from, s);
     for (const tier of TIERS) {
-      const hits = tiers.get(tier);
-      if (!hits?.length) continue;
+      const all = tiers.get(tier);
+      if (!all?.length) continue;
+      // The only one is meant, wherever it is; of several, those the caller may list
+      const hits = all.length === 1 ? all : all.filter(shown);
+      if (!hits.length) throw new SubagentError(`"${key}" fits ${all.length} sessions of other project folders. Ask the user for the id of the one meant (/sessions ${key} shows them).`);
       if (hits.length === 1) return { session: hits[0], tier };
       const top = Math.max(...hits.map((s) => this.kinRank(opts.from, s)));
       const best = hits.filter((s) => this.kinRank(opts.from, s) === top);
@@ -121,7 +137,7 @@ export class SessionDirectory {
       throw new SubagentError(`"${key}" fits ${hits.length} sessions; name one by its id:\n${sorted.map((s) => `  ${this.brief(s, opts.from)}`).join('\n')}`);
     }
     const near = pool
-      .filter((s) => s.id !== opts.from)
+      .filter((s) => s.id !== opts.from && shown(s))
       .map((s) => ({ s, d: nameDistance(key, s.title) }))
       .sort((a, b) => a.d - b.d || b.s.updatedAt - a.s.updatedAt)
       .slice(0, 3);
@@ -130,7 +146,7 @@ export class SessionDirectory {
   }
 
   /** The session `ref` names (see find). */
-  resolve(ref: string, opts: { from?: string; among?: Session[]; what?: string } = {}): Session {
+  resolve(ref: string, opts: FindOptions = {}): Session {
     return this.find(ref, opts).session;
   }
 
@@ -218,7 +234,7 @@ export class SessionDirectory {
     return '';
   }
 
-  // ---------- Who may message whom ----------
+  // ---------- Who may message, list and read whom ----------
 
   /** True when `from` may write to `to` without an approval: its parent or one of its own sub-sessions. */
   closeKin(fromId: string, to: Session): boolean {
@@ -248,12 +264,42 @@ export class SessionDirectory {
    * Whether session_send from `fromId` to `to` needs the user: free to its parent and its own sub-sessions, an
    * approval card for any other session, and refused outright from an unattended session (no one would see the card).
    */
-  messageRule(fromId: string, to: Session): MessageRule {
+  messageRule(fromId: string, to: Session): AccessRule {
     if (this.closeKin(fromId, to)) return { kind: 'free' };
     if (this.unattended(fromId)) {
       return {
         kind: 'refuse',
         message: `Not permitted: this session runs unattended (a scheduled task or a dream started it), so it may message only its parent and its own sub-sessions, and "${to.title}" is neither. Put what you wanted to say in your reply instead.`,
+      };
+    }
+    return { kind: 'ask' };
+  }
+
+  /**
+   * `to` belongs to the family of `fromId`: itself, its parent, its sub-sessions and the other ones of its parent, and
+   * what it was forked from or into (they hold the same conversation).
+   */
+  family(fromId: string, to: Session): boolean {
+    if (this.relation(fromId, to) !== 'other') return true;
+    const from = this.app.store.get(fromId);
+    return from?.origin === 'spawn' && !!from.parentId && this.isChild(from.parentId, to);
+  }
+
+  /** What session_list shows `fromId`: its family, and the sessions that work in the same project folder. */
+  mayList(fromId: string, to: Session): boolean {
+    return this.family(fromId, to) || projectFolder(this.cwdOf(fromId)) === projectFolder(this.cwdOf(to));
+  }
+
+  /**
+   * Whether session_read by `fromId` needs the user: free in its family, a card for any other session, which holds what
+   * the user said and did elsewhere, and refused where nobody would see the card.
+   */
+  readRule(fromId: string, to: Session): AccessRule {
+    if (this.family(fromId, to)) return { kind: 'free' };
+    if (this.unattended(fromId)) {
+      return {
+        kind: 'refuse',
+        message: `Not permitted: this session runs unattended (a scheduled task or a dream started it), so nobody is there to allow reading "${to.title}", which is not of its family (parent, sub-sessions, forks). Say in your reply what you wanted from it.`,
       };
     }
     return { kind: 'ask' };
@@ -273,29 +319,42 @@ export class SessionDirectory {
     return `${s.id}  "${s.title}"  ${relation}  ${this.state(s.id)}  ${this.folder(s)}  active ${ago(s.updatedAt)}${last ? `  last: ${last}` : ''}`;
   }
 
-  /** The sessions `query` matches, out of all of them, best first (session_list with a query, /sessions <query>). */
-  searchText(id: string, query: string, max = 15): string {
+  /** session_list's last line: what it leaves out, and how to get at it */
+  private elsewhereLine(me: Session): string {
+    const how = this.unattended(me.id) ? '' : '; session_read and session_send take one by its name or id, and the user is asked first';
+    return `Sessions of other project folders are not listed${how}.`;
+  }
+
+  /**
+   * The sessions `query` matches, best first: out of all of them for the user (/sessions <query>), out of those it may
+   * list for a model (session_list with a query).
+   */
+  searchText(id: string, query: string, opts: { byModel?: boolean; max?: number } = {}): string {
+    const { byModel = false, max = 15 } = opts;
     const me = this.session(id);
     const key = unquote(query);
+    const shown = (s: Session) => !byModel || this.mayList(me.id, s);
+    const tail = byModel ? [this.elsewhereLine(me)] : [];
     // This session is the header line, not a hit (its own first message often holds the name it is asked about)
-    const hits = this.matches(key, me.id).filter((s) => s.id !== me.id);
+    const hits = this.matches(key, me.id).filter((s) => s.id !== me.id && shown(s));
     const out: string[] = [`This session: ${me.id} "${me.title}"`, this.messagingLine(me)];
     if (!hits.length) {
       // Nothing at any tier: find() words the refusal with the closest names (or finds an empty session by its id)
       try {
-        hits.push(this.find(key, { from: me.id }).session);
+        const { session } = this.find(key, { from: me.id, byModel });
+        if (!shown(session)) throw new SubagentError(`No session matches "${key}" in this project folder.`);
+        hits.push(session);
       } catch (err) {
         if (!(err instanceof SubagentError)) throw err;
-        out.push(err.message);
-        return out.join('\n');
+        return [...out, err.message, ...tail].join('\n');
       }
     }
     out.push(`Sessions matching "${key}" (${hits.length}${hits.length > max ? `, the best ${max}` : ''}), best first:`);
     for (const s of hits.slice(0, max)) out.push(`  ${this.line(me.id, s)}`);
-    return out.join('\n');
+    return [...out, ...tail].join('\n');
   }
 
-  /** The related sessions, then up to `others` recent other ones. */
+  /** The related sessions, then up to `others` recent other ones of the project folder (session_list). */
   listText(id: string, others = 10): string {
     const me = this.session(id);
     const rel: { s: Session; r: Relation }[] = [];
@@ -310,7 +369,7 @@ export class SessionDirectory {
     if (me.forkedFrom) add(this.app.store.get(me.forkedFrom), 'forked from');
     for (const c of this.children(me.id)) add(c, 'sub-session');
     for (const f of this.forks(me.id)) add(f, 'fork');
-    const unrelated = this.all().filter((s) => !seen.has(s.id));
+    const unrelated = this.all().filter((s) => !seen.has(s.id) && this.mayList(me.id, s));
     const rest = unrelated.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, others);
     const out: string[] = [`This session: ${me.id} "${me.title}"`, this.messagingLine(me)];
     out.push(rel.length ? `Related (${rel.length}):` : 'Related: none.');
@@ -319,7 +378,8 @@ export class SessionDirectory {
       out.push(`Other recent sessions (${rest.length}):`);
       for (const s of rest) out.push(`  ${this.line(me.id, s, 'other')}`);
     }
-    if (unrelated.length > rest.length) out.push(`${unrelated.length - rest.length} older not shown; session_list with a query searches every session by name.`);
+    if (unrelated.length > rest.length) out.push(`${unrelated.length - rest.length} older not shown; session_list with a query searches them by name.`);
+    out.push(this.elsewhereLine(me));
     return out.join('\n');
   }
 

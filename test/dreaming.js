@@ -163,7 +163,7 @@ const { testConfig } = require('./support/config.js');
   check('4: its session: origin dream, the project folder, its own tool set, the dream id', sess.origin === 'dream' && sess.cwd === proj && Array.isArray(sess.tools) && sess.dream.id === dream.id && rt.meta(D).dream.waiting === 3);
   const dreamReqs = state.requests.slice(before).filter((r) => r.url === '/v1/chat/completions' && isDream(r.payload));
   const offered = dreamReqs[0].payload.tools.map((t) => t.function.name).sort();
-  check('4: the model is offered only reading, history and proposal tools', JSON.stringify(offered) === JSON.stringify(['glob', 'grep', 'history_read', 'history_search', 'list_directory', 'propose_memory', 'propose_mod', 'propose_skill', 'read_file', 'session_list', 'session_read', 'withdraw_proposal']), offered);
+  check('4: the model is offered only reading, history and proposal tools', JSON.stringify(offered) === JSON.stringify(['glob', 'grep', 'history_read', 'history_search', 'list_directory', 'propose_memory', 'propose_mod', 'propose_skill', 'read_file', 'session_list', 'withdraw_proposal']), offered);
   const sys = dreamReqs[0].payload.messages[0].content;
   check('4: its system prompt is the dream section, no shell or browser', /## Dreaming/.test(sys) && /only these tools/.test(sys) && !/a shell \(bash\)/.test(sys) && !/## Sub-sessions/.test(sys) && !/## Schedules/.test(sys), sys.slice(0, 600));
   const toolResults = rt.get(D).messages.filter((m) => m.role === 'tool').map((m) => m.content);

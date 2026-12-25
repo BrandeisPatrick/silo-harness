@@ -229,6 +229,97 @@ const { testConfig } = require('./support/config.js');
   res = await tool('session_list').run({ query: 'Receiver' }, ctxFor(SCC).ctx);
   check('3: … and, for a scheduled tree, that others are refused', /^Messages \(session_send\): this session runs unattended, so it can message only its parent and its own sub-sessions; a message to any other session is refused\.$/m.test(res.content), res.content.split('\n').slice(0, 3));
 
+  // ---- 3b: who may list and read whom ----
+  {
+    const elsewhere = path.join(tmp, 'elsewhere');
+    fs.mkdirSync(elsewhere);
+    const stored = (title, more = {}) => {
+      const s = app.store.create({ cwd: dir, title, ...more });
+      app.store.append(s, { role: 'user', content: `what the user said in ${title}` });
+      app.store.save(s);
+      return s.id;
+    };
+    const FAR = stored('Payroll import', { cwd: elsewhere });
+    const FAR2 = stored('Payroll export', { cwd: elsewhere });
+    const NEAR = stored('Release notes');
+    const SIB = stored('Sibling', { parentId: S, origin: 'spawn' });
+    const READS = /what the user said in/;
+    const list = async (id, query) => (await tool('session_list').run(query ? { query } : {}, ctxFor(id).ctx)).content;
+    const reads = async (id, ref, more = {}) => {
+      const c = ctxFor(id, more.answer);
+      const out = await tool('session_read').run({ id: ref }, { ...c.ctx, ...more.ctx });
+      return { asked: c.asked, text: out.content };
+    };
+
+    // listing: the family, and the same project folder
+    let out = await list(U);
+    check('3b: session_list leaves out a session of another project folder', out.includes(NEAR) && !out.includes(FAR), out);
+    out = await list(U, 'payroll import');
+    check('3b: … with a query too, and says how to reach one', /^No session matches "payroll import" in this project folder\.$/m.test(out) && !out.includes(FAR) && /session_read and session_send take one by its name or id, and the user is asked first\.$/.test(out), out);
+    out = await list(U, 'payrol exprt');
+    check('3b: … nor among the closest names', !out.includes(FAR2) && !out.includes('Payroll'), out);
+    const own = stored('Far child', { cwd: elsewhere, parentId: U, origin: 'spawn' });
+    check('3b: … its own sub-session is listed wherever it works', (await list(U)).includes(own));
+    let c = await app.invokeRpc('commands.run', ['sessions', 'payroll import']);
+    check("3b: the user's own /sessions still finds every session", c.notice.includes(FAR), c.notice);
+    let read = await reads(U, 'payroll');
+    check('3b: a name that fits several sessions elsewhere: said without naming them', /^Error: "payroll" fits 2 sessions of other project folders\. Ask the user/.test(read.text) && !read.text.includes(FAR) && !read.asked.length, read.text);
+
+    // reading: free in the family
+    for (const [who, from, ref] of [['its parent', C, S], ['a sub-session', S, C], ['a sibling', C, SIB], ['itself', U, U]]) {
+      read = await reads(from, ref);
+      check(`3b: session_read of ${who}: no card`, !read.asked.length && read.text.startsWith(`Session ${ref} `), read);
+    }
+    // … a card for any other, in the same folder or not
+    events = [];
+    reply('[U]', { toolCalls: [call('session_read', { id: 'payroll import' })] });
+    reply('[U]', { content: 'u read 1' });
+    rt.send(U, 'read one');
+    card = await waitFor(() => of(U, 'approval_request')[0], 5000, 'the card to read');
+    check('3b: another session: a card that names it and its folder', card.name === 'session_read' && card.detail === `Read session "Payroll import" (${FAR})\nFolder: ${elsewhere}`, card);
+    check('3b: … with "Allow reading … for this session", no project answer', card.alwaysLabel === 'Allow reading "Payroll import" for this session' && card.projectLabel === '', card);
+    rt.respondApproval(card.id, false);
+    await allIdle();
+    check('3b: Deny: not read', /^Not read: Not permitted: the user denied/.test(tm(U).pop()), tm(U).pop());
+    events = [];
+    reply('[U]', { toolCalls: [call('session_read', { id: FAR })] });
+    reply('[U]', { toolCalls: [call('session_read', { id: FAR, last: 1 })] });
+    reply('[U]', { content: 'u read 2' });
+    rt.send(U, 'read two');
+    card = await waitFor(() => of(U, 'approval_request')[0], 5000, 'the second card to read');
+    rt.respondApproval(card.id, true, true, 'session');
+    await allIdle();
+    check('3b: allowed for this session: read, and read again without a card', of(U, 'approval_request').length === 1 && tm(U).slice(-2).every((t) => READS.test(t)), tm(U).slice(-2));
+    read = await reads(U, NEAR);
+    check('3b: a session of the same folder is listed, but reading it asks too', read.asked.length === 1 && READS.test(read.text), read);
+    // Plan mode asks (it only reads), Bypass does not
+    app.updateConfig({ permissionMode: 'plan' });
+    events = [];
+    reply('[U]', { toolCalls: [call('session_read', { id: NEAR })] });
+    reply('[U]', { content: 'u read 3' });
+    rt.send(U, 'read three');
+    card = await waitFor(() => of(U, 'approval_request')[0], 5000, 'the card in Plan mode');
+    rt.respondApproval(card.id, true);
+    await allIdle();
+    check('3b: Plan mode asks too', READS.test(tm(U).pop()));
+    app.updateConfig({ permissionMode: 'bypass' });
+    events = [];
+    reply('[U]', { toolCalls: [call('session_read', { id: FAR2 })] });
+    reply('[U]', { content: 'u read 4' });
+    rt.send(U, 'read four');
+    await allIdle();
+    check('3b: Bypass: read without a card', !of(U, 'approval_request').length && READS.test(tm(U).pop()));
+    app.updateConfig({ permissionMode: 'ask' });
+    // Nobody there to answer
+    for (const [who, from] of [['a scheduled session', SCH], ['its sub-session', SCC], ['a dream', DR]]) {
+      read = await reads(from, NEAR);
+      check(`3b: ${who}: refused, no card`, !read.asked.length && /^Not read: Not permitted: this session runs unattended/.test(read.text) && !READS.test(read.text), read);
+    }
+    check('3b: … its own family as before', (await reads(SCC, SCH)).text.startsWith(`Session ${SCH} `) && !/session_read/.test((await list(SCC)).split('\n').at(-1)));
+    check('3b: … and in Bypass, where nobody needs to answer, it reads', READS.test((await reads(SCH, NEAR, { ctx: { mode: 'bypass' } })).text));
+    for (const id of [FAR, FAR2, NEAR, SIB, own]) rt.forget(id), app.store.delete(id);
+  }
+
   // ---- 4: safety: a message never answers an approval card, a question or a plan, never changes the mode ----
   // An approval card waits in the receiver
   const W = await newSession('Worker', '[W]');
@@ -338,6 +429,7 @@ const { testConfig } = require('./support/config.js');
   const keyed = { sessionKey: 'session_send:abc', sessionLabel: 'Allow messages to "X" for this session' };
   check('6: a keyed custom action asks until its key is allowed', decide('ask', [], keyed).kind === 'ask' && decide('ask', ['session_send:abc'], keyed).kind === 'allow' && decide('auto', ['session_send:other'], keyed).kind === 'ask');
   check('6: plan mode still refuses it, allowed key or not; Bypass runs it', decide('plan', ['session_send:abc'], keyed).kind === 'refuse' && decide('bypass', [], keyed).kind === 'allow');
+  check('6: … but one that only reads asks in Plan mode', decide('plan', [], { ...keyed, readOnly: true }).kind === 'ask' && decide('plan', ['session_send:abc'], { ...keyed, readOnly: true }).kind === 'allow');
   check('6: a custom action without a key is unchanged (asks)', decide('ask', ['session_send:abc'], {}).kind === 'ask');
 
   // ---- 7: two sessions that keep answering each other: paused after PEER_CAP messages, whatever the model does ----

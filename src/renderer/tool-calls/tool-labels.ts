@@ -166,6 +166,8 @@ export function agentArgFromApproval(name: string, detail: string): string | nul
   switch (name) {
     case 'session_send':
       return (m = /^Send to session "(.*)" \([^()\n]+\):/.exec(detail)) ? `to ${m[1]}` : null;
+    case 'session_read':
+      return (m = /^Read session "(.*)" \([^()\n]+\)$/m.exec(detail)) ? m[1] : null;
     case 'schedule_create': {
       const n = /^Create schedule "(.*)"$/m.exec(detail);
       const w = /^When: (.+?)(?: \(first run [^)]*\))?$/m.exec(detail);
@@ -189,7 +191,7 @@ export function agentBrief(name: string, a: Args): string {
 
 /** A tool's own approval came back denied: "Not started: Not permitted: …" (as /^Not permitted/ for the others). */
 export function isDeniedResult(r: string): boolean {
-  return /^Not (?:started|sent|scheduled|changed): Not permitted/.test(r.trim());
+  return /^Not (?:started|sent|read|scheduled|changed): Not permitted/.test(r.trim());
 }
 
 export interface AgentMeta {
@@ -215,7 +217,7 @@ export function agentToolMeta(name: string, a: Args, result: string): AgentMeta 
       return { text: n ? plural(n, 'session') : 'no other sessions' };
     }
     case 'session_read':
-      return (m = /: the last (\d+) messages? of \d+\./.exec(r)) ? { text: plural(Number(m[1]), 'message') } : { text: 'read' };
+      return (m = /: the last (\d+) messages? of \d+\./.exec(r)) ? { text: plural(Number(m[1]), 'message') } : { text: /^Not read:/.test(r) ? 'not read' : 'read' };
     case 'session_merge':
       return { text: /^\[Merged from "/.test(r) ? 'merged' : 'not merged' };
     case 'session_rename':
@@ -342,6 +344,10 @@ export function agentApproval(name: string, detail: string): AgentApproval | nul
     case 'session_send': {
       const t = named(/^Send to session "(.*)" \([^()]+\):$/);
       return { title: t ? `Send a message to ${quote(t)}?` : 'Send a message to another session?', subject: t ? `message ${quote(short(t, 60))}` : 'send a message', icon: 'message' };
+    }
+    case 'session_read': {
+      const t = named(/^Read session "(.*)" \([^()]+\)$/);
+      return { title: t ? `Read the session ${quote(t)}?` : 'Read another session?', subject: t ? `read ${quote(short(t, 60))}` : 'read a session', icon: 'eye' };
     }
     case 'session_merge': {
       return { title: 'Merge this session?', subject: 'merge a session', icon: 'git-merge' };

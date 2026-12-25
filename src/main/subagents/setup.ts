@@ -16,7 +16,7 @@ const PROMPT_SECTION = [
   '## Sub-sessions',
   'session_spawn starts a sub-session: a real session in the same folder (or, with worktree: true, in a git worktree of its own) that works in the background, for independent work that can run in parallel or a side investigation that would fill this conversation; a small step is quicker done yourself.',
   'Each one reports here by itself when it finishes a turn, so do not poll it; end your turn if there is nothing else to do meanwhile. Merge a finished one with session_merge before you use its result.',
-  'The user may name any other session by its name ("the session called deploy fix"): session_send and session_read take a name as well as an id, and session_list with a query finds it among all sessions. session_rename renames this session when the user asks.',
+  'The user may name any other session by its name ("the session called deploy fix"): session_send and session_read take a name as well as an id, and session_list with a query finds it among those of this project folder; the user is asked before you read or message one that is not related to this session. session_rename renames this session when the user asks.',
 ].join('\n');
 
 /**

@@ -36,6 +36,7 @@ async function branchNote(here: string, there: string): Promise<string> {
 
 export function subagentTools(app: App, svc: Subagents): Tool[] {
   const dir = svc.directory;
+  const named = (ref: unknown, ctx: ToolContext) => dir.resolve(String(ref ?? ''), { from: ctx.sessionId, byModel: true });
   const spawn: Tool = {
     name: 'session_spawn',
     description:
@@ -96,7 +97,7 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
     },
     run: (args: { to?: unknown; message?: unknown }, ctx: ToolContext) =>
       guarded(async () => {
-        const target = dir.resolve(String(args?.to ?? ''), { from: ctx.sessionId });
+        const target = named(args?.to, ctx);
         const message = String(args?.message ?? '').trim();
         if (!message) throw new SubagentError('the message is empty.');
         if (target.id === ctx.sessionId) throw new SubagentError('that is this session.');
@@ -139,19 +140,22 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
     name: 'session_list',
     description:
       'List sessions: id, name, relation, state (running, waiting for the user, idle, merged), folder, last activity and the first line of the last reply. ' +
-      'Without a query: the sessions related to this one (parent, sub-sessions, forks), then the most recent others. With a query: the sessions whose id or name matches it, out of every session, best match first; use it to find a session the user names.',
-    parameters: { type: 'object', properties: { query: { type: 'string', description: 'A session name (or part of it, or an id) to search every session for' } } },
+      'Without a query: the sessions related to this one (parent, sub-sessions, forks), then the most recent others of this project folder. With a query: those whose id or name matches it, best match first; use it to find a session the user names. ' +
+      'Sessions of other project folders are not listed: when the user names one, give its name to session_read or session_send.',
+    parameters: { type: 'object', properties: { query: { type: 'string', description: 'A session name (or part of it, or an id) to search for' } } },
     readOnly: true,
     run: (args: { query?: unknown }, ctx: ToolContext) =>
       guarded(() => {
         const query = typeof args?.query === 'string' ? args.query.trim() : '';
-        return { content: query ? dir.searchText(ctx.sessionId, query) : dir.listText(ctx.sessionId) };
+        return { content: query ? dir.searchText(ctx.sessionId, query, { byModel: true }) : dir.listText(ctx.sessionId) };
       }),
   };
 
   const read: Tool = {
     name: 'session_read',
-    description: 'Read the last messages of another session (a sub-session, a fork, the parent, …) as text; tool results are cut short. This is how you look at what a sub-session did in detail.',
+    description:
+      'Read the last messages of another session (a sub-session, a fork, the parent, …) as text; tool results are cut short. This is how you look at what a sub-session did in detail. ' +
+      "Your parent, your sub-sessions, your parent's other sub-sessions and forks are read without asking; any other session needs the user's approval.",
     parameters: {
       type: 'object',
       properties: {
@@ -162,7 +166,22 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
     },
     readOnly: true,
     run: (args: { id?: unknown; last?: unknown }, ctx: ToolContext) =>
-      guarded(() => ({ content: dir.readText(dir.resolve(String(args?.id ?? ''), { from: ctx.sessionId }).id, args?.last === undefined ? 6 : Number(args.last)) })),
+      guarded(async () => {
+        const target = named(args?.id, ctx);
+        const rule = dir.readRule(ctx.sessionId, target);
+        // Bypass asks nothing, so it needs nobody there to answer
+        if (rule.kind === 'refuse' && ctx.mode !== 'bypass') return { content: `Not read: ${rule.message}` };
+        if (rule.kind !== 'free') {
+          const ok = await ctx.approve('session_read', `Read session "${target.title}" (${target.id})\nFolder: ${dir.folder(target)}`, undefined, {
+            custom: true,
+            readOnly: true,
+            sessionKey: `session_read:${target.id}`,
+            sessionLabel: `Allow reading "${target.title}" for this session`,
+          });
+          if (!ok.ok) return { content: `Not read: ${ok.message}` };
+        }
+        return { content: dir.readText(target.id, args?.last === undefined ? 6 : Number(args.last)) };
+      }),
   };
 
   const merge: Tool = {
@@ -179,7 +198,7 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
         try {
           id = dir.resolve(ref, { among: related, from: ctx.sessionId }).id;
         } catch {
-          id = dir.resolve(ref, { from: ctx.sessionId }).id; // not related: let the merge say why it is refused
+          id = named(ref, ctx).id; // not related: let the merge say why it is refused
         }
         const r = await svc.mergeFull(ctx.sessionId, id, { viaTool: true });
         if (!r.ok) return { content: `Error: ${r.error}` };

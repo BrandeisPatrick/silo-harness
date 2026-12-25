@@ -12,12 +12,14 @@ import { GROUP_OF } from './groups';
 /** Options for ToolContext.approve. */
 export interface ApproveOptions {
   /**
-   * A tool's own question rather than one of the built-in kinds (command, edit, MCP call): refused in plan mode,
+   * A tool's own question rather than one of the built-in kinds (command, edit, MCP call): refused in plan mode (unless readOnly),
    * asked in ask, acceptEdits and auto (unless autoRuns), run without asking in bypass (unless alwaysAsk). The card has only Allow and Deny.
    */
   custom?: boolean;
   /** With custom: ask even in bypass mode */
   alwaysAsk?: boolean;
+  /** With custom: the tool only reads (session_read), so Plan mode asks as the others do instead of refusing */
+  readOnly?: boolean;
   /**
    * With custom: Auto mode runs it with no card while its check is at work, since the check looks at everything that
    * comes of it (a sub-session's own calls). An ask rule for the tool still asks.

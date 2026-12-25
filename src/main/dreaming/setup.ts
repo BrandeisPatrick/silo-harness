@@ -28,7 +28,7 @@ export function dreamPrompt(cwd: string, mode: DreamMode, tools: string[]): stri
   ].filter(Boolean);
   return [
     '## Dreaming',
-    `This session is a dream: a quiet review of the user's recent sessions in ${cwd}, to improve how you work for this user. Its first message is a digest of those sessions that the app put together; history_read, history_search, session_list and session_read look further into them, and read_file, glob, grep and list_directory look at the project.`,
+    `This session is a dream: a quiet review of the user's recent sessions in ${cwd}, to improve how you work for this user. Its first message is a digest of those sessions that the app put together; history_read, history_search and session_list look further into them, and read_file, glob, grep and list_directory look at the project.`,
     'You change nothing yourself. You propose, and the app applies:',
     ...kinds,
     '- withdraw_proposal takes one of your proposals back; `replaces` on a propose tool swaps one for a better one.',
