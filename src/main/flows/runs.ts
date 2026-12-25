@@ -32,12 +32,16 @@ export interface StartInput {
   limits?: FlowLimits;
   /** The agent of that session hears how it went, once */
   tell?: boolean;
+  /** The run's name, for who made its folder already */
+  id?: string;
 }
 
 export type Started = { ok: true; runId: string; notes: string[] } | { ok: false; error: string; asks?: FlowAsk[]; consent?: FlowConsent };
 
 export interface RunsOptions {
   now?: () => number;
+  /** Where the runs are kept; default: <userData>/flows */
+  root?: string;
   /** How many sessions may run at once, the user's included */
   places?: number;
 }
@@ -81,7 +85,7 @@ export class Runs {
     private readonly app: App,
     opts: RunsOptions = {},
   ) {
-    this.root = runsFolder(app.userData);
+    this.root = opts.root ?? runsFolder(app.userData);
     const places = opts.places ?? MAX_RUNNING - FREE;
     this.host = {
       app,
@@ -190,6 +194,11 @@ export class Runs {
     return sessionId === undefined ? out : out.filter((r) => r.sessionId === sessionId);
   }
 
+  /** The name of the flow a run is of, without opening anything */
+  nameOf(id: string): string {
+    return replay(readJournal(this.folderOf(id)))?.flow.name ?? '';
+  }
+
   run(id: string): FlowRun | null {
     this.awake();
     const going = this.going.get(id);
@@ -250,7 +259,7 @@ export class Runs {
     if ('error' in said) return { ...no(said.error), ...(said.missing ? { asks: said.missing } : {}) };
     const base = flow.copy ? undefined : await markProject(cwd);
     if (this.closed) return no('The app is closing.');
-    const id = newRunId(this.host.now());
+    const id = input.id ?? newRunId(this.host.now());
     try {
       const journal = Journal.create(this.root, id, input.raw);
       const entry = journal.add(

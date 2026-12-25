@@ -135,8 +135,20 @@ which rule would allow it.
   --stream            a JSON object per line for everything that happens, the result last
   --quiet             only the answer, and errors
 
+A flow (several agents working after a file, docs/flows.md) runs to its end, or to where a person has to sign:
+
+  silo run --flow weekly-report --answer week="week 51"
+  silo run --resume <run> --approve
+  silo run --resume <run> --send-back "The second table is last month's."
+
+  --flow <name|file>  start this flow; the options above but --goal, --schema and --add-dir hold for each of its steps
+  --answer <a>=<text> what the flow asks for (repeat it)
+  --yes               agree to what the flow of a project or a plugin runs; without it, that is shown and nothing starts
+  --resume <run>      go on with the run of a flow; with --approve, or --send-back "<note>", when it waits for a person
+  --limits "<what>"   with --resume, for a run that reached a limit: "$10, 2 h"
+
 Exit code: 0 done, 1 it failed, its goal was not met or no answer fits the schema, 2 wrong usage, 3 stopped early (a turn or time limit, a loop, a hook),
-130 interrupted (Ctrl-C; 143 for a kill).`,
+4 a flow waits for a person, 130 interrupted (Ctrl-C; 143 for a kill).`,
   provider: `Usage: silo provider <list|add|remove|use|test> ...
 
   provider list
@@ -217,13 +229,16 @@ function helpFor(topic) {
 // ---------- Arguments ----------
 
 /** What only `silo run` takes, and what it takes of the others */
-const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'timeout', 'resume', 'goal', 'schema'];
-const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet'];
-const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help']);
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'timeout', 'resume', 'goal', 'schema', 'flow', 'answer', 'send-back', 'limits'];
+const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve'];
+const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes']);
+/** Those only a flow takes, and those it does not */
+const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'limits', 'yes'];
+const NOT_A_FLOW = ['goal', 'schema', 'add-dir'];
 /** What `silo acp` takes */
 const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
 /** Flags that may be repeated: each value is kept */
-const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir']);
+const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer']);
 const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', ...RUN_VALUE_FLAGS]);
 const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
@@ -231,7 +246,7 @@ const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
 function parseArgs(argv) {
   const pos = [];
-  const flags = { header: [], allow: [], deny: [], set: [], 'set-env': [], 'add-dir': [] };
+  const flags = { header: [], allow: [], deny: [], set: [], 'set-env': [], 'add-dir': [], answer: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') {
@@ -831,13 +846,63 @@ function runSummary(r) {
   const tokens = r.tokens.input + r.tokens.output + r.tokens.cacheRead + r.tokens.cacheWrite;
   const lines = [[r.ok ? 'Done' : 'Ended', `in ${seconds(r.seconds)}:`, [some(r.toolCalls, 'tool call'), some(tokens, 'token'), ...(r.usd === undefined ? [] : [`$${r.usd.toFixed(r.usd < 0.01 ? 4 : 2)}`]), ...(r.changed.length ? [`changed ${r.changed.join(', ')}`] : [])].join(', ')].join(' ')];
   if (r.goal) lines.push(`Goal ${r.goal.met ? 'met' : 'not met'} after ${some(r.goal.checks, 'check')}.`);
-  if (r.refused.length) {
-    lines.push(`${some(r.refused.length, 'action was', 'actions were')} refused, since nobody was there to allow ${r.refused.length === 1 ? 'it' : 'them'}:`);
-    for (const x of r.refused) lines.push(`  ${x.action}${x.reason ? ` (${x.reason})` : ''}`);
-    const rules = [...new Set(r.refused.flatMap((x) => x.allow || []))];
-    if (rules.length) lines.push(`To allow next time: ${rules.map((x) => `--allow "${x}"`).join(' ')}`);
+  return [...lines, ...refusedLines(r.refused)].join('\n');
+}
+
+/** Lines for the actions nobody was there to allow, with the rules that would */
+function refusedLines(refused) {
+  if (!refused.length) return [];
+  const rules = [...new Set(refused.flatMap((x) => x.allow || []))];
+  return [
+    `${some(refused.length, 'action was', 'actions were')} refused, since nobody was there to allow ${refused.length === 1 ? 'it' : 'them'}:`,
+    ...refused.map((x) => `  ${x.action}${x.reason ? ` (${x.reason})` : ''}`),
+    ...(rules.length ? [`To allow next time: ${rules.map((x) => `--allow "${x}"`).join(' ')}`] : []),
+  ];
+}
+
+// ---------- A flow ----------
+
+/** A person is needed: 4, so that a script can tell it from a run that failed */
+const FLOW_EXIT = { waiting: 4, stuck: 4, paused: 3, stopped: 3 };
+const FLOW_STATES = { running: 'begins', waiting: 'waits', done: 'done', refused: 'not approved', stuck: 'stuck', failed: 'failed', skipped: 'skipped' };
+
+/** What --flow and --resume of a flow's run take */
+function flowOptions(words, flags, given) {
+  const not = NOT_A_FLOW.find(given);
+  if (not) fail(`--${not} does not go with a flow: its file says what is done`, 2);
+  if (words.length) fail(`a flow takes no prompt ("${words.join(' ')}"): what it asks for goes in --answer name="…"`, 2);
+  if (given('flow') === given('resume')) fail(given('flow') ? '--flow starts a new run and --resume goes on with one: give one of them' : '--approve, --send-back, --answer, --limits and --yes are for a flow: silo run --flow <name>, or --resume <run>', 2);
+  const sign = given('approve') || given('send-back');
+  if (given('approve') && given('send-back')) fail('--approve and --send-back do not go together', 2);
+  if (given('flow') && (sign || given('limits'))) fail(`--${given('limits') ? 'limits' : given('approve') ? 'approve' : 'send-back'} is for a run that waits: silo run --resume <run>`, 2);
+  if (given('resume') && (given('answer') || given('yes'))) fail(`--${given('yes') ? 'yes' : 'answer'} is for the start of a flow: silo run --flow <name>`, 2);
+  const answers = {};
+  for (const a of flags.answer) {
+    const at = a.indexOf('=');
+    if (at < 1) fail(`--answer: expected name=value, got "${a}"`, 2);
+    answers[a.slice(0, at).trim()] = a.slice(at + 1);
   }
-  return lines.join('\n');
+  return { flow: flags.flow, answers, agree: flags.yes === true, limits: flags.limits, ...(sign ? { sign: { approve: flags.approve === true, ...(given('send-back') ? { note: flags['send-back'] } : {}) } } : {}) };
+}
+
+/** The flow as a person follows it, on standard error: a line for each step that begins or ends */
+function flowProgress(say, note) {
+  return (ev) => {
+    if (ev.type === 'start') note(`${ev.run}  ${ev.resumed ? 'goes on with ' : ''}${ev.flow}, ${ev.model} (${ev.provider}), ${ev.mode} mode, ${ev.folder}`);
+    else if (ev.type === 'step') note(`  ${(FLOW_STATES[ev.state] ?? ev.state).padEnd(12)} ${ev.step}${ev.round > 1 ? `, round ${ev.round}` : ''}${ev.state !== 'running' && ev.seconds ? `  (${seconds(ev.seconds)})` : ''}${ev.note ? `  ${ev.note}` : ''}`);
+    else if (ev.type === 'refused') note(`  refused      ${ev.step ? `${ev.step}: ` : ''}${ev.action}`);
+    else if (ev.type === 'notice') say(ev.text);
+  };
+}
+
+function flowSummary(r) {
+  const money = r.spent.usd === undefined ? [] : [`$${r.spent.usd.toFixed(r.spent.usd < 0.01 ? 4 : 2)}`];
+  return [
+    `${r.ok ? 'Done' : 'Ended'} in ${seconds(Math.round(r.spent.minutes * 60))} of work: ${[some(r.spent.tokens, 'token'), ...money].join(', ')}. Each step's result: ${r.results}`,
+    ...(r.worktree ? [`It worked in ${r.worktree.path}, on the branch ${r.worktree.branch}.`] : []),
+    ...(r.waits?.files ? [`Changed so far: ${r.waits.files.join(', ')}`] : []),
+    ...refusedLines(r.refused),
+  ].join('\n');
 }
 
 /** What --schema names: a file, or the schema itself when it starts with { */
@@ -862,9 +927,12 @@ async function runCmd(words, flags) {
   const extra = Object.keys(flags).filter((f) => !RUN_FLAGS.has(f) && !(Array.isArray(flags[f]) && !flags[f].length));
   if (extra.length) fail(`run does not take --${extra[0]} (see: silo run --help)`, 2);
   if (flags.json && flags.stream) fail('--json and --stream do not go together', 2);
-  const { RUN_MODES, runSilo } = load('run.js');
+  const { RUN_MODES, isFlowRun, runFlow, runSilo } = load('run.js');
   const mode = flags.mode ?? 'ask';
   if (!RUN_MODES.includes(mode)) fail(`--mode: expected ${RUN_MODES.join(', ')}, got "${mode}"`, 2);
+  const given = (f) => (Array.isArray(flags[f]) ? flags[f].length > 0 : flags[f] !== undefined);
+  const flow = FLOW_ONLY.some(given) || (given('resume') && isFlowRun(path.dirname(configJsonFile()), flags.resume));
+  const flowRun = flow && flowOptions(words, flags, given);
   const timeoutMs = duration(flags.timeout);
   const maxTurns = int('max-turns', flags['max-turns']);
   const schema = schemaFlag(flags.schema);
@@ -875,8 +943,8 @@ async function runCmd(words, flags) {
   const say = (text) => void (flags.quiet || process.stderr.write(`silo: ${text}\n`));
   const note = (text) => void process.stderr.write(`${dim(text)}\n`);
   const typed = words.join(' ').trim() || (flags.goal ?? '').trim();
-  const piped = await readPiped(!typed, say);
-  if (!typed && !piped.trim()) fail('run needs something to do: silo run "<what to do>" (see: silo run --help)', 2);
+  const piped = flow ? '' : await readPiped(!typed, say);
+  if (!flow && !typed && !piped.trim()) fail('run needs something to do: silo run "<what to do>" (see: silo run --help)', 2);
 
   // Ctrl-C and kill let the agent end what it started; a second one leaves at once
   const ctl = new AbortController();
@@ -890,45 +958,40 @@ async function runCmd(words, flags) {
   }
   // The reader went away (silo run ... | head -1): nobody is left to answer
   process.stdout.on('error', () => process.exit(1));
-  const follow = quiet ? () => {} : runProgress(say, note);
+  const follow = quiet ? () => {} : (flow ? flowProgress : runProgress)(say, note);
   const line = (ev) => process.stdout.write(JSON.stringify(ev) + '\n');
   let r;
+  const how = {
+    dataDir: path.dirname(configJsonFile()),
+    appRoot: path.join(__dirname, '..'),
+    version: appVersion(),
+    cwd: path.resolve(flags.cwd ?? '.'),
+    mode,
+    provider: flags.provider,
+    model: flags.model,
+    maxTurns,
+    timeoutMs,
+    allow: flags.allow,
+    deny: flags.deny,
+    sandbox: flags.sandbox,
+    mcp: !flags['no-mcp'],
+    secrets: !flags['no-secrets'],
+    resume: flags.resume,
+  };
+  const tell = flags.stream ? line : follow;
   try {
-    r = await runSilo(
-      {
-        dataDir: path.dirname(configJsonFile()),
-        appRoot: path.join(__dirname, '..'),
-        version: appVersion(),
-        cwd: path.resolve(flags.cwd ?? '.'),
-        folders: flags['add-dir'].map((f) => path.resolve(f)),
-        prompt: typed || piped,
-        piped: typed && piped.trim() ? piped : undefined,
-        goal: flags.goal,
-        schema,
-        mode,
-        provider: flags.provider,
-        model: flags.model,
-        maxTurns,
-        timeoutMs,
-        allow: flags.allow,
-        deny: flags.deny,
-        sandbox: flags.sandbox,
-        mcp: !flags['no-mcp'],
-        secrets: !flags['no-secrets'],
-        resume: flags.resume,
-      },
-      flags.stream ? line : follow,
-      ctl.signal,
-    );
+    r = flow
+      ? await runFlow({ ...how, ...flowRun }, tell, ctl.signal)
+      : await runSilo({ ...how, folders: flags['add-dir'].map((f) => path.resolve(f)), prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, schema }, tell, ctl.signal);
   } catch (err) {
     fail(err.message, err.usage ? 2 : 1);
   }
   if (flags.json) process.stdout.write(JSON.stringify(r, null, 2) + '\n');
   else if (!flags.stream && r.result.trim()) process.stdout.write(r.result.replace(/\n*$/, '\n'));
-  if (!quiet) note(runSummary(r));
+  if (!quiet) note(flow ? flowSummary(r) : runSummary(r));
   if (r.error && !flags.stream && !flags.json) process.stderr.write(`silo: ${scrubbed(r.error)}\n`);
   // Whatever still holds the process open (a server's pipe) must not keep the script waiting
-  const status = code || (r.ok ? 0 : RUN_EXIT[r.reason] ?? 1);
+  const status = code || (r.ok ? 0 : (flow ? FLOW_EXIT[r.state] : RUN_EXIT[r.reason]) ?? 1);
   await new Promise((resolve) => process.stdout.write('', resolve));
   process.exit(status);
 }

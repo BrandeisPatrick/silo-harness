@@ -136,3 +136,10 @@ export function shownFor(state: RunState, name: string, why: 'sign' | 'loop' | '
     ],
   };
 }
+
+/** The last step that gave something */
+export function lastResult(state: RunState): { name: string; text: string } | null {
+  const done = [...state.steps.values()].filter((s) => s.phase === 'over' && s.step.kind !== 'person' && s.step.kind !== 'group' && s.units.some((u) => u.out));
+  const last = done.pop();
+  return last ? { name: last.step.name, text: resultOf(last) } : null;
+}

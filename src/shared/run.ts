@@ -1,4 +1,5 @@
 import type { RunEndReason } from './events';
+import type { FlowRun } from './flows';
 import type { PermissionMode } from './permissions';
 
 // A run without the window (`silo run`): what it is asked for, what it says on the way and what it hands back. The
@@ -87,4 +88,52 @@ export interface SiloRunResult {
   usd?: number;
   /** With a goal: whether it was met, after how many checks, and what the last one said */
   goal?: { condition: string; met: boolean; checks: number; reason?: string };
+}
+
+/** `silo run --flow`: a flow from its start to its end, or to where a person is needed */
+export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' | 'schema' | 'piped' | 'folders' | 'resume'> {
+  /** The flow to start: its name, or a file */
+  flow?: string;
+  answers?: Record<string, string>;
+  /** The user agrees to what the flow of a project or a plugin runs */
+  agree?: boolean;
+  /** Go on with this run (its name, or `last` for the newest of this folder that is not over) */
+  resume?: string;
+  /** With resume: the answer to what waits, approved or sent back with a note */
+  sign?: { approve: boolean; note?: string };
+  /** With resume: raised limits, as the file writes them: "$10, 2 h" */
+  limits?: string;
+}
+
+export type SiloFlowEvent =
+  | { type: 'start'; run: string; flow: string; folder: string; provider: string; model: string; mode: PermissionMode; resumed: boolean }
+  /** A step began, ended, or goes round again */
+  | { type: 'step'; step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string; seconds?: number }
+  | ({ type: 'refused'; step?: string } & RefusedAction)
+  | { type: 'notice'; text: string }
+  | ({ type: 'end' } & SiloFlowResult);
+
+export interface SiloFlowResult {
+  /** The flow is done */
+  ok: boolean;
+  /** What its last step gave; when a person is needed, what they have to look at */
+  result: string;
+  /** Why it is not done, and what to do next */
+  error?: string;
+  /** done, waiting (a signature), stuck (a person decides), paused (a limit, or a step that must not start again by itself), failed, stopped */
+  state: FlowRun['state'];
+  /** Why it ended when the caller ended it */
+  reason?: 'stopped' | 'timeout';
+  /** For --resume */
+  run: string;
+  flow: string;
+  folder: string;
+  /** Who has to sign or decide, and on what */
+  waits?: { step: string; person: string; text: string; files?: string[] };
+  steps: { step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string }[];
+  spent: FlowRun['spent'];
+  worktree?: FlowRun['worktree'];
+  refused: RefusedAction[];
+  /** Where each step's result is */
+  results: string;
 }

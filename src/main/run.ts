@@ -7,15 +7,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SiloRunEvent, SessionGoal, SiloRunOptions, SiloRunResult } from '../shared/types';
+import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SessionGoal, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from '../shared/types';
 import { MAX_GOAL_CHARS, newGoal } from './agent';
 import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
+import { commandRuns, drive, findCommandRun, FlowError, flowNamed, lockRun, newCommandRun, nextStep, toAgree } from './flows';
+import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
 import { actionLine, parseRule, probeSandbox, sandboxSettings } from './permissions';
 import { hideKnown, scrub, tilde } from './platform';
 import { withFolder } from './workspace';
 import { errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
+import { setupSubagents } from './subagents/setup';
 import { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, keepSecretsFromCommands, savedOutputDir, saveOutput } from './tools';
 
 /** What `--mode` takes */
@@ -50,7 +53,7 @@ function checkedRules(list: 'allow' | 'deny', texts: string[] = []): string[] {
 }
 
 /** The config the app would use in this folder (config.json with the settings files over it), with what the run asks for */
-function runConfig(o: SiloRunOptions): AppConfig {
+function runConfig(o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
   const allow = checkedRules('allow', o.allow);
   const deny = checkedRules('deny', o.deny);
   // settings.json may name the folder the app opens in; the run works in its own, with that folder's project settings
@@ -72,6 +75,18 @@ function runConfig(o: SiloRunOptions): AppConfig {
     ...(o.mcp === false ? { mcpServers: {} } : {}),
     permissions: { ...rules, allow: [...(rules.allow ?? []), ...allow], deny: [...(rules.deny ?? []), ...deny] },
   });
+}
+
+/** The config, and the parts of the app that look at the machine once */
+async function readyConfig(o: Omit<SiloRunOptions, 'prompt'>): Promise<AppConfig> {
+  useChatGptFile(path.join(o.dataDir, 'chatgpt.json'));
+  const cfg = runConfig(o);
+  if (o.sandbox && o.mode !== 'auto' && o.mode !== 'plan') throw new SiloRunError('--sandbox works with --mode auto and --mode plan; the other modes run no command they do not already allow.', true);
+  if (sandboxSettings(cfg.sandbox).enabled && (o.mode === 'auto' || o.mode === 'plan') && (await probeSandbox()) === null) {
+    // Asked for on the command line, a run without it would not be what was asked for
+    if (o.sandbox) throw new SiloRunError('The shell sandbox does not work here (it needs macOS).');
+  }
+  return cfg;
 }
 
 // ---------- The runs kept for --resume ----------
@@ -164,13 +179,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   } catch (err) {
     throw new SiloRunError(`--schema: ${errorMessage(err)}`, true);
   }
-  useChatGptFile(path.join(o.dataDir, 'chatgpt.json'));
-  let cfg = runConfig(o);
-  if (o.sandbox && o.mode !== 'auto' && o.mode !== 'plan') throw new SiloRunError('--sandbox works with --mode auto and --mode plan; the other modes run no command they do not already allow.', true);
-  if (sandboxSettings(cfg.sandbox).enabled && (o.mode === 'auto' || o.mode === 'plan') && (await probeSandbox()) === null) {
-    // Asked for on the command line, a run without it would not be what was asked for
-    if (o.sandbox) throw new SiloRunError('The shell sandbox does not work here (it needs macOS).');
-  }
+  let cfg = await readyConfig(o);
   const provider = resolveProvider(cfg);
   const run = o.resume ? findRun(o) : newRun(o.dataDir);
   const sessionsDir = path.join(runsDir(o.dataDir), run);
@@ -359,3 +368,123 @@ function inFolder(cwd: string, file: string): string {
   return rel.startsWith('..') ? file : rel;
 }
 
+// ---------- A flow (docs/flows.md) ----------
+
+/** Whether --resume names the run of a flow */
+export const isFlowRun = (dataDir: string, run: string): boolean => RUN_NAME.test(run) && fs.existsSync(path.join(commandRuns(dataDir), run, 'journal.jsonl'));
+
+/**
+ * A flow from its start, or from where a run of one stands, to its end or to where a person is needed. As with runSilo,
+ * nobody is there to answer: what asks is refused, and the step says what it could not do.
+ */
+export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => void = () => {}, signal?: AbortSignal): Promise<SiloFlowResult> {
+  const onEvent = (ev: SiloFlowEvent) => tell(shown(ev));
+  if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
+  const cwd = fs.realpathSync(o.cwd);
+  o = { ...o, cwd };
+  const cfg = await readyConfig(o);
+  const root = commandRuns(o.dataDir);
+  let unlock = () => {};
+  let dir = '';
+  let app: ReturnType<typeof headlessApp> | undefined;
+  let timer: NodeJS.Timeout | undefined;
+  let onStop = () => {};
+  const refused: RefusedAction[] = [];
+  try {
+    const run = o.resume ? findCommandRun(root, o.resume, cwd) : newCommandRun(root);
+    dir = path.join(root, run);
+    unlock = lockRun(dir);
+    if (o.secrets === false) keepSecretsFromCommands();
+    app = headlessApp({
+      dataDir: o.dataDir,
+      appRoot: o.appRoot,
+      version: o.version,
+      sessionsDir: path.join(dir, 'sessions'),
+      config: cfg,
+      mcp: o.mcp,
+      unattended: (id, r) => {
+        const step = app?.store.get(id)?.flow?.step;
+        if (!refused.some((x) => x.tool === r.tool && x.action === r.action)) refused.push(r);
+        onEvent({ type: 'refused', ...(step ? { step } : {}), ...r });
+      },
+    });
+    setupSubagents(app);
+    const flows = setupFlows(app, { root });
+    let start: Parameters<typeof drive>[0]['start'];
+    if (!o.resume) {
+      const file = flowNamed(app, flows, cwd, o.flow ?? '');
+      const ask = o.agree ? '' : toAgree(app, flows, cwd, file);
+      if (ask) throw new SiloRunError(ask, true);
+      start = { file, answers: o.answers ?? {} };
+    }
+
+    let ended: 'stopped' | 'timeout' | undefined;
+    let halted = () => {};
+    const halt = new Promise<void>((resolve) => (halted = resolve));
+    const stop = (why: 'stopped' | 'timeout') => {
+      if (ended) return;
+      ended = why;
+      app!.runtime.stopAll();
+      halted();
+    };
+    onStop = () => stop('stopped');
+    signal?.addEventListener('abort', onStop, { once: true });
+    if (o.timeoutMs) timer = setTimeout(() => stop('timeout'), o.timeoutMs);
+    if (o.mcp !== false) {
+      await Promise.race([app.mcp?.reload().catch((err: unknown) => onEvent({ type: 'notice', text: `MCP servers: ${errorMessage(err)}` })), halt]);
+      for (const text of ended ? [] : serverNotices(app)) onEvent({ type: 'notice', text });
+    }
+    if (signal?.aborted) onStop();
+    if (ended) throw new SiloRunError('Stopped before it began.');
+    const provider = resolveProvider(cfg);
+    const about = { run, folder: cwd, provider: provider.label, model: provider.model, mode: o.mode };
+    const name = start?.file.info.name ?? flows.runs.nameOf(run);
+    const begun = () => onEvent({ type: 'start', flow: name, ...about, resumed: !start });
+    const came = await drive({
+      app,
+      flows,
+      id: run,
+      cwd,
+      start,
+      ...(o.resume ? { resume: { sign: o.sign, limits: o.limits } } : {}),
+      begun,
+      step: (s) => onEvent({ type: 'step', step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}), ...(s.endedAt && s.startedAt ? { seconds: Math.round((s.endedAt - s.startedAt) / 1000) } : {}) }),
+      notice: (text) => onEvent({ type: 'notice', text }),
+      halt,
+    });
+    const now = came.run;
+    const cut = ended !== undefined && now.state === 'running';
+    const { signoff } = now;
+    const result: SiloFlowResult = shown({
+      ok: now.state === 'done',
+      result: came.text,
+      ...(now.state === 'done' ? {} : { error: cut ? `${ended === 'timeout' ? `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).` : 'Stopped before it was done.'}\nTo go on: silo run --resume ${run}` : nextStep(now) }),
+      state: cut ? 'paused' : now.state,
+      ...(cut ? { reason: ended } : {}),
+      run,
+      flow: now.flow.name,
+      folder: cwd,
+      ...(signoff ? { waits: { step: signoff.step, person: signoff.person, text: signoff.text, ...(signoff.files?.length ? { files: signoff.files } : {}) } } : {}),
+      steps: now.steps.map((s) => ({ step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}) })),
+      spent: now.spent,
+      ...(now.worktree ? { worktree: now.worktree } : {}),
+      refused,
+      results: path.join(dir, 'results'),
+    });
+    onEvent({ type: 'end', ...result });
+    return result;
+  } catch (err) {
+    throw err instanceof FlowError ? new SiloRunError(err.message, err.usage) : err;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onStop);
+    if (app) {
+      app.runtime.stopAll();
+      await app.runQuit();
+      await Promise.race([app.mcp?.close().catch(() => undefined), new Promise((r) => setTimeout(r, 3000).unref())]);
+    }
+    unlock();
+    // (it did not start: nothing of it stays)
+    if (dir && !fs.existsSync(path.join(dir, 'journal.jsonl'))) fs.rmSync(dir, { recursive: true, force: true });
+  }
+}

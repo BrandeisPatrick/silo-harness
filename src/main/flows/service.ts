@@ -17,6 +17,7 @@ export interface FlowStart {
   /** The hash of what the user was shown and agreed to (its first letters do) */
   agreed?: string;
   tell?: boolean;
+  id?: string;
 }
 
 /** So many letters of a hash say which one it is */
@@ -81,6 +82,7 @@ export class Flows implements FlowsService {
       answers: input.answers,
       limits: this.app.configIn(cwd).flows?.limits,
       ...(input.tell ? { tell: true } : {}),
+      ...(input.id ? { id: input.id } : {}),
     });
   }
 

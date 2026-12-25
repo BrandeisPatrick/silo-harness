@@ -531,7 +531,7 @@ export function protectedWrite(abs: string, cwd: string, folders: readonly strin
   }
   for (const h of homes()) for (const p of [...PROTECTED_IN_HOME, ...APP_DATA]) if (holds(path.join(h, p), file)) return 'writes a protected file';
   // The journals of the flows' runs, where the app's data is elsewhere: a signature in one is a person's
-  if (appDataDir && holds(path.join(appDataDir, 'flows'), file)) return 'writes a protected file';
+  if (appDataDir && ['flows', 'runs/flows'].some((d) => holds(path.join(appDataDir!, d), file))) return 'writes a protected file';
   return null;
 }
 

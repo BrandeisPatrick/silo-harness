@@ -5,18 +5,11 @@ import type { FlowRun } from '../../shared/flows';
 import type { App } from '../app';
 import { standingText } from './describe';
 import type { Runner } from './runner';
-import { resultOf } from './material';
+import { lastResult } from './material';
 import type { RunState } from './state';
 
 /** More than this is in the results folder */
 const MAX_RESULT = 20_000;
-
-/** The last step that gave something */
-function lastResult(state: RunState): { name: string; text: string } | null {
-  const done = [...state.steps.values()].filter((s) => s.phase === 'over' && s.step.kind !== 'person' && s.step.kind !== 'group' && s.units.some((u) => u.out));
-  const last = done.pop();
-  return last ? { name: last.step.name, text: resultOf(last) } : null;
-}
 
 function message(state: RunState, run: FlowRun, folder: string): { text: string; blocks?: string } {
   const last = run.state === 'done' ? lastResult(state) : null;

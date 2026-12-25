@@ -1,0 +1,181 @@
+// silo run --flow: a flow without the window, started as a script starts it (a child process that has no electron, against
+// the mock model). Progress and answer, exit codes, consent, a signature over two commands, limits, a stop and a kill.
+// Run: npm run build && node test/flows-run.js
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { Replies, gives, approves, refuses, call, projectDir, textOf } = require('./support/flow-app.js');
+const { check, done, same, sleep, waitFor } = require('./support/check.js');
+const { startMock, gate } = require('./support/mock-model.js');
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'silo-flows-run-')));
+const silo = path.join(projectDir, 'bin', 'silo.js');
+const config = path.join(tmp, 'config');
+const data = path.join(tmp, 'data');
+const cwd = path.join(tmp, 'project');
+const write = (file, text) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, text), file);
+const noElectron = write(path.join(tmp, 'no-electron.js'), "const M = require('node:module'); const r = M._resolveFilename; M._resolveFilename = function (req, ...a) { if (req === 'electron') throw new Error('electron was asked for'); return r.call(this, req, ...a); };");
+const env = { ...process.env, NODE_OPTIONS: `--require ${noElectron}`, SILO_HARNESS_CONFIG_DIR: config, SILO_HARNESS_USER_DATA: data, HOME: path.join(tmp, 'home') };
+for (const k of ['ELECTRON_RUN_AS_NODE', 'SILO_HARNESS_DEFAULTS']) delete env[k];
+fs.mkdirSync(env.HOME, { recursive: true });
+fs.mkdirSync(cwd);
+
+function start(args) {
+  // (its standard input is a pipe nobody closes: a flow reads none)
+  const child = spawn(process.execPath, [silo, 'run', ...args], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const r = { child, out: '', err: '' };
+  child.stdout.on('data', (d) => (r.out += d));
+  child.stderr.on('data', (d) => (r.err += d));
+  r.ended = new Promise((resolve) => child.on('close', (code, sig) => resolve({ code, sig, out: r.out, err: r.err })));
+  return r;
+}
+const run = (...args) => start(args).ended;
+const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About ${name}.\n${top}---\n${body}`;
+const mine = (name, body, top) => write(path.join(config, 'flows', `${name}.md`), flow(name, body, top));
+const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
+
+(async () => {
+  const mock = await startMock();
+  const { state } = mock;
+  const script = {};
+  state.replies = new Replies(script);
+  const settings = (more = {}) => write(path.join(config, 'settings.json'), JSON.stringify({ provider: 'acme', providers: { acme: { type: 'openai-compatible', label: 'Acme', baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock-model' } }, ...more }));
+  settings();
+  const stored = JSON.stringify({ schemaVersion: 4, permissionMode: 'bypass', workingDirectory: tmp });
+  write(path.join(data, 'config.json'), stored);
+
+  // ---------- From start to end ----------
+  mine('notes', '## Write\nWrite about {what}.\n\n## Check\n- gets: Write\n- if not approved: back to Write, at most 2 times\nGood?', 'asks:\n  what: What about?\n');
+  script.Write = ({ n }) => gives(`Notes, version ${n}.`);
+  script.Check = ({ messages }) => (JSON.stringify(messages).includes('version 2') ? approves() : refuses('Too short.'));
+  let r = await run('--flow', 'notes', '--answer', 'what=a=b');
+  check('it runs to its end: exit 0, and the last result is all of standard output', r.code === 0 && r.out === 'Looked at all of it.\n', r);
+  check('each step is a line on standard error as it goes', /notes, mock-model \(Acme\), ask mode, /.test(r.err) && /begins +Write\n[\s\S]*done +Write[\s\S]*begins +Check[\s\S]*begins +Write, round 2[\s\S]*done +Check, round 2/.test(r.err) && /Done in .* of work: .* tokens/.test(r.err), r.err);
+  check('the answer is in the brief, a = in it and all', state.requests.some((q) => JSON.stringify(q.payload.messages ?? '').includes('Write about a=b.')));
+  check("nothing of the app's is written", fs.readFileSync(path.join(data, 'config.json'), 'utf8') === stored && same(fs.readdirSync(data).sort(), ['config.json', 'runs']), fs.readdirSync(data));
+
+  // ---------- Asked for in a way that does not do ----------
+  r = await run('--flow', 'notes');
+  check('a missing answer: exit 2, with the question and how to answer', r.code === 2 && r.err.includes('What about?') && r.err.includes('--answer what='), r);
+  r = await run('--flow', 'nots');
+  check('an unknown flow: exit 2, with the nearest', r.code === 2 && r.err.includes('Did you mean "notes"?'), r);
+  mine('wrong', '## A\n- gets: B\nDo {x}.');
+  r = await run('--flow', 'wrong');
+  check('a file with mistakes: exit 2, each by its line', r.code === 2 && /Line 6: /.test(r.err) && /Line 7: Nothing fills in \{x\}/.test(r.err), r);
+  const usage = [['--flow', 'notes', 'and more'], ['--flow', 'notes', '--approve'], ['--flow', 'notes', '--resume', 'x'], ['--approve'], ['--flow', 'notes', '--goal', 'x'], ['--resume', 'x', '--approve', '--send-back', 'y'], ['--flow', 'notes', '--answer', 'nothing'], ['--resume', '20200101-000000-abcdef', '--approve'], ['--resume', 'last', '--approve']];
+  const codes = await Promise.all(usage.map((a) => run(...a)));
+  check('what does not go together is said, exit 2', codes.every((c) => c.code === 2 && c.err.startsWith('silo: ') && !c.out), codes.map((c) => [c.code, c.err]));
+  check('nothing is left of runs that did not start', fs.readdirSync(path.join(data, 'runs', 'flows')).length === 1, fs.readdirSync(path.join(data, 'runs', 'flows')));
+
+  // ---------- A project's flow ----------
+  write(path.join(cwd, '.silo-harness', 'flows', 'theirs.md'), flow('theirs', '## Tests\n- run: echo it ran > ran.txt'));
+  r = await run('--flow', 'theirs');
+  check("a project's flow shows what it runs and does not start: exit 2", r.code === 2 && r.err.includes('came with this project') && r.err.includes('echo it ran > ran.txt') && r.err.includes('--yes') && !fs.existsSync(path.join(cwd, 'ran.txt')), r);
+  r = await run('--flow', '.silo-harness/flows/theirs.md');
+  check('by its file too', r.code === 2 && r.err.includes('came with this project'), r);
+  r = await run('--flow', 'theirs', '--yes');
+  check('a command nobody is there to allow is refused, with the rule that would: a person decides, exit 4', r.code === 4 && r.err.includes('did not run') && /--allow "Bash\(/.test(r.err) && !fs.existsSync(path.join(cwd, 'ran.txt')), r);
+  r = await run('--flow', 'theirs', '--yes', '--mode', 'bypass');
+  check('with a mode that lets it, it runs', r.code === 0 && fs.readFileSync(path.join(cwd, 'ran.txt'), 'utf8') === 'it ran\n', r);
+
+  // ---------- A signature ----------
+  const file = write(path.join(tmp, 'elsewhere', 'sign.md'), flow('sign', '## Draft\nDraft it.\n\n## Sign\n- person: legal\n- gets: Draft\n- if not approved: back to Draft\nIs it right?\n\n## Send\n- gets: Draft\nSend.'));
+  script.Draft = ({ text }) => gives(/Shorter/.test(text) ? 'The short draft' : 'The draft');
+  script.Send = ({ text }) => gives(`Sent: ${text.includes('The short draft') ? 'short' : 'long'}`);
+  r = await run('--flow', file);
+  const id = runName(r);
+  check('at a signature it stops: exit 4, what to sign on standard output, how to go on beside it', r.code === 4 && r.out === 'The draft\n' && r.err.includes('waits for a signature on "Sign" (legal)') && r.err.includes(`silo run --resume ${id} --approve`) && r.err.includes('--send-back'), r);
+  r = await run('--resume', id);
+  check('without an answer it is shown again', r.code === 4 && r.out === 'The draft\n', r);
+  r = await run('--resume', id, '--send-back', 'Shorter, please.');
+  check('sent back with a note, the step does it again and it waits again', r.code === 4 && r.out === 'The short draft\n' && /goes on with sign/.test(r.err) && !/done +Draft\n/.test(r.err.split('begins')[0]), r);
+  r = await run('--resume', 'last', '--approve', '--json');
+  const j = JSON.parse(r.out || '{}');
+  check('approved, it goes on to its end; --json gives one object', r.code === 0 && j.ok && j.state === 'done' && j.result === 'Sent: short' && j.run === id && j.steps.length === 3 && j.steps.every((s) => s.state === 'done') && j.spent.tokens > 0 && fs.readdirSync(j.results).length >= 3, r);
+  r = await run('--resume', id, '--approve');
+  check('what is over cannot be signed again', r.code === 2 && r.err.includes('is over'), r);
+  r = await run('--flow', file, '--stream');
+  const lines = r.out.trim().split('\n').map((l) => JSON.parse(l));
+  check('--stream: a line for each thing, the result last', r.code === 4 && lines[0].type === 'start' && lines.some((l) => l.type === 'step' && l.step === 'Draft' && l.state === 'done') && lines.at(-1).type === 'end' && lines.at(-1).waits.person === 'legal', lines);
+
+  // ---------- A limit ----------
+  mine('dear', '## One\nDo.\n\n## Two\nDo.', 'limits: 1k tokens\n');
+  script.One = gives('one', { usage: { prompt_tokens: 5000, completion_tokens: 0 } });
+  script.Two = gives('two');
+  r = await run('--flow', 'dear');
+  check('at a limit it stops: exit 3, and says how to raise it', r.code === 3 && /limit of 1,000 tokens/.test(r.err) && r.err.includes('--limits'), r);
+  const dear = runName(r);
+  check('going on without raising it does not do', (await run('--resume', dear)).code !== 0);
+  r = await run('--resume', dear, '--limits', '100k tokens');
+  check('raised, it goes on', r.code === 0 && r.out === 'two\n', r);
+  settings({ flows: { limits: { tokens: 2000 } } });
+  mine('plain', '## One\nDo.\n\n## Two\nDo.');
+  r = await run('--flow', 'plain');
+  check('a limit of your settings.json holds where the file has none', r.code === 3 && /2,000 tokens/.test(r.err), r);
+  settings();
+
+  // ---------- Stopped ----------
+  mine('slow', '## First\nDo.\n\n## Slow\nDo.');
+  const g = gate();
+  script.First = gives('first');
+  script.Slow = ({ n }) => (n === 1 ? gives('never', { held: g }) : gives('slow at last'));
+  const asked = (step, k = 1) => waitFor(() => state.requests.filter((q) => (q.payload.messages ?? []).some((m) => m.role === 'user' && textOf(m).startsWith(`[Flow "slow", step "${step}"`))).length >= k, 10000, `${step} asked`);
+  let p = start(['--flow', 'slow']);
+  await asked('Slow');
+  const slow = runName({ err: p.err });
+  r = await Promise.all([run('--resume', slow), sleep(0)]).then(([x]) => x);
+  check('two commands do not work on one run', r.code === 1 && r.err.includes('Another command'), r);
+  p.child.kill('SIGINT');
+  r = await p.ended;
+  check('Ctrl-C: exit 130, and it says how to go on', r.code === 130 && r.err.includes(`silo run --resume ${slow}`), r);
+  r = await run('--resume', slow);
+  check('and it goes on in the middle, with nothing done twice', r.code === 0 && r.out === 'slow at last\n' && !/begins +First/.test(r.err) && /begins +Slow/.test(r.err), r);
+  const g2 = gate();
+  let held = 0;
+  script.Slow = () => (held++ ? gives('after the kill') : gives('never', { held: g2 }));
+  const before = state.requests.length;
+  p = start(['--flow', 'slow']);
+  await waitFor(() => held === 1 && state.requests.length > before, 10000, 'Slow asked again');
+  p.child.kill('SIGKILL');
+  await p.ended;
+  r = await run('--resume', runName({ err: p.err }));
+  check('killed outright, the run goes on all the same', r.code === 0 && r.out === 'after the kill\n', r);
+  held = 0;
+  r = await run('--flow', 'slow', '--timeout', '3s');
+  check('--timeout: exit 3, and the run can go on', r.code === 3 && r.err.includes('--timeout') && r.err.includes('--resume'), r);
+
+  // ---------- What was cut off and may not be done twice ----------
+  mine('cmd', '## Run\n- run: echo x >> twice.txt; sleep 30');
+  p = start(['--flow', 'cmd', '--mode', 'bypass']);
+  await waitFor(() => fs.existsSync(path.join(cwd, 'twice.txt')), 10000, 'the command');
+  p.child.kill('SIGINT');
+  await p.ended;
+  const cmd = runName({ err: p.err });
+  r = await run('--resume', cmd, '--mode', 'bypass');
+  check('a command that was cut off does not run again before somebody has read that it was', r.code === 3 && r.err.includes('in the middle of "Run"') && fs.readFileSync(path.join(cwd, 'twice.txt'), 'utf8') === 'x\n', r);
+  p = start(['--resume', cmd, '--mode', 'bypass']);
+  await waitFor(() => fs.readFileSync(path.join(cwd, 'twice.txt'), 'utf8') === 'x\nx\n', 10000, 'the command again');
+  p.child.kill('SIGINT');
+  check('the second time it goes on', (await p.ended).code === 130);
+
+  // ---------- The app and the command keep apart ----------
+  check("the app's own runs are elsewhere", !fs.existsSync(path.join(data, 'flows')));
+
+  // ---------- What a step may do holds here too ----------
+  mine('look', '## Look\nDo.');
+  const said = [];
+  script.Look = ({ n, messages }) => {
+    if (messages.at(-1).role === 'tool') said.push(textOf(messages.at(-1)));
+    return n === 1 ? call('bash', { command: 'touch no.txt' }) : gives('ok');
+  };
+  r = await run('--flow', 'look', '--mode', 'bypass');
+  check('a step that looks changes nothing, --mode bypass or not', r.code === 0 && !fs.existsSync(path.join(cwd, 'no.txt')) && /only looks/.test(said[0]), said);
+
+  mock.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+  done();
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

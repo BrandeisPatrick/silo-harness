@@ -138,4 +138,4 @@ async function flowApp(name, { cfg: over = {}, places, ...more } = {}) {
   return t;
 }
 
-module.exports = { flowApp, call, finish, gives, approves, refuses, stuck, textOf, projectDir, dist };
+module.exports = { flowApp, Replies, call, finish, gives, approves, refuses, stuck, textOf, projectDir, dist };

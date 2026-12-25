@@ -1,0 +1,206 @@
+// A flow without a window (`silo run --flow`): starts it, or goes on with a run, says each step as it goes, and returns
+// when the run is over or a person is needed. These runs are kept apart from the app's own: an app that is open must
+// not take one up while the command works on it, nor the other way round.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import type { FlowRun } from '../../shared/flows';
+import type { App } from '../app';
+import { problemLines, standingText } from './describe';
+import { cameWith, agreed, type FlowFile, readFlow } from './files';
+import { newRunId, readJournal, runIds } from './journal';
+import { lastResult } from './material';
+import { mayStart, readLimits } from './parse';
+import type { Flows } from './service';
+import { answersFor } from './runs';
+import { replay, runOf } from './state';
+
+/** Asked for in a way that does not do (`usage`), or it cannot start as Silo is set up */
+export class FlowError extends Error {
+  constructor(message: string, readonly usage = true) {
+    super(message);
+  }
+}
+
+/** How many runs of flows are kept */
+const KEEP = 50;
+
+export const commandRuns = (dataDir: string): string => path.join(dataDir, 'runs', 'flows');
+
+/** A name for a new run, with its folder; the oldest that are over go */
+export function newCommandRun(root: string): string {
+  const old = runIds(root).slice(KEEP - 1).filter((id) => ((s) => !s || s.over !== undefined)(replay(readJournal(path.join(root, id)))));
+  for (const id of old) fs.rmSync(path.join(root, id), { recursive: true, force: true });
+  const id = newRunId(Date.now());
+  fs.mkdirSync(path.join(root, id), { recursive: true, mode: 0o700 });
+  return id;
+}
+
+/** The run a name stands for; `last`: the newest of this folder that is not over */
+export function findCommandRun(root: string, name: string, cwd: string): string {
+  const state = (id: string) => replay(readJournal(path.join(root, id)));
+  const found = name === 'last' ? runIds(root).find((id) => ((s) => s !== null && s.over === undefined && s.cwd === cwd)(state(id))) : runIds(root).find((id) => id === name);
+  const s = found && state(found);
+  if (!found || !s) throw new FlowError(name === 'last' ? `No run of a flow in ${cwd} waits to go on.` : `There is no run ${name} of a flow to go on with. (One the app started goes on in the app.)`);
+  if (s.over) throw new FlowError(`The run ${found} of "${s.flow.name}" is over (${s.over}). Start the flow again.`);
+  if (s.cwd !== cwd) throw new FlowError(`The run ${found} works in ${s.cwd}. Go on with it there, or give that folder with --cwd.`);
+  return found;
+}
+
+/** Whether a command has this run: two at once would do its steps twice */
+export function lockRun(dir: string): () => void {
+  const file = path.join(dir, 'lock');
+  for (let i = 0; i < 3; i++) {
+    try {
+      fs.writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 });
+      return () => fs.rmSync(file, { force: true });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      const pid = Number(fs.readFileSync(file, 'utf8'));
+      if (pid && alive(pid)) throw new FlowError(`Another command (process ${pid}) works on this run already.`, false);
+      // (it was killed: its lock stands for nothing)
+      fs.rmSync(file, { force: true });
+    }
+  }
+  throw new FlowError('Another command works on this run already.', false);
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** The flow `--flow` names: a file when it looks like one, else a name */
+export function flowNamed(app: App, flows: Flows, cwd: string, name: string): FlowFile {
+  if (!/[/\\]|\.md$/i.test(name)) {
+    const f = flows.find(cwd, name);
+    if (!f) throw new FlowError(flows.unknown(cwd, name));
+    return f;
+  }
+  const file = path.resolve(cwd, name);
+  let raw: string;
+  try {
+    raw = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    throw new FlowError(`${name} could not be read (${(err as NodeJS.ErrnoException).code ?? String(err)}).`);
+  }
+  const own = flows.files(cwd).find((f) => f.info.file === file);
+  return own ?? readFlow(app, cwd, raw, file, file.startsWith(cwd + path.sep) ? 'project' : 'user');
+}
+
+/** What somebody has to agree to who names a project's flow on the command line, or '' */
+export function toAgree(app: App, flows: Flows, cwd: string, f: FlowFile): string {
+  if (!mayStart(f.info) || agreed(app, cwd, f)) return '';
+  return `"${f.info.name}" came with ${cameWith(f)}. This is what it runs:\n${flows.runsOf(cwd, f.info).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
+}
+
+export interface Drive {
+  app: App;
+  flows: Flows;
+  /** The run's name (newCommandRun, findCommandRun) */
+  id: string;
+  cwd: string;
+  start?: { file: FlowFile; answers: Record<string, string> };
+  resume?: { sign?: { approve: boolean; note?: string }; limits?: string };
+  /** It starts, after everything that could keep it from it was looked at */
+  begun(): void;
+  /** A step began, ended or goes round again */
+  step(s: FlowRun['steps'][number]): void;
+  notice(text: string): void;
+  /** Resolves when the caller ends it */
+  halt: Promise<void>;
+}
+
+/** Works on the run until it comes to rest; gives how it stands then, and its text: the result, or what a person has to look at */
+export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
+  const { flows, id } = d;
+  const { runs } = flows;
+  let rest = (): void => {};
+  const rested = new Promise<void>((resolve) => (rest = resolve));
+  const stood = d.start ? null : replay(readJournal(runs.folderOf(id)));
+  // What a step was like when it was last told of; what was cut off is told of again
+  const seen = new Map((stood ? runOf(stood).steps : []).filter((s) => s.state !== 'running' && s.state !== 'todo').map((s) => [s.step, `${s.state} ${s.round}`]));
+  let begun = false;
+  const begin = (): void => {
+    if (!begun) d.begun();
+    begun = true;
+  };
+  const off = [
+    runs.onChange((r) => {
+      if (r.id !== id) return;
+      begin();
+      const run = r.run();
+      // (steps side by side end before the heading they are under)
+      const over = (s: FlowRun['steps'][number]): boolean => s.state === 'done' && run.flow.steps.some((x) => x.name === s.step && x.kind === 'group');
+      for (const s of [...run.steps.filter((x) => !over(x)), ...run.steps.filter(over)]) {
+        const key = `${s.state} ${s.round}`;
+        // (what has not begun says nothing; a round is told when it begins)
+        if (seen.get(s.step) === key || (s.state === 'todo' && !seen.has(s.step))) continue;
+        seen.set(s.step, key);
+        if (s.state !== 'todo') d.step(s);
+      }
+    }),
+    runs.onRest((r) => r.id === id && rest()),
+  ];
+  try {
+    if (d.start) {
+      const { file, answers } = d.start;
+      if (!mayStart(file.info)) throw new FlowError(`${file.info.file} has mistakes:\n${problemLines(file.info).map((l) => `  ${l}`).join('\n')}`);
+      const said = answersFor(file.info, answers);
+      if ('error' in said) throw new FlowError(`${said.error}${said.missing ? ` Answer with ${said.missing.map((a) => `--answer ${a.name}="…"`).join(' ')}` : ''}`);
+      runs.open(null);
+      const r = await flows.startFile(file, { cwd: d.cwd, answers, agreed: file.hash, id });
+      if (!r.ok) throw new FlowError(r.error, false);
+      for (const n of r.notes) d.notice(n);
+    } else if (await goOn(d)) rest();
+    await Promise.race([rested, d.halt]);
+  } finally {
+    for (const f of off) f();
+  }
+  begin();
+  const state = replay(readJournal(runs.folderOf(id)))!;
+  const run = runs.run(id)!;
+  const shown = run.signoff?.shows.map((s) => (run.signoff!.shows.length > 1 ? `## ${s.title}\n\n${s.markdown}` : s.markdown)).join('\n\n');
+  return { run, text: shown ?? (run.state === 'done' ? (lastResult(state)?.text ?? '') : '') };
+}
+
+/** Takes up a run. true: it is at rest already, so nothing more comes of it. */
+async function goOn({ flows: { runs }, id, resume = {}, notice }: Drive): Promise<boolean> {
+  const { limits, bad } = readLimits(resume.limits ?? '');
+  if (bad.length) throw new FlowError(`--limits: "${bad[0]}" does not do. Write "$10, 2 h" or "500k tokens".`);
+  const before = replay(readJournal(runs.folderOf(id)))!;
+  if (resume.sign && !before.ask) throw new FlowError('Nothing in this run waits for an answer. Go on with it without --approve or --send-back.');
+  runs.open(id);
+  const raise = Object.keys(limits).length ? limits : undefined;
+  if (resume.sign) {
+    const { step, hash } = before.ask!;
+    if (raise) check(runs.resume(id, raise));
+    const r = await runs.sign(id, { step, hash, ...resume.sign });
+    // (a file changed since it was shown: it is shown again, for another answer)
+    if (!r.ok && runs.run(id)?.signoff?.hash === hash) check(r);
+    if (!r.ok) notice(r.error ?? 'Look at it again.');
+    return !r.ok;
+  }
+  if (before.ask && !raise) return true;
+  const standing = runs.run(id)!.state;
+  // What was cut off goes on by itself; what stood still before goes on because the user says so
+  if (raise || before.paused || standing === 'failed' || standing === 'stuck') check(runs.resume(id, raise));
+  return before.ask !== undefined || runs.run(id)!.state === 'paused';
+}
+
+function check(r: { ok: boolean; error?: string }): void {
+  if (!r.ok) throw new FlowError(r.error ?? 'It cannot go on.', false);
+}
+
+/** What to do next, for a run that is not done */
+export function nextStep(run: FlowRun): string {
+  const again = `silo run --resume ${run.id}`;
+  if (run.signoff) return `${run.state === 'waiting' ? standingText(run) : run.reason ?? standingText(run)} ${run.signoff.text}\nTo go on: ${again} --approve\nTo send it back: ${again} --send-back "what is wrong"`;
+  if (run.state === 'paused') return `${run.reason}\nTo go on: ${again}${run.reached ? ` --limits "${run.reached === 'usd' ? `$${(run.limits.usd ?? 1) * 2}` : run.reached === 'minutes' ? `${(run.limits.minutes ?? 30) * 2} min` : `${(run.limits.tokens ?? 1000) * 2} tokens`}"` : ''}`;
+  if (run.state === 'stopped') return standingText(run);
+  return `${standingText(run)}\nTo try again: ${again}`;
+}
