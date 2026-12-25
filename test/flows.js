@@ -3,7 +3,7 @@
 // Run: npm run build && node test/flows.js
 const fs = require('node:fs');
 const path = require('node:path');
-const { flowApp, call, dist, finish, gives, approves, refuses, stuck, textOf } = require('./support/flow-app.js');
+const { flowApp, call, dist, finish, gives, approves, refuses, stuck, textOf, projectDir } = require('./support/flow-app.js');
 const { check, done, same, waitFor } = require('./support/check.js');
 
 const REPORT = `---
@@ -254,12 +254,53 @@ Send it.
     await t.until(lone, 'waiting');
     await t.sign(lone, false, 'Call them Ms.');
     const stuckAt = await t.until(lone, 'stuck');
-    check('sent back where the file names no step: the user sees to it', stuckAt.reason.includes('Call them Ms.'), stuckAt.reason);
+    check('sent back where the file names no step: the user sees to it', stuckAt.reason.includes('sent back: Call them Ms. The flow'), stuckAt.reason);
     check('and is asked again', (await t.rpc('flows.resume', lone)).ok && (await t.until(lone, 'waiting')));
     await t.rpc('flows.stop', lone);
   }
 
   await t.end();
+
+  // ---------- MCP servers and mods in a step ----------
+  {
+    const { McpManager } = dist('mcp/manager.js');
+    const crm = { command: 'node', args: [path.join(__dirname, 'support', 'test-mcp-server.js')], env: { OC_PROJECT: projectDir } };
+    const mcp = (app) => new McpManager({ getConfig: () => app.config(), saveConfig: (p) => app.updateConfig(p), cwd: () => app.config().workingDirectory });
+    const u = await flowApp('flows-mcp', { mcp, cfg: { mcpServers: { crm }, permissionMode: 'ask' } });
+    fs.mkdirSync(path.join(u.project, '.claude', 'agents'), { recursive: true });
+    fs.writeFileSync(path.join(u.project, '.claude', 'agents', 'clerk.md'), '---\nname: clerk\ndescription: Files things.\ntools: Read, mcp__crm__echo\n---\nYou file things.\n');
+    u.open();
+    await u.app.mcp.reload();
+    const modCalls = [];
+    const modTool = (name, readOnly) => ({ name, description: name, parameters: { type: 'object', properties: {} }, readOnly });
+    u.app.mcp.setMods([{ name: 'mod_board', label: 'Board', scope: 'user', folder: '', tools: [modTool('peek', true), modTool('pin', false)], call: async (tool) => (modCalls.push(tool), { content: [{ type: 'text', text: `${tool} ok` }] }) }]);
+    const offered = (step) => u.requestsOf(step).at(-1).payload.tools.map((x) => x.function.name).filter((n) => /^mcp__|^finish_step$/.test(n)).sort();
+    const answers = [];
+    const work = (calls) => ({ n, messages }) => {
+      if (messages.at(-1).role === 'tool') answers.push(textOf(messages.at(-1)));
+      return calls[n - 1] ? call(...calls[n - 1]) : gives('ok');
+    };
+    const load = ['load_tools', { groups: ['mcp:crm', 'mcp:mod_board'] }];
+    u.script.Look = work([load, ['mcp__crm__remove_item', { id: '1' }], ['mcp__mod_board__pin', {}]]);
+    u.script.Act = work([load, ['mcp__crm__remove_item', { id: '7' }], ['mcp__mod_board__peek', {}]]);
+    u.script.Clerk = work([['mcp__crm__echo', { text: 'hi' }]]);
+    const asked = [];
+    u.app.events.on((id, ev) => {
+      if (ev.type !== 'approval_request') return;
+      asked.push(ev.name);
+      setTimeout(() => u.app.runtime.respondApproval(ev.id, true), 5);
+    });
+    const id = await u.start('tools', '## Look\nLook.\n\n## Act\n- may: act outside\nAct.\n\n## Clerk\n- agent: clerk\nFile it.');
+    await u.until(id, 'done');
+    const look = offered('Look');
+    check('a step that looks is offered what a server and a mod mark read-only, beside the tool to hand over with', look.includes('mcp__crm__echo') && look.includes('mcp__mod_board__peek') && look.includes('finish_step') && !look.includes('mcp__crm__remove_item') && !look.includes('mcp__mod_board__pin'), look);
+    check('and what it calls all the same does not run', !answers.slice(1, 3).some((a) => /removed|pin ok/i.test(a)) && !modCalls.includes('pin') && asked[0] !== 'mcp__mod_board__pin', answers.slice(1, 3));
+    const act = offered('Act');
+    check('one that acts outside is offered all of them, and meets the usual card', ['finish_step', 'mcp__crm__remove_item', 'mcp__mod_board__peek', 'mcp__mod_board__pin'].every((n) => act.includes(n)) && asked.includes('mcp__crm__remove_item') && modCalls.includes('peek'), [act, asked]);
+    check('an agent with a tool list of its own gets the MCP tool it names', same(offered('Clerk'), ['finish_step', 'mcp__crm__echo']) && /hi/.test(answers.at(-1)), [offered('Clerk'), answers.at(-1)]);
+    await u.app.mcp.close?.();
+    await u.end();
+  }
   done();
 })().catch((err) => {
   console.error(err);

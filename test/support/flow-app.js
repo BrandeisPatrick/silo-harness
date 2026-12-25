@@ -62,7 +62,7 @@ class Replies extends Array {
   }
 }
 
-async function flowApp(name, { cfg: over = {}, places, ...more } = {}) {
+async function flowApp(name, { cfg: over = {}, places, mcp, ...more } = {}) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `${name}-`)));
   const home = path.join(tmp, 'home-config');
   process.env.SILO_HARNESS_CONFIG_DIR = home;
@@ -90,7 +90,7 @@ async function flowApp(name, { cfg: over = {}, places, ...more } = {}) {
   const t = { tmp, home, project, state: mock.state, script, replies, port: mock.port, pushes: [], events: [], notices: [], cfg: () => cfg };
   /** An app on the same folder: the second one is a restart */
   t.open = (opts = {}) => {
-    const app = createApp({ userData: path.join(tmp, 'data'), appRoot: projectDir, loadConfig: () => cfg, saveConfig: (c) => (cfg = c) });
+    const app = createApp({ userData: path.join(tmp, 'data'), appRoot: projectDir, loadConfig: () => cfg, saveConfig: (c) => (cfg = c), ...(mcp ? { mcp } : {}) });
     app.setWindow({ isDestroyed: () => false, webContents: { send: (_c, channel, payload) => t.pushes.push({ channel, payload, at: Date.now() }) } });
     setupSubagents(app);
     const flows = setupFlows(app, { wakeMs: 5, everyMs: 20, pollMs: 50, ...(places ? { places } : {}), notify: (session, title, body) => t.notices.push({ session, title, body }), ...more, ...opts });
