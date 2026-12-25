@@ -131,9 +131,12 @@ async function shot(win, name) {
   for (const scheme of ['light', 'dark']) {
     nativeTheme.themeSource = scheme;
     await sleep(350);
-    // A hidden window can hand back its previous frame; ask for a fresh one first.
-    win.webContents.invalidate();
-    await sleep(100);
+    // It can also hand back its previous frame, or one with a colour on its way from the other theme
+    for (let i = 0; i < 3; i++) {
+      win.webContents.invalidate();
+      await win.webContents.capturePage();
+      await sleep(120);
+    }
     const img = await win.webContents.capturePage();
     fs.writeFileSync(path.join(shots, `${name}-${scheme}.png`), img.toPNG());
   }
