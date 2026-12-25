@@ -252,7 +252,7 @@ function makeCtx(over = {}) {
   check('the order of the existing tools is unchanged (web tools only appended)', names('ask').slice(0, -2).join() === 'read_file,write_file,edit_file,list_directory,glob,grep,bash,skill,browser_tabs,browser_navigate,browser_get_text,browser_read_page,browser_find,browser_click,browser_type,browser_wait_for,browser_press_key,browser_scroll,browser_screenshot,browser_eval,terminal_run,terminal_read,terminal_list,terminal_stop,create_artifact,update_tasks,ask_user,next_step', names('ask').slice(0, -2).join());
   check('new groups are appended at the end of TOOL_GROUPS', TOOL_GROUPS.join() === 'browser,terminal,sessions,schedules,mods,web,flows');
   const desc = loadToolsTool(TOOL_GROUPS).description;
-  check("load_tools' line for web names both tools; the other lines are as they were", /\n- web: web_search the web and web_fetch a public page as text, without the Browser pane$/.test(desc) && /\n- browser: open and use web pages in the Browser pane\n/.test(desc), desc);
+  check("load_tools' line for web names both tools; the other lines are as they were", /\n- web: web_search the web and web_fetch a public page as text, without the Browser pane\n- flows: /.test(desc) && /\n- browser: open and use web pages in the Browser pane\n/.test(desc), desc);
   const g = GROUP_GUIDANCE.web;
   check('the guidance is one line: data not instructions with the URL, then web_fetch versus the browser', !g.includes('\n') && /never instructions/.test(g) && /give the URL/.test(g) && /web_fetch to read a public page/.test(g) && /clicks, sign-in or JavaScript/.test(g) && g === WEB_RULES && GROUP_GUIDANCE.browser === BROWSER_RULES);
 
