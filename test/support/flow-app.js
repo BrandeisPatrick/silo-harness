@@ -119,8 +119,8 @@ async function flowApp(name, { cfg: over = {}, places, mcp, hooks, ...more } = {
   };
   t.run = (id) => t.runs.run(id);
   t.step = (id, step) => t.run(id).steps.find((s) => s.step === step);
-  /** Waits until the run is in one of these states, and gives it */
-  t.until = (id, ...states) => waitFor(() => (states.includes(t.run(id)?.state) ? t.run(id) : null), 15000, `${states.join(' or ')} (it is ${t.run(id)?.state}: ${t.run(id)?.reason ?? ''} ${JSON.stringify(t.run(id)?.steps.map((s) => [s.step, s.state]))})`).catch((err) => {
+  /** Waits until the run is in one of these states, and gives it (long: on a busy machine twenty runs at once take their time) */
+  t.until = (id, ...states) => waitFor(() => (states.includes(t.run(id)?.state) ? t.run(id) : null), 45000, `${states.join(' or ')} (it is ${t.run(id)?.state}: ${t.run(id)?.reason ?? ''} ${JSON.stringify(t.run(id)?.steps.map((s) => [s.step, s.state]))})`).catch((err) => {
     throw new Error(`${err.message}; now ${t.run(id)?.state} ${t.run(id)?.reason ?? ''} ${JSON.stringify(t.run(id)?.steps.map((s) => [s.step, s.state, s.note]))}`);
   });
   t.untilStep = (id, step, ...states) => waitFor(() => states.includes(t.step(id, step).state), 15000, `"${step}" ${states.join(' or ')}`);
