@@ -129,6 +129,10 @@ const CALLS: Record<string, CallWords> = {
   web_fetch: { kind: 'fetch', title: (a) => `Read ${str(a.url)}` },
   skill: { kind: 'other', title: (a) => `Use the skill ${str(a.name ?? a.skill)}` },
   load_tools: { kind: 'other', title: () => 'Load tools' },
+  session_spawn: { kind: 'other', title: (a) => `Start sub-session "${str(a.title)}"` },
+  session_read: { kind: 'read', title: () => 'Read a session' },
+  session_send: { kind: 'other', title: () => 'Message a session' },
+  session_merge: { kind: 'other', title: () => 'Merge a sub-session' },
 };
 
 export const EDITS = new Set(['edit_file', 'write_file']);

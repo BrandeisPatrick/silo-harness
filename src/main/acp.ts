@@ -70,7 +70,7 @@ export async function serveEditor(o: AcpOptions): Promise<void> {
       editor: { questions: s.can.questions },
       audit: { source: 'silo acp' },
     });
-    const earlier = app.store.all().find((x) => x.messages.length > 0);
+    const earlier = app.store.all().find((x) => x.messages.length > 0 && !x.parentId);
     if (earlier) {
       earlier.cwd = s.cwd;
       app.runtime.setForeground(earlier.id);

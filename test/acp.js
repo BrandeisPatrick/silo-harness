@@ -1,7 +1,7 @@
 // silo acp: the agent in an editor's own panel, driven as an editor drives it (a child process that has no electron,
 // JSON-RPC over its standard input and output, against the mock model). The handshake, what a turn shows, permission
 // requests, plans, questions, modes and models, files and pictures in a message, commands, MCP servers the editor
-// passes on, stopping, conversations opened again, two folders at once, and that nothing of the app's is written.
+// passes on, stopping, sub-sessions and custom agents, conversations opened again, two folders at once, and that nothing of the app's is written.
 // Run: npm run build && node test/acp.js      (SILO_ACP_WIRE=<file> keeps every message that went over the wire)
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -282,6 +282,61 @@ const calls = (...toolCalls) => ({ content: '', toolCalls });
   check('a failed call is the turn\'s error, with what the service said', r.error?.code === -32603 && r.error.message.includes('mock says no'), r);
   state.replies.length = 0;
 
+  // ---------- Sub-sessions and custom agents ----------
+  e.clear();
+  const BRIEF = 'Look into it for me.';
+  const isSub = (p) => p.messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes(BRIEF));
+  const mainSays = (...list) => reply(...list.map((x) => ({ ...x, when: (p) => !isSub(p) })));
+  const subSays = (...list) => reply(...list.map((x) => ({ ...x, when: isSub })));
+  const spawns = (more = {}) => calls(call('session_spawn', { title: 'Helper', prompt: BRIEF, ...more }));
+  write(path.join(cwd, '.claude', 'agents', 'looker.md'), '---\nname: looker\ndescription: Looks\nmodel: second-model\n---\nYou only look.\n');
+  r = await e.ask('session/new', { cwd, mcpServers: [] });
+  const s4 = r.result.sessionId;
+  await eventually(() => e.of('available_commands_update', s4).length);
+  const names = e.of('available_commands_update', s4)[0].availableCommands.map((c) => c.name);
+  check('the commands for sub-sessions are there', ['agent', 'spawn', 'merge', 'sessions'].every((c) => names.includes(c)), names);
+  e.answer['session/request_permission'] = pick('once');
+  mainSays(spawns(), { content: 'I wait for it.' }, { content: 'It is written, says the helper.' });
+  subSays(calls(call('write_file', { path: 'helped.txt', content: 'x\n' })), { content: 'I wrote helped.txt.', delayMs: 300 });
+  r = await e.ask('session/prompt', { sessionId: s4, prompt: text('Have it written') });
+  const cards = e.asked.map((a) => a.toolCall.title);
+  check('a sub-session starts after a card, and its own cards are asked in the panel by its name', cards.length === 2 && cards[0].includes('Helper') && cards[1].startsWith('Helper: ') && cards[1].includes('helped.txt') && e.asked[1].toolCall.content.some((c) => c.type === 'diff') && read('helped.txt') === 'x\n', e.asked);
+  check('the turn lasts until it is done and its report is answered', r.result?.stopReason === 'end_turn' && e.said(s4).endsWith('It is written, says the helper.') && !e.said(s4).includes('I wrote helped.txt') && lastUser().includes('I wrote helped.txt.'), [r, e.said(s4)]);
+  tool = e.of('tool_call', s4).find((u) => u.title.startsWith('Helper: '));
+  check('… and what it does is shown, with its name', tool && e.of('tool_call_update', s4).some((u) => u.toolCallId === tool.toolCallId && u.status === 'completed') && e.asked[1].toolCall.toolCallId === tool.toolCallId, e.of('tool_call', s4));
+  e.clear();
+  mainSays({ content: 'It looked.' });
+  subSays({ content: 'Nothing there.', delayMs: 200 });
+  r = await e.ask('session/prompt', { sessionId: s4, prompt: text(`/agent looker ${BRIEF}`) });
+  check('/agent starts a custom agent, and the turn has what comes of it', r.result?.stopReason === 'end_turn' && e.said(s4).includes('as looker, on second-model') && e.said(s4).endsWith('It looked.') && requests().some((q) => q.payload.model === 'second-model' && JSON.stringify(q.payload.messages).includes('You only look.')), [r, e.said(s4)]);
+  r = await e.ask('session/prompt', { sessionId: s4, prompt: text('/rename') });
+  check('/rename without a name says what it takes', r.error?.message.includes('/rename <new name>'), r);
+  e.clear();
+  e.answer['session/request_permission'] = (p) => pick(p.toolCall.kind === 'switch_mode' ? 'build-acceptEdits' : 'once');
+  mainSays(spawns({ title: 'Planner', mode: 'plan' }), { content: 'It plans.' }, { content: 'Its plan is up to you.' });
+  subSays(calls(call('submit_plan', { title: 'Write q.txt', plan: '1. Write q.txt' })), calls(call('write_file', { path: 'q.txt', content: 'q\n' })), { content: 'Built.' });
+  r = await e.ask('session/prompt', { sessionId: s4, prompt: text('Have it planned') });
+  check('the plan of a sub-session is shown by its name, and built when you say so', r.result?.stopReason === 'end_turn' && e.asked.some((a) => a.toolCall.title === 'Planner: Write q.txt' && a.toolCall.kind === 'switch_mode') && read('q.txt') === 'q\n', e.asked);
+  e.clear();
+  e.answer['session/request_permission'] = pick('once');
+  mainSays(spawns(), { content: 'I wait.' }, { content: 'Must not be asked.' });
+  subSays({ content: 'Too late.', delayMs: 8000 });
+  const before = requests().length;
+  turn = e.ask('session/prompt', { sessionId: s4, prompt: text('Start one') });
+  await eventually(() => e.said(s4).includes('I wait.') && requests().length === before + 3);
+  e.notify('session/cancel', { sessionId: s4 });
+  const stop = Date.now();
+  r = await turn;
+  await sleep(300);
+  check('Stop while only a sub-session works ends it too, and starts nothing', same(r.result, { stopReason: 'cancelled' }) && Date.now() - stop < 2500 && requests().length === before + 3 && state.replies.length === 1, [r, requests().length - before, state.replies]);
+  state.replies.length = 0;
+  reply({ content: 'Right.' }, { content: 'I see it was stopped.' });
+  r = await e.ask('session/prompt', { sessionId: s4, prompt: text('Never mind') });
+  check('… which the agent hears with your next message', r.result?.stopReason === 'end_turn' && JSON.stringify(last().messages).includes('it was stopped'), lastUser());
+  state.replies.length = 0;
+  r = await e.ask('session/load', { sessionId: s4, cwd, mcpServers: [] });
+  check('opened again, it is the conversation and not that of a sub-session', !r.error && e.of('user_message_chunk', s4).some((u) => u.content.text === 'Have it written') && !e.of('user_message_chunk', s4).some((u) => u.content.text === BRIEF), e.of('user_message_chunk', s4));
+
   // ---------- Two folders at once, with the editor's servers ----------
   const server = { name: 'tester', command: process.execPath, args: [path.join(projectDir, 'test/support/test-mcp-server.js')], env: [{ name: 'MARK', value: 'x' }] };
   const gone = { name: 'gone', command: path.join(tmp, 'no-such-server'), args: [], env: [] };
@@ -292,7 +347,8 @@ const calls = (...toolCalls) => ({ content: '', toolCalls });
   reply({ when: (m) => JSON.stringify(m).includes('SECOND'), ...calls(call('load_tools', { groups: ['mcp:tester'] }), call('read_file', { path: 'o.txt' })) }, { when: (m) => JSON.stringify(m).includes('SECOND'), content: 'Two.' }, { content: 'One.', delayMs: 200 });
   const both = await Promise.all([e.ask('session/prompt', { sessionId: s, prompt: text('The first') }), e.ask('session/prompt', { sessionId: s2, prompt: text('SECOND') })]);
   check('two threads run at once, each in its folder', both.every((x) => x.result?.stopReason === 'end_turn') && e.said(s) === 'One.' && e.said(s2).includes('Two.') && e.of('tool_call', s2).some((u) => u.locations?.[0].path === path.join(other, 'o.txt')), { one: e.said(s), two: e.said(s2) });
-  const second = requests().filter((q) => JSON.stringify(q.payload.messages).includes('SECOND')).at(-1).payload;
+  // (its title is asked for without tools, and may come last)
+  const second = requests().filter((q) => q.payload.tools && JSON.stringify(q.payload.messages).includes('SECOND')).at(-1).payload;
   check('… the second with the servers the editor passed on', JSON.stringify(second.tools).includes('mcp__tester__'), second.tools.map((t) => t.function.name));
   check('… told which one is not there', e.of('notice', s2).some((u) => u.title.includes('gone is not available')), e.of('notice', s2));
   await e.ask('session/set_mode', { sessionId: s2, modeId: 'auto' });
@@ -300,7 +356,7 @@ const calls = (...toolCalls) => ({ content: '', toolCalls });
 
   // ---------- Conversations kept ----------
   let list = (await e.ask('session/list', {})).result.sessions;
-  check('both conversations are listed, the latest first', same(list.map((x) => [x.cwd, Boolean(x.title), Boolean(Date.parse(x.updatedAt))]).sort(), [[other, true, true], [cwd, true, true]].sort()), list);
+  check('the conversations are listed, those of sub-sessions not', same(list.map((x) => x.sessionId).sort(), [s, s2, s4].sort()) && list.every((x) => x.cwd === (x.sessionId === s2 ? other : cwd) && x.title && Date.parse(x.updatedAt)), list);
   list = (await e.ask('session/list', { cwd: other })).result.sessions;
   check('… or one folder\'s', same(list.map((x) => x.sessionId), [s2]), list);
   e.child.stdin.end();

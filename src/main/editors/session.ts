@@ -4,11 +4,11 @@
 
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent, PermissionMode, PlanInfo, SessionModel, TranscriptItem } from '../../shared/types';
-import type { AppHost } from '../app';
+import type { AppHost, SubagentsService } from '../app';
 import { formatTokens, toTranscript } from '../sessions';
 import { envOf } from '../platform';
 import { modeWords } from '../permissions';
-import { listModels, modelOf, providerNames, providerView, resolveProvider } from '../providers';
+import { listModels, modelOf, providerNames, providerView, resolveProvider, summarize } from '../providers';
 import { skillsOn, loadSkills, SLASH_RE } from '../workspace';
 import { INTERNAL, INVALID_PARAMS, INVALID_REQUEST, type Params, RpcError } from './connection';
 import { answersOf, callOf, contentsOf, EDITS, fileOf, formOf, madeDiff, messageOf, plain, proposedDiff, resultOf } from './content';
@@ -48,6 +48,14 @@ const isLocal = (type: string): boolean => type === 'ollama' || type === 'lmstud
 type Of<T extends AgentEvent['type']> = Extract<AgentEvent, { type: T }>;
 type RunEnd = Of<'run_end'>;
 
+/** Whose event it is: the conversation's, or a sub-session's, which the panel shows and asks for by its name */
+interface From {
+  session: string;
+  cwd: string;
+  /** Before the titles of its calls, cards and plans */
+  by: string;
+}
+
 interface Call {
   name: string;
   args: unknown;
@@ -69,9 +77,13 @@ export class EditorSession {
   private plan: PlanInfo | null = null;
   private title = '';
   private ends: ((ev: RunEnd) => void)[] = [];
+  private last: RunEnd | null = null;
+  /** Plans of sub-sessions, by session: one is shown once its run is over */
+  private readonly plans = new Map<string, PlanInfo>();
+  private readonly deciding = new Set<Promise<unknown>>();
   private stops: (() => void)[] = [];
   private compactionId = '';
-  /** What the session cost, when every call of it has a known price */
+  /** What the session and its sub-sessions cost, when every call has a known price */
   private usd: number | undefined;
   /** Models the services listed, by provider */
   private readonly listed = new Map<string, string[]>();
@@ -85,9 +97,7 @@ export class EditorSession {
     private readonly servers: Promise<string[]>,
   ) {
     this.id = app.runtime.foregroundId();
-    app.events.on((sid, ev) => {
-      if (sid === this.id) this.on(ev);
-    });
+    app.events.on((sid, ev) => (sid === this.id ? this.on(ev) : this.below(sid, ev)));
     app.onConfig(() => this.optionsChanged());
     // (its model and its mode)
     app.runtime.onModel(() => this.optionsChanged());
@@ -128,10 +138,14 @@ export class EditorSession {
     }
   }
 
-  /** Stops what is going on; the message answers `cancelled` once it has ended */
+  private get subagents(): SubagentsService {
+    return this.app.service<SubagentsService>('subagents')!;
+  }
+
+  /** Stops what is going on, sub-sessions too; the message answers `cancelled` once it has ended */
   cancel(): void {
     this.cancelled = true;
-    this.app.runtime.stop(this.id);
+    this.subagents.stopFamily(this.id);
     for (const f of this.stops.splice(0)) f();
   }
 
@@ -157,12 +171,17 @@ export class EditorSession {
     this.plan = null;
     if (name && this.app.commands.list().some((c) => c.name === name)) {
       const next = this.nextEnd();
-      const r = (await this.app.invokeRpc('commands.run', [name, args])) as { error?: string; notice?: string; send?: string };
+      const r = (await this.app.invokeRpc('commands.run', [name, args])) as { error?: string; notice?: string; send?: string; editTitle?: boolean };
       if (r.error) throw new RpcError(INVALID_PARAMS, r.error);
+      // (the window opens the title for editing)
+      if (r.editTitle) throw new RpcError(INVALID_PARAMS, 'Usage: /rename <new name>');
       if (r.notice) this.say(r.notice);
       if (r.send) text = r.send;
-      else if (!this.app.runtime.isRunning(this.id)) return { stopReason: 'end_turn' };
-      else end = await next;
+      else {
+        // (it may have started a sub-session, whose report is still to come)
+        if (this.app.runtime.isRunning(this.id)) end = await next;
+        return this.over(await this.goesOn(end));
+      }
     }
     if (!end) {
       const next = this.nextEnd();
@@ -170,17 +189,32 @@ export class EditorSession {
       if (!sent.ok) throw new RpcError(INTERNAL, sent.error ?? 'The run could not start.');
       end = await next;
     }
-    // A plan the user agrees to is built in the same turn
-    while (end.reason === 'plan' && this.plan && !this.cancelled) {
-      const next = this.nextEnd();
-      if (!(await this.decide(this.plan))) return { stopReason: this.cancelled ? 'cancelled' : 'end_turn' };
-      end = await next;
-    }
-    return this.over(end);
+    return this.over(await this.goesOn(end));
   }
 
-  private over(end: RunEnd): { stopReason: string } {
-    if (this.cancelled || end.reason === 'aborted') return { stopReason: 'cancelled' };
+  /** What follows in the same turn: a plan the user agrees to is built, and what sub-sessions report starts the next run */
+  private async goesOn(end: RunEnd | null): Promise<RunEnd | null> {
+    for (;;) {
+      const plan = end?.reason === 'plan' && !this.cancelled ? this.plan : null;
+      this.plan = null;
+      const next = this.nextEnd();
+      if (plan && (await this.decide(plan))) {
+        end = await next;
+        continue;
+      }
+      const { last } = this;
+      do {
+        await Promise.race([Promise.all(this.deciding), this.stopped()]);
+        await this.subagents.settled(this.id, () => this.cancelled);
+      } while (this.deciding.size && !this.cancelled);
+      if (this.last === last) return end;
+      end = this.last;
+    }
+  }
+
+  private over(end: RunEnd | null): { stopReason: string } {
+    if (this.cancelled || end?.reason === 'aborted') return { stopReason: 'cancelled' };
+    if (!end) return { stopReason: 'end_turn' };
     // The message never got to the model: a hook refused it
     if (!this.accepted) throw new RpcError(INTERNAL, end.hook || this.lastError || 'A hook stopped the message.');
     if (end.reason === 'error') throw new RpcError(INTERNAL, this.lastError || 'The model call failed.');
@@ -231,16 +265,10 @@ export class EditorSession {
         this.say('The connection broke; the reply starts over.');
         break;
       case 'tool_start':
-        this.started(ev);
-        break;
       case 'tool_end':
-        this.ended(ev);
-        break;
       case 'approval_request':
-        void this.approve(ev);
-        break;
       case 'question_request':
-        void this.question(ev);
+        this.act(ev, this.own);
         break;
       case 'plan_proposed':
         this.plan = ev.plan;
@@ -249,7 +277,7 @@ export class EditorSession {
         this.link.update({ sessionUpdate: 'plan', entries: ev.tasks.map((t) => ({ content: t.title, priority: 'medium', status: t.status })) });
         break;
       case 'cost':
-        this.usd = ev.usd;
+        this.cost();
         break;
       case 'context':
         this.usage(ev.context.tokens, ev.context.limit);
@@ -271,10 +299,52 @@ export class EditorSession {
       case 'run_end':
         this.reply = this.thought = '';
         if (ev.continued) break;
+        this.last = ev;
         this.renamed();
         for (const f of this.ends.splice(0)) f(ev);
         break;
     }
+  }
+
+  /** What a sub-session does, beside the conversation: its calls, its questions and its plan. What it writes goes to the agent that started it */
+  private below(sid: string, ev: AgentEvent): void {
+    const s = this.app.store.get(sid);
+    if (!s) return;
+    const from: From = { session: sid, cwd: this.app.configFor(sid).workingDirectory, by: `${s.title}: ` };
+    if (ev.type === 'tool_start' || ev.type === 'tool_end' || ev.type === 'approval_request' || ev.type === 'question_request') this.act(ev, from);
+    else if (ev.type === 'error') this.note(`${from.by}${ev.message}`);
+    else if (ev.type === 'cost') this.cost();
+    else if (ev.type === 'plan_proposed') this.plans.set(sid, ev.plan);
+    else if (ev.type === 'run_end') {
+      const plan = this.plans.get(sid);
+      this.plans.delete(sid);
+      if (!plan || ev.reason !== 'plan' || this.cancelled) return;
+      const shown: Promise<unknown> = this.decide(plan, from)
+        .catch((err: Error) => this.note(`${from.by}${err.message}`))
+        .finally(() => this.deciding.delete(shown));
+      this.deciding.add(shown);
+    }
+  }
+
+  private get own(): From {
+    return { session: this.id, cwd: this.cwd, by: '' };
+  }
+
+  private act(ev: Of<'tool_start' | 'tool_end' | 'approval_request' | 'question_request'>, from: From): void {
+    if (ev.type === 'tool_start') this.started(ev, from);
+    else if (ev.type === 'tool_end') this.ended(ev, from);
+    else if (ev.type === 'approval_request') void this.approve(ev, from);
+    else void this.question(ev, from);
+  }
+
+  /** The id the editor knows a call by. Two sessions may give theirs the same one */
+  private callId(id: string, from: From): string {
+    return from.session === this.id ? id : `${from.session}:${id}`;
+  }
+
+  private cost(): void {
+    const each = this.app.store.all().filter((s) => s.cost?.buckets.length).map((s) => summarize(s.cost, this.config().prices).usd);
+    this.usd = each.every((usd) => usd !== undefined) ? each.reduce((n, usd) => n + usd, 0) : undefined;
   }
 
   private usage(used: number, size: number): void {
@@ -297,21 +367,29 @@ export class EditorSession {
     } else if (c) this.say(`Shortened the conversation to free context (${formatTokens(c.tokensBefore)} → ${formatTokens(c.tokensAfter)} tokens).`);
   }
 
-  private started(ev: Of<'tool_start'>): void {
+  private started(ev: Of<'tool_start'>, from: From): void {
     if (QUIET.has(ev.name)) return;
-    const file = EDITS.has(ev.name) ? fileOf(ev.name, ev.args, this.cwd) : undefined;
-    this.calls.set(ev.id, { name: ev.name, args: ev.args, ...(file ? { file, before: contentsOf(file) } : {}) });
-    this.link.update({ sessionUpdate: 'tool_call', toolCallId: ev.id, status: 'in_progress', ...callOf(ev.name, ev.args, this.cwd, ev.mcp) });
+    const id = this.callId(ev.id, from);
+    const file = EDITS.has(ev.name) ? fileOf(ev.name, ev.args, from.cwd) : undefined;
+    this.calls.set(id, { name: ev.name, args: ev.args, ...(file ? { file, before: contentsOf(file) } : {}) });
+    this.link.update({ sessionUpdate: 'tool_call', toolCallId: id, status: 'in_progress', ...this.wordsOf(ev.name, ev.args, from, ev.mcp) });
   }
 
-  private ended(ev: Of<'tool_end'>): void {
-    const call = this.calls.get(ev.id);
+  /** A call as the editor shows it; one of a sub-session with its name */
+  private wordsOf(name: string, args: unknown, from: From, mcp?: Parameters<typeof callOf>[3]): Params {
+    const words = callOf(name, args, from.cwd, mcp);
+    return { ...words, title: `${from.by}${String(words.title)}` };
+  }
+
+  private ended(ev: Of<'tool_end'>, from: From): void {
+    const id = this.callId(ev.id, from);
+    const call = this.calls.get(id);
     if (!call) return;
-    this.calls.delete(ev.id);
+    this.calls.delete(id);
     const content = call.file && ev.ok ? madeDiff(call.name, call.args, call.file, call.before) : ev.ok ? resultOf(call.name, ev.result, ev.image) : [plain(ev.result)];
     // Another edit of the same file that waits its turn begins with what this one left
     if (call.file && ev.ok) for (const c of this.calls.values()) if (c.file === call.file) c.before = contentsOf(call.file);
-    this.link.update({ sessionUpdate: 'tool_call_update', toolCallId: ev.id, status: ev.ok ? 'completed' : 'failed', content });
+    this.link.update({ sessionUpdate: 'tool_call_update', toolCallId: id, status: ev.ok ? 'completed' : 'failed', content });
   }
 
   // ---------- What it asks ----------
@@ -328,13 +406,14 @@ export class EditorSession {
     }
   }
 
-  private async approve(ev: Of<'approval_request'>): Promise<void> {
-    const call = ev.callId ? this.calls.get(ev.callId) : undefined;
-    const toolCallId = call ? ev.callId! : ev.id;
+  private async approve(ev: Of<'approval_request'>, from: From): Promise<void> {
+    const callId = ev.callId && this.callId(ev.callId, from);
+    const call = callId ? this.calls.get(callId) : undefined;
+    const toolCallId = call ? callId! : ev.id;
     const why = [ev.reason && `Why Silo asks: ${ev.reason}`, ev.note, ev.sandboxLine].filter(Boolean).join('\n\n');
-    const words = { ...callOf(ev.name, call?.args ?? {}, this.cwd, ev.mcp), ...(call ? {} : { title: ev.detail.split('\n')[0] }) };
+    const words = { ...this.wordsOf(ev.name, call?.args ?? {}, from, ev.mcp), ...(call ? {} : { title: `${from.by}${ev.detail.split('\n')[0]}` }) };
     // (what the title says whole is not said again)
-    const shown = call?.file ? proposedDiff(call.name, call.args, call.file) : words.title === ev.detail ? [] : [plain(ev.detail, ev.name === 'bash' ? 'console' : '')];
+    const shown = call?.file ? proposedDiff(call.name, call.args, call.file) : words.title === `${from.by}${ev.detail}` ? [] : [plain(ev.detail, ev.name === 'bash' ? 'console' : '')];
     const content = [...(why ? [{ type: 'content', content: { type: 'text', text: why } }] : []), ...shown];
     const id = await this.choose({ toolCallId, status: 'pending', ...words, content }, [
       { optionId: 'once', name: 'Allow once', kind: 'allow_once' },
@@ -346,10 +425,11 @@ export class EditorSession {
     this.app.runtime.respondApproval(ev.id, ok, id === 'session', 'session', 'editor');
   }
 
-  private async question(ev: Of<'question_request'>): Promise<void> {
+  private async question(ev: Of<'question_request'>, from: From): Promise<void> {
     let answers: unknown = null;
     try {
-      const r = (await this.link.request('elicitation/create', { mode: 'form', ...formOf(ev.questions) })) as { action?: string; content?: unknown } | null;
+      const form = formOf(ev.questions);
+      const r = (await this.link.request('elicitation/create', { mode: 'form', ...form, message: `${from.by}${form.message}` })) as { action?: string; content?: unknown } | null;
       if (r?.action === 'accept') answers = answersOf(ev.questions, r.content);
     } catch {
       /* skipped */
@@ -358,9 +438,9 @@ export class EditorSession {
   }
 
   /** Shows a plan and does what the user says: true when its build has begun */
-  private async decide(plan: PlanInfo): Promise<boolean> {
+  private async decide(plan: PlanInfo, from = this.own): Promise<boolean> {
     const toolCallId = `plan-${plan.id}`;
-    const call = { toolCallId, title: plan.title, kind: 'switch_mode', content: [{ type: 'content', content: { type: 'text', text: plan.markdown } }] };
+    const call = { toolCallId, title: `${from.by}${plan.title}`, kind: 'switch_mode', content: [{ type: 'content', content: { type: 'text', text: plan.markdown } }] };
     this.link.update({ sessionUpdate: 'tool_call', status: 'pending', ...call });
     const id = await this.choose({ ...call, status: 'pending' }, [
       { optionId: 'build-acceptEdits', name: 'Build it, with edits allowed', kind: 'allow_always' },
@@ -369,8 +449,7 @@ export class EditorSession {
     ]);
     const build = !this.cancelled && (id === 'build-acceptEdits' || id === 'build-ask');
     this.link.update({ sessionUpdate: 'tool_call_update', toolCallId, status: build ? 'completed' : 'failed' });
-    this.plan = null;
-    this.app.runtime.respondPlan(this.id, plan.id, build ? id : 'keep');
+    this.app.runtime.respondPlan(from.session, plan.id, build ? id : 'keep');
     return build;
   }
 
@@ -502,6 +581,7 @@ export class EditorSession {
 
   async close(): Promise<void> {
     this.cancel();
+    this.app.runtime.shutDown();
     await this.app.runQuit();
     await Promise.race([this.app.mcp?.close().catch(() => undefined), new Promise((r) => setTimeout(r, 3000).unref())]);
   }

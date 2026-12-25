@@ -62,13 +62,14 @@ What a new thread starts with can be added to `args`:
 - **Plan mode** shows the plan and asks: build it with edits allowed, build it asking before each action, or keep planning.
 - **When the agent asks you something**, its choices are a form, in an editor that can show one.
 - **`@` and pictures.** Files and passages you add go with the message, as they are in the editor, saved or not.
-- **`/`** lists `/compact`, [`/goal`](reference.md#goals) and your [skills](skills.md).
+- **`/`** lists `/compact`, [`/goal`](reference.md#goals), `/agent` and the other commands for sub-sessions, and your [skills](skills.md).
+- **Sub-sessions and [custom agents](agents.md)** work in the thread that starts them. What one does, and what it asks you, is shown there with its name in front ("Check the parser: Edit src/a.ts"). The turn lasts until they are done and their reports are answered; stopping it stops them too.
 - **MCP servers.** Silo's own, plus those the editor passes on. Of two with the same name, Silo's is used. A project's `.mcp.json` works once you have trusted it in the app.
 - **Conversations** are kept in `editor/` in Silo's [data folder](reference.md#configuration), the newest 200 (or those of [so many days](records.md#how-long-things-are-kept)), apart from the app's own: a thread of the editor is not in the app's sidebar, nor the other way round. The editor opens them again after a restart.
 
 ## What only the app has
 
-The Browser, Terminal and Diff panes, artifacts, sub-sessions, worktrees, scheduled tasks, dreams, mods and the phone page. The agent is not offered the tools for them; pages are read with `web_fetch`. A command may take ten minutes at most, so start a dev server in the editor's own terminal.
+The Browser, Terminal and Diff panes, artifacts, `/worktree`, scheduled tasks, dreams, mods and the phone page. The agent is not offered the tools for them; pages are read with `web_fetch`. A command may take ten minutes at most, so start a dev server in the editor's own terminal.
 
 ## When something is wrong
 
