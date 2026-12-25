@@ -148,7 +148,25 @@ function markEnd(p: El, name: 'ins' | 'del', by: Tracker): void {
     const at = pPr.kids.findIndex((k) => isEl(k) && /^w:(sectPr|pPrChange)$/.test(k.tag));
     pPr.kids.splice(at < 0 ? pPr.kids.length : at, 0, rPr);
   }
-  rPr.kids.unshift(trackedBy(p, name, by));
+  // (somebody else's mark of an addition goes before the one of a deletion)
+  rPr.kids.splice(name === 'del' ? rPr.kids.findIndex((k) => isEl(k) && k.tag === 'w:ins') + 1 : 0, 0, trackedBy(p, name, by));
+}
+
+/** Where what is in a paragraph begins: behind its properties. (Before them there may be a line break and spaces) */
+const startOf = (p: El): number => p.kids.findIndex((k) => isEl(k) && k.tag === 'w:pPr') + 1;
+
+/** Nothing but what holds words, with none in it */
+const isEmpty = (el: El): boolean => els(el).every((k) => /Pr$|^w:proofErr$/.test(k.tag) || (/^w:(hyperlink|smartTag|sdt|sdtContent|ins|moveTo)$/.test(k.tag) && isEmpty(k)));
+
+/** Takes out a paragraph that has no words any more. What others left in it, as half a bookmark or a deletion, goes to the one beside it */
+function takeOut(p: El, parent: El): void {
+  const left = els(p).filter((k) => k.tag !== 'w:pPr' && !isEmpty({ ...p, kids: [k] }));
+  const beside = els(parent);
+  const [before, after] = [beside[beside.indexOf(p) - 1], beside[beside.indexOf(p) + 1]];
+  if (left.length && after?.tag === 'w:p') after.kids.splice(startOf(after), 0, ...left);
+  else if (left.length && before?.tag === 'w:p') before.kids.push(...left);
+  else if (left.length) return;
+  parent.kids.splice(parent.kids.indexOf(p), 1);
 }
 
 /**
@@ -183,7 +201,7 @@ function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tr
   // Where it goes: behind what was taken out, else behind the text before it, else at the start
   const anchor = gone[gone.length - 1] ?? [...runs].reverse().find((r) => r.to <= a && r.to > r.from);
   let box = p;
-  let at = first(p, 'w:pPr') ? 1 : 0;
+  let at = startOf(p);
   if (anchor) {
     const way = wayTo(p, anchor.run);
     // An addition cannot stand in somebody's addition: that is cut in two there. So is whatever is around it when the paragraph is
@@ -230,22 +248,25 @@ function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tr
       parent.kids.splice(spot + 1, 0, ...news);
     } else {
       // The paragraph is cut in two here: the first part is the new one, the second keeps the old end
-      const before = p.kids.splice(pPr ? 1 : 0, at - (pPr ? 1 : 0));
+      const start = startOf(p);
+      const before = p.kids.splice(start, at - start);
       const heads = [before, ...more.slice(0, -1).map((s) => (s ? [made(s)] : []))].map((kids) => {
         const n = like(p, 'p', [], [...plainProperties(), ...kids]);
         if (by) markEnd(n, 'ins', by);
         return n;
       });
-      if (more[more.length - 1]) p.kids.splice(pPr ? 1 : 0, 0, made(more[more.length - 1]));
+      if (more[more.length - 1]) p.kids.splice(start, 0, made(more[more.length - 1]));
       parent.kids.splice(spot, 0, ...heads);
       return heads[0];
     }
   } else if (all && !text && whole) {
-    // Nothing is left of it: the paragraph goes too, but for the last one of a cell or of a section
-    const alone = els(parent, 'w:p').length < 2 || Boolean(first(p, 'w:pPr', 'w:sectPr'));
-    if (alone) return p;
+    // Nothing is left of it: the paragraph goes too, but for the last one of a section, and one that ends a cell alone
+    const beside = els(parent);
+    const [before, after] = [beside[beside.indexOf(p) - 1], beside[beside.indexOf(p) + 1]];
+    const ends = (!after || after.tag === 'w:sectPr') && before?.tag !== 'w:p';
+    if (ends || first(p, 'w:pPr', 'w:sectPr')) return p;
     if (by) markEnd(p, 'del', by);
-    else if (!runsOf(p).runs.length) parent.kids.splice(parent.kids.indexOf(p), 1);
+    else if (!runsOf(p).runs.some(({ run }) => els(run).some((k) => k.tag !== 'w:rPr'))) takeOut(p, parent);
   }
   return p;
 }

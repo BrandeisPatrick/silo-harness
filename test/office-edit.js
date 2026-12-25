@@ -7,6 +7,8 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done, same } = require('./support/check.js');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { work } = dist('office/child.js');
+const { Zip } = dist('office/zip.js');
+const { parse, els, below } = dist('office/xml.js');
 const { docx, paragraphsOf, thingsOf, W } = require('./support/docx.js')(dist);
 
 const ME = 'Silo';
@@ -54,10 +56,29 @@ const both = (bytes, edits) => {
   }
 }
 
+// ---- 2. XML with line breaks and spaces between the tags; a paragraph that goes ----
+{
+  const spread = (jc) => `\n  <w:p>\n    <w:pPr>\n      <w:jc w:val="${jc}"/>\n    </w:pPr>\n    <w:r>\n      <w:t>Hello Ann</w:t>\n    </w:r>\n  </w:p>\n`;
+  const orders = (bytes) => below(parse(Zip.read(bytes).text('word/document.xml')), 'w:p').map((p) => els(p).map((k) => k.tag).join(' '));
+  const bytes = docx(spread('center') + para(run('x')));
+  for (const [what, edits, after] of [['words at the start', [{ old_text: 'Hello Ann', new_text: 'Dear reader: Hello Ann' }], ['Dear reader: Hello Ann', 'x']], ['a cut in two', [{ old_text: 'Hello Ann', new_text: 'Hello\nAnn' }], ['Hello', 'Ann', 'x']]]) {
+    const all = [edit(bytes, edits, false).bytes, edit(bytes, edits).bytes].flatMap(orders);
+    check(`2: spread out XML: ${what}, and each paragraph has its properties once and first`, same(both(bytes, edits), [after, after, ['Hello Ann', 'x']]) && all.every((o) => o.lastIndexOf('w:pPr') <= 0), all);
+  }
+  const marks = `<w:bookmarkStart w:id="9" w:name="b"/>${run('Payment')}<w:bookmarkEnd w:id="8"/><w:del w:id="5" w:author="Berta"><w:r><w:delText> terms</w:delText></w:r></w:del>`;
+  const gone = [{ old_text: 'Payment', new_text: '' }];
+  for (const [where, body] of [['before the next one', para(run('A'), '<w:jc w:val="left"/>') + para(marks) + para(run('B'), '<w:jc w:val="right"/>')], ['behind the one before, when a table follows', para(run('A')) + para(marks) + `<w:tbl><w:tr><w:tc>${para(run('B'))}</w:tc></w:tr></w:tbl>`], ['alone in its cell', `<w:tbl><w:tr><w:tc>${para(run('A'))}</w:tc><w:tc>${para(marks)}</w:tc><w:tc>${para(run('B'))}</w:tc></w:tr></w:tbl>`]]) {
+    const old = docx(body);
+    const out = [edit(old, gone, false).bytes, edit(old, gone).bytes];
+    check(`2: what others left in a paragraph that goes stays ${where}`, same(both(old, gone), [['A', 'B'], ['A', 'B'], ['A', 'Payment', 'B']]) && out.every((b) => same(thingsOf(b, { by: ME }), thingsOf(old))) && orders(out[0]).every((o) => o.lastIndexOf('w:pPr') <= 0) && orders(out[0]).length === (where.startsWith('alone') ? 3 : 2), orders(out[0]));
+  }
+  const end = docx(`<w:tbl><w:tr><w:tc><w:tbl><w:tr><w:tc>${para(run('A'))}</w:tc></w:tr></w:tbl>${para(run('Payment'))}</w:tc></w:tr></w:tbl>${para(run('B'))}`);
+  check('2: a cell still ends with a paragraph behind the table in it', orders(edit(end, gone, false).bytes).length === 3 && !/<w:del [^>]*\/>/.test(Zip.read(edit(end, gone).bytes).text('word/document.xml')));
+}
+
 // ---- 1. The check behind it: a change that would touch anything else is not made ----
 {
   const { whatItSays, firstOther, sameThings } = dist('office/docx-check.js');
-  const { parse } = dist('office/xml.js');
   const root = (inside) => parse(`<w:document xmlns:w="${W}"><w:body>${inside}</w:body></w:document>`);
   const said = (inside, ...how) => whatItSays([root(inside)], ...how);
   const start = `${para(run('one two'))}${para(`${run('three')}<w:r><w:br w:type="page"/></w:r><w:del w:id="3" w:author="Berta"><w:r><w:delText>four</w:delText></w:r></w:del>`)}`;
@@ -84,8 +105,8 @@ const both = (bytes, edits) => {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const below = (n) => Math.floor(next() * n);
-  const one = (list) => list[below(list.length)];
+  const upTo = (n) => Math.floor(next() * n);
+  const one = (list) => list[upTo(list.length)];
   const maybe = (p) => next() < p;
   const WORDS = ['the', 'fee', 'is', '5,000', 'euros', 'Anna', 'Müller’s', 'a', 'and', 'of', 'net-30', 'days', 'x', '“due”', 'Straße', 'A&amp;B', '&lt;tag&gt;', 'GmbH', '1.5', 'and'];
   const plain = (s) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
@@ -106,7 +127,7 @@ const both = (bytes, edits) => {
       for (let i = 0; i < n; i++) {
         const word = one(WORDS) + one([' ', ' ', '; ', ', ', '']);
         const safe = plain(word);
-        const cut = below(safe.length + 1);
+        const cut = upTo(safe.length + 1);
         const xmlOf = (p) => p.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const t = (p) => (p ? `<w:${gone ? 'delText' : 't'} xml:space="preserve">${xmlOf(p)}</w:${gone ? 'delText' : 't'}>` : '');
         const [a, b] = [safe.slice(0, cut), safe.slice(cut)];
@@ -129,9 +150,9 @@ const both = (bytes, edits) => {
       return ends.pop() ?? '';
     };
     const other = (name) => `<w:${name} w:id="${++id}" w:author="${one(['Berta', 'Carl'])}" w:date="2026-01-02T03:04:05Z">`;
-    for (let i = 1 + below(4); i > 0; i--) {
-      const n = 1 + below(4);
-      const kind = below(10);
+    for (let i = 1 + upTo(4); i > 0; i--) {
+      const n = 1 + upTo(4);
+      const kind = upTo(10);
       xml += between();
       if (kind < 5) xml += runs(n);
       else if (kind === 5) xml += `<w:hyperlink w:anchor="there">${runs(n)}</w:hyperlink>`;
@@ -146,13 +167,13 @@ const both = (bytes, edits) => {
   const some = (n, depth) => Array.from({ length: n }, () => paragraph(depth));
   const join = (list) => ({ xml: list.map((p) => p.xml).join(''), texts: list.flatMap((p) => p.texts) });
   const document = () => {
-    const list = Array.from({ length: 2 + below(5) }, () => {
+    const list = Array.from({ length: 2 + upTo(5) }, () => {
       if (maybe(0.75)) return paragraph();
       if (maybe(0.3)) {
-        const inside = join(some(1 + below(2), 1));
+        const inside = join(some(1 + upTo(2), 1));
         return { xml: `<w:sdt><w:sdtContent>${inside.xml}</w:sdtContent></w:sdt>`, texts: inside.texts };
       }
-      const cells = [join(some(1 + below(2), 1)), join(some(1, 1))];
+      const cells = [join(some(1 + upTo(2), 1)), join(some(1, 1))];
       return { xml: `<w:tbl><w:tblPr/><w:tr>${cells.map((c) => `<w:tc><w:tcPr/>${c.xml}</w:tc>`).join('')}</w:tr></w:tbl>`, texts: cells.flatMap((c) => c.texts) };
     });
     return join(list);
@@ -171,15 +192,15 @@ const both = (bytes, edits) => {
     const doc = document();
     const edits = [];
     let want = doc.texts;
-    for (let i = 1 + below(3); i > 0; i--) {
+    for (let i = 1 + upTo(3); i > 0; i--) {
       const text = one(want);
-      const from = below(text.length);
+      const from = upTo(text.length);
       const all = maybe(0.4);
-      const old = !all && maybe(0.1) ? text.trim() : all && maybe(0.7) ? one(['; ', ', ', 'and', ' ', 'the ', 'a']) : text.slice(from, from + 1 + below(maybe(0.2) ? 200 : 25));
+      const old = !all && maybe(0.1) ? text.trim() : all && maybe(0.7) ? one(['; ', ', ', 'and', ' ', 'the ', 'a']) : text.slice(from, from + 1 + upTo(maybe(0.2) ? 200 : 25));
       // (a space at the end of a paragraph may stand at another end after a change, where the test does not look for it)
       if ((edits.length || !all) && old !== old.trim()) continue;
       if (!old || !count(want, old) || (count(want, old) > 1 && !all)) continue;
-      const cut = below(old.length);
+      const cut = upTo(old.length);
       const now = one([
         () => '',
         () => one(WORDS.slice(0, 10)),
@@ -192,7 +213,8 @@ const both = (bytes, edits) => {
     }
     if (!edits.length) continue;
     made++;
-    const bytes = docx(doc.xml);
+    // (every third one with line breaks between its tags, as some programs write it)
+    const bytes = docx(seed % 3 ? doc.xml : doc.xml.replace(/(<\/?w:(?:p|pPr|r|tbl|tr|tc|del|ins|hyperlink)(?: [^>]*)?>)(?=<)/g, '$1\n  '));
     // (SHOW=1 prints the documents)
     if (process.env.SHOW) console.log(doc.xml.replace(/<w:p>/g, "\n<w:p>"), JSON.stringify(doc.texts), JSON.stringify(edits));
     const start = words(doc.texts);
