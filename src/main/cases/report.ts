@@ -28,8 +28,8 @@ td.big{font-size:22px;line-height:26px}
 .wide{overflow-x:auto}
 ul{list-style:none;margin:0;padding:0}
 .list>li{border-top:1px solid var(--line);padding:9px 0}
-details{border-top:1px solid var(--line)}
-details:last-of-type{border-bottom:1px solid var(--line)}
+.case{border-top:1px solid var(--line)}
+.case:last-of-type{border-bottom:1px solid var(--line)}
 summary{display:flex;gap:16px;align-items:baseline;padding:11px 0;cursor:pointer;list-style:none}
 summary::-webkit-details-marker{display:none}
 summary:focus-visible{outline:2px solid var(--quiet);outline-offset:2px;border-radius:4px}
@@ -37,11 +37,14 @@ summary:focus-visible{outline:2px solid var(--quiet);outline-offset:2px;border-r
 .name span{color:var(--quiet);font-size:13px}
 .how{font-size:13px;white-space:nowrap}
 .passed{color:var(--good)}.some{color:var(--part)}.failed{color:var(--bad)}.not-run{color:var(--off)}
-.tries{padding:2px 0 18px}
-.try{padding:10px 0 0}
-.try+.try{margin-top:14px;border-top:1px dashed var(--line)}
-.try h3{font-size:13px;line-height:20px;font-weight:600;margin:0}
-.try h3 span{font-weight:400;color:var(--quiet)}
+.tries{padding:0 0 14px}
+.try{padding-left:16px}
+.try summary{padding:4px 0;font-size:13px;line-height:20px;justify-content:flex-start;gap:8px;flex-wrap:nowrap}
+.try summary::before{content:"";flex:none;width:5px;height:5px;margin:0 3px 3px -14px;border:solid var(--quiet);border-width:0 1px 1px 0;transform:rotate(-45deg)}
+.try[open] summary::before{transform:rotate(45deg)}
+.try summary b{font-weight:600;white-space:nowrap}
+.try summary span{color:var(--quiet);overflow-wrap:anywhere}
+.try>:last-child{margin-bottom:14px}
 .checks{margin:6px 0 0;font-size:14px;line-height:21px}
 .checks li{display:grid;grid-template-columns:76px 1fr;gap:4px 10px;padding:2px 0;overflow-wrap:anywhere}
 .checks .why{grid-column:2;color:var(--quiet)}
@@ -55,7 +58,7 @@ const className = (s: CaseState): string => s.replace(' ', '-');
 const good = (o: CaseOutcome): number => o.tries.filter((t) => t.state === 'passed').length;
 const how = (o: CaseOutcome): string => (stateOf(o) === 'some' ? `passed ${good(o)} of ${o.tries.length}` : WORDS[stateOf(o)]);
 
-function tryPart(t: CaseTry, title: string): string {
+function tryPart(t: CaseTry, title: string, open: boolean): string {
   const facts = [t.state === 'passed' ? 'passed' : t.state === 'failed' ? 'failed' : 'did not run', t.seconds ? duration(t.seconds) : '', t.usd === undefined ? '' : dollars(t.usd)].filter(Boolean).join(', ');
   const words = (ok: boolean | null): string => (ok === null ? 'cannot tell' : ok ? 'holds' : 'does not');
   const checks = t.checks.map((c) => `<li><span class="${c.ok === null ? 'some' : c.ok ? 'passed' : 'failed'}">${words(c.ok)}</span><span>${esc(c.what)}</span>${c.why ? `<span class="why">${esc(c.why)}</span>` : ''}</li>`).join('');
@@ -65,7 +68,7 @@ function tryPart(t: CaseTry, title: string): string {
     ...(t.stoodIn?.length ? [`Answered by a stand-in: ${t.stoodIn.join(', ')}`] : []),
     ...(t.notes ?? []),
   ];
-  return `<div class="try"><h3>${esc(title)} <span>${esc(facts)}</span></h3>${checks ? `<ul class="checks">${checks}</ul>` : ''}${notes.map((n) => `<p class="note">${esc(n)}</p>`).join('')}${t.answer ? `<pre>${esc(t.answer)}</pre>` : ''}</div>`;
+  return `<details class="try"${open ? ' open' : ''}><summary><b>${esc(title)}</b><span>${esc(facts)}</span></summary>${checks ? `<ul class="checks">${checks}</ul>` : ''}${notes.map((n) => `<p class="note">${esc(n)}</p>`).join('')}${t.answer ? `<pre>${esc(t.answer)}</pre>` : ''}</details>`;
 }
 
 /** One case, with what each model did in it */
@@ -74,8 +77,9 @@ function casePart(name: string, outcomes: { column: CaseColumn; o: CaseOutcome }
   const { o } = outcomes[0];
   const about = [o.runs, o.critical ? 'critical' : ''].filter(Boolean).join(', ');
   const states = outcomes.map(({ column, o: x }) => `<span class="how ${className(stateOf(x))}">${esc(many ? `${column.name}: ${how(x)}` : how(x))}</span>`).join('');
-  const tries = outcomes.flatMap(({ column, o: x }) => x.tries.map((t, i) => tryPart(t, `${many ? `${column.name}, ` : ''}${x.tries.length > 1 ? `try ${i + 1}` : many ? 'its try' : 'The try'}`)));
-  return `<details${outcomes.some(({ o: x }) => stateOf(x) !== 'passed') ? ' open' : ''}><summary><span class="name">${esc(name)}${about ? ` <span>${esc(about)}</span>` : ''}</span>${states}</summary><div class="tries">${tries.join('')}</div></details>`;
+  // Of each model the first try that did not pass is open: the others say much the same
+  const tries = outcomes.flatMap(({ column, o: x }) => ((first) => x.tries.map((t, i) => tryPart(t, `${many ? `${column.name}, try` : 'Try'} ${i + 1}`, i === first || x.tries.length === 1)))(x.tries.findIndex((t) => t.state !== 'passed')));
+  return `<details class="case"${outcomes.some(({ o: x }) => stateOf(x) !== 'passed') ? ' open' : ''}><summary><span class="name">${esc(name)}${about ? ` <span>${esc(about)}</span>` : ''}</span>${states}</summary><div class="tries">${tries.join('')}</div></details>`;
 }
 
 export function reportPage(r: CasesResult): string {
@@ -87,8 +91,9 @@ export function reportPage(r: CasesResult): string {
   const single = tallies.length === 1 ? tallies[0].t : null;
   const title = !all.length ? 'No case ran' : single ? `${single.passed} of ${count(all.length, 'case')} passed every try` : `${count(all.length, 'case')} with ${count(r.columns.length, 'model')}`;
   const notRun = tallies.some(({ t }) => t.notRun);
+  const critical = tallies.some(({ t }) => t.critical);
   const cost = (tries: CaseTry[]): string => ((ran) => (ran.length && ran.every((t) => t.usd !== undefined) ? dollars(ran.reduce((n, t) => n + t.usd! + (t.judgeUsd ?? 0), 0)) : 'not known'))(tries.filter((t) => t.tokens !== undefined));
-  const rows = tallies.map(({ column, t, tries }) => `<tr><td>${esc(column.name)}</td><td class="big">${t.passed}</td><td>${t.some}</td><td>${t.failed}${t.critical ? ` (${t.critical} critical)` : ''}</td>${notRun ? `<td>${t.notRun}</td>` : ''}<td>${cost(tries)}</td></tr>`).join('');
+  const rows = tallies.map(({ column, t, tries }) => `<tr><td>${esc(column.name)}</td><td class="big">${t.passed}</td><td>${t.some}</td><td>${t.failed}</td>${critical ? `<td>${t.critical}</td>` : ''}${notRun ? `<td>${t.notRun}</td>` : ''}<td>${cost(tries)}</td></tr>`).join('');
   const changes = r.against?.changes.map((c) => `<li>${esc(c.case)}${c.column ? ` (${esc(c.column)})` : ''}: ${c.was === undefined ? `new, ${WORDS[c.now]}` : c.was === c.now ? `${WORDS[c.now]}, as before` : `${WORDS[c.was]} before, now ${WORDS[c.now]}`}${c.edited ? '. The case itself was changed.' : ''}</li>`);
   const broken = r.broken.map((b) => `<li>${esc(b.case)}${b.problems.map((p) => `<p class="note">Line ${p.line}: ${esc(p.text)}</p>`).join('')}</li>`);
   const judged = judgeLine(r);
@@ -99,7 +104,7 @@ export function reportPage(r: CasesResult): string {
 <h1>${esc(title)}</h1>
 <p class="about">${esc([path.basename(r.project), new Date(r.at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC', all.length ? headline(r) : '', duration(r.seconds), `Silo ${r.silo}`].filter(Boolean).join(' · '))}</p>
 ${r.stopped ? '<p class="about">It was stopped before all were run.</p>' : ''}
-${all.length ? `<div class="wide"><table><thead><tr><th>Model</th><th>passed all tries</th><th>passed some</th><th>failed</th>${notRun ? '<th>did not run</th>' : ''}<th>cost</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+${all.length ? `<div class="wide"><table><thead><tr><th>Model</th><th>passed all tries</th><th>passed some</th><th>failed</th>${critical ? '<th>critical of these</th>' : ''}${notRun ? '<th>did not run</th>' : ''}<th>cost</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
 ${judged ? `<p class="note">${esc(judged)}</p>` : ''}
 ${changes ? `<h2>Since ${esc(new Date(r.against!.at).toISOString().slice(0, 16).replace('T', ' '))}</h2>${changes.length ? `<ul class="list">${changes.join('')}</ul>` : '<p class="about">Every case stands as it did.</p>'}` : ''}
 ${broken.length ? `<h2>Files with mistakes, which did not run</h2><ul class="list">${broken.join('')}</ul>` : ''}
