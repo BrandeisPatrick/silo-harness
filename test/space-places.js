@@ -23,6 +23,7 @@ const ASKS = {
   home: /\bhomedir\(\)/g,
   work: /\bdefaultWorkDir\(/g,
   downloads: /getPath\('downloads'\)/g,
+  mac: /'\/(?:etc\/silo-harness|Library\/Application Support\/Silo Harness)'/g,
 };
 
 const TILDE = 'a ~ in a path the user wrote or reads, and where a program is looked for: the same in a space';
@@ -48,6 +49,7 @@ const PLACES = {
   'config/carry-over.ts': ['data home outer', 'the move from the app\'s old name: not in a space'],
   'config/config.ts': ['data home work', 'config.json is the space\'s; the home folder is only never a project'],
   'config/hooks-source.ts': ['config', MOVES],
+  'config/managed-file.ts': ['mac', 'the organisation\'s settings: one file for the whole Mac, over every space\'s settings too, on purpose'],
   'config/reset-at-launch.ts': ['data', MOVES],
   'config/reset.ts': ['config home tmp', 'a reset in a space is of the space only; home and temp say where a data folder may be'],
   'config/settings-file.ts': ['config home', 'settings.json is the space\'s, and no other is read below it; the rest is a ~'],
@@ -181,6 +183,9 @@ wrap(fs); wrap(fs.promises); syncBuiltinESMExports();
   const run = await silo('space.log', '--space', 'acme', 'run', 'Say hello');
   check('a run in a space opens, lists and writes nothing outside the space\'s folder', run.code === 0 && !outside(run).length, outside(run).length ? outside(run) : [run.code, run.touched.length]);
   check('… and its model hears nothing of yours, where outside it does', asked.includes('YOURS') && mock.state.requests.length > 0 && !JSON.stringify(mock.state.requests).includes('YOURS'));
+  const org = process.platform === 'darwin' ? '/Library/Application Support/Silo Harness' : '/etc/silo-harness';
+  const looks = (r) => [...new Set(r.touched.filter(({ at }) => at.startsWith(org)).map(({ at }) => at))].sort().join();
+  check('… and it asks the one place of an organisation\'s settings, as a run outside every space does', looks(run).includes('managed-settings') && looks(run) === looks(own), looks(run));
   const doctor = await silo('doctor.log', '--space', 'acme', 'doctor');
   check('… nor does silo doctor in it', doctor.code === 0 && !outside(doctor).length, outside(doctor).length ? outside(doctor) : doctor.code);
 

@@ -51,6 +51,8 @@ The agent does not reach from one space into another: a command or a file tool t
 
 A space is not a wall between programs. All spaces belong to the same macOS user, so a program you allow to run can read the other spaces' folders, and ask the Keychain for their keys. On a Mac, commands in the [shell sandbox](reference.md#the-shell-sandbox) cannot. When a customer requires more, use a macOS user or a Mac for them.
 
+[Your organisation's settings](enterprise.md) hold in every space, over the space's own.
+
 Also shared, because they are the Mac's: your shell's start-up files and what they set, `~/.gitconfig` and Git's sign-ins, `~/.ssh`, programs such as `aws` or `gh` with their own sign-ins, the clipboard and the Downloads folder.
 
 What you send to a model goes to the provider the space uses. Give each space its own key, and the provider's bill is apart too.
