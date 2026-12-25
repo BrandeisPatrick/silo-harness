@@ -9,6 +9,7 @@ The rule: macOS asks you for access only when something you started needs it. Th
 | `~/Documents/Silo` | The default working folder, made at launch. Pick another under Settings → General or in the folder menu. |
 | `~/.silo-harness` | Your `settings.json`, instructions, skills, mods and installed plugins. Each [space](spaces.md) has a folder of its own in `spaces/`, with everything this table lists. |
 | `~/Library/Application Support/Silo Harness` | Settings made in the app, sessions, the trash, terminal logs, artifacts, browser data, saved site answers, MCP sign-ins (`mcp-auth.json`) and the ChatGPT sign-in (`chatgpt.json`); both readable by you only. |
+| Its `audit/` | The [audit log](records.md#the-audit-log): what the agent did and what allowed it, without prompts or file contents. On until you turn it off, and kept when you delete a session. |
 | The system temp folder, `silo-harness/` | Oversized MCP results, removed after a day. |
 
 Sessions read and write in the working folder. Anything outside it follows the permission mode, and secret paths (keys, `.env`, other apps' data), or links to them, always ask.
@@ -50,7 +51,7 @@ The Keychain holds [your API keys](configure.md#keys-in-the-keychain), stored an
 
 Behind a company's proxy, or with no internet at all: [the `network` block](configure.md#the-network). Settings → Developer → Network → Check connections shows which of these answer.
 
-There is no telemetry and no account.
+There is no telemetry and no account. The [audit log](records.md#the-audit-log) stays on this Mac.
 
 ## Removing it
 

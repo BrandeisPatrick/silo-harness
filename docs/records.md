@@ -1,0 +1,58 @@
+# Records
+
+What Silo keeps of the agent's work beside the conversations. Everything here is on your Mac, in the app's data folder; nothing of it is sent anywhere.
+
+## The audit log
+
+A line for each thing that was done, and what allowed it. It is on from the start, small, and separate from the conversations: deleting a session leaves its lines.
+
+```bash
+silo audit --from 7d
+```
+
+```
+2026-12-25 14:12:46  6ee70714  app       run started: /Users/me/project, ask mode, claude-sonnet-4.5 at openrouter.ai
+2026-12-25 14:12:46  6ee70714  app       read_file src/login.ts: allowed by the mode (ask)
+2026-12-25 14:12:49  6ee70714  app       bash npm test: allowed by the rule Bash(npm test:*)
+2026-12-25 14:13:02  6ee70714  app       bash git push: allowed by a person on the phone
+2026-12-25 14:13:04  6ee70714  app       run ended: done, 4 model calls, 3 tool calls, 18230 tokens, $0.06, 18.4 s
+```
+
+**What is in it:**
+
+| Line | What it says |
+| --- | --- |
+| A run starts, ends | The folder, permission mode, model and its host; why it ended, how long it took, calls, tokens and cost. |
+| A tool call | The tool and what it was about: a path, a host or a command. Whether it was allowed, and by what: the mode, a rule (its text), a hook (its name), Auto mode's check, the sandbox, an earlier answer, or a person, in the window, on the phone or in an editor. |
+| A changed mode, setting or rule | What it was and what it is now. |
+| Trust given to a project's file, MCP server or flow | The folder and what was trusted. |
+| A key added or removed | Its name, never the key. |
+| Plugins and MCP servers | Added, removed, updated, on, off. |
+| Remote control | A new link, and each address that connected with it. |
+| A flow's signature | The step, approved or sent back. |
+| A session deleted, restored, or removed for good | Its id. |
+
+Each line also has the time, your account's name on this Mac, Silo's version, and whether it came from the app, `silo run`, `silo acp` or the `silo` command. The same change can have two lines, when the `silo` command makes it while the app is open.
+
+**What is not in it:** prompts, answers, file contents, search words, session names. Keys and tokens in a command are hidden where Silo recognises them, so do not write a password into a command.
+
+**Where:** `audit/` in the [data folder](reference.md#configuration), a file for each day (in UTC) with a JSON object per line, readable by you only. Files are kept until you delete them; a full reset moves them to the Trash with everything else.
+
+**Each line carries the hash of the line before it.** `silo audit` checks them all: a line that was changed, removed or put in between is said on standard error, and the exit code is 1. This shows tampering; it does not prevent it. Whoever can write to your files, a command the agent runs among them, can also work out new hashes, and lines cut off the end leave no trace. Where that matters, copy the files somewhere else as they are written.
+
+**What it cannot see:** a change made to a settings file while neither the app nor the `silo` command runs, and what a program started by a command does on its own.
+
+**If it cannot be written** (a full disk), you are told once and the work goes on. The lines wait and are written when there is room again; if too many had to be given up, a line says how many.
+
+**Print it:**
+
+| | |
+| --- | --- |
+| `silo audit --from 2026-12-01 --to 2026-12-07` | Some days. A time (`2026-12-01T09:00`) or how long ago (`7d`, `12h`) works too. |
+| `silo audit --session 6ee70714` | One session and those it started. |
+| `silo audit --csv > audit.csv` | For a spreadsheet. |
+| `silo audit --json` | For a program. |
+
+**In a script:** `silo run` and `silo acp` write the same lines. `silo run --audit run.jsonl` also puts this run's into a file of its own, for a CI job to keep; the [GitHub Action](github-action.md) has it as the output `audit`.
+
+**Turn it off** in your own `settings.json`: `"audit": { "off": true }`. A project's file cannot.

@@ -332,6 +332,8 @@ export function readStoredConfig(file: string): AppConfig {
     delete raw.permissions;
     // …and what is changed of the system prompt from the settings files and ~/.silo-harness/prompts
     delete raw.prompt;
+    // So does turning the audit log off: nothing in the window does it
+    delete raw.audit;
     // These are a session's own (Session.folders): from here every session would work in them
     delete raw.folders;
     return normalizeConfig({

@@ -5,6 +5,7 @@
 export { bundledProviders, DEFAULT_DREAMING, loadConfig, normalizeConfig, normalizeDreaming, readStoredConfig, saveConfig, withRecentDir } from './config';
 export { hooksOfPlugin, SettingsHooks } from './hooks-source';
 export { namedModel, PRESETS, PROVIDER_TYPES, providerNameProblem, providerNames, validateProviderEntry } from './provider-presets';
+export { envChanges } from './env-changes';
 export { finishReset, resetNotices, setupReset } from './reset';
 export { SUBAGENT_LIMITS, subagentLimits, subagentMode } from './subagent-limits';
 export { worktreeSetupOf } from './worktree-setup';

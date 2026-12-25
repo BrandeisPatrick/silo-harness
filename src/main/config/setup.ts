@@ -10,9 +10,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AppConfig } from '../../shared/types';
 import type { AppInfo, SettingsInfo } from '../../shared/settings-info';
-import type { App } from '../app';
+import type { App, AuditService } from '../app';
 import { normalizeConfig } from './config';
 import { configDir, forgetKeychain, isRecord } from '../platform';
+import { envChanges } from './env-changes';
 import { settingsLayer, type SettingsLayer } from './settings';
 import { stampOf } from './settings-file';
 
@@ -128,6 +129,7 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     syncWatches();
     const info = layer.info(next);
     report(info);
+    for (const line of envChanges(before, info)) app.service<AuditService>('audit')?.note(line);
     const configChanged = !same(next, cur);
     if (configChanged) app.updateConfig(() => next);
     if (configChanged || !same(info, before)) app.push('settings:changed', info);

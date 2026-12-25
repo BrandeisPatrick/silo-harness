@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { App } from '../app';
-import type { FlowsService, RemoteService } from '../app';
+import type { AuditService, FlowsService, RemoteService } from '../app';
 import type { RemoteStatus } from '../../shared/remote';
 import { loadState, newToken, saveState, type RemoteState } from './store';
 import { localName, makeCertificate, validUntil } from './certificate';
@@ -117,6 +117,7 @@ export function createRemote(app: App, opts: RemoteOptions = {}): RemoteControll
     state = { ...state, token: newToken(), plain: false };
     saveState(app.userData, state);
     server.setToken(state.token);
+    app.service<AuditService>('audit')?.note({ event: 'remote', change: 'new link' });
   };
 
   // One change at a time: a start racing a stop must not leave a server nobody tracks.

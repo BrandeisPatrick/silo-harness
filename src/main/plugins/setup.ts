@@ -3,9 +3,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppHost, ModsService } from '../app';
+import type { AppHost, AuditService, ModsService } from '../app';
 import { isRecord, trashItem } from '../platform';
 import { readRecords, recordsFile } from '../workspace';
+import { pluginChanges } from './changes';
 import { Plugins, REMOVED_DIR } from './service';
 
 /** How often the record is looked at for a change the silo command made */
@@ -27,6 +28,7 @@ export function setupPlugins(app: AppHost): Plugins {
     const now = readRecords(svc.dir);
     const was = JSON.parse(known) as typeof now;
     known = JSON.stringify(now);
+    for (const line of pluginChanges(was, now)) app.service<AuditService>('audit')?.note(line);
     app.push('plugins:changed', svc.list());
     app.service<ModsService>('mods')?.pluginsChanged();
     void (async () => {

@@ -16,7 +16,7 @@ import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import type { App } from '../app';
+import type { App, AuditService } from '../app';
 import { Api } from './api';
 import type { Certificate } from './certificate';
 import { Connections, type Limits } from './connections';
@@ -56,6 +56,8 @@ export class RemoteServer {
   private readonly api: Api;
   private bind: Bind = 'localhost';
   private port: number | null = null;
+  /** The addresses that came with the link: each is one line in the audit log */
+  private readonly met = new Set<string>();
 
   constructor(
     private readonly app: App,
@@ -91,6 +93,7 @@ export class RemoteServer {
   /** Swaps the token: open streams and kept-alive connections made with the old one are closed. */
   setToken(token: string): void {
     this.token = token;
+    this.met.clear();
     this.digest = tokenDigest(token);
     this.stream.closeAll();
     this.server?.connections.close('idle');
@@ -198,6 +201,8 @@ export class RemoteServer {
     }
 
     this.server?.connections.know(req);
+    if (!this.met.has(peer)) this.app.service<AuditService>('audit')?.note({ event: 'remote', change: 'connected', target: peer });
+    this.met.add(peer);
     const origin = req.headers.origin;
     if (origin !== undefined && origin !== `${secure ? 'https' : 'http'}://${req.headers.host!.toLowerCase()}`) return bare(res, 403);
 

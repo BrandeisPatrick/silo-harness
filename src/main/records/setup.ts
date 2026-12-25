@@ -1,0 +1,46 @@
+// Feature: records. What a business can keep beside the conversations (docs/records.md): the audit log.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import type { AuditSource } from '../../shared/records';
+import type { App, AuditService } from '../app';
+import { follow } from './audit';
+import { auditDir } from './audit-file';
+import { AuditLog } from './audit-log';
+import { auditOn } from './audit-on';
+
+const versionIn = (appRoot: string): string => {
+  try {
+    return String((JSON.parse(fs.readFileSync(path.join(appRoot, 'package.json'), 'utf8')) as { version?: unknown }).version ?? '');
+  } catch {
+    return '';
+  }
+};
+
+export interface AuditOptions {
+  source: AuditSource;
+  /** The run's name, for one that has one (`silo run`) */
+  run?: string;
+  /** A file that gets this app's lines too (`silo run --audit <file>`) */
+  copy?: string;
+}
+
+/** Called first of the features: the last to quit, so the ends of the runs a quit stops are in it. */
+export function setupAudit(app: App, o: AuditOptions): AuditService {
+  const log = new AuditLog({
+    dir: auditDir(app.userData),
+    app: versionIn(app.appRoot),
+    source: o.source,
+    on: () => auditOn(app.config()),
+    copy: o.copy,
+    tell: (message) => app.runtime.emit(app.runtime.foregroundId(), { type: 'error', kind: 'notice', message }),
+  });
+  const service: AuditService = { note: (n) => log.note(n) };
+  app.provide('audit', service);
+  const off = follow(app, (n, always) => log.note(n, always), o.run);
+  app.onQuit(() => {
+    off();
+    log.close();
+  });
+  return service;
+}

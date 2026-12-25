@@ -9,7 +9,7 @@ import path from 'node:path';
 import type { AgentEvent, SessionMeta } from '../../shared/types';
 import type { HistoryRecord, HistoryStats, SearchHit, TrashEntry } from '../../shared/history';
 import type { App, Disposer } from '../app';
-import type { HistoryService } from '../app';
+import type { AuditService, HistoryService } from '../app';
 import { isRecord, projectFolder } from '../platform';
 import type { Msg, Session, SessionMutation } from '../sessions';
 import { pruneTurnTimes, readNotes } from '../sessions';
@@ -140,6 +140,7 @@ type Pending = { t: number; type: string; data: unknown };
 
 export function createHistory(app: App, opts: HistoryOptions = {}): History {
   const now = opts.now ?? Date.now;
+  const audit: AuditService['note'] = (line) => app.service<AuditService>('audit')?.note(line);
   const historyDir = path.join(app.userData, 'history');
   const log = new HistoryLog(historyDir, now);
   const trash = new Trash(path.join(app.userData, 'trash'));
@@ -544,6 +545,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     log.append(key, 'session.restored', {});
     store.adopt(s);
     pushList();
+    audit({ event: 'session.delete', session: key, folder: s.cwd, change: 'restored' });
     return s;
   }
 
@@ -679,6 +681,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     trashList: () => trash.list(trashDays()),
     restore,
     purge: (id) => {
+      for (const e of trash.list(trashDays())) if (id === undefined || e.id === id) audit({ event: 'session.delete', session: e.id, change: 'removed for good' });
       trash.purge(id);
       if (id === undefined) index.clear();
       else index.drop(`trash:${id}`);

@@ -146,7 +146,7 @@ const flowLimits: Check = Object.assign((v: unknown): string | null => {
 }, { schema: { type: 'object', additionalProperties: false, properties: Object.fromEntries(['usd', 'minutes', 'tokens'].map((k) => [k, { type: 'number', exclusiveMinimum: 0 }])) } });
 
 /** Sections a settings file may set field by field. */
-const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'models' | 'prompt' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'limits' | 'worktrees' | 'tools' | 'flows' | 'network', Record<string, Check>> = {
+const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'models' | 'prompt' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'limits' | 'audit' | 'worktrees' | 'tools' | 'flows' | 'network', Record<string, Check>> = {
   ollama: {
     baseURL: describe(str, "The Ollama server's OpenAI-compatible endpoint, e.g. http://localhost:11434/v1."),
     model: describe(str, 'The Ollama model tag, e.g. qwen3:8b.'),
@@ -227,6 +227,9 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
   limits: {
     usd: describe(positive, "What one request may cost, in dollars, its sub-sessions included, before it stops and asks you to go on. It counts the models whose price is known (see prices). Off unless set. Your own settings.json only."),
     tokens: describe(positiveInt, 'How many tokens one request may use, read and written, those from the prompt cache and its sub-sessions included, before it stops and asks you to go on. Off unless set. Your own settings.json only.'),
+  },
+  audit: {
+    off: describe(bool, 'Keep no audit log (default false: runs, tool calls with what decided them, and changed settings are noted in the app\'s data folder, without prompts or file contents). Your own settings.json only.'),
   },
   worktrees: {
     setup: describe(str, 'A command that runs in each new git worktree before the session starts there, e.g. "npm ci".'),

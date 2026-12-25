@@ -12,7 +12,7 @@ import { isEffortLevel } from './effort';
 import { activeModel, effortOf, listModels, providerCatalog, providerNames, providerView, resolveProvider, testProvider, withModel } from './providers';
 import { modelProblems } from './purpose';
 import { modelOf } from './session-model';
-import { dropSecret, envVar, keepSecret, keychainName, loginPath, primeKeychain, readJson } from '../platform';
+import { dropSecret, envVar, keepSecret, keyChanged, keychainName, loginPath, primeKeychain, readJson } from '../platform';
 import type { AddProviderInput, AddProviderResult, ProviderPresetInfo } from '../../shared/providers';
 import type { AppConfig, NamedProviderConfig, ProviderType } from '../../shared/types';
 import { cleanKey, configWith, editUserSettings, getIn, keyPlace, setIn, TYPED_KEYS, type KeySpot } from './provider-keys';
@@ -142,6 +142,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     app.rpc.handle('chatgpt.cancel', () => signingIn?.abort()),
     app.rpc.handle('chatgpt.signOut', async () => {
       const told = await signOutOfChatGpt();
+      keyChanged('ChatGPT sign-in', 'removed');
       accountsChanged();
       return { told };
     }),
@@ -297,6 +298,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     const mine = (signingIn = new AbortController());
     try {
       await signInWithChatGpt({ open: opts.openExternal, another, signal: mine.signal });
+      keyChanged('ChatGPT sign-in', 'saved');
     } finally {
       if (signingIn === mine) signingIn = null;
       accountsChanged();

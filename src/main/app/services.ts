@@ -5,6 +5,7 @@ import type { ContextBreakdown } from '../../shared/context';
 import type { FlowInfo, FlowRun } from '../../shared/flows';
 import type { HistoryRecord, SearchHit } from '../../shared/history';
 import type { ImageInfo } from '../../shared/images';
+import type { AuditNote } from '../../shared/records';
 import type { RemoteStatus } from '../../shared/remote';
 import type { Schedule, ScheduleInput, SchedulePatch } from '../../shared/schedules';
 import type { RelatedSessions } from '../../shared/subagents';
@@ -18,6 +19,12 @@ export interface HistoryService {
   search(query: string, opts?: { limit?: number; includeTrash?: boolean }): SearchHit[];
   /** A session's log, oldest record first (empty when it has none) */
   read(sessionId: string): HistoryRecord[];
+}
+
+/** app.service<AuditService>('audit'): the audit log (docs/records.md) */
+export interface AuditService {
+  /** Adds a line. It never throws, and nothing waits for it */
+  note(line: AuditNote): void;
 }
 
 /** app.service<ImagesService>('images') */

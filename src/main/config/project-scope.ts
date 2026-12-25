@@ -30,6 +30,8 @@ const YOURS_ALONE: Record<string, string> = {
   // What a request may cost, and how long an agent that goes round in circles may go on, is paid by you
   limits: "a project's settings.json may not set limits; set it in your own settings.json",
   guards: "a project's settings.json may not set guards; set it in your own settings.json",
+  // What was done is on record whatever the repository would like
+  audit: "a project's settings.json may not turn the audit log off; do that in your own settings.json",
   // What a run may cost; a flow file of the project names limits of its own, which are shown before it starts
   flows: "a project's settings.json may not set flows; write limits in the flow file, or set them in your own settings.json",
   // A proxy or a certificate authority of a repository's choosing could read everything you send, keys included

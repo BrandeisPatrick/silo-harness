@@ -5,7 +5,7 @@ export { ENV_NAME, envOf, expandEnvRefs, SECRET_ENV_NAME, withEnv, withEnvKept }
 export { type FmValue, parseFrontmatter } from './frontmatter';
 export { isRecord, num, parseArgs } from './json';
 export { readJson, sweepTemps, writeJsonAtomic } from './json-file';
-export { dropSecret, dropSpaceKeys, forgetKeychain, keepSecret, keychainName, keychainOn, keychainProblem, primeKeychain, secretValue } from './keychain';
+export { dropSecret, dropSpaceKeys, forgetKeychain, keepSecret, keyChanged, keychainName, keychainOn, keychainProblem, onKeyChange, primeKeychain, secretValue } from './keychain';
 export { homes, localPart, machinePath, type MachinePath, noteHome, onMachine, shownPath, validHost } from './machine-path';
 export { loginPath } from './login-path';
 export { headerVarName, maskedConfig, VAR_REF } from './mcp-values';

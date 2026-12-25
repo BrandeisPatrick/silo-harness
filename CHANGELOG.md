@@ -45,6 +45,7 @@
 - **A hook can say whether a goal is met, or write a compaction's summary.** `GoalCheck` decides in the model's place, and no answer pauses the goal. `Compact` gets the messages and returns the summary; without one the model writes it. ([details](docs/hooks.md#checking-a-goal))
 - **A hook can refuse a sub-session.** `SubagentStart` runs before one starts, whoever asked for it, with its title, brief, mode and custom agent; it may refuse it with a reason or add context to it. ([details](docs/hooks.md#events))
 - **A hook can take things out of a tool's result.** `updatedToolOutput` of a `PostToolUse` hook stands for what the call returned: in the chat, for the model and in the saved conversation. With `failClosed` the result is withheld when the hook breaks. ([details](docs/hooks.md#changing-what-a-tool-returned))
+- **An audit log.** What the agent did and what allowed it, a rule, a person or the mode, in small local files that deleting a session leaves alone; `silo audit` prints them ([details](docs/records.md#the-audit-log)).
 
 ### Improved
 

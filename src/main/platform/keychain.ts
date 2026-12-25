@@ -100,9 +100,12 @@ export function keepSecret(name: string, value: string): string {
   const before = read(name);
   write(name, value);
   const f = read(name);
-  if ('value' in f && f.value === value) return ref;
+  if ('value' in f && f.value === value) {
+    if (!('value' in before) || before.value !== value) keyChanged(name, 'saved');
+    return ref;
+  }
   if ('value' in before) write(name, before.value);
-  else if (before.problem === 'gone') dropSecret(ref);
+  else if (before.problem === 'gone') remove(name);
   found.delete(name);
   console.warn(`[keychain] "${name}" could not be stored; the key stays in the settings file`);
   return value;
@@ -111,12 +114,16 @@ export function keepSecret(name: string, value: string): string {
 /** Takes the key a field names out of the Keychain; anything else in the field is left to its file */
 export function dropSecret(v: unknown): void {
   const name = keychainName(v);
-  if (!name) return;
+  if (name && remove(name)) keyChanged(name, 'removed');
+}
+
+function remove(name: string): boolean {
   found.delete(name);
   try {
     execFileSync(tool(), ['delete-generic-password', '-s', service(), '-a', name], { timeout: TIMEOUT_MS, stdio: 'ignore' });
+    return true;
   } catch {
-    /* not there */
+    return false; // not there
   }
 }
 
@@ -135,6 +142,18 @@ export function dropSpaceKeys(space: string): { removed: number; all: boolean } 
   }
   return { removed: MAX_ITEMS, all: false };
 }
+
+type KeyChange = 'saved' | 'removed';
+const listeners = new Set<(name: string, change: KeyChange) => void>();
+
+/** Told of each key this process puts away or takes out, by its name and never what it is (the audit log) */
+export function onKeyChange(cb: (name: string, change: KeyChange) => void): () => void {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+}
+
+/** A key was put away or taken out: here, or where another sign-in is kept */
+export const keyChanged = (name: string, change: KeyChange): void => listeners.forEach((cb) => cb(name, change));
 
 /** Reads these fields' keys ahead, beside the app's start, so the first use does not wait for them */
 export function primeKeychain(fields: readonly unknown[]): void {

@@ -294,6 +294,8 @@ const DAY = 24 * 60 * 60 * 1000;
     h.store.save(s);
     return s;
   };
+  const noted = [];
+  h.app.provide('audit', { note: (n) => noted.push([n.session, n.change]) });
   const D = mk('Doomed session', 3);
   const artDir = path.join(ud4, 'artifacts', D.id);
   fs.mkdirSync(path.join(artDir, 'images'), { recursive: true });
@@ -335,6 +337,7 @@ const DAY = 24 * 60 * 60 * 1000;
   check('4: purge(id) removes one for good', list.length === 1 && list[0].id === F.id && !fs.existsSync(path.join(ud4, 'trash', E.id)));
   list = await h.app.invokeRpc('history.purge', []);
   check('4: purge() removes all', list.length === 0);
+  check('4: the audit log is told what came back and what is gone for good', same(noted, [[D.id, 'restored'], [E.id, 'removed for good'], [F.id, 'removed for good']]), noted);
   // Retention with an injected clock
   const G = mk('Old trash');
   h.store.delete(G.id);

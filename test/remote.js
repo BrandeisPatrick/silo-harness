@@ -9,7 +9,7 @@ const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { setupRemote } = require(path.join(projectDir, 'dist/main/remote/setup.js'));
 const { fakeApp } = require('./support/fake-app.js');
-const { check, done, sleep, eventually } = require('./support/check.js');
+const { check, done, same, sleep, eventually } = require('./support/check.js');
 
 /** A request with full control over headers (fetch will not let us forge Host). */
 function request(url, { method = 'GET', headers = {}, body } = {}) {
@@ -94,6 +94,8 @@ function seedSession(store, title, extra = []) {
   const s1 = seedSession(app.store, 'Fix the header');
   const s2 = seedSession(app.store, 'Second one');
   f.setForeground(s1.id);
+  const noted = [];
+  app.provide('audit', { note: (n) => noted.push(n) });
   setupRemote(app);
 
   // --- registration and the default -------------------------------------------------------------------------
@@ -203,11 +205,11 @@ function seedSession(store, title, extra = []) {
     const r2 = await post(base, 'api/stop', { session: s1.id });
     check('api/stop → runtime.stop', r2.status === 200 && calls.some((c) => c[0] === 'stop' && c[1] === s1.id));
     const r3 = await post(base, 'api/approve', { id: 'ap1', ok: true, always: true, scope: 'project' });
-    check('api/approve allow for session → scope session (a project scope in the body is ignored)', r3.status === 200 && JSON.stringify(calls.at(-1)) === JSON.stringify(['respondApproval', 'ap1', true, true, 'session']), calls.at(-1));
+    check('api/approve allow for session → scope session (a project scope in the body is ignored)', r3.status === 200 && JSON.stringify(calls.at(-1)) === JSON.stringify(['respondApproval', 'ap1', true, true, 'session', 'phone']), calls.at(-1));
     await post(base, 'api/approve', { id: 'ap2', ok: true });
-    check('api/approve allow once', JSON.stringify(calls.at(-1)) === JSON.stringify(['respondApproval', 'ap2', true, false, 'session']), calls.at(-1));
+    check('api/approve allow once', JSON.stringify(calls.at(-1)) === JSON.stringify(['respondApproval', 'ap2', true, false, 'session', 'phone']), calls.at(-1));
     await post(base, 'api/approve', { id: 'ap3', ok: false, always: true });
-    check('api/approve deny never carries always', JSON.stringify(calls.at(-1)) === JSON.stringify(['respondApproval', 'ap3', false, false, 'session']), calls.at(-1));
+    check('api/approve deny never carries always', JSON.stringify(calls.at(-1)) === JSON.stringify(['respondApproval', 'ap3', false, false, 'session', 'phone']), calls.at(-1));
     const gone = await post(base, 'api/approve', { id: 'gone', ok: true });
     check('api/approve on an answered card → 404', gone.status === 404);
     const ra = await post(base, 'api/allow', { session: s1.id, id: 'blk1' });
@@ -426,6 +428,7 @@ function seedSession(store, title, extra = []) {
     st = await handlers['remote.newLink']();
     base = st.urls[0];
     check('newLink: a different token, same port', base !== oldBase && st.port === port && st.running, st);
+    check('the audit log is told of a device that came with the link, once, and of a new link', same(noted, [{ event: 'remote', change: 'connected', target: '127.0.0.1' }, { event: 'remote', change: 'new link' }]), noted);
     check('newLink pushes remote:changed', pushes.some(([c, p]) => c === 'remote:changed' && p.urls[0] === base));
     await eventually(() => s.closed());
     check('streams opened with the old token are closed', s.closed());

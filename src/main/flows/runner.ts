@@ -5,7 +5,7 @@
 import path from 'node:path';
 import type { FlowLimits, FlowRun } from '../../shared/flows';
 import type { AgentEvent, SessionStatus } from '../../shared/types';
-import { type App, makeWorktree } from '../app';
+import { type App, type AuditService, makeWorktree } from '../app';
 import { markProject } from '../workspace';
 import { WorkClock } from './clock';
 import { type Fact, Journal, readJournal } from './journal';
@@ -420,6 +420,7 @@ export class Runner {
       throw err;
     }
     if (changed) return no('A file changed since this was shown. Look at it again, then sign.');
+    this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${state.flow.name}: ${ask.step}`, change: answer.approve ? 'approved' : 'sent back', value: ask.hash });
     this.pump();
     return { ok: true };
   }

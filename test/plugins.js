@@ -493,6 +493,8 @@ const trashed = () => (fs.existsSync(path.join(tmp, 'trash')) ? fs.readdirSync(p
   const push = app.push.bind(app);
   app.push = (ch, p) => (pushed.push([ch, p]), push(ch, p));
   const mods = createMods(app, { trash: async () => {}, reveal: () => {}, chooseImage: async () => null });
+  const noted = [];
+  app.provide('audit', { note: (n) => noted.push(n) });
   setupPlugins(app);
   const rpc = (m, ...args) => app.invokeRpc(m, args);
   git(path.join(web, 'acme/fmt'), 'reset', '-q', '--hard', c1);
@@ -512,6 +514,8 @@ const trashed = () => (fs.existsSync(path.join(tmp, 'trash')) ? fs.readdirSync(p
   await rpc('plugins.remove', 'fmt');
   check('9: removed: what the mod was granted is forgotten, the files are in the Trash', !app.config().mods.enabled[key] && trashed().some((n) => n.startsWith('fmt-')) && (await rpc('plugins.list')).length === 0, trashed());
   check('9: … and the server is gone', !!(await eventually(() => app.mcp.list().length === 0, 8000)));
+
+  check('9: each step is told to the audit log, with the version it was', noted.map((n) => `${n.event} ${n.target} ${n.change}`).join(', ') === 'plugin fmt installed, plugin fmt off, plugin fmt on, plugin fmt removed' && noted[0].value.includes('acme/fmt') && noted[0].value.includes(c1), noted);
 
   // ---------- 10. The command ----------
   const silo = (...args) => {

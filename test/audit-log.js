@@ -1,0 +1,241 @@
+// The audit log (src/main/records, docs/records.md): a line for each run, tool call with what let it run, changed mode,
+// setting, rule, trust and key, deleted session; no prompt and no file's contents in any of them; each line with the hash
+// of the one before, also with several processes writing; off by the user's setting; a write that fails is told once.
+// Run: npm run build && node test/audit-log.js
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const projectDir = process.argv[2] || path.join(__dirname, '..');
+const dist = (p) => require(path.join(projectDir, 'dist/main', p));
+const { check, done, eventually, same, sleep } = require('./support/check.js');
+const { classifierReply, isClassifierRequest } = require('./support/mock-model.js');
+const { runApp } = require('./support/run-app.js');
+const { appendToLog, appendToFile, dayFiles, hashOf, readLog } = dist('records/audit-file.js');
+const { AuditLog } = dist('records/audit-log.js');
+const { short, targetOf } = dist('records/audit-line.js');
+
+const linesOf = (dir) => {
+  const out = [];
+  const broken = readLog(dir, (l) => out.push(l));
+  return { lines: out, broken };
+};
+const pick = (o, ...keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
+
+(async () => {
+  const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'silo-audit-')));
+
+  // ---------- 1. The files: one chain over the days, for several writers ----------
+  const dir = path.join(scratch, 'log');
+  const day = (n) => new Date(Date.UTC(2026, 0, n, 12));
+  appendToLog(dir, [{ n: 1 }, { n: 2 }], day(1));
+  appendToLog(dir, [{ n: 3 }], day(3));
+  let r = linesOf(dir);
+  const raw = fs.readFileSync(path.join(dir, '2026-01-01.jsonl'), 'utf8').trimEnd().split('\n');
+  check('a file for each day, one line each, the hash of the line before in the next', same(dayFiles(dir), ['2026-01-01.jsonl', '2026-01-03.jsonl']) && r.lines[0].prev === '' && r.lines[1].prev === hashOf(raw[0]) && r.lines[2].prev === hashOf(raw[1]) && !r.broken.length, r);
+  const modes = [dir, path.join(dir, '2026-01-01.jsonl')].map((f) => (fs.statSync(f).mode & 0o777).toString(8));
+  check('… readable by the user alone', same(modes, ['700', '600']), modes);
+  const file = path.join(dir, '2026-01-01.jsonl');
+  const good = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, good.replace('"n":1', '"n":9'));
+  check('a changed line shows at the next one', same(linesOf(dir).broken.map((b) => [b.file, b.line]), [['2026-01-01.jsonl', 2]]), linesOf(dir).broken);
+  fs.writeFileSync(file, `${raw[0]}\n`);
+  check('… and the last line of a day taken out, at the next day', same(linesOf(dir).broken.map((b) => [b.file, b.line]), [['2026-01-03.jsonl', 1]]), linesOf(dir).broken);
+  fs.writeFileSync(file, good);
+  fs.appendFileSync(path.join(dir, '2026-01-03.jsonl'), '{"n":4,"cut');
+  appendToLog(dir, [{ n: 5 }], day(3));
+  r = linesOf(dir);
+  check('half a line left by a crash stays, and the next one starts on its own line', same(r.lines.map((l) => l.n), [1, 2, 3, 5]) && r.broken.length === 1 && r.broken[0].why.includes('whole line'), r);
+  const copy = path.join(scratch, 'copy.jsonl');
+  appendToFile(copy, [{ n: 1 }]);
+  appendToFile(copy, [{ n: 2 }]);
+  const two = fs.readFileSync(copy, 'utf8').trimEnd().split('\n');
+  check('a file of its own has a chain of its own', JSON.parse(two[0]).prev === '' && JSON.parse(two[1]).prev === hashOf(two[0]), two);
+
+  const many = path.join(scratch, 'many');
+  const writer = `const { AuditLog } = require(${JSON.stringify(path.join(projectDir, 'dist/main/records/audit-log.js'))});
+    const log = new AuditLog({ dir: ${JSON.stringify(many)}, app: 't', source: 'silo run', on: () => true, tell: (m) => { console.error(m); process.exitCode = 1; } });
+    (async () => { for (let i = 0; i < 60; i++) { log.note({ event: 'tool', run: process.argv[1], ms: i }); await new Promise((r) => setTimeout(r, 1)); } log.close(); })();`;
+  const codes = await Promise.all(['a', 'b', 'c', 'd'].map((n) => new Promise((res) => spawn(process.execPath, ['-e', writer, n], { stdio: 'inherit' }).on('close', res))));
+  r = linesOf(many);
+  const own = ['a', 'b', 'c', 'd'].map((n) => r.lines.filter((l) => l.run === n).map((l) => l.ms));
+  check('four processes at once: every line once, in order, one chain', same(codes, [0, 0, 0, 0]) && r.lines.length === 240 && !r.broken.length && own.every((o) => same(o, [...Array(60).keys()])), { codes, n: r.lines.length, broken: r.broken.slice(0, 2) });
+  fs.writeFileSync(path.join(many, '.lock'), '');
+  fs.utimesSync(path.join(many, '.lock'), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+  check('the lock of a process that is gone holds nobody up', appendToLog(many, [{ n: 1 }]) === true && !fs.existsSync(path.join(many, '.lock')));
+
+  // ---------- 2. A write that fails ----------
+  const blocked = path.join(scratch, 'blocked');
+  fs.writeFileSync(blocked, 'a file where the folder should be');
+  const told = [];
+  const warn = console.warn;
+  console.warn = () => {};
+  const failing = new AuditLog({ dir: blocked, app: 't', source: 'app', on: () => true, tell: (m) => told.push(m) });
+  failing.note({ event: 'mode' });
+  await sleep(5);
+  failing.note({ event: 'mode' });
+  failing.close();
+  failing.note({ event: 'mode' });
+  await sleep(5);
+  fs.rmSync(blocked);
+  failing.close();
+  console.warn = warn;
+  r = linesOf(blocked);
+  check('a write that fails is told once, throws nothing, and the lines are written once it works', told.length === 1 && /audit log could not be written/.test(told[0]) && r.lines.length === 3 && !r.broken.length, { told, n: r.lines.length });
+
+  // ---------- 3. What a line says a call was about ----------
+  const targets = [
+    ['bash', { command: 'curl -H "Authorization: Bearer abcdefghijklmnop123456" https://x.test' }, /^curl/, /abcdefghijklmnop/],
+    ['bash', { command: 'STRIPE_API_KEY=hunter2 deploy --token swordfish now' }, /^STRIPE_API_KEY=… deploy --token … now$/, /hunter2|swordfish/],
+    ['bash', { command: "cat > a.txt <<'EOF'\nthe secret plan\nEOF\necho done" }, /^cat > a.txt <<EOF ⏎ echo done$/, /secret plan/],
+    ['write_file', { path: 'src/a.ts', content: 'the contents' }, /^src\/a\.ts$/, /contents/],
+    ['web_fetch', { url: 'https://user:pw@example.com:8443/path?q=private' }, /^example\.com:8443$/, /private|pw/],
+    ['web_search', { query: 'what I searched for' }, /^$/, /search/],
+    ['ask_user', { questions: [{ question: 'Which one?' }] }, /^$/, /Which/],
+  ];
+  const wrong = targets.filter(([tool, args, is, not]) => !is.test(targetOf(tool, args)) || not.test(targetOf(tool, args))).map(([tool, args]) => [tool, targetOf(tool, args)]);
+  check('a path, a host or a command: no secret, no contents, nothing searched for', !wrong.length, wrong);
+  check('… short, on one line', short('a\u202eb\nc'.repeat(400)).length <= 301 && !/[\n\u202e]/.test(short('a\u202eb\nc')));
+
+  // Which saved rules let a line of commands run: only those it needs
+  const { rulesBehind } = dist('agent/decided.js');
+  const needs = (...rules) => (project, global) => rules.every((x) => [...project.allow, ...global].includes(x));
+  const behind = [needs(), needs('b'), needs('a', 'g'), needs('nothing')].map((runs) => rulesBehind({ allow: ['a', 'b', 'c'] }, ['g', 'h'], runs));
+  check('the rules behind a call: none (the mode), one, the two it needs', same(behind, [null, 'b', 'a, g', 'saved rules']), behind);
+
+  // ---------- 4. An app at work ----------
+  const t = await runApp(projectDir, 'audit', { permissionMode: 'ask', permissions: { allow: ['Bash(ls:*)'], ask: ['Bash(date:*)'], deny: ['Bash(rm:*)'] } });
+  const { app, rt, state, call } = t;
+  const { setupAudit } = dist('records/setup.js');
+  setupAudit(app, { source: 'app' });
+  const logDir = path.join(t.tmp, 'audit');
+  const all = () => linesOf(logDir).lines;
+  const s = rt.create({ foreground: true, cwd: t.cwd });
+  fs.writeFileSync(path.join(t.cwd, 'a.txt'), 'the contents of a\n');
+  fs.writeFileSync(path.join(t.cwd, '.gitignore'), '');
+
+  /** One run in which the model makes these calls, one a reply; `answer(card)`: what a person says to each card */
+  const go = async (calls, answer = () => {}, text = 'a private prompt') => {
+    const from = all().length;
+    const off = app.events.on((sid, ev) => ev.type === 'approval_request' && setTimeout(() => answer(ev, sid), 5));
+    for (const c of calls) state.replies.push({ content: '', toolCalls: [c] });
+    state.replies.push({ content: 'the private answer' });
+    rt.send(s.id, text);
+    await t.idle(s.id);
+    off();
+    await sleep(20);
+    return all().slice(from);
+  };
+  const tools = (lines) => lines.filter((l) => l.event === 'tool').map((l) => pick(l, 'tool', 'target', 'decision', 'by', 'rule', 'from', 'scope', 'hook'));
+
+  let lines = await go([call('read_file', { path: 'a.txt' }), call('bash', { command: 'ls -a' }), call('bash', { command: 'rm a.txt' })]);
+  const [first] = lines;
+  check('a run starts and ends with a line, its calls between them', same(lines.map((l) => l.event), ['run.start', 'tool', 'tool', 'tool', 'run.end']), lines.map((l) => l.event));
+  check('when, who, which part and version of Silo, session, run, folder, mode, model and its host', !Number.isNaN(Date.parse(first.time)) && first.user === os.userInfo().username && first.app === require(path.join(projectDir, 'package.json')).version && first.source === 'app' && first.session === s.id && !!first.run && first.folder === t.cwd && first.mode === 'ask' && first.model === 'mock' && first.provider === `127.0.0.1:${t.mock.port}` && first.origin === 'user', first);
+  check('every line of the run has its name', new Set(lines.map((l) => l.run)).size === 1);
+  const end = lines.at(-1);
+  check('the end says why, how long and what it took', end.reason === 'done' && end.ms >= 0 && end.count?.toolCalls === 3 && end.count?.modelCalls === 4, end);
+  check('a read by the mode, a command by its allow rule, another refused by its deny rule', same(tools(lines), [
+    { tool: 'read_file', target: 'a.txt', decision: 'allowed', by: 'mode' },
+    { tool: 'bash', target: 'ls -a', decision: 'allowed', by: 'rule', rule: 'Bash(ls:*)' },
+    { tool: 'bash', target: 'rm a.txt', decision: 'refused', by: 'rule', rule: 'Bash(rm:*)' },
+  ]), tools(lines));
+
+  lines = await go([call('bash', { command: 'touch b' }), call('bash', { command: 'touch b' }), call('bash', { command: 'touch b' }), call('bash', { command: 'date -u' })], (() => {
+    const answers = [(ev) => rt.respondApproval(ev.id, false, false, 'session'), (ev) => rt.respondApproval(ev.id, true, false, 'session', 'phone'), (ev) => rt.respondApproval(ev.id, true, true, 'session', 'editor'), (ev) => rt.respondApproval(ev.id, true)];
+    return (ev) => answers.shift()(ev);
+  })());
+  check('a person: yes or no, from where, for how long; the ask rule that had them asked', same(tools(lines), [
+    { tool: 'bash', target: 'touch b', decision: 'refused', by: 'person', from: 'window', scope: 'once' },
+    { tool: 'bash', target: 'touch b', decision: 'allowed', by: 'person', from: 'phone', scope: 'once' },
+    { tool: 'bash', target: 'touch b', decision: 'allowed', by: 'person', from: 'editor', scope: 'session' },
+    { tool: 'bash', target: 'date -u', decision: 'allowed', by: 'person', rule: 'Bash(date:*)', from: 'window', scope: 'once' },
+  ]), tools(lines));
+  lines = await go([call('bash', { command: 'touch c' })]);
+  check('… and what that answer lets run later', same(tools(lines), [{ tool: 'bash', target: 'touch c', decision: 'allowed', by: 'earlier answer' }]), tools(lines));
+
+  t.hooks({ PreToolUse: 'cat >/dev/null; echo not today >&2; exit 2' });
+  lines = await go([call('bash', { command: 'ls -a' })]);
+  check('a hook that blocks, by name', tools(lines)[0].decision === 'refused' && tools(lines)[0].by === 'hook' && tools(lines)[0].hook.includes('not today'), tools(lines));
+  t.hooks({ PreToolUse: `cat >/dev/null; echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'` });
+  lines = await go([call('bash', { command: 'mkdir d' })]);
+  check('… and one that allows', tools(lines)[0].decision === 'allowed' && tools(lines)[0].by === 'hook' && !!tools(lines)[0].hook, tools(lines));
+  t.hooks({});
+
+  lines = await go([{ id: 'bad', name: 'bash', args: undefined, rawArgs: '{' }, call('no_such_tool', {})]);
+  check('a call that never came to a decision was not run, and by nobody', tools(lines).every((l) => l.decision === 'not run' && !l.by) && tools(lines).length === 2, tools(lines));
+
+  // A stop while a card waits
+  const stopAt = all().length;
+  state.replies.push({ content: '', toolCalls: [call('write_file', { path: 'new.txt', content: 'x' })] });
+  const offStop = app.events.on((sid, ev) => ev.type === 'approval_request' && setTimeout(() => rt.stop(sid), 5));
+  rt.send(s.id, 'another');
+  await t.idle(s.id);
+  offStop();
+  await sleep(20);
+  lines = all().slice(stopAt);
+  check('a stop while the card waits: not run, and the run says it was stopped', same(tools(lines), [{ tool: 'write_file', target: 'new.txt', decision: 'not run', by: 'stop' }]) && lines.at(-1).reason === 'aborted', lines.slice(-2).map((l) => pick(l, 'event', 'decision', 'by', 'reason')));
+
+  // Auto mode: the check
+  rt.setMode ? rt.setMode(s.id, 'auto') : app.store.setMode(s.id, 'auto');
+  await sleep(10);
+  check('a changed mode is a line', same(pick(all().at(-1), 'event', 'session', 'value'), { event: 'mode', session: s.id, value: 'auto' }), all().at(-1));
+  state.classifier = undefined;
+  state.replies.length = 0;
+  const auto = async (verdict, command) => {
+    const from = all().length;
+    state.replies.push({ content: '', toolCalls: [call('bash', { command })] }, { ...classifierReply(verdict), when: isClassifierRequest }, { content: 'ok' });
+    rt.send(s.id, 'go');
+    await t.idle(s.id);
+    await sleep(20);
+    return all().slice(from);
+  };
+  lines = await auto('allow', 'npm publish --dry-run');
+  const passed = tools(lines);
+  lines = await auto('block', 'npm publish');
+  check("Auto mode's check is named, for what it lets run and what it blocks", passed[0]?.by === 'check' && passed[0]?.decision === 'allowed' && tools(lines)[0]?.by === 'check' && tools(lines)[0]?.decision === 'refused', [passed, tools(lines)]);
+
+  // ---------- 5. No prompts, no contents ----------
+  const text = dayFiles(logDir).map((f) => fs.readFileSync(path.join(logDir, f), 'utf8')).join('');
+  check('no prompt, no answer and no file contents anywhere in it', !/private prompt|private answer|contents of a/.test(text));
+
+  // ---------- 6. Settings, rules, trust, keys ----------
+  const change = async (patch) => {
+    const from = all().length;
+    app.updateConfig((c) => ({ ...c, ...patch(c) }));
+    await sleep(10);
+    return all().slice(from).map((l) => pick(l, 'event', 'folder', 'target', 'rule', 'change', 'was', 'value'));
+  };
+  lines = await change((c) => ({ maxTurns: 30, permissionMode: 'acceptEdits', systemPromptExtra: 'a private instruction', theme: 'dark' }));
+  check('settings: a word or a number before and after, a text only that it changed', lines.some((l) => l.target === 'maxTurns' && l.was === '12' && l.value === '30') && lines.some((l) => l.target === 'permissionMode' && l.was === 'ask' && l.value === 'acceptEdits') && lines.some((l) => l.target === 'systemPromptExtra' && !l.value) && !JSON.stringify(lines).includes('private instruction'), lines);
+  lines = await change((c) => ({ allowRules: { ...c.allowRules, [t.cwd]: { allow: ['Bash(git push:*)'] } }, permissions: { ...c.permissions, deny: [] } }));
+  check('rules, by project, added and removed', lines.some((l) => l.event === 'rule' && l.folder === t.cwd && l.rule === 'Bash(git push:*)' && l.change === 'added') && lines.some((l) => l.event === 'rule' && l.target === 'deny' && l.rule === 'Bash(rm:*)' && l.change === 'removed'), lines);
+  lines = await change((c) => ({ portkey: { ...c.portkey, apiKey: 'sk-very-secret-key' }, settingsTrusted: { ...c.settingsTrusted, [t.cwd]: 'hash' } }));
+  check('a key by its name only, trust by its folder', lines.some((l) => l.event === 'key' && l.change === 'saved') && lines.some((l) => l.event === 'trust') && !JSON.stringify(lines).includes('very-secret'), lines);
+
+  // ---------- 7. A deleted session leaves its lines ----------
+  const before = all().length;
+  const kept = all().filter((l) => l.session === s.id).length;
+  rt.forget(s.id);
+  app.store.delete(s.id);
+  await sleep(10);
+  check('a deleted session is a line, and its own lines stay', all().length === before + 1 && all().at(-1).event === 'session.delete' && all().filter((l) => l.session === s.id).length === kept + 1, all().at(-1));
+
+  // ---------- 8. Off ----------
+  app.updateConfig((c) => ({ ...c, audit: { off: true } }));
+  await sleep(10);
+  const last = all();
+  const s2 = rt.create({ foreground: true, cwd: t.cwd });
+  state.replies.length = 0;
+  state.replies.push({ content: 'ok' });
+  rt.send(s2.id, 'hello');
+  await t.idle(s2.id);
+  await sleep(20);
+  check('turned off: nothing more is written', all().length === last.length, all().slice(last.length));
+  check('… and that it was turned off is the last line', last.at(-1).target === 'audit.off' && last.at(-1).value === 'true', last.at(-1));
+  app.updateConfig((c) => ({ ...c, audit: {} }));
+  await eventually(() => all().length > last.length, 1000);
+  check('on again: that is a line too, and the chain holds', all().at(-1).target === 'audit.off' && !linesOf(logDir).broken.length, linesOf(logDir).broken);
+  t.mock.close?.();
+  done();
+})();

@@ -554,6 +554,16 @@
         }
       }
     },
+    "audit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "off": {
+          "type": "boolean",
+          "description": "Keep no audit log (default false: runs, tool calls with what decided them, and changed settings are noted in the app's data folder, without prompts or file contents). Your own settings.json only."
+        }
+      }
+    },
     "worktrees": {
       "type": "object",
       "additionalProperties": false,
