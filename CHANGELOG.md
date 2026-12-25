@@ -27,6 +27,9 @@
 - **Long commands report back.** When a build or test the agent left in the Terminal pane ends, the agent is told and goes on.
 - **See agents work together.** The new Flow tab draws a session's sub-sessions and running flows live, step by step, and is where you sign ([details](docs/reference.md#flow-tab)).
 - **A spending limit.** Say what one request may cost, in dollars or tokens, its sub-sessions included, and the agent stops there and asks; `silo run` takes `--max-usd` and `--max-tokens` ([details](docs/reference.md#a-spending-limit)).
+- **Behind a company's proxy.** Silo takes your proxy, certificate authority and client certificate from macOS or a `network` block, and `offline` keeps it off the public internet ([details](docs/configure.md#the-network)).
+- **Check connections.** Settings → Developer, or `silo doctor --reach`, calls everything you use and says what answers and what to do about the rest ([details](docs/configure.md#check-the-connections)).
+- **Keys from a command.** A provider's `keyCommand` fetches a key that ends after an hour, and fetches the next one in time ([details](docs/configure.md#a-key-from-a-command)).
 - **Undo one change.** In the Diff pane, Undo on a changed line takes back that change and leaves the rest of the file ([details](docs/reference.md#undoing-changes)).
 - **Tools you turn off.** `tools.off` in your settings names tools the agent goes without, such as `browser_*`; the model is not even told of them ([details](docs/configure.md#the-other-settings)).
 

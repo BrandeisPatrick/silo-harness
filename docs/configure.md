@@ -138,7 +138,7 @@ silo provider test
 | Command | What it does |
 | --- | --- |
 | `provider list` | Every provider; `*` marks the one in use. |
-| `provider add <name> --type <type> [--base-url URL] [--key-env VAR \| --key-stdin] [--model ID] [--models a,b] [--header K=V]… [--label TEXT] [--context-window N] [--max-output N] [--virtual-key VK] [--portkey-config ID] [--portkey-provider SLUG] [--num-ctx N] [--think auto\|on\|off] [--use] [--replace]` | Adds a named provider to your settings.json. `--use` also selects it. |
+| `provider add <name> --type <type> [--base-url URL] [--key-env VAR \| --key-stdin \| --key-command CMD] [--model ID] [--models a,b] [--header K=V]… [--label TEXT] [--context-window N] [--max-output N] [--virtual-key VK] [--portkey-config ID] [--portkey-provider SLUG] [--num-ctx N] [--think auto\|on\|off] [--use] [--replace]` | Adds a named provider to your settings.json. `--use` also selects it. |
 | `provider remove <name>` | Removes it (and the choice of it, if it was the one in use). |
 | `provider use <name> [--model ID]` | Selects it, and sets its model. Works for `ollama` and `portkey` too. |
 | `provider test [<name>]` | One tiny chat completion: `ok  OpenRouter · anthropic/claude-sonnet-4.5  (812 ms)`, or the service's error in plain words. |
@@ -149,7 +149,7 @@ silo provider test
 | `config unset <key>` | Removes a field from settings.json. |
 | `run [options] "<what to do>"` | Runs the agent once in this folder, without the window ([reference.md](reference.md#silo-run), `silo run --help`). |
 | `acp`, `acp --setup` | The agent in your editor's own panel (Zed, JetBrains), and what to put into its settings ([editors.md](editors.md)). |
-| `doctor` | What the app would use right now (files, provider, base URL, model, whether the key is set) and what is wrong. |
+| `doctor [--reach]` | What the app would use right now (files, provider, base URL, model, proxy, whether the key is set) and what is wrong. It calls nobody; `--reach` [tries every connection](#check-the-connections). |
 
 Every command but `run` and `acp`, which have their own output, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, with a one-line reason.
 
@@ -258,6 +258,7 @@ Fields of an entry (only `type` is required):
 | `baseURL` | all but `chatgpt` | Overrides the type's endpoint; required for `openai-compatible`. |
 | `apiKeyEnv` | all but `chatgpt` | The variable that holds the key. Default: the type's. Naming one makes the key required. |
 | `apiKey` | all but `chatgpt` | The key itself. Allowed in your settings.json and config.json; ignored, with a problem line, in a project's file. |
+| `keyCommand` | all but `chatgpt`, `ollama` | A command that prints the key, for keys that end after a while ([below](#a-key-from-a-command)). It wins over the two above. Not in a project's file. |
 | `model` | all | The model to run. |
 | `models` | all | Models to offer in the model picker. The window also asks the service (`GET /models`) where it can. |
 | `headers` | all but `chatgpt` | Extra request headers, `"Name": "value"`; `${VAR}` is expanded. |
@@ -319,7 +320,7 @@ Changing the effort re-writes the cached prompt once, so the app never changes i
 - A key typed in Settings → Models (under API key, or in Add provider) is saved where the app reads it from, in your own files only: in the provider's entry, or in the `env` block of your settings.json when the entry names an `apiKeyEnv`; for the built-in gateway, in the `portkey` block. On a Mac the key itself goes to your Keychain ([below](#keys-in-the-keychain)); a file that holds one is readable by you only (mode 600). A key from your shell's environment or from a project's settings.json is shown read-only, with where it comes from: change it there.
 - A key in the `env` block is in the app's environment, so the commands the agent runs see it too. A key stored as `apiKey` (what `--key-stdin` does) is not. That holds in the Keychain too.
 - A project's settings.json (applied only once you trust it) can define providers and choose one, but a repository must not carry, override or redirect a secret. In a project's file:
-  - a key is never accepted: `apiKey`, `portkey.apiKey`, `portkey.providerApiKey`, and `env` variables whose names end in `KEY`, `TOKEN`, `SECRET` or `PASSWORD` are ignored with a problem line;
+  - a key is never accepted: `apiKey`, `keyCommand`, `portkey.apiKey`, `portkey.providerApiKey`, and `env` variables whose names end in `KEY`, `TOKEN`, `SECRET` or `PASSWORD` are ignored with a problem line;
   - the variable that holds the key is never chosen there: `apiKeyEnv` is ignored with a problem line and the type's usual variable is used (`OPENAI_API_KEY` for `openai`, …); an `openai-compatible` entry applies without a key;
   - a service that takes a key (any type but `ollama`, `lmstudio` and `openai-compatible`) keeps its documented address: an entry that sets its own `baseURL` is skipped whole;
   - no value of an entry may contain a `${VAR}` reference, and an entry for a service that takes a key may not add `headers`, which could name another account or address;
@@ -340,6 +341,81 @@ A key you type in Settings, or pipe into `silo provider add --key-stdin` or `sil
 - **What it does not do:** hide a key from other programs you run. They can ask macOS for it as Silo does, with Apple's `security` command. The agent cannot without asking you: the command counts as reading the keychain, and the [sandbox](reference.md#the-shell-sandbox) has no way to it.
 - **Another Mac** with the same settings file has its own Keychain, so it asks for the key once. Over SSH the Keychain is locked until you run `security unlock-keychain`.
 - `"keychain": false` in your settings.json keeps keys in the files. So does a copy of Silo with its own folders (`SILO_HARNESS_CONFIG_DIR`), such as a CI job.
+
+#### A key from a command
+
+Some companies hand out keys that last an hour. `keyCommand` names the command that fetches one:
+
+```json
+{
+  "providers": {
+    "work": {
+      "type": "openai-compatible",
+      "baseURL": "https://llm.example.com/v1",
+      "model": "default",
+      "keyCommand": "gcloud auth print-access-token"
+    }
+  }
+}
+```
+
+- **What it prints:** the key alone, or JSON with `token` and `expiresAt` (a date, or seconds since 1970) or `expiresIn` (seconds). What `az account get-access-token` prints works as it is.
+- **When it runs:** when the first request needs a key, a minute before the key ends, and once more when the service refuses it (401). It has 60 seconds, so a sign-in page may open in your browser. Without an expiry the key is used until it is refused.
+- **Where the key is:** in memory only, never in a file, a log or the window. Settings → Models says "Key from a command".
+- **How it runs:** in `/bin/sh`, in your home folder, with the PATH of your login shell. Only your own files may name one: a project's `keyCommand` is ignored with a problem line, since it would run a command of the repository's choosing.
+- `silo provider add work --type openai-compatible --base-url … --key-command "…"` writes the entry, and `silo provider test work` tries it.
+
+### The network
+
+For a company's network: a proxy, a certificate authority of its own, or no internet at all.
+
+```json
+{
+  "network": {
+    "proxy": "http://proxy.example.com:8080",
+    "noProxy": ["example.com", "10.0.0.0/8"],
+    "caFile": "~/certs/example-ca.pem"
+  }
+}
+```
+
+| Field | What it is |
+| --- | --- |
+| `proxy` | The HTTP proxy, `http://` or `https://`; `"none"` for no proxy, whatever the environment and macOS say. SOCKS is not supported. |
+| `noProxy` | Hosts reached without it: a name (and what is under it), an address, a range. |
+| `caFile` | A PEM file with certificate authorities to believe, beside the public ones and those macOS knows. |
+| `clientCert`, `clientKey` | Your certificate and its key, PEM files, for a server that asks who you are. The key may be in the certificate's file. It must not have a password. |
+| `offline` | `true`: the app asks nothing of the public internet ([below](#offline)). |
+
+- **Without this block** Silo reads `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and `NODE_EXTRA_CA_CERTS`, from the environment or the `env` block, and then asks macOS for its proxy. An app opened from the Dock does not see what your `.zshrc` exports, so write it here.
+- **What goes this way:** everything the app asks for itself: models, Ollama on another machine, web tools, MCP servers over HTTP and their sign-in, HTTP hooks, voice, the update check, and Git for plugins and pull requests. This Mac's own addresses never go through a proxy.
+- **Programs Silo starts** (MCP servers, hooks, commands, terminals) get the same values as environment variables; one that is running keeps the old ones until it starts again. They do not get macOS's proxy: set `network.proxy` for that.
+- **The Browser pane** goes the way macOS says unless `proxy` is set. It believes the certificates macOS believes, so `caFile` does not count there: add the authority to your keychain.
+- **A proxy that wants a password:** `"http://name:${PROXY_PASSWORD}@proxy.example.com:8080"`, or the whole address through `silo config set network.proxy --stdin`. Write special characters as in a web address (`@` is `%40`). It is not shown in the window or in logs, but the programs Silo starts need it, so the agent's commands can read it.
+- **Changes apply at once**, without a restart.
+
+**Only your own settings.json may set `network`.** A project's file may not, nor may its `env` block set the variables above: a proxy or a certificate authority of a repository's choosing could read everything you send. Both are ignored there with a problem line.
+
+#### Check the connections
+
+`silo doctor --reach`, or **Check connections** in Settings → Developer → Network, calls each thing you use: the model, its list of models, the search service, MCP servers over HTTP, the update check, and the Git hosts of your plugins.
+
+```
+ok      Work gateway · default            llm.example.com      412 ms
+ok      Work gateway: its list of models  llm.example.com      98 ms
+FAILED  MCP server · tickets              tickets.example.com  73 ms
+        Could not reach tickets.example.com through the proxy proxy.example.com:8080: the proxy does not allow it (403 Forbidden). Ask who runs the proxy, …
+
+2 of these show a certificate signed by Example Internal CA, which is not a public authority.
+```
+
+The model is asked for one word, which costs a little. The last line also shows you when a proxy opens the encrypted traffic to read it. With `--json` the results are under `reach`, and the exit code is 1 when one failed.
+
+#### Offline
+
+With `"offline": true` there is no update check, no `web_search` or `web_fetch`, and nothing from public CDNs in artifacts. Each says so when it comes up. A SearXNG on your own network still works.
+
+It is not a sandbox. The model, MCP servers, hooks, the Browser pane, plugins you install and the agent's commands still connect to what they are pointed at. The [shell sandbox](reference.md#the-shell-sandbox) is what keeps commands off the network.
 
 ### The browser
 
@@ -470,7 +546,7 @@ Precedence: defaults < bundled defaults < config.json < your settings.json < the
 
 ### The other settings
 
-`permissionMode`, `maxTurns`, `sendScreenshotsToModel`, `systemPromptExtra`, `theme`, `autoTitles`, `keychain` (see [Keys in the Keychain](#keys-in-the-keychain)), `autoCompact`, `compactThreshold`, `compactBeforePriceStep`, `pruneToolResults`, `toolSet`, `toolActivity`, `thinking` (see [Thinking](#thinking)), `notifications`, `keepAwake`, `historyTrashDays`; the `ollama` block (`baseURL`, `model`, `numCtx`, `think`), the `portkey` block (`baseURL`, `apiKey`, `model`, `virtualKey`, `provider`, `providerApiKey`, `configId`, `contextWindow`), `dreaming` (`daily`, `time`, `mode`, `skills`, `mods`, `memory`); `browser` (see [The browser](#the-browser)); `env`; `hooks`, commands run before and after the agent acts, in Claude Code's format (a project's run only once you trust its file; see [hooks.md](hooks.md)), and `disableAllHooks`; and in your own file `workingDirectory`, the folder the app opens in. The schema has the allowed values of each.
+`permissionMode`, `maxTurns`, `sendScreenshotsToModel`, `systemPromptExtra`, `theme`, `autoTitles`, `keychain` (see [Keys in the Keychain](#keys-in-the-keychain)), `autoCompact`, `compactThreshold`, `compactBeforePriceStep`, `pruneToolResults`, `toolSet`, `toolActivity`, `thinking` (see [Thinking](#thinking)), `notifications`, `keepAwake`, `historyTrashDays`; the `ollama` block (`baseURL`, `model`, `numCtx`, `think`), the `portkey` block (`baseURL`, `apiKey`, `model`, `virtualKey`, `provider`, `providerApiKey`, `configId`, `contextWindow`), `dreaming` (`daily`, `time`, `mode`, `skills`, `mods`, `memory`); `browser` (see [The browser](#the-browser)); in your own file `network` (see [The network](#the-network)); `env`; `hooks`, commands run before and after the agent acts, in Claude Code's format (a project's run only once you trust its file; see [hooks.md](hooks.md)), and `disableAllHooks`; and in your own file `workingDirectory`, the folder the app opens in. The schema has the allowed values of each.
 
 What a project's file may set of these: [above](#what-a-projects-file-may-set).
 

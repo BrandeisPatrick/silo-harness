@@ -24,6 +24,8 @@ The result starts with the final URL and the total length, then the page's title
 
 Because only public addresses are reached, `web_fetch` never makes macOS ask for local network access.
 
+The page is fetched by [your way to the network](configure.md#the-network). Behind a proxy it is the proxy that looks up the name, so Silo then checks the address only when it can look it up too. With `network.offline` neither tool asks anything of the public internet, and the model is told so.
+
 ## web_search
 
 `web_search(query, count?, site?)` returns up to `count` results (default 8, at most 10) as numbered lines: title, URL and a snippet of at most 300 characters, in a `<web_search_results>` fence with the same closing sentence. `site` keeps results to one site. Read a result with `web_fetch`.
@@ -56,4 +58,4 @@ SearXNG is the one exception to the public-only rule: its configured host may be
 
 About 30 seconds after the app starts, and once a day while it runs, the app asks GitHub for the latest release of BrandeisPatrick/silo-harness (no account, 10-second limit; failures are silent). Drafts and prereleases are ignored. When the release is newer than the running version, a quiet line appears above the sidebar's foot: `Update 0.14.0 available` with **Download**, which opens the release page in your default browser. Nothing is downloaded or installed by the app, and there is no system notification. The close button hides the line for that version.
 
-Turn it off with Settings → General → Check for updates (`"checkForUpdates": false`). The check does not run in development builds or tests unless `SILO_HARNESS_CHECK_UPDATES=1` is set.
+Turn it off with Settings → General → Check for updates (`"checkForUpdates": false`), or with [`network.offline`](configure.md#offline). The check does not run in development builds or tests unless `SILO_HARNESS_CHECK_UPDATES=1` is set.

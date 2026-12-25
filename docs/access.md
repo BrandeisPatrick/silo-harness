@@ -46,6 +46,8 @@ The Keychain holds [your API keys](configure.md#keys-in-the-keychain), stored an
 | Other machines | Over your own `ssh`, when a session [works on one](reference.md#another-machine). |
 | Your phone | Remote control, off until you turn it on. It listens on your network only then, over [HTTPS](reference.md#remote-control) if you like. |
 
+Behind a company's proxy, or with no internet at all: [the `network` block](configure.md#the-network). Settings → Developer → Network → Check connections shows which of these answer.
+
 There is no telemetry and no account.
 
 ## Removing it
