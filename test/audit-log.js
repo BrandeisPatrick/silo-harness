@@ -81,6 +81,37 @@ const pick = (o, ...keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== un
   fs.utimesSync(path.join(many, '.lock'), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
   check('the lock of a process that is gone holds nobody up', appendToLog(many, [{ n: 1 }]) === true && !fs.existsSync(path.join(many, '.lock')));
 
+  // One session with all it started, however deep, whichever day it began
+  const { auditLines, auditText } = dist('records/audit-print.js');
+  const tree = path.join(scratch, 'tree');
+  const at = (n, l) => appendToLog(path.join(tree, 'audit'), [{ time: day(n).toISOString(), user: 'me', source: 'app', ...l }], day(n));
+  const began = (session, parent) => ({ event: 'run.start', session, ...(parent ? { parent } : {}) });
+  for (const [s, p] of [['aaaa1111'], ['bbbb', 'aaaa1111'], ['cccc', 'bbbb'], ['dddd', 'cccc'], ['eeee'], ['ffff', 'eeee']]) at(1, began(s, p));
+  for (const s of ['dddd', 'ffff', 'cccc', 'aaaa1111']) at(2, { event: 'tool', tool: 'bash', target: s, session: s });
+  at(2, { event: 'mode', value: 'ask' });
+  const of = (q) => auditLines(tree, q).lines.map((l) => `${l.event} ${l.session}`);
+  check('--session: one session and all it started, at every depth', same(of({ session: 'aaaa' }), ['run.start aaaa1111', 'run.start bbbb', 'run.start cccc', 'run.start dddd', 'tool dddd', 'tool cccc', 'tool aaaa1111']), of({ session: 'aaaa' }));
+  check('… also when it was started before the days asked for', same(of({ session: 'bbbb', from: day(2) }), ['tool dddd', 'tool cccc']), of({ session: 'bbbb', from: day(2) }));
+  at(3, began('aaaa1111', 'dddd'));
+  check('… and a circle in the log ends', of({ session: 'cccc' }).length === 8 && !of({ session: 'eeee' }).some((l) => /aaaa|dddd/.test(l)), of({ session: 'cccc' }));
+  const signed = (from) => auditText([{ time: day(1).toISOString(), user: 'me', source: 'app', event: 'flow.sign', target: 'letters: Boss', change: 'approved', ...(from ? { from } : {}) }]).split('flow ')[1];
+  check('a signature says where it was given', same(['window', 'phone', 'command line', undefined].map(signed), ['letters: Boss: approved by a person in the window', 'letters: Boss: approved by a person on the phone', 'letters: Boss: approved by a person on the command line', 'letters: Boss: approved by a person']), ['window', 'phone', 'command line'].map(signed));
+
+  const { flowApp, gives } = require('./support/flow-app.js');
+  const f = await flowApp('audit-sign');
+  f.open();
+  dist('records/setup.js').setupAudit(f.app, { source: 'app' });
+  for (const via of [undefined, 'phone']) {
+    f.script.Write = gives('Text.');
+    const run = await f.start(via ?? 'here', '## Write\nWrite.\n\n## Boss\n- person: Ada\n- gets: Write\nGood?');
+    const waits = await f.until(run, 'waiting');
+    await f.flows.runs.sign(run, { step: 'Boss', hash: waits.signoff.hash, approve: true, ...(via ? { via } : {}) });
+    await f.until(run, 'done');
+  }
+  const signatures = auditLines(f.app.userData, {}).lines.filter((l) => l.event === 'flow.sign').map((l) => l.from);
+  check('… as the flow is signed in the window, or from a phone', same(signatures, ['window', 'phone']), signatures);
+  await f.end();
+
   // ---------- 2. A write that fails ----------
   const blocked = path.join(scratch, 'blocked');
   fs.writeFileSync(blocked, 'a file where the folder should be');

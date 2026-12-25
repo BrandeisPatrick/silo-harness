@@ -1,8 +1,8 @@
 // The records Silo keeps beside the conversations (docs/records.md): the audit log, the usage totals and how long things
 // are kept. Types only.
 
-/** From where a person answered */
-export type AnsweredFrom = 'window' | 'phone' | 'editor';
+/** From where a person answered (the command line: a flow's signature only) */
+export type AnsweredFrom = 'window' | 'phone' | 'editor' | 'command line';
 
 /**
  * What let a tool call run or kept it from running. `mode`: the permission mode, when nothing else had a say (a read in

@@ -95,7 +95,7 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
   const j = JSON.parse(r.out || '{}');
   check('approved, it goes on to its end; --json gives one object', r.code === 0 && j.ok && j.state === 'done' && j.result === 'Sent: short' && j.run === id && j.steps.length === 3 && j.steps.every((s) => s.state === 'done') && j.spent.tokens > 0 && fs.readdirSync(j.results).length >= 3, r);
   const noted = fs.readdirSync(path.join(data, 'audit')).flatMap((n) => fs.readFileSync(path.join(data, 'audit', n), 'utf8').trim().split('\n').map((l) => JSON.parse(l)));
-  check('who signed what, and how, is in the audit log', same(noted.filter((l) => l.event === 'flow.sign').map((l) => [l.run, l.target, l.change]), [[id, 'sign: Sign', 'sent back'], [id, 'sign: Sign', 'approved']]), noted.filter((l) => l.event === 'flow.sign'));
+  check('who signed what, and how, is in the audit log', same(noted.filter((l) => l.event === 'flow.sign').map((l) => [l.run, l.target, l.change, l.from]), [[id, 'sign: Sign', 'sent back', 'command line'], [id, 'sign: Sign', 'approved', 'command line']]), noted.filter((l) => l.event === 'flow.sign'));
   r = await run('--resume', id, '--approve');
   check('what is over cannot be signed again', r.code === 2 && r.err.includes('is over'), r);
   r = await run('--flow', file, '--stream');

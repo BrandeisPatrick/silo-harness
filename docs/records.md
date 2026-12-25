@@ -29,7 +29,7 @@ silo audit --from 7d
 | A key added or removed | Its name, never the key. |
 | Plugins and MCP servers | Added, removed, updated, on, off. |
 | Remote control | A new link, and each address that connected with it. |
-| A flow's signature | The step, approved or sent back. |
+| A flow's signature | The step, approved or sent back, and where: in the window, on the phone or on the command line. |
 | A session deleted, restored, or removed for good | Its id. |
 | A [space](spaces.md#removing-one) removed | In the log outside every space: its name, and the SHA-256 of the receipt when one was written. |
 | What went for its [age](#how-long-things-are-kept) | How many sessions, runs and days of this log. |
@@ -53,7 +53,7 @@ Each line also has the time, your account's name on this Mac, Silo's version, an
 | | |
 | --- | --- |
 | `silo audit --from 2026-12-01 --to 2026-12-07` | Some days. A time (`2026-12-01T09:00`) or how long ago (`7d`, `12h`) works too. |
-| `silo audit --session 6ee70714` | One session and those it started. |
+| `silo audit --session 6ee70714` | One session and all it started, and what those started. |
 | `silo audit --csv > audit.csv` | For a spreadsheet. |
 | `silo audit --json` | For a program. |
 
