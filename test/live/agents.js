@@ -1,7 +1,9 @@
 // Live check of custom agents in the real app: asked in plain words, the model starts the project's reviewer; the
 // approval card says which agent, model and tools; the sub-session runs on the model its file asks for with those tools
 // only; the sidebar and the Environment card name the agent; /agent starts one by hand; Settings → Agents lists the
-// files, says what is wrong with one, picks another model and turns one off. With the mock model behind two providers.
+// files, says what is wrong with one and which model is not there, picks another model and turns one off; a click opens
+// one to edit, New agent and Copy write a file, and Try it opens a session that runs as the agent. With the mock model
+// behind two providers.
 // Run: npm run build && node test/live/agents.js [screenshot-dir]      (as root on Linux: SILO_LIVE_ARGS=--no-sandbox)
 const fs = require('node:fs');
 const os = require('node:os');
@@ -80,11 +82,77 @@ const js = (v) => JSON.stringify(v);
     const model = (n) => ev(`document.querySelector('#agent-project-${n}-model').innerText.trim()`);
     check('each agent with the model its file asks for', js(await Promise.all(['code-reviewer', 'docs-writer', 'release'].map(model))) === js(['haiku', 'Same as the session', 'sonnet']), await Promise.all(['code-reviewer', 'docs-writer', 'release'].map(model)));
     check('what is wrong with a file is said', /no such tool here: Teleport/.test(await ev(`${row('release')}.innerText`)));
-    await ev(`${row('code-reviewer')}.querySelector('.sp-row-text').click()`);
-    check('a click opens the whole description and the tools', /before a commit\.\s*Tools\s*read_file/.test(await ev(`${row('code-reviewer')}.querySelector('.sp-skill-full').innerText`)));
+    const gone = `${row('release')}.querySelector('.sp-agent-missing')?.innerText.trim()`;
+    await app.waitFor(gone, 8000, 'the word on its model');
+    check('a model that is not there is said, with what it uses', (await ev(gone)) === 'sonnet not found, uses claude-opus-5-5', await ev(gone));
+    check('… and for no other', (await ev(`[...document.querySelectorAll('.sp-agent-missing')].filter((x) => x.innerText.trim()).length`)) === 1);
+    check("the app's own are there, under their own title", /Built-in\s*Explore/.test(await ev(`document.querySelector('#sp-sec-agents').innerText`)));
     await app.settle();
     await app.screenshotThemes(path.join(shots, 'agents-settings'));
 
+    // One to edit: a click on its text, then the keyboard alone
+    const form = `document.querySelector('#agent-form')`;
+    const file = (n) => fs.readFileSync(path.join(project, `.claude/agents/${n}.md`), 'utf8');
+    const field = (id) => ev(`document.querySelector('#agent-form-${id}').value`);
+    const type = (id, value) => ev(`(() => { const i = document.querySelector('#agent-form-${id}'); i.focus(); i.value = ${js(value)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const formBtn = (t) => ev(`[...document.querySelectorAll('#agent-form button')].find((b) => b.innerText.trim() === ${js(t)}).click()`);
+    const focus = () => ev(`document.activeElement?.id || document.activeElement?.getAttribute('aria-label') || document.activeElement?.innerText`);
+    await ev(`${row('code-reviewer')}.querySelector('.sp-row-text').click()`);
+    await app.waitFor(form, 5000, 'the form');
+    check('a click opens it to edit, under its row', (await ev(`${row('code-reviewer')}.nextElementSibling === ${form}`)) && js([await field('name'), await field('when'), await field('which'), await field('tools')]) === js(['code-reviewer', 'Reviews changed code for bugs and missing tests. Use it after a change, before a commit.', 'some', 'Read, Grep, Glob, Bash']));
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'agents-edit'));
+    await app.key('Escape');
+    check('Escape closes one nobody typed in, and goes back to its button', !(await ev(`!!${form}`)) && (await focus()) === 'Edit code-reviewer', await focus());
+    await app.key('Enter');
+    await app.waitFor(`${form} && document.activeElement?.id === 'agent-form-name'`, 5000, 'the form by keyboard');
+    const was = file('code-reviewer');
+    await type('when', 'Reviews a change.');
+    await app.key('Escape');
+    check('Escape in one that was typed in goes to Cancel first', (await ev(`!!${form}`)) && (await focus()) === 'Cancel');
+    await ev(`${row('release')}.querySelector('.sp-row-text').click()`);
+    check('… and another click does not throw it away', /Save this one or cancel it first/.test(await ev(`${form}.innerText`)));
+    await formBtn('Save');
+    await app.waitFor(`!${form}`, 5000, 'the save');
+    check('saved: the line that changed, and nothing else', file('code-reviewer') === was.replace(/description: .*/, 'description: Reviews a change.'), file('code-reviewer'));
+    check('… and in the list', /Reviews a change\./.test(await ev(`${row('code-reviewer')}.innerText`)));
+    fs.writeFileSync(path.join(project, '.claude/agents/code-reviewer.md'), was);
+
+    // A new one, for the project
+    await app.click('#agents-new');
+    await app.waitFor(form, 5000, 'the new form');
+    await formBtn('Create');
+    await app.waitFor(`/Give it a name/.test(${form}.innerText)`, 5000, 'what is missing');
+    await type('name', 'changelog');
+    check('… is said until something is typed', !/Give it a name/.test(await ev(`${form}.innerText`)));
+    await type('when', 'Writes the line for the changelog.');
+    await type('text', 'You write one line.');
+    await ev(`(() => { const s = document.querySelector('#agent-form-which'); s.value = 'read'; s.dispatchEvent(new Event('change', { bubbles: true })); const m = document.querySelector('#agent-form-mode'); m.value = 'plan'; m.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await ev(`[...${form}.querySelectorAll('.segmented label')].find((l) => /This project/.test(l.innerText)).click()`);
+    await app.click('#agent-form-model');
+    await app.waitFor(`[...document.querySelectorAll('.sp-picker-item')].some((i) => /^haiku/.test(i.innerText)) && !/Asking/.test(document.querySelector('.sp-picker-pop').innerText)`, 8000, 'the models');
+    check('its model: that of the session, a family, or one by its id without a provider', js(await ev(`[...document.querySelectorAll('.sp-picker-item')].slice(0, 3).map((i) => i.innerText.replace(/\\s+/g, ' ').trim())`)) === js(['Same as the session In use', 'haiku The newest one', 'opus The newest one']), await ev(`[...document.querySelectorAll('.sp-picker-item')].map((i) => i.innerText.replace(/\\s+/g, ' ').trim())`));
+    await ev(`[...document.querySelectorAll('.sp-picker-item')].find((i) => /^haiku/.test(i.innerText)).click()`);
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'agents-new'));
+    await formBtn('Create');
+    await app.waitFor(row('changelog'), 5000, 'the new row');
+    check('a new one is a file beside the others', file('changelog') === '---\nname: changelog\ndescription: Writes the line for the changelog.\ntools: Read, Grep, Glob, WebFetch, WebSearch\nmodel: haiku\nmode: plan\n---\nYou write one line.\n', file('changelog'));
+    fs.rmSync(path.join(project, '.claude/agents/changelog.md'));
+
+    // One of the app: to read, to copy
+    await ev(`document.querySelector('#sp-row-agent-builtin-Explore .sp-row-text').click()`);
+    await app.waitFor(form, 5000, 'Explore');
+    check("one of the app's is shown, not changed", (await ev(`document.querySelector('#agent-form-text').readOnly && ![...${form}.querySelectorAll('button')].some((b) => !b.hidden && /^(Save|Create)$/.test(b.innerText.trim()))`)) && /Copy it to change it/.test(await ev(`${form}.innerText`)));
+    await formBtn('Copy');
+    await app.waitFor(`[...document.querySelectorAll('#agent-form button')].some((b) => b.innerText.trim() === 'Create')`, 5000, 'the copy');
+    await type('name', 'Scout');
+    await formBtn('Create');
+    await app.waitFor(`document.querySelector('#sp-row-agent-user-Scout')`, 5000, 'the copy in the list');
+    check('a copy is one of yours', /Yours\s*Scout/.test(await ev(`document.querySelector('#sp-sec-agents').innerText`)));
+
+    // (the list is long by now, and a picker closes when the page under it scrolls: that is told with the next frame)
+    await ev(`new Promise((then) => { ${row('code-reviewer')}.scrollIntoView({ block: 'center' }); requestAnimationFrame(() => requestAnimationFrame(then)); })`);
     await app.click('#agent-project-code-reviewer-model');
     const items = () => ev(`[...document.querySelectorAll('.sp-picker-item')].map((i) => i.innerText.replace(/\\s+/g, ' ').trim())`);
     await app.waitFor(`[...document.querySelectorAll('.sp-picker-item')].some((i) => /claude-haiku-4-5/.test(i.innerText)) && !/Asking/.test(document.querySelector('.sp-picker-pop').innerText)`, 8000, 'the lists');
@@ -109,19 +177,35 @@ const js = (v) => JSON.stringify(v);
     const limit = (key) => ev(`document.querySelector('#subagents-${key}').value`);
     const keys = ['maxRunning', 'maxChildren', 'maxDepth', 'maxTotal'];
     check('the limits on sub-sessions show the usual numbers', js(await Promise.all(keys.map(limit))) === js(['4', '12', '2', '6']), await Promise.all(keys.map(limit)));
-    const type = (key, value) => ev(`(() => { const i = document.querySelector('#subagents-${key}'); i.value = '${value}'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
-    await type('maxRunning', '8');
+    const limitTo = (key, value) => ev(`(() => { const i = document.querySelector('#subagents-${key}'); i.value = '${value}'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+    await limitTo('maxRunning', '8');
     await app.waitFor(`oc.getConfig().then((c) => c.subagents.maxRunning === 8)`, 5000, 'the limit to be saved');
     check('a changed one is saved, the others stay', js(await ev(`oc.getConfig().then((c) => c.subagents)`)) === js({ maxDepth: 2, maxRunning: 8, maxChildren: 12, maxTotal: 6 }));
-    await type('maxDepth', '9');
+    await limitTo('maxDepth', '9');
     await app.waitFor(`/Must be from 1 to 4/.test(document.querySelector('#sp-row-subagents-maxDepth').innerText)`, 5000, 'the refusal');
     check('one out of bounds is refused, and says why', (await ev(`oc.getConfig().then((c) => c.subagents.maxDepth)`)) === 2);
-    await type('maxDepth', '1');
+    await limitTo('maxDepth', '1');
     await app.waitFor(`oc.getConfig().then((c) => c.subagents.maxDepth === 1)`, 5000, 'the corrected one');
     await app.settle();
     await app.screenshotThemes(path.join(shots, 'agents-limits'));
     await ev(`document.querySelector('#settings-close').click()`);
     await sleep(200);
+
+    // ---------- Try it ----------
+    await app.openSettings('agents');
+    await app.waitFor(`document.querySelector('#sp-row-agent-user-Scout')`, 5000, 'the rows again');
+    await ev(`document.querySelector('#sp-row-agent-user-Scout .sp-icon-btn').click()`);
+    await app.waitFor(form, 5000, 'Scout');
+    await formBtn('Try it');
+    await app.waitFor(`!document.querySelector('#settings').open`, 8000, 'Settings to close');
+    on('claude-opus-5-5', { content: 'It is in src/parse.js.' });
+    state.requests.length = 0;
+    await app.waitFor(`/Plan/.test(document.querySelector('.composer-wrap').innerText)`, 5000, 'its mode');
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'agents-try'));
+    await app.send('Where is the parser?');
+    await idle();
+    check('Try it: a session of your own that runs as the agent', /You explore code/.test(js(chat()[0].payload.system)) && !chat()[0].payload.tools.some((t) => /edit_file|bash/.test(t.name)), chat()[0].payload.tools.map((t) => t.name));
 
     // ---------- The agent's own session ----------
     await app.click(`.session-item[data-id="${child.id}"]`);

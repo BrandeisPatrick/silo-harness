@@ -1,6 +1,6 @@
 # Custom agents
 
-A custom agent is a Markdown file with a name, a description and instructions, and if you want its own tools and model. A [sub-session](reference.md#sessions) can run as one: a reviewer with a few tools, on a small model, while the session that started it goes on. The format is Claude Code's, so files in `.claude/agents` load here unchanged.
+A custom agent is a Markdown file with a name, a description and instructions, and if you want its own tools and model. A [sub-session](reference.md#sessions) can run as one: a reviewer with a few tools, on a small model, while the session that started it goes on. The format is Claude Code's, so files in `.claude/agents` load here unchanged. Write one in [Settings → Agents](#settings--agents) or in your editor; three [come with the app](#built-in).
 
 ## The file
 
@@ -43,9 +43,19 @@ First found wins by name (names compare without case), in subfolders too:
 1. **The project.** From the session folder up to its git root, nearest folder first; in each folder `.silo-harness/agents`, then `.claude/agents`. Without a git root, the session folder only.
 2. **Yours.** `~/.silo-harness/agents` (or `SILO_HARNESS_CONFIG_DIR/agents`), then `~/.claude/agents`. With `SILO_HARNESS_CONFIG_DIR` set, only that folder.
 
-The agents of an installed [plugin](plugins.md) come after these, as `plugin:name`; the name alone works while no other agent has it.
+The agents of an installed [plugin](plugins.md) come after these, as `plugin:name`; the name alone works while no other agent has it. The app's own come last.
 
 A file is read when its agent starts. The sub-session keeps what it read: editing the file later changes the next one, not one that is there. A fork of it is the same agent.
+
+## Built in
+
+| Agent | For | Tools | Mode |
+| --- | --- | --- | --- |
+| `Explore` | A broad search, or a question that takes many files to answer | Those that read files and the web | Plan |
+| `Plan` | How to make a change: the steps, the files, the risks | The same | Plan |
+| `General` | A whole piece of work beside yours | All | That of the session |
+
+They run on the model of the session that starts them. Turn one off, or copy it to change it: an agent of yours or the project's with the same name takes its place.
 
 ## Starting one
 
@@ -85,7 +95,7 @@ In this order:
 2. The one its file asks for. `haiku` and the like mean the newest of that family your session's provider lists; the family the session is on already means its very model. An id is found however the provider spells it (`claude-haiku-4-5`, `anthropic/claude-haiku-4.5`).
 3. The model of the session that starts it.
 
-When the provider does not have the model a file asks for, the agent runs on the session's, and the result says so.
+When the provider does not have the model a file asks for, the agent runs on the session's. The card, Settings → Agents and the result say so: "sonnet not found, uses gpt-5".
 
 **A project's file never moves work to another provider.** `<provider>:<model>` counts in your own files; in a project's, only for the provider the session is on. A repository could otherwise send your code to a service you did not choose for it.
 
@@ -130,10 +140,15 @@ What the prompt says of permissions and of text from outside stays, whatever the
 
 ## Settings → Agents
 
-Every agent of the project on screen and your own, with the model it runs on, a switch, and what is wrong with its file. Click one for its whole description and its tools.
+Every agent of the project on screen, yours, your plugins' and the app's own, with the model it runs on, a switch, and what is wrong with its file.
+
+- **New agent** asks for a name, when to use it, the instructions, the tools, the model, the permission mode and whether it works in a worktree of its own, and writes the file: for you into `~/.silo-harness/agents`, for this project beside the agents it has (else into `.silo-harness/agents`).
+- **A click on one** opens the same form. Only the lines you changed are written; what the form does not show (`effort`, `skills`, `hooks`, comments) stays in the file. A file that somebody changed meanwhile is not overwritten.
+- **Copy** makes one of your own from any of them, also from one of the app or a plugin, which cannot be changed in place.
+- **Try it** saves what you typed and opens a new session that runs as the agent, in this folder, or in a worktree when its file asks for one. As with `/agent`, only your own file may loosen the permission mode.
 
 - **Off:** the model is not told of it, and it does not start. Saved as `agentsOff`, a list of names.
-- **Model:** saved as `agentModels`, e.g. `{ "code-reviewer": "ollama:qwen3:8b" }`, or `"inherit"` for the session's.
+- **Model:** the one in the list goes before the file's, and is saved as `agentModels`, e.g. `{ "code-reviewer": "ollama:qwen3:8b" }`, or `"inherit"` for the session's.
 
 Both can be set in your `settings.json`; a project's may set `agentsOff` only.
 

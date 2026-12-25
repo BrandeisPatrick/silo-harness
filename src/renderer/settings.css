@@ -378,6 +378,19 @@ textarea.sp-input.sp-file-text { width: 100%; min-height: 280px; font-family: va
 .sp-ff-problem { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--danger); overflow-wrap: anywhere; }
 .sp-ff-panel:not(.plain) > .sp-ff-problem { padding-left: 132px; }
 .sp-ff-end { display: flex; justify-content: flex-end; gap: 8px; }
+.sp-ff-aside { display: flex; flex-wrap: wrap; gap: 8px; margin-right: auto; }
+.sp-ff-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: 100%; }
+.sp-ff-control > textarea.sp-input { width: 100%; }
+.sp-ff-control > input.switch { margin: 6px 0; }
+.sp-ff-panel > .sp-note { margin: 0; }
+
+/* ---------- Agents: a click opens the form under the row ---------- */
+.sp-agent > .sp-row-text { cursor: pointer; }
+.sp-card .sp-row.sp-agent.editing { border-bottom-color: transparent; }
+.sp-agent-missing { display: flex; align-items: center; gap: 5px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
+.sp-agent-missing[hidden] { display: none; }
+.sp-agent-form textarea { resize: vertical; }
+.sp-agent-form :is(input, textarea)[readonly] { background: transparent; border-color: var(--border-subtle); color: var(--text-200); }
 
 /* ---------- Settings → Mods: the look tabs (Background, Chat bar, Conversation) ---------- */
 /* The preview: a stage that keeps its proportions; what it draws lives in a shadow root (look-preview.ts) */

@@ -47,6 +47,11 @@ The switch writes `tools.off` in your own `settings.json`. A tool that is off is
 no tokens; the change counts from your next message. Turning `bash` off takes the terminals along, which run commands as
 well. A lock marks a tool that the project's file or a rule takes away: a click on it goes there.
 
+## Agents
+
+Settings → Agents lists the workers a session can start, and **New agent** writes one: a name, when to use it, and its
+instructions are enough. Three come with the app, to use as they are or to copy ([agents.md](agents.md#settings--agents)).
+
 ## A part of your own
 
 A feature of the app registers its part where it is wired up, and the page shows it without any other change:

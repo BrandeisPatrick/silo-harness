@@ -39,7 +39,7 @@ hooks/         user hooks: the `hooks` block and its checks (config.ts), matcher
                wires the engine into the app
 workspace/     what the app reads in the project: instruction files (instructions.ts; instruction-files.ts lists and saves them for Settings), skills and slash commands (skills.ts),
                the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
-               agents' files (agents.ts) and the tools they allow (agent-tools.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the file index
+               agents' files (agents.ts; those of the app: builtin-agents.ts; writing one: agent-edit.ts) and the tools they allow (agent-tools.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the file index
                for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what Settings changes of them
                (edit.ts), the servers there should be (wanted.ts), a plugin's (plugin-servers.ts), your own in a space that shares them (mine.ts), what a project folder has
@@ -117,7 +117,7 @@ app/           app.ts (AppHost implements App: config, store, runtime, event bus
 history/       the history log, search, the trash, export, expire.ts (which sessions are old enough to go), report.ts (/report: numbers and fixed words from a session's log);
                setup.ts: setupHistory and setupReport (the report as a card)
 subagents/     sub-sessions (service.ts: starting, limits, merge), who the sessions are to each other (directory.ts), messages between
-               sessions and reports (messages.ts, below), started as a custom agent (agents.ts), the permission mode one
+               sessions and reports (messages.ts, below), started as a custom agent (agents.ts; agent-files.ts is Settings → Agents: saving and trying one), the permission mode one
                works in and who may loosen it (mode.ts); setup.ts: setupSubagents
 dreaming/      dreams (below); setup.ts: setupDreaming
 flows/         several agents working together after a file (docs/flows.md): the reader (parse.ts, pure), the journal of a run
@@ -603,7 +603,7 @@ mods/             mods-host.ts (the seats, injected styles, the bridge, the card
                   a mod's views), logic.ts (its pure parts), model.ts (the mod
                   and look model Settings → Mods and Appearance show)
 settings/         settings-page.ts (the page around the sections), the sections (…-section(s).ts, look-tab.ts, look-preview.ts,
-                  browser-section.ts is Settings → Browser), model.ts and models-model.ts (pure), rules.ts (the rules panel), form.ts (a form in a section),
+                  browser-section.ts is Settings → Browser), model.ts and models-model.ts (pure), rules.ts (the rules panel), form.ts (a form in a section; agent-form.ts is an agent's),
                   auto-blocked.ts (Auto mode's blocked actions), project-notice.ts (a project's settings.json waits)
 pages/            pages.ts (the host, below), customize-page.ts (the list of parts), scheduled-page.ts (with task-parts.ts: a run's row and the rhythm's fields, and
                   task-flow.ts: a task that starts a flow), dreaming-page.ts, dreaming.ts (the dreams and their proposal

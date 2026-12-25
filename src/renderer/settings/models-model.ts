@@ -241,6 +241,33 @@ export function agentModelChoices(file: string, picked: string, groups: AgentMod
   return { items, more: Math.max(0, hits.length - MATCHES_SHOWN) };
 }
 
+const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable'];
+
+/**
+ * What an agent's form lists for the model of its file: that of the session, the families of Claude where a provider
+ * has one, the one it names now, then every provider's models, and last what was typed when it is none of them. A
+ * project's file names a model without a provider: it may not choose one for whoever opens the project.
+ */
+export function fileModelChoices(now: string, groups: AgentModelGroup[], query: string, project: boolean): { items: { value: string; label: string; title?: string; note?: string }[]; more: number } {
+  const ids = groups.flatMap((g) => g.models.map((m) => m.toLowerCase()));
+  const families = FAMILIES.filter((f) => f === now.toLowerCase() || ids.some((m) => m.includes('claude') && m.includes(f)));
+  const all = groups.flatMap((g) => g.models.map((m) => ({ value: project ? m : `${g.name}:${m}`, label: cutId(m, 38), title: `${m} through ${g.label}`, note: g.label })));
+  const listed = [...new Map(all.map((c) => [c.value, c])).values()];
+  const known = new Set(['', ...families, ...listed.map((c) => c.value)]);
+  const top = [{ value: '', label: SESSION }, ...families.map((f) => ({ value: f, label: f, note: 'The newest one' })), ...(known.has(now) ? [] : [{ value: now, label: cutId(now, 38), title: now }])];
+  const hits = listed.filter((c) => matchesModel(c.title, query));
+  const q = query.trim();
+  const items = [...top.filter((c) => matchesModel(c.label, query)), ...hits.slice(0, MATCHES_SHOWN)].map((c) => (c.value === now ? { ...c, note: 'In use' } : c));
+  if (q && !/\s/.test(q) && !items.some((c) => c.value === q)) items.push({ value: q, label: q, note: 'As typed' });
+  return { items, more: Math.max(0, hits.length - MATCHES_SHOWN) };
+}
+
+/** The model of a file as another kind of file would name it: a project's without the provider */
+export function modelForScope(model: string, providers: Iterable<string>, project: boolean): string {
+  const provider = project ? [...providers].find((n) => model.startsWith(`${n}:`)) : undefined;
+  return provider ? model.slice(provider.length + 1) : model;
+}
+
 /** What the picker's button says */
 export function agentModelWords(file: string, picked: string, labels: ReadonlyMap<string, string>): { label: string; title: string } {
   if (picked === INHERIT) return { label: SESSION, title: 'The model of the session that starts it' };

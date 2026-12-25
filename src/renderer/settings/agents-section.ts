@@ -1,44 +1,50 @@
-// Settings → Agents: the custom agents of the project, the user and the plugins (docs/agents.md), each with the model it runs on, a
-// switch, and what is wrong with its file.
+// Settings → Agents: the custom agents of the project, the user, the plugins and the app (docs/agents.md), each with the
+// model it runs on, a switch, and what is wrong with its file. A click opens the form (agent-form.ts) under the row; New
+// agent and Copy open it at the top. One form at a time, and it stays while the list is read again.
 
-import type { AgentInfo, AppConfig, PermissionMode } from '../../shared/types';
-import type { ProviderCatalog } from '../../shared/providers';
+import type { AgentInfo, PermissionMode } from '../../shared/types';
 import { allProviders, MODES } from '../bars/index.js';
 import { dirname, h } from '../dom.js';
+import { icon } from '../icons.js';
+import { type AgentForm, agentForm, type AgentFormOptions, MODE_ORDER } from './agent-form.js';
+import { agentModelLists } from './agent-models.js';
 import type { Ctx, Section } from './ctx.js';
 import { firstSentence } from './feature-sections.js';
 import { parseInteger, SUB_SESSION_LIMITS } from './model.js';
-import { type AgentModelGroup, agentModelChoices, agentModelWords, cutId, modelIds } from './models-model.js';
+import { agentModelChoices, agentModelWords, cutId } from './models-model.js';
 import { picker, type Picker } from './picker.js';
 import { advanced, button, card, iconButton, labelControls, lockButton, note, row, sectionTitle, switchControl, type Row } from './ui.js';
 
-/** From the tightest to the loosest, as main's permissions/modes.ts has them */
-const MODE_ORDER: PermissionMode[] = ['plan', 'ask', 'acceptEdits', 'auto', 'bypass'];
-/** The providers' lists are asked for again when a picker opens this long after the last time */
-const FRESH_MS = 2 * 60_000;
 const GROUPS: { source: AgentInfo['source']; title: string }[] = [
   { source: 'project', title: 'This project' },
   { source: 'user', title: 'Yours' },
   { source: 'plugin', title: 'From plugins' },
+  { source: 'builtin', title: 'Built-in' },
 ];
 
 interface AgentRow {
   agent: AgentInfo;
   row: Row;
+  open: HTMLButtonElement;
   input: HTMLInputElement;
   model: Picker;
+  /** "sonnet not found, uses mock-model" */
+  missing: HTMLElement;
 }
 
 export function agentsSection(ctx: Ctx): Section {
   const el = h('section', {}, sectionTitle('Agents'));
-  const folderBtn = button('Open agents folder', () => void ctx.call('app.reveal', 'agents').catch((err) => folderRow.problem(ctx.cleanError(err))), { icon: 'folder' });
-  const folderRow = row({ id: 'agents-folder', title: 'Your agents folder', keywords: 'custom agents subagents folder path where .claude/agents open reveal', bare: true }, folderBtn);
-  folderRow.el.classList.add('sp-toolbar-row');
+  const add = button('New agent', () => showForm('new'), { icon: 'plus' });
+  add.id = 'agents-new';
+  const folderBtn = button('Open agents folder', () => void ctx.call('app.reveal', 'agents').catch((err) => tools.problem(ctx.cleanError(err))), { icon: 'folder' });
+  const tools = row({ id: 'agents-folder', title: 'New agent', keywords: 'custom agents subagents new create add edit copy folder path where .claude/agents open reveal', bare: true }, h('div', { class: 'sp-actions' }, add, folderBtn));
+  tools.el.classList.add('sp-toolbar-row');
+  const formEl = h('div', {});
   const listEl = h('div', {});
   const limits = SUB_SESSION_LIMITS.map(({ key, title, desc, most }) =>
     ctx.textField({ id: `subagents-${key}`, inputId: `subagents-${key}`, title, desc, keywords: 'sub-session subagent limit parallel concurrent nested depth', field: `subagents.${key}`, type: 'number', width: 72, parse: (t) => parseInteger(t, 1, most) }),
   );
-  const mode = ctx.selectField({
+  const mode = ctx.selectField<PermissionMode | ''>({
     id: 'subagents-mode',
     inputId: 'subagents-mode',
     title: 'Permission mode',
@@ -49,35 +55,22 @@ export function agentsSection(ctx: Ctx): Section {
     choices: [{ value: '', label: 'Same as the session' }, ...MODE_ORDER.map((m) => ({ value: m, label: MODES[m].label }))],
     read: (v) => MODE_ORDER.find((m) => m === v) ?? '',
   });
-  el.append(folderRow.el, listEl, advanced('agents', card('Sub-sessions', mode, ...limits)));
+  el.append(tools.el, formEl, listEl, advanced('agents', card('Sub-sessions', mode, ...limits)));
 
-  const open = new Set<string>();
   let rows: AgentRow[] = [];
+  let missing: Record<string, string> = {};
+  /** The open form: `at` is the name of the agent whose row it is under, or '' at the top */
+  let form: { el: AgentForm; at: string } | null = null;
+  /** The name of the one that was saved last */
+  let saved = '';
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const off = (): string[] => ctx.config().agentsOff ?? [];
+  const lists = agentModelLists(ctx, () => {
+    for (const m of [...rows.map((r) => r.model), ...(form ? [form.el.model] : [])]) if (m.isOpen()) m.refresh();
+  });
 
   // ---------- The model of each ----------
 
-  const catalogs = new Map<string, ProviderCatalog>();
-  let askedAt = 0;
-  let waiting = 0;
-  /** Every usable provider's list, asked for when a picker opens; the pickers show what is there meanwhile */
-  function askCatalogs(): void {
-    if (Date.now() - askedAt < FRESH_MS) return;
-    askedAt = Date.now();
-    for (const p of allProviders(ctx.config())) {
-      if (p.key === 'missing') continue;
-      waiting++;
-      void ctx
-        .call('providers.catalog', p.name)
-        .then((cat) => catalogs.set(p.name, cat), () => undefined)
-        .then(() => {
-          waiting--;
-          for (const r of rows) r.model.refresh();
-        });
-    }
-  }
-  const groups = (cfg: AppConfig): AgentModelGroup[] => allProviders(cfg).filter((p) => p.key !== 'missing').map((p) => ({ name: p.name, label: p.label, models: modelIds(p, catalogs.get(p.name)) }));
   const pickedFor = (name: string): string => {
     const all = ctx.config().agentModels ?? {};
     const key = Object.keys(all).find((k) => same(k, name));
@@ -92,14 +85,31 @@ export function agentsSection(ctx: Ctx): Section {
       label: `Model for ${a.name}`,
       search: { placeholder: 'Search models' },
       list: (q) => {
-        const { items, more } = agentModelChoices(a.model, pickedFor(a.name), groups(ctx.config()), q);
-        return { items, foot: more ? `${more.toLocaleString('en-US')} more. Type to narrow.` : waiting ? 'Asking for the lists…' : '', empty: 'No model matches.' };
+        const { items, more } = agentModelChoices(a.model, pickedFor(a.name), lists.groups(), q);
+        return { items, foot: lists.foot(more), empty: 'No model matches.' };
       },
       onPick: (value) => {
         const rest = Object.fromEntries(Object.entries(ctx.config().agentModels ?? {}).filter(([k]) => !same(k, a.name)));
-        void ctx.save(r(), 'agentModels', value ? { ...rest, [a.name]: value } : rest).then(sync);
+        void ctx.save(r(), 'agentModels', value ? { ...rest, [a.name]: value } : rest).then(() => {
+          sync();
+          void askMissing();
+        });
       },
     });
+  }
+
+  /** Which of them ask for a model that is not to be had: the provider is asked, so the list does not wait for it */
+  async function askMissing(): Promise<void> {
+    missing = await ctx.call('agents.missingModels').catch(() => ({}));
+    showMissing();
+  }
+  function showMissing(): void {
+    for (const r of rows) {
+      const words = missing[r.agent.name] ?? '';
+      r.missing.hidden = !words;
+      r.missing.innerHTML = words ? icon('circle-alert', 13) : '';
+      r.missing.append(h('span', {}, words));
+    }
   }
 
   /** The switches and the pickers follow the config; a settings.json that sets either locks it */
@@ -121,65 +131,148 @@ export function agentsSection(ctx: Ctx): Section {
     }
   }
 
+  // ---------- The form ----------
+
+  const rowOf = (name: string) => rows.find((r) => same(r.agent.name, name));
+
+  function closeForm(): void {
+    const at = form?.at ?? '';
+    form?.el.model.close();
+    form?.el.remove();
+    form = null;
+    mark();
+    (at ? rowOf(at)?.open : add)?.focus();
+  }
+
+  /** The row of the open form, or New agent's button, says that it is open */
+  function mark(): void {
+    add.disabled = form !== null && !form.at;
+    for (const r of rows) {
+      const its = Boolean(form?.at) && same(form!.at, r.agent.name);
+      r.row.el.classList.toggle('editing', its);
+      r.open.setAttribute('aria-expanded', String(its));
+    }
+  }
+
+  async function showForm(how: AgentFormOptions['how'], a?: AgentInfo): Promise<void> {
+    // What was typed in the one that is open is not thrown away by a click elsewhere
+    if (form?.el.typed()) {
+      form.el.problem('Save this one or cancel it first.');
+      form.el.scrollIntoView({ block: 'nearest' });
+      form.el.first.focus({ preventScroll: true });
+      return;
+    }
+    try {
+      const opened = a && (await ctx.call('agents.open', a.name));
+      form?.el.remove();
+      const box = agentForm({
+        ctx,
+        lists,
+        how,
+        agent: a,
+        opened,
+        picked: a && pickedFor(a.name),
+        onClose: closeForm,
+        onCopy: () => void showForm('copy', a),
+        onReveal: () => void reveal(a!),
+        onTry: () => void tryIt(box, a),
+        onSaved(name, agents) {
+          saved = name;
+          form = null;
+          box.remove();
+          render(agents);
+          void askMissing();
+          const r = rowOf(name);
+          r?.open.focus();
+          r?.row.saved();
+        },
+      });
+      form = { el: box, at: how === 'edit' || how === 'read' ? a!.name : '' };
+      place();
+      mark();
+      (form.at ? rowOf(form.at)!.row.el : box).scrollIntoView({ block: 'start' });
+      box.first.focus({ preventScroll: true });
+    } catch (err) {
+      (a && rowOf(a.name) ? rowOf(a.name)!.row : tools).problem(ctx.cleanError(err));
+    }
+  }
+
+  function place(): void {
+    if (!form) return;
+    const r = form.at ? rowOf(form.at) : undefined;
+    // (its agent is gone from the list: what was typed is kept, at the top)
+    if (r) r.row.el.after(form.el);
+    else formEl.replaceChildren(form.el);
+  }
+
+  async function reveal(a: AgentInfo): Promise<void> {
+    try {
+      await window.oc.changes.openInEditor(dirname(a.path).replace(/\/$/, ''));
+    } catch (err) {
+      form?.el.problem(`Couldn't show the folder: ${ctx.cleanError(err)}`);
+    }
+  }
+
+  /** What was typed is saved first: a session runs as what is in the file */
+  async function tryIt(box: AgentForm, a?: AgentInfo): Promise<void> {
+    let name = form?.at || a?.name || '';
+    if (!form?.at || box.typed()) {
+      if (!(await box.store())) return;
+      name = saved;
+    }
+    try {
+      ctx.openSession(await ctx.call('agents.try', name));
+    } catch (err) {
+      const message = ctx.cleanError(err);
+      if (form) form.el.problem(message);
+      else rowOf(name)?.row.problem(message);
+    }
+  }
+
   // ---------- The list ----------
 
   function agentRow(a: AgentInfo): AgentRow {
     const id = `agent-${a.source}-${a.name.replace(/[^a-z0-9-]+/gi, '_')}`;
-    const r = row({ id, title: a.name, desc: firstSentence(a.description), keywords: `custom agent subagent model tools ${a.description}` });
+    const r = row({ id, title: a.name, desc: firstSentence(a.description), keywords: `custom agent subagent model tools edit copy try ${a.description}` });
     const model = modelPicker(a, id, () => r);
-    model.button.addEventListener('click', () => model.isOpen() && askCatalogs());
-    const reveal = iconButton('folder', `Reveal ${a.name}`, async () => {
-      try {
-        await window.oc.changes.openInEditor(dirname(a.path).replace(/\/$/, ''));
-      } catch (err) {
-        r.problem(`Couldn't show the folder: ${ctx.cleanError(err)}`);
-      }
-    });
+    model.button.addEventListener('click', () => model.isOpen() && lists.ask());
+    const yours = a.source === 'user' || a.source === 'project';
+    const toggle = () => (form?.at && same(form.at, a.name) && !form.el.typed() ? closeForm() : void showForm(yours ? 'edit' : 'read', a));
+    const open = iconButton(yours ? 'pencil' : 'eye', `${yours ? 'Edit' : 'Show'} ${a.name}`, toggle);
     const input = switchControl(true, (on) => {
       const rest = off().filter((n) => !same(n, a.name));
       void ctx.save(r, 'agentsOff', on ? rest : [...rest, a.name]).then(sync);
     });
-    r.control.append(model.el, reveal, input);
+    r.control.append(model.el, open, input);
     labelControls(input, r.titleId, r.descEl.id);
-    r.el.classList.add('sp-skill');
-    r.el.title = a.path;
-    expandable(a, r, id);
+    r.el.classList.add('sp-agent');
+    if (a.path) r.el.title = a.path;
+    r.el.querySelector('.sp-row-text')!.addEventListener('click', toggle);
+    const gone = h('div', { class: 'sp-agent-missing', hidden: true });
+    r.descEl.after(gone);
     if (a.problems.length) {
       r.problem(a.problems.join('\n'));
       r.el.querySelector<HTMLElement>('.sp-problem span')?.style.setProperty('white-space', 'pre-line');
     }
-    return { agent: a, row: r, input, model };
-  }
-
-  /** A click on the text opens the whole description and the tools */
-  function expandable(a: AgentInfo, r: Row, id: string): void {
-    const line = (label: string, values: string[]) => h('div', { class: 'sp-skill-fact' }, h('span', { class: 'sp-skill-label' }, label), h('span', { class: 'sp-skill-values' }, ...values.map((v) => h('code', {}, v))));
-    const facts = [...(a.tools?.length ? [line('Tools', a.tools)] : []), ...(a.disallowedTools?.length ? [line('Without', a.disallowedTools)] : []), ...(a.mode ? [line('Mode', [MODES[a.mode].label])] : [])];
-    if (a.description.trim() === firstSentence(a.description) && !facts.length) return;
-    const full = h('div', { class: 'sp-skill-full', hidden: !open.has(id) }, h('div', {}, a.description), ...facts);
-    r.descEl.after(full);
-    const show = (on: boolean) => {
-      full.hidden = !on;
-      r.el.classList.toggle('open', on);
-    };
-    show(open.has(id));
-    r.el.classList.add('sp-expandable');
-    r.el.querySelector('.sp-row-text')!.addEventListener('click', () => {
-      if (!open.delete(id)) open.add(id);
-      show(open.has(id));
-    });
+    return { agent: a, row: r, open, input, model, missing: gone };
   }
 
   function render(agents: AgentInfo[]): void {
+    const focused = document.activeElement;
     for (const r of rows) r.model.close();
-    listEl.innerHTML = '';
     rows = agents.map(agentRow);
-    for (const g of GROUPS) {
-      const its = rows.filter((r) => r.agent.source === g.source);
-      if (its.length) listEl.append(card(g.title, ...its.map((r) => r.row)));
-    }
-    if (!agents.length) listEl.append(note('No agents yet. An agent is a Markdown file in .claude/agents with a name, a description and instructions, and if wanted its own tools and model.'));
+    listEl.replaceChildren(
+      ...GROUPS.flatMap((g) => {
+        const its = rows.filter((r) => r.agent.source === g.source);
+        return its.length ? [card(g.title, ...its.map((r) => r.row))] : [];
+      }),
+    );
+    place();
+    mark();
+    showMissing();
     sync();
+    // (an open form went back in as it was, and lost the focus on the way)
+    if (focused instanceof HTMLElement && form?.el.contains(focused)) focused.focus({ preventScroll: true });
     ctx.refreshSearch();
   }
 
@@ -189,14 +282,17 @@ export function agentsSection(ctx: Ctx): Section {
     async load() {
       try {
         render(await ctx.call('agents.list'));
+        void askMissing();
       } catch (err) {
         if (ctx.isUnknown(err)) return 'absent';
-        listEl.innerHTML = '';
-        listEl.append(note(`Couldn't list the agents: ${ctx.cleanError(err)}`, 'error'));
+        listEl.replaceChildren(note(`Couldn't list the agents: ${ctx.cleanError(err)}`, 'error'));
       }
       return 'ok';
     },
     sync,
-    closed: () => rows.forEach((r) => r.model.close()),
+    closed() {
+      for (const r of rows) r.model.close();
+      form?.el.model.close();
+    },
   };
 }

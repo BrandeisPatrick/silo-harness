@@ -28,36 +28,54 @@ export interface FormOptions {
   id?: string;
   /** Inside a card: no border of its own */
   plain?: boolean;
-  save: string;
+  /** Absent: a form to read, with Close alone */
+  save?: string;
+  /** What else can be done with what it shows, at the left of Cancel and Save */
+  aside?: HTMLElement[];
   /** Throws, in words for the user, when it cannot be saved: the form stays as it is */
-  onSave(): Promise<void>;
+  onSave?(): Promise<void>;
   onCancel(): void;
 }
 
-export type FormPanel = HTMLElement & { problem(message: string): void };
+export type FormPanel = HTMLElement & {
+  problem(message: string): void;
+  /** Somebody typed or chose something in it */
+  typed(): boolean;
+  /** As the Save button does; whether it was saved */
+  store(): Promise<boolean>;
+};
 
 export function formPanel(o: FormOptions, ...fields: (FormField | HTMLElement)[]): FormPanel {
   const problem = h('div', { class: 'sp-ff-problem', role: 'alert', hidden: true });
   let typed = false;
-  const save = button(o.save, () => void store(), { primary: true });
-  const cancel = button('Cancel', () => o.onCancel());
-  const el = h('div', { class: `sp-ff-panel${o.plain ? ' plain' : ''}`, ...(o.id ? { id: o.id } : {}), role: 'group', 'aria-label': o.label }, ...fields.map((f) => ('setHint' in f ? f.el : f)), problem, h('div', { class: 'sp-ff-end' }, cancel, save)) as unknown as FormPanel;
+  const save = button(o.save ?? '', () => void store(), { primary: true });
+  save.hidden = !o.save;
+  const cancel = button(o.save ? 'Cancel' : 'Close', () => o.onCancel());
+  const el = h('div', { class: `sp-ff-panel${o.plain ? ' plain' : ''}`, ...(o.id ? { id: o.id } : {}), role: 'group', 'aria-label': o.label }, ...fields.map((f) => ('setHint' in f ? f.el : f)), problem, h('div', { class: 'sp-ff-end' }, ...(o.aside?.length ? [h('div', { class: 'sp-ff-aside' }, ...o.aside)] : []), cancel, save)) as unknown as FormPanel;
   el.problem = (message) => {
     problem.textContent = message;
     problem.hidden = !message;
   };
-  async function store(): Promise<void> {
-    if (save.disabled) return;
+  async function store(): Promise<boolean> {
+    if (!o.onSave || save.disabled) return false;
     save.disabled = true;
     el.problem('');
     try {
       await o.onSave();
+      return true;
     } catch (err) {
       el.problem(cleanError(err));
+      return false;
+    } finally {
+      save.disabled = false;
     }
-    save.disabled = false;
   }
-  el.addEventListener('input', () => (typed = true));
+  el.typed = () => typed;
+  el.store = store;
+  el.addEventListener('input', () => {
+    typed = true;
+    el.problem('');
+  });
   el.addEventListener('keydown', (e) => {
     const oneLine = e.target instanceof HTMLInputElement && e.target.type === 'text';
     if ((e.key === 'Enter' && (e.metaKey || e.ctrlKey || oneLine)) || (e.key === 's' && (e.metaKey || e.ctrlKey))) {
