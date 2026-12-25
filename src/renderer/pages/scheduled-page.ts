@@ -15,9 +15,6 @@ import { openMenu } from '../widgets/index.js';
 import { formatWhenAt } from '../settings/index.js';
 import { banner, choiceMenu, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';
 import {
-  DAY_NAMES,
-  RHYTHM_KINDS,
-  RUN_WORDS,
   TASK_FILTERS,
   TASK_SORTS,
   TEMPLATES,
@@ -26,18 +23,17 @@ import {
   nextRunWords,
   rhythmToWhen,
   rhythmWords,
-  runState,
   shownTasks,
   targetWords,
   taskFooter,
   taskRuns,
   taskState,
   whenToRhythm,
-  type Rhythm,
-  type RhythmKind,
-  type RunState,
-  type TaskFilter, type TaskSort, type TaskTemplate,
+  type TaskFilter,
+  type TaskSort,
+  type TaskTemplate,
 } from './pages-model.js';
+import { plainError, rhythmField, rhythmLine, runRow } from './task-parts.js';
 
 export interface ScheduledDeps {
   sessions(): SessionMeta[];
@@ -62,12 +58,6 @@ export interface ScheduledPage {
 
 const BANNER = 'Tasks run only while Silo Harness is open and your Mac is awake.';
 const PREFS_KEY = 'pages.scheduled';
-
-/** A schedule error from the main process without its code ("bad_time: …" → "…") */
-const plain = (msg: string) => {
-  const m = msg.replace(/^[a-z_]+: /, '');
-  return m.charAt(0).toUpperCase() + m.slice(1);
-};
 
 function readPrefs(): { filter: TaskFilter; sort: TaskSort } {
   try {
@@ -371,7 +361,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
           runs.forEach((r, i) => {
             const latest = !seen.has(r.sessionId);
             seen.add(r.sessionId);
-            list.append(h('li', {}, runRow(r, i, latest)));
+            list.append(h('li', {}, runRow(d, r, i, latest)));
           });
           main.append(list);
           if (s.history && s.runs > s.history.length) main.append(h('p', { class: 'pg-note' }, `The last ${s.history.length} of ${s.runs} runs.`));
@@ -408,31 +398,6 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       host.syncCrumbs();
     }
 
-    function runRow(r: NonNullable<Schedule['history']>[number], i: number, latest: boolean): HTMLElement {
-      const meta = d.sessions().find((x) => x.id === r.sessionId);
-      const state: RunState = runState(r, latest, meta ? d.status(r.sessionId) : undefined);
-      const glyph: Record<RunState, string> = {
-        running: '<span class="spinner sm" aria-hidden="true"></span>',
-        waiting: '<span class="pg-dot attention" aria-hidden="true"></span>',
-        done: icon('circle-check', 14),
-        failed: icon('circle-alert', 14),
-        stopped: icon('circle-dashed', 14),
-      };
-      const title = meta?.title ?? 'A deleted session';
-      const why = r.note ?? r.error;
-      const when = `${formatWhenAt(r.at)}${r.continued ? ' · continued' : ''}${why ? ` · ${why.replace(/\.$/, '')}` : ''}`;
-      const b = h(
-        'button',
-        { type: 'button', class: `pg-row run-row ${state}`, 'data-session': r.sessionId, 'data-focus': `run:${i}`, 'data-state': state, disabled: !meta, 'aria-label': `${title}, ${when}, ${RUN_WORDS[state]}${meta ? '' : ', its session was deleted'}` },
-        h('span', { class: `pg-row-glyph ${state}`, html: glyph[state] }),
-        h('span', { class: 'pg-row-text' }, h('span', { class: 'pg-row-title' }, title), h('span', { class: 'pg-row-meta' }, when)),
-        h('span', { class: `pg-row-state ${state}` }, RUN_WORDS[state]),
-      );
-      if (why) b.title = why;
-      b.addEventListener('click', () => d.openSession(r.sessionId));
-      return b;
-    }
-
     draw();
     mounted = { route, update: draw };
     handle.dispose = () => {
@@ -451,7 +416,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       await rpc('schedules.runNow', s.id);
       adopt(await rpc('schedules.list'));
     } catch (err) {
-      d.showError(btn ?? document.querySelector<HTMLElement>('#page-title') ?? document.body, `Couldn't run it: ${plain(d.cleanError(err))}`);
+      d.showError(btn ?? document.querySelector<HTMLElement>('#page-title') ?? document.body, `Couldn't run it: ${plainError(d.cleanError(err))}`);
       if (btn) btn.disabled = false;
     }
   }
@@ -464,7 +429,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       adopt(await rpc('schedules.list'));
     } catch (err) {
       sw.checked = !on;
-      d.showError(sw, `Couldn't ${on ? 'turn it on' : 'pause it'}: ${plain(d.cleanError(err))}`);
+      d.showError(sw, `Couldn't ${on ? 'turn it on' : 'pause it'}: ${plainError(d.cleanError(err))}`);
     } finally {
       sw.disabled = false;
     }
@@ -477,7 +442,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       adopt(await rpc('schedules.remove', s.id));
       host.open({ page: 'scheduled' }, { replace: true });
     } catch (err) {
-      d.showError(document.querySelector<HTMLElement>('#page-title') ?? document.body, `Couldn't delete it: ${plain(d.cleanError(err))}`);
+      d.showError(document.querySelector<HTMLElement>('#page-title') ?? document.body, `Couldn't delete it: ${plainError(d.cleanError(err))}`);
     }
   }
 
@@ -551,94 +516,8 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     if (edit) folder.disabled = true;
 
     // Rhythm
-    let rhythm = fullRhythm(edit ? whenToRhythm(edit.when) : tpl ? tpl.rhythm : { kind: 'daily' });
-    const kind = h('select', { id: 'task-rhythm' }) as HTMLSelectElement;
-    for (const k of RHYTHM_KINDS) kind.append(h('option', { value: k.value }, k.label));
-    kind.value = rhythm.kind;
-    const kindWrap = h('span', { class: 'select' }, kind, h('span', { class: 'select-chev', html: icon('chevron-down', 14) }));
-    const detail = h('div', { class: 'task-rhythm-detail', id: 'task-rhythm-detail' });
-    const preview = h('p', { class: 'hint task-preview', id: 'task-preview', 'aria-live': 'polite' });
-    let previewSeq = 0;
-    const input = (attrs: Record<string, string>, value: string | number, on: (v: string) => void) => {
-      const el = h('input', attrs) as HTMLInputElement;
-      el.value = String(value);
-      el.addEventListener('input', () => {
-        on(el.value);
-        void syncPreview();
-      });
-      return el;
-    };
-    const select = (id: string, label: string, choices: [string, string][], value: string, on: (v: string) => void) => {
-      const el = h('select', { id, 'aria-label': label }) as HTMLSelectElement;
-      for (const [v, l] of choices) el.append(h('option', { value: v }, l));
-      el.value = value;
-      el.addEventListener('change', () => {
-        on(el.value);
-        void syncPreview();
-      });
-      return h('span', { class: 'select' }, el, h('span', { class: 'select-chev', html: icon('chevron-down', 14) }));
-    };
-    const word = (t: string) => h('span', { class: 'task-word' }, t);
-    const time = () => input({ id: 'task-time', type: 'time', 'aria-label': 'Time', class: 'task-time' }, rhythm.time, (v) => (rhythm.time = v));
-    function drawDetail(): void {
-      detail.innerHTML = '';
-      switch (rhythm.kind) {
-        case 'once':
-          detail.append(word('On'), input({ id: 'task-at', type: 'datetime-local', 'aria-label': 'Date and time', class: 'task-at' }, rhythm.at, (v) => (rhythm.at = v)));
-          break;
-        case 'hourly':
-          detail.append(word('At'), input({ id: 'task-minute', type: 'number', min: '0', max: '59', 'aria-label': 'Minutes past the hour', class: 'task-num' }, rhythm.minute, (v) => (rhythm.minute = Number(v))), word('minutes past the hour'));
-          break;
-        case 'interval':
-          detail.append(
-            word('Every'),
-            input({ id: 'task-every', type: 'number', min: '1', 'aria-label': 'How many', class: 'task-num' }, rhythm.every, (v) => (rhythm.every = Number(v))),
-            select('task-unit', 'Unit', [['minutes', 'minutes'], ['hours', 'hours'], ['days', 'days']], rhythm.unit, (v) => (rhythm.unit = v as 'minutes' | 'hours' | 'days')),
-          );
-          break;
-        case 'daily':
-        case 'weekdays':
-          detail.append(word('At'), time());
-          break;
-        case 'weekly':
-          detail.append(word('On'), select('task-day', 'Day of the week', DAY_NAMES.map((n, i) => [String(i), n]), String(rhythm.day), (v) => (rhythm.day = Number(v))), word('at'), time());
-          break;
-        case 'monthly':
-          detail.append(word('On day'), input({ id: 'task-date', type: 'number', min: '1', max: '28', 'aria-label': 'Day of the month', class: 'task-num' }, rhythm.date, (v) => (rhythm.date = Number(v))), word('at'), time());
-          break;
-        case 'cron':
-          detail.append(input({ id: 'task-cron', type: 'text', class: 'mono task-cron', spellcheck: 'false', 'aria-label': 'Cron rhythm', placeholder: '0 9 * * 1-5' }, rhythm.cron, (v) => (rhythm.cron = v)), word('minute hour day month weekday, local time'));
-          break;
-      }
-    }
-    kind.addEventListener('change', () => {
-      rhythm.kind = kind.value as RhythmKind;
-      drawDetail();
-      void syncPreview();
-    });
-    async function syncPreview(): Promise<boolean> {
-      const my = ++previewSeq;
-      const w = rhythmToWhen(rhythm);
-      if (!w.ok) {
-        preview.textContent = w.error;
-        preview.classList.add('bad');
-        return false;
-      }
-      try {
-        const p = await rpc('schedules.preview', w.value);
-        if (my !== previewSeq) return true;
-        preview.classList.remove('bad');
-        preview.textContent = `${rhythmWords(p)}${p.nextRunAt ? ` · first run ${formatWhenAt(p.nextRunAt).replace(/^(Today|Tomorrow)/, (m) => m.toLowerCase())}` : ''}`;
-        return true;
-      } catch (err) {
-        if (my !== previewSeq) return false;
-        preview.textContent = plain(d.cleanError(err));
-        preview.classList.add('bad');
-        return false;
-      }
-    }
-    drawDetail();
-    body.append(h('div', { class: 'field task-field' }, h('label', { class: 'field-label', for: 'task-rhythm' }, 'Schedule'), h('div', { class: 'task-rhythm' }, kindWrap, detail), preview));
+    const rhythm = rhythmField(edit ? whenToRhythm(edit.when) : tpl ? tpl.rhythm : { kind: 'daily' }, d.cleanError);
+    body.append(rhythm.el);
 
     // Each run: a new session, or a session it continues
     let target: 'new' | 'session' = edit?.target ?? 'new';
@@ -698,10 +577,10 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
         prompt.focus();
         return;
       }
-      const w = rhythmToWhen(rhythm);
+      const w = rhythm.when();
       if (!w.ok) {
         setProblem(w.error);
-        detail.querySelector<HTMLElement>('input, select')?.focus();
+        rhythm.focus();
         return;
       }
       if (target === 'session' && !sessionSel.value) {
@@ -722,7 +601,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
         dlg.close();
         onSaved?.(saved);
       } catch (err) {
-        setProblem(plain(d.cleanError(err)));
+        setProblem(plainError(d.cleanError(err)));
       } finally {
         save.disabled = false;
       }
@@ -733,7 +612,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     });
     document.body.append(dlg);
     dlg.showModal();
-    void syncPreview();
+    rhythm.sync();
     name.focus();
     if (tpl) name.select();
   }
@@ -773,27 +652,4 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       state: () => ({ tasks: tasks?.length ?? null, filter, sort, query, searchOpen, dialog: dialog?.open ?? false }),
     },
   };
-}
-
-/** "Every day at 02:00" for a template's rhythm, without asking the main process */
-function rhythmLine(r: Rhythm): string {
-  const f = fullRhythm(r);
-  switch (f.kind) {
-    case 'daily':
-      return `Every day at ${f.time}`;
-    case 'weekdays':
-      return `Weekdays at ${f.time}`;
-    case 'weekly':
-      return `${DAY_NAMES[f.day]}s at ${f.time}`;
-    case 'monthly':
-      return `Monthly on day ${f.date} at ${f.time}`;
-    case 'hourly':
-      return `Every hour at :${String(f.minute).padStart(2, '0')}`;
-    case 'interval':
-      return `Every ${f.every} ${f.unit}`;
-    case 'once':
-      return 'Once';
-    default:
-      return f.cron;
-  }
 }
