@@ -191,6 +191,7 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
     maxRunning: limit('maxRunning', 'How many sub-sessions of one session run at the same time.'),
     maxChildren: limit('maxChildren', 'How many sub-sessions one session may start in all.'),
     maxTotal: limit('maxTotal', 'How many sessions run at the same time in the whole app, your own included.'),
+    mode: describe(oneOf('', 'plan', 'ask', 'acceptEdits', 'auto', 'bypass'), 'The permission mode sub-sessions start in. Empty: that of the session that starts one. Your own settings.json only.'),
   },
   guards: {
     continuations: describe(intBetween(0, 20), 'How many times a reply that was cut at the output limit is continued, per message. Default 2. Your own settings.json only.'),

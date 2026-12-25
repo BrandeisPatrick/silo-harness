@@ -5,8 +5,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AgentInfo } from '../../shared/types';
+import type { AgentInfo, PermissionMode } from '../../shared/types';
 import { configDir, configDirOverride, parseFrontmatter, type FmValue } from '../platform';
+import { modeNamed } from '../permissions';
 import { readTools, type ToolLimits } from './agent-tools';
 import { projectFolders } from './instructions';
 import { fillPluginText, type PluginParts, pluginsOn, pluginText } from './plugins';
@@ -88,10 +89,18 @@ const text = (v: FmValue | undefined): string => (typeof v === 'string' ? v.trim
 /** What Claude Code reads and this app does not, where leaving it out makes the agent less safe than its file means */
 const NOT_USED: { key: string; when?: (v: FmValue) => boolean; what: string }[] = [
   { key: 'hooks', what: 'hooks in an agent file do not run here; put them in settings.json' },
-  { key: 'permissionMode', when: (v) => v === 'plan' || v === 'dontAsk', what: "permissionMode is not used: the agent works in the app's mode. Limit it with tools" },
   { key: 'mcpServers', when: (v) => !Array.isArray(v) || !v.every((x) => typeof x === 'string' && !/:\s*$/.test(x)), what: 'mcpServers is not used: add the server in Settings → MCP servers' },
   { key: 'memory', what: 'memory is not used' },
 ];
+
+/** The permission mode a file asks for: `mode`, or `permissionMode` as Claude Code calls it, in this app's words or its own */
+function readMode(d: Record<string, FmValue>, problems: string[]): PermissionMode | undefined {
+  const key = text(d.mode) ? 'mode' : 'permissionMode';
+  const asked = text(d[key]);
+  const mode = modeNamed(asked);
+  if (asked && !mode) problems.push(`${key}: no such mode here: ${asked.slice(0, 40)}. It is plan, ask, acceptEdits, auto or bypass`);
+  return mode;
+}
 
 /** Reads one agent file; null when it names no agent (a README beside them). Never throws; what is wrong goes into `problems`. */
 export function parseAgent(raw: string, file: string, source: AgentInfo['source'], fallback = ''): AgentFile | null {
@@ -110,6 +119,7 @@ export function parseAgent(raw: string, file: string, source: AgentInfo['source'
   const body = fm.body.trim();
   if (!body) problems.push('no instructions after the frontmatter');
   for (const n of NOT_USED) if (d[n.key] !== undefined && d[n.key] !== null && (!n.when || n.when(d[n.key]))) problems.push(n.what);
+  const mode = readMode(d, problems);
   const turns = Number(d.maxTurns);
   const skills = (Array.isArray(d.skills) ? d.skills.map(text) : text(d.skills).split(',').map((x) => x.trim())).filter(Boolean);
   return {
@@ -123,6 +133,7 @@ export function parseAgent(raw: string, file: string, source: AgentInfo['source'
     skills: [...new Set(skills)].slice(0, MAX_SKILLS),
     worktree: d.isolation === 'worktree',
     omitInstructions: d.omitClaudeMd === true,
+    ...(mode ? { mode } : {}),
     ...(tools ? { tools } : {}),
     ...(disallowedTools?.length ? { disallowedTools } : {}),
     ...(Number.isInteger(turns) && turns > 0 ? { maxTurns: turns } : {}),
@@ -147,8 +158,8 @@ export function findAgent(agents: AgentFile[], name: string): AgentFile | undefi
 
 /** What the window gets of an agent */
 export function agentInfo(a: AgentFile): AgentInfo {
-  const { name, description, path: file, source, model, tools, disallowedTools, problems } = a;
-  return { name, description, path: file, source, model, ...(tools ? { tools } : {}), ...(disallowedTools ? { disallowedTools } : {}), problems };
+  const { name, description, path: file, source, model, mode, tools, disallowedTools, problems } = a;
+  return { name, description, path: file, source, model, ...(mode ? { mode } : {}), ...(tools ? { tools } : {}), ...(disallowedTools ? { disallowedTools } : {}), problems };
 }
 
 /** All the agents' lines in the system prompt take at most about this many characters */

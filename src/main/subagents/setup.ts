@@ -70,13 +70,15 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
     { optional: true, perSession: true, group: 'sessions' },
   );
   // What a sub-session must know about itself, whatever tools it has (the user can start one with /spawn).
-  app.prompt.add('sub-session', ({ sessionId }) => {
+  app.prompt.add('sub-session', ({ sessionId, mode }) => {
     const me = app.store.get(sessionId);
     const parent = me?.parentId ? app.store.get(me.parentId) : undefined;
     if (!me || me.origin !== 'spawn' || !parent) return '';
     const lines = [
       `This session is itself a sub-session of "${parent.title}" (${parent.id}). The last reply of each of your turns is reported to it automatically, so end every turn with a clear, self-contained report: what you did, what you found or answered (with the numbers and names), and the files you changed. Use session_send to it only for a question you cannot go on without.`,
     ];
+    // (submit_plan ends the turn with a card for the user, and the parent would wait for what it asked)
+    if (mode === 'plan') lines.push('In Plan mode, report what you found as your reply; call submit_plan only when the brief asks for a plan.');
     if (svc.atDepth(me.id)) lines.push('It is nested as deep as allowed, so it cannot start sub-sessions of its own.');
     return lines.join('\n');
   }, { perSession: true });

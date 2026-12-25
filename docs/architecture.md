@@ -103,7 +103,8 @@ app/           app.ts (AppHost implements App: config, store, runtime, event bus
 history/       the history log, search, the trash, export, report.ts (/report: numbers and fixed words from a session's log);
                setup.ts: setupHistory and setupReport (the report as a card)
 subagents/     sub-sessions (service.ts: starting, limits, merge), who the sessions are to each other (directory.ts), messages between
-               sessions and reports (messages.ts, below), started as a custom agent (agents.ts); setup.ts: setupSubagents
+               sessions and reports (messages.ts, below), started as a custom agent (agents.ts), the permission mode one
+               works in and who may loosen it (mode.ts); setup.ts: setupSubagents
 dreaming/      dreams (below); setup.ts: setupDreaming
 flows/         several agents working together after a file (docs/flows.md): the reader (parse.ts, pure), the journal of a run
                (journal.ts) and what is worked out from it (state.ts, and next.ts: what comes next; both pure), one run (runner.ts),
@@ -397,11 +398,12 @@ artifact is stored without navigating). Terminal tabs and MCP servers are shared
   `assistant_message { text, toolCalls }`, `approval_resolved { id, ok, scope }`, `run_end.text`.
 - A Stop in the middle of a reply keeps its text (`Thoughts.cut`) and adds `STOPPED_NOTE` for the model; calls that had not
   arrived whole are dropped.
-- `ToolContext` adds `sessionId`, `app?`, `foreground()`, and `approve(name, detail, target?, { custom?, alwaysAsk?, sessionKey?, sessionLabel? })`:
+- `ToolContext` adds `sessionId`, `app?`, `foreground()`, and `approve(name, detail, target?, { custom?, alwaysAsk?, userOnly?, sessionKey?, sessionLabel? })`:
   a custom approval is refused in plan mode, asks in ask/acceptEdits/auto, runs in bypass unless `alwaysAsk`; its
   card has only Allow and Deny (`alwaysLabel`/`projectLabel` are ''), unless it has a `sessionKey`: then `alwaysLabel`
   is its `sessionLabel`, "for this session" records the key on the agent, and a later call with that key runs without
-  a card (never a project rule; plan mode still refuses).
+  a card (never a project rule; plan mode still refuses). `userOnly`: the card is asked for in every mode, plan mode
+  included, and no hook's allow stands in for it.
 - A tool whose arguments can hold a secret has `shownArgs(args, ctx)`: asked before the assistant message is stored, it
   gives the arguments the transcript, the tool row and hooks get (browser_type's text into a password field is
   `•••`); the call runs on the real ones. A call that finds a secret only while it runs returns `hiddenArgs`, and the

@@ -2,8 +2,10 @@
 
 import type { App, Command } from '../app';
 import type { CommandResult } from '../../shared/types';
+import { modeWords } from '../permissions';
 import { agentsIn, modelWords, notesText, prepareAgent, whyNoAgentWorktree } from './agents';
 import { SubagentError, type Relation } from './directory';
+import { needsWord, workerMode } from './mode';
 import type { Subagents } from './service';
 import { TIERS, type Tier } from './names';
 import type { Session } from '../sessions';
@@ -74,9 +76,13 @@ export function subagentCommands(app: App, svc: Subagents): Command[] {
           if (!task) return { error: `Usage: /agent ${as.agent.name} <task>` };
           const why = as.worktree ? await whyNoAgentWorktree(as, cwd) : null;
           if (why) return { error: why };
-          const input = { title: titleFromTask(task), prompt: task, as };
+          // No card here: a file that is not the user's own may ask for a tighter mode, not for a looser one
+          const works = workerMode(app, sessionId, { file: as.mode });
+          const mode = needsWord(works) ? works.usual : works.mode;
+          if (mode !== works.mode) as.notes.push(`its mode is ${modeWords(mode).name}, since only your own agent files may ask for a looser one (${modeWords(works.mode).name})`);
+          const input = { title: titleFromTask(task), prompt: task, as, mode };
           const { title } = as.worktree ? (await svc.spawnInWorktree(sessionId, input)).meta : svc.spawn(sessionId, input);
-          return { notice: `Started "${title}" as ${as.agent.name}, on ${modelWords(as.model)}. It reports back here.${notesText(as.notes)}` };
+          return { notice: `Started "${title}" as ${as.agent.name}, on ${modelWords(as.model)}${mode === app.configFor(sessionId).permissionMode ? '' : `, in ${modeWords(mode).name}`}. It reports back here.${notesText(as.notes)}` };
         } catch (err) {
           return { error: (err as Error).message };
         }

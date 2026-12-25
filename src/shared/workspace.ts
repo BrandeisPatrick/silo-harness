@@ -1,3 +1,5 @@
+import type { PermissionMode } from './permissions';
+
 /** A file or folder in the working directory, for @-mentions in the composer */
 export interface FileHit {
   /** Relative to the working directory, with "/" separators */
@@ -207,6 +209,8 @@ export interface AgentInfo {
   source: 'project' | 'user' | 'plugin';
   /** The model its file asks for, as written: "haiku", an id, "<provider>:<model>", "inherit"; '' for none */
   model: string;
+  /** The permission mode its file asks for */
+  mode?: PermissionMode;
   /** This app's tool names (or patterns with *) it is limited to, and those it goes without */
   tools?: string[];
   disallowedTools?: string[];

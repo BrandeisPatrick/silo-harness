@@ -1,6 +1,8 @@
-// How deep sub-sessions nest, how many there may be, and how many sessions run at once: the `subagents` settings.
+// How deep sub-sessions nest, how many there may be, how many sessions run at once, and the permission mode sub-sessions
+// start in: the `subagents` settings.
 
-import type { AppConfig, SubagentLimits } from '../../shared/types';
+import type { AppConfig, PermissionMode, SubagentLimits } from '../../shared/types';
+import { modeNamed } from '../permissions';
 
 /** Each limit's number when nothing is set, and the most it may be: every running session has its own requests, shell and browser tabs. */
 export const SUBAGENT_LIMITS: Record<keyof SubagentLimits, { usual: number; most: number }> = {
@@ -19,4 +21,9 @@ export function subagentLimits(cfg?: Pick<AppConfig, 'subagents'>): SubagentLimi
     return typeof v === 'number' && Number.isInteger(v) && v > 0 ? Math.min(v, most) : usual;
   };
   return { maxDepth: of('maxDepth'), maxRunning: of('maxRunning'), maxChildren: of('maxChildren'), maxTotal: of('maxTotal') };
+}
+
+/** The permission mode the user set for sub-sessions; undefined for that of the session that starts one */
+export function subagentMode(cfg?: Pick<AppConfig, 'subagents'>): PermissionMode | undefined {
+  return modeNamed(cfg?.subagents?.mode);
 }

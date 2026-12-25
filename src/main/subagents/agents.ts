@@ -1,15 +1,18 @@
 // Custom agents (docs/agents.md) as sub-sessions: which ones a session can start, and what one starts with. Its file is
 // read once, here: the session keeps a copy of the instructions and tool limits, and has a model of its own.
 
-import type { SessionAgent, SessionModel } from '../../shared/types';
+import type { PermissionMode, SessionAgent, SessionModel } from '../../shared/types';
 import type { App } from '../app';
 import { agentModel, modelOf } from '../providers';
 import { type AgentFile, agentsOn, allowsTool, findAgent, loadAgents, loadSkills, skillsOn, skillText, whyNoWorktree } from '../workspace';
+import type { FileMode } from './mode';
 
 /** What a sub-session starts with when it runs as a custom agent */
 export interface AgentStart {
   agent: SessionAgent;
   model: SessionModel;
+  /** The permission mode its file asks for */
+  mode?: FileMode;
   /** Its file asks for a git worktree of its own */
   worktree: boolean;
   /** What is not as its file asks, a clause each (its model, a skill that is not there) */
@@ -21,6 +24,8 @@ export interface SpawnInput {
   title: string;
   prompt: string;
   as?: AgentStart;
+  /** The permission mode it works in; default: the usual one (mode.ts), whatever the agent's file asks for */
+  mode?: PermissionMode;
 }
 
 /** The agents of a folder that are on */
@@ -73,6 +78,7 @@ export async function prepareAgent(app: App, parentId: string, cwd: string, name
       ...(a.maxTurns ? { maxTurns: a.maxTurns } : {}),
     },
     model,
+    ...(a.mode ? { mode: { mode: a.mode, source: a.source } } : {}),
     worktree: a.worktree,
     notes,
   };

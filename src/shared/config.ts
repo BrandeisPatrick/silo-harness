@@ -142,8 +142,11 @@ export interface AppConfig {
   toolConcurrency?: number;
   /** How many times a goal's check may send the agent back to work before the user's next message (absent: 25) */
   goalMaxChecks?: number;
-  /** How deep sub-sessions nest and how many there are, and how many sessions run at once (config/subagent-limits.ts has the defaults) */
-  subagents?: SubagentLimits;
+  /**
+   * How deep sub-sessions nest and how many there are, and how many sessions run at once (config/subagent-limits.ts has
+   * the defaults). `mode`: the permission mode sub-sessions start in; '' or absent: that of the session that starts one
+   */
+  subagents?: SubagentLimits & { mode?: PermissionMode | '' };
   /** When the agent is told that a reply went wrong, and when the run ends for it (agent/turn-guards.ts); absent: 2, 3 and 5 */
   guards?: GuardLimits;
   /** What a request may cost before it stops and asks the user to go on; absent: no limit */

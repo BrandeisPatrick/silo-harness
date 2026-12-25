@@ -442,6 +442,18 @@
           "minimum": 1,
           "maximum": 12,
           "description": "How many sessions run at the same time in the whole app, your own included. Default 6. Your own settings.json only."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "",
+            "plan",
+            "ask",
+            "acceptEdits",
+            "auto",
+            "bypass"
+          ],
+          "description": "The permission mode sub-sessions start in. Empty: that of the session that starts one. Your own settings.json only."
         }
       }
     },

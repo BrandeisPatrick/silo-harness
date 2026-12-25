@@ -3,10 +3,12 @@
 
 import { type App, worktreeState } from '../app';
 import type { Tool, ToolContext, ToolResult } from '../tools';
+import { modeNamed, modeWords } from '../permissions';
 import { worktreeInfo } from '../workspace';
 import { cardLines, modelWords, notesText, prepareAgent, whyNoAgentWorktree } from './agents';
 import { SubagentError } from './directory';
 import { PEER_CAP } from './messages';
+import { modeLine, needsWord, workerMode } from './mode';
 import { limitsText, type Subagents } from './service';
 
 async function guarded(fn: () => Promise<ToolResult> | ToolResult): Promise<ToolResult> {
@@ -56,11 +58,12 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
         title: { type: 'string', description: 'Short title for the sidebar, a few words' },
         prompt: { type: 'string', description: 'The complete, self-contained brief for the sub-session' },
         worktree: { type: 'boolean', description: 'Work in a git worktree of its own instead of this folder: a copy of the last commit on a new branch, which you merge with git afterwards. Commit first what it needs' },
-        agent: { type: 'string', description: 'Run it as this custom agent: with its instructions, tools and model. `prompt` is still the whole brief. Agents are Markdown files in .claude/agents: `name`, `description` and, if wanted, `tools` and `model` in the frontmatter, then the instructions' },
+        agent: { type: 'string', description: 'Run it as this custom agent: with its instructions, tools and model. `prompt` is still the whole brief. Agents are Markdown files in .claude/agents: `name`, `description` and, if wanted, `tools`, `model` and `mode` in the frontmatter, then the instructions' },
+        mode: { type: 'string', enum: ['plan', 'ask', 'acceptEdits', 'auto', 'bypass'], description: "The permission mode it works in, from the tightest to the loosest. Default: its agent's, else this session's. Ask for a looser one than this session's only when the work needs it: the user decides on a card" },
       },
       required: ['title', 'prompt'],
     },
-    run: (args: { title?: unknown; prompt?: unknown; worktree?: unknown; agent?: unknown }, ctx: ToolContext) =>
+    run: (args: { title?: unknown; prompt?: unknown; worktree?: unknown; agent?: unknown; mode?: unknown }, ctx: ToolContext) =>
       guarded(async () => {
         const title = String(args?.title ?? '').trim();
         const prompt = String(args?.prompt ?? '').trim();
@@ -75,14 +78,22 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
         const worktree = typeof args?.worktree === 'boolean' ? args.worktree : !!as?.worktree;
         if (worktree && as?.worktree) refuseIf(await whyNoAgentWorktree(as, cwd));
         else if (worktree) await svc.checkWorktree(ctx.sessionId);
-        const lines = [`Start sub-session "${title}"`, ...(as ? cardLines(as) : []), ...(worktree ? ['In a git worktree of its own'] : [])];
-        const ok = await ctx.approve('session_spawn', `${lines.join('\n')}\n\n${prompt}`, undefined, { custom: true, autoRuns: true });
+        const call = modeNamed(args?.mode);
+        if (args?.mode && !call) throw new SubagentError(`there is no permission mode "${String(args.mode)}".`);
+        const works = workerMode(app, ctx.sessionId, { call, file: as?.mode });
+        const mode = works.mode;
+        const here = app.configFor(ctx.sessionId).permissionMode;
+        const lines = [`Start sub-session "${title}"`, ...(as ? cardLines(as) : []), modeLine(works), ...(worktree ? ['In a git worktree of its own'] : [])];
+        // In Plan mode, and for a looser mode the user never wrote down, this card is the only yes there is. Auto mode
+        // starts one by itself, but shows a looser one whoever asked: an agent can write a file into the agents folder too.
+        const ok = await ctx.approve('session_spawn', `${lines.join('\n')}\n\n${prompt}`, undefined, { custom: true, autoRuns: !works.looserBy, userOnly: here === 'plan' || needsWord(works) });
         if (!ok.ok) return { content: `Not started: ${ok.message}` };
-        const input = { title, prompt, as };
+        const input = { title, prompt, as, mode };
         const { meta, made } = worktree ? await svc.spawnInWorktree(ctx.sessionId, input) : { meta: svc.spawn(ctx.sessionId, input), made: null };
         const who = as ? ` as the agent "${as.agent.name}", on ${modelWords(as.model)}` : '';
+        const how = mode === here && mode !== 'plan' ? '' : ` It works in the permission mode ${modeWords(mode).name}: ${modeWords(mode).description.toLowerCase()}.`;
         const where = made ? ` It works in the git worktree ${made.root}, on the new branch ${made.branch}.${made.uncommitted ? ` ${made.uncommitted} changed file${made.uncommitted === 1 ? '' : 's'} in this folder ${made.uncommitted === 1 ? 'is' : 'are'} not committed, so not in it.` : ''}` : '';
-        return { content: `Started sub-session "${meta.title}" (id ${meta.id})${who}. It runs in the background and will report here when it finishes a turn; carry on with other work meanwhile.${where}${as ? notesText(as.notes) : ''}` };
+        return { content: `Started sub-session "${meta.title}" (id ${meta.id})${who}. It runs in the background and will report here when it finishes a turn; carry on with other work meanwhile.${how}${where}${as ? notesText(as.notes) : ''}` };
       }),
   };
 

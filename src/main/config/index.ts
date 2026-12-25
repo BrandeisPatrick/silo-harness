@@ -6,6 +6,6 @@ export { bundledProviders, DEFAULT_DREAMING, loadConfig, normalizeConfig, normal
 export { hooksOfPlugin, SettingsHooks } from './hooks-source';
 export { PRESETS, PROVIDER_TYPES, providerNameProblem, validateProviderEntry } from './provider-presets';
 export { finishReset, resetNotices, setupReset } from './reset';
-export { SUBAGENT_LIMITS, subagentLimits } from './subagent-limits';
+export { SUBAGENT_LIMITS, subagentLimits, subagentMode } from './subagent-limits';
 export { worktreeSetupOf } from './worktree-setup';
 export { checkSetting, contentHash, type EnvOwner, SECRET_FIELDS, settableFields, SettingsLayer, settingsLayer, trustKey, userSettingsPath } from './settings';

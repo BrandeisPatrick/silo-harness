@@ -29,10 +29,11 @@ The frontmatter is YAML between two `---` lines at the very top; the Markdown af
 | `effort` | no | `low`, `medium`, `high`, `xhigh` or `max`. Missing: the session's effort on the session's model, the default on another. |
 | `skills` | no | [Skills](skills.md) whose text goes with the instructions from the start. |
 | `isolation` | no | `worktree`: it works in a [git worktree](reference.md#git-worktrees) of its own. |
+| `mode` | no | The [permission mode](#permission-mode) it works in: `plan`, `ask`, `acceptEdits`, `auto` or `bypass`. Claude Code's `permissionMode` is read too, with its names (`default`, `bypassPermissions`). Missing: the mode of the session that starts it. |
 | `maxTurns` | no | How many model calls one request may take, when that is less than the app's `maxTurns`. |
 | `omitClaudeMd` | no | `true`: the `AGENTS.md`, `CLAUDE.md` and other instructions files stay out of its prompt. |
 
-`hooks`, `permissionMode`, `mcpServers` and `memory` are not used; where that matters, Settings → Agents says so. Any other key is ignored.
+`hooks`, `mcpServers` and `memory` are not used; where that matters, Settings → Agents says so. Any other key is ignored.
 
 ## Where agents are read from
 
@@ -47,7 +48,7 @@ A file is read when its agent starts. The sub-session keeps what it read: editin
 
 ## Starting one
 
-- **Ask for it:** "have the code-reviewer agent look at this", or `@agent-code-reviewer`. The model knows each agent's name and description, and starts one with `session_spawn` and `agent` when the task fits. The card names the agent, its model and its tools.
+- **Ask for it:** "have the code-reviewer agent look at this", or `@agent-code-reviewer`. The model knows each agent's name and description, and starts one with `session_spawn` and `agent` when the task fits. The card names the agent, its model, its tools and its permission mode.
 - **Yourself:** `/agent code-reviewer Check the parser`. `/agent` alone lists them.
 
 It is a sub-session like any other: it runs in the background, sits under its parent in the sidebar, reports back when it finishes, and counts toward the same limits, which you can change under Advanced in Settings → Agents. It knows nothing of the conversation but its brief. The Environment card names the agent of the session on screen.
@@ -69,7 +70,7 @@ Use Claude Code's names or this app's; both work.
 | `mcp__github`, `mcp__github__list_issues`, `mcp__*` | All of a server's tools, one of them, every server's |
 | `browser_*`, `edit_file`, … | This app's own names, with `*` for any ending |
 
-- **A limit, not a permission.** What an agent does asks for your approval as everywhere else, under the app's permission mode. No field in the file changes that.
+- **A limit, not a permission.** What an agent does asks for your approval as everywhere else, under its [permission mode](#permission-mode).
 - **A command pattern gives the whole tool.** `Bash(git diff *)` is all of `Bash` here; Settings says so.
 - **A name that is no tool gives nothing.** When none of them exists, the agent does not start, rather than start with every tool.
 - It is told only of the skills, agents and MCP servers its tools reach.
@@ -87,6 +88,15 @@ When the provider does not have the model a file asks for, the agent runs on the
 **A project's file never moves work to another provider.** `<provider>:<model>` counts in your own files; in a project's, only for the provider the session is on. A repository could otherwise send your code to a service you did not choose for it.
 
 The model under the chat bar of its session shows what it runs on, and changes it for that session.
+
+## Permission mode
+
+A sub-session, custom agent or not, has a [permission mode](reference.md#permission-modes) of its own from the start. It is the one of the session that starts it, or the one you set for sub-sessions (Settings → Agents → Advanced, or `subagents.mode` in your own [settings.json](configure.md#the-other-settings)). An agent's file and the call that starts it may ask for another; of the two the tighter one holds. From tight to loose: Plan, Ask, Accept edits, Auto, Bypass.
+
+- **The card always names it,** in words: "Mode: Accept edits. Edits in the folder run; commands still ask."
+- **A looser one is yours to give.** The card then says that it is looser and, when an agent's file asks for it, whose file. It shows in Auto too, and no hook answers it for you. Your setting for sub-sessions, or a mode in your own agent file, counts as your word already and asks no more than any sub-session does; only in Auto a looser mode in your file is still asked, since an agent could have written it.
+- **`/agent` has no card.** Your own file's mode is used as it is. A project's or a plugin's may only tighten: a looser mode there is left out, and the result says so.
+- It stays that sub-session's own: what you change in the session above does not reach it. Change it under its own chat bar.
 
 ## Settings → Agents
 
@@ -108,4 +118,5 @@ Both can be set in your `settings.json`; a project's may set `agentsOff` only.
 | `tools: no such tool here: X` | X gives nothing. |
 | `none of its tools exist here, so it cannot start` | Correct `tools`, or remove it to give all of them. |
 | `tools: Bash(…) gives all of Bash; …` | Said, so you know. |
+| `mode: no such mode here: X` | The agent works in the mode of the session that starts it. `dontAsk` is one of these. |
 | `… is not used`, `hooks in an agent file do not run here` | The field has no effect. |

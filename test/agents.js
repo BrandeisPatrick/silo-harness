@@ -43,7 +43,12 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
   check('1: a file with no name is no agent (a README beside them)', parseAgent('# Our agents\n\nText', '/x/README.md', 'user') === null && parse({ description: 'y' }) === null);
   check('1: … nor one whose name Claude Code would not take', ['-x', 'a:b'].every((n) => parse({ name: JSON.stringify(n), description: 'y' }) === null));
   check('1: no description: said, and the model is not told of it', (() => { const p = parse({ name: 'x' }); return /only you can start it/.test(p.problems[0]) && agentsPrompt([p]) === ''; })());
-  check('1: hooks, and a permission mode that would hold it back, are said not to be used', (() => { const p = parseAgent('---\nname: x\ndescription: y\npermissionMode: plan\nmemory: user\nhooks:\n  PreToolUse:\n    - matcher: Bash\n---\nZ', '/x', 'user'); return p.problems.length === 3 && p.problems.some((m) => /hooks/.test(m)) && p.problems.some((m) => /permissionMode/.test(m)); })());
+  check('1: hooks and memory are said not to be used', (() => { const p = parseAgent('---\nname: x\ndescription: y\nmemory: user\nhooks:\n  PreToolUse:\n    - matcher: Bash\n---\nZ', '/x', 'user'); return p.problems.length === 2 && p.problems.some((m) => /hooks/.test(m)) && p.problems.some((m) => /memory/.test(m)); })());
+  {
+    const read = (o) => { const p = parse({ name: 'x', description: 'y', ...o }); return [p.mode, p.problems.join('; ')]; };
+    check('1: mode, or permissionMode as Claude Code writes it, in either app\'s words', same([read({ mode: 'plan' }), read({ permissionMode: 'acceptEdits' }), read({ permissionMode: 'default' }), read({ permissionMode: 'bypassPermissions' }), read({ mode: 'plan', permissionMode: 'bypassPermissions' })], [['plan', ''], ['acceptEdits', ''], ['ask', ''], ['bypass', ''], ['plan', '']]));
+    check('1: … one that does not exist here is said, and not used', same(read({ permissionMode: 'dontAsk' }), [undefined, 'permissionMode: no such mode here: dontAsk. It is plan, ask, acceptEdits, auto or bypass']) && read({ mode: 'constructor' })[0] === undefined && same(read({}), [undefined, '']), read({ permissionMode: 'dontAsk' }));
+  }
   check('1: … and one that would open it up is ignored without a word', parse({ name: 'x', description: 'y', permissionMode: 'bypassPermissions', color: 'blue' }).problems.length === 0);
 
   // ---------- 2. Its tools ----------
@@ -168,7 +173,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
   const req1 = chat().find((r) => /BODY-ONE/.test(systemOf(r)));
   check('6: started as the agent, on its model', /as the agent "reviewer", on anthropic\/claude-haiku-5\.5 \(low effort\)/.test(r1.content) && one.agent.name === 'reviewer' && same(one.model, { provider: 'gw', model: 'anthropic/claude-haiku-5.5', effort: 'low' }), r1.content);
   check('6: what is not as its file asks is said', /Not as its file asks: the skill missing it names is not available\./.test(r1.content), r1.content);
-  check('6: the card says what starts', cards[0] === 'Start sub-session "Review it"\nAgent: reviewer\nModel: anthropic/claude-haiku-5.5 (low effort)\nTools: read_file, grep, bash, terminal_*\n\nLook at x.js', cards[0]);
+  check('6: the card says what starts', cards[0] === 'Start sub-session "Review it"\nAgent: reviewer\nModel: anthropic/claude-haiku-5.5 (low effort)\nTools: read_file, grep, bash, terminal_*\nMode: Bypass. Runs everything without asking\n\nLook at x.js', cards[0]);
   check('6: the request: its model and effort', req1?.payload.model === 'anthropic/claude-haiku-5.5' && req1.payload.reasoning_effort === 'low');
   const got = toolsOf(req1);
   check('6: … only its tools (and load_tools for the ones behind it)', got.includes('read_file') && got.includes('grep') && got.includes('bash') && !got.some((t) => /edit_file|write_file|web_|ask_user|session_|browser_|skill/.test(t)), got);
@@ -200,7 +205,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
   await idle();
   check('6: isolation: worktree', /works in the git worktree/.test(apart.content) && childOf('Apart').cwd !== project && /In a git worktree of its own/.test(cards.at(-1)), apart.content);
   await spawn({ title: 'Plain', worktree: true });
-  check('6: the first line of the card stays the same for a worktree', cards.at(-1).startsWith('Start sub-session "Plain"\nIn a git worktree of its own\n\n'), cards.at(-1));
+  check('6: the first line of the card stays the same for a worktree', cards.at(-1).startsWith('Start sub-session "Plain"\nMode: Bypass. Runs everything without asking\nIn a git worktree of its own\n\n'), cards.at(-1));
   await idle();
 
   // ---------- 7. /agent, the switch and the picked model ----------

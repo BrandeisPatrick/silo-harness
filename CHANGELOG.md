@@ -18,6 +18,7 @@
 - **Plugin settings.** A plugin's token, address or choices are filled in on its card; secrets never reach a model ([details](docs/plugins.md#settings-a-plugin-asks-for)).
 - **Plugins that need others.** What a plugin needs from its marketplace comes with it, each shown in full first.
 - **A permission mode per session.** Let one session plan while another works in Auto; the mode under the chat bar is that session's alone ([details](docs/reference.md#permission-modes)).
+- **A mode for each sub-session.** An agent's file or the call can name one; the card always says which, and a looser one is yours to allow ([details](docs/agents.md#permission-mode)).
 - **Sub-sessions in Auto mode.** They start without a card; Auto mode's check now also reads what you wrote in the session above ([details](docs/reference.md#auto-mode)).
 - **More sub-sessions.** Set how many run at once, how many a session may start and how deep they nest, in Settings → Agents ([details](docs/configure.md#the-other-settings)).
 - **Thinking is kept.** "Thought for 12s" is still there when you open a session again.

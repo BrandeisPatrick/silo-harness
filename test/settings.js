@@ -248,10 +248,11 @@ const fileOf = (layer, scope) => layer.info().files.find((f) => f.scope === scop
     const out = layer.load({ ...base(dir), settingsTrusted: trustedFor(dir) });
     const why = (scope) => fileOf(layer, scope).invalid.map((i) => `${i.key}: ${i.message}`);
     check('subagents: your own file sets them, within bounds', out.subagents.maxDepth === 3 && out.subagents.maxTotal === 8 && out.subagents.maxRunning === undefined && out.subagents.maxChildren === undefined, out.subagents);
-    check('subagents: … what is out of bounds is said', same(why('user'), ['subagents.maxRunning: expected a whole number from 1 to 12', 'subagents.maxChildren: expected a whole number from 1 to 100', 'subagents.maxFun: not a subagents setting (known: maxDepth, maxRunning, maxChildren, maxTotal)']), why('user'));
+    check('subagents: … what is out of bounds is said', same(why('user'), ['subagents.maxRunning: expected a whole number from 1 to 12', 'subagents.maxChildren: expected a whole number from 1 to 100', 'subagents.maxFun: not a subagents setting (known: maxDepth, maxRunning, maxChildren, maxTotal, mode)']), why('user'));
     check("subagents: a project's trusted file may not", out.maxTurns === 9 && same(why('project'), ["subagents: a project's settings.json may not set subagents; set it in Settings → Agents or your own settings.json"]), why('project'));
     const { normalizeConfig } = require(path.join(projectDir, 'dist/main/config/index.js'));
     const usual = { maxDepth: 2, maxRunning: 4, maxChildren: 12, maxTotal: 6 };
+    check('subagents: the mode they start in is one of them, a word that is no mode is not', normalizeConfig({ ...base(dir), subagents: { mode: 'acceptEdits' } }).subagents.mode === 'acceptEdits' && ['', 'yolo', 7].every((mode) => !('mode' in normalizeConfig({ ...base(dir), subagents: { mode } }).subagents)));
     check('subagents: the usual numbers when nothing is set', same(normalizeConfig(base(dir)).subagents, usual), normalizeConfig(base(dir)).subagents);
     check('subagents: a hand-edited config.json: nonsense is the usual number, too much the most', same(normalizeConfig({ ...base(dir), subagents: { maxDepth: 'deep', maxRunning: 0, maxChildren: 1000, maxTotal: 2.5 } }).subagents, { ...usual, maxChildren: 100 }));
   }

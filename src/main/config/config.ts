@@ -9,7 +9,7 @@ import { applySettings, withoutSettings } from './settings';
 import { isRecord } from '../platform';
 import { writeJsonAtomic } from '../platform';
 import { SECRET_FIELDS, settableFields } from './settings';
-import { subagentLimits } from './subagent-limits';
+import { subagentLimits, subagentMode } from './subagent-limits';
 import { bundledDefaultsPath, defaultWorkDir, onMachine, projectFolder } from '../platform';
 
 /** Bumped when stored values change meaning: v2 renamed the old "auto" (run everything) to "bypass" and "readonly" to "plan". */
@@ -468,7 +468,7 @@ export function normalizeAllowRules(raw: unknown): Record<string, StoredRules> {
 /** A known permissionMode (else ask), and autoTitles a boolean (default on). */
 export function normalizeConfig(cfg: AppConfig): AppConfig {
   const mode: PermissionMode = (MODES as string[]).includes(cfg.permissionMode) ? cfg.permissionMode : 'ask';
-  return { ...cfg, permissionMode: mode, autoTitles: cfg.autoTitles !== false, toolActivity: cfg.toolActivity === 'all' ? 'all' : 'summary', thinking: cfg.thinking === 'off' ? 'off' : 'auto', dreaming: normalizeDreaming(cfg.dreaming), providers: isRecord(cfg.providers) ? cfg.providers : {}, browser: normalizeBrowser(cfg.browser), autoMode: normalizeAutoMode(cfg.autoMode), subagents: subagentLimits(cfg) };
+  return { ...cfg, permissionMode: mode, autoTitles: cfg.autoTitles !== false, toolActivity: cfg.toolActivity === 'all' ? 'all' : 'summary', thinking: cfg.thinking === 'off' ? 'off' : 'auto', dreaming: normalizeDreaming(cfg.dreaming), providers: isRecord(cfg.providers) ? cfg.providers : {}, browser: normalizeBrowser(cfg.browser), autoMode: normalizeAutoMode(cfg.autoMode), subagents: { ...subagentLimits(cfg), ...(subagentMode(cfg) ? { mode: subagentMode(cfg) } : {}) } };
 }
 
 export function saveConfig(cfg: AppConfig): void {
