@@ -1170,7 +1170,7 @@ async function runCmd(words, flags) {
   }
   // Standard output is the answer's alone: what the app's code logs goes to standard error
   console.log = console.info = console.error;
-  if (flags['show-prompt'] && !flow) return showPrompt(runPrompt, { ...runHow(flags, mode), schema });
+  if (flags['show-prompt'] && !flow) return showPrompt(runPrompt, { ...runHow(flags, mode), agent: flags.agent, schema });
   const quiet = flags.quiet || flags.json || flags.stream;
   const dim = process.stderr.isTTY && !process.env.NO_COLOR ? (s) => `\x1b[2m${s}\x1b[22m` : (s) => s;
   const say = (text) => void (flags.quiet || process.stderr.write(`silo: ${text}\n`));

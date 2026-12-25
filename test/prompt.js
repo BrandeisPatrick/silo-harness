@@ -228,6 +228,13 @@ function pinned(what, name, text) {
   mock.state.replies.push({ content: 'Hello.' });
   await silo('run', '--no-mcp', 'hello');
   check('10: silo run --show-prompt prints what a run then sends, and asks no model', seen.code === 0 && seen.out === `${systems().at(-1)}\n` && seen.out.startsWith('You answer customers.\n\nYou were started from a script or a CI job. Nobody is watching'), seen);
+  fs.mkdirSync(path.join(config, 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(config, 'agents', 'proofreader.md'), '---\nname: proofreader\ndescription: Reads texts for mistakes.\ntools: [read_file]\nmode: plan\n---\nYou read for mistakes.\n');
+  mock.state.replies.push({ content: 'Hello.' });
+  await silo('run', '--no-mcp', '--agent', 'proofreader', 'hello');
+  const asSent = systems().at(-1);
+  const asShown = await silo('run', '--no-mcp', '--agent', 'proofreader', '--show-prompt');
+  check('10: … as the agent --agent names too', asShown.code === 0 && asShown.out === `${asSent}\n` && asShown.out.includes('You read for mistakes.'), { shown: asShown, asSent });
   check('10: … with what is changed on standard error', /Changed: identity \(replaced, settings\.json\), tasks \(left out, settings\.json\)/.test(seen.err) && /Not used: prompt\.off: there is no part "voice"/.test(seen.err), seen.err);
   const doctor = await silo('doctor');
   check('10: silo doctor names the parts, and the mistakes', /system prompt   identity replaced \(settings\.json\), tasks left out/.test(doctor.out) && /settings\.json: prompt\.off: there is no part "voice"/.test(doctor.out) && doctor.out.includes(`${path.join(config, 'prompts', 'web.md')}: the part "web"`), doctor.out);

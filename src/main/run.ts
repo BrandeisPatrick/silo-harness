@@ -436,6 +436,7 @@ export async function runPrompt(o: Omit<SiloRunOptions, 'prompt'>): Promise<{ pr
   const cwd = fs.realpathSync(o.cwd);
   const folders = otherFolders(o.folders, cwd);
   const config = await readyConfig({ ...o, cwd });
+  const file = o.agent === undefined ? undefined : agentGiven(cwd, config, o.agent);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'silo-prompt-'));
   const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir: dir, config, mcp: o.mcp, unattended: () => {}, audit: { source: 'silo run' } });
   try {
@@ -443,6 +444,12 @@ export async function runPrompt(o: Omit<SiloRunOptions, 'prompt'>): Promise<{ pr
     if (o.mcp !== false) await app.mcp?.reload().catch(() => undefined);
     const id = app.runtime.foregroundId();
     if (folders.length) app.store.get(id)!.folders = folders;
+    if (file) {
+      const ready = await app.service<SubagentsService>('subagents')!.prepare(id, cwd, file.name);
+      app.store.get(id)!.agent = ready.agent;
+      if (!o.model && !o.provider) app.runtime.setModel(id, ready.model);
+      if (file.mode) app.runtime.setMode(id, narrower(o.mode, file.mode));
+    }
     const { prompt } = app.runtime.agentFor(id);
     const cfg = app.configFor(id);
     return shown({ prompt: prompt.text(cfg), note: prompt.contextState(cfg), changes: changesText(prompt.resolved(cfg)) });
