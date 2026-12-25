@@ -61,6 +61,7 @@ function partsList(p: PluginFacts): HTMLElement[] {
               { class: runs ? 'runs' : '' },
               h('span', { class: 'sp-plug-name' }, x.name, x.isNew ? chip('New', 'warn') : null),
               x.detail ? h(runs ? 'code' : 'span', { class: 'sp-plug-what' }, x.detail) : null,
+              ...(x.with ?? []).map((w) => h('code', { class: 'sp-plug-what more' }, w)),
               x.reads?.length ? h('span', { class: 'sp-plug-reads' }, `Reads ${x.reads.join(', ')}`) : null,
               x.says ? h('span', { class: 'sp-plug-reads' }, x.says) : null,
             ),

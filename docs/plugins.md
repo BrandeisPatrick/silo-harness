@@ -5,7 +5,7 @@ A plugin is a Git repository (or a folder) that brings skills, commands, custom 
 ## Installing one
 
 1. Settings → Plugins (or `/plugins`). Paste its Git link and press **Look inside**.
-2. Read what it holds. Every hook and MCP server is shown with the exact command or address, and the variables of your environment it reads or sends. So is each setting it brings, with what holds now and what it would be. Tick those you want of the ones that ask ([which](#what-needs-your-yes)).
+2. Read what it holds. Every hook and MCP server is shown with the exact command or address, what goes along with it (its `env`, its headers, the folder it starts in), and the variables of your environment it reads or sends. So is each setting it brings, with what holds now and what it would be. Tick those you want of the ones that ask ([which](#what-needs-your-yes)).
 3. **Install**. What goes in is the copy you were shown, even if the repository changes meanwhile.
 
 Nothing of a plugin runs before you press Install. From then on its hooks and servers run as you, outside the shell sandbox and with no second question, so install only from people you trust. Its mods stay off until you turn each one on ([mods.md](mods.md#permissions)).

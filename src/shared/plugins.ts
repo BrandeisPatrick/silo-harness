@@ -10,6 +10,8 @@ export interface PluginPart {
   name: string;
   /** What it does (a description), or exactly what runs: a hook's command line, a server's command line or URL */
   detail: string;
+  /** What goes along with that, a line each: "env NAME=value", "header Name: value", "cwd folder"; a secret setting by its name */
+  with?: string[];
   /** A server's variables, read from your environment: "GITHUB_TOKEN", or "GITHUB_TOKEN → api.github.com" for one it is sent to */
   reads?: string[];
   /** What it decides or changes in the user's place, a sentence: a hook that answers approval cards, an agent with a prompt of its own */

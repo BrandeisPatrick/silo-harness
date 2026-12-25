@@ -508,6 +508,7 @@ button.sp-mod-icon:focus-visible { outline: 2px solid var(--focus-ring); outline
 .sp-plug-name .sp-chip { margin-left: 6px; }
 .sp-plug-what { min-width: 0; color: var(--text-400); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .sp-plug-parts li.runs .sp-plug-what { display: block; font-family: var(--mono); font-size: var(--fs-code); color: var(--text-200); white-space: pre-wrap; }
+.sp-plug-parts li.runs .sp-plug-what.more { grid-column: 2; color: var(--text-400); }
 .sp-plug-reads { grid-column: 2; color: var(--text-400); overflow-wrap: anywhere; }
 .sp-plug-block .sp-row.sp-plug-setting { min-height: 0; padding: 6px 0; border: none; }
 .sp-plug-brought { display: flex; flex-direction: column; gap: 12px; padding: 12px 0 0 12px; border-left: 2px solid var(--border-subtle); }

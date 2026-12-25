@@ -1,18 +1,16 @@
-// What a plugin brings, laid out for the user: each part by its name, and for what runs (hooks, MCP servers) exactly
-// what: the command line or the address, and the variables it reads. Read from the files; nothing of it is started.
+// What a plugin brings, laid out for the user: each part by its name, and for what runs (hooks, MCP servers: runs.ts)
+// exactly what. Read from the files; nothing of it is started.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { HookEvent } from '../../shared/hooks';
 import type { PluginFacts, PluginPart, PluginReview, PluginSetting } from '../../shared/plugins';
-import { hooksOfPlugin, type SettingsLayer, settingsLayer } from '../config';
+import { type SettingsLayer, settingsLayer } from '../config';
 import { parseFlow } from '../flows';
-import { handlerLabel, type HookHandler } from '../hooks';
-import { configVars, pluginServerConfig, pluginVars, targetOf } from '../mcp';
-import { isRecord, OPTION_REF, optionValue, optionVar, unsetOptions } from '../platform';
+import { optionValue, unsetOptions } from '../platform';
 import { readManifest } from '../mods';
-import { type AgentFile, agentsOfPlugin, type InstalledPlugin, INSTRUCTIONS_BUDGET, type MarkedPlugin, marksOf, marksOfWords, pluginInstructions, skillsOfPlugin } from '../workspace';
+import { type AgentFile, agentsOfPlugin, type InstalledPlugin, INSTRUCTIONS_BUDGET, pluginInstructions, skillsOfPlugin } from '../workspace';
 import { plain } from './plain';
+import { runsOf } from './runs';
 import { setsOf } from './sets';
 import { showSource } from './source';
 
@@ -31,22 +29,6 @@ function settingsOf(p: Shown): PluginSetting[] {
     return { ...o, title: plain(o.title), description: plain(o.description), ...(o.secret ? { set: value !== undefined } : { ...(d !== undefined ? { default: d } : {}), ...(value !== undefined ? { value } : {}) }) };
   });
 }
-
-/** The variables an HTTP hook sends, and where to */
-function sentBy(h: HookHandler): string[] {
-  if (h.type !== 'http') return [];
-  const host = URL.canParse(h.url) ? new URL(h.url).host : h.url;
-  const named = Object.values(h.headers ?? {}).flatMap((v) => [...v.matchAll(/\$\{?([A-Za-z_]\w*)/g)].map((m) => m[1]));
-  return [...new Set(named)].filter((n) => h.allowedEnvVars?.includes(n)).map((n) => `${n} → ${host}`);
-}
-
-/** What a hook of these events decides in the user's place (docs/hooks.md) */
-const DECIDES: Partial<Record<HookEvent, string>> = {
-  PermissionRequest: 'It answers approval cards in your place.',
-  SafetyCheck: 'It takes the place of Auto mode\'s safety check.',
-  GoalCheck: 'It decides whether a goal is met.',
-  Compact: 'It reads the conversation and writes its summary.',
-};
 
 /** What an agent's file changes of the system prompt, for its sessions */
 function ownPrompt(a: AgentFile): string {
@@ -71,7 +53,6 @@ export function pluginFacts(p: Shown, { layer = settingsLayer, on = [] }: Around
   const tooLong = overBudget(instructions, p.name, on);
   if (tooLong) problems.push(tooLong);
   const parts: PluginPart[] = [];
-  const marked: MarkedPlugin = { root: p.root, name: p.name, hash: p.record.hash, local: p.local, alone: true };
   for (const s of skillsOfPlugin(p)) parts.push({ kind: s.kind, name: `/${s.name}`, detail: s.description });
   for (const a of agentsOfPlugin(p)) parts.push({ kind: 'agent', name: a.name, detail: a.description, ...(ownPrompt(a) ? { says: ownPrompt(a) } : {}) });
   for (const { file } of p.pkg.flows) {
@@ -79,34 +60,9 @@ export function pluginFacts(p: Shown, { layer = settingsLayer, on = [] }: Around
     parts.push({ kind: 'flow', name: flow.name, detail: flow.description });
     for (const x of flow.problems) if (!x.warning) problems.push(`${path.relative(p.root, file)}, line ${x.line}: ${x.text}`);
   }
-  for (const block of hooksOfPlugin(p)) {
-    for (const x of block.problems) problems.push(`${x.key}: ${x.message}`);
-    for (const g of block.groups) {
-      // The open format's one event for a call that worked and one that failed is two here
-      if (block.portable && g.event === 'PostToolUseFailure') continue;
-      const on = g.matcher && g.matcher !== '*' && !block.portable ? `${g.event} · ${g.matcher}` : g.event;
-      for (const h of g.handlers) {
-        const reads = sentBy(h);
-        if (h.type === 'command' && !h.args && !block.portable && h.command.search(OPTION_REF) >= 0) problems.push(`${on}: a setting in a shell line is not filled in, so this hook cannot run`);
-        const mark = h.type === 'http' ? '' : h.args ? marksOfWords([h.command, ...h.args], marked, block.portable ? p.root : undefined, false) : marksOf(h.command, marked);
-        parts.push({ kind: 'hook', name: h.if ? `${on} · if ${h.if}` : on, detail: handlerLabel(h), ...(mark ? { mark } : {}), ...(reads.length ? { reads } : {}), ...(DECIDES[g.event] ? { says: DECIDES[g.event] } : {}) });
-      }
-    }
-  }
-  const own = pluginVars(p, '');
-  const setting = new Map(p.pkg.options.map((o) => [optionVar(o.key), o]));
-  const readName = (name: string) => (setting.has(name) ? `its setting "${setting.get(name)!.title}"` : name);
-  for (const s of p.pkg.servers) {
-    const server = { plugin: p.name, server: s.name, raw: s.raw, portable: s.portable, root: p.root, data: p.data, options: p.pkg.options, rev: '' };
-    try {
-      const config = pluginServerConfig(server);
-      const reads = s.portable ? [] : configVars(config).filter((v) => !(v.name in own)).map((v) => (v.to ? `${readName(v.name)} → ${v.to}` : readName(v.name)));
-      const mark = 'command' in config && config.command ? marksOfWords([config.command, ...(config.args ?? []), ...Object.values(config.env ?? {})], marked, config.cwd, isRecord(s.raw) && s.raw.cwd !== undefined) : '';
-      parts.push({ kind: 'server', name: s.name, ...(mark ? { mark } : {}), detail: targetOf(config).split(p.root).join('${CLAUDE_PLUGIN_ROOT}').replace(/\$\{(CLAUDE_PLUGIN_OPTION_\w+)\}/g, (all, name: string) => (setting.has(name) ? `\${user_config.${setting.get(name)!.key}}` : all)), ...(reads.length ? { reads } : {}) });
-    } catch (err) {
-      problems.push(`The server ${s.name}: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
+  const runs = runsOf(p, { root: p.root, name: p.name, hash: p.record.hash, local: p.local, alone: true });
+  parts.push(...runs.parts);
+  problems.push(...runs.problems);
   if (p.pkg.mods) {
     for (const id of fs.readdirSync(p.pkg.mods).sort()) {
       const dir = path.join(p.pkg.mods, id);
@@ -126,7 +82,7 @@ export function pluginFacts(p: Shown, { layer = settingsLayer, on = [] }: Around
     homepage: p.pkg.homepage,
     source: `${showSource({ url, ref, path: at })}${pick ? ` · ${pick}` : ''}`,
     commit: commit.slice(0, 7),
-    parts: parts.map((x) => ({ ...x, name: plain(x.name), detail: plain(x.detail) })),
+    parts: parts.map((x) => ({ ...x, name: plain(x.name), detail: plain(x.detail), ...(x.with ? { with: x.with.map(plain) } : {}) })),
     sets,
     ...(instructions ? { instructions: plain(instructions) } : {}),
     settings: settingsOf(p),
@@ -136,7 +92,8 @@ export function pluginFacts(p: Shown, { layer = settingsLayer, on = [] }: Around
   };
 }
 
-const key = (p: PluginPart): string => `${p.kind}\0${p.name}\0${p.kind === 'hook' || p.kind === 'server' ? `${p.detail}\0${(p.reads ?? []).join()}\0${p.mark ?? ''}` : (p.says ?? '')}`;
+/** What makes a part the same as before: of one that runs, all of its row */
+const key = (p: PluginPart): string => [p.kind, p.name, ...(p.kind === 'hook' || p.kind === 'server' ? [p.detail, ...(p.with ?? []), '', ...(p.reads ?? []), p.mark] : []), p.says].join('\0');
 
 /** The settings that must have a value before all of it works */
 export const unsetText = (p: Pick<InstalledPlugin, 'pkg' | 'record'>): string[] => unsetOptions(p.pkg.options, p.record.options).map((o) => `It needs its setting "${plain(o.title)}".`);

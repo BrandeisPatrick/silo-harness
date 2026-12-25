@@ -59,7 +59,7 @@ function factsText(r: PluginFacts & Partial<PluginReview>): string {
   const wide = Math.min(44, Math.max(0, ...r.parts.map((p) => p.name.length)));
   const line = (p: PluginPart) => {
     const text = p.kind === 'hook' || p.kind === 'server' ? p.detail : p.detail.length > 90 ? `${p.detail.slice(0, 89)}…` : p.detail;
-    return `  ${PART_WORDS[p.kind][0].padEnd(10)}  ${p.name.padEnd(wide)}  ${indent(text, wide + 16)}${p.reads?.length ? `  (reads ${p.reads.join(', ')})` : ''}${p.says ? `  ${p.says}` : ''}${p.isNew ? '  [new]' : ''}`.trimEnd();
+    return `  ${PART_WORDS[p.kind][0].padEnd(10)}  ${p.name.padEnd(wide)}  ${indent(text, wide + 16)}${p.reads?.length ? `  (reads ${p.reads.join(', ')})` : ''}${p.says ? `  ${p.says}` : ''}${p.isNew ? '  [new]' : ''}${(p.with ?? []).map((x) => `\n      ${indent(x, 8)}`).join('')}`.trimEnd();
   };
   const runs = r.parts.filter((p) => p.kind === 'hook' || p.kind === 'server');
   const rest = r.parts.filter((p) => !runs.includes(p));
