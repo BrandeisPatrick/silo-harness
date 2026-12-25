@@ -2,12 +2,13 @@
 // Types only: a feature that is not installed (or not built yet) is simply absent, so callers check for undefined.
 
 import type { ContextBreakdown } from '../../shared/context';
+import type { FlowInfo, FlowRun } from '../../shared/flows';
 import type { HistoryRecord, SearchHit } from '../../shared/history';
 import type { ImageInfo } from '../../shared/images';
 import type { RemoteStatus } from '../../shared/remote';
 import type { Schedule, ScheduleInput, SchedulePatch } from '../../shared/schedules';
 import type { RelatedSessions } from '../../shared/subagents';
-import type { SessionMeta } from '../../shared/types';
+import type { SessionAgent, SessionMeta, SessionModel } from '../../shared/types';
 import type { RecentBlock } from '../../shared/auto-mode';
 
 /** app.service<HistoryService>('history') */
@@ -56,6 +57,22 @@ export interface SubagentsService {
   spawn(parentId: string, input: { title: string; prompt: string }): SessionMeta;
   merge(intoId: string, fromId: string): Promise<{ ok: boolean; error?: string }>;
   related(id: string): RelatedSessions;
+  /** The custom agent `name` made ready for a session in `cwd` that `parentId` starts ('': no session does); throws an Error that says why it cannot */
+  prepare(parentId: string, cwd: string, name: string): Promise<{ agent: SessionAgent; model: SessionModel; notes: string[] }>;
+}
+
+/** app.service<FlowsService>('flows'): several agents working after a file (docs/flows.md) */
+export interface FlowsService {
+  /** The flows of a folder, those with mistakes included */
+  list(cwd: string): FlowInfo[];
+  /**
+   * Starts one and returns as soon as it runs; onRest says how it went. Nobody is asked here: a flow of the project
+   * the user has not agreed to yet is refused (it is started by hand once), as is one with an open question.
+   */
+  start(input: { name: string; cwd: string; answers?: Record<string, unknown>; sessionId?: string }): Promise<{ ok: true; runId: string } | { ok: false; error: string }>;
+  run(id: string): FlowRun | null;
+  /** A run no longer goes on by itself: it is over, paused, failed, or a person has to sign or decide */
+  onRest(cb: (run: FlowRun) => void): () => void;
 }
 
 /** app.service<ContextService>('context') */
