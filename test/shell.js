@@ -51,6 +51,9 @@ const alive = (pid) => {
     }
   }
 
+  const whose = await bash.run({ command: 'echo "$SILO_AGENT_SESSION"; sh -c \'echo "in it: $SILO_AGENT_SESSION"\'' }, ctx());
+  check('a command, and what it starts, can tell that an agent runs it, and in which session', /^shell-test\nin it: shell-test\n/.test(whose.content), whose.content);
+
   const denied = await bash.run({ command: 'echo no' }, { cwd, approve: async () => ({ ok: false, message: 'Not permitted: test' }) });
   check('a denied command does not run', denied.content === 'Not permitted: test', denied.content);
 

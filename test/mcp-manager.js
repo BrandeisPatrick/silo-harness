@@ -131,6 +131,8 @@ const rejectsWith = async (p, re) => { try { await p; return false; } catch (e) 
   await m.reload();
   res = await m.call('mcp__test__env', { name: 'EXTRA' });
   check('changed config reconnects with the new env', res.content === '1');
+  res = await m.call('mcp__test__env', { name: 'SILO_AGENT_SESSION' });
+  check('a server can tell that it works for an agent', /mcp:test/.test(JSON.stringify(res)), res);
   check('…and the edited server keeps its place: the tools in the same order', JSON.stringify(m.tools().map((t) => t.name)) === JSON.stringify(order0) && order0.some((n) => n.startsWith('mcp__test__')) && !order0[order0.length - 1].startsWith('mcp__test__'), order0);
 
   await m.close();

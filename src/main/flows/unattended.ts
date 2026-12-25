@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { FlowRun } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
+import { agentSession } from '../platform';
 import { problemLines, standingText } from './describe';
 import { cameWith, agreed, type FlowFile, readFlow } from './files';
 import { newRunId, readJournal, runIds } from './journal';
@@ -14,6 +15,7 @@ import { lastResult } from './material';
 import { mayStart, readLimits } from './parse';
 import type { Flows } from './service';
 import { answersFor } from './runs';
+import { localUser } from './signature';
 import { replay, runOf } from './state';
 
 /** Asked for in a way that does not do (`usage`), or it cannot start as Silo is set up */
@@ -98,6 +100,12 @@ export function flowNamed(app: App, flows: Flows, cwd: string, name: string): Fl
   }
   const own = flows.files(cwd).find((f) => f.info.file === file);
   return own ?? readFlow(app, cwd, raw, file, file.startsWith(cwd + path.sep) ? 'project' : 'user');
+}
+
+/** Who runs this command, for the run's record: a command an agent typed says so */
+export function commandUser(): string {
+  const session = agentSession();
+  return `${localUser()}${session ? ` (a command of an agent, ${session.startsWith('mcp:') ? '' : 'session '}${session})` : ''}`;
 }
 
 /** What somebody has to agree to who names a project's flow on the command line, or '' */

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { commandArgv, commandIn, repoPrograms, shellStart, splitCommands } from '../permissions';
 import { brokenProfile, detectBlock, SANDBOX_EXEC, sandboxArgs, sandboxEnv, siteBlock, type Profile } from '../permissions';
 import { machine, quoted } from '../machines';
-import { envOf, onMachine, spaceGitEnv } from '../platform';
+import { agentEnv, envOf, onMachine, spaceGitEnv } from '../platform';
 import type { SandboxMark } from '../../shared/types';
 import { savedOutputDir, saveOutput } from './saved-output';
 import type { Tool } from './types';
@@ -278,8 +278,8 @@ function makeBash(sandboxed: boolean | 'sites' | 'there'): Tool {
       const from = envOf(ctx.config);
       // What the repository makes of a command that only reads: switched off (repo.env), or on the card (repo.starts)
       const repo = await repoPrograms(judged, ctx.cwd, there ? {} : { from, PATH: buildPath(from) });
-      // In a space also whose name a commit carries: set again after the login profile, and it goes along to another machine
-      const env = { ...spaceGitEnv(), ...repo.env };
+      // Whose command it is, and in a space whose name a commit carries: set again after the login profile, and it goes along to another machine
+      const env = { ...agentEnv(ctx.sessionId), ...spaceGitEnv(), ...repo.env };
       const starts = repo.starts.length ? { starts: repo.starts } : {};
       const approval = await ctx.approve('bash', judged, undefined, args.outside === true ? { ...starts, outside: true } : starts);
       if (!approval.ok) return { content: approval.message };

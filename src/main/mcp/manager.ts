@@ -19,7 +19,7 @@ import type { AppConfig, McpScope, McpServerConfig, McpServerInfo, McpStatus, Mc
 import type { ToolResult } from '../tools';
 import type { PluginServer } from '../workspace';
 import { cleanSavedOutput, savedOutputDir } from '../tools';
-import { expandEnvRefs, forNode, loginPath, maskedConfig, scrub } from '../platform';
+import { agentEnv, expandEnvRefs, forNode, loginPath, maskedConfig, scrub } from '../platform';
 import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, moveRecord, NeedsSignInError, signIn as runSignIn, type TokenStore } from './mcp-auth';
 import { CHANGED_SINCE_TRUSTED, configVars, expandHome, NOT_TRUSTED_YET, PROJECT_FILE, targetOf, transportOf } from './config';
 import { addServers, enableServer, enableTool, removeServer } from './edit';
@@ -588,7 +588,7 @@ export class McpManager extends EventEmitter {
     const t = new StdioClientTransport({
       command: expandHome(this.fill(e, s.command)),
       args: (s.args ?? []).map((a) => (e.plugin?.portable ? a : expandHome(this.fill(e, a)))),
-      env: { ...base, ...envExtra },
+      env: { ...base, ...envExtra, ...agentEnv(`mcp:${e.name}`) },
       cwd: fs.existsSync(cwd) ? cwd : os.homedir(),
       stderr: 'pipe',
     });

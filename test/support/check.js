@@ -4,6 +4,9 @@ for (const name of ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY', 'NODE_
   delete process.env[name.toLowerCase()];
 }
 
+// Whoever runs them from an agent's command: what a person does in them is a person's still
+delete process.env.SILO_AGENT_SESSION;
+
 let failures = 0;
 exports.check = (label, cond, detail) => {
   if (!cond) failures++;

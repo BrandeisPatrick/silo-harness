@@ -12,11 +12,11 @@ import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason
 import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, unpricedNote } from './agent';
 import type { SubagentsService } from './app';
 import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
-import { commandRuns, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, toAgree, writeRecord } from './flows';
+import { commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, toAgree, writeRecord } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
 import { actionLine, modeWords, narrower, parseRule, probeSandbox, sandboxSettings } from './permissions';
-import { hideKnown, scrub, tilde } from './platform';
+import { agentSession, hideKnown, scrub, tilde } from './platform';
 import { mostRuns } from './records';
 import { tidyRecords } from './records/setup';
 import { type AgentFile, findAgent, loadAgents, withFolder } from './workspace';
@@ -503,6 +503,9 @@ export const isFlowRun = (dataDir: string, run: string): boolean => RUN_NAME.tes
  */
 export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => void = () => {}, signal?: AbortSignal): Promise<SiloFlowResult> {
   const onEvent = (ev: SiloFlowEvent) => tell(shown(ev));
+  // (looked at before a project's env block is in force)
+  const who = commandUser();
+  if (o.sign && agentSession()) throw new SiloRunError('A person signs. Run this in a terminal of your own.', true);
   if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
   const cwd = fs.realpathSync(o.cwd);
   // Known before the work is done, not after it
@@ -537,7 +540,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
         onEvent({ type: 'refused', ...(step ? { step } : {}), ...r });
       },
     });
-    const flows = setupFlows(app, { root });
+    const flows = setupFlows(app, { root, who: () => who });
     tidyRecords(app);
     let start: Parameters<typeof drive>[0]['start'];
     if (!o.resume) {
@@ -588,7 +591,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     let unwritten = '';
     if (o.record) {
       try {
-        writeRecord(dir, o.record);
+        writeRecord(dir, o.record, undefined, { now: Date.now(), by: who });
       } catch (err) {
         unwritten = errorMessage(err);
       }
@@ -637,12 +640,13 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
 export function flowRecord(o: { dataDir: string; cwd: string; run: string; format: RecordFormat }): string {
   if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
   const cwd = fs.realpathSync(o.cwd);
+  const by = commandUser();
   try {
     const dir = recordedRun(o.dataDir, o.run, cwd);
     useChatGptFile(path.join(o.dataDir, 'chatgpt.json'));
     const cfg = settingsLayer.load({ ...readStoredConfig(path.join(o.dataDir, 'config.json')), workingDirectory: cwd });
     for (const provider of providerNames(cfg)) resolveProvider({ ...cfg, provider });
-    return recordAs(readRecord(dir), o.format);
+    return recordAs(readRecord(dir, { now: Date.now(), by }), o.format);
   } catch (err) {
     throw err instanceof FlowError ? new SiloRunError(err.message, err.usage) : err;
   }

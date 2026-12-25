@@ -10,7 +10,7 @@ import type { CommandResult } from '../../shared/types';
 import type { AppConfig } from '../../shared/types';
 import type { WorktreeInfo, WorktreeStart } from '../../shared/worktrees';
 import { worktreeSetupOf } from '../config';
-import { envOf, projectFolder, tilde, worktreeOf } from '../platform';
+import { agentEnv, envOf, projectFolder, tilde, worktreeOf } from '../platform';
 import { runShell, truncateMiddle } from '../tools';
 import { createWorktree, INCLUDE_FILE, inWorktree, listWorktrees, type NewWorktree, noteWorktree, removeUntouched, removeWorktree, whyNoWorktree, worktreeBranch, WorktreeError, worktreeNote } from '../workspace';
 import type { App } from './app';
@@ -65,7 +65,7 @@ const SETUP_TIMEOUT = 15 * 60_000;
 /** Runs the setup command of a new worktree, once: sessions that start there together wait for the same run. */
 function setupService(app: App): WorktreeSetupService {
   const running = new Map<string, ReturnType<WorktreeSetupService['run']>>();
-  const run: WorktreeSetupService['run'] = async (cwd, { signal, status }) => {
+  const run: WorktreeSetupService['run'] = async (cwd, { signal, session, status }) => {
     const { root, home } = worktreeOf(cwd)!;
     // Looked up again: the note in the worktree says that one is to run, never which
     const command = worktreeSetupOf(app.config(), cwd)?.command;
@@ -75,7 +75,7 @@ function setupService(app: App): WorktreeSetupService {
     }
     status(`Setting up the worktree: ${command}`);
     const from = Date.now();
-    const r = await runShell(command, cwd, { timeout: SETUP_TIMEOUT, signal, from: envOf(app.configIn(cwd)), env: { SILO_PROJECT_DIR: home, CLAUDE_PROJECT_DIR: home } });
+    const r = await runShell(command, cwd, { timeout: SETUP_TIMEOUT, signal, from: envOf(app.configIn(cwd)), env: { ...agentEnv(session), SILO_PROJECT_DIR: home, CLAUDE_PROJECT_DIR: home } });
     const how = `“${command}”, ${typeof r.code === 'number' ? `exit code ${r.code}` : r.code}`;
     await noteWorktree(root, { setup: { ran: how } });
     if (r.code === 0) return { note: `The setup command of this new worktree ran before your first message: ${how}, ${Math.round((Date.now() - from) / 1000)} s.` };

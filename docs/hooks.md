@@ -89,7 +89,7 @@ A command reads one JSON object on stdin; an HTTP hook gets it as the POST body.
 
 In a session that does a step of a flow, every event also has `flow` (the flow's name), `step` (the step's), `round` (from 1; it goes up when the step's work was sent back) and, when the step names an agent, `agent_type`. So a check can be for one step alone (an example under [Output](#output)).
 
-The hook runs in the session's folder with the app's environment plus `CLAUDE_PROJECT_DIR` and `SILO_PROJECT_DIR` (both the session's folder; for a session in a git worktree, the project's own folder, where the hooks' scripts are). For a session [on another machine](reference.md#another-machine) the hook runs on your Mac, in your home folder: `cwd` and `CLAUDE_PROJECT_DIR` are the folder there, and `machine` in the input and `SILO_MACHINE` name the machine.
+The hook runs in the session's folder with the app's environment plus `CLAUDE_PROJECT_DIR` and `SILO_PROJECT_DIR` (both the session's folder; for a session in a git worktree, the project's own folder, where the hooks' scripts are). For a session [on another machine](reference.md#another-machine) the hook runs on your Mac, in your home folder: `cwd` and `CLAUDE_PROJECT_DIR` are the folder there, and `machine` in the input and `SILO_MACHINE` name the machine. `SILO_AGENT_SESSION` is the session's id, as in [every command an agent runs](reference.md#silo-run).
 
 ### Tool names
 

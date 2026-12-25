@@ -114,6 +114,8 @@ You sign what you were shown. If one of those files changes before you sign, you
 
 You decide in the same way when a check still says no after its last round, or when a step says that it cannot be done.
 
+**A person signs, not an agent.** `--approve` and `--send-back` say no in a command that an agent, a step's `run:` line or a hook started ([how they know](reference.md#silo-run)). Sign in the window or in a terminal of your own.
+
 **From your phone.** The page of [Remote control](reference.md#remote-control) says which flows wait and shows the same text, with Approve and Send back. What changes meanwhile is shown anew, and an answer to the old text signs nothing. A text too long to show whole there is approved on your Mac. The record says that a signature came from the phone. The page asks nobody's name, so whoever has its link can sign.
 
 ## Flows that came with a project

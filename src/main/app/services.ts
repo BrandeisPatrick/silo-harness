@@ -55,7 +55,7 @@ export interface WorktreeSetupService {
   /** Whether a command is still to run in the worktree `cwd` is in */
   waits(cwd: string | undefined): boolean;
   /** Runs it. `note`: what the model is told of it; `problem`: what the user is, when it failed */
-  run(cwd: string, opts: { signal?: AbortSignal; status: (text: string) => void }): Promise<{ note: string; problem?: string }>;
+  run(cwd: string, opts: { signal?: AbortSignal; session: string; status: (text: string) => void }): Promise<{ note: string; problem?: string }>;
 }
 
 /** app.service<RemoteService>('remote') */

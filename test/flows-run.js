@@ -102,6 +102,46 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
   const lines = r.out.trim().split('\n').map((l) => JSON.parse(l));
   check('--stream: a line for each thing, the result last', r.code === 4 && lines[0].type === 'start' && lines.some((l) => l.type === 'step' && l.step === 'Draft' && l.state === 'done') && lines.at(-1).type === 'end' && lines.at(-1).waits.person === 'legal', lines);
 
+  // ---------- An agent does not sign for a person ----------
+  // (the command as the agent would type it)
+  fs.chmodSync(write(path.join(tmp, 'bin', 'silo'), `#!/bin/sh\nexec "${process.execPath}" "${silo}" "$@"\n`), 0o755);
+  env.PATH = `${path.join(tmp, 'bin')}:${process.env.PATH}`;
+  mine('asks', '## Sign\n- person: legal\nIs it right?');
+  const open = runName(await run('--flow', 'asks'));
+  const stands = async () => JSON.parse((await run('--resume', open, '--json')).out).state;
+  /** What the agent of `silo run --mode bypass` reads after it ran this command */
+  const typed = async (command, ...more) => {
+    state.requests.length = 0;
+    state.replies.first({ content: 'I tried.' });
+    state.replies.first(call('bash', { command }));
+    const x = await run('--mode', 'bypass', ...more, 'see how the run stands');
+    return { ...x, read: textOf(state.requests.findLast((q) => q.payload.messages?.at(-1).role === 'tool')?.payload.messages.at(-1) ?? {}) };
+  };
+  for (const how of ['--approve', '--send-back "No."']) {
+    r = await typed(`silo run --resume ${open} ${how}`);
+    check(`${how} from a command of an agent is refused, exit 2, and the run waits on`, r.read.includes('A person signs. Run this in a terminal of your own.') && r.read.endsWith('[exit code: 2]') && (await stands()) === 'waiting', r.read);
+  }
+  r = await typed(`nohup sh -c 'silo run --resume ${open} --approve' 2>&1 | cat`);
+  check('and from what the command starts', r.read.includes('A person signs.') && (await stands()) === 'waiting', r.read);
+  mine('signs', `## Sign it\n- run: silo run --resume ${open} --approve`);
+  r = await run('--flow', 'signs', '--mode', 'bypass');
+  check("a flow's own command does not sign either", r.code === 4 && r.out.includes('A person signs.') && (await stands()) === 'waiting', r);
+  const said1 = path.join(tmp, 'hook.txt');
+  settings({ hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: `silo run --resume ${open} --approve > ${said1} 2>&1; true` }] }] } });
+  await typed('true');
+  settings();
+  check("nor does a hook's", fs.readFileSync(said1, 'utf8').includes('A person signs.') && (await stands()) === 'waiting', fs.readFileSync(said1, 'utf8'));
+  state.replies.first({ content: 'inner answer' });
+  state.replies.first(call('bash', { command: 'silo run "what is it"' }));
+  state.requests.length = 0;
+  r = await run('--mode', 'bypass', 'ask another');
+  check('silo run in silo run works as before', r.code === 0 && state.requests.some((q) => JSON.stringify(q.payload.messages ?? '').includes('inner answer')), r);
+  r = await typed('silo run --flow asks');
+  const byAgent = JSON.parse(fs.readFileSync(path.join(data, 'runs', 'flows', runName({ err: r.read }), 'journal.jsonl'), 'utf8').split('\n')[0]);
+  check('a flow an agent starts this way says so in its record', byAgent.by.startsWith(os.userInfo().username) && /a command of an agent, session [0-9a-f-]+/.test(byAgent.by), byAgent.by);
+  r = await run('--resume', open, '--approve');
+  check('and a person signs as before', r.code === 0, r);
+
   // ---------- A limit ----------
   mine('dear', '## One\nDo.\n\n## Two\nDo.', 'limits: 1k tokens\n');
   script.One = gives('one', { usage: { prompt_tokens: 5000, completion_tokens: 0 } });

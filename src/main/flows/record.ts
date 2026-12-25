@@ -121,6 +121,7 @@ export interface FlowRecord {
 const PROVES = [
   'Silo Harness wrote this from the journal the run kept on the computer it ran on.',
   'A name here is that of the user account of that computer. That the person at the keyboard was its owner is not checked.',
+  'The silo command takes no signature from a command of an agent, which it knows by the variable SILO_AGENT_SESSION. That a program took the variable away before is not noticed.',
   'An answer on a phone came over the link of the phone page. It has the same name, whoever had the link.',
   'A signature is for what its hash stands for: the results and changed files that were on the screen. Had one of them changed before the answer, it would have been asked again.',
   'Where a … stands in place of a key or a password, the app knew it and left it out.',

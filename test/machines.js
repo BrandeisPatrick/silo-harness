@@ -124,8 +124,9 @@ const running = (name) => execFileSync('ps', ['-axo', 'command=']).toString().sp
     return results();
   };
 
-  let out = await run('look', { toolCalls: [call('list_directory', { path: '.' }), call('read_file', { path: 'src/app.js' }), call('glob', { pattern: '**/*.js' }), call('grep', { pattern: 'const b' }), call('bash', { command: 'echo "$ONLY_THERE"; pwd', description: 'Look' })] });
+  let out = await run('look', { toolCalls: [call('list_directory', { path: '.' }), call('read_file', { path: 'src/app.js' }), call('glob', { pattern: '**/*.js' }), call('grep', { pattern: 'const b' }), call('bash', { command: 'echo "$ONLY_THERE"; pwd; echo "for $SILO_AGENT_SESSION"', description: 'Look' })] });
   check('the file tools and bash work there', /notes\.txt/.test(out[0]) && /const b = 2/.test(out[1]) && /src\/app\.js/.test(out[2]) && /src\/app\.js/.test(out[3]) && /const b/.test(out[3]) && !/needle/.test(out[3]) && /yes/.test(out[4]) && out[4].includes(proj), out);
+  check('a command there can tell too that an agent runs it', out[4].includes(`for ${agent.session.id}`), out[4]);
   const sent = JSON.stringify(mock.state.requests[0].payload);
   check('the model is told the folder is on another machine, and its instructions', sent.includes(`Working directory: ${proj} on box, another machine`) && sent.includes('Say please.'));
   const bashTool = mock.state.requests[0].payload.tools.find((x) => x.function.name === 'bash').function;
