@@ -55,7 +55,7 @@ function outcome(ev: Extract<AgentEvent, { type: 'run_end' }>): Pick<ScheduleRun
   if (ev.reason === 'aborted') return { status: 'stopped' };
   if (ev.hook) return { status: 'stopped', note: `A hook stopped it: ${ev.hook.slice(0, 200)}` };
   if (ev.reason === 'error') return { status: 'error', note: 'It ended with an error.' };
-  if (ev.reason === 'max_turns') return { status: 'error', note: 'It reached the limit of steps before it was done.' };
+  if (ev.reason === 'max_turns') return { status: 'error', note: 'It reached the tool turn limit before it was done.' };
   if (ev.reason === 'loop') return { status: 'error', note: 'It was stopped for repeating one call.' };
   // Plan mode ends a run by proposing a plan for the user: the schedule did its part
   if (ev.reason === 'plan') return { status: 'ok', note: 'It ended with a plan for you to decide on.' };

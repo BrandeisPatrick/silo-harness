@@ -36,6 +36,12 @@
 - **Session names.** A session whose start hook adds context is named after your message again, not after the hook's note.
 - **Reports from sub-sessions.** None is lost when the parent is busy compacting or as many sessions run as may, and a goal that waits for it goes on ([details](docs/reference.md#sessions)).
 - **Quitting.** Closing the app while a sub-session waits for you no longer starts a run in its parent; the report is there with your next message.
+- **Rewind and Revert keep your work.** A file that you or another session changed after the agent stays unless you say so, and what is replaced then goes to the Trash ([details](docs/reference.md#undoing-changes)).
+- **Rewind after a crash.** The file changes of a run that a crash cut short are in the Diff pane and can be undone.
+- **Revert of a staged new file.** It moves the file to the Trash and takes it out of git's index, instead of failing.
+- **Files that are not UTF-8.** Editing one keeps every other byte as it was, and Windows line ends and byte order marks stay.
+- **Scheduled tasks wait their turn.** One that is due while six sessions run starts as soon as one ends, instead of being dropped; a run that gave no answer no longer counts as done ([details](docs/reference.md#scheduled-tasks)).
+- **Plans after a restart.** A session whose plan waits for you still says so when you open Silo again.
 
 ### Security
 

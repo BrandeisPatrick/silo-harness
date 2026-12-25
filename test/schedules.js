@@ -678,7 +678,7 @@ function rig(opts = {}) {
     ['no answer', how('done', { result: result() }), ['error', 'error', 'It ended without an answer.']],
     ['a message a hook refused', how('done', { result: result({ modelCalls: 0 }) }), ['error', 'error', 'It ended before the model was asked.']],
     ['stopped by a hook', how('done', { text: 'Half way.', hook: 'Not at night.' }), ['stopped', 'stopped', 'A hook stopped it: Not at night.']],
-    ['the limit of steps', how('max_turns', { text: 'Half way.' }), ['error', 'error', 'It reached the limit of steps before it was done.']],
+    ['the tool turn limit', how('max_turns', { text: 'Half way.' }), ['error', 'error', 'It reached the tool turn limit before it was done.']],
     ['one call again and again', how('loop', { text: 'Again.' }), ['error', 'error', 'It was stopped for repeating one call.']],
     ['an error', how('error', { text: 'Starting.' }), ['error', 'error', 'It ended with an error.']],
     ['a plan', how('plan', {}), ['ok', 'ok', 'It ended with a plan for you to decide on.']],

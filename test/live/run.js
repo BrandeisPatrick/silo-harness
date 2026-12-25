@@ -38,6 +38,7 @@ const SCRIPTS = [
   { name: 'skill-tools' },
   { name: 'diff-comments' },
   { name: 'diff-undo' },
+  { name: 'rewind' },
   { name: 'commit' },
   { name: 'thinking' },
   { name: 'folders' },
