@@ -19,7 +19,7 @@ const TOKEN = 'ghs-test-0123456789abcdef';
 
 /** GitHub, as far as the Action asks it */
 function startGitHub() {
-  const state = { comments: [], calls: [], diff: 'diff --git a/a.js b/a.js\n@@ -1 +1 @@\n-one\n+two DIFF_MARK\n', files: [], refuse: 0 };
+  const state = { comments: [], calls: [], diff: 'diff --git a/a.js b/a.js\n@@ -1 +1 @@\n-one\n+two DIFF_MARK\n', files: [], refuse: 0, me: { login: 'github-actions[bot]', type: 'Bot' }, notMine: [] };
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
@@ -28,6 +28,8 @@ function startGitHub() {
       const url = new URL(req.url, 'http://x');
       state.calls.push({ method: req.method, path: url.pathname, auth: req.headers.authorization });
       if (state.refuse && req.method !== 'GET') return send(state.refuse, { message: 'Resource not accessible by integration' });
+      // (a job's own token is no user's; a personal one is)
+      if (url.pathname === '/user') return state.me.type === 'Bot' ? send(403, { message: 'Resource not accessible by integration' }) : send(200, state.me);
       if (/\/pulls\/7$/.test(url.pathname)) {
         if (!String(req.headers.accept).endsWith('.diff')) return send(200, { number: 7, title: 'From the API', body: '', head: { repo: { full_name: 'o/r' } } });
         return state.diff === null ? send(406, { message: 'too large' }) : send(200, state.diff);
@@ -35,13 +37,14 @@ function startGitHub() {
       if (/\/pulls\/7\/files$/.test(url.pathname)) return send(200, state.files);
       if (/\/issues\/7\/comments$/.test(url.pathname) && req.method === 'GET') return send(200, state.comments.slice((url.searchParams.get('page') - 1) * 100, url.searchParams.get('page') * 100));
       if (/\/issues\/7\/comments$/.test(url.pathname)) {
-        const c = { id: 1000 + state.comments.length, body: JSON.parse(body).body, html_url: 'https://github.example/c' };
+        const c = { id: 1000 + state.comments.length, user: state.me, body: JSON.parse(body).body, html_url: 'https://github.example/c' };
         state.comments.push(c);
         return send(201, c);
       }
       const m = /\/issues\/comments\/(\d+)$/.exec(url.pathname);
       if (m && req.method === 'PATCH') {
         const c = state.comments.find((x) => x.id === Number(m[1]));
+        if (state.notMine.includes(c.id)) return send(403, { message: 'Resource not accessible by integration' });
         c.body = JSON.parse(body).body;
         return send(200, c);
       }
@@ -120,6 +123,27 @@ function startGitHub() {
   reply({ content: 'Another job.' });
   await step({}, { env: { GITHUB_JOB: 'other' } });
   check('… another job has its own', gh.state.comments.length === 2);
+
+  // ---------- Whose comment it is ----------
+  const mark = gh.state.comments[0].body.split('\n')[0];
+  const mine = gh.state.comments;
+  const theirs = () => ({ id: 1, user: { login: 'mallory', type: 'User' }, body: `${mark}\nLooks fine to me.` });
+  gh.state.comments = [theirs(), { id: 2, user: { login: 'other[bot]', type: 'Bot' }, body: `${mark}\nQuoted.` }, { ...mine[0], id: 3 }];
+  gh.state.notMine = [2];
+  reply({ content: 'It breaks the login.' });
+  await step();
+  let [a, b, c] = gh.state.comments;
+  check('a comment that somebody else began like its own is left alone', a.body.includes('Looks fine to me.') && b.body.includes('Quoted.'), gh.state.comments);
+  check('… and its own is still found behind them', gh.state.comments.length === 3 && c.body.includes('breaks the login'), gh.state.comments);
+  gh.state.comments = [theirs()];
+  gh.state.me = { login: 'robin', type: 'User' };
+  for (const content of ['With my token.', 'Again.']) {
+    reply({ content });
+    await step();
+  }
+  [a, b, c] = gh.state.comments;
+  check('with a personal token its own are that user\'s', a.body.includes('Looks fine to me.') && b.body.includes('Again.') && !c, gh.state.comments);
+  Object.assign(gh.state, { comments: mine, me: { login: 'github-actions[bot]', type: 'Bot' }, notMine: [] });
 
   // ---------- What the agent may see ----------
   forget();

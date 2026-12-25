@@ -28,7 +28,7 @@ function output(name, value) {
 // ---------- GitHub ----------
 
 const api = async (method, route, { body, accept = 'application/vnd.github+json' } = {}) => {
-  const res = await fetch(`${env.GITHUB_API_URL || 'https://api.github.com'}/repos/${env.GITHUB_REPOSITORY}${route}`, {
+  const res = await fetch(`${env.GITHUB_API_URL || 'https://api.github.com'}${route === '/user' ? '' : `/repos/${env.GITHUB_REPOSITORY}`}${route}`, {
     method,
     headers: { accept, authorization: `Bearer ${input('github-token')}`, 'user-agent': 'silo-harness-action', 'x-github-api-version': '2022-11-28', ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -69,18 +69,25 @@ async function pullRequest() {
 /** Nobody is notified by what a model writes: an @name outside code gets an invisible character after the @ */
 const quiet = (md) => md.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => (i % 2 ? part : part.replace(/(^|[^\w/])@(?=[A-Za-z0-9])/g, '$1@\u200b'))).join('');
 
-/** One comment for each workflow and job, written anew by each run */
+/**
+ * One comment for each workflow and job, written anew by each run. Anyone can begin a comment with the same mark: ours is by a
+ * bot, as the job's token is, or by the user of a personal token.
+ */
 async function comment(number, text) {
   const mark = `<!-- silo-harness ${`${env.GITHUB_WORKFLOW} / ${env.GITHUB_JOB}`.replace(/--+|[<>]/g, '-')} -->`;
   const body = `${mark}\n${text.length > MAX_COMMENT ? `${text.slice(0, MAX_COMMENT)}\n\n… (cut; the whole answer is in the job's summary)` : text}`;
+  let me;
   for (let page = 1; page <= 20; page++) {
     const some = await api('GET', `/issues/${number}/comments?per_page=100&page=${page}`);
-    const mine = some.find((c) => c.body?.startsWith(mark));
-    if (mine) {
+    for (const c of some.filter((x) => x.body?.startsWith(mark))) {
+      if (c.user?.type !== 'Bot') {
+        me ??= await api('GET', '/user').then((u) => u.login, () => '');
+        if (!me || c.user?.login !== me) continue;
+      }
       try {
-        return await api('PATCH', `/issues/comments/${mine.id}`, { body: { body } });
+        return await api('PATCH', `/issues/comments/${c.id}`, { body: { body } });
       } catch {
-        break; // somebody else's
+        /* another bot's: ours may come after it */
       }
     }
     if (some.length < 100) break;
