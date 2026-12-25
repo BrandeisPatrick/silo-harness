@@ -103,6 +103,7 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
     group: 'What you can add',
     order: 1,
     opens: { settings: 'agents' },
+    held: { keys: ['agentsOff'] },
     now: (cwd) => tally(agentsIn(app, cwd), 'agent'),
     project: (cwd) => ({ text: tally(agentsIn(app, cwd).filter((a) => a.source === 'project'), 'agent', '').text }),
   });

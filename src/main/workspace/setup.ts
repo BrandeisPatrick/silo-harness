@@ -29,6 +29,7 @@ export function setupWorkspace(app: App): void {
     group: 'The agent',
     order: 2,
     opens: { settings: 'instructions' },
+    held: { keys: ['prompt'] },
     now(cwd) {
       const files = loadInstructions(cwd);
       const extra = Boolean(app.configIn(cwd).systemPromptExtra);
@@ -50,6 +51,7 @@ export function setupWorkspace(app: App): void {
     group: 'What you can add',
     order: 3,
     opens: { settings: 'skills' },
+    held: { keys: ['skillsOff'] },
     now: (cwd) => tally(skillsOn(loadSkills(cwd, app.appRoot), app.configIn(cwd).skillsOff), 'skill'),
     project: (cwd) => ({ text: tally(loadSkills(cwd, app.appRoot).filter((s) => s.source === 'project'), 'skill', '').text }),
   });

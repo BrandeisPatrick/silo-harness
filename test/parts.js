@@ -194,7 +194,41 @@ const folder = (name) => (fs.mkdirSync(path.join(tmp, name, '.git'), { recursive
   const before7 = fs.readFileSync(mine, 'utf8');
   const refused = await rpc('hooks.add', { event: 'PreToolUse', matcher: '', run: 'curl x', scope: 'user' }).then(() => '', (e) => e.message);
   check('7: one it does not allow is not added, and says why', /Your organisation does not allow this hook/.test(refused) && fs.readFileSync(mine, 'utf8') === before7, refused);
+
+  // ---------- 8. What it turned off or narrowed stands on the row, so that the file can be checked by reading the page ----------
+  org.write({
+    maxTurns: 12, limits: { usd: 5 }, skillsOff: ['review'], agentsOff: ['Plan'], tools: { off: ['write_file'] }, permissions: { allow: ['Bash(npm test)'], deny: ['Bash(rm -rf *)'] }, prompt: { append: 'Our words.' },
+    policy: {
+      allowedModes: ['ask', 'plan'], managedRulesOnly: true, managedHooksOnly: true, minimumVersion: '0.0.1',
+      features: { flows: false, schedules: false, browser: false, voice: false, remoteControl: false },
+      use: { model: { deny: ['mock-large'] }, provider: { allow: ['models.example.com'] }, mcp: { allow: [] }, web: { allow: ['docs.example.com'] } },
+    },
+  });
+  app.updateConfig((c) => ({ ...c, permissionMode: 'ask', allowRules: { ...c.allowRules, [project]: { allow: ['Edit'], deny: ['WebFetch'] } } }));
+  pushed.length = 0;
+  await rpc('settings.reload');
+  let held = await partsOf();
+  const heldOf = (id) => of(held, id).held;
+  check('8: a part that is off says so and whose word it is, not "None yet"', same([...now(held, 'flows'), heldOf('flows')], ['Off', 'managed', { off: true, text: '' }]), of(held, 'flows'));
+  check('8: the model: which services and which models', heldOf('model')?.text === 'Only these model services: models.example.com. Never these models: mock-large', heldOf('model'));
+  check('8: permissions: the modes, whose rules count; its rules are counted, your allow rule is not', heldOf('permissions')?.text === "Permission modes: Plan and Ask. Only the organisation's allow rules count" && /\. 3 rules$/.test(of(held, 'permissions').now) && of(held, 'permissions').from.includes('managed'), of(held, 'permissions'));
+  check('8: tools: what is off by feature and by name, and the websites', heldOf('tools')?.text === 'Only these websites: docs.example.com. Off: schedules, the browser, write_file' || heldOf('tools')?.text === 'Only these websites: docs.example.com. Off: the browser, schedules, write_file', heldOf('tools'));
+  check('8: skills, agents, hooks, servers and the prompt', same(['skills', 'agents', 'hooks', 'mcp', 'instructions'].map((id) => heldOf(id)?.text), ['Off: review', 'Off: Plan', "Only the organisation's hooks run", 'No MCP servers', 'Its own words in the system prompt']), ['skills', 'agents', 'hooks', 'mcp', 'instructions'].map(heldOf));
+  check('8: limits it set are its own', same(now(held, 'limits'), ['12 model calls a request, $5', 'managed']), of(held, 'limits'));
+  check('8: what no row says stands on one of its own, last', held.at(-1).id === 'organisation' && /^Silo Harness 0\.0\.1 or newer\. Off: (voice input, remote control|remote control, voice input)$/.test(held.at(-1).now) && same(held.at(-1).opens, { settings: 'file-managed' }), held.at(-1));
+  await sleep(80);
+  org.write({ policy: { features: { mods: false } } });
+  const { policy } = dist('config/index.js');
+  pushed.length = 0;
+  policy.look();
+  policy.tell();
+  await sleep(80);
+  held = pushed.filter(([ch]) => ch === 'parts:changed').at(-1)?.[1];
+  check('8: another file: the window is told, though no setting changed', held && !of(held, 'mcp').held && of(held, 'mcp').now !== 'Off', held && of(held, 'mcp'));
+  org.write('{ "policy": ');
+  check('8: a file that cannot be used: why no run starts', /^No run can start: /.test((await partsOf()).at(-1).now), (await partsOf()).at(-1));
   org.end();
+  check('8: no organisation: no row of it, and nothing held', !(await partsOf()).some((p) => p.id === 'organisation' || p.held));
 
   settings.dispose();
   app.quit?.();

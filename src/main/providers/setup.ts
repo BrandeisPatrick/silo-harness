@@ -489,6 +489,7 @@ function modelPart(app: App): Disposer {
     group: 'The agent',
     order: 1,
     opens: { settings: 'model' },
+    held: { keys: ['policy.use.provider', 'policy.use.model', 'policy.features.keyCommand'] },
     now(cwd) {
       const r = resolveProvider(app.configIn(cwd));
       const field = r.name === 'ollama' || r.name === 'portkey' ? `${r.name}.model` : `providers.${r.name}`;

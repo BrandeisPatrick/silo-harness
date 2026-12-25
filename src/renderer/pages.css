@@ -244,4 +244,7 @@ dialog.dialog.dream-settings-dialog { width: 460px; }
   font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere;
 }
 .part-now.none .part-value { color: var(--text-400); }
+.part-held { display: flex; gap: 5px; margin-top: 2px; }
+.part-held svg { flex: none; margin-top: 3px; }
+.part-held span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 @container pg-col (max-width: 480px) { .part-row { flex-direction: column; gap: 4px; } .part-what, .part-now { flex: none; width: 100%; } }

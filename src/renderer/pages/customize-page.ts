@@ -4,8 +4,9 @@
 // the project's own files say instead, and only the parts they may set.
 
 import type { PartInfo, PartOpens } from '../../shared/parts';
-import { h } from '../dom.js';
+import { escapeHtml, h } from '../dom.js';
 import { shortDir } from '../home.js';
+import { icon } from '../icons.js';
 import { onPush, rpc } from '../rpc.js';
 import { PART_SOURCES } from '../settings/index.js';
 import { keepFocus, pageHead, pageTabs, type PageHandle, type PageRoute } from './pages.js';
@@ -45,11 +46,19 @@ export function createCustomizePage(d: CustomizePageDeps): CustomizePage {
     const mine = scope === 'user';
     const now = mine ? p.now : p.project!.text;
     const from = mine ? p.from.map((s) => PART_SOURCES[s]).join(', ') : '';
+    // What the organisation holds of it: "Off" already stands above on your side, with whose it is
+    const held = p.held && !(p.held.off && mine) ? `${p.held.off ? 'Off' : 'Limited'} · ${PART_SOURCES.managed}${p.held.text ? `. ${p.held.text}` : ''}` : '';
     const b = h(
       'button',
       { type: 'button', class: 'pg-row part-row', 'data-part': p.id, 'data-focus': `part-${p.id}` },
       h('span', { class: 'part-what' }, h('span', { class: 'pg-row-title' }, p.name), h('span', { class: 'pg-row-meta' }, p.what)),
-      h('span', { class: `part-now${now ? '' : ' none'}` }, h('span', { class: 'part-value' }, now || 'Nothing set'), from ? h('span', { class: 'pg-row-meta part-from' }, from) : ''),
+      h(
+        'span',
+        { class: `part-now${now ? '' : ' none'}` },
+        h('span', { class: 'part-value' }, now || 'Nothing set'),
+        from ? h('span', { class: 'pg-row-meta part-from' }, from) : '',
+        held ? h('span', { class: 'pg-row-meta part-held', title: held, html: `${icon('lock', 11)}<span>${escapeHtml(held)}</span>` }) : '',
+      ),
     );
     b.addEventListener('click', () => d.open(p, mine ? p.opens : p.project!.opens, scope));
     return h('li', {}, b);

@@ -68,6 +68,7 @@ export function setupPlugins(app: AppHost): Plugins {
     group: 'What you can add',
     order: 6,
     opens: { settings: 'plugins' },
+    held: { feature: 'plugins', keys: ['policy.use.plugin'] },
     now() {
       const all = svc.list();
       const on = all.filter((p) => p.enabled).length;

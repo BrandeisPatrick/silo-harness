@@ -249,6 +249,7 @@ export function setupTools(app: App): void {
     group: 'The agent',
     order: 3,
     opens: { settings: 'tools' },
+    held: { keys: ['policy.features.browser', 'policy.features.schedules', 'policy.use.web', 'tools.off'] },
     now: (cwd) => toolsLine(listTools(app, cwd)),
     project(cwd) {
       const n = listTools(app, cwd).filter((t) => t.off && !t.off.plugin && (t.off.by === 'project' || (t.off.by === 'rule' && t.off.file))).length;

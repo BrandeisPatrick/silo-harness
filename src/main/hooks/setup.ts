@@ -74,6 +74,7 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
       group: 'What you can add',
       order: 4,
       opens: { settings: 'hooks' },
+      held: { keys: ['policy.managedHooksOnly', 'policy.use.hook', 'hooksOff'] },
       now(cwd) {
         const off = engine.disabled(cwd);
         const there = engine.entries(cwd);

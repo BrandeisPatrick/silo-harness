@@ -19,6 +19,14 @@ export interface PartNow {
   from?: PartSource[];
 }
 
+/** What an organisation's managed settings hold of a part (docs/enterprise.md) */
+export interface PartHeld {
+  /** All of it: nobody here can use it */
+  off?: true;
+  /** What is limited, in a few words ("Only these models: acme/large"); '' where it is off */
+  text: string;
+}
+
 /** What the project's own files say, for a part they may set */
 export interface PartOfProject {
   /** '' while they say nothing of it */
@@ -36,6 +44,8 @@ export interface PartInfo {
   now: string;
   from: PartSource[];
   opens: PartOpens;
+  /** Absent: an organisation leaves it as you have it, or there is none */
+  held?: PartHeld;
   /** Absent: a project's files may not set it */
   project?: { text: string; opens: PartOpens };
 }

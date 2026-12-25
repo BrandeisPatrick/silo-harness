@@ -237,15 +237,19 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
 
 /** The permission mode with the rules, and the limits, for the Customize page */
 function registerParts(app: App): void {
+  /** The rules that count: where only the organisation's allow rules do, yours that allow are none */
   const rulesOf = (cwd: string): PartNow & { file: number } => {
     const cfg = app.configIn(cwd);
     const mine = storedLists(cfg.allowRules?.[projectFolder(cwd)]);
-    const yours = [mine.allow, mine.ask, mine.deny, mine.reasons, mine.programs, mine.mcp, cfg.permissions?.allow, cfg.permissions?.ask, cfg.permissions?.deny].reduce((n, l) => n + (l?.length ?? 0), 0);
+    const org = cfg.permissions?.managed;
+    const allow = org?.only ? [] : [mine.allow, mine.reasons, mine.programs, mine.mcp, cfg.permissions?.allow];
+    const yours = [...allow, mine.ask, mine.deny, cfg.permissions?.ask, cfg.permissions?.deny].reduce((n, l) => n + (l?.length ?? 0), 0);
     const file = (cfg.permissions?.project?.ask?.length ?? 0) + (cfg.permissions?.project?.deny?.length ?? 0);
-    const theirs = (cfg.permissions?.plugins ?? []).reduce((n, p) => n + p.allow.length + p.ask.length + p.deny.length, 0);
+    const theirs = (cfg.permissions?.plugins ?? []).reduce((n, p) => n + (org?.only ? 0 : p.allow.length) + p.ask.length + p.deny.length, 0);
+    const its = (org?.files ?? []).reduce((n, f) => n + f.allow.length + f.ask.length + f.deny.length, 0);
     const mode = modeWords(cfg.permissionMode);
-    const from = [...whose(app, cwd, 'permissionMode').filter((s) => s !== 'builtin'), ...(yours ? ['user' as const] : []), ...(file ? ['project' as const] : []), ...(theirs ? ['plugin' as const] : [])];
-    const all = yours + file + theirs;
+    const from = [...whose(app, cwd, 'permissionMode').filter((s) => s !== 'builtin'), ...(yours ? ['user' as const] : []), ...(file ? ['project' as const] : []), ...(theirs ? ['plugin' as const] : []), ...(its ? ['managed' as const] : [])];
+    const all = yours + file + theirs + its;
     return { text: `${mode.name}: ${mode.description.charAt(0).toLowerCase()}${mode.description.slice(1)}${all ? `. ${count(all, 'rule')}` : ''}`, from: from.length ? from : undefined, file };
   };
   app.parts.register({
@@ -255,6 +259,7 @@ function registerParts(app: App): void {
     group: 'The agent',
     order: 4,
     opens: { settings: 'permissions' },
+    held: { keys: ['policy.allowedModes', 'policy.managedRulesOnly', 'policy.sandboxRequired'] },
     now: rulesOf,
     project(cwd) {
       const { file } = rulesOf(cwd);

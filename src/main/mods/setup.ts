@@ -50,6 +50,7 @@ function registerParts(app: App, ctl: ModsController): void {
     group: 'What you can add',
     order: 7,
     opens: { settings: 'mods' },
+    held: { feature: 'mods' },
     now() {
       const on = ctl.registry.list().filter((m) => m.state === 'on').map((m) => ({ source: m.scope }));
       return { text: on.length ? `${count(on.length, 'mod')} on` : 'None on', from: tally(on, 'mod').from };
