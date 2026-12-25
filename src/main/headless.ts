@@ -9,9 +9,9 @@ import type { AppConfig } from '../shared/types';
 import { LearnedStore } from './agent';
 import { setupGoal } from './agent/setup';
 import { type AppHost, createApp } from './app';
-import { policy, type SettingsLayer } from './config';
+import { type CopyOf, inCopy, policy, type SettingsLayer } from './config';
 import { setupHooks } from './hooks/setup';
-import { FileTokenStore, McpManager, myServers } from './mcp';
+import { FileTokenStore, McpManager, myServers, type TokenStore } from './mcp';
 import { setAppDataDir } from './permissions';
 import { envOf, projectFolder } from './platform';
 import { type AuditOptions, setupRecords } from './records/setup';
@@ -30,6 +30,8 @@ export interface HeadlessOptions {
   settings?: SettingsLayer;
   unattended?: Parameters<typeof createApp>[0]['unattended'];
   editor?: Parameters<typeof createApp>[0]['editor'];
+  /** It works in a copy of a project: the project's sign-ins hold there */
+  of?: CopyOf;
   /** Which entry this is, for the audit log, which it writes as the app does */
   audit: AuditOptions;
 }
@@ -59,7 +61,7 @@ export function headlessApp(o: HeadlessOptions): AppHost {
         mine: () => (o.mcp === false ? {} : myServers()),
         refuses: (server) => policy.why('mcp', server),
         version: o.version,
-        auth: { store: new FileTokenStore(path.join(o.dataDir, 'mcp-auth.json')), openExternal: () => Promise.reject(new Error('Sign in from the app: nobody is here to do it.')) },
+        auth: { store: signIns(o), openExternal: () => Promise.reject(new Error('Sign in from the app: nobody is here to do it.')) },
       }),
   });
   setupRecords(app, o.audit);
@@ -69,6 +71,16 @@ export function headlessApp(o: HeadlessOptions): AppHost {
   // The app's file, read only: what is answered here is remembered as long as this process
   app.provide('auto-learned', new LearnedStore(path.join(o.dataDir, 'auto-learned.json'), false));
   return app;
+}
+
+/** The sign-ins of the user's servers. That of a project's server is kept by the project's folder, for its copy too */
+function signIns({ dataDir, of }: HeadlessOptions): TokenStore {
+  const store = new FileTokenStore(path.join(dataDir, 'mcp-auth.json'));
+  if (!of) return store;
+  const project = projectFolder(of.dir);
+  const there = inCopy(of, project) ?? of.copy;
+  const key = (k: string): string => (k.endsWith(`\n${there}`) ? `${k.slice(0, -there.length)}${project}` : k);
+  return { get: (k) => store.get(key(k)), set: (k, record) => store.set(key(k), record), delete: (k) => store.delete(key(k)) };
 }
 
 /** Why a server the user set up is not there */

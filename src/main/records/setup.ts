@@ -24,6 +24,8 @@ export interface AuditOptions {
   source: AuditSource;
   /** The run's name, for one that has one (`silo run`) */
   run?: string;
+  /** The project whose copy it works in: the usage counts for it */
+  project?: string;
   /** A file that gets this app's lines too (`silo run --audit <file>`) */
   copy?: string;
 }
@@ -31,7 +33,7 @@ export interface AuditOptions {
 /** Called first of the features: the last to quit, so the ends of the runs a quit stops are in them. */
 export function setupRecords(app: App, o: AuditOptions): void {
   setupAudit(app, o);
-  countUsage(app);
+  countUsage(app, o.project);
   if (o.source === 'app') keepWithin(app);
 }
 

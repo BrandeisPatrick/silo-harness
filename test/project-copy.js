@@ -46,7 +46,7 @@ const fails = (p) => p.then(() => '', (err) => err.message);
   const cases = path.join(repo, '.silo-harness/cases');
   const before = git(repo, 'for-each-ref');
 
-  const c = await copyProject(path.join(repo, 'web'), place(), [cases]);
+  const c = await copyProject(path.join(repo, 'web'), place(), { without: [cases] });
   check('the files as they are now, not as they were committed', read(c.root, 'web/b.txt') === 'two, changed' && read(c.root, 'new file.txt') === 'new' && !is(c.root, 'gone.txt'));
   check('… and the folder that was asked for', c.dir === path.join(c.root, 'web') && c.git);
   check('what git ignores is not there, but for what .worktreeinclude names', !is(c.root, 'node_modules') && !is(c.root, '.claude') && read(c.root, '.env') === 'KEY=1');
@@ -65,6 +65,13 @@ const fails = (p) => p.then(() => '', (err) => err.message);
   check('a commit in the copy is in the copy alone', git(repo, 'for-each-ref') === before && read(repo, 'web/b.txt') === 'two, changed' && !is(repo, 'made.txt'));
   check('… and it has the case\'s folder as it was', /the right answer/.test(git(c.root, 'show', 'HEAD:.silo-harness/cases/claim.md')));
   check('a second copy of the copy is one of its own', read(second.root, 'web/b.txt') === 'two, changed' && git(second.root, 'branch', '--list', 'main') !== '' && fs.realpathSync(path.join(second.root, 'whole')) === path.join(second.root, 'web') && second.dir === path.join(second.root, 'web'));
+
+  // What a project's owner keeps to themself is ignored by git, and still part of how the agent works there
+  write(repo, { '.gitignore': '.env\nnode_modules/\n.silo-harness/\n', '.silo-harness/flows/triage.md': 'a flow', 'data/claim.pdf': 'a claim' });
+  fs.appendFileSync(path.join(repo, '.git/info/exclude'), '/data/\n');
+  const own = await copyProject(repo, place(), { without: [cases], also: [path.join(repo, '.silo-harness'), path.join(repo, 'data/claim.pdf'), path.join(repo, 'not there'), path.join(tmp, 'plain')] });
+  check('files that are named come along also when git ignores them', read(own.root, '.silo-harness/flows/triage.md') === 'a flow' && read(own.root, 'data/claim.pdf') === 'a claim' && !is(own.root, '.silo-harness/cases') && !is(own.root, 'node_modules'));
+  fs.rmSync(path.join(repo, 'data'), { recursive: true });
 
   // ---------- Other repositories ----------
   const w = path.join(repo, '.claude/worktrees/w2');
@@ -95,7 +102,7 @@ const fails = (p) => p.then(() => '', (err) => err.message);
   // ---------- No repository ----------
   const plain = path.join(tmp, 'plain');
   write(plain, { 'letters/one.md': '1', '.silo-harness/cases/c.md': 'x', '.silo-harness/flows/f.md': 'f' });
-  const ofPlain = await copyProject(plain, place(), [path.join(plain, '.silo-harness/cases')]);
+  const ofPlain = await copyProject(plain, place(), { without: [path.join(plain, '.silo-harness/cases')] });
   check('a folder without git is copied as it is', read(ofPlain.root, 'letters/one.md') === '1' && is(ofPlain.root, '.silo-harness/flows/f.md') && !is(ofPlain.root, '.silo-harness/cases') && !ofPlain.git && !is(ofPlain.root, '.git'));
   const home = os.homedir;
   os.homedir = () => plain;

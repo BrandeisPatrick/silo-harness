@@ -27,14 +27,20 @@ export interface ProjectCopy {
   root: string;
   /** The copy of the folder that was asked for */
   dir: string;
+  /** The project: the same two */
+  of: { root: string; dir: string };
   git: boolean;
 }
 
-/**
- * Copies the project `from` is in into the empty folder `to`. `without`: folders of the project that stay out, and that
- * its git status then says nothing of. Throws a GitError with why it cannot be.
- */
-export async function copyProject(from: string, to: string, without: readonly string[] = []): Promise<ProjectCopy> {
+export interface CopyOptions {
+  /** Folders of the project that stay out, and that its git status then says nothing of */
+  without?: readonly string[];
+  /** Files and folders of the project that come along also when git ignores them */
+  also?: readonly string[];
+}
+
+/** Copies the project `from` is in into the empty folder `to`. Throws a GitError with why it cannot be. */
+export async function copyProject(from: string, to: string, { without = [], also = [] }: CopyOptions = {}): Promise<ProjectCopy> {
   if (onMachine(from)) throw new GitError('Only a project on this computer can be copied. This one is on another machine.');
   const here = fs.realpathSync(from);
   const top = await quiet(['rev-parse', '--show-toplevel'], here);
@@ -42,19 +48,22 @@ export async function copyProject(from: string, to: string, without: readonly st
   if (inside(root, fs.realpathSync(os.homedir()))) throw new GitError(`${root} is not a project but ${root === fs.realpathSync(os.homedir()) ? 'your home folder' : 'has your home folder in it'}, which is not copied. Open the project's own folder.`);
   const out = without.map((d) => path.resolve(root, d));
   const left = (rel: string): boolean => rel === WORKTREES_DIR || rel.startsWith(`${WORKTREES_DIR}/`) || out.some((d) => inside(d, path.join(root, rel)));
-  const files = (top ? names(await git(['ls-files', '-z', '--cached', '--others', '--exclude-standard'], root, { timeout: SLOW })) : ['.']).filter((f) => !left(f));
+  const named = also.map((d) => path.relative(root, path.resolve(root, d))).filter((r) => r && !r.startsWith('..'));
+  const files = (top ? names(await git(['ls-files', '-z', '--cached', '--others', '--exclude-standard'], root, { timeout: SLOW })).concat(named) : ['.']).filter((f) => !left(f));
   const size = { files: 0, bytes: 0 };
   await copyAll(root, to, files, left, size);
   if (top) {
     await copyIncluded(root, to);
     await ownRepository(root, to, out);
   }
-  return { root: to, dir: path.join(to, path.relative(root, here)), git: !!top };
+  return { root: to, dir: path.join(to, path.relative(root, here)), of: { root, dir: here }, git: !!top };
 }
 
 /** Copies files, links and whole folders, some at a time. What is gone meanwhile, or was never on the disk, is left out. */
 async function copyAll(root: string, to: string, first: string[], left: (rel: string) => boolean, size: { files: number; bytes: number }): Promise<void> {
-  const waiting = [...new Set(first)].reverse();
+  const seen = new Set(first);
+  const waiting = [...seen].reverse();
+  const take = (rel: string): boolean => !seen.has(rel) && !!seen.add(rel);
   const made = new Map<string, Promise<unknown>>();
   const folder = (dir: string): Promise<unknown> => {
     if (!made.has(dir)) made.set(dir, fs.promises.mkdir(dir, { recursive: true }));
@@ -68,7 +77,7 @@ async function copyAll(root: string, to: string, first: string[], left: (rel: st
     if (st.isDirectory()) {
       // (a folder among the files of git is another repository in this one: its own .git stays out)
       await folder(target);
-      for (const n of await fs.promises.readdir(at)) if (n !== '.git' && !left(path.join(rel, n))) waiting.push(path.join(rel, n));
+      for (const n of await fs.promises.readdir(at)) if (n !== '.git' && !left(path.join(rel, n)) && take(path.join(rel, n))) waiting.push(path.join(rel, n));
       return;
     }
     await folder(path.dirname(target));

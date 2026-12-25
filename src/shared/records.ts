@@ -25,7 +25,7 @@ export interface ToolDecision {
 }
 
 /** Which part of Silo wrote a line */
-export type AuditSource = 'app' | 'silo run' | 'silo acp' | 'silo';
+export type AuditSource = 'app' | 'silo run' | 'silo cases' | 'silo acp' | 'silo';
 
 export type AuditEvent =
   | 'run.start'
