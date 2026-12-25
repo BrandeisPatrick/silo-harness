@@ -188,7 +188,7 @@ export interface FlowRunSummary {
   at?: string;
 }
 
-/** What a project's flow file runs, for the user to agree to: before its first start, and after each change of it */
+/** What the flow file of a project or a plugin runs, for the user to agree to: before its first start, and after each change of it */
 export interface FlowConsent {
   /** Sent back with the start when they agree; it stands for exactly what `runs` shows */
   hash: string;
@@ -203,7 +203,7 @@ export interface FlowsRpc {
   'flows.runs': (sessionId?: string) => FlowRunSummary[];
   'flows.run': (runId: string) => FlowRun | null;
   /**
-   * Starts one: `answers` are for its `asks`. With `consent` it did not start: the file came with the project, so the
+   * Starts one: `answers` are for its `asks`. With `consent` it did not start: the file came with the project or a plugin, so the
    * user sees what it runs first, and the same call with that hash as `agreed` starts it.
    */
   'flows.start': (sessionId: string, name: string, answers: Record<string, string>, agreed?: string) => { ok: true; runId: string } | { ok: false; error: string; consent?: FlowConsent };

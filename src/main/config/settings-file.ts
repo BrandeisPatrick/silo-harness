@@ -126,7 +126,7 @@ const flowLimits: Check = Object.assign((v: unknown): string | null => {
   if (!isRecord(v)) return `expected { "usd": 5, "minutes": 60 }, got ${kind(v)}`;
   for (const [k, n] of Object.entries(v)) {
     if (!['usd', 'minutes', 'tokens'].includes(k)) return `"${k}" is not a limit (known: usd, minutes, tokens)`;
-    if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) return `${k}: expected a number above 0, got ${kind(n)}`;
+    if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) return `${k}: expected a number above 0, got ${typeof n === 'number' ? n : kind(n)}`;
   }
   return null;
 }, { schema: { type: 'object', additionalProperties: false, properties: Object.fromEntries(['usd', 'minutes', 'tokens'].map((k) => [k, { type: 'number', exclusiveMinimum: 0 }])) } });
@@ -202,6 +202,7 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
     limits: describe(flowLimits, 'Where a run of a flow stops and asks, for what its file leaves out: usd (default 5), minutes of work (default 60) and tokens (default none). Your own settings.json only.'),
   },
 };
+const isSection = (key: string): key is keyof typeof SECTIONS => Object.hasOwn(SECTIONS, key);
 
 /** `prices`: dollars per million tokens by model id (cost.ts); cacheRead and cacheWrite default to the input price. */
 const PRICE_FIELDS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
@@ -636,7 +637,7 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
       if (!Object.keys(others).length) continue;
       value = others;
     }
-    if (key === 'worktrees' || key === 'ollama' || key === 'portkey' || key === 'dreaming' || key === 'browser' || key === 'autoMode' || key === 'sandbox' || key === 'webSearch' || key === 'voice' || key === 'subagents' || key === 'tools') {
+    if (isSection(key)) {
       if (!isRecord(value)) {
         bad(key, `expected an object of ${key} fields, got ${kind(value)}`);
         continue;
