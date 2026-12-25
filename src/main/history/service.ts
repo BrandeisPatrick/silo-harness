@@ -563,24 +563,27 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
    * Every session goes the way one deleted session goes (Settings → History → Delete all sessions): the runtime
    * forgets its agent, the store deletes it (which puts it in the trash, or removes it at once with historyTrashDays
    * 0, through onDelete above) and its artifacts folder goes. Running sessions are stopped first and given a moment
-   * to end, since a run's last act is to save its session. Then a fresh empty session is made, brought on screen in
-   * the window (sessions:show) and returned. Sessions without messages are deleted too; `deleted` counts the others.
+   * to end, since a run's last act is to save its session. No other starts meanwhile: a stopped sub-session's report
+   * would start one in its parent. Then a fresh empty session is made, brought on screen in the window (sessions:show)
+   * and returned. Sessions without messages are deleted too; `deleted` counts the others.
    */
   async function deleteAll(): Promise<{ deleted: number; session: SessionMeta }> {
     const runtime = app.runtime;
-    for (const id of runtime.running()) runtime.stop(id);
-    const until = Date.now() + STOP_WAIT_MS;
-    while (runtime.running().length && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
     const host = app as App & { artifacts?: { remove(id: string): void } };
     let deleted = 0;
     let forgotten = false;
-    for (const s of store.all()) {
-      if (s.messages.length) deleted++;
-      runtime.forget(s.id);
-      store.delete(s.id);
-      host.artifacts?.remove(s.id);
-      if (recoveredIds.delete(s.id)) forgotten = true;
-    }
+    await runtime.holdAll(async () => {
+      for (const id of runtime.running()) runtime.stop(id);
+      const until = Date.now() + STOP_WAIT_MS;
+      while (runtime.running().length && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
+      for (const s of store.all()) {
+        if (s.messages.length) deleted++;
+        runtime.forget(s.id);
+        store.delete(s.id);
+        host.artifacts?.remove(s.id);
+        if (recoveredIds.delete(s.id)) forgotten = true;
+      }
+    });
     if (forgotten) saveRecovered();
     const fresh = runtime.create({ foreground: true, cwd: projectFolder(app.config().workingDirectory), origin: 'user' });
     app.push('sessions:show', fresh.id);

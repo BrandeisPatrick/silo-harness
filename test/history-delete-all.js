@@ -8,6 +8,7 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
 const { createHistory } = require(path.join(projectDir, 'dist/main/history/service.js'));
+const { setupSubagents } = require(path.join(projectDir, 'dist/main/subagents/setup.js'));
 const { parseLog } = require(path.join(projectDir, 'dist/main/history/log.js'));
 const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
 const { startMock } = require('./support/mock-model.js');
@@ -142,6 +143,31 @@ const DAY = 24 * 60 * 60 * 1000;
   close(h);
   h = open(ud1);
   check('4: after a restart no session is listed and the trash still holds the three', h.store.list().length === 0 && h.history.trashList().length === 3, h.history.trashList().map((e) => e.title));
+  close(h);
+
+  // ---- 5: a stopped sub-session reports to its parent, and that report starts nothing: the parent is about to go ----
+  h = open(path.join(tmp, 'ud5'));
+  const sub = setupSubagents(h.app);
+  const P = mk('Parent', 2);
+  // (two at work: the parent is idle and hears of both)
+  for (const name of ['one', 'two']) {
+    state.replies.push({ content: 'slow', delayMs: 30_000 });
+    sub.spawn(P.id, { title: `Child ${name}`, prompt: 'take your time' });
+  }
+  await waitFor(() => h.rt.running().length === 2 && state.requests.length && h.store.all().filter((s) => s.origin === 'spawn' && fs.existsSync(h.store.file(s.id))).length === 2, 5000, 'both children to run');
+  await sleep(100);
+  const started = [];
+  h.app.events.on((id, ev) => ev.type === 'run_start' && started.push(h.store.get(id)?.title ?? id));
+  const asked = state.requests.length;
+  const r5 = await deleteAll(h);
+  await sleep(100);
+  check('5: no run starts while every session is deleted: the model is not called again', started.length === 0 && state.requests.length === asked, { started, calls: state.requests.length - asked });
+  check('5: … all are gone, and nothing runs', r5.deleted === 3 && h.store.all().length === 1 && h.rt.running().length === 0, h.store.all().map((s) => s.title));
+  // The fresh session works: only what was there was held
+  state.replies.length = 0;
+  state.replies.push({ content: 'hello again' });
+  check('5: the fresh session takes a message right away', h.rt.send(r5.session.id, 'hi').ok === true);
+  await waitFor(() => !h.rt.isRunning(r5.session.id), 5000, 'its run');
   close(h);
 
   mock.close();

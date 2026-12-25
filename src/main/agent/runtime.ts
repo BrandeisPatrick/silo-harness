@@ -113,6 +113,8 @@ export class SessionRuntime {
   private readonly agents = new Map<string, Agent>();
   private readonly lives = new Map<string, Live>();
   private readonly held = new Set<string>();
+  /** Every session is held: they are about to be deleted (holdAll) */
+  private allHeld = false;
   private fg: string;
   private readonly eventListeners = new Set<(sessionId: string, ev: AgentEvent) => void>();
   private readonly statusListeners = new Set<(sessionId: string, status: SessionStatus) => void>();
@@ -329,6 +331,7 @@ export class SessionRuntime {
   private whyWait(agent: Agent): { reason: 'busy' | 'full'; error: string } | null {
     if (agent.compacting) return { reason: 'busy', error: 'Compacting the context. Try again in a moment.' };
     if (this.held.has(agent.session.id)) return { reason: 'busy', error: 'Rewinding. Try again in a moment.' };
+    if (this.allHeld) return { reason: 'busy', error: 'Deleting the sessions. Try again in a moment.' };
     const full = this.full();
     return full ? { reason: 'full', error: full } : null;
   }
@@ -342,6 +345,16 @@ export class SessionRuntime {
       this.held.delete(id);
       // (a plan that waited may be gone with the messages)
       this.statusChanged(id);
+    }
+  }
+
+  /** The same for every session at once: what a stopped one reports starts no run in another. */
+  async holdAll<T>(work: () => Promise<T>): Promise<T> {
+    this.allHeld = true;
+    try {
+      return await work();
+    } finally {
+      this.allHeld = false;
     }
   }
 

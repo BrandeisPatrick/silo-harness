@@ -105,6 +105,7 @@
 ### Upgrade notes
 
 - **Settings files in your repositories.** One that sets `auto` or `bypass`, `dreaming`, `webSearch` or a higher `maxTurns` no longer does; put those in your own `settings.json`. What is skipped is listed under the file in Settings → Developer. One you trusted that names an address for a provider goes on; when it changes, you are asked about the address.
+- **Delete all sessions starts nothing.** A stopped sub-session no longer sets its parent to work again on the way out.
 
 ## 0.23.0 — 2026-12-23
 
