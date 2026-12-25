@@ -11,7 +11,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep, evalAt, until } = require('./rig.js');
+const { launch, checker, sleep, evalAt } = require('./rig.js');
 const { startSite } = require('./support/site.js');
 
 const { check, done } = checker();
@@ -116,20 +116,24 @@ const { check, done } = checker();
     check('… it stays with its tab when another comes to the front', (await bars()).length === 0 && (await dbg()).safety.requests.length === 1);
     await app.evaluate(`oc.rpc('browser.activateTab', ${JSON.stringify(secondTab)})`);
     await waitBar(/camera and microphone/, 'the bar again');
-    check('Allow this time answers it', await answer('Allow this time'));
-    check('… the page gets the camera', (await until(async () => (await evalAt(ws2, 'window.__cam')) === 'granted', 5000)) === true, await evalAt(ws2, 'window.__cam'));
-    check('… nothing is saved for that site', !saved()[site.other], saved());
-    check('… and it holds for the tab: the page reads it granted', (await evalAt(ws2, `navigator.permissions.query({ name: 'camera' }).then((s) => s.state)`)) === 'granted');
-    await go(`${site.base}/landing.html`);
-    await app.waitFor(`window.__oc_debug.mods.browser().tabs.find((t) => t.id === ${JSON.stringify(secondTab)})?.title === 'Landing'`, 10_000, 'the tab to leave the site');
-    await go(`${site.other}/camera.html`);
-    const ws3 = await app.pageTarget(`${site.other}/camera.html`);
-    await app.waitFor(`window.__oc_debug.mods.browser().tabs.find((t) => t.id === ${JSON.stringify(secondTab)})?.title === 'Camera'`, 10_000, 'the tab to come back');
-    const state = await evalAt(ws3, `navigator.permissions.query({ name: 'camera' }).then((s) => s.state)`);
-    check('this time ends when the tab leaves the site, even when it comes back', state !== 'granted', state);
-    await evalAt(ws3, `(window.__cam = requestCamera(), 'asked')`);
-    await waitBar(/camera and microphone/, 'the bar asking again');
-    check('… so the next request asks again', (await bars()).length === 1);
+    // A Mac asks the user once more, in a dialog of its own that nobody here answers: there the bar is only refused
+    let ws3 = ws2;
+    if (process.platform !== 'darwin') {
+      check('Allow this time answers it', await answer('Allow this time'));
+      check('… the page gets the camera', (await evalAt(ws2, 'window.__cam')) === 'granted');
+      check('… nothing is saved for that site', !saved()[site.other], saved());
+      check('… and it holds for the tab: the page reads it granted', (await evalAt(ws2, `navigator.permissions.query({ name: 'camera' }).then((s) => s.state)`)) === 'granted');
+      await go(`${site.base}/landing.html`);
+      await app.waitFor(`window.__oc_debug.mods.browser().tabs.find((t) => t.id === ${JSON.stringify(secondTab)})?.title === 'Landing'`, 10_000, 'the tab to leave the site');
+      await go(`${site.other}/camera.html`);
+      ws3 = await app.pageTarget(`${site.other}/camera.html`);
+      await app.waitFor(`window.__oc_debug.mods.browser().tabs.find((t) => t.id === ${JSON.stringify(secondTab)})?.title === 'Camera'`, 10_000, 'the tab to come back');
+      const state = await evalAt(ws3, `navigator.permissions.query({ name: 'camera' }).then((s) => s.state)`);
+      check('this time ends when the tab leaves the site, even when it comes back', state !== 'granted', state);
+      await evalAt(ws3, `(window.__cam = requestCamera(), 'asked')`);
+      await waitBar(/camera and microphone/, 'the bar asking again');
+      check('… so the next request asks again', (await bars()).length === 1);
+    }
     await app.evaluate(`document.querySelector('#browser-bars .browser-ask.permission button').focus()`);
     await app.key('Escape');
     check("Escape on the bar answers Don't allow", (await evalAt(ws3, 'window.__cam')) === 'NotAllowedError' && saved()[site.other]?.camera === 'deny', saved()[site.other]);
