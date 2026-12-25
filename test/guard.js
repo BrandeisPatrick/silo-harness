@@ -407,6 +407,19 @@ for (const cmd of ['cat a.txt', 'cat $HOME/a "${HOME}/b"', 'ls $PWD/src', 'S=src
   check('a read nobody can place: Plan asks, Auto has it checked, a program that is allowed runs', decided('cat $X/a', 'plan') === 'ask' && decided('cat $X/a', 'auto') === 'classify' && decided('cat $X/a', 'plan', { allowed: { ...nothing, program: (p) => p === 'cat' } }) === 'allow' && decided('cat $X/a', 'plan', { sandbox: true }) === 'sandbox' && decided('cat a', 'plan') === 'allow' && decided('cat a', 'auto') === 'allow');
 }
 
+// A person's signature: every mode asks, Bypass too, and nothing that was allowed opens it
+{
+  const signs = ['silo run --resume last --approve', 'silo run --resume 20261225-1 --send-back "no"', 'silo run --send-back=no --resume x', 'npx silo-harness run --resume x --approve', `node ${path.join(projectDir, 'bin/silo.js')} run --resume x --approve`, 'cd a && silo run --resume x --approve --json | jq .', 'A=--approve; silo run --resume x $A', 'silo run --resume x $(echo --approve)', "sh -c 'silo run --resume x --approve'", 'env -u SILO_AGENT silo run --resume x --approve', 'echo "silo run --resume x --approve" | sh', `python3 -c "import subprocess; subprocess.run(['silo','run','--resume','x','--approve'])"`, 'sudo silo run --resume x --approve'];
+  const every = { mcp: () => true, reason: () => true, program: () => true, custom: () => true };
+  const loose = { reasons: ['signs for a person'], allow: ['Bash', 'Bash(silo:*)', 'Bash(silo run --resume last --approve)'] };
+  const modes = ['ask', 'acceptEdits', 'auto', 'bypass'];
+  const slipped = signs.flatMap((cmd) => modes.flatMap((mode) => ['check', 'guard'].map((auto) => [cmd, mode, decideApproval('bash', cmd, undefined, {}, { mode, auto, cwd, sandbox: true, rules: loose, mcp: () => undefined, allowed: every })])).filter(([, , d]) => !(d.kind === 'ask' && d.firm && d.custom && d.reason === 'signs for a person')));
+  check('signing for a person asks in every mode, Bypass too, Allow and Deny only, whatever was allowed', !slipped.length, slipped);
+  check('… and Plan mode refuses it', signs.every((cmd) => decideApproval('bash', cmd, undefined, {}, ctx()).kind === 'refuse'));
+  const free = ['silo run --resume last "go on"', 'silo run --resume "$ID" --json', 'silo run --flow weekly --yes', 'silo flow record last', 'git commit -m "docs: silo run --resume x --approve"', 'grep -rn "silo run --approve" docs', 'gh pr review --approve'];
+  check('… which going on with a run, or only naming it, is not', free.every((cmd) => guardCommand(cmd, cwd) !== 'signs for a person'), free.filter((cmd) => guardCommand(cmd, cwd) === 'signs for a person'));
+}
+
 // Protected paths: every mode but Bypass asks, Allow and Deny only, whatever is allowed
 const home = os.homedir();
 const noneAllowed = { mcp: () => false, reason: () => false, program: () => false, custom: () => false };

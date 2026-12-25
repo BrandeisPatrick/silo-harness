@@ -4,7 +4,7 @@
 import type { PermissionLists, PermissionMode, StoredRules } from '../../shared/types';
 import type { AllowedSite } from '../platform';
 import { siteCardLabels, type Site } from '../browser';
-import { commandWritesRuleFile, guardCommand, guardWrite, holdsSpaces, isHomeScanRoot, isReadOnlyCall, programsOf, reachesSpace, readsUnknown, SCAN_REASON, SPACE_REASON, writesRuleFile } from '../permissions';
+import { commandWritesRuleFile, guardCommand, guardWrite, holdsSpaces, isHomeScanRoot, isReadOnlyCall, programsOf, reachesSpace, readsUnknown, SCAN_REASON, SIGN_REASON, signsForPerson, SPACE_REASON, writesRuleFile } from '../permissions';
 import { bashAllow, compileRules, mcpRuleMatches, pathAllow, type RepoProgram } from '../permissions';
 import type { McpToolRef } from '../mcp';
 import type { ApproveOptions } from '../tools';
@@ -195,6 +195,8 @@ function byTheRules(name: string, detail: string, target: string | undefined, op
     if (mode === 'plan') return refuse(PLAN_RULES_BLOCKED);
     return { kind: 'ask', reason: RULE_FILE_REASON, programs: isCmd ? programsOf(detail) : [], custom: true, firm: true };
   }
+  // Nor does an agent sign for a person where a flow waits for one: what is signed carries the user's name
+  if (isCmd && signsForPerson(detail)) return mode === 'plan' ? refuse(PLAN_CMD_BLOCKED) : { kind: 'ask', reason: SIGN_REASON, programs: programsOf(detail), custom: true, firm: true };
   if (mode === 'bypass') return allow;
   const ref = ctx.mcp();
   if (ref) {

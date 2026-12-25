@@ -1,9 +1,11 @@
-// What a command does through the silo command itself, whose words name no path: work in another space (docs/spaces.md).
-// By its text, as the rest of the guard: npx, a full path and node bin/silo.js are
+// What a command does through the silo command itself, whose words name no path: work in another space (docs/spaces.md)
+// and sign for a person (docs/flows.md). By its text, as the rest of the guard: npx, a full path and node bin/silo.js are
 // it too, and so is its line in the text another program is given.
 
 import path from 'node:path';
 import { spaceName } from '../platform';
+import { spelledCommands } from './shell-values';
+import { argvOf } from './shell-words';
 
 const SILO = /^(silo|silo\.js|silo-harness|silo harness(\.app)?|electron)(@[\w.^~-]+)?$/i;
 /** A word nobody can read before the line runs: a variable the line does not set, a substitution */
@@ -57,5 +59,23 @@ export function siloReaches(words: string[], prog: string, others: string[], lin
   return words.some((w) => {
     const said = w.toLowerCase();
     return [...said.matchAll(/(?:--space|silo_space)\W{1,8}([a-z0-9][\w-]*)/g)].some((m) => others.includes(m[1]));
+  });
+}
+
+/**
+ * True when a command answers the sign-off a run of a flow waits with (`silo run --resume <run> --approve`, or
+ * --send-back): what is signed there carries the user's name, and an agent has none to sign with.
+ */
+export function signsForPerson(command: string): boolean {
+  return spelledCommands(command).some((simple) => {
+    const { argv, lexed } = argvOf(simple);
+    const args = siloArgs(lexed.words);
+    if (args) {
+      if (args.some((a) => /^--(approve|send-back)(=|$)/.test(a))) return true;
+      // (a word that may be one of them: not the value of an option)
+      if (args.some((a) => /^--resume(=|$)/.test(a)) && args.some((a, i) => /^(\$|`)/.test(a) && !/^--(?!json|stream|quiet|yes|sandbox)[a-z-]+$/.test(args[i - 1] ?? ''))) return true;
+    }
+    if (onlyText(path.basename(argv[0] ?? ''), command)) return false;
+    return lexed.words.some((w) => /\bsilo\b[\s\S]*--(approve|send-back)\b/i.test(w));
   });
 }

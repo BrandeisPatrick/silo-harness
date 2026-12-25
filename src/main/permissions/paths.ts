@@ -565,8 +565,11 @@ export function writesRuleFile(p: string, cwd: string): boolean {
   return files.some((f) => [f, realish(f)].some((t) => [abs, real].some((x) => x === t || x === path.dirname(t))));
 }
 
+/** Why a command that answers a flow's sign-off asks, in every mode: a signature is a person's (silo-guard.ts) */
+export const SIGN_REASON = 'signs for a person';
+
 /** The reasons no allow rule or "for this session" answer covers */
-export const PROTECTED_REASONS: ReadonlySet<string> = new Set(['writes a protected file', 'modifies the .git directory', SPACE_REASON]);
+export const PROTECTED_REASONS: ReadonlySet<string> = new Set(['writes a protected file', 'modifies the .git directory', SPACE_REASON, SIGN_REASON]);
 
 /** True when the path's segments hold `name` (one or more segments, a/b) starting at some depth, in any case (APFS ignores case). */
 export function segmentsHold(segs: string[], name: string): boolean {

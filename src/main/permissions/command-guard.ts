@@ -6,11 +6,12 @@
 
 import path from 'node:path';
 import { isAwsRead } from './aws';
-import { BROAD_TARGETS, expandHome, gitWords, insideCwd, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, SCAN_REASON, scansHome, secretAt, segmentsHold, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
+import { BROAD_TARGETS, expandHome, gitWords, insideCwd, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, SCAN_REASON, scansHome, secretAt, segmentsHold, SIGN_REASON, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
 import { followsToSecret } from './links';
 import { isReadOnlyCommand } from './read-only';
 import { lineValues, spelled, spelledCommands } from './shell-values';
 import { allSimpleCommands, argvOf, MAX_DEPTH, NULL_DEVICES, sudoInner, type Lexed } from './shell-words';
+import { signsForPerson } from './silo-guard';
 import { reachesOtherSpace } from './space-guard';
 
 /** True when a shell command writes, moves or removes a file that holds permission rules (as far as its text shows). */
@@ -107,6 +108,7 @@ export function guardCommand(command: string, cwd: string, more: readonly string
   const raw = command.trim();
   if (!raw) return null;
   // What is the user's alone comes first, whatever else the line does
+  if (signsForPerson(raw)) return SIGN_REASON;
   if (reachesOtherSpace(raw, cwd)) return SPACE_REASON;
   return guardLine(raw, cwd, more, lineFolders(raw, cwd), 0);
 }

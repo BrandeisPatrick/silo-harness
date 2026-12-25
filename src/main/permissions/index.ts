@@ -6,8 +6,9 @@
 export { actionDetails, actionKey, actionLine, allowedNote, alwaysAskReason, AUTO_NOTE_PREFIX, blockedReason, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, UNAVAILABLE_REASON } from './auto-rules';
 export { commandWritesRuleFile, guardCommand, guardWrite } from './command-guard';
 export { isPermissionMode, looser, modeNamed, modeWords, narrower } from './modes';
-export { commandIn, isHomeScanRoot, isSecretPath, judgedCommand, leadsToSecret, protectedWrite, PROTECTED_REASONS, reachesSpace, SCAN_REASON, setAppDataDir, shellStart, SPACE_REASON, writesRuleFile } from './paths';
+export { commandIn, isHomeScanRoot, isSecretPath, judgedCommand, leadsToSecret, protectedWrite, PROTECTED_REASONS, reachesSpace, SCAN_REASON, setAppDataDir, shellStart, SIGN_REASON, SPACE_REASON, writesRuleFile } from './paths';
 export { isReadOnlyCall, isReadOnlyCommand, readsUnknown } from './read-only';
+export { signsForPerson } from './silo-guard';
 export { type RepoProgram, repoPrograms } from './repo-programs';
 export { askedByRule, bashAllow, BASH_TOOLS, cardRules, compileRules, deniedByRule, EDIT_TOOLS, fileRules, globSource, mcpRuleMatches, normalizeStoredRules, parseRule, pathAllow, realPath, refusesWhole, rulesOfTool, ruleVerdict, storedLists } from './rules';
 export { holdsSpaces } from './space-guard';
