@@ -4,7 +4,6 @@ import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolvePro
 import type { ToolCall, Usage } from '../providers';
 import { allGroupsUpFront, essentialToolsOnly } from '../providers';
 import type { McpTools } from '../mcp';
-import { NEXT_STEP_NUDGE } from '../tools';
 import { builtInToolNames } from './tool-set';
 import { toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from '../tools';
 import { sandboxPlan } from './sandbox-plan';
@@ -33,7 +32,7 @@ import { callSource, chargeSession, runCost, startRunTally, takeRunTally, type C
 import { logModelId } from '../providers';
 import type { RunInfo, RunResult } from '../../shared/history';
 import { isNativeAnthropic, thinkingModeOf, type ThinkingMode } from '../providers';
-import { CONTINUE_TEXT, CUT_CALL_TEXT, isCompleteJson, MAX_CONTINUATIONS, REFUSAL_NOTICE, REPEAT_STOP, REPEAT_STOP_NOTICE, REPEAT_WARN, REPEAT_WARNING, RepeatWatch } from './turn-guards';
+import { CUT_CALL_TEXT, cutWhileWriting, REFUSAL_NOTICE, REPEAT_STOP_NOTICE, TurnGuards } from './turn-guards';
 import { LearnedStore } from './learned';
 import { onMachine, parseArgs, withEnvKept } from '../platform';
 import { type ClassifiedAction, type ClassifierTarget } from './classifier';
@@ -722,13 +721,10 @@ export class Agent {
         signal,
       };
 
-      let nudged = false;
+      /** What the model is told after a cut, an empty or a repeated reply, and how often */
+      const guards = new TurnGuards();
       /** Times a Stop hook sent this run back to work */
       let stopContinues = 0;
-      /** Replies cut at the output limit that the model was asked to continue, since the last user message */
-      let continuations = 0;
-      /** The newest tool calls, to stop one made again and again with the same result */
-      const repeats = new RepeatWatch();
       let lastTurn = cfg.maxTurns;
       for (let turn = 0; ; turn++) {
         if (turn >= lastTurn) {
@@ -738,7 +734,8 @@ export class Agent {
             reason = signal.aborted ? 'aborted' : next === 'met' ? 'done' : 'max_turns';
             break;
           }
-          continuations = stopContinues = 0;
+          guards.newMessage();
+          stopContinues = 0;
           lastTurn = turn + cfg.maxTurns;
         }
         if (signal.aborted) {
@@ -751,7 +748,7 @@ export class Agent {
         this.flushAutoNotes();
         tt.step('notes');
         // A run started by "Send now" leaves the rest of the queue for after its first model call
-        if (this.queued.length && (turn > 0 || !queuedId) && (await this.drainQueue(skills))) continuations = 0;
+        if (this.queued.length && (turn > 0 || !queuedId) && (await this.drainQueue(skills))) guards.newMessage();
         tt.step('queue');
         if (!opts.call) {
           await this.context.noteSmallWindow(cfg, signal);
@@ -820,22 +817,15 @@ export class Agent {
           break;
         }
 
-        if (!text.trim() && !toolCalls.length && !reply.cut) {
-          // Small models sometimes return nothing after a tool result. Nudge once, then give up. After a next_step
-          // card the reply is still owed (the card sits under it): asked for once; still nothing, the card's recap is
-          // the reply, so the user never gets a card alone. A reply written before the call needs nothing more.
-          const card = this.pendingCard();
-          if (card?.replied) {
-            /* the turn ends: the reply came before the call */
-          } else if (!nudged) {
-            nudged = true;
-            this.store.append(this.session, { role: 'user', content: card ? NEXT_STEP_NUDGE : 'You returned an empty response. If the task is complete, summarize the result. If a tool failed, fix the problem and continue.' });
-            continue;
-          } else if (card) {
-            text = card.recap;
-            tt.fallback('recap_reply');
-            this.emit({ type: 'text_delta', text });
-          }
+        const instead = !text.trim() && !toolCalls.length && !reply.cut ? guards.afterEmpty(this.pendingCard()) : null;
+        if (instead && 'ask' in instead) {
+          this.store.append(this.session, { role: 'user', content: instead.ask });
+          continue;
+        }
+        if (instead) {
+          text = instead.reply;
+          tt.fallback('recap_reply');
+          this.emit({ type: 'text_delta', text });
         }
         // Tool groups the calls load (load_tools) or need (a tool of a group not loaded yet): offered from here on
         const groupsBefore = groupsKey();
@@ -858,10 +848,9 @@ export class Agent {
         this.context.markPrompt();
         if (text) this.emit({ type: 'text_done' });
         this.emit({ type: 'assistant_message', text, toolCalls: toolCalls.length });
-        // Cut at the output limit with no call: asked once to go on (twice at most per user message)
-        if (!toolCalls.length && reply.cut && continuations < MAX_CONTINUATIONS && !signal.aborted && !this.hookStop) {
-          continuations++;
-          this.store.append(this.session, { role: 'user', content: CONTINUE_TEXT });
+        const goOn = !toolCalls.length && reply.cut && !signal.aborted && !this.hookStop ? guards.afterCut() : null;
+        if (goOn) {
+          this.store.append(this.session, { role: 'user', content: goOn });
           continue;
         }
         if (!toolCalls.length) {
@@ -870,7 +859,7 @@ export class Agent {
             if (signal.aborted) reason = 'aborted';
             break;
           }
-          continuations = 0;
+          guards.newMessage();
           if (next === 'hook') stopContinues++;
           else {
             stopContinues = 0;
@@ -879,7 +868,6 @@ export class Agent {
           continue;
         }
 
-        let looping = false;
         /** A tool said that the run is over with this reply's calls (ToolResult.last), or there was only the one call to make */
         let last = opts.call !== undefined;
         // The reply's calls (agent/schedule.ts): read-only ones together, up to toolConcurrency at a time, every other
@@ -888,13 +876,13 @@ export class Agent {
         /** The screenshots the calls returned: nothing may come between the results of one reply, so they go in after them */
         const images: Msg[] = [];
         await runSchedule<ToolCall, PreparedTool, CallResult>(toolCalls, limit, {
-          candidate: (call) => loads.results.has(call.id) || (!!reply.cut && !isCompleteJson(call.function.arguments)) || this.shareable(call.function.name, parseArgs(call.function.arguments), tools, ctx.cwd),
+          candidate: (call) => loads.results.has(call.id) || cutWhileWriting(reply, call.function.arguments) || this.shareable(call.function.name, parseArgs(call.function.arguments), tools, ctx.cwd),
           prepare: async (call, i) => {
             // load_tools was run above: its result goes in quietly, without a tool row, an approval or hooks
             const loaded = loads.results.get(call.id);
             if (loaded !== undefined) return { done: { result: { content: loaded }, quiet: true } };
             // Arguments cut off at the output limit: not run; the result says how to send it instead
-            if (reply.cut && !isCompleteJson(call.function.arguments)) {
+            if (cutWhileWriting(reply, call.function.arguments)) {
               this.emit({ type: 'tool_start', id: call.id, name: call.function.name, args: call.function.arguments });
               this.emit({ type: 'tool_end', id: call.id, name: call.function.name, result: CUT_CALL_TEXT, ok: false, durationMs: 0 });
               return { done: { result: { content: CUT_CALL_TEXT }, quiet: true } };
@@ -922,10 +910,7 @@ export class Agent {
               return;
             }
             if (result.last) last = true;
-            // The same call with the same result again and again: a line on the result, then the run ends
-            const same = repeats.add(call.function.name, call.function.arguments, result.content);
-            if (same >= REPEAT_WARN) result.content = `${result.content}\n${REPEAT_WARNING}`;
-            if (same >= REPEAT_STOP) looping = true;
+            result.content = guards.resultOf(call.function.name, call.function.arguments, result.content);
             const storeAt = performance.now();
             this.store.append(this.session, { role: 'tool', tool_call_id: call.id, content: result.content });
             timers.get(i)?.stored(performance.now() - storeAt);
@@ -941,11 +926,11 @@ export class Agent {
               });
             }
           },
-          stopped: () => signal.aborted || !!this.hookStop || looping,
+          stopped: () => signal.aborted || !!this.hookStop || guards.looping,
           group: (g, size, wallMs) => tt.group(g, size, wallMs),
         });
         for (const image of images) this.store.append(this.session, image);
-        if (looping) {
+        if (guards.looping) {
           reason = 'loop';
           this.emit({ type: 'error', kind: 'notice', message: REPEAT_STOP_NOTICE });
           break;
