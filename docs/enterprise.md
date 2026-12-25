@@ -64,6 +64,7 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | --- | --- | --- |
 | Code goes to our gateway only | `policy.use.provider`: hosts, `localhost` for models on the Mac | Settings → Models: another service is grey, with the reason |
 | Only models we approved | `policy.use.model`: ids, `*` for any part | The model menu greys the others. Also counts for voice input and Auto mode's check |
+| Keys are typed in, never fetched by a command | `policy.features`: `keyCommand` `false`. The [command](configure.md#a-key-from-a-command) of a service in this file still runs | Settings → Models: a service with one is grey |
 | Nobody runs without questions | `policy.allowedModes`: `plan`, `ask`, `acceptEdits`, `auto`, `bypass` | `silo run --mode bypass "hi"` ends with exit code 5 |
 | Auto mode's commands stay in a sandbox | `policy.sandboxRequired` | `silo doctor --policy` |
 | Nobody loosens the rules | `policy.managedRulesOnly`: only this file's `allow` rules count, and no card offers a lasting yes | Settings → Permissions |
@@ -89,7 +90,7 @@ An `allow` list for websites also closes `localhost`, the search service and the
 | Modes | all but Bypass | all but Bypass, Auto in the sandbox | Plan and Ask |
 | Rules and hooks | yours added | yours added | only yours, and each action logged |
 | MCP servers, plugins | any | yours | your servers, no plugins |
-| Off | nothing | remote control, other machines | every extra part |
+| Off | nothing | remote control, other machines | every extra part, keys from a command |
 | Websites | all but a few | all but a few | only the ones listed |
 
 `standard.json`:

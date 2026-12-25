@@ -4,9 +4,9 @@
 
 import { policy } from '../config';
 
-/** Why this service may not be asked, or not for this model; null when it may */
-export function notAllowed(baseURL: string, model?: string): string | null {
-  return (baseURL ? policy.why('provider', baseURL) : null) ?? (model ? policy.why('model', model) : null);
+/** Why this service may not be asked, or not for this model, or not with a key from this command; null when it may */
+export function notAllowed(baseURL: string, model?: string, keyCommand?: string): string | null {
+  return (baseURL ? policy.why('provider', baseURL) : null) ?? (model ? policy.why('model', model) : null) ?? (keyCommand ? policy.why('keyCommand', keyCommand) : null);
 }
 
 /** The models of a list that are not allowed, each with the reason; undefined when all are */
@@ -19,7 +19,7 @@ export function modelsRefused(models: readonly string[]): Record<string, string>
 }
 
 /** Throws that reason */
-export function mustAllow(baseURL: string, model?: string): void {
-  const no = notAllowed(baseURL, model);
+export function mustAllow(baseURL: string, model?: string, keyCommand?: string): void {
+  const no = notAllowed(baseURL, model, keyCommand);
   if (no) throw new Error(no);
 }

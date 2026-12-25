@@ -51,7 +51,7 @@ const silo = (...args) => {
       managedHooksOnly: true,
       sandboxRequired: true,
       minimumVersion: '0.1.0',
-      features: { remoteControl: false, voice: false, mods: false, browser: false, plugins: true, schedules: false, machines: false },
+      features: { remoteControl: false, voice: false, mods: false, browser: false, plugins: true, schedules: false, machines: false, keyCommand: false },
       use: {
         provider: { allow: ['*.acme.com', 'localhost:11434'], deny: ['old.acme.com'] },
         model: { deny: ['*preview*'] },
@@ -106,7 +106,7 @@ const silo = (...args) => {
   gatePlugins((s) => policy.why('plugin', s));
 
   // ---------- What a command would write ----------
-  org.write({ provider: 'acme', maxTurns: 40, env: { ACME_TOKEN: 'x' }, policy: { allowedModes: ['ask'], use: { provider: { allow: ['api.acme.com'] }, model: { deny: ['bad*'] } } } });
+  org.write({ provider: 'acme', maxTurns: 40, env: { ACME_TOKEN: 'x' }, policy: { allowedModes: ['ask'], features: { keyCommand: false }, use: { provider: { allow: ['api.acme.com'] }, model: { deny: ['bad*'] } } } });
   const refused = (say, ...args) => {
     const x = silo(...args);
     check(`silo ${args.join(' ')}: exit code 5, and nothing is written`, x.code === 5 && say.test(x.err) && fs.readFileSync(settingsFile, 'utf8') === mine, x);
@@ -115,6 +115,7 @@ const silo = (...args) => {
   refused(/does not allow Bypass mode/, 'config', 'set', 'permissionMode', 'bypass');
   refused(/your organisation sets which provider is in use/, 'provider', 'use', 'ollama');
   refused(/does not allow a model service at other\.example\.com/, 'provider', 'add', 'other', '--type', 'openai-compatible', '--base-url', 'https://other.example.com/v1', '--model', 'm');
+  refused(/turned off keys from a command/, 'provider', 'add', 'more', '--type', 'openai-compatible', '--base-url', 'https://api.acme.com/v1', '--model', 'm', '--key-command', 'echo key');
   refused(/does not allow the model bad-1/, 'provider', 'add', 'more', '--type', 'openai-compatible', '--base-url', 'https://api.acme.com/v1', '--model', 'bad-1');
   r = silo('config', 'get', 'maxTurns', '--json');
   check('config get says whose it is', r.json.value === 40 && r.json.source === "your organisation's settings", r.json);

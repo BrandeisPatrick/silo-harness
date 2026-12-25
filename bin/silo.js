@@ -619,7 +619,7 @@ async function providerCmd(sub, pos, flags) {
       const before = effective();
       if (flags.use) notTheirs(before, 'provider', 'which provider is in use');
       notTheirs(before, `providers.${name}`, `the provider "${name}"`);
-      const no = load('providers/index.js').notAllowed(String(pre.entry.baseURL ?? load('config/index.js').PRESETS[entry.type]?.baseURL ?? ''), entry.model);
+      const no = load('providers/index.js').notAllowed(String(pre.entry.baseURL ?? load('config/index.js').PRESETS[entry.type]?.baseURL ?? ''), entry.model, entry.keyCommand);
       if (no) fail(no, 5);
       let typed = false;
       const { file, data } = readSettings();

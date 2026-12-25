@@ -269,7 +269,7 @@ function resolveChatGpt(e: NamedProviderConfig, name: string, label: string): Re
 /** One provider (default: the one in use), resolved over its preset, the config's blocks and the environment. */
 export function resolveProvider(cfg: AppConfig, name: string = cfg.provider || 'ollama', env: NodeJS.ProcessEnv = envOf(cfg)): ResolvedProvider {
   const r = name === 'ollama' ? resolveOllamaBlock(cfg) : name === 'portkey' ? resolvePortkeyBlock(cfg, env) : resolveNamed(cfg, name, env);
-  const no = notAllowed(r.baseURL, r.model);
+  const no = notAllowed(r.baseURL, r.model, r.keyCommand);
   return no ? { ...r, error: no } : r;
 }
 
@@ -339,7 +339,7 @@ export function keyTail(key: string): string {
 export function providerView(r: ResolvedProvider, owner?: SettingOwner, place?: KeyPlace): ProviderView {
   const tail = r.keyCommand ? '' : keyTail(r.apiKey);
   const chatgpt = r.type === 'chatgpt' ? chatGptAccounts() : undefined;
-  const [refused, refusedModels] = [notAllowed(r.baseURL), modelsRefused([r.model, ...r.models])];
+  const [refused, refusedModels] = [notAllowed(r.baseURL, undefined, r.keyCommand), modelsRefused([r.model, ...r.models])];
   return {
     name: r.name,
     type: r.type,
@@ -530,7 +530,7 @@ export async function listModels(r: ResolvedProvider, timeoutMs = 8000): Promise
 export async function providerCatalog(r: ResolvedProvider, timeoutMs = 8000): Promise<ProviderCatalog> {
   const own = [...new Set([r.model, ...r.models].map((m) => String(m ?? '').trim()).filter(Boolean))];
   const base = { name: r.name, own };
-  const no = notAllowed(r.baseURL);
+  const no = notAllowed(r.baseURL, undefined, r.keyCommand);
   if (no) return { ...base, models: own, listed: false, error: no };
   if (keyMissing(r)) return { ...base, models: own, listed: false, noKey: true, error: scrub(r.error ?? `${r.label} needs a key.`) };
   try {

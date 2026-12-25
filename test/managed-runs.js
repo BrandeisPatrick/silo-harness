@@ -207,6 +207,27 @@ const failed = async (fn) => {
   off2?.();
   check('nothing reached the forbidden server but what was allowed', bad.state.requests.length === 0);
 
+  // ---------- A key from a command ----------
+  const mark = path.join(tmp, 'command-ran');
+  const prints = (key) => `echo ran >> '${mark}'; echo ${key}`;
+  const ran = () => (fs.existsSync(mark) ? fs.readFileSync(mark, 'utf8').trim().split('\n').length : 0);
+  const withCommand = cfg({ provider: 'mine', providers: { mine: { type: 'openai-compatible', baseURL: at(good), model: 'fine', keyCommand: prints('my-token') } } });
+  org.write({ policy: { features: { keyCommand: false } } });
+  open(withCommand);
+  await say('hello');
+  check('keys from a command turned off: the session says why, and the command does not run', errors().some((e) => e.includes('Your organisation has turned off keys from a command.')) && !ran(), errors());
+  const mineNow = providers.resolveProvider(app.config());
+  const asked = good.state.requests.length;
+  const tried = await providers.testProvider({ ...mineNow, error: undefined });
+  const listed2 = await providers.providerCatalog({ ...mineNow, error: undefined });
+  const sent2 = await failed(() => providers.clientFor(mineNow).models.list({ maxRetries: 0 }));
+  check('… nor for a test, a list of models or a client that is there already', /turned off keys from a command/.test(tried.error) && /turned off keys from a command/.test(listed2.error) && /turned off keys from a command/.test(sent2) && !ran() && good.state.requests.length === asked, [tried, listed2, sent2]);
+  check('… and the window has the reason', /turned off keys from a command/.test(app.windowConfig().providerView.all.find((p) => p.name === 'mine').refused));
+  org.write({ provider: 'org', providers: { org: { type: 'openai-compatible', baseURL: at(good), model: 'fine', keyCommand: prints('org-token') } }, policy: { features: { keyCommand: false } } });
+  open(withCommand);
+  await say('hello');
+  check('a command of the organisation’s own runs', !errors().length && ran() === 1 && good.state.requests.at(-1).headers.authorization === 'Bearer org-token', errors());
+
   org.end();
   good.server?.close?.();
   bad.server?.close?.();

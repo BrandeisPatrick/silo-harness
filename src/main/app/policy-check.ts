@@ -144,7 +144,10 @@ export async function checkPolicy(cfg: AppConfig): Promise<PolicyCheck | null> {
     else if (name === 'managedHooksOnly') r = { tries: hooks.tries };
     else if (name === 'sandboxRequired') r = await trySandbox(cfg);
     else if (name === 'minimumVersion') r = { tries: [tried('this version', 'allowed', policy.tooOld()), ...(p?.minimum === '0.0.0' ? [] : [tried('version 0.0.0', 'refused', policy.tooOld('0.0.0'))])] };
-    else if (name.startsWith('features.')) {
+    else if (name === 'features.keyCommand') {
+      const own = p?.keyCommands[0];
+      r = { tries: [...(own ? [tried("a command of the organisation's own service", 'allowed', thrown(() => mustAllow('', '', own)))] : []), tried('a command of your own that prints a key', 'refused', thrown(() => mustAllow('', '', COMMAND)))] };
+    } else if (name.startsWith('features.')) {
       const f = name.slice('features.'.length) as ManagedFeature;
       r = { tries: [tried(FEATURES[f], 'refused', (FEATURE_DOORS[f] ?? (() => policy.why('feature', f)))())] };
     } else if (name.startsWith('use.')) r = tryList(name.slice('use.'.length) as UseKind);

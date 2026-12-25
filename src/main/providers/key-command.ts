@@ -8,6 +8,7 @@
 
 import { spawn } from 'node:child_process';
 import os from 'node:os';
+import { policy } from '../config';
 import { forNode, isRecord, loginPath, netFetch, remember, scrub } from '../platform';
 
 /** What stands where the key belongs until the request leaves */
@@ -127,6 +128,9 @@ export async function commandKey(command: string, refused?: string): Promise<str
 /** The command gave no key: its message is what the command did */
 class NoKey extends Error {}
 
+/** What a request gets in place of an answer: a refusal, which no caller tries again */
+const noKey = (message: string): Response => Response.json({ error: { message, type: NO_KEY, code: NO_KEY } }, { status: 401 });
+
 /** Forgets every token (a test) */
 export const forgetCommandKeys = (): void => kept.clear();
 
@@ -159,6 +163,9 @@ export function fetchFor(r: { keyCommand?: string; label?: string }): typeof fet
       orAborted(commandKey(command, refused), init?.signal).catch((err: Error) => {
         throw init?.signal?.aborted ? err : new NoKey(err.message);
       });
+    // (asked again here: the organisation's file may have changed since the client was made)
+    const no = policy.why('keyCommand', command);
+    if (no) return noKey(no);
     try {
       const key = await ask();
       const res = await send(key);
@@ -171,7 +178,7 @@ export function fetchFor(r: { keyCommand?: string; label?: string }): typeof fet
     } catch (err) {
       if (!(err instanceof NoKey)) throw err;
       const message = `The command that prints the key for ${r.label ?? 'this provider'} ${scrub(err.message).replace(/[.\s]+$/, '')}. Run it in a terminal to see why; it is keyCommand in your settings.json.`;
-      return Response.json({ error: { message, type: NO_KEY, code: NO_KEY } }, { status: 401 });
+      return noKey(message);
     }
   };
 }

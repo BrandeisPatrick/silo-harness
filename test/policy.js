@@ -44,7 +44,9 @@ check('… and anything else is on, and reported', !!why('rule') && !!why('hook'
 set({ features: { voice: false, remoteControl: 'no', mods: true } });
 check('features: false is off, a value that is none is off too', why('feature', 'voice') === 'Your organisation has turned off voice input.' && !!why('feature', 'remoteControl') && !why('feature', 'mods') && !why('feature', 'browser') && problem(/remoteControl/));
 set({ features: false });
-check('… and no object at all: all of them', ['remoteControl', 'voice', 'mods', 'browser', 'plugins', 'schedules', 'machines'].every((f) => why('feature', f)));
+check('… and no object at all: all of them', ['remoteControl', 'voice', 'mods', 'browser', 'plugins', 'schedules', 'machines', 'keyCommand'].every((f) => why('feature', f)));
+set({ features: { keyCommand: false } }, { providers: { org: { type: 'openai', keyCommand: 'org-key --print' }, odd: 5 } });
+check('keys from a command: off, but for the command of a service of their own', why('keyCommand', 'org-key --print') === null && why('keyCommand', 'org-key') === 'Your organisation has turned off keys from a command.');
 set({ features: { plugins: false } });
 check('plugins off: no plugin from anywhere', !!why('plugin', 'https://github.com/acme/tools'));
 

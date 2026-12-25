@@ -27,6 +27,8 @@ export interface PolicyQuestions {
   provider: string;
   model: string;
   mcp: McpWhat;
+  /** A command that prints a service's key */
+  keyCommand: string;
   /** A plugin, by the link or the folder it is from */
   plugin: string;
   /** A website, by its address or host */
@@ -52,6 +54,7 @@ export const FEATURES: Record<ManagedFeature, string> = {
   plugins: 'plugins',
   schedules: 'schedules',
   machines: 'work on other machines',
+  keyCommand: 'keys from a command',
 };
 const KINDS: Record<UseKind, string> = { provider: 'model service', model: 'model', mcp: 'MCP server', plugin: 'plugin', web: 'website' };
 const FLAGS = ['managedRulesOnly', 'managedHooksOnly', 'sandboxRequired'] as const;
@@ -72,6 +75,8 @@ export interface Policy {
   features: Partial<Record<ManagedFeature, boolean>>;
   minimum?: string;
   use: Partial<Record<UseKind, UseList>>;
+  /** The commands that print the keys of its own services: these run whatever is turned off */
+  keyCommands: string[];
   /** Why this version cannot keep it at all */
   unkept?: string;
   problems: ManagedProblem[];
@@ -84,8 +89,9 @@ const ASK = `Ask whoever looks after ${COMPUTER}.`;
 
 /** Reads the policy blocks, a later file over an earlier one; lists of what may and may not be used add up */
 export function readPolicy(files: readonly ManagedSource[]): Policy {
-  const out: Policy = { modes: null, flags: {}, features: {}, use: {}, problems: [] };
+  const out: Policy = { modes: null, flags: {}, features: {}, use: {}, keyCommands: [], problems: [] };
   for (const { path: file, data } of files) {
+    for (const p of isRecord(data.providers) ? Object.values(data.providers) : []) if (isRecord(p) && typeof p.keyCommand === 'string') out.keyCommands.push(p.keyCommand);
     if (data.policy === undefined) continue;
     const bad = (key: string, message: string) => void out.problems.push({ file, key, message });
     const unkept = (key: string, message: string) => {
@@ -259,6 +265,7 @@ const ANSWERS: Answers = {
   provider: (p, url) => useWhy(p, 'provider', url),
   model: (p, id) => useWhy(p, 'model', id),
   mcp: (p, server) => useWhy(p, 'mcp', server),
+  keyCommand: (p, command) => (p.keyCommands.includes(command) ? null : ANSWERS.feature(p, 'keyCommand')),
   plugin: (p, from) => (p.features.plugins === false ? off('plugins') : useWhy(p, 'plugin', from)),
   web: (p, site) => useWhy(p, 'web', site),
   feature: (p, name) => (p.features[name] === false ? off(name) : null),

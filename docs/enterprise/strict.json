@@ -26,7 +26,7 @@
     "managedHooksOnly": true,
     "sandboxRequired": true,
     "minimumVersion": "0.23.0",
-    "features": { "remoteControl": false, "voice": false, "mods": false, "browser": false, "plugins": false, "schedules": false, "machines": false },
+    "features": { "remoteControl": false, "voice": false, "mods": false, "browser": false, "plugins": false, "schedules": false, "machines": false, "keyCommand": false },
     "use": {
       "provider": { "allow": ["models.acme.example"] },
       "model": { "allow": ["acme/*"] },

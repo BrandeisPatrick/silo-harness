@@ -367,7 +367,7 @@ Some companies hand out keys that last an hour. `keyCommand` names the command t
 - **What it prints:** the key alone, or JSON with `token` and `expiresAt` (a date, or seconds since 1970) or `expiresIn` (seconds). What `az account get-access-token` prints works as it is.
 - **When it runs:** when the first request needs a key, a minute before the key ends, and once more when the service refuses it (401). It has 60 seconds, so a sign-in page may open in your browser. Without an expiry the key is used until it is refused.
 - **Where the key is:** in memory only, never in a file, a log or the window. Settings → Models says "Key from a command".
-- **How it runs:** in `/bin/sh`, in your home folder, with the PATH of your login shell. Only your own files may name one: a project's `keyCommand` is ignored with a problem line, since it would run a command of the repository's choosing.
+- **How it runs:** in `/bin/sh`, in your home folder, with the PATH of your login shell. Only your own files may name one: a project's `keyCommand` is ignored with a problem line, since it would run a command of the repository's choosing. Your [organisation](enterprise.md) may turn these commands off.
 - `silo provider add work --type openai-compatible --base-url … --key-command "…"` writes the entry, and `silo provider test work` tries it.
 
 ### The network
