@@ -341,10 +341,46 @@ const { testConfig } = require('./support/config.js');
   for (let i = 0; i < MAX_RUNNING + 1; i++) ids.push(rt.create({}).id);
   ids.forEach((id, i) => reply(`[CAP${i}]`, { content: `cap ${i}`, delayMs: 300 }));
   const results = ids.map((id, i) => rt.send(id, `cap [CAP${i}]`));
-  check(`11: at most ${MAX_RUNNING} sessions run at once`, results.slice(0, MAX_RUNNING).every((x) => x.ok) && !results[MAX_RUNNING].ok && /already running/.test(results[MAX_RUNNING].error), results[MAX_RUNNING]);
+  check(`11: at most ${MAX_RUNNING} sessions run at once`, results.slice(0, MAX_RUNNING).every((x) => x.ok) && !results[MAX_RUNNING].ok && /already running/.test(results[MAX_RUNNING].error) && results[MAX_RUNNING].reason === 'full', results[MAX_RUNNING]);
   await Promise.all(ids.slice(0, MAX_RUNNING).map(idle));
   state.replies.length = 0;
   rt.stopAll();
+
+  // ---- 12: a plan that waits for the user, told from the stored session ----
+  app.updateConfig({ permissionMode: 'plan' });
+  const planned = async (tag, markdown = '1. Do it.') => {
+    const id = rt.create({ cwd: dirA }).id;
+    reply(tag, { toolCalls: [call('submit_plan', { title: 'Plan', markdown })] });
+    rt.send(id, `plan it ${tag}`);
+    await idle(id);
+    return id;
+  };
+  const [P1, P2, P3, P4] = [await planned('[P1]'), await planned('[P2]'), await planned('[P3]'), await planned('[P4]')];
+  /** The app started again on what is on disk */
+  const again = () => createApp({ userData: tmp, appRoot: projectDir, loadConfig: () => base, saveConfig: () => {} }).runtime;
+  check('12: a plan waits for the user', rt.status(P1).attention === 'plan');
+  check('12: … after a restart too', again().status(P1).attention === 'plan');
+  reply('[P1]', { content: 'Which part?' });
+  rt.send(P1, 'I would rather not');
+  await idle(P1);
+  check('12: a message instead of a decision: it waits no more, before and after a restart', rt.get(P1).plans && !rt.status(P1).attention && !again().status(P1).attention);
+  rt.respondPlan(P2, Object.keys(rt.get(P2).plans)[0], 'keep');
+  check('12: nor does one that was decided', !rt.status(P2).attention && !again().status(P2).attention);
+  const told = [];
+  const offStatus = rt.onStatus((id, st) => told.push([id, st.attention]));
+  await rt.hold(P3, () => rewindSession(rt.get(P3), dirA, 0, app.store));
+  offStatus();
+  check('12: a rewind that takes the plan away takes the mark away', !rt.status(P3).attention && told.some(([id, a]) => id === P3 && !a), told);
+  await rt.agentFor(P4).compactNow();
+  check('12: a compaction keeps the mark', rt.status(P4).attention === 'plan');
+  let free;
+  const held = rt.hold(P2, () => new Promise((res) => (free = res)));
+  const refused = rt.send(P2, 'now?');
+  check('12: no run starts in a session while it is rewound', !refused.ok && refused.reason === 'busy' && rt.isHeld(P2), refused);
+  free();
+  await held;
+  check('12: … and after that it does', !rt.isHeld(P2));
+  app.updateConfig({ permissionMode: 'bypass' });
 
   mock.close();
   done();

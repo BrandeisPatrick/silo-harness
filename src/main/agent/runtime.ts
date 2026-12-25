@@ -14,7 +14,7 @@ import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
 import type { McpManager } from '../mcp';
 import { sessionServers, withMcpNames } from '../mcp';
-import { toMeta, type Session, type SessionStore } from '../sessions';
+import { planWaits, toMeta, type Session, type SessionStore } from '../sessions';
 import { type Skill, withFolder } from '../workspace';
 import type { TerminalManager } from '../tools';
 import type { Tool } from '../tools';
@@ -87,8 +87,6 @@ interface Live {
   approvals: Map<string, Extract<AgentEvent, { type: 'approval_request' }>>;
   /** ask_user cards waiting for an answer */
   questions: Map<string, Extract<AgentEvent, { type: 'question_request' }>>;
-  /** The last run ended with a plan the user has not decided on yet */
-  planWaiting: boolean;
   /** What the run in progress began on, in a session with no model of its own: its first reply makes it the session's */
   model?: SessionModel;
 }
@@ -304,6 +302,8 @@ export class SessionRuntime {
       return await work();
     } finally {
       this.held.delete(id);
+      // (a plan that waited may be gone with the messages)
+      this.statusChanged(id);
     }
   }
 
@@ -350,8 +350,9 @@ export class SessionRuntime {
     const st: SessionStatus = { running };
     if (live?.approvals.size) st.attention = 'approval';
     else if (live?.questions.size) st.attention = 'question';
-    else if (live?.planWaiting && !running) st.attention = 'plan';
-    if (this.opts.store.get(id)?.unread) st.unread = true;
+    const s = this.opts.store.get(id);
+    if (!st.attention && !running && s && planWaits(s)) st.attention = 'plan';
+    if (s?.unread) st.unread = true;
     return st;
   }
 
@@ -500,9 +501,6 @@ export class SessionRuntime {
 
   /** The session's proposed plan was decided: it no longer waits for the user. */
   planDecided(id: string): void {
-    const l = this.lives.get(id);
-    if (!l?.planWaiting) return;
-    l.planWaiting = false;
     this.statusChanged(id);
   }
 
@@ -534,7 +532,7 @@ export class SessionRuntime {
   private liveOf(id: string): Live {
     let l = this.lives.get(id);
     if (!l) {
-      l = { running: false, text: '', thinking: '', tools: new Map(), approvals: new Map(), questions: new Map(), planWaiting: false };
+      l = { running: false, text: '', thinking: '', tools: new Map(), approvals: new Map(), questions: new Map() };
       this.lives.set(id, l);
     }
     return l;
@@ -554,7 +552,7 @@ export class SessionRuntime {
     let status = false;
     switch (ev.type) {
       case 'run_start':
-        Object.assign(l, { running: true, startedAt: Date.now(), turnStartedAt: undefined, turnSeen: false, text: '', thinking: '', planWaiting: false, model: this.opts.store.get(id)?.model ? undefined : modelOf(this.opts.config()) });
+        Object.assign(l, { running: true, startedAt: Date.now(), turnStartedAt: undefined, turnSeen: false, text: '', thinking: '', model: this.opts.store.get(id)?.model ? undefined : modelOf(this.opts.config()) });
         l.tools.clear();
         l.approvals.clear();
         l.questions.clear();
@@ -624,7 +622,6 @@ export class SessionRuntime {
         status = l.questions.delete(ev.id);
         break;
       case 'plan_proposed':
-        l.planWaiting = true;
         // A plan put on a session between runs (a dream's) waits for the user from now on
         status = !this.isRunning(id);
         break;
@@ -640,7 +637,6 @@ export class SessionRuntime {
         l.tools.clear();
         l.approvals.clear();
         l.questions.clear();
-        if (ev.reason !== 'plan') l.planWaiting = false;
         const s = this.opts.store.get(id);
         if (s && id !== this.fg && !s.unread) {
           s.unread = true;

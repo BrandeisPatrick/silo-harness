@@ -157,6 +157,26 @@ export function latestPlan(s: Session): PlanInfo | undefined {
   return best;
 }
 
+/**
+ * Whether the session's last word is a plan the user has not decided on. Read from what is stored, so it holds after a
+ * restart, and goes when a rewind takes the plan away: the plan's call, with no message of the user's after it.
+ */
+export function planWaits(s: Session): boolean {
+  const plan = latestPlan(s);
+  if (plan?.status !== 'proposed') return false;
+  // A dream's plan is put on its session after the run: no call made it
+  if (plan.kind === 'dream') return plan.createdAt >= (s.turns?.filter((t) => t.origin !== 'command').at(-1)?.createdAt ?? 0);
+  for (const list of [s.messages, ...(s.compactions ?? []).map((c) => c.folded).reverse()]) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i];
+      if (m.role === 'assistant' && m.tool_calls?.some((c) => c.type === 'function' && c.function.name === 'submit_plan' && planForCall(s, c.function.arguments)?.markdown === plan.markdown)) return true;
+      // (a note the app left between runs is no answer to it)
+      if (shownUserText(m) !== null && !(list === s.messages && s.turns?.find((t) => t.at === i)?.origin === 'command')) return false;
+    }
+  }
+  return false;
+}
+
 const NEW_TITLE = 'New session';
 const MAX_TITLE = 80;
 
