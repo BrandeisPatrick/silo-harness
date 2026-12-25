@@ -93,6 +93,7 @@ export function applyRetention(app: App, now = Date.now()): Record<string, numbe
   });
   if (runsDays) {
     step('runs', () => add('runs', removeFolders(path.join(app.userData, 'runs'), RUN, ago(runsDays))));
+    step('results of cases', () => add('runs', removeFolders(path.join(app.userData, 'runs', 'cases'), RUN, ago(runsDays))));
     step('editor sessions', () => add('runs', removeFolders(path.join(app.userData, 'editor'), EDITOR_SESSION, ago(runsDays))));
     step('runs of flows', () => add('runs', app.service<FlowsService>('flows')?.expire(ago(runsDays))));
   }

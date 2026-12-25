@@ -598,7 +598,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 36500,
-          "description": "How many days the runs of silo run, the conversations of silo acp and the runs of flows that are over are kept. Unless set, the newest 50, 200 and all of the app's. Your own settings.json only."
+          "description": "How many days the runs of silo run, the conversations of silo acp, the results of cases and the runs of flows that are over are kept. Unless set, the newest 50, 200, 300 and all of the app's. Your own settings.json only."
         },
         "trashDays": {
           "type": "number",

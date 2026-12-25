@@ -247,7 +247,7 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
   retention: {
     sessionsDays: describe(days, 'After how many days without a change a session goes to the trash, its sub-sessions with it. Kept unless set. The session on screen, one that runs, one a scheduled task goes on in and one a waiting flow needs stay. Your own settings.json only.'),
     auditDays: describe(days, 'How many days of the audit log are kept. All of them unless set. Your own settings.json only.'),
-    runsDays: describe(days, 'How many days the runs of silo run, the conversations of silo acp and the runs of flows that are over are kept. Unless set, the newest 50, 200 and all of the app\'s. Your own settings.json only.'),
+    runsDays: describe(days, 'How many days the runs of silo run, the conversations of silo acp, the results of cases and the runs of flows that are over are kept. Unless set, the newest 50, 200, 300 and all of the app\'s. Your own settings.json only.'),
     trashDays: describe(nonNegative, 'Days a deleted session stays in the trash; 0 deletes it for good at once. The same as historyTrashDays, over which it goes. Your own settings.json only.'),
   },
   worktrees: {

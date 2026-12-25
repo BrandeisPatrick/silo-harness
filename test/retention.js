@@ -84,6 +84,8 @@ const runName = (days, n = 0) => `${new Date(ago(days)).toISOString().slice(0, 1
   const editor = path.join(tmp, 'editor');
   const oldRun = folder(runs, runName(100), 100);
   const resumed = folder(runs, runName(100, 1), 3);
+  const oldCases = folder(path.join(runs, 'cases'), runName(100), 100);
+  const newCases = folder(path.join(runs, 'cases'), runName(3), 3);
   const oldChat = folder(editor, uuid(1), 100);
   const chat = folder(editor, uuid(2), 3);
   const other = folder(runs, 'something-else', 100);
@@ -138,7 +140,7 @@ const runName = (days, n = 0) => `${new Date(ago(days)).toISOString().slice(0, 1
   // ---------- 5. Runs ----------
   keep({ runsDays: 30 });
   count = applyRetention(app);
-  check('old runs of silo run, silo acp and flows go', count.runs === 4 && !has(runs, oldRun) && !has(editor, oldChat) && !has(flowsRoot, over) && !has(commandFlows, commandOver), count);
+  check('old runs of silo run, silo acp, flows and cases go', count.runs === 5 && !has(path.join(runs, 'cases'), oldCases) && has(path.join(runs, 'cases'), newCases) && !has(runs, oldRun) && !has(editor, oldChat) && !has(flowsRoot, over) && !has(commandFlows, commandOver), count);
   check('… one that was gone on with lately, one that waits, and what is no run stay', has(runs, resumed) && has(editor, chat) && has(flowsRoot, waits) && has(flowsRoot, overLately) && has(commandFlows, commandWaits) && has(runs, other));
 
   // ---------- 6. The audit log ----------
