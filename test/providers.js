@@ -92,6 +92,24 @@ const headersOf = (client) => {
     check('an ollama entry takes the native path with its own address, model, num_ctx and thinking', P.isOllama(ol) && olv.baseURL === 'http://10.0.0.2:11434/v1' && olv.model === 'qwen3:14b' && olv.numCtx === 32768 && olv.think === 'off', olv);
     const agent = dist('agent/agent.js');
     check('the context window follows the provider in use', agent.contextLimit(ol) === 32768 && agent.contextLimit(lm.name ? cfgWith({ provider: 'lm', providers: { lm: { type: 'lmstudio', model: 'q', contextWindow: 32768 } } }) : null) === 32768 && agent.contextLimit(cfgWith({ provider: 'g', providers: { g: { type: 'groq', model: 'x' } } })) === 128000);
+    {
+      const { ollamaProgram } = dist('providers/ollama.js');
+      const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-ollama-'));
+      const make = (...parts) => {
+        const file = path.join(bin, ...parts);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, '#!/bin/sh\n', { mode: 0o755 });
+        return file;
+      };
+      fs.mkdirSync(path.join(bin, 'folder', 'ollama'), { recursive: true });
+      const at = (dirs, apps = []) => ollamaProgram(async () => dirs.map((d) => path.join(bin, d)).join(path.delimiter), apps.map((d) => path.join(bin, d)));
+      check('Ollama is not installed: no command on the PATH (a folder of that name is none) and no app', (await at(['none', 'folder'], ['Applications'])) === null);
+      const inApp = make('Applications', 'Ollama.app', 'Contents', 'Resources', 'ollama');
+      check('… the Mac app alone: the command inside it', (await at(['none'], ['none', 'Applications'])) === inApp);
+      make('bin', 'ollama');
+      check('… a command on the PATH comes first', (await at(['none', 'bin'], ['Applications'])) === 'ollama');
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
     check('activeModel and providerNames', P.activeModel(ol) === 'qwen3:14b' && JSON.stringify(P.providerNames(twins)) === '["ollama","portkey","a","b","c"]');
   }
 

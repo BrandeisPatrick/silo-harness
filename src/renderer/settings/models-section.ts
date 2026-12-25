@@ -748,6 +748,10 @@ export function modelSection(ctx: Ctx): Section {
   return {
     id: 'model',
     el,
+    // "Add a key" on the welcome screen and "Add a provider…" in the model menu come for the form, not for its button
+    uncover(target) {
+      if (target === addRow.el) void openAdd();
+    },
     sync(cfg) {
       syncAll(cfg);
       void refreshCheck();

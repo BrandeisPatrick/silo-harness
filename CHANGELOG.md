@@ -90,6 +90,8 @@
 - **Compacting one session.** `/compact` and slow commands no longer block the chat bar of every other session.
 - **Typing never answers a card.** A letter typed in the chat bar while a card waits stays text, and a card you cannot see takes no key ([details](docs/reference.md#approval-cards)).
 - **One press too many.** A second ⌘↵, or one held down, no longer allows the next card before you could read it, and does not send a half-written message ([details](docs/reference.md#approval-cards)).
+- **A key on the first screen.** "Use an API key" opens the form that adds a provider, the lines fit a narrow window, and where Ollama is not installed the button is "Get Ollama" instead of one that starts nothing.
+- **A way on without Ollama.** "Use another model" offers "Add a provider…" while only one is set up.
 - **Building a plan takes ⌘↵.** As every other card; Enter in an empty chat bar no longer builds it ([details](docs/reference.md#plans)).
 - **Two projects at once.** A session keeps its own project's settings, variables, hooks and MCP servers when another project is on screen ([details](docs/reference.md#sessions)).
 - **A full disk.** A conversation that cannot be saved no longer keeps its session busy for good: you are told, the run ends as it should, and it is saved as soon as that works ([details](docs/reference.md#sessions)).

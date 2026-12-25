@@ -135,6 +135,8 @@ export interface ProvidersRpc {
   'providers.catalog': (name: string) => ProviderCatalog;
   /** One tiny chat completion through a provider (default: the one in use), to its model or to `model` */
   'providers.test': (name?: string, model?: string) => ProviderTestInfo;
+  /** What starts Ollama on this computer: 'ollama' from the PATH, else the path of the one inside its app; null: not installed */
+  'ollama.program': () => string | null;
   'cli.status': () => CliStatus;
   /** Links ~/.local/bin/silo to the command (no administrator password needed) */
   'cli.install': () => CliStatus;

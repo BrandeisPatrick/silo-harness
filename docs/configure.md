@@ -78,7 +78,7 @@ The built-in `portkey` block (Settings → Models → Connection, with the gatew
 
 ### A ChatGPT plan
 
-No key: press **Continue with ChatGPT** on the welcome screen or in Settings → Models, sign in in your browser, and Silo's requests use your ChatGPT plan. The details are under [Subscription plans](#subscription-plans).
+No key: press **Sign in** beside **ChatGPT plan** on the welcome screen, or **Continue with ChatGPT** in Settings → Models, sign in in your browser, and Silo's requests use your ChatGPT plan. The details are under [Subscription plans](#subscription-plans).
 
 ### Ollama
 
@@ -282,7 +282,7 @@ What the model can do (images, tools) is detected for Ollama; for the other serv
 
 **ChatGPT.** Silo uses OpenAI's sign-in for open-source apps, so a run counts toward your ChatGPT plan (or its credits) instead of an API bill.
 
-- Sign in: **Continue with ChatGPT**, on the welcome screen while nothing else is set up, or in Settings → Models. Your browser opens OpenAI's page, where you allow Silo to use your plan. The first model OpenAI lists for the account is chosen; the others are in the model menu.
+- Sign in: **Sign in** beside **ChatGPT plan** on the welcome screen while nothing else is set up, or **Continue with ChatGPT** in Settings → Models. Your browser opens OpenAI's page, where you allow Silo to use your plan. The first model OpenAI lists for the account is chosen; the others are in the model menu.
 - While it is in use, the model menu says **Using ChatGPT plan**; **Manage usage** there and in Settings → Models opens [your usage in ChatGPT](https://chatgpt.com/settings/usage), where you can also set a limit for Silo. At a limit the run stops and says so; nothing moves to another provider on its own.
 - Settings → Models → Account: add another account, choose which one pays, sign out. Signing out ends the session at OpenAI too. If you did not allow the plan, **Allow plan use** asks again.
 - `silo run` uses the sign-in made in the app; it cannot sign in itself. `/cost` counts the tokens and gives no dollar figure.

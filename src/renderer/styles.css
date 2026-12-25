@@ -2191,14 +2191,15 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
   text-align: left; animation: fade-in 0.12s ease-out both;
   container-type: inline-size;
 }
-/* A narrow column keeps the titles and drops the details rather than squeezing both */
+/* A narrow column keeps the titles and drops the details; where the button does not fit beside a title it goes under it */
 @container (max-width: 400px) { .setup-detail { display: none; } }
 .setup-item + .setup-item { border-top: 1px solid var(--border-subtle); }
 .setup-line { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 8px 6px 12px; }
 .setup-icon { display: inline-flex; flex: none; color: var(--warn); }
 /* An offer, not something missing */
-.setup-item[data-id="chatgpt"] .setup-icon { color: var(--text-400); }
-.setup-text { display: flex; align-items: baseline; gap: 6px; flex: 1; min-width: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); white-space: nowrap; }
+.setup-item.offer .setup-icon { color: var(--text-400); }
+.setup-main { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; flex: 1; min-width: 0; }
+.setup-text { display: flex; align-items: baseline; gap: 6px; flex: 0 1 auto; min-width: 0; max-width: 100%; font-size: var(--fs-ui); line-height: var(--lh-ui); white-space: nowrap; }
 .setup-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-100); }
 .setup-detail { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-400); }
 .setup-detail::before { content: '·'; margin-right: 6px; }

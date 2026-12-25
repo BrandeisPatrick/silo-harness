@@ -36,15 +36,15 @@ const js = (v) => JSON.stringify(v);
     if ((await ev(`document.querySelector('#pane-toggle').getAttribute('aria-pressed')`)) === 'true') await app.click('#pane-toggle');
 
     // ---------- The welcome screen ----------
-    check('a fresh app without Ollama offers the plan', (await line('chatgpt')) === 'Use your ChatGPT plan Continue with ChatGPT' && /Ollama/.test(await line('ollama')), await text('#setup-strip'));
+    check('a fresh app without Ollama offers the plan', (await line('chatgpt')) === 'ChatGPT plan the one you have, no key Sign in' && /Ollama/.test(await line('ollama')), await text('#setup-strip'));
     await app.screenshotThemes(path.join(shots, '01-welcome'));
-    await press(offer, 'Continue with ChatGPT');
+    await press(offer, 'Sign in');
     await app.waitFor(`/Waiting for your browser/.test(document.querySelector('${offer}').innerText)`, 5000, 'the wait');
     check('it opens OpenAI’s page in the browser and waits', (await main('global.__opened.at(-1)')).startsWith('https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client&agent_name_hint=Silo+Harness'), await line('chatgpt'));
     await press(offer, 'Cancel');
-    await app.waitFor(`/Continue with ChatGPT/.test(document.querySelector('${offer}').innerText)`, 5000, 'the offer again');
+    await app.waitFor(`/Sign in/.test(document.querySelector('${offer}').innerText)`, 5000, 'the offer again');
     check('Cancel gives it up without an error', !(await ev(`Boolean(document.querySelector('.inline-error'))`)) && (await ai('ai.tokenCalls.length')) === 0);
-    await press(offer, 'Continue with ChatGPT');
+    await press(offer, 'Sign in');
     await app.waitFor(`/Waiting for your browser/.test(document.querySelector('${offer}').innerText)`, 5000, 'the wait');
     await sleep(100);
     await main('global.__go()');

@@ -142,6 +142,7 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
   modelBtn.onclick = async () => {
     if (menuAnchoredTo(modelBtn)) return closeMenu();
     const settingsItem: MenuItem = { label: 'Settings…', icon: 'settings', hint: '⌘,', onSelect: () => openSettings('provider') };
+    const addItem: MenuItem = { label: 'Add a provider…', icon: 'plug', onSelect: () => openSettings('provider-add') };
     const opts = { anchor: modelBtn, placement: 'top-start' as const, boundary: transcriptWrap, minWidth: 260 };
     const active = sessionProvider(config());
     const current = active.model;
@@ -159,7 +160,7 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     });
     const forNew: MenuItem[] = current && !active.error && onItsOwn() ? [{ label: 'Use for new sessions', icon: 'plus', onSelect: () => void chooseModel("Couldn't use it for new sessions", () => rpc('sessions.useForNew', sessionId())) }] : [];
     const plan: MenuItem[] = active.type === 'chatgpt' ? [{ label: 'Using ChatGPT plan', icon: 'external-link', hint: 'Manage usage', onSelect: openChatGptUsage }] : [];
-    const sections = (models: string[], note?: string) => [section(models, note), ...switchSection(), { items: [...forNew, ...plan, settingsItem] }];
+    const sections = (models: string[], note?: string) => [section(models, note), ...switchSection(), { items: [...forNew, ...plan, ...(others.length ? [] : [addItem]), settingsItem] }];
     const own = [...new Set([...(current ? [current] : []), ...active.models])];
     const menu = openMenu(sections(own, active.type === 'ollama' ? 'Loading models…' : active.models.length ? undefined : 'Loading models…'), opts);
     try {

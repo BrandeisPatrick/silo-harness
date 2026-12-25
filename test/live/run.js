@@ -77,6 +77,7 @@ const SCRIPTS = [
   { name: 'run-ends' },
   { name: 'turn-done' },
   { name: 'run-error' },
+  { name: 'first-run' },
   { name: 'queue-look' },
   { name: 'queue-send-now' },
   { name: 'quiet' },
