@@ -59,7 +59,8 @@ const alive = (pid) => {
 
   // Long output keeps its start, its end and the exit code
   const long = await bash.run({ command: 'seq 1 50000; exit 3' }, ctx());
-  const c = long.content;
+  check('a long output is in no file before the hooks have seen it', !/command-output/.test(long.content) && !fs.existsSync(path.join(os.tmpdir(), 'silo-harness', 'command-output', 'shell-test')) && long.whole.text.includes('\n25000\n'), long.content.slice(-200));
+  const c = long.whole.keep();
   check('long output ends with the exit code', c.endsWith('[exit code: 3]'), c.slice(-80));
   check('… keeps its first and last lines', c.startsWith('1\n2\n') && c.includes('\n50000\n'), c.slice(-80));
   check('… says what it left out, and stays under 31K characters', /\[… \d+ characters left out …\]\n/.test(c) && c.length < 31_000, c.length);
@@ -72,12 +73,12 @@ const alive = (pid) => {
   const read = await readFile.run({ path: file[3], offset: 25000, limit: 2 }, { ...ctx(), approve: async (...a) => (cards.push(a), { ok: true }) });
   check('… read_file reads its middle without asking', cards.length === 0 && read.content.startsWith('25000| 25000\n25001| 25001'), [cards, read.content]);
   check('… and the view of the conversation does not cut the result a second time', c.length <= MODEL_RESULT_CHARS, c.length);
-  const twoLong = await bash.run({ command: 'seq 1 30000; seq 1 30000 >&2' }, ctx());
-  check('… nor one long in both stdout and stderr', twoLong.content.length <= MODEL_RESULT_CHARS && /is in \S+command-output/.test(twoLong.content), twoLong.content.length);
+  const twoLong = (await bash.run({ command: 'seq 1 30000; seq 1 30000 >&2' }, ctx())).whole.keep();
+  check('… nor one long in both stdout and stderr', twoLong.length <= MODEL_RESULT_CHARS && /is in \S+command-output/.test(twoLong), twoLong.length);
   const pruned = pruneMessages([{ role: 'user', content: 'go' }, { role: 'assistant', content: '', tool_calls: [{ id: 'b', type: 'function', function: { name: 'bash', arguments: '{}' } }] }, { role: 'tool', tool_call_id: 'b', content: c }, { role: 'user', content: 'next' }], { ...PRUNE_NORMAL, keepRecent: 0 }).messages[2].content;
   check('… and a result set aside to save context still names the file', pruned.length < 3000 && pruned.includes(file[3]), pruned.slice(-400));
   const shortRun = await bash.run({ command: 'seq 1 100' }, ctx());
-  check('short output is not saved', !/command-output/.test(shortRun.content) && fs.readdirSync(path.dirname(file[3])).length === 2);
+  check('short output is not saved', !shortRun.whole && !/command-output/.test(shortRun.content) && fs.readdirSync(path.dirname(file[3])).length === 2);
   fs.rmSync(path.dirname(file[3]), { recursive: true, force: true });
   const both = shellResult('o'.repeat(100) + '\n' + 'x\n'.repeat(40_000), 'e\n'.repeat(20_000) + 'LAST ERROR\n', 2);
   check('stdout and stderr share the budget, each keeping its end', both.includes('LAST ERROR') && both.includes('[stderr]') && both.endsWith('[exit code: 2]') && both.length < 31_000, both.length);

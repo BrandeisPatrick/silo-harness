@@ -155,6 +155,14 @@ export interface ToolResult {
    * transcript and the PostToolUse hooks get them instead, with the secret hidden.
    */
   hiddenArgs?: Record<string, unknown>;
+  /**
+   * `content` is the start and the end of a longer text. The tool leaves the whole of it in no file: a PostToolUse hook
+   * may take something out of it first (agent/tool-run.ts). `keep` writes the file and gives the content that names it;
+   * with a reason why not, it writes none and gives the content that says so.
+   */
+  whole?: { text: string; keep(whyNot?: string): string };
+  /** A file the call left on this computer that shows what the result shows (a screenshot): it goes when a hook puts something else in the result's place */
+  leaves?: string;
   /** The run ends once this reply's calls are done: the tool handed over what the run was for (a flow's finish_step) */
   last?: true;
 }

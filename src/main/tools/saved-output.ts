@@ -1,6 +1,7 @@
 // Output too long for the conversation, kept whole in a file the agent can read in parts: what a command printed
-// (shell.ts) and an MCP server's result (mcp/results.ts). One folder per session under <os tmp>/silo-harness (a space's
-// own in a space: tempDir), readable by this user only; files older than a day go when the app starts.
+// (shell.ts) and an MCP server's result (mcp/results.ts), written after the hooks that may take something out of it
+// (agent/tool-run.ts). One folder per session under <os tmp>/silo-harness (a space's own in a space: tempDir), readable by
+// this user only; files older than a day go when the app starts.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
