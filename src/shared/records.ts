@@ -134,6 +134,8 @@ export interface UsageTotals {
   all: UsageSum;
   byProject: UsageGroup[];
   byModel: UsageGroup[];
+  /** Files of those days that cannot be read, by name: their calls are in none of the sums */
+  unread?: string[];
 }
 
 export interface RecordsRpc {

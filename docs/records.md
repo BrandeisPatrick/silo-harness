@@ -95,4 +95,6 @@ silo usage --since 2026-12-01 --csv > december.csv
 - **By what:** `--by project`, `model`, `day`, `purpose` (`turn`, `check`, `title`, `compaction` …) or several with commas. A session in a git worktree counts for its project. `--csv` without `--by` has them all.
 - **A label for invoices:** `"costCode": "ACME-12"` in a project's `.silo-harness/settings.json`, once you [trust it](configure.md#trusting-a-projects-file), or in your own. It is a column of its own in the CSV.
 
+**A file that cannot be read**, after a crash or an edit by hand, is named by `silo usage`, which then ends with exit code 1, and on the Usage page: its calls are not in the numbers. Silo writes nothing over it; the next call that day sets it aside as `<day>.unreadable-…` and starts a new one.
+
 It is kept in `usage/` in the [data folder](reference.md#configuration), a small file for each day (where you are) with folders, model names and numbers. The dollars are an estimate; the provider's bill is the truth.

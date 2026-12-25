@@ -61,7 +61,8 @@ export function usageSection(ctx: Ctx): Section {
       const t = await ctx.call('usage.totals', asked);
       // (the other span was picked meanwhile)
       if (asked === days) render(t);
-      total.problem(null);
+      const [first, ...more] = t.unread ?? [];
+      total.problem(first ? `${more.length ? `${more.length + 1} files` : first} cannot be read, so ${more.length ? 'their' : 'its'} calls are not in these numbers. To find ${more.length ? 'them' : 'it'}, run silo usage.` : null);
     } catch (err) {
       if (ctx.isUnknown(err)) return 'absent';
       total.problem(`Couldn't read the usage: ${ctx.cleanError(err)}`);

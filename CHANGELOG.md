@@ -99,6 +99,7 @@
 - **An audit log without its beginning.** `silo audit` now says so when the first lines or days are gone; days that went for their age leave a line that explains it ([details](docs/records.md#the-audit-log)).
 - **What a command did, in the audit log.** A script given to a shell on the lines below it is told, a long command keeps its end, and what is left out is said with a hash of the whole ([details](docs/records.md#the-audit-log)).
 - **Whose work, and where it was signed.** `silo audit --session` shows sub-sessions of sub-sessions too, and a flow's signature says whether it came from the window, a phone or the command line ([details](docs/records.md#the-audit-log)).
+- **Usage that cannot be read is said.** `silo usage` and Settings → Usage name a day's file they could not read, instead of showing less ([details](docs/records.md#usage)).
 - **No agent signs for you.** A command that answers a flow's signature asks you in every mode, Bypass too, and `silo run` refuses it ([details](docs/reference.md#signing-for-you)).
 - **Variables in a command.** `S=~/.aws; cat $S/credentials` is judged as the file it reads, and a line that only starts with a variable is no longer let through as if a rule covered it ([details](docs/reference.md#auto-mode)).
 - **An agent keeps to its tools.** An agent file whose list of tools had its dashes at the edge gave the agent every tool; now it gets those listed ([details](docs/agents.md#tools)).

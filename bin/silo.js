@@ -1514,7 +1514,7 @@ const USAGE_BY = ['day', 'project', 'model', 'purpose'];
 
 function usageCmd(words, flags) {
   onlyFlags('usage', words, flags, USAGE_FLAGS);
-  const { addUsage, noUsage, readUsage, usageBy, usageCsv, usageDir, usageSince } = load('records/index.js');
+  const { addUsage, noUsage, readUsage, unreadUsage, usageBy, usageCsv, usageDir, usageSince } = load('records/index.js');
   const { formatUsd } = load('providers/index.js');
   const since = usageSince(flags.since ?? '30d');
   if (!since) fail(`--since: expected the last days, such as 30d, or a day such as 2026-12-01; got "${flags.since}"`, 2);
@@ -1524,7 +1524,12 @@ function usageCmd(words, flags) {
   if (wrong || !by.length) fail(`--by: expected ${USAGE_BY.join(', ')}, got "${wrong ?? ''}"`, 2);
   // (a project's label goes with it)
   const keys = USAGE_BY.filter((k) => by.includes(k)).flatMap((k) => (k === 'project' ? ['project', 'code'] : [k]));
-  const rows = readUsage(usageDir(path.dirname(configJsonFile())), since);
+  const dir = usageDir(path.dirname(configJsonFile()));
+  const rows = readUsage(dir, since);
+  // (the numbers are printed all the same, and are too small)
+  const unread = unreadUsage(dir, since).map((n) => path.join(dir, n));
+  if (unread.length) process.exitCode = 1;
+  if (!JSON_OUT) for (const f of unread) process.stderr.write(`silo: ${f} cannot be read, so its calls are not in these numbers. Repair it, or move it away.\n`);
   const groups = usageBy(rows, keys);
   const total = noUsage();
   for (const r of rows) addUsage(total, r);
@@ -1547,7 +1552,7 @@ function usageCmd(words, flags) {
           { title: 'OUTPUT', get: (g) => count(g.output) },
           { title: 'COST', get: cost },
         ])}`,
-    { since, groups, total },
+    { since, groups, total, ...(unread.length ? { unread } : {}) },
   );
 }
 

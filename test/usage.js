@@ -31,7 +31,11 @@ const row = (day, project, model, more = {}) => ({ day, project, code: '', model
   check('only the days asked for', readUsage(dir, '2026-01-02').length === 1 && readUsage(path.join(scratch, 'none'), '2026-01-01').length === 0);
   fs.writeFileSync(path.join(dir, '2026-01-02.json'), 'not json');
   addToDays(dir, [row('2026-01-02', '/c', 'm1')]);
+  const { unreadUsage } = dist('records/usage-file.js');
   check('a file that cannot be read is set aside, not lost', readUsage(dir, '2026-01-02').length === 1 && fs.readdirSync(dir).some((n) => n.startsWith('2026-01-02.unreadable-')), fs.readdirSync(dir));
+  fs.writeFileSync(path.join(dir, '2026-01-01.json'), '{"rows":[{},]}');
+  const names = (since) => (unreadUsage?.(dir, since) ?? []).map((n) => n.replace(/\d{13}/, 'N'));
+  check('… and named, that one and one nobody has written to since, while its day is asked for', same([names('2026-01-01'), names('2026-01-02'), names('2026-01-03')], [['2026-01-01.json', '2026-01-02.unreadable-N'], ['2026-01-02.unreadable-N'], []]), names('2026-01-01'));
   const many = path.join(scratch, 'many');
   const writer = `const { UsageCounter } = require(${JSON.stringify(path.join(projectDir, 'dist/main/records/usage.js'))});
     const u = new UsageCounter(${JSON.stringify(many)}, () => new Date(2026, 0, 5));
@@ -87,6 +91,14 @@ const row = (day, project, model, more = {}) => ({ day, project, code: '', model
   check('… by everything there is without --by', r.out.startsWith('day,project,costCode,model,purpose,calls') && r.out.includes(',HOUSE,mock,turn,2,'), r.out);
   r = silo('--json', '--by', 'purpose');
   check('--json', JSON.parse(r.out).groups[0].purpose === 'turn' && JSON.parse(r.out).total.calls === 4, r.out);
+  const today = path.join(usageDir(t.tmp), fs.readdirSync(usageDir(t.tmp)).filter((n) => n.endsWith('.json')).at(-1));
+  const good = fs.readFileSync(today, 'utf8');
+  fs.writeFileSync(today, good.replace(/\]\s*\}\s*$/, ',]}'));
+  const bad2 = [silo(), silo('--csv'), silo('--json')];
+  check('a day that cannot be read is named, with where it is, and the exit code is 1', bad2.every((x) => x.code === 1) && bad2.slice(0, 2).every((x) => x.err.includes(today) && /not in these numbers/.test(x.err)) && same(JSON.parse(bad2[2].out).unread, [today]) && !bad2[2].err, bad2);
+  check('… and the window is told which', same((await app.invokeRpc('usage.totals', [7])).unread, [path.basename(today)]), (await app.invokeRpc('usage.totals', [7])).unread);
+  fs.writeFileSync(today, good);
+  check('… which is over when the file is whole again', silo().code === 0 && silo().err === '' && (await app.invokeRpc('usage.totals', [7])).unread === undefined);
   check('wrong use is said', silo('--by', 'agent').code === 2 && silo('--since', 'monday').code === 2 && silo('more').code === 2);
   await sleep(1);
   t.mock.close?.();

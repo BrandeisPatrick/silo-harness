@@ -68,17 +68,30 @@ export function addToDays(dir: string, rows: readonly UsageRow[]): boolean {
   });
 }
 
+/** One that addToDays set aside */
+const ASIDE = /^(\d{4}-\d{2}-\d{2})\.unreadable-\d+$/;
+
+function names(dir: string): string[] {
+  try {
+    return fs.readdirSync(dir).sort();
+  } catch {
+    // (no call was ever counted)
+    return [];
+  }
+}
+
+/** The files of the days from `since` on that cannot be read, those set aside too: what they counted is in no sum */
+export function unreadUsage(dir: string, since: string): string[] {
+  return names(dir).filter((n) => {
+    const day = DAY.exec(n)?.[1];
+    return day ? day >= since && !readDay(dir, day) : (ASIDE.exec(n)?.[1] ?? '') >= since;
+  });
+}
+
 /** The rows of the days from `since` on (2026-12-25), oldest first */
 export function readUsage(dir: string, since: string): UsageRow[] {
-  let names: string[] = [];
-  try {
-    names = fs.readdirSync(dir);
-  } catch {
-    /* no call was ever counted */
-  }
-  return names
+  return names(dir)
     .flatMap((n) => DAY.exec(n)?.[1] ?? [])
     .filter((day) => day >= since)
-    .sort()
     .flatMap((day) => readDay(dir, day) ?? []);
 }
