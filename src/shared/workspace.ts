@@ -70,6 +70,8 @@ export interface ChangeDiff extends ChangeEntry {
   current: string;
   /** True when either side is not text; original/current are then empty */
   binary?: boolean;
+  /** A Word, Excel or PowerPoint file: original and current are the text in it, not lines that can be written back */
+  inside?: true;
   /** It may hold changes by something else since the session first wrote it (a session from before 0.24 cannot tell) */
   others?: true;
 }

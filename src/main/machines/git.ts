@@ -33,6 +33,8 @@ interface RunOptions {
   /** The environment it runs in, whole, GIT_DIR and the like included: that of a command of the agent's */
   from?: NodeJS.ProcessEnv;
   PATH?: string;
+  /** The answer is a file that is no text: a character for each byte (not from another machine) */
+  bytes?: boolean;
 }
 
 /** Anything but a checkout, a commit or a push is quick */
@@ -213,7 +215,7 @@ function run(args: string[], cwd: string, opts: RunOptions): Promise<Ran> {
   // A git command that runs the app (a hook, an alias) must not point these at its own repository
   if (!opts.from) for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete (env as Record<string, string | undefined>)[k];
   return new Promise((resolve) => {
-    const child = execFile('git', args, { cwd, env, timeout: opts.timeout ?? TIMEOUT, maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const child = execFile('git', args, { cwd, env, timeout: opts.timeout ?? TIMEOUT, maxBuffer: 20 * 1024 * 1024, encoding: opts.bytes ? 'latin1' : 'utf8' }, (err, stdout, stderr) => {
       const e = err as (Error & { killed?: boolean; code?: unknown }) | null;
       const otherwise = !e ? '' : e.killed ? 'git took too long.' : e.code === 'ENOENT' ? 'git could not be run (is it installed, and is the folder still there?).' : `git failed: ${e.message.split('\n')[0]}`;
       resolve({ code: !e ? 0 : typeof e.code === 'number' ? e.code : null, stdout: String(stdout), stderr: String(stderr), otherwise, slow: !!e?.killed });

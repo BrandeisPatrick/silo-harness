@@ -17,7 +17,7 @@ export interface Kept {
   text: string | null;
   /** The file was not UTF-8: `text` has one character for each byte */
   latin1?: true;
-  /** Too large or not text: only that it was there */
+  /** Too large, or neither text nor a document: only that it was there */
   skipped?: true;
 }
 
@@ -25,7 +25,7 @@ export interface Snapshot {
   /** Content before the agent's first change; null when the file did not exist */
   original: string | null;
   latin1?: true;
-  /** Too large or not text: tracked by name only */
+  /** Too large, or neither text nor a document: tracked by name only */
   skipped?: boolean;
   /** What the session last wrote there, and what that replaced. Unset on sessions saved before these were kept */
   wrote?: Mark;
@@ -36,9 +36,12 @@ export interface Snapshot {
 
 export const MAX_SNAPSHOT = 2 * 1024 * 1024;
 
+/** A Word, Excel or PowerPoint file (a zip) or a PDF: the tools for documents write these, so they are kept as a text is */
+const isDocument = (data: Buffer): boolean => /^(PK\x03\x04|%PDF-)/.test(data.toString('latin1', 0, 5));
+
 export function keep(data: Buffer | null): Kept {
   if (!data) return { text: null };
-  if (data.length > MAX_SNAPSHOT || isBinary(data)) return { text: null, skipped: true };
+  if (data.length > MAX_SNAPSHOT || (isBinary(data) && !isDocument(data))) return { text: null, skipped: true };
   const { text, encoding } = decodeText(data);
   return { text, ...(encoding === 'latin1' ? { latin1: true as const } : {}) };
 }
