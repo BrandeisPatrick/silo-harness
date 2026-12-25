@@ -1,0 +1,169 @@
+# For an organisation
+
+For the person who must say yes, and the one who sets it up: what leaves the Mac, what you can fix for everyone, how to check that it holds, and what it does not stop.
+
+An administrator puts one file on the Mac. What it sets is over every other setting, in the window, `silo run`, [your editor's panel](editors.md), scheduled tasks and sub-sessions, and nobody at the keyboard can change it. Without the file nothing here applies.
+
+## What leaves the Mac, and when
+
+| To | When | What |
+| --- | --- | --- |
+| The model service you chose | Every request of a session, its title, its summary and Auto mode's check | The conversation: your messages, the files and command output the agent read, screenshots when that is on |
+| A speech service | [Voice input](reference.md#voice-input), off until someone chooses one | The recording |
+| A search service | The agent searches the web, behind a card | The search words |
+| Websites | The agent reads a page, or someone browses in the Browser pane | An ordinary web request. A page the agent wrote may load scripts and fonts from five public hosts, and nothing else |
+| MCP servers | The ones that are added | What the agent passes to a tool |
+| A plugin's repository | Someone looks inside a link, installs or updates | A Git request |
+| Hosts a mod names | A mod that asked for the network and got it | What the mod sends |
+| GitHub | Pull requests, through the person's own `git` and `gh` | What a pull request holds |
+| `api.github.com` | Once a day in the packaged app | A question for the newest version |
+| Other machines | Over the person's own `ssh`, when a session works on one | Commands and files of that session |
+| A phone | [Remote control](reference.md#remote-control), off until turned on | The session, on the local network |
+
+There is no telemetry, no account and no server of ours. Sessions, logs and settings stay in the person's home folder ([what is where](access.md#files)). A command the agent runs can reach whatever the person's own shell can, unless it runs in the [sandbox](reference.md#the-shell-sandbox).
+
+## Hosts to allow
+
+Only the ones you use:
+
+| For | Hosts |
+| --- | --- |
+| Your own gateway | its host, and nothing else for the model |
+| Anthropic, OpenAI, OpenRouter | `api.anthropic.com`, `api.openai.com`, `openrouter.ai` |
+| Groq, DeepSeek, Together, Portkey | `api.groq.com`, `api.deepseek.com`, `api.together.ai`, `api.portkey.ai` |
+| A ChatGPT plan | `auth.openai.com`, `chatgpt.com` |
+| Web search | `html.duckduckgo.com`, or `api.search.brave.com`, `api.tavily.com`, `api.exa.ai`, or your SearXNG |
+| Plugins, pull requests | the repository's host, `api.github.com` for GitHub |
+| New versions | `api.github.com`, `github.com` |
+| Pages the agent writes | `cdnjs.cloudflare.com`, `cdn.jsdelivr.net`, `unpkg.com`, `fonts.googleapis.com`, `fonts.gstatic.com`; without them such a page shows without its library or font |
+
+## The file
+
+| System | Place |
+| --- | --- |
+| macOS | `/Library/Application Support/Silo Harness/managed-settings.json` |
+| Linux | `/etc/silo-harness/managed-settings.json` |
+
+Files in a `managed-settings.d` folder beside it count too (`managed-settings.d/20-hosts.json`), in the order of their names, a later one over an earlier one. So one team can keep the base and another add to it.
+
+- **It has the keys of [settings.json](configure.md#reference)**, and a `policy` block that only this file may have. For an editor: [managed-settings.schema.json](https://brandeispatrick.github.io/silo-harness/managed-settings.schema.json).
+- **One value wins** over the person's and the project's. **What restricts is added** to theirs: `permissions` (`deny`, `ask`), `tools.off`, `skillsOff`, `agentsOff`, `browser.sensitive`, and `hooks`. Its rules and hooks hold under `disableAllHooks` too.
+- **`permissionMode` is where a session starts.** Which modes there are at all is `policy.allowedModes`.
+- **Root must own it, and root alone may write it**: the file, its folder and `managed-settings.d`. A link does not count.
+- **A file that is there and cannot be trusted stops everything.** If it fails that check, cannot be read or is not JSON, no run starts anywhere, and the reason is shown.
+- **One wrong entry** is skipped and reported, and the rest holds. In `policy` it is the other way round: a wrong entry closes. The lock counts as on, and a lock this version does not know lets no run start.
+- **A change counts within seconds**, without a restart.
+- **No variable and no setting moves the file.**
+- `${VAR}` is filled in from the person's environment. Write a value that must hold in full.
+
+## What to set
+
+Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. An `allow` list closes the rest, an empty one closes all, and `deny` wins. Entries say what a thing is, never what someone called it.
+
+| Goal | Key | How to check |
+| --- | --- | --- |
+| Code goes to our gateway only | `policy.use.provider`: hosts, `localhost` for models on the Mac | Settings → Models: another service is grey, with the reason |
+| Only models we approved | `policy.use.model`: ids, `*` for any part | The model menu greys the others. Also counts for voice input and Auto mode's check |
+| Nobody runs without questions | `policy.allowedModes`: `plan`, `ask`, `acceptEdits`, `auto`, `bypass` | `silo run --mode bypass "hi"` ends with exit code 5 |
+| Auto mode's commands stay in a sandbox | `policy.sandboxRequired` | `silo doctor --policy` |
+| Nobody loosens the rules | `policy.managedRulesOnly`: only this file's `allow` rules count, and no card offers a lasting yes | Settings → Permissions |
+| Some files and commands are never touched | `permissions.deny`, [the format](reference.md#permission-rules) | Ask the agent to read one |
+| Every action is logged centrally | `hooks` with an `http` or `command` handler on `PostToolUse` and `PostToolUseFailure` ([hooks](hooks.md)) | Your log |
+| Only our hooks run | `policy.managedHooksOnly` | Settings → Developer → Hooks |
+| Only MCP servers we know | `policy.use.mcp`: an address (`https://mcp.acme.example/*`) or a command (`npx -y @acme/server *`; a `*` at the end takes any more arguments) | Settings → MCP servers |
+| Only plugins from our repositories | `policy.use.plugin`: `github.com/acme/*`, or a folder | Settings → Plugins → a link from elsewhere |
+| Only some websites, or all but some | `policy.use.web`: hosts, for the Browser pane, pages the agent reads, the search service, mods and commands in the sandbox | Open one that is not allowed |
+| No remote control, voice, mods, browser, plugins, schedules or other machines | `policy.features`: `remoteControl`, `voice`, `mods`, `browser`, `plugins`, `schedules`, `machines`, each `false` | The page in Settings says so |
+| No old versions | `policy.minimumVersion`; raise it when everyone has the new one | `silo doctor --policy` |
+| We hand out new versions ourselves | `"checkForUpdates": false` | Settings → General |
+
+With `sandboxRequired`, a command that cannot run in the sandbox does not run in Auto mode. The sandbox is macOS's own, so on Linux Auto mode then runs no command.
+
+An `allow` list for websites also closes `localhost`, the search service and the hosts a page loads its parts from. Name the ones people need.
+
+## Three files to start from
+
+| | [open.json](enterprise/open.json) | [standard.json](enterprise/standard.json) | [strict.json](enterprise/strict.json) |
+| --- | --- | --- | --- |
+| Models | any | your gateway, and models on the Mac | your gateway, approved ids |
+| Modes | all but Bypass | all but Bypass, Auto in the sandbox | Plan and Ask |
+| Rules and hooks | yours added | yours added | only yours, and each action logged |
+| MCP servers, plugins | any | yours | your servers, no plugins |
+| Off | nothing | remote control, other machines | every extra part |
+| Websites | all but a few | all but a few | only the ones listed |
+
+`standard.json`:
+
+```json
+{
+  "$schema": "https://brandeispatrick.github.io/silo-harness/managed-settings.schema.json",
+  "provider": "acme",
+  "providers": {
+    "acme": {
+      "type": "openai-compatible",
+      "label": "Acme gateway",
+      "baseURL": "https://models.acme.example/v1",
+      "apiKeyEnv": "ACME_MODEL_KEY",
+      "model": "acme/large",
+      "models": ["acme/large", "acme/small"]
+    }
+  },
+  "permissions": {
+    "ask": ["Bash(git push:*)"],
+    "deny": ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Bash(sudo:*)"]
+  },
+  "policy": {
+    "allowedModes": ["plan", "ask", "acceptEdits", "auto"],
+    "sandboxRequired": true,
+    "minimumVersion": "0.23.0",
+    "features": { "remoteControl": false, "machines": false },
+    "use": {
+      "provider": { "allow": ["models.acme.example", "localhost"] },
+      "mcp": { "allow": ["https://mcp.acme.example/*", "npx -y @acme/tools-server *"] },
+      "plugin": { "allow": ["github.com/acme/*"] },
+      "web": { "deny": ["pastebin.com", "*.pastebin.com"] }
+    }
+  }
+}
+```
+
+**Keys do not belong in the file**: everyone on the Mac can read it. `apiKeyEnv` names a variable, and each person fills it in once, which puts it in their Keychain:
+
+```bash
+silo config set env.ACME_MODEL_KEY --stdin
+```
+
+## Rolling it out
+
+1. Take one of the three and put in your hosts. An editor that knows the schema marks what is misspelt.
+2. Put it on one Mac:
+
+   ```bash
+   sudo install -d -o root -g wheel -m 755 "/Library/Application Support/Silo Harness"
+   sudo install -o root -g wheel -m 644 managed-settings.json "/Library/Application Support/Silo Harness/"
+   ```
+
+   On Linux the folder is `/etc/silo-harness` and the group `root`. In a device management tool, send a package or a script that does the same.
+3. As the person who uses the Mac, not with `sudo`:
+
+   ```bash
+   silo doctor --policy
+   ```
+
+   It prints the files, their SHA-256, every setting and every lock, and tries each lock with one thing that is allowed and one that is not, without a model or a connection. Exit code 0: every lock holds. `--json` gives the same to a script, so a management tool can compare `sha256` with your own copy. (`silo` is `/Applications/Silo Harness.app/Contents/Resources/bin/silo` where nobody put it on the PATH.)
+4. Try one allowed and one refused thing in the window. A locked setting shows a lock and "Set by your organisation"; a choice that is not allowed is grey and says why. Settings → Developer names the file.
+5. Send it to a few people, then to everyone. Name who looks after the file: the app tells people to ask them.
+
+To take it back, remove the file. What people had set themselves is still there.
+
+## What it does not stop
+
+- **Someone with admin rights** can change or remove the file. A management tool that puts it back is the answer to that.
+- **A changed copy of the app**, or another program: these are settings of this app, not of the Mac. The command on Linux is plain files that whoever installed it can edit. Give people the app from one place, and keep network rules in the network.
+- **Version 0.23.0 and older** read none of this, `minimumVersion` included: replace those copies.
+- **A shell command that goes round a `Read` rule.** `Read` and `Edit` rules hold for the agent's file tools. `cat ~/.aws/config` is a command: it needs a `Bash` rule, and a script that opens the file gets past that one too, since a rule reads the command's text. In the sandbox no command reads the [usual secrets](reference.md#the-shell-sandbox) (`~/.ssh`, `~/.aws`, `.env`, keys); other files your `Read` rules name are not in that list.
+- **What a command reaches.** Provider and website lists do not hold for `curl`, `git` or `npm` outside the sandbox. Ask and Accept edits put a card before them, a `deny` rule refuses by name; Bypass runs them, so leave it out of `allowedModes`.
+- **Hooks and MCP servers run outside the sandbox**, with the rights of the person. The MCP list says which may start, not what they do then or which hosts they go on to. Name a command by its full path (`/opt/acme/bin/server`): `npx` runs whatever the person's PATH finds.
+- **What a person does themselves** in the Terminal pane, or in another app.
+- **The plugin list goes by where a plugin was installed from**, which is written in the person's own folder.
+- **No report comes to you by itself.** Each session's full log is on the Mac ([History](reference.md#history)), where the person can delete it. For a copy of your own use a hook, as in `strict.json`. It logs, it does not guard: when its server does not answer within `timeout` seconds, the work goes on.

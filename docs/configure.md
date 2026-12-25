@@ -152,9 +152,10 @@ silo provider test
 | `space new\|list\|show\|remove`, `--space <name>` | A closed place per customer, and any command in it ([spaces.md](spaces.md)). |
 | `audit [--from <day>] [--to <day>] [--session <id>] [--csv]` | What was done and what allowed it, from the [audit log](records.md#the-audit-log). |
 | `usage [--since 30d] [--by project,model,day,purpose] [--csv]` | What the model calls of all sessions came to ([usage](records.md#usage)). |
-| `doctor [--reach]` | What the app would use right now (files, provider, base URL, model, proxy, whether the key is set) and what is wrong. It calls nobody; `--reach` [tries every connection](#check-the-connections). |
+| `doctor [--reach]` | What the app would use right now (files, provider, base URL, model, proxy, whether the key is set, what your organisation locked) and what is wrong. It calls nobody; `--reach` [tries every connection](#check-the-connections). |
+| `doctor --policy` | What your [organisation's settings](enterprise.md) hold here, with each lock tried. Exit code 0 when all of them hold. |
 
-Every command but `run` and `acp`, which have their own output, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, with a one-line reason.
+Every command but `run` and `acp`, which have their own output, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, 5 for what your organisation does not allow, with a one-line reason.
 
 A key is never taken from a command-line argument, which would stay in your shell history: `--key-env VAR` names the variable that holds it, and `--key-stdin` reads it from standard input (`pbpaste | silo provider add openrouter --type openrouter --key-stdin`, or type it at the prompt, where it is not shown) and stores it as `apiKey` in your settings.json.
 
@@ -196,9 +197,10 @@ git diff origin/main | silo run --no-secrets --timeout 10m --max-turns 40 --json
 | --- | --- |
 | `~/.silo-harness/settings.json` | Yours. Always applied. The command line writes here, and so does Settings → Models → Add provider. |
 | `<project>/.silo-harness/settings.json` | A project's. Applied only once you [trust it](#trusting-a-projects-file); an edit withdraws the approval. Wins over yours. |
+| `/Library/Application Support/Silo Harness/managed-settings.json` | Your organisation's, if there is one (`/etc/silo-harness/` on Linux). Over all the others, and nobody but an administrator can change it. See [For an organisation](enterprise.md). |
 | `~/Library/Application Support/Silo Harness/config.json` | What the window's Settings write. It also keeps the MCP servers' trust (`mcpTrusted`, `mcpTrustedEntries`) and the values typed for a project's servers (`mcpProjectValues`), which only Settings → MCP servers changes. |
 
-Precedence: defaults < config.json < your settings.json < the project's. A field a file sets is read-only in Settings (a lock on its control says so) and is never written into config.json. A value of the wrong type, or an unknown key, is skipped and reported (in Settings → Developer → Configuration files, in `silo doctor`); the rest of the file still applies. `${VAR}` and `${VAR:-default}` are expanded in every string. The schema, for editors and agents: [settings.schema.json](https://brandeispatrick.github.io/silo-harness/settings.schema.json) (put it in `"$schema"`).
+Precedence: defaults < config.json < your settings.json < the project's < your organisation's. A field a file sets is read-only in Settings (a lock on its control says so) and is never written into config.json. A value of the wrong type, or an unknown key, is skipped and reported (in Settings → Developer → Configuration files, in `silo doctor`); the rest of the file still applies. `${VAR}` and `${VAR:-default}` are expanded in every string. The schema, for editors and agents: [settings.schema.json](https://brandeispatrick.github.io/silo-harness/settings.schema.json) (put it in `"$schema"`).
 
 ### Trusting a project's file
 

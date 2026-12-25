@@ -1,0 +1,30 @@
+{
+  "$schema": "https://brandeispatrick.github.io/silo-harness/managed-settings.schema.json",
+  "provider": "acme",
+  "providers": {
+    "acme": {
+      "type": "openai-compatible",
+      "label": "Acme gateway",
+      "baseURL": "https://models.acme.example/v1",
+      "apiKeyEnv": "ACME_MODEL_KEY",
+      "model": "acme/large",
+      "models": ["acme/large", "acme/small"]
+    }
+  },
+  "permissions": {
+    "ask": ["Bash(git push:*)"],
+    "deny": ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Bash(sudo:*)"]
+  },
+  "policy": {
+    "allowedModes": ["plan", "ask", "acceptEdits", "auto"],
+    "sandboxRequired": true,
+    "minimumVersion": "0.23.0",
+    "features": { "remoteControl": false, "machines": false },
+    "use": {
+      "provider": { "allow": ["models.acme.example", "localhost"] },
+      "mcp": { "allow": ["https://mcp.acme.example/*", "npx -y @acme/tools-server *"] },
+      "plugin": { "allow": ["github.com/acme/*"] },
+      "web": { "deny": ["pastebin.com", "*.pastebin.com"] }
+    }
+  }
+}

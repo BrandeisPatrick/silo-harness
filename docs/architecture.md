@@ -50,7 +50,8 @@ outputs/       what the agent hands the user: artifacts and the artifact:// serv
                setupChatCards
 browser/       the Browser pane's main-process side and the browser_* tools (below)
 config/        config.json and the settings files: the stored config and its normalising (config.ts), what a settings file may
-               set and reading one (settings-file.ts), the layer they make (settings.ts), what a project's may set (project-scope.ts) and would change (project-changes.ts), provider types (provider-presets.ts), the files' hooks (hooks-source.ts), migrate.ts, Full
+               set and reading one (settings-file.ts), the layer they make (settings.ts), what a project's may set (project-scope.ts) and would change (project-changes.ts), provider types (provider-presets.ts), the files' hooks (hooks-source.ts), an organisation's
+               file and what it does not allow (managed-file.ts, managed.ts, policy.ts, policy-lists.ts, gates.ts, managed-schema.ts, below), migrate.ts, Full
                reset and Reset settings (reset.ts), the launch-order space-at-launch.ts, carry-over.ts and reset-at-launch.ts; setup.ts:
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, planWaits, the Msg
@@ -112,7 +113,7 @@ mods/          the main process's side of mods: discovery, manifests, permission
                the files beside it), tools.ts (the tools mods give the agent, which McpManager.setMods puts among a folder's servers); setup.ts: setupMods and the mod:// scheme
 app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),
                services.ts (the service interfaces), updates.ts (the update check and setupUpdates), network.ts (setupNetwork: the window's proxy and the RPCs of its card), reach.ts (every connection in use, called once),
-               worktrees.ts (setupWorktrees: sessions in git worktrees, /worktree), commit.ts (setupCommit: commits and pull requests from the Diff pane), folders.ts (setupFolders: a session's other folders, /add-dir), machines.ts (setupMachines: a folder on another machine, /ssh), voice.ts (setupVoice: voice input, and who in the window may have the microphone); setup.ts: registerCoreIpc
+               worktrees.ts (setupWorktrees: sessions in git worktrees, /worktree), commit.ts (setupCommit: commits and pull requests from the Diff pane), folders.ts (setupFolders: a session's other folders, /add-dir), machines.ts (setupMachines: a folder on another machine, /ssh), policy-check.ts (silo doctor --policy: each lock tried), voice.ts (setupVoice: voice input, and who in the window may have the microphone); setup.ts: registerCoreIpc
                (the existing typed channels (window.oc.*) + the generic 'rpc' channel)
 history/       the history log, search, the trash, export, expire.ts (which sessions are old enough to go), report.ts (/report: numbers and fixed words from a session's log);
                setup.ts: setupHistory and setupReport (the report as a card)
@@ -249,7 +250,8 @@ native Ollama path, for the `ollama` block or an entry of type ollama), `activeM
 `testProvider`. `cfg.provider` names `ollama`, `portkey` (the two config.json blocks) or a key of `cfg.providers`.
 provider-presets.ts holds the types (base URL, key variable, headers) and `validateProviderEntry`, which the
 settings layer, the JSON Schema and the command share; checks.ts holds the field checks, each carrying its schema
-(`settingsSchema()` in settings-file.ts writes docs/settings.schema.json, `npm run schema`).
+(`settingsSchema()` in settings-file.ts writes docs/settings.schema.json, `npm run schema`, which also writes the one for an
+organisation's file from managed-schema.ts).
 
 Keys stay in the main process: `windowConfig(cfg, owned)` is the window's copy (keys and header values masked, the
 providers resolved in `providerView`), used by `config:get`/`config:set`/`config:changed`; `acceptFromWindow` puts the
@@ -290,6 +292,15 @@ file by `prepareAgent` (subagents/agents.ts) when it starts, and kept with the s
 instructions and leaves out the skills, servers and instructions files it has no use for. `agentModel`
 (providers/agent-model.ts) picks the model: the user's choice, the file's, the starting session's. A project's file
 never names another provider. `silo run --agent` makes the run's own session such a one.
+
+An organisation's settings (docs/enterprise.md) come from one fixed place that root alone may write: managed-file.ts reads
+them again when they change and says whether they may be believed, managed.ts puts their fields over every other layer, and
+policy.ts answers the one question, `policy.why(action, about)`: null, or the sentence to show. Ask it where a thing is added
+and again where it is used, never keep the answer: the file may change while the app is open (`policy.onChange` for what is
+running). The modules below config are given their question by gates.ts. A new way to reach a model goes through `mustAllow`
+(providers/allowed.ts), to a website through `checkSite` (web/fetch.ts); a new lock gets a try in app/policy-check.ts. No
+test may write the real place: test/support/managed.js gives a folder of its own, by a function that throws where that file
+is not, as in every copy that is given out.
 
 `secrets.ts` `scrub` takes every key, OAuth token and search key the process has used out of a message, with the keys URLs and Bearer headers carry; the agent's errors, `plainError`, MCP errors and web search errors go through it.
 

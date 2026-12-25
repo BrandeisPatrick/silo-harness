@@ -46,7 +46,7 @@ Paths are gitignore patterns: `//abs/path` from `/`, `~/path` from the home fold
 - An edit outside the project and the session's [other folders](#more-than-one-folder) needs a path rule anchored at `//`, `~/` or `/` with a literal first folder (`Edit(~/notes/**)`). Reading a secret file needs a `Read` rule with no wildcard (`Read(~/.aws/config)`).
 - Auto mode: a matching allow rule skips the check, but not for an interpreter (`python`, `node`, `sh` …), bare `Bash`, or a rule that starts with `*`.
 
-**Where rules live.** Your settings.json (`permissions`), for every project; the app's own store, per project (what cards and Settings save; the older "programs, edits, servers" entries read as `Bash(p:*)`, `Edit`, `mcp__s`), and per skill what you agreed to of its `allowed-tools`, which holds only while the skill is in use. A project's `.silo-harness/settings.json` may add `ask` and `deny`, which hold before you trust the file since they only tighten, and never `allow`; a refusal names the file. Writing your settings.json, a project's or the app's `config.json`, by a tool or a command, asks in every mode, Bypass included: the agent cannot give itself a rule. Rules a hook's `if` field uses are matched more loosely (a hook fires when unsure).
+**Where rules live.** Your settings.json (`permissions`), for every project; your organisation's [managed settings](enterprise.md), which nobody here can change and which may leave out every other allow rule; the app's own store, per project (what cards and Settings save; the older "programs, edits, servers" entries read as `Bash(p:*)`, `Edit`, `mcp__s`), and per skill what you agreed to of its `allowed-tools`, which holds only while the skill is in use. A project's `.silo-harness/settings.json` may add `ask` and `deny`, which hold before you trust the file since they only tighten, and never `allow`; a refusal names the file. Writing your settings.json, a project's or the app's `config.json`, by a tool or a command, asks in every mode, Bypass included: the agent cannot give itself a rule. Rules a hook's `if` field uses are matched more loosely (a hook fires when unsure).
 
 **Limits.** `Read` and `Edit` rules apply to the file tools, not to what a shell command reads (`cat .env`). Bash deny rules and the protection of the rule files read the command's text, so an interpreter (`python -c`, `node -e`) can get past them: deny the interpreter, or keep Auto mode's check on. In Bypass, so can a write to a path held in a variable (`> $D/settings.json`). An allowed program runs in whatever folder an allowed `cd` moved to: with `Bash(cd:*)` and `Bash(make:*)`, `cd .. && make` runs, whatever `make` writes there.
 
@@ -553,7 +553,7 @@ A project's `.mcp.json` servers, its mods and its `settings.json` all stay off u
 
 For providers and the command line, [configure.md](configure.md) supersedes this section.
 
-`~/.silo-harness/settings.json`, then `<project>/.silo-harness/settings.json`, layer over `config.json`. Precedence: defaults < `config.json` < user < project.
+`~/.silo-harness/settings.json`, then `<project>/.silo-harness/settings.json`, layer over `config.json`. Precedence: defaults < `config.json` < user < project < your organisation's [managed settings](enterprise.md), if there are any.
 
 ```json
 {

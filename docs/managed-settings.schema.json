@@ -1,0 +1,1334 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://brandeispatrick.github.io/silo-harness/managed-settings.schema.json",
+  "title": "Silo Harness managed-settings.json",
+  "description": "An organisation's settings for Silo Harness, over everybody else's: /Library/Application Support/Silo Harness/managed-settings.json on a Mac, /etc/silo-harness/managed-settings.json on Linux. See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/enterprise.md",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The schema this file follows (for editors)."
+    },
+    "env": {
+      "type": "object",
+      "description": "Environment variables set for the app before the rest of the file is read; keys can live here.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "workingDirectory": {
+      "type": "string",
+      "description": "Your own settings.json only: the folder the app opens in."
+    },
+    "provider": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The provider in use: \"ollama\", \"portkey\", or the name of an entry in \"providers\"."
+    },
+    "permissionMode": {
+      "type": "string",
+      "enum": [
+        "ask",
+        "acceptEdits",
+        "auto",
+        "plan",
+        "bypass"
+      ],
+      "description": "The permission mode a session starts in. A project file may set ask, acceptEdits or plan."
+    },
+    "maxTurns": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "How many model calls one request may make before it stops and asks you to continue. A project file may lower it."
+    },
+    "sendScreenshotsToModel": {
+      "type": "boolean",
+      "description": "Attach browser screenshots to the conversation as images (needs a vision model)."
+    },
+    "systemPromptExtra": {
+      "type": "string",
+      "description": "Added to every request: house rules, coding style, project context. A project file's comes after yours."
+    },
+    "theme": {
+      "type": "string",
+      "enum": [
+        "system",
+        "light",
+        "dark"
+      ],
+      "description": "The window theme."
+    },
+    "autoTitles": {
+      "type": "boolean",
+      "description": "Name a session from its first exchange."
+    },
+    "keychain": {
+      "type": "boolean",
+      "description": "Keep keys typed in Settings or given to the silo command in the macOS Keychain (default true); false keeps them in the settings files. Not allowed in a project file."
+    },
+    "autoCompact": {
+      "type": "boolean",
+      "description": "Summarise the conversation on its own when it nears the context window."
+    },
+    "compactThreshold": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 0.95,
+      "description": "How full the context window gets before the conversation is summarised."
+    },
+    "compactBeforePriceStep": {
+      "type": "boolean",
+      "description": "Summarise earlier on a model that costs more past a length (Claude Haiku 5.5: 100K tokens), so that no request gets there. A project file may not turn it off."
+    },
+    "pruneToolResults": {
+      "type": "boolean",
+      "description": "Shorten old tool results for the model: past 48K tokens, and before summarising."
+    },
+    "notifications": {
+      "type": "boolean",
+      "description": "Notify when a run finishes or needs approval while the app is in the background."
+    },
+    "keepAwake": {
+      "type": "string",
+      "enum": [
+        "off",
+        "running",
+        "always"
+      ],
+      "description": "Keep the Mac awake: never, while a session runs, or whenever the app is open."
+    },
+    "toolSet": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "all",
+        "essential"
+      ],
+      "description": "Which tools the model is offered: auto adds the browser, terminal and other groups when a task needs them; all sends every tool with every request; essential is auto without schedules, sub-sessions and mods."
+    },
+    "toolActivity": {
+      "type": "string",
+      "enum": [
+        "summary",
+        "all"
+      ],
+      "description": "Fold each run of tool calls into one line, or show every call."
+    },
+    "thinking": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "off"
+      ],
+      "description": "Think before acting, on Anthropic's own API: auto asks every Claude model that can reason adaptively to do so before it acts, as Claude Code does; off turns thinking off where the model allows, which is faster and costs less. Other providers ignore it: their effort setting is what applies there."
+    },
+    "historyTrashDays": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Days a deleted session stays in the trash. Your own settings.json only."
+    },
+    "checkForUpdates": {
+      "type": "boolean",
+      "description": "Look for a newer release on GitHub once a day and show a quiet line when there is one. Your own settings.json only."
+    },
+    "toolConcurrency": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "description": "How many read-only tool calls of one reply run at the same time; 1 runs every call one after another. Default 4."
+    },
+    "goalMaxChecks": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "description": "How many times the check of a goal (/goal) may send the agent back to work before the goal is paused until your next message. Default 25. A project file may lower it."
+    },
+    "skillsOff": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Skills turned off, by name, e.g. [\"release\"]: the agent is not offered them and /name does not run them. A project file adds to yours."
+    },
+    "agentsOff": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Custom agents turned off, by name, e.g. [\"release\"]: the agent is not told of them and they do not start. A project file adds to yours."
+    },
+    "agentModels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "The model each custom agent runs on, by its name: \"<provider>:<model>\", or \"inherit\" for the model of the session that starts it. It wins over the model in the agent's file. Your own settings.json only."
+    },
+    "timingLog": {
+      "type": "boolean",
+      "description": "Write each run's timing (numbers only, no content) to timing/timing.jsonl in the app's data folder. On unless set to false."
+    },
+    "ollama": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "baseURL": {
+          "type": "string",
+          "description": "The Ollama server's OpenAI-compatible endpoint, e.g. http://localhost:11434/v1."
+        },
+        "model": {
+          "type": "string",
+          "description": "The Ollama model tag, e.g. qwen3:8b."
+        },
+        "numCtx": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Tokens of context Ollama is asked for (num_ctx)."
+        },
+        "think": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "description": "Thinking mode for models that can reason."
+        }
+      }
+    },
+    "portkey": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "baseURL": {
+          "type": "string",
+          "description": "The gateway endpoint (Portkey, or any OpenAI-compatible gateway). Not allowed in a project file."
+        },
+        "apiKey": {
+          "type": "string",
+          "description": "The gateway key (x-portkey-api-key); falls back to PORTKEY_API_KEY. Not allowed in a project file."
+        },
+        "model": {
+          "type": "string",
+          "description": "The model id, e.g. @openai/gpt-4o-mini."
+        },
+        "virtualKey": {
+          "type": "string",
+          "description": "x-portkey-virtual-key"
+        },
+        "provider": {
+          "type": "string",
+          "description": "x-portkey-provider"
+        },
+        "providerApiKey": {
+          "type": "string",
+          "description": "The upstream provider's key, sent as Authorization: Bearer. Not allowed in a project file."
+        },
+        "configId": {
+          "type": "string",
+          "description": "x-portkey-config. In a project file only the id of a config of yours."
+        },
+        "contextWindow": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The model's context window in tokens."
+        }
+      }
+    },
+    "dreaming": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "daily": {
+          "type": "boolean",
+          "description": "Dream once a day. The dreaming block: your own settings.json only."
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^([01]?\\d|2[0-3]):[0-5]\\d$",
+          "description": "When, as \"HH:MM\" (24-hour)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "approve",
+            "plan"
+          ],
+          "description": "How suggestions are applied."
+        },
+        "skills": {
+          "type": "boolean",
+          "description": "Look for skills."
+        },
+        "mods": {
+          "type": "boolean",
+          "description": "Look for mods."
+        },
+        "memory": {
+          "type": "boolean",
+          "description": "Look for memory lines."
+        }
+      }
+    },
+    "browser": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "keepCookies": {
+          "type": "boolean",
+          "description": "Keep the Browser pane's cookies and site data when the app quits. Your own settings.json only."
+        },
+        "downloadsDir": {
+          "type": "string",
+          "description": "Where downloads are saved; empty for the Downloads folder. Your own settings.json only."
+        },
+        "openChatLinksInPane": {
+          "type": "boolean",
+          "description": "Open links from the chat in the Browser pane instead of the default browser."
+        },
+        "alwaysAllowed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Sites the agent may use without asking (https://example.com, *.example.com, localhost:3000). An entry without a scheme covers https only (and http on localhost)."
+        },
+        "sensitive": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Sites that always ask before the agent acts, beside the built-in list. A project file adds to yours."
+        },
+        "exempt": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Hosts the agent may use freely, like localhost; a folder makes the files in it exempt."
+        }
+      }
+    },
+    "autoMode": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "environment": {
+          "type": "string",
+          "description": "What Auto mode's safety check should know about this Mac, e.g. \"aisolutions-dev is a dev AWS account\". Your own settings.json only."
+        },
+        "allow": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Plain-language rules the safety check allows, e.g. \"Deploys to staging\". Your own settings.json only."
+        },
+        "model": {
+          "type": "string",
+          "description": "The safety check's model: \"<provider>:<model>\" or a model id of the session's provider. Empty: Claude Haiku 5.5 when the session runs a larger Claude model on Anthropic's API, else the session's own model. Your own settings.json only."
+        },
+        "learn": {
+          "type": "boolean",
+          "description": "Record your answers on approval cards and give them to the safety check as earlier decisions (default true). Your own settings.json only."
+        }
+      }
+    },
+    "sandbox": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Run Auto mode's commands in a macOS sandbox that writes only in the project and temp folders, with no network and no secrets, instead of the safety check; Plan mode's reads run read-only (default false). Your own settings.json only."
+        },
+        "loopback": {
+          "type": "boolean",
+          "description": "Let sandboxed commands use this Mac's own ports (localhost), but databases, Docker, Ollama and Silo's own (default false). Your own settings.json only."
+        },
+        "allowWrite": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Folders sandboxed commands may also write: absolute or ~/…, not / or your home folder itself. Your own settings.json only."
+        },
+        "allowSites": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Websites sandboxed commands may reach: names such as registry.npmjs.org or *.pypi.org, with a port when it is not 80 or 443 (default none: no network). Your own settings.json only."
+        }
+      }
+    },
+    "webSearch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": [
+            "duckduckgo",
+            "brave",
+            "tavily",
+            "exa",
+            "searxng"
+          ],
+          "description": "The web_search backend. duckduckgo needs no key. The webSearch block: your own settings.json only."
+        },
+        "apiKey": {
+          "type": "string",
+          "description": "The key for brave, tavily or exa."
+        },
+        "baseUrl": {
+          "type": "string",
+          "description": "Your SearXNG instance, e.g. http://localhost:8888 (it may be on your own network)."
+        }
+      }
+    },
+    "voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string",
+          "description": "The provider that writes down what you say in the chat bar, by name, e.g. openai or groq. Empty: voice input is off. Your own settings.json only."
+        },
+        "model": {
+          "type": "string",
+          "description": "Its speech-to-text model; empty: the service's usual one, e.g. gpt-transcribe for OpenAI. Your own settings.json only."
+        }
+      }
+    },
+    "subagents": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxDepth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "description": "How deep sub-sessions nest: 1, and a sub-session starts none of its own. Default 2. Your own settings.json only."
+        },
+        "maxRunning": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "How many sub-sessions of one session run at the same time. Default 4. Your own settings.json only."
+        },
+        "maxChildren": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "How many sub-sessions one session may start in all. Default 12. Your own settings.json only."
+        },
+        "maxTotal": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "How many sessions run at the same time in the whole app, your own included. Default 6. Your own settings.json only."
+        }
+      }
+    },
+    "worktrees": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "setup": {
+          "type": "string",
+          "description": "A command that runs in each new git worktree before the session starts there, e.g. \"npm ci\"."
+        }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "off": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Tools the agent goes without: names, as in a custom agent's file, or patterns with *, e.g. [\"browser_*\", \"WebSearch\", \"mcp__github\"]. The model is not told of them. A project file adds to yours."
+        }
+      }
+    },
+    "providers": {
+      "type": "object",
+      "description": "Named providers. \"provider\" selects one by its name. The names \"ollama\" and \"portkey\" are taken by the built-in blocks.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$",
+        "not": {
+          "enum": [
+            "ollama",
+            "portkey"
+          ]
+        }
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "openrouter",
+              "portkey",
+              "openai",
+              "anthropic",
+              "groq",
+              "deepseek",
+              "together",
+              "ollama",
+              "lmstudio",
+              "chatgpt",
+              "openai-compatible"
+            ],
+            "description": "The kind of service. Each type knows its base URL, its usual key variable and any headers."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "description": "How the window names it (default: the type's name)."
+          },
+          "baseURL": {
+            "type": "string",
+            "pattern": "^https?://",
+            "description": "The OpenAI-compatible endpoint; overrides the type's. Required for openai-compatible. In a project's settings.json only for services that take no key (ollama, lmstudio, or openai-compatible without a key)."
+          },
+          "apiKey": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The key itself. Only in your own settings.json or config.json, never in a project's file; prefer apiKeyEnv."
+          },
+          "apiKeyEnv": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "description": "The environment variable that holds the key (the env block of settings.json counts). Default: the type's, e.g. OPENROUTER_API_KEY. Ignored in a project's settings.json, which may not choose whose key is sent."
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The model to run, as the service names it."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Models to offer in the model picker."
+          },
+          "headers": {
+            "type": "object",
+            "propertyNames": {
+              "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+            },
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra request headers; ${VAR} is expanded in the values. In a project's settings.json only for services that take no key, and without variables."
+          },
+          "contextWindow": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The model's context window in tokens (default 128000); drives the context meter and auto-compaction."
+          },
+          "maxOutput": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Most tokens one reply may have, sent as max_tokens (default: the service decides)."
+          },
+          "virtualKey": {
+            "type": "string",
+            "minLength": 1,
+            "description": "portkey: a virtual key (x-portkey-virtual-key)."
+          },
+          "config": {
+            "type": "string",
+            "minLength": 1,
+            "description": "portkey: a config id for routing, fallbacks and caching (x-portkey-config)."
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "description": "portkey: a provider slug (x-portkey-provider), e.g. openai."
+          },
+          "numCtx": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "ollama: the context size asked for (num_ctx)."
+          },
+          "think": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "on",
+              "off"
+            ],
+            "description": "ollama: thinking mode for models that can reason."
+          },
+          "effort": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "description": "Reasoning effort for the session's model calls (the pill next to the model). Unset: the model's default. Clamped to the levels the model takes."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "openai-compatible"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "type",
+                "baseURL"
+              ]
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "baseURL"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "apiKey"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "apiKeyEnv"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "headers"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "maxOutput"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "virtualKey"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "portkey"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "config"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "portkey"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "provider"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "portkey"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "numCtx"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "ollama"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "think"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "ollama"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "effort"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "anthropic",
+                    "openai",
+                    "openrouter",
+                    "portkey",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "chatgpt",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "prices": {
+      "type": "object",
+      "description": "Prices for the cost estimate, in dollars per million tokens, by model id. They override the built-in prices of Claude models on Anthropic's API and price any other model. Your own settings.json only.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "input",
+          "output"
+        ],
+        "properties": {
+          "input": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Input tokens."
+          },
+          "output": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Output tokens."
+          },
+          "cacheRead": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Tokens read from the prompt cache (default: the input price)."
+          },
+          "cacheWrite": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Tokens written to the prompt cache (default: the input price)."
+          },
+          "long": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "over",
+              "input",
+              "output"
+            ],
+            "description": "What a request costs once its prompt is over a length, for a model priced that way.",
+            "properties": {
+              "over": {
+                "type": "number",
+                "minimum": 1,
+                "description": "The prompt length, in tokens."
+              },
+              "input": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Input tokens."
+              },
+              "output": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Output tokens."
+              },
+              "cacheRead": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Tokens read from the prompt cache (default: the input price)."
+              },
+              "cacheWrite": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Tokens written to the prompt cache (default: the input price)."
+              }
+            }
+          }
+        }
+      }
+    },
+    "hooks": {
+      "type": "object",
+      "description": "Commands and HTTP endpoints run before and after the agent acts, in Claude Code's format. A project file's hooks run only once you trust the file. See docs/hooks.md.",
+      "propertyNames": {
+        "enum": [
+          "SessionStart",
+          "UserPromptSubmit",
+          "PreToolUse",
+          "PostToolUse",
+          "PostToolUseFailure",
+          "Notification",
+          "Stop",
+          "SubagentStop",
+          "PreCompact",
+          "PostCompact",
+          "SessionEnd",
+          "Setup",
+          "UserPromptExpansion",
+          "PermissionRequest",
+          "PermissionDenied",
+          "PostToolBatch",
+          "MessageDisplay",
+          "SubagentStart",
+          "TaskCreated",
+          "TaskCompleted",
+          "StopFailure",
+          "TeammateIdle",
+          "InstructionsLoaded",
+          "ConfigChange",
+          "CwdChanged",
+          "DirectoryAdded",
+          "FileChanged",
+          "WorktreeCreate",
+          "WorktreeRemove",
+          "PreModelSwitch",
+          "PostModelSwitch",
+          "Elicitation",
+          "ElicitationResult"
+        ]
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "hooks"
+          ],
+          "properties": {
+            "matcher": {
+              "type": "string",
+              "description": "Which occurrences fire: a name, names separated by | or \",\", or a regular expression; \"*\" or empty matches all."
+            },
+            "hooks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "command",
+                      "http",
+                      "mcp_tool",
+                      "prompt",
+                      "agent"
+                    ],
+                    "description": "command and http run; mcp_tool, prompt and agent are Claude Code types this app skips (with a problem line)."
+                  },
+                  "timeout": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Seconds before the hook is cancelled (default 600; 30 on UserPromptSubmit)."
+                  },
+                  "if": {
+                    "type": "string",
+                    "description": "Tool events only: one permission rule, e.g. \"Bash(git *)\" or \"Edit(*.ts)\". The handler runs only when the tool call matches it."
+                  },
+                  "statusMessage": {
+                    "type": "string",
+                    "description": "Shown in the status line while the hook runs."
+                  },
+                  "onFailure": {
+                    "enum": [
+                      "continue",
+                      "block"
+                    ],
+                    "description": "Whether the action goes ahead when the hook fails, times out or cannot start (default \"continue\")."
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "type": {
+                          "const": "command"
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "command"
+                      ],
+                      "properties": {
+                        "command": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "The shell command (sh -c), or with \"args\" the program to run directly. Reads the event as JSON on stdin."
+                        },
+                        "args": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Exec form: the arguments, passed as they are with no shell."
+                        },
+                        "async": {
+                          "type": "boolean",
+                          "description": "Run in the background; its decision is not waited for."
+                        },
+                        "asyncRewake": {
+                          "type": "boolean",
+                          "description": "Read as async in this app."
+                        },
+                        "shell": {
+                          "enum": [
+                            "bash",
+                            "powershell"
+                          ],
+                          "description": "Accepted for Claude Code compatibility; this app runs shell-form commands with sh."
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "type": {
+                          "const": "http"
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "url"
+                      ],
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "pattern": "^https?://",
+                          "description": "POSTed the event as JSON; the response body is read like a command hook's stdout."
+                        },
+                        "headers": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "description": "Extra headers; $VAR and ${VAR} are filled in from allowedEnvVars only."
+                        },
+                        "allowedEnvVars": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Permission rules in Claude Code's format (\"Bash(npm run test:*)\", \"Edit(//tmp/**)\", \"mcp__github\"): in your own settings.json for every project; a project's file may add ask and deny rules, which hold at once, and never allow. See docs/reference.md#permission-rules.",
+      "properties": {
+        "allow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Your own settings.json only: run without asking (never covers a protected path, sudo, a browser card or Plan mode)."
+        },
+        "ask": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Always ask, in every mode."
+        },
+        "deny": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Always refuse, in every mode."
+        }
+      }
+    },
+    "disableAllHooks": {
+      "type": "boolean",
+      "description": "Turn off every hook from the settings files and from plugins (mods' hooks still run). In a project's file: that file's own hooks only."
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What is not allowed on this copy, whatever anybody sets. An entry here that cannot be read counts as a lock that is on.",
+      "properties": {
+        "allowedModes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "plan",
+              "ask",
+              "acceptEdits",
+              "auto",
+              "bypass"
+            ]
+          },
+          "description": "The permission modes there are. A session in another one goes on in the nearest stricter one."
+        },
+        "managedRulesOnly": {
+          "type": "boolean",
+          "description": "Only this file's allow rules count, and an approval card offers no lasting yes. Rules that ask or refuse hold whoever wrote them."
+        },
+        "managedHooksOnly": {
+          "type": "boolean",
+          "description": "Only this file's hooks run."
+        },
+        "sandboxRequired": {
+          "type": "boolean",
+          "description": "Auto mode's commands run in the shell sandbox or not at all."
+        },
+        "minimumVersion": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+",
+          "description": "No run starts in an older version of the app."
+        },
+        "features": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "false turns a part of the app off.",
+          "properties": {
+            "remoteControl": {
+              "type": "boolean",
+              "description": "false: no remote control"
+            },
+            "voice": {
+              "type": "boolean",
+              "description": "false: no voice input"
+            },
+            "mods": {
+              "type": "boolean",
+              "description": "false: no mods"
+            },
+            "browser": {
+              "type": "boolean",
+              "description": "false: no browser"
+            },
+            "plugins": {
+              "type": "boolean",
+              "description": "false: no plugins"
+            },
+            "schedules": {
+              "type": "boolean",
+              "description": "false: no schedules"
+            },
+            "machines": {
+              "type": "boolean",
+              "description": "false: no work on other machines"
+            }
+          }
+        },
+        "use": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "What may be used. No list: everything. An allow list closes the rest, and deny wins over it.",
+          "properties": {
+            "provider": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Model services, by host.",
+              "properties": {
+                "allow": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A host (api.example.com), every name under one (*.example.com), localhost, or * for all; a port may follow."
+                  },
+                  "description": "Only these."
+                },
+                "deny": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A host (api.example.com), every name under one (*.example.com), localhost, or * for all; a port may follow."
+                  },
+                  "description": "Never these."
+                }
+              }
+            },
+            "model": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Models, by id.",
+              "properties": {
+                "allow": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A model id, with * for any part of it: claude-*"
+                  },
+                  "description": "Only these."
+                },
+                "deny": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A model id, with * for any part of it: claude-*"
+                  },
+                  "description": "Never these."
+                }
+              }
+            },
+            "mcp": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "MCP servers, by address or command.",
+              "properties": {
+                "allow": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "An address (https://mcp.example.com/*) or a command with its arguments (npx -y @example/server *)."
+                  },
+                  "description": "Only these."
+                },
+                "deny": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "An address (https://mcp.example.com/*) or a command with its arguments (npx -y @example/server *)."
+                  },
+                  "description": "Never these."
+                }
+              }
+            },
+            "plugin": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Plugins, by repository.",
+              "properties": {
+                "allow": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A repository (github.com/acme/tools, github.com/acme/*) or a folder (/opt/plugins/*)."
+                  },
+                  "description": "Only these."
+                },
+                "deny": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A repository (github.com/acme/tools, github.com/acme/*) or a folder (/opt/plugins/*)."
+                  },
+                  "description": "Never these."
+                }
+              }
+            },
+            "web": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Websites, by host: the Browser pane, web pages the agent reads, and commands in the sandbox.",
+              "properties": {
+                "allow": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A host (api.example.com), every name under one (*.example.com), localhost, or * for all; a port may follow."
+                  },
+                  "description": "Only these."
+                },
+                "deny": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A host (api.example.com), every name under one (*.example.com), localhost, or * for all; a port may follow."
+                  },
+                  "description": "Never these."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

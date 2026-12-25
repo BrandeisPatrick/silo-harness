@@ -54,6 +54,8 @@ Behind a company's proxy, or with no internet at all: [the `network` block](conf
 
 There is no telemetry and no account. The [audit log](records.md#the-audit-log) stays on this Mac.
 
+An organisation can fix this for every Mac it looks after: which services, sites and servers, which modes, what is off. See [For an organisation](enterprise.md), which also lists the hosts to allow.
+
 ## Removing it
 
 - Sessions: Settings → Developer → Reset → Delete all sessions.
