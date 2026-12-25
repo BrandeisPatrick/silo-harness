@@ -18,6 +18,15 @@ export interface SubagentLimits {
   maxTotal: number;
 }
 
+export interface GuardLimits {
+  /** How often a reply cut at the output limit is continued, per message */
+  continuations?: number;
+  /** After this many identical calls in a row with the same result, the agent is told to try something else */
+  repeatWarn?: number;
+  /** …and after this many the run ends */
+  repeatStop?: number;
+}
+
 export interface AppConfig {
   /** The provider in use: 'ollama', 'portkey' or a name in `providers` */
   provider: ProviderKind;
@@ -125,6 +134,8 @@ export interface AppConfig {
   goalMaxChecks?: number;
   /** How deep sub-sessions nest and how many there are, and how many sessions run at once (config/subagent-limits.ts has the defaults) */
   subagents?: SubagentLimits;
+  /** When the agent is told that a reply went wrong, and when the run ends for it (agent/turn-guards.ts); absent: 2, 3 and 5 */
+  guards?: GuardLimits;
   /** `/worktree setup`: the command that runs in a new git worktree, by project folder; '' for none though a settings.json names one */
   worktreeSetup?: Record<string, string>;
   /** Flows (docs/flows.md): the limits of a run where its file names none */

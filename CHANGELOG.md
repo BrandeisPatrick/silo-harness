@@ -31,6 +31,7 @@
 - **Local models.** Silo goes by the window LM Studio, Ollama, llama.cpp or vLLM really gives a model, and says when it is too small to work in.
 - **Pictures and binaries.** Reading a file that is not text says what it is instead of filling the conversation with its bytes.
 - **Plugins you changed.** An update names the plugin files you edited before it replaces them, and keeps yours beside the plugin ([details](docs/plugins.md#updating-turning-off-removing)).
+- **When a run goes in circles.** How often a cut reply is continued, and after how many identical calls the agent is stopped, are settings now ([details](docs/reference.md#retries)).
 
 ### Fixed
 

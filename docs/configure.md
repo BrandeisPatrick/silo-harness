@@ -478,6 +478,8 @@ What a project's file may set of these: [above](#what-a-projects-file-may-set).
 
 `goalMaxChecks` (1 to 1000, default 25): how many checks in a row may send the agent back to work toward a `/goal` before it is paused and waits for you. See [Goals](reference.md#goals).
 
+`guards` (`continuations`, 0 to 20, default 2; `repeatWarn`, 2 to 50, default 3; `repeatStop`, 3 to 50, default 5; in your own file only): how often a reply cut at the output limit is continued, and after how many identical calls in a row with the same result the agent is told to try something else and then stopped. See [Retries](reference.md#retries).
+
 `skillsOff` (a list of names, default none): skills that are turned off, as with the switches in Settings → Skills. See [skills.md](skills.md#turning-a-skill-off).
 
 `tools.off` (a list, default none): tools the agent goes without, as in `"tools": { "off": ["browser_*", "WebSearch", "mcp__github"] }`. An entry is a tool's name ([the tools](reference.md#tools); Claude Code's names work too), a pattern with `*`, or an MCP server. The model is not told of these tools, so they cost no tokens, and a call to one by name does not run. It holds in every session, sub-sessions and custom agents included; a change counts from your next message. To refuse only some commands or files, write a [deny rule](reference.md#permission-rules).

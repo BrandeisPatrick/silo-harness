@@ -132,7 +132,7 @@ const flowLimits: Check = Object.assign((v: unknown): string | null => {
 }, { schema: { type: 'object', additionalProperties: false, properties: Object.fromEntries(['usd', 'minutes', 'tokens'].map((k) => [k, { type: 'number', exclusiveMinimum: 0 }])) } });
 
 /** Sections a settings file may set field by field. */
-const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'worktrees' | 'tools' | 'flows', Record<string, Check>> = {
+const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'worktrees' | 'tools' | 'flows', Record<string, Check>> = {
   ollama: {
     baseURL: describe(str, "The Ollama server's OpenAI-compatible endpoint, e.g. http://localhost:11434/v1."),
     model: describe(str, 'The Ollama model tag, e.g. qwen3:8b.'),
@@ -191,6 +191,11 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
     maxRunning: limit('maxRunning', 'How many sub-sessions of one session run at the same time.'),
     maxChildren: limit('maxChildren', 'How many sub-sessions one session may start in all.'),
     maxTotal: limit('maxTotal', 'How many sessions run at the same time in the whole app, your own included.'),
+  },
+  guards: {
+    continuations: describe(intBetween(0, 20), 'How many times a reply that was cut at the output limit is continued, per message. Default 2. Your own settings.json only.'),
+    repeatWarn: describe(intBetween(2, 50), 'After this many identical tool calls in a row with the same result, the agent is told to try something else. Default 3. Your own settings.json only.'),
+    repeatStop: describe(intBetween(3, 50), 'After this many the run ends. Default 5. Your own settings.json only.'),
   },
   worktrees: {
     setup: describe(str, 'A command that runs in each new git worktree before the session starts there, e.g. "npm ci".'),

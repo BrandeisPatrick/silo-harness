@@ -292,12 +292,13 @@ const withStatus = (status, extra = {}) => Object.assign(new Error(extra.message
   check('5: a call without arguments is stored with {}', bare?.tool_calls[0].function.arguments === '{}', bare?.tool_calls);
 
   // ---------- 6: the same call again and again ----------
+  const REPEAT_WARNING = '[You have made this exact call 3 times with the same result. Try a different approach or ask the user.]';
   reset();
   for (let i = 0; i < 6; i++) state.replies.push({ content: '', toolCalls: [{ id: `call_rep_${i}`, name: 'bash', args: { command: 'echo hi' } }] });
   await agent.run('Say hi');
   const results = agent.session.messages.filter((m) => m.role === 'tool').map((m) => m.content);
-  const warned = results.map((r) => r.includes(G.REPEAT_WARNING));
-  check('6: the 3rd identical call\'s result carries the warning, the first two not', results.length === 5 && JSON.stringify(warned) === '[false,false,true,true,true]' && results[2].endsWith(`\n${G.REPEAT_WARNING}`), warned);
+  const warned = results.map((r) => r.includes(REPEAT_WARNING));
+  check('6: the 3rd identical call\'s result carries the warning, the first two not', results.length === 5 && JSON.stringify(warned) === '[false,false,true,true,true]' && results[2].endsWith(`\n${REPEAT_WARNING}`), warned);
   check('6: the run ends "loop" after the 5th; no 6th call runs', runEnd()?.reason === 'loop' && chat().length === 5 && state.replies.length === 1, { reason: runEnd()?.reason, n: chat().length });
   const loopNotices = events.filter((e) => e.type === 'error' && e.kind === 'notice');
   check('6: …with one notice line', loopNotices.length === 1 && loopNotices[0].message === 'Stopped: the model repeated the same call 5 times.', loopNotices);
@@ -306,7 +307,27 @@ const withStatus = (status, extra = {}) => Object.assign(new Error(extra.message
   for (let i = 0; i < 6; i++) state.replies.push({ content: '', toolCalls: [{ id: `call_tr_${i}`, name: 'terminal_read', args: { tab_id: 'none', wait_ms: 10 } }] });
   state.replies.push({ content: 'Finished waiting.' });
   await agent.run('Wait for the build');
-  check('6: terminal_read with wait_ms six times does not end the run', runEnd()?.reason === 'done' && chat().length === 7 && !agent.session.messages.some((m) => m.role === 'tool' && m.content.includes(G.REPEAT_WARNING)), { reason: runEnd()?.reason, n: chat().length });
+  check('6: terminal_read with wait_ms six times does not end the run', runEnd()?.reason === 'done' && chat().length === 7 && !agent.session.messages.some((m) => m.role === 'tool' && m.content.includes(REPEAT_WARNING)), { reason: runEnd()?.reason, n: chat().length });
+
+  // The numbers of `guards` in settings.json; what it does not name stays as it is
+  const plain = config;
+  config = { ...plain, guards: { repeatWarn: 2, repeatStop: 4 } };
+  reset();
+  for (let i = 0; i < 6; i++) state.replies.push({ content: '', toolCalls: [{ id: `call_set_${i}`, name: 'bash', args: { command: 'echo hi' } }] });
+  await agent.run('Say hi');
+  const set = agent.session.messages.filter((m) => m.role === 'tool').map((m) => /exact call 2 times/.test(m.content));
+  check('6: guards: told after repeatWarn calls, ended after repeatStop', JSON.stringify(set) === '[false,true,true,true]' && runEnd()?.reason === 'loop' && events.some((e) => e.message === 'Stopped: the model repeated the same call 4 times.'), set);
+  config = { ...plain, guards: { continuations: 0, repeatStop: 12 } };
+  reset();
+  state.replies.push({ content: 'part 1 ', finishReason: 'length' });
+  await agent.run('An essay');
+  check('6: guards: continuations 0: a cut reply is left as it is', chat().length === 1 && runEnd()?.reason === 'done');
+  reset();
+  for (let i = 0; i < 11; i++) state.replies.push({ content: '', toolCalls: [{ id: `call_far_${i}`, name: 'bash', args: { command: 'echo hi' } }] });
+  state.replies.push({ content: 'Enough.' });
+  await agent.run('Say hi');
+  check('6: guards: eleven calls under a limit of twelve end as usual', runEnd()?.reason === 'done' && chat().length === 12, runEnd()?.reason);
+  config = plain;
 
   // ---------- 7: the native Ollama path ----------
   config = { ...config, provider: 'ollama' };

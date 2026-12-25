@@ -575,6 +575,17 @@ const fileOf = (layer, scope) => layer.info().files.find((f) => f.scope === scop
     svc.dispose();
   }
 
+  // --- how long an agent may go round in circles is the user's to say ---
+  {
+    const cwd = tmp();
+    const userFile = write(tmp(), 'settings.json', { guards: { continuations: 0, repeatWarn: 1, repeatStop: 8, more: 1 } });
+    writeProject(cwd, { guards: { repeatStop: 50 } });
+    const layer = new SettingsLayer({ userFile });
+    const cfg = layer.load({ ...base(cwd), settingsTrusted: trustedFor(cwd) });
+    check('guards: field by field, a bad one skipped', JSON.stringify(cfg.guards) === JSON.stringify({ continuations: 0, repeatStop: 8 }) && fileOf(layer, 'user').invalid.map((i) => i.key).join() === 'guards.repeatWarn,guards.more', [cfg.guards, fileOf(layer, 'user').invalid]);
+    check("guards: not from a project's file", fileOf(layer, 'project').invalid.some((i) => i.key === 'guards' && /your own settings\.json/.test(i.message)), fileOf(layer, 'project').invalid);
+  }
+
   fs.rmSync(root, { recursive: true, force: true });
   done();
 })().catch((err) => {

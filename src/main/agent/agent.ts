@@ -32,7 +32,7 @@ import { callSource, chargeSession, runCost, startRunTally, takeRunTally, type C
 import { logModelId } from '../providers';
 import type { RunInfo, RunResult } from '../../shared/history';
 import { isNativeAnthropic, thinkingModeOf, type ThinkingMode } from '../providers';
-import { CUT_CALL_TEXT, cutWhileWriting, REFUSAL_NOTICE, REPEAT_STOP_NOTICE, TurnGuards } from './turn-guards';
+import { CUT_CALL_TEXT, cutWhileWriting, REFUSAL_NOTICE, TurnGuards } from './turn-guards';
 import { LearnedStore } from './learned';
 import { onMachine, parseArgs, withEnvKept } from '../platform';
 import { type ClassifiedAction, type ClassifierTarget } from './classifier';
@@ -722,7 +722,7 @@ export class Agent {
       };
 
       /** What the model is told after a cut, an empty or a repeated reply, and how often */
-      const guards = new TurnGuards();
+      const guards = new TurnGuards(cfg.guards);
       /** Times a Stop hook sent this run back to work */
       let stopContinues = 0;
       let lastTurn = cfg.maxTurns;
@@ -932,7 +932,7 @@ export class Agent {
         for (const image of images) this.store.append(this.session, image);
         if (guards.looping) {
           reason = 'loop';
-          this.emit({ type: 'error', kind: 'notice', message: REPEAT_STOP_NOTICE });
+          this.emit({ type: 'error', kind: 'notice', message: guards.loopNotice() });
           break;
         }
         if (this.planSubmitted) {
