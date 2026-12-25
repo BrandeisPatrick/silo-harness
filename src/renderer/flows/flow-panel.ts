@@ -347,10 +347,10 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     return at.el;
   }
 
-  /** A step without a session, in its own words: the command and what it printed, or the brief */
+  /** A step without a session (it did not run yet), in its own words: the command, or the brief */
   function textOf(step: FlowStep): HTMLElement {
     const st = view.at === 'run' ? run?.steps.find((s) => s.step === step.name) : undefined;
-    const key = JSON.stringify([step, st?.output, st?.note]);
+    const key = JSON.stringify([step, st?.note]);
     const before = insides.get(step.name);
     if (before?.key === key) return before.el;
     const facts = stepFacts(step);
@@ -359,7 +359,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
       { class: 'flow-text' },
       // The card has the note on one line; a long one is whole here
       st?.note && st.note.length > 40 ? h('p', {}, st.note) : null,
-      step.command ? h('pre', {}, `$ ${step.command}${st?.output ? `\n${st.output.trimEnd()}` : ''}`) : null,
+      step.command ? h('pre', {}, `$ ${step.command}`) : null,
       step.brief.trim() ? h('div', { class: 'md', html: renderMarkdown(step.brief) }) : null,
       facts.length ? h('p', { class: 'flow-facts' }, facts.join(' ')) : null,
     );

@@ -46,7 +46,7 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
   check('a step that runs again: its mark, its round, who does it, and its time so far', c.mark === 'running' && c.note === 'round 2' && c.who === 'agent, may change files' && c.time === '1m 00s', c);
   check('… several rounds: a click opens a small list, the newest first', c.opens.entries?.length === 2 && c.opens.entries[0].text === 'Round 2' && c.opens.entries[0].mark === 'running' && c.opens.entries[1].state === 'done', c.opens);
   c = card(pic, 'Tests');
-  check('a command that failed: red, its line, no model, and its own text on a click', c.mark === 'failed' && c.bad && c.note === '1 of 48 failed' && c.who === 'npm test, no model' && c.opens === 'text', c);
+  check('a command that failed: red, its line, no model, and the session it ran in on a click', c.mark === 'failed' && c.bad && c.note === '1 of 48 failed' && c.who === 'npm test, no model' && c.opens.session === 's4', c);
   check('… and in words, the way back included', c.label === 'Tests, not approved, 1 of 48 failed, npm test, no model, 30s, goes back to Fix when it is not approved, 1 of 4 used', c.label);
   check('one session: a click opens it', card(pic, 'Audit cart totals').opens.session === 's0' && card(pic, 'Audit cart totals').used === '48.2k tokens · $0.31', card(pic, 'Audit cart totals'));
   check('the count of each loop, and which are in use', JSON.stringify(pic.loops.map((l) => [l.from, l.label, l.used])) === JSON.stringify([['Tests', '1/4', true], ['Review', '0/3', false], ['Your turn', '', false]]), pic.loops);
@@ -58,6 +58,8 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
   pic = M.pictureOf(letters, lettersRun({ now: NOW }), NOW);
   c = card(pic, 'Read each letter');
   check('one agent for each: "7 of 30", and a click opens the entries', c.note === '7 of 30' && c.who === 'one agent for each letter' && c.opens.entries.length === 11 && c.opens.entries[0].text === 'Frau Berger, broken lamp' && c.opens.entries[7].state === 'running', c);
+  c = card(M.pictureOf(letters, { ...lettersRun({ now: NOW }), steps: [{ step: 'Write the answers', state: 'todo', round: 1, startedAt: NOW - 5000, sessions: [] }] }, NOW), 'Write the answers');
+  check('a step the run reached and did not begin (it paused there) has no time', c.mark === 'todo' && c.time === '', c);
   c = card(pic, 'Ask the lawyer');
   check('a skipped step: light, why, and no time', c.mark === 'skipped' && c.note === 'no letter is a threat' && c.time === '' && !c.bad && c.who === 'our lawyer signs', c);
   const again = lettersRun({ now: NOW });

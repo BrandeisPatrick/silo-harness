@@ -105,6 +105,9 @@ const js = (v) => JSON.stringify(v);
     check('a click draws the file as a graph with nothing run, its limits, and what may act outside', cards === 8 && !(await shown('.flow-meters')) && /Stops and asks you at \$8 or 90 minutes\./.test(page) && /Pull request may act outside this folder/.test(page) && /on a branch of its own/.test(page), { cards, page });
     check('… what it asks for are fields with their defaults', js(await ev(`[...document.querySelectorAll('#flow-pane .flow-start input')].map((i) => [i.labels[0].innerText, i.value])`)) === js([['Which part of the shop?', 'cart, tax and checkout'], ['Which ticket is this for?', '']]));
     await shoot('3-flow');
+    await clickStep('Tests');
+    check('… and a click on a step shows its command, or its brief', (await text('.flow-text pre')) === '$ npm test', await text('.flow-text'));
+    await clickStep('Tests');
     check('Start without an answer: it does not start, the field has the cursor and says so', (await press('Start')) === 'ok' && (await ev(`document.activeElement.dataset.ask`)) === 'ticket' && (await shown('input[aria-invalid] + .flow-ask-hint')) && !(await calls()).some((c) => c[0] === 'start'), await calls());
     await app.fill('#flow-pane input[data-ask="ticket"]', 'SHOP-12');
     await ev(`window.__oc_debug.flow.files(${js([{ ...audit, description: 'Another line.', limits: { usd: 3 } }, letters, broken])})`);
@@ -181,15 +184,15 @@ const js = (v) => JSON.stringify(v);
     await width(640);
 
     // Events change only what is new
-    await clickStep('Tests');
-    check('a step without a session shows its own text: the command and what it printed', /^\$ npm test\n/.test(await text('.flow-text pre')) && /Brandenburg pays 19%/.test(await text('.flow-text pre')) && (await ev(`document.querySelector('${step('Tests')}').getAttribute('aria-expanded')`)) === 'true', await text('.flow-text'));
+    await clickStep('Your turn');
+    check('a step that did not run has no session: a click shows its own text', /Is this what the shop should do\?/.test(await text('.flow-text')) && (await ev(`document.querySelector('${step('Your turn')}').getAttribute('aria-expanded')`)) === 'true', await text('.flow-text'));
     await clickStep('Pull request');
     await shoot('7-open');
     await width(390);
-    await ev(`(() => { window.__was = [...document.querySelectorAll('#flow-pane .flow-main, #flow-pane .flow-text, #flow-pane .flow-lines g')]; document.querySelector('#flow-pane [data-step="Review"]').focus(); document.querySelector('#flow-pane .flow-scroll').scrollTop = 60; window.__writes = 0; new MutationObserver((m) => { window.__writes += m.length; }).observe(document.querySelector('#flow-pane .flow-graph'), { subtree: true, childList: true, characterData: true, attributes: true }); })()`);
+    await ev(`(() => { window.__was = [...document.querySelectorAll('#flow-pane .flow-main, #flow-pane .flow-text, #flow-pane .flow-lines g')]; document.querySelector('#flow-pane [data-step="Review"]').focus(); document.querySelector('#flow-pane .flow-scroll').scrollTop = 40; window.__writes = 0; new MutationObserver((m) => { window.__writes += m.length; }).observe(document.querySelector('#flow-pane .flow-graph'), { subtree: true, childList: true, characterData: true, attributes: true }); })()`);
     for (let i = 0; i < 5; i++) await push(at('refixing', { spent: { usd: 2.1 + i / 10, tokens: 1, minutes: 9 } }));
     const kept = await ev(`(() => { const is = [...document.querySelectorAll('#flow-pane .flow-main, #flow-pane .flow-text, #flow-pane .flow-lines g')]; return { same: is.length === window.__was.length && is.every((e, i) => e === window.__was[i]), focus: document.activeElement.dataset.step === 'Review', scroll: document.querySelector('#flow-pane .flow-scroll').scrollTop, writes: window.__writes }; })()`);
-    check('five events in a row: every element is the same, with the focus and the scroll position, and only the times were written', kept.same && kept.focus && kept.scroll === 60 && kept.writes <= 6, kept);
+    check('five events in a row: every element is the same, with the focus and the scroll position, and only the times were written', kept.same && kept.focus && kept.scroll === 40 && kept.writes <= 6, kept);
     check('… while the cost went on', /\$2\.50 of \$8/.test(await text('.flow-meters')), await text('.flow-meters'));
     await width(640);
 

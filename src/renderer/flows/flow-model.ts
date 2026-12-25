@@ -109,7 +109,7 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n =
 
 /** Who does a step, in a few words */
 export function whoDoes(step: FlowStep): string {
-  if (step.kind === 'person') return step.person ? `${step.person} signs` : 'you sign';
+  if (step.kind === 'person') return step.person && step.person !== 'you' ? `${step.person} signs` : 'you sign';
   if (step.kind === 'command') return `${step.command ?? 'a command'}, no model`;
   if (step.kind === 'group') return plural(step.steps?.length ?? 0, 'step');
   const agent = step.agent ?? 'agent';
@@ -231,8 +231,8 @@ function stepCard(step: FlowStep, st: FlowStepRun | undefined, run: FlowRun | nu
   // (why it is stuck stands in what is to be signed)
   const note = paused ? 'paused' : signs && state === 'stuck' ? STATE_WORDS.stuck : st ? noteOf(st) : '';
   const sessions = st?.sessions ?? [];
-  // A person's step has no time of its own: it is as long as the person took
-  const ran = st?.startedAt !== undefined && step.kind !== 'person' && state !== 'skipped' && !paused;
+  // A person's step has no time of its own: it is as long as the person took. One the run only reached has none yet.
+  const ran = st?.startedAt !== undefined && step.kind !== 'person' && state !== 'todo' && state !== 'skipped' && !paused;
   const time = ran ? clock((st.state === 'running' ? now : (st.endedAt ?? now)) - st.startedAt!) : '';
   const used = [st?.tokens ? `${formatCount(st.tokens)} tokens` : '', st?.usd ? `$${st.usd.toFixed(2)}` : ''].filter(Boolean).join(' · ');
   const back = loops.filter((l) => l.from === step.name).map((l) => `goes back to ${l.to} when it is not approved${l.max ? `, ${l.used} of ${l.max} used` : ''}`);

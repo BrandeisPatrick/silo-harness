@@ -29,7 +29,7 @@ const audit = {
     step('Fix', 'agent', { may: 'files', gets: ['Look'], brief: 'Fix every problem in the reports of {Look}.\n\n- One change for each problem\n- A test for each change' }),
     step('Tests', 'command', { command: 'npm test', back: { to: 'Fix', max: 4 } }),
     step('Review', 'agent', { agent: 'code-reviewer', gives: { oneOf: ['approved', 'not approved'] }, back: { to: 'Fix', max: 3 }, brief: 'Read the whole change as if you had never seen it.' }),
-    step('Your turn', 'person', { back: { to: 'Fix' }, brief: 'Is this what the shop should do?' }),
+    step('Your turn', 'person', { person: 'you', back: { to: 'Fix' }, brief: 'Is this what the shop should do?' }),
     step('Pull request', 'agent', { may: 'outside', brief: 'Open a pull request with the reports in its text.' }),
   ],
 };
@@ -114,16 +114,16 @@ function auditRun(moment, { now = 1_000_000_000, ids = [], session = 'main' } = 
   if (at >= 1) set('Fix', { ...ran(3.2), state: 'running', round: 1, sessions: [session1(3, 'running')], tokens: 80_000, usd: 0.7 });
   if (at >= 2) {
     set('Fix', { ...ran(3.2, 7.4), state: 'done', note: '5 files', sessions: [session1(3)] });
-    set('Tests', { ...ran(7.4), state: 'running', round: 1, output: '> storefront@2.1.0 test\n> node test/all.js\n\n  cart.js      21 passed' });
+    set('Tests', { ...ran(7.4), state: 'running', round: 1, sessions: [session1(4, 'running')] });
   }
   if (at >= 3) {
-    set('Tests', { ...ran(7.4, 7.9), state: 'refused', note: '1 of 48 failed', output: '  cart.js      21 passed\n  tax.js       11 passed, 1 failed\n\n  1) Brandenburg pays 19%\n     expected 1900, got 1600' });
+    set('Tests', { ...ran(7.4, 7.9), state: 'refused', note: '1 of 48 failed', sessions: [session1(4, 'refused')] });
     set('Fix', { ...ran(8), state: 'running', round: 2, note: undefined, sessions: [session1(3), session1(1, 'running', 2)] });
     loops[0].used = 1;
   }
   if (at >= 4) {
     set('Fix', { ...ran(12, 15.3), state: 'done', round: 3, note: '5 files', tokens: 412_000, usd: 2.9, sessions: [session1(3), session1(1, 'done', 2), session1(2, 'done', 3)] });
-    set('Tests', { ...ran(15.3, 15.9), state: 'done', round: 3, note: '48 passed', output: '  48 passed' });
+    set('Tests', { ...ran(15.3, 15.9), state: 'done', round: 3, note: '48 passed', sessions: [session1(4, 'refused'), session1(5, 'refused', 2), session1(6, 'done', 3)] });
     set('Review', { ...ran(16, 21), state: 'done', round: 2, note: 'approved', tokens: 120_000, usd: 0.8, sessions: [session1(0, 'refused'), session1(1, 'done', 2)] });
     loops[1].used = 1;
     set('Your turn', { ...ran(21), state: 'waiting', round: 1, waits: 'signature' });
