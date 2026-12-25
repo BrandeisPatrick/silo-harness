@@ -17,6 +17,9 @@ const ADDED = new Set(['skillsOff', 'agentsOff', 'tools.off', 'browser.sensitive
 /** Where a session starts, which is a choice of yours after that (policy.allowedModes says which there are) */
 const STARTS = 'permissionMode';
 
+/** How long sessions and runs are kept: their number is the most, and a shorter one in your own file holds */
+const AT_MOST: readonly string[] = ['retention.sessionsDays', 'retention.runsDays', 'retention.trashDays', 'historyTrashDays'];
+
 const FEATURE_TOOLS = [['browser', 'browser_*'], ['schedules', 'schedule_*'], ['flows', 'flow_*']] as const;
 
 export interface Managed {
@@ -64,9 +67,26 @@ export function readManagedSettings(applyEnv: (entries: [string, string][]) => v
   if (only) for (const p of ['browser.alwaysAllowed', 'browser.exempt', 'autoMode.allow']) if (!out.values.has(p)) out.values.set(p, []);
   // Their proxy is for every host they do not except themselves: a list of yours, or the shell's, would lead round it
   if (out.values.has('network.proxy') && !out.values.has('network.noProxy')) out.values.set('network.noProxy', []);
+  // A log that is kept is not made short either: unless they say for how long, all of it stays
+  if (out.values.get('audit.off') === false && !out.values.has('retention.auditDays')) out.values.set('retention.auditDays', undefined);
   // A command of Auto mode runs in the sandbox or not at all: so it is on, whatever anybody set
   if (policy.current()?.flags.sandboxRequired) out.values.set('sandbox.enabled', true);
   return out;
+}
+
+/** Takes out of `m` what stays yours: a shorter time than theirs in your own file (`yours`: what that sets, by path) */
+export function letShorter(m: Managed, yours: ReadonlyMap<string, unknown>): Managed {
+  for (const p of AT_MOST) {
+    const [most, own] = [m.values.get(p), yours.get(p)];
+    if (typeof most === 'number' && typeof own === 'number' && own < most) m.values.delete(p);
+  }
+  return m;
+}
+
+/** The most days they allow for one of these settings, or undefined (`silo config set`) */
+export function mostDays(key: string): number | undefined {
+  const most = AT_MOST.includes(key) ? readManagedSettings().values.get(key) : undefined;
+  return typeof most === 'number' ? most : undefined;
 }
 
 /** What one file changes of the prompt over what an earlier one did, part by part; texts for the end add up */

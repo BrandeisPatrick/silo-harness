@@ -28,7 +28,7 @@ import path from 'node:path';
 import type { AppConfig, FileRules, PermissionMode } from '../../shared/types';
 import type { ProjectChanges, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
 import { expandEnvRefs, isRecord, keychainName, keychainProblem, networkEnv, secretValue, useNetwork, withEnv } from '../platform';
-import { type Managed, readManagedSettings, withManaged, withoutManaged } from './managed';
+import { letShorter, type Managed, readManagedSettings, withManaged, withoutManaged } from './managed';
 import { policy } from './policy';
 import { projectChanges } from './project-changes';
 import { analyse, contentHash, getPath, projectSettingsPath, type Scope, setPath, stampOf, trustKey, userSettingsPath } from './settings-file';
@@ -290,7 +290,7 @@ export class SettingsLayer {
       files.push(project.info);
     }
     // Last, so that nothing said before it counts
-    const managed = (this.managed = readManagedSettings(applyEnvOf('managed')));
+    const managed = (this.managed = letShorter(readManagedSettings(applyEnvOf('managed')), this.userValues));
     if (policy.why('mode', cfg.permissionMode)) this.dropped = cfg.permissionMode;
     cfg = withManaged(cfg, managed, true);
     for (const p of managed.values.keys()) this.ownedBy[p] = 'managed';

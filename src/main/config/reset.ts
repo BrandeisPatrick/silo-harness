@@ -19,8 +19,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { App } from '../app';
-import { bundledDefaultsPath, configDir, envVar } from '../platform';
-import { trashItem } from '../platform';
+import { bundledDefaultsPath, configDir, envVar, isRecord, trashItem } from '../platform';
+import { policy } from './policy';
 
 export type ResetKind = 'full' | 'settings';
 
@@ -39,11 +39,18 @@ const PLAN_FILE = 'reset-plan.json';
 /** How long a reset waits for running sessions to stop before it relaunches anyway */
 const STOP_WAIT_MS = 5000;
 
+/** An organisation keeps the audit log (`"audit": { "off": false }` in its file, the last one that says it) */
+const keepsLog = (): boolean =>
+  policy
+    .files()
+    .flatMap(({ data }) => (isRecord(data.audit) && typeof data.audit.off === 'boolean' ? [data.audit.off] : []))
+    .at(-1) === false;
+
 /**
- * What stays in the data folder at a full reset: the mark, the folders on their way to the Trash, and the files of the
+ * What stays in the data folder at a full reset: an audit log that an organisation keeps, the mark, the folders on their way to the Trash, and the files of the
  * running instance itself (Chromium's lock and, in the tests, the port it listens on).
  */
-const stays = (name: string) => name === RESET_MARK || name.startsWith(STAGE_PREFIX) || name.startsWith('Singleton') || name === 'DevToolsActivePort';
+const stays = (name: string) => (name === 'audit' && keepsLog()) || name === RESET_MARK || name.startsWith(STAGE_PREFIX) || name.startsWith('Singleton') || name === 'DevToolsActivePort';
 
 /** What this app always leaves in its data folder: a folder with none of them is not its own */
 const OWN = ['config.json', 'sessions', 'Local State'];

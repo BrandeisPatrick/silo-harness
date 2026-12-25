@@ -56,7 +56,7 @@ Each line also has the time, your account's name on this Mac, Silo's version, an
 
 **In a script:** `silo run` and `silo acp` write the same lines. `silo run --audit run.jsonl` also puts this run's into a file of its own, for a CI job to keep; the [GitHub Action](github-action.md) has it as the output `audit`.
 
-**Turn it off** in your own `settings.json`: `"audit": { "off": true }`. A project's file cannot.
+**Turn it off** in your own `settings.json`: `"audit": { "off": true }`. A project's file cannot, and you cannot where [your organisation](enterprise.md) keeps it on: then a full reset leaves it too.
 
 ## How long things are kept
 
@@ -75,7 +75,7 @@ Nothing goes by itself unless you say so, but for the trash, which keeps a delet
 
 A session stays, however old, while it runs or is on screen, while a scheduled task goes on in it, while a dream in it has proposals for you, and while a flow that waits for somebody needs it. A run of a flow that is not over stays too. The usage totals stay: they are numbers.
 
-It is done shortly after the app opens and once a day; `silo run` and `silo acp` do it as they start, for runs and the log only. The audit log gets one line with how much went. A project's file may not set any of it.
+It is done shortly after the app opens and once a day; `silo run` and `silo acp` do it as they start, for runs and the log only. The audit log gets one line with how much went. A project's file may not set any of it. [Your organisation's](enterprise.md#what-to-set) number is the most for sessions, trash and runs, and the only one for the audit log.
 
 ## Usage
 

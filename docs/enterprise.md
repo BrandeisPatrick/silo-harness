@@ -73,6 +73,8 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | Auto mode's commands stay in a sandbox | `policy.sandboxRequired` | `silo doctor --policy` |
 | Nobody loosens the rules | `policy.managedRulesOnly`: only this file's `allow` rules count, no card offers a lasting yes, and no hook but yours says yes for anyone (to a call, in Auto mode's check, to a goal) | Settings → Permissions |
 | Some files and commands are never touched | `permissions.deny`, [the format](reference.md#permission-rules) | Ask the agent to read one |
+| What the agent did can be looked up | `"audit": { "off": false }`: the [audit log](records.md#the-audit-log) stays on, and all of it is kept, or `retention.auditDays` days | `silo audit` |
+| Old sessions and runs go | `retention`: `sessionsDays`, `trashDays`, `runsDays` ([what goes](records.md#how-long-things-are-kept)) | `silo doctor --policy` |
 | Every action is logged centrally | `hooks` with an `http` or `command` handler on `PostToolUse` and `PostToolUseFailure` ([hooks](hooks.md)) | Your log |
 | Only our hooks run | `policy.managedHooksOnly` | Settings → Developer → Hooks |
 | Other hooks run only what we know, and post only to our hosts | `policy.use.hook`: an address (`https://hooks.acme.example/*`) or a command (`/opt/acme/bin/* *`; without the `*` at the end only the command with no arguments). A command that uses the shell (`;`, `\|`, `$`) is allowed by its whole text only. This file's own hooks need no entry | Settings → Developer → Hooks |
@@ -89,6 +91,8 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 
 With `flows` off, none starts from anywhere. One that is at work stands still before its next step, and nobody signs what waits, on the Mac or a phone, until they are on again.
 
+**The audit log is yours to decide, all of it.** Where this file keeps it on, nobody turns it off or shortens it: not in their settings, a space's or a project's, not with `silo config set`, and a full reset leaves it. How long it is kept is what this file says, or for ever. **For sessions, the trash and runs your number is the most**: who writes a shorter one in their own `settings.json` has it, a longer one does not count.
+
 With `sandboxRequired`, a command that cannot run in the sandbox does not run in Auto mode. The sandbox is macOS's own, so on Linux Auto mode then runs no command.
 
 A proxy set here is for every host: only the exceptions in this file count, not those of the person or their shell. Write it under `network`, not in `env`, where it would be skipped and reported. The Browser pane believes the certificates macOS believes, so hand your authority to macOS too.
@@ -102,6 +106,7 @@ An `allow` list for websites also closes `localhost`, the search service and the
 | Models | any | your gateway, and models on the Mac | your gateway, approved ids |
 | Modes | all but Bypass | all but Bypass, Auto in the sandbox | Plan and Ask |
 | Rules and hooks | yours added | yours added | only yours, and each action logged |
+| Records | as each person has it | the audit log stays on | the same, kept two years; sessions go after 90 days |
 | MCP servers, plugins | any | yours | your servers, no plugins |
 | Off | nothing | remote control, other machines | every extra part, keys from a command |
 | Websites | all but a few | all but a few | only the ones listed |
@@ -122,6 +127,7 @@ An `allow` list for websites also closes `localhost`, the search service and the
       "models": ["acme/large", "acme/small"]
     }
   },
+  "audit": { "off": false },
   "permissions": {
     "ask": ["Bash(git push:*)"],
     "deny": ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Bash(sudo:*)"]
@@ -183,4 +189,4 @@ To take it back, remove the file. What people had set themselves is still there.
 - **What the agent is told.** People and projects may still change the parts of the prompt that you do not, and add to it. The prompt guides the agent; rules, modes and lists are what hold.
 - **What a person does themselves** in the Terminal pane, or in another app.
 - **The plugin list goes by where a plugin was installed from**, which is written in the person's own folder.
-- **No report comes to you by itself.** Each session's full log is on the Mac ([History](reference.md#history)), where the person can delete it. For a copy of your own use a hook, as in `strict.json`. It logs, it does not guard: when its server does not answer within `timeout` seconds, the work goes on. A hook that must not be passed needs `"failClosed": true`.
+- **No report comes to you by itself.** Each session's full log ([History](reference.md#history)) and the [audit log](records.md#the-audit-log) are on the Mac, as files of the person: whoever deletes them by hand deletes them. `silo audit` tells when lines were changed or taken out, not when the whole folder went. For a copy of your own use a hook, as in `strict.json`. It logs, it does not guard: when its server does not answer within `timeout` seconds, the work goes on. A hook that must not be passed needs `"failClosed": true`.

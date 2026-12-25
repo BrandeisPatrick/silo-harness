@@ -553,8 +553,11 @@ function keepKey(name, key) {
 
 // ---------- Commands ----------
 
-/** Refuses to write a setting an organisation set: it would never count */
-function notTheirs({ info, layer }, key, what) {
+/** Refuses to write a setting an organisation set: it would never count. (How long things are kept: at most as long as it says) */
+function notTheirs({ info, layer }, key, what, value) {
+  const most = load('config/index.js').mostDays(key);
+  if (most !== undefined && Number(value) <= most) return;
+  if (most !== undefined) fail(`your organisation keeps this ${most} days at most (${info.managed.path}); nothing was changed`, 5);
   const owner = key.startsWith('env.') ? layer.envOwners()[key.slice(4)] : info.owned[key];
   if (owner === 'managed') fail(`your organisation sets ${what} (${info.managed.path}); nothing was changed`, 5);
 }
@@ -787,7 +790,7 @@ async function configCmd(sub, pos, flags) {
         value = pos[1];
         if (key === 'network.proxy' && load('platform/index.js').shownProxy(value).includes('…@') && !String(value).includes('${')) fail(`the address holds a password, which is never taken from the command line. Pipe it in: silo config set ${key} --stdin`, 2);
       }
-      notTheirs(effective(), key, key);
+      notTheirs(effective(), key, key, value);
       const { file, data } = readSettings();
       if (/^env\./.test(key)) {
         const name = key.slice(4);
@@ -923,7 +926,7 @@ async function doctorPolicy() {
     ...(m.stop ? ['', m.stop] : []),
     '',
     'Settings',
-    ...Object.entries(settings).map(([k, v]) => `  ${k} = ${typeof v === 'string' ? v : JSON.stringify(v)}`),
+    ...Object.entries(settings).map(([k, v]) => (v === null ? `  ${k}: not set, and nobody else sets it` : `  ${k} = ${typeof v === 'string' ? v : JSON.stringify(v)}`)),
     ...Object.entries(added).map(([k, v]) => `  ${k}: adds ${v.join(', ')}`),
     ...env.map((name) => `  env.${name}`),
     ...(promptText ? [`  prompt: ${promptText}`] : []),

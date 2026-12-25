@@ -11,6 +11,7 @@
       "models": ["acme/large", "acme/small"]
     }
   },
+  "audit": { "off": false },
   "permissions": {
     "ask": ["Bash(git push:*)"],
     "deny": ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Bash(sudo:*)"]

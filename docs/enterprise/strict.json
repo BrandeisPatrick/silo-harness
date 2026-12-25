@@ -12,6 +12,8 @@
     }
   },
   "checkForUpdates": false,
+  "audit": { "off": false },
+  "retention": { "sessionsDays": 90, "auditDays": 730 },
   "permissions": {
     "allow": ["Bash(git status)", "Bash(git diff:*)", "Bash(npm test:*)"],
     "deny": ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Bash(sudo:*)", "Bash(curl:*)", "Bash(wget:*)", "Bash(ssh:*)"]
