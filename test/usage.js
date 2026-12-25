@@ -35,9 +35,9 @@ const row = (day, project, model, more = {}) => ({ day, project, code: '', model
   const many = path.join(scratch, 'many');
   const writer = `const { UsageCounter } = require(${JSON.stringify(path.join(projectDir, 'dist/main/records/usage.js'))});
     const u = new UsageCounter(${JSON.stringify(many)}, () => new Date(2026, 0, 5));
-    for (let i = 0; i < 40; i++) { u.count({ promptTokens: 10, completionTokens: 1, model: 'm', for: 'turn', usd: 0.5 }, { project: '/a' }); u.flush(); }`;
-  await Promise.all([1, 2, 3].map(() => new Promise((res) => spawn(process.execPath, ['-e', writer], { stdio: 'inherit' }).on('close', res))));
-  check('three processes at once: no call is lost', same(readUsage(many, '2026-01-01').map((r) => [r.calls, r.input, r.usd]), [[120, 1200, 60]]), readUsage(many, '2026-01-01'));
+    for (let i = 0; i < 60; i++) { u.count({ promptTokens: 10, completionTokens: 1, model: 'm', for: 'turn', usd: 0.5 }, { project: '/a' }); u.flush(); }`;
+  await Promise.all(Array.from({ length: 6 }, () => new Promise((res) => spawn(process.execPath, ['-e', writer], { stdio: 'inherit' }).on('close', res))));
+  check('six processes at once: no call is lost', same(readUsage(many, '2026-01-01').map((r) => [r.calls, r.input, r.usd]), [[360, 3600, 180]]), readUsage(many, '2026-01-01'));
   const now = new Date(2026, 11, 25, 9);
   check('the last days count today', firstDay(7, now) === '2026-12-19' && usageSince('30d', now) === '2026-11-26' && usageSince('1w', now) === '2026-12-19' && usageSince('2026-12-01', now) === '2026-12-01' && usageSince('ever', now) === null);
 
