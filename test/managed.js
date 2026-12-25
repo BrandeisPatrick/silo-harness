@@ -145,6 +145,32 @@ function open(cfg, userFile) {
     check('… not where only their rules count', (await fire()).permission === undefined);
     org.write({ hooks: hook(allow), policy: { managedRulesOnly: true } });
     check('… but theirs may', (await fire()).permission === 'allow');
+
+    // Every other yes a hook can say goes the same way (hooks/engine.ts mayAllow)
+    const say = (o) => `${process.execPath} -e "console.log(JSON.stringify(${JSON.stringify(o).replace(/"/g, "'")}))"`;
+    const yes = {
+      PermissionRequest: [{ hookSpecificOutput: { decision: { behavior: 'allow' } } }, (o) => o.permission === 'allow'],
+      SafetyCheck: [{ hookSpecificOutput: { permissionDecision: 'allow' } }, (o) => o.permission === 'allow'],
+      GoalCheck: [{ hookSpecificOutput: { goalDecision: 'met' } }, (o) => o.goal?.decision === 'met'],
+      Compact: [{ hookSpecificOutput: { summary: 'All of it.' } }, (o) => o.summary === 'All of it.'],
+    };
+    const blocks = Object.fromEntries(Object.entries(yes).map(([event, [o]]) => [event, [{ hooks: [{ type: 'command', command: say(o) }] }]]));
+    const ctx = { sessionId: 's', cwd: here, transcriptPath: '', permissionMode: 'ask', fields: {}, tool: { names: ['Bash'], input: {} }, match: ['Bash'] };
+    /** The events whose yes counts, each with how many hooks could have said it */
+    const heard = async () => (await Promise.all(Object.entries(yes).map(async ([event, [, is]]) => [event, is(await e.fire(event, ctx)), e.asked(event, ctx).deciders]))).filter(([, is]) => is).map(([event, , n]) => `${event}:${n}`);
+    const all = Object.keys(yes).map((event) => `${event}:1`);
+    write(userFile, { hooks: blocks });
+    org.clear();
+    check('a hook of yours answers a card, a check and a goal, and writes a summary', same(await heard(), all), await heard());
+    org.write({ policy: { managedRulesOnly: true } });
+    check('… none of it where only their rules count, and none is waited for as if it could', same(await heard(), []) && Object.keys(yes).every((event) => e.asked(event, ctx).deciders === 0), await heard());
+    check('… and the list of runs says why', /only a hook of your organisation can/.test(e.recentRuns().at(-1).stderr), e.recentRuns().at(-1));
+    org.write({ hooks: blocks, policy: { managedRulesOnly: true } });
+    check('… but theirs may', same(await heard(), all), await heard());
+    write(userFile, { hooks: { SafetyCheck: [{ hooks: [{ type: 'command', command: 'echo no >&2; exit 2' }] }] } });
+    org.write({ policy: { managedRulesOnly: true } });
+    check('… and a no of yours still counts', /no/.test((await e.fire('SafetyCheck', ctx)).block));
+    org.clear();
   }
 
   // ---------- The command of a new worktree ----------

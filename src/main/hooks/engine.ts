@@ -30,7 +30,7 @@ export interface HooksInEffect {
   disabled: boolean;
   /** An organisation lets no hook run but its own, mods' included */
   managedOnly?: boolean;
-  /** … or lets no hook but its own allow a tool call; the others still ask, refuse and add context */
+  /** … or counts no yes but that of its own hooks (mayAllow); the others still ask, refuse and add context */
   managedAllow?: boolean;
 }
 
@@ -142,17 +142,23 @@ interface Candidate {
   source: HookSourceKind;
   sourceLabel: string;
   plugin?: HookPlugin;
+  /** Its yes counts (mayAllow) */
+  yes: boolean;
 }
 
-/** Whether a hook's yes counts. A project's file is someone else's text: its hooks may refuse, ask and add, never allow, call a goal met or write the summary. */
-const mayAllow = (c: Candidate): boolean => c.source !== 'project';
+/**
+ * Whether a hook's yes counts: that a call may run, a goal is met, the summary is this. A project's file is someone
+ * else's text: its hooks may refuse, ask and add. `managedOnly`: an organisation counts only its own (policy.managedRulesOnly).
+ */
+const mayAllow = (source: HookSourceKind, managedOnly?: boolean): boolean => source === 'managed' || (!managedOnly && source !== 'project');
 
 /** What a hook said, as far as it has a say (mayAllow) */
 function asHeard(c: Candidate, v: Verdict): Verdict {
   const yes = v.permission === 'allow' ? 'allow' : v.goal?.decision === 'met' ? 'say that a goal is met' : v.summary ? 'write the summary' : null;
-  if (mayAllow(c) || !yes) return v;
+  if (c.yes || !yes) return v;
   const { permission, permissionReason, goal, summary, ...rest } = v;
-  return { ...rest, label: v.context ? 'context' : '', stderr: v.stderr ?? `a project's hook cannot ${yes}` };
+  const why = c.source === 'project' ? `a project's hook cannot ${yes}` : `only a hook of your organisation can ${yes}`;
+  return { ...rest, label: v.context ? 'context' : '', stderr: v.stderr ?? why };
 }
 
 const PERMISSION_MODES: Record<string, string> = { ask: 'default', bypass: 'bypassPermissions' };
@@ -228,14 +234,14 @@ export class HookEngine {
           const key = `${set.plugin?.root ?? ''}\u0000${g.matcher}\u0000${handlerKey(g.event, h)}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          out.push({ event: g.event, matcher: g.matcher, handler: h, source: set.source, sourceLabel: set.label, plugin: set.plugin });
+          out.push({ event: g.event, matcher: g.matcher, handler: h, source: set.source, sourceLabel: set.label, plugin: set.plugin, yes: mayAllow(set.source, s.managedAllow) });
         }
       }
     }
     for (const m of (!s.managedOnly && this.o.mods?.()) || []) {
       for (const e of m.events) {
         if (event && e.event !== event) continue;
-        out.push({ event: e.event, matcher: '', handler: { type: 'mod', mod: m.key, name: m.name, timeoutMs: e.timeoutMs }, source: 'mod', sourceLabel: m.name });
+        out.push({ event: e.event, matcher: '', handler: { type: 'mod', mod: m.key, name: m.name, timeoutMs: e.timeoutMs }, source: 'mod', sourceLabel: m.name, yes: mayAllow('mod', s.managedAllow) });
       }
     }
     return out;
@@ -254,7 +260,7 @@ export class HookEngine {
   /** Of the hooks one occurrence would run: how many, and how many of them are waited for and may say yes */
   asked(event: HookEvent, ctx: Pick<FireContext, 'cwd' | 'match' | 'tool' | 'sub'>): { hooks: number; deciders: number } {
     const list = this.candidates(ctx.cwd, event).filter((c) => this.applies(c, event, ctx));
-    return { hooks: list.length, deciders: list.filter((c) => mayAllow(c) && !(c.handler.type === 'command' && c.handler.async)).length };
+    return { hooks: list.length, deciders: list.filter((c) => c.yes && !(c.handler.type === 'command' && c.handler.async)).length };
   }
 
   /** The input JSON a handler receives. */
@@ -307,7 +313,7 @@ export class HookEngine {
           });
           return { c, v: null };
         }
-        if (mayAllow(c)) outcome.deciders++;
+        if (c.yes) outcome.deciders++;
         if (h.type === 'mod') {
           const v = await this.runModHandler(h.mod, h.name, event, input, timeoutMs, ctx.signal);
           this.record(c, event, target, v, Date.now() - t0, ctx.sessionId);
@@ -320,7 +326,7 @@ export class HookEngine {
       }),
     );
     if (statuses.length) ctx.status?.(null);
-    this.merge(event, label, verdicts, outcome, this.o.settings(ctx.cwd).managedAllow === true);
+    this.merge(event, label, verdicts, outcome);
     return outcome;
   }
 
@@ -368,7 +374,7 @@ export class HookEngine {
     return verdictFromOutput(event, r as HookOutput);
   }
 
-  private merge(event: HookEvent, label: string, verdicts: { c: Candidate; v: Verdict | null }[], out: HookOutcome, managedAllow: boolean): void {
+  private merge(event: HookEvent, label: string, verdicts: { c: Candidate; v: Verdict | null }[], out: HookOutcome): void {
     const blocks: string[] = [];
     const rank = { allow: 1, ask: 2, deny: 3 } as const;
     for (const { c, v } of verdicts) {
@@ -385,8 +391,6 @@ export class HookEngine {
         if (!viaExit) out.jsonBlock = true;
         if (v.failure) out.broke = true;
       }
-      // (it may still rewrite the input: the call is asked about as it then is)
-      if (managedAllow && v.permission === 'allow' && c.source !== 'managed') delete v.permission;
       if (v.permission && (!out.permission || rank[v.permission] > rank[out.permission])) {
         out.permission = v.permission;
         out.permissionBy = c.source;
