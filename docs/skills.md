@@ -110,7 +110,7 @@ A loaded skill stays whole while old tool output is shortened to save context (u
 - Keep `SKILL.md` under about 200 lines. Move reference tables, long examples and scripts into files beside it and name them by relative path.
 - Check it: ask the agent to load it with the `skill` tool, or open Settings → Skills. Both list its problems.
 
-The built-in `create-skill` skill (`/create-skill`) walks the agent through all of this. `create-mod` and `create-flow` do the same for [mods](mods.md) and [flows](flows.md).
+The built-in `create-skill` skill (`/create-skill`) walks the agent through all of this. `create-mod` and `create-flow` do the same for [mods](mods.md) and [flows](flows.md). The others that come with the app: `review`, `test`, `summarize-page`, `source-report` (a report with a numbered list of its sources) and `check-spreadsheet` (what is wrong with a workbook's formulas and totals).
 
 ## Problems
 
