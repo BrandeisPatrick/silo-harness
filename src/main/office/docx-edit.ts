@@ -110,6 +110,24 @@ function splitAt(p: El, at: number): void {
   hit.parent.kids.splice(hit.parent.kids.indexOf(hit.run), 1, left, right);
 }
 
+/** A piece of a run that is no text, nor a hint for the line it is on */
+const isThing = (k: El): boolean => !shown(k) && !/^w:(t|softHyphen|lastRenderedPageBreak)$/.test(k.tag);
+
+/** Gives the pictures, breaks and notes among the words of this place runs of their own: they stay when the words go */
+function setApart(p: El, a: number, b: number): void {
+  for (const { run, parent, from, to } of runsOf(p).runs) {
+    const pieces = els(run).filter((k) => k.tag !== 'w:rPr');
+    if (from >= to || from < a || to > b || !pieces.some(isThing)) continue;
+    const look = first(run, 'w:rPr');
+    const parts: El[] = [];
+    pieces.forEach((k, i) => {
+      if (!i || isThing(k) !== isThing(pieces[i - 1])) parts.push({ ...copy({ ...run, kids: [] }), kids: look ? [copy(look)] : [] });
+      parts[parts.length - 1].kids.push(k);
+    });
+    parent.kids.splice(parent.kids.indexOf(run), 1, ...parts);
+  }
+}
+
 const trackedBy = (el: El, name: string, by: Tracker, kids: El['kids'] = []): El => like(el, name, [['id', String(by.id++)], ['author', by.author], ['date', by.date]], kids);
 
 /** The properties of a paragraph, or of its end, made when it has none */
@@ -142,19 +160,14 @@ function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tr
   const all = a === 0 && b === whole.length;
   splitAt(p, a);
   splitAt(p, b);
+  setApart(p, a, b);
   const { runs } = runsOf(p);
   const gone = runs.filter((r) => r.from >= a && r.to <= b && r.to > r.from);
   const near = gone[0] ?? [...runs].reverse().find((r) => r.to <= a && r.to > r.from) ?? runs[0];
   const look = near && first(near.run, 'w:rPr');
-  for (const { run, parent: from } of gone) {
-    const at = from.kids.indexOf(run);
-    if (!by) {
-      // Pictures, notes and comments that stand in it are not text: they stay
-      run.kids = run.kids.filter((k) => !isEl(k) || k.tag === 'w:rPr' || !shown(k));
-      continue;
-    }
+  for (const { run, parent: from } of by ? gone : []) {
     for (const k of els(run, 'w:t')) Object.assign(k, { tag: 'w:delText', raw: k.raw.replace(/t$/, 'delText') });
-    from.kids[at] = trackedBy(run, 'del', by, [run]);
+    from.kids[from.kids.indexOf(run)] = trackedBy(run, 'del', by!, [run]);
   }
 
   /** New text, looking like the old */
@@ -185,7 +198,6 @@ function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tr
   if (line) box.kids.splice(at++, 0, made(line));
   if (!by) {
     for (const { run, parent: from } of gone) {
-      if (els(run).some((k) => k.tag !== 'w:rPr')) continue;
       from.kids.splice(from.kids.indexOf(run), 1);
       if (from === box) at--;
     }

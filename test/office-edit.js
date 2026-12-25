@@ -7,7 +7,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done, same } = require('./support/check.js');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { work } = dist('office/child.js');
-const { docx, paragraphsOf, W } = require('./support/docx.js')(dist);
+const { docx, paragraphsOf, thingsOf, W } = require('./support/docx.js')(dist);
 
 const ME = 'Silo';
 const edit = (bytes, edits, track = true) => work({ do: 'edit', ext: 'docx', edits, ...(track ? { track: { author: ME, date: '2026-03-04T10:00:00Z' } } : {}) }, [bytes]);
@@ -34,6 +34,26 @@ const both = (bytes, edits) => {
   check('1: … and several edits after it', same(both(docx(para(run('a, b, c b, d')) + para(run('b'))), more), [['a,', '- B,', '- c B,', '- d', 'B'], ['a,', '- B,', '- c B,', '- d', 'B'], ['a, b, c b, d', 'b']]), both(docx(para(run('a, b, c b, d')) + para(run('b'))), more));
 }
 
+// ---- 2. What stands between the words stays when they go ----
+{
+  const PAGE = '<w:br w:type="page"/>';
+  const [open, close] = ['<w:r><w:rPr><w:b/></w:rPr>', '</w:r>'];
+  const t = (s) => `<w:t xml:space="preserve">${s}</w:t>`;
+  const cases = [
+    ['a page break before the word', `${open}${PAGE}${t('Chapter 2')}${close}`, 'Chapter', 'Part', ['Part 2'], ['Chapter 2']],
+    ['a note behind the word', `${open}${t('Hello')}<w:footnoteReference w:id="2"/>${close}`, 'Hello', 'Bye', ['Bye'], ['Hello']],
+    ['a picture between two words', `${open}${t('one ')}<w:drawing><a/></w:drawing>${t('two')}${close}`, 'one two', '', [], ['one two']],
+    ['a comment and a symbol', `${open}${t('one ')}<w:commentReference w:id="1"/><w:sym w:font="Wingdings" w:char="F0FE"/>${t('two three')}${close}`, 'one two', 'a\nb', ['a', 'b three'], ['one two three']],
+  ];
+  for (const [what, inside, old, now, after, before] of cases) {
+    const bytes = docx(para(inside) + para(run('x')));
+    const edits = [{ old_text: old, new_text: now }];
+    const [plain, tracked] = [edit(bytes, edits, false).bytes, edit(bytes, edits).bytes];
+    const things = [thingsOf(bytes), plain && thingsOf(plain), tracked && thingsOf(tracked, { by: ME }), tracked && thingsOf(tracked, { by: ME, accept: false })];
+    check(`2: ${what} stays`, same(both(bytes, edits), [[...after, 'x'], [...after, 'x'], [...before, 'x']]) && things.every((x) => same(x, things[0])), { words: both(bytes, edits), things });
+  }
+}
+
 // ---- 1. The check behind it: a change that would touch anything else is not made ----
 {
   const { whatItSays, firstOther, sameThings } = dist('office/docx-check.js');
@@ -54,7 +74,7 @@ const both = (bytes, edits) => {
   check('1: nothing is written then, and the answer says so', /^was not changed: .* would have been changed or lost with it\. Change fewer words/.test(out.error) && !out.bytes, out);
 }
 
-// ---- 2. Made-up documents, made-up changes ----
+// ---- 3. Made-up documents, made-up changes ----
 {
   let state = 0;
   const next = () => {
@@ -73,6 +93,9 @@ const both = (bytes, edits) => {
   const PARAGRAPH = '\u2029';
   let id = 0;
 
+  /** The ends of marks that have begun */
+  let ends = [];
+
   /** A paragraph: its XML, and the text that can be read in it */
   const paragraph = (depth = 0) => {
     let text = '';
@@ -87,7 +110,7 @@ const both = (bytes, edits) => {
         const xmlOf = (p) => p.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const t = (p) => (p ? `<w:${gone ? 'delText' : 't'} xml:space="preserve">${xmlOf(p)}</w:${gone ? 'delText' : 't'}>` : '');
         const [a, b] = [safe.slice(0, cut), safe.slice(cut)];
-        const [mark, sign] = one([['', ''], ['', ''], ['', ''], ['<w:tab/>', '\t'], ['<w:br/>', '\n'], ['<w:noBreakHyphen/>', '-']]);
+        const [mark, sign] = one([['', ''], ['', ''], ['', ''], ['<w:tab/>', '\t'], ['<w:br/>', '\n'], ['<w:noBreakHyphen/>', '-'], ['<w:softHyphen/>', ''], [`<w:${one(['footnoteReference', 'commentReference'])} w:id="${++id}"/>`, ''], [`<w:drawing name="${++id}"/>`, ''], [one(['<w:br w:type="page"/>', '<w:sym w:font="Wingdings" w:char="F0FE"/>', '<w:lastRenderedPageBreak/>']), '']]);
         const look = one(looks);
         const open = `<w:r>${look && `<w:rPr>${look}</w:rPr>`}`;
         s += maybe(0.5) ? `${open}${t(a)}${mark}</w:r>${open}${t(b)}</w:r>` : `${open}${t(a)}${mark}${t(b)}</w:r>`;
@@ -95,10 +118,21 @@ const both = (bytes, edits) => {
       }
       return s;
     };
+    /** Marks between the runs, which begin in one paragraph and may end in another */
+    const between = () => {
+      if (!maybe(0.25)) return '';
+      const name = one(['bookmark', 'commentRange']);
+      if (maybe(0.5)) {
+        ends.push(`<w:${name}End w:id="${++id}"/>`);
+        return `<w:${name}Start w:id="${id}"${name === 'bookmark' ? ` w:name="b${id}"` : ''}/>`;
+      }
+      return ends.pop() ?? '';
+    };
     const other = (name) => `<w:${name} w:id="${++id}" w:author="${one(['Berta', 'Carl'])}" w:date="2026-01-02T03:04:05Z">`;
     for (let i = 1 + below(4); i > 0; i--) {
       const n = 1 + below(4);
       const kind = below(10);
+      xml += between();
       if (kind < 5) xml += runs(n);
       else if (kind === 5) xml += `<w:hyperlink w:anchor="there">${runs(n)}</w:hyperlink>`;
       else if (kind === 6) xml += `${other('ins')}${runs(n)}</w:ins>`;
@@ -133,6 +167,7 @@ const both = (bytes, edits) => {
   let refused = 0;
   for (let seed = firstSeed; seed < firstSeed + many; seed++) {
     state = seed * 7919;
+    ends = [];
     const doc = document();
     const edits = [];
     let want = doc.texts;
@@ -140,7 +175,7 @@ const both = (bytes, edits) => {
       const text = one(want);
       const from = below(text.length);
       const all = maybe(0.4);
-      const old = all && maybe(0.7) ? one(['; ', ', ', 'and', ' ', 'the ', 'a']) : text.slice(from, from + 1 + below(maybe(0.2) ? 200 : 25));
+      const old = !all && maybe(0.1) ? text.trim() : all && maybe(0.7) ? one(['; ', ', ', 'and', ' ', 'the ', 'a']) : text.slice(from, from + 1 + below(maybe(0.2) ? 200 : 25));
       // (a space at the end of a paragraph may stand at another end after a change, where the test does not look for it)
       if ((edits.length || !all) && old !== old.trim()) continue;
       if (!old || !count(want, old) || (count(want, old) > 1 && !all)) continue;
@@ -164,6 +199,7 @@ const both = (bytes, edits) => {
     const target = words(want.map(signs));
     if (!same(words(paragraphsOf(bytes)), start)) wrong.push({ seed, why: 'the test reads its own document wrong' });
     const out = both(bytes, edits);
+    const things = thingsOf(bytes);
     if (typeof out[0] === 'string' || typeof out[1] === 'string') {
       refused++;
       wrong.push({ seed, edits, out });
@@ -172,8 +208,10 @@ const both = (bytes, edits) => {
     const [plainly, accepted, rejected] = [out[0].map(signs), out[1].map(signs), out[2]];
     if (!same(plainly, target) || !same(accepted, target)) wrong.push({ seed, edits, target, plainly, accepted });
     else if (!same(rejected, start)) wrong.push({ seed, edits, start, rejected });
+    const tracked = edit(bytes, edits).bytes;
+    for (const now of [thingsOf(edit(bytes, edits, false).bytes), thingsOf(tracked, { by: ME }), thingsOf(tracked, { by: ME, accept: false })]) if (!same(now, things)) wrong.push({ seed, edits, things, now });
   }
-  check(`2: ${made} made-up changes of made-up documents: the words are what each asked for, accepted the new ones, rejected the old ones`, made > many / 2 && !wrong.length, { wrong: wrong.length, refused });
+  check(`3: ${made} made-up changes of made-up documents: the words are what each asked for, accepted the new ones, rejected the old ones, and all else is there`, made > many / 2 && !wrong.length, { wrong: wrong.length, refused });
   // (one of them alone: node test/office-edit.js . <seed> 1)
   for (const w of wrong.slice(0, 5)) console.log(JSON.stringify(w, null, 1));
 }

@@ -68,5 +68,21 @@ module.exports = (dist) => {
     return [...main, ...boxes].filter((s) => s !== null);
   };
 
-  return { docx, paragraphsOf, W, R };
+  /** What stands in it that is no text (breaks, notes, pictures, marks), and what others deleted, in the order of their names */
+  const thingsOf = (bytes, { by, accept = true, part = 'word/document.xml' } = {}) => {
+    const out = [];
+    const mine = (el) => attr(el, 'author') === by;
+    const go = (el) => {
+      for (const k of els(el)) {
+        if (k.tag === 'w:rPr' || (mine(k) && k.tag === (accept ? 'w:del' : 'w:ins'))) continue;
+        if (/^w:(drawing|sym|footnoteReference|bookmarkStart|bookmarkEnd|commentRangeStart|commentRangeEnd|commentReference|sectPr)$/.test(k.tag) || (k.tag === 'w:br' && attr(k, 'type'))) out.push(`${k.tag} ${k.attrs.join(' ')}`);
+        if (k.tag === 'w:del' && !mine(k)) out.push(`deleted ${textIn(k)}`);
+        go(k);
+      }
+    };
+    go(parse(Zip.read(bytes).text(part)));
+    return out.sort();
+  };
+
+  return { docx, paragraphsOf, thingsOf, W, R };
 };
