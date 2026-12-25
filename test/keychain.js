@@ -44,6 +44,21 @@ const KEY = 'sk-or-SECRET-0123456789abcd';
   process.env.SILO_HARNESS_KEYCHAIN_TOOL = path.join(__dirname, 'support', 'keychain-tool.js');
   process.env.FAKE_KEYCHAIN = store;
 
+  // Any key comes back as it was: `security -w` prints one that is not plain ASCII as hex, and hex is what many keys are
+  for (const [what, key] of [['an accent', 'schlüssel-0123'], ['hex digits', 'c3bcdeadbeef00112233445566778899'], ['quotes, a dollar and a backslash', 'a "b" $HOME \\ c'], ['a space at its end', 'abc '], ['a line break', 'one\ntwo'], ['what looks like the mark of an encoded one', 'hex:c3bc'], ['1000 letters', 'x'.repeat(1000)]]) {
+    const ref = platform.keepSecret('odd', key);
+    platform.forgetKeychain();
+    check(`a key with ${what} comes back as it was`, ref === 'keychain:odd' && platform.secretValue(ref) === key, [ref, platform.secretValue(ref)]);
+    platform.dropSecret(ref);
+  }
+  // One it does not give back stays in the file, and no copy of it stays in the Keychain
+  process.env.FAKE_KEYCHAIN_SPOILS = 'SECRET';
+  check('a key it does not give back stays in the file, and nothing of it in the Keychain', platform.keepSecret('odd', KEY) === KEY && item('odd') === undefined, [chain().items]);
+  delete process.env.FAKE_KEYCHAIN_SPOILS;
+  check('… but a key that was there before is not taken out for it', platform.keepSecret('odd', KEY) === 'keychain:odd' && ((process.env.FAKE_KEYCHAIN_SPOILS = 'NEW'), platform.keepSecret('odd', 'sk-or-NEW-0123')) === 'sk-or-NEW-0123' && item('odd') === KEY, [chain().items]);
+  delete process.env.FAKE_KEYCHAIN_SPOILS;
+  platform.dropSecret('keychain:odd');
+
   const mock = await startMock();
   const base = `http://127.0.0.1:${mock.port}/v1`;
   fs.writeFileSync(file, JSON.stringify({ providers: { or: { type: 'openai-compatible', baseURL: base, model: 'mock-model' }, gw: { type: 'openai-compatible', baseURL: base, apiKeyEnv: 'MY_GW_KEY', model: 'mock-model' } } }, null, 2));

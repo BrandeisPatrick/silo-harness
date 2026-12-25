@@ -14,11 +14,16 @@ const run = (words) => {
   if (state.locked) return 51;
   if (words[0] === 'add-generic-password') {
     if (state.items[id] !== undefined && !words.includes('-U')) return 45;
-    state.items[id] = Buffer.from(opt('-X'), 'hex').toString('utf8');
+    const given = Buffer.from(opt('-X'), 'hex').toString('utf8');
+    // A value with this text in it is not what comes back later
+    const spoils = process.env.FAKE_KEYCHAIN_SPOILS;
+    state.items[id] = spoils && given.includes(spoils) ? `${given}?` : given;
     return 0;
   }
   if (state.items[id] === undefined) return 44;
-  if (words[0] === 'find-generic-password') process.stdout.write(`${words.includes('-w') ? state.items[id] : id}\n`);
+  // -w prints a value with anything but plain ASCII in it as hex, with no sign that it did
+  const shown = (v) => (/^[\x20-\x7e]*$/.test(v) ? v : Buffer.from(v, 'utf8').toString('hex'));
+  if (words[0] === 'find-generic-password') process.stdout.write(`${words.includes('-w') ? shown(state.items[id]) : id}\n`);
   else if (words[0] === 'delete-generic-password') delete state.items[id];
   return 0;
 };

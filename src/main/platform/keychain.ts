@@ -26,6 +26,13 @@ const found = new Map<string, Found>();
 
 const tool = (): string => envVar('KEYCHAIN_TOOL') || '/usr/bin/security';
 const findArgs = (name: string): string[] => ['find-generic-password', '-s', SERVICE, '-a', name, '-w'];
+/** How a key that is not plain ASCII is written: `security -w` prints such a value as hex, and nothing says that it did */
+const ENCODED = 'hex:';
+const encoded = (key: string): string => (/^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/.test(key) && !key.startsWith(ENCODED) ? key : ENCODED + Buffer.from(key, 'utf8').toString('hex'));
+const decoded = (printed: string): string => {
+  const line = printed.trim();
+  return line.startsWith(ENCODED) ? Buffer.from(line.slice(ENCODED.length), 'hex').toString('utf8') : line;
+};
 const failure = (err: unknown): Found => ({ problem: ((err as { status?: number }).status ?? (err as { code?: number }).code) === NOT_FOUND ? 'gone' : 'refused', at: Date.now() });
 
 /** The name in "keychain:<name>", else null */
@@ -45,7 +52,7 @@ function read(name: string): Found {
   if (known && ('value' in known || Date.now() - known.at < RETRY_MS)) return known;
   let now: Found;
   try {
-    now = { value: execFileSync(tool(), findArgs(name), { encoding: 'utf8', timeout: TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'] }).trim() };
+    now = { value: decoded(execFileSync(tool(), findArgs(name), { encoding: 'utf8', timeout: TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'] })) };
   } catch (err) {
     now = failure(err);
   }
@@ -69,19 +76,31 @@ export function keychainProblem(v: string | undefined): string | null {
   return f.problem === 'gone' ? `"${name}" is not in this Mac's Keychain (any more)` : `macOS did not give out "${name}" from your Keychain (is it locked?)`;
 }
 
-/** Puts `value` in the Keychain and returns what a settings file holds for it, or `value` itself when that did not work. */
-export function keepSecret(name: string, value: string): string {
-  const ref = `keychain:${name}`;
-  if (!keychainOn() || !keychainName(ref) || !value || value.length > MAX_SECRET) return value;
-  const line = `add-generic-password -U -s "${SERVICE}" -a "${name}" -l "${SERVICE}: ${name}" -X "${Buffer.from(value, 'utf8').toString('hex')}"\n`;
+/** Writes one item, over one of the same name; whether it worked shows only when it is read back. */
+function write(name: string, key: string): void {
+  const line = `add-generic-password -U -s "${SERVICE}" -a "${name}" -l "${SERVICE}: ${name}" -X "${Buffer.from(encoded(key), 'utf8').toString('hex')}"\n`;
   try {
     execFileSync(tool(), ['-i'], { input: line, timeout: TIMEOUT_MS, stdio: ['pipe', 'ignore', 'ignore'] });
   } catch {
-    /* read back below */
+    /* read back by the caller */
   }
   found.delete(name);
+}
+
+/**
+ * Puts `value` in the Keychain and returns what a settings file holds for it, or `value` itself when that did not work.
+ * Then nothing of it stays there: what had the name before is put back, or the item is removed.
+ */
+export function keepSecret(name: string, value: string): string {
+  const ref = `keychain:${name}`;
+  if (!keychainOn() || !keychainName(ref) || !value || encoded(value).length > MAX_SECRET) return value;
+  found.delete(name);
+  const before = read(name);
+  write(name, value);
   const f = read(name);
   if ('value' in f && f.value === value) return ref;
+  if ('value' in before) write(name, before.value);
+  else if (before.problem === 'gone') dropSecret(ref);
   found.delete(name);
   console.warn(`[keychain] "${name}" could not be stored; the key stays in the settings file`);
   return value;
@@ -104,7 +123,7 @@ export function primeKeychain(fields: readonly unknown[]): void {
   for (const name of new Set(fields.map(keychainName))) {
     if (!name || found.has(name)) continue;
     execFile(tool(), findArgs(name), { timeout: TIMEOUT_MS }, (err, stdout) => {
-      if (!found.has(name)) found.set(name, err ? failure(err) : { value: String(stdout).trim() });
+      if (!found.has(name)) found.set(name, err ? failure(err) : { value: decoded(String(stdout)) });
     });
   }
 }
