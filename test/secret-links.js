@@ -97,14 +97,26 @@ link('../home', path.join(project, 'all'));
   link('nowhere', path.join(tree, 'gone'));
   link('.', path.join(tree, 'src/round'));
   const walks = ['grep -R aws .', 'grep -R aws', 'grep --dereference-recursive aws src', 'grep -rS aws src', 'rg -L aws', 'rg --follow aws src', 'rg -nL -e aws src/', "find -L . -name '*.md' -exec cat {} +", 'find . -follow -name x -exec grep aws {} ;', 'cp -RL src /tmp/x', 'cp -rL src /tmp/x', 'cp -R --dereference src /tmp/x', 'tar -chf /tmp/x.tar .', 'tar chf /tmp/x.tar src', 'tar -C src -cf /tmp/x.tar --dereference .', 'rsync -aL src/ /tmp/x', 'rsync -r --copy-links src /tmp/x', 'zip -r /tmp/x.zip src', 'diff -r src apps', 'cd src && grep -R aws .', 'grep -R aws s*'];
-  const named = ["find . -name '*.md' -exec cat {} +", 'find src -exec cat {} +'];
+  const named = ["find . -name '*.md' -exec cat {} +", 'find src -exec cat {} +', 'cat **/*.md', 'cat src/**/*.md', 'head -2 src/**', 'cat src/**/er/n*.md', 'cat src/deep/er/*(N)'];
   const not = (list) => list.filter((c) => guard(c, tree) === 'reads secrets');
   const all = (list) => list.filter((c) => guard(c, tree) !== 'reads secrets');
   check('links that lead to nothing secret, or to a .env the walk reads anyway: no question', !not([...walks, ...named]).length, not([...walks, ...named]));
   link('../../../../home/.aws/credentials', path.join(tree, 'src/deep/er/notes.md'));
   check('a link to a key deep below: every command that follows it asks', !all([...walks, ...named]).length, all([...walks, ...named]));
   const stays = ['grep -r aws .', 'rg aws', 'find . -name "*.md"', "find . -type f -exec cat {} +", 'find . -name x -exec rm {} +', 'cp -R src /tmp/x', 'tar -cf /tmp/x.tar src', 'zip -ry /tmp/x.zip src', 'ls -RL', 'grep -R aws apps', 'rg -L aws apps'];
+  write(path.join(tree, 'node_modules/tls/test/a/key.pem'), '');
+  check("a package's test key is no reason to ask", guard('cat **/*.js', tree) === null && guard("prettier --check '**/*' x", path.join(tree, 'node_modules')) === null && guard('cat **/*.pem', tree) === 'reads secrets');
   check('… and those that do not, or walk another folder, go on as before', !not(stays).length, not(stays));
+  const onMac = (c) => {
+    const real = Object.getOwnPropertyDescriptor(process, 'platform');
+    Object.defineProperty(process, 'platform', { ...real, value: 'darwin' });
+    try {
+      return guard(c, tree);
+    } finally {
+      Object.defineProperty(process, 'platform', real);
+    }
+  };
+  check("a Mac's cp -r follows them too, unlike its cp -R and Linux's", onMac('cp -r src /tmp/x') === 'reads secrets' && [onMac('cp -R src x'), onMac('cp -a src x'), onMac('cp -rP src x'), guard('cp -r src x', tree)].every((r) => r !== 'reads secrets'));
   fs.rmSync(path.join(tree, 'src/deep/er/notes.md'));
   link('../../../home/.docker', path.join(tree, 'src/deep/setup'));
   check('a link to a folder that holds one', !all(walks).length && !not(named).length, [all(walks), not(named)]);

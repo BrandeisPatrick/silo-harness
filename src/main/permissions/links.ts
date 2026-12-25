@@ -4,12 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { filesNamed, isSecretPath, leadsToSecret, type LineFolders, operands, placements, realish, searchWalk } from './paths';
-
-/** Entries looked at for one command, at most */
-const MAX_ENTRIES = 5000;
-/** Folders looked at after all others */
-const LAST = new Set(['.git', 'node_modules']);
+import { filesNamed, isSecretPath, leadsToSecret, type LineFolders, LOOKED_LAST, MAX_BELOW, operands, placements, realish, searchWalk } from './paths';
 
 /** A file that can be a secret by its name and place; not each *.pem and *.key, which packages bring for their tests */
 const SECRET_FILE = /^(\..*|id_.*|credentials.*|.*_history|(config|settings)\.json)$/;
@@ -40,7 +35,9 @@ function recursiveRead(prog: string, args: string[]): Reads | null {
   switch (prog) {
     case 'cp': {
       const { ops, values } = operands(args, 't', ['--target-directory']);
-      if (!has(values, '-L', '--dereference') || !has(values, '-r', '-R', '-a', '--recursive', '--archive')) return null;
+      // (a Mac's cp -r is its -RL)
+      const mac = process.platform === 'darwin' && has(values, '-r') && !has(values, '-R', '-a', '-P', '-H');
+      if (!(mac || has(values, '-L', '--dereference')) || !has(values, '-r', '-R', '-a', '--recursive', '--archive')) return null;
       return { roots: has(values, '-t', '--target-directory') ? ops : ops.slice(0, -1), links: 'follow' };
     }
     case 'rsync': {
@@ -82,7 +79,7 @@ export function followsToSecret(prog: string, args: string[], folders: LineFolde
 const within = (dir: string, p: string): boolean => p === dir || p.startsWith(dir === '/' ? dir : `${dir}/`);
 
 function holdsLinkToSecret(roots: string[], cwd: string, links: Reads['links']): boolean {
-  let left = MAX_ENTRIES;
+  let left = MAX_BELOW;
   const seen = new Set<string>();
   // `led`: a link led out of the folder that is walked, so what is there counts by its own name too
   const next: { dir: string; led: boolean }[] = [];
@@ -111,10 +108,10 @@ function holdsLinkToSecret(roots: string[], cwd: string, links: Reads['links']):
         // (a .env that is a link to the project's own .env is read as a .env is)
         if (leadsToSecret(real, '/', real) && !(isSecretPath(p) && [cwd, ...tops].some((top) => within(top, real)))) return true;
         if (links !== 'follow' || !fs.statSync(real, { throwIfNoEntry: false })?.isDirectory()) continue;
-        (LAST.has(e.name) ? last : next).push({ dir: real, led: at.led || !tops.some((top) => within(top, real)) });
+        (LOOKED_LAST.has(e.name) ? last : next).push({ dir: real, led: at.led || !tops.some((top) => within(top, real)) });
       } else {
         if (at.led && (e.isDirectory() || SECRET_FILE.test(e.name)) && leadsToSecret(p, '/', p)) return true;
-        if (e.isDirectory()) (LAST.has(e.name) ? last : next).push({ dir: p, led: at.led });
+        if (e.isDirectory()) (LOOKED_LAST.has(e.name) ? last : next).push({ dir: p, led: at.led });
       }
     }
   }

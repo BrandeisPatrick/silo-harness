@@ -126,27 +126,65 @@ export function secretAt(p: string, folders: LineFolders): boolean {
 
 /** Files looked at for one word of a command, at most */
 const MAX_NAMED = 500;
+/** Entries looked at below one folder, at most (`**`, and links.ts) */
+export const MAX_BELOW = 5000;
+/** Folders looked at after all others */
+export const LOOKED_LAST = new Set(['.git', 'node_modules']);
 
-/** The files a word with wildcards names (docs/*.md), as the shell does: links too, dotfiles only when asked for */
+/** The files a word with wildcards names (docs/*.md, src/**\/*.md), as the shell does: links too, dotfiles only when asked for */
 export function filesNamed(abs: string): string[] {
   if (!/[*?[]/.test(abs)) return [abs];
+  const read = new Map<string, fs.Dirent[]>();
+  const entries = (dir: string): fs.Dirent[] => {
+    let list = read.get(dir);
+    if (!list) {
+      try {
+        list = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        list = [];
+      }
+      read.set(dir, list);
+    }
+    return list;
+  };
+  // (*(N) and *(.om[1]) are zsh's, and only choose among them)
+  const segs = abs.replace(/([*?\]])\([^()|/]*\)$/, '$1').split('/').filter(Boolean);
+  if (/^\*{2,}$/.test(segs[segs.length - 1])) segs.push('*');
   let at = ['/'];
-  for (const seg of abs.split('/').filter(Boolean)) {
-    if (!/[*?[]/.test(seg)) {
+  let deep = false;
+  for (const [i, seg] of segs.entries()) {
+    if (/^\*{2,}$/.test(seg)) {
+      deep = true;
+      at = at.flatMap((d) => foldersBelow(d, entries));
+      continue;
+    }
+    const last = i === segs.length - 1;
+    if (!/[*?[]/.test(seg) && !(deep && last)) {
       at = at.map((d) => path.join(d, seg));
       continue;
     }
     // (a set of characters counts as any one of them)
-    const re = new RegExp(`^${seg.split(/(\*+|\?|\[[^\]]+\])/).map((t, i) => (i % 2 ? (t[0] === '*' ? '.*' : '.') : escapeRegex(t))).join('')}$`, 's');
-    at = at.flatMap((d) => {
-      try {
-        return fs.readdirSync(d).filter((n) => re.test(n) && (n[0] !== '.' || seg[0] === '.')).map((n) => path.join(d, n));
-      } catch {
-        return [];
-      }
-    }).slice(0, MAX_NAMED);
+    const re = new RegExp(`^${seg.split(/(\*+|\?|\[[^\]]+\])/).map((t, n) => (n % 2 ? (t[0] === '*' ? '.*' : '.') : escapeRegex(t))).join('')}$`, 's');
+    at = at.flatMap((d) => entries(d).filter((e) => re.test(e.name) && (e.name[0] !== '.' || seg[0] === '.')
+      // Of the many files below a folder, only those that may be a secret (packages bring a *.pem for their tests)
+      && (!deep || !last || e.isSymbolicLink() || (!d.includes('/node_modules') && isSecretPath(path.join(d, e.name))))).map((e) => path.join(d, e.name))).slice(0, deep && !last ? MAX_BELOW : MAX_NAMED);
   }
   return at;
+}
+
+/** A folder and those below it, as `**` goes through them: no link followed, no hidden one */
+function foldersBelow(top: string, entries: (dir: string) => fs.Dirent[]): string[] {
+  const out: string[] = [];
+  const next = [top];
+  const last: string[] = [];
+  let left = MAX_BELOW;
+  for (let dir = next.shift(); dir !== undefined && left > 0; dir = next.shift() ?? last.shift()) {
+    out.push(dir);
+    const list = entries(dir);
+    left -= list.length;
+    for (const e of list) if (e.isDirectory() && e.name[0] !== '.') (LOOKED_LAST.has(e.name) ? last : next).push(path.join(dir, e.name));
+  }
+  return out;
 }
 
 /** A word `cd` may take as one plain literal folder: bare (no expansion, glob or escape), or one quoted word */

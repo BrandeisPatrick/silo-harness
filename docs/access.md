@@ -13,7 +13,7 @@ The rule: macOS asks you for access only when something you started needs it. Th
 
 Sessions read and write in the working folder. Anything outside it follows the permission mode, and secret paths (keys, `.env`, other apps' data), or links to them, always ask.
 
-So does a command that follows links through a folder (`grep -R`, `rg -L`, `find -L … -exec`, `cp -RL`, `tar -h`, `rsync -L`, `zip -r`, `diff -r`) when one in it leads to a secret. Silo looks at the first 5,000 entries for that, `node_modules` and `.git` last. Not caught: a link beyond those, one on another machine, file names handed on by a pipe (`find . | xargs cat`), and what a script or a build reads by itself. In the [sandbox](reference.md#the-shell-sandbox) a secret cannot be read, however a command gets to it.
+So does a command that follows links through a folder (`grep -R`, `rg -L`, `find -L … -exec`, `cp -RL`, `tar -h`, `rsync -L`, `zip -r`, `diff -r`, a Mac's `cp -r`) or names files by a pattern (`cat docs/**/*.md`) when one of them leads to a secret. Silo looks at the first 5,000 entries for that, `node_modules` and `.git` last. Not caught: a link beyond those, one on another machine, file names handed on by a pipe (`find . | xargs cat`), and what a script or a build reads by itself. In the [sandbox](reference.md#the-shell-sandbox) a secret cannot be read, however a command gets to it.
 
 ## When macOS can ask
 
