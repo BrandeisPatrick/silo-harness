@@ -238,6 +238,15 @@ export function isExempt(url: string, extra: readonly string[] = [], cwd = ''): 
   return isBuiltInExempt(site) || extra.some((p) => matchesHost(p, site.host, site.port, false));
 }
 
+// ---------- What an organisation does not allow ----------
+
+/** Why no page from this address is opened, or null (config/gates.ts says it) */
+let refuses: (url: string) => string | null = () => null;
+export const gateSites = (gate: typeof refuses): void => void (refuses = gate);
+
+/** Only what goes to a site is asked about: a file, an artifact and a blank page are not from one */
+export const siteRefused = (url: string): string | null => (/^(?:https?|wss?):/i.test(url) ? refuses(url) : null);
+
 // ---------- Sensitive sites ----------
 
 /** What isSensitive says: the kind for the card's colour and the amber line to show. */

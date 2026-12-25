@@ -110,6 +110,14 @@ class Marked {
   }
 }
 
+/** Why there is no work on other machines here, or null (config/gates.ts says it) */
+let refuses: () => string | null = () => null;
+export const gateMachines = (gate: typeof refuses): void => void (refuses = gate);
+const mustAllow = (): void => {
+  const no = refuses();
+  if (no) throw new MachineError(no);
+};
+
 export class Machine {
   private master: ChildProcess | null = null;
   private connecting: Promise<MachineFacts> | null = null;
@@ -130,12 +138,14 @@ export class Machine {
 
   /** ssh's arguments for one more session on the connection; a terminal's own (`tty`) may ask for what it needs */
   argv(remote: string[], tty = false): string[] {
+    mustAllow();
     const options = tty ? OPTIONS.filter((o) => !/^(BatchMode|RequestTTY|EscapeChar)/.test(o)) : OPTIONS;
     return [...configFile(), ...options.flatMap((o) => ['-o', o]), '-o', 'ControlMaster=no', '-o', `ControlPath="${this.socket}"`, ...(tty ? ['-t'] : []), '--', this.host, ...remote];
   }
 
   /** Connects when it is not connected; every use waits for this */
-  connect(): Promise<MachineFacts> {
+  async connect(): Promise<MachineFacts> {
+    mustAllow();
     this.touch();
     this.connecting ??= this.open().catch((err: unknown) => {
       this.connecting = null;

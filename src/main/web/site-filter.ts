@@ -9,6 +9,7 @@ import dns from 'node:dns/promises';
 import http from 'node:http';
 import net from 'node:net';
 import { type Duplex, pipeline } from 'node:stream';
+import { policy } from '../config';
 import { envProxy, proxyAuth, siteFor, type AllowedSite } from '../platform';
 import { blockedReason, isLocalName } from './address';
 
@@ -87,6 +88,8 @@ export async function startSiteFilter(opts: FilterOptions = {}): Promise<SiteFil
       if (!pass.refused.includes(name) && pass.refused.length < MAX_REFUSED) pass.refused.push(name);
       return `Silo's sandbox does not let this command reach ${name}. The user lists the websites it may reach in Settings, Permissions.`;
     }
+    const no = policy.why('web', `${secure ? 'https' : 'http'}://${host}:${port}`);
+    if (no) return no;
     const bad = (address: string): string | null => {
       const why = blocked(address);
       return why && !(OWN_NETWORK.has(why) && !site.wide) ? why : null;

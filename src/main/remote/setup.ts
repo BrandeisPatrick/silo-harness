@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { App } from '../app';
 import type { AuditService, FlowsService, RemoteService } from '../app';
+import { policy } from '../config';
 import type { RemoteStatus } from '../../shared/remote';
 import { loadState, newToken, saveState, type RemoteState } from './store';
 import { localName, makeCertificate, validUntil } from './certificate';
@@ -100,17 +101,18 @@ export function createRemote(app: App, opts: RemoteOptions = {}): RemoteControll
       https: cfg.https === true,
       ...(cfg.https && certificate() ? { certificate: certificate() } : {}),
       ...(l && startedAt ? { startedAt } : {}),
-      ...(error ? { error } : {}),
+      ...((refused() ?? error) ? { error: refused() ?? error } : {}),
     };
   };
   const push = () => app.push('remote:changed', status());
+  const refused = () => policy.why('feature', 'remoteControl');
 
   /** Where the server should listen, per the setting; null when it should be off. */
   const desired = (): { bind: Bind; port: number; https: boolean } | null => {
     const r = app.config().remote;
     const bind = r.bind === 'localhost' ? 'localhost' : 'lan';
     // (this Mac talking to itself needs none)
-    return r.enabled ? { bind, port: r.port, https: r.https === true && bind === 'lan' } : null;
+    return r.enabled && !refused() ? { bind, port: r.port, https: r.https === true && bind === 'lan' } : null;
   };
 
   const replaceToken = () => {
@@ -195,6 +197,8 @@ export function createRemote(app: App, opts: RemoteOptions = {}): RemoteControll
     if (a.enabled !== b.enabled || a.bind !== b.bind || a.port !== b.port || a.https !== b.https) void reconcile();
   });
 
+  policy.onChange(() => void reconcile());
+
   // Every session's events feed the open streams.
   app.events.on((sessionId, ev) => server.stream.publish(sessionId, ev));
   // (flows are set up before the remote)
@@ -202,7 +206,8 @@ export function createRemote(app: App, opts: RemoteOptions = {}): RemoteControll
 
   return {
     status,
-    start: () => apply({ enabled: true }),
+    // (what is not allowed is not saved either: it would start by itself the day it is)
+    start: async () => (refused() ? status() : apply({ enabled: true })),
     stop: () => apply({ enabled: false }),
     configure: async (patch) => apply(cleanPatch(patch)),
     newLink: async () => {

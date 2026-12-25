@@ -14,6 +14,8 @@ const ADDED = new Set(['skillsOff', 'agentsOff', 'tools.off', 'browser.sensitive
 /** Where a session starts, which is a choice of yours after that (policy.allowedModes says which there are) */
 const STARTS = 'permissionMode';
 
+const FEATURE_TOOLS = [['browser', 'browser_*'], ['schedules', 'schedule_*']] as const;
+
 export interface Managed {
   /** What it was read from: the same list while the files are the same */
   from: readonly ManagedSource[];
@@ -48,6 +50,8 @@ export function readManagedSettings(applyEnv: (entries: [string, string][]) => v
   }
   const only = policy.current()?.flags.managedRulesOnly === true;
   if (rules.length || only) out.rules = { files: rules, ...(only ? { only } : {}) };
+  // The model is not offered the tools of what is turned off
+  for (const [feature, tools] of FEATURE_TOOLS) if (policy.current()?.features[feature] === false) out.lists.set('tools.off', [...new Set([...(out.lists.get('tools.off') ?? []), tools])]);
   // What else lets things run without a question, when only theirs count: sites, and the check's rules in words
   if (only) for (const p of ['browser.alwaysAllowed', 'browser.exempt', 'autoMode.allow']) if (!out.values.has(p)) out.values.set(p, []);
   // A command of Auto mode runs in the sandbox or not at all: so it is on, whatever anybody set

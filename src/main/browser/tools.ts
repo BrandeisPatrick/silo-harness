@@ -13,6 +13,7 @@ import {
   signInPageKey,
   siteDecision,
   siteOf,
+  siteRefused,
   typeRule,
   typesACharacter,
   type BrowserCard,
@@ -133,6 +134,8 @@ async function siteCheck(name: string, args: Record<string, unknown>, ctx: ToolC
     url = dest;
     if (nav.kind === 'ask') line = opensTab ? `${nav.detail}, in a new tab` : nav.detail;
   }
+  const no = siteRefused(url);
+  if (no) return `Not permitted: ${no}`;
   // The app's own remote-control and debugging servers are never the agent's, whatever the mode or the exemption
   const own = ownServerRule(url, ownPorts(), localAddresses());
   if (own.kind === 'refuse') return own.message;

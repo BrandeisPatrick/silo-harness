@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { protocol } from 'electron';
 import type { App } from '../app';
+import { policy } from '../config';
 import { count, projectSets, tally, whose } from '../parts';
 import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, resolveModUrl, type ServeContext } from './serve';
 import { installModLockdown } from './lockdown';
@@ -28,6 +29,7 @@ export function setupMods(app: App): ModsController {
   const unlock = installModLockdown({
     windows: () => [app.window()],
     networkAllowed: (label) => !!ctl.serve.lookup(label)?.network,
+    siteAllowed: (url) => !policy.why('web', url),
   });
   registerParts(app, ctl);
   app.onQuit(() => {

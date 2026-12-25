@@ -12,7 +12,7 @@ export interface Bounds {
 }
 
 /**
- * A tab's main frame failed on a certificate (certificates.ts): the pane covers the tab with the interstitial until
+ * A tab's main frame failed on a certificate (certificates.ts), or was not allowed: the pane covers the tab with the interstitial until
  * it navigates on or the user proceeds.
  */
 export interface CertErrorState {
@@ -25,6 +25,8 @@ export interface CertErrorState {
   url: string;
   /** The code in words: "Its certificate is not issued by an authority this Mac trusts" */
   reason: string;
+  /** Not its certificate: the organisation does not allow the page, and `reason` is its sentence. There is no Proceed. */
+  refused?: true;
 }
 
 /**

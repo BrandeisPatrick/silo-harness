@@ -7,6 +7,7 @@ import type { App, Disposer } from '../app';
 import type { SchedulesService } from '../app';
 import type { Schedule, ScheduledFlow, ScheduleInput, SchedulePatch, ScheduleRun, ScheduleWhen } from '../../shared/schedules';
 import type { AgentEvent } from '../../shared/types';
+import { policy } from '../config';
 import { projectFolder } from '../platform';
 import { ScheduleError } from './errors';
 import { flowFrom, FlowRuns } from './flow-runs';
@@ -76,6 +77,12 @@ export function frameMessage(s: Pick<Schedule, 'name' | 'describe' | 'prompt'>):
     '',
     s.prompt,
   ].join('\n');
+}
+
+/** Throws why there are no schedules here */
+function mustAllow(): void {
+  const no = policy.why('feature', 'schedules');
+  if (no) throw new ScheduleError('not_allowed', no);
 }
 
 function checkText(name: string, prompt: string, flow?: ScheduledFlow): { name: string; prompt: string } {
@@ -201,7 +208,7 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
     const res = app.runtime.send(sessionId, frameMessage(s), [], { origin: 'schedule', from: s.name });
     if (!res.ok) {
       inflight.delete(s.id);
-      if (res.reason === 'busy' || res.reason === 'full') {
+      if (res.reason === 'busy' || res.reason === 'full' || res.reason === 'managed') {
         Object.assign(s, before);
         return res.error ?? 'It cannot start now.';
       }
@@ -233,6 +240,8 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
   }
 
   function tick(): void {
+    // (they keep their times: what is due then is caught up on as after a night with the app closed)
+    if (policy.why('feature', 'schedules')) return;
     const t = now();
     let any = false;
     // The one that has waited longest first
@@ -262,6 +271,7 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
   }
 
   function build(input: ScheduleInput, by: 'user' | 'agent', createdInSession?: string): Schedule {
+    mustAllow();
     const t = now();
     if (list.length >= MAX_SCHEDULES) throw new ScheduleError('too_many', `there are already ${MAX_SCHEDULES} schedules; delete one first.`);
     // A schedule outlives a worktree: it works in the project
@@ -320,6 +330,7 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
     // Re-timing or re-enabling starts the rhythm from now; a one-shot whose time has passed cannot come back
     if (!next.enabled) next.nextRunAt = null;
     else if (whenChanged || !s.enabled || s.nextRunAt === null) {
+      mustAllow();
       if (!whenChanged) normalizeWhen(next.when, t);
       next.nextRunAt = firstRun(next.when, t);
     }
@@ -361,6 +372,7 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
       changed();
     },
     runNow(id) {
+      mustAllow();
       const s = find(id);
       const { runs } = s;
       const waits = s.lastStatus === 'waiting';

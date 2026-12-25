@@ -6,7 +6,8 @@
 
 import { MODEL_RESULT_CHARS } from '../sessions';
 import { siteDecision } from '../browser';
-import { BlockedError, checkUrl, fetchUrl, HttpError, StoppedError, TimeoutError, type NetHooks } from './fetch';
+import { policy } from '../config';
+import { BlockedError, checkSite, fetchUrl, HttpError, StoppedError, TimeoutError, type NetHooks } from './fetch';
 import { htmlToMarkdown } from './html';
 import { PROVIDER_LABELS, providerHost, runSearch, searchSettings, SearchError, type SearchOptions } from './search';
 import { formatBytes, type Tool, type ToolContext } from '../tools';
@@ -155,7 +156,7 @@ export function webFetchTool(opts: { hooks?: NetHooks; cache?: PageCache } = {})
       let target: URL;
       try {
         // Checked before the card: an address that will never be fetched does not ask.
-        target = checkUrl(raw, opts.hooks);
+        target = checkSite(raw, opts.hooks);
       } catch (err) {
         return { content: errorLine(err) };
       }
@@ -275,6 +276,8 @@ export function webSearchTool(opts: { search?: SearchOptions } = {}): Tool {
  * rule: the site allowed for the session or always counts.
  */
 async function searchApproval(detail: string, providerUrl: string, ctx: ToolContext): Promise<string | null> {
+  const no = policy.why('web', providerUrl);
+  if (no) return `Not searched: ${no}`;
   if (ctx.mode === 'plan') return siteCheck('web_search', providerUrl, detail, ctx);
   const r = await ctx.approve('web_search', detail, undefined, { custom: true, sessionKey: SEARCH_SESSION_KEY, sessionLabel: 'Allow web searches for this session' });
   return r.ok ? null : r.message;

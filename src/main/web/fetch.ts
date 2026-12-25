@@ -19,6 +19,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import type { Readable } from 'node:stream';
+import { policy } from '../config';
 import { blockedReason, isLocalName, registrableDomain } from './address';
 import { inWords, isOffline, openSocket, proxyHeaders, waysTo } from '../platform';
 
@@ -93,6 +94,14 @@ export function checkUrl(raw: string, hooks: NetHooks = {}): URL {
   }
   // (a private address that is allowed, the user's SearXNG, is told from a public one once it is looked up)
   if (isOffline() && !hooks.allowAddress?.(host, host)) throw offline(host);
+  return u;
+}
+
+/** checkUrl for a page the agent reads: also a site the organisation allows (config/policy.ts) */
+export function checkSite(raw: string, hooks: NetHooks = {}): URL {
+  const u = checkUrl(raw, hooks);
+  const no = policy.why('web', u.href);
+  if (no) throw new BlockedError(no);
   return u;
 }
 
@@ -357,7 +366,7 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
  */
 export async function fetchUrl(raw: string, opts: FetchOptions = {}): Promise<FetchOutcome> {
   const hooks = opts.hooks ?? {};
-  const first = checkUrl(raw, hooks);
+  const first = checkSite(raw, hooks);
   const site = registrableDomain(first.hostname);
   const dl = deadline(hooks.timeoutMs ?? DEFAULT_TIMEOUT_MS, opts.signal);
   try {
@@ -391,7 +400,7 @@ export async function fetchUrl(raw: string, opts: FetchOptions = {}): Promise<Fe
         next.hash = '';
         if (next.protocol !== 'http:' && next.protocol !== 'https:') throw new BlockedError(`The page redirects to a ${next.protocol} URL, which is not fetched.`);
         if (registrableDomain(next.hostname) !== site) return { kind: 'redirect', url: res.url, to: next.href };
-        checkUrl(next.href, hooks);
+        checkSite(next.href, hooks);
         if (next.hostname !== url.hostname && opts.beforeHop) {
           const stop = await opts.beforeHop(next.href);
           if (stop) throw new BlockedError(stop);

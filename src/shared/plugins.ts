@@ -78,6 +78,8 @@ export interface PluginFacts {
 /** An installed plugin */
 export interface PluginInfo extends PluginFacts {
   enabled: boolean;
+  /** Why the organisation does not allow it: nothing of it is used, on or not */
+  refused?: string;
   installedAt: number;
   updatedAt: number;
   /** Its folder */

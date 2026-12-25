@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginCatalog, PluginFetched, PluginInfo, PluginReview } from '../../shared/plugins';
 import { checkOption, type OptionValues, unsetOptions } from '../platform';
-import { type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginsDir, readPackage, readRecords, writeRecords } from '../workspace';
+import { type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, readPackage, readRecords, writeRecords } from '../workspace';
 import { editsOf, editsText, forgetFiles, keepFiles, keptOf, placeFor, recordFiles } from './edits';
 import { copyPlugin, type Fetched, fetchSource, folderIn } from './fetch';
 import { type Market, type MarketPlugin, readMarket } from './market';
@@ -72,7 +72,7 @@ export class Plugins {
   list(): PluginInfo[] {
     const there = installedPlugins(this.dir);
     const wants = (p: InstalledPlugin) => (p.record.enabled ? [...unmet(p.pkg.needs, there), ...unsetText(p)] : []);
-    return there.map((p) => ({ ...pluginFacts(p), problems: [...pluginFacts(p).problems, ...wants(p)], enabled: p.record.enabled, installedAt: p.record.installedAt, updatedAt: p.record.updatedAt, dir: p.root, kept: keptOf(this.dir, p.name) }));
+    return there.map((p) => ({ ...pluginFacts(p), problems: [...pluginFacts(p).problems, ...wants(p)], enabled: p.record.enabled, ...(pluginRefused(p.record) ? { refused: pluginRefused(p.record)! } : {}), installedAt: p.record.installedAt, updatedAt: p.record.updatedAt, dir: p.root, kept: keptOf(this.dir, p.name) }));
   }
 
   /** Fetches a link or a folder: one plugin's review, or the list to pick from. */
@@ -113,6 +113,7 @@ export class Plugins {
       const f = this.must(token);
       const s = f.staged;
       if (!s || token !== tokenOf(token, s)) throw new PluginError(NOT_THIS_ONE);
+      for (const x of [s, ...s.brings]) mustAllow(x.record);
       const was = this.installedAs(s.name);
       const options = withValues(s.pkg, was && sameOrigin(was, s.record) ? was.options : undefined, values);
       const unset = unsetOptions(s.pkg.options, options);
@@ -185,7 +186,8 @@ export class Plugins {
 
   setEnabled(name: string, on: boolean): Promise<void> {
     return this.write(async () => {
-      this.mustRecord(name);
+      const record = this.mustRecord(name);
+      if (on) mustAllow(record);
       const records = readRecords(this.dir);
       records[name].enabled = on;
       writeRecords(records, this.dir);
@@ -267,6 +269,7 @@ export class Plugins {
   }
 
   private async start(src: PluginSource): Promise<{ token: string; f: Fetching }> {
+    mustAllow({ source: src.url });
     const token = randomBytes(8).toString('hex');
     const dir = path.join(this.dir, `${FETCH_PREFIX}${token}`);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -297,7 +300,7 @@ export class Plugins {
       name: plain(name),
       description: plain(description),
       source: showSource(f.got.src),
-      plugins: plugins.map((p) => ({ name: p.name, description: plain(p.description), version: plain(p.version), installed: here(p), ...(p.problem ? { problem: plain(p.problem) } : {}) })),
+      plugins: plugins.map((p) => ({ name: p.name, description: plain(p.description), version: plain(p.version), installed: here(p), ...problemOf(p.problem ?? pluginRefused({ source: f.got.src.url, entry: p.entry })) })),
     };
   }
 
@@ -329,7 +332,7 @@ export class Plugins {
         const has = there.find((p) => p.name === n.name);
         const pick = f.market?.plugins.find((p) => p.name === n.name && p.at);
         // One from elsewhere keeps its place: it is another plugin of that name
-        if (!pick || (has && (fits(n, has.pkg.version) || has.record.source !== f.got.src.url))) continue;
+        if (!pick || pluginRefused({ source: f.got.src.url, entry: pick.entry }) || (has && (fits(n, has.pkg.version) || has.record.source !== f.got.src.url))) continue;
         if (s.brings.length >= MAX_BROUGHT) throw new PluginError(`${s.name} needs more than ${MAX_BROUGHT} other plugins.`);
         const b = await this.copyOf(f, pick);
         if (!fits(n, b.pkg.version)) continue;
@@ -352,6 +355,7 @@ export class Plugins {
     let folder = f.got.src.path;
     if (pick) {
       if (!pick.at) throw new PluginError(`${pick.name} can't be installed: ${pick.problem ?? 'its marketplace does not say where it is'}`);
+      mustAllow({ source: f.got.src.url, entry: pick.entry });
       if ('git' in pick.at) {
         from = await fetchSource(pick.at.git, fs.mkdtempSync(path.join(f.dir, 'repo-')));
         folder = from.src.path;
@@ -384,6 +388,14 @@ export class Plugins {
     return { ...facts, ...against(facts, was), token, brings, replaces: { version: was.version, commit: was.commit, source: was.source }, ...(!s.brings.length && old.hash === s.record.hash && JSON.stringify(old.entry) === JSON.stringify(s.record.entry) ? { same: true } : {}) };
   }
 }
+
+/** Throws why the organisation does not allow a plugin from there (pluginRefused) */
+function mustAllow(r: Pick<PluginRecord, 'source' | 'entry'>): void {
+  const no = pluginRefused(r);
+  if (no) throw new PluginError(no);
+}
+
+const problemOf = (problem: string | null) => (problem ? { problem: plain(problem) } : {});
 
 /** A review's token: that of what was fetched, and the id of the copy it shows */
 const fetchOf = (token: string): string => token.split('.')[0];
