@@ -237,7 +237,7 @@ const GROUP_TOOLS = /^(browser_|terminal_|session_|schedule_|mod_check$)/;
   await h.run('Plan something');
   [r1, r2] = streams();
   check('H: plan mode: submit_plan and load_tools, no file changes, no group tools yet', names(r1).includes('submit_plan') && names(r1).includes('load_tools') && !names(r1).includes('write_file') && !names(r1).some((t) => GROUP_TOOLS.test(t)), names(r1));
-  check('H: loaded in plan mode, the browser and sessions groups bring only their read-only tools', names(r2).includes('browser_get_text') && !names(r2).includes('browser_click') && !names(r2).includes('browser_type') && names(r2).includes('session_list') && !names(r2).includes('session_spawn') && !names(r2).includes('session_send'), names(r2));
+  check('H: loaded in plan mode, the browser and sessions groups bring only their read-only tools, and session_spawn, which asks', names(r2).includes('browser_get_text') && !names(r2).includes('browser_click') && !names(r2).includes('browser_type') && names(r2).includes('session_list') && names(r2).includes('session_spawn') && !names(r2).includes('session_send'), names(r2));
   config = { ...config, permissionMode: 'bypass' };
 
   // ---- I: AppConfig.toolSet ----

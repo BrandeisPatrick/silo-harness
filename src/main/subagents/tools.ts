@@ -63,6 +63,7 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
       },
       required: ['title', 'prompt'],
     },
+    inPlan: true,
     run: (args: { title?: unknown; prompt?: unknown; worktree?: unknown; agent?: unknown; mode?: unknown }, ctx: ToolContext) =>
       guarded(async () => {
         const title = String(args?.title ?? '').trim();

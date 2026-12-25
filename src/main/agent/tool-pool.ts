@@ -27,7 +27,7 @@ export interface ToolPoolHost {
 }
 
 /**
- * The tools a run in this mode may use: built-in, registered and MCP ones (plan mode: the read-only ones), without
+ * The tools a run in this mode may use: built-in, registered and MCP ones (plan mode: the read-only ones and those that ask there), without
  * the optional ones when the tool set is trimmed. A session with a tool set of its own gets exactly the built-in and
  * registered tools it names, in every mode, and never an MCP tool; scoped tools are offered to no other session. A
  * custom agent (Session.agent) gets what its file allows of the usual ones. A registered tool with a built-in one's
@@ -59,7 +59,7 @@ export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
   const usual = builtInOf(cfg.permissionMode);
   const { unattended, editor } = host.opts;
   const builtIn = unattended || editor ? windowlessTools(usual, !unattended && editor?.questions) : usual.filter((t) => !(host.session.parentId && t.name === 'next_step'));
-  const every = [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)].filter(left);
+  const every = [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly || t.inPlan) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)].filter(left);
   // A custom agent works with the tools its file allows
   const theirs = host.session.agent ? every.filter((t) => allowsTool(host.session.agent, t.name)) : every;
   const may = accessOf(host.session);

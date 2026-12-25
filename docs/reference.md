@@ -7,7 +7,7 @@
 | Ask | Commands, writes and edits show an approval card (default) |
 | Accept edits | Edits inside the project run, except to a [protected path](#protected-paths); commands ask |
 | Auto | Actions run without a card; a safety check (a second model call) blocks the risky ones, and the agent reads why. See [Auto mode](#auto-mode) |
-| Plan | Read-only exploration ending in a plan card you approve; a read-only command the guard flags ("reads secrets") asks |
+| Plan | Read-only exploration ending in a plan card you approve; a read-only command the guard flags ("reads secrets") asks, and so does a sub-session |
 | Bypass | Everything runs, but what a deny rule refuses or an ask rule asks, and writes to the files that hold the rules |
 
 **Each session has its own.** The mode under the chat bar (its menu, or `⇧Tab`) is that of the session on screen, and a choice there is that session's alone, from its next step on, also after a restart. So is an answer that changes it: "Allow edits for this session" on a card, or how you let a plan be built. **Use for new sessions**, at the bottom of the menu when the two differ, makes it what new ones start in, as does Settings → Permissions → Default mode. A session you never gave a mode follows that default; one at work when it changes keeps the mode it has. A fork and a session started with `/worktree new` begin in the mode of the session they come from, a sub-session too unless you or its card said [otherwise](agents.md#permission-mode); scheduled tasks and dreams in the default, whatever session is on screen.

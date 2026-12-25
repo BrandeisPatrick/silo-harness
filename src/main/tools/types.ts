@@ -151,8 +151,10 @@ export interface Tool {
   description: string;
   /** JSON Schema for the arguments object */
   parameters: Record<string, unknown>;
-  /** A tool registered through app.tools is offered in plan mode only when it is read-only, and runs without a card then */
+  /** A tool registered through app.tools is offered in plan mode only when it is read-only (it runs without a card then), or `inPlan` */
   readOnly?: boolean;
+  /** Not read-only, but offered in plan mode as well: there it does nothing before the user said yes on its card (ApproveOptions.userOnly) */
+  inPlan?: boolean;
   /**
    * For a registered tool that is not read-only: its run asks (ToolContext.approve) for whatever needs a yes. Without
    * this mark the app shows a card before each run (agent/tool-run.ts), so a tool that forgets to ask cannot act unseen.

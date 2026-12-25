@@ -1,6 +1,7 @@
 // The permission mode of a sub-session: that of the session that starts it, the user's setting, the call's or its
 // agent file's, and which of them may be looser. The card names it in plain words, a looser one needs the user's own
-// word whatever the mode or a hook says. The rules by themselves first, then a real App against the mock model.
+// word whatever the mode or a hook says, and in Plan mode every sub-session asks. The rules by themselves first, then
+// a real App against the mock model.
 // Run: npm run build && node test/worker-mode.js
 const fs = require('node:fs');
 const os = require('node:os');
@@ -108,7 +109,19 @@ const { testConfig } = require('./support/config.js');
   check("2: a hook's allow stands in for the usual card", !r.card && r.own === 'ask', r);
   r = await spawn('ask', { mode: 'auto' });
   check('2: … not for a looser mode', /Looser/.test(r.line) && r.own === 'auto', r);
+  r = await spawn('plan');
+  check('2: … nor in Plan mode', !!r.card && r.own === 'plan', r);
   hook = false;
+
+  // ---------- 3. Plan mode ----------
+  r = await spawn('plan');
+  check('3: a session that plans may offer one, which plans too', r.line === 'Mode: Plan. Only looks, then proposes a plan' && r.own === 'plan' && /It works in the permission mode Plan/.test(r.result), r);
+  r = await spawn('plan', { mode: 'acceptEdits' });
+  check('3: … or in a looser mode, which the card names', /^Mode: Accept edits\..* Looser than this session \(Plan\)$/.test(r.line) && r.own === 'acceptEdits', r);
+  setting('bypass');
+  r = await spawn('plan');
+  check('3: the setting for sub-sessions does not count there', r.line === 'Mode: Plan. Only looks, then proposes a plan' && r.own === 'plan', r);
+  setting('');
 
   // ---------- 4. Agents ----------
   r = await spawn('ask', { agent: 'theirs' });
