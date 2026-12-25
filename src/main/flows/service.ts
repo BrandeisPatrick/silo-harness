@@ -88,7 +88,7 @@ export class Flows implements FlowsService {
     const mode = input.mode ?? this.runs.modeFor(input.sessionId, cwd);
     if (mayStart(f.info) && !agreed(this.app, cwd, f)) {
       if (!input.agreed || input.agreed.length < ENOUGH || !f.hash.startsWith(input.agreed)) {
-        return { ok: false, error: `"${f.info.name}" came with ${cameWith(f)}${input.agreed ? ' and changed since you were shown what it runs' : ''}. See what it runs and agree before it starts: /flow ${f.info.name}`, consent: { hash: f.hash, runs: this.runsOf(cwd, f.info, mode) } };
+        return { ok: false, error: `"${f.info.name}" ${cameWith(f)}${input.agreed ? ' and changed since you were shown what it runs' : ''}. See what it runs and agree before it starts: /flow ${f.info.name}`, consent: { hash: f.hash, runs: this.runsOf(cwd, f.info, mode) } };
       }
       agree(this.app, cwd, f);
     }

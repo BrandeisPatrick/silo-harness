@@ -9,7 +9,7 @@ import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
 import { agentSession } from '../platform';
 import { problemLines, standingText } from './describe';
-import { cameWith, agreed, type FlowFile, readFlow } from './files';
+import { agreed, cameWith, type FlowFile, flowAt } from './files';
 import { newRunId, readJournal, runIds } from './journal';
 import { lastResult } from './material';
 import { mayStart, readLimits } from './parse';
@@ -98,8 +98,7 @@ export function flowNamed(app: App, flows: Flows, cwd: string, name: string): Fl
   } catch (err) {
     throw new FlowError(`${name} could not be read (${(err as NodeJS.ErrnoException).code ?? String(err)}).`);
   }
-  const own = flows.files(cwd).find((f) => f.info.file === file);
-  return own ?? readFlow(app, cwd, raw, file, file.startsWith(cwd + path.sep) ? 'project' : 'user');
+  return flowAt(app, cwd, file, raw);
 }
 
 /** Who runs this command, for the run's record: a command an agent typed says so */
@@ -111,7 +110,7 @@ export function commandUser(): string {
 /** What somebody has to agree to who names a project's flow on the command line, or '' */
 export function toAgree(app: App, flows: Flows, cwd: string, f: FlowFile, mode: PermissionMode): string {
   if (!mayStart(f.info) || agreed(app, cwd, f)) return '';
-  return `"${f.info.name}" came with ${cameWith(f)}. This is what it runs:\n${flows.runsOf(cwd, f.info, mode).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
+  return `"${f.info.name}" ${cameWith(f)}. This is what it runs:\n${flows.runsOf(cwd, f.info, mode).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
 }
 
 export interface Drive {

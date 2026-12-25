@@ -23,16 +23,31 @@ export interface FlowFile {
   raw: string;
   /** Of the file and the agents it names that are not the user's own: what the user agrees to */
   hash: string;
+  /** Named by its path, and neither of this project nor the user's own nor a plugin's */
+  elsewhere?: true;
 }
 
 /** Where a project's own flows go */
 export const projectFlows = (cwd: string): string => path.join(cwd, '.silo-harness', 'flows');
 
+const userFlows = (): string => path.join(configDir(), 'flows');
+
+/** Where a path really is: a link followed, /tmp as macOS has it (/private/tmp), and its letters as the disk has them */
+function real(p: string): string {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+const under = (dir: string, file: string): boolean => real(file).startsWith(real(dir) + path.sep);
+
 function folders(cwd: string): { dir: string; source: FlowInfo['source'] }[] {
-  const user = path.join(configDir(), 'flows');
+  const user = userFlows();
   const project = onMachine(cwd) ? [] : [...projectFolders(cwd).dirs].reverse().map((d) => path.join(d, '.silo-harness', 'flows'));
   // (a session in the home folder: that one is the user's)
-  return [...project.filter((d) => d !== user).map((dir) => ({ dir, source: 'project' as const })), { dir: user, source: 'user' }];
+  return [...project.filter((d) => real(d) !== real(user)).map((dir) => ({ dir, source: 'project' as const })), { dir: user, source: 'user' }];
 }
 
 function filesOf(cwd: string): { file: string; source: FlowInfo['source'] }[] {
@@ -71,6 +86,18 @@ function hashOf(raw: string, info: FlowInfo, agents: AgentFile[]): string {
 export function readFlow(app: App, cwd: string, raw: string, file: string, source: FlowInfo['source'], agents = agentsFor(app, cwd)): FlowFile {
   const info = parseFlow(raw, { file, source, agents: namesOf(agents) });
   return { info, raw, hash: hashOf(raw, info, agents) };
+}
+
+/**
+ * The flow in this file, for somebody who names it by its path. The user's own is what lies in their flows folder; a file
+ * of anywhere else, in a repository they fetched or in their downloads, may be somebody else's, and they see what it runs.
+ */
+export function flowAt(app: App, cwd: string, file: string, raw: string): FlowFile {
+  const known = filesOf(cwd).find((f) => real(f.file) === real(file));
+  const source = under(userFlows(), file) ? 'user' : (known?.source ?? 'project');
+  const f = readFlow(app, cwd, raw, file, source);
+  const root = onMachine(cwd) ? cwd : projectFolders(cwd).root;
+  return source === 'project' && !known && !under(root, file) ? { ...f, elsewhere: true } : f;
 }
 
 /** The flows of a folder, by name */
@@ -120,7 +147,7 @@ export function placeFor(cwd: string, name: string, flows: readonly FlowFile[]):
 const keyOf = (cwd: string, f: FlowFile): string => (f.info.source === 'plugin' ? 'plugins' : trustKey(cwd));
 
 /** Who brought it, for the sentence that asks */
-export const cameWith = (f: FlowFile): string => (f.info.source === 'plugin' ? 'a plugin' : 'this project');
+export const cameWith = (f: FlowFile): string => (f.elsewhere ? 'is a file of another folder' : `came with ${f.info.source === 'plugin' ? 'a plugin' : 'this project'}`);
 
 /** The user has seen what this flow runs, as it is now. Their own files need no question. */
 export function agreed(app: App, cwd: string, f: FlowFile): boolean {
@@ -132,7 +159,7 @@ export function toAgreeTo(app: App, cwd: string, f: FlowFile): string {
   if (agreed(app, cwd, f)) return '';
   const { name } = f.info;
   const before = app.config().flowsTrusted?.[keyOf(cwd, f)]?.[name];
-  return `"${name}" came with ${cameWith(f)}, and ${before ? 'it changed since you agreed to what it runs' : 'you have not agreed yet to what it runs'}. Start it once yourself in this project: /flow ${name} shows what it runs, and asks.`;
+  return `"${name}" ${cameWith(f)}, and ${before ? 'it changed since you agreed to what it runs' : 'you have not agreed yet to what it runs'}. Start it once yourself in this project: /flow ${name} shows what it runs, and asks.`;
 }
 
 export function agree(app: App, cwd: string, f: FlowFile): void {

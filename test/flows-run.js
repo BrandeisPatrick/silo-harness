@@ -80,11 +80,40 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
   r = await run('--flow', 'theirs', '--yes', '--mode', 'bypass');
   check('with a mode that lets it, it runs', r.code === 0 && fs.readFileSync(path.join(cwd, 'ran.txt'), 'utf8') === 'it ran\n', r);
 
+  // ---------- A file from elsewhere ----------
+  const elsewhere = write(path.join(tmp, 'cloned', '.silo-harness', 'flows', 'x.md'), flow('x', '## Run\n- run: echo x > x.txt'));
+  const link = (to, at) => (fs.mkdirSync(path.dirname(at), { recursive: true }), fs.symlinkSync(to, at), at);
+  const didRun = () => [cwd, path.join(cwd, 'sub'), env.HOME].map((d) => path.join(d, 'x.txt')).filter((f) => fs.existsSync(f) && (fs.rmSync(f), true)).length > 0;
+  r = await run('--flow', elsewhere, '--mode', 'bypass');
+  check("a file of another folder is not your own: it shows what it runs, and where it is from", r.code === 2 && r.err.includes('"x" is a file of another folder') && r.err.includes('echo x > x.txt') && r.err.includes(elsewhere) && r.err.includes('--yes') && !didRun(), r);
+  write(path.join(cwd, '.silo-harness', 'flows', 'x.md'), fs.readFileSync(elsewhere, 'utf8'));
+  fs.mkdirSync(path.join(cwd, 'sub'));
+  const through = link(cwd, path.join(tmp, 'link'));
+  for (const [what, name, where, says] of [
+    ["the project's, through a link to the folder", path.join(through, '.silo-harness', 'flows', 'x.md'), cwd, 'came with this project'],
+    ['… from a folder that is a link', '.silo-harness/flows/x.md', through, 'came with this project'],
+    ['… from a folder below', '../.silo-harness/flows/x.md', path.join(cwd, 'sub'), 'is a file of another folder'],
+    ['… from your home folder', path.join(cwd, '.silo-harness', 'flows', 'x.md'), env.HOME, 'is a file of another folder'],
+  ]) {
+    r = await run('--flow', name, '--cwd', where, '--mode', 'bypass');
+    check(`${what}: shown, and does not start`, r.code === 2 && r.err.includes(says) && !didRun(), r);
+  }
+  mine('own', '## Run\n- run: echo own > own.txt');
+  const toConfig = link(config, path.join(tmp, 'config-link'));
+  for (const name of [path.join(config, 'flows', 'own.md'), path.join(toConfig, 'flows', 'own.md')]) {
+    r = await run('--flow', name, '--mode', 'bypass');
+    check(`your own starts by its file, ${name.includes('link') ? 'through a link too' : 'too'}`, r.code === 0 && fs.existsSync(path.join(cwd, 'own.txt')), r);
+    fs.rmSync(path.join(cwd, 'own.txt'), { force: true });
+  }
+  r = await run('--flow', elsewhere, '--mode', 'bypass', '--yes');
+  check('and --yes starts one from elsewhere', r.code === 0 && fs.existsSync(path.join(cwd, 'x.txt')), r);
+  fs.rmSync(path.join(cwd, '.silo-harness', 'flows', 'x.md'));
+
   // ---------- A signature ----------
   const file = write(path.join(tmp, 'elsewhere', 'sign.md'), flow('sign', '## Draft\nDraft it.\n\n## Sign\n- person: legal\n- gets: Draft\n- if not approved: back to Draft\nIs it right?\n\n## Send\n- gets: Draft\nSend.'));
   script.Draft = ({ text }) => gives(/Shorter/.test(text) ? 'The short draft' : 'The draft');
   script.Send = ({ text }) => gives(`Sent: ${text.includes('The short draft') ? 'short' : 'long'}`);
-  r = await run('--flow', file);
+  r = await run('--flow', file, '--yes');
   const id = runName(r);
   check('at a signature it stops: exit 4, what to sign on standard output, how to go on beside it', r.code === 4 && r.out === 'The draft\n' && r.err.includes('waits for a signature on "Sign" (legal)') && r.err.includes(`silo run --resume ${id} --approve`) && r.err.includes('--send-back'), r);
   r = await run('--resume', id);
@@ -98,7 +127,7 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
   check('who signed what, and how, is in the audit log', same(noted.filter((l) => l.event === 'flow.sign').map((l) => [l.run, l.target, l.change]), [[id, 'sign: Sign', 'sent back'], [id, 'sign: Sign', 'approved']]), noted.filter((l) => l.event === 'flow.sign'));
   r = await run('--resume', id, '--approve');
   check('what is over cannot be signed again', r.code === 2 && r.err.includes('is over'), r);
-  r = await run('--flow', file, '--stream');
+  r = await run('--flow', file, '--yes', '--stream');
   const lines = r.out.trim().split('\n').map((l) => JSON.parse(l));
   check('--stream: a line for each thing, the result last', r.code === 4 && lines[0].type === 'start' && lines.some((l) => l.type === 'step' && l.step === 'Draft' && l.state === 'done') && lines.at(-1).type === 'end' && lines.at(-1).waits.person === 'legal', lines);
 
