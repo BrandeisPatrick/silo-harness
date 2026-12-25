@@ -1,6 +1,7 @@
-// Project instructions: the Markdown files the system prompt includes on every run. A user-level file in
-// ~/.silo-harness, then the project's files from the git root down to the session folder: AGENTS.md (the cross-tool
-// name), CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md (Claude Code's names) and SILOHARNESS.md, with `@path` imports.
+// Project instructions: the Markdown files the system prompt includes on every run. The INSTRUCTIONS.md of each plugin
+// that is on (docs/plugins.md), a user-level file in ~/.silo-harness, then the project's files from the git root down to
+// the session folder: AGENTS.md (the cross-tool name), CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md (Claude Code's
+// names) and SILOHARNESS.md, with `@path` imports.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,6 +9,7 @@ import path from 'node:path';
 import { leadsToSecret } from '../permissions';
 import { diskOf, MachineError } from '../machines';
 import { configDir, currentSpace, onMachine, outerConfigDir, spaceFolder, tilde } from '../platform';
+import { byNeeds, fillPluginText, type PluginParts, pluginsDir, pluginsOn, pluginText } from './plugins';
 
 /**
  * The app's own names for the project file, new first (the app was Open Harness, OpenAgent, and OpenCoder before
@@ -89,6 +91,8 @@ export interface InstructionFile {
   truncated: boolean;
   /** Of one of the session's other folders: that folder */
   folder?: string;
+  /** Of a plugin: its name. What it says is its author's word, not the user's */
+  plugin?: string;
 }
 
 export interface InstructionOptions {
@@ -196,11 +200,21 @@ function userPlaces(opts: InstructionOptions, home: string): { roots: string[]; 
   };
 }
 
+/** What a plugin tells every session: its INSTRUCTIONS.md, with what it imports from the plugin's own folder and its settings filled in; '' for none */
+export function pluginInstructions(p: PluginParts, seen = new Set<string>()): string {
+  const file = p.pkg.instructions;
+  const raw = file && !leadsToSecret(file) ? readText(file) : null;
+  if (!file || raw === null) return '';
+  const real = realpath(file);
+  seen.add(real);
+  return fillPluginText(expandImports(raw.trim(), file, { home: os.homedir(), roots: [p.root], seen }, [real]).trim(), pluginText(p));
+}
+
 /**
- * The instruction files for a session in `cwd`: the user-level file first, then the project's from the outermost
- * folder to the session folder (the nearest has the last word), with those of the session's other folders before them.
- * Duplicates (a symlink, a copy, a file already
- * imported) are read once. Everything shares one budget; when it is over, the outermost files are cut first.
+ * The instruction files for a session in `cwd`: those of the plugins first (a base before what builds on it), then the
+ * user-level file, then the project's from the outermost folder to the session folder (the nearest has the last word),
+ * with those of the session's other folders before them. Duplicates (a symlink, a copy, a file already imported) are
+ * read once. Everything shares one budget; when it is over, the plugins' are cut first, then the outermost files.
  */
 export function loadInstructions(cwd: string, opts: InstructionOptions = {}): InstructionFile[] {
   const home = opts.home ?? os.homedir();
@@ -224,6 +238,13 @@ export function loadInstructions(cwd: string, opts: InstructionOptions = {}): In
     return { path: file, label, text, truncated: false };
   };
 
+  const plugins = byNeeds(pluginsOn(opts.configDir ? path.join(opts.configDir, 'plugins') : pluginsDir())).flatMap((p): InstructionFile[] => {
+    const text = pluginInstructions(p, ctx.seen);
+    if (!text || seenText.has(text)) return [];
+    seenText.add(text);
+    return [{ path: p.pkg.instructions!, label: `${p.name}/INSTRUCTIONS.md`, text, truncated: false, plugin: p.name }];
+  });
+
   // Of each place the first file there is
   const user = places.files.flatMap((files) => {
     let found: InstructionFile | null = null;
@@ -239,8 +260,8 @@ export function loadInstructions(cwd: string, opts: InstructionOptions = {}): In
   const mine = onMachine(cwd) ? (there.get(cwd) ?? []).map((f) => ({ ...f })) : filesOf(root, dirs, (rel) => rel);
   const theirs = others.flatMap((o) => filesOf(o.root, o.dirs, (rel) => `${path.basename(o.root)}/${rel}`).map((f) => ({ ...f, folder: o.folder })));
   const project = [...theirs, ...mine];
-  fitBudget(project, user, budget);
-  return [...user, ...project.filter((f) => f.text)];
+  fitBudget([...plugins, ...project], user, budget);
+  return [...plugins.filter((f) => f.text), ...user, ...project.filter((f) => f.text)];
 }
 
 /** The instruction files of folders on other machines, as the last run that started there read them */
@@ -280,7 +301,7 @@ async function readThere(cwd: string): Promise<void> {
   there.set(cwd, found.flat().filter((f) => !seen.has(f.text) && seen.add(f.text)));
 }
 
-/** Cuts the outermost project files first, then the user's, until the total fits; notes it in the text. */
+/** Cuts the files in the order given (the plugins', the outermost project files), then the user's, until the total fits; notes it in the text. */
 function fitBudget(project: InstructionFile[], user: InstructionFile[], budget: number): void {
   const all = [...project, ...user];
   let over = all.reduce((n, f) => n + f.text.length, 0) - budget;
@@ -301,7 +322,7 @@ function fitBudget(project: InstructionFile[], user: InstructionFile[], budget: 
       over = 0;
     }
   }
-  const first = all.find((f) => f.text);
+  const first = all.find((f) => f.text && !f.plugin) ?? all.find((f) => f.text);
   if (dropped.length && first) first.text = `[Left out to fit the ${Math.round(budget / 1024)} KiB instructions budget: ${dropped.join(', ')}]\n${first.text}`;
 }
 
@@ -330,5 +351,6 @@ export async function appendInstruction(cwd: string, text: string): Promise<{ pa
 /** The system-prompt section for the files, or '' when there is none. */
 export function instructionsPrompt(files: InstructionFile[]): string {
   if (!files.length) return '';
-  return files.map((f) => `\n\nInstructions from ${f.label} (follow them for ${f.folder ? `work in ${f.folder}` : `this ${f.label.startsWith('~') ? 'user' : 'project'}`}):\n${f.text}`).join('');
+  const from = (f: InstructionFile) => (f.plugin ? `the plugin ${f.plugin} (follow them in every project)` : `${f.label} (follow them for ${f.folder ? `work in ${f.folder}` : `this ${f.label.startsWith('~') ? 'user' : 'project'}`})`);
+  return files.map((f) => `\n\nInstructions from ${from(f)}:\n${f.text}`).join('');
 }

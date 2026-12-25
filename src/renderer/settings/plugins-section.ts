@@ -6,6 +6,7 @@ import { h } from '../dom.js';
 import { tilde } from '../home.js';
 import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
+import { pluginRowId } from './model.js';
 import { settingRows } from './plugin-fields.js';
 import { actions, busy, button, card, chip, iconButton, labelControls, note, row, sectionTitle, switchControl, textControl, type Row } from './ui.js';
 
@@ -253,7 +254,7 @@ export function pluginsSection(ctx: Ctx): Section {
   const rowOf = (name: string) => rows.find((r) => r.name === name)?.row;
 
   function pluginRow(p: PluginInfo): Row {
-    const r = row({ id: `plugin-${p.name.replace(/[^\w-]+/g, '_')}`, title: p.title, desc: holds(p), keywords: `plugin ${p.name} ${p.description} ${p.source} ${p.parts.map((x) => x.name).join(' ')}` });
+    const r = row({ id: pluginRowId(p.name), title: p.title, desc: holds(p), keywords: `plugin ${p.name} ${p.description} ${p.source} ${p.parts.map((x) => x.name).join(' ')}` });
     if (p.version) r.el.querySelector('.sp-row-title')?.append(h('span', { class: 'sp-plug-version' }, p.version));
     const detail = h('div', { class: 'sp-plug-detail', hidden: !open.has(p.name) });
     const revealButton = (dir: string, label: string) => iconButton('folder', label, () => void window.oc.changes.openInEditor(dir).catch((err: unknown) => r.problem(`Couldn't show the folder: ${ctx.cleanError(err)}`)));

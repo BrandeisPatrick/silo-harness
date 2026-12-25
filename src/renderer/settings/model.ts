@@ -154,6 +154,9 @@ export function usageCost(u: UsageSum): string {
 /** Where what holds comes from, on the Customize page and in Tools */
 export const PART_SOURCES: Record<PartSource, string> = { builtin: 'Built in', user: 'You', project: 'This project', plugin: 'Plugin', managed: 'Organisation' };
 
+/** The row of a plugin in Settings → Plugins */
+export const pluginRowId = (name: string): string => `plugin-${name.replace(/[^\w-]+/g, '_')}`;
+
 // ---------- Search ----------
 
 export function normalizeText(s: string): string {

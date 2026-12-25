@@ -49,6 +49,8 @@ export interface PluginNeed {
   version?: string;
   /** The marketplace it is in, when that is another one */
   marketplace?: string;
+  /** Its Git link, for the one who installs it first */
+  source?: string;
 }
 
 /** What a plugin says of itself, and what is in it */

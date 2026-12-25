@@ -7,6 +7,7 @@ import { formatBytes, h } from '../dom.js';
 import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
 import { formPanel } from './form.js';
+import { pluginRowId } from './model.js';
 import { button, card, chip, note, redraw, row, sectionTitle, type Row } from './ui.js';
 
 const KEYWORDS = 'instructions memory prompt rules CLAUDE.md AGENTS.md SILOHARNESS.md file';
@@ -76,8 +77,12 @@ export function instructionsSection(ctx: Ctx): Section {
 
   function fileRows(f: InstructionFileInfo, i: number): HTMLElement[] {
     const there = f.size > 0;
-    const whose = f.shared ? 'You, in every space: change it outside this one' : f.scope === 'user' ? 'You, in every project' : f.folder ? 'Another folder of this session' : 'This project';
-    const r: Row = row({ id: there ? `instructions-${i}` : `instructions-new-${f.scope}`, title: f.label, desc: there ? `${whose} · ${formatBytes(f.size)}` : `${whose}. Not written yet.`, keywords: KEYWORDS }, f.shared ? null : button(there ? 'Edit' : 'Write', () => void (editors.has(f.path) ? editors.get(f.path)!.field.focus() : edit(f, r)), { icon: there ? 'pencil' : 'plus', aria: `${there ? 'Edit' : 'Write'} ${f.label}` }));
+    const whose = f.plugin ? 'A plugin, in every project' : f.shared ? 'You, in every space: change it outside this one' : f.scope === 'user' ? 'You, in every project' : f.folder ? 'Another folder of this session' : 'This project';
+    // (what a plugin says is changed on its card, or by your own file, which comes after it)
+    const act = f.plugin
+      ? button('Show', () => ctx.show('plugins', { row: pluginRowId(f.plugin!) }), { aria: `Show the plugin ${f.plugin}` })
+      : button(there ? 'Edit' : 'Write', () => void (editors.has(f.path) ? editors.get(f.path)!.field.focus() : edit(f, r)), { icon: there ? 'pencil' : 'plus', aria: `${there ? 'Edit' : 'Write'} ${f.label}` });
+    const r: Row = row({ id: there ? `instructions-${i}` : `instructions-new-${f.scope}`, title: f.label, desc: there ? `${whose} · ${formatBytes(f.size)}` : `${whose}. Not written yet.`, keywords: `${KEYWORDS}${f.plugin ? ' plugin' : ''}` }, f.shared ? null : act);
     r.el.title = f.path;
     r.el.classList.add('sp-file');
     if (f.cut) {
@@ -93,9 +98,10 @@ export function instructionsSection(ctx: Ctx): Section {
   function render(info: InstructionsInfo): void {
     const all = info.files.reduce((n, f) => n + f.size, 0);
     intro.textContent = `Read at the start of every session, from the top. The last has the last word.${all > info.budget ? ` Together they are ${formatBytes(all)}, and ${formatBytes(info.budget)} are sent: shorten one.` : ''}`;
-    // In the order they are read: yours before the project's, also the one that is not there yet
+    // In the order they are read: a plugin's, yours, then the project's, also the ones that are not there yet
+    const of = (plugins: boolean) => info.files.filter((f) => (f.scope === 'plugin') === plugins);
     const missing = (scope: string) => info.open.filter((f) => f.scope === scope);
-    redraw(listEl, () => listEl.replaceChildren(card(null, ...[...missing('user'), ...info.files, ...missing('project')].flatMap(fileRows))));
+    redraw(listEl, () => listEl.replaceChildren(card(null, ...[...of(true), ...missing('user'), ...of(false), ...missing('project')].flatMap(fileRows))));
     ctx.refreshSearch();
   }
 

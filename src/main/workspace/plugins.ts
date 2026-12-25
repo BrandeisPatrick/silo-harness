@@ -7,7 +7,9 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginNeed, PluginOption } from '../../shared/plugins';
-import { configDir, fillForModel, isRecord, type OptionValues, readJson, readOptions, remember, writeJsonAtomic } from '../platform';
+import { configDir, fillForModel, isRecord, keychainName, type OptionValues, readJson, readOptions, remember, secretValue, writeJsonAtomic } from '../platform';
+import { layLocal } from './plugin-local';
+import { PROMPT_PARTS } from './prompt-names';
 
 /** What the app keeps of an installed plugin (<config folder>/plugins/.installed.json) */
 export interface PluginRecord {
@@ -26,9 +28,18 @@ export interface PluginRecord {
   installedAt: number;
   updatedAt: number;
   enabled: boolean;
-  /** The values given for its settings, by key (this file is the user's alone to read) */
+  /** The values given for its settings, by key; a secret one as "keychain:<name>" where there is a Keychain (this file is the user's alone to read) */
   options?: OptionValues;
+  /** When they were last changed: a new secret has the old one's name */
+  setAt?: number;
+  /** What the user said yes to of its settings.json: by field, each value as text (config/plugin-settings.ts) */
+  agreed?: Record<string, string[]>;
+  /** The version before this one, to go back to: its files are in .versions (plugin-local.ts) */
+  before?: PluginVersion;
 }
+
+/** What a record says of one version of a plugin */
+export type PluginVersion = Pick<PluginRecord, 'source' | 'ref' | 'path' | 'pick' | 'entry' | 'commit' | 'hash' | 'agreed' | 'updatedAt'> & { version: string };
 
 export type PluginRecords = Record<string, PluginRecord>;
 
@@ -58,6 +69,11 @@ export interface PluginPackage {
   servers: { name: string; raw: unknown; portable: boolean }[];
   /** The folder of its mods, when it has any */
   mods: string | null;
+  /** Its settings.json, a layer under the user's own (config/plugin-settings.ts), and its INSTRUCTIONS.md */
+  settings: string | null;
+  instructions: string | null;
+  /** Its prompts/<part>.md, by part: words for the system prompt in place of Silo's own */
+  prompts: Record<string, string>;
   /** The settings it asks for */
   options: PluginOption[];
   /** The other plugins it needs */
@@ -115,22 +131,32 @@ export function readRecords(dir = pluginsDir()): PluginRecords {
   if (!isRecord(raw) || !isRecord(raw.plugins)) return out;
   for (const [name, r] of Object.entries(raw.plugins)) {
     if (!isPluginName(name) || !isRecord(r) || typeof r.source !== 'string') continue;
-    const str = (k: string) => (typeof r[k] === 'string' && r[k] ? { [k]: r[k] as string } : {});
     out[name] = {
-      source: r.source,
-      ...str('ref'),
-      ...str('path'),
-      ...str('pick'),
-      ...str('commit'),
-      ...(isRecord(r.entry) ? { entry: r.entry } : {}),
-      hash: String(r.hash ?? ''),
+      ...versionIn(r),
       installedAt: Number(r.installedAt) || 0,
-      updatedAt: Number(r.updatedAt) || 0,
       enabled: r.enabled === true,
       ...(isRecord(r.options) ? { options: r.options as OptionValues } : {}),
+      ...(Number(r.setAt) ? { setAt: Number(r.setAt) } : {}),
+      ...(isRecord(r.before) && typeof r.before.source === 'string' ? { before: { ...versionIn(r.before), version: String(r.before.version ?? '') } } : {}),
     };
   }
   return out;
+}
+
+/** What a record says of one version */
+function versionIn(r: Record<string, unknown>): Omit<PluginVersion, 'version'> {
+  const str = (k: string) => (typeof r[k] === 'string' && r[k] ? { [k]: r[k] as string } : {});
+  return {
+    source: String(r.source),
+    ...str('ref'),
+    ...str('path'),
+    ...str('pick'),
+    ...str('commit'),
+    ...(isRecord(r.entry) ? { entry: r.entry } : {}),
+    hash: String(r.hash ?? ''),
+    updatedAt: Number(r.updatedAt) || 0,
+    ...(isRecord(r.agreed) ? { agreed: Object.fromEntries(Object.entries(r.agreed).filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((v) => typeof v === 'string'))) } : {}),
+  };
 }
 
 export function writeRecords(records: PluginRecords, dir = pluginsDir()): void {
@@ -153,7 +179,8 @@ export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
   const out: InstalledPlugin[] = [];
   for (const [name, record] of Object.entries(readRecords(dir)).sort(([a], [b]) => a.localeCompare(b))) {
     const root = real(path.join(dir, name));
-    const key = `${record.hash}:${record.updatedAt}`;
+    const rev = `${record.hash}:${record.updatedAt}`;
+    const key = `${rev}\n${layLocal(dir, name, rev)}`;
     let known = packages.get(root);
     if (!known || known.key !== key || !fs.existsSync(root)) {
       try {
@@ -163,7 +190,7 @@ export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
       }
       packages.set(root, known);
     }
-    for (const o of known.pkg.options) if (o.secret) remember(record.options?.[o.key]);
+    for (const o of known.pkg.options) if (o.secret && !keychainName(record.options?.[o.key])) remember(record.options?.[o.key]);
     out.push({ name, root, data: pluginData(name, dir), record, pkg: known.pkg });
   }
   return out;
@@ -172,6 +199,36 @@ export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
 /** The plugins that are on */
 export function pluginsOn(dir = pluginsDir()): InstalledPlugin[] {
   return installedPlugins(dir).filter((p) => p.record.enabled);
+}
+
+/** Plugins in the order they build on each other: one that others need comes before them, and the rest by name */
+export function byNeeds<T extends { name: string; pkg: Pick<PluginPackage, 'needs'> }>(plugins: readonly T[]): T[] {
+  const out: T[] = [];
+  const seen = new Set<string>();
+  const add = (p: T): void => {
+    if (seen.has(p.name)) return;
+    seen.add(p.name); // (two that need each other: the first by name is the lower one)
+    for (const n of [...p.pkg.needs].sort((a, b) => a.name.localeCompare(b.name))) {
+      const base = plugins.find((x) => x.name === n.name);
+      if (base) add(base);
+    }
+    out.push(p);
+  };
+  for (const p of [...plugins].sort((a, b) => a.name.localeCompare(b.name))) add(p);
+  return out;
+}
+
+/** The values given for a plugin's settings, a secret one out of the Keychain where it is kept: for its hooks and servers, and nothing that shows them */
+export function pluginValues(p: Pick<InstalledPlugin, 'record' | 'pkg'>): OptionValues {
+  const values = { ...p.record.options };
+  for (const o of p.pkg.options) {
+    if (!o.secret || values[o.key] === undefined) continue;
+    const v = secretValue(String(values[o.key]));
+    remember(v);
+    if (v) values[o.key] = v;
+    else delete values[o.key];
+  }
+  return values;
 }
 
 /** An MCP server of a plugin that is on, for the MCP manager */
@@ -190,10 +247,10 @@ export interface PluginServer {
   rev: string;
 }
 
-const revOf = (p: InstalledPlugin): string => [p.record.hash, p.record.installedAt, createHash('sha256').update(JSON.stringify(p.record.options ?? {})).digest('hex').slice(0, 12)].join(':');
+const revOf = (p: InstalledPlugin): string => [p.record.hash, p.record.installedAt, p.record.setAt ?? '', createHash('sha256').update(JSON.stringify(p.record.options ?? {})).digest('hex').slice(0, 12)].join(':');
 
 export function pluginServers(dir = pluginsDir()): PluginServer[] {
-  return pluginsOn(dir).flatMap((p) => p.pkg.servers.map((s) => ({ plugin: p.name, server: s.name, raw: s.raw, portable: s.portable, root: p.root, data: p.data, options: p.pkg.options, values: p.record.options ?? {}, rev: revOf(p) })));
+  return pluginsOn(dir).flatMap((p) => p.pkg.servers.map((s) => ({ plugin: p.name, server: s.name, raw: s.raw, portable: s.portable, root: p.root, data: p.data, options: p.pkg.options, values: pluginValues(p), rev: revOf(p) })));
 }
 
 /** A text of a plugin's as the model reads it: its folders and its settings filled in */
@@ -214,7 +271,7 @@ export const pluginText = (p: { root: string; data: string; pkg: Pick<PluginPack
 
 // ---------- What a folder holds ----------
 
-const emptyPackage = (name: string): PluginPackage => ({ name, title: name, version: '', description: '', author: '', homepage: '', skills: [], commands: [], agents: [], flows: [], hooks: [], servers: [], mods: null, options: [], needs: [], notes: [], problems: [] });
+const emptyPackage = (name: string): PluginPackage => ({ name, title: name, version: '', description: '', author: '', homepage: '', skills: [], commands: [], agents: [], flows: [], hooks: [], servers: [], mods: null, settings: null, instructions: null, prompts: {}, options: [], needs: [], notes: [], problems: [] });
 
 const isDir = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true;
 const isFile = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false })?.isFile() === true;
@@ -254,7 +311,7 @@ function findManifest(root: string): { data: Record<string, unknown>; file: stri
 /** Whether a folder looks like a plugin at all: a manifest, or something at one of the usual places */
 export function looksLikePlugin(root: string): boolean {
   if (findManifest(root).file) return true;
-  return ['skills', 'commands', 'agents', 'flows', 'hooks/hooks.json', '.mcp.json', 'mcp.json', 'mods', 'SKILL.md'].some((p) => fs.existsSync(path.join(root, p)));
+  return ['skills', 'commands', 'agents', 'flows', 'hooks/hooks.json', '.mcp.json', 'mcp.json', 'mods', 'SKILL.md', 'INSTRUCTIONS.md'].some((p) => fs.existsSync(path.join(root, p)));
 }
 
 export interface PackageOptions {
@@ -326,20 +383,29 @@ export function readPackage(root: string, o: PackageOptions = {}): PluginPackage
   each(root, merged.mcpServers, 'mcpServers', file || 'the marketplace', problem, (f, label) => f !== mcpFile && readInto(f, label, addServers), addServers);
 
   if (folders(path.join(root, 'mods')).some((d) => isFile(path.join(root, 'mods', d, 'mod.json')))) pkg.mods = path.join(root, 'mods');
+  // A whole setup: what it sets, and what it tells every session. The hooks of its settings.json go with its others
+  const settings = path.join(root, 'settings.json');
+  if (isFile(settings)) {
+    pkg.settings = settings;
+    readInto(settings, 'settings.json', (raw, from) => isRecord(raw) && raw.hooks !== undefined && addHooks(raw.hooks, from));
+  }
+  if (isFile(path.join(root, 'INSTRUCTIONS.md'))) pkg.instructions = path.join(root, 'INSTRUCTIONS.md');
+  // (a folder of that name may hold prompts of another kind: only the names of parts count)
+  for (const part of Object.keys(PROMPT_PARTS)) if (isFile(path.join(root, 'prompts', `${part}.md`))) pkg.prompts[part] = path.join(root, 'prompts', `${part}.md`);
   pkg.options = readOptions(merged.userConfig, problem);
   pkg.needs = readNeeds(merged.dependencies, problem);
   pkg.notes.push(...unused(root, merged));
   return pkg;
 }
 
-/** The plugins it needs: "name", "name@marketplace", or an object of name, version and marketplace */
+/** The plugins it needs: "name", "name@marketplace", or an object of name, version, marketplace and source (its link) */
 function readNeeds(raw: unknown, problem: (text: string) => void): PluginNeed[] {
   const out: PluginNeed[] = [];
   for (const d of list(raw)) {
     const [, at, market] = typeof d === 'string' ? (/^([^@]+)(?:@(.+))?$/.exec(d.trim()) ?? []) : [];
-    const need = isRecord(d) ? { name: line(d.name), version: line(d.version), marketplace: line(d.marketplace) } : { name: at ?? '', version: '', marketplace: market ?? '' };
+    const need = isRecord(d) ? { name: line(d.name), version: line(d.version), marketplace: line(d.marketplace), source: line(d.source, 500) } : { name: at ?? '', version: '', marketplace: market ?? '', source: '' };
     if (!isPluginName(need.name)) problem(`dependencies: ${JSON.stringify(d)?.slice(0, 80)} names no plugin`);
-    else if (!out.some((n) => n.name === need.name)) out.push({ name: need.name, ...(need.version ? { version: need.version } : {}), ...(need.marketplace ? { marketplace: need.marketplace } : {}) });
+    else if (!out.some((n) => n.name === need.name)) out.push({ name: need.name, ...(need.version ? { version: need.version } : {}), ...(need.marketplace ? { marketplace: need.marketplace } : {}), ...(need.source ? { source: need.source } : {}) });
   }
   return out;
 }

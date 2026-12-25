@@ -8,10 +8,11 @@ export { diffOf, gitInfo, listChanges, putChangeBack, repositories, revertChange
 export { commitFiles, commitInfo, diffText, pushBranch, recentSubjects } from './commit';
 export { indexThere, searchFiles } from './files';
 export { repositoryOf, withFolder } from './folders';
-export { appendInstruction, INSTRUCTION_FILES, type InstructionFile, instructionsPrompt, loadInstructions, projectFolders, readInstructionsThere, USER_INSTRUCTION_NAMES, userInstructionsFile } from './instructions';
+export { appendInstruction, INSTRUCTION_FILES, type InstructionFile, INSTRUCTIONS_BUDGET, instructionsPrompt, loadInstructions, pluginInstructions, projectFolders, readInstructionsThere, USER_INSTRUCTION_NAMES, userInstructionsFile } from './instructions';
 export { expandMentions, FILE_BLOCK_RE, mentionedPaths } from './mentions';
-export { type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, type PackageOptions, pathInside, pluginData, PluginError, type PluginPackage, type PluginParts, type PluginRecord, type PluginRecords, type PluginServer, pluginsDir, pluginServers, pluginsOn, readPackage, readRecords, recordsFile, writeRecords } from './plugins';
-export { namesFile, partProblem, PROMPT_PARTS } from './prompt-names';
+export { digestOf, type InstalledFiles, installedFilesPath, layLocal, LOCAL, localFiles, localLayer, type PluginFiles, readInstalledFiles, versionDir, writeInstalledFiles } from './plugin-local';
+export { byNeeds, fillPluginText, type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, type PackageOptions, pathInside, pluginData, PluginError, type PluginPackage, type PluginParts, type PluginRecord, type PluginRecords, type PluginServer, pluginsDir, type PluginText, pluginValues, type PluginVersion, pluginServers, pluginsOn, pluginText, readPackage, readRecords, recordsFile, writeRecords } from './plugins';
+export { MAX_PART, namesFile, partProblem, PROMPT_PARTS } from './prompt-names';
 export { changedSince, markProject, type ProjectMark } from './since';
 export { hasSkill, SKILL_NOTE_RE, skillCovers, skillNote } from './skill-rules';
 export { skillText, skillTool } from './skill-tool';
