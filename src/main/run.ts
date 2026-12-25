@@ -11,7 +11,7 @@ import { randomBytes } from 'node:crypto';
 import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SessionGoal, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from '../shared/types';
 import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, unpricedNote } from './agent';
 import type { SubagentsService } from './app';
-import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
+import { normalizeConfig, policy, readStoredConfig, settingsLayer } from './config';
 import { commandRuns, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, toAgree, writeRecord } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
@@ -20,7 +20,7 @@ import { hideKnown, scrub, tilde } from './platform';
 import { mostRuns } from './records';
 import { tidyRecords } from './records/setup';
 import { type AgentFile, findAgent, loadAgents, withFolder } from './workspace';
-import { callSource, errorMessage, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
+import { callSource, errorMessage, notAllowed, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { agentNamed } from './subagents/setup';
 import { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, keepSecretsFromCommands, savedOutputDir, saveOutput } from './tools';
@@ -38,12 +38,14 @@ const ASK_AGAIN = 2;
 /** After a stop, how long the run may take to end by itself */
 const STOP_GRACE_MS = 10_000;
 
-/** A run that cannot start: what is wrong, and whether it is how it was asked for (`usage`) or how Silo is set up */
+/** A run that cannot start: what is wrong, and whether it is how it was asked for (`usage`), what an organisation does not allow (`policy`) or how Silo is set up */
 export class SiloRunError extends Error {
-  constructor(message: string, readonly usage = false) {
+  constructor(message: string, readonly usage = false, readonly policy = false) {
     super(message);
   }
 }
+
+const refusedBy = (why: string): SiloRunError => new SiloRunError(why, false, true);
 
 const isDir = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true;
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -58,6 +60,8 @@ function checkedRules(list: 'allow' | 'deny', texts: string[] = []): string[] {
 
 /** The config the app would use in this folder (config.json with the settings files over it), with what the run asks for */
 function runConfig(o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
+  const closed = policy.why('run') ?? policy.why('mode', o.mode) ?? (o.allow?.length ? policy.why('rule') : null);
+  if (closed) throw refusedBy(closed);
   const allow = checkedRules('allow', o.allow);
   const deny = checkedRules('deny', o.deny);
   // settings.json may name the folder the app opens in; the run works in its own, with that folder's project settings
@@ -65,7 +69,10 @@ function runConfig(o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
   let cfg = settingsLayer.recompute({ ...layered, workingDirectory: o.cwd });
   if (o.provider) cfg = { ...cfg, provider: o.provider };
   if (o.model) cfg = withModel(cfg, cfg.provider, o.model);
+  cfg = asSet(cfg, o);
   const provider = resolveProvider(cfg);
+  const no = notAllowed(provider.baseURL, provider.model);
+  if (no) throw refusedBy(no);
   if (provider.error) throw new SiloRunError(`${provider.error} "silo doctor" shows what is set up.`);
   if (!provider.model) throw new SiloRunError(`No model is set for ${provider.label}: give one with --model.`, true);
   const rules = cfg.permissions ?? {};
@@ -80,6 +87,24 @@ function runConfig(o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
     ...(o.mcp === false ? { mcpServers: {} } : {}),
     permissions: { ...rules, allow: [...(rules.allow ?? []), ...allow], deny: [...(rules.deny ?? []), ...deny] },
   });
+}
+
+/** `cfg` with what an organisation sets put back; an option that asks for something else is an error, not a run that is unlike what was asked for */
+function asSet(cfg: AppConfig, o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
+  const held = settingsLayer.hold(cfg);
+  const model = (c: AppConfig) => resolveProvider(c).model;
+  const kept = (change: Partial<AppConfig>, value: (c: AppConfig) => unknown): boolean => value(settingsLayer.hold({ ...cfg, ...change })) === value({ ...cfg, ...change });
+  const limit = (field: 'usd' | 'tokens', n: number | undefined) => !n || kept({ limits: { ...cfg.limits, [field]: n } }, (c) => c.limits?.[field]);
+  const other =
+    o.provider && held.provider !== o.provider ? '--provider'
+    : o.model && model(held) !== model(cfg) ? '--model'
+    : o.maxTurns && !kept({ maxTurns: o.maxTurns }, (c) => c.maxTurns) ? '--max-turns'
+    : !limit('usd', o.maxUsd) ? '--max-usd'
+    : !limit('tokens', o.maxTokens) ? '--max-tokens'
+    : o.sandbox && !kept({ sandbox: { ...cfg.sandbox, enabled: true } }, (c) => c.sandbox?.enabled) ? '--sandbox'
+    : '';
+  if (other) throw refusedBy(`${other}: your organisation sets this. Leave it out.`);
+  return held;
 }
 
 /** The config, and the parts of the app that look at the machine once */
@@ -362,7 +387,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   const part = async (text: string, opts: Parameters<typeof app.runtime.send>[3]): Promise<RunEnd | null> => {
     const over = new Promise<RunEnd>((resolve) => (partOver = resolve));
     const sent = app.runtime.send(id, text, [], opts);
-    if (!sent.ok) throw new SiloRunError(sent.error ?? 'The run could not start.');
+    if (!sent.ok) throw new SiloRunError(sent.error ?? 'The run could not start.', false, sent.reason === 'managed');
     if (!(await Promise.race([over, overdue]))) return null;
     // What its sub-sessions report starts the next run. A plan, an error, a limit or a hook ends all of it
     const goesOn = () => ((e) => e?.reason === 'done' && !e.hook)(ends.at(-1));

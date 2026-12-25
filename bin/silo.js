@@ -169,7 +169,8 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
                       later: silo flow record <run>
 
 Exit code: 0 done, 1 it failed, its goal was not met or no answer fits the schema, 2 wrong usage, 3 stopped early (a turn or time limit, a loop, a hook),
-4 a flow waits for a person or a run stopped at --max-usd or --max-tokens, 130 interrupted (Ctrl-C; 143 for a kill).`,
+4 a flow waits for a person or a run stopped at --max-usd or --max-tokens, 5 your organisation does not allow it
+(docs/enterprise.md), 130 interrupted (Ctrl-C; 143 for a kill).`,
   flow: `Usage: silo flow record <run> [<file>]
 
 The record of a run of a flow, to keep or to hand over: the flow file as it was, each step with its model, agent, time
@@ -1203,7 +1204,7 @@ async function runCmd(words, flags) {
       ? await runFlow({ ...how, ...flowRun, mode: flags.mode }, tell, ctl.signal)
       : await runSilo({ ...how, folders, prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, check: flags.check, agent: flags.agent, schema, maxUsd, maxTokens }, tell, ctl.signal);
   } catch (err) {
-    fail(err.message, err.usage ? 2 : 1);
+    fail(err.message, err.policy ? 5 : err.usage ? 2 : 1);
   }
   if (flags.json) process.stdout.write(JSON.stringify(r, null, 2) + '\n');
   else if (!flags.stream && r.result.trim()) process.stdout.write(r.result.replace(/\n*$/, '\n'));
