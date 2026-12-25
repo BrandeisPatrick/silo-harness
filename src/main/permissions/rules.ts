@@ -37,6 +37,8 @@ interface PathPattern {
   re: RegExp;
   /** Has *, ? or [ */
   wild: boolean;
+  /** It matches at any depth below its anchor */
+  floating: boolean;
   /** Anchored at //, ~/ or / with a first segment that has no wildcard */
   anchoredLiteral: boolean;
 }
@@ -50,6 +52,8 @@ export type Rule = { text: string; list: RuleListName; file?: string; plugin?: s
   | { kind: 'mcp'; server: string; tool: string | null }
   | { kind: 'tool'; name: string }
 );
+
+export type PathRule = Rule & { kind: 'path' };
 
 export const BASH_TOOLS: ReadonlySet<string> = new Set(['bash', 'terminal_run']);
 export const READ_TOOLS: ReadonlySet<string> = new Set(['read_file', 'grep', 'glob', 'list_directory']);
@@ -155,7 +159,7 @@ function parsePath(spec: string, list: RuleListName): PathPattern | string {
   const re = rest ? new RegExp(`^${floating ? '(?:.*/)?' : ''}${src}$`, 's') : /^.*$/s;
   const first = rest.split('/')[0] ?? '';
   const anchoredLiteral = (anchor !== 'cwd' || s.startsWith('/')) && !!first && !/[*?[]/.test(first);
-  return { anchor, rest, re, wild, anchoredLiteral };
+  return { anchor, rest, re, wild, floating, anchoredLiteral };
 }
 
 function parseDomain(spec: string): { domain: string } | { error: string } {
@@ -440,7 +444,8 @@ export function realPath(p: string): string {
   const rest: string[] = [];
   for (let i = 0; i < 64; i++) {
     try {
-      return path.join(fs.realpathSync(cur), ...rest.reverse());
+      // (native: on a Mac it also says how a name is written, and CUSTOMERS/a.csv is the file customers/a.csv)
+      return path.join(fs.realpathSync.native(cur), ...rest.reverse());
     } catch {
       const up = path.dirname(cur);
       if (up === cur) return p;
@@ -469,11 +474,12 @@ function underBase(pattern: PathPattern, base: string, file: string): boolean {
   return false;
 }
 
-/** One path against a pattern: at the anchor as written and at its real location (/tmp is /private/tmp). */
-function pathMatches(pattern: PathPattern, cwd: string, file: string, list: RuleListName): boolean {
-  const bases = new Set(anchorBases(pattern, cwd, list).flatMap((base) => [base, realPath(base)]));
-  return [...bases].some((b) => underBase(pattern, b, file));
-}
+/** Those, each as written and at its real location (/tmp is /private/tmp) */
+const basesOf = (p: PathPattern, cwd: string, list: RuleListName): string[] => [...new Set(anchorBases(p, cwd, list).flatMap((base) => [base, realPath(base)]))];
+export const ruleBases = (r: PathRule, cwd: string): string[] => (r.pattern ? basesOf(r.pattern, cwd, r.list) : ['/']);
+
+/** One path against a pattern, from each place it starts at */
+const pathMatches = (pattern: PathPattern, cwd: string, file: string, list: RuleListName): boolean => basesOf(pattern, cwd, list).some((b) => underBase(pattern, b, file));
 
 /**
  * A path rule against the path a tool will use and its real path (a symlink): allow needs both to match, ask and
@@ -541,6 +547,8 @@ export interface RuleVerdict {
   file?: string;
 }
 
+export const verdictOf = (r: Rule): RuleVerdict => ({ list: r.list as RuleVerdict['list'], rule: r.text, ...(r.file ? { file: r.file } : {}) });
+
 const argString = (args: unknown, key: string): string | undefined => {
   const v = args && typeof args === 'object' ? (args as Record<string, unknown>)[key] : undefined;
   return typeof v === 'string' ? v : undefined;
@@ -600,7 +608,7 @@ function ruleMatchesCall(rule: Rule, name: string, args: unknown, cwd: string, s
  */
 export function ruleVerdict(rules: CompiledRules, name: string, args: unknown, cwd: string, server?: string): RuleVerdict | null {
   for (const list of ['deny', 'ask'] as const) {
-    for (const r of rules[list]) if (ruleMatchesCall(r, name, args, cwd, server)) return { list, rule: r.text, ...(r.file ? { file: r.file } : {}) };
+    for (const r of rules[list]) if (ruleMatchesCall(r, name, args, cwd, server)) return verdictOf(r);
   }
   return null;
 }

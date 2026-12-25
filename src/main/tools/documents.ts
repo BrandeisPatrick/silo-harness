@@ -7,8 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { PrintService } from '../app';
 import { extensionOf, isOfficePath, type OfficeAnswer, type OfficeAsk } from '../office';
-import { compileRules, deniedByRule, ruleVerdict } from '../permissions';
-import { localPart, projectFolder } from '../platform';
+import { askToRead } from './closed';
 import { approveRead, placeOf, remember, unseenError } from './fs';
 import { askOffice } from './office-files';
 import { formatBytes, type Tool, type ToolContext, truncate } from './types';
@@ -49,13 +48,9 @@ async function otherFile(ctx: ToolContext, raw: string): Promise<{ file: string;
   const place = await placeOf(ctx, raw);
   const secret = await approveRead(ctx, 'read_file', place);
   if (secret) return { refused: secret };
-  const rules = compileRules(ctx.config?.allowRules?.[projectFolder(ctx.cwd)], ctx.config?.permissions);
-  const v = ruleVerdict(rules, 'read_file', { path: place.named }, localPart(ctx.cwd)) ?? ruleVerdict(rules, 'read_file', { path: place.real }, localPart(ctx.cwd));
-  if (v?.list === 'deny') return { refused: deniedByRule(v.rule, v.file) };
-  if (v) {
-    const answer = await ctx.approve('read_file', place.named, undefined, { custom: true, alwaysAsk: true, readOnly: true });
-    if (!answer.ok) return { refused: answer.message };
-  }
+  // (what a link on another machine leads to: approveRead)
+  const closed = await askToRead(ctx, place.named, place.disk.host ? place.named : place.real);
+  if (closed) return { refused: closed };
   return { file: place.file, bytes: await place.disk.read(place.file) };
 }
 

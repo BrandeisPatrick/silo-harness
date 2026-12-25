@@ -2,11 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
-import { isHomeScanRoot, leadsToSecret } from '../permissions';
-import { type Disk, diskOf, filesThere, machine, quoted } from '../machines';
+import { isHomeScanRoot, leadsToSecret, realish } from '../permissions';
+import { type Disk, diskOf, type Entry, filesThere, machine, quoted } from '../machines';
 import { allCrlf, asCrlf, BOM, encodeText, localPart, WORKTREES_DIR } from '../platform';
 import { isOffice, isOfficePath } from '../office';
 import type { Tool, ToolContext } from './types';
+import { askToRead, LeftOut } from './closed';
 import { closestLines, fuzzyMatch } from './find-text';
 import { cellSources, isNotebookPath, notebookView, withSources } from './notebook';
 import { isCsvPath, officeImage, officeText, tableOf, wantsCells } from './office-files';
@@ -58,7 +59,14 @@ export async function placeOf(ctx: ToolContext, raw: unknown): Promise<Place> {
  * card with "reads secrets" or "scans the home folder" otherwise). A link counts as what it leads to, and the card names
  * both. Null when it may go on, else the message for the model.
  */
-export async function approveRead(ctx: ToolContext, name: string, { named, real, cwd }: Place, walks = false): Promise<string | null> {
+export async function approveRead(ctx: ToolContext, name: string, { disk, named, real, cwd }: Place, walks = false): Promise<string | null> {
+  // (where a link leads on another machine is known only here: the rules have judged the name)
+  if (disk.host && real !== named) {
+    const top = await disk.real(cwd);
+    const at = real.startsWith(`${top}/`) ? path.join(cwd, real.slice(top.length)) : real;
+    const closed = at === named ? null : await askToRead(ctx, at, real);
+    if (closed) return closed;
+  }
   const asks = (p: string): boolean => leadsToSecret(p, cwd, p) || (walks && isHomeScanRoot(p, cwd));
   if (!asks(named) && !asks(real)) return null;
   const approval = asks(named) ? await ctx.approve(name, named, named) : await ctx.approve(name, `${named}\n(a link to ${real})`, real);
@@ -469,13 +477,16 @@ export const listDirectory: Tool = {
     const { disk, file: dir } = place;
     const refused = await approveRead(ctx, 'list_directory', place);
     if (refused) return { content: refused };
-    const names = (await disk.list(dir))
+    const left = LeftOut.of(ctx, place);
+    const entries: Entry[] = [];
+    for (const e of await disk.list(dir)) if (!left?.take(e.name, e)) entries.push(e);
+    const names = entries
       .map((e) => (e.dir ? `${e.name}/` : e.name))
       .sort((a, b) => a.localeCompare(b));
     const shown = names.slice(0, 500);
     let out = `${dir}\n` + shown.join('\n');
     if (names.length > shown.length) out += `\n…(${names.length - shown.length} more entries)`;
-    return { content: out };
+    return { content: out + (left?.note() ?? '') };
   },
 };
 
@@ -531,6 +542,31 @@ function globToRegExp(pattern: string): RegExp {
   return new RegExp(`^${re}$`);
 }
 
+/**
+ * The files below a folder, as paths from it, without what the searches leave alone (IGNORED_DIRS, other sessions' copies).
+ * `skip`: a file or a whole folder that is not wanted. On another machine it is one command there, rather than a round
+ * trip for each folder, so `left` counts what is closed from the list of the files.
+ */
+async function walkBelow({ disk, file: root }: Place, stop: () => boolean, found: (rel: string) => void, skip: (rel: string, e: Entry) => boolean, left: LeftOut | null, signal?: AbortSignal): Promise<void> {
+  if (disk.host) {
+    for (const rel of await filesThere(disk.host, root, IGNORED_DIRS, signal)) {
+      if (stop()) return;
+      if (!inWorktrees(rel) && !left?.takeFile(rel) && !skip(rel, { name: path.basename(rel), dir: false })) found(rel);
+    }
+    return;
+  }
+  const walk = async (dir: string, below: string): Promise<void> => {
+    for (const e of stop() ? [] : await disk.list(dir).catch(() => [])) {
+      if (stop()) return;
+      const rel = below + e.name;
+      if ((e.dir && (IGNORED_DIRS.has(e.name) || inWorktrees(rel))) || skip(rel, e)) continue;
+      if (e.dir) await walk(path.join(dir, e.name), `${rel}/`);
+      else found(rel);
+    }
+  };
+  await walk(root, '');
+}
+
 export const glob: Tool = {
   name: 'glob',
   description: 'Find files matching a glob pattern (e.g. "src/**/*.ts", "**/*.test.js"). Ignores node_modules, .git and build output.',
@@ -550,36 +586,14 @@ export const glob: Tool = {
     // Inside a search root that is not secret itself, secret files are left out (not asked about)
     const skipSecrets = !secretBelow(place, '');
     const re = globToRegExp(String(args.pattern));
+    const left = LeftOut.of(ctx, place);
     const results: string[] = [];
     const MAX = 1000;
-    async function walk(dir: string, rel: string): Promise<void> {
-      if (results.length >= MAX) return;
-      let entries;
-      try {
-        entries = await disk.list(dir);
-      } catch {
-        return;
-      }
-      for (const e of entries) {
-        if (results.length >= MAX) return;
-        const relPath = rel ? `${rel}/${e.name}` : e.name;
-        if (skipSecrets && secretBelow(place, relPath)) continue;
-        if (e.dir) {
-          if (IGNORED_DIRS.has(e.name) || inWorktrees(relPath)) continue;
-          await walk(path.join(dir, e.name), relPath);
-        } else if (re.test(relPath)) {
-          results.push(relPath);
-        }
-      }
-    }
-    if (disk.host) {
-      // One command there, rather than a round trip for each folder
-      for (const relPath of await filesThere(disk.host, root, IGNORED_DIRS, ctx.signal)) {
-        if (results.length >= MAX) break;
-        if (re.test(relPath) && !inWorktrees(relPath) && !(skipSecrets && secretBelow(place, relPath))) results.push(relPath);
-      }
-    } else await walk(root, '');
-    if (!results.length) return { content: `No files matched ${args.pattern} under ${root}` };
+    const found = (relPath: string): void => void (re.test(relPath) && results.push(relPath));
+    await walkBelow(place, () => results.length >= MAX, found, (relPath, e) => !!left?.take(relPath, e) || (skipSecrets && secretBelow(place, relPath)), left, ctx.signal);
+    if (left) left.cut = results.length >= MAX;
+    const closed = left?.note() ?? '';
+    if (!results.length) return { content: `No files matched ${args.pattern} under ${root}${closed}` };
     // Newest-modified first
     const times = new Map<string, number>();
     await Promise.all(results.map(async (r) => times.set(r, (await disk.stat(path.join(root, r)))?.mtimeMs ?? 0)));
@@ -589,7 +603,7 @@ export const glob: Tool = {
     const stopped = results.length >= MAX;
     if (kept < results.length) out += `\n…(${results.length - kept} more files${stopped ? ` found before the search stopped at ${MAX}` : ''}; narrow the pattern or path)`;
     else if (stopped) out += `\n…(stopped at ${MAX} results)`;
-    return { content: out };
+    return { content: out + closed };
   },
 };
 
@@ -612,26 +626,37 @@ export const grep: Tool = {
     const refused = await approveRead(ctx, 'grep', place, true);
     if (refused) return { content: refused };
     const skipSecrets = !secretBelow(place, '');
+    const left = LeftOut.of(ctx, place);
     // (each file once: some greps read through a link they meet, so its real place counts)
     const judged = new Map<string, boolean>();
-    const secret = (file: string): boolean => {
+    const kept = (file: string): boolean => {
       let is = judged.get(file);
-      if (is === undefined) judged.set(file, (is = secretBelow(place, file.slice(target.length)) || (!disk.host && leadsToSecret(file))));
+      if (is === undefined) {
+        const rel = file.slice(target.length).replace(/^\//, '');
+        const real = disk.host ? undefined : realish(file);
+        is = file.startsWith(target) && !inWorktrees(rel) && !left?.closed(rel, real) && !(skipSecrets && (secretBelow(place, rel) || (!!real && leadsToSecret(file, '/', real))));
+        judged.set(file, is);
+      }
       return is;
     };
-    const { out, timedOut } = await search(disk.host, target, String(args.pattern), !!args.ignore_case, args.include ? String(args.include) : undefined, ctx.signal);
+    const count = left?.counting((stop) => walkBelow(place, stop, () => undefined, (rel, e) => !disk.host && left.take(rel, e), left, ctx.signal));
+    const { out, timedOut } = await search(disk.host, target, String(args.pattern), !!args.ignore_case, args.include ? String(args.include) : undefined, ctx.signal).finally(() => count?.end());
     const stopped = timedOut ? `\n…(the search stopped after ${grepTimeout / 1000} s; narrow the pattern or path)` : '';
-    if (!out.trim()) return { content: timedOut ? `No matches before the search stopped after ${grepTimeout / 1000} s; narrow the pattern or path.` : 'No matches.' };
-    // Inside a search root that is not secret itself, matches in secret files are left out
-    const lines = out.split('\n').filter((l) => l && !(l.startsWith(`${target}/`) && inWorktrees(l.slice(target.length + 1).split(':', 1)[0])) && !(skipSecrets && secret(/^(.*?):\d+:/.exec(l)?.[1] ?? target)));
-    if (!lines.length) return { content: 'No matches.' };
+    const closed = left?.note() ?? '';
+    // Matches in secret files (inside a search root that is not secret itself) and in those a rule closes are left out.
+    // (the file's name ends at a NUL: a name can have a colon and a number in it, and one with a line break in it is left out)
+    const lines = out.split('\n').flatMap((l) => {
+      const at = l.indexOf('\0');
+      return at > 0 && kept(l.slice(0, at)) ? [`${l.slice(0, at)}:${l.slice(at + 1)}`] : [];
+    });
+    if (!lines.length) return { content: `${timedOut ? `No matches before the search stopped after ${grepTimeout / 1000} s; narrow the pattern or path.` : 'No matches.'}${closed}` };
     const shown = lines
       .slice(0, GREP_MAX_LINES)
       .map((l) => (l.startsWith(cwd + '/') ? l.slice(cwd.length + 1) : l))
       .map((l) => (l.length > GREP_LINE_CHARS ? `${l.slice(0, GREP_LINE_CHARS)}…(${l.length - GREP_LINE_CHARS} more characters)` : l));
-    let { text, kept } = fitLines(shown, SEARCH_RESULT_CHARS);
-    if (lines.length > kept) text += `\n…(${lines.length - kept} more matches; narrow with a tighter pattern, a path or include)`;
-    return { content: truncate(text) + stopped };
+    const fit = fitLines(shown, SEARCH_RESULT_CHARS);
+    if (lines.length > fit.kept) fit.text += `\n…(${lines.length - fit.kept} more matches; narrow with a tighter pattern, a path or include)`;
+    return { content: truncate(fit.text) + stopped + closed };
   },
 };
 
@@ -670,10 +695,10 @@ export function setRipgrep(p: string | null | undefined): void {
   rgPath = p;
 }
 
-/** The search's command: ripgrep (hidden files searched, .gitignore honoured, the fixed folders left out), else grep -rnIE. Lines come as path:line:text either way. */
+/** The search's command: ripgrep (hidden files searched, .gitignore honoured, the fixed folders left out), else grep -rnIE. Lines come as the path, a NUL and line:text either way. */
 function searchCommand(rg: string | null, target: string, pattern: string, ignoreCase: boolean, include?: string): string[] {
   // Line-buffered: a search killed at its time cap has written every line it found (a pipe is block-buffered)
-  const argv = rg ? [rg, '--no-heading', '--with-filename', '-n', '--hidden', '--no-require-git', '--color', 'never', '--no-messages', '--line-buffered'] : ['grep', '-rnIE', '--line-buffered'];
+  const argv = rg ? [rg, '--no-heading', '--with-filename', '-n', '--hidden', '--no-require-git', '--color', 'never', '--no-messages', '--line-buffered', '--null'] : ['grep', '-rnHIE', '--line-buffered', '--null'];
   if (ignoreCase) argv.push('-i');
   for (const d of IGNORED_DIRS) argv.push(...(rg ? ['--glob', `!${d}`] : [`--exclude-dir=${d}`]));
   if (include) argv.push(...(rg ? ['--glob', include] : [`--include=${include}`]));

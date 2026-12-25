@@ -31,13 +31,15 @@ Rules use Claude Code's format, `Tool` or `Tool(specifier)`, in three lists: `al
 | Rule | Covers |
 | --- | --- |
 | `Bash`, `Bash(npm test)`, `Bash(npm run test:*)`, `Bash(git * main)` | `bash` and `terminal_run`: every command, an exact command, a prefix (`:*` at the end is the same as ` *`), or `*` standing in for any text |
-| `Read(path)` | `read_file`, `grep`, `glob`, `list_directory` |
+| `Read(path)` | `read_file`, `grep`, `glob`, `list_directory`, and wherever else a file's text or name would reach the model (below) |
 | `Edit(path)`, `Write(path)` | `write_file`, `edit_file`, `write_document`, `edit_document` |
 | `WebFetch(domain:example.com)`, `WebSearch` | `web_fetch`, `web_search` (ask and deny only: sites are allowed in Settings → Browser) |
 | `mcp__github`, `mcp__github__get_issue` | every tool of a server, or one |
 | `session_spawn`, `browser_navigate` … | any of the app's own tools by name (ask and deny only) |
 
 Paths are gitignore patterns: `//abs/path` from `/`, `~/path` from the home folder, `/path` and `path` from the session's folder; a name with no `/` matches at any depth. A path is matched as the tool names it and at its real location (a symlink): allow needs both to match, ask and deny either. `Read` and `Edit` rules apply to the file tools, not to commands (`cat .env`): use a `Bash` rule for those. A `Read` deny rule also refuses writing that path.
+
+**What a `Read` rule leaves out.** A search or a listing from a folder above does not show what a deny rule closes, in any mode, and says so on a line of its own: "3 files and 1 folder are closed by a rule and left out". The number counts what is there, not what matched, so it says nothing of what is in those files. What an ask rule names is left out too, with its path: given that path, the tool asks. The same rules hold for an `@`-file in a message (also one the agent writes to a sub-session), for what an `AGENTS.md` imports with `@path`, for a local file in the Browser pane, for a template or picture of a document, and for the changes the model reads to word a commit. The `@` menu shows you every file: it is your list, not the model's. On another machine a listing knows a link by its name only; reading one is judged by where it leads.
 
 **Precedence.** Deny, then ask, then allow, whatever the order or how specific. A deny rule refuses in every mode, Bypass included, and the agent reads which rule refused; one that covers a whole tool (`Bash`, `mcp__github`) also takes the tool off the list the model gets, from your next message on, as [`tools.off`](configure.md#the-other-settings) does. An ask rule shows a card in every mode, Bypass included (as in Claude Code), except where Plan mode refuses the call anyway. A PreToolUse hook's allow beats neither.
 
@@ -52,7 +54,7 @@ Paths are gitignore patterns: `//abs/path` from `/`, `~/path` from the home fold
 
 **Where rules live.** Your settings.json (`permissions`), for every project; your organisation's [managed settings](enterprise.md), which nobody here can change and which may leave out every other allow rule; the app's own store, per project (what cards and Settings save; the older "programs, edits, servers" entries read as `Bash(p:*)`, `Edit`, `mcp__s`), and per skill what you agreed to of its `allowed-tools`, which holds only while the skill is in use. A project's `.silo-harness/settings.json` may add `ask` and `deny`, which hold before you trust the file since they only tighten, and never `allow`; a refusal names the file. Writing your settings.json, a project's or the app's `config.json`, by a tool or a command, asks in every mode, Bypass included: the agent cannot give itself a rule. Rules a hook's `if` field uses are matched more loosely (a hook fires when unsure).
 
-**Limits.** `Read` and `Edit` rules apply to the file tools, not to what a shell command reads (`cat .env`). Bash deny rules and the protection of the rule files read the command's text, so an interpreter (`python -c`, `node -e`) can get past them: deny the interpreter, or keep Auto mode's check on. In Bypass, so can a write to a path held in a variable (`> $D/settings.json`). An allowed program runs in whatever folder an allowed `cd` moved to: with `Bash(cd:*)` and `Bash(make:*)`, `cd .. && make` runs, whatever `make` writes there.
+**Limits.** `Read` and `Edit` rules apply to the file tools, not to what a shell command reads (`cat .env`, `grep -r`). Bash deny rules and the protection of the rule files read the command's text, so an interpreter (`python -c`, `node -e`) can get past them: deny the interpreter, or keep Auto mode's check on. In Bypass, so can a write to a path held in a variable (`> $D/settings.json`). An allowed program runs in whatever folder an allowed `cd` moved to: with `Bash(cd:*)` and `Bash(make:*)`, `cd .. && make` runs, whatever `make` writes there.
 
 ## Auto mode
 

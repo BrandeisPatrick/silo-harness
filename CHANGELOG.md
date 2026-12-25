@@ -119,6 +119,7 @@
 
 ### Security
 
+- **A `Read` rule holds from the folder above too.** `grep`, `glob` and a folder's listing leave out the files a `Read` rule closes or asks about, and say how many; an `@`-file, an `@import` and the Browser pane follow the rule as well ([details](docs/reference.md#permission-rules)).
 - **A flow's file from elsewhere is not your own.** `silo run --flow <path>` shows what it runs and needs `--yes`, unless the file lies in your own flows folder ([details](docs/flows.md#without-the-window)).
 - **What a flow's commands may have done outside.** The record lists every `run:` command with its exit code, and `may: act outside` on one says it for sure ([details](docs/flows.md#the-record-of-a-run)).
 - **A hook that takes something out of a long result** now sees all of it, and what it took out stays in no file on this computer ([details](docs/hooks.md#changing-what-a-tool-returned)).

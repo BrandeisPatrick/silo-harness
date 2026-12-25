@@ -6,6 +6,7 @@ import os from 'node:os';
 import type { PullRequestResult } from '../../shared/commit';
 import { commitPrompt, writeCommitMessage } from '../agent';
 import { ghError, ghExec, type GhExec, parsePullRequestUrl } from '../outputs';
+import { readRules } from '../permissions';
 import { loginPath, onMachine } from '../platform';
 import { callSource, chargeSession } from '../providers';
 import { GitError } from '../machines';
@@ -54,9 +55,10 @@ export function setupCommit(app: App, opts: { gh?: GhExec } = {}): void {
   app.rpc.handle('commit.suggest', async (from, files, root) => {
     const { id, session } = at(from);
     const cwd = await rootOf(id, root);
-    const [changes, subjects] = await Promise.all([diffText(cwd, files.map(String), MAX_CHANGES), recentSubjects(cwd)]);
-    if (!changes) return '';
     const cfg = app.configFor(id);
+    const rules = readRules(cfg, cwd);
+    const [changes, subjects] = await Promise.all([diffText(cwd, files.map(String), MAX_CHANGES, (file) => !!rules?.of(file)), recentSubjects(cwd)]);
+    if (!changes) return '';
     const sent = Date.now();
     return writeCommitMessage(cfg, commitPrompt({ title: session.titleLocked ? session.title : '', subjects, changes }), (usage, on) => {
       if (app.store.get(id) === session) app.runtime.emit(id, chargeSession(session, callSource(on), usage, cfg, { for: 'commit', ms: Date.now() - sent }));
