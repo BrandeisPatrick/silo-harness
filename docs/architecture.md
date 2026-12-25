@@ -74,7 +74,8 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                context.ts (ContextKeeper: how full the context window is, old tool output pruned, the conversation compacted),
                approval-keys.ts (what an approval answer concerned, the cards only the user answers, the
                words of an interrupted call and a hook's block),
-               runtime.ts (SessionRuntime: one Agent per session, concurrent runs, foreground, LiveState, SessionStatus),
+               runtime.ts (SessionRuntime: one Agent per session, concurrent runs, foreground, SessionStatus), live.ts (LiveState,
+               kept up from a run's events), saved-answer.ts (what "Always allow" saves, and its Undo),
                tool-set.ts (every built-in tool), tools-off.ts (those the settings take away), tools-list.ts (all of them for Settings → Tools), prompt.ts (the system prompt: the
                app's text, the sections, skills, servers and instructions files; the context note), prompt-parts.ts (that text
                as named parts), prompt-changes.ts (what the user, an agent's file or an organisation changed of them, once per
@@ -111,6 +112,7 @@ parts/         what a person can change, for the Customize page (docs/customize.
 mods/          the main process's side of mods: discovery, manifests, permissions, storage, the bridge's methods (mods.ts and
                the files beside it), tools.ts (the tools mods give the agent, which McpManager.setMods puts among a folder's servers); setup.ts: setupMods and the mod:// scheme
 app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),
+               closing.ts (what closing the window and quitting do: hide on a Mac, ask while sessions work, then end the runs),
                services.ts (the service interfaces), updates.ts (the update check and setupUpdates), network.ts (setupNetwork: the window's proxy and the RPCs of its card), reach.ts (every connection in use, called once),
                worktrees.ts (setupWorktrees: sessions in git worktrees, /worktree), commit.ts (setupCommit: commits and pull requests from the Diff pane), folders.ts (setupFolders: a session's other folders, /add-dir), machines.ts (setupMachines: a folder on another machine, /ssh), voice.ts (setupVoice: voice input, and who in the window may have the microphone); setup.ts: registerCoreIpc
                (the existing typed channels (window.oc.*) + the generic 'rpc' channel)
@@ -433,7 +435,7 @@ create(opts?: { cwd?; parentId?; origin?: SessionOrigin; title?; foreground? }):
 send(id, text, attachments?, opts?: { origin?: MessageOrigin; from?: string }): SendResult; // run, or queue when running
 stop(id): void;  stopAll(): void;  shutDown(): void;  // the app quits: every run stops and no other starts
 isRunning(id): boolean;  running(): string[];   // at most subagents.maxTotal (6)
-status(id): SessionStatus;  live(id): LiveState;  meta(id): SessionMeta;  list(): SessionMeta[];  // metas carry status
+status(id): SessionStatus;  live(id): LiveState;  meta(id): SessionMeta;  list(drafts?): SessionMeta[];  // metas carry status
 respondApproval(id, ok, always?, scope?): boolean;   // finds the agent holding the card; mode switch / project rule for that session's folder
 respondPlan(sessionId, planId, decision): void;       // marks the plan; build decisions switch the mode and start the build (unless a claimPlans handler takes it)
 claimPlans(fn: (sessionId, plan, decision) => boolean): Disposer;
@@ -447,7 +449,14 @@ Every agent emits through the runtime, which notes the event in the session's Li
 30 ms per session. A queued message goes in before the next model call; `Agent.afterTurn` is the one place that says whether
 a run ends with its turn, and looks at the queue again after a Stop hook and the goal's check. `send` with a non-user origin to a running session queues it like a typed message; if the run is
 stopped before delivery the message is dropped (`queue_dropped`), so the sender decides whether to resend (a message
-from another session is held instead: see Messages between sessions). "Send now" on a queued row (`chat:sendNow` →
+from another session is held instead: see Messages between sessions). What the user typed is kept until it is in the
+conversation: `app.drafts` (src/main/sessions/drafts.ts) holds each session's draft and its undelivered messages in
+`sessions/drafts/`, the window takes both when it shows the session (`drafts.get`), and `list(true)` has the sessions
+with nothing but a draft too. Every call of the window names its session as its first argument, read before the first
+await; a call for a session that is gone is refused ("That session is gone."), and nothing falls back to the
+foreground one. What the window says beside the conversation (an `error` event, why a run stopped) is kept with the
+session as notes (sessions/notes.ts): `toTranscript` puts them at the end of their turn as `{ role: 'note' }`, no model
+is sent them, and `session.lastRun` says how the last run ended (`status.failed`). "Send now" on a queued row (`chat:sendNow` →
 `Agent.sendNow(id)`) takes the message out of the queue and cuts the run (`cut()`; a Stop until the next run starts puts it
 back, and nothing follows); the run's end emits
 `run_end { reason, continued: true }` with the agent still `running` and starts the next run with that message at once
@@ -467,7 +476,8 @@ artifact is stored without navigating). Terminal tabs and MCP servers are shared
 - `new Agent(getConfig, browser, store, getSkills(cwd), emit, terminal?, artifacts?, mcp?, opts?: { session?, app?, foreground?, tools?, prompt? })`.
   `run(text, attachments?, { origin?, from? })`, `enqueue(text, attachments?, { origin?, from? })`, `cwd()`.
 - Events added: `user_message { text, images, origin, turn?, from? }` after each user message enters the
-  conversation (`message_returned { text, attachments }` instead when the run ended before the user's message did),
+  conversation (`queue_dropped { id }` instead, with the id `send` gave, when the run ended before the user's message did or a hook
+  refused it: `app.drafts` has it then),
   `assistant_message { text, toolCalls }`, `approval_resolved { id, ok, scope }`, `run_end.text`.
 - A Stop in the middle of a reply keeps its text (`Thoughts.cut`) and adds `STOPPED_NOTE` for the model; calls that had not
   arrived whole are dropped.
@@ -569,9 +579,11 @@ composer/         the chat bar's parts: composer.ts, attachments.ts, queue.ts, m
 mcp/              the MCP panel (mcp.ts) and MCP naming (mcp-model, mcp-labels, mcp-args, mcp-calls)
 tool-calls/       tool rows: tool-card.ts, their words (labels.ts, tool-labels.ts, tool-activity.ts) and paths (paths.ts);
                   tool-groups.ts (the runs that fold into one line: settleRun, updateGroup, refoldAll; the rows still running);
-                  approvals.ts (the approval card and the question card, and which one waits), questions.ts, tasks.ts, artifacts.ts
+                  approvals.ts (the approval card and the question card, and which one waits), questions.ts, answers.ts (the
+                  answers in the conversation), tasks.ts, artifacts.ts
 transcript/       transcript.ts (following new content, user and system bubbles, the streaming reply and the thinking block,
-                  the transcript's clicks), transcript-items.ts, turn-fold.ts (+ turn-fold-model.ts), plan.ts, images.ts,
+                  the transcript's clicks), transcript-items.ts, turn-fold.ts (+ turn-fold-model.ts), turn-changes.ts
+                  (the card of changed files), plan.ts, images.ts,
                   next-step.ts, context.ts (the context meter), origin.ts, reply-time.ts,
                   session-messages.ts ("Received message from …" and "Messaged …" lines, the other session's name linked),
                   chat-cards.ts (the pull request and document cards under a reply: what a reply names, and what the calls
@@ -581,7 +593,8 @@ transcript/       transcript.ts (following new content, user and system bubbles,
 bars/             header.ts (the mode and model chips and their menus, applyConfigToUi, config:changed), modes.ts, effort.ts,
                   provider-view.ts, status-line.ts (run state, the status line, the spinners' one timer, compaction status,
                   /compact), connection.ts (the Ollama check and banner, the folder picker, the recent-projects row), setup.ts
-                  (the setup strip and its actions, "Start Ollama"), update-line.ts,
+                  (the setup strip and its actions, "Start Ollama"), run-error.ts (the buttons and details of the error that ended a run),
+                  update-line.ts,
                   space-mark.ts (the space's name and dot, File → New space…)
 flows/            the Flow tab: flow-panel.ts (what is on screen and why: a run, a flow before it runs, the list, or the
                   sub-sessions), flow-model.ts (pure, test/flow-panel.js: a FlowRun and a width become cards, boxes, lines and

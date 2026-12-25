@@ -57,6 +57,15 @@
 ### Improved
 
 - **Local models.** Silo goes by the window LM Studio, Ollama, llama.cpp or vLLM really gives a model, and says when it is too small to work in.
+- **Sessions that wait for you.** They have an amber dot, also while they run or sit in a folded session, and a group of their own on top of the sidebar ([details](docs/reference.md#sessions)).
+- **One sign that a card waits.** The line over the chat bar says so with the card's keys, nothing spins, and the turn's time leaves out your own ([details](docs/reference.md#approval-cards)).
+- **What a turn changed.** Its line names the files, failures and denials first, and a card under the answer lists the files, with Review and Undo ([details](docs/reference.md#undoing-changes)).
+- **Each changed file has its line.** An edit is never folded in with commands or reads, so its +/− stands by its own name ([details](docs/reference.md#tools)).
+- **Your answers stay.** A question and what you answered remain in the conversation, and the Markdown export has them, and your decisions on plans, with the time ([details](docs/reference.md#questions)).
+- **Change a plan before it is built.** Edit on the plan card makes it a text field; Build it builds your version ([details](docs/reference.md#plans)).
+- **Undo a saved rule.** After "Always allow" on a card a line under the call says what was saved, with Undo ([details](docs/reference.md#approval-cards)).
+- **Errors you can act on.** One message in plain words with the button that helps, such as Start Ollama or Change key, and the codes under Details ([details](docs/reference.md#retries)).
+- **Actions Auto mode blocked.** The row says why, and allows the action once with a retry, or always in this project ([details](docs/reference.md#auto-mode)).
 - **Pictures and binaries.** Reading a file that is not text says what it is instead of filling the conversation with its bytes.
 - **Plugins you changed.** An update names the plugin files you edited before it replaces them, and keeps yours beside the plugin ([details](docs/plugins.md#updating-turning-off-removing)).
 - **When a run goes in circles.** How often a cut reply is continued, and after how many identical calls the agent is stopped, are settings now ([details](docs/reference.md#retries)).
@@ -65,6 +74,14 @@
 ### Fixed
 
 - **Keys with special characters.** A key with an accent, a space at its end or a line break is kept in the Keychain too, and one macOS does not give back leaves no copy there.
+- **What you type stays.** Each session keeps its text and images over a switch, a reload and a quit, and a message that did not arrive comes back ([details](docs/reference.md#sessions)).
+- **The right session.** A message, a commit or a pull request goes to the session you made it in, also when you open another one meanwhile.
+- **Why a run stopped.** An error stays in its conversation, and a session that failed out of sight has a red mark in the sidebar ([details](docs/reference.md#sessions)).
+- **Closing the window.** On a Mac the sessions go on when you close it, and quitting asks first while any of them works ([details](docs/reference.md#sessions)).
+- **What Auto mode says.** The mode menu said that risky actions ask; they are blocked, and it says so now ([details](docs/reference.md#auto-mode)).
+- **A gateway that is down.** The error says which address could not be reached instead of "Connection error."
+- **Compacting one session.** `/compact` and slow commands no longer block the chat bar of every other session.
+- **Typing never answers a card.** A letter typed in the chat bar while a card waits stays text, and a card you cannot see takes no key ([details](docs/reference.md#approval-cards)).
 - **Two projects at once.** A session keeps its own project's settings, variables, hooks and MCP servers when another project is on screen ([details](docs/reference.md#sessions)).
 - **A full disk.** A conversation that cannot be saved no longer keeps its session busy for good: you are told, the run ends as it should, and it is saved as soon as that works ([details](docs/reference.md#sessions)).
 - **Messages at the end of a turn.** What comes in while a Stop hook or a goal's check runs, such as a sub-session's report, is answered in the same run instead of being dropped ([details](docs/hooks.md)).

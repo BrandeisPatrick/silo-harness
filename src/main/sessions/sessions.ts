@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type OpenAI from 'openai';
-import type { CompactionInfo, MessageOrigin, PermissionMode, PlanInfo, SandboxMark, SessionAgent, SessionGoal, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
+import type { CompactionInfo, MessageOrigin, PermissionMode, PlanInfo, RunEndReason, SandboxMark, SessionAgent, SessionGoal, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
 import type { FlowAccess } from '../../shared/flows';
 import type { ImageInfo } from '../../shared/images';
 import type { Snapshot } from '../workspace';
 import type { SessionCost } from '../providers';
 import { writeJsonAtomic } from '../platform';
+import { type StoredNote, withNotes } from './notes';
 import { FAILED_RESULT, isSyntheticUser } from './compact';
 import { imagesByCall } from '../outputs';
 import { FILE_BLOCK_RE, mentionedPaths, SKILL_NOTE_RE } from '../workspace';
@@ -76,6 +77,8 @@ export interface Session {
   /** Set once this session (a sub-session or fork) was merged into another: that session's id, and when (see subagents) */
   mergedInto?: string;
   mergedAt?: number;
+  /** The first words of what the chat bar holds for it, or of a message that did not arrive (drafts.ts); not copied to a fork */
+  drafted?: string;
   /** Set once the user renamed the session or a title was generated; save() then stops deriving one. */
   titleLocked?: boolean;
   messages: Msg[];
@@ -126,6 +129,9 @@ export interface Session {
    * messages (0 = the first, compactions' folded messages included), which compaction and fork leave as they are.
    */
   turnTimes?: Record<string, number>;
+  /** What the window said about its turns, in order (notes.ts), and how its last run ended */
+  notes?: StoredNote[];
+  lastRun?: { reason: RunEndReason; message?: string; at: number };
   /** The tokens of every model call made for this session, for its cost in dollars (see cost.ts); not copied to a fork */
   cost?: SessionCost;
 }
@@ -145,6 +151,8 @@ export interface Turn {
   skipped?: string[];
   /** Files of this turn that something else changed after it, before the session wrote them again (checkpoints.ts) */
   others?: string[];
+  /** Its file changes were taken back (undoTurn) */
+  undone?: true;
   /** The agent's task list when the turn started (restored by a rewind) */
   tasks?: TaskItem[];
   /** Set when the message was not typed in the window (a schedule, another session, …) */
@@ -236,11 +244,13 @@ export function imageUrls(content: unknown): string[] {
 export function toMeta(s: Session): SessionMeta {
   return {
     id: s.id,
-    title: s.title,
+    // (one with only a draft is known by that)
+    title: s.messages.length || s.titleLocked ? s.title : (s.drafted ?? s.title),
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
     forkedFrom: s.forkedFrom,
     messageCount: s.messages.length,
+    draft: s.drafted !== undefined || undefined,
     titleLocked: s.titleLocked === true,
     plan: latestPlan(s),
     changedFiles: Object.keys(s.changes ?? {}).length,
@@ -282,8 +292,9 @@ export function toTranscript(s: Session, opts: { running?: boolean } = {}): Tran
     if (it.role !== 'user') continue;
     const ms = s.turnTimes?.[n++];
     if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) it.worked = ms;
+    if (it.turn !== undefined && s.turns?.[it.turn]?.undone) it.undone = true;
   }
-  return items;
+  return withNotes(items, s.notes);
 }
 
 /** A tool call as the stored assistant messages hold it (the object itself is the key of pairToolResults). */
@@ -324,10 +335,13 @@ export function shownUserCount(s: Session): number {
   return n;
 }
 
-/** Drops the times of turns that are gone (a rewind or a repair cut the conversation). */
+/** Drops the times and notes of turns that are gone (a rewind or a repair cut the conversation). */
 export function pruneTurnTimes(s: Session): void {
-  if (!s.turnTimes) return;
+  if (!s.turnTimes && !s.notes) return;
   const n = shownUserCount(s);
+  s.notes = s.notes?.filter((x) => x.turn < n);
+  if (!s.notes?.length) delete s.notes;
+  if (!s.turnTimes) return;
   for (const k of Object.keys(s.turnTimes)) if (!(Number(k) < n)) delete s.turnTimes[k];
   if (!Object.keys(s.turnTimes).length) delete s.turnTimes;
 }
@@ -432,8 +446,8 @@ function markChosenReplies(items: TranscriptItem[]): void {
   });
 }
 
-/** The stored plan that a submit_plan call produced (matched by title and body), or a synthetic proposed one. */
-function planForCall(s: Session, rawArgs: string): PlanInfo | null {
+/** The stored plan that a submit_plan call produced (matched by title and body, as the model wrote it), or a synthetic proposed one. */
+export function planForCall(s: Session, rawArgs: string): PlanInfo | null {
   let args: { title?: unknown; markdown?: unknown } = {};
   try {
     args = JSON.parse(rawArgs) as typeof args;
@@ -443,7 +457,7 @@ function planForCall(s: Session, rawArgs: string): PlanInfo | null {
   const markdown = typeof args.markdown === 'string' ? args.markdown.trim() : '';
   if (!markdown) return null;
   const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : 'Plan';
-  const stored = Object.values(s.plans ?? {}).find((p) => p.markdown === markdown && p.title === clip(title, MAX_TITLE));
+  const stored = Object.values(s.plans ?? {}).find((p) => (p.proposed ?? p.markdown) === markdown && p.title === clip(title, MAX_TITLE));
   return stored ?? { id: '', title, markdown, status: 'proposed', createdAt: s.updatedAt };
 }
 
@@ -549,8 +563,9 @@ export class SessionStore {
     for (const id of [...this.noted]) if (!this.sessions.has(id)) this.dropNotes(id);
   }
 
-  list(): SessionMeta[] {
-    return [...this.sessions.values()].filter((s) => s.messages.length > 0).sort((a, b) => b.updatedAt - a.updatedAt).map(toMeta);
+  /** The sessions with messages, newest first. `drafts`: those with nothing but a draft too */
+  list(drafts = false): SessionMeta[] {
+    return [...this.sessions.values()].filter((s) => s.messages.length > 0 || (drafts && s.drafted !== undefined)).sort((a, b) => b.updatedAt - a.updatedAt).map(toMeta);
   }
 
   get(id: string): Session | undefined {
@@ -562,7 +577,7 @@ export class SessionStore {
     return [...this.sessions.values()];
   }
 
-  /** New empty session. It is only written to disk once it has messages. */
+  /** New empty session. It is only written to disk once it has messages or a draft. */
   create(opts: CreateSessionOptions = {}): Session {
     const now = Date.now();
     const s: Session = { id: randomUUID(), title: NEW_TITLE, createdAt: now, updatedAt: now, messages: [] };
@@ -588,6 +603,8 @@ export class SessionStore {
 
   /** Adds a message at the end of the conversation. */
   append(s: Session, message: Msg): void {
+    // When the user answered a question card: the export says it, as it does for a plan
+    if (message.role === 'tool' && typeof message.content === 'string' && message.content.startsWith('The user answered your question')) (message as unknown as Record<string, unknown>)[WRITTEN_AT] = Date.now();
     s.messages.push(message);
     this.notify(s, { kind: 'append', message, index: s.messages.length - 1 });
   }
@@ -651,6 +668,7 @@ export class SessionStore {
       tasks: src.tasks ? structuredClone(src.tasks) : undefined,
       toolGroups: src.toolGroups ? [...src.toolGroups] : undefined,
       turnTimes: src.turnTimes ? { ...src.turnTimes } : undefined,
+      notes: src.notes ? structuredClone(src.notes) : undefined,
       seedLength: src.messages.length,
     };
     this.sessions.set(s.id, s);
@@ -703,6 +721,23 @@ export class SessionStore {
     this.notify(s, { kind: 'model', model: s.model });
   }
 
+  /** The first words of the session's draft (undefined: it has none). One without messages is kept for as long as it has a draft. */
+  setDrafted(s: Session, line: string | undefined): void {
+    if (line === undefined) delete s.drafted;
+    else s.drafted = line;
+    this.keep(s, line !== undefined);
+  }
+
+  /** A session without messages has a file only while something of it waits to be sent: a draft, or a message still with a hook. */
+  keep(s: Session, waits: boolean): void {
+    if (s.messages.length || !this.sessions.has(s.id)) return;
+    if (waits) this.save(s, false, true);
+    else if (s.drafted === undefined) {
+      this.unsaved.forget(s.id);
+      fs.rmSync(this.file(s.id), { force: true });
+    }
+  }
+
   /** Gives a session a permission mode of its own (Session.mode); it is on disk with the session's next save. */
   setMode(s: Session, mode: PermissionMode): void {
     s.mode = mode;
@@ -711,9 +746,9 @@ export class SessionStore {
 
   /**
    * Writes the session to disk. `touch` bumps updatedAt (the sidebar's sort key); renames pass false. Never throws: one
-   * that cannot be written is told (onSaved) and written again later.
+   * that cannot be written is told (onSaved) and written again later. `empty`: also without a message or a draft (keep).
    */
-  save(s: Session, touch = true): void {
+  save(s: Session, touch = true, empty = false): void {
     // A session deleted while something still held its object (a run that was stopped and is ending) stays deleted.
     if (!this.sessions.has(s.id)) return;
     if (touch) s.updatedAt = Date.now();
@@ -724,7 +759,7 @@ export class SessionStore {
         if (text) s.title = text.length > 48 ? text.slice(0, 47) + '…' : text;
       }
     }
-    if (!s.messages.length) return;
+    if (!s.messages.length && s.drafted === undefined && !empty) return;
     try {
       writeJsonAtomic(this.file(s.id), s);
     } catch (err) {
@@ -733,7 +768,7 @@ export class SessionStore {
     // (what the notes hold is in the file now; a save that failed keeps them)
     this.dropNotes(s.id);
     this.unsaved.written(s);
-    this.notify(s, { kind: 'save', messages: s.messages.length });
+    if (s.messages.length) this.notify(s, { kind: 'save', messages: s.messages.length });
   }
 
   /** Called when a session could not be saved (once, with why) and when it is on disk again (null). */

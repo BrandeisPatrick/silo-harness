@@ -279,7 +279,7 @@ const calls = (...toolCalls) => ({ content: '', toolCalls });
   check('… and so does Stop while the model answers', same(r.result, { stopReason: 'cancelled' }) && Date.now() - at < 2500, { r, ms: Date.now() - at });
   reply({ status: 400, error: 'mock says no' }, { nonStream: true, status: 400, error: 'mock says no' });
   r = await e.ask('session/prompt', { sessionId: s, prompt: text('Fail') });
-  check('a failed call is the turn\'s error, with what the service said', r.error?.code === -32603 && r.error.message.includes('mock says no'), r);
+  check('a failed call is the turn\'s error, with what the service said', r.error?.code === -32603 && r.error.message.includes('mock says no') && r.error.message.includes('(HTTP 400 · '), r);
   state.replies.length = 0;
 
   // ---------- Sub-sessions and custom agents ----------

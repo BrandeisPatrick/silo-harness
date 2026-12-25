@@ -599,6 +599,17 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .msg.system.error .icon { margin-top: 1px; }
 .msg.system > .btn { flex: none; }
 .msg.system.error > .btn { margin-top: -4px; }
+/* What puts a run's error right (bars/run-error.ts), under its words; gone once something was sent */
+.msg.system.run-error { flex-wrap: wrap; }
+.msg.system.run-error > span { flex: 1; min-width: 0; }
+.run-error-help { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; flex: 0 0 100%; min-width: 0; padding-left: 24px; }
+.run-error-buttons { display: flex; flex-wrap: wrap; gap: 8px; color: var(--text-100); }
+.msg.system.run-error:has(~ .msg.user) .run-error-buttons { display: none; }
+.run-error-details { min-width: 0; color: var(--text-400); font-size: var(--fs-small); line-height: var(--lh-small); }
+.run-error-details[open] { flex: 0 0 100%; }
+.run-error-details > summary { display: flex; align-items: center; gap: 4px; width: fit-content; cursor: pointer; }
+.run-error-details > summary .tool-chevron { order: 0; }
+.run-error-details[open] > summary .tool-chevron { transform: rotate(90deg); }
 .msg.system.card {
   display: block; text-align: left; padding: 12px;
   border: 1px solid var(--border-subtle); border-radius: var(--r-card-lg);
@@ -1001,7 +1012,8 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .plan-chip.proposed { color: var(--text-200); }
 .plan-chip.approved { color: var(--success); }
 .plan-body { max-height: 480px; overflow-y: auto; padding: 12px 12px 16px; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--text-100); }
-.plan-foot { }
+/* The plan as text, while the user changes it (Edit) */
+.plan-body .field textarea { width: 100%; min-height: 160px; font-size: var(--fs-ui); resize: none; }
 .plan-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 12px 12px; }
 .plan-status { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 12px 12px; font-size: var(--fs-act); line-height: var(--lh-act); color: var(--text-400); }
 .plan-status > span:first-child { display: inline-flex; flex: none; }
@@ -1034,11 +1046,18 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 @container status-line (max-width: 400px) { .status-line > .status-tokens { display: none; } }
 .status-icon { display: none; color: var(--success); }
 .status-hint { display: none; }
-.status-line.idle .spinner, .status-line.idle .status-time, .status-line.idle .status-tokens, .status-line.idle .stop-hint { display: none; }
-.status-line.idle .status-icon { display: inline-flex; }
-.status-line.idle .status-hint { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); white-space: nowrap; }
+/* A card waits for the user: a still mark and the card's keys in place of the run's spinner, time and tokens */
+.status-line > .status-dot { display: none; width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; background: var(--attention); }
+.status-line:is(.idle, .waiting) :is(.spinner, .status-time, .status-tokens, .stop-hint) { display: none; }
+.status-line.idle:not(.waiting) .status-icon { display: inline-flex; }
+.status-line.waiting > .status-dot { display: block; }
+.status-line.waiting > .status-text { color: var(--text-200); }
+.status-line:is(.idle, .waiting) .status-hint { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); white-space: nowrap; }
 .status-hint span { margin-right: 6px; }
 .status-hint span:last-child { margin-right: 2px; }
+/* A narrow chat keeps the words (the card's buttons show the keys too); in a plan's open field the keys are text */
+@container status-line (max-width: 400px) { .status-line:is(.idle, .waiting) .status-hint { display: none; } }
+body:has(.plan-card textarea) .status-line:is(.idle, .waiting) .status-hint { display: none; }
 .status-time { margin-left: -4px; color: var(--text-400); font-variant-numeric: tabular-nums; }
 .status-tokens { color: var(--text-400); font-size: var(--fs-small); line-height: var(--lh-small); font-variant-numeric: tabular-nums; cursor: default; }
 .status-tokens.near-limit { color: var(--warn); }
@@ -1591,7 +1610,8 @@ dialog.dialog.confirm-dialog { width: 440px; }
 .confirm-text h2 { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: 600; overflow-wrap: anywhere; }
 .confirm-text p { margin: 4px 0 0; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-400); }
 /* What a confirmation acts on, as a short list; and a choice it offers (off unless ticked) */
-.confirm-list { margin: 8px 0 0; padding: 0 0 0 18px; max-height: 160px; overflow-y: auto; overflow-wrap: anywhere; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); }
+/* (a bullet is a pixel taller than its line: without room for it two files get a scrollbar) */
+.confirm-list { margin: 8px 0 0; padding: 0 0 1px 18px; max-height: 160px; overflow-y: auto; overflow-wrap: anywhere; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); }
 .confirm-list[hidden], .confirm-check[hidden] { display: none; }
 .confirm-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-100); cursor: pointer; }
 .confirm-check input { margin: 0; accent-color: var(--danger); }
@@ -1647,7 +1667,10 @@ dialog.dialog.space-dialog { width: 440px; }
 .jump-latest .icon { color: var(--text-400); }
 .conn-banner { display: flex; align-items: center; gap: 10px; margin: 0 17px 8px; padding: 8px 10px 8px 12px; border-radius: var(--r-card); border: 1px solid var(--danger-line); background: var(--danger-soft); color: var(--text-100); font-size: var(--fs-ui); line-height: var(--lh-ui); }
 .conn-banner .icon { color: var(--danger); flex: none; }
-.conn-banner .conn-text { min-width: 0; }
+.conn-banner .conn-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.conn-banner .btn { flex: none; }
+/* While a run goes on the status line says how the connection is */
+.composer-wrap:has(#status-line:not([hidden])) .conn-banner { display: none; }
 .conn-banner .btn.sm { height: 26px; padding: 0 10px; font-size: var(--fs-small); }
 .composer.dragging { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .composer.dragging textarea::placeholder { color: var(--text-200); }
@@ -1674,6 +1697,9 @@ img.shot.openable:hover { filter: brightness(1.03); }
 .attachment:hover .attach-remove, .attachment:focus-within .attach-remove { opacity: 1; }
 .attach-remove:hover { background: var(--text-200); }
 .attach-remove:focus-visible { outline-offset: 1px; }
+/* Sent, and its images are still being made smaller */
+.msg.user.waits .bubble { opacity: 0.65; }
+.msg.user.waits .spinner { display: block; margin-top: 6px; }
 .attachment.pending { display: inline-flex; align-items: center; justify-content: center; border: 1px dashed var(--border); background: var(--bg-200); }
 .attach-note { display: flex; align-items: flex-start; gap: 6px; padding: 12px 12px 0 44px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); cursor: default; }
 .attach-note .icon { flex: none; margin-top: 1px; color: var(--warn); }

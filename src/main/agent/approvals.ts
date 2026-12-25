@@ -32,6 +32,8 @@ export interface ApprovalOutcome {
   folder?: string;
   /** (skill: where a skill's agreed rules are kept) */
   rule?: { kind: 'program' | 'reason' | 'edits' | 'mcp' | 'site' | 'skill'; values: string[]; skill?: string };
+  /** Takes back what the answer allowed for this run of the session (Undo of a saved rule) */
+  forget?: () => void;
 }
 
 export interface PendingApproval {
@@ -106,8 +108,8 @@ export function hasApproval(host: ApprovalsHost, id: string): boolean {
   return host.pendingApprovals.has(id);
 }
 
-export function stop(host: ApprovalsHost): void {
-  host.abortController?.abort();
+export function stop(host: ApprovalsHost, why?: Error): void {
+  host.abortController?.abort(why);
   host.dropQuestions();
   const pending = [...host.pendingApprovals.entries()];
   host.pendingApprovals.clear();
@@ -138,6 +140,13 @@ export function resolveApproval(host: ApprovalsHost, id: string, ok: boolean, al
     host.emit({ type: 'approval_resolved', id, ok, scope: held });
     return out;
   };
+  const allow = (map: Map<string, Set<string>>, key: string) => {
+    const set = host.sessionSet(map);
+    if (set.has(key)) return;
+    const before = out.forget;
+    out.forget = () => (before?.(), void set.delete(key));
+    set.add(key);
+  };
   // A tool's own question has no wider answer, except the "for this session" one its key offers (never a project rule)
   const keep = p.custom && ok && always && !!p.sessionKey;
   if (keep) host.sessionSet(host.allowedCustom).add(p.sessionKey!);
@@ -149,7 +158,7 @@ export function resolveApproval(host: ApprovalsHost, id: string, ok: boolean, al
     const b = p.browser;
     if (ok && b.card === 'sensitive' && b.page) host.sessionSet(host.signInPages).add(b.page);
     if (ok && always && b.card === 'site' && b.site.origin) {
-      host.sessionSet(host.allowedSites).add(b.site.origin);
+      allow(host.allowedSites, b.site.origin);
       if (scope === 'project') out.rule = { kind: 'site', values: [b.site.origin] };
     }
     return answered(ok && always ? scope : 'once');
@@ -164,9 +173,9 @@ export function resolveApproval(host: ApprovalsHost, id: string, ok: boolean, al
     const isCmd = p.name === 'bash' || p.name === 'terminal_run';
     const isEdit = p.name === 'write_file' || p.name === 'edit_file';
     // The session sets cover the rest of this run either way; a project rule is persisted by the caller as well.
-    if (isMcp) host.sessionSet(host.mcpAllowed).add(p.programs[0]);
-    else if (p.reason) host.sessionSet(host.allowedReasons).add(p.reason);
-    else if (isCmd) for (const prog of p.programs) host.sessionSet(host.allowedPrograms).add(prog);
+    if (isMcp) allow(host.mcpAllowed, p.programs[0]);
+    else if (p.reason) allow(host.allowedReasons, p.reason);
+    else if (isCmd) for (const prog of p.programs) allow(host.allowedPrograms, prog);
     if (scope === 'project') {
       if (isMcp) out.rule = { kind: 'mcp', values: [p.programs[0]] };
       else if (p.reason) out.rule = { kind: 'reason', values: [p.reason] };
@@ -434,12 +443,15 @@ export function submitPlan(host: ApprovalsHost, title: string, markdown: string)
   return plan;
 }
 
-/** Marks the current session's plan approved (build) or rejected (keep planning). The caller changes the mode and starts the build. */
-export function respondPlan(host: ApprovalsHost, id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep'): PlanInfo {
+/** Marks the current session's plan approved (build, with the text as the user `edited` it) or rejected (keep planning). The caller changes the mode and starts the build. */
+export function respondPlan(host: ApprovalsHost, id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep', edited = ''): PlanInfo {
   const plan = host.session.plans?.[id];
   if (!plan) throw new Error('No such plan in this conversation.');
   if (plan.status !== 'proposed') throw new Error('This plan was already decided.');
   plan.status = decision === 'keep' ? 'rejected' : 'approved';
+  plan.decidedAt = Date.now();
+  // Built as the user changed it: the model reads that text with the go-ahead (runtime.ts)
+  if (decision !== 'keep' && edited.trim() && edited.trim() !== plan.markdown) Object.assign(plan, { proposed: plan.markdown, markdown: edited.trim() });
   host.store.save(host.session, false);
   return plan;
 }

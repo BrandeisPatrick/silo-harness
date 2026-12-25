@@ -15,6 +15,11 @@ export interface ActivityCall {
   url?: string;
   /** A denied call did not happen: it is left out of the words and counted on its own */
   denied?: boolean;
+  /** It was tried and failed (a command that exited non-zero) */
+  failed?: boolean;
+  /** The lines an edit or a write added and removed */
+  added?: number;
+  removed?: number;
   /** An MCP call's real server name (mcp-labels.ts); else it is parsed from the name */
   server?: string;
 }
@@ -182,6 +187,90 @@ function deniedNoun(keys: Set<string>, n: number): string {
   const noun = DENIED[only];
   if (noun) return n === 1 ? noun[0] : `${n} ${noun[1]}`;
   return n === 1 ? 'a call' : `${n} calls`;
+}
+
+// ---------- A change of a file never shares a line with another kind of call ----------
+
+export const CHANGES = new Set(['edit_file', 'write_file']);
+
+/**
+ * Which calls of a run fold into one line, as lists of indexes: a stretch of calls that change no file, or the changes
+ * of one file that follow each other. So "+7" stands on a line that names its file.
+ */
+export function splitRun(calls: readonly Pick<ActivityCall, 'name' | 'path'>[]): number[][] {
+  const out: number[][] = [];
+  let last: string | null = null;
+  calls.forEach((c, i) => {
+    const key = !CHANGES.has(c.name) ? '' : c.path ? `file:${c.path}` : `call:${i}`;
+    if (key !== last) out.push([]);
+    out[out.length - 1].push(i);
+    last = key;
+  });
+  return out;
+}
+
+export const fileName = (p: string): string => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? p;
+
+/** "+7 −2"; '' when no line changed */
+const lines = (added: number, removed: number): string => [added ? `+${added}` : '', removed ? `−${removed}` : ''].filter(Boolean).join(' ');
+
+export interface ChangedFile {
+  path: string;
+  created: boolean;
+  added: number;
+  removed: number;
+}
+
+/** The files a turn's calls changed, in order, each once with the lines of all its changes */
+export function changedFiles(calls: readonly ActivityCall[]): ChangedFile[] {
+  const files = new Map<string, ChangedFile>();
+  for (const c of calls) {
+    if (!CHANGES.has(c.name) || !c.path || c.denied || c.failed) continue;
+    const f = files.get(c.path) ?? { path: c.path, created: c.created === true, added: 0, removed: 0 };
+    f.added += c.added ?? 0;
+    f.removed += c.removed ?? 0;
+    files.set(c.path, f);
+  }
+  return [...files.values()];
+}
+
+/** "2 commands failed", "1 edit denied"; calls of different kinds are "calls" */
+function countOf(calls: readonly ActivityCall[], what: 'failed' | 'denied'): string {
+  const keys = new Set(calls.map((c) => (CHANGES.has(c.name) ? 'edit_file' : kindOf(c).key)));
+  const only = keys.size === 1 ? [...keys][0] : '';
+  const noun = only.startsWith('mcp:') ? undefined : (DENIED[only] ?? { read_file: ['a read', 'reads'], search: ['a search', 'searches'], page: ['a page', 'pages'] }[only]);
+  const n = calls.length;
+  const word = noun ? (n === 1 ? noun[0].replace(/^an? /, '') : noun[1]) : n === 1 ? 'call' : 'calls';
+  return `${n} ${word}${only.startsWith('mcp:') ? ` to ${only.slice(4)}` : ''} ${what}`;
+}
+
+/** Looked at, not done: named last */
+const LOOKS = new Set(['read_file', 'search', 'list_directory']);
+
+/**
+ * What a finished turn did, a phrase each, the weightiest first: the files it changed, what failed, what was denied,
+ * the commands, the rest, and what it only read.
+ */
+export function turnPhrases(calls: readonly ActivityCall[]): string[] {
+  const files = changedFiles(calls);
+  const out: string[] = [];
+  if (files.length) {
+    const made = files.filter((f) => f.created).length;
+    const verb = made === files.length ? 'created' : made ? 'changed' : 'edited';
+    const what = files.length === 1 ? fileName(files[0].path) : `${files.length} files`;
+    out.push([verb, what, lines(files.reduce((n, f) => n + f.added, 0), files.reduce((n, f) => n + f.removed, 0))].filter(Boolean).join(' '));
+  }
+  const failed = calls.filter((c) => c.failed && !c.denied);
+  const denied = calls.filter((c) => c.denied);
+  if (failed.length) out.push(countOf(failed, 'failed'));
+  if (denied.length) out.push(countOf(denied, 'denied'));
+  const rest = calls.filter((c) => !c.failed && !c.denied && !(CHANGES.has(c.name) && c.path));
+  const weight = (c: ActivityCall): number => {
+    const { key } = kindOf(c);
+    return key === 'command' ? 0 : LOOKS.has(key) ? 2 : 1;
+  };
+  for (const w of [0, 1, 2]) out.push(...activityWords(rest.filter((c) => weight(c) === w)).phrases);
+  return out;
 }
 
 /** The words alone: "Read 3 files, ran 2 commands, edited a file" */

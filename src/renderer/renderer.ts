@@ -54,7 +54,7 @@ import { createConfirmDialog } from './widgets/index.js';
 import { createSidePane, type PaneTab } from './side-pane/index.js';
 import { createConnection } from './bars/index.js';
 import { createToolGroups } from './tool-calls/index.js';
-import { createTurnFold } from './transcript/index.js';
+import { createTurnChanges, createTurnFold } from './transcript/index.js';
 import { createApprovals } from './tool-calls/index.js';
 import { createTranscript } from './transcript/index.js';
 import { createRewind } from './transcript/index.js';
@@ -175,8 +175,6 @@ const state = {
   activePlan: null as PlanCard | null,
   debugMcp: null as MockMcpSource | null,
   debugRules: null as RulesApi | null,
-  /** True from Enter until the main process has answered, so a double Enter cannot send twice. */
-  sending: false,
 };
 /** Bumped by every tasks_updated event (and the debug hook), so a session read that started earlier cannot overwrite the list */
 let tasksEpoch = 0;
@@ -275,7 +273,7 @@ function showInlineError(anchor: HTMLElement, message: string): void {
 }
 
 function dialogOpen(): boolean {
-  return settingsDialog.open || shortcutsDialog.open || confirmDialog.open || lightbox.open || document.querySelector('dialog.machine-dialog[open]') !== null;
+  return document.querySelector('dialog[open]') !== null;
 }
 
 /** A page (Scheduled tasks, Dreaming) is in the main column in place of the session */
@@ -312,7 +310,11 @@ const transcript = createTranscript({
 const { scrollToBottom, showJump, addNode, addThinking, bubbleImage, setTurn, turnOf, addUserMessage, addSystemMessage, addNoticeCard, addCompaction, assistantText, appendAssistantText, endAssistant, appendThinking, finishThinking } = transcript;
 
 // The "Working for 18s" line over a turn's process, and the fold once it has its answer (turn-fold.ts)
-const turnFold = createTurnFold({ messages: messagesEl, config: () => config });
+const turnFold = createTurnFold({
+  messages: messagesEl,
+  config: () => config,
+  changes: createTurnChanges({ messages: messagesEl, sessionId: () => currentSessionId(), review: (paths, first) => (changesPane.showOnly(paths, first), showPaneTab('diff')), confirm: (opts) => confirmAction(opts), showError: (anchor, message) => showInlineError(anchor, message) }),
+});
 
 // Messages between sessions: "Received message from …" and "Messaged …" lines (session-messages.ts)
 const sessionMessages = createSessionMessages({ messages: messagesEl, sessions: () => sessions(), openSession: (id) => void openFromPage(id), addUserRow: transcript.addUserRow });
@@ -341,7 +343,6 @@ const approvals = createApprovals({
   setConfig: (next) => {
     config = next;
   },
-  running: () => running(),
   currentMode: () => currentMode(),
   lastCard: toolGroups.lastCard,
   cardFor: toolGroups.cardFor,
@@ -350,9 +351,11 @@ const approvals = createApprovals({
   finishThinking,
   scrollToBottom,
   settleRun,
-  // The status line is set up further down; a card reaches it only once it is answered
-  setStatusText: (text) => setStatusText(text),
-  baseVerb: () => baseVerb(),
+  onWaiting: (card) => {
+    statusLine.setWaiting(card);
+    turnFold.setWaiting(card !== null);
+    updateSendButton();
+  },
   applyConfigToUi: () => applyConfigToUi(),
   announceMode: (before) => announceMode(before),
   // Set up under the Permissions heading below, long before a card is answered
@@ -365,10 +368,9 @@ const approvals = createApprovals({
 const { addApprovalCard, addQuestionCard } = approvals;
 
 // Plan cards: the newest proposed plan has the buttons; Enter builds and Esc keeps planning while it is the last card.
-const KEEP_PLACEHOLDER = 'What should change in the plan?';
 const DEFAULT_PLACEHOLDER = inputEl.placeholder;
 const RUNNING_PLACEHOLDER = 'Queue a message…';
-/** The placeholder while no run is going (the default, or the "keep planning" prompt) */
+/** The placeholder while no run is going (the default, or a plan's: cards.ts) */
 let basePlaceholder = DEFAULT_PLACEHOLDER;
 
 function setBasePlaceholder(text: string): void {
@@ -379,7 +381,7 @@ function setBasePlaceholder(text: string): void {
 function syncPlaceholder(): void {
   inputEl.placeholder = running() ? RUNNING_PLACEHOLDER : basePlaceholder;
 }
-const { planCards, addPlanCard, artifactCards, addArtifactCard, isLastCard } = createCards({
+const { planCards, addPlanCard, artifactCards, addArtifactCard, isLastCard, leavePlanPlaceholder } = createCards({
   state,
   oc,
   inputEl,
@@ -387,7 +389,7 @@ const { planCards, addPlanCard, artifactCards, addArtifactCard, isLastCard } = c
   slashMenu,
   MODES,
   approvals,
-  KEEP_PLACEHOLDER,
+  DEFAULT_PLACEHOLDER,
   setBasePlaceholder,
   endAssistant,
   finishThinking,
@@ -457,6 +459,7 @@ function renderTranscript(items: TranscriptItem[]): void {
       }
       // How long the turn it starts worked: its header reads it (turn-fold.ts)
       if (typeof item.worked === 'number') el.dataset.worked = String(item.worked);
+      if (item.undone) el.dataset.undone = 'true';
     } else if (item.role === 'assistant') {
       appendAssistantText(item.text);
       if (typeof item.at === 'number') stampReply(lastReply(), item.at);
@@ -469,6 +472,8 @@ function renderTranscript(items: TranscriptItem[]): void {
       addArtifactCard(item.artifact);
     } else if (item.role === 'compaction') {
       addCompaction(item.compaction);
+    } else if (item.role === 'note') {
+      connection.runError(addSystemMessage(item.text, item.level), item);
     } else if (item.role === 'tool') {
       if (item.name === 'submit_plan' && item.ok) return;
       const card = addToolCard(item.name, item.args);
@@ -549,8 +554,7 @@ const { syncTurns, clearTurns, syncBusyUi, rewindLatest, rewindTo } = createRewi
   renderTranscript,
   showTasks,
   addSystemMessage,
-  restoreComposerText: (text) => restoreComposerText(text),
-  attachImages: (inputs) => attachImages(inputs),
+  giveBack: (session, message) => drafts.giveBack(session, message),
   dialogOpen,
   showInlineError,
   refreshSessions: () => refreshSessions(),
@@ -561,6 +565,7 @@ const { syncTurns, clearTurns, syncBusyUi, rewindLatest, rewindTo } = createRewi
 // ---------- Run state: the status line, compaction status and the context meter (status-line.ts) ----------
 
 const statusLine = createStatusLine({
+  sessionId: () => currentSessionId(),
   boundary: transcriptWrap,
   api: oc,
   config: () => config,
@@ -576,7 +581,6 @@ const statusLine = createStatusLine({
   updateLastGroup: () => toolGroups.updateLastGroup(),
   refreshSessions: () => refreshSessions(),
   openSettings: (section) => openSettings(section),
-  systemMessage: addSystemMessage,
   cleanError,
 });
 const { setStatus, setStatusText, baseVerb, showPlanReady, syncPlanStatus, syncSpin, startCompaction, endCompaction, compactNow, contextMeter, refreshContext } = statusLine;
@@ -770,11 +774,9 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       setStatusText(typeof ev.text === 'string' && ev.text.trim() ? ev.text.replace(/\s+/g, ' ').trim().slice(0, 120) : baseVerb());
       break;
     case 'approval_request':
-      setStatusText('Waiting for approval');
       addApprovalCard(ev, synthetic);
       break;
     case 'question_request':
-      setStatusText('Waiting for your answer');
       addQuestionCard(ev, synthetic);
       break;
     case 'question_resolved':
@@ -823,13 +825,11 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       break;
     }
     case 'queue_dropped': {
-      const msg = queueList.remove(ev.id);
-      if (msg) returnToComposer([msg]);
+      // A run's own message (a hook refused it, or a stop came first) leaves the transcript as well
+      messagesEl.querySelector(`:scope > .msg.user[data-sent="${CSS.escape(ev.id)}"]`)?.remove();
+      void drafts.dropped(currentSessionId(), ev.id, queueList.remove(ev.id));
       break;
     }
-    case 'message_returned':
-      returnTyped(ev.text, ev.attachments);
-      break;
     case 'tasks_updated':
       showTasks(ev.tasks);
       break;
@@ -840,8 +840,7 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       showPaneTab('browser');
       break;
     case 'error':
-      addSystemMessage(ev.message, ev.kind === 'notice' ? 'notice' : 'error');
-      if (/fetch failed|ECONNREFUSED|ENOTFOUND|Could not reach|network/i.test(ev.message)) void checkConnection();
+      connection.runError(addSystemMessage(ev.message, ev.kind === 'notice' ? 'notice' : 'error'), ev, true);
       break;
     case 'session_changed':
       onSessionChanged(ev.session);
@@ -861,17 +860,16 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       // Cards of calls that no reply came after
       chatCards.flush();
       clearBrowsing();
-      // Cut by "Send now": the next run starts at once with the chosen message, so not "Interrupted."
-      if (ev.reason === 'aborted' && !ev.continued) addSystemMessage('Interrupted.');
-      if (ev.reason === 'max_turns') addSystemMessage('Stopped at the tool turn limit. Raise it in Settings.');
+      // Why it stopped, in the main process's words (none when "Send now" cut it: the next run starts at once)
+      if (ev.message && ev.reason !== 'error') addSystemMessage(ev.message);
       if (ev.reason === 'plan') showPlanReady();
       // The turn's header stops counting; with its answer in, the process folds away
       turnFold.runEnded(ev.reason);
+      if (ev.reason === 'done') connection.runWorked();
       if (!ev.continued) {
         // Queued messages normally come back through queue_dropped before this; anything still listed goes back too.
         // After "Send now" they stay queued for the next run (and the chosen one becomes its bubble).
-        const left = queueList.clear();
-        if (left.length) returnToComposer(left);
+        for (const m of queueList.clear()) void drafts.dropped(currentSessionId(), m.id, m);
       }
       if (!dialogOpen() && !titleEditing() && !isTextField(document.activeElement)) inputEl.focus();
       // The messages of this run now have checkpoints (a debug run_end renders only)
@@ -896,10 +894,11 @@ oc.onAgentEvent((ev, sessionId) => {
 let debugFiles: FileHit[] | null = null;
 
 function searchFiles(query: string, limit: number): Promise<FileHit[]> {
-  return debugFiles ? Promise.resolve(debugFiles.slice(0, limit)) : oc.files.search(query, limit);
+  return debugFiles ? Promise.resolve(debugFiles.slice(0, limit)) : oc.files.search(currentSessionId(), query, limit);
 }
 
-const { updateSendButton, sendPlain, restoreComposerText, returnToComposer, returnTyped, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
+const { drafts, sending, updateSendButton, sendPlain, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
+  sessionId: () => currentSessionId(),
   state,
   oc,
   inputEl,
@@ -934,7 +933,6 @@ const { updateSendButton, sendPlain, restoreComposerText, returnToComposer, retu
   addUserMessage,
   bubbleImage,
   addSystemMessage,
-  addNoticeCard,
   running,
   compacting,
   compactNow,
@@ -943,7 +941,8 @@ const { updateSendButton, sendPlain, restoreComposerText, returnToComposer, retu
   dialogOpen,
   pageOpen,
   showInlineError,
-  startWorktree: (text) => connection.startWorktree(text),
+  startWorktree: (session, text) => connection.startWorktree(session, text),
+  worktreeWanted: () => connection.worktreeWanted(),
   openSettings,
   // Set up further down: reached once the composer is used, never at start-up
   confirmAction: (opts) => confirmAction(opts),
@@ -983,7 +982,7 @@ document.addEventListener('keydown', (e) => {
   if (inTerminal && (e.key === 'Escape' || (e.ctrlKey && !e.metaKey))) return;
   // On a page the session is not on screen: Esc does not stop its run
   if (e.key === 'Escape' && (running() || compacting()?.standalone) && !approvals.waiting() && !isMenuOpen() && !dialogOpen() && !pageOpen()) {
-    void oc.abort();
+    void oc.abort(currentSessionId());
   } else if (e.key === 'Escape') {
     if (escCounts(e) && escEsc.counts()) {
       e.preventDefault();
@@ -1085,9 +1084,7 @@ const header = createHeader({
   setConfig: (next) => {
     config = next;
   },
-  leavePlanPlaceholder: () => {
-    if (basePlaceholder === KEEP_PLACEHOLDER) setBasePlaceholder(DEFAULT_PLACEHOLDER);
-  },
+  leavePlanPlaceholder,
   allowPendingApproval: () => approvals.allowPending(),
   renderRecent: () => connection.renderRecent(),
   connectionChanged: () => connection.configApplied(),
@@ -1148,9 +1145,10 @@ const connection = createConnection({
   refreshContext,
   hideBrowser: () => oc.browser.setVisible(false),
   syncBrowser: () => syncBrowserView(),
+  send: (text) => void sendPlain(text),
   syncSpin,
 });
-const { checkConnection, chooseFolder } = connection;
+const { chooseFolder } = connection;
 
 function toggleSidebar(): void {
   shell.classList.toggle('sidebar-collapsed');
@@ -1181,6 +1179,8 @@ const sessionsView = createSessionsView({
   syncPlanStatus,
   updatePlanCard: (plan) => planCards.get(plan.id)?.update(plan),
   dropCompaction: statusLine.dropCompaction,
+  startCompaction,
+  drafts,
   queue: queueList,
   tasksEpoch: () => tasksEpoch,
   showSessionTasks,
@@ -1191,6 +1191,7 @@ const sessionsView = createSessionsView({
   closePage: () => pagesView?.close(),
   focusComposer: () => inputEl.focus(),
   systemMessage: addSystemMessage,
+  noticeCard: addNoticeCard,
   showError: showInlineError,
   cleanError,
 });
@@ -1529,7 +1530,7 @@ setupImageView({ messages: messagesEl, openLightbox, showError: showInlineError 
 
 // [feature:auto-blocked]
 import { setupAutoBlocked } from './settings/index.js';
-setupAutoBlocked({ messages: messagesEl });
+setupAutoBlocked({ messages: messagesEl, retry: () => void (running() || sendPlain('Try it again')) });
 
 // [feature:next-step]
 import { setupNextStep } from './transcript/index.js';
@@ -1537,9 +1538,9 @@ setupNextStep({
   messages: messagesEl,
   // A reply's label goes straight to the agent. Not sent (a run going, an error): false, and the card stays live.
   send: async (label) => !running() && sendPlain(label),
-  ready: () => !running() && !state.rewinding && !state.sending,
+  ready: () => !running() && !state.rewinding && !sending(),
   canPick: (e) => {
-    if (dialogOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || state.rewinding) return false;
+    if (dialogOpen() || pageOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || state.rewinding) return false;
     const t = e.target as HTMLElement;
     if (isTextField(t) && t !== inputEl) return false;
     return composerEmpty();

@@ -85,7 +85,7 @@ export function isSyntheticUser(m: Msg): boolean {
   if (m.role !== 'user') return false;
   if (isCompactPreamble(m)) return true;
   const t = textOf(m.content).text;
-  return t.startsWith('[Screenshot returned by') || t === STOPPED_NOTE || t.startsWith('You returned an empty response.') || t.startsWith(HOOK_NOTE_PREFIX) || t.startsWith(AUTO_NOTE_PREFIX) || t.startsWith(CONTEXT_NOTE_PREFIX);
+  return t.startsWith('[Screenshot returned by') || t === STOPPED_NOTE || t.startsWith('You returned an empty response.') || t.startsWith(HOOK_NOTE_PREFIX) || t.startsWith(AUTO_NOTE_PREFIX) || t.startsWith(CONTEXT_NOTE_PREFIX) || t.startsWith(UNDO_NOTE_PREFIX);
 }
 
 /** A user-role message a hook added (context, a Stop hook's reason to keep going): sent to the model, not shown as a turn. */
@@ -97,6 +97,13 @@ export const HOOK_NOTE_PREFIX = '[Hook ';
  * and a provider's prompt cache keeps it (agent/prompt.ts contextNote). Sent to the model, not shown as a turn.
  */
 export const CONTEXT_NOTE_PREFIX = '[Session context]';
+
+/** After "Undo" on a turn's files: without it the agent would go on as if its changes were there. Not shown as a turn. */
+export const UNDO_NOTE_PREFIX = '[Files undone] ';
+
+export function undoneNote(files: string[]): string {
+  return `${UNDO_NOTE_PREFIX}The user took back what you changed in an earlier turn. As before that turn again: ${files.join(', ')}. Read a file again before you change it, and do not repeat the change unless asked.`;
+}
 
 export function isContextNote(m: Msg | undefined): boolean {
   return !!m && m.role === 'user' && typeof m.content === 'string' && m.content.startsWith(CONTEXT_NOTE_PREFIX);

@@ -1,5 +1,6 @@
 // The message list: bubbles, the streaming reply and the thinking block (transcript.ts), items a feature registers
-// (transcript-items.ts), a turn's header and fold (turn-fold.ts, turn-fold-model.ts), lines between sessions
+// (transcript-items.ts), a turn's header and fold (turn-fold.ts, turn-fold-model.ts) and the card of the files it changed
+// (turn-changes.ts), lines between sessions
 // (session-messages.ts) and the frames around messages not typed here (origin.ts), the time under a reply
 // (reply-time.ts), the next-step card (next-step.ts), the plan card (plan.ts), the plan and artifact cards' wiring
 // (cards.ts), pull request and document cards (chat-cards.ts, chat-cards-model.ts), images in replies (images.ts), the
@@ -18,4 +19,5 @@ export { createSessionMessages } from './session-messages.js';
 export { appendTranscriptItem, type ExtraTranscriptItem, registerTranscriptItem, setTranscriptSink, transcriptItemRenderer } from './transcript-items.js';
 export { createTranscript } from './transcript.js';
 export { elapsedText } from './turn-fold-model.js';
+export { createTurnChanges } from './turn-changes.js';
 export { createTurnFold } from './turn-fold.js';

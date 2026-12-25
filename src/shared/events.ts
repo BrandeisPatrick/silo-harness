@@ -3,7 +3,7 @@ import type { McpCallNames } from './mcp';
 import type { ImageInfo } from './images';
 import type { AutoBlock } from './auto-mode';
 import type { ArtifactInfo } from './workspace';
-import type { CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PlanInfo, QuestionAnswer, QueuedMessage, SessionMeta, TaskItem, UserQuestion } from './session';
+import type { CompactionInfo, ContextInfo, ErrorHelp, MessageOrigin, PlanInfo, QuestionAnswer, QueuedMessage, SessionMeta, TaskItem, UserQuestion } from './session';
 import type { CallRecord, RunInfo, RunResult } from './history';
 import type { ToolDecision } from './records';
 
@@ -50,10 +50,8 @@ export type AgentEvent =
   | { type: 'changes_updated'; count: number }
   /** A message queued during the run was handed to the model (in queue order); the renderer moves it from the queue into the transcript */
   | { type: 'queue_delivered'; id: string }
-  /** The run ended before a queued message was delivered; the renderer puts it back into the composer */
+  /** The run ended without this message (queued, or refused by a hook); the renderer puts it back into the composer (sessions/drafts.ts keeps it) */
   | { type: 'queue_dropped'; id: string }
-  /** The run ended (a Stop, an error) before the user's message was in the conversation: it goes back to the composer */
-  | { type: 'message_returned'; text: string; attachments: ImageAttachment[] }
   /** The model created or updated an artifact; the main process has already navigated the Browser pane to it */
   | { type: 'artifact'; artifact: ArtifactInfo; action: 'created' | 'updated' }
   /** The agent replaced its task list (update_tasks); an empty list clears the card */
@@ -65,7 +63,8 @@ export type AgentEvent =
   /** With `compaction` the summary replaced the earlier messages; with `error` nothing changed */
   | { type: 'compact_end'; compaction?: CompactionInfo; error?: string }
   /** kind 'notice' is informational (shown as a note, not an error), e.g. a model that runs without tools */
-  | { type: 'error'; message: string; kind?: 'error' | 'notice' }
+  /** details, fix: with the error that ended a run (its card offers what puts it right) */
+  | ({ type: 'error'; message: string; kind?: 'error' | 'notice' } & ErrorHelp)
   | { type: 'session_changed'; session: SessionMeta }
   /** A user-role message entered the conversation (typed, queued, or delivered by a schedule, another session, the remote or a mod) */
   | { type: 'user_message'; text: string; images: number; origin: MessageOrigin; turn?: number; from?: string }
@@ -119,8 +118,10 @@ export type AgentEvent =
    * `continued`: the user chose "Send now" on a queued message, so the run was cut (reason usually `aborted`) and the
    * next one, with that message, starts right after this event; the session never counts as idle in between.
    * `result`: the run's times, counts, tokens and dollars, for the history log's run.end. `hook`: a hook stopped it, and why.
+   * `message`: why, in words (the runtime adds it): the error an `error` event has told already, or for `aborted` and
+   * `max_turns` the line that is still to be shown. `loop` and `max_spend` have none: a notice before the end says it.
    */
-  | { type: 'run_end'; reason: RunEndReason; text?: string; continued?: boolean; hook?: string; result?: RunResult };
+  | { type: 'run_end'; reason: RunEndReason; message?: string; text?: string; continued?: boolean; hook?: string; result?: RunResult };
 
 /** Why an attempt at a model request failed, in the words the records keep (agent/perf.ts FailKind) */
 export type FailKindWord = 'idle' | 'connection' | 'rate_limited' | 'busy' | 'too_long' | 'other';
@@ -155,4 +156,6 @@ export interface LiveState {
   /** Question cards (ask_user) waiting for an answer; missing from an older main process */
   questions?: Extract<AgentEvent, { type: 'question_request' }>[];
   queue: QueuedMessage[];
+  /** The conversation is being summarised, in a run or (/compact) without one */
+  compacting?: { reason: 'auto' | 'manual'; startedAt: number };
 }

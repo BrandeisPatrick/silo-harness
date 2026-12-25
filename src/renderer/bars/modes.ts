@@ -41,8 +41,8 @@ export const MODES: Record<PermissionMode, ModeInfo> = {
   auto: {
     label: 'Auto',
     short: 'Auto',
-    desc: 'Runs on its own; risky actions still ask',
-    hint: 'Only risky actions ask first',
+    desc: 'Runs on its own; a safety check blocks risky actions',
+    hint: 'A safety check blocks risky actions; you can allow them',
     icon: 'zap',
     tone: 'accent',
     chipClass: 'auto',

@@ -26,7 +26,7 @@ const userTexts = (payload) => (payload.messages ?? []).filter((m) => m.role ===
   const SECOND = 'Second queued note: check the made-up fence instead';
   try {
     const { state } = app.mock;
-    state.replies.push({ content: 'Starting the slow job.', toolCalls: [{ id: 'call_slow_1', name: 'bash', args: { command: 'sleep 8; echo slept' } }], when: (p) => lastUserText(p).includes('Start the slow made-up job') });
+    state.replies.push({ content: 'Starting the slow job.', toolCalls: [{ id: 'call_slow_1', name: 'bash', args: { command: 'sleep 40; echo slept' } }], when: (p) => lastUserText(p).includes('Start the slow made-up job') });
     state.replies.push({ content: 'Looked at the fence.', delayMs: 2000, when: (p) => lastUserText(p).includes(SECOND) });
     state.replies.push({ content: 'And the garden.', when: (p) => lastUserText(p).includes(FIRST) });
 

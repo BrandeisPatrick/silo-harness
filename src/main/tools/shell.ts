@@ -6,7 +6,7 @@ import path from 'node:path';
 import { commandArgv, commandIn, repoPrograms, shellStart, splitCommands } from '../permissions';
 import { brokenProfile, detectBlock, SANDBOX_EXEC, sandboxArgs, sandboxEnv, siteBlock, type Profile } from '../permissions';
 import { machine, quoted } from '../machines';
-import { envOf, onMachine, spaceGitEnv } from '../platform';
+import { envOf, onMachine, spaceGitEnv, stoppedBy } from '../platform';
 import type { SandboxMark } from '../../shared/types';
 import { savedOutputDir, saveOutput } from './saved-output';
 import type { Tool } from './types';
@@ -155,7 +155,7 @@ export function runShell(command: string, cwd: string, opts: { timeout: number; 
       resolve({ stdout, stderr, code, ...(stdout.length >= MAX_BUFFER || stderr.length >= MAX_BUFFER ? { cut: true } : {}) });
     };
     const outcome = (code: number | null, signal: NodeJS.Signals | null): string | number =>
-      stopped === 'user' ? 'stopped by the user' : stopped === 'timeout' ? `killed (timeout after ${timeout} ms)` : signal ? `killed (${signal})` : (code ?? 0);
+      stopped === 'user' ? stoppedBy(opts.signal) : stopped === 'timeout' ? `killed (timeout after ${timeout} ms)` : signal ? `killed (${signal})` : (code ?? 0);
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', (d: string) => {
@@ -202,7 +202,7 @@ async function runThere(host: string, command: string, dir: string, opts: { time
   const name = path.basename(shell);
   const line = `${OPTIONS[name] ?? OPTIONS.sh}${exported(opts.env)}PATH="$PATH:$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"; ${command}`;
   const r = await m.run(`cd ${quoted(dir)} || exit 1\nexport TERM=dumb CI=1\n${quoted(shell)} -lc ${quoted(line)}`, { ...opts, max: MAX_BUFFER });
-  const code = r.stopped === 'signal' ? 'stopped by the user' : r.stopped ? `killed (timeout after ${opts.timeout} ms)` : r.lost ? `unknown: the connection to ${host} was lost, and the command ended with it` : (r.code ?? 0);
+  const code = r.stopped === 'signal' ? stoppedBy(opts.signal) : r.stopped ? `killed (timeout after ${opts.timeout} ms)` : r.lost ? `unknown: the connection to ${host} was lost, and the command ended with it` : (r.code ?? 0);
   return { stdout: r.stdout, stderr: r.stderr, code, ...(r.stdout.length >= MAX_BUFFER || r.stderr.length >= MAX_BUFFER ? { cut: true } : {}) };
 }
 

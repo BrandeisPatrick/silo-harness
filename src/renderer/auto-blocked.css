@@ -18,6 +18,9 @@
 .auto-blocked[open] > summary .tool-chevron { transform: rotate(90deg); }
 .auto-blocked-icon { color: color-mix(in srgb, var(--warn) 75%, var(--text-400)); }
 .auto-blocked.allowed .auto-blocked-icon { color: var(--text-400); }
+/* Why, on the row itself: the command keeps up to half the line */
+.auto-blocked > summary > .auto-blocked-what { flex: 0 1 auto; max-width: 50%; }
+.auto-blocked-why { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .auto-blocked .cmd code { white-space: pre-wrap; }
 .auto-blocked-reason { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; }
 .auto-blocked-end { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }

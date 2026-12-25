@@ -1099,6 +1099,7 @@
       case 'compaction': return h('div', 'divider', 'Earlier messages summarised');
       case 'auto_blocked': return blockedEl(item.block, item.block.allowed ? 'allowed' : item.allowable ? 'allow' : null);
       case 'next_step': return nextStepEl(item.step, item.chosen, false);
+      case 'note': return note(item.text, item.level === 'error' ? 'error' : '');
       default: return null;
     }
   }
@@ -1441,8 +1442,7 @@
         }
         // Cut by "Send now" on the Mac: the next run starts at once with that message, so no "Stopped"
         if (ev.continued) break;
-        if (ev.reason === 'aborted') append(note('Stopped'));
-        else if (ev.reason === 'max_turns') append(note('Stopped at the step limit'));
+        if (ev.message && ev.reason !== 'error') append(note(ev.message));
         setRunning(false);
         break;
     }
@@ -1458,9 +1458,9 @@
     const st = (meta && meta.status) || {};
     if (st.attention) return 'waiting';
     if (st.running) return 'running';
-    return 'idle';
+    return st.failed ? 'failed' : 'idle';
   }
-  const STATE_LABEL = { waiting: 'Waiting for you', running: 'Running', idle: 'Idle' };
+  const STATE_LABEL = { waiting: 'Waiting for you', running: 'Running', failed: 'Stopped on an error', idle: 'Idle' };
 
   function upsertSession(meta) {
     const i = S.sessions.findIndex((s) => s.id === meta.id);
@@ -1491,11 +1491,11 @@
     el.title.textContent = meta ? meta.title : S.current ? 'Session' : 'Silo Harness';
     document.title = meta ? `${meta.title} · Silo Harness` : 'Silo Harness';
     let state = stateOf(meta);
-    if (state === 'idle' && S.running) state = 'running';
+    if (state !== 'waiting' && S.running) state = 'running';
     renderGoal(meta && meta.goal);
     el.mark.className = 'mark ' + state;
     el.mark.setAttribute('aria-label', STATE_LABEL[state]);
-    el.statusText.innerHTML = state === 'running' ? '<span class="spinner sm"></span>' : state === 'waiting' ? 'Waiting for you' : '';
+    el.statusText.innerHTML = state === 'running' ? '<span class="spinner sm"></span>' : state === 'waiting' ? 'Waiting for you' : state === 'failed' ? STATE_LABEL.failed : '';
     if (state === 'running') el.statusText.append(V.retry || 'Working…');
     // The session's own model, else the app's. "@anthropic/claude-sonnet-5" → "claude-sonnet-5": the gateway prefix
     // costs width and says little on a phone.

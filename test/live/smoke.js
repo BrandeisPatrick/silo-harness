@@ -46,7 +46,7 @@ const { launch, checker } = require('./rig.js');
       const file = path.join(app.project, 'hello.txt');
       check('the model wrote the file through write_file', fs.existsSync(file) && /live test ok/.test(fs.readFileSync(file, 'utf8')), fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : 'missing');
       check('an approval card was answered: it is gone and the call\'s row keeps the answer', (await app.count('.approval')) === 0 && (await app.count('.tool .tool-decision')) >= 1);
-      check('a tool row is shown, folded into a line', (await app.count('.tool')) >= 1 && (await app.count('#messages > .tool-group')) >= 1);
+      check('the written file has a row of its own', (await app.count('#messages > .tool[data-tool="write_file"]')) >= 1);
       check('the reply arrives', /DONE/i.test(await app.lastReply()), await app.lastReply());
     } else {
       await app.send('Hello');
@@ -60,8 +60,8 @@ const { launch, checker } = require('./rig.js');
       await app.waitIdle(30_000);
       const file = path.join(app.project, 'hello.txt');
       check('the write went through the approval card', fs.existsSync(file) && /live test ok/.test(fs.readFileSync(file, 'utf8')));
-      const line = await app.evaluate(`(() => { const g = [...document.querySelectorAll('#messages > .tool-group')].pop(); return g ? { words: g.querySelector('.group-verb').textContent, answer: g.querySelector('.tool-decision')?.textContent } : null; })()`);
-      check('the card is gone; the call is one line ("Created a file") with the answer in its row', (await app.count('.approval')) === 0 && line && line.words === 'Created a file' && line.answer === 'Allowed once', line);
+      const line = await app.evaluate(`(() => { const r = [...document.querySelectorAll('#messages > .tool')].pop(); return r ? { words: r.querySelector('.tool-verb').textContent + ' ' + r.querySelector('.tool-arg').textContent, answer: r.querySelector('.tool-decision')?.textContent } : null; })()`);
+      check('the card is gone; the call is one line that names the file, with the answer in it', (await app.count('.approval')) === 0 && line && /hello\.txt/.test(line.words) && line.answer === 'Allowed once', line);
     }
     check('the session appears in the sidebar', (await app.count('.session-item')) >= 1);
     await app.screenshot(path.join(shots, 'smoke-2-run.png'));

@@ -32,9 +32,9 @@ const { check, done } = checker();
     await theme('light');
   };
   // A blocked row: its line ("Blocked <command>", never the call's description, " · Allowed" once allowed), what it shows opened
-  // (the whole command, the reason, Allow), and whether it is in sight (a finished turn folds it away)
+  // (the whole command, the reason, the ways to allow it), why it was blocked on the line itself, and whether it is in sight (a finished turn folds it away)
   const lines = () =>
-    app.evaluate(`[...document.querySelectorAll('#messages .auto-blocked')].map((e) => { const t = (s) => (e.querySelector(s)?.textContent ?? '').replace(/\\s+/g, ' ').trim(); const state = t('.auto-blocked-state'); return { text: [t('.tool-verb'), t('.auto-blocked-what')].join(' ') + (state ? ' · ' + state : ''), command: t('.tool-body .cmd code'), reason: t('.auto-blocked-reason'), allow: Boolean(e.querySelector('.auto-blocked-allow')), shown: Boolean(e.offsetParent) }; })`);
+    app.evaluate(`[...document.querySelectorAll('#messages .auto-blocked')].map((e) => { const t = (s) => (e.querySelector(s)?.textContent ?? '').replace(/\\s+/g, ' ').trim(); const state = t('.auto-blocked-state'); return { text: [t('.tool-verb'), t('.auto-blocked-what')].join(' ') + (state ? ' · ' + state : ''), command: t('.tool-body .cmd code'), why: t('.auto-blocked-why'), always: [...e.querySelectorAll('.auto-blocked-allow')].map((b) => b.textContent).join('|'), reason: t('.auto-blocked-reason'), allow: Boolean(e.querySelector('.auto-blocked-allow')), shown: Boolean(e.offsetParent) }; })`);
   const head = () => app.evaluate(`[...document.querySelectorAll('#messages .turn-head')].map((e) => e.innerText.replace(/\\s+/g, ' ').trim())`);
   const unfold = () => app.evaluate(`document.querySelectorAll('.turn-head-btn[aria-expanded="false"]').forEach((b) => b.click())`);
   const visibleRows = (needle) => app.evaluate(`[...document.querySelectorAll('#messages .tool')].filter((e) => !e.hidden && e.offsetParent && e.textContent.includes(${JSON.stringify(needle)})).length`);
@@ -54,13 +54,20 @@ const { check, done } = checker();
     l = await lines();
     check('block: unfolded, one row with the command (not the call\'s description of it), Allow inside it', l.length === 1 && l[0].text === 'Blocked touch blocked.txt' && l[0].allow && l[0].shown, l);
     check('block: the opened row has the whole command and the reason', l[0]?.command === 'touch blocked.txt' && l[0]?.reason === '[User Boundary] the user said not to create files', l[0]);
+    check('block: the reason is on the line, without a click, and there are two ways to allow it', l[0]?.why === 'the user said not to create files' && l[0]?.always === 'Allow once and retry|Always allow…', l[0]);
     check('block: no approval card, and the call\'s row gave way', !(await app.exists('.approval')) && (await visibleRows('blocked.txt')) === 0);
     await app.evaluate(`document.querySelector('#messages .auto-blocked').open = true`);
     await both('auto-blocked-line', '#messages .auto-blocked');
 
-    // ---------- 2. Allow: the row says so ----------
+    // ---------- 2. Allow once and retry: the row says so, and the agent does it without another check ----------
+    replies.push({ content: '', toolCalls: [{ id: 'a2', name: 'bash', args: { command: 'touch blocked.txt' } }], when: match.userSays('Try it again') });
+    replies.push({ content: 'Made it now.', when: match.afterTool() });
+    const beforeRetry = checks();
     await app.click('.auto-blocked-allow');
     await app.waitFor(`document.querySelector('#messages .auto-blocked.allowed')`, 5000, 'the row to say Allowed');
+    await app.waitFor(`document.querySelector('#messages').innerText.includes('Made it now.')`, 20_000, 'the retry');
+    await app.waitIdle(30_000);
+    check('Allow once and retry: the agent ran it, with no other check', fs.existsSync(path.join(project, 'blocked.txt')) && checks() === beforeRetry, checks() - beforeRetry);
     l = await lines();
     check('Allow: the row says Allowed', l[0]?.text === 'Blocked touch blocked.txt · Allowed' && !l[0].allow, l);
 
@@ -88,6 +95,26 @@ const { check, done } = checker();
     // Allow between runs puts the agent's note into the conversation at once; drawn from it again, it is not shown
     check('Allow: the note is not shown as a message', !(await app.evaluate(`[...document.querySelectorAll('#messages .msg.user')].some((e) => e.innerText.includes('[Auto mode]'))`)));
 
+    // ---------- 2b. Always allow…: a rule for this very command, and the retry ----------
+    replies.push({ content: '', toolCalls: [{ id: 'w1', name: 'bash', args: { command: 'touch always.txt' } }], when: match.userSays('Make always.txt') });
+    replies.push(classifierReply('block', '[Other] not asked for'));
+    replies.push({ content: 'Blocked again.', when: match.afterTool() });
+    await app.send('Make always.txt.');
+    await app.waitIdle(30_000);
+    await unfold();
+    replies.push({ content: '', toolCalls: [{ id: 'w2', name: 'bash', args: { command: 'touch always.txt' } }], when: match.userSays('Try it again') });
+    replies.push({ content: 'And that too.', when: match.afterTool() });
+    await app.evaluate(`(() => { const r = [...document.querySelectorAll('#messages .auto-blocked')].pop(); r.open = true; [...r.querySelectorAll('.auto-blocked-allow')].pop().click(); })()`);
+    await app.waitFor(`Boolean(document.querySelector('.popover [role=menuitem], .popover button'))`, 5000, 'the menu');
+    const offered = await app.evaluate(`document.querySelector('.popover').innerText.replace(/\\s+/g, ' ').trim()`);
+    check('Always allow…: names the command and where it holds', /in this project/i.test(offered) && offered.includes('touch always.txt'), offered);
+    await app.screenshot(path.join(shots, 'auto-always.png'));
+    await app.evaluate(`document.querySelector('.popover [role=menuitem], .popover button').click()`);
+    await app.waitFor(`document.querySelector('#messages').innerText.includes('And that too.')`, 20_000, 'the retry');
+    await app.waitIdle(30_000);
+    const ruled = await app.evaluate(`window.oc.rules.list()`);
+    check('Always allow…: the project has the rule, and the agent ran it', JSON.stringify(ruled).includes('Bash(touch always.txt)') && fs.existsSync(path.join(project, 'always.txt')), ruled);
+
     // ---------- 3. Three blocks in a row pause Auto mode: the card comes back ----------
     replies.push({
       content: '',
@@ -102,7 +129,7 @@ const { check, done } = checker();
     await app.send('Make four files.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 30_000, 'the card after the pause');
     const pause = await app.evaluate(`({ notice: [...document.querySelectorAll('#messages .msg.system')].map((e) => e.innerText.trim()).find((t) => /paused/.test(t)) ?? '', blocked: document.querySelectorAll('#messages .auto-blocked').length, card: document.querySelector('.approval.prompt-card')?.innerText ?? '' })`);
-    check('pause: three blocks, then a one-line notice', pause.blocked === 4 && pause.notice === 'Auto mode paused after 3 blocks in a row: actions ask again.', pause);
+    check('pause: three blocks, then a one-line notice', pause.blocked === 5 && pause.notice === 'Auto mode paused after 3 blocks in a row: actions ask again.', pause);
     check('pause: the fourth action shows the approval card, without a check', /touch p4\.txt/.test(pause.card) && checks() === beforePause + 3, { card: pause.card, checks: checks() - beforePause });
     await app.screenshot(path.join(shots, 'auto-paused.png'));
     await app.approve('deny');

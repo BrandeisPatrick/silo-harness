@@ -103,6 +103,10 @@ export interface PlanInfo {
   markdown: string;
   status: 'proposed' | 'approved' | 'rejected';
   createdAt: number;
+  /** When the user approved it or sent it back */
+  decidedAt?: number;
+  /** The user changed the text before building: what the model proposed */
+  proposed?: string;
   /** dream: a dream gathered its proposals into this plan; approving it applies them (no build run) */
   kind?: 'dream';
 }
@@ -154,21 +158,23 @@ export interface QuestionAnswer {
   other?: string;
 }
 
-/** Run-time state of a session (only `unread` is stored). */
+/** Run-time state of a session (`unread` and how the last run ended are stored). */
 export interface SessionStatus {
   running: boolean;
   /** The run is waiting for the user: an approval card, a question card or a proposed plan */
   attention?: 'approval' | 'question' | 'plan';
   /** A run ended while the session was not on screen and it has not been opened since */
   unread?: boolean;
+  /** The last run ended in an error: what it said */
+  failed?: string;
 }
 
 export interface PlanApi {
   /**
    * build-ask / build-acceptEdits: mark the plan approved, switch the permission mode accordingly and start a
-   * run that implements it. keep: mark it rejected and stay in plan mode so the user can refine it.
+   * run that implements it, as the user `edited` it when they did. keep: mark it rejected and stay in plan mode so the user can refine it.
    */
-  respond(id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep'): Promise<void>;
+  respond(id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep', edited?: string): Promise<void>;
 }
 
 /** An image attached to a user message (pasted, dropped or picked). The renderer downscales it before sending. */
@@ -194,7 +200,7 @@ export interface SendResult {
   reason?: 'empty' | 'gone' | 'busy' | 'full';
   /** A run was in progress, so the message was queued; it reaches the model after the current step (see queue_delivered) */
   queued?: boolean;
-  /** The queued message's id */
+  /** The message's id: queue_delivered and queue_dropped name it */
   id?: string;
 }
 
@@ -216,6 +222,8 @@ export interface SessionMeta {
   updatedAt: number;
   forkedFrom?: string;
   messageCount: number;
+  /** The chat bar holds something for it, or a message sent there did not arrive (its title says it while it has no message) */
+  draft?: boolean;
   /** True once the user renamed the session or the model generated a title; derived titles no longer overwrite it */
   titleLocked?: boolean;
   /** The most recent plan proposed in this session, if any */
@@ -251,14 +259,30 @@ export interface SessionMeta {
   flow?: { run: string; step: string };
 }
 
+/** What an error that ended a run says beside its words */
+export interface ErrorHelp {
+  /** What only a support request needs: the HTTP code, the address, the model */
+  details?: string;
+  /** What puts it right, for its button: the key, Ollama started on this machine, the provider's address, the way to the network */
+  fix?: 'key' | 'ollama' | 'address' | 'network';
+}
+
+/** A line of the window's own about a turn (an error, why the run stopped, what a hook did); no model is sent it */
+export interface SessionNote extends ErrorHelp {
+  level: 'error' | 'notice' | 'info';
+  text: string;
+  /** When it was said, in ms */
+  at: number;
+}
+
 export type TranscriptItem =
   /**
    * images: data URLs of the attached images, in order; mentions: @-mentioned paths whose contents went to the model;
    * turn: the message's checkpoint index, present when the conversation can be rewound to it (sessions.rewind);
    * origin/from: set when the message was not typed in the window (see MessageOrigin); worked: how long the turn it
-   * started worked, in ms, when that was recorded (the "Worked for 53s" line)
+   * started worked, in ms, when that was recorded (the "Worked for 53s" line); undone: its file changes were taken back
    */
-  | { role: 'user'; text: string; images?: string[]; mentions?: string[]; turn?: number; origin?: MessageOrigin; from?: string; worked?: number }
+  | { role: 'user'; text: string; images?: string[]; mentions?: string[]; turn?: number; origin?: MessageOrigin; from?: string; worked?: number; undone?: true }
   /** at: when the reply was written, in ms, when known (a session from before 0.21 has none) */
   | { role: 'assistant'; text: string; at?: number }
   /** The model's thinking before the reply or the calls that follow; ms: how long it took, when known */
@@ -280,7 +304,8 @@ export type TranscriptItem =
    * A next_step call is shown as its card: `chosen` is the reply the user's next message was, when it was one of
    * them; `open` when no user message came after it and no card after it (it keeps its buttons), else it is quiet
    */
-  | { role: 'next_step'; step: NextStep; chosen?: string; open?: true };
+  | { role: 'next_step'; step: NextStep; chosen?: string; open?: true }
+  | ({ role: 'note' } & SessionNote);
 
 export interface SessionsApi {
   list(): Promise<SessionMeta[]>;
@@ -291,10 +316,10 @@ export interface SessionsApi {
   delete(id: string): Promise<SessionMeta>;
   rename(id: string, title: string): Promise<SessionMeta>;
   /**
-   * Rewinds the current session to the checkpoint of a user message (its `turn`): files the agent wrote or edited
+   * Rewinds the session to the checkpoint of a user message (its `turn`): files the agent wrote or edited
    * after it are restored to their content at that point (changes made by commands are not undone), the messages
    * from it on are removed, and its text comes back for the composer. Only between runs. A file that something else may
    * have changed since stays as it is, unless `agreed` names it as sessions.changedSince does.
    */
-  rewind(turn: number, agreed?: string[]): Promise<RewindResult>;
+  rewind(session: string, turn: number, agreed?: string[]): Promise<RewindResult>;
 }

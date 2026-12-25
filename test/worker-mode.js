@@ -34,7 +34,7 @@ const { testConfig } = require('./support/config.js');
     'Mode: Ask. Commands and edits ask first',
     'Mode: Accept edits. Edits in the folder run; commands still ask. Looser than this session (Ask)',
     "Mode: Bypass. Runs everything without asking. Looser than this session (Auto): the plugin's agent file asks for it",
-    'Mode: Auto. Runs on its own; risky actions still ask. Looser than your setting for sub-sessions (Ask)',
+    'Mode: Auto. Runs on its own; a safety check blocks risky actions. Looser than your setting for sub-sessions (Ask)',
   ]), [modeLine(at('auto', file('bypass', 'plugin')))]);
   {
     const d = (mode, opts) => decideApproval('session_spawn', 'x', undefined, { custom: true, autoRuns: true, ...opts }, { mode, auto: 'check', cwd: tmp, rules: undefined, mcp: () => undefined, allowed: { mcp: () => true, reason: () => true, program: () => true, custom: () => true } });
@@ -153,7 +153,7 @@ const { testConfig } = require('./support/config.js');
   await idle();
   check('5: … or your setting for sub-sessions', app.store.all().find((s) => s.title === 'three four').mode === 'auto');
   r = await spawn('ask');
-  check('5: the setting is what they start in, with no more said of it', r.line === 'Mode: Auto. Runs on its own; risky actions still ask' && r.own === 'auto', r);
+  check('5: the setting is what they start in, with no more said of it', r.line === 'Mode: Auto. Runs on its own; a safety check blocks risky actions' && r.own === 'auto', r);
   setting('ask');
   r = await spawn('bypass', { mode: 'bypass' });
   check('5: a call that wants more than your setting asks, in Bypass too', /Looser than your setting for sub-sessions \(Ask\)$/.test(r.line) && r.own === 'bypass', r);

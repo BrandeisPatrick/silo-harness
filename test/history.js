@@ -110,7 +110,8 @@ const DAY = 24 * 60 * 60 * 1000;
   dispatch(A, { type: 'tasks_updated', tasks: [{ id: 't1', title: 'task', status: 'pending' }] });
   dispatch(A, { type: 'compact_end', compaction: { id: 'k1', createdAt: 1, reason: 'manual', tokensBefore: 10, tokensAfter: 2, summary: 'S', messages: 3 } });
   recs = recordsOf(h, A);
-  const tail = recs.slice(expected.length);
+  // (an error or a notice between runs is kept with its session: each save leaves a snapshot record, a count)
+  const tail = recs.slice(expected.length).filter((r) => r.type !== 'snapshot');
   check('1: thinking is one record with the text and its duration; deltas and context are not logged', same(typesOf(tail), ['thinking', 'notice', 'error', 'plan', 'tasks', 'compaction']) && tail[0].data.text === 'hmm yes' && tail[0].data.ms === 40, tail.map((r) => [r.type, r.data]));
   h.history.record(A, 'session.merged', { from: 'x', title: 'Other' });
   const lastSeq = recordsOf(h, A).pop().seq;

@@ -1,15 +1,18 @@
 // Tool rows, and the runs of them that fold into one line. With Tool activity set to Summary (the default) every run of
 // calls in a turn, a single call included, is one quiet `.tool-group` line ("Ran a command", "Read 3 files, ran 2
-// commands  +49 −2"), with the thinking between the calls inside it; opened, it shows the rows (a lone row of a
-// finished run opens with it). With Every call only runs of three or more reads, searches, listings and MCP calls
-// fold, as they always did. A run is whatever stands between two other things (a reply, a waiting approval or question
-// card, a plan, an image, a notice), so a stored session folds the same way. An answered approval leaves no line of its own: the call's row
-// says what was decided.
+// commands"), with the thinking between the calls inside it; opened, it shows the rows (a lone row of a finished run
+// opens with it). An edit or a write stands on a line of its own that names its file ("Edited cart.js  +4 −2"): it never
+// folds into the calls around it, only the changes of one file in a row do (splitRun in tool-activity.ts). With Every
+// call only runs of three or more reads, searches, listings and MCP calls fold, as they always did. A run is whatever
+// stands between two other things (a reply, a waiting approval or question card, answers, a plan, an image, a notice),
+// so a stored session folds the same way. An answered approval leaves no line of its own: the call's row says what was
+// decided.
 
 import type { AppConfig, SandboxMark } from '../../shared/types';
 import { statHtml } from '../widgets/index.js';
 import { icon, isIconName, type IconName } from '../icons.js';
-import { activityWords } from './tool-activity.js';
+import { activityWords, CHANGES, fileName, splitRun } from './tool-activity.js';
+import { createAnswers } from './answers.js';
 import { mcpParts } from './labels.js';
 import { createToolCard, type ToolCard } from './tool-card.js';
 import { mcpFoldWords } from '../mcp/index.js';
@@ -60,7 +63,7 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
   function liveGroup(group: Element): boolean {
     if (!running() || !summaryMode()) return false;
     for (let n = group.nextElementSibling; n; n = n.nextElementSibling) {
-      if (n.classList.contains('thinking') || n.classList.contains('approval') || n.classList.contains('question-card') || ((n as HTMLElement).hidden && n.classList.contains('tool'))) continue;
+      if (n.classList.contains('thinking') || n.classList.contains('approval') || n.classList.contains('question-card') || n.classList.contains('rule-saved') || (n as HTMLElement).hidden) continue;
       return false;
     }
     return true;
@@ -104,9 +107,12 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
       arg.textContent = rowArg?.textContent ?? '';
       arg.classList.toggle('mono', Boolean(rowArg?.classList.contains('mono')));
     } else {
-      verb.textContent = mcpFold.text ?? words.text;
+      // The changes of one file name it
+      const file = cards.every((c) => CHANGES.has(c.name)) && typeof cards[0]?.args.path === 'string' ? fileName(cards[0].args.path) : '';
+      verb.textContent = mcpFold.text ?? (file && !words.denied ? words.text.split(' ')[0] : words.text);
       verb.classList.remove('mono');
-      arg.textContent = '';
+      arg.textContent = file;
+      arg.classList.remove('mono');
     }
     group.classList.toggle('live', live);
     // The icon of the call in flight while the run goes on, then the first kind's
@@ -191,8 +197,8 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
 
   /**
    * Makes the run of calls around `anchor` (a row, a decided approval, a group, a thinking block) look as it should:
-   * one group from its first call to its last call or approval when it has enough calls, the rows in the open when it
-   * has not. Thinking before the first call and after the last stays outside. Only what is out of place moves.
+   * a group for each part of it (splitRun) that has enough calls, the rows in the open where it has not. Thinking before
+   * the first call and after the last stays outside. Only what is out of place moves.
    */
   function settleRun(anchor: Element): void {
     const top = anchor.parentElement?.classList.contains('group-body') ? anchor.closest('.tool-group')! : anchor;
@@ -207,22 +213,40 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
     const items = tops.flatMap((n) => (n.classList.contains('tool-group') ? [...n.querySelector(':scope > .group-body')!.children] : [n]));
     const before = first.previousElementSibling;
     const isCall = (n: Element) => n.classList.contains('tool');
-    const from = items.findIndex(isCall);
-    let to = -1;
-    items.forEach((n, i) => {
-      if (isCall(n) || n.classList.contains('approval')) to = i;
+    const calls = items.filter((n) => isCall(n) && !(n as HTMLElement).hidden) as HTMLElement[];
+    const parts = splitRun(calls.map((c) => ({ name: c.dataset.tool ?? '', path: c.dataset.path })));
+    const folds = parts.map((p) => p.length >= (CHANGES.has(calls[p[0]].dataset.tool ?? '') ? 2 : summaryMode() ? 1 : 3));
+    const partOf = new Map<Element, number>(parts.flatMap((p, i) => p.map((c): [Element, number] => [calls[c], i])));
+    // What is no call goes with one: an answered approval or a hidden row with the call before it, thinking between two
+    // lines with the one that folds, so that it stays out of sight
+    const home = items.map((n, i) => {
+      const own = partOf.get(n);
+      if (own !== undefined) return own;
+      const part = (list: Element[]) => partOf.get(list.find((x) => partOf.has(x))!);
+      const prev = part(items.slice(0, i).reverse());
+      const next = part(items.slice(i + 1));
+      if (!n.classList.contains('thinking')) return prev ?? next;
+      if (prev === undefined || next === undefined) return undefined;
+      return folds[prev] ? prev : folds[next] ? next : undefined;
     });
-    const calls = items.filter((n) => isCall(n) && !(n as HTMLElement).hidden).length;
-    if (from < 0 || calls < (summaryMode() ? 1 : 3)) {
-      placeAfter(messagesEl, before, items);
-      for (const g of groups) g.remove();
-      return;
-    }
-    const group = groups[0] ?? createGroup();
-    placeAfter(messagesEl, before, [...items.slice(0, from), group, ...items.slice(to + 1)]);
-    placeAfter(group.querySelector(':scope > .group-body')!, null, items.slice(from, to + 1));
-    for (const g of groups.slice(1)) g.remove();
-    updateGroup(group);
+    const used = new Map<number, HTMLElement>();
+    const row: Element[] = [];
+    items.forEach((n, i) => {
+      const part = home[i];
+      if (part === undefined || !folds[part]) row.push(n);
+      else if (!used.has(part)) {
+        // The line that holds the part's first call already, when no other part has it
+        const at = calls[parts[part][0]].closest<HTMLElement>('.tool-group');
+        const group = at && ![...used.values()].includes(at) ? at : createGroup();
+        used.set(part, group);
+        row.push(group);
+      }
+    });
+    placeAfter(messagesEl, before, row);
+    for (const [part, group] of used) placeAfter(group.querySelector(':scope > .group-body')!, null, items.filter((_, i) => home[i] === part));
+    const kept = new Set<Element>(used.values());
+    for (const g of groups) if (!kept.has(g)) g.remove();
+    for (const g of kept) updateGroup(g);
   }
 
   /** Folds the whole conversation again (the setting changed): every group opens up, then each run settles. */
@@ -242,7 +266,7 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
   function addToolCard(name: string, args: unknown, id?: string): ToolCard {
     endAssistant();
     finishThinking();
-    const card = ownRow?.(name, args) ?? createToolCard(name, args);
+    const card = name === 'ask_user' ? createAnswers(args) : (ownRow?.(name, args) ?? createToolCard(name, args));
     if (id) {
       toolCards.set(id, card);
       // A call Auto mode blocks gives way to its line (auto-blocked.ts), which finds the row by it

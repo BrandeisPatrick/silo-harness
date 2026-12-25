@@ -130,29 +130,29 @@ const SOON = 1500;
   for (const event of ['SessionStart', 'UserPromptSubmit']) {
     hooks({ [event]: SLOW });
     const S = fresh();
-    rt.send(S, 'words I typed', [picture]);
+    const ids = [rt.send(S, 'words I typed', [picture]).id];
     await hookRuns();
-    rt.send(S, 'one more');
+    ids.push(rt.send(S, 'one more').id);
     await stop(S);
-    const back = of(S, 'message_returned');
-    check(`4: ${event}: stopped, the message comes back with its picture`, back.length === 1 && back[0].text === 'words I typed' && back[0].attachments?.[0]?.id === 'p1', back);
-    check('4: … and the one that waited behind it', of(S, 'queue_dropped').length === 1 && texts(S).length === 0);
+    const back = app.drafts.unsent(S);
+    check(`4: ${event}: stopped, the message comes back once with its picture`, back.length === 2 && back[0].text === 'words I typed' && back[0].attachments?.[0]?.id === 'p1', back);
+    check('4: … and the one that waited behind it, in order', same(back.map((m) => m.id), ids) && same(of(S, 'queue_dropped').map((e) => e.id), ids) && texts(S).length === 0, of(S, 'queue_dropped'));
     const at = of(S).map((e) => e.type);
-    check('4: … before the run ends', at.indexOf('message_returned') < at.indexOf('run_end') && at.indexOf('message_returned') >= 0, at);
+    check('4: … before the run ends', at.lastIndexOf('queue_dropped') < at.indexOf('run_end') && at.includes('queue_dropped'), at);
     const log = path.join(tmp, `${event}.log`);
     hooks({ [event]: `echo ran >> '${log}'` });
     state.replies.push({ content: 'fine' });
     rt.send(S, 'again');
     await idle(S);
     check(`4: ${event} runs for the next message`, fs.existsSync(log) && of(S, 'assistant_message').at(-1)?.text === 'fine');
-    check('4: a message that arrived is not returned', of(S, 'message_returned').length === 1);
+    check('4: a message that arrived is not returned', of(S, 'queue_dropped').length === 2 && app.drafts.unsent(S).length === 2, app.drafts.unsent(S));
   }
   {
     hooks({ UserPromptSubmit: 'echo no >&2; exit 2' });
     const S = fresh();
     rt.send(S, 'refused');
     await idle(S);
-    check('4: nor is one a hook refused', !of(S, 'message_returned').length && same(ends(S), ['done']) && problems(S).length === 1, problems(S));
+    check('4: one a hook refused comes back once too, and the hook says why', same(app.drafts.unsent(S).map((m) => m.text), ['refused']) && of(S, 'queue_dropped').length === 1 && same(ends(S), ['done']) && problems(S).length === 1, problems(S));
   }
   {
     // Queued during a run, stopped in the hook at its delivery: it and the one behind it go back, in order
@@ -180,7 +180,7 @@ const SOON = 1500;
     const took = await stop(S);
     await sleep(100);
     check('5: Stop takes it back: no other run starts', took < SOON && same(ends(S), ['aborted']) && !of(S, 'run_end')[0].continued && state.requests.length === 1, { ends: ends(S), requests: state.requests.length });
-    check('5: … and both go back to the composer, in order', same(of(S, 'queue_dropped').map((e) => e.id), [now, later]));
+    check('5: … and both go back to the composer, in order and once', same(of(S, 'queue_dropped').map((e) => e.id), [now, later]) && same(app.drafts.unsent(S).map((m) => m.id), [now, later]));
     state.replies.length = 0;
     state.replies.push({ content: 'never', delayMs: 3000 }, { content: 'answered now' });
     rt.send(S, 'second');

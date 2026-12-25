@@ -12,7 +12,7 @@ export { useChatGptFile } from './chatgpt';
 export { complete, type CompletionHost, mergeUsage, noToolsNotice, type RawUsage, type Reply, uniqueCallIds, usageOf } from './complete';
 export { allGroupsUpFront, type CompactPoint, compactPoint, contextLimit, essentialToolsOnly, windowPoint } from './context-window';
 export { type CallInfo, callSource, type CallSource, chargeSession, joinRequest, priced, requestCost, runCost, type SessionCost, startRequest, startRunTally, summarize, takeRunTally } from './cost';
-export { errorMessage, providerErrorMessage } from './errors';
+export { errorLine, errorMessage, providerError, providerErrorMessage } from './errors';
 export { cacheShape, checkCacheFields, isFieldRefusal, refusedCacheFields } from './gateway-cache';
 export { learnWindow, servesLocally } from './local-window';
 export { contextSize, ollamaChat, ollamaComplete, type ToolCall, type Usage } from './ollama';

@@ -173,10 +173,8 @@ export interface AttachmentTray {
   /** Appends attachments that were already processed (a dropped queued message coming back); returns how many did not fit */
   restore(list: ImageAttachment[]): number;
   remove(id: string): void;
-  /** Removes the given attachments (all when omitted) */
-  clear(ids?: string[]): void;
-  /** Resolves once nothing is being processed */
-  idle(): Promise<void>;
+  /** Empties the row: the images in it, and `rest`, those still being processed, once they are done (`waits`: there are some) */
+  take(): { items: ImageAttachment[]; waits: boolean; rest: Promise<ImageAttachment[]> };
 }
 
 export interface AttachmentTrayOptions {
@@ -193,15 +191,12 @@ export interface AttachmentTrayOptions {
 export function createAttachmentTray(opts: AttachmentTrayOptions): AttachmentTray {
   const { root } = opts;
   let items: ImageAttachment[] = [];
-  let pending = 0;
-  let idleWaiters: (() => void)[] = [];
-
-  const settle = () => {
-    if (pending > 0) return;
-    const waiters = idleWaiters;
-    idleWaiters = [];
-    for (const w of waiters) w();
-  };
+  /** Images being processed for the row; one that take() took meanwhile goes to its `taker` instead */
+  interface Slot {
+    el: HTMLElement;
+    taker?: (a: ImageAttachment | null) => void;
+  }
+  const slots = new Set<Slot>();
 
   const thumb = (a: ImageAttachment): HTMLElement => {
     const el = document.createElement('div');
@@ -242,16 +237,16 @@ export function createAttachmentTray(opts: AttachmentTrayOptions): AttachmentTra
   };
 
   const sync = () => {
-    root.hidden = items.length === 0 && pending === 0;
+    root.hidden = items.length === 0 && slots.size === 0;
     opts.onChange();
   };
 
   const tray: AttachmentTray = {
     items: () => items.slice(),
-    pending: () => pending,
+    pending: () => slots.size,
     async add(inputs: ImageInput[], limits?: ImageLimits): Promise<AddResult> {
       const result: AddResult = { added: [], errors: [] };
-      const room = Math.max(0, MAX_ATTACHMENTS - items.length - pending);
+      const room = Math.max(0, MAX_ATTACHMENTS - items.length - slots.size);
       const accepted = inputs.slice(0, room);
       if (inputs.length > room) {
         const extra = inputs.length - room;
@@ -263,38 +258,41 @@ export function createAttachmentTray(opts: AttachmentTrayOptions): AttachmentTra
       }
       if (!accepted.length) return result;
       // Placeholders keep the order the images were given in while they are processed one by one.
-      const slots = accepted.map((input) => {
+      const mine = accepted.map((input): Slot => {
         const el = placeholder(input.name || 'image');
         root.appendChild(el);
-        return el;
+        const slot = { el };
+        slots.add(slot);
+        return slot;
       });
-      pending += accepted.length;
       sync();
       for (let i = 0; i < accepted.length; i++) {
-        const slot = slots[i];
+        const slot = mine[i];
+        let a: ImageAttachment | null = null;
         try {
-          const a = await processImage(accepted[i].blob, accepted[i].name, limits);
-          pending -= 1;
-          if (slot.isConnected) {
-            items.push(a);
-            // Keep the list in on-screen order (an earlier slot may have been removed meanwhile)
-            slot.replaceWith(thumb(a));
-            const order = [...root.querySelectorAll<HTMLElement>('.attachment[data-id]')].map((n) => n.dataset.id);
-            items.sort((x, y) => order.indexOf(x.id) - order.indexOf(y.id));
-            result.added.push(a);
-          }
+          a = await processImage(accepted[i].blob, accepted[i].name, limits);
         } catch (err) {
-          pending -= 1;
-          slot.remove();
           result.errors.push(err instanceof AttachError ? err.message : `Couldn't attach ${accepted[i].name || 'the image'}.`);
         }
+        if (slot.taker) {
+          slot.taker(a);
+          continue;
+        }
+        slots.delete(slot);
+        if (a) {
+          items.push(a);
+          slot.el.replaceWith(thumb(a));
+          // Keep the list in on-screen order (two rounds of images may be under way)
+          const order = [...root.querySelectorAll<HTMLElement>('.attachment[data-id]')].map((n) => n.dataset.id);
+          items.sort((x, y) => order.indexOf(x.id) - order.indexOf(y.id));
+          result.added.push(a);
+        } else slot.el.remove();
         sync();
       }
-      settle();
       return result;
     },
     restore(list: ImageAttachment[]): number {
-      const room = Math.max(0, MAX_ATTACHMENTS - items.length - pending);
+      const room = Math.max(0, MAX_ATTACHMENTS - items.length - slots.size);
       const candidates = list.filter((a) => a && typeof a.dataUrl === 'string' && a.dataUrl && !items.some((x) => x.id === a.id));
       const fits = candidates.slice(0, room);
       for (const a of fits) {
@@ -311,18 +309,15 @@ export function createAttachmentTray(opts: AttachmentTrayOptions): AttachmentTra
       root.querySelector(`.attachment[data-id="${CSS.escape(id)}"]`)?.remove();
       sync();
     },
-    clear(ids?: string[]) {
-      const drop = ids ? new Set(ids) : null;
-      items = items.filter((a) => {
-        if (drop && !drop.has(a.id)) return true;
-        root.querySelector(`.attachment[data-id="${CSS.escape(a.id)}"]`)?.remove();
-        return false;
-      });
+    take() {
+      const taken = items;
+      const rest = Promise.all([...slots].map((slot) => new Promise<ImageAttachment | null>((done) => (slot.taker = done))));
+      const waits = slots.size > 0;
+      items = [];
+      slots.clear();
+      root.replaceChildren();
       sync();
-    },
-    idle(): Promise<void> {
-      if (pending === 0) return Promise.resolve();
-      return new Promise((resolve) => idleWaiters.push(resolve));
+      return { items: taken, waits, rest: rest.then((all) => all.filter((a) => a !== null)) };
     },
   };
   root.hidden = true;

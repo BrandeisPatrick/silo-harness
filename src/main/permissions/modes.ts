@@ -9,7 +9,7 @@ const TIGHT_TO_LOOSE: readonly PermissionMode[] = ['plan', 'ask', 'acceptEdits',
 const WORDS: Record<PermissionMode, { name: string; description: string }> = {
   ask: { name: 'Ask', description: 'Commands and edits ask first' },
   acceptEdits: { name: 'Accept edits', description: 'Edits in the folder run; commands still ask' },
-  auto: { name: 'Auto', description: 'Runs on its own; risky actions still ask' },
+  auto: { name: 'Auto', description: 'Runs on its own; a safety check blocks risky actions' },
   plan: { name: 'Plan', description: 'Only looks, then proposes a plan' },
   bypass: { name: 'Bypass', description: 'Runs everything without asking' },
 };

@@ -20,7 +20,7 @@ import { hideKnown, scrub, tilde } from './platform';
 import { mostRuns } from './records';
 import { tidyRecords } from './records/setup';
 import { type AgentFile, findAgent, loadAgents, withFolder } from './workspace';
-import { callSource, errorMessage, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
+import { callSource, errorLine, errorMessage, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { agentNamed } from './subagents/setup';
 import { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, keepSecretsFromCommands, savedOutputDir, saveOutput } from './tools';
@@ -323,7 +323,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
         if (ev.text) onEvent({ type: 'notice', text: ev.text, ...below(sid) });
         break;
       case 'error':
-        if (own) lastError = ev.message;
+        if (own) lastError = errorLine(ev);
         if (ev.kind === 'notice') onEvent({ type: 'notice', text: ev.message, ...(ev.message === unpriced(sid) ? { warn: true as const } : {}), ...below(sid) });
         break;
       case 'run_end':

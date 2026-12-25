@@ -1,8 +1,8 @@
 // Live check of quiet tool activity in the real window, with the mock model scripted to make realistic turns on a
 // small project: three reads, two edits, a failing and a passing command, a reply, then a search and a listing; an
 // Ask-mode turn with a write that is allowed and a command that is denied; a turn with one call. In Summary (the
-// default) each run of calls is one line with the expected words, the diff total and the failed and denied counts;
-// it opens and closes with the mouse and the keyboard; while the turn runs the line reads like the call in flight;
+// default) each run of calls is one line with the expected words and the failed and denied counts, an edit or a write
+// stands on its own with its lines, and the turn ends with the card of its files (more in turn-done.js); a line opens and closes with the mouse and the keyboard; while the turn runs the line reads like the call in flight;
 // a waiting approval card stays in the open under the run (never hidden by the turn's fold) and goes once decided,
 // its answer kept in the call's row; a single call is one line too ("Read a file"), which opens straight to its row's
 // details. Settings → General → Tool activity → Every call shows the rows as they always were (only the three reads
@@ -33,9 +33,9 @@ const GROUPS = `[...document.querySelectorAll('#messages > .tool-group')].map((g
   decided: g.querySelectorAll(':scope > .group-body > .tool .tool-decision').length,
   live: g.classList.contains('live'),
 }))`;
-/** What the conversation is made of, top level: one letter per thing (u user, a reply, g group, t row, d decided approval line, c card) */
+/** What the conversation is made of, top level: one letter per thing (u user, a reply, g group, t row, d decided approval line, c card, f the turn's files) */
 // (The "Worked for …" header over a turn is checked in chat-fold.js and left out here.)
-const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.id !== 'empty-state' && !e.hidden && !e.matches('.turn-head')).map((e) => e.matches('.msg.user') ? 'u' : e.matches('.msg.assistant') ? 'a' : e.matches('.tool-group') ? 'g' : e.matches('.tool') ? 't' : e.matches('.approval.done') ? 'd' : e.matches('.approval') ? 'c' : e.matches('.compaction') ? '=' : e.matches('.msg.system') ? 's' : e.matches('.chat-cards') ? 'k' : '?').join('')`;
+const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.id !== 'empty-state' && !e.hidden && !e.matches('.turn-head')).map((e) => e.matches('.msg.user') ? 'u' : e.matches('.msg.assistant') ? 'a' : e.matches('.tool-group') ? 'g' : e.matches('.tool') ? 't' : e.matches('.approval.done') ? 'd' : e.matches('.approval') ? 'c' : e.matches('.compaction') ? '=' : e.matches('.msg.system') ? 's' : e.matches('.chat-cards') ? 'k' : e.matches('.turn-changes') ? 'f' : '?').join('')`;
 
 (async () => {
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-quiet-'));
@@ -81,25 +81,26 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
     // While it runs: one live line that reads like the call in flight (its shimmer: chat-fold.js)
     const live = await app.waitFor(`(() => { const g = document.querySelector('#messages > .tool-group.live'); const v = g?.querySelector('.group-verb').textContent; const a = g?.querySelector('.group-arg').textContent ?? ''; return v === 'Bash' && /sleep 2\\.5/.test(a) ? { open: g.open } : null; })()`, 30_000, 'the live line on the passing command');
     check('the live group stays closed', live && !live.open);
-    check('nothing but the one line while the calls run', /^ug$/.test(await shape()), await shape());
+    check('a line for the reads, a row for each changed file, a line for the commands', (await shape()) === 'ugttg', await shape());
     await shot('quiet-running');
     await idle();
     // The turn folded under its header once it had its answer: open it to look at its lines
     await app.unfold();
 
     let g = await groups();
-    check('turn 1: two lines, one per run of calls', g.length === 2, g);
-    check('the first line says what the run did', g[0]?.words === 'Read 3 files, edited 2 files, ran 2 commands', g[0]?.words);
-    check('…and on its right the diff total and the failed command', g[0]?.meta === '+3 −2 1 failed', g[0]?.meta);
-    check('…and holds the seven rows', g[0]?.rows === 7, g[0]);
-    check('the second run is its own line', g[1]?.words === 'Ran a search, listed a directory' && g[1]?.meta === '' && g[1]?.rows === 2, g[1]);
+    check('turn 1: three lines, one per run of calls', g.length === 3, g);
+    check('the first line says what the run did', g[0]?.words === 'Read 3 files' && g[0]?.meta === '' && g[0]?.rows === 3, g[0]);
+    check('the commands have theirs, and on its right the failed one', g[1]?.words === 'Ran 2 commands' && g[1]?.meta === '1 failed' && g[1]?.rows === 2, g[1]);
+    const edits = await app.evaluate(`[...document.querySelectorAll('#messages > .tool > summary')].map((s) => s.querySelector('.tool-arg').textContent + ' ' + s.querySelector('.tool-meta').textContent.split(' · ')[0])`);
+    check('each edit is a row of its own, with its lines', JSON.stringify(edits) === JSON.stringify(['src/cart.js +2 −1', 'test/cart.test.js +1 −1']), edits);
+    check('the run after the reply is its own line', g[2]?.words === 'Ran a search, listed a directory' && g[2]?.meta === '' && g[2]?.rows === 2, g[2]);
     check('neither is live once the run is over', g.every((x) => !x.live));
-    check('the turn reads: you, a line, a reply, a line, a reply', (await shape()) === 'ugaga', await shape());
+    check('the turn reads: you, its lines, a reply, a line, a reply, its files', (await shape()) === 'ugttgagaf', await shape());
     const style = await app.evaluate(`(() => {
       const s = getComputedStyle(document.querySelector('.tool-group > summary'));
-      const stat = getComputedStyle(document.querySelector('.tool-group .group-stat'));
+      const stat = getComputedStyle(document.querySelector('#messages > .tool > summary .tool-meta'));
       const failed = getComputedStyle(document.querySelector('.tool-group .group-failed'));
-      const add = getComputedStyle(document.querySelector('.tool-group .group-stat .git-add'));
+      const add = getComputedStyle(document.querySelector('#messages > .tool > summary .git-add'));
       const chev = document.querySelector('.tool-group > summary .tool-chevron').getBoundingClientRect().left;
       const words = document.querySelector('.tool-group > summary .group-verb').getBoundingClientRect().right;
       const probe = document.createElement('span'); probe.style.color = 'var(--danger)'; document.body.append(probe); const danger = getComputedStyle(probe).color; probe.style.color = 'var(--git-add)'; const green = getComputedStyle(probe).color; probe.remove();
@@ -116,14 +117,14 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
 
     // ---------- It opens and closes; the rows inside are the rows as they always were ----------
     await app.evaluate(`document.querySelector('#messages > .tool-group > summary').click()`);
-    const opened = await app.evaluate(`(() => { const g = document.querySelector('#messages > .tool-group'); const rows = [...g.querySelectorAll(':scope > .group-body > .tool')]; return { open: g.open, visible: rows.filter((r) => r.getBoundingClientRect().height > 0).length, verbs: rows.map((r) => r.querySelector('.tool-verb').textContent + ' ' + r.querySelector('.tool-arg').textContent), failedOpen: rows[5]?.open === false && rows[5]?.querySelector('.tool-meta').innerText }; })()`);
-    check('a click opens the line to its rows', opened.open && opened.visible === 7, opened);
-    check('the rows read as single rows do', opened.verbs.join(' | ') === 'Read src/cart.js | Read src/discount.js | Read test/cart.test.js | Edit src/cart.js | Edit test/cart.test.js | Bash node --test test/ 2>&1 | tail -3; exit 3 | Bash sleep 2.5; echo "# pass 4"', opened.verbs);
-    await app.evaluate(`[...document.querySelectorAll('#messages > .tool-group .group-body > .tool')][3].querySelector(':scope > summary').click()`);
-    check('a row inside opens to its own detail (the edit shows its diff)', await app.evaluate(`(() => { const r = [...document.querySelectorAll('#messages > .tool-group .group-body > .tool')][3]; return r.open && Boolean(r.querySelector('.tool-body .diff')) && r.querySelector('.tool-body').getBoundingClientRect().height > 0; })()`));
+    const opened = await app.evaluate(`(() => { const g = document.querySelector('#messages > .tool-group'); const rows = [...g.querySelectorAll(':scope > .group-body > .tool')]; return { open: g.open, visible: rows.filter((r) => r.getBoundingClientRect().height > 0).length, verbs: rows.map((r) => r.querySelector('.tool-verb').textContent + ' ' + r.querySelector('.tool-arg').textContent), }; })()`);
+    check('a click opens the line to its rows', opened.open && opened.visible === 3, opened);
+    check('the rows read as single rows do', opened.verbs.join(' | ') === 'Read src/cart.js | Read src/discount.js | Read test/cart.test.js', opened.verbs);
+    await app.evaluate(`document.querySelector('#messages > .tool > summary').click()`);
+    check('an edit opens to its diff', await app.evaluate(`(() => { const r = document.querySelector('#messages > .tool'); return r.open && Boolean(r.querySelector('.tool-body .diff')) && r.querySelector('.tool-body').getBoundingClientRect().height > 0; })()`));
     await app.evaluate(`document.querySelector('#messages > .tool-group').scrollIntoView({ block: 'start' })`);
     await shot('quiet-group-open');
-    await app.evaluate(`[...document.querySelectorAll('#messages > .tool-group .group-body > .tool')][3].querySelector(':scope > summary').click()`);
+    await app.evaluate(`document.querySelector('#messages > .tool > summary').click()`);
     // The keyboard: the summary is a real <summary>, focusable; Enter toggles it and the state is exposed
     const kb = await app.evaluate(`(async () => {
       const s = document.querySelector('#messages > .tool-group > summary');
@@ -134,7 +135,7 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
     await app.key('Enter');
     await sleep(100);
     const closed = await app.evaluate(`!document.querySelector('#messages > .tool-group').open`);
-    check('the line is a focusable <summary> with a label that says what it holds', kb.focused && kb.tag === 'SUMMARY' && kb.tabbable && /Read 3 files, edited 2 files, ran 2 commands/.test(kb.label) && /1 failed/.test(kb.label), kb);
+    check('the line is a focusable <summary> with a label that says what it holds', kb.focused && kb.tag === 'SUMMARY' && kb.tabbable && /Read 3 files/.test(kb.label), kb);
     check('Enter closes it again', closed);
     const ax = await app.cdp('Accessibility.getPartialAXTree', { nodeId: undefined, backendNodeId: undefined, objectId: (await app.cdp('Runtime.evaluate', { expression: `document.querySelector('#messages > .tool-group > summary')` })).result.objectId, fetchRelatives: false }).catch((e) => ({ error: String(e) }));
     const node = ax.nodes?.[0];
@@ -153,24 +154,26 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
     await sleep(200);
     const waiting = await app.evaluate(`(() => {
       const card = [...document.querySelectorAll('.approval')].find((c) => !c.classList.contains('done'));
-      const g = [...document.querySelectorAll('#messages > .tool-group')].pop();
+      const g = [...document.querySelectorAll('#messages > .tool')].pop();
       const r = card.getBoundingClientRect();
-      return { top: card.parentElement.id === 'messages', after: Boolean(g && (g.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)), visible: r.height > 40, folded: card.classList.contains('turn-hidden'), head: Boolean(document.querySelector('#messages > .turn-head.live')), verb: g?.querySelector('.group-verb').textContent, arg: g?.querySelector('.group-arg').textContent, live: g?.classList.contains('live') };
+      return { top: card.parentElement.id === 'messages', after: Boolean(g && (g.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)), visible: r.height > 40, folded: card.classList.contains('turn-hidden'), head: Boolean(document.querySelector('#messages > .turn-head.live')), verb: g?.querySelector('.tool-verb').textContent, arg: g?.querySelector('.tool-arg').textContent };
     })()`);
     check('the waiting card is in the open, under the run and a live header (the fold never hides it)', waiting.top && waiting.after && waiting.visible && !waiting.folded && waiting.head, waiting);
-    check('the run’s line names the call that waits', waiting.verb === 'Write' && waiting.arg === 'CHANGELOG.md' && waiting.live, waiting);
+    check('the row above it names the call that waits', waiting.verb === 'Write' && waiting.arg === 'CHANGELOG.md', waiting);
     await app.evaluate(`[...document.querySelectorAll('.approval')].pop().scrollIntoView({ block: 'end' })`);
     await shot('quiet-ask-waiting');
     await app.approve('allow');
     await app.waitFor(`[...document.querySelectorAll('.approval')].filter((c) => !c.classList.contains('done')).length === 1 && !document.querySelector('.approval.done')`, 30_000, 'the command’s card, the write’s card gone');
-    check('once allowed, the card goes and the write’s row keeps the answer', await app.evaluate(`(() => { const d = [...document.querySelectorAll('#messages > .tool-group')].pop().querySelectorAll('.group-body > .tool[data-tool="write_file"] .tool-decision'); return d.length === 1 && d[0].textContent === 'Allowed once'; })()`));
+    check('once allowed, the card goes and the write’s row keeps the answer', await app.evaluate(`(() => { const d = document.querySelectorAll('#messages > .tool[data-tool="write_file"] .tool-decision'); return d.length === 1 && d[0].textContent === 'Allowed once'; })()`));
     await app.approve('deny');
     await idle();
     g = await groups();
     const last = g[g.length - 1];
-    check('turn 2 folds to one line', g.length === 3 && (await shape()) === 'ugagauga', { g, shape: await shape() });
-    check('…saying what happened, with the created file’s lines and the denied command', last.words === 'Read a file, created a file' && last.meta === '+3 1 denied', last);
-    check('…and both answers are in its rows, with no line of their own', last.decided === 2 && last.rows === 3 && !(await app.exists('.approval')), last);
+    check('turn 2: the read, the created file, the command', g.length === 5 && (await shape()) === 'ugttgagafugtgaf', { g, shape: await shape() });
+    check('…the denied command says so', last.words === 'Denied a command' && last.rows === 1, last);
+    check('…and both answers are in the rows, with no line of their own', last.decided === 1 && (await app.count('#messages .tool .tool-decision')) === 2 && !(await app.exists('.approval')), last);
+    const head = await app.evaluate(`[...document.querySelectorAll('#messages > .turn-head .turn-head-words')].pop().textContent`);
+    check('…and its header names the file, then the denial', head === 'Created CHANGELOG.md +3, 1 command denied, read a file', head);
     check('the denied command did not run', !fs.readdirSync(project).includes('.git'));
 
     // ---------- Turn 3: a single call is one quiet line too ----------
@@ -179,7 +182,7 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
     await app.send('Does cart.js use qty now?');
     await idle();
     await app.unfold();
-    check('a single call folds to one line', (await shape()) === 'ugagaugauga', await shape());
+    check('a single call folds to one line', (await shape()) === 'ugttgagafugtgafuga', await shape());
     g = await groups();
     check('…that says what it did', g[g.length - 1].words === 'Read a file' && g[g.length - 1].rows === 1 && g[g.length - 1].meta === '', g[g.length - 1]);
     // Unfolded, the turn's only group shows its call as the card's row (turn-fold.ts): a click opens it
@@ -208,7 +211,8 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
     // The turns read as in Summary, each line now its calls' rows (but the reads still folded), no answer on a line of its own
     const turns = (sh) => sh.replace(/[gt]+/g, '-');
     const rowsIn = (gs) => gs.reduce((n, x) => n + x.rows, 0);
-    check('Every call: each other call is its own row, and the answers stay in their rows', turns(allShape) === turns(foldedShape) && rowsIn(all) < rowsIn(folded) && (allShape.match(/t/g) ?? []).length === rowsIn(folded) - rowsIn(all) && !/[cd]/.test(allShape) && (await app.count('#messages > .tool .tool-decision')) === 2, { allShape, foldedShape });
+    const bare = (sh) => (sh.match(/t/g) ?? []).length;
+    check('Every call: each other call is its own row, and the answers stay in their rows', turns(allShape) === turns(foldedShape) && rowsIn(all) < rowsIn(folded) && bare(allShape) - bare(foldedShape) === rowsIn(folded) - rowsIn(all) && !/[cd]/.test(allShape) && (await app.count('#messages > .tool .tool-decision')) === 2, { allShape, foldedShape });
     await app.evaluate(`document.querySelector('#sp-row-toolActivity input[value="summary"]').click()`);
     await app.waitFor(`(async () => (await window.oc.getConfig()).toolActivity === 'summary')()`, 5000, 'the setting to save');
     await app.key('Escape');
@@ -253,7 +257,7 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
     await app.waitFor(`[...document.querySelectorAll('.msg.system')].some((e) => /Rewound/.test(e.innerText))`, 10_000, 'the rewind notice');
     await app.fill('#input', '');
     const rewound = await groups();
-    check('after a rewind the earlier runs keep their lines', JSON.stringify(lines(rewound)) === JSON.stringify(lines(beforeReopen.slice(0, 4))), rewound);
+    check('after a rewind the earlier runs keep their lines', JSON.stringify(lines(rewound)) === JSON.stringify(lines(beforeReopen.slice(0, 6))), rewound);
     await reopen();
     check('…and the session opened again folds the same', JSON.stringify(lines(await groups())) === JSON.stringify(lines(rewound)), await groups());
 

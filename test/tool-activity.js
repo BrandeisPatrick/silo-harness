@@ -12,7 +12,7 @@ const { check, done } = require('./support/check.js');
 (async () => {
   // tool-activity.js imports nothing, so its source loads as a data: module (as test/tool-labels.js does)
   const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/tool-calls/tool-activity.js'), 'utf8');
-  const { activityWords, groupSummary, MAX_KINDS } = await import('data:text/javascript,' + encodeURIComponent(src));
+  const { activityWords, groupSummary, splitRun, turnPhrases, MAX_KINDS } = await import('data:text/javascript,' + encodeURIComponent(src));
   const say = (calls) => groupSummary(calls);
 
   // ---------- Counts, plurals, order ----------
@@ -77,6 +77,27 @@ const { check, done } = require('./support/check.js');
   check('more kinds: the first three, then how many more', many === 'Read a file, ran a command, edited a file and 3 more', many);
   check('the phrases are all kept for whoever needs them', activityWords(['read_file', 'bash', 'edit_file', 'grep', 'skill']).phrases.length === 5);
   check('nothing at all is an empty line', say([]) === '');
+
+  // ---------- Which calls of a run share a line: a change stands on its own, one line per file ----------
+  const split = (calls) => JSON.stringify(splitRun(calls.map((c) => (typeof c === 'string' ? { name: c } : c))));
+  check('a task update, a write and a command: three lines, so the +7 stands by its file', split(['update_tasks', { name: 'write_file', path: 'src/rates.json' }, 'bash']) === '[[0],[1],[2]]', split(['update_tasks', { name: 'write_file', path: 'src/rates.json' }, 'bash']));
+  check('reads, searches and commands share one', split(['read_file', 'grep', 'bash', 'read_file']) === '[[0,1,2,3]]');
+  check('changes of one file in a row share one; another file has its own', split([{ name: 'edit_file', path: 'a' }, { name: 'edit_file', path: 'a' }, { name: 'write_file', path: 'b' }]) === '[[0,1],[2]]');
+  check('changes without a path are never put together', split(['edit_file', 'edit_file']) === '[[0],[1]]');
+
+  // ---------- What a finished turn's line names, the weightiest first ----------
+  const turn = (calls) => turnPhrases(calls.map((c) => (typeof c === 'string' ? { name: c } : c)));
+  const edit = (path, added, removed, more = {}) => ({ name: 'edit_file', path, added, removed, ...more });
+  let ph = turn([{ name: 'read_file', path: 'a' }, { name: 'read_file', path: 'b' }, 'grep', { name: 'bash', failed: true }, edit('src/cart.js', 1, 1)]);
+  check('the edit with its file and lines, then the failure, then the reads', ph.join(', ') === 'edited cart.js +1 −1, 1 command failed, read 2 files, ran a search', ph);
+  ph = turn(['read_file', 'bash', { name: 'bash', denied: true }]);
+  check('a denied command is named, before the commands that ran', ph.join(', ') === '1 command denied, ran a command, read a file', ph);
+  check('a turn of one denied command says so', turn([{ name: 'bash', denied: true }]).join() === '1 command denied');
+  ph = turn([edit('a.ts', 3, 0), edit('a.ts', 1, 2), { name: 'write_file', path: 'b.ts', created: true, added: 7, removed: 0 }]);
+  check('several files are one phrase with the lines of all; two edits of a file are one file', ph.join() === 'changed 2 files +11 −2', ph);
+  check('one new file is created', turn([{ name: 'write_file', path: 'x/rates.json', created: true, added: 7, removed: 0 }]).join() === 'created rates.json +7');
+  check('files of one kind keep their verb', turn([edit('a', 1, 0), edit('b', 1, 1)]).join() === 'edited 2 files +2 −1');
+  check('failures of different kinds are calls; a failed or denied edit changed nothing', turn([{ name: 'bash', failed: true }, edit('a', 0, 0, { failed: true }), edit('b', 0, 0, { denied: true })]).join() === '2 calls failed,1 edit denied', turn([{ name: 'bash', failed: true }, edit('a', 0, 0, { failed: true }), edit('b', 0, 0, { denied: true })]));
 
   // ---------- The present tense: the heading of a live run's opened list ----------
   const now = (calls) => groupSummary(calls, { tense: 'present' });

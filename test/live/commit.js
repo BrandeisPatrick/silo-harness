@@ -97,7 +97,8 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false',
     put('.git/hooks/pre-commit', '#!/bin/sh\necho "README.md"\necho "  3:1  error  Line is too long  max-len"\necho "1 problem (1 error)" >&2\nexit 1\n', 0o755);
     await ev(`oc.getConfig().then((c) => oc.setConfig({ ...c, autoTitles: true }))`);
     await changed(2);
-    await app.settle();
+    // (the pane reads the repository and the setting again a moment after the change)
+    await new Promise((r) => setTimeout(r, 1000));
     app.mock.state.replies.push({ content: 'A late suggestion', nonStream: true, delayMs: 1500 });
     await open();
     // The suggestion is asked for first: a form with words in it asks for none

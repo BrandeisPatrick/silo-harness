@@ -12,7 +12,7 @@ import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from '../widget
 import { bus } from '../bus.js';
 import { activeProvider } from '../bars/index.js';
 import { onPush, rpc } from '../rpc.js';
-import { ancestorsOf, groupOf, leadFor, parentOf, shapeResults, shortDate, visibleRows, type Indicator, type Row, type SearchResult } from './sidebar-model.js';
+import { ancestorsOf, groupOf, leadFor, parentOf, shapeResults, shortDate, visibleRows, waitsUnseen, type Indicator, type Row, type SearchResult } from './sidebar-model.js';
 
 export interface SidebarDeps {
   /** <aside id="sidebar"> */
@@ -121,12 +121,16 @@ function indicatorHtml(ind: Indicator): string {
     case 'running':
       return '<span class="trail-meta"><span class="spinner sm" aria-label="Running"></span></span>';
     case 'attention':
-      return `<span class="trail-meta" data-tip="${ind.reason === 'plan' ? 'Plan waiting for review' : ind.reason === 'question' ? 'Waiting for your answer' : 'Waiting for your approval'}"><span class="status-dot attention" aria-label="Waiting for you"></span></span>`;
+      return `<span class="trail-meta" data-tip="${ind.inside ? 'A session inside waits for you' : ind.reason === 'plan' ? 'Plan waiting for review' : ind.reason === 'question' ? 'Waiting for your answer' : 'Waiting for your approval'}"><span class="status-dot attention" aria-label="Waiting for you"></span></span>`;
     case 'unread':
       return '<span class="trail-meta" data-tip="Finished while you were away"><span class="status-dot unread" aria-label="Unread"></span></span>';
+    case 'failed':
+      return `<span class="trail-meta failed" data-tip="${escapeHtml(`Stopped on an error${ind.message ? `: ${ind.message.slice(0, 200)}` : ''}`)}"><span class="icon-label" role="img" aria-label="Stopped on an error">${icon('circle-alert', 14)}</span></span>`;
+    case 'draft':
+      return `<span class="trail-meta draft" data-tip="Has a draft" aria-label="Draft">${icon('pencil', 14)}</span>`;
     case 'family':
       return ind.count
-        ? `<span class="trail-meta family${ind.hot ? ' hot' : ''}" data-tip="${ind.count} session${ind.count === 1 ? '' : 's'} inside${ind.hot ? ', one waiting' : ''}">${icon('git-branch', 14)}<span class="family-count">${ind.count}</span></span>`
+        ? `<span class="trail-meta family ${ind.inside ?? ''}" data-tip="${ind.count} session${ind.count === 1 ? '' : 's'} inside${ind.inside === 'running' ? ', one working' : ind.inside ? ', one finished while you were away' : ''}">${icon('git-branch', 14)}<span class="family-count">${ind.count}</span></span>`
         : `<span class="trail-meta family" data-tip="Has forks or sub-sessions">${icon('git-branch', 14)}</span>`;
     case 'fork':
       return `<span class="trail-meta kind" data-tip="Forked session">${icon('git-branch', 14)}</span>`;
@@ -500,7 +504,7 @@ export function createSidebar(d: SidebarDeps): SidebarView {
         changed = true;
       }
     }
-    const g = groupOf(all, id);
+    const g = groupOf(all, id, Date.now(), (m) => waitsUnseen(m, d.currentId(), statusOf(m.id)));
     if (g && groupCollapsed(g)) {
       setGroup(g, false);
       changed = true;

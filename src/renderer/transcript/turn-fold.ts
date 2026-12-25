@@ -7,19 +7,22 @@
 
 import type { AppConfig } from '../../shared/types';
 import { icon } from '../icons.js';
-import { activityWords, type ActivityCall } from '../tool-calls/index.js';
+import { type ActivityCall, changedFiles, turnPhrases } from '../tool-calls/index.js';
+import type { TurnChanges } from './turn-changes.js';
 import { foldLine, foldWords, foldsWhenDone, nodeKind, turnShape, type TurnShape } from './turn-fold-model.js';
 
 export interface TurnFoldDeps {
   messages: HTMLElement;
   config(): AppConfig | undefined;
+  /** The card of the files a turn changed */
+  changes: TurnChanges;
 }
 
 interface Head {
   el: HTMLElement;
   btn: HTMLButtonElement;
   label: HTMLElement;
-  /** What the turn did, in words ("Ran 3 commands, read 2 files"), once it is over */
+  /** What the turn did, in words ("Edited cart.js +1 −1, ran 3 commands"), once it is over */
   words: string;
   /** The calls Auto mode blocked in the turn (their rows fold with the rest) */
   blocked: number;
@@ -41,16 +44,19 @@ function callsOf(nodes: HTMLElement[]): ActivityCall[] {
   });
   return rows
     .filter((r) => !r.hidden && r.dataset.tool)
-    .map((r) => ({ name: r.dataset.tool!, path: r.dataset.path, url: r.dataset.url, created: r.dataset.created === 'true', denied: r.classList.contains('denied'), server: r.dataset.server }));
+    .map((r) => ({ name: r.dataset.tool!, path: r.dataset.path, url: r.dataset.url, created: r.dataset.created === 'true', denied: r.classList.contains('denied'), failed: r.dataset.outcome === 'failed', added: Number(r.dataset.added) || 0, removed: Number(r.dataset.removed) || 0, server: r.dataset.server }));
 }
 
-export function createTurnFold({ messages: messagesEl, config }: TurnFoldDeps) {
+export function createTurnFold({ messages: messagesEl, config, changes }: TurnFoldDeps) {
   const heads = new WeakMap<HTMLElement, Head>();
   /** A stored transcript is being drawn: its turns are over */
   let rendering = false;
   let running = false;
   /** When the turn going on now began */
   let liveStart = 0;
+  /** Since when a card waits for the user: the clock stands still, so the header measures the agent */
+  let waitingSince: number | undefined;
+  const now = () => waitingSince ?? Date.now();
   let timer: number | undefined;
 
   const summaryMode = () => (config()?.toolActivity ?? 'summary') !== 'all';
@@ -93,7 +99,7 @@ export function createTurnFold({ messages: messagesEl, config }: TurnFoldDeps) {
 
   function draw(h: Head): void {
     const live = h.liveSince !== undefined;
-    const line = foldLine(live, live ? Date.now() - h.liveSince! : h.workedMs, h.words, h.blocked);
+    const line = foldLine(live, live ? now() - h.liveSince! : h.workedMs, h.words, h.blocked);
     // "Ran 3 commands, read 2 files · 1 blocked · 2m 10s"; with nothing to name, "Worked for 2m 10s · 1 blocked"
     const parts: HTMLElement[] = [];
     const part = (text: string, cls = '') => {
@@ -148,7 +154,11 @@ export function createTurnFold({ messages: messagesEl, config }: TurnFoldDeps) {
       n.classList.toggle(HIDDEN, hide);
     });
     h.blocked = nodes.filter((n) => n.classList.contains('auto-blocked')).length;
-    h.words = foldWords(activityWords(callsOf(nodes)).phrases);
+    const calls = callsOf(nodes);
+    h.words = foldWords(turnPhrases(calls));
+    const user = h.el.previousElementSibling;
+    const answer = h.liveSince === undefined && shape.hasAnswer ? nodes.filter((n) => nodeKind([...n.classList]) === 'text').pop() : undefined;
+    changes.sync(nodes, changedFiles(calls), answer, user && isUser(user) ? (user as HTMLElement) : null);
     // Unfolded, the process sits in one card: each run of it (between kept nodes) is marked, with its ends
     const act = nodes.map((n, i) => shape.process[i] && !n.hidden);
     const shown = nodes.map((n) => !n.hidden);
@@ -166,9 +176,9 @@ export function createTurnFold({ messages: messagesEl, config }: TurnFoldDeps) {
     });
     h.el.classList.toggle('has-card', any && !h.folded);
     // A finished turn whose activity is one group: unfolded, the card's rows are that group's calls themselves (its
-    // line would only repeat the header's words). Several groups (text between them) keep their lines; so does a
-    // turn still running.
-    const groups = nodes.filter((n, i) => act[i] && n.classList.contains('tool-group'));
+    // line would only repeat the header's words). Several groups (text or a changed file between them) keep their
+    // lines; so does a turn still running.
+    const groups = nodes.filter((n, i) => act[i] && (n.classList.contains('tool-group') || n.classList.contains('tool')));
     for (const g of nodes.filter((n) => n.classList.contains('tool-group'))) flatten(g as HTMLDetailsElement, g === groups[0] && groups.length === 1 && !h.folded && h.liveSince === undefined && !g.classList.contains('live'));
     draw(h);
   }
@@ -206,7 +216,7 @@ export function createTurnFold({ messages: messagesEl, config }: TurnFoldDeps) {
   /** Ends a counting header: it says how long the turn worked, and folds when the turn ended with an answer. */
   function finish(h: Head, reason: string | undefined, anchor = true): void {
     if (h.liveSince === undefined) return;
-    h.workedMs = Date.now() - h.liveSince;
+    h.workedMs = now() - h.liveSince;
     h.liveSince = undefined;
     const fold = foldsWhenDone(shapeOf(nodesOf(h)), summaryMode(), reason);
     if (fold && anchor) foldKeepingPlace(h);
@@ -285,6 +295,18 @@ export function createTurnFold({ messages: messagesEl, config }: TurnFoldDeps) {
       apply(last);
       startTicking();
     },
+    /** A card waits for the user (true), or was answered: what the user took to answer is not in the turn's time. */
+    setWaiting(v: boolean): void {
+      if (v === (waitingSince !== undefined)) return;
+      if (v) {
+        waitingSince = Date.now();
+        return;
+      }
+      const waited = Date.now() - waitingSince!;
+      waitingSince = undefined;
+      liveStart += waited;
+      for (const h of allHeads()) if (h.liveSince !== undefined) h.liveSince += waited;
+    },
     /** A user message came in while the run goes on: the turn before it is over, the next one starts now. */
     turnStarted(): void {
       if (!running) return;
@@ -307,6 +329,7 @@ export function createTurnFold({ messages: messagesEl, config }: TurnFoldDeps) {
     },
     /** The transcript was cleared (whether a run goes on is set again by setRunning) */
     reset(): void {
+      waitingSince = undefined;
       if (timer !== undefined) window.clearInterval(timer);
       timer = undefined;
     },

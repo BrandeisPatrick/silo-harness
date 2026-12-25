@@ -102,6 +102,8 @@ export function toModTranscript(items: TranscriptItem[]): ModTranscriptItem[] {
     switch (i.role) {
       // The model's thinking is the window's alone: a mod's transcript never had it
       case 'thinking':
+      // … nor what the window says beside the conversation
+      case 'note':
         return [];
       case 'user': {
         const item: ModTranscriptItem = { role: 'user', text: cut(i.text) };

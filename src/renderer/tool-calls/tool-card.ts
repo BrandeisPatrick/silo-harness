@@ -9,7 +9,6 @@ import { icon } from '../icons.js';
 import { cleanTasks, taskProgress, taskSnapshot } from './tasks.js';
 import { agentApproval, agentArgFromApproval, agentArgFromResult, agentBrief, agentToolMeta, browserApproval, isDeniedResult, plural, short, type BrowserCardRef } from './tool-labels.js';
 import { mcpProblem, problemText, type McpProblem } from '../mcp/index.js';
-import { answeredBody, answerMeta, questionsOf } from './questions.js';
 import { type Args, asArgs, bashShown, browserMeta, editPairs, isGroupable, KNOWN_TOOLS, mcpParts, str, tabArg, toolLabel } from './labels.js';
 import { displayPath, fileKey, files, linkPath, PATH_TOOLS, PDF_HEAD, READ_LINE, rememberRead, startLine, stripCwd } from './paths.js';
 
@@ -328,6 +327,8 @@ function callOutcome(name: string, res: ToolResult): ToolCard['outcome'] {
   if (!res.ok) return 'failed';
   if (name === 'bash') {
     const code = bashParts(r).code;
+    // Stopped by the user, or with the app: it did not fail
+    if (code?.startsWith('stopped')) return 'interrupted';
     return code !== null && code !== '0' ? 'failed' : 'ok';
   }
   const code = name === 'terminal_run' ? terminalRunParts(r).code : null;
@@ -399,11 +400,6 @@ function metaHtml(name: string, a: Args, res: ToolResult, edit?: DiffRow[]): str
         if (tasks.length) parts.push(escapeHtml(taskProgress(tasks)));
         break;
       }
-      case 'ask_user': {
-        const said = answerMeta(questionsOf(a), r);
-        if (said) parts.push(said);
-        break;
-      }
       case 'terminal_run':
       case 'terminal_read':
       case 'terminal_list':
@@ -435,7 +431,7 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
   if (label.server) el.dataset.server = label.server;
   // What the turn's fold line counts the call by (turn-fold.ts): the same file twice is one file, a URL tells a page
   // from a search
-  if (typeof a.path === 'string' && a.path) el.dataset.path = a.path;
+  if (typeof a.path === 'string' && a.path) el.dataset.path = fileKey(a.path);
   if (typeof a.url === 'string' && a.url) el.dataset.url = a.url;
   const summary = document.createElement('summary');
   summary.innerHTML =
@@ -543,9 +539,11 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
       el.querySelector('.tool-meta')!.innerHTML = metaHtml(name, a, res, editRows);
       if (res.ok) setArg(agentArgFromResult(name, a, res.result));
       card.outcome = callOutcome(name, res);
+      el.dataset.outcome = card.outcome;
       if (card.outcome === 'ok' && (name === 'edit_file' || name === 'write_file')) {
         const st = editRows ? diffStats(editRows) : { added: typeof a.content === 'string' ? fileLines(a.content).length : 0, removed: 0 };
         card.diff = { added: st.added, removed: st.removed };
+        Object.assign(el.dataset, { added: String(st.added), removed: String(st.removed) });
         card.created = name === 'write_file' && /^Created\b/.test(res.result);
         if (card.created) el.dataset.created = 'true';
       }
@@ -563,8 +561,6 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
         }
         if (!(denied && decided && !decided.ok && /Not permitted: the user denied/.test(res.result))) body.appendChild(outBlock(clip(stripCwd(res.result)), denied ? 'note' : 'error'));
         if (failed) el.open = true;
-      } else if (name === 'ask_user') {
-        body.appendChild(answeredBody(questionsOf(a), res.result));
       } else if (name === 'read_file' && PDF_HEAD.test(res.result)) {
         body.appendChild(outBlock(clip(res.result.replace(/^[^\n]*\n/, ''))));
       } else if (name === 'read_file') {

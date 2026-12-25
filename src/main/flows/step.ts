@@ -9,7 +9,7 @@ import type { App, Disposer, SubagentsService } from '../app';
 import type { McpManager } from '../mcp';
 import { actionDetails, actionLine, BASH_TOOLS, narrower } from '../permissions';
 import { isRecord, parseArgs, scrub } from '../platform';
-import { resolveProvider, summarize } from '../providers';
+import { errorLine, resolveProvider, summarize } from '../providers';
 import { firstMessage, type Message, nextMessage, reminder } from './brief';
 import { FINISH, finishTool } from './finish';
 import type { Did, DoneBy, Out } from './journal';
@@ -225,7 +225,7 @@ export class StepAtWork {
   onEvent(ev: AgentEvent): void {
     if (this.dropped) return;
     this.note(ev);
-    if (ev.type === 'error' && ev.kind !== 'notice') this.error = ev.message;
+    if (ev.type === 'error' && ev.kind !== 'notice') this.error = errorLine(ev);
     if (ev.type === 'run_start') this.error = '';
     if (ev.type !== 'run_end' || ev.continued) return;
     if (this.step.step.kind === 'command') return this.commandOver(ev.reason);
@@ -281,7 +281,7 @@ export class StepAtWork {
     const said = this.app.store.get(this.session)?.messages.filter((m) => m.role === 'tool').pop()?.content;
     const text = typeof said === 'string' ? said : '';
     const code = exitOf(text);
-    if (reason === 'aborted' || code === 'stopped by the user') return this.host.stopped();
+    if (reason === 'aborted' || code?.startsWith('stopped')) return this.host.stopped();
     if (reason === 'error' && code === undefined) return this.over({ why: this.error || 'It gave no reason.' });
     // Not allowed, or it is a sign-in that waits for the user: nothing was tried, so nothing goes back to be put right
     if (code === undefined) return this.giveUp(`\`${command}\` did not run. ${text}`.trim());

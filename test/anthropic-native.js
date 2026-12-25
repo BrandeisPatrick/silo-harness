@@ -233,13 +233,13 @@ const PNG = 'data:image/png;base64,iVBORw0KGgo=';
   state.replies.push({ status: 401, errorType: 'authentication_error', error: 'invalid x-api-key' });
   await agent.run('Hello?');
   const authErr = events.find((e) => e.type === 'error' && !e.kind);
-  check('6: a refused key: the provider and what to check, no key in it', authErr && /refused the key \(HTTP 401\): invalid x-api-key/.test(authErr.message) && !authErr.message.includes('sk-test-native-key'), authErr);
+  check('6: a refused key: the provider and what to check, no key in it', authErr && /refused the key: invalid x-api-key\. Check /.test(authErr.message) && /^HTTP 401 · /.test(authErr.details) && authErr.fix === 'key' && !authErr.message.includes('sk-test-native-key'), authErr);
   // overloaded every time: six tries (the agent's own loop; the SDK's retries are off), then one error that says so
   reset();
   for (let i = 0; i < 6; i++) state.replies.push({ status: 529, errorType: 'overloaded_error', error: 'Overloaded' });
   await agent.run('Busy?');
   const over = events.filter((e) => e.type === 'error' && !e.kind);
-  check('6: overloaded: six tries, then one error that says so in plain words', over.length === 1 && /^Could not reach the provider after 6 tries: .*overloaded \(HTTP 529\)/.test(over[0].message) && native().length === 6 && events.find((e) => e.type === 'run_end')?.reason === 'error', over);
+  check('6: overloaded: six tries, then one error that says so in plain words', over.length === 1 && /^Could not reach the provider after 6 tries: .*overloaded\. Try again shortly\./.test(over[0].message) && /^HTTP 529 · /.test(over[0].details) && native().length === 6 && events.find((e) => e.type === 'run_end')?.reason === 'error', over);
   check('6: …with "Provider busy" on the status line while it waited', events.filter((e) => e.type === 'retry_status' && e.text).map((e) => e.text).join('|').startsWith('Provider busy. Retrying in 1 s (2 of 6).|Provider busy. Retrying in 2 s (3 of 6).'), events.filter((e) => e.type === 'retry_status'));
   // rate limited twice, then through
   reset();

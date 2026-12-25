@@ -12,10 +12,11 @@
 
 import type Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
-import type { AppConfig, EffortInfo, EffortLevel, ModelCapabilities, NamedProviderConfig, OllamaConfig, ProviderType, ProvidersView, ProviderView } from '../../shared/types';
+import { refusedHere } from './retry';
+import type { AppConfig, EffortInfo, EffortLevel, ErrorHelp, ModelCapabilities, NamedProviderConfig, OllamaConfig, ProviderType, ProvidersView, ProviderView } from '../../shared/types';
 import { envOf, expandEnvRefs, keychainName, keychainOn, keychainProblem, secretValue } from '../platform';
 import { maskedConfig } from '../platform';
-import { netFetch, networkMessage, remember, scrub, shownProxy } from '../platform';
+import { netFetch, networkCause, networkMessage, remember, scrub, shownProxy } from '../platform';
 import { fetchFor, KEY_FROM_COMMAND, keyCommandWords } from './key-command';
 import { anthropicClient, isNativeAnthropic } from './anthropic';
 import { effortInfo } from './effort';
@@ -547,33 +548,77 @@ function connectionFacts(err: unknown): { kind: string; code: string } {
 }
 
 /** The service could not be reached at all, or did not answer in time (as opposed to an error it answered with). */
-function isUnreachable(err: unknown): boolean {
+export function isUnreachable(err: unknown): boolean {
   const e = err as { name?: string; message?: string; status?: number; cause?: { code?: string; message?: string } };
   if (e?.status) return false;
   const f = connectionFacts(err);
   return Boolean(f.kind) || Boolean(f.code) || /fetch failed|ECONNREFUSED|ENOTFOUND|timed? ?out|^Connection error/i.test(String(e?.message)) || /fetch failed/i.test(String(e?.cause?.message));
 }
 
+/** With a full stop, so that our own words can follow it */
+const sentence = (s: string): string => (/[.!?…]["')\]]?$/.test(s) ? s : `${s}.`);
+
+/** What a service said, out of the JSON some send it in */
+function saidIn(text: string): string {
+  const m = /\{[\s\S]*\}/.exec(text);
+  try {
+    const e = m && (JSON.parse(m[0]) as { error?: string | { message?: string } }).error;
+    return (typeof e === 'string' ? e : e?.message) || text;
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * A service's error in words, without the key: `plain` with its code and address in the sentence (Settings, a test of
+ * the key), `message` without them for the conversation, which has them apart as `details`, and what puts it right.
+ */
+export function explainError(err: unknown, r: ResolvedProvider): ErrorHelp & { plain: string; message: string } {
+  const e = err as { status?: number; httpStatus?: number; message?: string; name?: string; error?: { message?: string }; cause?: { code?: string; message?: string } };
+  const words = r.type === 'chatgpt' ? chatGptWords(err) : undefined;
+  if (words) return { plain: words, message: words };
+  const onTheWay = networkCause(err).own;
+  const status = e?.status ?? e?.httpStatus;
+  const detail = String(e?.error?.message || e?.message || err || 'unknown error').replace(/^\d{3}\s+/, '').trim();
+  const say = (head: string, o: { code?: string; said?: string; todo?: string; fix?: ErrorHelp['fix']; plain?: string }) => {
+    const words = (h: string, said = o.said) => [`${h}${said ? `: ${sentence(said)}` : '.'}`, o.todo].filter(Boolean).join(' ');
+    return {
+      plain: scrub(o.plain ?? words(`${head}${o.code ? ` (${o.code})` : ''}`)),
+      message: scrub(words(head, o.said && saidIn(o.said))),
+      details: scrub([...new Set([o.code, r.baseURL, r.model])].filter(Boolean).join(' · ')),
+      ...(o.fix ? { fix: o.fix } : {}),
+    };
+  };
+  // The command that gives the key gave none
+  const noKey = r.type === 'chatgpt' ? undefined : keyCommandWords(err);
+  if (noKey) return { ...say(r.label, { fix: 'address' }), plain: noKey, message: noKey };
+  // The proxy or a certificate: its own sentence says what to do, and Settings → Developer shows the way in effect
+  if (onTheWay) return { ...say(r.label, { code: onTheWay.code, fix: 'network' }), plain: scrub(`${r.label}: ${onTheWay.message}`), message: scrub(onTheWay.message) };
+  const f = connectionFacts(err);
+  const code = status ? `HTTP ${status}` : '';
+  const settings = r.type === 'chatgpt' ? 'Check the account in Settings → Models.' : '';
+  if (/APIConnectionTimeoutError|AbortError|TimeoutError/.test(f.kind) || /timed? ?out|aborted/i.test(String(e?.message))) return say(`${r.label} did not answer in time`, { code: r.baseURL });
+  if (!status && isUnreachable(err)) {
+    const lost = say(`Could not reach ${r.label} at ${r.baseURL}`, { code: f.code, todo: `Check ${r.type === 'chatgpt' ? '' : 'the base URL and '}your connection.`, ...(r.type === 'chatgpt' ? {} : { fix: 'address' as const }) });
+    return r.type === 'ollama' && refusedHere(err) ? { ...lost, message: 'Ollama is not running.', fix: 'ollama' } : lost;
+  }
+  if (status === 401 || status === 403) {
+    if (r.type === 'chatgpt') return say('OpenAI turned this request down', { code, said: detail, todo: settings, fix: 'address' });
+    return say(`${r.label} refused the key`, { code, said: detail, todo: r.keySource ? `Check ${r.keySource}.` : '', fix: r.keyCommand ? 'address' : 'key' });
+  }
+  if (status === 404) {
+    const todo = `Check the model id ("${r.model}") and the base URL (${r.baseURL}).`;
+    return { ...say(`${r.label} did not find it`, { code, said: detail, todo: r.type === 'ollama' ? '' : `Check the model id ("${r.model}") and the base URL.` }), plain: scrub(`${r.label} answered 404: ${sentence(detail)} ${todo}`) };
+  }
+  if (status === 429) return say(`${r.label} is rate limiting or out of credit`, { code, said: detail });
+  if (status === 529) return say(`${r.label} is overloaded`, { code, todo: 'Try again shortly.' });
+  if (status) return { ...say(`${r.label} answered with an error`, { code, said: detail.replace(/^Ollama returned HTTP \d+:? ?/, '') }), plain: scrub(`${r.label} returned HTTP ${status}: ${detail}`) };
+  return say(r.label, { said: detail });
+}
+
 /** A service's error in plain words, without the key. */
 export function plainError(err: unknown, r: ResolvedProvider): string {
-  const e = err as { status?: number; message?: string; name?: string; error?: { message?: string }; cause?: { code?: string; message?: string } };
-  const words = r.type === 'chatgpt' ? chatGptWords(err) : keyCommandWords(err);
-  if (words) return words;
-  const detail = String(e?.error?.message || e?.message || err || 'unknown error').replace(/^\d{3}\s+/, '').trim();
-  let msg: string;
-  const f = connectionFacts(err);
-  const onTheWay = networkMessage(err);
-  if (onTheWay) return scrub(`${r.label}: ${onTheWay}`);
-  if (/APIConnectionTimeoutError|AbortError|TimeoutError/.test(f.kind) || /timed? ?out|aborted/i.test(String(e?.message))) msg = `${r.label} did not answer in time (${r.baseURL}).`;
-  else if (f.kind === 'APIConnectionError' || f.code || (!e?.status && /^Connection error/i.test(String(e?.message)))) msg = `Could not reach ${r.label} at ${r.baseURL}${f.code ? ` (${f.code})` : ''}. Check ${r.type === 'chatgpt' ? '' : 'the base URL and '}your connection.`;
-  else if (r.type === 'chatgpt' && (e?.status === 401 || e?.status === 403)) msg = `OpenAI turned this request down (HTTP ${e.status}): ${detail} Check the account in Settings → Models.`;
-  else if (e?.status === 401 || e?.status === 403) msg = `${r.label} refused the key (HTTP ${e.status}): ${detail}${r.keySource ? ` Check ${r.keySource}.` : ''}`;
-  else if (e?.status === 404) msg = `${r.label} answered 404: ${detail} Check the model id ("${r.model}") and the base URL (${r.baseURL}).`;
-  else if (e?.status === 429) msg = `${r.label} is rate limiting or out of credit (HTTP 429): ${detail}`;
-  else if (e?.status === 529) msg = `${r.label} is overloaded (HTTP 529). Try again shortly.`;
-  else if (e?.status) msg = `${r.label} returned HTTP ${e.status}: ${detail}`;
-  else msg = `${r.label}: ${detail}`;
-  return scrub(msg);
+  return explainError(err, r).plain;
 }
 
 export interface ProviderTestResult {

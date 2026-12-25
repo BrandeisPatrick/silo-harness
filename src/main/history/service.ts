@@ -376,7 +376,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
         } else if (ev.error) write(id, 'error', { message: `Compaction failed: ${ev.error}` });
         return;
       case 'error':
-        write(id, ev.kind === 'notice' ? 'notice' : 'error', { message: ev.message });
+        write(id, ev.kind === 'notice' ? 'notice' : 'error', { message: ev.message, ...(ev.details ? { details: ev.details } : {}) });
         return;
       // Not logged: text_delta, thinking_delta (folded into `thinking`), context, input_progress, stream_idle, usage
       // (its usage record comes from the cost event after it, which says what the call was for), and the
@@ -532,7 +532,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
 
   // ---------- Trash ----------
 
-  const pushList = () => app.push('sessions:changed', app.runtime.list());
+  const pushList = () => app.push('sessions:changed', app.runtime.list(true));
 
   function restore(id: string): Session {
     const key = String(id);

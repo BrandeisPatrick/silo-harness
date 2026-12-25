@@ -166,7 +166,7 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
   mode.control.querySelector('[role=radiogroup]')!.id = 'permissionMode';
 
   // The shell sandbox: on, this Mac's own ports, more folders it may write; one plain line when this Mac cannot run it
-  const SANDBOX_DESC = 'Contained commands skip the safety check.';
+  const SANDBOX_DESC = 'In Auto mode, commands in the sandbox run without the check: they can write only in the project and temp folders.';
   const sandbox = ctx.switchField({ id: 'sandbox-enabled', title: 'Run commands in a sandbox', desc: SANDBOX_DESC, keywords: 'sandbox shell bash commands auto mode check contained seatbelt plan project temp folders without the check', field: 'sandbox.enabled' });
   const loopback = ctx.switchField({ id: 'sandbox-loopback', title: 'Local ports', desc: 'Reach servers on this Mac.', keywords: 'sandbox localhost loopback ports network servers tests databases docker ollama', field: 'sandbox.loopback' });
   const folders = ctx.textField({

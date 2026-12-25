@@ -91,20 +91,20 @@ async function main() {
 
     scriptTurn(mock);
     await app.send('A missing product should say which id it could not find. Add a test for it, fix it, and run the tests.');
-    await app.waitFor(`document.querySelector('#status-line').hidden && !document.querySelector('.session-item.active.running') && document.querySelectorAll('#messages > .tool-group').length >= 2`, 120_000, 'the turn to end');
+    await app.waitFor(`document.querySelector('#status-line').hidden && !document.querySelector('.session-item.active.running') && document.querySelectorAll('#messages > :is(.tool-group, .tool)').length >= 2`, 120_000, 'the turn to end');
     await sleep(800);
     console.log('header:', await ev(`[...document.querySelectorAll('#messages > .turn-head')].pop()?.innerText.trim()`));
     // The turn folded its working under "Worked for …": open it, so its tool lines show under the header
     await ev(`(() => { const b = [...document.querySelectorAll('#messages > .turn-head button')].pop(); if (b && b.getAttribute('aria-expanded') === 'false') b.click(); })()`);
     await sleep(300);
-    const words = await ev(`[...document.querySelectorAll('#messages > .tool-group')].map((g) => g.querySelector(':scope > summary').innerText.replace(/\\s+/g, ' ').trim())`);
+    const words = await ev(`[...document.querySelectorAll('#messages > :is(.tool-group, .tool)')].map((g) => g.querySelector(':scope > summary').innerText.replace(/\\s+/g, ' ').trim())`);
     console.log('lines:', words.join(' | '));
 
-    // The first line opened, and in it the edit of the test opened to its diff
+    // The edit of the test opened to its diff (edits have a line of their own)
     await ev(`(() => {
-      const g = [...document.querySelectorAll('#messages > .tool-group')].slice(-2)[0];
-      if (!g.open) g.querySelector(':scope > summary').click();
-      const edit = [...g.querySelectorAll(':scope > .group-body > .tool')].find((r) => /test\\/routes\\.test\\.js/.test(r.querySelector('.tool-arg')?.textContent || '') && /Edit/.test(r.querySelector('.tool-verb')?.textContent || ''));
+      const edit = [...document.querySelectorAll('#messages .tool')].find((r) => /test\\/routes\\.test\\.js/.test(r.querySelector('.tool-arg')?.textContent || '') && /Edit/.test(r.querySelector('.tool-verb')?.textContent || ''));
+      const g = edit?.closest('.tool-group');
+      if (g && !g.open) g.querySelector(':scope > summary').click();
       if (edit && !edit.open) edit.querySelector(':scope > summary').click();
       document.activeElement && document.activeElement.blur();
     })()`);
@@ -117,7 +117,7 @@ async function main() {
       await sleep(700);
       const chat = await ev(`(() => { const r = document.querySelector('#messages').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
       // From your message to the last reply, across the reading column with a margin on each side
-      const r = await ev(`(() => { const users = [...document.querySelectorAll('.msg.user')]; const u = users[users.length - 1]; const ub = u.querySelector('.bubble').getBoundingClientRect(); const g = document.querySelector('#messages > .tool-group').getBoundingClientRect(); const end = [...document.querySelectorAll('#messages > .msg.assistant')].pop().getBoundingClientRect(); const prev = u.previousElementSibling; return { above: prev && !prev.hidden ? prev.getBoundingClientRect().bottom : -Infinity, top: ub.top, bottom: end.bottom, left: g.left, right: ub.right }; })()`);
+      const r = await ev(`(() => { const users = [...document.querySelectorAll('.msg.user')]; const u = users[users.length - 1]; const ub = u.querySelector('.bubble').getBoundingClientRect(); const g = document.querySelector('#messages > :is(.tool-group, .tool)').getBoundingClientRect(); const end = [...document.querySelectorAll('#messages > .msg.assistant')].pop().getBoundingClientRect(); const prev = u.previousElementSibling; return { above: prev && !prev.hidden ? prev.getBoundingClientRect().bottom : -Infinity, top: ub.top, bottom: end.bottom, left: g.left, right: ub.right }; })()`);
       const y = Math.ceil(Math.max(chat.y, r.top - 28, r.above + 2));
       const bottom = Math.min(chat.y + chat.height, r.bottom + 28);
       const x = Math.max(chat.x, Math.floor(r.left - 32));

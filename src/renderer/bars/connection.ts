@@ -2,13 +2,15 @@
 // model, the banner above the composer when it does not, the strip's lines with their fixes ("Start Ollama", "Pull a
 // model", …), the working-directory picker and the welcome screen's folder row with its menu of folders.
 
-import type { AppConfig, ProviderView, SiloHarnessApi } from '../../shared/types';
+import type { AppConfig, ErrorHelp, ProviderView, SiloHarnessApi } from '../../shared/types';
 import { byId } from '../dom.js';
 import { shortPath, tilde } from '../home.js';
 import type { ConfirmOptions } from '../side-pane/index.js';
 import { chatGptSignIn, offersChatGpt } from './chatgpt.js';
 import { activeProvider, sessionProvider, usesOllama } from './provider-view.js';
+import { addErrorHelp, endsWithRunError, syncStart } from './run-error.js';
 import { closeMenu, createFolderRow, dirName, folderChoices, menuAnchoredTo, openMachineDialog, openMenu } from '../widgets/index.js';
+import { bus } from '../bus.js';
 import { rpc } from '../rpc.js';
 import { cleanChecks, createSetupStrip, hasModel, isLocalOllama, ollamaAddress, ollamaServeCommand, pullCommand, type SetupChecks, type SetupId, type SetupLine } from './setup.js';
 import type { createTerminalPane } from '../side-pane/index.js';
@@ -42,11 +44,13 @@ export interface ConnectionDeps {
   /** The native browser view, which floats above the page: away while a dialog is open, then back */
   hideBrowser(): void;
   syncBrowser(): void;
+  /** Sends a message as if it had been typed */
+  send(text: string): void;
   /** The spinners follow "Starting Ollama…" */
   syncSpin(): void;
 }
 
-export function createConnection({ config, setConfig, api, emptyState, cwdBtn, modelBtn, terminalPane, terminalSource, showPaneTab, openSettings, confirmAction, dialogOpen, focusComposer, showError, cleanError, notice, applyConfigToUi, refreshContext, hideBrowser, syncBrowser, syncSpin }: ConnectionDeps) {
+export function createConnection({ config, setConfig, api, emptyState, cwdBtn, modelBtn, terminalPane, terminalSource, showPaneTab, openSettings, confirmAction, dialogOpen, focusComposer, showError, cleanError, notice, applyConfigToUi, refreshContext, hideBrowser, syncBrowser, send, syncSpin }: ConnectionDeps) {
   /** When "Start Ollama" ran `ollama serve` (ms), until Ollama answers or the wait runs out; 0 otherwise */
   let ollamaStartedAt = 0;
   const connBanner = byId('conn-banner');
@@ -195,11 +199,33 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     }
     if (ollamaHealth?.reachable) ollamaStartFailed = false;
     setupStrip.render(setupLines());
-    // On the welcome screen the strip says it with a fix at hand; the banner returns once the conversation starts.
-    const covered = !emptyState.hidden && setupStrip.lines().length > 0;
+    syncBanner();
+    syncStart(messages, ollamaStartedAt > 0, ollamaHealth?.reachable === true);
+    scheduleSetupCheck();
+  }
+
+  const messages = emptyState.parentElement!;
+  /** One message in one place: the welcome screen's strip and the error that ended a run say it with a fix at hand. (While a run goes on, the status line does: styles.css.) */
+  function syncBanner(): void {
+    const covered = (!emptyState.hidden && setupStrip.lines().length > 0) || endsWithRunError(messages);
     connText.textContent = connProblem ?? '';
     connBanner.hidden = !connProblem || covered;
-    scheduleSetupCheck();
+  }
+  new MutationObserver(syncBanner).observe(messages, { childList: true });
+
+  /** Where Settings has the provider's address */
+  const addressRow = () => (sessionProvider(config()).name === 'ollama' ? 'ollama-baseURL' : 'provider');
+
+  /** The error that ended a run gets its buttons; a new one (`live`) has the checks look again. */
+  function runError(el: HTMLElement, help: ErrorHelp, live = false): void {
+    addErrorHelp(el, help, {
+      startOllama,
+      canStartOllama: () => isLocalOllama(sessionProvider(config()).baseURL) && terminalSource() !== null,
+      openSettings: (fix) => openSettings(fix === 'address' ? addressRow() : fix === 'network' ? 'network-proxy' : 'provider'),
+      tryAgain: () => send('Try again'),
+      chooseModel: () => modelBtn.click(),
+    });
+    if (live && help.fix) void checkConnection();
   }
 
   /** While the welcome screen shows an Ollama line, Ollama is asked again (every 5s, every second while it starts), so the line goes once fixed. */
@@ -238,7 +264,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
       if (chatGptSignIn.busy()) return chatGptSignIn.cancel();
       await chatGptSignIn.start(confirmAction).catch((err) => showError(button, cleanError(err)));
     } else if (id === 'provider') openSettings('provider');
-    else if (!isLocalOllama(sessionProvider(config()).baseURL)) openSettings(sessionProvider(config()).name === 'ollama' ? 'ollama-baseURL' : 'provider');
+    else if (!isLocalOllama(sessionProvider(config()).baseURL)) openSettings(addressRow());
     else await startOllama(button);
   }
 
@@ -354,17 +380,19 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     canWorktree: async () => (await rpc('worktrees.unavailable')) === null,
   });
 
+  /** Worktree is pressed on the welcome screen of an empty session */
+  const worktreeWanted = (): boolean => !emptyState.hidden && folderRow.worktreeWanted();
+
   /**
    * Before an empty session's first message, when Worktree is pressed: the session moves into a new git worktree named
    * after the message. Returns why it could not (the message is then not sent), or null.
    */
-  async function startWorktree(text: string): Promise<string | null> {
-    if (emptyState.hidden || !folderRow.worktreeWanted()) return null;
+  async function startWorktree(session: string, text: string): Promise<string | null> {
     const project = config().workingDirectory;
-    const res = await folderRow.makingWorktree(() => rpc('worktrees.start', text).catch((err: unknown) => ({ ok: false as const, error: cleanError(err) })));
+    const res = await folderRow.makingWorktree(() => rpc('worktrees.start', session, text).catch((err: unknown) => ({ ok: false as const, error: cleanError(err) })));
     if (!res.ok) return res.error;
     const n = res.uncommitted;
-    notice(`Working in a new git worktree, on ${res.branch}.${res.extras}${n ? ` ${n} changed file${n === 1 ? '' : 's'} not committed ${n === 1 ? 'stays' : 'stay'} in ${tilde(project)}.` : ''}`);
+    bus.emit('notice', session, `Working in a new git worktree, on ${res.branch}.${res.extras}${n ? ` ${n} changed file${n === 1 ? '' : 's'} not committed ${n === 1 ? 'stays' : 'stay'} in ${tilde(project)}.` : ''}`, 'notice');
     return null;
   }
 
@@ -422,9 +450,12 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   }
 
   return {
-    checkConnection,
     configApplied,
+    runError,
+    /** A run ended well: what the banner says may be over */
+    runWorked: () => void (connProblem && checkConnection()),
     renderRecent,
+    worktreeWanted,
     startWorktree,
     chooseFolder,
     /** "Start Ollama" ran and Ollama has not answered yet */

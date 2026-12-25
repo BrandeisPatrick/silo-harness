@@ -59,6 +59,8 @@ export interface ChangesPane {
   setVisible(visible: boolean): void;
   /** A changes_updated event: update the count, and refresh soon if visible (showing the pane always refreshes) */
   updated(count: number): void;
+  /** Lists only these files (a turn's), the first one selected, until the user asks for all of them */
+  showOnly(paths: string[], first: string): void;
   /** Session switched: forget the selection and reload */
   reset(): void;
   count(): number;
@@ -81,7 +83,11 @@ function diffRows(d: ChangeDiff): DiffRow[] {
 
 export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
   let entries: ChangeEntry[] = [];
+  /** The session `entries` belong to: what is done to one of them names it, whatever is on screen by then */
+  let owner = '';
   let selected: string | null = null;
+  /** The list is cut down to these files */
+  let only: Set<string> | null = null;
   let visible = false;
   let total = 0;
   let unavailable: string | null = null;
@@ -94,6 +100,7 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
   const comments = createDiffComments({ sessionId: o.sessionId, send: o.sendComments, onLine: undo.follow, onChange: () => entries.forEach(syncCommentCount) });
   const commit = createCommitForm({
     source: o.commit,
+    sessionId: o.sessionId,
     onOpen: (open) => o.root.classList.toggle('is-committing', open),
     onCommitted: () => {
       undo.undone(null);
@@ -157,8 +164,11 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       setDetail(null);
       return;
     }
-    side.querySelector('.change-total')!.textContent = `${entries.length} changed file${entries.length === 1 ? '' : 's'}`;
-    const rows = entries
+    const shown = only ? entries.filter((e) => only!.has(e.path)) : entries;
+    side.querySelector('.change-total')!.innerHTML = only
+      ? `${shown.length} file${shown.length === 1 ? '' : 's'} of this turn · <button type="button" class="link-btn change-all">Show all ${entries.length}</button>`
+      : `${entries.length} changed file${entries.length === 1 ? '' : 's'}`;
+    const rows = shown
       .map((e) => {
         const dir = dirname(e.relPath).replace(/\/$/, '');
         const active = e.path === selected;
@@ -221,7 +231,7 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     }
     let d: ChangeDiff;
     try {
-      d = await api.diff(e.path);
+      d = await api.diff(owner, e.path);
     } catch (err) {
       if (token !== diffToken) return;
       setShell(shell(e, `${icon('circle-alert', 14)}<span>Couldn't load the diff: ${escapeHtml(o.cleanError(err))}</span>`, 'error'));
@@ -261,10 +271,11 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
 
   async function refresh(): Promise<void> {
     const api = o.source();
+    const session = o.sessionId();
     const token = ++listToken;
     let list: ChangeEntry[];
     try {
-      list = await api.list();
+      list = await api.list(session);
     } catch (err) {
       if (token !== listToken) return;
       unavailable = `Couldn't list changes: ${o.cleanError(err)}`;
@@ -275,15 +286,25 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     }
     if (token !== listToken) return;
     unavailable = null;
-    applyList(Array.isArray(list) ? list : []);
+    applyList(session, Array.isArray(list) ? list : []);
     if (visible) void commit.refresh();
   }
 
-  function applyList(list: ChangeEntry[], preferIndex?: number): void {
+  function applyList(session: string, list: ChangeEntry[], preferIndex?: number): void {
+    // Another session came on screen meanwhile: the pane shows that one's files
+    if (session !== o.sessionId()) return;
+    ++listToken;
     entries = list;
+    owner = session;
     setCount(list.length);
-    if (!list.some((e) => e.path === selected)) {
-      selected = list.length ? list[Math.max(0, Math.min(preferIndex ?? 0, list.length - 1))].path : null;
+    let shown = only ? list.filter((e) => only!.has(e.path)) : list;
+    // Every changed file is the turn's, or none is left of it: the list is the usual one
+    if (!shown.length || shown.length === list.length) {
+      only = null;
+      shown = list;
+    }
+    if (!shown.some((e) => e.path === selected)) {
+      selected = shown.length ? shown[Math.max(0, Math.min(preferIndex ?? 0, shown.length - 1))].path : null;
     }
     renderList();
     if (visible) void loadDiff();
@@ -307,8 +328,9 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
 
   async function revert(e: ChangeEntry, anchor: HTMLElement): Promise<void> {
     if (busy) return;
+    const session = owner;
     const api = o.source();
-    const now = await api.diff(e.path).catch(() => null);
+    const now = await api.diff(session, e.path).catch(() => null);
     const what = e.status === 'added' ? 'The new file goes to the Trash.' : e.status === 'deleted' ? 'This puts the original back.' : 'This puts the original back. The file as it is now goes to the Trash.';
     const ok = await o.confirm({
       title: `Revert ${e.relPath}?`,
@@ -320,11 +342,10 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     busy = true;
     const index = entries.findIndex((x) => x.path === e.path);
     try {
-      const list = await api.revert(e.path, Boolean(now?.others));
+      const list = await api.revert(session, e.path, Boolean(now?.others));
       if (selected === e.path) selected = null;
       o.onReverted?.(e);
-      ++listToken;
-      applyList(Array.isArray(list) ? list : [], index);
+      applyList(session, Array.isArray(list) ? list : [], index);
     } catch (err) {
       o.onError(document.getElementById('change-revert') ?? anchor, `Couldn't revert: ${o.cleanError(err)}`);
     } finally {
@@ -336,13 +357,14 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     const e = entries.find((x) => x.path === selected);
     if (!e || busy) return;
     busy = true;
+    const session = owner;
     const index = entries.indexOf(e);
     try {
-      const list = await o.source().undoPart(e.path, part);
-      undo.undone(e.relPath);
+      const list = await o.source().undoPart(session, e.path, part);
       o.onReverted?.(e);
-      ++listToken;
-      applyList(list, index);
+      if (session !== o.sessionId()) return;
+      undo.undone(e.relPath);
+      applyList(session, list, index);
     } catch (err) {
       o.onError(document.getElementById('change-revert')!, `Couldn't undo: ${o.cleanError(err)}`);
       void loadDiff();
@@ -354,10 +376,9 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
   async function putBack(): Promise<void> {
     if (busy) return;
     busy = true;
+    const session = owner;
     try {
-      const list = await o.source().putBack();
-      ++listToken;
-      applyList(list);
+      applyList(session, await o.source().putBack(session));
     } catch (err) {
       o.onError(undo.bar, `Couldn't put it back: ${o.cleanError(err)}`);
     } finally {
@@ -375,6 +396,11 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     }
   }
 
+  side.addEventListener('click', (ev) => {
+    if (!(ev.target as HTMLElement).closest('.change-all')) return;
+    only = null;
+    renderList();
+  });
   o.list.addEventListener('click', (ev) => {
     const item = (ev.target as HTMLElement).closest<HTMLElement>('.change-item');
     if (item?.dataset.path) select(item.dataset.path);
@@ -402,7 +428,10 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       if (v === visible) return;
       visible = v;
       if (v) void refresh();
-      else undo.undone(null);
+      else {
+        undo.undone(null);
+        only = null;
+      }
     },
     updated(count: number) {
       if (Number.isFinite(count)) setCount(count);
@@ -410,7 +439,14 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(() => void refresh(), 120);
     },
+    showOnly(paths: string[], first: string) {
+      only = new Set(paths);
+      selected = first;
+      o.detail.dataset.path = '';
+      void refresh();
+    },
     reset() {
+      only = null;
       selected = null;
       o.detail.dataset.path = '';
       undo.undone(null);
@@ -426,12 +462,12 @@ export function mockChangesSource(list: ChangeEntry[], diffs: Record<string, Par
   let items = [...list];
   return {
     list: async () => items,
-    diff: async (path: string) => {
+    diff: async (_session: string, path: string) => {
       const e = items.find((x) => x.path === path);
       if (!e) throw new Error(`Not a changed file: ${path}`);
       return { ...e, original: '', current: '', ...diffs[path] };
     },
-    revert: async (path: string) => {
+    revert: async (_session: string, path: string) => {
       items = items.filter((x) => x.path !== path);
       return items;
     },

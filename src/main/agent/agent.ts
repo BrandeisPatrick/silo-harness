@@ -26,7 +26,7 @@ import type { HookEvent } from '../../shared/hooks';
 import type { FireContext, HookEngine, HookOutcome } from '../hooks';
 import { userMessage, type PromptParts } from './prompt';
 import { SessionPrompt } from './session-prompt';
-import { errorMessage, providerErrorMessage } from '../providers';
+import { errorMessage, providerError } from '../providers';
 import { complete, noToolsNotice, uniqueCallIds, type CompletionHost, type Reply } from '../providers';
 import { callSource, chargeSession, runCost, startRequest, startRunTally, takeRunTally, type CallInfo, type CallSource } from '../providers';
 import { logModelId } from '../providers';
@@ -385,15 +385,15 @@ export class Agent {
     return hasQueued(this, id);
   }
 
-  /** The user's Stop: the run ends, and nothing follows it (a message on its way with "Send now" included). */
-  stop(): void {
+  /** The user's Stop: the run ends, and nothing follows it (a message on its way with "Send now" included). `why`: not the user (the app closes) */
+  stop(why?: Error): void {
     takeBack(this);
-    this.cut();
+    this.cut(why);
   }
 
   /** Ends the step in progress and with it the run; what comes after it is the caller's to say (sendNow). */
-  cut(): void {
-    stop(this);
+  cut(why?: Error): void {
+    stop(this, why);
   }
 
   resolveApproval(id: string, ok: boolean, always = false, scope: ApprovalScope = 'session', from?: AnsweredFrom): ApprovalOutcome {
@@ -492,8 +492,8 @@ export class Agent {
     return submitPlan(this, title, markdown);
   }
 
-  respondPlan(id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep'): PlanInfo {
-    return respondPlan(this, id, decision);
+  respondPlan(id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep', edited?: string): PlanInfo {
+    return respondPlan(this, id, decision, edited);
   }
 
   /** Recomputes the changed-file count in the background and tells the renderer. */
@@ -936,7 +936,7 @@ export class Agent {
       if (signal.aborted) reason = 'aborted';
       else {
         reason = 'error';
-        this.emit({ type: 'error', message: providerErrorMessage(err, cfg) });
+        this.emit({ type: 'error', ...providerError(err, cfg) });
       }
     } finally {
       try {
@@ -954,8 +954,6 @@ export class Agent {
         console.error('[agent] the end of a run failed:', err);
         this.emit({ type: 'error', message: errorMessage(err) });
       }
-      // The user's message is neither in the conversation nor refused by a hook: it goes back to the composer
-      if (!entered && !queuedId && origin === 'user' && reason !== 'done') this.emit({ type: 'message_returned', text: userText, attachments });
       this.runEnded(reason, { entered, lastText, queuedId, ...this.runResult(this.finishTiming(timer, reason), runSession) });
     }
   }

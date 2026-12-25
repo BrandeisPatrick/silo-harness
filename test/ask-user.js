@@ -9,6 +9,7 @@ const { askUser, parseQuestions, cleanAnswers, answerText, SKIPPED } = require(p
 const { allTools } = require(path.join(projectDir, 'dist/main/agent/tool-set.js'));
 const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
 const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
+const { sessionMarkdown } = require(path.join(projectDir, 'dist/main/history/export.js'));
 const { startMock, askUserReply } = require('./support/mock-model.js');
 const { check, done, waitFor } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
@@ -158,6 +159,12 @@ const FEAT = { question: 'Which features should ship first?', header: 'Features'
   rt.send(A, 'Ask badly.');
   await idle();
   check('5: a header that is too long comes back as an error, with no card', /^Error: .*longer than 12/.test(toolResult()) && !of('question_request').length, toolResult());
+
+  // 6. The export: each question with its answer and when, never the call's JSON
+  const md = sessionMarkdown(rt.get(A));
+  check('6: the export has the questions and what was answered, with the time', /### Questions \(answered \d{4}-\d\d-\d\d \d\d:\d\d UTC\)\n\n> Which chart library should the dashboard use\?\n\nD3\n\n> Which features should ship first\?\n\nFilters, and in their own words: "A dark theme"/.test(md), md);
+  check('6: …a skipped question says so', /### Question \(skipped\)\n\n> Which chart library[^\n]*\n\nSkipped/.test(md));
+  check('6: …and no JSON of a question that was asked', (md.match(/### Tool: ask_user/g) ?? []).length === 2, md.match(/### Tool: ask_user/g));
 
   mock.close();
   done();

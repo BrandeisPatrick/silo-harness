@@ -128,6 +128,29 @@ export function formatBytes(n: number): string {
   return `${v < 10 ? v.toFixed(1).replace(/\.0$/, '') : Math.round(v)} ${units[u]}`;
 }
 
+/**
+ * Whether the user can see a card in the transcript, so that a key may answer it: no dialog over the window, no page in
+ * the transcript's place (its box is empty then), and some of the card inside the part that is scrolled into view.
+ */
+export function cardSeen(card: HTMLElement): boolean {
+  return cardPlace(card) === 'seen';
+}
+
+/** `hidden`: behind a dialog or a page. `scrolled`: only scrolled out of view (a scroll brings it back). */
+export function cardPlace(card: HTMLElement): 'seen' | 'scrolled' | 'hidden' {
+  if (!card.isConnected || document.querySelector('dialog[open]')) return 'hidden';
+  const r = card.getBoundingClientRect();
+  if (!r.width || !r.height) return 'hidden';
+  const box = card.closest('.transcript')?.getBoundingClientRect();
+  const shown = Math.min(r.bottom, box?.bottom ?? window.innerHeight) - Math.max(r.top, box?.top ?? 0);
+  return shown >= Math.min(r.height, 40) ? 'seen' : 'scrolled';
+}
+
+/** A list of the chat bar (commands, files) is open: its keys (↓, Tab, Esc) are its own */
+export function composerListOpen(): boolean {
+  return document.querySelector('.slash-menu:not([hidden])') !== null;
+}
+
 export function isTextField(el: Element | null): boolean {
   if (!el) return false;
   if (el instanceof HTMLTextAreaElement) return true;

@@ -4,7 +4,7 @@
 // nor index.ts changes when a feature does. Types only.
 
 import type { CommandInfo, CommandResult } from './workspace';
-import type { SessionMeta, TranscriptItem } from './session';
+import type { RewindResult, SessionMeta, TranscriptItem } from './session';
 import type { LiveState } from './events';
 import type { AppConfig } from './config';
 import type { PermissionMode } from './permissions';
@@ -30,6 +30,7 @@ import type { MachinesRpc } from './machines';
 import type { VoiceRpc } from './voice';
 import type { GoalRpc } from './goal';
 import type { PluginsEvents, PluginsRpc } from './plugins';
+import type { DraftsEvents, DraftsRpc } from './drafts';
 import type { FlowsEvents, FlowsRpc } from './flows';
 import type { NetworkEvents, NetworkRpc } from './network';
 import type { SpacesEvents, SpacesRpc } from './spaces';
@@ -41,12 +42,20 @@ import type { ToolsListRpc } from './tools-list';
 
 export interface CoreRpc {
   'commands.list': () => CommandInfo[];
-  'commands.run': (name: string, args: string) => CommandResult;
+  /** `session`: the one it was typed in (unset: the one on screen) */
+  'commands.run': (name: string, args: string, session?: string) => CommandResult;
   'sessions.live': (id: string) => LiveState;
   /** A session's transcript without bringing it on screen (sessions.switch does both) */
   'sessions.transcript': (id: string) => TranscriptItem[];
-  /** The files a rewind of the current session to this checkpoint leaves as they are unless told otherwise: something else may have changed them since */
-  'sessions.changedSince': (turn: number) => string[];
+  /** Takes back the rule "Always allow" on an approval card (by its id) saved; false when there is none to take back */
+  'approval.undo': (id: string) => boolean;
+  /**
+   * Takes back the file changes of the turn a message (by its checkpoint) started; the conversation stays. Only between
+   * runs, and only for the newest turn that changed files. A file something else changed since stays, unless `agreed` names it
+   */
+  'sessions.undoTurn': (session: string, turn: number, agreed?: string[]) => Pick<RewindResult, 'restored' | 'deleted' | 'skipped' | 'changed' | 'trashed'> & { undone: boolean };
+  /** The files a rewind of the session to this checkpoint leaves as they are unless told otherwise: something else may have changed them since */
+  'sessions.changedSince': (session: string, turn: number) => string[];
   /** Gives a session its own permission mode, from its next step on. The window follows config:changed */
   'sessions.setMode': (id: string, mode: PermissionMode) => void;
   /** New sessions start in this session's mode ("Use for new sessions") */
@@ -62,5 +71,5 @@ export interface CoreEvents {
   'sessions:show': string;
 }
 
-export type RpcMethods = CoreRpc & CommitRpc & FoldersRpc & MachinesRpc & VoiceRpc & ModsRpc & ContextRpc & HistoryRpc & ImagesRpc & SchedulesRpc & PowerRpc & SubagentsRpc & RemoteRpc & SettingsRpc & DreamingRpc & ProvidersRpc & HooksRpc & BrowserRpc & ChatCardsRpc & AutoModeRpc & UpdatesRpc & WorktreesRpc & GoalRpc & PluginsRpc & FlowsRpc & RecordsRpc & NetworkRpc & SpacesRpc & PartsRpc & ToolsListRpc & InstructionsRpc & AgentsRpc;
-export type RpcEvents = CoreEvents & ModsEvents & SchedulesEvents & PowerEvents & RemoteEvents & SettingsEvents & DreamingEvents & HooksEvents & BrowserEvents & ChatCardsEvents & UpdatesEvents & AutoModeEvents & PluginsEvents & FlowsEvents & NetworkEvents & SpacesEvents & PartsEvents;
+export type RpcMethods = CoreRpc & DraftsRpc & CommitRpc & FoldersRpc & MachinesRpc & VoiceRpc & ModsRpc & ContextRpc & HistoryRpc & ImagesRpc & SchedulesRpc & PowerRpc & SubagentsRpc & RemoteRpc & SettingsRpc & DreamingRpc & ProvidersRpc & HooksRpc & BrowserRpc & ChatCardsRpc & AutoModeRpc & UpdatesRpc & WorktreesRpc & GoalRpc & PluginsRpc & FlowsRpc & RecordsRpc & NetworkRpc & SpacesRpc & PartsRpc & ToolsListRpc & InstructionsRpc & AgentsRpc;
+export type RpcEvents = CoreEvents & DraftsEvents & ModsEvents & SchedulesEvents & PowerEvents & RemoteEvents & SettingsEvents & DreamingEvents & HooksEvents & BrowserEvents & ChatCardsEvents & UpdatesEvents & AutoModeEvents & PluginsEvents & FlowsEvents & NetworkEvents & SpacesEvents & PartsEvents;

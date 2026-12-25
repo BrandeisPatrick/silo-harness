@@ -191,7 +191,7 @@ export class SessionDirectory {
 
   /** The window's session list (a name or a merge mark changed). */
   listChanged(): void {
-    this.app.push('sessions:changed', this.app.runtime.list());
+    this.app.push('sessions:changed', this.app.runtime.list(true));
   }
 
   /** The folder a session works in */

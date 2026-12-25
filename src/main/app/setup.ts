@@ -19,7 +19,7 @@ import { appendInstruction } from '../workspace';
 import { acceptFromWindow, activeModel, keepTypedKeys, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from '../providers';
 import { settingsLayer } from '../config';
 import { contextLimit } from '../providers';
-import { changedSince, rewindSession, type Session, toMeta, toTranscript } from '../sessions';
+import { changedSince, rewindSession, type Session, toMeta, toTranscript, undoneNote, undoTurn } from '../sessions';
 import { skillKey } from '../agent';
 import { loadSkills, toInfo } from '../workspace';
 import type { HistoryService } from './services';
@@ -68,6 +68,17 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     const s = store.get(fg());
     if (!s) throw new Error('No conversation');
     return s;
+  };
+  /** The session a call of the window names: the user may have gone on to another one since, so none is ever guessed */
+  const named = (id: unknown): Session => {
+    const s = store.get(String(id));
+    if (!s) throw new Error('That session is gone.');
+    return s;
+  };
+  const agentOf = (id: unknown) => runtime.agentFor(named(id).id);
+  const placeOf = (id: unknown) => {
+    const session = named(id);
+    return { session, cwd: session.cwd ?? cfg().workingDirectory, folders: session.folders };
   };
   const cfg = () => app.config();
   const reloadMcp = () => void app.mcp?.reload().catch((err: unknown) => console.warn('[mcp] reload failed:', err));
@@ -155,21 +166,22 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     return caps;
   });
 
-  ipcMain.handle('chat:send', (_e, text: string, attachments?: unknown) => {
+  ipcMain.handle('chat:send', (_e, session: string, text: string, attachments?: unknown) => {
     let images: ImageAttachment[];
     try {
+      named(session);
       images = validateAttachments(attachments);
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
-    return runtime.send(fg(), String(text ?? ''), images, { origin: 'user' });
+    return runtime.send(session, String(text ?? ''), images, { origin: 'user' });
   });
-  ipcMain.handle('chat:unqueue', (_e, id: string) => runtime.findQueued(String(id))?.unqueue(String(id)) ?? false);
+  ipcMain.handle('chat:unqueue', (_e, id: string) => runtime.unqueue(String(id)));
   ipcMain.handle('chat:sendNow', (_e, id: string) => runtime.findQueued(String(id))?.sendNow(String(id)) ?? false);
-  ipcMain.handle('chat:queue', () => fgAgent().queue());
-  ipcMain.handle('chat:abort', () => runtime.stop(fg()));
-  ipcMain.handle('chat:compact', (_e, focus?: string) => fgAgent().compactNow(String(focus ?? '').trim() || undefined));
-  ipcMain.handle('chat:context', () => fgAgent().contextInfo());
+  ipcMain.handle('chat:queue', (_e, session: string) => agentOf(session).queue());
+  ipcMain.handle('chat:abort', (_e, session: string) => runtime.stop(named(session).id));
+  ipcMain.handle('chat:compact', (_e, session: string, focus?: string) => agentOf(session).compactNow(String(focus ?? '').trim() || undefined));
+  ipcMain.handle('chat:context', (_e, session: string) => agentOf(session).contextInfo());
 
   const scopeOf = (scope: unknown): McpScope => (scope === 'project' || scope === 'plugin' ? scope : 'user');
   const requireMcp = () => {
@@ -204,9 +216,9 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
 
   const refuseRunning = (id: string, what: string) => {
     if (runtime.isRunning(id)) throw new Error(`Stop the run first: a running session cannot be ${what}.`);
-    if (runtime.isHeld(id)) throw new Error('This session is being rewound. Try again in a moment.');
+    if (runtime.isHeld(id)) throw new Error('The files of this session are being put back. Try again in a moment.');
   };
-  ipcMain.handle('sessions:list', () => runtime.list());
+  ipcMain.handle('sessions:list', () => runtime.list(true));
   ipcMain.handle('sessions:current', () => runtime.meta(fg()));
   ipcMain.handle('sessions:create', () => {
     const meta = runtime.create({ foreground: true, cwd: projectFolder(cfg().workingDirectory), origin: 'user' });
@@ -230,11 +242,14 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     runtime.agentFor(String(id)).emitContext();
     return items;
   });
-  app.rpc.handle('sessions.changedSince', (turn) => changedSince(fgSession(), fgAgent().cwd(), Math.floor(Number(turn))));
-  ipcMain.handle('sessions:rewind', async (_e, turn: number, agreed?: string[]) => {
-    const s = fgSession();
+  app.rpc.handle('sessions.changedSince', (session, turn) => {
+    const s = named(session);
+    return changedSince(s, runtime.agentFor(s.id).cwd(), Math.floor(Number(turn)));
+  });
+  ipcMain.handle('sessions:rewind', async (_e, session: string, turn: number, agreed?: string[]) => {
+    const s = named(session);
     refuseRunning(s.id, 'rewound');
-    const agent = fgAgent();
+    const agent = runtime.agentFor(s.id);
     if (agent.compacting) throw new Error('Wait for the compaction to finish, then rewind.');
     const files = Array.isArray(agreed) ? agreed.map(String) : [];
     const out = await runtime.hold(s.id, () => rewindSession(s, agent.cwd(), Math.floor(Number(turn)), store, files));
@@ -244,6 +259,20 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     const meta = toMeta(s);
     app.window()?.webContents.send('agent:event', { type: 'session_changed', session: meta }, s.id);
     return { transcript: toTranscript(s), session: meta, ...out };
+  });
+  app.rpc.handle('approval.undo', (id) => runtime.undoAnswer(String(id)));
+  app.rpc.handle('sessions.undoTurn', async (id, turn, agreed) => {
+    const s = named(id);
+    refuseRunning(s.id, 'changed back');
+    const agent = runtime.agentFor(s.id);
+    if (agent.compacting) throw new Error('Wait for the compaction to finish.');
+    const files = Array.isArray(agreed) ? agreed.map(String) : [];
+    const out = await runtime.hold(s.id, () => undoTurn(s, agent.cwd(), Math.floor(Number(turn)), files));
+    const back = [...out.restored, ...out.deleted];
+    if (back.length) store.append(s, { role: 'user', content: undoneNote(back) });
+    store.save(s, false);
+    agent.notifyChanges();
+    return out;
   });
   ipcMain.handle('sessions:delete', (_e, id: string) => {
     const target = String(id);
@@ -271,14 +300,16 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     app.updateConfig((c) => ({ ...c, skillTools: Object.fromEntries(Object.entries(c.skillTools ?? {}).filter(([k]) => k !== key)) }));
     return skills();
   });
-  ipcMain.handle('files:search', async (_e, query: string, limit?: number) => {
-    await indexThere(cfg().workingDirectory);
-    return searchFiles(cfg().workingDirectory, String(query ?? ''), Number(limit) || 50, fgSession().folders);
+  ipcMain.handle('files:search', async (_e, session: string, query: string, limit?: number) => {
+    const { cwd, folders } = placeOf(session);
+    await indexThere(cwd);
+    return searchFiles(cwd, String(query ?? ''), Number(limit) || 50, folders);
   });
-  ipcMain.handle('instructions:append', async (_e, text: string) => {
-    const added = await appendInstruction(cfg().workingDirectory, String(text ?? ''));
+  ipcMain.handle('instructions:append', async (_e, session: string, text: string) => {
+    const { cwd, session: s } = placeOf(session);
+    const added = await appendInstruction(cwd, String(text ?? ''));
     // In the session's log too, so a dream sees what the user asked to remember (and does not propose it again)
-    app.service<HistoryService>('history')?.record(fg(), 'memory', { text: String(text ?? '').replace(/\s+/g, ' ').trim(), file: added.path });
+    app.service<HistoryService>('history')?.record(s.id, 'memory', { text: String(text ?? '').replace(/\s+/g, ' ').trim(), file: added.path });
     return added;
   });
 
@@ -348,39 +379,35 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     return app.windowConfig();
   });
   ipcMain.handle('question:response', (_e, id: string, answers: unknown) => runtime.respondQuestion(String(id), answers === null ? null : answers));
-  ipcMain.handle('plan:respond', (_e, id: string, decision: string) => {
+  ipcMain.handle('plan:respond', (_e, id: string, decision: string, edited?: string) => {
     // The plan is on screen, so it is normally the foreground session's; look further in case the window lags behind.
     const planId = String(id);
     const owner = store.get(fg())?.plans?.[planId] ? fg() : runtime.list().find((m) => store.get(m.id)?.plans?.[planId])?.id ?? fg();
-    runtime.respondPlan(owner, planId, decision as 'build-ask' | 'build-acceptEdits' | 'keep');
+    runtime.respondPlan(owner, planId, decision as 'build-ask' | 'build-acceptEdits' | 'keep', typeof edited === 'string' ? edited : undefined);
   });
 
-  const current = () => {
-    const s = fgSession();
-    return { session: s, cwd: s.cwd ?? cfg().workingDirectory };
-  };
-  ipcMain.handle('changes:list', () => {
-    const { session, cwd } = current();
+  ipcMain.handle('changes:list', (_e, id: string) => {
+    const { session, cwd } = placeOf(id);
     return listChanges(session, cwd);
   });
-  ipcMain.handle('changes:diff', (_e, p: string) => {
-    const { session, cwd } = current();
+  ipcMain.handle('changes:diff', (_e, id: string, p: string) => {
+    const { session, cwd } = placeOf(id);
     return diffOf(session, cwd, String(p));
   });
   /** A change of the user's own to the files: the window's counts follow */
-  const changing = async (change: (session: Session, cwd: string) => Promise<ChangeEntry[]>): Promise<ChangeEntry[]> => {
-    const { session, cwd } = current();
+  const changing = async (id: string, change: (session: Session, cwd: string) => Promise<ChangeEntry[]>): Promise<ChangeEntry[]> => {
+    const { session, cwd } = placeOf(id);
     const list = await change(session, cwd);
     // (what the session left in the file is another now)
     store.save(session, false);
     app.window()?.webContents.send('agent:event', { type: 'changes_updated', count: list.length }, session.id);
     return list;
   };
-  ipcMain.handle('changes:revert', (_e, p: string, agreed?: boolean) => changing((session, cwd) => revertChange(session, cwd, String(p), agreed === true)));
-  ipcMain.handle('changes:undo-part', (_e, p: string, part: ChangePart) => changing((session, cwd) => undoChangePart(session, cwd, String(p), part)));
-  ipcMain.handle('changes:put-back', () => changing(putChangeBack));
+  ipcMain.handle('changes:revert', (_e, id: string, p: string, agreed?: boolean) => changing(id, (session, cwd) => revertChange(session, cwd, String(p), agreed === true)));
+  ipcMain.handle('changes:undo-part', (_e, id: string, p: string, part: ChangePart) => changing(id, (session, cwd) => undoChangePart(session, cwd, String(p), part)));
+  ipcMain.handle('changes:put-back', (_e, id: string) => changing(id, putChangeBack));
   ipcMain.handle('changes:open', async (_e, p: string) => {
-    const err = await shell.openPath(await fileToOpen(String(p), current().cwd));
+    const err = await shell.openPath(await fileToOpen(String(p), placeOf(fg()).cwd));
     if (err) throw new Error(err);
   });
 

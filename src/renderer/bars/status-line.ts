@@ -1,15 +1,18 @@
-// The status line above the composer: the run (spinner, verb, elapsed time, tokens, esc) or, after a plan, a quiet
-// line with the keys; the compaction status while the conversation is summarised (/compact, "Compact now" and the
+// The status line above the composer: the run (spinner, verb, elapsed time, tokens, esc) or, while a card (an approval, a
+// question, a plan) waits for the user, one still line with that card's keys; the compaction status while the conversation is summarised (/compact, "Compact now" and the
 // automatic one inside a run); a long silence from the model ("No output for 45 s", counting up); the spinners' one
 // shared timer; and the context meter.
 
 import type { AppConfig, PermissionMode, SiloHarnessApi } from '../../shared/types';
 import { createContextMeter, normalizeContext } from '../transcript/index.js';
+import { bus } from '../bus.js';
 import { byId, formatCount } from '../dom.js';
 import { sessionProvider } from './provider-view.js';
 import { elapsedText as elapsed } from '../transcript/index.js';
 
 export interface StatusLineDeps {
+  /** The session on screen */
+  sessionId(): string;
   /** The context meter's popover stays inside this element */
   boundary: HTMLElement;
   api: Pick<SiloHarnessApi, 'compact' | 'context'>;
@@ -29,11 +32,10 @@ export interface StatusLineDeps {
   updateLastGroup(): void;
   refreshSessions(): Promise<unknown>;
   openSettings(section?: string): void;
-  systemMessage(text: string, kind: 'error'): void;
   cleanError(err: unknown): string;
 }
 
-export function createStatusLine({ boundary, api, config, currentMode, composerHasContent, planPending, planIsLast, startingOllama, updateSendButton, syncPlaceholder, syncBusyUi, setRunningStatus, updateLastGroup, refreshSessions, openSettings, systemMessage, cleanError }: StatusLineDeps) {
+export function createStatusLine({ sessionId, boundary, api, config, currentMode, composerHasContent, planPending, planIsLast, startingOllama, updateSendButton, syncPlaceholder, syncBusyUi, setRunningStatus, updateLastGroup, refreshSessions, openSettings, cleanError }: StatusLineDeps) {
   const statusLine = byId('status-line');
   const statusText = byId('status-text');
   const statusTime = byId('status-time');
@@ -54,16 +56,50 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
   let statusState: StatusState = 'off';
   let statusTimer: number | undefined;
 
+  /** The keys of the card that waits, as they work with the chat bar focused */
+  const KEYS = {
+    approval: '<kbd>⌘↵</kbd><span>allow</span><kbd>esc</kbd><span>deny</span>',
+    question: '<kbd>tab</kbd><span>choose</span><kbd>⌘↵</kbd><span>answer</span><kbd>esc</kbd><span>skip</span>',
+    plan: '<kbd>↵</kbd><span>build</span><kbd>esc</kbd><span>keep planning</span>',
+  };
+  const WAITING_TEXT = 'Waiting for you';
+  /** The card in the run going on that waits for the user, and since when */
+  let waiting: { card: 'approval' | 'question'; since: number } | null = null;
+
   function setStatus(state: StatusState, text?: string): void {
     statusState = state;
     window.clearTimeout(statusTimer);
     statusLine.hidden = state === 'off';
     statusLine.classList.toggle('idle', state !== 'run');
-    statusHint.hidden = state !== 'plan-wait' || composerHasContent();
+    if (state === 'plan-wait') statusHint.innerHTML = KEYS.plan;
     if (text !== undefined) statusText.textContent = text;
+    syncWaiting();
+  }
+
+  function syncWaiting(): void {
+    const card = waiting && statusState === 'run' ? waiting.card : null;
+    statusLine.classList.toggle('waiting', card !== null || statusState === 'plan-wait');
+    if (card) {
+      statusHint.innerHTML = KEYS[card];
+      statusText.textContent = WAITING_TEXT;
+    }
+    // ↵ builds the plan only from an empty chat bar; the other cards' keys work whatever is typed
+    statusHint.hidden = !card && (statusState !== 'plan-wait' || composerHasContent());
+  }
+
+  /** A card of the run waits for the user (null: answered): the line says so, and the run's time stands still. */
+  function setWaiting(card: 'approval' | 'question' | null): void {
+    if (card === (waiting?.card ?? null)) return;
+    if (waiting && !card) {
+      runStartedAt += Date.now() - waiting.since;
+      if (statusState === 'run') statusText.textContent = baseVerb();
+    }
+    waiting = card && { card, since: waiting?.since ?? Date.now() };
+    syncWaiting();
   }
 
   function setStatusText(text: string): void {
+    if (waiting && statusState === 'run') return;
     // While a silence is shown it keeps the line; the text comes back when it ends
     if (silence) {
       silence.under = text;
@@ -122,7 +158,7 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
     setStatus('plan-ready', 'Plan ready for review');
     statusTimer = window.setTimeout(() => {
       if (statusState !== 'plan-ready') return;
-      if (planPending() && planIsLast()) setStatus('plan-wait', 'Waiting for plan approval');
+      if (planPending() && planIsLast()) setStatus('plan-wait', WAITING_TEXT);
       else setStatus('off');
     }, 2500);
   }
@@ -176,6 +212,7 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
       runOutputTokens = 0;
       window.clearInterval(timer);
       timer = window.setInterval(() => {
+        if (waiting) return;
         statusTime.textContent = elapsed(Date.now() - runStartedAt);
         paintSilence();
       }, 1000);
@@ -198,19 +235,20 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
    * a run. Otherwise it is an auto-compaction inside a run, which only swaps the status text until it ends.
    */
   let compacting: { reason: 'auto' | 'manual'; standalone: boolean; prevText: string } | null = null;
-  /** Set when a compact_end with an error arrives, so oc.compact()'s own error is not shown a second time */
-  let compactErrorShown = false;
+  /** Sessions whose compact_end came with an error, so oc.compact()'s own error is not shown a second time */
+  const compactErrorShown = new Set<string>();
 
-  function startCompaction(reason: 'auto' | 'manual'): void {
+  /** `startedAt`: when one that was under way before this session came on screen began */
+  function startCompaction(reason: 'auto' | 'manual', startedAt = Date.now()): void {
     if (running) {
       const prev = statusText.textContent ?? '';
       compacting = { reason, standalone: false, prevText: prev && prev !== COMPACTING_TEXT ? prev : baseVerb() };
       setStatusText(COMPACTING_TEXT);
     } else {
       compacting = { reason, standalone: true, prevText: '' };
-      runStartedAt = Date.now();
+      runStartedAt = startedAt;
       setStatus('run', COMPACTING_TEXT);
-      statusTime.textContent = '0s';
+      statusTime.textContent = elapsed(Date.now() - startedAt);
       statusTokens.hidden = true;
       statusCost.hidden = true;
       window.clearInterval(timer);
@@ -243,16 +281,16 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
   }
 
   /** /compact and the context meter's "Compact now": failures show as an error notice in the transcript. */
-  async function compactNow(focus?: string): Promise<void> {
-    compactErrorShown = false;
+  async function compactNow(session: string, focus?: string): Promise<void> {
+    compactErrorShown.delete(session);
     let res: { ok: boolean; error?: string };
     try {
-      const r = await api.compact(focus || undefined);
+      const r = await api.compact(session, focus || undefined);
       res = r && typeof r === 'object' ? r : { ok: false, error: 'The app did not answer.' };
     } catch (err) {
       res = { ok: false, error: cleanError(err) };
     }
-    if (!res.ok && !compactErrorShown) systemMessage(res.error || "Couldn't compact the conversation.", 'error');
+    if (!res.ok && !compactErrorShown.has(session)) bus.emit('notice', session, res.error || "Couldn't compact the conversation.", 'error');
   }
 
   /** The context meter: from 'context' events, oc.context() after a reload or session switch, and the debug hook. */
@@ -260,7 +298,7 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
     button: byId<HTMLButtonElement>('context-meter'),
     boundary,
     busy: () => running || compacting !== null,
-    compact: () => void compactNow(),
+    compact: () => void compactNow(sessionId()),
     openSettings: () => {
       const cfg = config();
       // Settings has the window's size for the app's provider; a session on another one gets the provider's row
@@ -270,8 +308,10 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
   });
 
   async function refreshContext(): Promise<void> {
+    const session = sessionId();
     try {
-      contextMeter.set(normalizeContext(await api.context()));
+      const context = await api.context(session);
+      if (session === sessionId()) contextMeter.set(normalizeContext(context));
     } catch {
       /* no session yet: the meter waits for a context event */
     }
@@ -312,10 +352,11 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
     state: () => statusState,
     /** The plan hint under the status line hides while the composer has content */
     syncPlanHint: () => {
-      if (statusState === 'plan-wait') statusHint.hidden = composerHasContent();
+      if (statusState === 'plan-wait') syncWaiting();
     },
     setStatus,
     setStatusText,
+    setWaiting,
     /** The verb under a silence, or the line's text */
     statusText: () => silence?.under ?? statusText.textContent ?? '',
     setSilence,
@@ -334,17 +375,12 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
       }
     },
     /** Another session comes on screen: the compaction status of the one before goes with it */
-    dropCompaction: () => {
-      if (compacting) {
-        compacting = null;
-        statusLine.classList.remove('compacting');
-      }
-    },
+    dropCompaction: endCompaction,
     reportUsage,
     reportCost,
     /** A compact_end with an error arrived: compactNow's own error is not shown a second time */
     compactFailed: () => {
-      compactErrorShown = true;
+      compactErrorShown.add(sessionId());
     },
     compactNow,
     contextMeter,

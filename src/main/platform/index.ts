@@ -22,6 +22,7 @@ export { hideKnown, remember, scrub } from './secrets';
 export { createSpace, currentSpace, dataDir, enterSpace, findSpace, forASecond, inOtherSpace, listSpaces, otherSpaceFolders, outerDataDir, outsideSpaces, readOnlyHere, readSpace, SPACE_COLOURS, SPACE_SHARES, spaceAsked, spaceDataDir, SpaceError, spaceGitEnv, spaceNameProblem, tempDir, userFolders } from './space';
 export { noteRunning, runningIn } from './space-running';
 export { type AllowedSite, parseSite, siteFor, sitesOf } from './sites';
+export { appClosed, stoppedBy } from './stopped';
 export { allCrlf, asCrlf, BOM, decodeText, encodeText, isBinary, type TextEncoding } from './text-file';
 export { trashCopy, trashItem, trashStandIn } from './trash';
 export { projectFolder, worktreeOf, type WorktreePath, WORKTREES_DIR } from './worktree-path';

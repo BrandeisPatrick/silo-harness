@@ -125,19 +125,23 @@ export function setupWorktrees(app: App): void {
   });
 
   let starting = false;
-  app.rpc.handle('worktrees.start', async (text): Promise<WorktreeStart> => {
-    const id = runtime.foregroundId();
-    const from = here();
-    if (starting || worktreeOf(from) || runtime.isRunning(id) || store.get(id)?.messages.length) return { ok: false, error: 'Only a new session can move into a worktree.' };
+  app.rpc.handle('worktrees.start', async (session, text): Promise<WorktreeStart> => {
+    const id = String(session);
+    const s = store.get(id);
+    if (!s) return { ok: false, error: 'That session is gone.' };
+    const from = s.cwd ?? here();
+    if (starting || worktreeOf(from) || runtime.isRunning(id) || s.messages.length) return { ok: false, error: 'Only a new session can move into a worktree.' };
     starting = true;
     try {
       const w = await makeWorktree(app, from, String(text ?? ''));
-      // The user went on to another session or folder while git worked: that one stays where it is
-      if (runtime.foregroundId() !== id || here() !== from) {
+      // Deleted or moved to another folder while git worked: it stays as it is
+      if (store.get(id) !== s || (s.cwd ?? here()) !== from) {
         await dropUntouched(app, w.root);
         return { ok: false, error: 'The session changed while its worktree was being made. Send again.' };
       }
-      app.updateConfig({ workingDirectory: w.dir });
+      // The session on screen has the app's folder; another one gets its own
+      if (runtime.foregroundId() === id) app.updateConfig({ workingDirectory: w.dir });
+      else s.cwd = w.dir;
       return { ok: true, name: w.name, branch: w.branch, uncommitted: w.uncommitted, extras: worktreeExtras(app.config(), w) };
     } catch (err) {
       return { ok: false, error: message(err) };
