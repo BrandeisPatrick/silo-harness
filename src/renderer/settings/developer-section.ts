@@ -1,5 +1,5 @@
-// Settings → Developer: the settings.json files (what each sets, opening and trusting them), the hooks in effect and
-// their recent runs, this Mac (the command-line tool, the data and config folders, the runtime), and Reset: deleting
+// Settings → Developer: the settings.json files (what each sets, opening and trusting them), the way to the network and
+// the check of it (network-card.ts), the hooks in effect and their recent runs, this Mac (the command-line tool, the data and config folders, the runtime), and Reset: deleting
 // every session, every mod of yours, the app's saved settings, or everything (full-reset.ts).
 //
 // Configuration files, Hooks and About were pages of their own; their old targets land here (model.ts LEGACY_SECTIONS).
@@ -16,6 +16,7 @@ import { actions, button, card, cardAction, chip, iconButton, note, pathDesc, ro
 import { tilde } from '../home.js';
 import type { Ctx, Section } from './ctx.js';
 import { resetRows } from './full-reset.js';
+import { networkCard } from './network-card.js';
 import { askProjectTrust } from './trust-dialog.js';
 
 export interface DeveloperDeps {
@@ -29,14 +30,15 @@ export function developerSection(ctx: Ctx, deps: DeveloperDeps): Section {
   const el = h('section', {}, sectionTitle('Developer'));
   const files = filesCard(ctx, deps.onInfo);
   const hooks = hooksCard(ctx);
+  const network = networkCard(ctx);
   const mac = macCard(ctx);
   const reset = resetCard(ctx);
-  el.append(files.card, hooks.card, mac.card, reset.card);
+  el.append(files.card, network.card, hooks.card, mac.card, reset.card);
   return {
     id: 'developer',
     el,
     async load() {
-      const [, , info] = await Promise.all([files.load(), hooks.load(), mac.load(), reset.load()]);
+      const [, , , info] = await Promise.all([files.load(), network.load(), hooks.load(), mac.load(), reset.load()]);
       if (info) deps.onVersion(info.version);
       return 'ok';
     },

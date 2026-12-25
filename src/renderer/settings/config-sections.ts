@@ -28,6 +28,8 @@ export function generalSection(ctx: Ctx): Section {
   // The version is its description (About was a page of its own before)
   const updatesRow = row({ id: 'checkForUpdates', title: 'Check for updates', desc: '', keywords: 'update updates new version release download github once a day silo harness about macos', field: 'checkForUpdates' }, updatesSwitch);
   updatesRow.el.classList.add('clickable');
+  let version = '';
+  const showUpdates = (cfg: AppConfig) => updatesRow.setDesc([version, cfg.network?.offline ? 'not checked, because network.offline is on in settings.json' : ''].filter(Boolean).join(' · '));
   const keys = row({ id: 'about-shortcuts', title: 'Keyboard shortcuts', keywords: 'keys hotkeys sheet about' }, button('Show', () => ctx.openShortcuts(), { icon: 'keyboard' }));
 
   // Voice input: the services that can write speech down are known once the page opened (load)
@@ -101,6 +103,7 @@ export function generalSection(ctx: Ctx): Section {
     el,
     sync(cfg) {
       updatesSwitch.checked = updatesOn(cfg);
+      showUpdates(cfg);
       pathDesc(folder, cfg.workingDirectory);
       showVoice(cfg);
     },
@@ -121,10 +124,11 @@ export function generalSection(ctx: Ctx): Section {
       }
       try {
         const info = await ctx.call('app.info');
-        updatesRow.setDesc(info.version ? `Version ${info.version}` : '');
+        version = info.version ? `Version ${info.version}` : '';
       } catch {
-        updatesRow.setDesc('');
+        version = '';
       }
+      showUpdates(ctx.config());
       return 'ok';
     },
   };

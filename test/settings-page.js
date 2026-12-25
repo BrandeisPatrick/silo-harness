@@ -41,6 +41,16 @@ const { check, done } = require('./support/check.js');
   check('nonsense matches nothing', !m.matchesQuery(['Theme', 'System follows'], 'zqxv'));
   check('punctuation splits words', m.matchesQuery(['settings.json file'], 'json'));
 
+  // --- the way to the network ---------------------------------------------------
+  {
+    const st = (over) => ({ proxy: null, from: '', noProxy: [], offline: false, ...over });
+    const lines = [st({}), st({ from: 'network.proxy' }), st({ proxy: 'http://p.test:8080', from: 'HTTPS_PROXY', noProxy: ['a', 'b', 'c', 'd', 'e'] }), st({ proxy: 'http://p.test:8080', from: 'macOS' })].map((s) => m.proxyLine(s));
+    check('the proxy in effect, in a line', JSON.stringify(lines) === JSON.stringify(['None. A company’s goes in network.proxy.', 'None, whatever the environment and macOS say (network.proxy)', 'http://p.test:8080 (HTTPS_PROXY), not for a, b, c and 2 more', 'http://p.test:8080 (macOS). For MCP servers and commands, set network.proxy.']), lines);
+    const r = (over) => m.reachLine({ kind: 'model', name: 'x', host: 'a.test', ok: true, ms: 40, ...over }, 'http://p.test:8080');
+    const reach = [r({ via: 'http://p.test:8080' }), r({ ms: 1240, via: 'http://q.test:1', issuer: 'Example CA' }), r({ skipped: 'updates are off', ok: false, ms: 0 })];
+    check('a connection that was tried, in a line: another proxy than the usual one is said', JSON.stringify(reach) === JSON.stringify(['a.test · 40 ms', 'a.test · 1.2 s · through http://q.test:1 · certificate from Example CA', 'a.test · updates are off']), reach);
+  }
+
   // --- validators ---------------------------------------------------------------
   let p = m.parseInteger('0', 1, 500);
   check('max tool turns 0 is refused', !p.ok && /from 1 to 500/.test(p.error), p);

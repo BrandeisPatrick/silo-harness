@@ -6,6 +6,7 @@ import type { AppConfig } from '../../shared/types';
 import type { ScheduleWhen } from '../../shared/schedules';
 import type { SettingsFileInfo } from '../../shared/settings-info';
 import type { HookEntryInfo, HookEvent, HookRunInfo } from '../../shared/hooks';
+import type { NetworkStatus, ReachResult } from '../../shared/network';
 import type { IconName } from '../icons.js';
 import { isModTab, type ChipTone, type ModTab } from '../mods/index.js';
 
@@ -335,6 +336,26 @@ export function hookRunLine(r: HookRunInfo, now = Date.now()): string {
   const ago = Math.max(0, Math.round((now - r.at) / 1000));
   parts.push(ago < 60 ? `${ago} s ago` : `${Math.round(ago / 60)} min ago`);
   if (r.stderr) parts.push(r.stderr);
+  return parts.join(' · ');
+}
+
+// ---------- The way to the network ----------
+
+/** "http://proxy.example.com:8080 (HTTPS_PROXY), not for example.com": the proxy in effect and who says so */
+export function proxyLine(s: NetworkStatus): string {
+  if (!s.proxy) return s.from === 'network.proxy' ? 'None, whatever the environment and macOS say (network.proxy)' : 'None. A company’s goes in network.proxy.';
+  const but = s.noProxy.length ? `, not for ${s.noProxy.slice(0, 3).join(', ')}${s.noProxy.length > 3 ? ` and ${s.noProxy.length - 3} more` : ''}` : '';
+  // (macOS decides per address, and only this app asks it)
+  return `${s.proxy} (${s.from})${but}${s.from === 'macOS' ? '. For MCP servers and commands, set network.proxy.' : ''}`;
+}
+
+/** "llm.example.com · 201 ms · certificate from Example CA": one connection that was tried */
+export function reachLine(r: ReachResult, proxy: string | null): string {
+  const parts = r.host ? [r.host] : [];
+  if (r.skipped) parts.push(r.skipped);
+  else parts.push(r.ms < 1000 ? `${r.ms} ms` : `${(r.ms / 1000).toFixed(1)} s`);
+  if (r.via && r.via !== proxy) parts.push(`through ${r.via}`);
+  if (r.issuer) parts.push(`certificate from ${r.issuer}`);
   return parts.join(' · ');
 }
 

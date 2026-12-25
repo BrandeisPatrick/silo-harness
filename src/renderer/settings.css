@@ -339,6 +339,8 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .sp-hook .sp-hook-cmd { font-family: var(--mono); font-size: var(--fs-code); overflow-wrap: anywhere; }
 .sp-hook .sp-row-desc, .sp-hook-run .sp-row-desc { overflow-wrap: anywhere; }
 .sp-hook-run { min-height: 56px; }
+/* A connection's line is what the check found: all of it is to be read */
+.sp-card-group.sp-net .sp-row:not(.full) > .sp-row-text > .sp-row-desc { white-space: normal; overflow-wrap: anywhere; }
 
 /* ---------- Settings → Mods: the look tabs (Background, Chat bar, Conversation) ---------- */
 /* The preview: a stage that keeps its proportions; what it draws lives in a shadow root (look-preview.ts) */
