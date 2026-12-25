@@ -27,7 +27,7 @@ export function toolOff(cfg: AppConfig, name: string, mcp?: Pick<McpTools, 'look
   // (submit_plan ends Plan mode: it stays, whatever a list or a rule says)
   if (name === 'submit_plan') return null;
   if (turnedOff(cfg, name)) return `Not available: ${name} is turned off in the settings (tools.off). Do without it, or ask the user.`;
-  const rule = refusesWhole(compileRules(cfg.allowRules?.[projectFolder(cfg.workingDirectory)], cfg.permissions), name, mcp?.lookup(name)?.server);
+  const rule = refusesWhole(compileRules(cfg.allowRules?.[projectFolder(cfg.workingDirectory)], cfg.permissions), name, name.startsWith('mcp__') ? mcp?.lookup(name)?.server : undefined);
   return rule && deniedByRule(rule.rule, rule.file);
 }
 

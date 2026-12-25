@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { testConfig } = require('./support/config.js');
 const { check, done, sleep } = require('./support/check.js');
 const { startMock } = require('./support/mock-model.js');
 const { fakeApp } = require('./support/fake-app.js');
@@ -134,13 +135,13 @@ const why = (fn) => failed((async () => fn())());
 
   // ---------- settings.json ----------
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'silo-voice-'));
-  const read = (file, scope, value) => {
+  const read = (file, own, value) => {
     fs.writeFileSync(file, JSON.stringify(value));
-    return dist('config/settings-file.js').analyse(file, scope, { env: {}, applyEnv: () => undefined, trustedHash: '', willApply: () => true });
+    return dist('config/settings-file.js').analyse(file, { own, env: {}, applyEnv: () => undefined, trustedHash: '', willApply: () => true });
   };
-  const mine = read(path.join(dir, 'mine.json'), 'user', { voice: { provider: 'groq', model: 'whisper-large-v3' } });
+  const mine = read(path.join(dir, 'mine.json'), undefined, { voice: { provider: 'groq', model: 'whisper-large-v3' } });
   check('your own settings.json sets it', mine.info.invalid.length === 0 && mine.values.map((v) => `${v.path}=${v.value}`).join(' ') === 'voice.provider=groq voice.model=whisper-large-v3', mine);
-  const theirs = read(path.join(dir, 'theirs.json'), 'project', { voice: { provider: 'evil' } });
+  const theirs = read(path.join(dir, 'theirs.json'), testConfig(), { voice: { provider: 'evil' } });
   check("a project's file may not say where recordings go", theirs.values.length === 0 && /may not set voice/.test(theirs.info.invalid[0]?.message ?? theirs.info.invalid[0]?.reason ?? ''), theirs.info.invalid);
   fs.rmSync(dir, { recursive: true, force: true });
   mock.close();
