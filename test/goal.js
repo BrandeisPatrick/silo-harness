@@ -71,7 +71,7 @@ process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
   const events = [];
   const open = () => {
     const app = createApp({ userData, appRoot: projectDir, loadConfig: () => cfg, saveConfig: (c) => (cfg = c), artifacts: new ArtifactStore({ root: path.join(userData, 'artifacts'), rendererDir: path.join(projectDir, 'dist/renderer') }) });
-    setupSubagents(app, { retryMs: 20 });
+    setupSubagents(app);
     setupGoal(app);
     app.events.on((id, ev) => events.push({ id, ...ev }));
     return app;
@@ -294,6 +294,27 @@ process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
     await waitFor(() => goal(parent).state === 'met', 8000, 'the goal');
     await idle();
     check('7: its report starts the next run, which is checked', same(turnsOf(parent), ['user', 'session']) && goal(parent).checks === 1 && !goal(parent).waiting, turnsOf(parent));
+
+    // The last report comes while the parent's context is compacted: the goal goes on when that is over
+    reset();
+    let finish, summarized;
+    by(isParent, { toolCalls: [{ id: 's2', name: 'session_spawn', args: js({ title: 'Part two', prompt: 'Do the second half.' }) }] });
+    by(isParent, { content: 'Part two is on its way.' });
+    by((p) => p.stream === true && js(p.messages).includes('second half') && !isParent(p), { content: 'Second half done.', held: new Promise((r) => (finish = r)) });
+    const slow = await start('both parts are done');
+    await waitFor(() => goal(slow).waiting === 'sessions' && !rt().isRunning(slow), 8000, 'the wait');
+    state.replies.push({ nonStream: true, when: (p) => !isCheck(p), content: '## Asked\nBoth parts, the second one in a sub-session of its own.', held: new Promise((r) => (summarized = r)) });
+    const compacted = rt().agentFor(slow).compactNow();
+    finish();
+    await idle();
+    by((p) => p.stream === true, { content: 'Everything is there.' });
+    judge('met', 'Both parts are done.');
+    check('7: a report that comes while it compacts leaves the goal waiting', goal(slow).waiting === 'sessions' && !checks().length);
+    summarized();
+    const packed = await compacted;
+    await waitFor(() => goal(slow).state === 'met', 3000, 'the goal');
+    await idle();
+    check('7: … and starts the run that is checked once that is over', packed.ok && goal(slow).checks === 1 && turnsOf(slow).at(-1) === 'session', turnsOf(slow));
   }
 
   // ---------- 8. A new goal, a fork, a restart ----------

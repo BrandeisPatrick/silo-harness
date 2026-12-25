@@ -393,9 +393,12 @@ question with `session_send`, anyone else answers in its reply and messages back
 UserPromptSubmit, which sees `silo_origin`/`silo_from_session`). Parent and own sub-sessions need no approval
 (`closeKin`); any other target asks with `sessionKey: 'session_send:<id>'`; a session with a schedule or a dream in its
 parent chain (`unattended`) is refused anything but its kin, without a card. While the receiver's plan waits
-(`attention === 'plan'`) messages and sub-session reports are held in memory, in order, and handed over on the tick
+(`attention === 'plan'`) messages and sub-session reports are held, in order, and handed over on the tick
 after `onStatus` says it no longer waits (so a build run starts first); a message still queued when a run ends is held
-again rather than dropped; a deleted session's go with it. The prompt section `session-messages` (not optional) is
+again rather than dropped; a deleted session's go with it. A report the parent refuses (it compacts, or every run slot
+is busy) is held with `until: 'room'` and goes when the compaction or any run ends, or with the parent's next run. What
+is held is in the session's file (`Session.held`), so it outlasts the app: after
+the next start all of it joins the receiver's next run. The prompt section `session-messages` (not optional) is
 there once the session has a turn with origin 'session' or is a sub-session. The runtime sets `unread` on an off-screen
 session as soon as such a message reaches it. In the window an item or event with origin 'session' is a
 `.msg.user.session-msg` line (`transcript.addUserRow` keeps Copy, Rewind and the matching to transcript items), and a

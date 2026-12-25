@@ -33,6 +33,7 @@
 - **Keys with special characters.** A key with an accent, a space at its end or a line break is kept in the Keychain too, and one macOS does not give back leaves no copy there.
 - **Two projects at once.** A session keeps its own project's settings, variables, hooks and MCP servers when another project is on screen ([details](docs/reference.md#sessions)).
 - **Session names.** A session whose start hook adds context is named after your message again, not after the hook's note.
+- **Reports from sub-sessions.** None is lost when the parent is busy compacting or six sessions already run, and a goal that waits for it goes on ([details](docs/reference.md#sessions)).
 
 ### Security
 

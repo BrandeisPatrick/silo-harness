@@ -45,7 +45,7 @@ const { testConfig } = require('./support/config.js');
   const make = () => {
     const app = createApp({ userData, appRoot: projectDir, loadConfig: () => ({ ...base, workingDirectory: proj }), saveConfig: () => {} });
     const history = createHistory(app, { noticeDelayMs: 0 });
-    setupSubagents(app, { retryMs: 50 });
+    setupSubagents(app);
     const svc = setupDreaming(app, { now: () => clock, startDelayMs: 0, setInterval: () => 0, clearInterval: () => {}, notify: (t, b) => notes.push([t, b]) });
     return { app, history, svc };
   };

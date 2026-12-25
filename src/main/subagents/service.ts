@@ -38,8 +38,6 @@ export interface MergeOutcome {
 export interface SubagentsOptions {
   /** The merge report; default: the model of the session it goes `into` (summary.ts). Tests and the live rig use the real one. */
   summarize?: (title: string, kind: 'sub-session' | 'fork', messages: Msg[], onUsage: ((u: Usage) => void) | undefined, into: string) => Promise<string>;
-  /** Delay before a report that could not be delivered (all run slots busy) is tried again */
-  retryMs?: number;
 }
 
 export class Subagents {
@@ -55,7 +53,7 @@ export class Subagents {
   ) {
     this.summarize = opts.summarize ?? ((title, kind, messages, onUsage, into) => writeMergeReport(app.configFor(into), title, kind, messages, onUsage));
     this.directory = new SessionDirectory(app);
-    this.messages = new SessionMessages(app, this.directory, opts.retryMs ?? 3000);
+    this.messages = new SessionMessages(app, this.directory);
   }
 
   // ---------- The directory and the messages, for a caller that has only the service ----------

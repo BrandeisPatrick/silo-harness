@@ -2,9 +2,9 @@
 // over (at once, behind the step in progress, or held), and what keeps two sessions from answering each other without
 // end. The session's own events (onEvent, onStatus) drive it; the directory says who is who.
 
-import type { AgentEvent, MessageOrigin, SendResult, SessionStatus } from '../../shared/types';
+import type { AgentEvent, MessageOrigin, SendResult } from '../../shared/types';
 import type { App } from '../app';
-import { clip, toMeta, type Session, type Turn } from '../sessions';
+import { clip, type HeldMessage, toMeta, type Session, type Turn } from '../sessions';
 import type { SessionDirectory } from './directory';
 
 /** Reports a parent takes without a message from the user in between before they stop */
@@ -90,14 +90,6 @@ export class SessionMessages {
   /** Per parent: reports delivered since the user last wrote there, and whether the pause was announced */
   private readonly notes = new Map<string, number>();
   private readonly capNoticed = new Set<string>();
-  /**
-   * Per receiver, in order: messages and reports from other sessions not handed over yet. 'plan': the receiver's plan
-   * waits for the user (a run now would leave the plan card stale); 'run': its run ended (stopped, a limit) before
-   * they were delivered, and they join its next run rather than start one the user did not ask for; 'user': the
-   * exchange with the sender is paused (PEER_CAP), and they wait for the user to write in either session, then become
-   * 'run'.
-   */
-  private readonly held = new Map<string, { text: string; from?: string; until: 'plan' | 'run' | 'user' }[]>();
   /** Per pair of sessions (pairKey): the counted messages between them since the user last wrote in either */
   private readonly exchanges = new Map<string, number>();
   /** Pairs whose pause was announced (once per pause) */
@@ -112,9 +104,10 @@ export class SessionMessages {
   constructor(
     private readonly app: App,
     private readonly directory: SessionDirectory,
-    /** Delay before a report that could not be delivered (all run slots busy) is tried again */
-    private readonly retryMs: number,
-  ) {}
+  ) {
+    // What was held when the app closed joins the receiver's next run: opening the app starts none by itself
+    for (const s of app.store.all()) for (const h of s.held ?? []) h.until = 'run';
+  }
 
   // ---------- Events: who started each run, reports, the cap ----------
 
@@ -147,7 +140,14 @@ export class SessionMessages {
       // carries that origin and reports once at its own end (again and again through further cuts).
       if (ev.continued) {
         if (origin === 'session') this.carried.add(sessionId);
-      } else if (origin === 'session') this.report(sessionId, ev);
+        return;
+      }
+      if (origin === 'session') this.report(sessionId, ev);
+      // A run slot is free now
+      for (const s of this.app.store.all()) if (this.wantsRoom(s.id)) this.handOverSoon(s.id);
+    } else if (ev.type === 'session_changed') {
+      // The end of a compaction says so (and little else does while messages wait)
+      if (this.wantsRoom(sessionId)) this.handOverSoon(sessionId);
     } else if (ev.type === 'queue_delivered') this.inQueue.delete(ev.id);
     else if (ev.type === 'queue_dropped') {
       const m = this.inQueue.get(ev.id);
@@ -165,22 +165,49 @@ export class SessionMessages {
     return this.app.runtime.status(id).attention === 'plan';
   }
 
-  private hold(to: string, text: string, from: string | undefined, until: 'plan' | 'run' | 'user'): void {
+  private held(id: string): HeldMessage[] {
+    return this.app.store.get(id)?.held ?? [];
+  }
+
+  /** On disk at once: the app may be closing */
+  private setHeld(s: Session, list: HeldMessage[]): void {
+    if (list.length) s.held = list;
+    else delete s.held;
+    this.app.store.save(s, false);
+  }
+
+  private hold(to: string, text: string, from: string | undefined, until: HeldMessage['until']): void {
     // A deleted session's stopped run drops its queue after the session is gone: nothing to hold it for
-    if (!this.app.store.get(to)) return;
-    const list = this.held.get(to) ?? [];
-    list.push({ text, from, until });
-    this.held.set(to, list);
+    const s = this.app.store.get(to);
+    if (s) this.setHeld(s, [...(s.held ?? []), { text, from, until }]);
   }
 
   /** Messages held for a session (for tests and the status of a send). */
   heldFor(id: string): number {
-    return this.held.get(id)?.length ?? 0;
+    return this.held(id).length;
+  }
+
+  /** Something waits only until the session is free or a run slot is */
+  private wantsRoom(id: string): boolean {
+    return this.held(id).some((h) => h.until === 'room');
+  }
+
+  /**
+   * Whether what is held for a session may go: into a run in progress always; into a run of its own once its plan is
+   * decided, or when one of them only waited for room. Messages of a paused exchange ('user') stay until resume()
+   * lets them go.
+   */
+  private mayGo(id: string): boolean {
+    const list = this.held(id).filter((h) => h.until !== 'user');
+    if (!list.length) return false;
+    if (this.app.runtime.isRunning(id)) return true;
+    return !this.planWaits(id) && (list.every((h) => h.until === 'plan') || this.wantsRoom(id));
   }
 
   /** The session was deleted: what was held for it goes. Wired to the store by setupSubagents. */
   forget(id: string): void {
-    this.held.delete(id);
+    const s = this.app.store.get(id);
+    if (s) delete s.held;
     this.afterRun.delete(id);
     for (const [qid, m] of this.inQueue) if (m.to === id) this.inQueue.delete(qid);
     for (const key of [...this.exchanges.keys(), ...this.pauseNoticed]) {
@@ -227,15 +254,9 @@ export class SessionMessages {
       partners.add(a === id ? b : a);
     }
     for (const to of [id, ...partners]) {
-      const list = this.held.get(to);
-      let changed = false;
-      for (const h of list ?? []) {
-        if (h.until === 'user' && h.from && (to === id || h.from === id)) {
-          h.until = 'run';
-          changed = true;
-        }
-      }
-      if (changed) this.onStatus(to, this.app.runtime.status(to));
+      const freed = this.held(to).filter((h) => h.until === 'user' && h.from && (to === id || h.from === id));
+      for (const h of freed) h.until = 'run';
+      if (freed.length) this.onStatus(to);
     }
   }
 
@@ -259,16 +280,17 @@ export class SessionMessages {
     this.afterRun.set(sessionId, list);
   }
 
+  /** Wired to runtime.onStatus: a receiver whose plan was decided (or that runs again) gets its held messages. */
+  onStatus(id: string): void {
+    if (this.mayGo(id)) this.handOverSoon(id);
+  }
+
   /**
-   * Wired to runtime.onStatus: a receiver whose plan was decided (or that runs again) gets its held messages, on the
-   * next tick: the status changes inside respondPlan, whose build run (and mode switch) must come first. Messages of a
-   * paused exchange ('user') stay until resume() lets them go.
+   * On the next tick: the status changes inside respondPlan, whose build run (and mode switch) must come first, and an
+   * ending run or compaction says so before it is quite over.
    */
-  onStatus(id: string, st: SessionStatus): void {
-    const list = this.held.get(id)?.filter((h) => h.until !== 'user');
-    if (!list?.length || this.flushing.has(id)) return;
-    const ready = st.running || (st.attention !== 'plan' && list.every((h) => h.until === 'plan'));
-    if (!ready) return;
+  private handOverSoon(id: string): void {
+    if (this.flushing.has(id)) return;
     this.flushing.add(id);
     const t = setTimeout(() => {
       this.flushing.delete(id);
@@ -277,22 +299,19 @@ export class SessionMessages {
     t.unref?.();
   }
 
+  /** Hands over what is held, in order: the first starts a run when none is going, the others queue behind it. */
   private flush(id: string): void {
-    const all = this.held.get(id);
-    if (!all?.length) return;
-    if (!this.app.store.get(id)) {
-      this.forget(id);
-      return;
+    const s = this.app.store.get(id);
+    if (!s || !this.mayGo(id)) return;
+    const sent = new Set<HeldMessage>();
+    for (const h of this.held(id).filter((h) => h.until !== 'user')) {
+      if (!this.handOver(id, h.text, h.from).ok) {
+        h.until = 'room';
+        break;
+      }
+      sent.add(h);
     }
-    const list = all.filter((h) => h.until !== 'user');
-    if (!list.length) return;
-    const running = this.app.runtime.isRunning(id);
-    if (!running && (this.planWaits(id) || list.some((h) => h.until === 'run'))) return;
-    const waiting = all.filter((h) => h.until === 'user');
-    if (waiting.length) this.held.set(id, waiting);
-    else this.held.delete(id);
-    // The first starts a run when none is going; the others queue behind it, in order
-    for (const h of list) this.deliver(id, h.text, h.from);
+    if (sent.size) this.setHeld(s, this.held(id).filter((h) => !sent.has(h)));
   }
 
   private report(childId: string, ev: Extract<AgentEvent, { type: 'run_end' }>): void {
@@ -312,7 +331,10 @@ export class SessionMessages {
       return;
     }
     this.notes.set(parentId, count + 1);
-    this.deliver(parentId, reportText(child, ev), childId);
+    const text = reportText(child, ev);
+    // Refused (the parent compacts, or every run slot is busy): held until there is room, never dropped. What waits
+    // already goes first
+    if (this.wantsRoom(parentId) || !this.handOver(parentId, text, childId).ok) this.hold(parentId, text, childId, 'room');
   }
 
   /**
@@ -327,17 +349,6 @@ export class SessionMessages {
     const r = this.app.runtime.send(to, text, [], { origin: 'session', from });
     if (r.ok && r.queued && r.id) this.inQueue.set(r.id, { to, text, from });
     return r;
-  }
-
-  /** Sends a report (or a held message); when every run slot is busy it is tried again a little later (a few times). */
-  private deliver(parentId: string, text: string, from: string | undefined, attempt = 0): void {
-    const r = this.handOver(parentId, text, from);
-    if (r.ok || attempt >= 20 || !this.app.store.get(parentId)) {
-      if (!r.ok) console.warn('[subagents] a report could not be delivered:', r.error);
-      return;
-    }
-    const t = setTimeout(() => this.deliver(parentId, text, from, attempt + 1), this.retryMs);
-    t.unref?.();
   }
 
   /**

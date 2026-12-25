@@ -24,7 +24,7 @@ const { testConfig } = require('./support/config.js');
   let cfg = testConfig({ provider: 'portkey', portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' }, workingDirectory: tmp, permissionMode: 'bypass', maxTurns: 8, autoTitles: false, autoCompact: false, toolSet: 'all' });
   const terminal = new TerminalManager({ dataDir: path.join(tmp, 'term'), cwd: () => tmp, shell: '/bin/zsh' });
   const app = createApp({ userData: path.join(tmp, 'data'), appRoot: projectDir, loadConfig: () => cfg, saveConfig: (c) => (cfg = c), terminal });
-  setupSubagents(app, { retryMs: 20 });
+  setupSubagents(app);
   const ends = setupCommandEnds(app, 20);
   const rt = app.runtime;
   const events = [];

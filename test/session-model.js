@@ -63,7 +63,7 @@ process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
     const sent = [];
     app.setWindow({ isDestroyed: () => false, webContents: { send: (channel, name, payload) => channel === 'rpc:push' && sent.push({ name, payload }) } });
     setupProviders(app, { pathOf: async () => '' });
-    setupSubagents(app, { retryMs: 20 });
+    setupSubagents(app);
     const history = createHistory(app, { noticeDelayMs: 5 });
     return { app, sent, history, rt: app.runtime };
   };

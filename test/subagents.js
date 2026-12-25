@@ -10,8 +10,9 @@ const { setupSubagents } = require(path.join(projectDir, 'dist/main/subagents/se
 const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const { titleFromTask } = require(path.join(projectDir, 'dist/main/subagents/commands.js'));
 const { NOTE_CAP } = require(path.join(projectDir, 'dist/main/subagents/service.js'));
+const { MAX_RUNNING } = require(path.join(projectDir, 'dist/main/agent/runtime.js'));
 const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
-const { check, done, same, waitFor } = require('./support/check.js');
+const { check, done, same, sleep, waitFor } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
 
 (async () => {
@@ -31,7 +32,7 @@ const { testConfig } = require('./support/config.js');
     workingDirectory: dir, permissionMode: 'bypass', maxTurns: 12, autoTitles: false, autoCompact: false,
   });
   const app = createApp({ userData: tmp, appRoot: projectDir, loadConfig: () => base, saveConfig: () => {} });
-  const svc = setupSubagents(app, { retryMs: 50 });
+  const svc = setupSubagents(app);
   const rt = app.runtime;
   let events = [];
   app.events.on((sid, ev) => events.push({ sid, ev }));
@@ -434,6 +435,71 @@ const { testConfig } = require('./support/config.js');
   const judged = state.requests.filter((r) => isClassifierRequest(r.payload)).map((r) => r.payload.messages.at(-1).content);
   check('10: … whose own calls go to the check, with what the user said in the session above', judged.length === 1 && judged[0].includes("but don't push.") && /from="another session \(not the user\)">\nPublish it/.test(judged[0]) && /^Blocked by Auto mode/.test(toolMsgs(pusher)[0]), judged);
   app.updateConfig({ permissionMode: 'bypass' });
+
+  // ---------- 11: a parent that cannot take a report now: held until it can, never dropped ----------
+  const gate = () => {
+    let open;
+    const held = new Promise((r) => (open = r));
+    return { held, open };
+  };
+  const parentAndChildren = async (tag, gates) => {
+    const id = rt.create({ cwd: dir, foreground: false }).id;
+    reply(`[${tag}]`, { content: `${tag} first` });
+    rt.send(id, `root [${tag}] ${'a task in several parts. '.repeat(60)}`);
+    await idle(id);
+    const kids = gates.map((g, i) => {
+      reply(`[${tag}${i}]`, { content: `${tag}${i} is done`, held: g.held });
+      return svc.spawn(id, { title: `${tag} child ${i}`, prompt: `work [${tag}${i}]` }).id;
+    });
+    return { id, kids };
+  };
+  {
+    state.replies.length = 0;
+    const gates = [gate(), gate()];
+    const { id, kids } = await parentAndChildren('M', gates);
+    reply('[M]', { content: 'M goes on' });
+    rt.send(id, 'once more');
+    await idle(id);
+    const summary = gate();
+    state.replies.push({ nonStream: true, held: summary.held, content: '## Asked\nTwo parts of the work, each in a sub-session of its own.' });
+    const compacted = rt.agentFor(id).compactNow();
+    for (const [i, g] of gates.entries()) {
+      g.open();
+      await idle(kids[i]);
+    }
+    await sleep(50);
+    check('11: two reports to a parent that compacts are held', svc.heldFor(id) === 2 && notesTo(id).length === 0 && !rt.isRunning(id), svc.heldFor(id));
+    check('11: … on disk too', same(JSON.parse(fs.readFileSync(app.store.file(id), 'utf8')).held?.map((h) => [h.from, h.until]), kids.map((k) => [k, 'room'])));
+    replyLast('M0 is done', { content: 'M read the first' });
+    replyLast('M1 is done', { content: 'M read the second' });
+    summary.open();
+    const packed = await compacted;
+    check('11: … the compaction itself is not disturbed', packed.ok, packed);
+    await waitFor(() => notesTo(id).length === 2, 2000, 'both reports');
+    await idle(id);
+    check('11: … and delivered in order when it is over', same(notesTo(id).map((e) => e.from), kids) && svc.heldFor(id) === 0 && of(id, 'assistant_message').some((e) => e.text === 'M read the second'), notesTo(id).map((e) => e.from));
+    check('11: … gone from the file as well', !('held' in JSON.parse(fs.readFileSync(app.store.file(id), 'utf8'))));
+  }
+  {
+    state.replies.length = 0;
+    const g = gate();
+    const { id, kids } = await parentAndChildren('L', [g]);
+    // Every slot is busy, and the one the sub-session leaves is taken before its report goes out
+    const busy = gate();
+    const others = Array.from({ length: MAX_RUNNING }, () => rt.create({ cwd: dir, foreground: false }).id);
+    others.forEach((o, i) => reply(`[B${i}]`, { content: 'busy', held: i ? busy.held : g.held.then(() => sleep(400)) }));
+    others.slice(1).forEach((o, i) => rt.send(o, `busy [B${i + 1}]`));
+    const off = app.events.on((sid, ev) => sid === kids[0] && ev.type === 'session_changed' && !rt.isRunning(sid) && rt.send(others[0], 'busy [B0]'));
+    g.open();
+    await idle(kids[0]);
+    await sleep(50);
+    check('11: a report with every run slot busy is held', rt.running().length === MAX_RUNNING && svc.heldFor(id) === 1 && notesTo(id).length === 0, [rt.running().length, svc.heldFor(id)]);
+    await waitFor(() => notesTo(id).length === 1, 2000, 'the report');
+    check('11: … and delivered as soon as one is free', !rt.isRunning(others[0]) && rt.isRunning(others[1]) && svc.heldFor(id) === 0);
+    off();
+    busy.open();
+    await allIdle();
+  }
 
   mock.close();
   done();

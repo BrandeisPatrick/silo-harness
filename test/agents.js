@@ -142,7 +142,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
   write(path.join(project, 'AGENTS.md'), 'PROJECT-RULES');
   const open = () => {
     const app = createApp({ userData, appRoot: projectDir, loadConfig: () => cfg, saveConfig: (c) => (cfg = c), artifacts: new ArtifactStore({ root: path.join(userData, 'artifacts'), rendererDir: path.join(projectDir, 'dist/renderer') }) });
-    setupSubagents(app, { retryMs: 20 });
+    setupSubagents(app);
     return { app, history: createHistory(app, { noticeDelayMs: 5 }), rt: app.runtime };
   };
   let { app, history, rt } = open();

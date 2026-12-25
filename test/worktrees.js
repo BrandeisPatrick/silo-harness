@@ -148,7 +148,7 @@ const refusal = (p) => p.then(() => null, (e) => (e instanceof wt.WorktreeError 
     allowRules: { [app1]: { deny: ['Bash(git push:*)'] } },
   });
   const app = createApp({ userData: path.join(tmp, 'data'), appRoot: projectDir, loadConfig: () => cfg, saveConfig: (c) => (cfg = c) });
-  setupSubagents(app, { retryMs: 20 });
+  setupSubagents(app);
   setupWorktrees(app);
   const rt = app.runtime;
   const rpc = (m, ...a) => app.invokeRpc(m, a);

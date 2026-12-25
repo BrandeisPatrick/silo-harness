@@ -33,6 +33,19 @@ function thinkingItem(m: Msg): Extract<TranscriptItem, { role: 'thinking' }> | n
   return text.trim() ? { role: 'thinking', text, ...(typeof ms === 'number' && ms >= 0 ? { ms } : {}) } : null;
 }
 
+/**
+ * A message or report from another session that was not handed over yet (subagents/messages.ts), and what it waits for.
+ * 'plan': the user's decision on the receiver's plan (a run now would leave the plan card stale); 'run': the receiver's
+ * next run, which it joins rather than start one the user did not ask for (its run ended before it was delivered, or
+ * the app was closed meanwhile); 'user': the user to write in either session, since the exchange with the sender is
+ * paused (it then becomes 'run'); 'room': the receiver to be free (it compacts) or a run slot (all are busy).
+ */
+export interface HeldMessage {
+  text: string;
+  from?: string;
+  until: 'plan' | 'run' | 'user' | 'room';
+}
+
 export interface Session {
   id: string;
   title: string;
@@ -82,6 +95,8 @@ export interface Session {
   tasks?: TaskItem[];
   /** What it works toward (/goal, agent/goal.ts); not copied to a fork */
   goal?: SessionGoal;
+  /** What other sessions sent it and it was not given yet, in order: kept here so that it outlasts the app; not copied to a fork */
+  held?: HeldMessage[];
   /**
    * The names of the only tools this session's agent is offered, whatever the permission mode (a dream's session:
    * reading and proposing, nothing that changes a file). Unset: the usual tools.
