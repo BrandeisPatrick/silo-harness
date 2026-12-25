@@ -68,7 +68,7 @@ const root = path.join(__dirname, '..', '..');
     await app.settle();
     await app.screenshotThemes(path.join(shots, 'general'));
     await page('permissions');
-    check('Permissions: the modes not allowed are grey in the row too', (await app.evaluate(`[...document.querySelectorAll('#permissionMode label.refused')].map((l) => l.textContent + '|' + l.title + '|' + l.querySelector('input').disabled).join()`)).replace(/\|Your organisation does not allow [^|]*/g, '|no') === 'Auto|no|true,Bypass|no|true', await text('#sp-row-permissionMode'));
+    check('Permissions: the modes not allowed are grey in the row too', (await app.evaluate(`[...document.querySelectorAll('#permissionMode label.refused')].map((l) => l.textContent + '|' + l.title + '|' + l.querySelector('input').disabled).join()`)).replace(/\|Your organisation does not allow [^|]*/g, '|no') === 'Auto|no|true,Bypass|no|true' && (await text('#sp-row-permissionMode .sp-row-desc')).startsWith('Your organisation allows no Auto or Bypass. Edits run'), await text('#sp-row-permissionMode'));
     check('… its rules are shown as its own', /Your organisation, from/.test(await text('#rules-managed-for')) && /Bash\(git status\)/.test(await text('#rules-managed')) && /Only your organisation's allow rules/.test(await text('#rules-managed-only')));
     await app.screenshotThemes(path.join(shots, 'permissions'));
     await page('developer');

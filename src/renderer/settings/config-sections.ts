@@ -151,12 +151,15 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
   const order: PermissionMode[] = ['ask', 'acceptEdits', 'auto', 'plan', 'bypass'];
   const SHORT: Record<PermissionMode, string> = { ask: 'Ask', acceptEdits: 'Accept edits', auto: 'Auto', plan: 'Plan', bypass: 'Bypass' };
   const modeOf = (v: unknown): PermissionMode => (order.includes(v as PermissionMode) ? (v as PermissionMode) : 'ask');
-  // The mode is a segmented control; the row says what the chosen one does, that some are not allowed, and that a session
-  // with its own keeps it
+  // The mode is a segmented control; the row says what the chosen one does, and that a session with its own keeps it.
+  // Which are not allowed comes first and short: a description is one line
   const modeDesc = (cfg: AppConfig) => {
     const no = ctx.managed()?.modes ?? {};
-    const left = order.filter((m) => !no[m]).map((m) => SHORT[m]);
-    return `${MODES[modeOf(cfg.permissionMode)].desc}.${left.length < order.length ? ` Your organisation allows ${left.length > 1 ? `${left.slice(0, -1).join(', ')} and ` : ''}${left.at(-1)}.` : ''}${cfg.sessionMode ? ' This session keeps its own mode.' : ''}`;
+    const names = (refused: boolean) => order.filter((m) => !!no[m] === refused).map((m) => SHORT[m]);
+    const [gone, left] = [names(true), names(false)];
+    const list = (items: string[], word: string) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} ${word} ` : '') + items.at(-1);
+    const theirs = !gone.length ? '' : `Your organisation allows ${left.length < gone.length ? `only ${list(left, 'and')}` : `no ${list(gone, 'or')}`}. `;
+    return `${theirs}${MODES[modeOf(cfg.permissionMode)].desc}.${cfg.sessionMode ? ' This session keeps its own mode.' : ''}`;
   };
   const mode = ctx.segField({
     id: 'permissionMode',
