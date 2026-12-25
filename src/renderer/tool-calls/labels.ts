@@ -138,11 +138,36 @@ function browserLabel(name: string, a: Args): ToolLabel | null {
   }
 }
 
-/** An edit_file call's replacements: old_string and new_string, or each of its edits (old, new, replace_all) */
+/** The tools that write a whole file, and those that change one that is there: a document (docx, xlsx) has its own */
+export const isWrite = (name: string): boolean => name === 'write_file' || name === 'write_document';
+export const isEdit = (name: string): boolean => name === 'edit_file' || name === 'edit_document';
+
+/** An edit's replacements: old_string and new_string, or each of its edits (old, new, replace_all); edit_document says old_text */
 export function editPairs(a: Args): [string, string, boolean][] {
   if (typeof a.old_string === 'string' && typeof a.new_string === 'string') return [[a.old_string, a.new_string, !!a.replace_all]];
   const list = Array.isArray(a.edits) ? (a.edits as unknown[]) : [];
-  return list.flatMap((e) => (e && typeof e === 'object' && typeof (e as Args).old_string === 'string' && typeof (e as Args).new_string === 'string' ? [[(e as Args).old_string as string, (e as Args).new_string as string, !!(e as Args).replace_all] as [string, string, boolean]] : []));
+  return list.flatMap((e): [string, string, boolean][] => {
+    if (!e || typeof e !== 'object') return [];
+    const { old_string, new_string, old_text, new_text, replace_all, all } = e as Args;
+    const [o, n] = [old_string ?? old_text, new_string ?? new_text];
+    return typeof o === 'string' && typeof n === 'string' ? [[o, n, !!(replace_all ?? all)]] : [];
+  });
+}
+
+/** What a write_document or edit_document call puts into the file, as lines: its text, its rows ("North | 12"), its cells ("Sales!B2: 12") */
+export function documentLines(a: Args): string[] {
+  const list = (v: unknown): Args[] => (Array.isArray(v) ? v.filter((x): x is Args => !!x && typeof x === 'object') : []);
+  const value = (v: unknown): string => (v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+  const rows = (v: unknown): string[] => (Array.isArray(v) ? v.map((r) => (Array.isArray(r) ? r.map(value).join(' | ') : value(r))) : []);
+  return [
+    ...(typeof a.content === 'string' && a.content ? a.content.replace(/\n$/, '').split('\n') : []),
+    ...list(a.sheets).flatMap((s, i) => [...(i || s.name ? [value(s.name) || `Sheet${i + 1}`] : []), ...rows(s.rows)]),
+    ...(a.values && typeof a.values === 'object' ? Object.entries(a.values).map(([k, v]) => `${k}: ${value(v)}`) : []),
+    ...list(a.cells).flatMap((c) => {
+      const at = `${c.sheet ? `${value(c.sheet)}!` : ''}${value(c.cell)}`;
+      return Array.isArray(c.rows) ? [`${at}:`, ...rows(c.rows)] : [`${at}: ${value(c.value) || '(empty)'}`];
+    }),
+  ];
 }
 
 /** A bash call's command as its row shows it: `cd <folder> && <command>` when it starts in another folder (its path) */
@@ -160,7 +185,9 @@ export function toolLabel(name: string, a: Args): ToolLabel {
   if (agent) return agent;
   switch (name) {
     case 'read_file': return { verb: 'Read', arg: displayPath(str(a, 'path')), title: str(a, 'path'), icon: 'file-text', mono: true };
+    case 'write_document':
     case 'write_file': return { verb: 'Write', arg: displayPath(str(a, 'path')), title: str(a, 'path'), icon: 'file-plus', mono: true };
+    case 'edit_document':
     case 'edit_file': return { verb: 'Edit', arg: displayPath(str(a, 'path')), title: str(a, 'path'), icon: 'pencil', mono: true };
     case 'list_directory': return { verb: 'List', arg: displayPath(str(a, 'path') || '.'), title: str(a, 'path') || '.', icon: 'folder', mono: true };
     case 'glob': return { verb: 'Glob', arg: str(a, 'pattern'), icon: 'search', mono: true };
@@ -292,8 +319,8 @@ export function browserMeta(name: string, a: Args, r: string): string {
 export function statusVerb(name: string): string {
   if (name === 'bash') return 'Running bash…';
   if (name === 'read_file') return 'Reading…';
-  if (name === 'write_file') return 'Writing…';
-  if (name === 'edit_file') return 'Editing…';
+  if (isWrite(name)) return 'Writing…';
+  if (isEdit(name)) return 'Editing…';
   if (name === 'grep' || name === 'glob') return 'Searching…';
   if (name === 'list_directory') return 'Listing…';
   if (name === 'skill') return 'Loading skill…';
@@ -328,9 +355,9 @@ export function inputSize(chars: number): string {
  */
 export function inputProgressText(name: string, chars: number): string {
   const what =
-    name === 'write_file'
+    isWrite(name)
       ? 'Writing a file…'
-      : name === 'edit_file'
+      : isEdit(name)
         ? 'Writing an edit…'
         : name === 'bash' || name === 'terminal_run'
           ? 'Writing a command…'
@@ -348,7 +375,7 @@ export function inputProgressText(name: string, chars: number): string {
 }
 
 export const KNOWN_TOOLS = new Set([
-  'read_file', 'write_file', 'edit_file', 'list_directory', 'glob', 'grep', 'bash', 'skill', 'create_artifact', 'update_tasks', 'show_image', 'ask_user',
+  'read_file', 'write_file', 'edit_file', 'write_document', 'edit_document', 'list_directory', 'glob', 'grep', 'bash', 'skill', 'create_artifact', 'update_tasks', 'show_image', 'ask_user',
   'terminal_run', 'terminal_read', 'terminal_list', 'terminal_stop',
   'browser_navigate', 'browser_get_text', 'browser_read_page', 'browser_find', 'browser_click',
   'browser_type', 'browser_press_key', 'browser_scroll', 'browser_screenshot', 'browser_eval', 'browser_wait_for', 'browser_tabs',

@@ -53,7 +53,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
 
   // ---------- 2. Its tools ----------
   const tools = (v, field = 'tools') => { const problems = []; return { out: readTools(field, v, problems), problems }; };
-  check('2: a list in brackets, under dashes or with commas', same(tools(['Read', 'Edit']).out, ['read_file', 'edit_file']) && same(tools('Read Edit').out, tools('Read, Edit').out));
+  check('2: a list in brackets, under dashes or with commas', same(tools(['Read', 'Edit']).out, ['read_file', 'edit_file', 'edit_document']) && same(tools('Read Edit').out, tools('Read, Edit').out));
   {
     // YAML lets the dashes of a list stand at the edge, and many files are written so
     const p = parseAgent('---\nname: x\ndescription: y\ntools:\n- Read\n# and\n- Grep\nmodel: haiku\n---\nZ', '/x', 'project');

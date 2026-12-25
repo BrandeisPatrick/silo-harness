@@ -2,6 +2,7 @@
 // the shell (shell.ts), long output kept in files (saved-output.ts), plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts) and the PTYs behind them
 // (terminal-manager.ts), with the names of the tools that make a dream's proposals (proposals.ts).
 export { askUser, cleanAnswers } from './ask-user';
+export { documentTools } from './documents';
 export { editFile, fileShown, glob, grep, listDirectory, readFile, writeFile } from './fs';
 export { BROWSER_RULES, cleanGroups, FOLDED_GROUPS_HEADING, foldedGroups, GROUP_GUIDANCE, type GroupId, groupOfSpec, groupsForMessage, groupsPromptLine, isMcpGroup, isToolGroup, LOAD_TOOLS, loadToolsTool, type McpGroup, mcpGroupsForMessage, requestedGroups, TOOL_GROUPS, type ToolGroup, WEB_RULES } from './groups';
 export { isNotebookPath, notebookView } from './notebook';

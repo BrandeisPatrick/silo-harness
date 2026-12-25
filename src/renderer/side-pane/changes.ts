@@ -242,12 +242,12 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     const scroll = o.detail.dataset.path === e.path && body ? body.scrollTop : 0;
     let el: HTMLElement;
     let lines: DiffRow[] | null = null;
-    if (d.binary) el = shell(e, `${icon('info', 14)}<span>Binary file, no text diff</span>`);
+    if (d.binary) el = shell(e, `${icon('info', 14)}<span>${d.inside ? 'The text in this file is not compared: it is larger than 2 MB, or it cannot be read.' : 'Binary file, no text diff'}</span>`);
     else {
       const rows = diffRows(d);
       const changed = rows.some((r) => r.kind !== 'ctx');
       if (!rows.length || (!changed && d.status === 'modified')) {
-        el = shell(e, `${icon('info', 14)}<span>${!rows.length ? 'Empty file.' : 'Only whitespace or line endings changed.'}</span>`);
+        el = shell(e, `${icon('info', 14)}<span>${!rows.length ? 'Empty file.' : d.inside ? 'The text is the same: only its look or its pictures changed.' : 'Only whitespace or line endings changed.'}</span>`);
       } else {
         el = renderDiff(e.relPath, rows, { className: 'fill', context: d.status === 'modified' ? 3 : undefined, limit: MAX_ROWS, keep: comments.keep(e.path, rows), indexed: true });
         lines = rows;
@@ -261,7 +261,8 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       const nb = el.querySelector('.diff-body');
       if (nb && scroll) nb.scrollTop = scroll;
     };
-    undo.attach(lines && d.status === 'modified' ? { rows: lines, el } : null);
+    // (the lines of a document are its text, and nothing that can be put back alone)
+    undo.attach(lines && d.status === 'modified' && !d.inside ? { rows: lines, el } : null);
     if (lines) comments.attach({ path: e.path, relPath: e.relPath, rows: lines, el }, mount);
     else {
       comments.detach();

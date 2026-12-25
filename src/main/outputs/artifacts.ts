@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { ArtifactInfo, ArtifactKind } from '../../shared/types';
-import { documentFile, documentTitle, documentKind } from './chat-cards/documents';
+import { documentFile, documentTitle, documentKind, officePreview } from './chat-cards/documents';
 import { localImageFile } from './images/local';
 import { servableImage } from './images/sniff';
 import { isOffline, offlineWhy } from '../platform';
@@ -44,7 +44,7 @@ export interface ArtifactStoreOptions {
   rendererDir: string;
 }
 
-export type Resolved = { kind: 'file'; path: string } | { kind: 'page'; html: string };
+export type Resolved = { kind: 'file'; path: string } | { kind: 'page'; html: string | Promise<string> };
 
 /** The script CDNs an HTML artifact may load from (claude.ai artifacts allow the same few). */
 export const ARTIFACT_CDNS = ['https://cdnjs.cloudflare.com', 'https://cdn.jsdelivr.net', 'https://unpkg.com'] as const;
@@ -90,7 +90,7 @@ export function artifactHeaders(headers: Headers | Record<string, string> = {}):
 export async function serveArtifactRequest(url: string, store: { resolve(url: string): Resolved | null } | null | undefined, fetchFile: (fileUrl: string) => Promise<Response>): Promise<Response> {
   const r = store?.resolve(url);
   if (!r) return new Response('Not found', { status: 404, headers: artifactHeaders({ 'content-type': 'text/plain' }) });
-  if (r.kind === 'page') return new Response(r.html, { headers: artifactHeaders({ 'content-type': 'text/html; charset=utf-8' }) });
+  if (r.kind === 'page') return new Response(await r.html, { headers: artifactHeaders({ 'content-type': 'text/html; charset=utf-8' }) });
   const res = await fetchFile(pathToFileURL(r.path).href);
   if (isOffline() && r.path.endsWith('.html')) return new Response(withOfflineNote(await res.text()), { headers: artifactHeaders({ 'content-type': 'text/html; charset=utf-8' }) });
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: artifactHeaders(res.headers) });
@@ -271,8 +271,11 @@ export class ArtifactStore {
     return { kind: 'page', html: this.viewerHtml(info, fs.readFileSync(info.path, 'utf8')) };
   }
 
-  /** The viewer page for Markdown, code and SVG artifacts. `meta` replaces the line beside the title ("HTML · v2 · 4 KB"). */
-  viewerHtml(info: ArtifactInfo, source: string, meta?: string): string {
+  /**
+   * The viewer page for Markdown, code and SVG artifacts. `meta` replaces the line beside the title ("HTML · v2 · 4 KB").
+   * `ready`: `source` is the HTML to show, all of its text escaped (office/preview.ts).
+   */
+  viewerHtml(info: ArtifactInfo, source: string, meta?: string, ready = false): string {
     const title = escapeHtml(info.title);
     const head =
       `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
@@ -294,10 +297,29 @@ body { margin: 0; background: var(--bg-100); color: var(--text-100); font: 16px/
 .artifact.code .ln::before { content: counter(line); display: inline-block; width: 3ch; margin-right: 16px; text-align: right; color: var(--text-400); user-select: none; -webkit-user-select: none; }
 .artifact.code pre { counter-reset: line; }
 .artifact.svg { max-width: none; display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box; }
+.artifact.office { max-width: 900px; font-size: 15px; }
+.artifact.office p { margin: 0 0 10px; }
+.artifact.office p.item { margin-bottom: 4px; }
+.artifact.office .mark { display: inline-block; min-width: 24px; color: var(--text-300); }
+.artifact.office .off, .artifact.office .note { font-size: 13px; line-height: 20px; color: var(--text-400); }
+.artifact.office .note { padding-left: 12px; border-left: 2px solid var(--border-subtle); }
+.artifact.office ins { text-decoration-color: var(--text-400); text-underline-offset: 3px; }
+.artifact.office del { color: var(--text-400); }
+.artifact.office img { max-width: 100%; max-height: 480px; }
+.artifact.office table { border-collapse: collapse; margin: 6px 0 16px; font-size: 13px; line-height: 20px; }
+.artifact.office th, .artifact.office td { padding: 4px 10px; border: 1px solid var(--border-subtle); text-align: left; vertical-align: top; }
+.artifact.office tbody tr:last-child td { border-bottom: 1px solid var(--border-subtle); }
+.artifact.office .slide { margin: 0 0 16px; padding: 14px 20px; border: 1px solid var(--border-subtle); border-radius: var(--r-card); }
+.artifact.office .grid { overflow-x: auto; margin: 0 0 24px; }
+.artifact.office .grid td { white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.artifact.office .grid th { font-weight: 400; font-size: 12px; color: var(--text-400); text-align: center; }
+.artifact.office .grid .num { text-align: right; font-variant-numeric: tabular-nums; }
+.artifact.office .grid .open { color: var(--text-400); font: 12px/20px var(--mono); }
 .artifact.svg .stage { flex: 1; display: flex; align-items: center; justify-content: center; }
 .artifact.svg img { max-width: 100%; max-height: calc(100vh - 140px); }
 </style></head>`;
     const metaLine = `<span class="meta">${escapeHtml(meta ?? `${kindLabel(info)} · v${info.version} · ${formatBytes(info.bytes)}`)}</span>`;
+    if (ready) return `${head}<body><main class="artifact office"><div class="artifact-head"><h1>${title}</h1>${metaLine}</div><div class="md">${source}</div></main></body></html>`;
     if (info.kind === 'svg') {
       return (
         head +
@@ -320,10 +342,16 @@ body { margin: 0; background: var(--bg-100); color: var(--text-100); font: 16px/
 
   // ---- internals ----
 
-  /** A Markdown or text file the agent wrote, in the viewer: Markdown rendered, plain text as numbered lines. */
+  /** A file the agent wrote, in the viewer: Markdown rendered, plain text as numbered lines, what is in an office file. */
   private documentPage(token: string): Resolved | null {
     const file = documentFile(token);
     if (!file) return null;
+    if (documentKind(file) === 'office') {
+      const bytes = fs.statSync(file).size;
+      const info: ArtifactInfo = { id: 'document', sessionId: '_doc', title: path.basename(file), kind: 'markdown', version: 1, createdAt: 0, updatedAt: 0, bytes, url: '', path: file };
+      const show = (html: string) => this.viewerHtml(info, html, formatBytes(bytes), true);
+      return { kind: 'page', html: officePreview(file).then(show, () => show('<p class="off">This file cannot be shown here any more. Open it in its own app from its card.</p>')) };
+    }
     let source: string;
     try {
       source = fs.readFileSync(file, 'utf8');

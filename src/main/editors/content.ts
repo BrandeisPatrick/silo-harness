@@ -124,6 +124,8 @@ const CALLS: Record<string, CallWords> = {
   grep: { kind: 'search', title: (a) => `Search for ${str(a.pattern)}` },
   edit_file: { kind: 'edit', title: (a, short) => `Edit ${short(a.path)}` },
   write_file: { kind: 'edit', title: (a, short) => `Write ${short(a.path)}` },
+  edit_document: { kind: 'edit', title: (a, short) => `Edit ${short(a.path)}` },
+  write_document: { kind: 'edit', title: (a, short) => `Write ${short(a.path)}` },
   bash: { kind: 'execute', title: (a) => str(a.command) },
   web_search: { kind: 'search', title: (a) => `Search the web: ${str(a.query)}` },
   web_fetch: { kind: 'fetch', title: (a) => `Read ${str(a.url)}` },
@@ -135,7 +137,7 @@ const CALLS: Record<string, CallWords> = {
   session_merge: { kind: 'other', title: () => 'Merge a sub-session' },
 };
 
-export const EDITS = new Set(['edit_file', 'write_file']);
+export const EDITS = new Set(['edit_file', 'write_file', 'edit_document', 'write_document']);
 
 /** The file a call names, whole */
 export function fileOf(name: string, args: unknown, cwd: string): string | undefined {
@@ -175,6 +177,9 @@ const diff = (file: string, oldText: string | null, newText: string): Params => 
 export function proposedDiff(name: string, args: unknown, file: string): Params[] {
   const a = isRecord(args) ? args : {};
   if (name === 'write_file') return [diff(file, contentsOf(file) ?? null, str(a.content))];
+  // (a document's text as the call has it: the file itself is no text)
+  if (name === 'write_document') return typeof a.content === 'string' ? [diff(file, null, a.content)] : [];
+  if (name === 'edit_document' && Array.isArray(a.cells)) return [plain(a.cells.map((c) => (typeof c === 'string' ? c : JSON.stringify(c))).join('\n'))];
   let list: unknown = a.edits ?? [a];
   if (typeof list === 'string') {
     try {
@@ -183,7 +188,7 @@ export function proposedDiff(name: string, args: unknown, file: string): Params[
       list = [];
     }
   }
-  return (Array.isArray(list) ? list : []).filter(isRecord).map((e) => diff(file, str(e.old_string), str(e.new_string)));
+  return (Array.isArray(list) ? list : []).filter(isRecord).map((e) => diff(file, str(e.old_string ?? e.old_text), str(e.new_string ?? e.new_text)));
 }
 
 /** An edit that was made: the file before and after, or what the call says when it is too large to show */

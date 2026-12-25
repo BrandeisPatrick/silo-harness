@@ -23,6 +23,12 @@ platform/      a leaf: where data lives (paths.ts; space.ts: the space the proce
                to the network, for every request the app makes: which proxy, for which host, and `offline` (network.ts), whose
                certificates count (network-tls.ts), the connections and `netFetch` (network-fetch.ts), what Git is told
                (network-git.ts), the words of what went wrong (network-words.ts); it imports nothing else in src/main
+office/        Word, Excel and PowerPoint files, with nothing but Node: the zip (zip.ts) and XML (xml.ts) they are made
+               of, reading (docx-read.ts, xlsx-read.ts, pptx-read.ts, csv.ts; parts.ts is what they share, cells.ts
+               numbers, dates and addresses), a page to look at (preview.ts), writing (markdown.ts, docx-write.ts,
+               xlsx-write.ts, html.ts for a PDF; package.ts, the parts of the file) and changing (docx-edit.ts,
+               xlsx-write.ts). The files come from strangers, so whatever opens one runs in a process of its own
+               (child.ts, which run.ts starts with limits and without the app's environment)
 machines/      other machines over SSH, for a session whose folder is on one (platform/machine-path.ts: the folder as one string,
                /ssh:<host>:<path>, which finds nothing locally by itself): the connection and commands (ssh.ts), files over SFTP
                (sftp.ts), `diskOf(path)`: the same few file operations here and there (disk.ts), opening a folder there (open.ts);
@@ -31,7 +37,7 @@ permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, th
                (command-guard.ts over shell-words.ts, paths.ts, links.ts, read-only.ts and aws.ts), what a repository makes of a command that only reads (repo-programs.ts), rules.ts (permission rules),
                sandbox.ts and sandbox-profile.ts (the shell sandbox), the modes in order (modes.ts)
 tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the
-               agent's own tools: files (fs.ts; find-text.ts, where the text of an edit is; text-kept.ts, the bytes an edit keeps; notebook.ts for Jupyter's, pdf.ts and the process that parses, pdf-child.ts, for PDFs), the shell (shell.ts), long output saved to a file (saved-output.ts),
+               agent's own tools: files (fs.ts; find-text.ts, where the text of an edit is; text-kept.ts, the bytes an edit keeps; notebook.ts for Jupyter's, pdf.ts and the process that parses, pdf-child.ts, for PDFs; office-files.ts for read_file and documents.ts for write_document and edit_document over office/), the shell (shell.ts), long output saved to a file (saved-output.ts),
                plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts) and the PTYs behind them
                (terminal-manager.ts), and the dream's proposal tool names (proposals.ts)
 hooks/         user hooks: the `hooks` block and its checks (config.ts), matchers (match.ts), running a handler (run.ts), the
@@ -40,13 +46,13 @@ hooks/         user hooks: the `hooks` block and its checks (config.ts), matcher
 workspace/     what the app reads in the project: instruction files (instructions.ts; instruction-files.ts lists and saves them for Settings), skills and slash commands (skills.ts),
                the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
                agents' files (agents.ts; those of the app: builtin-agents.ts; writing one: agent-edit.ts) and the tools they allow (agent-tools.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the file index
-               for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
+               for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts), the text of a document to compare (office-text.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what Settings changes of them
                (edit.ts), the servers there should be (wanted.ts), a plugin's (plugin-servers.ts), your own in a space that shares them (mine.ts), what a project folder has
                of them (view.ts), what a call's result becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)
 outputs/       what the agent hands the user: artifacts and the artifact:// server (artifacts.ts, artifact.ts), the images it
                shows (images/, image.ts), the pull request and document cards (chat-cards/: pull-requests.ts, failed-checks.ts, keep-fixing.ts,
-               documents.ts); setup.ts: setupImages,
+               documents.ts), printing a page as a PDF (print.ts, the service `print`); setup.ts: setupImages,
                setupChatCards
 browser/       the Browser pane's main-process side and the browser_* tools (below)
 config/        config.json and the settings files: the stored config and its normalising (config.ts), what a settings file may
@@ -391,7 +397,7 @@ export interface App {
   (`AppConfig.toolSet: 'essential'`, `essentialToolsOnly` in context-window.ts), and the model is told what is off.
   The scheduling, session and mod tools are registered this way. (`auto` used to do the same under a 32k-token window;
   as tool groups, below, they cost nothing until loaded.)
-- **Tool groups** (tools/groups.ts): `Tool.group` puts a tool in one of five groups, `browser`, `terminal`, `sessions`,
+- **Tool groups** (tools/groups.ts): `Tool.group` puts a tool in a group: `browser`, `terminal`, `sessions`,
   `schedules` and `mods` (the browser and terminal tools say so themselves; the features register theirs with it), and
   `{ group }` does the same for a prompt section. Every tool definition goes with every request, and these took about
   half of the fixed part of each one, so the agent splits what a session may use (`toolPool`: mode, trimming, a tool

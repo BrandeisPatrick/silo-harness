@@ -9,8 +9,8 @@ import { icon } from '../icons.js';
 import { cleanTasks, taskProgress, taskSnapshot } from './tasks.js';
 import { agentApproval, agentArgFromApproval, agentArgFromResult, agentBrief, agentToolMeta, browserApproval, isDeniedResult, plural, short, type BrowserCardRef } from './tool-labels.js';
 import { mcpProblem, problemText, type McpProblem } from '../mcp/index.js';
-import { type Args, asArgs, bashShown, browserMeta, editPairs, isGroupable, KNOWN_TOOLS, mcpParts, str, tabArg, toolLabel } from './labels.js';
-import { displayPath, fileKey, files, linkPath, PATH_TOOLS, PDF_HEAD, READ_LINE, rememberRead, startLine, stripCwd } from './paths.js';
+import { type Args, asArgs, bashShown, browserMeta, documentLines, editPairs, isEdit, isGroupable, isWrite, KNOWN_TOOLS, mcpParts, str, tabArg, toolLabel } from './labels.js';
+import { displayPath, documentRead, fileKey, files, linkPath, PATH_TOOLS, READ_LINE, rememberRead, startLine, stripCwd } from './paths.js';
 
 // ---------- Cards ----------
 
@@ -345,9 +345,9 @@ function metaHtml(name: string, a: Args, res: ToolResult, edit?: DiffRow[]): str
   else {
     switch (name) {
       case 'read_file': {
-        const pdf = PDF_HEAD.exec(r);
-        if (pdf) {
-          parts.push(`${pdf[1].replace('-', '–')} of ${pdf[2]}`);
+        const read = documentRead(r);
+        if (read !== null) {
+          parts.push(escapeHtml(read));
           break;
         }
         const n = r.split('\n').filter((l) => READ_LINE.test(l)).length;
@@ -359,6 +359,13 @@ function metaHtml(name: string, a: Args, res: ToolResult, edit?: DiffRow[]): str
         parts.push(`<span class="git-add">+${n}</span> line${n === 1 ? '' : 's'}`);
         break;
       }
+      case 'write_document': {
+        // "(Word document, 12 KB)": the size alone, the name says what it is
+        const size = /\([^()]*, (\d[^,()]*)\)(?:\n|$)/.exec(r)?.[1];
+        if (size) parts.push(escapeHtml(size));
+        break;
+      }
+      case 'edit_document':
       case 'edit_file': {
         if (edit) {
           const st = diffStats(edit);
@@ -456,7 +463,7 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
   // Bodies that are known before the tool runs
   let editRows: DiffRow[] | undefined;
   const path = str(a, 'path');
-  const edits = name === 'edit_file' ? editPairs(a) : [];
+  const edits = isEdit(name) ? editPairs(a) : [];
   if (edits.length) {
     // Several replacements (edits): each one's lines, one after another
     editRows = edits.flatMap(([o, n]) => {
@@ -470,6 +477,8 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
   } else if (name === 'write_file' && typeof a.content === 'string') {
     const rows = numberRows(fileLines(a.content).map((t) => ({ kind: 'add' as const, text: t })), 1);
     body.appendChild(rowDiff(path, rows));
+  } else if ((name === 'write_document' || name === 'edit_document') && documentLines(a).length) {
+    body.appendChild(rowDiff(path, documentLines(a).map((t) => ({ kind: 'add' as const, text: t }))));
   } else if ((name === 'bash' || name === 'terminal_run') && str(a, 'command')) {
     body.appendChild(cmdBlock(name === 'bash' ? bashShown(a) : str(a, 'command')));
   } else if (name === 'browser_eval' && str(a, 'code')) {
@@ -540,11 +549,11 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
       if (res.ok) setArg(agentArgFromResult(name, a, res.result));
       card.outcome = callOutcome(name, res);
       el.dataset.outcome = card.outcome;
-      if (card.outcome === 'ok' && (name === 'edit_file' || name === 'write_file')) {
+      if (card.outcome === 'ok' && (isEdit(name) || isWrite(name))) {
         const st = editRows ? diffStats(editRows) : { added: typeof a.content === 'string' ? fileLines(a.content).length : 0, removed: 0 };
         card.diff = { added: st.added, removed: st.removed };
         Object.assign(el.dataset, { added: String(st.added), removed: String(st.removed) });
-        card.created = name === 'write_file' && /^Created\b/.test(res.result);
+        card.created = isWrite(name) && /^Created\b/.test(res.result);
         if (card.created) el.dataset.created = 'true';
       }
       if (failed || denied) {
@@ -561,8 +570,8 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
         }
         if (!(denied && decided && !decided.ok && /Not permitted: the user denied/.test(res.result))) body.appendChild(outBlock(clip(stripCwd(res.result)), denied ? 'note' : 'error'));
         if (failed) el.open = true;
-      } else if (name === 'read_file' && PDF_HEAD.test(res.result)) {
-        body.appendChild(outBlock(clip(res.result.replace(/^[^\n]*\n/, ''))));
+      } else if (name === 'read_file' && documentRead(res.result) !== null) {
+        body.appendChild(outBlock(clip(res.result.replace(/^\[[^\n]*\n/, ''))));
       } else if (name === 'read_file') {
         rememberRead(path, res.result, a);
         const lines = res.result.split('\n');
@@ -610,11 +619,12 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
       if (res.image) {
         const img = document.createElement('img');
         img.src = res.image;
-        img.alt = label.server ? `Image from ${label.server}` : 'Screenshot of the browser pane';
+        const inFile = name === 'read_file';
+        img.alt = label.server ? `Image from ${label.server}` : inFile ? 'A picture in the file' : 'Screenshot of the browser pane';
         img.className = 'shot';
         const saved = /Screenshot saved to (\S+?\.png)/.exec(res.result)?.[1];
-        if (label.server) {
-          // An image an MCP server returned opens in the app's lightbox (see renderer.ts)
+        if (label.server || inFile) {
+          // An image an MCP server returned, or one from a document, opens in the app's lightbox (see renderer.ts)
           img.classList.add('openable');
           img.dataset.lightbox = '1';
           img.title = 'Open the image';
@@ -663,8 +673,8 @@ export function approvalTitle(name: string, detail: string, args?: Args, browser
   const target = (args && str(args, 'path')) || detail.split('\n')[0] || '';
   if (name === 'bash') return 'Run this command?';
   if (name === 'terminal_run') return 'Run this command in the terminal?';
-  if (name === 'edit_file') return `Edit ${basename(target) || 'this file'}?`;
-  if (name === 'write_file') return `Write ${basename(target) || 'this file'}?`;
+  if (isEdit(name)) return `Edit ${basename(target) || 'this file'}?`;
+  if (isWrite(name)) return `Write ${basename(target) || 'this file'}?`;
   if (name === 'read_file' || name === 'list_directory' || name === 'grep' || name === 'glob') return `Read ${basename(target) || 'this file'}?`;
   const mcp = mcpParts(name);
   if (mcp) return `Call ${mcp.tool} on ${mcp.server}?`;

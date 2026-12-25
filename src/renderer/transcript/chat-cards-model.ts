@@ -80,11 +80,11 @@ export interface DocumentRef {
   /** Absolute path */
   path: string;
   title: string;
-  /** "MD", "HTML", "PDF", "TXT" */
+  /** "MD", "HTML", "PDF", "TXT", "DOCX", "XLSX", "CSV" */
   label: string;
 }
 
-const DOC_LABELS: Record<string, string> = { md: 'MD', markdown: 'MD', mdx: 'MD', html: 'HTML', htm: 'HTML', pdf: 'PDF', txt: 'TXT', text: 'TXT' };
+const DOC_LABELS: Record<string, string> = { md: 'MD', markdown: 'MD', mdx: 'MD', html: 'HTML', htm: 'HTML', pdf: 'PDF', txt: 'TXT', text: 'TXT', docx: 'DOCX', xlsx: 'XLSX', csv: 'CSV', tsv: 'TSV' };
 /** Text files that are a tool's input, not something written to be read */
 const NOT_DOCUMENTS = /^(requirements[\w.-]*|constraints|robots|cmakelists|llms)\.txt$/i;
 /**
@@ -134,11 +134,12 @@ export function documentTitle(file: string): string {
 }
 
 /**
- * The document a finished tool call wrote: write_file to a Markdown, HTML, PDF or plain-text file (not a project file
- * like README.md, nor one inside a dependency or dot folder). Edits to a file leave no card.
+ * The document a finished tool call wrote: write_file to a Markdown, HTML or plain-text file (not a project file like
+ * README.md, nor one inside a dependency or dot folder), or write_document. An edit of a text file leaves no card; one of a
+ * Word or Excel file does, since that is where its changes are looked at.
  */
 export function toolDocument(name: string, rawArgs: unknown, result: string, ok: boolean, cwd: string, home = ''): DocumentRef | null {
-  if (name !== 'write_file' || !ok || /^\s*Error\b/.test(String(result ?? ''))) return null;
+  if (!['write_file', 'write_document', 'edit_document'].includes(name) || !ok || /^\s*Error\b/.test(String(result ?? ''))) return null;
   const raw = String(argsOf(rawArgs).path ?? '').trim();
   if (!raw) return null;
   const label = documentLabel(raw);

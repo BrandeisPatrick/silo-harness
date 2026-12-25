@@ -37,7 +37,8 @@ const REFRESH_MS = 60_000;
 const FOOTER_ICON: Record<FooterTone, IconName> = { ok: 'check', bad: 'circle-x', wait: 'circle-dashed', info: 'info' };
 
 function docIcon(label: string): IconName {
-  return label === 'HTML' ? 'globe' : label === 'PDF' ? 'file-text' : 'note';
+  if (label === 'HTML') return 'globe';
+  return label === 'PDF' || label === 'DOCX' ? 'file-text' : /^(XLSX|CSV|TSV)$/.test(label) ? 'table' : 'note';
 }
 
 export function createChatCards(deps: ChatCardsDeps) {

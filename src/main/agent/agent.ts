@@ -7,7 +7,7 @@ import type { McpTools } from '../mcp';
 import { builtInToolNames } from './tool-set';
 import { toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from '../tools';
 import { sandboxPlan } from './sandbox-plan';
-import { actionKey, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
+import { actionKey, EDIT_TOOLS, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
 import { groupsForMessage, mcpGroupsForMessage, TerminalManager, type GroupId } from '../tools';
 import type { BrowserController } from '../browser';
 import type { Skill } from '../workspace';
@@ -62,7 +62,7 @@ export { contextLimit, essentialToolsOnly } from '../providers';
 /** The user turn that starts the build after a plan is approved. */
 export const PLAN_APPROVED_TEXT = 'Plan approved. Implement it now, step by step. When done, summarise what changed.';
 
-const CHANGING_TOOLS = new Set(['write_file', 'edit_file', 'bash', 'terminal_run']);
+const CHANGING_TOOLS = new Set([...EDIT_TOOLS, 'bash', 'terminal_run']);
 
 let versionCache: string | null = null;
 /** The app's version (Electron's, else package.json's), for run.start: digits, letters, dots, + and - only. */

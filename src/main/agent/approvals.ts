@@ -175,7 +175,7 @@ export function resolveApproval(host: ApprovalsHost, id: string, ok: boolean, al
   else if (ok && always) {
     const isMcp = p.name.startsWith('mcp__') && !!p.programs[0];
     const isCmd = p.name === 'bash' || p.name === 'terminal_run';
-    const isEdit = p.name === 'write_file' || p.name === 'edit_file';
+    const isEdit = EDIT_TOOLS.has(p.name);
     // The session sets cover the rest of this run either way; a project rule is persisted by the caller as well.
     if (isMcp) allow(host.mcpAllowed, p.programs[0]);
     else if (p.reason) allow(host.allowedReasons, p.reason);

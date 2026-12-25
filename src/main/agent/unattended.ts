@@ -3,7 +3,7 @@
 // same decision that refused the action, so what the user is told to add works.
 
 import path from 'node:path';
-import { commandArgv, isReadOnlyCommand, splitCommands } from '../permissions';
+import { commandArgv, EDIT_TOOLS, isReadOnlyCommand, splitCommands } from '../permissions';
 
 /** Programs that run whatever they are given: a rule for the program alone would allow everything, so none is offered */
 const RUNS_ANYTHING = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'python', 'python3', 'node', 'deno', 'bun', 'bunx', 'npx', 'uvx', 'perl', 'ruby', 'php', 'osascript', 'env', 'xargs']);
@@ -36,7 +36,7 @@ function commandRules(command: string): string[][] {
 export function rulesThatAllow(name: string, detail: string, target: string | undefined, cwd: string, works: (allow: string[]) => boolean): string[] {
   let sets: string[][] = [];
   if (name === 'bash') sets = commandRules(detail);
-  else if (name === 'write_file' || name === 'edit_file') sets = [['Edit'], ...(target ? [[`Edit(/${path.resolve(cwd, target)})`]] : [])];
+  else if (EDIT_TOOLS.has(name)) sets = [['Edit'], ...(target ? [[`Edit(/${path.resolve(cwd, target)})`]] : [])];
   else if (name.startsWith('mcp__')) sets = [[name]];
   return sets.find(works) ?? [];
 }

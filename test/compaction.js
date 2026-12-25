@@ -14,6 +14,8 @@ const { McpManager } = require(path.join(projectDir, 'dist/main/mcp/manager.js')
 const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
 const { setupContext } = require(path.join(projectDir, 'dist/main/agent/setup.js'));
 const C = require(path.join(projectDir, 'dist/main/sessions/compact.js'));
+const { allTools } = require(path.join(projectDir, 'dist/main/agent/tool-set.js'));
+const { toSpec } = require(path.join(projectDir, 'dist/main/tools/types.js'));
 const { check, done } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
 // The waits of the retry loop return at once
@@ -260,10 +262,11 @@ function cleanCut(msgs, cut) {
     state.replies.push({ content: 'The code word is falcon. ' + 'Here is a long explanation of it. '.repeat(160) });
     await agent.run('Read notes.txt and remember the code word.');
   };
-  const ROOM = 6775;
+  // (the tool definitions, all of which go with each request here, are not in `base`)
+  const ROOM = 2015 + C.estimateSpecTokens(allTools('bypass').map(toSpec));
   const base = agent.contextInfo().tokens;
-  // What these checks need is the room beside the prompt, whose length changes with its wording, the system and the
-  // folder's path (a Mac's temp folder is long): the window follows it
+  // What these checks need is the room beside the prompt and the tools, whose length changes with their wording, the
+  // system and the folder's path (a Mac's temp folder is long): the window follows it
   baseConfig.portkey.contextWindow = Math.round((base + ROOM) / 0.8);
   check('4: setup: the prompt and tools take a few thousand tokens of the 12k window', base > 2500 && base < 6000, base);
 
@@ -445,7 +448,8 @@ function cleanCut(msgs, cut) {
   await agent.run('Read a.txt to f.txt, one at a time.');
   const res13 = agent.session.messages.filter((m) => m.role === 'tool');
   check('13: a single turn over the limit: old results in it are shortened (heads kept), no summary needed', runEnd().reason === 'done' && !events.some((e) => e.type === 'compact_start') && notices().some((n) => /Cleared .* tokens of old tool output in this turn/.test(n)) && /^1\| A-START/.test(res13[0].content) && res13[0].content.length < 600 && res13[res13.length - 1].content.length > 5000, { notices: notices(), first: res13[0].content.slice(0, 40), len: res13.map((m) => m.content.length) });
-  fresh({ pruneToolResults: false });
+  // (a fold right after another one, before the turn has grown, drops messages instead: this window leaves room for that)
+  fresh({ pruneToolResults: false, portkey: { contextWindow: 17000 } });
   const request13 = 'Read a.txt to h.txt, one at a time.';
   for (const f of 'abcdefgh') state.replies.push(read(`${f}.txt`));
   state.replies.push({ content: 'all read' });

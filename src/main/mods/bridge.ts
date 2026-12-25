@@ -409,7 +409,8 @@ export class ModBridgeHandler {
         } catch {
           at = s.updatedAt;
         }
-        const detail = c.status === 'deleted' ? `deleted · −${c.deletions}` : `+${c.additions} −${c.deletions}`;
+        // (no lines to count: not text)
+        const detail = c.status === 'deleted' ? `deleted · −${c.deletions}` : c.additions || c.deletions ? `+${c.additions} −${c.deletions}` : c.status;
         out.push({ kind: 'file', id: c.path, title: c.relPath, detail, updatedAt: Math.round(at) });
       }
     }

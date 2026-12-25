@@ -54,6 +54,10 @@
 - **What it all costs.** Settings → Usage adds up the last 7 and 30 days by project and model; `silo usage` exports them as CSV, with a label per project for invoices ([details](docs/records.md#usage)).
 - **Keep things as long as you want.** `retention` in your settings.json moves old sessions to the trash and removes old runs and days of the audit log; what runs or waits for you stays ([details](docs/records.md#how-long-things-are-kept)).
 - **Sub-sessions and custom agents in `silo run` and in your editor.** A script's run and an editor's thread start them as the app does, and wait for what they report; `silo run --agent <name>` runs as one of your agents ([details](docs/reference.md#silo-run)).
+- **Word, Excel and PowerPoint.** The agent reads these files with their comments, tracked changes and formulas, and a preview of them opens beside the chat ([details](docs/reference.md#word-excel-and-powerpoint)).
+- **Documents it writes.** It makes Word, Excel and PDF files, also from your own template, and changes a contract as tracked changes in your name ([details](docs/reference.md#word-excel-and-powerpoint)).
+- **What changed in a document.** The Diff pane compares the text of a Word, Excel or PowerPoint file, and Revert brings the file back ([details](docs/reference.md#undoing-changes)).
+- **Two skills for reports and numbers.** `/source-report` writes a report with a numbered list of its sources, and `/check-spreadsheet` looks for what is wrong in a workbook ([details](docs/skills.md#writing-a-good-skill)).
 
 ### Improved
 

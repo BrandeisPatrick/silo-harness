@@ -18,7 +18,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
 
 // The order of the modules (§2): each may value-import only the modules on lines above its own
-const MAIN_ORDER = [['platform'], ['machines'], ['permissions'], ['tools'], ['hooks', 'workspace', 'mcp', 'outputs', 'browser'], ['config'], ['sessions'], ['providers', 'web'], ['agent'], ['remote', 'mods', 'parts'], ['app'], ['history', 'subagents', 'dreaming', 'schedules', 'plugins', 'editors', 'flows', 'spaces', 'records']];
+const MAIN_ORDER = [['platform'], ['machines', 'office'], ['permissions'], ['tools'], ['hooks', 'workspace', 'mcp', 'outputs', 'browser'], ['config'], ['sessions'], ['providers', 'web'], ['agent'], ['remote', 'mods', 'parts'], ['app'], ['history', 'subagents', 'dreaming', 'schedules', 'plugins', 'editors', 'flows', 'spaces', 'records']];
 /** Above the kit, below renderer.ts */
 const RENDERER_ORDER = ['widgets', 'composer', 'mcp', 'tool-calls', 'transcript', 'bars', 'flows', 'side-pane', 'sessions', 'mods', 'settings', 'pages'];
 /** The renderer modules moved into their folders so far: checks 3, 4 and 6 hold for these (each R-stage adds its module) */

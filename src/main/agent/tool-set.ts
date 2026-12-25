@@ -12,6 +12,7 @@ import { createArtifact } from '../outputs';
 import { updateTasks } from '../tools';
 import { askUser } from '../tools';
 import { nextStep } from '../tools';
+import { documentTools } from '../tools';
 import { webTools } from '../web';
 
 /** Plan mode's browser: the tools that read the page or the pane (browser_tabs new is a navigation, with its site card). */
@@ -24,7 +25,7 @@ const planBrowserTools = browserTools.filter((t) => READ_ONLY_BROWSER_TOOLS.has(
 export function allTools(mode: PermissionMode = 'ask', sandbox: boolean | 'sites' | 'there' = false): Tool[] {
   const sh = sandbox === 'there' ? bashThere : sandbox === 'sites' ? sitesBash : sandbox ? sandboxBash : bash;
   if (mode === 'plan') return [readFile, listDirectory, glob, grep, sh, skillTool, ...planBrowserTools, ...terminalTools, createArtifact, updateTasks, askUser, nextStep, submitPlan, ...webTools];
-  return [readFile, writeFile, editFile, listDirectory, glob, grep, sh, skillTool, ...browserTools, ...terminalTools, createArtifact, updateTasks, askUser, nextStep, ...webTools];
+  return [readFile, writeFile, editFile, listDirectory, glob, grep, sh, skillTool, ...browserTools, ...terminalTools, createArtifact, updateTasks, askUser, nextStep, ...documentTools, ...webTools];
 }
 
 /**

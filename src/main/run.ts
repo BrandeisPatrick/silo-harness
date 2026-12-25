@@ -15,7 +15,7 @@ import { normalizeConfig, policy, readStoredConfig, settingsLayer } from './conf
 import { commandRuns, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, toAgree, writeRecord } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
-import { actionLine, modeWords, narrower, parseRule, probeSandbox, sandboxSettings } from './permissions';
+import { actionLine, EDIT_TOOLS, modeWords, narrower, parseRule, probeSandbox, sandboxSettings } from './permissions';
 import { hideKnown, scrub, tilde } from './platform';
 import { mostRuns } from './records';
 import { tidyRecords } from './records/setup';
@@ -256,7 +256,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   const below = (sid: string): { session?: string } => (sid === id ? {} : { session: sid });
   const refuse = (sid: string, r: RefusedAction, callId?: string) => {
     // (an edit's card names the whole path; the caller knows the folder)
-    if (r.tool === 'edit_file' || r.tool === 'write_file') r = { ...r, action: r.action.replace(`${tilde(cwd)}/`, '') };
+    if (EDIT_TOOLS.has(r.tool)) r = { ...r, action: r.action.replace(`${tilde(cwd)}/`, '') };
     if (!refused.some((x) => x.tool === r.tool && x.action === r.action)) refused.push(r);
     onEvent({ type: 'refused', ...(callId ? { id: callId } : {}), ...r, ...below(sid) });
   };

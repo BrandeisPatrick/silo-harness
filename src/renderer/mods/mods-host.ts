@@ -679,6 +679,13 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
       return null;
     }
     if (kind === 'file') {
+      // A document is looked at as its card shows it; when it cannot be, and any other file, as what changed
+      // (a mod may name any file here: only one the session changed is opened)
+      const mine = /\.(docx|xlsx|pptx)$/i.test(id) && (await window.oc.changes.list(deps.currentSessionId()).catch(() => [])).some((c) => c.path === id);
+      if (mine && (await rpc('cards.openDocument', id, { external: false }).catch(() => null)) === 'pane') {
+        deps.showPane('browser');
+        return null;
+      }
       deps.showPane('diff');
       selectChangedFile(id);
       return null;

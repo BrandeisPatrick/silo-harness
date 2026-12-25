@@ -330,7 +330,7 @@ Events: `theme.changed`, `settings.changed`, `visibility.changed` `{ visible }`,
 | `harness.session.outputs()` | `{ outputs: [{ kind: 'artifact' \| 'image' \| 'file', id, title, detail, updatedAt }] }` |
 | `harness.session.context()` | `{ tokens, limit, threshold, autoCompact, basis, slices: [{ key, label, tokens, items? }], messages, compactable, compactions, updatedAt }` |
 | `harness.session.related()` | `{ parent, children, forks }` (sub-sessions and forks of the session on screen) |
-| `harness.outputs.open({ kind, id })` | show an output: an artifact in the Browser, an image in the viewer, a file in the Diff |
+| `harness.outputs.open({ kind, id })` | show an output: an artifact in the Browser, an image in the viewer, a file in the Diff (a Word, Excel or PowerPoint file as a preview in the Browser) |
 
 Events: `session.changed` (another session came on screen, or this one's title or state changed; reload only when its `id` differs), `related.changed` (a sub-session, fork or the parent changed state), `run.started` `{ sessionId }`, `run.ended` `{ sessionId, reason, text, continued }` (`reason` is `done`, `aborted`, `max_turns`, `max_spend`, `error`, `plan` or `loop`; `continued` is true when the user chose Send now on a queued message, and `run.started` follows at once), `message.user` `{ text, origin }`, `message.assistant` `{ text }`, `message.delta` `{ text }` (streaming), `message.discarded` (the text streamed since the last `message.assistant` is dropped: the call is tried again), `tool.started` `{ id, name, args }`, `tool.ended` `{ id, name, ok, durationMs }`, `tasks.changed` `{ tasks }`, `plan.changed` `{ plan }`, `outputs.changed`, `context.changed` `{ tokens, limit }`.
 

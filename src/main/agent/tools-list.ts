@@ -14,7 +14,7 @@ import { allowsTool, readTools } from '../workspace';
 import { allTools } from './tool-set';
 
 /** The headings, by tool group; a tool without a group is one of the first two */
-const HEADINGS: Record<string, string> = { browser: 'Browser', terminal: 'Terminal', web: 'Web', sessions: 'Sub-sessions', schedules: 'Schedules', flows: 'Flows', mods: 'Mods' };
+const HEADINGS: Record<string, string> = { browser: 'Browser', terminal: 'Terminal', web: 'Web', documents: 'Files and commands', sessions: 'Sub-sessions', schedules: 'Schedules', flows: 'Flows', mods: 'Mods' };
 const FILES = new Set(['read_file', 'write_file', 'edit_file', 'list_directory', 'glob', 'grep', 'bash']);
 /** Tools that never ask: they read, or do nothing but talk to the user */
 const FREE = new Set(['read_file', 'list_directory', 'glob', 'grep', 'skill', 'create_artifact', 'update_tasks', 'ask_user', 'next_step', 'terminal_read', 'terminal_list', 'browser_get_text', 'browser_read_page', 'browser_find', 'browser_wait_for', 'browser_scroll']);

@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { officeWords } from '../office';
 import { isSecretPath, leadsToSecret } from '../permissions';
 import { formatBytes, isNotebookPath, notebookView } from '../tools';
 
@@ -116,6 +117,12 @@ export function expandMentions(text: string, cwd: string, folders: readonly stri
     }
     if (/\.pdf$/i.test(abs)) {
       blocks.push(`<file path="${label}" note="a PDF, ${formatBytes(st.size)}: read_file gives its text">\n</file>`);
+      continue;
+    }
+    const office = officeWords(abs);
+    if (office) {
+      const how = office.saveAs ? `an older format that is not read here; ask the user to save it as ${office.saveAs}` : `read_file gives ${office.gives}`;
+      blocks.push(`<file path="${label}" note="${office.what}, ${formatBytes(st.size)}: ${how}">\n</file>`);
       continue;
     }
     if (st.size > (isNotebookPath(abs) ? MAX_NOTEBOOK_BYTES : MAX_FILE_BYTES)) {
