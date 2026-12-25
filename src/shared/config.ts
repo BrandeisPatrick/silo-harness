@@ -3,6 +3,7 @@ import type { ModelPrice, NamedProviderConfig, OllamaConfig, PortkeyConfig, Prov
 import type { McpServerConfig } from './mcp';
 import type { BrowserConfig } from './browser';
 import type { DreamingConfig } from './dreaming';
+import type { FlowLimits } from './flows';
 import type { ModsConfig } from './mods';
 import type { VoiceConfig } from './voice';
 
@@ -126,6 +127,10 @@ export interface AppConfig {
   subagents?: SubagentLimits;
   /** `/worktree setup`: the command that runs in a new git worktree, by project folder; '' for none though a settings.json names one */
   worktreeSetup?: Record<string, string>;
+  /** Flows (docs/flows.md): the limits of a run where its file names none */
+  flows?: { limits?: FlowLimits };
+  /** A project's flows the user agreed to run, by project folder and name: the hash of what was shown (flows/files.ts) */
+  flowsTrusted?: Record<string, Record<string, string>>;
   /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */
   skillsOff?: string[];
   /** Tools the agent goes without, by name or pattern ("browser_*", "WebSearch", "mcp__github"); settings.json only */

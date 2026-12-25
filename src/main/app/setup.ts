@@ -121,6 +121,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         permissions: current.permissions,
         recentDirs: current.recentDirs,
         worktreeSetup: current.worktreeSetup,
+        flowsTrusted: current.flowsTrusted,
         settingsTrusted: current.settingsTrusted,
         settingsApproved: current.settingsApproved,
         mods: current.mods,

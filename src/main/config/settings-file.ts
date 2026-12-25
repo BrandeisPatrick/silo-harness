@@ -63,7 +63,7 @@ const SCALARS: Record<string, Check> = {
   pruneToolResults: describe(bool, 'Shorten old tool results for the model: past 48K tokens, and before summarising.'),
   notifications: describe(bool, 'Notify when a run finishes or needs approval while the app is in the background.'),
   keepAwake: describe(oneOf('off', 'running', 'always'), 'Keep the Mac awake: never, while a session runs, or whenever the app is open.'),
-  toolSet: describe(oneOf('auto', 'all', 'essential'), 'Which tools the model is offered: auto adds the browser, terminal and other groups when a task needs them; all sends every tool with every request; essential is auto without schedules, sub-sessions and mods.'),
+  toolSet: describe(oneOf('auto', 'all', 'essential'), 'Which tools the model is offered: auto adds the browser, terminal and other groups when a task needs them; all sends every tool with every request; essential is auto without schedules, sub-sessions, flows and mods.'),
   toolActivity: describe(oneOf('summary', 'all'), 'Fold each run of tool calls into one line, or show every call.'),
   thinking: describe(oneOf('auto', 'off'), "Think before acting, on Anthropic's own API: auto asks every Claude model that can reason adaptively to do so before it acts, as Claude Code does; off turns thinking off where the model allows, which is faster and costs less. Other providers ignore it: their effort setting is what applies there."),
   historyTrashDays: describe(nonNegative, 'Days a deleted session stays in the trash. Your own settings.json only.'),
@@ -121,8 +121,18 @@ const toolList: Check = Object.assign((v: unknown): string | null => {
   return i < 0 ? null : `item ${i + 1}: ${toolNameProblem(v[i])}`;
 }, { schema: stringList.schema });
 
+/** flows.limits: dollars, minutes and tokens, each above 0 */
+const flowLimits: Check = Object.assign((v: unknown): string | null => {
+  if (!isRecord(v)) return `expected { "usd": 5, "minutes": 60 }, got ${kind(v)}`;
+  for (const [k, n] of Object.entries(v)) {
+    if (!['usd', 'minutes', 'tokens'].includes(k)) return `"${k}" is not a limit (known: usd, minutes, tokens)`;
+    if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) return `${k}: expected a number above 0, got ${kind(n)}`;
+  }
+  return null;
+}, { schema: { type: 'object', additionalProperties: false, properties: Object.fromEntries(['usd', 'minutes', 'tokens'].map((k) => [k, { type: 'number', exclusiveMinimum: 0 }])) } });
+
 /** Sections a settings file may set field by field. */
-const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'worktrees' | 'tools', Record<string, Check>> = {
+const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'worktrees' | 'tools' | 'flows', Record<string, Check>> = {
   ollama: {
     baseURL: describe(str, "The Ollama server's OpenAI-compatible endpoint, e.g. http://localhost:11434/v1."),
     model: describe(str, 'The Ollama model tag, e.g. qwen3:8b.'),
@@ -187,6 +197,9 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
   },
   tools: {
     off: describe(toolList, 'Tools the agent goes without: names, as in a custom agent\'s file, or patterns with *, e.g. ["browser_*", "WebSearch", "mcp__github"]. The model is not told of them. A project file adds to yours.'),
+  },
+  flows: {
+    limits: describe(flowLimits, 'Where a run of a flow stops and asks, for what its file leaves out: usd (default 5), minutes of work (default 60) and tokens (default none). Your own settings.json only.'),
   },
 };
 

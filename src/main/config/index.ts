@@ -8,4 +8,4 @@ export { PRESETS, PROVIDER_TYPES, providerNameProblem, validateProviderEntry } f
 export { finishReset, resetNotices, setupReset } from './reset';
 export { SUBAGENT_LIMITS, subagentLimits } from './subagent-limits';
 export { worktreeSetupOf } from './worktree-setup';
-export { checkSetting, type EnvOwner, SECRET_FIELDS, settableFields, SettingsLayer, settingsLayer, userSettingsPath } from './settings';
+export { checkSetting, contentHash, type EnvOwner, SECRET_FIELDS, settableFields, SettingsLayer, settingsLayer, trustKey, userSettingsPath } from './settings';

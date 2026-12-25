@@ -23,6 +23,8 @@ const YOURS_ALONE: Record<string, string> = {
   sandbox: "a project's settings.json may not set sandbox; set it in your own settings.json",
   // How much runs at once, and so what it costs
   subagents: "a project's settings.json may not set subagents; set it in Settings → Agents or your own settings.json",
+  // What a run may cost; a flow file of the project names limits of its own, which are shown before it starts
+  flows: "a project's settings.json may not set flows; write limits in the flow file, or set them in your own settings.json",
   // Where recordings of you go
   voice: "a project's settings.json may not set voice; set it in Settings → General or your own settings.json",
   // The one key goes to whichever service is named, and your searches with it
