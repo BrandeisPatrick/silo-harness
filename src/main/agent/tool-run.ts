@@ -5,7 +5,7 @@ import { localPart, projectFolder } from '../platform';
 import type { McpTools } from '../mcp';
 import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Msg, type Session } from '../sessions';
 import { truncate, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
-import { compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
+import { askedByRule, compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
 import { claudeToolInput, claudeToolName, nativeToolInput, toolMatchNames, type FireContext, type HookOutcome } from '../hooks';
 import { allTools } from './tool-set';
 import { argsProblem, readArgs, tidyArgs } from './tool-args';
@@ -183,14 +183,14 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   const scfg = host.sessionConfig();
   const verdict = ruleVerdict(compileRules(scfg.allowRules?.[projectFolder(ctx.cwd)], scfg.permissions), name, args, localPart(ctx.cwd), name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
   if (verdict?.list === 'deny') {
-    const content = deniedByRule(verdict.rule);
+    const content = deniedByRule(verdict.rule, verdict.file);
     host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
     return end({ content }, 'blocked');
   }
   if (verdict?.list === 'ask' && !host.planRefuses(name, args)) {
     hookApproval = 'ask';
     byRule = pre?.permission !== 'ask';
-    askReason = `it matches your ask rule ${verdict.rule}`;
+    askReason = askedByRule(verdict.rule, verdict.file);
   }
   if (hookApproval === 'ask') {
     // The card comes up whatever the mode says; once answered, the tool's own check asks no more. One card at a

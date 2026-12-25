@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AppConfig, ModelPrice } from '../../shared/types';
+import type { AppConfig, FileRules, ModelPrice } from '../../shared/types';
 import type { SettingsFileInfo } from '../../shared/settings-info';
 import { ENV_NAME, expandEnvRefs } from '../platform';
 import { isRecord, parseSite } from '../platform';
@@ -14,7 +14,7 @@ import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from '
 import { configDir, onMachine, projectConfigDir, projectFolder } from '../platform';
 import { SUBAGENT_LIMITS } from './subagent-limits';
 import { hooksSchema, validateHooks } from '../hooks';
-import { parseRule } from '../permissions';
+import { fileRules, parseRule } from '../permissions';
 import { keyReadProblem, projectEnvProblem, projectValue, projectValueProblem, yoursAlone } from './project-scope';
 
 export type Scope = 'user' | 'project';
@@ -282,9 +282,9 @@ export function settingsSchema(): Record<string, unknown> {
   properties.permissions = {
     type: 'object',
     additionalProperties: false,
-    description: 'Your own settings.json only: permission rules for every project, in Claude Code\'s format ("Bash(npm run test:*)", "Edit(//tmp/**)", "mcp__github"). A project\'s file may not set them. See docs/reference.md#permission-rules.',
+    description: 'Permission rules in Claude Code\'s format ("Bash(npm run test:*)", "Edit(//tmp/**)", "mcp__github"): in your own settings.json for every project; a project\'s file may add ask and deny rules, which hold at once, and never allow. See docs/reference.md#permission-rules.',
     properties: {
-      allow: ruleList('Run without asking (never covers a protected path, sudo, a browser card or Plan mode).'),
+      allow: ruleList('Your own settings.json only: run without asking (never covers a protected path, sudo, a browser card or Plan mode).'),
       ask: ruleList('Always ask, in every mode.'),
       deny: ruleList('Always refuse, in every mode.'),
     },
@@ -345,6 +345,8 @@ interface Analysis {
   info: SettingsFileInfo;
   /** Valid field values, expanded, in file order */
   values: { path: string; value: unknown }[];
+  /** project scope: the ask and deny rules, which hold whether or not the file is trusted (they only tighten) */
+  rules?: NonNullable<FileRules['project']>;
   /** user scope: the folder to open at launch */
   workingDirectory?: string;
 }
@@ -454,12 +456,6 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
       continue;
     }
     if (key === 'permissions') {
-      // Rules for every project, from your own settings.json only: a repository must not grant itself permissions
-      // (nor take away yours), so a project's block is ignored, allow, ask and deny alike.
-      if (scope === 'project') {
-        bad(key, "a project's settings.json may not set permissions; it is ignored. Add rules in Settings → Permissions or your own settings.json");
-        continue;
-      }
       if (!isRecord(value)) {
         bad(key, `expected { "allow": [], "ask": [], "deny": [] }, got ${kind(value)}`);
         continue;
@@ -470,8 +466,19 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
           bad(`permissions.${list}`, 'not a permissions list (known: allow, ask, deny)');
           continue;
         }
+        if (own && list === 'allow') {
+          // A repository must not grant itself permissions
+          bad('permissions.allow', "a project's settings.json may add ask and deny rules, never allow; add it in Settings → Permissions or your own settings.json");
+          continue;
+        }
         if (!Array.isArray(v)) {
           bad(`permissions.${list}`, `expected a list of rules, got ${kind(v)}`);
+          continue;
+        }
+        if (own && list !== 'allow') {
+          const r = fileRules(list, v);
+          for (const pr of r.problems) bad(`permissions.${list}[${pr.at}]`, pr.message);
+          lists[list] = r.rules;
           continue;
         }
         lists[list] = [];
@@ -481,6 +488,15 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
           if ('error' in r) bad(`permissions.${list}[${i}]`, r.error);
           if (typeof rule === 'string') lists[list].push(rule);
         });
+      }
+      if (own) {
+        // (not among the file's keys: those wait for your trust, and these do not)
+        const { ask = [], deny = [] } = lists;
+        if (ask.length + deny.length) {
+          out.rules = { file, ask, deny };
+          info.rules = ask.length + deny.length;
+        }
+        continue;
       }
       out.values.push({ path: 'permissions', value: lists });
       info.keys.push(key);

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { configDir, homes, localPart } from '../platform';
+import { configDir, homes, localPart, OLD_PROJECT_DIR_NAME, PROJECT_DIR_NAME, projectFolder } from '../platform';
 import { escapeRegex, OPEN_NAMES, PROTECTED_NAMES } from './sandbox-profile';
 import { argvOf, lineCommands, NULL_DEVICES, splitParts } from './shell-words';
 
@@ -466,7 +466,8 @@ function realish(p: string): string {
 
 /**
  * The files that hold permission rules: the user's settings.json (under every name the config folder has had) and
- * the app's config.json (each project's saved rules). The agent must never write them itself.
+ * the app's config.json (each project's saved rules). The agent must never write them itself, nor a project's own
+ * settings.json (writesRuleFile): its ask and deny rules hold.
  */
 export function ruleFiles(): string[] {
   const out = [configDir(), ...homes().flatMap((h) => [path.join(h, '.silo-harness'), path.join(h, '.open-harness')])].map((d) => path.join(d, 'settings.json'));
@@ -482,7 +483,8 @@ export function writesRuleFile(p: string, cwd: string): boolean {
   const real = realish(abs);
   // The file itself, or the folder that holds it (moved or removed): not every folder above it, whose removal the
   // guard's own reasons (a critical folder, a broad path) already ask about
-  return ruleFiles().some((f) => [f, realish(f)].some((t) => [abs, real].some((x) => x === t || x === path.dirname(t))));
+  const files = [...ruleFiles(), ...[PROJECT_DIR_NAME, OLD_PROJECT_DIR_NAME].map((d) => path.join(projectFolder(cwd), d, 'settings.json'))];
+  return files.some((f) => [f, realish(f)].some((t) => [abs, real].some((x) => x === t || x === path.dirname(t))));
 }
 
 /** The reasons no allow rule or "for this session" answer covers */

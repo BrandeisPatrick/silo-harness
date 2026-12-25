@@ -61,6 +61,7 @@
 - **Keys in scripts.** `silo run --no-secrets` keeps keys and tokens from the agent's commands, and no answer shows the key a run used.
 - **Your hooks stay on.** `disableAllHooks` in a project's settings file turns off that project's hooks only, never yours or a plugin's ([details](docs/hooks.md#where-hooks-come-from)).
 - **What a repository may set.** A project's settings file can tighten what you allow and no longer loosen it: not Auto or Bypass, not your limits, web search or trash ([details](docs/configure.md#what-a-projects-file-may-set)).
+- **Rules that come with a repository.** A project's settings file may refuse commands or ask first, such as `terraform apply`; its rules hold at once and never allow anything ([details](docs/configure.md#permission-rules)).
 
 ### Upgrade notes
 

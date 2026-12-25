@@ -211,8 +211,9 @@ The file comes with the repository, so it is someone else's text: it may tighten
 | `env` | any variable but keys, those Silo and your providers go by (`HOME`, `SHELL`, `TMPDIR`, `SILO_…`, proxies, certificates, `ANTHROPIC_BASE_URL` and the like), and a copy of one of your keys |
 | `hooks`, `worktrees.setup` | commands, which run on your Mac. `disableAllHooks` turns off that file's hooks only |
 | `browser` | `sensitive` and `openChatLinksInPane` |
+| `permissions` | `ask` and `deny`, added to yours at once, trusted or not ([rules](#permission-rules)). Never `allow` |
 | `ollama`, `theme`, `sendScreenshotsToModel`, `autoTitles`, `autoCompact`, `compactThreshold`, `pruneToolResults`, `toolSet`, `toolActivity`, `toolConcurrency`, `thinking`, `notifications`, `keepAwake`, `timingLog` | as in yours |
-| Yours alone | `workingDirectory`, `keychain`, `permissions`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `prices`, `historyTrashDays`, `checkForUpdates` |
+| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `prices`, `historyTrashDays`, `checkForUpdates` |
 
 A `${VAR}` in its strings may not name a key (`…KEY`, `…TOKEN`, `…SECRET`, `…PASSWORD`), and a provider entry may not have one at all.
 
@@ -393,7 +394,7 @@ The `sandbox` block turns on the shell sandbox (see [The shell sandbox](referenc
 
 ### Permission rules
 
-The `permissions` block holds rules for every project, in Claude Code's format (see [Permission rules](reference.md#permission-rules)). Settings → Permissions lists them read-only; a project's own rules are added there.
+The `permissions` block of your own settings.json holds rules for every project, in Claude Code's format (see [Permission rules](reference.md#permission-rules)). Settings → Permissions lists them read-only; rules you want in one project only are added there.
 
 ```json
 {
@@ -405,7 +406,9 @@ The `permissions` block holds rules for every project, in Claude Code's format (
 }
 ```
 
-**Only your own settings.json may set `permissions`.** A project's file may not, allow, ask and deny alike: a repository must not grant itself permissions. It is ignored there with a problem line. A rule that does not parse is ignored and listed with the reason.
+**A project's file may ask and deny, never allow.** `permissions.ask` and `permissions.deny` in `<project>/.silo-harness/settings.json` are added to yours. They only tighten, so they hold at once, before you trust the file; Settings → Permissions lists them under the project, read-only, and a refusal or a card names the file. `allow` is ignored there with a problem line: a repository must not grant itself permissions. A list holds up to 500 rules of up to 300 characters, a path up to four wildcards.
+
+A rule that does not parse is ignored and listed with the reason.
 
 ### Prices
 

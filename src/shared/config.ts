@@ -1,4 +1,4 @@
-import type { AutoModeConfig, PermissionLists, PermissionMode, SandboxConfig, StoredRules } from './permissions';
+import type { AutoModeConfig, FileRules, PermissionMode, SandboxConfig, StoredRules } from './permissions';
 import type { ModelPrice, NamedProviderConfig, OllamaConfig, PortkeyConfig, ProviderKind, ProvidersView, WebSearchConfig } from './providers';
 import type { McpServerConfig } from './mcp';
 import type { BrowserConfig } from './browser';
@@ -62,8 +62,8 @@ export interface AppConfig {
   notifications: boolean;
   /** "Always allow … in this project" answers, by working directory (see ProjectRules) */
   allowRules: Record<string, StoredRules>;
-  /** Rules for every project, from the user's own settings.json only (never config.json, never a project's file) */
-  permissions?: PermissionLists;
+  /** Rules for every project from the user's own settings.json, and the ask and deny rules of the project's file (never config.json) */
+  permissions?: FileRules;
   /** Working directories used before, most recent first (at most 8); the welcome screen offers them */
   recentDirs: string[];
   /** Keep the Mac awake: never, while a session is running, or whenever the app is open */

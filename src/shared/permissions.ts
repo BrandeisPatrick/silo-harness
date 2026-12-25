@@ -82,6 +82,12 @@ export interface PermissionLists {
   deny?: string[];
 }
 
+/** AppConfig.permissions: the rules of the settings files */
+export interface FileRules extends PermissionLists {
+  /** From the project's own settings.json: ask and deny only, which hold before the file is trusted. Never stored. */
+  project?: { file: string; ask: string[]; deny: string[] };
+}
+
 /**
  * A project's saved rules (AppConfig.allowRules[cwd]): rule strings, and guard reasons ("uses sudo") that no longer
  * pause. Before 0.16 it held programs, edits and mcp: they are read as Bash(p:*), Edit and mcp__s (permissions/rules.ts).
@@ -112,6 +118,8 @@ export interface ProjectRules {
   ask: RuleEntry[];
   deny: RuleEntry[];
   reasons: string[];
+  /** From the project's own settings.json, when it has any: read-only here too */
+  file?: { file: string; ask: RuleEntry[]; deny: RuleEntry[] };
   /** From the user's settings.json: read-only here (edit the file) */
   global: { file: string; allow: RuleEntry[]; ask: RuleEntry[]; deny: RuleEntry[] };
 }

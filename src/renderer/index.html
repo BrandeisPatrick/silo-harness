@@ -258,7 +258,18 @@
             </div>
             <p id="rules-add-error" class="rules-status" role="alert" hidden></p>
             <p class="hint rules-format"><a href="https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/reference.md#permission-rules" target="_blank" rel="noopener" title="Claude Code's rule format, e.g. Edit(src/**), mcp__github">Rule format</a></p>
-            <p id="rules-global-for" class="rules-for" hidden>Every project, from <span id="rules-global-file" class="rules-cwd">settings.json</span></p>
+            <p id="rules-file-for" class="rules-for rules-from" hidden>This project, from <span id="rules-file-name" class="rules-cwd">settings.json</span></p>
+            <div id="rules-file" class="rules-list" hidden>
+              <div class="rules-row" hidden>
+                <span class="rules-label"><span data-icon="circle-help" data-icon-size="14"></span><span>Ask</span></span>
+                <div data-list="ask" class="rules-chips" role="list" aria-label="Ask rules from this project's settings.json"></div>
+              </div>
+              <div class="rules-row" hidden>
+                <span class="rules-label"><span data-icon="circle-x" data-icon-size="14"></span><span>Deny</span></span>
+                <div data-list="deny" class="rules-chips" role="list" aria-label="Deny rules from this project's settings.json"></div>
+              </div>
+            </div>
+            <p id="rules-global-for" class="rules-for rules-from" hidden>Every project, from <span id="rules-global-file" class="rules-cwd">settings.json</span></p>
             <div id="rules-global" class="rules-list" hidden>
               <div class="rules-row" hidden>
                 <span class="rules-label"><span data-icon="check" data-icon-size="14"></span><span>Allow</span></span>

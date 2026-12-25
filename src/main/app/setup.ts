@@ -117,7 +117,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         mcpPluginsOff: current.mcpPluginsOff,
         allowRules: current.allowRules,
         skillTools: current.skillTools,
-        // Global permission rules come from the user's settings.json alone
+        // These come from the settings.json files alone
         permissions: current.permissions,
         recentDirs: current.recentDirs,
         worktreeSetup: current.worktreeSetup,
@@ -286,12 +286,14 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         return 'error' in r ? { text, error: r.error } : { text };
       });
     const global = c.permissions ?? {};
+    const own = global.project;
     return {
       cwd,
       allow: [...entries('allow', l.allow), ...(l.programs ?? []).map((p) => ({ text: `Bash(${p}:*)` })), ...(l.mcp ?? []).map((m) => ({ text: `mcp__${m}` }))],
       ask: entries('ask', l.ask),
       deny: entries('deny', l.deny),
       reasons: l.reasons,
+      ...(own ? { file: { file: own.file, ask: entries('ask', own.ask), deny: entries('deny', own.deny) } } : {}),
       global: { file: settingsLayer.userFile(), allow: entries('allow', global.allow ?? []), ask: entries('ask', global.ask ?? []), deny: entries('deny', global.deny ?? []) },
     };
   };

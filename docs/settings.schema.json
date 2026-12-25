@@ -1083,14 +1083,14 @@
     "permissions": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Your own settings.json only: permission rules for every project, in Claude Code's format (\"Bash(npm run test:*)\", \"Edit(//tmp/**)\", \"mcp__github\"). A project's file may not set them. See docs/reference.md#permission-rules.",
+      "description": "Permission rules in Claude Code's format (\"Bash(npm run test:*)\", \"Edit(//tmp/**)\", \"mcp__github\"): in your own settings.json for every project; a project's file may add ask and deny rules, which hold at once, and never allow. See docs/reference.md#permission-rules.",
       "properties": {
         "allow": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Run without asking (never covers a protected path, sudo, a browser card or Plan mode)."
+          "description": "Your own settings.json only: run without asking (never covers a protected path, sudo, a browser card or Plan mode)."
         },
         "ask": {
           "type": "array",

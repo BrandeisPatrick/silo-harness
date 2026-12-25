@@ -23,6 +23,8 @@ export interface SettingsFileInfo {
   keys: string[];
   /** The commands and URLs its hooks run, and its worktrees' setup command (the trust prompt says it runs commands) */
   hookCommands?: string[];
+  /** project scope: how many ask and deny rules it adds. They hold whether or not the file is trusted: they only tighten. */
+  rules?: number;
   /** Entries that were skipped, and why ("maxTurns: expected a number") */
   invalid: { key: string; message: string }[];
 }

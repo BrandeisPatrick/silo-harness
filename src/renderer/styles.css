@@ -2069,6 +2069,7 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
 }
 .rule-chip.mono .rule-chip-text { font-family: var(--mono); }
 .rule-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rule-chip-text:last-child { padding-right: 6px; }
 .rule-remove {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 20px; height: 20px; border-radius: 50%; color: var(--text-400);
@@ -2090,7 +2091,7 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
 #rules-add-btn.busy { pointer-events: none; opacity: 0.7; }
 .rules-panel .hint a { color: var(--accent, inherit); }
 .rules-ignored code { font-family: var(--mono); font-size: var(--fs-micro); }
-#rules-global-for { margin-top: 12px; }
+.rules-from { margin-top: 12px; }
 
 /* ---------- Tick 2: message actions on user bubbles, rewind, the task list ---------- */
 

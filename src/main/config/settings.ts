@@ -7,7 +7,8 @@
 //
 // A project file comes with whatever repository was cloned, so it is not applied until the user approves its exact
 // content (config.settingsTrusted[cwd] holds the SHA-256 of what was approved); an edit withdraws the approval, the
-// same way a project's .mcp.json servers stay off until enabled. Until then it is read and described, nothing more.
+// same way a project's .mcp.json servers stay off until enabled. Until then it is read and described, and only its ask
+// and deny rules hold: they tighten and nothing else (AppConfig.permissions.project, never stored).
 //
 // Every value is validated against its field; a bad one is skipped and reported, the rest of the file still applies.
 // `env` is applied to process.env before the file's strings are expanded (`${VAR}`, `${VAR:-default}`), and every
@@ -21,7 +22,7 @@
 // app runs lives in memory until the next recompute applies the file again.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppConfig } from '../../shared/types';
+import type { AppConfig, FileRules } from '../../shared/types';
 import type { SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
 import { expandEnvRefs, isRecord, keychainName, keychainProblem, secretValue, withEnv } from '../platform';
 import { analyse, contentHash, getPath, projectSettingsPath, type Scope, setPath, stampOf, trustKey, userSettingsPath } from './settings-file';
@@ -39,6 +40,13 @@ export interface LayerOptions {
  */
 /** Which file set a variable; 'keychain': yours, with the value kept in the macOS Keychain */
 export type EnvOwner = Scope | 'keychain';
+
+/** `cfg` with the ask and deny rules of its project's own file (none: without any it had) */
+function withProjectRules(cfg: AppConfig, project?: FileRules['project']): AppConfig {
+  if (!project && !cfg.permissions?.project) return cfg;
+  const { project: _was, ...lists } = cfg.permissions ?? {};
+  return { ...cfg, permissions: project ? { ...lists, project } : Object.keys(lists).length ? lists : undefined };
+}
 
 export class SettingsLayer {
   /** The config without the layer: owned fields hold the values config.json keeps for them */
@@ -125,13 +133,13 @@ export class SettingsLayer {
     for (const [p, value] of values) own = setPath(own, p, value);
 
     const trustedHash = current.settingsTrusted?.[key];
-    const project = trustedHash && path.resolve(file) !== path.resolve(this.userFile()) ? analyse(file, { own, trustedHash, env, applyEnv, willApply: (hash) => hash === trustedHash }) : null;
+    const project = path.resolve(file) !== path.resolve(this.userFile()) ? analyse(file, { own, trustedHash, env, applyEnv, willApply: (hash) => hash === trustedHash }) : null;
     const applied = project?.info.applied ? project.values : [];
     for (const { path: p, value } of applied) values.set(p, value);
     const left = this.left.get(key);
     if (left?.hash === (project?.info.applied ? trustedHash : '')) for (const [p, value] of left.values) if (values.has(p)) values.set(p, value);
 
-    let cfg = current;
+    let cfg = withProjectRules(current, project?.rules);
     for (const [p, value] of values) cfg = setPath(cfg, p, value);
     if (cfg !== current) cfg = finish(cfg);
     if (ownEnv) cfg = withEnv(cfg, env);
@@ -212,6 +220,7 @@ export class SettingsLayer {
           this.ownedBy[p] = 'project';
         }
       }
+      cfg = withProjectRules(cfg, project.rules);
       files.push(project.info);
     }
     this.fileInfo = files;
@@ -235,8 +244,8 @@ export class SettingsLayer {
   withoutSettings(current: AppConfig): AppConfig {
     const baseline = this.baseline;
     const paths = Object.keys(this.ownedBy);
-    if (!baseline || !paths.length) return current;
-    let out = current;
+    let out = withProjectRules(current);
+    if (!baseline || !paths.length) return out;
     for (const p of paths) out = setPath(out, p, getPath(baseline, p));
     return out;
   }

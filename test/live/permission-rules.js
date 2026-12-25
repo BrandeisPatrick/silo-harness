@@ -84,12 +84,19 @@ const { check, done } = checker();
     const userSettings = path.join(app.profile, 'home-config', 'settings.json');
     fs.mkdirSync(path.dirname(userSettings), { recursive: true });
     fs.writeFileSync(userSettings, JSON.stringify({ permissions: { allow: ['Bash(make:*)'], deny: ['WebSearch', 'Bash(('] } }, null, 2));
-    await app.waitFor(`(async () => (await oc.rules.list()).global.deny.length === 2)()`, 10_000, 'the settings.json rules').catch(() => false);
+    // … and the ask and deny rules of the project's own, which is not trusted
+    const projectSettings = path.join(project, '.silo-harness', 'settings.json');
+    fs.mkdirSync(path.dirname(projectSettings), { recursive: true });
+    fs.writeFileSync(projectSettings, JSON.stringify({ permissions: { allow: ['Bash'], ask: ['Bash(git push:*)'], deny: ['Bash(terraform apply:*)'] } }, null, 2));
+    await app.waitFor(`(async () => { const r = await oc.rules.list(); return r.global.deny.length === 2 && r.file?.deny.length === 1; })()`, 10_000, 'the settings.json rules').catch(() => false);
     await closeSettings();
     await openPermissions();
     const g = await chipsOf('#rules-global');
     const file = await app.evaluate(`document.querySelector('#rules-global-file').textContent`);
     check('settings.json rules are listed read-only', g.some((c) => c.text === 'Bash(make:*)') && g.some((c) => c.text === 'WebSearch') && g.every((c) => !c.remove) && /settings\.json$/.test(file), { g, file });
+    const own = await chipsOf('#rules-file');
+    const ownFor = await app.evaluate(`document.querySelector('#rules-file-for').innerText`);
+    check("the project file's ask and deny rules are listed under the project, read-only, its allow is not", own.map((c) => c.text).join() === 'Bash(git push:*),Bash(terraform apply:*)' && own.every((c) => !c.remove) && /^This project, from .*settings\.json$/.test(ownFor), { own, ownFor });
     const ignored = await app.evaluate(`document.querySelector('#rules-ignored').hidden ? '' : document.querySelector('#rules-ignored').innerText`);
     check('… and one that does not parse is shown as ignored, with the reason', /Ignored Bash\(\(/.test(ignored), ignored);
     for (const t of ['light', 'dark']) {
@@ -125,6 +132,12 @@ const { check, done } = checker();
     await app.send('Search [five]');
     await app.waitIdle(30_000);
     check('a deny rule from settings.json refuses too', /deny rule WebSearch/.test(app.toolResult('w1') ?? ''), app.toolResult('w1'));
+    // … and one from the project's own file, naming it
+    replies.push({ content: '', toolCalls: [{ id: 't1', name: 'bash', args: { command: 'terraform apply' } }], when: match.userSays('[six]') });
+    replies.push({ content: 'Refused.', when: match.afterTool() });
+    await app.send('Apply it [six]');
+    await app.waitIdle(30_000);
+    check("a deny rule of the project's own file refuses too, naming the file", /deny rule Bash\(terraform apply:\*\) in .*\.silo-harness\/settings\.json/.test(app.toolResult('t1') ?? ''), app.toolResult('t1'));
     console.log(`screenshots: ${shots}`);
   } catch (e) {
     check(`no crash: ${e.message}`, false);

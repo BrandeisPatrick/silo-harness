@@ -12,8 +12,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { homes } from '../platform';
-import type { PermissionLists, StoredRules } from '../../shared/types';
+import { homes, tilde } from '../platform';
+import type { FileRules, StoredRules } from '../../shared/types';
 import { judgedCommand } from './paths';
 import { isReadOnlyCommand } from './read-only';
 import { allSimpleCommands, commandShape, lineCommands, substitutions, words } from './shell-words';
@@ -28,7 +28,7 @@ export type BashStrength = 'broad' | 'program' | 'pattern' | 'strong' | 'exact';
 type BashSpec =
   | { type: 'any' }
   | { type: 'exact'; text: string }
-  | { type: 'pattern'; re: RegExp; bare: string | null; strong: boolean; program: string | null; firstWild: boolean };
+  | { type: 'pattern'; matches: (text: string) => boolean; bare: string | null; strong: boolean; program: string | null; firstWild: boolean };
 
 interface PathPattern {
   anchor: 'abs' | 'home' | 'cwd';
@@ -41,7 +41,8 @@ interface PathPattern {
   anchoredLiteral: boolean;
 }
 
-export type Rule = { text: string; list: RuleListName } & (
+/** `file`: the project's own settings.json, when the rule is from there */
+export type Rule = { text: string; list: RuleListName; file?: string } & (
   | { kind: 'bash'; spec: BashSpec }
   | { kind: 'path'; tool: 'Read' | 'Edit'; pattern: PathPattern | null }
   | { kind: 'webfetch'; domain: string | null }
@@ -59,6 +60,25 @@ const DOCS = 'see docs/reference.md#permission-rules';
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** A literal piece of a Bash rule as a command is matched: quotes taken out as the command's words are, spaces collapsed */
 const literal = (s: string): string => s.replace(/\s+/g, ' ').replace(/["']/g, '');
+
+/**
+ * A text with * for any run of characters, given as the pieces between them: the first begins it, the last ends it, and
+ * the others are found in turn. (A regular expression with many .* can take minutes, and a repository may hold rules.)
+ */
+function wildcard(pieces: string[]): (text: string) => boolean {
+  const [first, last] = [pieces[0], pieces[pieces.length - 1]];
+  return (text) => {
+    const end = text.length - last.length;
+    if (end < first.length || !text.startsWith(first) || !text.endsWith(last)) return false;
+    let at = first.length;
+    for (const piece of pieces.slice(1, -1)) {
+      const i = text.indexOf(piece, at);
+      if (i < 0 || i + piece.length > end) return false;
+      at = i + piece.length;
+    }
+    return true;
+  };
+}
 
 function parseBash(spec: string): BashSpec | string {
   let s = spec.trim();
@@ -78,12 +98,11 @@ function parseBash(spec: string): BashSpec | string {
   const lead = tokens.findIndex((t) => t.includes('*'));
   const firstWild = lead === 0;
   const parts = norm(s).split('*');
-  const re = new RegExp(`^${parts.map((p) => escapeRegex(literal(p))).join('.*')}$`, 's');
   // A trailing ` *` that is the only wildcard also matches the bare command: Bash(ls *) matches `ls`
   const stars = (s.match(/\*/g) ?? []).length;
   const bare = stars === 1 && norm(s).endsWith(' *') ? literal(norm(s).slice(0, -2)) : null;
   const program = tokens.length === 2 && tokens[1] === '*' && !tokens[0].includes('*') ? literal(tokens[0]) : null;
-  return { type: 'pattern', re, bare, strong: lead >= 2, program, firstWild };
+  return { type: 'pattern', matches: wildcard(parts.map(literal)), bare, strong: lead >= 2, program, firstWild };
 }
 
 /** A gitignore-style glob as a regular expression over a path relative to its anchor. */
@@ -208,7 +227,8 @@ export interface InvalidRule {
   list: RuleListName;
   text: string;
   error: string;
-  source: 'project' | 'global';
+  /** project: what you saved for it; global: your settings.json; file: the project's own settings.json */
+  source: 'project' | 'global' | 'file';
 }
 
 export interface CompiledRules {
@@ -260,27 +280,32 @@ export function normalizeStoredRules(stored: StoredRules | undefined): StoredRul
 const cache = new WeakMap<object, WeakMap<object, CompiledRules>>();
 const NONE = {};
 
-/** The project's rules and the global ones (the user's settings.json), parsed. Cached per pair of objects. */
-export function compileRules(stored: StoredRules | undefined, global?: PermissionLists): CompiledRules {
+/**
+ * The project's rules and those of the settings files (the user's, and the ask and deny rules of the project's own),
+ * parsed. Cached per pair of objects.
+ */
+export function compileRules(stored: StoredRules | undefined, global?: FileRules): CompiledRules {
   const a = (stored ?? NONE) as object;
   const b = (global ?? NONE) as object;
   const hit = cache.get(a)?.get(b);
   if (hit) return hit;
   const out: CompiledRules = { allow: [], ask: [], deny: [], reasons: [], invalid: [] };
   const lists = storedLists(stored);
-  const add = (list: RuleListName, texts: string[], source: InvalidRule['source']) => {
+  const add = (list: RuleListName, texts: string[], source: InvalidRule['source'], file?: string) => {
     for (const t of texts) {
       const r = parseRule(t, list);
-      if ('rule' in r) out[list].push(r.rule);
+      if ('rule' in r) out[list].push(file ? { ...r.rule, file } : r.rule);
       else out.invalid.push({ list, text: t, error: r.error, source });
     }
   };
   for (const list of RULE_LISTS) add(list, lists[list], 'project');
   // Old names the grammar cannot hold: a program or server rule as before
-  for (const p of lists.programs ?? []) out.allow.push({ text: `Bash(${p}:*)`, list: 'allow', kind: 'bash', spec: { type: 'pattern', re: /^(?!)$/, bare: null, strong: false, program: p, firstWild: false } });
+  for (const p of lists.programs ?? []) out.allow.push({ text: `Bash(${p}:*)`, list: 'allow', kind: 'bash', spec: { type: 'pattern', matches: () => false, bare: null, strong: false, program: p, firstWild: false } });
   for (const m of lists.mcp ?? []) out.allow.push({ text: `mcp__${m}`, list: 'allow', kind: 'mcp', server: m, tool: null });
   out.reasons = lists.reasons;
-  if (global) for (const list of RULE_LISTS) add(list, strings((global as Record<string, unknown>)[list]), 'global');
+  if (global) for (const list of RULE_LISTS) add(list, strings(global[list]), 'global');
+  const own = global?.project;
+  if (own) for (const list of ['deny', 'ask'] as const) add(list, own[list], 'file', own.file);
   let inner = cache.get(a);
   if (!inner) cache.set(a, (inner = new WeakMap()));
   inner.set(b, out);
@@ -303,7 +328,7 @@ function bashSpecMatches(spec: BashSpec, texts: string[], program: string): bool
   if (spec.type === 'any') return true;
   if (spec.type === 'exact') return texts.includes(spec.text);
   if (spec.program !== null && program === spec.program) return true;
-  return texts.some((t) => spec.re.test(t) || (spec.bare !== null && t === spec.bare));
+  return texts.some((t) => spec.matches(t) || (spec.bare !== null && t === spec.bare));
 }
 
 function strengthOf(rule: Rule & { kind: 'bash' }): BashStrength {
@@ -501,6 +526,8 @@ export function domainMatches(pattern: string, host: string): boolean {
 export interface RuleVerdict {
   list: 'deny' | 'ask';
   rule: string;
+  /** The project's own settings.json, when the rule is from there */
+  file?: string;
 }
 
 const argString = (args: unknown, key: string): string | undefined => {
@@ -562,14 +589,48 @@ function ruleMatchesCall(rule: Rule, name: string, args: unknown, cwd: string, s
  */
 export function ruleVerdict(rules: CompiledRules, name: string, args: unknown, cwd: string, server?: string): RuleVerdict | null {
   for (const list of ['deny', 'ask'] as const) {
-    for (const r of rules[list]) if (ruleMatchesCall(r, name, args, cwd, server)) return { list, rule: r.text };
+    for (const r of rules[list]) if (ruleMatchesCall(r, name, args, cwd, server)) return { list, rule: r.text, ...(r.file ? { file: r.file } : {}) };
   }
   return null;
 }
 
-/** What the model reads when a deny rule refuses a call */
-export function deniedByRule(rule: string): string {
-  return `Not permitted: the user's deny rule ${rule} refuses this. Do not retry it or work around it; continue with other work, or ask the user.`;
+/** What the model reads when a deny rule refuses a call. `file`: the project's own settings.json, when the rule is from there. */
+export function deniedByRule(rule: string, file?: string): string {
+  return `Not permitted: ${file ? `the deny rule ${rule} in ${tilde(file)}` : `the user's deny rule ${rule}`} refuses this. Do not retry it or work around it; continue with other work, or ask the user.`;
+}
+
+/** Why a card comes up for a call an ask rule matches */
+export function askedByRule(rule: string, file?: string): string {
+  return file ? `it matches the ask rule ${rule} in ${tilde(file)}` : `it matches your ask rule ${rule}`;
+}
+
+/** The most a project's file may hold in one list, and in one rule */
+const FILE_RULES = 500;
+const FILE_RULE_LENGTH = 300;
+const FILE_WILDCARDS = 4;
+
+/**
+ * The ask or deny list of a project's own settings.json: the rules to use, and a line on each one left out. The file is
+ * someone else's text and holds before you trust it: a rule stays on one line, since the agent reads it in a refusal,
+ * and is short, with few wildcards for a path, so that no rule takes long to match.
+ */
+export function fileRules(list: 'ask' | 'deny', given: unknown[]): { rules: string[]; problems: { at: number; message: string }[] } {
+  const rules: string[] = [];
+  const problems: { at: number; message: string }[] = [];
+  given.forEach((g, at) => {
+    const r = parseRule(g, list);
+    let message = 'error' in r ? r.error : null;
+    if ('rule' in r) {
+      const { rule } = r;
+      if (rules.length >= FILE_RULES) message = `only the first ${FILE_RULES} rules of a project's list are used`;
+      else if (rule.text.length > FILE_RULE_LENGTH) message = `longer than ${FILE_RULE_LENGTH} characters`;
+      else if (/[\x00-\x1f\x7f\u2028\u2029]/.test(rule.text)) message = 'a rule is one line of text';
+      else if (rule.kind === 'path' && (rule.text.match(/\*+/g)?.length ?? 0) > FILE_WILDCARDS) message = `more than ${FILE_WILDCARDS} wildcards`;
+      else rules.push(rule.text);
+    }
+    if (message) problems.push({ at, message });
+  });
+  return { rules, problems };
 }
 
 /** The rule strings an "Always allow … in this project" answer saves */

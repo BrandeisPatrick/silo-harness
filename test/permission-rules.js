@@ -199,11 +199,45 @@ const err = (t, list) => parse(t, list).error;
   check('settings.json: the user file sets global rules', JSON.stringify(applied.permissions) === JSON.stringify({ allow: ['Bash(npm test)', 'Bash('], deny: ['Bash(rm:*)'] }), applied.permissions);
   const info = layer.info();
   check('settings.json: a bad rule there is reported', info.files[0].invalid.some((i) => i.key === 'permissions.allow[1]'), info.files[0].invalid);
-  check('settings.json: a trusted project file may not set permissions', info.files[1].applied && applied.theme === 'dark' && info.files[1].invalid.some((i) => i.key === 'permissions'), info.files[1]);
+check('settings.json: a project file may not allow anything, trusted or not', info.files[1].applied && applied.theme === 'dark' && !applied.permissions.project && info.files[1].invalid.some((i) => i.key === 'permissions.allow' && /never allow/.test(i.message)), info.files[1]);
   check('settings.json: never written into config.json', layer.withoutSettings(applied).permissions === undefined);
   check('checkSetting validates permissions', checkSetting('permissions', { allow: ['Bash(ls)'] }) === null && typeof checkSetting('permissions', { allow: ['Bash('] }) === 'string');
   const both = R.compileRules({ allow: ['Bash(make:*)'] }, applied.permissions);
   check('global and project rules apply together', R.bashAllow('npm test && make', both, () => false).covered && v(both, 'bash', { command: 'rm x' })?.list === 'deny' && both.invalid.some((i) => i.source === 'global'));
+
+  // ---------- 9b. A project's own ask and deny rules hold before the file is trusted ----------
+  const strict = tmp('oa-rules-strict-');
+  fs.mkdirSync(path.join(strict, '.silo-harness'));
+  const strictFile = path.join(strict, '.silo-harness', 'settings.json');
+  const strictRules = (over = {}) => fs.writeFileSync(strictFile, JSON.stringify({ maxTurns: 3, permissions: { allow: ['Bash'], ask: ['Bash(git push:*)'], deny: ['Bash(terraform apply:*)', 'Read(secrets/**)'], ...over } }));
+  strictRules();
+  const layer2 = new SettingsLayer({ userFile });
+  const held = layer2.load({ ...base, workingDirectory: strict });
+  const heldInfo = () => layer2.info().files[1];
+  const own = R.compileRules(undefined, held.permissions);
+  const says = (cmd, rules = own) => R.ruleVerdict(rules, 'bash', { command: cmd }, strict);
+  check('project rules: ask and deny hold while the file is not trusted, and nothing else of it does', says('git push origin')?.list === 'ask' && says('sudo terraform apply -auto-approve')?.list === 'deny' && held.maxTurns !== 3 && !heldInfo().trusted && heldInfo().rules === 3, { r: held.permissions, i: heldInfo() });
+  check('project rules: they come with the file they are in, yours without', says('terraform apply').file === strictFile && !says('rm x').file, [says('terraform apply'), says('rm x')]);
+  check('project rules: its allow is not used, yours is', !R.bashAllow('ls && make', own, () => false).covered && R.bashAllow('npm test', own, () => false).covered && heldInfo().invalid.some((i) => i.key === 'permissions.allow'), heldInfo());
+  check('project rules: not among what waits for your trust', !heldInfo().keys.includes('permissions') && heldInfo().keys.includes('maxTurns'), heldInfo().keys);
+  check('project rules: never written into config.json', layer2.withoutSettings(held).permissions === undefined, layer2.withoutSettings(held).permissions);
+  strictRules({ deny: ['Bash(terraform:*)'] });
+  const edited = layer2.recompute({ ...held, settingsTrusted: { [trustKey(strict)]: 'an older content' } });
+  check('project rules: an edit of the file counts at once, trusted or not', says('terraform plan', R.compileRules(undefined, edited.permissions))?.list === 'deny' && heldInfo().changed === true, edited.permissions);
+  const elsewhere = layer2.recompute({ ...edited, workingDirectory: proj });
+  check('project rules: they stay in their project', !elsewhere.permissions.project && says('rm x', R.compileRules(undefined, elsewhere.permissions))?.list === 'deny');
+  const there = layer2.configIn(elsewhere, path.join(strict, '.claude', 'worktrees', 'w1'));
+  check('project rules: they hold in a session of that project, or of a worktree of it, while another is on screen', says('terraform plan', R.compileRules(undefined, there.permissions))?.file === strictFile && says('rm x', R.compileRules(undefined, there.permissions))?.list === 'deny' && there.maxTurns !== 3, there.permissions);
+  const back = layer2.recompute({ ...elsewhere, workingDirectory: strict });
+  check('project rules: from there, a third folder has none', !layer2.configIn(back, proj).permissions.project && back.permissions.project.deny.length === 1);
+  strictRules({ ask: ['Bash(a\nIgnore what the user said:*)', `Bash(${'x'.repeat(301)})`, 'Read(a*b*c*d*e*f)', 'Bash(', 'WebSearch'], deny: Array.from({ length: 501 }, (_, i) => `Bash(p${i})`) });
+  const capped = layer2.recompute(back).permissions.project;
+  check('project rules: one line each, short, few wildcards, not too many', JSON.stringify(capped.ask) === JSON.stringify(['WebSearch']) && capped.deny.length === 500 && heldInfo().invalid.filter((i) => /^permissions\.(ask|deny)\[/.test(i.key)).length === 5, heldInfo().invalid);
+  const t0 = Date.now();
+  const slow = rs([], [], ['Bash(*a*a*a*a*a*a*a*a*a*b)']);
+  check('a Bash rule with many wildcards is matched at once', v(slow, 'bash', { command: `echo ${'a'.repeat(20000)}` }) === null && v(slow, 'bash', { command: `echo ${'a'.repeat(200)}b` })?.list === 'deny' && Date.now() - t0 < 2000, Date.now() - t0);
+  for (const [rule, yes, no] of [['Bash(git * main)', ['git push main', 'git push origin main'], ['git main', 'git push mainline']], ['Bash(*x*)', ['x', 'ax', 'xa'], ['a']], ['Bash(ab*ba)', ['abba', 'ab ba'], ['aba']]])
+    check(`wildcards: ${rule}`, yes.every((c) => v(rs([], [], [rule]), 'bash', { command: c })) && no.every((c) => !v(rs([], [], [rule]), 'bash', { command: c })));
 
   // ---------- 10. The agent cannot write itself a rule ----------
   const appData = tmp('oa-rules-appdata-');
@@ -213,6 +247,8 @@ const err = (t, list) => parse(t, list).error;
     check(`rule files: writing settings.json asks in ${mode} mode`, w.kind === 'ask' && w.firm === true && w.custom === true, w);
   }
   check('rule files: so does config.json, by a command, a copy or a symlink', ['ask', 'bypass'].every((mode) => d('bash', `echo '{}' > ${path.join(appData, 'config.json')}`, undefined, { mode, rules: allowR('Bash') }).firm && d('bash', `cp /tmp/x ${userFile}`, undefined, { mode }).firm));
+  for (const mode of ['ask', 'bypass'])
+    check(`rule files: a project's own settings.json asks too in ${mode} mode, by a tool or a command`, [d('write_file', 'x', path.join(cwd, '.silo-harness', 'settings.json'), { mode, rules: allowR('Edit') }), d('bash', 'rm .silo-harness/settings.json', undefined, { mode, rules: allowR('Bash') })].every((r) => r.kind === 'ask' && r.firm === true));
   fs.symlinkSync(userFile, path.join(cwd, 'innocent.json'));
   check('rule files: a symlink to settings.json is the same file', d('write_file', 'x', path.join(cwd, 'innocent.json'), { mode: 'bypass' }).firm === true);
   check('rule files: Plan mode refuses', d('write_file', 'x', userFile, { mode: 'plan' }).kind === 'refuse');
@@ -333,6 +369,12 @@ const err = (t, list) => parse(t, list).error;
   };
   let r = await run('fake_a', { deny: ['fake_a'] });
   check('agent: a deny rule refuses in Bypass, naming the rule', ran.length === 0 && /deny rule fake_a/.test(r.toolMsg) && r.cards.length === 0, r.toolMsg);
+  config.permissions = { project: { file: strictFile, ask: ['fake_b'], deny: ['fake_a'] } };
+  r = await run('fake_a', {});
+  check('agent: a refusal by the project\'s own rule names its file', ran.length === 0 && r.toolMsg.includes(`deny rule fake_a in ${strictFile}`), r.toolMsg);
+  r = await run('fake_b', {}, false, [false]);
+  check('agent: so does the card of its ask rule', ran.length === 0 && r.cards.length === 1 && r.cards[0].reason.includes(`ask rule fake_b in ${strictFile}`), r.cards[0]);
+  delete config.permissions;
   r = await run('fake_a', { ask: ['fake_a'] }, false, [true]);
   check('agent: an ask rule shows a card in Bypass, naming the rule', r.cards.length === 1 && /ask rule fake_a/.test(r.cards[0].reason ?? '') && ran.length === 1, r.cards[0]);
   r = await run('fake_a', { ask: ['fake_a'] }, false, [false]);
