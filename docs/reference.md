@@ -218,7 +218,7 @@ A session can work in a folder on another machine: a server, a build box, a Mac 
 - **What works there:** the file tools, `bash`, new terminal tabs, `@` files, the project's instruction files (`AGENTS.md`, `CLAUDE.md`, `SILOHARNESS.md`), the Diff pane with undo and revert, commits, and rewinding. Pictures, documents and files you open come over as copies that cannot be edited. **Open pull request** pushes from there and uses your Mac's `gh`.
 - **What stays on your Mac:** the model's requests, the browser, MCP servers, your skills, your hooks (they are given `machine` in their input and `$SILO_MACHINE`), your settings and their `env`. The settings, rules, hooks, skills and MCP servers in the project's folder there are not read.
 - **Permissions** are decided as on your Mac, and "for this project" answers are kept for that folder on that machine. `~` in a rule that asks or denies covers the home folder there too. **There is no [sandbox](#the-shell-sandbox) there:** Auto mode checks each command instead.
-- **When the connection is lost,** the running command ends there too, and the agent is told. The next call connects again.
+- **When the connection is lost,** the running command ends there too, and the agent is told. The next call connects again. Silo closes a connection nobody used for 15 minutes; an open terminal tab there keeps it.
 - **Not there:** [worktrees](#git-worktrees), a session across [several folders](#more-than-one-folder), Dreaming, and `silo run`.
 
 ### A model per session

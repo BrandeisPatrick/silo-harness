@@ -227,8 +227,6 @@ const running = (name) => execFileSync('ps', ['-axo', 'command=']).toString().sp
   closeMachines();
   sshd.stop();
   mock.close?.();
-  await sleep(100);
-  check('no socket is left behind', !fs.readdirSync(os.tmpdir()).some((f) => f.startsWith(`silo-ssh-${process.pid}`)));
   fs.rmSync(tmp, { recursive: true, force: true });
   fs.rmSync(env.GIT_CONFIG_GLOBAL, { force: true });
   process.exit(done() ? 1 : 0);

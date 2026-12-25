@@ -111,6 +111,11 @@ export class Sftp {
     });
   }
 
+  /** Something was asked and is not answered yet */
+  get busy(): boolean {
+    return this.open.size > 0;
+  }
+
   close(): void {
     this.child.stdin?.end();
     this.child.kill();

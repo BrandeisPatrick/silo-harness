@@ -115,6 +115,7 @@ link('../home', path.join(project, 'all'));
     const theirs = loadInstructions(there.cwd).map((f) => f.text).join('\n');
     check('its AGENTS.md that leads to a key stays out of the prompt', theirs.includes('Be brief.') && !theirs.includes(KEY), theirs);
     closeMachines();
+    sshd.stop();
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   done();

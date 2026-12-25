@@ -54,12 +54,21 @@ export const quoted = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 /** Never a prompt (nobody would see it), never the user's own forwards or remote command on these connections */
 const OPTIONS = ['BatchMode=yes', `ConnectTimeout=${CONNECT_TIMEOUT}`, 'ServerAliveInterval=15', 'ServerAliveCountMax=3', 'ClearAllForwardings=yes', 'RemoteCommand=none', 'RequestTTY=no', 'PermitLocalCommand=no', 'EscapeChar=none'];
 
+/** Bytes a socket's path may have on a Mac (104 with the NUL at its end; Linux allows 108) */
+const LONGEST = 103;
+/** ssh makes the socket as <path>.<16 characters> and then gives it its name */
+const SUFFIX = 17;
+
 let sockets: string | null = null;
-/** The folder of the control sockets: this run's own, readable by nobody else, on a short path (a socket's may have 104 bytes) */
-function socketDir(): string {
-  if (sockets && fs.existsSync(sockets)) return sockets;
-  sockets = fs.mkdtempSync(path.join(os.tmpdir(), 'silo-ssh-'));
-  return sockets;
+/** A control socket for one connection, in this run's own folder that nobody else can read. A long TMPDIR leaves no room for it: /tmp then */
+function newSocket(): string {
+  const name = randomBytes(4).toString('hex');
+  // (macOS clears its temp folders of what nobody used for days)
+  if (!sockets || !fs.existsSync(sockets)) {
+    const at = path.join(os.tmpdir(), 'silo-ssh-');
+    sockets = fs.mkdtempSync(Buffer.byteLength(path.join(`${at}123456`, name)) + SUFFIX <= LONGEST ? at : '/tmp/silo-ssh-');
+  }
+  return path.join(sockets, name);
 }
 
 /** ssh's own words, as what the user can do about them */
@@ -106,13 +115,17 @@ export class Machine {
   private connecting: Promise<MachineFacts> | null = null;
   private files: Promise<Sftp> | null = null;
   private idle: NodeJS.Timeout | null = null;
+  /** The sessions taken by commands, and the commands that wait for one */
   private running = 0;
   private readonly waiting: (() => void)[] = [];
-  private readonly socket: string;
+  /** Terminal tabs on the connection */
+  private held = 0;
+  private busy: () => boolean = () => false;
+  private socket: string;
 
   constructor(readonly host: string) {
     if (!validHost(host)) throw new MachineError(`${host} is not a machine's name. Use one from ~/.ssh/config, or user@host.`);
-    this.socket = path.join(socketDir(), randomBytes(4).toString('hex'));
+    this.socket = newSocket();
   }
 
   /** ssh's arguments for one more session on the connection; a terminal's own (`tty`) may ask for what it needs */
@@ -133,7 +146,7 @@ export class Machine {
 
   /** The first session: it holds the connection, says what is there and then waits for its stdin to close, with the app */
   private open(): Promise<MachineFacts> {
-    fs.rmSync(this.socket, { force: true });
+    this.socket = newSocket();
     const mark = `silo-${randomBytes(9).toString('hex')}`;
     const args = [...configFile(), ...OPTIONS.flatMap((o) => ['-o', o]), '-o', 'ControlMaster=yes', '-o', 'ControlPersist=no', '-o', `ControlPath="${this.socket}"`, '--', this.host, 'exec sh -s'];
     const child = spawn('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -189,10 +202,23 @@ exit
     this.files = null;
   }
 
+  /** Starts the idle time again. What is in use when it is over keeps the connection: a command, a file on its way, a terminal */
   private touch(): void {
     if (this.idle) clearTimeout(this.idle);
-    this.idle = setTimeout(() => (this.running ? this.touch() : this.close()), IDLE);
+    this.idle = setTimeout(() => (this.running || this.held || this.busy() ? this.touch() : this.close()), IDLE);
     this.idle.unref();
+  }
+
+  /** Keeps the connection for a terminal, until the function it returns is called */
+  hold(): () => void {
+    this.held++;
+    let over = false;
+    return () => {
+      if (over) return;
+      over = true;
+      this.held--;
+      this.touch();
+    };
   }
 
   /** Files over SFTP, on the same connection */
@@ -206,7 +232,7 @@ exit
       if (this.files === started) this.files = null;
     };
     child.on('close', over);
-    started.catch(over);
+    started.then((f) => (this.busy = () => f.busy), over);
     return started;
   }
 
@@ -216,17 +242,36 @@ exit
    * connection lost) a watcher there ends all the script started.
    */
   async run(script: string, o: MachineRunOptions): Promise<MachineRun> {
-    await this.connect();
-    if (o.signal?.aborted) return { stdout: '', stderr: '', code: null, stopped: 'signal' };
-    if (this.running >= AT_ONCE) await new Promise<void>((next) => this.waiting.push(next));
-    this.running++;
+    const stopped: MachineRun = { stdout: '', stderr: '', code: null, stopped: 'signal' };
+    if (!(await this.turn(o.signal))) return stopped;
     try {
-      return await this.runNow(script, o);
+      await this.connect();
+      return o.signal?.aborted ? stopped : await this.runNow(script, o);
     } finally {
-      this.running--;
-      this.waiting.shift()?.();
+      // The next one takes this one's place
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.running--;
       this.touch();
     }
+  }
+
+  /** Takes one of the connection's sessions, when there is one; false when Stop came first */
+  private async turn(signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) return false;
+    if (this.running < AT_ONCE) return !!++this.running;
+    return new Promise((resolve) => {
+      const next = () => {
+        signal?.removeEventListener('abort', leave);
+        resolve(true);
+      };
+      const leave = () => {
+        this.waiting.splice(this.waiting.indexOf(next), 1);
+        resolve(false);
+      };
+      this.waiting.push(next);
+      signal?.addEventListener('abort', leave, { once: true });
+    });
   }
 
   private runNow(script: string, o: MachineRunOptions): Promise<MachineRun> {

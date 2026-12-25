@@ -219,6 +219,8 @@ export class TerminalManager extends EventEmitter {
     tab.ready = new Promise<void>((resolve) => {
       tab.markReady = resolve;
     });
+    // (its connection would be closed after a while without an agent's command)
+    if (there) pty.onExit(machine(there.host).hold());
     this.tabs.set(id, tab);
     this.wire(tab);
     this.emitTabs();
