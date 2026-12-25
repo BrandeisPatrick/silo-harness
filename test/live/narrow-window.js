@@ -18,10 +18,16 @@ const { check, done } = checker();
     for (let i = 0; i < 3; i++) await Promise.race([app.cdp('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 } }), sleep(400)]);
   };
   const size = async (width) => {
-    await app.cdp('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
-    for (let i = 0; i < 20 && (await app.evaluate('innerWidth')) !== width; i++) await draw();
-    await sleep(200);
-    await draw();
+    // Asked for until it holds (a picture taken just before can undo it), then until nothing moves: a busy machine is late
+    for (let i = 0, was = ''; i < 25; i++) {
+      if ((await app.evaluate('innerWidth')) !== width) await app.cdp('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+      await sleep(200);
+      await draw();
+      const now = await seen();
+      if (now.window === width && JSON.stringify(now) === was) return;
+      was = JSON.stringify(now);
+    }
+    throw new Error(`The window does not become ${width} wide.`);
   };
   const click = async (sel) => {
     await app.click(sel);
@@ -45,7 +51,8 @@ const { check, done } = checker();
       if (w !== 1200 && w !== 960) continue;
       await app.screenshot(path.join(shots, `narrow-${w}.png`));
     }
-    check('nothing is cut off or lies over another, from 1440 to 960', Object.entries(at).every(([w, s]) => s.window === Number(w) && !cut(s).length && s.scroll <= s.window), at);
+    const wrong = Object.entries(at).filter(([w, s]) => s.window !== Number(w) || cut(s).length || s.scroll > s.window);
+    check('nothing is cut off or lies over another, from 1440 to 960', !wrong.length, wrong);
     check('1200: all of them have room', at[1200].rail && at[1200].pane && at[1200].chat.w >= 320 && at[1200].rail.w >= 240, at[1200]);
     check('1100: the details step aside, and their button says so', !at[1100].rail && !at[1100].railOn && at[1100].pane && at[1100].paneOn, at[1100]);
     await size(1440);
