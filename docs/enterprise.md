@@ -75,7 +75,7 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | Some files and commands are never touched | `permissions.deny`, [the format](reference.md#permission-rules) | Ask the agent to read one |
 | Every action is logged centrally | `hooks` with an `http` or `command` handler on `PostToolUse` and `PostToolUseFailure` ([hooks](hooks.md)) | Your log |
 | Only our hooks run | `policy.managedHooksOnly` | Settings → Developer → Hooks |
-| Other hooks run only what we know, and post only to our hosts | `policy.use.hook`: an address or a command, as for MCP servers. A command that uses the shell (`;`, `\|`, `$`) is allowed by its whole text only. This file's own hooks need no entry | Settings → Developer → Hooks |
+| Other hooks run only what we know, and post only to our hosts | `policy.use.hook`: an address (`https://hooks.acme.example/*`) or a command (`/opt/acme/bin/* *`; without the `*` at the end only the command with no arguments). A command that uses the shell (`;`, `\|`, `$`) is allowed by its whole text only. This file's own hooks need no entry | Settings → Developer → Hooks |
 | The agent is told our rules | `prompt`: `replace`, `off`, `append` | `/prompt` in a session |
 | Only MCP servers we know | `policy.use.mcp`: an address (`https://mcp.acme.example/*`) or a command (`npx -y @acme/server *`; a `*` at the end takes any more arguments) | Settings → MCP servers |
 | Only plugins from our repositories | `policy.use.plugin`: `github.com/acme/*`, or a folder | Settings → Plugins → a link from elsewhere |
