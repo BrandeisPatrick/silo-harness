@@ -343,6 +343,8 @@ const withStatus = (status, extra = {}) => Object.assign(new Error(extra.message
   state.replies.push({ content: 'Cut here', doneReason: 'length' }, { content: ' and done.' });
   await agent.run('Long?');
   check('7: Ollama: done_reason "length" asks to continue, without the old warning', chat().length === 2 && runEnd()?.text === ' and done.' && !events.some((e) => e.type === 'error' && /output limit/.test(e.message)));
+  const gone = require(path.join(projectDir, 'dist/main/providers/errors.js')).providerError(new R.RetryGaveUp('Could not reach the provider after 6 tries:', new R.StreamDropped()), config);
+  check('7: a reply that broke off every time says so, and has the address for its details', gone.message === 'Could not reach the provider after 6 tries: The connection closed before the reply finished.' && gone.details.includes('127.0.0.1'), gone);
   // Nothing listens at an address of this machine: waiting starts nothing, so it is said at once
   const free = await new Promise((resolve) => {
     const s = require('node:net').createServer().listen(0, '127.0.0.1', () => {

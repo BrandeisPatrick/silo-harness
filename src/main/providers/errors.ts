@@ -44,9 +44,13 @@ export function providerError(err: unknown, cfg: AppConfig): ErrorHelp & { messa
     return { ...e, message: afterTries(err, e.message) };
   }
   const ollama = typeof (err as { httpStatus?: unknown })?.httpStatus === 'number';
-  if ((!ollama && !fromService(err)) || isContextLengthError(err)) return { message: errorMessage(err) };
+  const dropped = err instanceof StreamDropped;
+  if ((!ollama && !dropped && !fromService(err)) || isContextLengthError(err)) return { message: errorMessage(err) };
   try {
-    const { plain: _plain, ...e } = explainError(err, resolveProvider(cfg));
+    const r = resolveProvider(cfg);
+    // (its own words say it; the address makes it one that can be tried again)
+    if (dropped) return { message: errorMessage(err), details: scrub(`${r.baseURL} · ${r.model}`) };
+    const { plain: _plain, ...e } = explainError(err, r);
     return e;
   } catch {
     return { message: errorMessage(err) };
