@@ -10,6 +10,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
 const { readFile, writeFile } = require(path.join(projectDir, 'dist/main/tools/fs.js'));
 const { Zip } = require(path.join(projectDir, 'dist/main/office/zip.js'));
+const { expandMentions } = require(path.join(projectDir, 'dist/main/workspace/mentions.js'));
 const { parse, write } = require(path.join(projectDir, 'dist/main/office/xml.js'));
 const { showNumber, moveFormula, rangeOf, serialOf } = require(path.join(projectDir, 'dist/main/office/cells.js'));
 const { work } = require(path.join(projectDir, 'dist/main/office/child.js'));
@@ -41,7 +42,7 @@ function word(body, parts = {}, rels = '') {
   const T = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   zip.set('_rels/.rels', `<Relationships ${R}><Relationship Id="r1" Type="${T}/officeDocument" Target="word/document.xml"/></Relationships>`);
   zip.set('word/document.xml', body.startsWith('<') && !body.startsWith('<w:') ? body : `<w:document ${W}><w:body>${body}</w:body></w:document>`);
-  zip.set('word/_rels/document.xml.rels', `<Relationships ${R}>${rels.replaceAll('T/', `${T}/`)}</Relationships>`);
+  zip.set('word/_rels/document.xml.rels', `<Relationships ${R}>${rels.replaceAll('Type="T/', `Type="${T}/`)}</Relationships>`);
   for (const [name, text] of Object.entries(parts)) zip.set(name, typeof text === 'string' ? text.replace('W>', `${W}>`) : text);
   return zip;
 }
@@ -224,9 +225,15 @@ const p = (text, pPr = '') => `<w:p>${pPr ? `<w:pPr>${pPr}</w:pPr>` : ''}<w:r><w
     check(`6: ${name} written again holds the same parts, and each part the same tree`, same && again.names().length === zip.names().length);
   }
 
-  // ---- 7. write_file does not make a text file of one ----
+  // ---- 8. One mentioned in a message ----
+  for (const n of ['pandoc.docx', 'openpyxl.xlsx', 'slides.pptx', 'old.xls']) fs.copyFileSync(path.join(FIXTURES, n), path.join(tmp, n));
+  const said = expandMentions('Compare @pandoc.docx, @openpyxl.xlsx and @slides.pptx with @old.xls', tmp).content;
+  check('8: a mentioned document points to read_file, as a PDF does', /<file path="pandoc\.docx" note="a Word document, 12 KB: read_file gives its text">\n<\/file>/.test(said) && /openpyxl\.xlsx" note="an Excel workbook, [\d.]+ KB: read_file gives its sheets"/.test(said) && /slides\.pptx" note="a PowerPoint file, 41 KB: read_file gives its slides"/.test(said), said);
+  check('8: one in an old format says what to do', /old\.xls" note="an Excel workbook, [\d.]+ KB: an older format that is not read here; ask the user to save it as \.xlsx"/.test(said), said);
+
+  // ---- 9. write_file does not make a text file of one ----
   const wrote = await writeFile.run({ path: 'new.docx', content: 'Hello' }, ctx).then((r) => r.content, (err) => err.message);
-  check('7: write_file refuses a name Word would open, and names the tool that writes one', /write_document/.test(wrote) && !fs.existsSync(path.join(tmp, 'new.docx')), wrote);
+  check('9: write_file refuses a name Word would open, and names the tool that writes one', /write_document/.test(wrote) && !fs.existsSync(path.join(tmp, 'new.docx')), wrote);
   fs.rmSync(tmp, { recursive: true, force: true });
   done();
 })();

@@ -15,6 +15,14 @@ export const extensionOf = (file: string): string => path.extname(file).toLowerC
 /** An office file by its name: Word, Excel or PowerPoint of today */
 export const isOfficePath = (file: string): boolean => NEW.test(extensionOf(file));
 
+/** The words for one by its name, and what is read of it; null when the name says something else */
+export function officeWords(file: string): { what: string; gives: string; saveAs?: string } | null {
+  const ext = extensionOf(file);
+  const kind = /^\.do[ct]/.test(ext) ? { what: 'a Word document', gives: 'its text', x: '.docx' } : /^\.xl/.test(ext) ? { what: 'an Excel workbook', gives: 'its sheets', x: '.xlsx' } : /^\.p[op][tps]/.test(ext) ? { what: 'a PowerPoint file', gives: 'its slides', x: '.pptx' } : null;
+  if (!kind || !EXTENSIONS.test(ext)) return null;
+  return { what: kind.what, gives: kind.gives, ...(NEW.test(ext) ? {} : { saveAs: kind.x }) };
+}
+
 /** What Word, Excel or PowerPoint wrote starts like this: a zip, or the file system of the old formats */
 export function isOffice(file: string, head: Buffer): boolean {
   if (head.length < 8) return false;
