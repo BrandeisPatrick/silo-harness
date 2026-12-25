@@ -26,7 +26,6 @@ import type { CallRecord, RunInfo, RunResult } from '../../shared/history';
 
 // ---------- The numbers-only fields of run.start, run.end and usage ----------
 
-const MODES = ['ask', 'acceptEdits', 'auto', 'plan', 'bypass'];
 /** A finite number of 0 or more, else undefined */
 const nonNeg = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 /** A count or duration, rounded: a finite number of 0 or more, else 0 */
@@ -43,7 +42,7 @@ export function runInfo(v: unknown): RunInfo {
     const label = i.provider.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80);
     if (label) out.provider = label;
   }
-  if (typeof i.mode === 'string') out.mode = MODES.includes(i.mode) ? i.mode : 'other';
+  if (typeof i.mode === 'string') out.mode = isPermissionMode(i.mode) ? i.mode : 'other';
   if (typeof i.sandbox === 'boolean') out.sandbox = i.sandbox;
   if (i.thinking === 'auto' || i.thinking === 'off') out.thinking = i.thinking;
   if (typeof i.app === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(i.app)) out.app = i.app;

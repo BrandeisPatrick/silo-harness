@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AppConfig, AutoModeConfig, PermissionMode, StoredRules } from '../../shared/types';
-import { normalizeStoredRules } from '../permissions';
+import { isPermissionMode, normalizeStoredRules } from '../permissions';
 import type { DreamingConfig } from '../../shared/dreaming';
 import type { BrowserConfig } from '../../shared/browser';
 import { applySettings, withoutSettings } from './settings';
@@ -14,7 +14,6 @@ import { bundledDefaultsPath, defaultWorkDir, onMachine, projectFolder } from '.
 
 /** Bumped when stored values change meaning: v2 renamed the old "auto" (run everything) to "bypass" and "readonly" to "plan". */
 const SCHEMA_VERSION = 2;
-const MODES: PermissionMode[] = ['ask', 'acceptEdits', 'auto', 'plan', 'bypass'];
 
 export function defaultConfig(): AppConfig {
   return {
@@ -311,7 +310,7 @@ export function migrateMode(raw: unknown, autoApprove: unknown, schemaVersion: n
   let mode = typeof raw === 'string' ? raw : autoApprove ? 'bypass' : 'ask';
   if (mode === 'readonly') mode = 'plan';
   if (schemaVersion < SCHEMA_VERSION && mode === 'auto') mode = 'bypass'; // "auto" used to mean "run everything"
-  return (MODES as string[]).includes(mode) ? (mode as PermissionMode) : 'ask';
+  return isPermissionMode(mode) ? mode : 'ask';
 }
 
 /** config.json on its own, before any settings.json layer. */
@@ -473,7 +472,7 @@ export function normalizeAllowRules(raw: unknown): Record<string, StoredRules> {
 
 /** A known permissionMode (else ask), and autoTitles a boolean (default on). */
 export function normalizeConfig(cfg: AppConfig): AppConfig {
-  const mode: PermissionMode = (MODES as string[]).includes(cfg.permissionMode) ? cfg.permissionMode : 'ask';
+  const mode: PermissionMode = isPermissionMode(cfg.permissionMode) ? cfg.permissionMode : 'ask';
   return { ...cfg, permissionMode: mode, autoTitles: cfg.autoTitles !== false, toolActivity: cfg.toolActivity === 'all' ? 'all' : 'summary', thinking: cfg.thinking === 'off' ? 'off' : 'auto', dreaming: normalizeDreaming(cfg.dreaming), providers: isRecord(cfg.providers) ? cfg.providers : {}, browser: normalizeBrowser(cfg.browser), autoMode: normalizeAutoMode(cfg.autoMode), subagents: { ...subagentLimits(cfg), ...(subagentMode(cfg) ? { mode: subagentMode(cfg) } : {}) } };
 }
 

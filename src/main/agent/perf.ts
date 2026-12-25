@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SandboxMark, SandboxWord } from '../../shared/types';
+import { isPermissionMode } from '../permissions';
 
 /** How a tool call ended. */
 export type Outcome = 'ok' | 'failed' | 'denied' | 'blocked' | 'stopped' | 'timed_out';
@@ -42,7 +43,6 @@ export type CheckVerdict = 'allow' | 'block' | 'ask' | 'error' | 'stopped';
 export const CHECK_VERDICTS: ReadonlySet<CheckVerdict> = new Set<CheckVerdict>(['allow', 'block', 'ask', 'error', 'stopped']);
 
 const PROVIDERS = new Set(['openrouter', 'portkey', 'openai', 'anthropic', 'groq', 'deepseek', 'together', 'ollama', 'lmstudio', 'chatgpt', 'openai-compatible']);
-const MODES = new Set(['ask', 'acceptEdits', 'auto', 'plan', 'bypass']);
 const RUN_ENDS = new Set(['done', 'aborted', 'max_turns', 'error', 'plan', 'loop', 'max_spend']);
 const OUTCOMES = new Set<Outcome>(['ok', 'failed', 'denied', 'blocked', 'stopped', 'timed_out']);
 const PATHS = new Set<PermissionPath>(['rule', 'read_only', 'allowed_before', 'card', 'check', 'refused', 'hook', 'question', 'sandbox']);
@@ -602,7 +602,7 @@ export class RunTimer {
       run: this.id,
       provider: providerLabel(this.info.provider),
       model: modelLabel(this.info.model),
-      mode: pick(MODES, this.info.mode, 'ask'),
+      mode: isPermissionMode(this.info.mode) ? this.info.mode : 'ask',
       limit: num(this.info.limit) ?? 1,
       wallMs,
       end: pick(RUN_ENDS, end, 'error'),
