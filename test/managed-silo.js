@@ -192,6 +192,8 @@ fs.mkdirSync(cwd);
   async function editor(args, use) {
     const child = spawn(process.execPath, [silo, 'acp', ...args], { cwd: tmp, env, stdio: ['pipe', 'pipe', 'pipe'] });
     const said = [];
+    /** What the editor is asked: a sub-session may start, and nobody answers the rest */
+    const cards = [];
     const open = new Map();
     let rest = '';
     let n = 0;
@@ -202,12 +204,17 @@ fs.mkdirSync(cwd);
       for (const l of lines) {
         const m = JSON.parse(l);
         if (m.method === 'session/update') said.push(m.params.update);
+        else if (m.method) {
+          cards.push(JSON.stringify(m.params));
+          // The first choice is this once
+          if (cards.at(-1).includes('session_spawn')) child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { outcome: { outcome: 'selected', optionId: m.params.options[0].optionId } } })}\n`);
+        }
         else open.get(m.id)?.(m);
       }
     });
     const ask = (method, params) => new Promise((resolve) => (open.set(++n, resolve), child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: n, method, params })}\n`)));
     await ask('initialize', { protocolVersion: 1, clientCapabilities: {} });
-    await use(ask, () => said.map((u) => u.content?.text ?? '').join('\n'));
+    await use(ask, () => said.map((u) => u.content?.text ?? '').join('\n'), cards);
     child.stdin.end();
     await new Promise((resolve) => child.on('close', resolve));
   }
@@ -220,6 +227,17 @@ fs.mkdirSync(cwd);
   await editor([], async (ask) => {
     const a = await ask('session/new', { cwd, mcpServers: [] });
     check('… that the service is not allowed', a.error?.code === -32603 && /does not allow a model service at 127\.0\.0\.1/.test(a.error.message), a);
+  });
+  org.write({ policy: { use: { model: { deny: ['big-*'] } }, allowedModes: ['ask', 'acceptEdits'] } });
+  await editor(['--mode', 'acceptEdits'], async (ask, said, cards) => {
+    const a = await ask('session/new', { cwd, mcpServers: [] });
+    for (const m of [mock, second]) m.state.requests.length = 0;
+    const sub = (agent, title) => ({ content: '', toolCalls: [{ id: `s-${agent}`, name: 'session_spawn', args: { title, prompt: `${title} it.`, agent } }] });
+    mock.state.replies = [sub('big', 'Look'), sub('loose', 'Make'), { content: '', when: (p) => JSON.stringify(p.messages).includes('Make it.') && !JSON.stringify(p.messages).includes('s-loose'), toolCalls: [{ id: 's2', name: 'bash', args: { command: 'mkdir by-panel' } }] }, { content: 'started' }];
+    void ask('session/prompt', { sessionId: a.result.sessionId, prompt: [{ type: 'text', text: 'start them' }] });
+    const asks = await eventually(() => cards.some((c) => c.includes('mkdir by-panel')), 15_000);
+    const agents = mock.state.requests.filter((q) => JSON.stringify(q.payload).includes('You look at code.')).length;
+    check('the sessions a panel starts have the same lists, and no looser mode', !!asks && agents > 1 && models() === 'mock-model' && !fs.existsSync(path.join(cwd, 'by-panel')), [agents, models(), cards, said()]);
   });
   org.write({ policy: { allowedModes: ['plan', 'ask'] } });
   await editor(['--mode', 'bypass'], async (ask, said) => {
