@@ -41,6 +41,8 @@ export type AuditEvent =
   | 'remote'
   | 'flow.sign'
   | 'session.delete'
+  /** A space was removed: a line of the log outside every space, with the receipt's SHA-256 as `value` */
+  | 'space'
   | 'retention'
   /** Lines that could not be written and were given up: `count` says how many */
   | 'lost';

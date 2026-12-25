@@ -69,9 +69,18 @@ What you send to a model goes to the provider the space uses. Give each space it
 silo space remove acme --receipt acme-removed.json
 ```
 
-It lists what the space holds (sessions, keys and sign-ins by name, settings, size) and asks. Then its keys and sign-ins are deleted and its folder goes to the Trash. A space whose window is open, or that a `silo run` works in, is not removed. On an older macOS, whose command line has no Trash, the folder waits in `spaces/.removed` until the app is next open; the receipt says so.
+It lists what the space holds (sessions, keys and sign-ins by name, settings, size, days of its records) and asks. Then its keys and sign-ins are deleted, those of its Browser pane too, and its folder goes to the Trash. A space whose window is open, or that a `silo run` works in, is not removed. On an older macOS, whose command line has no Trash, the folder waits in `spaces/.removed` until the app is next open; the receipt says so.
 
-The receipt says what was removed and when, as JSON a person can read. It also says what was not: your projects in other folders, and what model providers and other services keep.
+**Its records go with it.** The space's [audit log and usage totals](records.md) are in its folder. To keep them, write them out first:
+
+```sh
+silo --space acme audit --json > acme-audit.json
+silo --space acme usage --since 3650d --csv > acme-usage.csv
+```
+
+**When something cannot be deleted**, such as a key while the Keychain is locked, the command says so and ends with exit code 1. The space is still there: run the command again when the Keychain is open. The same holds for a removal that was cut off.
+
+The receipt says what was removed and when, as JSON a person can read. It also says what was not: your projects in other folders, and what model providers and other services keep. Your own audit log, the one outside every space, gets a line with your user name, the time and the receipt's SHA-256: `shasum -a 256 acme-removed.json` shows whether a receipt is the one that was written.
 
 | Command | |
 | --- | --- |

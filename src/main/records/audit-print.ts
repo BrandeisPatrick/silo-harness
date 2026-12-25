@@ -75,6 +75,8 @@ function said(l: AuditLine): [string, string] {
       return [`phone access`, [l.change, target].filter(Boolean).join(' ')];
     case 'flow.sign':
       return [`flow ${target}`, `${l.change} by a person`];
+    case 'space':
+      return [`space ${target}`, [l.change, l.value && `receipt ${l.value}`].filter(Boolean).join(', ')];
     case 'session.delete':
       return ['session', l.change ?? 'deleted'];
     default:

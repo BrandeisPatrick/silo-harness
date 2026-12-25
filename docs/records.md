@@ -31,6 +31,7 @@ silo audit --from 7d
 | Remote control | A new link, and each address that connected with it. |
 | A flow's signature | The step, approved or sent back. |
 | A session deleted, restored, or removed for good | Its id. |
+| A [space](spaces.md#removing-one) removed | In the log outside every space: its name, and the SHA-256 of the receipt when one was written. |
 | What went for its [age](#how-long-things-are-kept) | How many sessions, runs and days of this log. |
 
 Each line also has the time, your account's name on this Mac, Silo's version, and whether it came from the app, `silo run`, `silo acp` or the `silo` command. The same change can have two lines, when the `silo` command makes it while the app is open.

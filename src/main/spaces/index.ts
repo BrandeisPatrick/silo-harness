@@ -3,4 +3,4 @@
 // process is in, is platform/space.ts. The entry takes setupSpaces from setup.ts. Loads without Electron: the silo command uses it.
 export { spaceContents, type SpaceContents } from './contents';
 export { launchOf, openWindow } from './open';
-export { type Receipt, removeProblem, removeSpace } from './remove';
+export { type Receipt, receiptText, removeProblem, removeSpace } from './remove';

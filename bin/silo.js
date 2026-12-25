@@ -1604,7 +1604,8 @@ function gitIdentity(text) {
 function contentsLines(c) {
   const { formatBytes } = load('tools/index.js');
   const some = (list) => (list.length ? list.join(', ') : 'none');
-  const { git, useMine } = c.space;
+  const { git, useMine, name } = c.space;
+  const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
   return [
     `folder          ${c.folder}  (${formatBytes(c.bytes)})`,
     ...(git ? [`commits as      ${[git.name, git.email && `<${git.email}>`].filter(Boolean).join(' ')}`] : []),
@@ -1614,7 +1615,25 @@ function contentsLines(c) {
     `sign-ins        ${some(c.signIns)}`,
     `settings        ${some(c.settings)}`,
     ...(c.files ? [`its own files   ${c.files} in ${path.join(c.folder, 'Silo')}`] : []),
+    `records         ${c.auditDays || c.usageDays ? `audit log of ${days(c.auditDays)}, usage totals of ${c.usageDays}` : 'none'}`,
+    ...(c.auditDays ? [`                to keep the log: silo --space ${name} audit --json > ${name}-audit.json`] : []),
   ];
+}
+
+/** One line in the user's own audit log, the one outside every space, whichever space this command was in */
+function noteOutside(note) {
+  const clean = load('platform/index.js').outsideSpaces();
+  for (const k of Object.keys(process.env)) if (!(k in clean)) delete process.env[k];
+  const { auditDir, AuditLog, auditOn } = load('records/index.js');
+  const tell = (problem) => process.stderr.write(`silo: ${problem}\n`);
+  try {
+    const on = auditOn(effective().cfg);
+    const log = new AuditLog({ dir: auditDir(path.dirname(configJsonFile())), app: appVersion(), source: 'silo', on: () => on, tell });
+    log.note(note);
+    log.close();
+  } catch (err) {
+    tell(`The audit log could not be written: ${err.message}`);
+  }
 }
 
 /** Opens the receipt before anything is removed, so that a removal is never without the receipt that was asked for */
@@ -1630,12 +1649,12 @@ function openReceipt(file, folder) {
 
 async function spaceRemove(name, flags) {
   if (!name) fail('space remove needs a name (see: silo space list)', 2);
-  const { removeProblem, removeSpace, spaceContents } = load('spaces/index.js');
+  const { receiptText, removeProblem, removeSpace, spaceContents } = load('spaces/index.js');
   const space = load('platform/index.js').findSpace(name).name;
   const problem = removeProblem(space);
   if (problem) fail(problem);
   const contents = spaceContents(space);
-  if (!JSON_OUT) process.stdout.write(`${[`The space "${space}" holds:`, '', ...contentsLines(contents).map((l) => `  ${l}`), '', 'Its keys and sign-ins are deleted; its folder goes to the Trash.'].join('\n')}\n\n`);
+  if (!JSON_OUT) process.stdout.write(`${[`The space "${space}" holds:`, '', ...contentsLines(contents).map((l) => `  ${l}`), '', 'Its keys and sign-ins are deleted; its folder goes to the Trash, with its audit log and usage totals.'].join('\n')}\n\n`);
   const canAsk = process.stdin.isTTY && process.stdout.isTTY && !JSON_OUT;
   if (!flags.yes && !(canAsk && (await askYesNo(`Remove ${space}?`)))) {
     if (!canAsk) fail('nothing was removed. Add --yes to remove it.');
@@ -1651,10 +1670,11 @@ async function spaceRemove(name, flags) {
     throw err;
   }
   if (receipt) {
-    fs.writeSync(receipt.fd, `${JSON.stringify(done, null, 2)}\n`);
+    fs.writeSync(receipt.fd, receiptText(done));
     fs.closeSync(receipt.fd);
   }
-  for (const p of done.problems) process.stderr.write(`silo: ${p}\n`);
+  // (what the space's own log said went with it)
+  noteOutside({ event: 'space', target: space, change: 'removed', ...(receipt ? { value: load('records/index.js').hashOf(receiptText(done)) } : {}) });
   emit(`Removed "${space}". Its folder is in ${done.movedTo}.${receipt ? ` The receipt: ${receipt.file}` : ''}`, { removed: done, ...(receipt ? { receipt: receipt.file } : {}) });
 }
 

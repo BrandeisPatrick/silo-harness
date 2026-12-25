@@ -3,6 +3,7 @@
 // carries, here and on another machine; what of yours it reads when it may; that no tool in one space reaches another's
 // folder by itself; the silo command's `space` and `--space`; removing one, with its receipt. In a home folder of the
 // test's own, with a stand-in for the Keychain and the Trash. Run: npm run build && node test/spaces.js
+const { createHash } = require('node:crypto');
 const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -371,20 +372,61 @@ const silo = (args, { env = {}, input } = {}) => {
   write(inBox('data/chatgpt.json'), { version: 1, accounts: [{ email: 'a' }] });
   write(inBox('settings.json'), { providers: { gw: { type: 'openrouter', apiKey: 'keychain:gateway' }, raw: { type: 'openrouter', apiKey: 'sk-raw-SECRET' } }, env: { A_TOKEN: 'keychain:env.A_TOKEN' } });
   inSpace('acme', () => P.keepSecret('left.over', 'sk-old'));
+  write(inBox('data/Partitions/browser/Network/Cookies'), 'SESSION-OF-ACME');
+  for (const d of ['2026-12-01', '2026-12-02', '2026-12-05']) write(inBox(`data/audit/${d}.jsonl`), '{}\n');
+  for (const d of ['2026-12-01', '2026-12-02']) write(inBox(`data/usage/${d}.json`), { rows: [] });
   const held = spaceContents('acme');
   check('what a space holds: sessions, runs, keys by name, sign-ins', held.sessions === 1 && held.runs === 1 && same(held.keys, ['env.A_TOKEN', 'gateway']) && held.keysInFiles === 1 && held.signIns.some((s) => /linear/.test(s)) && held.signIns.includes('ChatGPT') && held.bytes > 0 && ['settings.json', '1 agent', '1 changed part of the prompt'].every((s) => held.settings.includes(s)) && !JSON.stringify(held).includes('SECRET'), held);
+  const days = [spaceContents('acme').auditDays, spaceContents('acme').usageDays];
   const shown = silo(['space', 'remove', 'acme']);
   check('silo space remove without anybody to ask only lists it', shown.code === 1 && /sessions +1/.test(shown.out) && /gateway/.test(shown.out) && /--yes/.test(shown.err) && fs.existsSync(box) && !shown.out.includes('SECRET'), shown);
+  const lists = [shown.out, silo(['space', 'show', 'acme']).out];
+  check('… with how many days of its audit log and usage totals go, and how to keep them', days[0] >= 3 && days[1] >= 2 && lists.every((t) => t.includes(`audit log of ${days[0]} days, usage totals of ${days[1]}`) && t.includes('silo --space acme audit --json > acme-audit.json')), [days, lists]);
   const receipt = path.join(tmp, 'receipt.json');
   write(path.join(tmp, 'there.json'), 'mine');
   check('a receipt never goes over a file that is there, nor into what is removed', silo(['space', 'remove', 'acme', '--yes', '--receipt', path.join(tmp, 'there.json')]).code === 2 && silo(['space', 'remove', 'acme', '--yes', '--receipt', inBox('r.json')]).code === 2 && fs.readFileSync(path.join(tmp, 'there.json'), 'utf8') === 'mine' && fs.existsSync(box));
+  // A Keychain that is locked: nothing says it was deleted, and the space is there to be removed again
+  const secrets = ['data/mcp-auth.json', 'data/chatgpt.json', 'data/Partitions'];
+  write(chain, { ...json(chain), locked: true });
+  const locked = silo(['space', 'remove', 'acme', '--yes', '--receipt', receipt]);
+  check('with a locked Keychain nothing is removed, and the command says to run it again', locked.code === 1 && /Keychain/.test(locked.err) && /again/.test(locked.err) && !/Removed/.test(locked.out) && fs.existsSync(path.join(box, 'space.json')) && secrets.every((f) => fs.existsSync(inBox(f))) && !fs.existsSync(receipt) && !fs.existsSync(at('.silo-harness/spaces/.removed')), locked);
+  write(chain, { ...json(chain), locked: false });
+  // One that ends in the middle: here, as soon as it asks the Keychain
+  const dies = write(path.join(tmp, 'dies.js'), `#!/usr/bin/env node\nif (process.argv[2] === 'delete-generic-password') process.kill(process.ppid, 'SIGKILL');\n`);
+  fs.chmodSync(dies, 0o755);
+  const cut = silo(['space', 'remove', 'acme', '--yes'], { env: { SILO_HARNESS_KEYCHAIN_TOOL: dies } });
+  check('one that is cut off in the middle leaves the space, so it can be run again', cut.code === null && P.listSpaces().some((s) => s.name === 'acme') && !fs.existsSync(at('.silo-harness/spaces/.removed')), cut);
   const gone = silo(['space', 'remove', 'ACME', '--yes', '--receipt', receipt]);
   const note = json(receipt);
   const trash = path.join(tmp, 'trash');
   const inTrash = fs.readdirSync(trash).map((n) => path.join(trash, n));
-  check('removing it empties its place: the folder is in the Trash, without its sign-ins', gone.code === 0 && !fs.existsSync(box) && inTrash.length === 1 && fs.existsSync(path.join(inTrash[0], 'data/sessions/one.json')) && !['mcp-auth.json', 'chatgpt.json'].some((f) => fs.existsSync(path.join(inTrash[0], 'data', f))), [gone, inTrash]);
+  check('removing it empties its place: the folder is in the Trash, without its sign-ins', gone.code === 0 && !fs.existsSync(box) && inTrash.length === 1 && fs.existsSync(path.join(inTrash[0], 'data/sessions/one.json')) && !secrets.some((f) => fs.existsSync(path.join(inTrash[0], f))), [gone, inTrash]);
   check('… its keys are out of the Keychain, those no file named too, and nobody else\'s', same(Object.keys(items()).sort(), ['Silo Harness (globex) gateway', 'Silo Harness gateway']), items());
   check('… and the receipt says what and when, with no secret in it', note.space === 'acme' && Math.abs(Date.now() - Date.parse(note.removedAt)) < 60_000 && note.sessions === 1 && same(note.deleted.keys, ['env.A_TOKEN', 'gateway']) && note.movedTo === 'the Trash' && note.notes.some((n) => /Projects in other folders/.test(n)) && !JSON.stringify(note).includes('SECRET') && (fs.statSync(receipt).mode & 0o777) === 0o600, note);
+  check('… and that its audit log and usage totals went too', note.auditDays === days[0] && note.usageDays === days[1] && note.notes.some((n) => /audit log/.test(n)), note);
+  const outer = JSON.parse(silo(['audit', '--json']).out).lines.filter((l) => l.event === 'space');
+  check('your own audit log says who removed it, when, and which receipt is the true one', outer.length === 1 && outer[0].target === 'acme' && outer[0].change === 'removed' && outer[0].user === os.userInfo().username && Math.abs(Date.parse(outer[0].time) - Date.parse(note.removedAt)) < 60_000 && outer[0].value === createHash('sha256').update(fs.readFileSync(receipt)).digest('hex') && /space acme: removed, receipt [0-9a-f]{64}/.test(silo(['audit']).out), outer);
+  // The app takes what is in .removed to the Trash the moment it sees it: by then nothing secret may be in it
+  P.createSpace({ name: 'hooli' });
+  const hooli = at('.silo-harness/spaces/hooli');
+  for (const f of secrets.slice(0, 2)) write(path.join(hooli, f), { servers: {}, accounts: [] });
+  write(path.join(hooli, 'data/Partitions/browser/Cookies'), 'x');
+  const slow = write(path.join(tmp, 'slow.js'), `#!/usr/bin/env node\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);\nrequire(${JSON.stringify(path.join(__dirname, 'support', 'keychain-tool.js'))});\n`);
+  fs.chmodSync(slow, 0o755);
+  const removing = spawn(process.execPath, [path.join(projectDir, 'bin/silo.js'), '--space', 'globex', 'space', 'remove', 'hooli', '--yes'], { cwd: home, env: { ...process.env, SILO_HARNESS_KEYCHAIN_TOOL: slow }, stdio: 'ignore' });
+  let running2 = true;
+  const over = new Promise((r) => removing.on('close', (c) => r((running2 = false, c))));
+  const asides = at('.silo-harness/spaces/.removed');
+  const taken = path.join(tmp, 'taken');
+  while (running2 && !fs.existsSync(taken)) {
+    const [n] = fs.existsSync(asides) ? fs.readdirSync(asides) : [];
+    if (n) fs.renameSync(path.join(asides, n), taken);
+    else await new Promise((r) => setTimeout(r, 1));
+  }
+  const ended2 = await over;
+  const there = fs.existsSync(taken) ? taken : path.join(trash, fs.readdirSync(trash).find((n) => n.startsWith('hooli')));
+  check('what the app finds in .removed holds no key and no sign-in any more, however quick it is', ended2 === 0 && !fs.existsSync(hooli) && !secrets.some((f) => fs.existsSync(path.join(there, f))), [ended2, there]);
+  check('… and a removal asked for in another space is noted in your own log, not in that one\'s', JSON.parse(silo(['audit', '--json']).out).lines.some((l) => l.event === 'space' && l.target === 'hooli') && !silo(['audit', '--json'], { env: { SILO_SPACE: 'globex' } }).out.includes('hooli'));
   check('the others are as they were', same(P.listSpaces().map((s) => s.name), ['globex', 'initech']) && fs.existsSync(path.join(other, 'notes.txt')));
 
   fs.rmSync(tmp, { recursive: true, force: true });
