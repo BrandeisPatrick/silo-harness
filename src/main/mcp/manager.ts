@@ -15,16 +15,16 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { ErrorCode, McpError, ToolListChangedNotificationSchema, type Tool as SdkTool } from '@modelcontextprotocol/sdk/types.js';
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import type { AppConfig, McpCallNames, McpScope, McpServerConfig, McpServerInfo, McpStatus, McpToolInfo } from '../../shared/types';
-import type { Tool, ToolResult } from '../tools';
+import type { AppConfig, McpScope, McpServerConfig, McpServerInfo, McpStatus, McpToolInfo } from '../../shared/types';
+import type { ToolResult } from '../tools';
 import type { PluginServer } from '../workspace';
-import type { McpGroup } from '../tools';
 import { cleanSavedOutput, savedOutputDir } from '../tools';
 import { expandEnvRefs, forNode, loginPath, maskedConfig, scrub } from '../platform';
 import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, moveRecord, NeedsSignInError, signIn as runSignIn, type TokenStore } from './mcp-auth';
-import { CHANGED_SINCE_TRUSTED, configVars, expandHome, NOT_TRUSTED_YET, parseServerSpec, PROJECT_FILE, projectKeys, projectValues, readProjectServers, refuseSecrets, targetOf, transportOf, writeProjectServers } from './config';
+import { CHANGED_SINCE_TRUSTED, configVars, expandHome, NOT_TRUSTED_YET, PROJECT_FILE, targetOf, transportOf } from './config';
+import { addServers, enableServer, enableTool, removeServer } from './edit';
 import { pluginOptionVars, pluginVars } from './plugin-servers';
-import { approvalDetail, type CallResult, connectErrorText, contentToResult, errorText, firstLine, formatMs, isAway, isConnectionLoss, isOldServerAnswer, isTimeout, MAX_GROUP_NAME, sanitizeName, spillResult, toolTitle } from './results';
+import { type CallResult, connectErrorText, contentToResult, errorText, firstLine, formatMs, isAway, isConnectionLoss, isOldServerAnswer, isTimeout, spillResult, toolTitle } from './results';
 import { byScope, type Entry, McpView, modEntry, type ModServer } from './view';
 import { entryKey, keyOf, type Wanted, wantedServers } from './wanted';
 
@@ -70,9 +70,6 @@ export interface McpManagerOptions {
   /** Waits between reconnection tries (tests inject one) */
   sleep?: (ms: number) => Promise<void>;
 }
-
-/** Not something this server's row can do: it is the plugin's */
-const ofPlugin = (what: string) => new Error(`${what} belongs to a plugin: turn that off or remove it in Settings → Plugins.`);
 
 const noTools = (e: Entry): void => void Object.assign(e, { tools: [], sdkTools: [], hiddenTools: [] });
 
@@ -746,56 +743,14 @@ export class McpManager extends EventEmitter {
 
   /** Adds servers from what the user typed, persists them and connects. Returns the new list. */
   async add(name: string, spec: string, scope: McpScope, env?: Record<string, string>, headers?: Record<string, string>): Promise<McpServerInfo[]> {
-    const cfg = this.opts.getConfig();
-    const cwd = this.opts.cwd();
-    // For the project, what was typed under Environment or Headers stays on this Mac: the file gets ${KEY} references
-    const project = scope === 'project' ? projectValues(name, spec, env, headers) : null;
-    const configs = project ? project.configs : parseServerSpec(name, spec, env, headers);
-    if (scope === 'project' && /^\s*\{/.test(spec)) refuseSecrets(configs);
-    const existing = scope === 'user' ? Object.keys(cfg.mcpServers ?? {}) : projectKeys(cwd);
-    for (const n of Object.keys(configs)) if (existing.includes(n)) throw new Error(`There is already a ${scope === 'user' ? 'server' : 'project server'} named ${n}.`);
-    if (scope === 'user') {
-      this.opts.saveConfig({ mcpServers: { ...(cfg.mcpServers ?? {}), ...configs } });
-    } else {
-      writeProjectServers(cwd, (map) => {
-        for (const [n, c] of Object.entries(configs)) map[n] = stripUndefined(c);
-      });
-      if (project && Object.keys(project.values).length) {
-        const now = this.opts.getConfig();
-        const byServer = { ...(now.mcpProjectValues?.[cwd] ?? {}), ...project.values };
-        this.opts.saveConfig({ mcpProjectValues: { ...(now.mcpProjectValues ?? {}), [cwd]: byServer } });
-      }
-      // The user added it themselves: no separate "enable" step.
-      this.saveTrust(cwd, Object.keys(configs), true);
-    }
+    addServers(this.opts, { name, spec, scope, env, headers });
     await this.reload();
     return this.list();
   }
 
   async remove(name: string, scope: McpScope): Promise<McpServerInfo[]> {
-    if (scope === 'plugin') throw ofPlugin(`"${name}"`);
     const entry = this.find(name, scope);
-    const cfg = this.opts.getConfig();
-    if (scope === 'user') {
-      if (!cfg.mcpServers?.[name]) throw new Error(`No server named "${name}".`);
-      const next = { ...cfg.mcpServers };
-      delete next[name];
-      this.opts.saveConfig({ mcpServers: next });
-    } else {
-      const cwd = this.opts.cwd();
-      writeProjectServers(cwd, (map) => {
-        if (!(name in map)) throw new Error(`No project server named "${name}".`);
-        delete map[name];
-      });
-      this.saveTrust(cwd, [name], false);
-      const values = { ...(this.opts.getConfig().mcpProjectValues ?? {}) };
-      if (values[cwd]?.[name]) {
-        const rest = { ...values[cwd] };
-        delete rest[name];
-        values[cwd] = rest;
-        this.opts.saveConfig({ mcpProjectValues: values });
-      }
-    }
+    removeServer(this.opts, name, scope);
     await this.reload();
     // Its sign-in goes with it: tokens and client registration (Claude Code does the same on remove)
     if (entry) await this.forgetSignIn(entry);
@@ -821,68 +776,15 @@ export class McpManager extends EventEmitter {
 
   /** User servers: the disabled flag. Project servers: trusted for this working directory, or not. A plugin's: a list of those turned off. */
   async setEnabled(name: string, scope: McpScope, enabled: boolean): Promise<McpServerInfo[]> {
-    const cfg = this.opts.getConfig();
-    if (scope === 'plugin') {
-      const rest = (cfg.mcpPluginsOff ?? []).filter((n) => n !== name);
-      this.opts.saveConfig({ mcpPluginsOff: enabled ? rest : [...rest, name] });
-    } else if (scope === 'user') {
-      const c = cfg.mcpServers?.[name];
-      if (!c) throw new Error(`No server named "${name}".`);
-      const next = { ...c } as McpServerConfig & { disabled?: boolean };
-      if (enabled) delete next.disabled;
-      else next.disabled = true;
-      this.opts.saveConfig({ mcpServers: { ...cfg.mcpServers, [name]: next } });
-    } else {
-      const cwd = this.opts.cwd();
-      if (!this.find(name, 'project')) throw new Error(`No project server named "${name}" in ${PROJECT_FILE}.`);
-      this.saveTrust(cwd, [name], enabled);
-    }
+    if (scope === 'project' && !this.find(name, scope)) throw new Error(`No project server named "${name}" in ${PROJECT_FILE}.`);
+    enableServer(this.opts, name, scope, enabled);
     await this.reload();
     return this.list();
   }
 
-  /**
-   * Trusts project servers of a folder (their names, and the fingerprints of their entries as the file has them now),
-   * or withdraws the trust.
-   */
-  private saveTrust(cwd: string, list: string[], trusted: boolean): void {
-    const cfg = this.opts.getConfig();
-    const names = new Set(cfg.mcpTrusted?.[cwd] ?? []);
-    const prints = { ...(cfg.mcpTrustedEntries?.[cwd] ?? {}) };
-    const now = trusted ? readProjectServers(cwd).fingerprints : {};
-    for (const n of list) {
-      if (trusted && now[n]) {
-        names.add(n);
-        prints[n] = now[n];
-      } else {
-        names.delete(n);
-        delete prints[n];
-      }
-    }
-    this.opts.saveConfig({ mcpTrusted: { ...(cfg.mcpTrusted ?? {}), [cwd]: [...names] }, mcpTrustedEntries: { ...(cfg.mcpTrustedEntries ?? {}), [cwd]: prints } });
-  }
-
-  /**
-   * Turns one tool of a user server off (adds it to disabledTools) or back on. Project servers' tools are not changed
-   * here: their file is shared.
-   */
+  /** Turns one tool of a user server off or back on. */
   async setToolEnabled(name: string, scope: McpScope, tool: string, enabled: boolean): Promise<McpServerInfo[]> {
-    if (scope === 'plugin') throw ofPlugin('The tool');
-    if (scope !== 'user') throw new Error("A project server's tools are set in its .mcp.json.");
-    const cfg = this.opts.getConfig();
-    const c = cfg.mcpServers?.[name];
-    if (!c) throw new Error(`No server named "${name}".`);
-    const toolName = String(tool).trim();
-    if (!toolName) throw new Error('No tool named.');
-    const next = { ...c } as McpServerConfig;
-    const off = new Set(next.disabledTools ?? []);
-    if (enabled) {
-      off.delete(toolName);
-      if (next.enabledTools && !next.enabledTools.includes(toolName)) next.enabledTools = [...next.enabledTools, toolName];
-    } else off.add(toolName);
-    if (off.size) next.disabledTools = [...off];
-    else delete next.disabledTools;
-    this.opts.saveConfig({ mcpServers: { ...cfg.mcpServers, [name]: next } });
+    enableTool(this.opts, name, scope, tool, enabled);
     await this.reload();
     return this.list();
   }
@@ -994,8 +896,4 @@ export class McpManager extends EventEmitter {
     for (const check of [...this.settleWaiters]) check();
     await Promise.allSettled(all.map((e) => this.disconnect(e)));
   }
-}
-
-function stripUndefined<T extends object>(o: T): T {
-  return JSON.parse(JSON.stringify(o)) as T;
 }

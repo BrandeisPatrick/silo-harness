@@ -41,9 +41,9 @@ workspace/     what the app reads in the project: instruction files (instruction
                the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
                agents' files (agents.ts) and the tools they allow (agent-tools.ts), installed plugins and what their folders hold (plugins.ts), the file index
                for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
-mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), the servers there should
-               be (wanted.ts), a plugin's (plugin-servers.ts), what a project folder has of them (view.ts), what a call's result
-               becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)
+mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what Settings changes of them
+               (edit.ts), the servers there should be (wanted.ts), a plugin's (plugin-servers.ts), what a project folder has
+               of them (view.ts), what a call's result becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)
 outputs/       what the agent hands the user: artifacts and the artifact:// server (artifacts.ts, artifact.ts), the images it
                shows (images/, image.ts), the pull request and document cards (chat-cards/: pull-requests.ts, failed-checks.ts, keep-fixing.ts,
                documents.ts); setup.ts: setupImages,
