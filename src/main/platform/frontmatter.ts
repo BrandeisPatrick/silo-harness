@@ -64,12 +64,7 @@ export function parseYamlSubset(lines: string[], firstLine = 1): { data: Record<
     }
     const key = m[1];
     const rest = (m[2] ?? '').trim();
-    // The lines that belong to this key: blank ones and those indented under it
-    let j = i + 1;
-    while (j < lines.length && (lines[j].trim() === '' || /^\s/.test(lines[j]))) j++;
-    // Trailing blank lines belong to no one
-    let last = j;
-    while (last > i + 1 && lines[last - 1].trim() === '') last--;
+    const last = endOfKey(lines, i);
     const more = lines.slice(i + 1, last);
     if (more.some((l) => l.trim() && indentOf(l).includes('\t'))) fail(i + 1, 'tabs are not allowed for indentation');
     try {
@@ -77,9 +72,20 @@ export function parseYamlSubset(lines: string[], firstLine = 1): { data: Record<
     } catch {
       fail(i, 'could not read the value');
     }
-    i = j;
+    i = last;
   }
   return { data, error };
+}
+
+/** The line after those of the key at `at`: blank ones and those indented under it, and the items of a list, whose dashes may stand at the edge */
+function endOfKey(lines: string[], at: number): number {
+  const list = /:[ \t]*(#.*)?$/.test(lines[at]);
+  const own = (l: string) => l.trim() === '' || /^\s/.test(l) || (list && /^(-(\s|$)|#)/.test(l));
+  let end = at + 1;
+  while (end < lines.length && own(lines[end])) end++;
+  // Trailing blank lines and comments belong to no one
+  while (end > at + 1 && /^(\s*$|#)/.test(lines[end - 1])) end--;
+  return end;
 }
 
 function readValue(rest: string, more: string[], fail: (k: number, msg: string) => void): FmValue {
