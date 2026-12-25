@@ -1,6 +1,7 @@
 // Live checks of Customize in the real window (docs/customize.md): the page with a row for every part, what holds and
 // whose it is, "This project" with what the project's files say, a row opening where the part is changed (the
-// wallpaper under Window), the page following a change, and all of it by keyboard.
+// wallpaper under Window), the page following a change, and all of it by keyboard; then Settings → Tools, Instructions
+// and Hooks: a tool turned off, a file edited, a hook added, turned off and taken out, and the words that find them.
 // Run: npm run build && node test/live/customize.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -113,6 +114,90 @@ const write = (file, text) => {
   await ev(`document.querySelector('#settings-search').focus()`);
   await press('Enter');
   check('5: a search for "customize" goes there', await until(`!document.querySelector('#settings').open && document.querySelector('#page-view').dataset.page === 'customize'`, 'the page').then(() => true, () => false));
+
+  // ---------- 6. Settings → Tools ----------
+  const section = async (id, scope) => {
+    await ev(`window.__oc_debug.settings.open(${js(id)}, ${js(scope ? { scope } : {})})`);
+    await until(`window.__oc_debug.settings.state().section === ${js(id)} && document.querySelector('#sp-sec-${id} .sp-card .sp-row, #sp-sec-${id} .sp-note')`, id);
+    await sleep(150);
+  };
+  const mine = () => JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8'));
+  await section('tools');
+  check('6: the tools by kind, folded, each kind with its number and a switch', await ev(`(() => { const f = [...document.querySelectorAll('.sp-tools')]; return f.length > 5 && f.every((x) => !x.classList.contains('open') && x.querySelector('.sp-disclosure-row > input.switch').checked) && /^Files and commands7 tools$/.test(f[0].querySelector('.sp-disclosure-row').textContent); })()`), await ev(`[...document.querySelectorAll('.sp-tools > .sp-disclosure-row')].map((e) => e.textContent)`));
+  await ev(`document.querySelector('.sp-tools .sp-disclosure').focus()`);
+  await press('Enter');
+  const tool = (n) => `document.querySelector('#sp-row-tool-${n}')`;
+  check('6: opened: a line each, and how a call goes', /^read_file\s+Read a file/.test(await ev(`${tool('read_file')}.innerText`)) && /Runs by itself/.test(await ev(`${tool('read_file')}.innerText`)) && /By permission mode/.test(await ev(`${tool('bash')}.innerText`)));
+  await ev(`${tool('glob')}.querySelector('input').focus()`);
+  await press(' ');
+  await until(`${tool('glob')}.classList.contains('sp-off')`, 'glob off');
+  check('6: the switch writes tools.off in your settings.json, and keeps the focus', js(mine().tools) === js({ off: ['glob*'] }) && mine().hooks.PreToolUse.length === 1 && (await ev(`document.activeElement === ${tool('glob')}.querySelector('input') && /6 of 7 on/.test(document.querySelector('.sp-tools .sp-tools-line').textContent)`)), mine().tools);
+  await shoot('6-tools');
+  await ev(`[...document.querySelectorAll('.sp-tools')].find((f) => /^Browser/.test(f.textContent)).querySelector('.sp-disclosure-row > input').click()`);
+  await until(`/^0 of/.test([...document.querySelectorAll('.sp-tools')].find((f) => /^Browser/.test(f.textContent)).querySelector('.sp-tools-line').textContent)`, 'the browser off');
+  check('6: a whole kind at once', mine().tools.off.filter((t) => t.startsWith('browser_')).length === 12);
+  await ev(`(() => { const all = [...document.querySelectorAll('.sp-tools')].find((f) => /^Browser/.test(f.textContent)).querySelector('.sp-disclosure-row > input'); all.click(); })()`);
+  await until(`!/^\\d+ of/.test([...document.querySelectorAll('.sp-tools')].find((f) => /^Browser/.test(f.textContent)).querySelector('.sp-tools-line').textContent)`, 'the browser on');
+  await ev(`${tool('glob')}.querySelector('input').click()`);
+  await until(`!${tool('glob')}.classList.contains('sp-off')`, 'glob on');
+  check('6: all on again: nothing left in the file', mine().tools === undefined, mine().tools);
+
+  // ---------- 7. Settings → Instructions ----------
+  await section('instructions');
+  const files = () => ev(`[...document.querySelectorAll('.sp-file')].map((r) => r.querySelector('.sp-row-name').textContent.split('/').pop() + ' | ' + r.querySelector('.sp-row-desc').textContent)`);
+  check('7: the files in the order they are read, whose, and how long', js(await files()) === js(['SILOHARNESS.md | You, in every project · 14 B', 'AGENTS.md | This project · 33 B', 'CLAUDE.md | This project · 11 B']), await files());
+  await ev(`document.querySelector('#sp-row-instructions-1 button').focus()`);
+  await press('Enter');
+  await until(`document.activeElement.matches('.sp-file-text')`, 'the editor');
+  check('7: Edit opens the file under its row', (await ev(`document.activeElement.value`)) === '# This project\n\nTabs, not spaces.\n');
+  await press('Escape');
+  check('7: Escape closes it when nothing was typed, and Settings stays', await ev(`!document.querySelector('.sp-file-text') && document.querySelector('#settings').open && document.activeElement.closest('.sp-row').id === 'sp-row-instructions-1'`));
+  await press('Enter');
+  await until(`document.activeElement.matches('.sp-file-text')`, 'the editor');
+  await app.fill('.sp-file-text', '# This project\n\nSpaces, two of them.\n');
+  await press('Escape');
+  check('7: with something typed it goes to Cancel, and the text stays', await ev(`document.activeElement.textContent === 'Cancel' && /two of them/.test(document.querySelector('.sp-file-text').value)`));
+  await shoot('7-instructions');
+  await press('Tab');
+  await press('Enter');
+  await until(`!document.querySelector('.sp-file-text')`, 'saved');
+  check('7: saved into the file', fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8') === '# This project\n\nSpaces, two of them.\n' && (await files())[1] === 'AGENTS.md | This project · 36 B', await files());
+  check('7: the extra system prompt is here', await ev(`document.querySelector('#systemPromptExtra').closest('.sp-section').id === 'sp-sec-instructions'`));
+
+  // ---------- 8. Settings → Hooks ----------
+  await section('hooks', 'project');
+  check('8: the hook of your settings.json', /check\.sh\s*Yours\s*PreToolUse · for Bash · /.test(await ev(`document.querySelector('.sp-hook').innerText`)), await ev(`document.querySelector('.sp-hook').innerText`));
+  await ev(`document.querySelector('#hooks-add').focus()`);
+  await press('Enter');
+  check('8: Add hook opens a form at its first field, for whom the page was opened for', await ev(`document.activeElement.id === 'hook-event' && document.querySelector('#hook-form .sp-seg input:checked').value === 'project'`));
+  await shoot('8-hook-form');
+  await press('Tab', 2);
+  await press('Enter');
+  await until(`/Write the command/.test(document.querySelector('#hook-form .sp-ff-problem').textContent)`, 'what is missing');
+  check('8: what is missing is said, and the form stays', await ev(`!!document.querySelector('#hook-form')`));
+  await ev(`(() => { const s = document.querySelector('#hook-event'); s.value = 'Stop'; s.dispatchEvent(new Event('change')); [...document.querySelectorAll('#hook-form .sp-seg input')][0].click(); })()`);
+  check('8: an event without kinds has no "Only for"', await ev(`document.querySelector('#hook-matcher').offsetParent === null`));
+  await app.fill('#hook-run', 'npm run lint');
+  await ev(`document.querySelector('#hook-run').focus()`);
+  await press('Enter');
+  await until(`[...document.querySelectorAll('.sp-hook')].some((r) => /npm run lint/.test(r.innerText))`, 'the new hook');
+  check('8: added to your settings.json, in effect', js(mine().hooks.Stop) === js([{ hooks: [{ type: 'command', command: 'npm run lint' }] }]), mine().hooks);
+  const lint = `[...document.querySelectorAll('.sp-hook')].find((r) => /npm run lint/.test(r.innerText))`;
+  await ev(`${lint}.querySelector('input.switch').click()`);
+  await until(`window.oc.rpc('hooks.info').then((i) => i.hooks.some((x) => x.command === 'npm run lint' && x.off))`, 'off');
+  check('8: turned off: it stays in the list and in the file', await ev(`${lint}.classList.contains('sp-off')`) && mine().hooks.Stop.length === 1);
+  await ev(`${lint}.querySelector('button[aria-label^="Remove"]').click()`);
+  await until(`document.querySelector('#confirm-dialog').open`, 'the question');
+  await app.click('#confirm-ok');
+  await until(`!(${lint})`, 'gone');
+  check('8: taken out of the file', mine().hooks.Stop === undefined && mine().hooks.PreToolUse.length === 1);
+
+  // ---------- 9. The words that find them ----------
+  const hits = (q) => ev(`(() => { const i = document.querySelector('#settings-search'); i.value = ${js(q)}; i.dispatchEvent(new Event('input')); return [...document.querySelectorAll('.sp-row.hit')].filter((r) => r.offsetParent).map((r) => r.closest('.sp-section').dataset.section); })()`);
+  const found = {};
+  for (const [q, want] of [['CLAUDE.md', 'instructions'], ['AGENTS.md', 'instructions'], ['memory', 'instructions'], ['prompt', 'instructions'], ['tools', 'tools'], ['PreToolUse', 'hooks'], ['proxy', 'developer'], ['telemetry', 'developer']]) found[q] = (await hits(q)).includes(want);
+  check('9: CLAUDE.md, AGENTS.md, memory, prompt, tools, PreToolUse, proxy and telemetry find a row', Object.values(found).every(Boolean), found);
+  await hits('');
 
   const errors = await app.errors();
   check('no error in the window', errors.length === 0, errors);

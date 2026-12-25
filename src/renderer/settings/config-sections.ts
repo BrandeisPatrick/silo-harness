@@ -83,17 +83,6 @@ export function generalSection(ctx: Ctx): Section {
         ctx.switchField({ id: 'autoTitles', title: 'Generated titles', desc: 'Name sessions from their first exchange.', keywords: 'session name rename title', field: 'autoTitles' }),
         ctx.segField({ id: 'toolActivity', title: 'Tool activity', desc: 'How tool calls show in chat.', keywords: 'tools calls rows fold collapse group summary quiet verbose conversation', field: 'toolActivity', choices: TOOL_ACTIVITY }),
         ctx.textField({ id: 'maxTurns', inputId: 'maxTurns', title: 'Max tool turns', desc: 'Model calls before it stops to ask.', keywords: 'limit steps iterations request', field: 'maxTurns', type: 'number', width: 96, parse: (t) => parseInteger(t, 1, 500) }),
-        ctx.textField({
-          id: 'systemPromptExtra',
-          inputId: 'systemPromptExtra',
-          title: 'Extra system prompt',
-          desc: 'Added to every request.',
-          keywords: 'instructions rules prompt',
-          field: 'systemPromptExtra',
-          multiline: true,
-          placeholder: 'House rules, coding style, project context…',
-          parse: (t) => ({ ok: true, value: String(t ?? '') }),
-        }),
       ),
     ),
   );

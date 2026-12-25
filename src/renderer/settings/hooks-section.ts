@@ -1,0 +1,196 @@
+// Settings → Hooks: the commands and addresses that run before and after the agent acts (docs/hooks.md), each with when
+// it runs, whose file it is in, how its last run went and a switch (hooksOff, in your own settings); a form that adds
+// one to your settings.json or the project's; and the runs of this app session.
+
+import type { HookEntryInfo, HookEvent, HookRunInfo, HooksInfo } from '../../shared/hooks';
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { tilde } from '../home.js';
+import { onPush } from '../rpc.js';
+import type { Ctx, Section } from './ctx.js';
+import { formField, formPanel } from './form.js';
+import { HOOK_EVENTS, hookEntryLine, hookResult, hookRunLine } from './model.js';
+import { button, card, cardAction, chip, iconButton, labelControls, lockButton, note, row, sectionTitle, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
+
+const WHOSE: Record<string, string> = { mod: 'Mod', plugin: 'Plugin', project: 'This project', user: 'Yours' };
+
+export function hooksSection(ctx: Ctx): Section {
+  const el = h('section', {}, sectionTitle('Hooks'), note('Your own commands, run when the agent does something: check a command before it runs, format a file after an edit.'));
+  const add = button('Add hook', () => showForm(true), { icon: 'plus' });
+  add.id = 'hooks-add';
+  const file = button('Open settings.json', () => void ctx.call('settings.open', 'user').catch((err) => tools.problem(ctx.cleanError(err))), { icon: 'file' });
+  const tools = row({ id: 'hooks-open', title: 'Add hook', keywords: 'hooks settings.json edit add new change hook command PreToolUse PostToolUse Stop no hooks in effect', bare: true }, h('div', { class: 'sp-actions' }, add, file));
+  tools.el.classList.add('sp-toolbar-row');
+  const formEl = h('div', {});
+  const listEl = h('div', {});
+  const runsCard = card('Recent hook runs');
+  el.append(tools.el, formEl, listEl, runsCard);
+
+  let rows: { entry: HookEntryInfo; input: HTMLInputElement; row: Row }[] = [];
+  const off = (): string[] => ctx.config().hooksOff ?? [];
+
+  /** The switches follow the config; a settings.json that has the list locks them */
+  function sync(): void {
+    const owner = ctx.ownerOf('hooksOff');
+    for (const { entry, input, row: r } of rows) {
+      input.checked = !off().includes(entry.name);
+      input.disabled = owner !== null;
+      r.el.classList.toggle('sp-off', !input.checked);
+      r.control.querySelector(':scope > .sp-lock')?.remove();
+      if (owner) input.before(lockButton('', () => ctx.show('developer', { row: owner === 'project' ? 'file-project' : 'file-user' })));
+    }
+  }
+
+  // ---------- The form ----------
+
+  function showForm(open: boolean): void {
+    add.disabled = open;
+    if (!open) {
+      formEl.replaceChildren();
+      add.focus();
+      return;
+    }
+    let event: HookEvent = 'PreToolUse';
+    let scope = ctx.scope();
+    const which = textControl({ value: '', placeholder: 'All', mono: true, id: 'hook-matcher', width: 260, onCommit: () => undefined });
+    const run = textControl({ value: '', placeholder: './scripts/check.sh', mono: true, id: 'hook-run', width: 460, onCommit: () => undefined });
+    const when = selectControl(HOOK_EVENTS.map((e) => ({ value: e.event, label: `${e.when} (${e.event})` })), event, (v) => {
+      event = v;
+      follow();
+    }, 360);
+    when.select.id = 'hook-event';
+    const only = formField('Only for', which);
+    const follow = () => {
+      const e = HOOK_EVENTS.find((x) => x.event === event)!;
+      only.el.hidden = !e.only;
+      only.setHint(e.only ?? '');
+    };
+    follow();
+    const form = formPanel(
+      {
+        label: 'Add hook',
+        id: 'hook-form',
+        save: 'Add',
+        onCancel: () => showForm(false),
+        async onSave() {
+          const { info, applied } = await ctx.call('hooks.add', { event, matcher: only.el.hidden ? '' : which.input.value, run: run.input.value, scope });
+          showForm(false);
+          render(info);
+          // A project's file that waits for a yes takes the hook and goes on waiting: said, since it is not in the list
+          tools.problem(applied ? null : 'Written to the project’s settings.json. It runs once you apply that file, in Developer.');
+        },
+      },
+      formField('When', when),
+      only,
+      formField('Command', run, 'Or an http address. It is given what happens as JSON; a command that exits with 2 stops it.'),
+      formField('For', segmented([{ value: 'user' as const, label: 'You' }, { value: 'project' as const, label: 'This project' }], scope, (v) => (scope = v))),
+    );
+    formEl.replaceChildren(form);
+    when.select.focus();
+  }
+
+  // ---------- The list ----------
+
+  function hookRow(e: HookEntryInfo, i: number, last: HookRunInfo | undefined): HTMLElement {
+    const line = hookEntryLine(e, tilde);
+    const r = row({ id: `hook-${e.event}-${i}`, title: e.command, desc: line, keywords: `hook ${e.event} ${e.matcher} ${e.type} ${e.sourceLabel}` });
+    r.el.classList.add('sp-hook');
+    r.el.querySelector('.sp-row-name')?.classList.add('sp-hook-cmd');
+    r.el.querySelector('.sp-row-title')?.append(chip(WHOSE[e.source] ?? e.source, e.source === 'project' ? 'warn' : 'neutral'));
+    r.descEl.title = line;
+    if (last) {
+      const res = hookResult(last);
+      const text = h('div', { class: `sp-hook-last${res.bad ? ' bad' : ''}`, title: last.stderr ?? '', html: res.bad ? icon('circle-alert', 13) : '' }, h('span', {}, `Last run: ${res.text}`));
+      r.descEl.after(text);
+    }
+    if (e.source === 'user' || e.source === 'project') {
+      const scope = e.source;
+      r.control.append(
+        iconButton('trash', `Remove ${e.command}`, async () => {
+          if (!(await ctx.confirm({ title: 'Remove this hook?', description: `It is taken out of ${tilde(e.sourceLabel)}.`, confirmLabel: 'Remove', danger: true }))) return;
+          try {
+            render(await ctx.call('hooks.remove', scope, e.name));
+          } catch (err) {
+            r.problem(ctx.cleanError(err));
+          }
+        }),
+      );
+    }
+    // (a mod's hooks go with the mod, whose switch is in Mods)
+    if (e.source !== 'mod') {
+      const input = switchControl(!e.off, (on) => {
+        const rest = off().filter((n) => n !== e.name);
+        void ctx.save(r, 'hooksOff', on ? rest : [...rest, e.name]).then(sync);
+      });
+      labelControls(input, r.titleId, r.descEl.id);
+      r.control.append(input);
+      rows.push({ entry: e, input, row: r });
+    }
+    return r.el;
+  }
+
+  function runRow(run: HookRunInfo): HTMLElement {
+    const r = row({ id: `hook-run-${run.id}`, title: `${run.event}${run.target ? ` · ${run.target}` : ''}`, desc: hookRunLine(run), keywords: `hook run ${run.event} ${run.target} ${run.decision} recent runs log history exit code` });
+    r.el.classList.add('sp-hook-run');
+    r.descEl.title = hookRunLine(run);
+    const bad = run.decision === 'error' || run.decision === 'timeout' || run.decision === 'skipped';
+    const tone = run.decision === 'deny' || run.decision === 'block' ? 'warn' : bad ? 'danger' : run.decision ? 'ok' : 'neutral';
+    r.el.querySelector('.sp-row-title')?.append(chip(run.decision || 'no decision', tone));
+    return r.el;
+  }
+
+  const clear = iconButton('trash', 'Clear the runs', async (b) => {
+    b.disabled = true;
+    try {
+      render(await ctx.call('hooks.clearRuns'));
+    } catch (err) {
+      tools.problem(ctx.cleanError(err));
+    } finally {
+      b.disabled = false;
+    }
+  });
+  cardAction(runsCard, clear);
+
+  function render(info: HooksInfo): void {
+    rows = [];
+    const out: HTMLElement[] = [];
+    if (info.disabled) out.push(note('disableAllHooks is set in your settings.json, so only mod hooks run.', 'error'));
+    const last = new Map(info.runs.map((r) => [`${r.source} ${r.name}`, r]));
+    for (const { event } of HOOK_EVENTS) info.hooks.filter((e) => e.event === event).forEach((e, i) => out.push(hookRow(e, i, last.get(`${e.source} ${e.name}`))));
+    if (info.problems.length) {
+      const p = row({ id: 'hooks-problems', title: 'Skipped', desc: '', keywords: 'invalid error skipped problem' });
+      p.problem(info.problems.map((x) => `${x.key}: ${x.message}`).join('; '));
+      out.push(p.el);
+    }
+    listEl.replaceChildren(out.length ? card(null, ...out) : note('No hooks yet.'));
+    // Recent runs: only when there are any
+    const runs = [...info.runs].reverse().slice(0, 50);
+    runsCard.body.replaceChildren(...runs.map(runRow));
+    runsCard.hidden = !runs.length;
+    sync();
+    ctx.refreshSearch();
+  }
+
+  onPush('hooks:changed', (info) => {
+    if (info && typeof info === 'object' && Array.isArray(info.hooks) && el.isConnected) render(info);
+  });
+  // A file changed on disk or was trusted, a plugin came or went: the hooks in effect may have too.
+  const again = () => {
+    if (el.isConnected) void load();
+  };
+  onPush('settings:changed', again);
+  onPush('plugins:changed', again);
+
+  async function load(): Promise<'ok' | 'absent'> {
+    try {
+      render(await ctx.call('hooks.info'));
+    } catch (err) {
+      if (ctx.isUnknown(err)) return 'absent';
+      listEl.replaceChildren(note(`The hooks could not be read: ${ctx.cleanError(err)}`, 'error'));
+      runsCard.hidden = true;
+    }
+    return 'ok';
+  }
+
+  return { id: 'hooks', el, load, sync };
+}

@@ -1,17 +1,16 @@
 // Settings → Developer: the settings.json files (what each sets, opening and trusting them), the way to the network and
-// the check of it (network-card.ts), the hooks in effect and their recent runs, this Mac (the command-line tool, the data and config folders, the runtime), and Reset: deleting
+// the check of it (network-card.ts), this Mac (the command-line tool, the data and config folders, the runtime), and Reset: deleting
 // every session, every mod of yours, the app's saved settings, or everything (full-reset.ts).
 //
-// Configuration files, Hooks and About were pages of their own; their old targets land here (model.ts LEGACY_SECTIONS).
+// Configuration files and About were pages of their own; their old targets land here (model.ts LEGACY_SECTIONS).
 
 import type { CliStatus } from '../../shared/providers';
-import type { HookEntryInfo, HookRunInfo, HooksInfo } from '../../shared/hooks';
 import type { HistoryStats } from '../../shared/history';
 import type { ModInfo } from '../../shared/mods';
 import type { AppInfo, ProjectAddress, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
 import { h } from '../dom.js';
 import { onPush } from '../rpc.js';
-import { fileState, hookEntryLine, hookRunLine, HOOK_EVENT_ORDER } from './model.js';
+import { fileState } from './model.js';
 import { actions, button, card, cardAction, chip, iconButton, note, pathDesc, row, sectionTitle, type CardEl, type Row } from './ui.js';
 import { tilde } from '../home.js';
 import type { Ctx, Section } from './ctx.js';
@@ -29,16 +28,15 @@ export interface DeveloperDeps {
 export function developerSection(ctx: Ctx, deps: DeveloperDeps): Section {
   const el = h('section', {}, sectionTitle('Developer'));
   const files = filesCard(ctx, deps.onInfo);
-  const hooks = hooksCard(ctx);
   const network = networkCard(ctx);
   const mac = macCard(ctx);
   const reset = resetCard(ctx);
-  el.append(files.card, network.card, hooks.card, mac.card, reset.card);
+  el.append(files.card, network.card, mac.card, reset.card);
   return {
     id: 'developer',
     el,
     async load() {
-      const [, , , info] = await Promise.all([files.load(), network.load(), hooks.load(), mac.load(), reset.load()]);
+      const [, , info] = await Promise.all([files.load(), network.load(), mac.load(), reset.load()]);
       if (info) deps.onVersion(info.version);
       return 'ok';
     },
@@ -81,7 +79,7 @@ function filesCard(ctx: Ctx, onInfo: (info: SettingsInfo | null) => void): { car
         title: project ? 'Project settings' : 'Your settings',
         desc: '',
         // The old Configuration files page's words: "What it sets", "Read the files again"
-        keywords: `settings.json file path open reveal configuration files what it sets fields read the files again reload refresh after you edit a file ${sets}`,
+        keywords: `settings.json file path open reveal configuration files what it sets fields read the files again reload refresh after you edit a file ${project ? '' : 'env environment variables proxy HTTPS_PROXY NO_PROXY'} ${sets}`,
       },
       actions(
         button(f.exists ? 'Open' : 'Create', async () => {
@@ -187,92 +185,6 @@ function filesCard(ctx: Ctx, onInfo: (info: SettingsInfo | null) => void): { car
   };
 }
 
-// ---------- Hooks ----------
-
-function hooksCard(ctx: Ctx): { card: HTMLElement; load(): Promise<void> } {
-  const c = card('Hooks');
-  const runsCard = card('Recent hook runs');
-  const wrap = h('div', { class: 'sp-hooks-wrap' }, c, runsCard);
-  const openRow = row(
-    { id: 'hooks-open', title: 'Edit hooks', desc: 'In your settings.json.', keywords: 'hooks settings.json edit add change hook command PreToolUse PostToolUse Stop no hooks in effect' },
-    button('Open settings.json', () => void ctx.call('settings.open', 'user').catch((err) => openRow.problem(ctx.cleanError(err))), { icon: 'file' }),
-  );
-
-  function hookRow(e: HookEntryInfo, i: number): HTMLElement {
-    const line = hookEntryLine(e, tilde);
-    const r = row({ id: `hook-${e.event}-${i}`, title: e.command, desc: `${e.event} · ${line}`, keywords: `hook ${e.event} ${e.matcher} ${e.type} ${e.sourceLabel}` });
-    r.el.classList.add('sp-hook');
-    r.el.querySelector('.sp-row-name')?.classList.add('sp-hook-cmd');
-    r.el.querySelector('.sp-row-title')?.append(chip(e.source === 'mod' ? 'Mod' : e.source === 'plugin' ? 'Plugin' : e.source === 'project' ? 'Project' : 'Yours', e.source === 'project' ? 'warn' : 'neutral'));
-    r.descEl.title = `${e.event} · ${line}`;
-    return r.el;
-  }
-
-  function runRow(run: HookRunInfo): HTMLElement {
-    const r = row({ id: `hook-run-${run.id}`, title: `${run.event}${run.target ? ` · ${run.target}` : ''}`, desc: hookRunLine(run), keywords: `hook run ${run.event} ${run.target} ${run.decision} recent runs log history exit code` });
-    r.el.classList.add('sp-hook-run');
-    r.descEl.title = hookRunLine(run);
-    const bad = run.decision === 'error' || run.decision === 'timeout' || run.decision === 'skipped';
-    const tone = run.decision === 'deny' || run.decision === 'block' ? 'warn' : bad ? 'danger' : run.decision ? 'ok' : 'neutral';
-    r.el.querySelector('.sp-row-title')?.append(chip(run.decision || 'no decision', tone));
-    return r.el;
-  }
-
-  const clear = iconButton('trash', 'Clear the runs', async (b) => {
-    b.disabled = true;
-    try {
-      render(await ctx.call('hooks.clearRuns'));
-    } catch (err) {
-      openRow.problem(ctx.cleanError(err));
-    } finally {
-      b.disabled = false;
-    }
-  });
-  cardAction(runsCard, clear);
-
-  function render(info: HooksInfo): void {
-    c.body.replaceChildren();
-    if (info.disabled) c.body.append(note('disableAllHooks is set in your settings.json, so only mod hooks run.', 'error'));
-    for (const event of HOOK_EVENT_ORDER) info.hooks.filter((e) => e.event === event).forEach((e, i) => c.body.append(hookRow(e, i)));
-    if (info.problems.length) {
-      const p = row({ id: 'hooks-problems', title: 'Skipped', desc: '', keywords: 'invalid error skipped problem' });
-      p.problem(info.problems.map((x) => `${x.key}: ${x.message}`).join('; '));
-      c.body.append(p.el);
-    }
-    c.body.append(openRow.el);
-    // Recent runs: only when there are any
-    const runs = [...info.runs].reverse().slice(0, 50);
-    runsCard.body.replaceChildren(...runs.map(runRow));
-    runsCard.hidden = !runs.length;
-    ctx.refreshSearch();
-  }
-
-  onPush('hooks:changed', (info) => {
-    if (info && typeof info === 'object' && Array.isArray(info.hooks) && wrap.isConnected) render(info);
-  });
-  // A file changed on disk or was trusted, a plugin came or went: the hooks in effect may have too.
-  const again = () => {
-    if (wrap.isConnected) void load();
-  };
-  onPush('settings:changed', again);
-  onPush('plugins:changed', again);
-
-  async function load(): Promise<void> {
-    try {
-      wrap.hidden = false;
-      render(await ctx.call('hooks.info'));
-    } catch (err) {
-      if (ctx.isUnknown(err)) wrap.hidden = true;
-      else {
-        c.body.replaceChildren(note(`Couldn't read the hooks: ${ctx.cleanError(err)}`, 'error'), openRow.el);
-        runsCard.hidden = true;
-      }
-    }
-  }
-
-  return { card: wrap, load };
-}
-
 // ---------- This Mac ----------
 
 function macCard(ctx: Ctx): { card: CardEl; load(): Promise<AppInfo | null> } {
@@ -318,7 +230,8 @@ function macCard(ctx: Ctx): { card: CardEl; load(): Promise<AppInfo | null> } {
   const conf: Row = row({ id: 'about-config', title: 'Config folder', desc: '', keywords: 'settings.json skills mods about' }, reveal('configDir', () => conf));
   const runtime = row({ id: 'about-versions', title: 'Runtime', desc: '', keywords: 'electron chrome node version about silo harness macos' });
   runtime.el.classList.add('sp-muted-row');
-  const c = card('This Mac', cli, data, conf, runtime);
+  const timing = ctx.switchField({ id: 'timingLog', title: 'Timing log', desc: 'How long each run took, in the data folder. It is not sent anywhere.', keywords: 'telemetry analytics usage data tracking privacy statistics performance log', field: 'timingLog', unset: true });
+  const c = card('This Mac', cli, data, conf, timing, runtime);
 
   return {
     card: c,

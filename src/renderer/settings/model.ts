@@ -8,12 +8,13 @@ import type { ScheduleWhen } from '../../shared/schedules';
 import type { SettingsFileInfo } from '../../shared/settings-info';
 import type { HookEntryInfo, HookEvent, HookRunInfo } from '../../shared/hooks';
 import type { NetworkStatus, ReachResult } from '../../shared/network';
+import type { PartSource } from '../../shared/parts';
 import type { IconName } from '../icons.js';
 import { isModTab, type ChipTone, type ModTab } from '../mods/index.js';
 
 // ---------- Sections ----------
 
-export type SectionId = 'general' | 'model' | 'permissions' | 'appearance' | 'browser' | 'remote' | 'mods' | 'mcp' | 'skills' | 'agents' | 'plugins' | 'usage' | 'history' | 'developer' | 'pages';
+export type SectionId = 'general' | 'model' | 'instructions' | 'tools' | 'permissions' | 'appearance' | 'browser' | 'remote' | 'mods' | 'mcp' | 'skills' | 'agents' | 'hooks' | 'plugins' | 'usage' | 'history' | 'developer' | 'pages';
 
 export interface SectionInfo {
   id: SectionId;
@@ -28,6 +29,8 @@ export interface SectionInfo {
 export const SECTIONS: SectionInfo[] = [
   { id: 'general', title: 'General', icon: 'settings', group: 0 },
   { id: 'model', title: 'Models', icon: 'server', group: 0 },
+  { id: 'instructions', title: 'Instructions', icon: 'file-text', group: 0 },
+  { id: 'tools', title: 'Tools', icon: 'terminal', group: 0 },
   { id: 'permissions', title: 'Permissions', icon: 'shield-check', group: 0 },
   { id: 'appearance', title: 'Appearance', icon: 'palette', group: 0 },
   { id: 'browser', title: 'Browser', icon: 'globe', group: 1 },
@@ -37,6 +40,7 @@ export const SECTIONS: SectionInfo[] = [
   { id: 'mcp', title: 'MCP servers', icon: 'plug', group: 1 },
   { id: 'skills', title: 'Skills', icon: 'sparkles', group: 1 },
   { id: 'agents', title: 'Agents', icon: 'sub-session', group: 1 },
+  { id: 'hooks', title: 'Hooks', icon: 'zap', group: 1 },
   { id: 'usage', title: 'Usage', icon: 'gauge', group: 2 },
   { id: 'history', title: 'History', icon: 'archive', group: 2 },
   { id: 'developer', title: 'Developer', icon: 'code', group: 2 },
@@ -63,12 +67,11 @@ export interface Landing {
 
 /**
  * Pages that are gone and the ids older callers used for a whole section: each lands where its settings live now.
- * Context's rows are under Models → Advanced; Configuration files, Hooks and About are cards of Developer.
+ * Context's rows are under Models → Advanced; Configuration files and About are cards of Developer.
  */
 export const LEGACY_SECTIONS: Record<string, Landing> = {
   context: { section: 'model', row: 'autoCompact' },
   files: { section: 'developer', row: 'file-user' },
-  hooks: { section: 'developer', row: 'hooks-open' },
   about: { section: 'developer', row: 'cli' },
   'mcp-section': { section: 'mcp' },
   'rules-section': { section: 'permissions', row: 'rules' },
@@ -95,12 +98,13 @@ export const ROW_MOVES: Record<string, string> = {
   'appearance-background': 'background',
   'appearance-composer': 'look-composer',
   'appearance-conversation': 'look-conversation',
+  // Hooks
+  'hooks-none': 'hooks-open',
+  'hooks-runs': 'hooks-open',
   // Developer
   'files-reload': 'file-user',
   'file-user-keys': 'file-user',
   'file-project-keys': 'file-project',
-  'hooks-none': 'hooks-open',
-  'hooks-runs': 'hooks-open',
   'history-delete-all': 'reset-sessions',
   'mods-remove-all': 'reset-mods',
 };
@@ -146,6 +150,9 @@ export function usageCost(u: UsageSum): string {
   if (!u.unpriced) return usd;
   return u.unpriced === u.calls ? 'No price known' : `${usd} + ${u.unpriced.toLocaleString('en-US')} call${u.unpriced === 1 ? '' : 's'} without a price`;
 }
+
+/** Where what holds comes from, on the Customize page and in Tools */
+export const PART_SOURCES: Record<PartSource, string> = { builtin: 'Built in', user: 'You', project: 'This project', plugin: 'Plugin', managed: 'Organisation' };
 
 // ---------- Search ----------
 
@@ -335,17 +342,46 @@ export function fileState(f: SettingsFileInfo): { label: string; tone: ChipTone 
 
 // ---------- Hooks ----------
 
-export const HOOK_EVENT_ORDER: HookEvent[] = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PermissionDenied', 'SafetyCheck', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'SubagentStart', 'SubagentStop', 'TaskCompleted', 'GoalCheck', 'PreCompact', 'Compact', 'PostCompact', 'SessionEnd'];
+/** The events in the order they come, in words, and what "Only for" takes where an event has kinds */
+export const HOOK_EVENTS: { event: HookEvent; when: string; only?: string }[] = [
+  { event: 'SessionStart', when: 'A session starts', only: 'startup, for a new one, or resume' },
+  { event: 'UserPromptSubmit', when: 'You send a message' },
+  { event: 'PreToolUse', when: 'Before a tool runs', only: 'Tools by name, as Bash or Edit|Write' },
+  { event: 'PermissionRequest', when: 'Before it asks you, to answer in your place', only: 'Tools by name, as Bash or Edit|Write' },
+  { event: 'PermissionDenied', when: 'A tool was refused', only: 'Tools by name, as Bash or Edit|Write' },
+  { event: 'SafetyCheck', when: 'As the check of Auto mode', only: 'Tools by name, as Bash or Edit|Write' },
+  { event: 'PostToolUse', when: 'After a tool ran', only: 'Tools by name, as Bash or Edit|Write' },
+  { event: 'PostToolUseFailure', when: 'After a tool failed', only: 'Tools by name, as Bash or Edit|Write' },
+  { event: 'Notification', when: 'It needs you', only: 'permission_prompt or idle_prompt' },
+  { event: 'Stop', when: 'It has finished' },
+  { event: 'SubagentStart', when: 'Before a sub-session starts', only: 'Agents by name, as Explore' },
+  { event: 'SubagentStop', when: 'A sub-session has finished', only: 'Agents by name, as Explore' },
+  { event: 'TaskCompleted', when: 'A step of a flow has finished' },
+  { event: 'GoalCheck', when: 'To say whether a goal is met' },
+  { event: 'PreCompact', when: 'Before a long session is summarized', only: 'manual or auto' },
+  { event: 'Compact', when: 'To write that summary', only: 'manual or auto' },
+  { event: 'PostCompact', when: 'After it was summarized', only: 'manual or auto' },
+  { event: 'SessionEnd', when: 'A session ends', only: 'deleted, quit or other' },
+];
 
-/** "Bash · command · if Bash(rm *) · 60 s · ~/.silo-harness/settings.json" */
+/** "PreToolUse · for Bash · if Bash(rm *) · 60 s · ~/.silo-harness/settings.json": what is as usual is not said */
 export function hookEntryLine(e: HookEntryInfo, tilde: (p: string) => string = (p) => p): string {
-  const parts = [e.matcher && e.matcher !== '*' ? `matcher ${e.matcher}` : 'every occurrence', e.type === 'mod' ? 'mod' : e.type];
+  const parts: string[] = [e.event];
+  if (e.matcher && e.matcher !== '*') parts.push(`for ${e.matcher}`);
   if (e.if) parts.push(`if ${e.if}`);
   if (e.async) parts.push('in the background');
   if (e.onFailure === 'block') parts.push('blocks when it fails');
-  parts.push(`${e.timeout} s`);
-  parts.push(e.source === 'mod' ? `from the mod ${e.sourceLabel}` : e.source === 'plugin' ? `from the plugin ${e.sourceLabel}` : tilde(e.sourceLabel));
+  if (e.type !== 'mod' && e.timeout !== (e.event === 'UserPromptSubmit' ? 30 : e.event === 'SafetyCheck' ? 60 : 600)) parts.push(`${e.timeout} s`);
+  parts.push(e.source === 'mod' ? `the mod ${e.sourceLabel}` : e.source === 'plugin' ? `the plugin ${e.sourceLabel}` : tilde(e.sourceLabel));
   return parts.join(' · ');
+}
+
+/** How a run went, in a few words, for the hook's own row; `bad`: it did not do its work */
+export function hookResult(r: HookRunInfo, now = Date.now()): { text: string; bad: boolean } {
+  const bad = r.decision === 'error' || r.decision === 'timeout' || r.decision === 'skipped';
+  const what = { '': 'nothing to say', error: 'it failed', timeout: 'it took too long', skipped: 'no answer', deny: 'said no', block: 'stopped it', allow: 'allowed it', ask: 'asked you', context: 'added a note' }[r.decision] ?? r.decision;
+  const ago = Math.max(0, Math.round((now - r.at) / 1000));
+  return { text: `${what}${bad && r.stderr ? `: ${r.stderr}` : ''}, ${ago < 60 ? 'just now' : ago < 3600 ? `${Math.round(ago / 60)} min ago` : `${Math.round(ago / 3600)} h ago`}`, bad };
 }
 
 /** "exit 2 · 34 ms · Blocked: rm is not allowed" */

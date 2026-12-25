@@ -22,6 +22,9 @@ import { generalSection, permissionsSection } from './config-sections.js';
 import { modelSection } from './models-section.js';
 import { modsSection } from './mods-section.js';
 import { agentsSection } from './agents-section.js';
+import { hooksSection } from './hooks-section.js';
+import { instructionsSection } from './instructions-section.js';
+import { toolsSection } from './tools-section.js';
 import { pluginsSection } from './plugins-section.js';
 import { pagesSection, remoteSection, skillsSection } from './feature-sections.js';
 import { appearanceSection, historySection, mcpSection } from './info-sections.js';
@@ -135,6 +138,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
   let owned: SettingsInfo['owned'] = {};
   let ownedFiles: Record<string, string> = {};
   let mock: SettingsMock | null = null;
+  let forWhom: 'user' | 'project' = 'user';
   const callLog: { method: string; args: unknown[] }[] = [];
 
   // ---------- The bridge, with the mock in front ----------
@@ -257,7 +261,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     ownerOf: (field) => ownerOf(field),
     switchField(o) {
       // Two named values: off only when the field holds the `off` one (absent reads as on, the default)
-      const isOn = (v: unknown) => (o.values ? v !== o.values.off : Boolean(v)) !== Boolean(o.invert);
+      const isOn = (v: unknown) => (o.values ? v !== o.values.off : Boolean(v ?? o.unset)) !== Boolean(o.invert);
       const read = () => isOn(getPath(deps.config(), o.field));
       const value = (on: boolean) => (o.values ? (on !== Boolean(o.invert) ? o.values.on : o.values.off) : o.invert ? !on : on);
       const input = switchControl(read(), (on) => void save(r, o.field, value(on)).then((ok) => !ok && (input.checked = read())));
@@ -327,6 +331,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
       if (opts?.tab) sections.find((s) => s.id === id)?.showTab?.(opts.tab);
       if (opts?.row) reveal(rowElement(opts.row));
     },
+    scope: () => forWhom,
     refreshSearch: () => {
       if (query) applySearch();
     },
@@ -358,6 +363,8 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     sections = [
       generalSection(ctx),
       modelSection(ctx),
+      instructionsSection(ctx),
+      toolsSection(ctx),
       permissionsSection(ctx, document.getElementById('rules-section')!),
       appearanceSection(ctx, mods.looks),
       browserSection(ctx),
@@ -366,6 +373,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
       mcpSection(ctx, document.getElementById('mcp-section')!),
       skillsSection(ctx),
       agentsSection(ctx),
+      hooksSection(ctx),
       pluginsSection(ctx),
       usageSection(ctx),
       historySection(ctx),
@@ -681,6 +689,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
 
   function open(target?: string, opts?: OpenOptions): void {
     const t = typeof target === 'string' ? target : '';
+    forWhom = opts?.scope ?? 'user';
     if (!dialog.open) {
       if (!deps.beforeOpen()) return;
       build();

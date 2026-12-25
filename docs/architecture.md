@@ -35,9 +35,9 @@ tools/         the Tool contract (types.ts), the tool groups loaded when needed 
                plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts) and the PTYs behind them
                (terminal-manager.ts), and the dream's proposal tool names (proposals.ts)
 hooks/         user hooks: the `hooks` block and its checks (config.ts), matchers (match.ts), running a handler (run.ts), the
-               engine (engine.ts), Claude Code's tool names (tools.ts), a plugin's hooks in the open format (portable.ts); setup.ts
+               engine (engine.ts), Claude Code's tool names (tools.ts), a plugin's hooks in the open format (portable.ts), writing one into a settings.json (edit.ts); setup.ts
                wires the engine into the app
-workspace/     what the app reads in the project: instruction files (instructions.ts), skills and slash commands (skills.ts),
+workspace/     what the app reads in the project: instruction files (instructions.ts; instruction-files.ts lists and saves them for Settings), skills and slash commands (skills.ts),
                the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
                agents' files (agents.ts) and the tools they allow (agent-tools.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the file index
                for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
@@ -603,7 +603,7 @@ mods/             mods-host.ts (the seats, injected styles, the bridge, the card
                   a mod's views), logic.ts (its pure parts), model.ts (the mod
                   and look model Settings → Mods and Appearance show)
 settings/         settings-page.ts (the page around the sections), the sections (…-section(s).ts, look-tab.ts, look-preview.ts,
-                  browser-section.ts is Settings → Browser), model.ts and models-model.ts (pure), rules.ts (the rules panel),
+                  browser-section.ts is Settings → Browser), model.ts and models-model.ts (pure), rules.ts (the rules panel), form.ts (a form in a section),
                   auto-blocked.ts (Auto mode's blocked actions), project-notice.ts (a project's settings.json waits)
 pages/            pages.ts (the host, below), customize-page.ts (the list of parts), scheduled-page.ts (with task-parts.ts: a run's row and the rhythm's fields, and
                   task-flow.ts: a task that starts a flow), dreaming-page.ts, dreaming.ts (the dreams and their proposal

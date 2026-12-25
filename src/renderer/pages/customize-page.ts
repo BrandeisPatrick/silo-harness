@@ -3,10 +3,11 @@
 // the part is, what holds now and where that comes from; a click opens where it is changed. "This project" shows what
 // the project's own files say instead, and only the parts they may set.
 
-import type { PartInfo, PartOpens, PartSource } from '../../shared/parts';
+import type { PartInfo, PartOpens } from '../../shared/parts';
 import { h } from '../dom.js';
 import { shortDir } from '../home.js';
 import { onPush, rpc } from '../rpc.js';
+import { PART_SOURCES } from '../settings/index.js';
 import { keepFocus, pageHead, pageTabs, type PageHandle, type PageRoute } from './pages.js';
 
 export type PartScope = 'user' | 'project';
@@ -22,9 +23,6 @@ export interface CustomizePage {
   render(route: PageRoute, root: HTMLElement): PageHandle | null;
   debug: { state(): { scope: PartScope; rows: { id: string; now: string; from: string }[] } };
 }
-
-/** Where what holds comes from, in the words of Settings */
-export const SOURCE_WORDS: Record<PartSource, string> = { builtin: 'Built in', user: 'You', project: 'This project', plugin: 'Plugin', managed: 'Organisation' };
 
 export function createCustomizePage(d: CustomizePageDeps): CustomizePage {
   let parts: PartInfo[] = [];
@@ -46,7 +44,7 @@ export function createCustomizePage(d: CustomizePageDeps): CustomizePage {
   function rowOf(p: PartInfo): HTMLElement {
     const mine = scope === 'user';
     const now = mine ? p.now : p.project!.text;
-    const from = mine ? p.from.map((s) => SOURCE_WORDS[s]).join(', ') : '';
+    const from = mine ? p.from.map((s) => PART_SOURCES[s]).join(', ') : '';
     const b = h(
       'button',
       { type: 'button', class: 'pg-row part-row', 'data-part': p.id, 'data-focus': `part-${p.id}` },

@@ -537,7 +537,7 @@ Zed, the JetBrains IDEs and other editors that speak the Agent Client Protocol r
 
 ## Configuration
 
-**Customize** in the sidebar lists every part you can change, with what holds now and where it comes from ([customize.md](customize.md)). Settings is the place for all of it: fourteen pages in three groups (General, Models, Permissions, Appearance; Browser, Remote control, Plugins, Mods, MCP servers, Skills, Agents; Usage, History, Developer). Each page keeps its less common rows under **Advanced** at the bottom, closed by default and remembered; a search finds rows inside it and opens it. A field a settings.json sets shows a small lock on its control ("Set in settings.json"); a click opens that file's row in Developer.
+**Customize** in the sidebar lists every part you can change, with what holds now and where it comes from ([customize.md](customize.md)). Settings is the place for all of it: seventeen pages in three groups (General, Models, Instructions, Tools, Permissions, Appearance; Browser, Remote control, Plugins, Mods, MCP servers, Skills, Agents, Hooks; Usage, History, Developer). Each page keeps its less common rows under **Advanced** at the bottom, closed by default and remembered; a search finds rows inside it and opens it. A field a settings.json sets shows a small lock on its control ("Set in settings.json"); a click opens that file's row in Developer.
 
 On disk:
 
@@ -575,7 +575,7 @@ For providers and the command line, [configure.md](configure.md) supersedes this
 
 ### Hooks
 
-Commands and HTTP endpoints that run before and after the agent acts, written under `"hooks"` in either settings.json in Claude Code's format (a project's only once you trust its file), and mods with the `hooks` permission. Fired: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `PermissionDenied`, `SafetyCheck`, `PostToolUse`, `PostToolUseFailure`, `Notification`, `Stop`, `SubagentStart`, `SubagentStop`, `TaskCompleted`, `GoalCheck`, `PreCompact`, `Compact`, `PostCompact`, `SessionEnd`. A PreToolUse hook can deny a tool call, force or skip the approval card, or rewrite its arguments; a PermissionRequest hook answers the card in your place; a Stop hook can send the run back to work. Tool names are Claude Code's where the tool is the same (`bash` is `Bash`, `read_file` is `Read`, …). Settings → Developer lists the hooks in effect (Hooks) and the recent runs (Recent hook runs). The whole story, and what differs from Claude Code: [hooks.md](hooks.md).
+Commands and HTTP endpoints that run before and after the agent acts, written under `"hooks"` in either settings.json in Claude Code's format (a project's only once you trust its file), and mods with the `hooks` permission. Fired: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `PermissionDenied`, `SafetyCheck`, `PostToolUse`, `PostToolUseFailure`, `Notification`, `Stop`, `SubagentStart`, `SubagentStop`, `TaskCompleted`, `GoalCheck`, `PreCompact`, `Compact`, `PostCompact`, `SessionEnd`. A PreToolUse hook can deny a tool call, force or skip the approval card, or rewrite its arguments; a PermissionRequest hook answers the card in your place; a Stop hook can send the run back to work. Tool names are Claude Code's where the tool is the same (`bash` is `Bash`, `read_file` is `Read`, …). Settings → Hooks lists them with a switch each, adds one, and shows the recent runs. The whole story, and what differs from Claude Code: [hooks.md](hooks.md).
 
 ## Keep awake
 

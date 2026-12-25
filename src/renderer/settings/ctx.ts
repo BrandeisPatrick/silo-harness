@@ -48,14 +48,16 @@ export interface Ctx {
   /** Which settings.json sets this field (or one above it), or null */
   ownerOf(field: string): 'user' | 'project' | null;
 
-  /** A switch for a boolean field, or for a field of two values: `values` names the one stored when on and when off (only the off one reads as off) */
-  switchField(opts: FieldOptions & { invert?: boolean; values?: { on: string; off: string } }): Row;
+  /** A switch for a boolean field, or for a field of two values: `values` names the one stored when on and when off (only the off one reads as off); `unset`: what an absent field means, off unless said */
+  switchField(opts: FieldOptions & { invert?: boolean; unset?: boolean; values?: { on: string; off: string } }): Row;
   textField(opts: FieldOptions & { parse: (text: string) => Parsed<unknown>; format?: (v: unknown) => string; placeholder?: string; type?: 'text' | 'password' | 'number'; width?: number; mono?: boolean; inputId?: string; multiline?: boolean }): Row;
   selectField<T extends string | number>(opts: FieldOptions & { choices: Choice<T>[]; width?: number; read?: (v: unknown) => T; inputId?: string; onSaved?: (v: T) => void }): Row;
   segField<T extends string | number>(opts: FieldOptions & { choices: Choice<T>[]; read?: (v: unknown) => T; onSaved?: (v: T) => void }): Row;
 
   /** Brings a section on screen (clears the search), at one of its tabs, or at a row */
   show(id: SectionId, opts?: { row?: string; tab?: string }): void;
+  /** Whom something new is for, to start with: what the page was opened with, else you */
+  scope(): 'user' | 'project';
   /** Called by a section whose rows changed, so a running search sees them */
   refreshSearch(): void;
 

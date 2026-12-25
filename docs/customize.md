@@ -7,8 +7,8 @@ where you change it.
 | Part | What you can change |
 | --- | --- |
 | Model | The model and the service it runs on ([configure.md](configure.md)) |
-| Instructions | The files every session is told first, and an extra prompt |
-| Tools | Which tools the agent has |
+| Instructions | The files every session is told first, and an extra prompt ([below](#instructions)) |
+| Tools | Which tools the agent has ([below](#tools)) |
 | Permissions | What runs by itself, what asks you first, what is refused ([reference.md](reference.md#permission-rules)) |
 | Limits | When a request stops and asks you to go on ([reference.md](reference.md#a-spending-limit)) |
 | Agents | Workers with instructions and tools of their own ([agents.md](agents.md)) |
@@ -28,6 +28,24 @@ Switch to **This project** to see what the files of the project on screen say. T
 Only the parts a project may set are listed: a repository is someone else's text, so it can make your rules stricter and
 never looser. A setting opens at the project's `settings.json`, which does nothing before you approve it
 ([reference.md](reference.md#settingsjson)); something new you make from here is made in the project.
+
+## Instructions
+
+Settings → Instructions lists the files the agent reads at the start of every session, in the order it reads them: yours
+in the config folder first, then the project's from its top folder down to the session's. The last has the last word.
+**Edit** opens a file under its row, and **Write** starts one that is not there yet; a save goes to the file, and to
+nothing else. When the files together are more than the 32 KB that are sent, those further up are shortened or left out,
+and their rows say so. A file that somebody changed while you were writing is not overwritten.
+
+The **Extra system prompt** under them is part of your settings (`systemPromptExtra`) and goes with every request.
+
+## Tools
+
+Settings → Tools has every tool of the agent, by kind, and those of your MCP servers and mods: what it does, how a call
+to it goes (it runs by itself, the permission mode decides, or a rule does) and a switch, with one switch for each kind.
+The switch writes `tools.off` in your own `settings.json`. A tool that is off is not described to the model, so it costs
+no tokens; the change counts from your next message. Turning `bash` off takes the terminals along, which run commands as
+well. A lock marks a tool that the project's file or a rule takes away: a click on it goes there.
 
 ## A part of your own
 

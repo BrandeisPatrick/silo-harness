@@ -14,7 +14,7 @@ const { pathToFileURL } = require('node:url');
 const { launch, checker } = require('./rig.js');
 
 // Scheduled and Dreaming are pages of their own (test/live/pages.js); a search finds them under Pages
-const SECTIONS = ['general', 'model', 'permissions', 'appearance', 'browser', 'remote', 'plugins', 'mods', 'mcp', 'skills', 'agents', 'usage', 'history', 'developer'];
+const SECTIONS = ['general', 'model', 'instructions', 'tools', 'permissions', 'appearance', 'browser', 'remote', 'plugins', 'mods', 'mcp', 'skills', 'agents', 'hooks', 'usage', 'history', 'developer'];
 const now = Date.now();
 const MOCK = {
   info: {
@@ -124,7 +124,7 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     await app.click('#settings-btn');
     check('the sidebar button opens it', await isOpen(app));
     const nav = await app.evaluate(`[...document.querySelectorAll('.sp-nav-item[data-section]')].filter((b) => !b.hidden).map((b) => b.dataset.section).join()`);
-    check('fourteen pages in order: General, Models, Permissions, Appearance | Browser, Remote control, Plugins, Mods, MCP servers, Skills, Agents | Usage, History, Developer', nav === SECTIONS.join(), nav);
+    check('seventeen pages in order: General, Models, Instructions, Tools, Permissions, Appearance | Browser, Remote control, Plugins, Mods, MCP servers, Skills, Agents, Hooks | Usage, History, Developer', nav === SECTIONS.join(), nav);
     await app.key('Escape');
     check('Esc closes it', !(await isOpen(app)));
     await app.key(',', { meta: true });

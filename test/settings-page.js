@@ -23,12 +23,20 @@ const { check, done } = require('./support/check.js');
   // --- sections ---------------------------------------------------------------
   const nav = m.SECTIONS.filter((s) => !s.searchOnly);
   const groups = [0, 1, 2].map((g) => nav.filter((s) => s.group === g).map((s) => s.id).join());
-  check('fourteen pages in three groups in the navigation', nav.length === 14 && groups.join(' | ') === 'general,model,permissions,appearance | browser,remote,plugins,mods,mcp,skills,agents | usage,history,developer', groups);
+  check('seventeen pages in three groups in the navigation', nav.length === 17 && groups.join(' | ') === 'general,model,instructions,tools,permissions,appearance | browser,remote,plugins,mods,mcp,skills,agents,hooks | usage,history,developer', groups);
   check('Customize, Scheduled and Dreaming are pages, not sections; a search-only Pages section stands for them', !m.SECTIONS.some((s) => s.id === 'scheduled' || s.id === 'dreaming') && m.SECTIONS.filter((s) => s.searchOnly).map((s) => s.id).join() === 'pages' && !m.isSectionId('pages') && !m.isSectionId('scheduled') && JSON.stringify(m.PAGE_SECTIONS) === JSON.stringify(['customize', 'scheduled', 'dreaming']));
-  check('Context, Configuration files, Hooks and About are pages no more', ['context', 'files', 'hooks', 'about'].every((id) => !m.isSectionId(id)));
-  check('… and each lands where its rows are now', JSON.stringify(['context', 'files', 'hooks', 'about'].map((t) => m.landingFor(t))) === JSON.stringify([{ section: 'model', row: 'autoCompact' }, { section: 'developer', row: 'file-user' }, { section: 'developer', row: 'hooks-open' }, { section: 'developer', row: 'cli' }]), ['context', 'files', 'hooks', 'about'].map((t) => m.landingFor(t)));
+  check('Context, Configuration files and About are pages no more', ['context', 'files', 'about'].every((id) => !m.isSectionId(id)));
+  check('… and each lands where its rows are now', JSON.stringify(['context', 'files', 'about'].map((t) => m.landingFor(t))) === JSON.stringify([{ section: 'model', row: 'autoCompact' }, { section: 'developer', row: 'file-user' }, { section: 'developer', row: 'cli' }]), ['context', 'files', 'about'].map((t) => m.landingFor(t)));
+  // --- hooks -------------------------------------------------------------------
+  const mainHooks = require(path.join(projectDir, 'dist/main/hooks/config.js'));
+  check('Hooks lists the events the app fires, in their order; "Only for" where a matcher filters', JSON.stringify(m.HOOK_EVENTS.map((e) => e.event)) === JSON.stringify(mainHooks.HOOK_EVENTS) && m.HOOK_EVENTS.every((e) => !e.only || mainHooks.MATCHER_EVENTS.has(e.event)) && m.HOOK_EVENTS.filter((e) => /^(Pre|Post)ToolUse/.test(e.event)).every((e) => e.only));
+  const entry = { name: 'x', event: 'PreToolUse', matcher: 'Bash', type: 'command', command: './a.sh', timeout: 600, source: 'user', sourceLabel: '/u/settings.json' };
+  check('a hook\'s line: when, for what, whose file; the usual is not said', m.hookEntryLine(entry) === 'PreToolUse · for Bash · /u/settings.json' && m.hookEntryLine({ ...entry, matcher: '*', if: 'Bash(rm *)', timeout: 5, onFailure: 'block', source: 'plugin', sourceLabel: 'guard' }) === 'PreToolUse · if Bash(rm *) · blocks when it fails · 5 s · the plugin guard', m.hookEntryLine(entry));
+  const ranAt = (more) => m.hookResult({ at: 0, decision: '', ...more }, 5 * 60_000);
+  check('how its last run went', ranAt({}).text === 'nothing to say, 5 min ago' && ranAt({ decision: 'block' }).text === 'stopped it, 5 min ago' && ranAt({ decision: 'error', stderr: 'no such file' }).text === 'it failed: no such file, 5 min ago' && ranAt({ decision: 'error' }).bad && !ranAt({ decision: 'deny' }).bad);
   const used = (u) => ({ calls: 4, unpriced: 0, input: 900, cacheRead: 0, cacheWrite: 0, output: 100, usd: 1234.5, ...u });
   check('Usage: tokens short, dollars, and what has no price', ['1K tokens', '1.2M tokens', '12 tokens'].join() === [used({}), used({ cacheRead: 1_200_000 }), used({ input: 2, output: 10 })].map(m.usageTokens).join() && ['$1,234.50', '<$0.01', '$0.00', '$1,234.50 + 1 call without a price', 'No price known'].join('|') === [used({}), used({ usd: 0.001 }), used({ usd: 0 }), used({ unpriced: 1 }), used({ unpriced: 4, usd: 0 })].map(m.usageCost).join('|'));
+
   check('section ids are recognised', m.isSectionId('mods') && m.isSectionId('developer') && !m.isSectionId('nope'));
   check('old targets map to sections', m.sectionForTarget('mcp-section') === 'mcp' && m.sectionForTarget('rules-section') === 'permissions' && m.sectionForTarget('mods') === 'mods');
   check('a field id is not a section (the page looks it up)', m.sectionForTarget('ollama-baseURL') === null);

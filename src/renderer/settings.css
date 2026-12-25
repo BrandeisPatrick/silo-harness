@@ -343,6 +343,41 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .sp-hook-run { min-height: 56px; }
 /* A connection's line is what the check found: all of it is to be read */
 .sp-card-group.sp-net .sp-row:not(.full) > .sp-row-text > .sp-row-desc { white-space: normal; overflow-wrap: anywhere; }
+.sp-hook-last { display: flex; align-items: center; gap: 5px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
+.sp-hook-last.bad { color: var(--danger); }
+
+/* ---------- Tools: a fold per kind, one line each with how a call goes ---------- */
+.sp-tools > .sp-disclosure-row { gap: 8px; }
+.sp-tools > .sp-disclosure-row > input.switch { flex: none; }
+.sp-tools > .sp-note.error { margin: 0; padding: 8px 16px; }
+.sp-tools-line { flex: 1 1 auto; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.sp-card .sp-row.sp-tool:not(.sp-sub-row) { min-height: 0; padding-top: 7px; padding-bottom: 7px; }
+.sp-tool .sp-row-text { gap: 0; }
+.sp-tool .sp-row-name { font-family: var(--mono); font-size: var(--fs-code); }
+.sp-tool-how { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+.sp-link { padding: 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; white-space: nowrap; }
+.sp-link:hover { color: var(--text-100); text-decoration-color: currentColor; }
+
+/* ---------- Instructions: the editor under a file's row ---------- */
+.sp-file .sp-row-name { font-family: var(--mono); font-size: var(--fs-code); }
+.sp-card .sp-row.sp-file.editing { border-bottom-color: transparent; }
+textarea.sp-input.sp-file-text { width: 100%; min-height: 280px; font-family: var(--mono); font-size: var(--fs-code); }
+
+/* ---------- A form in a section (form.ts): labels at the left, controls at the right ---------- */
+.sp-ff-panel { display: flex; flex-direction: column; gap: 14px; margin: 14px 0 4px; padding: 16px; border: 1px solid var(--border-subtle); border-radius: var(--r-card-lg); }
+.sp-ff-panel.plain { margin: 0 0 -1px; padding: 0 16px 14px; gap: 10px; border: none; border-bottom: 1px solid var(--border-subtle); border-radius: 0; }
+.sp-content.searching .sp-ff-panel { display: none; }
+.sp-ff { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 16px; }
+.sp-ff[hidden] { display: none; }
+.sp-ff-label { padding-top: 5px; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); }
+.sp-ff-control { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
+.sp-ff-control > .sp-text { max-width: 100%; }
+.sp-ff-control > .sp-seg { align-self: flex-start; margin: 0; }
+.sp-title + .sp-note + .sp-toolbar-row { margin-top: 10px; }
+.sp-ff-hint { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.sp-ff-problem { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--danger); overflow-wrap: anywhere; }
+.sp-ff-panel:not(.plain) > .sp-ff-problem { padding-left: 132px; }
+.sp-ff-end { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ---------- Settings → Mods: the look tabs (Background, Chat bar, Conversation) ---------- */
 /* The preview: a stage that keeps its proportions; what it draws lives in a shadow root (look-preview.ts) */

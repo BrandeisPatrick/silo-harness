@@ -152,19 +152,18 @@ const notices = (app) => app.evaluate(`[...document.querySelectorAll('#messages 
     check('Stop during a UserPromptSubmit hook: the message is back in the composer, not in the chat', returned.text === 'Words worth keeping [slow]' && returned.bubbles === before && returned.last === 'Interrupted.', returned);
     await app.evaluate(`document.getElementById('input').value = ''`);
 
-    // 4. Settings → Developer → Hooks (the old 'hooks' page id lands there)
+    // 4. Settings → Hooks
     await app.evaluate(`window.__oc_debug.settings.open('hooks')`);
-    await app.waitFor(`document.querySelector('#sp-sec-developer.current') && document.querySelectorAll('#sp-sec-developer .sp-hook-run').length > 0 && document.querySelectorAll('#sp-sec-developer .sp-hook').length >= 5`, 10_000, 'the Hooks card');
+    await app.waitFor(`document.querySelector('#sp-sec-hooks.current') && document.querySelectorAll('#sp-sec-hooks .sp-hook-run').length > 0 && document.querySelectorAll('#sp-sec-hooks .sp-hook').length >= 5`, 10_000, 'the Hooks page');
     const page = await app.evaluate(`(() => {
-      const sec = document.querySelector('#sp-sec-developer');
+      const sec = document.querySelector('#sp-sec-hooks');
       return { events: [...sec.querySelectorAll('.sp-hook .sp-row-desc')].map((e) => e.textContent.split(' · ')[0]), hooks: [...sec.querySelectorAll('.sp-hook')].map((e) => e.innerText.replace(/\\s+/g, ' ')), runs: [...sec.querySelectorAll('.sp-hook-run')].map((e) => e.innerText.replace(/\\s+/g, ' ')) };
     })()`);
     const ORDER = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PermissionDenied', 'SafetyCheck', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'SubagentStart', 'SubagentStop', 'TaskCompleted', 'GoalCheck', 'PreCompact', 'Compact', 'PostCompact', 'SessionEnd'];
-    check('Settings → Developer → Hooks lists the hooks in event order, each naming its event', ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'].every((g) => page.events.includes(g)) && page.events.every((e, i) => i === 0 || ORDER.indexOf(page.events[i - 1]) <= ORDER.indexOf(e)), page.events);
-    check('… each with its matcher, type and file', page.hooks.some((t) => /block-rm\.sh/.test(t) && /matcher Bash/.test(t) && /if Bash\(rm \*\)/.test(t) && /settings\.json/.test(t)), page.hooks);
+    check('Settings → Hooks lists the hooks in event order, each naming its event', ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'].every((g) => page.events.includes(g)) && page.events.every((e, i) => i === 0 || ORDER.indexOf(page.events[i - 1]) <= ORDER.indexOf(e)), page.events);
+    check('… each with its matcher, file and last run', page.hooks.some((t) => /block-rm\.sh/.test(t) && /for Bash/.test(t) && /Last run: stopped it, just now/.test(t) && /if Bash\(rm \*\)/.test(t) && /settings\.json/.test(t)), page.hooks);
     check('… and the mod\'s hooks with the mod\'s name as the source', page.hooks.some((t) => /Hooks fixture/.test(t) && /Mod/.test(t)), page.hooks);
     check('the recent runs: event, tool, exit code or decision, duration, first stderr line', page.runs.some((t) => /PreToolUse · Bash/.test(t) && /exit 2/.test(t) && /block/.test(t) && /Blocked: rm is not allowed/.test(t)) && page.runs.some((t) => /PreToolUse · Read/.test(t) && /ask/.test(t)), page.runs.slice(0, 6));
-    await app.evaluate(`document.querySelector('#sp-sec-developer .sp-hooks-wrap')?.scrollIntoView({ block: 'start' })`).catch(() => undefined);
     // The dialog fades in: shoot it once it has
     await app.waitFor(`!document.querySelector('#settings').getAnimations({ subtree: true }).some((a) => a.playState === 'running')`, 3000, 'Settings to finish opening').catch(() => undefined);
     await sleep(300);
@@ -173,14 +172,14 @@ const notices = (app) => app.evaluate(`[...document.querySelectorAll('#messages 
     await sleep(400);
     await app.screenshot(path.join(SHOTS, 'settings-hooks-dark.png'));
     await app.setTheme('light');
-    // The hooks are cards of Developer now: its scroller does not scroll sideways, and no hook or run (long paths)
+    // Its scroller does not scroll sideways, and no hook or run (long paths)
     // spills out of its card. (A card head's icon button reaches 2 px past the section by design, into the padding.)
-    const overflow = await app.evaluate(`(() => { const body = document.querySelector('#settings-body'); const cards = [...document.querySelectorAll('#sp-sec-developer .sp-hooks-wrap .sp-card')]; return { body: body.scrollWidth - body.clientWidth, cards: cards.map((c) => c.scrollWidth - c.clientWidth) }; })()`);
+    const overflow = await app.evaluate(`(() => { const body = document.querySelector('#settings-body'); const cards = [...document.querySelectorAll('#sp-sec-hooks .sp-card')]; return { body: body.scrollWidth - body.clientWidth, cards: cards.map((c) => c.scrollWidth - c.clientWidth) }; })()`);
     check('the Hooks cards do not overflow sideways', overflow.body <= 0 && overflow.cards.length === 2 && overflow.cards.every((n) => n <= 0), overflow);
     // Clear: the trash button in the head of the Recent hook runs card
     await app.evaluate(`document.querySelector('.sp-hook-run').closest('.sp-card-group').querySelector('.sp-card-head button[aria-label="Clear the runs"]').click()`);
     await app.waitFor(`document.querySelectorAll('.sp-hook-run').length === 0`, 5_000, 'the runs to clear');
-    check('Clear empties the recent runs, and their card hides', await app.evaluate(`[...document.querySelectorAll('#sp-sec-developer .sp-hooks-wrap .sp-card-group')].find((g) => /Recent hook runs/.test(g.querySelector('.sp-card-title')?.textContent || ''))?.hidden === true`));
+    check('Clear empties the recent runs, and their card hides', await app.evaluate(`[...document.querySelectorAll('#sp-sec-hooks .sp-card-group')].find((g) => /Recent hook runs/.test(g.querySelector('.sp-card-title')?.textContent || ''))?.hidden === true`));
     const errs = app.errors().filter((l) => !/favicon/.test(l));
     check('no renderer errors', errs.length === 0, errs.slice(0, 3));
   } catch (err) {
