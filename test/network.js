@@ -325,7 +325,20 @@ const words = (url, init) => P.netFetch(url, init).then(() => 'it worked', (err)
     await c.check();
     check('offline: no update check', asked === 0);
     check('offline: what the user set up is still asked (a model server here)', JSON.parse(await text(`http://127.0.0.1:${plain.port}/v1`)).path === '/v1');
+    const { serveArtifactRequest } = dist('outputs/artifacts.js');
+    const { createArtifact } = dist('outputs/artifact.js');
+    const page = path.join(scratch, 'art-1.html');
+    const html = '<!doctype html><html><body class="x"><script src="https://cdn.jsdelivr.net/npm/chart.js"></script><style>@import url("https://fonts.googleapis.com/css2?family=X");</style><p>Hi</p></body></html>';
+    fs.writeFileSync(page, html);
+    const serve = async () => serveArtifactRequest('artifact://view/s/art-1', { resolve: () => ({ kind: 'file', path: page }) }, async () => new Response(fs.readFileSync(page)));
+    const make = () => createArtifact.run({ title: 'T', kind: 'html', content: html }, { saveArtifact: (a) => ({ action: 'created', info: { id: 'art-1', title: a.title, kind: a.kind, version: 1, bytes: 9 } }) });
+    const off = await serve();
+    const body = await off.text();
+    check('offline: an artifact loads nothing from outside, and a line in it says so', !/https?:/.test(off.headers.get('content-security-policy')) && /<body class="x"><p [^>]*>Files from cdn\.jsdelivr\.net, fonts\.googleapis\.com are not loaded, because network\.offline is on in settings\.json\.<\/p><script/.test(body), body);
+    check('offline: the model is told as well', /cdn\.jsdelivr\.net, fonts\.googleapis\.com are not loaded, because network\.offline is on/.test((await make()).content));
     P.useNetwork({});
+    const online = await serve();
+    check('online: the page as it is', (await online.text()) === html && /cdn\.jsdelivr\.net/.test(online.headers.get('content-security-policy')) && !/offline/.test((await make()).content));
     await own.close();
   }
 

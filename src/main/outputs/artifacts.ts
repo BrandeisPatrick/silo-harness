@@ -10,6 +10,7 @@ import type { ArtifactInfo, ArtifactKind } from '../../shared/types';
 import { documentFile, documentTitle, documentKind } from './chat-cards/documents';
 import { localImageFile } from './images/local';
 import { servableImage } from './images/sniff';
+import { isOffline } from '../platform';
 import type { Session } from '../sessions';
 import { formatBytes } from '../tools';
 
@@ -53,11 +54,11 @@ export const ARTIFACT_CDNS = ['https://cdnjs.cloudflare.com', 'https://cdn.jsdel
  * scripts and styles, and sends nothing anywhere: no fetch, no beacon, no image, form or frame off the artifact, no
  * WebSocket or worker that could. What a model that read a secret writes into a page stays in the page.
  */
-export const ARTIFACT_CSP = [
+const policy = (scripts: string, styles: string, fonts: string): string => [
   "default-src 'none'",
-  `script-src 'self' 'unsafe-inline' ${ARTIFACT_CDNS.join(' ')}`,
-  `style-src 'self' 'unsafe-inline' ${ARTIFACT_CDNS.join(' ')} https://fonts.googleapis.com`,
-  "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net",
+  `script-src 'self' 'unsafe-inline'${scripts}`,
+  `style-src 'self' 'unsafe-inline'${styles}`,
+  `font-src 'self' data:${fonts}`,
   "img-src 'self' data: blob:",
   "media-src 'self' data: blob:",
   "worker-src 'self' blob:",
@@ -67,6 +68,9 @@ export const ARTIFACT_CSP = [
   "object-src 'none'",
   "base-uri 'none'",
 ].join('; ');
+export const ARTIFACT_CSP = policy(` ${ARTIFACT_CDNS.join(' ')}`, ` ${ARTIFACT_CDNS.join(' ')} https://fonts.googleapis.com`, ' https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net');
+/** With network.offline: nothing of the public internet either */
+const OFFLINE_CSP = policy('', '', '');
 
 // No `webrtc 'block'`: Electron 45's Chromium logs "Unrecognized Content-Security-Policy directive 'webrtc'" and
 // ignores it, so a peer connection's ICE servers are the one way out the CSP does not close.
@@ -74,7 +78,7 @@ export const ARTIFACT_CSP = [
 /** `headers` with the artifact CSP added (the viewer pages keep their stricter one in a meta tag as well). */
 export function artifactHeaders(headers: Headers | Record<string, string> = {}): Headers {
   const h = new Headers(headers);
-  h.set('Content-Security-Policy', ARTIFACT_CSP);
+  h.set('Content-Security-Policy', isOffline() ? OFFLINE_CSP : ARTIFACT_CSP);
   h.set('X-Content-Type-Options', 'nosniff');
   return h;
 }
@@ -88,7 +92,27 @@ export async function serveArtifactRequest(url: string, store: { resolve(url: st
   if (!r) return new Response('Not found', { status: 404, headers: artifactHeaders({ 'content-type': 'text/plain' }) });
   if (r.kind === 'page') return new Response(r.html, { headers: artifactHeaders({ 'content-type': 'text/html; charset=utf-8' }) });
   const res = await fetchFile(pathToFileURL(r.path).href);
+  if (isOffline() && r.path.endsWith('.html')) return new Response(withOfflineNote(await res.text()), { headers: artifactHeaders({ 'content-type': 'text/html; charset=utf-8' }) });
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: artifactHeaders(res.headers) });
+}
+
+/** The hosts of the public internet an HTML artifact loads scripts, styles or fonts from, in order; with network.offline none of them answers */
+export function outsideHosts(html: string): string[] {
+  const hosts = new Set<string>();
+  for (const m of html.matchAll(/(?:<(?:script|link)\b[^>]*?\b(?:src|href)\s*=\s*["']?|@import\s+(?:url\()?["']?|\bfrom\s+["']|\bimport\s*\(?\s*["'])(?:https?:)?\/\/([\w.-]+)/gi)) hosts.add(m[1].toLowerCase());
+  return [...hosts];
+}
+
+/** What an artifact lacks offline, in a line above it: a page that stays half empty would otherwise not say why */
+function withOfflineNote(html: string): string {
+  const hosts = outsideHosts(html);
+  if (!hosts.length) return html;
+  const line = `<p style="all:initial;display:block;box-sizing:border-box;padding:6px 12px;font:12px/18px system-ui,sans-serif;color:#73726c;background:#f5f4ed;border-bottom:1px solid #1f1e1d26">Files from ${escapeHtml(hosts.join(', '))} are not loaded, because network.offline is on in settings.json.</p>`;
+  const body = /<body\b[^>]*>/i.exec(html);
+  if (body) return html.slice(0, body.index + body[0].length) + line + html.slice(body.index + body[0].length);
+  // (before a doctype the page would fall back to old layout rules)
+  const at = /^\s*(?:<!doctype[^>]*>)?/i.exec(html)![0].length;
+  return html.slice(0, at) + line + html.slice(at);
 }
 
 function safeId(s: string): string | null {
