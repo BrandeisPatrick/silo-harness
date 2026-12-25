@@ -85,6 +85,7 @@ exports.proxy = async ({ hosts = {}, auth, refuse, tls: tlsOptions } = {}) => {
     });
     up.on('error', () => client.destroy());
     client.on('close', () => up.destroy());
+    up.on('close', () => client.destroySoon());
   });
   const port = await listen(server);
   return { port, log, url: `${tlsOptions ? 'https' : 'http'}://127.0.0.1:${port}`, close: () => (server.closeAllConnections(), new Promise((r) => server.close(r))) };

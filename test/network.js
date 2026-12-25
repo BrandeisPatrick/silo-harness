@@ -158,6 +158,13 @@ const words = (url, init) => P.netFetch(url, init).then(() => 'it worked', (err)
     await text(`${here}/local`);
     await text(`http://127.0.0.1:${plain.port}/local`);
     check('this machine itself is never asked of the proxy', !px.log.length, px.log);
+    {
+      const { request } = dist('web/index.js');
+      const host = async (url) => JSON.parse((await request(new URL(url), { signal: AbortSignal.timeout(5000), hooks: {} })).body.toString()).host;
+      const got = [await host('https://llm.grid.test/w'), await host('http://plain.grid.test/w')];
+      check('the web tools name the host as a browser does, without the usual port', same(got, ['llm.grid.test', 'plain.grid.test']), got);
+      px.log.length = 0;
+    }
     P.useNetwork({ proxy: withLogin, caFile: ca.file, noProxy: 'near.grid.test' });
     check('an exception goes straight (and its name is known only at the proxy)', /raw: ENOTFOUND|raw: EAI_AGAIN/.test(await words('https://near.grid.test/')) && !px.log.length, px.log);
     const refused = await words('https://games.grid.test/');

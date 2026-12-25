@@ -208,6 +208,8 @@ export async function request(url: URL, opts: RequestOptions): Promise<RawRespon
         protocol: url.protocol,
         hostname: url.hostname.replace(/^\[|\]$/g, ''),
         port: url.port || undefined,
+        // (with a socket of our own Node takes 80 for the usual port, and names it in the Host header of https)
+        defaultPort: url.protocol === 'https:' ? 443 : 80,
         // Plain http through a proxy: the request asks it for the whole address
         path: way && url.protocol === 'http:' ? `${url.origin}${url.pathname}${url.search}` : `${url.pathname}${url.search}`,
         method: opts.method ?? 'GET',
