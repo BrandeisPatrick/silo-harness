@@ -469,6 +469,31 @@
         }
       }
     },
+    "flows": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "usd": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "minutes": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "tokens": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "description": "Where a run of a flow stops and asks, for what its file leaves out: usd (default 5), minutes of work (default 60) and tokens (default none). Your own settings.json only."
+        }
+      }
+    },
     "providers": {
       "type": "object",
       "description": "Named providers. \"provider\" selects one by its name. The names \"ollama\" and \"portkey\" are taken by the built-in blocks.",

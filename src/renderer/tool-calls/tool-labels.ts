@@ -27,6 +27,7 @@ export function setNameLookup(l: Partial<NameLookup>): void {
 export const AGENT_TOOLS = new Set([
   'session_spawn', 'session_send', 'session_list', 'session_read', 'session_merge', 'session_rename',
   'schedule_create', 'schedule_list', 'schedule_update', 'schedule_delete',
+  'flow_write', 'flow_start', 'finish_step',
   'mod_check', 'submit_plan', 'next_step',
   'history_read', 'history_search', 'propose_skill', 'propose_memory', 'propose_mod', 'withdraw_proposal',
 ]);
@@ -112,6 +113,10 @@ export function agentToolLabel(name: string, a: Args, now = Date.now()): AgentRo
     case 'schedule_list': return row('Schedules', '', 'clock');
     case 'schedule_update': return row('Update schedule', scheduleName(str(a, 'id')), 'clock');
     case 'schedule_delete': return row('Delete schedule', scheduleName(str(a, 'id')), 'trash');
+    case 'flow_write': return row('Write flow', /^name:\s*(.+)$/m.exec(str(a, 'text'))?.[1] ?? '', 'list');
+    case 'flow_start': return row('Start flow', str(a, 'name'), 'list');
+    // How a step of a flow hands over
+    case 'finish_step': return row('Hand over', str(a, 'why') || str(a, 'result'), 'arrow-right');
     case 'mod_check': {
       const id = str(a, 'id');
       return row('Check mod', id || 'all mods', 'puzzle', Boolean(id));
@@ -184,6 +189,8 @@ export function agentArgFromApproval(name: string, detail: string): string | nul
 export function agentBrief(name: string, a: Args): string {
   if (name === 'session_spawn' || name === 'schedule_create' || name === 'schedule_update') return typeof a.prompt === 'string' ? a.prompt.trim() : '';
   if (name === 'session_send') return typeof a.message === 'string' ? a.message.trim() : '';
+  if (name === 'flow_write') return str(a, 'text');
+  if (name === 'finish_step') return [str(a, 'why') || str(a, 'result'), ...(Array.isArray(a.problems) ? a.problems.map((p, i) => `${i + 1}. ${String(p)}`) : [])].filter(Boolean).join('\n');
   return '';
 }
 
@@ -191,7 +198,7 @@ export function agentBrief(name: string, a: Args): string {
 
 /** A tool's own approval came back denied: "Not started: Not permitted: …" (as /^Not permitted/ for the others). */
 export function isDeniedResult(r: string): boolean {
-  return /^Not (?:started|sent|read|scheduled|changed): Not permitted/.test(r.trim());
+  return /^Not (?:started|sent|read|scheduled|changed|written): Not permitted/.test(r.trim());
 }
 
 export interface AgentMeta {
@@ -232,6 +239,12 @@ export function agentToolMeta(name: string, a: Args, result: string): AgentMeta 
       return { text: /^Updated:/.test(r) ? 'updated' : 'not updated' };
     case 'schedule_delete':
       return { text: /^Deleted schedule/.test(r) ? 'deleted' : 'not deleted' };
+    case 'flow_write':
+      return { text: /^Written:/.test(r) ? 'written' : 'not written' };
+    case 'flow_start':
+      return { text: /^Started the flow/.test(r) ? 'started' : 'not started' };
+    case 'finish_step':
+      return { text: a.outcome === 'stuck' ? 'stuck' : a.approved === true ? 'approved' : a.approved === false ? 'not approved' : 'done' };
     case 'mod_check': {
       if (/^No mod with the id/.test(r)) return { text: 'not found', err: true };
       if (/^No user or project mods/.test(r)) return { text: 'no mods' };
@@ -272,6 +285,9 @@ export function agentStatusVerb(name: string): string | null {
     case 'schedule_list': return 'Listing schedules…';
     case 'schedule_update': return 'Updating the schedule…';
     case 'schedule_delete': return 'Deleting the schedule…';
+    case 'flow_write': return 'Writing the flow…';
+    case 'flow_start': return 'Starting the flow…';
+    case 'finish_step': return 'Handing over…';
     case 'mod_check': return 'Checking the mod…';
     case 'submit_plan': return 'Writing the plan…';
     case 'next_step': return 'Writing the next step…';
@@ -362,6 +378,14 @@ export function agentApproval(name: string, detail: string): AgentApproval | nul
     }
     case 'schedule_delete':
       return { title: 'Delete a schedule?', subject: 'delete a schedule', icon: 'trash' };
+    case 'flow_write': {
+      const m = /^(Write|Change) the flow "([^"]*)"/.exec(first);
+      return { title: m ? `${m[1]} the flow ${quote(m[2])}?` : 'Write a flow?', subject: m ? `${m[1].toLowerCase()} flow ${quote(short(m[2], 60))}` : 'write a flow', icon: 'list' };
+    }
+    case 'flow_start': {
+      const t = named(/^Start the flow "([^"]*)"/);
+      return { title: t ? `Start the flow ${quote(t)}?` : 'Start a flow?', subject: t ? `start flow ${quote(short(t, 60))}` : 'start a flow', icon: 'list' };
+    }
     default:
       return null;
   }
