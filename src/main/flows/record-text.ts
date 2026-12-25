@@ -92,6 +92,7 @@ function answerText(a: RecordAnswer): string {
     `A ${a.what}${a.person ? `, for ${line(a.person)}` : ''}, asked for at ${when(a.askedAt)}:${said(a.question)}`,
     shown && `Shown: ${shown}`,
     a.files.length ? `Changed files: ${a.files.map(code).join(', ')}` : '',
+    a.uncovered ? line(a.uncovered) : '',
     `Hash of what was shown: ${a.hash}`,
     a.at ? `Answer: ${a.answer}${a.by ? `, by ${line(a.by)}` : ''}, ${when(a.at)}${a.via ? `, on a ${a.via}` : ''}` : '',
     a.entries ? `Only these entries went back: ${a.entries.join(', ')}` : '',

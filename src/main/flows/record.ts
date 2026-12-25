@@ -10,6 +10,7 @@ import { scrub } from '../platform';
 import { limitsText } from './limits';
 import type { AskWhy, DoneBy, Entry } from './journal';
 import { shownFor } from './material';
+import type { Shown } from './signature';
 import { apply, replay, runOf, type RunState } from './state';
 
 /** One session's work on a step in one round. With `each` there is one for every entry. */
@@ -65,7 +66,9 @@ export interface RecordAnswer {
   /** What was on the screen, by its title; `round`: of that step */
   shown: { title: string; round?: number }[];
   files: string[];
-  /** Of the results and changed files that were shown */
+  /** Which changes to files it does not cover, and why; not there when it covers all of them (but see `proves`) */
+  uncovered?: string;
+  /** Of the results and changed files that were shown, and of `uncovered` */
   hash: string;
   answer: 'approved' | 'sent back' | 'not answered';
   at?: string;
@@ -124,6 +127,7 @@ const PROVES = [
   'The silo command takes no signature from a command of an agent, which it knows by the variable SILO_AGENT_SESSION. That a program took the variable away before is not noticed.',
   'An answer on a phone came over the link of the phone page. It has the same name, whoever had the link.',
   'A signature is for what its hash stands for: the results and changed files that were on the screen. Had one of them changed before the answer, it would have been asked again.',
+  'It does not cover what a command changed outside the project, or in folders of installed packages and of caches (node_modules, .venv, .cache and the like). What else it does not cover stands beside it.',
   'Where a … stands in place of a key or a password, the app knew it and left it out.',
   'The file is not sealed. Whoever has it can change it, so keep it where that would be noticed.',
 ];
@@ -282,7 +286,7 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
 
 const whoOf = (w: DoneBy | undefined): Partial<RecordPart> => (w ? { ...(w.agent ? { agent: w.agent } : {}), ...(w.model ? { model: w.model } : {}), ...(w.provider ? { provider: w.provider } : {}), mode: w.mode } : {});
 
-function asked(state: RunState, step: string, why: AskWhy, e: { at: number; hash: string; files?: string[] }): RecordAnswer {
+function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & Shown): RecordAnswer {
   const { text, person, shows } = shownFor(state, step, why);
   return {
     step,
@@ -292,6 +296,7 @@ function asked(state: RunState, step: string, why: AskWhy, e: { at: number; hash
     askedAt: stamp(e.at),
     shown: shows.map(({ title }) => ({ title, ...(state.steps.has(title) ? { round: state.steps.get(title)!.round } : {}) })),
     files: e.files ?? [],
+    ...(e.uncovered ? { uncovered: e.uncovered } : {}),
     hash: e.hash,
     answer: 'not answered',
   };

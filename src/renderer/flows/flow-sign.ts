@@ -132,12 +132,13 @@ export function createSignForm({ answer, showDiff }: SignDeps) {
       shown = next;
       changedAt = again ? performance.now() : 0;
       changed.hidden = !again;
-      changed.textContent = again ? 'Something changed since you looked, so this is new. Read it before you sign.' : '';
+      changed.textContent = again ? `${next.since ?? 'Something changed'} since you looked, so this is new. Read it before you sign.` : '';
       error.hidden = true;
       body.replaceChildren(
         ...(next.text.trim() ? [h('div', { class: 'md', html: renderMarkdown(next.text) })] : []),
         ...next.shows.map(result),
         ...(next.files?.length ? [files(next.files)] : []),
+        ...(next.uncovered ? [h('p', { class: 'flow-uncovered' }, next.uncovered)] : []),
       );
       if (!again) sendingBack(false, true);
       sync();

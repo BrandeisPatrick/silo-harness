@@ -139,6 +139,9 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
   r = await typed('silo run --flow asks');
   const byAgent = JSON.parse(fs.readFileSync(path.join(data, 'runs', 'flows', runName({ err: r.read }), 'journal.jsonl'), 'utf8').split('\n')[0]);
   check('a flow an agent starts this way says so in its record', byAgent.by.startsWith(os.userInfo().username) && /a command of an agent, session [0-9a-f-]+/.test(byAgent.by), byAgent.by);
+  r = await run('--flow', 'asks', '--cwd', env.HOME);
+  const inHome = await run('--resume', runName(r), '--cwd', env.HOME, '--json');
+  check('what a signature does not cover is said, with --json too', /Not covered: changes to files\. This is your home folder/.test(r.err) && JSON.parse(inHome.out).waits.uncovered.startsWith('Not covered: '), [r.err, inHome.out]);
   r = await run('--resume', open, '--approve');
   check('and a person signs as before', r.code === 0, r);
 

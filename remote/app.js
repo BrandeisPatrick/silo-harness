@@ -1647,8 +1647,9 @@
     if (s.text.trim()) body.append(h('div', 'md', markdown(s.text)));
     for (const x of s.shows) body.append(h('section', 'sign-result', `<h3>${esc(x.title)}</h3><div class="md">${markdown(x.markdown)}</div>`));
     if (s.files) body.append(h('section', 'sign-result', `<h3>${s.files.length === 1 ? '1 changed file' : `${s.files.length} changed files`}</h3><ul class="sign-files">${s.files.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`));
+    if (s.uncovered) body.append(h('p', 'sign-uncovered', esc(s.uncovered)));
     body.scrollTop = 0;
-    signNews(again ? 'Something changed since you looked, so this is new. Read it before you sign.' : s.cut ? 'This is too long to show all of it here. Approve it on your Mac.' : '');
+    signNews(again ? `${s.since || 'Something changed'} since you looked, so this is new. Read it before you sign.` : s.cut ? 'This is too long to show all of it here. Approve it on your Mac.' : '');
     // (a note that was begun stays)
     sendingBack(!$('sign-note').hidden);
   }

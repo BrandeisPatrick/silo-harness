@@ -1068,6 +1068,7 @@ function flowSummary(r) {
     ...(r.record ? [`The record of the run: ${r.record}`] : []),
     ...(r.worktree ? [`It worked in ${r.worktree.path}, on the branch ${r.worktree.branch}.`] : []),
     ...(r.waits?.files ? [`Changed so far: ${r.waits.files.join(', ')}`] : []),
+    ...(r.waits?.uncovered ? [r.waits.uncovered] : []),
     ...refusedLines(r.refused),
   ].join('\n');
 }

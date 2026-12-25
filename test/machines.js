@@ -83,6 +83,14 @@ const running = (name) => execFileSync('ps', ['-axo', 'command=']).toString().sp
   check('a folder there is opened by its path', cwd === `/ssh:box:${proj}`);
   check('… by default the home folder', (await openFolder(' box ', '~')) === `/ssh:box:${os.homedir()}`);
   check('one that is not there, a file, and a name that is none are said plainly', /There is no folder .*nope on box/.test(await says(openFolder('box', '/nope'))) && /is not a folder/.test(await says(openFolder('box', path.join(proj, 'notes.txt')))) && /is not a machine's name/.test(await says(openFolder('-oProxyCommand=x', '~'))));
+  {
+    const { markProject, changedSince: since } = dist('workspace');
+    const { mark, listing } = await markProject(cwd);
+    put('new.txt', 'new');
+    const now = await since(cwd, mark, listing);
+    check('what changed there is known from git, and what git ignores there is said not to be', same(Object.keys(now.files), [`${cwd}/new.txt`]) && now.uncovered === 'Not covered: changes to files that git ignores. The folder is on another machine.', now);
+    fs.rmSync(path.join(proj, 'new.txt'));
+  }
   const { disk } = diskOf(cwd);
   const five = Buffer.alloc(5_000_000, 'silo');
   await disk.write(path.join(tmp, 'a/b/big'), five);

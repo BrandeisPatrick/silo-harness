@@ -110,7 +110,9 @@ Your [limit for each request](reference.md#a-spending-limit) holds as well: each
 
 At a step with `person:` the run waits, for days if need be, and over a restart. You see the results it `gets` and the files the run changed. **Approve** and it goes on. **Send back** with a note and the step named in `if not approved` does it again; the checks in between start counting anew.
 
-You sign what you were shown. If one of those files changes before you sign, you are shown it again. A signature is not a permission: the step after it asks for what it always asks for.
+You sign what you were shown. If one of those files changes before you sign, you are told which, and shown it again. A program that keeps writing there, such as a development server with a log, keeps you from signing: stop it first. A signature is not a permission: the step after it asks for what it always asks for.
+
+**Which files count.** All that changed since the run began: in a git repository also those git ignores, and in a folder without git too. Folders of installed packages and of caches (`node_modules`, `.venv`, `.cache` and the like) are left out, and so is what a command changed outside the project. When Silo cannot look at everything, the signature says what it does not cover: a folder with more than 10,000 files to look at, your home folder, or, on another machine, files that git ignores there. The record says it too.
 
 You decide in the same way when a check still says no after its last round, or when a step says that it cannot be done.
 
