@@ -121,6 +121,21 @@ const silo = (...args) => {
   r = silo('config', 'set', 'theme', 'dark');
   check('what is not locked is still yours', r.code === 0 && JSON.parse(fs.readFileSync(settingsFile, 'utf8')).theme === 'dark', r);
 
+  // ---------- The app's own launcher ----------
+  // (its app is a script that says what it was given, and the fixed place is a folder here)
+  const app = path.join(tmp, 'Silo Harness.app', 'Contents');
+  const put = (file, text) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, text, { mode: 0o755 }));
+  const text = fs.readFileSync(path.join(root, 'bin', 'silo'), 'utf8');
+  check('the launcher looks where the app does', text.includes('org="/Library/Application Support/Silo Harness/managed-settings"') && fs.readFileSync(path.join(root, 'dist/main/config/managed-file.js'), 'utf8').includes("dir: '/Library/Application Support/Silo Harness'"));
+  put(path.join(app, 'Resources', 'bin', 'silo'), text.replace('/Library/Application Support/Silo Harness', org.dir));
+  put(path.join(app, 'Resources', 'app.asar'), '');
+  put(path.join(app, 'MacOS', 'Silo Harness'), '#!/bin/sh\necho "$ELECTRON_RUN_AS_NODE [$NODE_OPTIONS]"\n');
+  const launched = (options) => spawnSync(path.join(app, 'Resources', 'bin', 'silo'), ['doctor'], { env: { ...base, NODE_OPTIONS: options }, encoding: 'utf8' }).stdout.trim();
+  check('no script is loaded before silo where an organisation manages it', ['--require=/tmp/x.js', '-r /tmp/x.js', '--max-old-space-size=99 --import /tmp/x.mjs', '--experimental-loader=/tmp/x.mjs'].every((o) => launched(o) === '1 []'), launched('--require=/tmp/x.js'));
+  check('… and other options stay', launched('--max-old-space-size=99') === '1 [--max-old-space-size=99]');
+  org.clear();
+  check('… as all of them do where nobody does', launched('--require=/tmp/x.js') === '1 [--require=/tmp/x.js]');
+
   org.end();
   fs.rmSync(org.dir, { recursive: true, force: true });
   fs.rmSync(tmp, { recursive: true, force: true });
