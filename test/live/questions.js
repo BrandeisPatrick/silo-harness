@@ -75,6 +75,8 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
         keys: c.querySelector('.submit .keys')?.getAttribute('aria-hidden'),
         submitDisabled: c.querySelector('.submit').disabled,
         status: document.querySelector('#status-text')?.textContent,
+        hint: document.querySelector('#status-hint').innerText.replace(/\\s+/g, ' ').trim(),
+        still: !document.querySelector('#status-line .spinner').checkVisibility() && !document.querySelector('#stop-btn').checkVisibility() && document.querySelector('#status-line .status-dot').checkVisibility(),
         focus: document.activeElement === document.querySelector('#input'),
         frame: c.classList.contains('prompt-card'),
         radius: getComputedStyle(c).borderTopLeftRadius,
@@ -86,7 +88,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     check('…named by its question for screen readers', look.labelled === LIB.question);
     check('…Skip and Submit (keycaps hidden from screen readers); Submit waits for a choice', look.buttons.join('|') === 'Skip|Submit' && look.keys === 'true' && look.submitDisabled, look);
     check('…in the approval card\'s frame (.prompt-card, rounded)', look.frame && parseFloat(look.radius) > 0, look);
-    check('the status line says it waits for your answer', /Waiting for your answer/.test(look.status), look.status);
+    check('the status line says it waits for you, with a still mark and the card\'s keys', look.status === 'Waiting for you' && look.hint === 'tab choose ⌘↵ answer esc skip' && look.still, look);
     check('the focus stays in the chat bar', look.focus);
     check('the session waits for the user ("question", for the Dock badge and the phone)', look.attention === 'question', look.attention);
     await both('question-one', '.question-card');

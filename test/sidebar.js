@@ -98,12 +98,24 @@ const { check, done } = require('./support/check.js');
   check('a collapsed parent hides its family and shows the count', !row('f1', collapsedP) && row('p', collapsedP).collapsed && row('p', collapsedP).indicator.kind === 'family' && row('p', collapsedP).indicator.count === 3);
   check('a collapsed group shows only its label', visibleRows(list, opts({ groupCollapsed: (l) => l === 'Today' || l === 'Older' }))[1].kind === 'group');
   const hotRows = visibleRows(list, opts({ parentCollapsed: (id) => id === 'p', status: (id) => (id === 'f1a' ? { running: true } : undefined) }));
-  check('a collapsed parent with a running session inside is hot', row('p', hotRows).indicator.hot === true);
+  check('a collapsed parent says that a session inside works', row('p', hotRows).indicator.kind === 'family' && row('p', hotRows).indicator.inside === 'running');
+  const insideWaits = (o = {}) => visibleRows(list, opts({ parentCollapsed: (id) => id === 'p', status: (id) => (id === 'f1a' ? { running: true, attention: 'approval' } : id === 'f2' ? { running: true } : undefined), ...o }));
+  check('… and has the dot when one inside waits, whatever else goes on there', JSON.stringify(row('p', insideWaits()).indicator) === '{"kind":"attention","reason":"approval","inside":true}', row('p', insideWaits()).indicator);
+  check('… also while it works itself', row('p', insideWaits({ status: (id) => (id === 'f1a' ? { running: true, attention: 'approval' } : { running: true }) })).indicator.kind === 'attention');
+
+  // ---------- Waiting for you ----------
+  const shapeOf = (rs) => rs.map((r) => (r.kind === 'group' ? `[${r.label}]` : r.meta.id));
+  const waitS1 = { status: (id) => (id === 's1' ? { running: true, attention: 'question' } : undefined) };
+  check('a family with a session that waits is in a group of its own, on top', JSON.stringify(shapeOf(visibleRows(list, opts(waitS1)))) === JSON.stringify(['[Waiting for you]', 'q', 's1', 's2', '[Today]', 'p', 'f1', 'f1a', 'f2', 'solo', '[Nov 4]', 'orphan', '[Older]']), shapeOf(visibleRows(list, opts(waitS1))));
+  check('the session on screen stays where it is: its card is in front of the user', shapeOf(visibleRows(list, opts({ ...waitS1, currentId: 's1' })))[0] === '[Today]');
+  check('no group when nothing waits', !shapeOf(rows).includes('[Waiting for you]'));
+  check('groupOf knows the group', groupOf(list, 's2', N, (m) => m.id === 's1') === 'Waiting for you' && groupOf(list, 'solo', N, (m) => m.id === 's1') === 'Today');
 
   // ---------- Indicator priority ----------
   const m0 = meta('m', { origin: 'fork', forkedFrom: 'p' });
   const ind = (st, o) => indicatorFor(m0, st, o)?.kind ?? null;
-  check('running beats everything', ind({ running: true, attention: 'approval', unread: true }) === 'running');
+  check('waiting for the user beats running', ind({ running: true, attention: 'approval', unread: true }) === 'attention');
+  check('running beats the rest', ind({ running: true, unread: true }) === 'running');
   check('waiting for the user beats unread', ind({ running: false, attention: 'plan', unread: true }) === 'attention');
   check('unread beats the kind glyph', ind({ running: false, unread: true }) === 'unread');
   check('unread is not shown for the session on screen', ind({ running: false, unread: true }, { current: true }) === 'fork');

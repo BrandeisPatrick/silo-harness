@@ -1,5 +1,5 @@
-// The status line above the composer: the run (spinner, verb, elapsed time, tokens, esc) or, after a plan, a quiet
-// line with the keys; the compaction status while the conversation is summarised (/compact, "Compact now" and the
+// The status line above the composer: the run (spinner, verb, elapsed time, tokens, esc) or, while a card (an approval, a
+// question, a plan) waits for the user, one still line with that card's keys; the compaction status while the conversation is summarised (/compact, "Compact now" and the
 // automatic one inside a run); a long silence from the model ("No output for 45 s", counting up); the spinners' one
 // shared timer; and the context meter.
 
@@ -56,16 +56,50 @@ export function createStatusLine({ sessionId, boundary, api, config, currentMode
   let statusState: StatusState = 'off';
   let statusTimer: number | undefined;
 
+  /** The keys of the card that waits, as they work with the chat bar focused */
+  const KEYS = {
+    approval: '<kbd>⌘↵</kbd><span>allow</span><kbd>esc</kbd><span>deny</span>',
+    question: '<kbd>tab</kbd><span>choose</span><kbd>⌘↵</kbd><span>answer</span><kbd>esc</kbd><span>skip</span>',
+    plan: '<kbd>↵</kbd><span>build</span><kbd>esc</kbd><span>keep planning</span>',
+  };
+  const WAITING_TEXT = 'Waiting for you';
+  /** The card in the run going on that waits for the user, and since when */
+  let waiting: { card: 'approval' | 'question'; since: number } | null = null;
+
   function setStatus(state: StatusState, text?: string): void {
     statusState = state;
     window.clearTimeout(statusTimer);
     statusLine.hidden = state === 'off';
     statusLine.classList.toggle('idle', state !== 'run');
-    statusHint.hidden = state !== 'plan-wait' || composerHasContent();
+    if (state === 'plan-wait') statusHint.innerHTML = KEYS.plan;
     if (text !== undefined) statusText.textContent = text;
+    syncWaiting();
+  }
+
+  function syncWaiting(): void {
+    const card = waiting && statusState === 'run' ? waiting.card : null;
+    statusLine.classList.toggle('waiting', card !== null || statusState === 'plan-wait');
+    if (card) {
+      statusHint.innerHTML = KEYS[card];
+      statusText.textContent = WAITING_TEXT;
+    }
+    // ↵ builds the plan only from an empty chat bar; the other cards' keys work whatever is typed
+    statusHint.hidden = !card && (statusState !== 'plan-wait' || composerHasContent());
+  }
+
+  /** A card of the run waits for the user (null: answered): the line says so, and the run's time stands still. */
+  function setWaiting(card: 'approval' | 'question' | null): void {
+    if (card === (waiting?.card ?? null)) return;
+    if (waiting && !card) {
+      runStartedAt += Date.now() - waiting.since;
+      if (statusState === 'run') statusText.textContent = baseVerb();
+    }
+    waiting = card && { card, since: waiting?.since ?? Date.now() };
+    syncWaiting();
   }
 
   function setStatusText(text: string): void {
+    if (waiting && statusState === 'run') return;
     // While a silence is shown it keeps the line; the text comes back when it ends
     if (silence) {
       silence.under = text;
@@ -124,7 +158,7 @@ export function createStatusLine({ sessionId, boundary, api, config, currentMode
     setStatus('plan-ready', 'Plan ready for review');
     statusTimer = window.setTimeout(() => {
       if (statusState !== 'plan-ready') return;
-      if (planPending() && planIsLast()) setStatus('plan-wait', 'Waiting for plan approval');
+      if (planPending() && planIsLast()) setStatus('plan-wait', WAITING_TEXT);
       else setStatus('off');
     }, 2500);
   }
@@ -178,6 +212,7 @@ export function createStatusLine({ sessionId, boundary, api, config, currentMode
       runOutputTokens = 0;
       window.clearInterval(timer);
       timer = window.setInterval(() => {
+        if (waiting) return;
         statusTime.textContent = elapsed(Date.now() - runStartedAt);
         paintSilence();
       }, 1000);
@@ -317,10 +352,11 @@ export function createStatusLine({ sessionId, boundary, api, config, currentMode
     state: () => statusState,
     /** The plan hint under the status line hides while the composer has content */
     syncPlanHint: () => {
-      if (statusState === 'plan-wait') statusHint.hidden = composerHasContent();
+      if (statusState === 'plan-wait') syncWaiting();
     },
     setStatus,
     setStatusText,
+    setWaiting,
     /** The verb under a silence, or the line's text */
     statusText: () => silence?.under ?? statusText.textContent ?? '',
     setSilence,

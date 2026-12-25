@@ -97,6 +97,8 @@ export function createComposerView(deps: ComposerViewDeps) {
     const face: SendFace = running() ? (content ? 'queue' : 'stop') : 'send';
     sendBtn.disabled = face === 'send' && !content;
     sendBtn.classList.toggle('ready', content);
+    // (while a card waits Esc answers it, and does not stop the run)
+    sendBtn.dataset.tipKbd = face !== 'stop' ? '↵' : approvals.waiting() ? '' : 'esc';
     if (sendFace === face) return;
     sendFace = face;
     sendBtn.innerHTML = icon(face === 'stop' ? 'stop' : 'corner-down-left');
@@ -104,7 +106,6 @@ export function createComposerView(deps: ComposerViewDeps) {
     const label = face === 'stop' ? 'Stop' : face === 'queue' ? 'Queue message' : 'Send';
     sendBtn.setAttribute('aria-label', label);
     sendBtn.dataset.tip = label;
-    sendBtn.dataset.tipKbd = face === 'stop' ? 'esc' : '↵';
   }
 
 

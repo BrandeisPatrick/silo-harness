@@ -86,6 +86,8 @@ interface Live {
   /** When the turn going on now began (a message delivered during the run starts one), and whether one has begun */
   turnStartedAt?: number;
   turnSeen?: boolean;
+  /** Since when a card waits for the user */
+  waitingSince?: number;
   text: string;
   thinking: string;
   tools: Map<string, { id: string; name: string; args: unknown; mcp?: McpCallNames }>;
@@ -458,11 +460,14 @@ export class SessionRuntime {
     const running = agent?.running === true;
     const compacting = l?.compacting ? { compacting: { ...l.compacting } } : {};
     if (!l || !running) return { running: false, text: '', thinking: '', tools: [], approvals: [], questions: [], queue: [], ...compacting };
+    // The clock stands still while a card waits (waitClock)
+    const waiting = l.waitingSince === undefined ? 0 : Date.now() - l.waitingSince;
+    const later = (at?: number) => (at === undefined ? undefined : at + waiting);
     return {
       running: true,
       ...compacting,
-      startedAt: l.startedAt,
-      turnStartedAt: l.turnStartedAt,
+      startedAt: later(l.startedAt),
+      turnStartedAt: later(l.turnStartedAt),
       text: l.text,
       thinking: l.thinking,
       tools: [...l.tools.values()].map((t) => ({ ...t })),
@@ -656,6 +661,21 @@ export class SessionRuntime {
     return reason === 'max_turns' ? 'Stopped at the tool turn limit. Raise it in Settings.' : undefined;
   }
 
+  /** A card came or went: the time the user takes to answer is not the agent's, so the clocks of the run begin that much later. */
+  private waitClock(id: string, l: Live): void {
+    if (l.approvals.size || l.questions.size) {
+      l.waitingSince ??= Date.now();
+      return;
+    }
+    if (l.waitingSince === undefined) return;
+    const waited = Date.now() - l.waitingSince;
+    l.waitingSince = undefined;
+    if (l.startedAt !== undefined) l.startedAt += waited;
+    if (l.turnStartedAt !== undefined) l.turnStartedAt += waited;
+    const clock = this.agents.get(id)?.turnClock;
+    if (clock) clock.startedAt += waited;
+  }
+
   /** Notes what the event changes in the session's LiveState and status, then hands it on. */
   private dispatch(id: string, event: AgentEvent): void {
     // Said before the run's end, and before those that were queued behind it
@@ -670,7 +690,7 @@ export class SessionRuntime {
         this.note(id, ev.kind === 'notice' ? 'notice' : 'error', ev.message);
         break;
       case 'run_start':
-        Object.assign(l, { running: true, error: undefined, startedAt: Date.now(), turnStartedAt: undefined, turnSeen: false, text: '', thinking: '', model: this.opts.store.get(id)?.model ? undefined : modelOf(this.opts.config()) });
+        Object.assign(l, { running: true, error: undefined, startedAt: Date.now(), turnStartedAt: undefined, turnSeen: false, waitingSince: undefined, text: '', thinking: '', model: this.opts.store.get(id)?.model ? undefined : modelOf(this.opts.config()) });
         l.tools.clear();
         l.approvals.clear();
         l.questions.clear();
@@ -740,17 +760,21 @@ export class SessionRuntime {
         break;
       case 'approval_request':
         l.approvals.set(ev.id, ev);
+        this.waitClock(id, l);
         status = true;
         break;
       case 'approval_resolved':
         status = l.approvals.delete(ev.id);
+        this.waitClock(id, l);
         break;
       case 'question_request':
         l.questions.set(ev.id, ev);
+        this.waitClock(id, l);
         status = true;
         break;
       case 'question_resolved':
         status = l.questions.delete(ev.id);
+        this.waitClock(id, l);
         break;
       case 'plan_proposed':
         // A plan put on a session between runs (a dream's) waits for the user from now on
@@ -762,9 +786,10 @@ export class SessionRuntime {
           l.tools.clear();
           l.approvals.clear();
           l.questions.clear();
+          this.waitClock(id, l);
           break;
         }
-        Object.assign(l, { running: false, startedAt: undefined, turnStartedAt: undefined, turnSeen: false, text: '', thinking: '' });
+        Object.assign(l, { running: false, startedAt: undefined, turnStartedAt: undefined, turnSeen: false, waitingSince: undefined, text: '', thinking: '' });
         l.tools.clear();
         l.approvals.clear();
         l.questions.clear();

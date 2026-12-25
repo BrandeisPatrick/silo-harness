@@ -51,6 +51,9 @@ export function createTurnFold({ messages: messagesEl, config }: TurnFoldDeps) {
   let running = false;
   /** When the turn going on now began */
   let liveStart = 0;
+  /** Since when a card waits for the user: the clock stands still, so the header measures the agent */
+  let waitingSince: number | undefined;
+  const now = () => waitingSince ?? Date.now();
   let timer: number | undefined;
 
   const summaryMode = () => (config()?.toolActivity ?? 'summary') !== 'all';
@@ -93,7 +96,7 @@ export function createTurnFold({ messages: messagesEl, config }: TurnFoldDeps) {
 
   function draw(h: Head): void {
     const live = h.liveSince !== undefined;
-    const line = foldLine(live, live ? Date.now() - h.liveSince! : h.workedMs, h.words, h.blocked);
+    const line = foldLine(live, live ? now() - h.liveSince! : h.workedMs, h.words, h.blocked);
     // "Ran 3 commands, read 2 files · 1 blocked · 2m 10s"; with nothing to name, "Worked for 2m 10s · 1 blocked"
     const parts: HTMLElement[] = [];
     const part = (text: string, cls = '') => {
@@ -206,7 +209,7 @@ export function createTurnFold({ messages: messagesEl, config }: TurnFoldDeps) {
   /** Ends a counting header: it says how long the turn worked, and folds when the turn ended with an answer. */
   function finish(h: Head, reason: string | undefined, anchor = true): void {
     if (h.liveSince === undefined) return;
-    h.workedMs = Date.now() - h.liveSince;
+    h.workedMs = now() - h.liveSince;
     h.liveSince = undefined;
     const fold = foldsWhenDone(shapeOf(nodesOf(h)), summaryMode(), reason);
     if (fold && anchor) foldKeepingPlace(h);
@@ -285,6 +288,18 @@ export function createTurnFold({ messages: messagesEl, config }: TurnFoldDeps) {
       apply(last);
       startTicking();
     },
+    /** A card waits for the user (true), or was answered: what the user took to answer is not in the turn's time. */
+    setWaiting(v: boolean): void {
+      if (v === (waitingSince !== undefined)) return;
+      if (v) {
+        waitingSince = Date.now();
+        return;
+      }
+      const waited = Date.now() - waitingSince!;
+      waitingSince = undefined;
+      liveStart += waited;
+      for (const h of allHeads()) if (h.liveSince !== undefined) h.liveSince += waited;
+    },
     /** A user message came in while the run goes on: the turn before it is over, the next one starts now. */
     turnStarted(): void {
       if (!running) return;
@@ -307,6 +322,7 @@ export function createTurnFold({ messages: messagesEl, config }: TurnFoldDeps) {
     },
     /** The transcript was cleared (whether a run goes on is set again by setRunning) */
     reset(): void {
+      waitingSince = undefined;
       if (timer !== undefined) window.clearInterval(timer);
       timer = undefined;
     },

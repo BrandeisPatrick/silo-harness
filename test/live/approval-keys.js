@@ -91,6 +91,45 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     check('⌘↵ allows once from the chat bar, and the text stays', made('meta.txt') && (await input()) === 'half a thou', await input());
     await app.fill('#input', '');
 
+    // ---------- One signal while it waits: a still mark with the card's keys, and the turn's clock stands still ----------
+    await card('clock.txt', 'cp /dev/null');
+    const line = () => app.evaluate(`({
+      text: document.querySelector('#status-text').textContent,
+      hint: document.querySelector('#status-hint').innerText.replace(/\\s+/g, ' ').trim(),
+      shown: ['.spinner', '.status-time', '#stop-btn', '.status-dot'].filter((s) => document.querySelector('#status-line ' + s).checkVisibility()),
+      head: [...document.querySelectorAll('.turn-head.live')].map((h) => h.innerText.trim()).join(),
+    })`);
+    const first = await line();
+    check('the status line: a still mark, "Waiting for you" and the card\'s keys', first.text === 'Waiting for you' && first.hint === '⌘↵ allow esc deny' && first.shown.join() === '.status-dot', first);
+    for (const theme of ['light', 'dark']) {
+      await app.setTheme(theme);
+      await app.settle();
+      await app.screenshot(path.join(shots, `waiting-${theme}.png`));
+    }
+    await app.setTheme('light');
+    await sleep(2200);
+    const later = await line();
+    check('the turn\'s clock stands still meanwhile', /^Working for \d+s$/.test(first.head) && later.head === first.head, { first: first.head, later: later.head });
+    await app.key('Enter', { meta: true });
+    await app.waitIdle(30_000);
+    const worked = await app.evaluate(`[...document.querySelectorAll('.turn-head')].pop().querySelector('.turn-head-time').textContent`);
+    check('and the time it worked leaves the wait out', parseInt(worked, 10) <= parseInt(first.head.replace(/\D+/, ''), 10) + 1, { worked, before: first.head });
+
+    // ---------- A card in a session out of sight: the sidebar's own group for it ----------
+    await card('aside.txt', 'cp /dev/null');
+    const waits = await app.evaluate(`document.querySelector('.session-item.active').dataset.id`);
+    await app.click('#new-session-btn');
+    const groups = () => app.evaluate(`[...document.querySelectorAll('#session-list .session-group')].map((g) => g.innerText.trim())`);
+    await app.waitFor(`document.querySelector('#session-list .session-group')?.innerText.trim() === 'Waiting for you'`, 5000, 'the group').catch(() => undefined);
+    const mark = await app.evaluate(`Boolean(document.querySelector('#session-list > .session-group + .session-item[data-id="${waits}"] .status-dot.attention'))`);
+    check('out of sight the session is on top under "Waiting for you", with the amber dot', mark && (await groups())[0] === 'Waiting for you', await groups());
+    await app.screenshot(path.join(shots, 'waiting-group.png'));
+    await app.click(`.session-item[data-id="${waits}"]`);
+    await app.waitFor(`Boolean(document.querySelector('.approval:not(.done)'))`, 5000, 'its card');
+    check('… and back in its place once it is on screen', !(await groups()).includes('Waiting for you'), await groups());
+    await app.key('Enter', { meta: true });
+    await app.waitIdle(30_000);
+
     // ---------- 4. Behind a page or a dialog the card takes no key ----------
     await card('hidden.txt', 'cp /dev/null');
     await app.evaluate(`document.querySelector('#scheduled-row').click()`);

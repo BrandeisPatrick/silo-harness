@@ -88,6 +88,22 @@ const { testConfig } = require('./support/config.js');
   check('5: the phone gets it as it is', remoteItem(note).role === 'note' && remoteItem(note).text === note.text);
   check('5: a mod reads the conversation without it', toModTranscript(await items(A)).every((i) => i.role !== 'note'));
 
+  // ---- 7: the turn's time leaves out what the user took to answer ----
+  app.updateConfig((c) => ({ ...c, permissionMode: 'ask' }));
+  const W = rt.create({ cwd: work, foreground: false }).id;
+  mock.state.replies.push({ content: '', toolCalls: [{ id: 'ask', name: 'bash', args: { command: 'touch made.txt' } }], when: (p) => JSON.stringify(p.messages.at(-1)).includes('With a card') });
+  rt.send(W, 'With a card');
+  await waitFor(() => rt.live(W).approvals.length === 1, 5000, 'the card');
+  const worked = () => Date.now() - rt.live(W).startedAt;
+  const before = worked();
+  await new Promise((r) => setTimeout(r, 1500));
+  check('7: the clock stands still while a card waits', Math.abs(worked() - before) < 200, { before, after: worked() });
+  rt.respondApproval(rt.live(W).approvals[0].id, true);
+  await waitFor(() => !rt.isRunning(W), 5000, 'the run to end');
+  const time = (await items(W)).find((i) => i.role === 'user').worked;
+  check('7: and the time the turn worked leaves the wait out', time !== undefined && time < before + 1200, { before, time });
+  app.updateConfig((c) => ({ ...c, permissionMode: 'bypass' }));
+
   // ---- 6: the app is closed during a run ----
   mock.state.replies.push({ content: '', toolCalls: [{ id: 'slow', name: 'bash', args: { command: 'sleep 30' } }], when: (p) => JSON.stringify(p.messages.at(-1)).includes('A long command') });
   rt.send(A, 'A long command');

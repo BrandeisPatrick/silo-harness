@@ -1029,9 +1029,13 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 @container status-line (max-width: 400px) { .status-line > .status-tokens { display: none; } }
 .status-icon { display: none; color: var(--success); }
 .status-hint { display: none; }
-.status-line.idle .spinner, .status-line.idle .status-time, .status-line.idle .status-tokens, .status-line.idle .stop-hint { display: none; }
-.status-line.idle .status-icon { display: inline-flex; }
-.status-line.idle .status-hint { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); white-space: nowrap; }
+/* A card waits for the user: a still mark and the card's keys in place of the run's spinner, time and tokens */
+.status-line > .status-dot { display: none; width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; background: var(--attention); }
+.status-line:is(.idle, .waiting) :is(.spinner, .status-time, .status-tokens, .stop-hint) { display: none; }
+.status-line.idle:not(.waiting) .status-icon { display: inline-flex; }
+.status-line.waiting > .status-dot { display: block; }
+.status-line.waiting > .status-text { color: var(--text-200); }
+.status-line:is(.idle, .waiting) .status-hint { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); white-space: nowrap; }
 .status-hint span { margin-right: 6px; }
 .status-hint span:last-child { margin-right: 2px; }
 .status-time { margin-left: -4px; color: var(--text-400); font-variant-numeric: tabular-nums; }

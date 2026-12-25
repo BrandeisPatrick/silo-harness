@@ -121,7 +121,8 @@
 .trail-meta { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 24px; height: 24px; color: var(--text-400); }
 .trail-meta .icon { flex: none; }
 .family-count { font-size: var(--fs-small); line-height: var(--lh-small); font-variant-numeric: tabular-nums; }
-.trail-meta.family.hot { color: var(--attention); }
+.trail-meta.family.running { color: var(--text-100); }
+.trail-meta.family.unread { color: var(--unread-dot); }
 .trail-meta.failed { color: var(--danger); }
 .session-item .row-more { display: none; color: var(--text-400); }
 .session-item:hover .row-more, .session-item:focus-within .row-more, .session-item.menu-open .row-more, .session-item .row-more[aria-expanded="true"] { display: inline-flex; }

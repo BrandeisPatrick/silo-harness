@@ -23,7 +23,6 @@ export interface ApprovalsDeps {
   api: Pick<SiloHarnessApi, 'respondApproval' | 'respondQuestion' | 'getConfig'>;
   /** Where an answer's mode switch is kept (the window's config) */
   setConfig(next: AppConfig): void;
-  running(): boolean;
   currentMode(): PermissionMode;
   /** The row of the call the card belongs to, when it is still running */
   lastCard(): ToolCard | null;
@@ -35,9 +34,8 @@ export interface ApprovalsDeps {
   scrollToBottom(force?: boolean): void;
   /** The run of calls around a row settles again once the card is decided (tool-groups.ts) */
   settleRun(anchor: Element): void;
-  setStatusText(text: string): void;
-  /** "Working…", or "Planning…" in plan mode */
-  baseVerb(): string;
+  /** A card came up, or the last one left (null): the status line and the turn's clock follow */
+  onWaiting(card: 'approval' | 'question' | null): void;
   applyConfigToUi(): void;
   announceMode(before: PermissionMode): void;
   /** A project rule was saved: Settings → Permissions shows it */
@@ -49,7 +47,7 @@ export interface ApprovalsDeps {
   cleanError(err: unknown): string;
 }
 
-export function createApprovals({ input: inputEl, api, setConfig, running, currentMode, lastCard, cardFor, addNode, endAssistant, finishThinking, scrollToBottom, settleRun, setStatusText, baseVerb, applyConfigToUi, announceMode, refreshRules, dialogOpen, composerEmpty, systemMessage, cleanError }: ApprovalsDeps) {
+export function createApprovals({ input: inputEl, api, setConfig, currentMode, lastCard, cardFor, addNode, endAssistant, finishThinking, scrollToBottom, settleRun, onWaiting, applyConfigToUi, announceMode, refreshRules, dialogOpen, composerEmpty, systemMessage, cleanError }: ApprovalsDeps) {
   /** The approval card waiting for an answer, if any */
   let pendingApproval: {
     id: string;
@@ -65,6 +63,7 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
   /** The ask_user card waiting for an answer, if any */
   let pendingQuestion: { id: string; el: HTMLElement; cancel: () => void; dispose: () => void } | null = null;
   let promptSeq = 0;
+  const waitChanged = () => onWaiting(pendingApproval ? 'approval' : pendingQuestion ? 'question' : null);
 
   /** The card goes and had the focus: the chat bar takes it back */
   const focusBar = () => {
@@ -271,6 +270,7 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
       if (el.contains(document.activeElement) || (more && menuAnchoredTo(more))) focusBar();
       if (more && menuAnchoredTo(more)) closeMenu();
       if (pendingApproval?.el === el) pendingApproval = null;
+      waitChanged();
       const row = card && card.el.isConnected ? card : null;
       if (row) {
         if (note) row.noteDecision(text, ok);
@@ -291,7 +291,6 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
       settled = true;
       const kind: Answer = ok ? answer : 'once';
       settle(words(ok, kind), ok);
-      if (running()) setStatusText(baseVerb());
       if (synthetic) return;
       const before = currentMode();
       try {
@@ -362,7 +361,6 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
         if (settled) return;
         settled = true;
         settle(words(ok, ok ? scope : 'once'), ok);
-        if (running()) setStatusText(baseVerb());
       },
       // The card left the screen with its session (a switch): it stays unanswered for when the session comes back.
       dispose: () => {
@@ -370,11 +368,13 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
         settled = true;
         document.removeEventListener('keydown', onKey, true);
         if (pendingApproval?.el === el) pendingApproval = null;
+        waitChanged();
       },
     };
     allow.onclick = () => void decide(true);
     deny.onclick = () => void decide(false);
     if (more) more.onclick = openScopes;
+    waitChanged();
     addNode(el);
     scrollToBottom(true);
   }
@@ -397,10 +397,10 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
       unfinishedAnswers.set(ev.id, null);
       document.removeEventListener('keydown', onKey, true);
       if (pendingQuestion?.el === card.el) pendingQuestion = null;
+      waitChanged();
       const hadFocus = card.el.contains(document.activeElement);
       card.el.remove();
       if (row?.el.isConnected) settleRun(row.el);
-      if (running()) setStatusText(baseVerb());
       if (hadFocus) focusBar();
     };
     const send = (answers: QuestionAnswer[] | null) => {
@@ -431,8 +431,10 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
         settled = true;
         document.removeEventListener('keydown', onKey, true);
         if (pendingQuestion?.el === card.el) pendingQuestion = null;
+        waitChanged();
       },
     };
+    waitChanged();
     addNode(card.el);
     scrollToBottom(true);
     // The keyboard moves into the card only from nowhere: in the chat bar the user may be about to type, and what is

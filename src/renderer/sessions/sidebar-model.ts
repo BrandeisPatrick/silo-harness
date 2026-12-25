@@ -107,33 +107,36 @@ export interface Group {
   families: TreeNode[];
 }
 
-/** Families into day groups, Today first, then the days before, newest first, then Older. Empty groups are left out. */
-export function groupFamilies(roots: TreeNode[], now: number = Date.now()): Group[] {
+/** On top of the list while a session out of sight waits for the user */
+export const WAITING_GROUP = 'Waiting for you';
+
+/** Families into day groups, Today first, then the days before, newest first, then Older. Empty groups are left out. A family with a session that `waits` is in a group of its own before them. */
+export function groupFamilies(roots: TreeNode[], now: number = Date.now(), waits: (m: SessionMeta) => boolean = () => false): Group[] {
   const groups = new Map<string, Group>();
+  const waiting = (n: TreeNode): boolean => waits(n.meta) || n.children.some(waiting);
   // Roots arrive newest activity first, so groups come out in order too; Older always goes last.
   for (const r of [...roots].sort(byActivity)) {
-    const label = dayGroup(r.activity, now);
+    const label = waiting(r) ? WAITING_GROUP : dayGroup(r.activity, now);
     let g = groups.get(label);
     if (!g) groups.set(label, (g = { label, families: [] }));
     g.families.push(r);
   }
-  const out = [...groups.values()].filter((g) => g.label !== 'Older');
-  const older = groups.get('Older');
-  if (older) out.push(older);
-  return out;
+  const last = (g: Group): number => (g.label === WAITING_GROUP ? 0 : g.label === 'Older' ? 2 : 1);
+  return [...groups.values()].sort((a, b) => last(a) - last(b));
 }
 
 /** What the row's right end shows when the row is not hovered (at most one). */
 export type Indicator =
   | { kind: 'running' }
-  | { kind: 'attention'; reason: 'approval' | 'question' | 'plan' }
+  /** `inside`: a session under this collapsed one waits */
+  | { kind: 'attention'; reason: NonNullable<SessionStatus['attention']>; inside?: true }
   | { kind: 'unread' }
   /** … and its run ended in an error: what it said */
   | { kind: 'failed'; message: string }
   /** The chat bar holds something for it */
   | { kind: 'draft' }
-  /** A session with sessions under it; `count` when collapsed; `hot` when a hidden one runs, waits or is unread */
-  | { kind: 'family'; count?: number; hot?: boolean }
+  /** A session with sessions under it; `count` when collapsed; `inside`: what a hidden one does */
+  | { kind: 'family'; count?: number; inside?: 'running' | 'unread' }
   | { kind: 'fork' }
   | { kind: 'spawn'; agent?: string }
   /** A dream's session whose proposals (or plan) wait for the user: the attention dot */
@@ -148,22 +151,23 @@ export function leadFor(meta: SessionMeta): Lead {
 }
 
 /**
- * Priority: running, waiting for the user, unread results and a draft (never for the session on screen), then what the session
+ * Priority: waiting for the user (a hidden session under a collapsed one counts), running, unread results and a draft (never for the session on screen), then what the session
  * is: a parent (fork glyph, with the count when collapsed), a fork, a sub-session. A scheduled run and a dream say
  * what they are in front of the title (leadFor), so the right end stays for their state.
  */
 export function indicatorFor(
   meta: SessionMeta,
   status: SessionStatus | undefined,
-  opts: { current?: boolean; children?: number; collapsed?: boolean; hiddenHot?: boolean; nested?: boolean } = {},
+  opts: { current?: boolean; children?: number; collapsed?: boolean; inside?: Inside; nested?: boolean } = {},
 ): Indicator {
   const st = status ?? meta.status;
-  if (st?.running) return { kind: 'running' };
-  if (meta.origin === 'dream' && (st?.attention || meta.dream?.waiting)) return { kind: 'dream', waiting: true };
+  if (meta.origin === 'dream' && (st?.attention || (meta.dream?.waiting && !st?.running))) return { kind: 'dream', waiting: true };
   if (st?.attention) return { kind: 'attention', reason: st.attention };
+  if (opts.inside?.waits) return { kind: 'attention', reason: opts.inside.waits, inside: true };
+  if (st?.running) return { kind: 'running' };
   if (st?.unread && !opts.current) return st.failed === undefined ? { kind: 'unread' } : { kind: 'failed', message: st.failed };
   if (meta.draft && !opts.current && !opts.collapsed) return { kind: 'draft' };
-  if (opts.children) return opts.collapsed ? { kind: 'family', count: opts.children, hot: Boolean(opts.hiddenHot) } : { kind: 'family' };
+  if (opts.children) return opts.collapsed ? { kind: 'family', count: opts.children, ...(opts.inside?.does ? { inside: opts.inside.does } : {}) } : { kind: 'family' };
   // A fork sitting under the session it was forked from needs no mark: its place in the tree already says so.
   if (meta.origin === 'fork' || (meta.forkedFrom && meta.origin !== 'spawn' && meta.origin !== 'schedule' && meta.origin !== 'dream')) return opts.nested ? null : { kind: 'fork' };
   if (meta.origin === 'spawn') return meta.agent ? { kind: 'spawn', agent: meta.agent } : { kind: 'spawn' };
@@ -201,13 +205,27 @@ export interface VisibleOptions {
   parentCollapsed: (id: string) => boolean;
 }
 
-function hot(n: TreeNode, status: (id: string) => SessionStatus | undefined, currentId: string): boolean {
+/** What the sessions under a collapsed one do: the first that waits for the user, else a run, else unread results */
+interface Inside {
+  waits?: NonNullable<SessionStatus['attention']>;
+  does?: 'running' | 'unread';
+}
+
+function insideOf(n: TreeNode, status: (id: string) => SessionStatus | undefined, currentId: string): Inside {
+  const out: Inside = {};
   for (const c of n.children) {
     const st = status(c.meta.id) ?? c.meta.status;
-    if (st?.running || st?.attention || (st?.unread && c.meta.id !== currentId)) return true;
-    if (hot(c, status, currentId)) return true;
+    const under = insideOf(c, status, currentId);
+    out.waits ??= st?.attention ?? under.waits;
+    if (st?.running || under.does === 'running') out.does = 'running';
+    else if ((st?.unread && c.meta.id !== currentId) || under.does) out.does ??= 'unread';
   }
-  return false;
+  return out;
+}
+
+/** Whether a session waits for the user out of sight: the card of the one on screen is in front of them */
+export function waitsUnseen(m: SessionMeta, currentId: string, status?: SessionStatus): boolean {
+  return m.id !== currentId && Boolean((status ?? m.status)?.attention);
 }
 
 /**
@@ -227,7 +245,7 @@ export function visibleRows(metas: SessionMeta[], o: VisibleOptions): Row[] {
   const currentId = o.currentId ?? '';
   const rows: Row[] = [];
   const shown = metas.filter((m) => !m || listed(m, currentId, status(m.id)));
-  for (const g of groupFamilies(buildTree(shown), now)) {
+  for (const g of groupFamilies(buildTree(shown), now, (m) => waitsUnseen(m, currentId, status(m.id)))) {
     const collapsed = o.groupCollapsed(g.label);
     rows.push({ kind: 'group', label: g.label, collapsed, sessions: g.families.reduce((n, f) => n + 1 + f.descendants, 0) });
     if (collapsed) continue;
@@ -249,7 +267,7 @@ export function visibleRows(metas: SessionMeta[], o: VisibleOptions): Row[] {
           current: n.meta.id === currentId,
           children: n.descendants,
           collapsed: isCollapsed,
-          hiddenHot: isCollapsed && hot(n, status, currentId),
+          inside: isCollapsed ? insideOf(n, status, currentId) : undefined,
           nested: n.depth > 0,
         }),
         merged: Boolean(n.meta.mergedInto),
@@ -281,9 +299,9 @@ export function ancestorsOf(metas: SessionMeta[], id: string): string[] {
   return out;
 }
 
-/** The group a session's row sits in (its family's newest activity decides). */
-export function groupOf(metas: SessionMeta[], id: string, now: number = Date.now()): string | null {
-  for (const g of groupFamilies(buildTree(metas), now)) {
+/** The group a session's row sits in (its family's newest activity decides, or one of it that `waits`). */
+export function groupOf(metas: SessionMeta[], id: string, now: number = Date.now(), waits?: (m: SessionMeta) => boolean): string | null {
+  for (const g of groupFamilies(buildTree(metas), now, waits)) {
     const has = (n: TreeNode): boolean => n.meta.id === id || n.children.some(has);
     if (g.families.some(has)) return g.label;
   }

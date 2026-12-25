@@ -340,7 +340,6 @@ const approvals = createApprovals({
   setConfig: (next) => {
     config = next;
   },
-  running: () => running(),
   currentMode: () => currentMode(),
   lastCard: toolGroups.lastCard,
   cardFor: toolGroups.cardFor,
@@ -349,9 +348,11 @@ const approvals = createApprovals({
   finishThinking,
   scrollToBottom,
   settleRun,
-  // The status line is set up further down; a card reaches it only once it is answered
-  setStatusText: (text) => setStatusText(text),
-  baseVerb: () => baseVerb(),
+  onWaiting: (card) => {
+    statusLine.setWaiting(card);
+    turnFold.setWaiting(card !== null);
+    updateSendButton();
+  },
   applyConfigToUi: () => applyConfigToUi(),
   announceMode: (before) => announceMode(before),
   // Set up under the Permissions heading below, long before a card is answered
@@ -770,11 +771,9 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       setStatusText(typeof ev.text === 'string' && ev.text.trim() ? ev.text.replace(/\s+/g, ' ').trim().slice(0, 120) : baseVerb());
       break;
     case 'approval_request':
-      setStatusText('Waiting for approval');
       addApprovalCard(ev, synthetic);
       break;
     case 'question_request':
-      setStatusText('Waiting for your answer');
       addQuestionCard(ev, synthetic);
       break;
     case 'question_resolved':
