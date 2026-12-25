@@ -51,6 +51,7 @@
 - **Reading other sessions.** The agent lists only sessions of its own project, and asks before it reads one that is not its parent, a sub-session or a fork ([details](docs/reference.md#tools)).
 - **Repositories from strangers.** Opening a folder no longer starts programs its git config names, such as a file monitor or a content filter ([details](docs/reference.md#programs-a-repository-names)).
 - **Links to keys.** A link in a project that leads to a key or credentials now asks as the file itself does, and an `AGENTS.md` that is one is not read.
+- **The plugin you looked at.** When two plugins of a marketplace were opened one after the other, Install could put in the other one. It installs the one on screen, or says so.
 - **HTTPS for the phone page.** One switch encrypts it; each phone installs Silo's certificate once ([details](docs/reference.md#remote-control)).
 - **Websites for the sandbox.** List the sites sandboxed commands may reach, such as npm's registry; installs then run inside, with nothing else open ([details](docs/reference.md#the-shell-sandbox)).
 - **Keys in the Keychain.** API keys you enter are kept in the macOS Keychain, and one click moves those in your settings files ([details](docs/configure.md#keys-in-the-keychain)).

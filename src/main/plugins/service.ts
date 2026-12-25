@@ -28,6 +28,8 @@ export const REMOVED_DIR = '.removed';
 
 /** A copy that can be installed as it is */
 interface Staged {
+  /** Of its review: the review's token ends in it, so what is installed is what was on screen */
+  id: string;
   name: string;
   copy: string;
   pkg: PluginPackage;
@@ -42,10 +44,14 @@ interface Fetching {
   got: Fetched;
   /** What the record says of where it is from: as asked, with the branch and the folder told apart */
   market: Market | null;
+  /** The copy whose review was shown last */
   staged: Staged | null;
+  /** How often something of it was looked at */
+  looks: number;
 }
 
 const FETCH_PREFIX = '.fetch-';
+const NOT_THIS_ONE = 'Another plugin was looked at since: look inside it again.';
 /** A plugin may bring this many others */
 const MAX_BROUGHT = 20;
 /** What another run left behind is swept after this long (a command may be asking its question now) */
@@ -105,14 +111,14 @@ export class Plugins {
     return this.write(async () => {
       const f = this.must(token);
       const s = f.staged;
-      if (!s) throw new PluginError('Pick a plugin first.');
+      if (!s || token !== tokenOf(token, s)) throw new PluginError(NOT_THIS_ONE);
       const was = this.installedAs(s.name);
       const options = withValues(s.pkg, was && sameOrigin(was, s.record) ? was.options : undefined, values);
       const unset = unsetOptions(s.pkg.options, options);
       if (unset.length) throw new PluginError(`${unset.map((o) => `"${plain(o.title)}"`).join(' and ')} must be filled in first.`);
       for (const b of s.brings.splice(0)) await this.place(f, b);
       await this.place(f, s, options);
-      f.staged = null;
+      if (f.staged === s) f.staged = null;
       if (!f.market || f.market.plugins.length === 1) this.cancel(token);
       return this.info(s.name);
     });
@@ -145,9 +151,9 @@ export class Plugins {
 
   /** Drops what was fetched */
   cancel(token: string): void {
-    const f = this.open.get(token);
+    const f = this.open.get(fetchOf(token));
     if (!f) return;
-    this.open.delete(token);
+    this.open.delete(fetchOf(token));
     fs.rmSync(f.dir, { recursive: true, force: true });
   }
 
@@ -227,7 +233,7 @@ export class Plugins {
   }
 
   private must(token: string): Fetching {
-    const f = this.open.get(String(token));
+    const f = this.open.get(fetchOf(String(token)));
     if (!f) throw new PluginError('That is no longer here: fetch it again.');
     return f;
   }
@@ -254,7 +260,7 @@ export class Plugins {
     const token = randomBytes(8).toString('hex');
     const dir = path.join(this.dir, `${FETCH_PREFIX}${token}`);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const f: Fetching = { dir, got: { root: '', commit: '', src }, market: null, staged: null };
+    const f: Fetching = { dir, got: { root: '', commit: '', src }, market: null, staged: null, looks: 0 };
     this.open.set(token, f);
     try {
       f.got = await fetchSource(src, path.join(dir, 'repo'));
@@ -287,9 +293,14 @@ export class Plugins {
 
   /** Copies the plugin out of what was fetched (or fetches the repository its marketplace names), and reads the copy */
   private async stage(token: string, f: Fetching, pick: MarketPlugin | null): Promise<PluginReview> {
-    f.staged = await this.copyOf(f, pick);
-    await this.bring(f, f.staged);
-    return this.review(token, f.staged);
+    const look = ++f.looks;
+    const s = await this.copyOf(f, pick);
+    await this.bring(f, s);
+    // One that took longer than a later look is not what the user is looking at
+    if (look !== f.looks) throw new PluginError(NOT_THIS_ONE);
+    const review = this.review(tokenOf(token, s), s);
+    f.staged = s;
+    return review;
   }
 
   /**
@@ -337,7 +348,7 @@ export class Plugins {
     const name = pick?.name ?? pkg.name;
     const { url: source, ref, path: at } = f.got.src;
     const record: Staged['record'] = { source, ...(ref ? { ref } : {}), ...(at ? { path: at } : {}), ...(pick ? { pick: pick.name, entry: pick.entry } : {}), ...(from.commit ? { commit: from.commit } : {}), hash };
-    return { name, copy, pkg, record, brings: [] };
+    return { id: randomBytes(8).toString('hex'), name, copy, pkg, record, brings: [] };
   }
 
   private review(token: string, s: Staged): PluginReview {
@@ -354,6 +365,10 @@ export class Plugins {
     return { ...facts, ...against(facts, was), token, brings, replaces: { version: was.version, commit: was.commit, source: was.source }, ...(!s.brings.length && old.hash === s.record.hash && JSON.stringify(old.entry) === JSON.stringify(s.record.entry) ? { same: true } : {}) };
   }
 }
+
+/** A review's token: that of what was fetched, and the id of the copy it shows */
+const fetchOf = (token: string): string => token.split('.')[0];
+const tokenOf = (token: string, s: Staged): string => `${fetchOf(token)}.${s.id}`;
 
 /** The same plugin, whichever version: from the same place under the same name there */
 const sameOrigin = (a: Staged['record'], b: Staged['record']): boolean => a.source === b.source && a.pick === b.pick && a.path === b.path;

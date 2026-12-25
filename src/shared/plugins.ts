@@ -82,7 +82,7 @@ export interface PluginInfo extends PluginFacts {
   dir: string;
 }
 
-/** A fetched plugin, not installed yet: what the user agrees to. `token` names the copy that would be installed. */
+/** A fetched plugin, not installed yet: what the user agrees to. `token` names the very copy that would be installed: another look at the same marketplace gets another. */
 export interface PluginReview extends PluginFacts {
   token: string;
   /** Installed already: what is there now. The new copy takes its place. */
