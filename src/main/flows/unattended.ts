@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { FlowRun } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
-import { agentSession } from '../platform';
+import { agentSession, isOurs } from '../platform';
 import { problemLines, standingText } from './describe';
 import { agreed, cameWith, type FlowFile, flowAt } from './files';
 import { newRunId, readJournal, runIds } from './journal';
@@ -57,31 +57,29 @@ export function modeOfRun(root: string, name: string, cwd: string): PermissionMo
   }
 }
 
+/** The locks this process holds: one with its number that is not among them is of an earlier process that had it */
+const held = new Set<string>();
+
 /** Whether a command has this run: two at once would do its steps twice */
 export function lockRun(dir: string): () => void {
   const file = path.join(dir, 'lock');
   for (let i = 0; i < 3; i++) {
     try {
       fs.writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 });
-      return () => fs.rmSync(file, { force: true });
+      held.add(file);
+      return () => {
+        held.delete(file);
+        fs.rmSync(file, { force: true });
+      };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
       const pid = Number(fs.readFileSync(file, 'utf8'));
-      if (pid && alive(pid)) throw new FlowError(`Another command (process ${pid}) works on this run already.`, false);
-      // (it was killed: its lock stands for nothing)
+      if (pid === process.pid ? held.has(file) : isOurs(pid)) throw new FlowError(`Another command (process ${pid}) works on this run already.`, false);
+      // (it was killed, and another program may have its number by now: its lock stands for nothing)
       fs.rmSync(file, { force: true });
     }
   }
   throw new FlowError('Another command works on this run already.', false);
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM';
-  }
 }
 
 /** The flow `--flow` names: a file when it looks like one, else a name */

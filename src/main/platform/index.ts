@@ -17,6 +17,7 @@ export { gitHint, gitNetwork, proxyEnv } from './network-git';
 export { clientCert, extraCa } from './network-tls';
 export { NetworkError, networkCause, proxyName } from './network-words';
 export { checkOption, fillForModel, OPTION_REF, optionTexts, optionValue, type OptionValues, optionVar, readOptions, unsetOptions } from './plugin-options';
+export { isOurs } from './process';
 export { isGitUrl, safeGit } from './safe-git';
 export { hideKnown, remember, scrub } from './secrets';
 export { createSpace, currentSpace, dataDir, enterSpace, findSpace, forASecond, inOtherSpace, listSpaces, otherSpaceFolders, outerDataDir, outsideSpaces, readOnlyHere, readSpace, SPACE_COLOURS, SPACE_SHARES, spaceAsked, spaceDataDir, SpaceError, spaceGitEnv, spaceNameProblem, tempDir, userFolders } from './space';
