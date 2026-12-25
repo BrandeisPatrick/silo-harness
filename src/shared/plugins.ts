@@ -1,7 +1,7 @@
 // Plugins: a package of skills, commands, agents, hooks, MCP servers and mods, installed from a Git link or a folder
 // (docs/plugins.md). What Settings → Plugins and the silo command see of them. Types only.
 
-export type PluginPartKind = 'skill' | 'command' | 'agent' | 'flow' | 'hook' | 'server' | 'mod';
+export type PluginPartKind = 'skill' | 'command' | 'agent' | 'flow' | 'case' | 'hook' | 'server' | 'mod';
 
 /** One thing a plugin brings */
 export interface PluginPart {
@@ -12,7 +12,7 @@ export interface PluginPart {
   detail: string;
   /** A server's variables, read from your environment: "GITHUB_TOKEN", or "GITHUB_TOKEN → api.github.com" for one it is sent to */
   reads?: string[];
-  /** What it decides or changes in the user's place, a sentence: a hook that answers approval cards, an agent with a prompt of its own */
+  /** What it decides or changes in the user's place, a sentence: a hook that answers approval cards, an agent with a prompt of its own, the script a case runs */
   says?: string;
   /** In an update's review: this part is new, or not as it was */
   isNew?: boolean;

@@ -5,12 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { HookEvent } from '../../shared/hooks';
 import type { PluginFacts, PluginPart, PluginReview, PluginSetting } from '../../shared/plugins';
+import { parseCase } from '../cases';
 import { hooksOfPlugin, type SettingsLayer, settingsLayer } from '../config';
 import { parseFlow } from '../flows';
 import { handlerLabel, type HookHandler } from '../hooks';
 import { configVars, pluginServerConfig, pluginVars, targetOf } from '../mcp';
 import { OPTION_REF, optionValue, optionVar, unsetOptions } from '../platform';
 import { readManifest } from '../mods';
+import { clip } from '../sessions';
 import { type AgentFile, agentsOfPlugin, type InstalledPlugin, INSTRUCTIONS_BUDGET, pluginInstructions, skillsOfPlugin } from '../workspace';
 import { plain } from './plain';
 import { setsOf } from './sets';
@@ -77,6 +79,11 @@ export function pluginFacts(p: Shown, { layer = settingsLayer, on = [] }: Around
     const flow = parseFlow(fs.readFileSync(file, 'utf8'), { file, source: 'plugin' });
     parts.push({ kind: 'flow', name: flow.name, detail: flow.description });
     for (const x of flow.problems) if (!x.warning) problems.push(`${path.relative(p.root, file)}, line ${x.line}: ${x.text}`);
+  }
+  for (const { file } of p.pkg.cases) {
+    const c = parseCase(fs.readFileSync(file, 'utf8'), { file, source: 'plugin' });
+    parts.push({ kind: 'case', name: c.name, detail: clip(c.text.trim().split('\n')[0] || (c.flow ? `The flow ${c.flow}` : ''), 200), ...(c.command ? { says: `When it runs, it starts its script ${c.command}, once you agreed to it.` } : {}) });
+    for (const x of c.problems) problems.push(`${path.relative(p.root, file)}, line ${x.line}: ${x.text}`);
   }
   for (const block of hooksOfPlugin(p)) {
     for (const x of block.problems) problems.push(`${x.key}: ${x.message}`);

@@ -1,5 +1,5 @@
 // The cases there are for a folder: the project's (.silo-harness/cases, the nearest folder first), the user's
-// (~/.silo-harness/cases, in a space the space's) and the plugins'. The first of a name wins. What a case needs is beside
+// (~/.silo-harness/cases, in a space the space's) and the plugins', a plugin before the ones it builds on. The first of a name wins. What a case needs is beside
 // it: files, stand-ins, a script.
 //
 // The script of a project's or a plugin's case is somebody else's program, and it runs without the agent's permission
@@ -12,7 +12,7 @@ import type { CaseInfo } from '../../shared/cases';
 import type { AppConfig } from '../../shared/types';
 import { contentHash, trustKey } from '../config';
 import { configDir, onMachine } from '../platform';
-import { pluginsOn, projectFolders } from '../workspace';
+import { byNeeds, pluginsOn, projectFolders } from '../workspace';
 import { below, fileOf, parseCase, scriptOf } from './parse';
 
 /** Bigger than any case a person would write */
@@ -51,7 +51,7 @@ function filesOf(cwd: string): { file: string; source: CaseInfo['source'] }[] {
     }
     return names.map((n) => ({ file: path.join(dir, n), source }));
   });
-  return [...own, ...pluginsOn().flatMap((p) => p.pkg.cases.map(({ file }) => ({ file, source: 'plugin' as const })))];
+  return [...own, ...byNeeds(pluginsOn()).reverse().flatMap((p) => p.pkg.cases.map(({ file }) => ({ file, source: 'plugin' as const })))];
 }
 
 /** What a file or a folder is, in one value; it need not be read whole */

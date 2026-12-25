@@ -38,10 +38,10 @@ export function below(dir: string, rel: string): string | null {
 }
 
 /** Where a case's file is: beside the case first, then in the project */
-export function fileOf(c: Pick<CaseInfo, 'file'>, cwd: string, rel: string): { at: string; beside: boolean } | null {
+export function fileOf(c: Pick<CaseInfo, 'file'>, cwd: string | undefined, rel: string): { at: string; beside: boolean } | null {
   const own = below(path.dirname(c.file), rel);
   if (own && fs.existsSync(own)) return { at: own, beside: true };
-  const theirs = below(cwd, rel);
+  const theirs = cwd === undefined ? null : below(cwd, rel);
   return theirs && fs.existsSync(theirs) ? { at: theirs, beside: false } : null;
 }
 
@@ -170,8 +170,8 @@ export interface CaseSource {
   /** The file's path */
   file: string;
   source: CaseInfo['source'];
-  /** The project it is run in */
-  cwd: string;
+  /** The project it is run in; none: it is read where it was made (a plugin's folder), and a file it does not have beside it may be the project's */
+  cwd?: string;
 }
 
 /** Reads one case file. With problems it does not run. */
@@ -247,6 +247,7 @@ export function parseCase(raw: string, from: CaseSource): CaseInfo {
   }
   for (const rel of (c.files = words('files').map((f) => path.normalize(f)))) {
     const at = fileOf(c, from.cwd, rel);
+    if (from.cwd === undefined) continue;
     if (!at) bad(top.lineOf('files'), `files: there is no ${rel}, neither beside the case nor in the project.`);
     else if (at.beside && at.at !== path.resolve(from.cwd, rel) && fs.existsSync(path.resolve(from.cwd, rel))) bad(top.lineOf('files'), `files: the project has a ${rel} too. Give the one beside the case another name.`);
   }

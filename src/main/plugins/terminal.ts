@@ -5,7 +5,7 @@ import type { PluginEdit, PluginFacts, PluginFileChange, PluginInfo, PluginPart,
 import { tilde } from '../platform';
 import { type PluginCheck, findingText } from './check';
 
-const PART_WORDS: Record<PluginPart['kind'], [one: string, many: string]> = { hook: ['hook', 'hooks'], server: ['MCP server', 'MCP servers'], skill: ['skill', 'skills'], command: ['command', 'commands'], agent: ['agent', 'agents'], flow: ['flow', 'flows'], mod: ['mod', 'mods'] };
+const PART_WORDS: Record<PluginPart['kind'], [one: string, many: string]> = { hook: ['hook', 'hooks'], server: ['MCP server', 'MCP servers'], skill: ['skill', 'skills'], command: ['command', 'commands'], agent: ['agent', 'agents'], flow: ['flow', 'flows'], case: ['case', 'cases'], mod: ['mod', 'mods'] };
 /** Of its INSTRUCTIONS.md on a first look; an update shows what changed in it */
 const MAX_TOLD = 200;
 
