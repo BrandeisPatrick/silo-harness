@@ -167,6 +167,8 @@ export interface AppConfig {
   guards?: GuardLimits;
   /** What a request may cost before it stops and asks the user to go on; absent: no limit */
   limits?: SpendingLimits;
+  /** A label its calls are counted under (`silo usage`), for an invoice, say: a project's file may set it */
+  costCode?: string;
   /** The audit log (docs/records.md): on unless `off`. Your own settings.json only, never config.json */
   audit?: { off?: boolean };
   /** `/worktree setup`: the command that runs in a new git worktree, by project folder; '' for none though a settings.json names one */

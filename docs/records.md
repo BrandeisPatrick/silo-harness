@@ -56,3 +56,20 @@ Each line also has the time, your account's name on this Mac, Silo's version, an
 **In a script:** `silo run` and `silo acp` write the same lines. `silo run --audit run.jsonl` also puts this run's into a file of its own, for a CI job to keep; the [GitHub Action](github-action.md) has it as the output `audit`.
 
 **Turn it off** in your own `settings.json`: `"audit": { "off": true }`. A project's file cannot.
+
+## Usage
+
+What the model calls came to: tokens, and dollars where the price is known. Settings → Usage shows the last 7 and 30 days by project and by model. The command has more:
+
+```bash
+silo usage --since 30d --by project
+silo usage --since 2026-12-01 --csv > december.csv
+```
+
+- **What counts:** every call the agent makes, its safety checks, titles, summaries, goals and commit messages, and mods' calls, in the app, in `silo run` and in an editor's panel. Not counted: the provider test in Settings, and calls whose provider reports no tokens.
+- **When:** as each call is made, with the [price](configure.md#prices) known then. Deleting a session or changing a price later does not change it, and calls made before this existed are not in it.
+- **Without a price:** those calls are counted and named, and are not in the dollars. That is every call on a ChatGPT plan, and a model you have set no price for.
+- **By what:** `--by project`, `model`, `day`, `purpose` (`turn`, `check`, `title`, `compaction` …) or several with commas. A session in a git worktree counts for its project. `--csv` without `--by` has them all.
+- **A label for invoices:** `"costCode": "ACME-12"` in a project's `.silo-harness/settings.json`, once you [trust it](configure.md#trusting-a-projects-file), or in your own. It is a column of its own in the CSV.
+
+It is kept in `usage/` in the [data folder](reference.md#configuration), a small file for each day (where you are) with folders, model names and numbers. The dollars are an estimate; the provider's bill is the truth.

@@ -79,6 +79,8 @@ Settings
 Records
   audit [--from <day>] [--csv]       what was done here and what allowed it, from the audit log (silo audit --help)
 
+  usage [--since 30d] [--by <what>]  what the model calls came to: tokens and cost by project, model, day or purpose
+
   doctor [--reach]                   what the app would use right now, and what is wrong; --reach calls everything in use
 
 Spaces: one closed place per customer, with its own sessions, keys, sign-ins and settings (silo space --help)
@@ -291,6 +293,21 @@ plugin. Oldest first, times where you are. It holds no prompts and no file conte
 
 Each line carries the hash of the one before it. A line that does not fit is said on standard error, and the exit code
 is 1. See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/records.md`,
+  usage: `Usage: silo usage [options]
+
+What the model calls of all sessions came to, deleted ones too: the app's, silo run's and those of your editor's panel.
+
+  silo usage --since 7d --by model
+  silo usage --since 2026-12-01 --by project,day --csv > december.csv
+
+  --since <when>    the last days (30d, 4w; today is one of them) or a day (2026-12-01); 30d without it
+  --by <what>       project (the default), model, day, purpose, or several with commas
+  --csv             rows for a spreadsheet, by day, project, model and purpose unless --by says otherwise
+  --json            the same as JSON
+
+The cost is an estimate from the prices known when each call was made (docs/configure.md, Prices). Calls without a price
+are counted and named, and are not in the sum. A project's settings.json may give its calls a label, "costCode". See
+https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/records.md`,
   doctor: `Usage: silo doctor [--reach]
 
 What the app would use right now (files, provider, model, key set or not, proxy) and what is wrong, if anything. It
@@ -325,9 +342,11 @@ const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens
 const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp', 'space']);
 /** What `silo audit` takes */
 const AUDIT_FLAGS = new Set(['from', 'to', 'session', 'csv']);
+/** … and `silo usage` */
+const USAGE_FLAGS = new Set(['since', 'by', 'csv']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', ...RUN_VALUE_FLAGS]);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', 'since', 'by', ...RUN_VALUE_FLAGS]);
 const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'csv', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
@@ -1165,8 +1184,7 @@ async function runCmd(words, flags) {
   const follow = quiet ? (ev) => ev.warn && say(ev.text) : (flow ? flowProgress : runProgress)(say, note);
   const line = (ev) => process.stdout.write(JSON.stringify(ev) + '\n');
   let r;
-  const { folders, ...how } = { ...runHow(flags, mode), maxTurns, timeoutMs, resume: flags.resume   audit,
-  };
+  const { folders, ...how } = { ...runHow(flags, mode), maxTurns, timeoutMs, resume: flags.resume, audit };
   const tell = flags.stream ? line : follow;
   try {
     r = flow
@@ -1480,6 +1498,47 @@ function auditCmd(words, flags) {
   if (broken.length) process.exitCode = 1;
 }
 
+const USAGE_BY = ['day', 'project', 'model', 'purpose'];
+
+function usageCmd(words, flags) {
+  onlyFlags('usage', words, flags, USAGE_FLAGS);
+  const { addUsage, noUsage, readUsage, usageBy, usageCsv, usageDir, usageSince } = load('records/index.js');
+  const { formatUsd } = load('providers/index.js');
+  const since = usageSince(flags.since ?? '30d');
+  if (!since) fail(`--since: expected the last days, such as 30d, or a day such as 2026-12-01; got "${flags.since}"`, 2);
+  const all = flags.csv || JSON_OUT;
+  const by = flags.by === undefined ? (all ? USAGE_BY : ['project']) : flags.by.split(',').map((k) => k.trim()).filter(Boolean);
+  const wrong = by.find((k) => !USAGE_BY.includes(k));
+  if (wrong || !by.length) fail(`--by: expected ${USAGE_BY.join(', ')}, got "${wrong ?? ''}"`, 2);
+  // (a project's label goes with it)
+  const keys = USAGE_BY.filter((k) => by.includes(k)).flatMap((k) => (k === 'project' ? ['project', 'code'] : [k]));
+  const rows = readUsage(usageDir(path.dirname(configJsonFile())), since);
+  const groups = usageBy(rows, keys);
+  const total = noUsage();
+  for (const r of rows) addUsage(total, r);
+  if (flags.csv && !JSON_OUT) return void process.stdout.write(`${usageCsv(groups, keys)}\n`);
+  const home = os.homedir();
+  const folder = (p) => (p === home || p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p);
+  const count = (n) => Math.round(n).toLocaleString('en-US');
+  const cost = (g) => [g.calls > g.unpriced ? formatUsd(g.usd) : '', g.unpriced ? `${g.unpriced === g.calls ? 'no price' : `+ ${count(g.unpriced)} without a price`}` : ''].filter(Boolean).join(' ');
+  const line = (g) => ({ ...g, ...(g.project === undefined ? {} : { project: folder(g.project) }) });
+  const shown = [...groups.map(line), { ...total, [keys[0]]: 'all' }];
+  emit(
+    !groups.length
+      ? `No model calls counted since ${since}.`
+      : `Since ${since}\n\n${table(shown, [
+          ...keys.filter((k) => k !== 'code' || groups.some((g) => g.code)).map((k) => ({ title: k === 'code' ? 'COST CODE' : k.toUpperCase(), get: (g) => g[k] ?? '' })),
+          { title: 'CALLS', get: (g) => count(g.calls) },
+          { title: 'INPUT', get: (g) => count(g.input) },
+          { title: 'CACHED', get: (g) => count(g.cacheRead) },
+          { title: 'CACHE WRITE', get: (g) => count(g.cacheWrite) },
+          { title: 'OUTPUT', get: (g) => count(g.output) },
+          { title: 'COST', get: cost },
+        ])}`,
+    { since, groups, total },
+  );
+}
+
 // ---------- Main ----------
 
 function scrubbed(message) {
@@ -1643,6 +1702,7 @@ async function main(argv) {
   if (cmd === 'config') return CHANGES.has(sub) ? noted(() => configCmd(sub, rest, flags)) : configCmd(sub, rest, flags);
   if (cmd === 'plugin' || cmd === 'plugins') return CHANGES.has(sub) ? noted(() => pluginCmd(sub, rest, flags)) : pluginCmd(sub, rest, flags);
   if (cmd === 'audit') return auditCmd(pos.slice(1), flags);
+  if (cmd === 'usage') return usageCmd(pos.slice(1), flags);
   if (cmd === 'doctor') {
     if (sub) fail(`doctor takes no arguments`, 2);
     return doctor(flags);

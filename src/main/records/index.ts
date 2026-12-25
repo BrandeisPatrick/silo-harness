@@ -7,4 +7,7 @@ export { auditOn } from './audit-on';
 export { auditCsv, auditLines, type AuditQuery, auditText } from './audit-print';
 export { type CommandAudit, watchCommand } from './command';
 export { csvRow } from './csv';
+export { firstDay, usageTotals } from './usage';
+export { addUsage, noUsage, readUsage, usageBy, usageDir } from './usage-file';
+export { usageCsv, usageSince } from './usage-print';
 export { localDay, moment } from './when';

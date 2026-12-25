@@ -25,6 +25,7 @@ import { agentsSection } from './agents-section.js';
 import { pluginsSection } from './plugins-section.js';
 import { pagesSection, remoteSection, skillsSection } from './feature-sections.js';
 import { appearanceSection, historySection, mcpSection } from './info-sections.js';
+import { usageSection } from './usage-section.js';
 import { developerSection } from './developer-section.js';
 import { browserSection } from './browser-section.js';
 
@@ -364,6 +365,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
       skillsSection(ctx),
       agentsSection(ctx),
       pluginsSection(ctx),
+      usageSection(ctx),
       historySection(ctx),
       developerSection(ctx, { onInfo: (info) => applyOwned(info), onVersion: (v) => (footer.textContent = v ? `Silo Harness ${v}` : 'Silo Harness') }),
     ];

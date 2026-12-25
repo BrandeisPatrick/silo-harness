@@ -1,4 +1,4 @@
-// Feature: records. What a business can keep beside the conversations (docs/records.md): the audit log.
+// Feature: records. What a business can keep beside the conversations (docs/records.md): the audit log and the usage totals.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,6 +8,7 @@ import { follow } from './audit';
 import { auditDir } from './audit-file';
 import { AuditLog } from './audit-log';
 import { auditOn } from './audit-on';
+import { countUsage } from './usage';
 
 const versionIn = (appRoot: string): string => {
   try {
@@ -25,7 +26,12 @@ export interface AuditOptions {
   copy?: string;
 }
 
-/** Called first of the features: the last to quit, so the ends of the runs a quit stops are in it. */
+/** Called first of the features: the last to quit, so the ends of the runs a quit stops are in them. */
+export function setupRecords(app: App, o: AuditOptions): void {
+  setupAudit(app, o);
+  countUsage(app);
+}
+
 export function setupAudit(app: App, o: AuditOptions): AuditService {
   const log = new AuditLog({
     dir: auditDir(app.userData),

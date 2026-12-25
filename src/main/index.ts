@@ -21,7 +21,7 @@ import { createApp, type AppHost } from './app';
 import { pluginServers } from './workspace';
 import { registerCoreIpc } from './app/setup';
 import { setupSettings } from './config/setup';
-import { setupAudit } from './records/setup';
+import { setupRecords } from './records/setup';
 import { setupChatCards } from './outputs/setup';
 import { setupHooks } from './hooks/setup';
 import { setupHistory } from './history/setup';
@@ -343,7 +343,7 @@ app.whenReady().then(() => {
     pane: () => browsers && { setBounds: (b) => browsers?.setBounds(b), setVisible: (v) => browsers?.setVisible(v), state: () => frontBrowser()?.state() ?? { ...NO_TABS, session: browsers?.frontId() } },
   });
   // The features, in this order. Each keeps its code in its own file and never needs to edit this one.
-  setupAudit(a, { source: 'app' });
+  setupRecords(a, { source: 'app' });
   setupSettings(a);
   setupHooks(a);
   setupHistory(a);

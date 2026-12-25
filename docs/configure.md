@@ -151,6 +151,7 @@ silo provider test
 | `acp`, `acp --setup` | The agent in your editor's own panel (Zed, JetBrains), and what to put into its settings ([editors.md](editors.md)). |
 | `space new\|list\|show\|remove`, `--space <name>` | A closed place per customer, and any command in it ([spaces.md](spaces.md)). |
 | `audit [--from <day>] [--to <day>] [--session <id>] [--csv]` | What was done and what allowed it, from the [audit log](records.md#the-audit-log). |
+| `usage [--since 30d] [--by project,model,day,purpose] [--csv]` | What the model calls of all sessions came to ([usage](records.md#usage)). |
 | `doctor [--reach]` | What the app would use right now (files, provider, base URL, model, proxy, whether the key is set) and what is wrong. It calls nobody; `--reach` [tries every connection](#check-the-connections). |
 
 Every command but `run` and `acp`, which have their own output, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, with a one-line reason.
@@ -596,6 +597,8 @@ What a project's file may set of these: [above](#what-a-projects-file-may-set).
 `limits` (`usd`, `tokens`, both off unless set; in your own file only): what one request may cost, its sub-sessions included, before it stops and waits for you, e.g. `"limits": { "usd": 5 }`. See [A spending limit](reference.md#a-spending-limit).
 
 `audit.off` (default `false`; in your own file only): `true` keeps no [audit log](records.md#the-audit-log).
+
+`costCode` (a label of up to 64 letters, digits, spaces and `. _ / : # -`; default none): what the model calls are counted under in the [usage totals](records.md#usage), as `"costCode": "ACME-12"` in the file of a customer's project.
 
 `skillsOff` (a list of names, default none): skills that are turned off, as with the switches in Settings → Skills. See [skills.md](skills.md#turning-a-skill-off).
 

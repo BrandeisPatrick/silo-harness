@@ -143,8 +143,10 @@ records/       what is kept beside the conversations (docs/records.md). The audi
                events and changes there are; a feature with more to say notes it through the 'audit' service), a changed setting
                as lines (audit-changes.ts), what a call was about without its contents (audit-line.ts), the files and their hash
                chain (audit-file.ts), one process's writing (audit-log.ts), whether it is on (audit-on.ts), and `silo audit`
-               (audit-print.ts) and what the other silo commands change (command.ts); setup.ts: setupAudit.
-               What decided a tool call is noted where it is decided: agent/decided.ts
+               (audit-print.ts) and what the other silo commands change (command.ts); setup.ts: setupRecords.
+               What decided a tool call is noted where it is decided: agent/decided.ts. The usage totals: the calls of the `cost`
+               events counted into the day's file (usage.ts, usage-file.ts), Settings → Usage and `silo usage` (usage-print.ts).
+               lock.ts: one writer at a time, since the app and a script's run write to the same files
 ```
 
 `tools/groups.ts` holds the tool groups loaded when needed, load_tools, and the groups a message clearly needs (below).
@@ -230,7 +232,7 @@ certificate interstitial, the lock in the URL pill, the downloads tray), `browse
 `side-pane.ts`; `settings/browser-section.ts` is Settings → Browser. None of them can answer a bar for the agent: the
 answers are RPC methods only the window calls.
 
-Feature setups, in this order, before the window opens: `setupAudit` (records/setup.ts), `setupSettings` (config/setup.ts), `setupHistory` (history/setup.ts, with `setupReport`),
+Feature setups, in this order, before the window opens: `setupRecords` (records/setup.ts), `setupSettings` (config/setup.ts), `setupHistory` (history/setup.ts, with `setupReport`),
 `setupContext` (agent/setup.ts), `setupImages`, `setupMods`, `setupSchedules` (schedules/setup.ts, with `setupPower`), `setupSubagents`, `setupFlows` (flows/setup.ts), `setupRemote`,
 `setupPower`, `setupDreaming`, `setupProviders` (providers/setup.ts, with `setupCost`), `setupBrowser` (browser/setup.ts), `setupChatCards`
 (outputs/setup.ts, with `setupImages`); the others each in its own file.

@@ -80,7 +80,7 @@ const json = (r) => {
   check('the agent is told that nobody is there, and nothing of the panes', system.includes('nobody can answer') && !/browser pane|Terminal pane|create_artifact|user's Mac/.test(system), system.slice(0, 300));
   check('no model call for a title', sent.length === 3, sent.length);
   check("the default mode is ask, whatever the window's is; an action that asks is not run", !exists(path.join(cwd, 'made.txt')) && results(sent[2])[1].startsWith("Not permitted: this needs the user's approval, and nobody is here"), results(sent[2]));
-  check("nothing of the app's is written but its line in the audit log: config.json, sessions, what Auto mode learned, the timing log", fs.readFileSync(path.join(data, 'config.json'), 'utf8') === stored && same(fs.readdirSync(data).sort(), ['audit', 'config.json', 'runs']), fs.readdirSync(data));
+  check("nothing of the app's is written but the records (docs/records.md): config.json, sessions, what Auto mode learned, the timing log", fs.readFileSync(path.join(data, 'config.json'), 'utf8') === stored && same(fs.readdirSync(data).sort(), ['audit', 'config.json', 'runs', 'usage']), fs.readdirSync(data));
 
   // ---------- 2. Refusals, and the rules that allow ----------
   const fix = () => [calls(call('edit_file', { path: 'sum.js', old_string: 'a - b', new_string: 'a + b' })), calls(call('bash', { command: 'touch out/a.txt 2>&1 | tail -5' })), { content: 'Done what I could.' }];

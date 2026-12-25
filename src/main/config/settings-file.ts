@@ -48,6 +48,13 @@ const providerRef: Check = describe(
   'The provider in use: "ollama", "portkey", or the name of an entry in "providers".',
 );
 
+/** A label that ends up in spreadsheets and invoices, and may come with a repository: short, and nothing any of them acts on */
+const COST_CODE = '^[A-Za-z0-9](?:[A-Za-z0-9 ._/:#-]{0,62}[A-Za-z0-9])?$';
+const costCode: Check = Object.assign((v: unknown): string | null => {
+  if (typeof v !== 'string') return `expected a label such as "ACME-12", got ${kind(v)}`;
+  return new RegExp(COST_CODE).test(v) ? null : 'expected up to 64 letters, digits, spaces and . _ / : # -, such as "ACME-12"';
+}, { schema: { type: 'string', maxLength: 64, pattern: COST_CODE } });
+
 /** Scalar AppConfig fields a settings file may set. */
 const SCALARS: Record<string, Check> = {
   provider: providerRef,
@@ -74,6 +81,7 @@ const SCALARS: Record<string, Check> = {
   skillsOff: describe(stringList, 'Skills turned off, by name, e.g. ["release"]: the agent is not offered them and /name does not run them. A project file adds to yours.'),
   agentsOff: describe(stringList, 'Custom agents turned off, by name, e.g. ["release"]: the agent is not told of them and they do not start. A project file adds to yours.'),
   agentModels: describe(stringMap, 'The model each custom agent runs on, by its name: "<provider>:<model>", or "inherit" for the model of the session that starts it. It wins over the model in the agent\'s file. Your own settings.json only.'),
+  costCode: describe(costCode, 'A label the model calls are counted under in the usage totals (silo usage --csv), such as a customer or a cost centre: "ACME-12". A project file may set it.'),
   timingLog: describe(bool, "Write each run's timing (numbers only, no content) to timing/timing.jsonl in the app's data folder. On unless set to false."),
 };
 

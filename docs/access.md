@@ -10,6 +10,7 @@ The rule: macOS asks you for access only when something you started needs it. Th
 | `~/.silo-harness` | Your `settings.json`, instructions, skills, mods and installed plugins. Each [space](spaces.md) has a folder of its own in `spaces/`, with everything this table lists. |
 | `~/Library/Application Support/Silo Harness` | Settings made in the app, sessions, the trash, terminal logs, artifacts, browser data, saved site answers, MCP sign-ins (`mcp-auth.json`) and the ChatGPT sign-in (`chatgpt.json`); both readable by you only. |
 | Its `audit/` | The [audit log](records.md#the-audit-log): what the agent did and what allowed it, without prompts or file contents. On until you turn it off, and kept when you delete a session. |
+| Its `usage/` | The [usage totals](records.md#usage): tokens and cost for each day, project and model. Kept when you delete a session. |
 | The system temp folder, `silo-harness/` | Oversized MCP results, removed after a day. |
 
 Sessions read and write in the working folder. Anything outside it follows the permission mode, and secret paths (keys, `.env`, other apps' data), or links to them, always ask.

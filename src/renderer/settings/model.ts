@@ -3,6 +3,7 @@
 // (test/settings-page.js) loads the compiled file directly.
 
 import type { AppConfig } from '../../shared/types';
+import type { UsageSum } from '../../shared/records';
 import type { ScheduleWhen } from '../../shared/schedules';
 import type { SettingsFileInfo } from '../../shared/settings-info';
 import type { HookEntryInfo, HookEvent, HookRunInfo } from '../../shared/hooks';
@@ -12,7 +13,7 @@ import { isModTab, type ChipTone, type ModTab } from '../mods/index.js';
 
 // ---------- Sections ----------
 
-export type SectionId = 'general' | 'model' | 'permissions' | 'appearance' | 'browser' | 'remote' | 'mods' | 'mcp' | 'skills' | 'agents' | 'plugins' | 'history' | 'developer' | 'pages';
+export type SectionId = 'general' | 'model' | 'permissions' | 'appearance' | 'browser' | 'remote' | 'mods' | 'mcp' | 'skills' | 'agents' | 'plugins' | 'usage' | 'history' | 'developer' | 'pages';
 
 export interface SectionInfo {
   id: SectionId;
@@ -36,6 +37,7 @@ export const SECTIONS: SectionInfo[] = [
   { id: 'mcp', title: 'MCP servers', icon: 'plug', group: 1 },
   { id: 'skills', title: 'Skills', icon: 'sparkles', group: 1 },
   { id: 'agents', title: 'Agents', icon: 'sub-session', group: 1 },
+  { id: 'usage', title: 'Usage', icon: 'gauge', group: 2 },
   { id: 'history', title: 'History', icon: 'archive', group: 2 },
   { id: 'developer', title: 'Developer', icon: 'code', group: 2 },
   // Scheduled tasks and Dreaming have pages of their own; a search for them finds rows that open those pages
@@ -124,6 +126,22 @@ export function tabForTarget(target: string): ModTab | null {
 export function movedRow(target: string): string {
   const id = target.replace(/^sp-row-/, '');
   return ROW_MOVES[id] ?? '';
+}
+
+// ---------- Usage ----------
+
+/** "1.2M tokens": all of them, those read from the cache too */
+export function usageTokens(u: UsageSum): string {
+  const n = u.input + u.cacheRead + u.cacheWrite + u.output;
+  const short = n >= 999_500 ? `${(n / 1e6).toFixed(n < 9_950_000 ? 1 : 0)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
+  return `${short} token${n === 1 ? '' : 's'}`;
+}
+
+/** "$4.10", "$4.10 + 3 calls without a price", "No price known" */
+export function usageCost(u: UsageSum): string {
+  const usd = u.usd > 0 && u.usd < 0.01 ? '<$0.01' : `$${u.usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (!u.unpriced) return usd;
+  return u.unpriced === u.calls ? 'No price known' : `${usd} + ${u.unpriced.toLocaleString('en-US')} call${u.unpriced === 1 ? '' : 's'} without a price`;
 }
 
 // ---------- Search ----------

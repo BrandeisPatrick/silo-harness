@@ -13,7 +13,7 @@ import { setupHooks } from './hooks/setup';
 import { FileTokenStore, McpManager, myServers } from './mcp';
 import { setAppDataDir } from './permissions';
 import { envOf, projectFolder } from './platform';
-import { type AuditOptions, setupAudit } from './records/setup';
+import { type AuditOptions, setupRecords } from './records/setup';
 import { pluginServers } from './workspace';
 
 export interface HeadlessOptions {
@@ -57,7 +57,7 @@ export function headlessApp(o: HeadlessOptions): AppHost {
         auth: { store: new FileTokenStore(path.join(o.dataDir, 'mcp-auth.json')), openExternal: () => Promise.reject(new Error('Sign in from the app: nobody is here to do it.')) },
       }),
   });
-  setupAudit(app, o.audit);
+  setupRecords(app, o.audit);
   setupHooks(app);
   setupGoal(app);
   // The app's file, read only: what is answered here is remembered as long as this process

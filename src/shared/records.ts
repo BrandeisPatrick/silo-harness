@@ -92,3 +92,47 @@ export interface AuditLine extends AuditNote {
   /** The SHA-256 of the line before, as it is in the file; '' for the first line there ever was */
   prev: string;
 }
+
+// ---------- Usage ----------
+
+/** Some model calls together: the calls of one day, project, model and purpose, or a sum of such */
+export interface UsageSum {
+  calls: number;
+  /** Those of them whose price was not known: their dollars are missing from `usd` */
+  unpriced: number;
+  /** Tokens: of the prompt what the cache neither gave nor kept, what it gave and what it kept; and of the answers */
+  input: number;
+  cacheRead: number;
+  cacheWrite: number;
+  output: number;
+  usd: number;
+}
+
+/** What a sum is of. `code`: the project's costCode, when it has one */
+export interface UsageKeys {
+  /** 2026-12-25, where the computer is */
+  day: string;
+  /** The project's folder */
+  project: string;
+  code: string;
+  /** As the provider names it */
+  model: string;
+  /** What the calls were for (CallPurpose) */
+  purpose: string;
+}
+
+export type UsageRow = UsageSum & UsageKeys;
+export type UsageGroup = UsageSum & Partial<UsageKeys>;
+
+export interface UsageTotals {
+  /** The first day counted, today included */
+  since: string;
+  all: UsageSum;
+  byProject: UsageGroup[];
+  byModel: UsageGroup[];
+}
+
+export interface RecordsRpc {
+  /** What the last `days` days took, over all sessions, deleted ones too */
+  'usage.totals': (days: number) => UsageTotals;
+}

@@ -6,15 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import type { AuditNote, AuditSource } from '../../shared/records';
 import { appendToFile, appendToLog } from './audit-file';
+import { BUSY_MS, untilWritten } from './lock';
 
-/** Another process is writing: a moment */
-const BUSY_MS = 20;
 /** It could not be written: a full disk is not empty at once */
 const AGAIN_MS = 5000;
 /** How many lines wait at most while nothing can be written */
 const MOST = 5000;
-/** At quit, how long to wait for another process that writes */
-const LAST_MS = 1000;
 
 export interface AuditLogOptions {
   dir: string;
@@ -77,10 +74,9 @@ export class AuditLog {
     });
   }
 
-  /** Writes what waits; `last`: the process ends, so another one that is writing is waited for */
+  /** The process ends: writes what waits, and waits for another one that is writing */
   close(): void {
-    const until = Date.now() + LAST_MS;
-    while (this.write() === 'busy' && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, BUSY_MS);
+    untilWritten(() => this.write() !== 'busy');
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }

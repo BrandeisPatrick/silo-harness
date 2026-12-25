@@ -2,16 +2,15 @@
 // only ever added, and each carries the SHA-256 of the line before it, across the days: a line changed, taken out or put
 // in later shows. That tells of tampering and does not prevent it: whoever can write the files can work out new hashes.
 //
-// Several processes write here at once (the app, a `silo run` of a script, an editor's panel), so a line is added under a
-// lock: the hash it carries has to be the last line's. A lock is held for one write; one left by a crash is taken over.
+// Several processes write here at once, so a line is added under a lock (lock.ts): the hash it carries has to be the last
+// line's.
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { locked } from './lock';
 
 const DAY = /^\d{4}-\d{2}-\d{2}\.jsonl$/;
-/** A write takes a millisecond: a lock this old belongs to a process that is gone */
-const LOCK_STALE_MS = 5000;
 /** A line is a few hundred bytes; the last one is looked for in this much of the file's end */
 const TAIL = 256 * 1024;
 
@@ -56,21 +55,6 @@ function lastLine(file: string): { hash: string; whole: boolean } | null {
   }
 }
 
-function lock(file: string): boolean {
-  for (let tries = 0; tries < 2; tries++) {
-    try {
-      fs.closeSync(fs.openSync(file, 'wx', 0o600));
-      return true;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-      const held = fs.statSync(file, { throwIfNoEntry: false });
-      if (held && Date.now() - held.mtimeMs < LOCK_STALE_MS) return false;
-      fs.rmSync(file, { force: true });
-    }
-  }
-  return false;
-}
-
 /** Adds lines to one file, each with the hash of the one before it; `first`: what the first line of a new file carries */
 function append(file: string, lines: readonly object[], first: () => string): void {
   const last = lastLine(file);
@@ -96,9 +80,7 @@ function append(file: string, lines: readonly object[], first: () => string): vo
  */
 export function appendToLog(dir: string, lines: readonly object[], now = new Date()): boolean {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const held = path.join(dir, '.lock');
-  if (!lock(held)) return false;
-  try {
+  return locked(path.join(dir, '.lock'), () => {
     const today = `${now.toISOString().slice(0, 10)}.jsonl`;
     append(path.join(dir, today), lines, () => {
       const before = dayFiles(dir).filter((d) => d < today);
@@ -108,10 +90,7 @@ export function appendToLog(dir: string, lines: readonly object[], now = new Dat
       }
       return '';
     });
-    return true;
-  } finally {
-    fs.rmSync(held, { force: true });
-  }
+  });
 }
 
 /** Adds lines to one file with a chain of its own (`silo run --audit <file>`) */

@@ -148,6 +148,8 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .sp-row.clickable:hover input.switch:not(:checked):not(:disabled) { background: color-mix(in srgb, var(--switch-off) 70%, var(--text-400)); }
 .sp-icon-btn.spinning .icon { animation: spin 0.9s linear infinite; }
 .sp-control-group { display: inline-flex; align-items: center; gap: 8px; }
+.sp-figure { color: var(--text-200); font-size: var(--fs-ui); font-variant-numeric: tabular-nums; text-align: right; }
+.sp-figures .sp-row-name { overflow-wrap: anywhere; }
 .sp-control-group input.switch { margin-left: 4px; }
 .btn.sp-danger { color: var(--danger); }
 .btn.sp-danger .icon { color: var(--danger); }
