@@ -121,6 +121,7 @@ export interface FlowRecord {
 const PROVES = [
   'Silo Harness wrote this from the journal the run kept on the computer it ran on.',
   'A name here is that of the user account of that computer. That the person at the keyboard was its owner is not checked.',
+  'An answer on a phone came over the link of the phone page. It has the same name, whoever had the link.',
   'A signature is for what its hash stands for: the results and changed files that were on the screen. Had one of them changed before the answer, it would have been asked again.',
   'Where a … stands in place of a key or a password, the app knew it and left it out.',
   'The file is not sealed. Whoever has it can change it, so keep it where that would be noticed.',

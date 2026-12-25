@@ -9,6 +9,7 @@ const { check, done, same, eventually } = require('./support/check.js');
 const { setupRemote } = dist('remote/setup.js');
 const { MAX_SIGN } = dist('remote/sanitize.js');
 const { readRecord } = dist('flows/record-file.js');
+const { recordText } = dist('flows/record-text.js');
 
 /** The page's event stream: each list of waiting flows it was sent */
 function lists(base) {
@@ -69,8 +70,9 @@ function lists(base) {
   await t.until(run, 'done');
   const late = await post({ ...answer, hash: second.hash, approve: true });
   check('a second answer comes too late, in words', late.status === 404 && /Nothing waits for you here/.test(late.error) && (await get(`signoff?run=${run}`)).status === 404, late);
-  const { signatures } = readRecord(path.join(t.tmp, 'data', 'flows', run));
-  check('the record says that it came from the phone', signatures.length === 2 && signatures.every((s) => /phone/.test(JSON.stringify(s))), signatures);
+  const record = readRecord(path.join(t.tmp, 'data', 'flows', run));
+  const written = recordText(record);
+  check('the record says that it came from the phone, and what that proves', record.signatures.length === 2 && record.signatures.every((s) => s.via === 'phone') && /Answer: approved, by .*, on a phone/.test(written) && written.includes('whoever had the link'), record.signatures);
 
   // A file changes while the page shows it: what was seen is not what would be signed
   const edited = path.join(t.project, 'page.html');
