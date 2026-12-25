@@ -101,6 +101,19 @@ const root = path.join(__dirname, '..', '..');
     await app.evaluate(`[...document.querySelectorAll('.approval button')].find((b) => /allow/i.test(b.textContent)).click()`);
     await app.waitIdle();
 
+    // A plan: built only in a mode there is
+    org.write({ ...FILE, policy: { ...POLICY, allowedModes: ['ask', 'plan'] } });
+    await app.waitFor(`oc.getConfig().then((c) => !!c.managed?.modes.acceptEdits)`, 8000, 'the new file');
+    app.mock.state.replies.push({ toolCalls: [{ name: 'submit_plan', args: { title: 'A plan', markdown: '1. Do it.' } }] }, { content: 'There.' });
+    await app.evaluate(`oc.getConfig().then((c) => oc.setConfig({ ...c, permissionMode: 'plan' }))`);
+    await app.evaluate(`void oc.send('Plan it', [])`);
+    await app.waitFor(`document.querySelector('#plan-build-accept')`, 10_000, 'the plan');
+    await app.waitFor(`oc.sessions.list().then((l) => l.every((m) => !m.status?.running))`, 10_000, 'the run to end');
+    await app.settle();
+    check('a plan: the build in a mode that is not allowed is grey, with the reason', await app.evaluate(`(() => { const [a, b] = ['#plan-build-accept', '#plan-build'].map((s) => document.querySelector(s)); return a.disabled && /does not allow Accept edits/.test(a.title) && !b.disabled; })()`));
+    await app.screenshot(path.join(shots, 'plan.png'));
+    org.write(FILE);
+
     // The Browser pane
     const ix = `document.querySelector('#browser-interstitial')`;
     await app.evaluate(`void oc.rpc('browser.newTab', 'http://localhost:${port}/').catch(() => {})`);

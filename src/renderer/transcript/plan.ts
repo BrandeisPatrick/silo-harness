@@ -27,6 +27,8 @@ export interface PlanCardOptions {
   respond: (card: PlanCard, decision: PlanDecision, button: HTMLElement) => Promise<boolean>;
   /** Label of the permission mode a build decision switches to */
   modeLabel: (decision: Exclude<PlanDecision, 'keep'>) => string;
+  /** Why an organisation does not allow that mode; undefined when it does */
+  refused?: (decision: Exclude<PlanDecision, 'keep'>) => string | undefined;
 }
 
 const CHIP: Record<PlanInfo['status'], string> = { proposed: 'Proposed', approved: 'Approved', rejected: 'Sent back' };
@@ -85,6 +87,13 @@ export function createPlanCard(plan: PlanInfo, opts: PlanCardOptions): PlanCard 
     footEl.querySelector<HTMLButtonElement>('#plan-keep')!.onclick = () => void card.decide('keep');
     footEl.querySelector<HTMLButtonElement>('#plan-build-accept')!.onclick = () => void card.decide('build-acceptEdits');
     footEl.querySelector<HTMLButtonElement>('#plan-build')!.onclick = () => void card.decide('build-ask');
+    for (const [id, decision] of [['plan-build-accept', 'build-acceptEdits'], ['plan-build', 'build-ask']] as const) {
+      const no = opts.refused?.(decision);
+      if (!no) continue;
+      const b = footEl.querySelector<HTMLButtonElement>(`#${id}`)!;
+      b.disabled = true;
+      b.title = no;
+    }
   };
 
   const render = () => {
@@ -120,7 +129,8 @@ export function createPlanCard(plan: PlanInfo, opts: PlanCardOptions): PlanCard 
       const ok = await opts.respond(card, decision, btn);
       inFlight = false;
       if (!ok) {
-        footEl.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.disabled = false));
+        // (one with a title is not allowed)
+        footEl.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.disabled = Boolean(b.title)));
         return;
       }
       decided = decision;

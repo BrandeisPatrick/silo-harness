@@ -769,7 +769,7 @@
       `<div class="card-head"><span class="card-icon">${icon(browser ? 'globe' : 'shield', 16)}</span><div class="card-heading">` +
       `<span class="card-kicker">Waiting for you</span><span class="card-title">${esc(browser ? browser.title : approvalTitle(ev.name, ev.detail))}</span></div></div>` +
       (ev.reason ? `<div class="card-reason">${icon('alert', 14)}<span>${esc(ev.reason[0].toUpperCase() + ev.reason.slice(1))}</span></div>` : '') +
-      `<div class="card-body">${browser ? browserBody(ev) : `<pre class="out">${esc(ev.detail || '')}</pre>`}</div>` +
+      `<div class="card-body">${browser ? browserBody(ev) : `<pre class="out">${esc(ev.detail || '')}</pre>`}${ev.once ? `<p class="card-why">${esc(ev.once)}</p>` : ''}</div>` +
       `<div class="card-actions">` +
       `<button type="button" class="btn" data-a="deny">Deny</button>` +
       (sessionLabel ? `<button type="button" class="btn" data-a="session">${esc(sessionLabel)}</button>` : '') +

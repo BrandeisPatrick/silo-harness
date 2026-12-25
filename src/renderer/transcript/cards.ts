@@ -55,6 +55,7 @@ export function createCards(deps: CardsDeps) {
       interactive,
       respond: (c, decision, btn) => respondPlan(c, decision, btn, Boolean(opts.synthetic)),
       modeLabel: (d) => MODES[d === 'build-acceptEdits' ? 'acceptEdits' : 'ask'].label,
+      refused: (d) => state.config?.managed?.modes[d === 'build-acceptEdits' ? 'acceptEdits' : 'ask'],
     });
     planCards.set(plan.id, card);
     if (interactive) state.activePlan = card;

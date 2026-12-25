@@ -336,12 +336,12 @@ export class SessionRuntime {
 
   /** Once per session that worked before: the mode it had is not allowed any more, and it has another */
   private modeNotice(s: Session): string | null {
-    if (!s.messages.length || this.modeTold.has(s.id)) return null;
+    if (this.modeTold.has(s.id)) return null;
     // (the app's own counts for a session that has none)
     const had = [this.ownConfig(s).permissionMode, s.mode ? null : this.opts.droppedMode?.()].find((m) => m && policy.why('mode', m));
     if (!had) return null;
     this.modeTold.add(s.id);
-    return policy.dropped(had);
+    return s.messages.length ? policy.dropped(had) : null;
   }
 
   /** Why no other session can start a run now, or null */
@@ -569,8 +569,10 @@ export class SessionRuntime {
     const agent = this.agentFor(sessionId);
     if (agent.running) throw new Error('Wait for the current run to finish before deciding on the plan.');
     const proposed = agent.session.plans?.[planId];
-    const wait = decision !== 'keep' && proposed?.status === 'proposed' && !proposed.kind ? this.whyWait(agent) : null;
-    if (wait) throw new Error(wait.error);
+    // (approving a dream's plan applies it, in whatever mode there is)
+    const builds = decision !== 'keep' && proposed?.status === 'proposed' && !proposed.kind;
+    const no = builds ? (policy.why('mode', decision === 'build-ask' ? 'ask' : 'acceptEdits') ?? this.whyWait(agent)?.error) : null;
+    if (no) throw new Error(no);
     const plan = agent.respondPlan(planId, decision);
     this.planDecided(sessionId);
     for (const claim of [...this.planClaims]) {

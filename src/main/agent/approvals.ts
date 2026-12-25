@@ -176,6 +176,8 @@ export function resolveApproval(host: ApprovalsHost, id: string, ok: boolean, al
       else if (p.reason) out.rule = { kind: 'reason', values: [p.reason] };
       else if (isCmd) out.rule = { kind: 'program', values: p.programs };
       else if (isEdit) out.rule = { kind: 'edits', values: [] };
+    } else if (isEdit && policy.why('mode', 'acceptEdits')) {
+      // (an older window's or phone's answer: the card offered this time alone)
     } else if (isEdit && step) host.sessionSet(host.allowedCustom).add(EDITS_HERE);
     else if (isEdit && host.getConfig().permissionMode === 'ask') out.setMode = 'acceptEdits';
   }
@@ -420,8 +422,9 @@ export function ask(host: ApprovalsHost, name: string, detail: string, mode: Per
   // the line of the command's output that showed it (plain text, for the person only)
   const owner = { ...(callId ? { callId } : {}), ...(sandboxLine ? { sandboxLine } : {}) };
   probe?.cardShown();
-  // Only an organisation's rules count: the card has no lasting answer, and says why
-  const once = policy.why('rule');
+  // Only an organisation's rules count, or edits "for this session" are a mode it does not allow: the card has no
+  // lasting answer, and says why
+  const once = policy.why('rule') ?? (EDIT_TOOLS.has(name) && !reason && mode === 'ask' ? policy.why('mode', 'acceptEdits') : null);
   const answered = (resolve: (r: ApprovalResult) => void) => (r: ApprovalResult) => {
     probe?.cardAnswered();
     resolve(r);

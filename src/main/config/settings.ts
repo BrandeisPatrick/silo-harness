@@ -193,6 +193,11 @@ export class SettingsLayer {
     return out;
   }
 
+  /** The app is in this mode now: when it is not the one that came instead, somebody chose it, and there is nothing to tell */
+  chose(mode: PermissionMode): void {
+    if (this.dropped && mode !== policy.mode(this.dropped)) this.dropped = null;
+  }
+
   droppedMode(): PermissionMode | null {
     return this.dropped;
   }

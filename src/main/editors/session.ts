@@ -444,8 +444,8 @@ export class EditorSession {
     const call = { toolCallId, title: `${from.by}${plan.title}`, kind: 'switch_mode', content: [{ type: 'content', content: { type: 'text', text: plan.markdown } }] };
     this.link.update({ sessionUpdate: 'tool_call', status: 'pending', ...call });
     const id = await this.choose({ ...call, status: 'pending' }, [
-      { optionId: 'build-acceptEdits', name: 'Build it, with edits allowed', kind: 'allow_always' },
-      { optionId: 'build-ask', name: 'Build it, asking before each action', kind: 'allow_once' },
+      ...(policy.why('mode', 'acceptEdits') ? [] : [{ optionId: 'build-acceptEdits', name: 'Build it, with edits allowed', kind: 'allow_always' }]),
+      ...(policy.why('mode', 'ask') ? [] : [{ optionId: 'build-ask', name: 'Build it, asking before each action', kind: 'allow_once' }]),
       { optionId: 'keep', name: 'Keep planning', kind: 'reject_once' },
     ]);
     const build = !this.cancelled && (id === 'build-acceptEdits' || id === 'build-ask');

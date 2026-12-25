@@ -91,6 +91,36 @@ const failed = async (fn) => {
   app.runtime.create({ foreground: true });
   await say('new');
   check('a new session has nothing to be told', errors().filter((e) => /goes on in/.test(e)).length === 1);
+
+  await say('again');
+  check('… nor at its second message, the first of them came after the change', errors().filter((e) => /goes on in/.test(e)).length === 1, errors());
+  open(cfg({ permissionMode: 'bypass' }));
+  app.updateConfig((c) => ({ ...c, permissionMode: 'ask' }));
+  app.runtime.setForeground(app.store.all().find((s) => s.messages.length).id);
+  await say('chosen');
+  check('… nor one whose mode you chose since', !errors().some((e) => /goes on in/.test(e)), errors());
+
+  // What changes the mode in passing: a plan that is approved, and "for this session" on an edit
+  const call = (name, args) => ({ content: '', toolCalls: [{ id: `c-${name}`, name, args }] });
+  org.write({ policy: { allowedModes: ['plan', 'ask'] } });
+  open(cfg({ permissionMode: 'plan' }));
+  good.state.replies.push(call('submit_plan', { title: 'P', markdown: '1. Do it.' }), { content: 'There.' });
+  await say('plan it');
+  const here = app.runtime.foregroundId();
+  const plan = () => Object.values(app.runtime.get(here).plans ?? {})[0];
+  let no = await failed(() => app.runtime.respondPlan(here, plan().id, 'build-acceptEdits'));
+  check('a plan is not built in a mode that is not allowed, and it stays open', /does not allow Accept edits mode/.test(no) && plan().status === 'proposed', [no, plan()]);
+  no = await failed(() => app.runtime.respondPlan(here, plan().id, 'build-ask'));
+  await eventually(() => !app.runtime.running().length, 15000, 'the build to end');
+  check('… in one that is, it is', !no && plan().status === 'approved' && app.configFor(here).permissionMode === 'ask', no);
+  good.state.replies.push(call('write_file', { path: 'a.txt', content: 'a' }), { content: 'Done.' });
+  app.runtime.send(here, 'write');
+  await eventually(() => events.some((e) => e.type === 'approval_request'), 15000, 'the card');
+  const card = events.find((e) => e.type === 'approval_request');
+  check('an edit: no "for this session" where that mode is not allowed, and why', card.alwaysLabel === '' && /does not allow Accept edits mode/.test(card.once), card);
+  app.runtime.respondApproval(card.id, true, true, 'session');
+  await eventually(() => !app.runtime.running().length, 15000, 'the run to end');
+  check('… an answer that says so anyway changes no mode', app.config().permissionMode === 'ask' && fs.existsSync(path.join(project, 'a.txt')));
   org.clear();
 
   // ---------- Services and models ----------

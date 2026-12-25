@@ -388,6 +388,7 @@ export class AppHost implements App {
     if (next.workingDirectory !== prev.workingDirectory && next.recentDirs === prev.recentDirs) {
       next = { ...next, recentDirs: withRecentDir(prev.recentDirs, next.workingDirectory, prev.workingDirectory) };
     }
+    if (next.permissionMode !== prev.permissionMode) this.settings.chose(next.permissionMode);
     this.cfg = next;
     this.saveFn(next);
     for (const cb of [...this.configListeners]) {
