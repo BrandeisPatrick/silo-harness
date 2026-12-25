@@ -1481,6 +1481,9 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .pop-item.active { background: var(--hover); }
 .pop-item:active:not(:disabled) { background: var(--pressed); }
 .pop-item:disabled { opacity: 0.4; }
+/* One that is not allowed says why: that line stays readable */
+.pop-item:disabled:has(.pop-desc) { opacity: 1; }
+.pop-item:disabled:has(.pop-desc) :is(.pop-title, .pop-icon) { opacity: 0.4; }
 .pop-item.danger { color: var(--danger); }
 .pop-icon { display: inline-flex; flex: none; color: var(--text-200); }
 .pop-item.danger .pop-icon, .pop-item.tone-danger .pop-icon { color: var(--danger); }
@@ -1557,6 +1560,8 @@ dialog.dialog > form { display: flex; flex-direction: column; flex: 1 1 auto; mi
 .segmented input { position: absolute; opacity: 0; pointer-events: none; }
 .segmented span { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: var(--r-control); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); transition: background-color 0.12s, color 0.12s; }
 .segmented label:hover span { color: var(--text-100); }
+.segmented label.refused { cursor: default; }
+.segmented label.refused span { color: var(--text-400); opacity: 0.55; }
 .segmented input:checked + span { background: var(--segment-on); color: var(--text-100); font-weight: 500; box-shadow: var(--shadow-sm), 0 0 0 1px var(--border-subtle); }
 .segmented input:focus-visible + span { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 

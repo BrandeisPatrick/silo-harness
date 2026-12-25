@@ -89,7 +89,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     syncConnection();
   }
   byId('conn-retry').onclick = () => void checkConnection();
-  byId('conn-settings').onclick = () => openSettings();
+  byId('conn-settings').onclick = () => openSettings(config().managed?.stop ? 'file-managed' : undefined);
 
   /** How long "Start Ollama" waits for Ollama to answer before the line offers the button again */
   const START_WAIT_MS = 20_000;
@@ -159,10 +159,11 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
       const own = ownProvider();
       const noKey = active.key === 'missing';
       const gone = active.error.startsWith('There is no provider');
+      const refused = active.refused ? active.label : active.refusedModels?.[active.model] ? active.model : '';
       lines.push({
         id: 'provider',
         icon: noKey ? 'plug' : 'settings',
-        title: noKey ? `${active.label} needs a key` : gone ? `No provider named ${active.name}` : `No model set for ${active.label}`,
+        title: refused ? `Your organisation does not allow ${refused}` : noKey ? `${active.label} needs a key` : gone ? `No provider named ${active.name}` : `No model set for ${active.label}`,
         detail: noKey ? active.keySource : undefined,
         action: own ? 'Choose model' : 'Open settings',
         actionTip: active.error,
@@ -194,11 +195,14 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
       }
     }
     if (ollamaHealth?.reachable) ollamaStartFailed = false;
-    setupStrip.render(setupLines());
+    // An organisation's file lets no run start: that comes first, and nothing here puts it right
+    const stop = config().managed?.stop;
+    setupStrip.render(stop ? [] : setupLines());
     // On the welcome screen the strip says it with a fix at hand; the banner returns once the conversation starts.
     const covered = !emptyState.hidden && setupStrip.lines().length > 0;
-    connText.textContent = connProblem ?? '';
-    connBanner.hidden = !connProblem || covered;
+    connText.textContent = stop ?? connProblem ?? '';
+    connBanner.hidden = !(stop || connProblem) || covered;
+    byId('conn-retry').hidden = !!stop;
     scheduleSetupCheck();
   }
 

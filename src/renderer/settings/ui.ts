@@ -2,6 +2,7 @@
 // the row's feedback (an inline problem, the "Saved" tick, the lock of a field settings.json sets), the cards rows
 // sit in and the disclosures (a page's Advanced, Models' Connection).
 
+import type { SettingOwner } from '../../shared/settings-info';
 import { escapeHtml, h } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
 import { tilde } from '../home.js';
@@ -126,6 +127,18 @@ export function note(text: string, cls = ''): HTMLElement {
   return h('p', { class: `sp-note${cls ? ` ${cls}` : ''}` }, text);
 }
 
+export type OffNote = HTMLElement & { show(why: string | null | undefined): void };
+
+/** The line at the top of a page an organisation turned off, with the reason; hidden while there is none */
+export function offNote(): OffNote {
+  const el = h('p', { class: 'sp-note sp-off-note', hidden: true }) as unknown as OffNote;
+  el.show = (why) => {
+    el.hidden = !why;
+    el.innerHTML = why ? `${icon('lock', 13)}<span>${escapeHtml(why)}</span>` : '';
+  };
+  return el;
+}
+
 // ---------- Cards and disclosures ----------
 
 export type CardEl = HTMLElement & { body: HTMLElement; head: HTMLElement | null };
@@ -211,9 +224,12 @@ export function uncoverDisclosures(el: HTMLElement): void {
   for (let d = el.closest<HTMLElement>('.sp-advanced'); d; d = d.parentElement?.closest<HTMLElement>('.sp-advanced') ?? null) d.dispatchEvent(new CustomEvent('sp-open'));
 }
 
-/** The lock on a control a settings.json file sets: its tooltip says so; a click opens the file's row. */
-export function lockButton(path: string, onClick: () => void): HTMLButtonElement {
-  const b = h('button', { type: 'button', class: 'sp-lock', title: 'Set in settings.json', 'aria-label': `Set in settings.json${path ? ` (${path})` : ''}`, html: icon('lock', 13) });
+/** What a lock says of the file that sets a field */
+export const ownerWords = (owner: SettingOwner): string => (owner === 'managed' ? 'Set by your organisation' : 'Set in settings.json');
+
+/** The lock on a control a settings file sets: `words` is its tooltip; a click opens the file's row. */
+export function lockButton(words: string, path: string, onClick: () => void): HTMLButtonElement {
+  const b = h('button', { type: 'button', class: 'sp-lock', title: words, 'aria-label': `${words}${path ? ` (${path})` : ''}`, html: icon('lock', 13) });
   b.addEventListener('click', onClick);
   return b;
 }
@@ -248,9 +264,16 @@ export interface Choice<T extends string | number> {
 let groupSeq = 0;
 
 /** A two- or three-way segmented control (radio buttons). */
-export function segmented<T extends string | number>(choices: Choice<T>[], value: T, onChange: (v: T) => void): HTMLElement & { set(v: T): void; disable(on: boolean): void } {
+export type Segmented<T> = HTMLElement & {
+  set(v: T): void;
+  disable(on: boolean): void;
+  /** Greys the choices that are not allowed, each with why */
+  refuse(why: Partial<Record<string, string>>): void;
+};
+
+export function segmented<T extends string | number>(choices: Choice<T>[], value: T, onChange: (v: T) => void): Segmented<T> {
   const name = `sp-seg-${++groupSeq}`;
-  const root = h('div', { class: 'segmented sp-seg', role: 'radiogroup' }) as unknown as HTMLElement & { set(v: T): void; disable(on: boolean): void };
+  const root = h('div', { class: 'segmented sp-seg', role: 'radiogroup' }) as unknown as Segmented<T>;
   const inputs: HTMLInputElement[] = [];
   for (const c of choices) {
     const input = h('input', { type: 'radio', name, value: String(c.value) });
@@ -262,7 +285,23 @@ export function segmented<T extends string | number>(choices: Choice<T>[], value
     root.append(h('label', {}, input, h('span', {}, c.label)));
   }
   root.set = (v) => inputs.forEach((i, n) => (i.checked = choices[n].value === v));
-  root.disable = (on) => inputs.forEach((i) => (i.disabled = on));
+  let refused: Partial<Record<string, string>> = {};
+  let off = false;
+  const show = () =>
+    inputs.forEach((i) => {
+      const why = refused[i.value];
+      i.disabled = off || !!why;
+      i.parentElement!.classList.toggle('refused', !!why);
+      i.parentElement!.title = why ?? '';
+    });
+  root.disable = (on) => {
+    off = on;
+    show();
+  };
+  root.refuse = (why) => {
+    refused = why;
+    show();
+  };
   return root;
 }
 

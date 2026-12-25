@@ -321,7 +321,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   ipcMain.handle('rules:check', (_e, list: unknown, text: unknown) => {
     if (!isList(list)) return 'choose allow, ask or deny';
     const r = parseRule(String(text ?? ''), list);
-    return 'error' in r ? r.error : null;
+    return 'error' in r ? r.error : list === 'allow' ? policy.why('rule') : null;
   });
   ipcMain.handle('rules:add', (_e, list: unknown, text: unknown) => {
     if (!isList(list)) throw new Error('choose allow, ask or deny');

@@ -39,7 +39,7 @@ export function toolsSection(ctx: Ctx): Section {
   const locked = (t: ToolInfo): HTMLElement | null => {
     if (!t.off || t.off.by === 'you') return null;
     const inFile = t.off.by === 'project' || Boolean(t.off.file);
-    const lock = lockButton('', () => (inFile ? ctx.show('developer', { row: 'file-project' }) : ctx.show('permissions', { row: 'rules' })));
+    const lock = lockButton('', '', () => (inFile ? ctx.show('developer', { row: 'file-project' }) : ctx.show('permissions', { row: 'rules' })));
     lock.title = inFile ? 'Set in the project’s settings.json' : 'A permission rule';
     lock.setAttribute('aria-label', lock.title);
     return lock;

@@ -33,6 +33,7 @@ export function cleanRules(r: unknown, cwd = ''): ProjectRules {
   const o = (r && typeof r === 'object' ? r : {}) as Partial<ProjectRules>;
   const g = (o.global && typeof o.global === 'object' ? o.global : {}) as Partial<ProjectRules['global']>;
   const f = o.file && typeof o.file === 'object' ? o.file : null;
+  const m = o.managed && typeof o.managed === 'object' && Array.isArray(o.managed.files) ? o.managed : null;
   return {
     cwd: typeof o.cwd === 'string' && o.cwd ? o.cwd : cwd,
     allow: entries(o.allow),
@@ -40,6 +41,7 @@ export function cleanRules(r: unknown, cwd = ''): ProjectRules {
     deny: entries(o.deny),
     reasons: uniqueStrings(o.reasons),
     ...(f ? { file: { file: typeof f.file === 'string' ? f.file : '', ask: entries(f.ask), deny: entries(f.deny) } } : {}),
+    ...(m ? { managed: { files: m.files.map((x) => ({ file: String(x.file ?? ''), allow: entries(x.allow), ask: entries(x.ask), deny: entries(x.deny) })), ...(typeof m.only === 'string' && m.only ? { only: m.only } : {}) } } : {}),
     global: { file: typeof g.file === 'string' ? g.file : '', allow: entries(g.allow), ask: entries(g.ask), deny: entries(g.deny) },
   };
 }
@@ -63,6 +65,11 @@ export interface RulesPanelElements {
   addInput: HTMLInputElement;
   addBtn: HTMLButtonElement;
   addError: HTMLElement;
+  /** #rules-managed-for (with #rules-managed-file) and #rules-managed: an organisation's rules; #rules-managed-only: why no other allow rule counts */
+  managedOnly: HTMLElement;
+  managedFor: HTMLElement;
+  managedFile: HTMLElement;
+  managed: HTMLElement;
   /** #rules-file-for (with #rules-file-name) and #rules-file: the ask and deny rules of the project's own settings.json */
   fileFor: HTMLElement;
   fileName: HTMLElement;
@@ -258,6 +265,13 @@ export function createRulesPanel(opts: RulesPanelOptions): RulesPanel {
         name.title = from.file;
       };
       const g = current.global;
+      // Every file of an organisation's in one list: they hold together, whichever one a rule is in
+      const org = current.managed;
+      const of = (l: RuleList) => org?.files.flatMap((x) => x[l]) ?? [];
+      fromFile({ file: org?.files[0]?.file ?? '', allow: of('allow'), ask: of('ask'), deny: of('deny') }, els.managed, els.managedFor, els.managedFile);
+      els.managedFile.title = org?.files.map((x) => x.file).join('\n') ?? '';
+      els.managedOnly.hidden = !org?.only;
+      els.managedOnly.textContent = org?.only ?? '';
       fromFile(current.file ?? { file: '' }, els.file, els.fileFor, els.fileName);
       fromFile(g, els.global, els.globalFor, els.globalFile);
       const bad = [...LISTS.flatMap((l) => current![l]), ...LISTS.flatMap((l) => g[l])].filter((e) => e.error);

@@ -10,7 +10,7 @@ import type { PartInfo } from '../../shared/parts';
 import type { RpcEvents, RpcMethods } from '../../shared/rpc';
 import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
-import { normalizeConfig, withRecentDir } from '../config';
+import { normalizeConfig, policy, withRecentDir } from '../config';
 import { defaultWorkDir, onMachine, projectFolder } from '../platform';
 import { windowConfig } from '../providers';
 import { settingsLayer, type SettingsLayer } from '../config';
@@ -364,7 +364,10 @@ export class AppHost implements App {
   windowConfig(): AppConfig {
     const id = this.runtime.foregroundId();
     const s = this.store.get(id);
-    return { ...windowConfig(this.cfg, this.settings.info().owned, this.settings.envOwners(), s?.model && this.configFor(id)), folders: s?.folders, sessionMode: s?.mode };
+    const { owned, managed } = this.settings.info();
+    // (a mode the organisation does not allow is not the one the session runs in)
+    const sessionMode = s?.mode && policy.mode(s.mode);
+    return { ...windowConfig(this.cfg, owned, this.settings.envOwners(), s?.model && this.configFor(id)), folders: s?.folders, sessionMode, ...(managed ? { managed } : {}) };
   }
 
   private pushConfig(): void {

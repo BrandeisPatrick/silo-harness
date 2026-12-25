@@ -10,9 +10,9 @@ import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
 import { formField, formPanel } from './form.js';
 import { HOOK_EVENTS, hookEntryLine, hookResult, hookRunLine } from './model.js';
-import { button, card, cardAction, chip, iconButton, labelControls, lockButton, note, redraw, row, sectionTitle, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
+import { button, card, cardAction, chip, iconButton, labelControls, note, redraw, row, sectionTitle, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
 
-const WHOSE: Record<string, string> = { mod: 'Mod', plugin: 'Plugin', project: 'This project', user: 'Yours' };
+const WHOSE: Record<string, string> = { managed: 'Organisation', mod: 'Mod', plugin: 'Plugin', project: 'This project', user: 'Yours' };
 
 export function hooksSection(ctx: Ctx): Section {
   const el = h('section', {}, sectionTitle('Hooks'), note('Your own commands, run when the agent does something: check a command before it runs, format a file after an edit.'));
@@ -37,7 +37,7 @@ export function hooksSection(ctx: Ctx): Section {
       input.disabled = owner !== null;
       r.el.classList.toggle('sp-off', !input.checked);
       r.control.querySelector(':scope > .sp-lock')?.remove();
-      if (owner) input.before(lockButton('', () => ctx.show('developer', { row: owner === 'project' ? 'file-project' : 'file-user' })));
+      if (owner) input.before(ctx.lock(owner));
     }
   }
 
@@ -154,7 +154,9 @@ export function hooksSection(ctx: Ctx): Section {
   function render(info: HooksInfo): void {
     rows = [];
     const out: HTMLElement[] = [];
-    if (info.disabled) out.push(note('disableAllHooks is set in your settings.json, so only mod hooks run.', 'error'));
+    const only = ctx.managed()?.hooks;
+    if (only) out.push(note(only));
+    else if (info.disabled) out.push(note(`disableAllHooks is set in your settings.json, so only mod hooks${ctx.managed() ? ' and those of your organisation' : ''} run.`, 'error'));
     const last = new Map(info.runs.map((r) => [`${r.source} ${r.name}`, r]));
     for (const { event } of HOOK_EVENTS) info.hooks.filter((e) => e.event === event).forEach((e, i) => out.push(hookRow(e, i, last.get(`${e.source} ${e.name}`))));
     if (info.problems.length) {

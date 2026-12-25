@@ -2,7 +2,6 @@
 // model it runs on, a switch, and what is wrong with its file. A click opens the form (agent-form.ts) under the row; New
 // agent and Copy open it at the top. One form at a time, and it stays while the list is read again.
 
-import type { SettingOwner } from '../../shared/settings-info';
 import type { AgentInfo, PermissionMode } from '../../shared/types';
 import { allProviders, MODES } from '../bars/index.js';
 import { dirname, h } from '../dom.js';
@@ -14,7 +13,7 @@ import { firstSentence } from './feature-sections.js';
 import { parseInteger, SUB_SESSION_LIMITS } from './model.js';
 import { agentModelChoices, agentModelWords, cutId } from './models-model.js';
 import { picker, type Picker } from './picker.js';
-import { advanced, button, card, iconButton, labelControls, lockButton, note, redraw, row, sectionTitle, switchControl, type Row } from './ui.js';
+import { advanced, button, card, iconButton, labelControls, note, redraw, row, sectionTitle, switchControl, type Row } from './ui.js';
 
 const GROUPS: { source: AgentInfo['source']; title: string }[] = [
   { source: 'project', title: 'This project' },
@@ -120,15 +119,16 @@ export function agentsSection(ctx: Ctx): Section {
     const labels = new Map(allProviders(ctx.config()).map((p) => [p.name, p.label]));
     for (const { agent, row: r, input, model } of rows) {
       input.checked = !off().some((n) => same(n, agent.name));
-      input.disabled = lockOff !== null;
+      // (one an organisation turned off stays off, whoever's list the others are in)
+      const held = (ctx.managed()?.lists?.agentsOff ?? []).some((n) => same(n, agent.name));
+      input.disabled = lockOff !== null || held;
       r.el.classList.toggle('sp-off', !input.checked);
       const words = agentModelWords(agent.model, pickedFor(agent.name), labels);
       model.show(cutId(words.label, 24), { title: words.title });
       model.disable(lockModel !== null);
       r.control.querySelectorAll(':scope > .sp-lock').forEach((x) => x.remove());
-      const lock = (owner: SettingOwner) => lockButton('', () => ctx.show('developer', { row: owner === 'project' ? 'file-project' : 'file-user' }));
-      if (lockModel) model.el.before(lock(lockModel));
-      if (lockOff) input.before(lock(lockOff));
+      if (lockModel) model.el.before(ctx.lock(lockModel));
+      if (lockOff || held) input.before(ctx.lock(held ? 'managed' : lockOff!));
     }
   }
 

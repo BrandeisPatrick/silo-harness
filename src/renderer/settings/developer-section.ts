@@ -7,7 +7,7 @@
 import type { CliStatus } from '../../shared/providers';
 import type { HistoryStats } from '../../shared/history';
 import type { ModInfo } from '../../shared/mods';
-import type { AppInfo, ProjectAddress, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
+import type { AppInfo, ManagedInfo, ProjectAddress, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
 import { h } from '../dom.js';
 import { onPush } from '../rpc.js';
 import { fileState } from './model.js';
@@ -139,6 +139,18 @@ function filesCard(ctx: Ctx, onInfo: (info: SettingsInfo | null) => void): { car
     return out;
   }
 
+  /** This copy is managed: where the file is, and each thing it holds */
+  function managedRow(m: ManagedInfo): HTMLElement {
+    const r = row({ id: 'file-managed', title: 'Managed by your organisation', desc: '', keywords: `managed settings organisation organization company admin policy locked locks enterprise ${m.path} ${m.locks.map((l) => l.text).join(' ')}` });
+    pathDesc(r, m.path);
+    const held = m.locks.length;
+    r.el.querySelector('.sp-row-title')!.append(chip(m.stop ? 'No run can start' : 'Applied', m.stop ? 'danger' : 'ok'));
+    if (held) r.descEl.after(h('ul', { class: 'sp-managed-locks' }, ...m.locks.map((l) => h('li', { title: l.key }, l.text))));
+    const wrong = [...(m.stop ? [m.stop] : []), ...m.problems.map((p) => `${p.key}: ${p.message}`)];
+    if (wrong.length) r.problem(wrong.join('\n'));
+    return r.el;
+  }
+
   function addressRow(f: SettingsFileInfo, a: ProjectAddress): Row {
     const r: Row = row(
       { id: `file-address-${a.host.replace(/[^a-z0-9]+/gi, '-')}`, title: `Provider at ${a.host}`, desc: 'Not used: your conversation would go there.', keywords: 'trust allow project provider address conversation' },
@@ -157,7 +169,7 @@ function filesCard(ctx: Ctx, onInfo: (info: SettingsInfo | null) => void): { car
   }
 
   function render(info: SettingsInfo): void {
-    c.body.replaceChildren();
+    c.body.replaceChildren(...(info.managed ? [managedRow(info.managed)] : []));
     for (const scope of ['user', 'project'] as const) {
       const f = info.files.find((x) => x.scope === scope);
       if (f) c.body.append(...fileRows(f));

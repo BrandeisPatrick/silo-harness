@@ -5,6 +5,7 @@ import type { BrowserConfig } from './browser';
 import type { DreamingConfig } from './dreaming';
 import type { FlowLimits } from './flows';
 import type { ModsConfig } from './mods';
+import type { ManagedInfo } from './settings-info';
 import type { VoiceConfig } from './voice';
 import type { NetworkConfig } from './network';
 
@@ -58,6 +59,8 @@ export interface AppConfig {
   providers: Record<string, NamedProviderConfig>;
   /** Only in the window's copy: the providers resolved, keys reduced to set / not set. Never stored. */
   providerView?: ProvidersView;
+  /** Only in the window's copy, and only where there are any: what an organisation's managed settings hold. Never stored. */
+  managed?: ManagedInfo;
   workingDirectory: string;
   /** Only in a session's config and the window's copy: the session's other folders (Session.folders). Never stored. */
   folders?: string[];

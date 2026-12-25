@@ -102,6 +102,7 @@ export function createRemote(app: App, opts: RemoteOptions = {}): RemoteControll
       ...(cfg.https && certificate() ? { certificate: certificate() } : {}),
       ...(l && startedAt ? { startedAt } : {}),
       ...((refused() ?? error) ? { error: refused() ?? error } : {}),
+      ...(refused() ? { refused: refused()! } : {}),
     };
   };
   const push = () => app.push('remote:changed', status());

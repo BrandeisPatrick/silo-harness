@@ -224,7 +224,7 @@ export function setupBrowser(app: App, browsers: Browsers): void {
     const v = typeof value === 'string' ? value.trim() : '';
     if (!v || v.length > 300 || /[\r\n]/.test(v)) throw new Error('Not a site.');
     const owner = settingsLayer.info().owned[`browser.${field}`];
-    if (owner) throw new Error(`Set in ${owner === 'project' ? "the project's" : 'your'} settings.json; change it there.`);
+    if (owner) throw new Error(owner === 'managed' ? 'Set by your organisation.' : `Set in ${owner === 'project' ? "the project's" : 'your'} settings.json; change it there.`);
     const next = app.updateConfig((c) => ({ ...c, browser: { ...c.browser, [field]: editedList(c.browser?.[field] ?? [], op, v) } }));
     return [...next.browser[field]];
   });

@@ -372,7 +372,7 @@ export function hookEntryLine(e: HookEntryInfo, tilde: (p: string) => string = (
   if (e.async) parts.push('in the background');
   if (e.onFailure === 'block') parts.push('blocks when it fails');
   if (e.type !== 'mod' && e.timeout !== (e.event === 'UserPromptSubmit' ? 30 : e.event === 'SafetyCheck' ? 60 : 600)) parts.push(`${e.timeout} s`);
-  parts.push(e.source === 'mod' ? `the mod ${e.sourceLabel}` : e.source === 'plugin' ? `the plugin ${e.sourceLabel}` : tilde(e.sourceLabel));
+  parts.push(e.source === 'managed' ? 'your organisation' : e.source === 'mod' ? `the mod ${e.sourceLabel}` : e.source === 'plugin' ? `the plugin ${e.sourceLabel}` : tilde(e.sourceLabel));
   return parts.join(' · ');
 }
 

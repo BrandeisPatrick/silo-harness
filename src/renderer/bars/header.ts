@@ -2,7 +2,7 @@
 // other providers that could be used as they are), the folder chip's label, and applyConfigToUi, which makes the
 // window follow the config whenever it changed (a Settings save, a chip, the main process).
 
-import type { AppConfig, PermissionMode, SiloHarnessApi } from '../../shared/types';
+import type { AppConfig, PermissionMode, ProviderView, SiloHarnessApi } from '../../shared/types';
 import { bus } from '../bus.js';
 import { setDiffBaseDir } from '../widgets/index.js';
 import { basename, byId, escapeHtml } from '../dom.js';
@@ -74,7 +74,8 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
   }
 
   async function toggleMode(): Promise<void> {
-    await setMode(nextMode(currentMode()));
+    const next = nextMode(currentMode(), config().managed?.modes);
+    if (next !== currentMode()) await setMode(next);
   }
 
   modeBtn.onclick = () => {
@@ -82,9 +83,11 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     const mode = currentMode();
     const item = (m: PermissionMode): MenuItem => {
       const info = MODES[m];
+      const no = config().managed?.modes[m];
       return {
         label: info.label,
-        description: info.desc,
+        description: no ?? info.desc,
+        disabled: !!no,
         icon: info.icon,
         // Neutral icons, as Claude Code's menus; Bypass keeps its red words
         danger: m === 'bypass',
@@ -143,11 +146,15 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     const active = sessionProvider(config());
     const current = active.model;
     // The other providers that could be used as they are
-    const others = allProviders(config()).filter((p) => p.name !== active.name && !p.error);
-    const switchSection = (): MenuSection[] => (others.length ? [{ label: 'Provider', items: others.map((p) => ({ label: p.label, hint: p.modelNames?.[p.model] ?? p.model, onSelect: () => void setModel(p.name, p.model) })) }] : []);
+    // … and those set up that an organisation does not allow, grey, with the reason
+    const noProvider = (p: ProviderView) => p.refused ?? p.refusedModels?.[p.model];
+    const others = allProviders(config()).filter((p) => p.name !== active.name && (!p.error || (noProvider(p) && p.model && p.key !== 'missing')));
+    // Models of its list an organisation does not allow stay in it, grey, with the reason
+    let refused = active.refusedModels ?? {};
+    const switchSection = (): MenuSection[] => (others.length ? [{ label: 'Provider', items: others.map((p) => ({ label: p.label, hint: p.modelNames?.[p.model] ?? p.model, disabled: !!noProvider(p), description: noProvider(p), onSelect: () => void setModel(p.name, p.model) })) }] : []);
     const section = (models: string[], note?: string): MenuSection => ({
       label: active.label,
-      items: models.map((m) => ({ label: active.modelNames?.[m] ?? m, checked: m === current, onSelect: () => void (m === current ? focusComposer() : setModel(active.name, m)) })),
+      items: models.map((m) => ({ label: active.modelNames?.[m] ?? m, checked: m === current, disabled: !!refused[m], description: refused[m], onSelect: () => void (m === current ? focusComposer() : setModel(active.name, m)) })),
       note,
     });
     const forNew: MenuItem[] = current && !active.error && onItsOwn() ? [{ label: 'Use for new sessions', icon: 'plus', onSelect: () => void chooseModel("Couldn't use it for new sessions", () => rpc('sessions.useForNew', sessionId())) }] : [];
@@ -157,6 +164,8 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     const menu = openMenu(sections(own, active.type === 'ollama' ? 'Loading models…' : active.models.length ? undefined : 'Loading models…'), opts);
     try {
       const models = active.type === 'ollama' ? await api.listOllamaModels() : await rpc('providers.models', active.name);
+      if (!menuAnchoredTo(modelBtn)) return;
+      if (config().managed) refused = (await rpc('providers.catalog', active.name)).refused ?? refused;
       if (!menuAnchoredTo(modelBtn)) return;
       const list = [...new Set([...(current ? [current] : []), ...models])];
       const none = active.type === 'ollama' ? 'No local models. Try: ollama pull qwen3:8b' : 'The service listed no models.';

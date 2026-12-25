@@ -31,7 +31,7 @@ import {
   type NewModKind,
 } from '../mods/index.js';
 import { lookTab, type LookTab } from './look-tab.js';
-import { actions, button, card, chip, newMenu, row, sectionTitle, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
+import { actions, button, card, chip, newMenu, offNote, row, sectionTitle, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
 import { tilde } from '../home.js';
 import type { Ctx, Section } from './ctx.js';
 
@@ -283,6 +283,7 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
   const safe = row({ id: 'mods-safe', title: 'Safe mode', desc: 'Turns off mods that aren’t built in.', keywords: 'disable all off trouble turn off every mod that is not built in' }, safeInput);
   safe.el.classList.add('clickable');
 
+  const off = offNote();
   const listEl = h('div', { class: 'sp-mod-list' });
 
   // ---------- The tab strip ----------
@@ -402,7 +403,7 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
   // Appearance's tab strip and panel; the Mods page: safe mode, the toolbar, its forms and the list
   const panel = h('div', { id: 'sp-modpanel', role: 'tabpanel' }, ...Object.values(heads));
   const looksEl = h('div', { class: 'sp-looks' }, tabsEl, panel);
-  const modsPanel = h('div', { class: 'sp-mods' }, card(null, safe), toolbar, installForm, createForm, status, listEl);
+  const modsPanel = h('div', { class: 'sp-mods' }, off, card(null, safe), toolbar, installForm, createForm, status, listEl);
   el.append(modsPanel);
 
   function showTab(next: ModTab, opts?: { preview?: string }): void {
@@ -552,7 +553,9 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
     const sw = switchControl(m.state === 'on', (on) => void setEnabled(m, on, sw));
     sw.setAttribute('aria-label', `${name}: ${m.state === 'on' ? 'on' : 'off'}`);
     sw.dataset.focusKey = `${m.key}|switch`;
-    sw.disabled = m.state === 'invalid';
+    const why = m.scope !== 'bundled' ? ctx.managed()?.features.mods : undefined;
+    sw.disabled = m.state === 'invalid' || Boolean(why);
+    if (why) sw.title = why;
     r.control.append(sw);
 
     const detail = h('div', { class: 'sp-mod-detail', hidden: !open });
@@ -774,6 +777,11 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
     el,
     sync(cfg) {
       safeInput.checked = Boolean(cfg.mods?.safeMode);
+      const why = ctx.managed()?.features.mods;
+      // (its switches are drawn with it)
+      if (off.hidden === Boolean(why)) renderAll();
+      off.show(why);
+      ctx.refuse(safe, why);
       renderLooks();
     },
     async load() {

@@ -96,6 +96,7 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     policy.tell();
     // (which hooks, modes and features there are may have changed with no field of the config)
     app.push('settings:changed', layer.info());
+    app.push('config:changed', app.windowConfig());
   }, pollMs * 4);
   managed.unref?.();
 

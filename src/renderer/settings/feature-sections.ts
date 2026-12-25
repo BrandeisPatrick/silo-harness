@@ -6,7 +6,7 @@ import type { RemoteStatus } from '../../shared/remote';
 import { copyWithFeedback, dirname, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { onPush } from '../rpc.js';
-import { button, card, group, iconButton, labelControls, lockButton, note, row, sectionTitle, segmented, switchControl, type Row } from './ui.js';
+import { button, card, group, iconButton, labelControls, note, row, sectionTitle, segmented, switchControl, type Row } from './ui.js';
 import type { Ctx, Section } from './ctx.js';
 import type { PageTarget } from './model.js';
 
@@ -45,7 +45,10 @@ export function skillsSection(ctx: Ctx): Section {
       s.input.disabled = owner !== null;
       s.row.el.classList.toggle('sp-off', !s.input.checked);
       s.row.control.querySelector(':scope > .sp-lock')?.remove();
-      if (owner) s.input.before(lockButton('', () => ctx.show('developer', { row: owner === 'project' ? 'file-project' : 'file-user' })));
+      // One an organisation turned off stays off, whoever's list the others are in
+      const held = (ctx.managed()?.lists?.skillsOff ?? []).some((n) => same(n, s.name));
+      s.input.disabled ||= held;
+      if (owner || held) s.input.before(ctx.lock(held ? 'managed' : owner!));
     }
   }
 
@@ -259,14 +262,16 @@ export function remoteSection(ctx: Ctx): Section {
   function render(): void {
     if (!status) return;
     onInput.checked = status.enabled;
+    ctx.refuse(onRow, ctx.managed()?.features.remoteControl);
     bindSeg.set(status.bind);
-    for (const p of onParts) p.hidden = !status.enabled;
+    const on = status.enabled && !ctx.managed()?.features.remoteControl;
+    for (const p of onParts) p.hidden = !on;
     bindRow.setDesc(status.bind === 'lan' ? 'Anyone on your Wi-Fi with the link.' : 'Only a browser on this Mac.');
     const lan = status.bind === 'lan';
     httpsInput.checked = status.https;
-    httpsRow.el.hidden = !status.enabled || !lan;
+    httpsRow.el.hidden = !on || !lan;
     const cert = status.certificate;
-    certificateRow.el.hidden = !status.enabled || !lan || !status.https || !cert;
+    certificateRow.el.hidden = !on || !lan || !status.https || !cert;
     certificateRow.setDesc(cert?.stale ? 'This Mac has a new name or address: make a new one.' : 'Once per phone: AirDrop it, install it, then trust it.');
     certificateButton.replaceChildren(cert?.stale ? 'New certificate' : 'Show in Finder');
     linksEl.replaceChildren();
@@ -288,7 +293,7 @@ export function remoteSection(ctx: Ctx): Section {
         const r = row({ id: `remote-url-${i}`, title: label, desc: i === 0 ? 'Share it like a password.' : '', keywords: 'link url address copy anyone with a link can read and run your sessions share it like a password' }, h('span', { class: 'sp-control-group' }, h('span', { class: 'sp-link-text', title: 'Copy gives the full link' }, masked), copy));
         linksEl.append(r.el);
       });
-    } else if (status.enabled) onRow.problem(status.error ? `Couldn't start: ${status.error}` : null);
+    } else if (status.enabled && !ctx.managed()?.features.remoteControl) onRow.problem(status.error ? `Couldn't start: ${status.error}` : null);
     devicesRow.setDesc(status.running ? (status.clients ? `${status.clients} connected now.` : 'None connected.') : 'Starting…');
     ctx.refreshSearch();
   }
@@ -302,6 +307,7 @@ export function remoteSection(ctx: Ctx): Section {
   return {
     id: 'remote',
     el,
+    sync: render,
     async load() {
       try {
         status = await ctx.call('remote.status');

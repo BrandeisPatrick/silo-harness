@@ -19,12 +19,12 @@ import { escapeHtml, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { parseInteger, parseText, parseUrl } from './model.js';
 import { addFormReady, checkChoices, checkDesc, checkLine, checkModelWords, checkTestPlan, checkTestWords, cutId, keyFromWords, keyShown, LatestRequests, modelIds, pickableProviders, pickerMatches, providerStatus, shortReason, suggestName, testWords, thinkingWords } from './models-model.js';
-import { advanced as pageAdvanced, button, card, disclosure, iconButton, lockButton, row, sectionTitle, selectControl, type Choice, type Row } from './ui.js';
+import { advanced as pageAdvanced, button, card, disclosure, iconButton, row, sectionTitle, selectControl, type Choice, type Row } from './ui.js';
 import { contextRows } from './config-sections.js';
 import { onPush } from '../rpc.js';
 import { activeProvider, allProviders } from '../bars/index.js';
 import { chatGptRows } from './chatgpt-rows.js';
-import { dot, picker } from './picker.js';
+import { dot, type PickItem, picker } from './picker.js';
 import type { Ctx, Section } from './ctx.js';
 
 /** A list the page fetched less than this long ago is shown again as it is (opening the picker later asks again) */
@@ -48,15 +48,12 @@ export function modelSection(ctx: Ctx): Section {
   /** A control and what sits at its right (a status, a button), the pair lined up across the card's rows */
   const pair = (control: HTMLElement, ...side: HTMLElement[]) => h('div', { class: 'sp-pair' }, control, h('div', { class: 'sp-pair-side' }, ...side));
 
-  /** The lock on a control a project's settings.json sets (your own file is written to, so it does not lock) */
-  function setLock(r: Row, owner: SettingOwner | null): void {
-    let lock = r.control.querySelector<HTMLButtonElement>(':scope > .sp-lock');
-    if (owner === 'project') {
-      if (!lock) {
-        lock = lockButton('', () => ctx.show('developer', { row: 'file-project' }));
-        r.control.querySelector('.sp-saved')!.after(lock);
-      }
-    } else lock?.remove();
+  /** The lock on a control a project's settings.json or an organisation sets (your own file is written to, so it does not lock); true when it is locked */
+  function setLock(r: Row, owner: SettingOwner | null): boolean {
+    r.control.querySelector(':scope > .sp-lock')?.remove();
+    if (!owner || owner === 'user') return false;
+    r.control.querySelector('.sp-saved')!.after(ctx.lock(owner));
+    return true;
   }
 
   // ---------- The lists of models ----------
@@ -103,7 +100,7 @@ export function modelSection(ctx: Ctx): Section {
     list: () => ({
       items: pickableProviders(allProviders(cfgNow()), catMap(), activeName()).map((p) => {
         const st = statusOf(p);
-        return { value: p.name, label: providerName(p), dot: st.tone, note: st.word === 'Ready' ? '' : st.word, title: st.reason || providerName(p) };
+        return { value: p.name, label: providerName(p), dot: st.tone, note: p.refused ? 'Not allowed' : st.word === 'Ready' ? '' : st.word, title: st.reason || providerName(p), off: p.refused };
       }),
     }),
     onPick: (n) => void useProvider(n),
@@ -136,15 +133,15 @@ export function modelSection(ctx: Ctx): Section {
     providerRow.setDesc(shortReason(st.reason));
     providerRow.descEl.title = st.reason !== shortReason(st.reason) ? st.reason : '';
     providerRow.descEl.classList.toggle('danger', st.tone === 'danger');
-    const owner = ctx.ownerOf('provider');
-    setLock(providerRow, owner);
-    providerPicker.disable(owner === 'project');
+    providerPicker.disable(setLock(providerRow, ctx.ownerOf('provider')));
     if (providerPicker.isOpen()) providerPicker.refresh();
   }
 
   // ---------- Model ----------
 
   const modelField = (p: ProviderView) => (p.name === 'ollama' ? 'ollama.model' : p.name === 'portkey' ? 'portkey.model' : `providers.${p.name}.model`);
+  /** Why the organisation does not allow this model, when it does not */
+  const refusedOf = (p: ProviderView, id: string) => catOf(p.name)?.refused?.[id] ?? p.refusedModels?.[id];
   const modelPicker = picker({
     id: 'provider-model',
     width: FIELD,
@@ -157,7 +154,7 @@ export function modelSection(ctx: Ctx): Section {
       const cat = catOf(p.name);
       const ids = modelIds(p, cat, [p.model]);
       const m = pickerMatches(ids, q);
-      const items = m.shown.map((id) => ({ value: id, label: p.modelNames?.[id] ?? cutId(id, id === p.model ? 42 : 50), title: id, note: id === p.model ? 'In use' : '' }));
+      const items: PickItem[] = m.shown.map((id) => ({ value: id, label: p.modelNames?.[id] ?? cutId(id, id === p.model ? 42 : 50), title: id, note: refusedOf(p, id) ? 'Not allowed' : id === p.model ? 'In use' : '', off: refusedOf(p, id) }));
       // What was typed, as it is: first when nothing listed matches, else after the matches (Enter takes the first)
       if (m.typed) items[m.shown.length ? 'push' : 'unshift']({ value: m.typed, label: cutId(m.typed, 38), title: m.typed, note: 'Use as typed' });
       const more = m.matched - m.shown.length;
@@ -232,9 +229,7 @@ export function modelSection(ctx: Ctx): Section {
     const other = own && (own.name !== p.name || own.model !== p.model);
     modelRow.setDesc(p.error?.startsWith('There is no provider') ? '' : !p.model ? 'Choose a model to start.' : other ? 'For new sessions. This one keeps its own.' : 'For new sessions.');
     modelRow.descEl.title = other ? `This session: ${own.model} · ${own.label}` : '';
-    const owner = ctx.ownerOf(modelField(p));
-    setLock(modelRow, owner);
-    modelPicker.disable(owner === 'project' || Boolean(p.error?.startsWith('There is no provider')));
+    modelPicker.disable(setLock(modelRow, ctx.ownerOf(modelField(p))) || Boolean(p.error?.startsWith('There is no provider')));
     testBtn.disabled = testing || !p.model || p.key === 'missing';
     testBtn.title = p.key === 'missing' ? (p.chatgpt ? 'Sign in first.' : 'Add its key first.') : 'Sends one short request';
     if (modelPicker.isOpen()) modelPicker.refresh();
@@ -343,14 +338,14 @@ export function modelSection(ctx: Ctx): Section {
     keyText.textContent = keyShown(p);
     keyBox.classList.toggle('none', p.key !== 'set');
     keyBox.title = p.key === 'set' ? (p.keyFrom === 'shell' || p.keyFrom === 'project' ? `${keyFromWords(p)} (${p.keySource})` : keyFromWords(p)) : '';
-    // A key from your shell, a project's settings.json or a command is read-only here: the lock says where it comes from
-    const readOnly = p.key === 'set' && !p.keyEditable && (p.keyFrom === 'shell' || p.keyFrom === 'project' || p.keyFrom === 'command');
+    // A key from your shell, a project's settings.json, a command or your organisation is read-only here: the lock says where it comes from
+    const readOnly = p.key === 'set' && !p.keyEditable && (p.keyFrom === 'shell' || p.keyFrom === 'project' || p.keyFrom === 'command' || p.keyFrom === 'managed');
     keyBox.classList.toggle('locked', readOnly);
     keyBox.querySelector('.sp-lock')?.remove();
     if (readOnly) {
-      const where = p.keyFrom === 'command' ? `Set in your settings.json (${p.keySource})` : p.keyFrom === 'shell' ? `Set in your shell${p.keySource ? ` (${p.keySource})` : ''}` : `Set in this project's settings.json${p.keySource ? ` (${p.keySource})` : ''}`;
+      const where = p.keyFrom === 'managed' ? 'Set by your organisation' : p.keyFrom === 'command' ? `Set in your settings.json (${p.keySource})` : p.keyFrom === 'shell' ? `Set in your shell${p.keySource ? ` (${p.keySource})` : ''}` : `Set in this project's settings.json${p.keySource ? ` (${p.keySource})` : ''}`;
       const lock: HTMLElement =
-        p.keyFrom === 'project' ? lockButton('', () => ctx.show('developer', { row: 'file-project' })) : h('span', { class: 'sp-lock', role: 'img', html: icon('lock', 13) });
+        p.keyFrom === 'project' || p.keyFrom === 'managed' ? ctx.lock(p.keyFrom) : h('span', { class: 'sp-lock', role: 'img', html: icon('lock', 13) });
       lock.title = where;
       lock.setAttribute('aria-label', where);
       keyBox.append(lock);

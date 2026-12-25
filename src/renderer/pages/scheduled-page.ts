@@ -204,9 +204,12 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
           { anchor: newBtn, placement: 'bottom-end', minWidth: 180, onClose: () => newBtn.setAttribute('aria-expanded', 'false') },
         );
       });
+      // Turned off by an organisation: nothing runs and nothing is added; what is there can be looked at and deleted
+      const off = d.config()?.managed?.features.schedules;
+      newBtn.disabled = !!off;
       tools.append(newBtn);
       col.append(h('div', { class: 'pg-toolbar' }, tabs, h('span', { class: 'spacer' }), tools));
-      col.append(banner(BANNER, { id: 'scheduled-banner' }));
+      col.append(banner(off ?? BANNER, { id: 'scheduled-banner' }));
       const body = h('div', { class: 'pg-body', id: 'scheduled-body', role: 'tabpanel', 'aria-label': tab === 'yours' ? 'Your tasks' : 'Templates' });
       col.append(body);
       drawGrid();
@@ -253,6 +256,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     function emptyState(): HTMLElement {
       const create = h('button', { type: 'button', class: 'btn primary', id: 'task-empty-new' }, h('span', { html: icon('plus', 14) }), h('span', {}, 'New task'));
       create.addEventListener('click', () => openForm({}));
+      create.disabled = !!d.config()?.managed?.features.schedules;
       const browse = h('button', { type: 'button', class: 'btn' }, 'Browse templates');
       browse.addEventListener('click', () => {
         tab = 'templates';

@@ -261,6 +261,8 @@ export interface ProvidersView {
   session?: ProviderView;
   /** Keys can be kept in the macOS Keychain, so one in a file can be moved there */
   keychain?: boolean;
+  /** The organisation that manages this copy does not allow OpenAI's service for ChatGPT plans: it is not offered */
+  noChatGpt?: boolean;
 }
 
 export interface OllamaConfig {

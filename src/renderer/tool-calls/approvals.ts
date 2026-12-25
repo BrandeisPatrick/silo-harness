@@ -112,7 +112,7 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
     const said = typeof card?.args.description === 'string' ? card.args.description.replace(/\s+/g, ' ').trim() : '';
     if (said) body.insertAdjacentHTML('beforeend', `<p class="prompt-text">${escapeHtml(said)}</p>`);
     // A purchase or an account card says what it saw as written; a browser_eval's reason reads like a guard's
-    const custom = browser ? browser.card === 'purchase' || browser.card === 'account' : typeof ev.alwaysLabel === 'string' && !ev.alwaysLabel.trim() && typeof ev.projectLabel === 'string' && !ev.projectLabel.trim();
+    const custom = browser ? browser.card === 'purchase' || browser.card === 'account' : !ev.once && typeof ev.alwaysLabel === 'string' && !ev.alwaysLabel.trim() && typeof ev.projectLabel === 'string' && !ev.projectLabel.trim();
     // After a shell sandbox block: Allow and Deny only, but in Auto mode's words, with the line that showed the block
     const sandboxLine = typeof ev.sandboxLine === 'string' ? ev.sandboxLine.trim() : '';
     if (reason) body.insertAdjacentHTML('beforeend', `<p class="prompt-text prompt-note">${escapeHtml(stopNote(ev.mode, reason, custom && !sandboxLine))}</p>`);
@@ -179,6 +179,9 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
     // The amber line under the rest: "This looks like a sign-in site"
     const note = typeof ev.note === 'string' ? ev.note.trim() : '';
     if (note) body.insertAdjacentHTML('beforeend', `<p class="prompt-text prompt-note warn">${escapeHtml(note)}</p>`);
+
+    // Why there is no lasting yes: only an organisation's rules count
+    if (typeof ev.once === 'string' && ev.once) body.insertAdjacentHTML('beforeend', `<p class="prompt-text prompt-note">${escapeHtml(ev.once)}</p>`);
 
     // An empty label (a tool's own question) means the card has no such answer: only Allow once and Deny.
     const noAlways = typeof ev.alwaysLabel === 'string' && !ev.alwaysLabel.trim();

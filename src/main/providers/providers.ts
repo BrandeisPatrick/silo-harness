@@ -385,7 +385,7 @@ export function providersView(cfg: AppConfig, owned: Record<string, SettingOwner
   const all = providerNames(cfg).map((n) => providerView(resolveProvider(cfg, n, env), owned[`providers.${n}`], keyPlace(cfg, n, owned, envBy, env)));
   const name = cfg.provider || 'ollama';
   const active = all.find((p) => p.name === name) ?? providerView(resolveProvider(cfg, name, env));
-  return { active, all, ...(cfg.keychain !== false && keychainOn() ? { keychain: true } : {}) };
+  return { active, all, ...(cfg.keychain !== false && keychainOn() ? { keychain: true } : {}), ...(notAllowed(CHATGPT_API) ? { noChatGpt: true } : {}) };
 }
 
 /**
@@ -428,6 +428,7 @@ export function acceptFromWindow<T extends Partial<AppConfig>>(current: AppConfi
   delete out.providerView;
   delete (out as Partial<AppConfig>).folders;
   delete (out as Partial<AppConfig>).sessionMode;
+  delete (out as Partial<AppConfig>).managed;
   delete (out as Partial<AppConfig>).providers;
   if (next.portkey) {
     const pk = { ...next.portkey };
