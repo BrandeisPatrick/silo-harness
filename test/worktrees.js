@@ -207,10 +207,13 @@ const refusal = (p) => p.then(() => null, (e) => (e instanceof wt.WorktreeError 
   const list = await cmd('');
   check('/worktree lists them with their sessions', /\*\*part-a\*\*: `silo\/part-a`, 1 commit to merge, 1 file not committed · "Part A"/.test(list.card), list);
   state.replies.push({ when: (p) => String(firstUser(p)?.content).includes('Tidy the readme'), content: 'Tidied.' });
+  rt.setMode(parent, 'plan');
   const fresh = await cmd('new Tidy the readme');
   await idle();
   const tidy = app.store.all().find((s) => worktreeOf(s.cwd)?.name === 'tidy-the-readme');
   check('/worktree new starts a session in one, beside this one', /on silo\/tidy-the-readme\./.test(fresh.notice) && !!tidy && tidy.messages.length > 1 && rt.foregroundId() === parent, fresh);
+  check('… in the mode of this one', tidy.mode === 'plan' && app.configFor(tidy.id).permissionMode === 'plan', tidy.mode);
+  rt.setMode(parent, 'bypass');
   check('/worktree remove refuses open changes', /not committed/.test((await cmd('remove part-a')).error));
   const removed = await cmd('remove tidy-the-readme');
   check('/worktree remove: gone with its branch, its session goes on in the project', /Removed the worktree tidy-the-readme and its branch silo\/tidy-the-readme\./.test(removed.notice) && tidy.cwd === app1, removed);

@@ -92,6 +92,8 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   // The window's copy of the config has its keys masked (windowConfig); acceptFromWindow keeps the real ones.
   ipcMain.handle('config:get', () => app.windowConfig());
   ipcMain.handle('config:set', (_e, sent: AppConfig) => {
+    // Settings chose another mode for new sessions
+    if (sent?.permissionMode && sent.permissionMode !== cfg().permissionMode) runtime.keepModes();
     app.updateConfig((current) => {
       const next = acceptFromWindow(current, sent ?? ({} as AppConfig));
       // MCP servers, trust, rules, recents, mods and remote control are changed through their own handlers only: a

@@ -418,6 +418,7 @@ export function acceptFromWindow<T extends Partial<AppConfig>>(current: AppConfi
   const out = { ...next } as T & { providerView?: unknown };
   delete out.providerView;
   delete (out as Partial<AppConfig>).folders;
+  delete (out as Partial<AppConfig>).sessionMode;
   delete (out as Partial<AppConfig>).providers;
   if (next.portkey) {
     const pk = { ...next.portkey };

@@ -26,7 +26,7 @@ machines/      other machines over SSH, for a session whose folder is on one (pl
                (sftp.ts), `diskOf(path)`: the same few file operations here and there (disk.ts), opening a folder there (open.ts)
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
                (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts (permission rules),
-               sandbox.ts and sandbox-profile.ts (the shell sandbox)
+               sandbox.ts and sandbox-profile.ts (the shell sandbox), the modes in order (modes.ts)
 tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the
                agent's own tools: files (fs.ts; find-text.ts, where the text of an edit is; text-kept.ts, the bytes an edit keeps; notebook.ts for Jupyter's, pdf.ts and the process that parses, pdf-child.ts, for PDFs), the shell (shell.ts), long output saved to a file (saved-output.ts),
                plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts) and the PTYs behind them
@@ -216,6 +216,13 @@ It is set by the first reply (the runtime notes the model at `run_start` and kee
 `assistant_message`), by the RPCs `sessions.setModel` / `sessions.setEffort`, or at creation (forks, sub-sessions).
 The window reads it as `providerView.session`, beside `providerView.active`, the app's.
 
+A session's own permission mode is `Session.mode`, laid over the config in the same place, so `permissionMode` in the
+config of a session is the one it works in; in `app.config()` it is what a session without one follows. It is set by
+the RPC `sessions.setMode`, by an answer on a card or a plan (`runtime.setMode`), or at creation; `sessions.useModeForNew`
+writes the app's, and `runtime.keepModes()` first gives the running sessions theirs. The window reads it as
+`sessionMode`, beside `permissionMode`; like `folders` it is never taken back from there. Of two modes,
+`narrower(a, b)` (permissions/modes.ts) is the one that lets less run.
+
 A custom agent is a sub-session with `Session.agent`: its name, instructions, tool limits and turn limit, copied from its
 file by `prepareAgent` (subagents/agents.ts) when it starts, and kept with the session, its forks and its history log.
 `toolPool` leaves out the tools it may not have, so the groups and `load_tools` follow; `systemPromptParts` adds the
@@ -258,7 +265,7 @@ export interface App {
   readonly userData: string;                       // Electron's userData folder
   readonly appRoot: string;                        // app.getAppPath()
   config(): AppConfig;                             // its provider and model: what new sessions start with
-  configFor(sessionId: string): AppConfig;         // with the session's own model in it
+  configFor(sessionId: string): AppConfig;         // with the session's own model and permission mode in it
   windowConfig(): AppConfig;                       // the window's copy: no keys, the providers resolved
   updateConfig(change: Partial<AppConfig> | ((current: AppConfig) => AppConfig)): AppConfig; // normalise, save, onConfig, push 'config:changed'
   onConfig(cb: (next: AppConfig, prev: AppConfig) => void): Disposer;

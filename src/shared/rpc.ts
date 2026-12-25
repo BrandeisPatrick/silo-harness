@@ -7,6 +7,7 @@ import type { CommandInfo, CommandResult } from './workspace';
 import type { SessionMeta, TranscriptItem } from './session';
 import type { LiveState } from './events';
 import type { AppConfig } from './config';
+import type { PermissionMode } from './permissions';
 import type { ModsEvents, ModsRpc } from './mods';
 import type { ContextRpc } from './context';
 import type { HistoryRpc } from './history';
@@ -39,6 +40,10 @@ export interface CoreRpc {
   'sessions.transcript': (id: string) => TranscriptItem[];
   /** The files a rewind of the current session to this checkpoint leaves as they are unless told otherwise: something else may have changed them since */
   'sessions.changedSince': (turn: number) => string[];
+  /** Gives a session its own permission mode, from its next step on. The window follows config:changed */
+  'sessions.setMode': (id: string, mode: PermissionMode) => void;
+  /** New sessions start in this session's mode ("Use for new sessions") */
+  'sessions.useModeForNew': (id: string) => void;
   /** The folder a session works in when none was chosen (~/Documents/Silo), made again if it is missing */
   'config.defaultWorkDir': () => string;
 }

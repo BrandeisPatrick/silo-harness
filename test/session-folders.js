@@ -118,8 +118,8 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   check("3: B's runs on, the one it had", alive(pidB) && mcp.list()[0].status === 'connected');
 
   // 4. An answer given in a session that is not on screen counts there, over its project's file
-  app.runtime['setMode'](rt.agentFor(a), 'acceptEdits');
-  check('4: a mode answered in a session off screen holds there', rt.configFor(a).permissionMode === 'acceptEdits', rt.configFor(a).permissionMode);
+  rt.setMode(a, 'acceptEdits');
+  check('4: a mode answered in a session off screen holds there, and there only', rt.configFor(a).permissionMode === 'acceptEdits' && rt.configFor(b).permissionMode === 'bypass', [rt.configFor(a).permissionMode, rt.configFor(b).permissionMode]);
 
   // 5. A project nobody trusted: nothing of its file, none of its servers
   const c = rt.create({ cwd: C, foreground: false }).id;
@@ -127,7 +127,7 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   rt.send(c, 'hi');
   await idle();
   const rc = JSON.stringify(state.requests.at(-1));
-  check('5: a project whose settings are not trusted changes nothing', !rc.includes('RULES OF') && rt.configFor(c).permissionMode === 'acceptEdits' && envOf(rt.configFor(c)).WHERE === undefined, rt.configFor(c).permissionMode);
+  check('5: a project whose settings are not trusted changes nothing', !rc.includes('RULES OF') && rt.configFor(c).permissionMode === 'bypass' && envOf(rt.configFor(c)).WHERE === undefined, rt.configFor(c).permissionMode);
   check('5: nor do its servers run', !rc.includes('mcp__tracker') && mcp.view(C).tools().length === 0);
 
   // 6. A server that hangs in one project does not hold up another's

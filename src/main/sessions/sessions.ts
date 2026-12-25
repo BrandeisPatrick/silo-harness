@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type OpenAI from 'openai';
-import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionAgent, SessionGoal, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
+import type { CompactionInfo, MessageOrigin, PermissionMode, PlanInfo, SandboxMark, SessionAgent, SessionGoal, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
 import type { FlowAccess } from '../../shared/flows';
 import type { ImageInfo } from '../../shared/images';
 import type { Snapshot } from '../workspace';
@@ -62,6 +62,8 @@ export interface Session {
   folders?: string[];
   /** Its own provider, model and effort, from its first reply or the user's choice on; unset: the app's (providers/session-model.ts) */
   model?: SessionModel;
+  /** Its own permission mode, from the user's choice or its start on; unset: the app's, whatever it is at the time */
+  mode?: PermissionMode;
   /** The custom agent it runs as: its instructions and tools, as they were when it started */
   agent?: SessionAgent;
   /** The session this one was spawned from (origin 'spawn'), or its flow was started from (origin 'flow') */
@@ -244,6 +246,7 @@ export function toMeta(s: Session): SessionMeta {
     tasks: s.tasks?.length ? s.tasks.map((t) => ({ ...t })) : undefined,
     cwd: s.cwd,
     model: s.model,
+    mode: s.mode,
     agent: s.agent?.name,
     goal: s.goal ? { ...s.goal } : undefined,
     parentId: s.parentId,
@@ -460,6 +463,7 @@ export type SessionMutation =
   | { kind: 'fork'; from: string; seedLength: number }
   | { kind: 'rename'; title: string }
   | { kind: 'model'; model: SessionModel }
+  | { kind: 'mode'; mode: PermissionMode }
   /** Fires before the session's file is removed */
   | { kind: 'delete' };
 
@@ -471,6 +475,8 @@ export interface CreateSessionOptions {
   title?: string;
   /** The model it has from the start (a sub-session's: its parent's) */
   model?: SessionModel;
+  /** The permission mode it has from the start (a sub-session's) */
+  mode?: PermissionMode;
   agent?: SessionAgent;
   /** The step of a flow it does */
   flow?: Session['flow'];
@@ -562,6 +568,7 @@ export class SessionStore {
     if (opts.parentId) s.parentId = opts.parentId;
     if (opts.origin) s.origin = opts.origin;
     if (opts.model) s.model = { ...opts.model };
+    if (opts.mode) s.mode = opts.mode;
     if (opts.agent) s.agent = structuredClone(opts.agent);
     if (opts.flow) s.flow = { ...opts.flow };
     const title = opts.title ? clip(opts.title.replace(/\s+/g, ' ').trim(), MAX_TITLE).trim() : '';
@@ -627,6 +634,7 @@ export class SessionStore {
       cwd: src.cwd,
       folders: src.folders,
       model: src.model ? { ...src.model } : undefined,
+      mode: src.mode,
       agent: src.agent ? structuredClone(src.agent) : undefined,
       origin: 'fork',
       titleLocked: src.titleLocked,
@@ -690,6 +698,12 @@ export class SessionStore {
   setModel(s: Session, model: SessionModel): void {
     s.model = { ...model };
     this.notify(s, { kind: 'model', model: s.model });
+  }
+
+  /** Gives a session a permission mode of its own (Session.mode); it is on disk with the session's next save. */
+  setMode(s: Session, mode: PermissionMode): void {
+    s.mode = mode;
+    this.notify(s, { kind: 'mode', mode });
   }
 
   /**

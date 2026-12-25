@@ -20,7 +20,7 @@ import { DEFAULT_LIMIT, queryWords, SearchIndex } from './search';
 import { DAY_MS, sizeOf, Trash } from './trash';
 import { sessionMarkdown, type ExportFormat } from './export';
 import { count, failKindLabel, verdictLabel } from '../agent';
-import { sandboxWord } from '../permissions';
+import { isPermissionMode, sandboxWord } from '../permissions';
 import { CALL_PURPOSES, logModelId } from '../providers';
 import type { CallRecord, RunInfo, RunResult } from '../../shared/history';
 
@@ -203,6 +203,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     if (s.forkedFrom) d.forkedFrom = s.forkedFrom;
     if (s.seedLength !== undefined) d.seedLength = s.seedLength;
     if (s.model) d.model = s.model;
+    if (s.mode) d.mode = s.mode;
     if (s.agent) d.agent = s.agent;
     return { ...d, ...extra };
   };
@@ -248,6 +249,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     else if (op.kind === 'save') write(s.id, 'snapshot', { messages: op.messages });
     else if (op.kind === 'rename') write(s.id, 'session.renamed', { title: op.title });
     else if (op.kind === 'model') write(s.id, 'session.model', { model: op.model });
+    else if (op.kind === 'mode') write(s.id, 'session.mode', { mode: op.mode });
   }
 
   /** Fires before the store removes the session file: move everything into the trash (or remove it with 0 days). */
@@ -437,8 +439,11 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     if (typeof d.origin === 'string') s.origin = d.origin as Session['origin'];
     if (typeof d.parentId === 'string') s.parentId = d.parentId;
     if (typeof d.forkedFrom === 'string') s.forkedFrom = d.forkedFrom;
-    const model = ([...records].reverse().find((r) => r.type === 'session.model')?.data as { model?: unknown } | undefined)?.model ?? d.model;
+    const last = (type: string) => [...records].reverse().find((r) => r.type === type)?.data as Record<string, unknown> | undefined;
+    const model = last('session.model')?.model ?? d.model;
     if (isRecord(model) && typeof model.provider === 'string' && typeof model.model === 'string') s.model = model as unknown as Session['model'];
+    const mode = last('session.mode')?.mode ?? d.mode;
+    if (isPermissionMode(mode)) s.mode = mode;
     if (isRecord(d.agent) && typeof d.agent.name === 'string' && typeof d.agent.prompt === 'string') s.agent = d.agent as unknown as Session['agent'];
     return s;
   }

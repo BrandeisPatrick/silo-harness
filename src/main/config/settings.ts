@@ -72,8 +72,8 @@ export class SettingsLayer {
   /** The content of the project file that is applied ('' for none) */
   private projectHash = '';
   /**
-   * Per folder that is not on screen: what a project sets, as it stood when the folder left the screen (a mode picked in
-   * the window since must not fall back to the file's while a session goes on there), and what was answered there since
+   * Per folder that is not on screen: what a project sets, as it stood when the folder left the screen (a setting changed
+   * in the window since must not fall back to the file's while a session goes on there)
    */
   private readonly left = new Map<string, { hash: string; values: Map<string, unknown> }>();
   /** configIn's last answer per folder, good while the config and the file are the same */
@@ -181,26 +181,6 @@ export class SettingsLayer {
     if (!next.info.exists || next.info.error) return null;
     const text = current.settingsApproved?.[this.cwd]?.text;
     return projectChanges({ file, own, next, prior: text === undefined ? null : read(text), hasEnv: (name) => env[name] !== undefined });
-  }
-
-  /** An answer given in a session of a folder that is not on screen changed the setting `p`: it holds there too, where a project's file sets it. */
-  keep(current: AppConfig, cwd: string, p: string, value: unknown): void {
-    const key = trustKey(cwd);
-    if (key === this.cwd) return;
-    let left = this.left.get(key);
-    if (!left) {
-      const trusted = current.settingsTrusted?.[key] ?? '';
-      let raw = '';
-      try {
-        raw = trusted && fs.readFileSync(this.projectFile(key), 'utf8');
-      } catch {
-        /* no file */
-      }
-      left = { hash: raw && contentHash(raw) === trusted ? trusted : '', values: new Map() };
-      this.left.set(key, left);
-    }
-    left.values.set(p, value);
-    this.others.delete(key);
   }
 
   private compute(current: AppConfig, launch: boolean): AppConfig {

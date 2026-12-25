@@ -31,13 +31,13 @@ export interface App {
   readonly userData: string;
   /** app.getAppPath(): where the bundled skills/ (and later mods/) live */
   readonly appRoot: string;
-  /** The effective config; its provider and model are what new sessions start with */
+  /** The effective config; its provider, model and permission mode are what new sessions start with */
   config(): AppConfig;
-  /** The config a session runs with: config() with the session's own model, once it has one */
+  /** The config a session runs with: config() with the session's own model and permission mode, once it has them */
   configFor(sessionId: string): AppConfig;
   /** The config of what works in a folder, which need not be the one on screen */
   configIn(cwd: string): AppConfig;
-  /** What the window gets: keys masked, the providers and the model of the session on screen resolved */
+  /** What the window gets: keys masked, the providers, and the model, mode and folders of the session on screen */
   windowConfig(): AppConfig;
   /** Applies a change, normalises, saves config.json, then tells subscribers and the window ('config:changed'). Returns the new config. */
   updateConfig(change: Partial<AppConfig> | ((current: AppConfig) => AppConfig)): AppConfig;
@@ -266,7 +266,6 @@ export class AppHost implements App {
       tools: () => this.tools.list(),
       prompt: (info) => this.promptFor(info),
       updateConfig: (fn) => this.updateConfig(fn),
-      setMode: (cwd, mode) => this.setMode(cwd, mode),
       unattended: opts.unattended,
       editor: opts.editor,
     });
@@ -281,9 +280,9 @@ export class AppHost implements App {
     this.runtime.onForeground((id) => {
       this.followSession(id);
       const s = this.store.get(id);
-      if (this.shown.model !== s?.model || this.shown.folders !== s?.folders) this.pushConfig();
+      if (this.shown.model !== s?.model || this.shown.mode !== s?.mode || this.shown.folders !== s?.folders) this.pushConfig();
     });
-    // The window shows the model and the folders of the session on screen, and its context meter counts against the model
+    // The window shows the model, the mode and the folders of the session on screen, and its context meter counts against the model
     this.runtime.onModel((id) => {
       if (id !== this.runtime.foregroundId()) return;
       this.pushConfig();
@@ -345,28 +344,22 @@ export class AppHost implements App {
     return this.settings.configIn(this.cfg, cwd, normalizeConfig);
   }
 
-  /** Switches the permission mode, answered in a session of the folder `cwd` */
-  setMode(cwd: string, permissionMode: PermissionMode): void {
-    this.settings.keep(this.cfg, cwd, 'permissionMode', permissionMode);
-    this.updateConfig({ permissionMode });
-  }
-
   configFor(sessionId: string): AppConfig {
     return this.runtime.configFor(sessionId);
   }
 
-  /** The model and the folders of its own the session on screen had when the window last got the config */
-  private shown: { model?: SessionModel; folders?: string[] } = {};
+  /** The model, the mode and the folders of its own the session on screen had when the window last got the config */
+  private shown: { model?: SessionModel; mode?: PermissionMode; folders?: string[] } = {};
 
   windowConfig(): AppConfig {
     const id = this.runtime.foregroundId();
     const s = this.store.get(id);
-    return { ...windowConfig(this.cfg, this.settings.info().owned, this.settings.envOwners(), s?.model && this.configFor(id)), folders: s?.folders };
+    return { ...windowConfig(this.cfg, this.settings.info().owned, this.settings.envOwners(), s?.model && this.configFor(id)), folders: s?.folders, sessionMode: s?.mode };
   }
 
   private pushConfig(): void {
     const s = this.store.get(this.runtime.foregroundId());
-    this.shown = { model: s?.model, folders: s?.folders };
+    this.shown = { model: s?.model, mode: s?.mode, folders: s?.folders };
     this.push('config:changed', this.windowConfig());
   }
 

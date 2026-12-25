@@ -1,4 +1,4 @@
-import type { SandboxMark } from './permissions';
+import type { PermissionMode, SandboxMark } from './permissions';
 import type { ImageInfo } from './images';
 import type { NextStep } from './next-step';
 import type { AutoBlock } from './auto-mode';
@@ -225,6 +225,8 @@ export interface SessionMeta {
   cwd?: string;
   /** Its own model, once it has replied or the user chose one; unset: it follows the app's */
   model?: SessionModel;
+  /** Its own permission mode, once one was chosen for it; unset: the app's */
+  mode?: PermissionMode;
   /** The custom agent it runs as (its name) */
   agent?: string;
   /** What it works toward (/goal) */

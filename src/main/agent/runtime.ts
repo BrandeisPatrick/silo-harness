@@ -4,10 +4,10 @@
 // needs the user (SessionStatus). No Electron here: the headless tests drive it directly.
 
 import { subagentLimits } from '../config';
-import { cardRules, normalizeStoredRules } from '../permissions';
+import { cardRules, isPermissionMode, normalizeStoredRules } from '../permissions';
 import { projectFolder } from '../platform';
 import { modelOf, sessionConfig } from '../providers';
-import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PlanInfo, RefusedAction, SendResult, SessionMeta, SessionAgent, SessionModel, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
+import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PermissionMode, PlanInfo, RefusedAction, SendResult, SessionMeta, SessionAgent, SessionModel, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
 import type { App, Disposer } from '../app';
 import type { ArtifactStore } from '../outputs';
@@ -36,18 +36,16 @@ export interface RuntimeOptions {
   /** Registered tools (app.tools) */
   tools?: () => Tool[];
   /**
-   * Changes the app's config (app.updateConfig). Answering an approval or a plan may switch the permission mode or
-   * save a project rule; without it (bare tests) those parts are skipped.
+   * Changes the app's config (app.updateConfig). Answering an approval may save a project rule; without it (bare
+   * tests) that part is skipped.
    */
   updateConfig?: (change: (current: AppConfig) => AppConfig) => AppConfig;
-  /** Switches the permission mode, answered in a session of the folder `cwd`; without it updateConfig does */
-  setMode?: (cwd: string, mode: AppConfig['permissionMode']) => void;
   /** Nobody is there to answer (AgentOptions.unattended): the session and the action refused */
   unattended?: (sessionId: string, refused: RefusedAction, callId?: string) => void;
   /** The sessions are in an editor's panel (AgentOptions.editor) */
   editor?: { questions: boolean };
   /** Registered prompt sections (app.prompt), joined */
-  prompt?: (info: { cwd: string; mode: AppConfig['permissionMode']; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string }) => string;
+  prompt?: (info: { cwd: string; mode: PermissionMode; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string }) => string;
 }
 
 /**
@@ -68,6 +66,8 @@ export interface CreateOptions {
   title?: string;
   /** Its own model from the start (default: the app's until its first reply) */
   model?: SessionModel;
+  /** Its own permission mode from the start (default: the app's, whatever it is at the time) */
+  mode?: PermissionMode;
   /** The custom agent it runs as */
   agent?: SessionAgent;
   /** The step of a flow it does */
@@ -120,8 +120,8 @@ export class SessionRuntime {
   private readonly foregroundListeners = new Set<(id: string, prev: string) => void>();
   private readonly forgetListeners = new Set<(id: string) => void>();
   private readonly modelListeners = new Set<(id: string) => void>();
-  /** The last config made for a session (configFor), good while the app's config and the session's model are the same */
-  private readonly configs = new WeakMap<Session, { app: AppConfig; own: SessionModel | undefined; cfg: AppConfig }>();
+  /** The last config made for a session (configFor), good while the app's config and the session's model and mode are the same */
+  private readonly configs = new WeakMap<Session, { app: AppConfig; own: SessionModel | undefined; mode: PermissionMode | undefined; cfg: AppConfig }>();
   private sink: ((sessionId: string, ev: AgentEvent) => void) | null = null;
   private readonly planClaims = new Set<PlanClaim>();
   /** The app quits: no run starts any more */
@@ -172,9 +172,9 @@ export class SessionRuntime {
     return () => this.foregroundListeners.delete(cb);
   }
 
-  // ---------- A session's own model ----------
+  // ---------- A session's own model and permission mode ----------
 
-  /** The app's config as the session runs with it: with its own model, once it has one. */
+  /** The app's config as the session runs with it: with its own model and permission mode, once it has them. */
   configFor(id: string): AppConfig {
     const s = this.opts.store.get(id);
     return s ? this.sessionConfig(s) : this.opts.config();
@@ -186,13 +186,15 @@ export class SessionRuntime {
     const cwd = s.cwd && agent?.running ? agent.cwd() : s.cwd;
     const app = (cwd && this.opts.configIn?.(cwd)) || this.opts.config();
     const own = s.model;
+    const mode = isPermissionMode(s.mode) ? s.mode : undefined;
     const turns = s.agent?.maxTurns;
-    if (!own && !turns) return app;
+    if (!own && !mode && !turns) return app;
     const known = this.configs.get(s);
-    if (known && known.app === app && known.own === own) return known.cfg;
+    if (known && known.app === app && known.own === own && known.mode === mode) return known.cfg;
     let cfg = sessionConfig(app, own);
+    if (mode && mode !== cfg.permissionMode) cfg = { ...cfg, permissionMode: mode };
     if (turns && turns < cfg.maxTurns) cfg = { ...cfg, maxTurns: turns };
-    this.configs.set(s, { app, own, cfg });
+    this.configs.set(s, { app, own, mode, cfg });
     return cfg;
   }
 
@@ -206,6 +208,23 @@ export class SessionRuntime {
     this.listChanged();
   }
 
+  /** Gives the session a permission mode of its own; a run in progress has it from its next step on. */
+  setMode(id: string, mode: PermissionMode): void {
+    const s = this.opts.store.get(id);
+    if (!s) throw new Error(`No conversation ${id}`);
+    if (!isPermissionMode(mode)) throw new Error(`There is no permission mode "${String(mode)}".`);
+    if (s.mode === mode) return;
+    this.opts.store.setMode(s, mode);
+    this.opts.store.save(s, false);
+    for (const cb of [...this.modelListeners]) cb(id);
+    this.listChanged();
+  }
+
+  /** The mode of new sessions is about to change: a session at work keeps the one it runs in. */
+  keepModes(): void {
+    for (const id of this.running()) if (!this.opts.store.get(id)?.mode) this.setMode(id, this.configFor(id).permissionMode);
+  }
+
   /** Sets the session's other folders (workspace/folders.ts): a run in progress works in them from its next step on. */
   setFolders(id: string, folders: string[]): void {
     const s = this.opts.store.get(id);
@@ -215,7 +234,7 @@ export class SessionRuntime {
     for (const cb of [...this.modelListeners]) cb(id);
   }
 
-  /** Called when a session's own model or its folders changed */
+  /** Called when a session's own model, its mode or its folders changed */
   onModel(cb: (id: string) => void): Disposer {
     this.modelListeners.add(cb);
     return () => this.modelListeners.delete(cb);
@@ -253,7 +272,7 @@ export class SessionRuntime {
 
   /** A new session. It is listed once it has messages (send to it, or bring it on screen). */
   create(opts: CreateOptions = {}): SessionMeta {
-    const s = this.opts.store.create({ cwd: opts.cwd ?? this.opts.config().workingDirectory, folders: opts.folders, parentId: opts.parentId, origin: opts.origin ?? 'user', title: opts.title, model: opts.model, agent: opts.agent, flow: opts.flow });
+    const s = this.opts.store.create({ cwd: opts.cwd ?? this.opts.config().workingDirectory, folders: opts.folders, parentId: opts.parentId, origin: opts.origin ?? 'user', title: opts.title, model: opts.model, mode: opts.mode, agent: opts.agent, flow: opts.flow });
     if (opts.foreground) this.setForeground(s.id);
     this.listChanged();
     return this.meta(s.id);
@@ -458,11 +477,9 @@ export class SessionRuntime {
       const next = withFolder(outcome.folder, agent.cwd(), s.folders);
       if ('folders' in next) this.setFolders(s.id, next.folders);
     }
+    if (outcome.setMode) this.setMode(agent.session.id, outcome.setMode);
     const update = this.opts.updateConfig;
     if (!update) return true;
-    if (outcome.setMode) {
-      this.setMode(agent, outcome.setMode);
-    }
     const rule = outcome.rule;
     if (rule?.kind === 'site') {
       // "Always allow example.com": saved on this Mac for every project (Settings → Browser lists it), not in allowRules
@@ -524,17 +541,12 @@ export class SessionRuntime {
       if (s) this.dispatch(sessionId, { type: 'session_changed', session: toMeta(s) });
       return;
     }
-    if (decision !== 'keep') this.setMode(agent, decision === 'build-ask' ? 'ask' : 'acceptEdits');
+    if (decision !== 'keep') this.setMode(sessionId, decision === 'build-ask' ? 'ask' : 'acceptEdits');
     const s = this.opts.store.get(sessionId);
     if (s) this.dispatch(sessionId, { type: 'session_changed', session: toMeta(s) });
     if (decision === 'keep') return;
     const r = this.send(sessionId, PLAN_APPROVED_TEXT);
     if (!r.ok) throw new Error(r.error ?? 'Could not start the build.');
-  }
-
-  private setMode(agent: Agent, mode: AppConfig['permissionMode']): void {
-    if (this.opts.setMode) this.opts.setMode(agent.cwd(), mode);
-    else this.opts.updateConfig?.((c) => ({ ...c, permissionMode: mode }));
   }
 
   /** The session's proposed plan was decided: it no longer waits for the user. */

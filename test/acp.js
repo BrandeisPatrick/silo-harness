@@ -312,6 +312,7 @@ const calls = (...toolCalls) => ({ content: '', toolCalls });
   await f.ask('initialize', { protocolVersion: 1, clientCapabilities: {} });
   r = await f.ask('session/load', { sessionId: s2, cwd: other, mcpServers: [] });
   check('a conversation is opened again, and told from the start', f.said(s2, 'user_message_chunk') === 'SECOND' && f.said(s2).includes('Two.') && f.of('tool_call', s2).some((u) => u.title === 'Read o.txt' && u.status === 'completed'), f.updates);
+  check('… in the mode it was given', r.result.modes.currentModeId === 'auto', r.result.modes);
   reply({ content: 'Go on.' });
   await f.ask('session/prompt', { sessionId: s2, prompt: text('And then?') });
   check('… and goes on where it was', last().messages.some((m) => JSON.stringify(m).includes('SECOND')) && last().messages.some((m) => JSON.stringify(m).includes('And then?')), last().messages.length);

@@ -15,7 +15,8 @@ import type { SessionMeta } from './session';
  *   snapshot          { messages }                   the session file was saved with this many messages
  *
  * Everything else is context for people and tools:
- *   session.created { title, cwd, origin, parentId?, forkedFrom?, seedLength? } · session.renamed { title }
+ *   session.created { title, cwd, origin, parentId?, forkedFrom?, seedLength?, model?, mode?, agent? } · session.renamed { title }
+ *   session.model { model } · session.mode { mode }  the session was given one of its own
  *   session.deleted {} · session.restored {} · session.merged { from, title } · session.forked { from, seedLength }
  *   run.start { origin, from?, timing?, model?, provider?, mode?, sandbox?, thinking?, app? } (RunInfo)
  *   run.end { reason, text?, continued?, result? } (RunResult: times, counts, tokens, per model, dollars)

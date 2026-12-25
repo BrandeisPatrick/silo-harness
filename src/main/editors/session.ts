@@ -89,6 +89,7 @@ export class EditorSession {
       if (sid === this.id) this.on(ev);
     });
     app.onConfig(() => this.optionsChanged());
+    // (its model and its mode)
     app.runtime.onModel(() => this.optionsChanged());
     this.title = this.session.title;
     this.options = JSON.stringify(this.configOptions());
@@ -385,7 +386,7 @@ export class EditorSession {
 
   setMode(id: unknown): void {
     if (!MODES.some((m) => m.id === id)) throw new RpcError(INVALID_PARAMS, `Silo has no mode "${String(id)}".`);
-    this.app.setMode(this.cwd, id as PermissionMode);
+    this.app.runtime.setMode(this.id, id as PermissionMode);
   }
 
   /** The models to choose from, by the value the editor sends back */

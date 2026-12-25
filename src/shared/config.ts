@@ -47,7 +47,9 @@ export interface AppConfig {
   workingDirectory: string;
   /** Only in a session's config and the window's copy: the session's other folders (Session.folders). Never stored. */
   folders?: string[];
-  /** See PermissionMode. Older files with 'readonly' map to 'plan'; older 'auto' maps to 'bypass'. */
+  /** Only in the window's copy: the own mode of the session on screen (Session.mode). Never stored. */
+  sessionMode?: PermissionMode;
+  /** The mode of every session without one of its own. See PermissionMode. Older files with 'readonly' map to 'plan'; older 'auto' maps to 'bypass'. */
   permissionMode: PermissionMode;
   maxTurns: number;
   /** Attach browser screenshots to the conversation as images (needs a vision-capable model) */

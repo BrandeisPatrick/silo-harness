@@ -1,6 +1,6 @@
 // Feature: providers. What the window asks about providers beyond the config itself (which already carries them
 // resolved, see windowConfig in providers.ts): the models one offers, choosing a model for one session
-// (session-model.ts) or for new ones, a quick test; and the
+// (session-model.ts) or for new ones, with the permission mode chosen beside it, a quick test; and the
 // command-line tool's row in Settings → Developer → This Mac, which links the bundled `silo` into ~/.local/bin.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -114,6 +114,12 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     }),
     app.rpc.handle('sessions.setEffort', (id, level) => setSessionEffort(String(id), level)),
     app.rpc.handle('sessions.useForNew', (id) => useForNew(String(id))),
+    app.rpc.handle('sessions.setMode', (id, mode) => app.runtime.setMode(String(id), mode)),
+    app.rpc.handle('sessions.useModeForNew', async (id) => {
+      const mode = app.configFor(String(id)).permissionMode;
+      app.runtime.keepModes();
+      await writeField(['permissionMode'], mode);
+    }),
     app.rpc.handle('providers.setKey', async (name, key) => {
       const n = String(name ?? '');
       const k = cleanKey(key);
