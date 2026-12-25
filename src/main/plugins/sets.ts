@@ -1,0 +1,50 @@
+// What a plugin's settings.json comes to on this Mac, laid out for the user: each value beside the one that holds now,
+// which of them need a yes, and which of them they have set themselves (config/plugin-settings.ts reads the file).
+
+import type { PluginSet } from '../../shared/plugins';
+import { belowPlugin, hasSettings, type PluginValue, readPluginSettings, SECRET_FIELDS, type SettingsLayer, textOf } from '../config';
+import fs from 'node:fs';
+import path from 'node:path';
+import { configDir, isRecord } from '../platform';
+import type { InstalledPlugin } from '../workspace';
+import { plain } from './plain';
+
+type Read = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { record?: Partial<Pick<InstalledPlugin['record'], 'options' | 'agreed'>> };
+
+const at = (cfg: object | null, path: string): unknown => {
+  const i = path.indexOf('.');
+  const v = (cfg as Record<string, unknown> | null)?.[i < 0 ? path : path.slice(0, i)];
+  return i < 0 ? v : isRecord(v) ? v[path.slice(i + 1)] : undefined;
+};
+
+/** Values of yours that are nobody's to read, not even on a review */
+const PRIVATE = new Set(['portkey.virtualKey', ...SECRET_FIELDS]);
+
+function before(v: PluginValue, layer: SettingsLayer): string {
+  if (v.path.startsWith('env.')) {
+    const now = process.env[v.path.slice(4)];
+    return now === undefined ? '' : now === v.value ? v.text : 'yours';
+  }
+  const now = at(layer.ownConfig(), v.path);
+  if (PRIVATE.has(v.path)) return now ? 'yours' : '';
+  return textOf(isRecord(now) && now.apiKey ? { ...now, apiKey: 'yours' } : now);
+}
+
+/** Whether you say yourself what the prompt has at that part, in your settings.json or a file of your prompts folder */
+function promptIsYours(v: PluginValue, layer: SettingsLayer): boolean {
+  const { replace, off } = layer.ownConfig()?.prompt ?? {};
+  const ids = v.path === 'prompt.off' ? (v.value as string[]) : [v.path.slice('prompt.replace.'.length)];
+  return ids.every((id) => replace?.[id] !== undefined || off?.includes(id) === true || fs.existsSync(path.join(configDir(), 'prompts', `${id}.md`)));
+}
+
+/** What a plugin sets, those that need a yes first; and what of its settings.json cannot be used */
+export function setsOf(p: Read, layer: SettingsLayer, on: readonly InstalledPlugin[]): { sets: PluginSet[]; problems: string[] } {
+  if (!hasSettings(p)) return { sets: [], problems: [] };
+  const { values, problems } = readPluginSettings(p, belowPlugin(p, on));
+  const sets = values.map((v): PluginSet => {
+    const was = v.adds || v.path === 'permissions.allow' || v.path.startsWith('prompt.') ? undefined : before(v, layer);
+    const yours = v.path.startsWith('prompt.') ? promptIsYours(v, layer) : !v.adds && !v.path.startsWith('permissions.') && !v.path.startsWith('env.') && layer.isYours(v.path);
+    return { key: v.path, after: plain(v.text), ...(was !== undefined && was !== v.text ? { before: plain(was) } : {}), ...(v.asks ? { asks: plain(v.asks), ...(v.agreed ? { agreed: true } : {}) } : {}), ...(v.waits ? { waits: true } : {}), ...(yours ? { yours: true } : {}) };
+  });
+  return { sets: [...sets.filter((s) => s.asks), ...sets.filter((s) => !s.asks)], problems };
+}

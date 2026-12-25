@@ -298,8 +298,10 @@ const silo = (args, { env = {}, input } = {}) => {
   write(inBox('data/chatgpt.json'), { version: 1, accounts: [{ email: 'a' }] });
   write(inBox('settings.json'), { providers: { gw: { type: 'openrouter', apiKey: 'keychain:gateway' }, raw: { type: 'openrouter', apiKey: 'sk-raw-SECRET' } }, env: { A_TOKEN: 'keychain:env.A_TOKEN' } });
   inSpace('acme', () => P.keepSecret('left.over', 'sk-old'));
+  write(inBox('plugins/.installed.json'), { version: 1, plugins: { kit: { source: 'https://x.example/kit.git', hash: 'x', enabled: true } } });
+  for (const f of ['plugins/kit/guard.sh', 'plugins/local/kit/guard.sh']) write(inBox(f), 'x');
   const held = spaceContents('acme');
-  check('what a space holds: sessions, runs, keys by name, sign-ins', held.sessions === 1 && held.runs === 1 && same(held.keys, ['env.A_TOKEN', 'gateway']) && held.keysInFiles === 1 && held.signIns.some((s) => /linear/.test(s)) && held.signIns.includes('ChatGPT') && held.bytes > 0 && ['settings.json', '1 agent', '1 changed part of the prompt'].every((s) => held.settings.includes(s)) && !JSON.stringify(held).includes('SECRET'), held);
+  check('what a space holds: sessions, runs, keys by name, sign-ins', held.sessions === 1 && held.runs === 1 && same(held.keys, ['env.A_TOKEN', 'gateway']) && held.keysInFiles === 1 && held.signIns.some((s) => /linear/.test(s)) && held.signIns.includes('ChatGPT') && held.bytes > 0 && ['settings.json', '1 agent', '1 changed part of the prompt', '1 plugin'].every((s) => held.settings.includes(s)) && !JSON.stringify(held).includes('SECRET'), held);
   const shown = silo(['space', 'remove', 'acme']);
   check('silo space remove without anybody to ask only lists it', shown.code === 1 && /sessions +1/.test(shown.out) && /gateway/.test(shown.out) && /--yes/.test(shown.err) && fs.existsSync(box) && !shown.out.includes('SECRET'), shown);
   const receipt = path.join(tmp, 'receipt.json');

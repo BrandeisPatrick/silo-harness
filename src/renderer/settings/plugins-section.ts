@@ -17,6 +17,7 @@ const KINDS: { kind: PluginPartKind; one: string; many: string }[] = [
   { kind: 'skill', one: 'skill', many: 'skills' },
   { kind: 'command', one: 'command', many: 'commands' },
   { kind: 'agent', one: 'agent', many: 'agents' },
+  { kind: 'flow', one: 'flow', many: 'flows' },
   { kind: 'mod', one: 'mod', many: 'mods' },
 ];
 /** A marketplace this long has a search field */

@@ -16,7 +16,7 @@ export const fits = (n: PluginNeed, version: string): boolean => !n.version || (
 export function unmet(needs: PluginNeed[], there: Pick<InstalledPlugin, 'name' | 'record' | 'pkg'>[]): string[] {
   return needs.flatMap((n) => {
     const p = there.find((x) => x.name === n.name);
-    if (!p) return [`It needs the plugin ${needText(n)}, which is not installed${n.marketplace ? `: it is in the marketplace "${plain(n.marketplace)}"` : ''}.`];
+    if (!p) return [`It needs the plugin ${needText(n)}, which is not installed${n.source ? `: install it from ${plain(n.source)}` : n.marketplace ? `: it is in the marketplace "${plain(n.marketplace)}"` : ''}.`];
     if (!fits(n, p.pkg.version)) return [`It needs ${needText(n)}; installed is ${p.pkg.version ? plain(p.pkg.version) : 'one without a version'}.`];
     return p.record.enabled ? [] : [`It needs ${needText(n)}, which is off.`];
   });
