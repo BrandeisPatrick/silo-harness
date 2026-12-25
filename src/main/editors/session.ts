@@ -7,6 +7,7 @@ import type { AgentEvent, PermissionMode, PlanInfo, SessionModel, TranscriptItem
 import type { AppHost } from '../app';
 import { formatTokens, toTranscript } from '../sessions';
 import { envOf } from '../platform';
+import { modeWords } from '../permissions';
 import { listModels, modelOf, providerNames, providerView, resolveProvider } from '../providers';
 import { skillsOn, loadSkills, SLASH_RE } from '../workspace';
 import { INTERNAL, INVALID_PARAMS, INVALID_REQUEST, type Params, RpcError } from './connection';
@@ -30,13 +31,10 @@ export interface EditorLink {
   saved(info: { title: string }): void;
 }
 
-const MODES: { id: PermissionMode; name: string; description: string }[] = [
-  { id: 'ask', name: 'Ask', description: 'Commands and edits ask first' },
-  { id: 'acceptEdits', name: 'Accept edits', description: 'Edits in the folder run; commands still ask' },
-  { id: 'auto', name: 'Auto', description: 'Runs on its own; risky actions still ask' },
-  { id: 'plan', name: 'Plan', description: 'Only looks, then proposes a plan' },
-  { id: 'bypass', name: 'Bypass', description: 'Runs everything without asking; only for a machine you can throw away' },
-];
+const MODES = (['ask', 'acceptEdits', 'auto', 'plan', 'bypass'] as const).map((id) => {
+  const { name, description } = modeWords(id);
+  return { id, name, description: id === 'bypass' ? `${description}; only for a machine you can throw away` : description };
+});
 
 /** Tool calls that are shown as something else (a plan's steps, the plan itself, a form) */
 const QUIET = new Set(['update_tasks', 'submit_plan', 'ask_user']);
