@@ -77,6 +77,11 @@ Settings
 
   doctor [--reach]                   what the app would use right now, and what is wrong; --reach calls everything in use
 
+Spaces: one closed place per customer, with its own sessions, keys, sign-ins and settings (silo space --help)
+  space new <name>                   make one
+  space list | show | remove <name>
+  --space <name> [<command>]         any command in that space; without a command, its window opens
+
 Options on every command
   --json     machine-readable output: {"ok": true, ...} or {"ok": false, "error": "..."}
   --help     help for a command
@@ -225,6 +230,29 @@ commands its hooks and servers run, and then ask; with nobody to ask (a script) 
   --yes           install without asking
 
 The app sees a change at once when it is open.`,
+  space: `Usage: silo space <new|list|show|remove> ...
+
+A space is a closed place for one customer: its own window, sessions, memory, keys, sign-ins, approvals and settings, in a
+folder of its own. Nothing of yours is read in it unless you say so.
+
+  silo space new <name> [--colour <colour>] [--git "<name> <address>"] [--mine <what>]
+  silo space list
+  silo space show [<name>]
+  silo space remove <name> [--receipt <file>] [--yes]
+
+  --colour <colour>   the dot beside its name: COLOURS
+  --git "Ada <ada@acme.example>"
+                      whose name commits made in the space carry (default: what git is set to)
+  --mine <what>       which of your own it also reads, with commas: SHARES
+  --receipt <file>    write down what was removed, and when, as JSON
+  --yes               remove without asking
+
+  silo --space <name>             opens its window
+  silo --space <name> run "..."   any command, in the space (SILO_SPACE=<name> does the same)
+
+remove shows what goes, asks, deletes the space's keys and sign-ins, and puts its folder in the Trash. A space whose
+window is open is not removed.
+See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/spaces.md`,
   doctor: `Usage: silo doctor [--reach]
 
 What the app would use right now (files, provider, model, key set or not, proxy) and what is wrong, if anything. It
@@ -237,6 +265,10 @@ reads the settings and calls nobody. Exit code 0 when the provider in use can be
 };
 
 function helpFor(topic) {
+  if (topic === 'space') {
+    const { SPACE_COLOURS, SPACE_SHARES } = load('platform/index.js');
+    return HELP.space.replace('COLOURS', Object.keys(SPACE_COLOURS).join(', ')).replace('SHARES', SPACE_SHARES.join(', '));
+  }
   const { PROVIDER_TYPES } = load('config/index.js');
   const { settableFields } = load('config/index.js');
   return (HELP[topic] || HELP.main).replace('TYPES', PROVIDER_TYPES.join(', ')).replace('KEYS', settableFields().join(', ')).replace('MODES', load('run.js').RUN_MODES.join(', '));
@@ -247,15 +279,15 @@ function helpFor(topic) {
 /** What only `silo run` takes, and what it takes of the others */
 const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'limits'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve', 'show-prompt'];
-const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes']);
+const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes', 'space']);
 /** Those only a flow takes, and those it does not */
 const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'limits', 'yes'];
 const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens', 'show-prompt'];
 /** What `silo acp` takes */
-const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
+const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp', 'space']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', ...RUN_VALUE_FLAGS]);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'space', 'colour', 'color', 'git', 'mine', 'receipt', ...RUN_VALUE_FLAGS]);
 const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
@@ -313,22 +345,9 @@ function settingsFile() {
   return load('config/index.js').userSettingsPath();
 }
 
-/**
- * config.json: SILO_HARNESS_USER_DATA (tests; OPEN_HARNESS_USER_DATA, its name before the rename, when it is unset),
- * else the app's data folder: Silo Harness, or Open Harness when only that one is there (the app has not started
- * since the rename). Elsewhere than on a Mac there is no app: what the command keeps is in ~/.local/share/silo-harness.
- */
+/** config.json, in the data folder (platform/space.ts dataDir: the space's, SILO_HARNESS_USER_DATA, or the app's own) */
 function configJsonFile() {
-  const override = process.env.SILO_HARNESS_USER_DATA?.trim() || process.env.OPEN_HARNESS_USER_DATA?.trim();
-  let dir = override;
-  if (!dir && process.platform !== 'darwin') dir = path.join(process.env.XDG_DATA_HOME?.trim() || path.join(os.homedir(), '.local', 'share'), 'silo-harness');
-  if (!dir) {
-    const support = path.join(os.homedir(), 'Library', 'Application Support');
-    const next = path.join(support, 'Silo Harness');
-    const old = path.join(support, 'Open Harness');
-    dir = !fs.existsSync(next) && fs.existsSync(old) ? old : next;
-  }
-  return path.join(path.resolve(dir), 'config.json');
+  return path.join(load('platform/index.js').dataDir(), 'config.json');
 }
 
 const isRecord = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -814,7 +833,9 @@ async function doctor(flags) {
   const ownerOfProvider = info.owned.provider === 'user' ? 'settings.json' : info.owned.provider === 'project' ? "the project's settings.json" : 'config.json (the window)';
   const userFile = info.files.find((f) => f.scope === 'user');
   const projectFile = info.files.find((f) => f.scope === 'project');
+  const space = load('platform/index.js').currentSpace();
   const lines = [
+    ...(space ? [`space           ${space.name}`] : []),
     `settings.json   ${settingsFile()}${userFile && userFile.exists ? '' : '  (not there yet)'}`,
     `config.json     ${configJsonFile()}${fs.existsSync(configJsonFile()) ? '' : '  (not there yet: the app has not been set up from the window)'}`,
     `project file    ${projectFile ? `${projectFile.path}${projectFile.exists ? (projectFile.applied ? '  (applied)' : '  (not applied)') : '  (none)'}` : '(none)'}`,
@@ -845,7 +866,7 @@ async function doctor(flags) {
     lines.push(...reachLines(reach, network), '', failed ? `${failed}.` : `${tried === 1 ? 'The connection' : `All ${tried} connections`} answered.`);
     if (bad) ok = false;
   }
-  const data = { usable: ok, files: { settings: settingsFile(), config: configJsonFile(), project: projectFile ? projectFile.path : null }, folder: cfg.workingDirectory, provider: active, chosenIn: ownerOfProvider, promptParts, problems, notes, network, ...(reach ? { reach } : {}), storedProvider: stored.provider };
+  const data = { usable: ok, ...(space ? { space: space.name } : {}), files: { settings: settingsFile(), config: configJsonFile(), project: projectFile ? projectFile.path : null }, folder: cfg.workingDirectory, provider: active, chosenIn: ownerOfProvider, promptParts, problems, notes, network, ...(reach ? { reach } : {}), storedProvider: stored.provider };
   if (JSON_OUT) {
     process.stdout.write(JSON.stringify({ ok, ...data, ...(ok ? {} : { error: active.error || (userFile && userFile.error) ? problems[0] : failed }) }, null, 2) + '\n');
   } else process.stdout.write(lines.join('\n') + '\n');
@@ -1052,6 +1073,8 @@ async function runCmd(words, flags) {
   const piped = flow ? '' : await readPiped(!typed && !flags.check, say);
   if (!flow && !typed && !flags.check && !piped.trim()) fail('run needs something to do: silo run "<what to do>" (see: silo run --help)', 2);
 
+  load('platform/index.js').noteRunning('silo run');
+
   // Ctrl-C and kill let the agent end what it started; a second one leaves at once
   const ctl = new AbortController();
   let code = 0;
@@ -1121,6 +1144,7 @@ async function acpCmd(words, flags) {
   // Standard output is the protocol's alone: what the app's code logs goes to standard error
   console.log = console.info = console.error;
   const { serveEditor } = load('acp.js');
+  load('platform/index.js').noteRunning("an editor's panel");
   // An editor that is closed ends its agents: what they started ends with them
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => process.stdin.destroy());
   await serveEditor({
@@ -1342,12 +1366,139 @@ function scrubbed(message) {
   }
 }
 
+// ---------- Spaces ----------
+
+/** Puts this command into the space asked for (--space, or SILO_SPACE), before anything reads a path */
+function enterAsked(cmd, flags) {
+  const asked = flags.space ?? (process.env.SILO_SPACE?.trim() || undefined);
+  if (asked === undefined) return;
+  try {
+    load('platform/index.js').enterSpace(asked);
+  } catch (err) {
+    // `silo space list` in a terminal whose space was removed
+    if (/^spaces?$/.test(cmd) && flags.space === undefined) delete process.env.SILO_SPACE;
+    else fail(err.message, 2);
+  }
+}
+
+/** The app: its own program when this command is inside it, the checkout's Electron otherwise */
+function openSpaceWindow() {
+  const root = path.join(__dirname, '..');
+  const { openWindow } = load('spaces/index.js');
+  const name = load('platform/index.js').currentSpace().name;
+  if (path.basename(root) === 'app.asar') return openWindow(name, { exe: fs.realpathSync(process.execPath) });
+  let exe;
+  try {
+    exe = require(path.join(root, 'node_modules', 'electron'));
+  } catch {
+    fail('the window needs the app, which is not here (in a checkout, run npm install)');
+  }
+  return openWindow(name, { exe, root });
+}
+
+function gitIdentity(text) {
+  if (text === undefined) return undefined;
+  const m = /^([^<>]+?)\s*<([^<>\s]+@[^<>\s]+)>$/.exec(text.trim());
+  if (!m) fail(`--git: expected "Name <address>", got "${text}"`, 2);
+  return { name: m[1], email: m[2] };
+}
+
+function contentsLines(c) {
+  const { formatBytes } = load('tools/index.js');
+  const some = (list) => (list.length ? list.join(', ') : 'none');
+  const { git, useMine } = c.space;
+  return [
+    `folder          ${c.folder}  (${formatBytes(c.bytes)})`,
+    ...(git ? [`commits as      ${[git.name, git.email && `<${git.email}>`].filter(Boolean).join(' ')}`] : []),
+    ...(useMine.length ? [`reads yours     ${useMine.join(', ')}`] : []),
+    `sessions        ${c.sessions}${c.runs ? `, and ${c.runs} of silo run and editors` : ''}`,
+    `keys            ${some([...c.keys, ...(c.keysInFiles ? [`${c.keysInFiles} in its files`] : [])])}`,
+    `sign-ins        ${some(c.signIns)}`,
+    `settings        ${some(c.settings)}`,
+    ...(c.files ? [`its own files   ${c.files} in ${path.join(c.folder, 'Silo')}`] : []),
+  ];
+}
+
+/** Opens the receipt before anything is removed, so that a removal is never without the receipt that was asked for */
+function openReceipt(file, folder) {
+  const p = path.resolve(file);
+  if (`${p}${path.sep}`.startsWith(`${folder}${path.sep}`)) fail('--receipt: that is inside the space, which goes to the Trash', 2);
+  try {
+    return { file: p, fd: fs.openSync(p, 'wx', 0o600) };
+  } catch (err) {
+    fail(err.code === 'EEXIST' ? `--receipt: ${p} is there already` : `--receipt: ${p} cannot be written (${err.message})`, 2);
+  }
+}
+
+async function spaceRemove(name, flags) {
+  if (!name) fail('space remove needs a name (see: silo space list)', 2);
+  const { removeProblem, removeSpace, spaceContents } = load('spaces/index.js');
+  const space = load('platform/index.js').findSpace(name).name;
+  const problem = removeProblem(space);
+  if (problem) fail(problem);
+  const contents = spaceContents(space);
+  if (!JSON_OUT) process.stdout.write(`${[`The space "${space}" holds:`, '', ...contentsLines(contents).map((l) => `  ${l}`), '', 'Its keys and sign-ins are deleted; its folder goes to the Trash.'].join('\n')}\n\n`);
+  const canAsk = process.stdin.isTTY && process.stdout.isTTY && !JSON_OUT;
+  if (!flags.yes && !(canAsk && (await askYesNo(`Remove ${space}?`)))) {
+    if (!canAsk) fail('nothing was removed. Add --yes to remove it.');
+    return;
+  }
+  const receipt = flags.receipt === undefined ? null : openReceipt(flags.receipt, contents.folder);
+  let done;
+  try {
+    done = await removeSpace(space, contents);
+  } catch (err) {
+    if (receipt) fs.closeSync(receipt.fd);
+    if (receipt) fs.rmSync(receipt.file, { force: true });
+    throw err;
+  }
+  if (receipt) {
+    fs.writeSync(receipt.fd, `${JSON.stringify(done, null, 2)}\n`);
+    fs.closeSync(receipt.fd);
+  }
+  for (const p of done.problems) process.stderr.write(`silo: ${p}\n`);
+  emit(`Removed "${space}". Its folder is in ${done.movedTo}.${receipt ? ` The receipt: ${receipt.file}` : ''}`, { removed: done, ...(receipt ? { receipt: receipt.file } : {}) });
+}
+
+function spaceCmd(sub, rest, flags) {
+  const { createSpace, currentSpace, findSpace, listSpaces, SPACE_COLOURS, SPACE_SHARES, spaceFolder } = load('platform/index.js');
+  if (rest.length > 1) fail(`space ${sub} takes one name`, 2);
+  if (!sub || sub === 'list') {
+    const all = listSpaces();
+    const here = currentSpace()?.name;
+    const wide = Math.max(0, ...all.map((s) => s.name.length));
+    return emit(all.length ? all.map((s) => `${s.name === here ? '*' : ' '} ${s.name.padEnd(wide)}  ${s.colour}`).join('\n') : 'There are no spaces yet. Make one: silo space new <name>', { spaces: all, here: here ?? null });
+  }
+  if (sub === 'new') {
+    const colour = flags.colour ?? flags.color ?? 'grey';
+    if (!Object.hasOwn(SPACE_COLOURS, colour)) fail(`--colour: expected ${Object.keys(SPACE_COLOURS).join(', ')}, got "${colour}"`, 2);
+    const useMine = flags.mine === undefined ? [] : flags.mine.split(',').map((x) => x.trim()).filter(Boolean);
+    const wrong = useMine.find((x) => !SPACE_SHARES.includes(x));
+    if (wrong) fail(`--mine: expected ${SPACE_SHARES.join(', ')}, with commas, got "${wrong}"`, 2);
+    const made = createSpace({ name: rest[0] ?? '', colour, git: gitIdentity(flags.git), useMine });
+    return emit(`Made the space "${made.name}" in ${spaceFolder(made.name)}\nOpen its window: silo --space ${made.name}`, { space: made, folder: spaceFolder(made.name) });
+  }
+  if (sub === 'show') {
+    const name = rest[0] ?? currentSpace()?.name;
+    if (!name) fail('space show needs a name (see: silo space list)', 2);
+    const contents = load('spaces/index.js').spaceContents(findSpace(name).name);
+    return emit([`${contents.space.name} (${contents.space.colour})`, ...contentsLines(contents)].join('\n'), contents);
+  }
+  if (sub === 'remove') return spaceRemove(rest[0], flags);
+  fail(`unknown command "space ${sub}" (see: silo space --help)`, 2);
+}
+
 async function main(argv) {
   const { pos, flags } = parseArgs(argv);
   JSON_OUT = Boolean(flags.json);
   const [cmd, sub, ...rest] = pos;
   if (flags.version) {
     return emit(appVersion(), { version: appVersion() });
+  }
+  if (flags.space !== undefined && !cmd && !flags.help) {
+    enterAsked(cmd, flags);
+    await openSpaceWindow();
+    return emit('', { space: load('platform/index.js').currentSpace().name });
   }
   if (flags.help || !cmd || cmd === 'help') {
     const topic = cmd === 'help' ? [sub, rest[0]].filter(Boolean).join(' ') : [cmd, sub].filter(Boolean).join(' ');
@@ -1356,6 +1507,8 @@ async function main(argv) {
     process.stdout.write(text + '\n');
     return;
   }
+  enterAsked(cmd, flags);
+  if (cmd === 'space' || cmd === 'spaces') return spaceCmd(sub, rest, flags);
   if (cmd === 'run') return runCmd(pos.slice(1), flags);
   if (cmd === 'acp') return acpCmd(pos.slice(1), flags);
   if (cmd === 'provider') return providerCmd(sub, rest, flags);
