@@ -11,7 +11,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { gitHint, loginPath, type MachinePath, onMachine } from '../platform';
+import { gitHint, loginPath, type MachinePath, onMachine, spaceGitEnv } from '../platform';
 import { diskOf } from './disk';
 import { ALWAYS_OFF, MAY_NAME, type Named, NAMES, type Repo, type Setting, switchedOff } from './git-programs';
 import { machine, quoted } from './ssh';
@@ -232,12 +232,12 @@ function failure({ stdout, stderr, otherwise, slow }: Ran): GitError {
   return failed;
 }
 
-/** On another machine, with its own git and sign-ins (the hooks of what the user asked for find what the login profile sets up) */
+/** On another machine, with its own git and sign-ins, and the name of the space this process is in (the hooks of what the user asked for find what the login profile sets up) */
 async function runThere({ host, dir }: MachinePath, args: string[], opts: RunOptions): Promise<Ran> {
   const m = machine(host);
   const { shell } = await m.connect();
   const line = ['git', ...args].map(quoted).join(' ');
-  const env = Object.entries({ ...(opts.asked ? {} : ENV_OFF), GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...opts.env }).map(([k, v]) => `${k}=${quoted(v)}`).join(' ');
+  const env = Object.entries({ ...(opts.asked ? {} : ENV_OFF), GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...spaceGitEnv(), ...opts.env }).map(([k, v]) => `${k}=${quoted(v)}`).join(' ');
   const r = await m.run(`cd ${quoted(dir)} || exit 1\nexport ${env}\n${opts.asked ? `${quoted(shell)} -lc ${quoted(line)}` : line}`, { timeout: opts.timeout ?? TIMEOUT, input: opts.input });
   const otherwise = r.lost ? `The connection to ${host} was lost.` : r.stopped ? 'git took too long.' : r.code === 127 ? `There is no git on ${host}.` : `git failed on ${host}.`;
   return { code: r.code, stdout: r.stdout, stderr: r.stderr, otherwise, slow: !!r.stopped };

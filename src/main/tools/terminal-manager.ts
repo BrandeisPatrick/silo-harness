@@ -10,7 +10,7 @@ import { Terminal as HeadlessTerminal, type IMarker } from '@xterm/headless';
 import type { TerminalTabInfo } from '../../shared/types';
 import { programsOf } from '../permissions';
 import { machine, quoted } from '../machines';
-import { onMachine, shownPath, tilde } from '../platform';
+import { onMachine, shownPath, spaceGitEnv, tilde } from '../platform';
 
 type IPty = import('node-pty').IPty;
 
@@ -196,7 +196,9 @@ export class TerminalManager extends EventEmitter {
     const size = { cols: Math.max(2, Math.floor(wanted.cols) || 120), rows: Math.max(1, Math.floor(wanted.rows) || 30) };
     const there = onMachine(cwd);
     // On another machine: ssh itself, in a terminal where it may ask what it has to (a password, a new machine's key)
-    const [program, args] = there ? ['ssh', machine(there.host).argv([`cd ${quoted(there.dir)} && exec "$SHELL" -l`], true)] : [shellPath, ['-l']];
+    // (a commit made there carries the name of the space this window is in, as here)
+    const named = Object.entries(spaceGitEnv()).map(([k, v]) => `export ${k}=${quoted(v)} && `).join('');
+    const [program, args] = there ? ['ssh', machine(there.host).argv([`${named}cd ${quoted(there.dir)} && exec "$SHELL" -l`], true)] : [shellPath, ['-l']];
     const pty = loadPty().spawn(program, args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: there ? os.homedir() : cwd, env });
     const screen = new HeadlessTerminal({ cols: size.cols, rows: size.rows, scrollback: SCROLLBACK, allowProposedApi: true });
     const tab: Tab = {

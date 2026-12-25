@@ -6,7 +6,7 @@ import path from 'node:path';
 import { commandArgv, commandIn, repoPrograms, shellStart, splitCommands } from '../permissions';
 import { brokenProfile, detectBlock, SANDBOX_EXEC, sandboxArgs, sandboxEnv, siteBlock, type Profile } from '../permissions';
 import { machine, quoted } from '../machines';
-import { envOf, onMachine } from '../platform';
+import { envOf, onMachine, spaceGitEnv } from '../platform';
 import type { SandboxMark } from '../../shared/types';
 import { savedOutputDir, saveOutput } from './saved-output';
 import type { Tool } from './types';
@@ -278,22 +278,24 @@ function makeBash(sandboxed: boolean | 'sites' | 'there'): Tool {
       const from = envOf(ctx.config);
       // What the repository makes of a command that only reads: switched off (repo.env), or on the card (repo.starts)
       const repo = await repoPrograms(judged, ctx.cwd, there ? {} : { from, PATH: buildPath(from) });
+      // In a space also whose name a commit carries: set again after the login profile, and it goes along to another machine
+      const env = { ...spaceGitEnv(), ...repo.env };
       const starts = repo.starts.length ? { starts: repo.starts } : {};
       const approval = await ctx.approve('bash', judged, undefined, args.outside === true ? { ...starts, outside: true } : starts);
       if (!approval.ok) return { content: approval.message };
       const timeout = Math.min(Math.max(1000, Number(args.timeout_ms) || 120_000), 600_000);
       if (there) {
-        const r = await runThere(there.host, command, start, { timeout, signal: ctx.signal, env: repo.env });
+        const r = await runThere(there.host, command, start, { timeout, signal: ctx.signal, env });
         return { content: rendered(r, timeout, savedNote(r, ctx.sessionId)), exit: r.code };
       }
       if (start !== path.resolve(cwd) && !(await fs.stat(start).then((st) => st.isDirectory(), () => false))) throw new Error(`path is not a folder: ${start}`);
       /** The result the model gets, a long output saved first */
       const told = (r: ShellRun) => ({ content: rendered(r, timeout, savedNote(r, ctx.sessionId)), exit: r.code });
-      const outside = async () => told(await runShell(command, start, { timeout, signal: ctx.signal, from, env: repo.env }));
+      const outside = async () => told(await runShell(command, start, { timeout, signal: ctx.signal, from, env }));
       const plan = approval.sandbox;
       if (!plan) return outside();
       const pass = plan.pass?.();
-      const inside = await runShell(command, start, { timeout, signal: ctx.signal, sandbox: plan.profile, from, env: { ...repo.env, ...pass?.env } }).finally(() => pass?.close());
+      const inside = await runShell(command, start, { timeout, signal: ctx.signal, sandbox: plan.profile, from, env: { ...env, ...pass?.env } }).finally(() => pass?.close());
       if (brokenProfile(inside.code, inside.stderr)) {
         // Nothing ran: the sandbox is off for the session, and the call is decided again as without it
         plan.broken();
@@ -312,7 +314,7 @@ function makeBash(sandboxed: boolean | 'sites' | 'there'): Tool {
       // Blocked: the check (or a card) decides on a run outside, told what kind of wall the first run hit
       const again = await ctx.approve('bash', judged, undefined, { ...starts, sandboxBlock: blocked });
       if (!again.ok) return { content: `${again.message}\n\n[the run in the sandbox]\n${told(inside).content}`, sandbox: { blocked } };
-      const out = await runShell(command, start, { timeout, signal: ctx.signal, from, env: repo.env });
+      const out = await runShell(command, start, { timeout, signal: ctx.signal, from, env });
       return { content: `${rerunNote(block.line)}\n${told(out).content}`, exit: out.code, sandbox: { blocked, outside: true, first: truncateMiddle(rendered(inside, timeout), FIRST_RUN_KEPT) } };
     },
   };
