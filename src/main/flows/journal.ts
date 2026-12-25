@@ -1,0 +1,194 @@
+// The journal of a run: one line of JSON for each thing that happened, only ever added to, in
+// <userData>/flows/<run>/journal.jsonl. Beside it are the flow file as it was at the start (flow.md) and every result as
+// a file for people to read (results/). Nothing else is kept: how a run stands is worked out from these lines alone
+// (state.ts), so the window, a restart and the tests all see the same run.
+//
+// A line is on the disk before the runner acts on it. The app may die while it writes one: a half line says nothing,
+// and the run goes on from the lines before it.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import type { FlowInfo, FlowLimits } from '../../shared/flows';
+import { isRecord } from '../platform';
+
+/** What a step handed over */
+export interface Out {
+  text: string;
+  /** With `gives`: the list or the word */
+  value?: unknown;
+  /** A check's verdict; a command is approved when it ends with 0 */
+  approved?: boolean;
+  problems?: string[];
+  /** The agent said it cannot do it: `text` says why */
+  stuck?: true;
+  /** A command: its exit code */
+  exit?: number;
+}
+
+/** What the project's files were when the run began, so that a signature names only what the run changed (signature.ts) */
+export interface Base {
+  /** The commit; none: not a git repository */
+  head?: string;
+  /** The files that were already changed then, and the hash of what they held */
+  dirty: Record<string, string>;
+}
+
+/** One session's part of a step: the step, and the entry of its `each` */
+export interface UnitId {
+  step: string;
+  entry?: number;
+}
+
+export type Fact =
+  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; base?: Base }
+  /** copy: the worktree the run works in */
+  | { t: 'copy'; path: string; branch: string; cwd: string }
+  /** The run came to this step */
+  | { t: 'open'; step: string }
+  | { t: 'skip'; step: string; why: string }
+  | ({ t: 'begin'; session: string } & UnitId)
+  /** It waits for the user in its session, or (null) no longer does */
+  | ({ t: 'wait'; on: 'approval' | 'question' | null } & UnitId)
+  /** All a session has cost so far: the last one of a session counts */
+  | { t: 'spent'; session: string; tokens: number; usd?: number }
+  | ({ t: 'done'; out: Out } & UnitId)
+  /** It ended in an error */
+  | ({ t: 'fail'; why: string } & UnitId)
+  /** It was cut off (the app was closed): it starts again in its session */
+  | ({ t: 'cut' } & UnitId)
+  /** What is stuck or failed starts again, with what the user says to it */
+  | { t: 'again'; step: string; note?: string }
+  /** The user lets a stuck step count as done */
+  | { t: 'accept'; step: string }
+  /** The step is over and the run goes on, or back to an earlier step with what is wrong */
+  | { t: 'go'; from: string; back?: GoBack }
+  /** A person is asked: to sign, or what to do now that a loop ran out or a step is stuck */
+  | { t: 'ask'; step: string; why: AskWhy; hash: string; files?: string[] }
+  | { t: 'signed'; step: string; hash: string; approve: boolean; note?: string; entries?: number[] }
+  /** Nothing runs any more until the user says so */
+  | { t: 'pause'; reason: string; reached?: keyof FlowLimits }
+  | { t: 'resume'; limits?: FlowLimits }
+  | { t: 'stop' }
+  | { t: 'end' };
+
+export type AskWhy = 'sign' | 'loop' | 'stuck';
+
+export interface GoBack {
+  to: string;
+  by: 'check' | 'person';
+  /** What is wrong, for the step that does it again; with `entries`, one list for each of them */
+  problems: string[][];
+  /** Only these entries of its `each` go back */
+  entries?: number[];
+  note?: string;
+}
+
+/** `at`: when. `ms`: how long the run had worked by then; the time it waits for a person or is closed is not in it. */
+export type Entry = Fact & { at: number; ms: number };
+
+const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
+const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'pause', 'resume', 'stop', 'end'] satisfies Fact['t'][]);
+/** Written often, and nothing is lost with the last one of them: they do not wait for the disk */
+const LIGHT = new Set<Fact['t']>(['spent', 'wait']);
+
+export const runsFolder = (userData: string): string => path.join(userData, 'flows');
+
+/** A run's name: when it began (UTC), so that names sort by age, and a few random letters */
+export function newRunId(now: number): string {
+  const [day, time] = new Date(now).toISOString().slice(0, 19).split('T');
+  return `${day.replace(/-/g, '')}-${time.replace(/:/g, '')}-${randomBytes(3).toString('hex')}`;
+}
+
+/** The runs in a folder, newest first */
+export function runIds(root: string): string[] {
+  try {
+    return fs.readdirSync(root).filter((n) => RUN_ID.test(n)).sort().reverse();
+  } catch {
+    return [];
+  }
+}
+
+/** The lines of a journal. A line that cannot be read was cut off while it was written: it never happened. */
+export function readJournal(dir: string): Entry[] {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(path.join(dir, 'journal.jsonl'), 'utf8');
+  } catch {
+    return [];
+  }
+  const out: Entry[] = [];
+  for (const line of raw.split('\n')) {
+    if (!line) continue;
+    try {
+      const e: unknown = JSON.parse(line);
+      if (isRecord(e) && FACTS.has(String(e.t)) && typeof e.at === 'number' && typeof e.ms === 'number') out.push(e as unknown as Entry);
+    } catch {
+      // a half-written line
+    }
+  }
+  return out;
+}
+
+/** A step's name as part of a file's name */
+const plain = (name: string): string => name.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'step';
+
+export class Journal {
+  private fd: number | null;
+
+  private constructor(readonly dir: string) {
+    const file = path.join(dir, 'journal.jsonl');
+    this.fd = fs.openSync(file, 'a', 0o600);
+    // After a half line the next one starts on a line of its own
+    const size = fs.fstatSync(this.fd).size;
+    if (size && !endsWithNewline(file, size)) fs.writeSync(this.fd, '\n');
+  }
+
+  /** Makes the folder of a new run, with a copy of the flow file */
+  static create(root: string, id: string, flowFile: string): Journal {
+    const dir = path.join(root, id);
+    fs.mkdirSync(path.join(dir, 'results'), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(dir, 'flow.md'), flowFile, { mode: 0o600 });
+    return new Journal(dir);
+  }
+
+  static open(root: string, id: string): Journal {
+    return new Journal(path.join(root, id));
+  }
+
+  /** Adds a line. It is on the disk when this returns; throws when it cannot be written, and then it did not happen. */
+  add(fact: Fact, at: number, ms: number): Entry {
+    if (this.fd === null) throw new Error('the journal of this run is closed');
+    const entry: Entry = { at, ms: Math.round(ms), ...fact };
+    fs.writeSync(this.fd, `${JSON.stringify(entry)}\n`);
+    if (!LIGHT.has(fact.t)) fs.fsyncSync(this.fd);
+    return entry;
+  }
+
+  /** A result as a file for people: the journal has it too, so a failure here loses nothing */
+  result(name: string, number: number, round: number, entry: number | undefined, text: string): void {
+    const file = `${String(number).padStart(2, '0')}-${plain(name)}${entry === undefined ? '' : `-${String(entry + 1).padStart(3, '0')}`}-round-${round}.md`;
+    try {
+      fs.writeFileSync(path.join(this.dir, 'results', file), text.endsWith('\n') ? text : `${text}\n`, { mode: 0o600 });
+    } catch (err) {
+      console.warn('[flows] could not write a result file:', err);
+    }
+  }
+
+  close(): void {
+    if (this.fd === null) return;
+    fs.closeSync(this.fd);
+    this.fd = null;
+  }
+}
+
+function endsWithNewline(file: string, size: number): boolean {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const last = Buffer.alloc(1);
+    fs.readSync(fd, last, 0, 1, size - 1);
+    return last[0] === 10;
+  } finally {
+    fs.closeSync(fd);
+  }
+}

@@ -1,0 +1,131 @@
+// What steps hand to each other: the results a step gets, the entries of its `each`, and what a person is shown before
+// signing. Results go on whole, never retold. Pure.
+
+import type { FlowSignoff, FlowStep } from '../../shared/flows';
+import { isRecord } from '../platform';
+import type { Out } from './journal';
+import type { RunState, StepState } from './state';
+
+export interface Material {
+  /** The step it comes from */
+  from: string;
+  text: string;
+}
+
+export const clip = (text: string, max: number): string => {
+  const one = text.replace(/\s+/g, ' ').trim();
+  return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
+};
+
+export const numbered = (lines: readonly string[]): string => lines.map((l, i) => `${i + 1}. ${l.trim().replace(/\n/g, '\n   ')}`).join('\n');
+
+/** An entry of a list as text: "id: 17", "customer: Ada" on lines of their own */
+export function entryText(value: unknown): string {
+  if (!isRecord(value)) return typeof value === 'string' ? value : JSON.stringify(value);
+  return Object.entries(value).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n');
+}
+
+/** A few words that tell an entry from the others: its first fields, or its first line */
+function entryLabel(value: unknown): string {
+  if (isRecord(value)) return clip(Object.values(value).slice(0, 2).map((v) => (typeof v === 'string' ? v : JSON.stringify(v))).join(', '), 60);
+  return clip(entryText(value).split('\n').find((l) => l.trim()) ?? '', 60);
+}
+
+/** The answers to what the flow asks for (and {today}), in place of their {words} */
+export function fill(text: string, words: Record<string, string>): string {
+  return text.replace(/\{([\w-]+)\}/g, (all, word: string) => (Object.hasOwn(words, word) ? words[word] : all));
+}
+
+const outText = (out: Out | undefined): string => {
+  if (!out) return '';
+  return out.problems?.length ? `${out.text.trim()}\n\nProblems:\n${numbered(out.problems)}`.trim() : out.text;
+};
+
+/** One step's whole result; with `each`, the entries' results in the entries' order */
+export function resultOf(s: StepState): string {
+  if (s.phase === 'skipped') return `(This step was skipped: ${s.why}.)`;
+  if (s.signed) return s.signed;
+  if (!s.step.each) return outText(s.units[0]?.out);
+  if (!s.units.length) return '(There was nothing to work on: the list was empty.)';
+  const parts = s.units.map((u, i) => `### ${i + 1}. ${u.label ?? ''}\n${u.out?.stuck ? `(Not done: ${outText(u.out)})` : outText(u.out)}`);
+  if (s.left) parts.push(`(${s.left} more ${s.left === 1 ? 'entry was' : 'entries were'} not worked on: the flow says at most ${s.step.each.max}.)`);
+  return parts.join('\n\n');
+}
+
+/** A step, or the steps side by side under it */
+export function membersOf(state: RunState, name: string): StepState[] {
+  const s = state.steps.get(name);
+  if (!s) return [];
+  return s.step.steps ? s.step.steps.map((k) => state.steps.get(k.name)!) : [s];
+}
+
+/** The results a step gets: those it names, else the step before it that was not skipped */
+export function handed(state: RunState, step: FlowStep): Material[] {
+  const at = state.steps.get(step.name)!.top;
+  const before = state.flow.steps.slice(0, at).filter((s) => state.steps.get(s.name)!.phase !== 'skipped');
+  const names = step.gets ?? (step.each || !before.length ? [] : [before[before.length - 1].name]);
+  return names.flatMap((n) => membersOf(state, n)).map((s) => ({ from: s.step.name, text: resultOf(s) }));
+}
+
+/** What an `each` step works through: the other step's list, or the results of its own entries */
+export function entriesOf(state: RunState, step: FlowStep): { entries: { label: string; text: string }[]; left: number } {
+  if (!step.each) return { entries: [], left: 0 };
+  const values = membersOf(state, step.each.in).flatMap((s): unknown[] => {
+    if (s.phase === 'skipped') return [];
+    if (s.step.each) return s.units.map((u) => u.out?.value ?? outText(u.out));
+    const v = s.units[0]?.out?.value;
+    return Array.isArray(v) ? v : [];
+  });
+  const entries = values.slice(0, step.each.max).map((v) => ({ label: entryLabel(v), text: entryText(v) }));
+  // (what an entry of another `each` step was about says more than the first words of its result)
+  const from = membersOf(state, step.each.in);
+  if (from.length === 1 && from[0].step.each) entries.forEach((e, i) => (e.label = from[0].units[i].label ?? e.label));
+  return { entries, left: values.length - entries.length };
+}
+
+/** The word a step gave, for `only if` */
+export const wordOf = (s: StepState | undefined): unknown => (s && s.phase !== 'skipped' ? s.units[0]?.out?.value : undefined);
+
+/** What is wrong, one list for each unit of a check (a group: one list for all its steps together) */
+export function openProblems(state: RunState, name: string): { entry?: number; problems: string[] }[] {
+  const s = state.steps.get(name)!;
+  const members = membersOf(state, name);
+  const of = (m: StepState, out: Out | undefined): string[] => {
+    if (!out || out.approved !== false) return [];
+    const said = out.problems?.length ? out.problems : [out.text.trim() || 'It did not say why.'];
+    return members.length > 1 ? said.map((p) => `${m.step.name}: ${p}`) : said;
+  };
+  if (s.step.each) return s.units.flatMap((u) => (u.out?.approved === false ? [{ entry: u.entry, problems: of(s, u.out) }] : []));
+  const all = members.flatMap((m) => m.units.flatMap((u) => of(m, u.out)));
+  return all.length ? [{ problems: all }] : [];
+}
+
+/** What a person sees before deciding */
+export function shownFor(state: RunState, name: string, why: 'sign' | 'loop' | 'stuck'): Pick<FlowSignoff, 'person' | 'text' | 'shows'> {
+  const s = state.steps.get(name)!;
+  if (why === 'sign') {
+    return {
+      person: s.step.person ?? 'you',
+      text: fill(s.step.brief, state.words),
+      shows: handed(state, s.step).map((m) => ({ title: m.from, markdown: m.text })),
+    };
+  }
+  if (why === 'stuck') {
+    const stuck = membersOf(state, name).flatMap((m) => m.units.filter((u) => u.state === 'stuck').map((u) => ({ title: u.label ? `${m.step.name}: ${u.label}` : m.step.name, markdown: outText(u.out) })));
+    return {
+      person: 'you',
+      text: s.step.kind === 'command' ? `"${name}" did not end well. Put it right and send it back: it runs again. Or approve it as it is, and the flow goes on.` : `"${name}" could not be done. Send it back with what it needs to know, and it tries again. Or approve it as it is, and the flow goes on without it.`,
+      shows: stuck,
+    };
+  }
+  const back = s.step.back!;
+  const problems = openProblems(state, name);
+  return {
+    person: 'you',
+    text: `"${name}" still does not approve after ${back.max} ${back.max === 1 ? 'try' : 'tries'}. Approve it as it is, and the flow goes on. Or send it back with a note: "${back.to}" is done again, and the count starts anew.`,
+    shows: [
+      { title: 'Still open', markdown: problems.map((p) => (p.entry === undefined ? '' : `**${s.units[p.entry].label}**\n`) + numbered(p.problems)).join('\n\n') },
+      ...membersOf(state, back.to).map((m) => ({ title: m.step.name, markdown: resultOf(m) })),
+    ],
+  };
+}
