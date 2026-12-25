@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { CliStatus } from '../../shared/providers';
-import type { App } from '../app';
+import type { App, Disposer } from '../app';
 import type { EffortLevel } from '../../shared/types';
 import { isEffortLevel } from './effort';
 import { activeModel, effortOf, listModels, providerCatalog, providerNames, providerView, resolveProvider, testProvider, withModel } from './providers';
@@ -21,6 +21,7 @@ import { settingsLayer } from '../config';
 import { reloadSettingsNow } from '../config/setup';
 import { isRecord } from '../platform';
 import { bundledProviders } from '../config';
+import { projectSets, whose } from '../parts';
 import { costNote } from './cost';
 import { listChatGptModels } from './responses';
 import { chatGptAccounts, chatGptProblem, signInWithChatGpt, signOutOfChatGpt, takeChatGptWelcome, useChatGptAccount } from './chatgpt';
@@ -459,11 +460,31 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     return { notice: `Effort: ${label(now?.chosen ?? now?.default ?? null)}.` };
   }
 
+  disposers.push(modelPart(app));
   const dispose = () => {
     for (const d of disposers) d();
   };
   app.onQuit(dispose);
   return dispose;
+}
+
+/** The model new sessions start with, for the Customize page */
+function modelPart(app: App): Disposer {
+  return app.parts.register({
+    id: 'model',
+    name: 'Model',
+    what: 'What does the work, and the service it runs on.',
+    group: 'The agent',
+    order: 1,
+    opens: { settings: 'model' },
+    now(cwd) {
+      const r = resolveProvider(app.configIn(cwd));
+      const field = r.name === 'ollama' || r.name === 'portkey' ? `${r.name}.model` : `providers.${r.name}`;
+      const service = r.type === 'openai-compatible' ? r.name : r.label;
+      return { text: r.model ? `${r.model} on ${service}` : `None chosen yet on ${service}`, from: whose(app, cwd, 'provider', field) };
+    },
+    project: () => ({ text: projectSets('provider', 'providers', 'ollama', 'portkey').length ? 'Sets the model or its service' : '', opens: { settings: 'file-project' } }),
+  });
 }
 
 // /cost: what the session on screen has cost so far (cost.ts), as a note in the window. It answers locally and is

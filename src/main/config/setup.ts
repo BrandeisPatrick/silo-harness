@@ -12,10 +12,16 @@ import type { AppConfig } from '../../shared/types';
 import type { AppInfo, SettingsInfo } from '../../shared/settings-info';
 import type { App, AuditService } from '../app';
 import { normalizeConfig } from './config';
-import { configDir, forgetKeychain, isRecord } from '../platform';
+import type { PartNow } from '../../shared/parts';
+import { count, projectSets, whose } from '../parts';
+import { modeWords, storedLists } from '../permissions';
+import { editUserSettings } from '../providers';
+import type { SettingsFilesService } from '../app';
+import { configDir, forgetKeychain, isRecord, projectFolder } from '../platform';
 import { envChanges } from './env-changes';
 import { settingsLayer, type SettingsLayer } from './settings';
 import { stampOf } from './settings-file';
+import { subagentLimits } from './subagent-limits';
 
 export interface SettingsServiceOptions {
   /** Default: the app's layer, the one config.ts loads and saves through */
@@ -153,6 +159,21 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     });
   });
 
+  /** SettingsFilesService: what the pages of Settings write in a file rather than in config.json */
+  const edit: SettingsFilesService['edit'] = (scope, mutate) => {
+    if (scope === 'user') {
+      editUserSettings(layer.userFile(), mutate);
+      recompute();
+      return { file: layer.userFile(), applied: true };
+    }
+    const file = layer.projectFile();
+    const mine = !fs.existsSync(file) || layer.info().files.some((f) => f.scope === 'project' && f.applied);
+    editUserSettings(file, mutate, { what: "The project's settings.json", mode: 0o644 });
+    recompute(mine ? (cfg) => layer.withTrust(cfg, true) : undefined);
+    return { file, applied: mine };
+  };
+  app.provide('settings-files', { edit } satisfies SettingsFilesService);
+
   const disposers = [
     offConfig,
     app.rpc.handle('settings.info', () => layer.info(app.config())),
@@ -189,12 +210,53 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
   };
   app.onQuit(dispose);
 
+  registerParts(app);
   const mine = () => recompute();
   recomputeNow = mine;
 
   // config.ts applied the files at launch; this picks up a layer that was not loaded through it and starts the watches.
   recompute();
   return { recompute: () => recompute(), dispose };
+}
+
+/** The permission mode with the rules, and the limits, for the Customize page */
+function registerParts(app: App): void {
+  const rulesOf = (cwd: string): PartNow & { file: number } => {
+    const cfg = app.configIn(cwd);
+    const mine = storedLists(cfg.allowRules?.[projectFolder(cwd)]);
+    const yours = [mine.allow, mine.ask, mine.deny, mine.reasons, mine.programs, mine.mcp, cfg.permissions?.allow, cfg.permissions?.ask, cfg.permissions?.deny].reduce((n, l) => n + (l?.length ?? 0), 0);
+    const file = (cfg.permissions?.project?.ask?.length ?? 0) + (cfg.permissions?.project?.deny?.length ?? 0);
+    const mode = modeWords(cfg.permissionMode);
+    const from = [...whose(app, cwd, 'permissionMode').filter((s) => s !== 'builtin'), ...(yours ? ['user' as const] : []), ...(file ? ['project' as const] : [])];
+    return { text: `${mode.name}: ${mode.description.charAt(0).toLowerCase()}${mode.description.slice(1)}${yours + file ? `. ${count(yours + file, 'rule')}` : ''}`, from, file };
+  };
+  app.parts.register({
+    id: 'permissions',
+    name: 'Permissions',
+    what: 'What runs by itself, what asks you first and what is refused.',
+    group: 'The agent',
+    order: 4,
+    opens: { settings: 'permissions' },
+    now: rulesOf,
+    project(cwd) {
+      const { file } = rulesOf(cwd);
+      return { text: [projectSets('permissionMode').length ? 'Sets the mode' : '', file ? count(file, 'stricter rule') : ''].filter(Boolean).join(', '), opens: { settings: 'file-project' } };
+    },
+  });
+  app.parts.register({
+    id: 'limits',
+    name: 'Limits',
+    what: 'Where a request stops and asks you to go on, and how much runs at once.',
+    group: 'The agent',
+    order: 5,
+    opens: { settings: 'maxTurns' },
+    now(cwd) {
+      const cfg = app.configIn(cwd);
+      const spend = [cfg.limits?.usd ? `$${cfg.limits.usd}` : '', cfg.limits?.tokens ? count(cfg.limits.tokens, 'token') : ''].filter(Boolean).join(' or ');
+      return { text: `${count(cfg.maxTurns, 'model call')} a request, ${spend || 'no spending limit'}, ${subagentLimits(cfg).maxRunning} sub-sessions at once`, from: whose(app, cwd, 'maxTurns', 'limits', 'guards', 'subagents') };
+    },
+    project: () => ({ text: projectSets('maxTurns', 'goalMaxChecks').length ? 'Lowers yours' : '', opens: { settings: 'file-project' } }),
+  });
 }
 
 function appInfo(app: App): AppInfo {

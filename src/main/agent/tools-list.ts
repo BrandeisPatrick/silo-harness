@@ -1,0 +1,86 @@
+// The tools a session in a folder has, for Settings → Tools and the Customize page: each with where it comes from, what
+// took it away and what the permission rules say of it. Reads the same as a run does (tool-pool.ts, tools-off.ts).
+
+import type { PartSource } from '../../shared/parts';
+import type { ToolInfo } from '../../shared/tools-list';
+import type { App } from '../app';
+import { settingsLayer } from '../config';
+import type { McpTools } from '../mcp';
+import { compileRules, refusesWhole, rulesOfTool } from '../permissions';
+import { isRecord, projectFolder } from '../platform';
+import { setIn } from '../providers';
+import type { Tool } from '../tools';
+import { allowsTool, readTools } from '../workspace';
+import { allTools } from './tool-set';
+
+/** The headings, by tool group; a tool without a group is one of the first two */
+const HEADINGS: Record<string, string> = { browser: 'Browser', terminal: 'Terminal', web: 'Web', sessions: 'Sub-sessions', schedules: 'Schedules', flows: 'Flows', mods: 'Mods' };
+const FILES = new Set(['read_file', 'write_file', 'edit_file', 'list_directory', 'glob', 'grep', 'bash']);
+/** Tools that never ask: they read, or do nothing but talk to the user */
+const FREE = new Set(['read_file', 'list_directory', 'glob', 'grep', 'skill', 'create_artifact', 'update_tasks', 'ask_user', 'next_step', 'terminal_read', 'terminal_list', 'browser_get_text', 'browser_read_page', 'browser_find', 'browser_wait_for', 'browser_scroll']);
+
+/** What `tools.off` of one list takes away */
+const takes = (list: unknown, name: string): boolean => Array.isArray(list) && list.length > 0 && !allowsTool({ disallowedTools: readTools('disallowedTools', list as string[], []) ?? [] }, name);
+
+/** The text is written for the model: what a person needs of it is its start */
+function firstSentence(text: string): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  const end = /(?<!\be\.g|\bi\.e|\betc)[.:;](?= |$)/.exec(t);
+  return end ? t.slice(0, end.index) : t;
+}
+
+/** Every tool there is in a folder: the app's (submit_plan ends Plan mode and cannot be turned off), and those of servers and mods */
+function every(app: App): Tool[] {
+  const own = app.tools.list().filter((t) => !t.scoped);
+  const taken = new Set(own.map((t) => t.name));
+  return [...allTools('ask').filter((t) => !taken.has(t.name)), ...own, ...(app.service<Pick<McpTools, 'tools'>>('mcp')?.tools() ?? [])];
+}
+
+export function listTools(app: App, cwd: string): ToolInfo[] {
+  const cfg = app.configIn(cwd);
+  const mine = settingsLayer.yours('tools.off');
+  const rules = compileRules(cfg.allowRules?.[projectFolder(cwd)], cfg.permissions);
+  return every(app).map((t): ToolInfo => {
+    const server = t.mcp?.server;
+    const from: PartSource = t.mcp ? (t.mcp.mod ? 'plugin' : t.mcp.scope) : 'builtin';
+    const denied = refusesWhole(rules, t.name, server);
+    const off = takes(mine, t.name) ? ({ by: 'you' } as const) : takes(cfg.tools?.off, t.name) ? ({ by: 'project' } as const) : denied ? ({ by: 'rule', ...denied } as const) : undefined;
+    const { whole, count } = rulesOfTool(rules, t.name, server);
+    const goes = whole && whole.list !== 'deny' ? whole.list : FREE.has(t.name) || (t.mcp ? t.mcp.readOnly : t.readOnly && t.group !== 'web' && t.group !== 'browser') ? 'free' : 'mode';
+    return {
+      name: t.name,
+      what: firstSentence(t.description),
+      group: server ?? (t.group ? (HEADINGS[t.group] ?? t.group) : FILES.has(t.name) ? 'Files and commands' : 'In the chat'),
+      from,
+      ...(off ? { off } : {}),
+      goes,
+      ...(whole && whole.list !== 'deny' ? { rule: whole.rule } : {}),
+      ...(count > (whole ? 1 : 0) ? { rules: count - (whole ? 1 : 0) } : {}),
+    };
+  });
+}
+
+/**
+ * The change of your own settings.json that turns tools off or on. One that a pattern there takes away ("browser_*")
+ * comes back alone: the pattern becomes the names of the others it took.
+ */
+export function toolsOffChange(app: App, names: string[], off: boolean): (data: Record<string, unknown>) => void {
+  const known = every(app).map((t) => t.name);
+  const strange = names.filter((n) => !known.includes(n));
+  if (!names.length || strange.length) throw new Error(`There is no such tool: ${strange.join(', ') || 'none was named'}.`);
+  return (data) => {
+    const was: unknown[] = isRecord(data.tools) && Array.isArray(data.tools.off) ? data.tools.off : [];
+    const next = off
+      ? [...was, ...names.filter((n) => !takes(was, n))]
+      : was.flatMap((entry) => (names.some((n) => takes([entry], n)) ? known.filter((k) => !names.includes(k) && takes([entry], k)) : [entry]));
+    setIn(data, ['tools', 'off'], next.length ? [...new Set(next)] : undefined);
+    if (isRecord(data.tools) && !Object.keys(data.tools).length) delete data.tools;
+  };
+}
+
+/** "31 tools, 2 off", and who has a hand in it */
+export function toolsLine(tools: ToolInfo[]): { text: string; from: PartSource[] } {
+  const off = tools.filter((t) => t.off);
+  const from: PartSource[] = [...new Set<PartSource>([...tools.filter((t) => t.from !== 'builtin').map((t) => t.from), ...off.map((t): PartSource => (t.off!.by === 'project' || t.off!.file ? 'project' : 'user'))])];
+  return { text: `${tools.length - off.length} tools${off.length ? `, ${off.length} off` : ''}`, from };
+}

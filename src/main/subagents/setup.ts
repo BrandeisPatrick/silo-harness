@@ -4,6 +4,7 @@
 import type { App } from '../app';
 import type { SubagentsService } from '../app';
 import { agentInfo, agentsPrompt, loadAgents } from '../workspace';
+import { tally } from '../parts';
 import { agentsIn, maySpawn, prepareAgent } from './agents';
 import { Subagents, type SubagentsOptions } from './service';
 import { subagentTools } from './tools';
@@ -94,5 +95,15 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
     return sub || (me.turns ?? []).some((t) => t.origin === 'session') ? MESSAGES_SECTION : '';
   }, { perSession: true });
   for (const cmd of subagentCommands(app, svc)) app.commands.register(cmd);
+  app.parts.register({
+    id: 'agents',
+    name: 'Agents',
+    what: 'Workers with instructions, tools and a model of their own.',
+    group: 'What you can add',
+    order: 1,
+    opens: { settings: 'agents' },
+    now: (cwd) => tally(agentsIn(app, cwd), 'None yet'),
+    project: (cwd) => ({ text: tally(agentsIn(app, cwd).filter((a) => a.source === 'project'), '').text }),
+  });
   return svc;
 }

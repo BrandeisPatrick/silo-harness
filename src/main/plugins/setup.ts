@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppHost, AuditService, ModsService } from '../app';
+import { count } from '../parts';
 import { isRecord, trashItem } from '../platform';
 import { readRecords, recordsFile } from '../workspace';
 import { pluginChanges } from './changes';
@@ -30,6 +31,7 @@ export function setupPlugins(app: AppHost): Plugins {
     known = JSON.stringify(now);
     for (const line of pluginChanges(was, now)) app.service<AuditService>('audit')?.note(line);
     app.push('plugins:changed', svc.list());
+    app.parts.changed();
     app.service<ModsService>('mods')?.pluginsChanged();
     void (async () => {
       for (const name of Object.keys(was)) if (now[name]?.installedAt !== was[name].installedAt) await app.mcp?.forgetPlugin(name);
@@ -52,6 +54,19 @@ export function setupPlugins(app: AppHost): Plugins {
     changed();
     return svc.list();
   };
+  app.parts.register({
+    id: 'plugins',
+    name: 'Plugins',
+    what: 'Skills, agents, hooks and servers that come as one package.',
+    group: 'What you can add',
+    order: 6,
+    opens: { settings: 'plugins' },
+    now() {
+      const all = svc.list();
+      const on = all.filter((p) => p.enabled).length;
+      return all.length ? { text: `${count(on, 'plugin')} on${all.length > on ? `, ${all.length - on} off` : ''}`, from: ['plugin'] } : { text: 'None yet' };
+    },
+  });
   app.rpc.handle('plugins.list', () => svc.list());
   app.rpc.handle('plugins.fetch', (source) => svc.fetch(String(source ?? '')));
   app.rpc.handle('plugins.pick', (token, name) => svc.pick(String(token), String(name)));

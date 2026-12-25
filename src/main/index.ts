@@ -24,9 +24,12 @@ import { setupSettings } from './config/setup';
 import { setupRecords } from './records/setup';
 import { setupChatCards } from './outputs/setup';
 import { setupHooks } from './hooks/setup';
+import { setupParts } from './parts/setup';
+import { setupWorkspace } from './workspace/setup';
+import { setupMcp } from './mcp/setup';
 import { setupHistory } from './history/setup';
 import { setupContext } from './agent/setup';
-import { setupAutoBlocks } from './agent/setup';
+import { setupAutoBlocks, setupTools } from './agent/setup';
 import { setupCommandEnds } from './agent';
 import { setupImages } from './outputs/setup';
 import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, setupMods } from './mods/setup';
@@ -344,7 +347,11 @@ app.whenReady().then(() => {
   });
   // The features, in this order. Each keeps its code in its own file and never needs to edit this one.
   setupRecords(a, { source: 'app' });
+  setupParts(a);
   setupSettings(a);
+  setupWorkspace(a);
+  setupTools(a);
+  setupMcp(a);
   setupHooks(a);
   setupHistory(a);
   setupContext(a);

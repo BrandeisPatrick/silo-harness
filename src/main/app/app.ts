@@ -6,6 +6,7 @@ import type { BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentEvent, AppConfig, CommandInfo, CommandResult, LiveState, PermissionMode, RefusedAction, SessionModel, TranscriptItem } from '../../shared/types';
+import type { PartInfo } from '../../shared/parts';
 import type { RpcEvents, RpcMethods } from '../../shared/rpc';
 import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
@@ -14,6 +15,7 @@ import { defaultWorkDir, onMachine, projectFolder } from '../platform';
 import { windowConfig } from '../providers';
 import { settingsLayer, type SettingsLayer } from '../config';
 import type { McpManager } from '../mcp';
+import { type Part, Parts } from '../parts';
 import { builtInToolNames, SessionRuntime } from '../agent';
 import { SessionStore, toTranscript } from '../sessions';
 import { loadSkills, skillsOn } from '../workspace';
@@ -69,6 +71,8 @@ export interface App {
   readonly prompt: { add(id: string, section: (info: { cwd: string; mode: PermissionMode; sessionId: string }) => string, opts?: { optional?: boolean; restricted?: boolean; perSession?: boolean; group?: ToolGroup }): Disposer };
   /** Slash commands that are not skills */
   readonly commands: { register(cmd: Command): Disposer; list(): CommandInfo[] };
+  /** What a person can change, for the Customize page (docs/customize.md). `changed`: what a part shows may be another now, and the config does not say so */
+  readonly parts: { register(part: Part): Disposer; changed(): void; onChanged(cb: () => void): Disposer; list(cwd: string): Promise<PartInfo[]> };
   /** Named services features expose to each other, e.g. app.service<HistoryService>('history') */
   provide(name: string, service: unknown): Disposer;
   service<T>(name: string): T | undefined;
@@ -161,6 +165,7 @@ export class AppHost implements App {
   readonly tools: App['tools'];
   readonly prompt: App['prompt'];
   readonly commands: App['commands'];
+  readonly parts: App['parts'] = new Parts();
   readonly rpc: App['rpc'];
 
   private cfg: AppConfig;

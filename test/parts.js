@@ -1,0 +1,160 @@
+// The parts a person can change (docs/customize.md): the list modules register in (src/main/parts), what each says for
+// a folder and whose it is, no secret in any line, and the window told only when something is another than before; and
+// the agent's tools with the switch that writes tools.off (src/main/agent/tools-list.ts).
+// Run: npm run build && node test/parts.js
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const projectDir = process.argv[2] || path.join(__dirname, '..');
+const dist = (f) => require(path.join(projectDir, 'dist/main', f));
+const { check, done, same, sleep } = require('./support/check.js');
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'silo-parts-')));
+const home = path.join(tmp, 'home');
+process.env.HOME = home;
+process.env.SILO_HARNESS_CONFIG_DIR = path.join(home, '.silo-harness');
+const { Parts, count, tally } = dist('parts/registry.js');
+const { setupParts } = dist('parts/setup.js');
+const { createApp } = dist('app/app.js');
+const { settingsLayer } = dist('config/settings.js');
+const { setupSettings } = dist('config/setup.js');
+const { setupWorkspace } = dist('workspace/setup.js');
+const { setupTools } = dist('agent/setup.js');
+const { setupHooks } = dist('hooks/setup.js');
+const { setupMcp } = dist('mcp/setup.js');
+const { setupSubagents } = dist('subagents/setup.js');
+const { setupFlows } = dist('flows/setup.js');
+const { setupProviders } = dist('providers/setup.js');
+const { testConfig } = require('./support/config.js');
+
+console.warn = () => undefined;
+const write = (file, text) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof text === 'string' ? text : JSON.stringify(text, null, 2));
+};
+const folder = (name) => (fs.mkdirSync(path.join(tmp, name, '.git'), { recursive: true }), path.join(tmp, name));
+
+(async () => {
+  // ---------- 1. The list ----------
+  const parts = new Parts();
+  const part = (id, more = {}) => ({ id, name: id, what: 'A part.', group: 'The agent', opens: { settings: id }, now: () => ({ text: 'as it is' }), ...more });
+  let told = 0;
+  parts.onChanged(() => told++);
+  parts.register(part('c'));
+  parts.register(part('window', { group: 'The app', order: 1 }));
+  parts.register(part('b', { order: 2 }));
+  const gone = parts.register(part('a', { order: 1 }));
+  check('1: by group, then by place, then as they came', same((await parts.list('/p')).map((p) => p.id), ['a', 'b', 'c', 'window']));
+  check('1: nothing said of where it comes from: the app', same((await parts.list('/p'))[0].from, ['builtin']));
+  check('1: two with one id are refused', (() => { try { parts.register(part('b')); } catch (e) { return /already/.test(e.message); } })());
+  gone();
+  check('1: one taken away is gone, and each change is told', !(await parts.list('/p')).some((p) => p.id === 'a') && told === 5, told);
+  parts.register(part('broken', { now: () => { throw new Error('no'); }, project: () => { throw new Error('no'); } }));
+  parts.register(part('late', { now: async () => ({ text: 'read\n  later', from: ['user', 'project', 'user'] }), project: () => ({ text: 'two', opens: { file: '/p/x' } }) }));
+  const list = await parts.list('/p');
+  const of = (l, id) => l.find((p) => p.id === id);
+  check('1: a part that cannot be read says so and the others are there', of(list, 'broken').now === 'Could not be read' && of(list, 'broken').project.text === '' && of(list, 'c').now === 'as it is');
+  check('1: one line, each source once, and what the project says with its own place', same(of(list, 'late'), { id: 'late', name: 'late', what: 'A part.', group: 'The agent', now: 'read later', from: ['user', 'project'], opens: { settings: 'late' }, project: { text: 'two', opens: { file: '/p/x' } } }), of(list, 'late'));
+  check('1: counts and where things come from', count(1, 'rule') === '1 rule' && count(1200, 'token') === '1,200 tokens' && same(tally([{ source: 'user' }, { source: 'bundled' }, { source: 'project' }, { source: 'user' }], 'None'), { text: '1 from this project, 2 yours, 1 built in', from: ['project', 'user', 'builtin'] }) && same(tally([], 'None yet'), { text: 'None yet' }));
+
+  // ---------- 2. The app's own parts ----------
+  const KEY = 'sk-THIS-IS-THE-KEY-0123456789';
+  const mine = path.join(home, '.silo-harness/settings.json');
+  write(mine, { providers: { work: { type: 'openai-compatible', baseURL: 'https://models.example.com/v1', model: 'big-one', apiKey: KEY } }, provider: 'work', systemPromptExtra: `Use ${KEY} never.`, hooks: { Stop: [{ hooks: [{ type: 'command', command: `curl -H "x: ${KEY}" localhost` }] }] } });
+  const plain = folder('plain');
+  const project = folder('project');
+  write(path.join(project, 'AGENTS.md'), 'Tabs, not spaces.');
+  write(path.join(project, '.silo-harness/agents/reviewer.md'), '---\nname: reviewer\ndescription: Reviews.\n---\nLook.');
+  write(path.join(project, '.silo-harness/flows/ship.md'), '---\nname: ship\ndescription: Ships.\n---\n## Write\nWrite it.\n');
+  write(path.join(project, '.silo-harness/settings.json'), { permissionMode: 'plan', permissions: { deny: ['Bash(rm:*)'] }, tools: { off: ['web_search'] } });
+  let stored = testConfig({ workingDirectory: plain });
+  const app = createApp({ userData: path.join(tmp, 'data'), appRoot: projectDir, loadConfig: () => settingsLayer.load(stored), saveConfig: (c) => (stored = settingsLayer.withoutSettings(c)) });
+  const pushed = [];
+  const push = app.push.bind(app);
+  app.push = (ch, p) => (pushed.push([ch, p]), push(ch, p));
+  setupParts(app, { quietMs: 20 });
+  const settings = setupSettings(app, { pollMs: 100000 });
+  setupWorkspace(app);
+  setupTools(app);
+  setupMcp(app);
+  setupHooks(app);
+  setupSubagents(app);
+  setupFlows(app, { pollMs: 1e6, wakeMs: 1e6 });
+  setupProviders(app);
+  const rpc = (m, ...args) => app.invokeRpc(m, args);
+  const partsOf = async (cwd) => rpc('parts.list', cwd);
+  const now = (l, id) => [of(l, id).now, of(l, id).from.join()];
+
+  let here = await partsOf();
+  check('2: the parts, in the order of the page', same(here.map((p) => p.id), ['model', 'instructions', 'tools', 'permissions', 'limits', 'agents', 'flows', 'skills', 'hooks', 'mcp']), here.map((p) => p.id));
+  check('2: each says what it is in a sentence and opens something', here.every((p) => /^[A-Z].*\.$/.test(p.what) && Object.keys(p.opens).length === 1));
+  check('2: the model on the service, yours', same(now(here, 'model'), ['big-one on work', 'user']), now(here, 'model'));
+  check('2: the mode and no rules, as the app came', same(now(here, 'permissions'), ['Ask: commands and edits ask first', 'builtin']), now(here, 'permissions'));
+  check('2: the limits', same(now(here, 'limits'), ['40 model calls a request, no spending limit, 4 sub-sessions at once', 'builtin']), now(here, 'limits'));
+  check('2: a prompt of your own counts as instructions', same(now(here, 'instructions'), ['a prompt of your own', 'user']), now(here, 'instructions'));
+  check('2: hooks by whose they are', same(now(here, 'hooks'), ['1 yours', 'user']), now(here, 'hooks'));
+  check('2: none is said as none', now(here, 'flows')[0] === 'None yet' && now(here, 'mcp')[0] === 'None yet');
+  const other = await partsOf(project);
+  check('2: another folder, not on screen: its files count', now(other, 'instructions')[1] === 'project,user' && /^AGENTS\.md, a prompt/.test(now(other, 'instructions')[0]) && /^1 from this project/.test(now(other, 'agents')[0]) && same(now(other, 'flows'), ['1 from this project', 'project']), [now(other, 'instructions'), now(other, 'agents')]);
+  check('2: … of its settings file, which nobody approved, only the deny rule', same(now(other, 'permissions'), ['Ask: commands and edits ask first. 1 rule', 'project']) && of(other, 'tools').now === of(here, 'tools').now, now(other, 'permissions'));
+  check('2: a part a project says nothing of says so by an empty line', of(here, 'mcp').project.text === '' && of(here, 'model').project.text === '');
+
+  // ---------- 3. A project whose file is approved ----------
+  app.updateConfig((c) => ({ ...c, workingDirectory: project }));
+  await sleep(20);
+  await rpc('settings.trustProject', true);
+  here = await partsOf();
+  check('3: its mode and its rule', same(now(here, 'permissions'), ['Plan: only looks, then proposes a plan. 1 rule', 'project']), now(here, 'permissions'));
+  check('3: what the project says, part by part', of(here, 'permissions').project.text === 'Sets the mode, 1 stricter rule', of(here, 'permissions').project);
+  check('3: a tool it turns off', /, 1 off$/.test(of(here, 'tools').now) && of(here, 'tools').from.includes('project') && of(here, 'tools').project.text === 'Turns off 1 tool', of(here, 'tools'));
+  check('3: a click on the project side opens its file\'s row or the part', same(of(here, 'permissions').project.opens, { settings: 'file-project' }) && same(of(here, 'agents').project.opens, { settings: 'agents' }));
+
+  // ---------- 4. No secret, and the window is told ----------
+  check('4: no key in any line', !JSON.stringify([here, other]).includes(KEY));
+  const told4 = () => pushed.filter(([ch]) => ch === 'parts:changed').length;
+  await sleep(80);
+  const before = told4();
+  app.updateConfig((c) => ({ ...c, notifications: !c.notifications }));
+  await sleep(80);
+  check('4: a change that no part shows is not pushed', told4() === before, told4() - before);
+  app.updateConfig((c) => ({ ...c, maxTurns: 25 }));
+  await sleep(80);
+  const last = pushed.filter(([ch]) => ch === 'parts:changed').at(-1)?.[1];
+  check('4: one that a part shows is, once', told4() === before + 1 && now(last, 'limits')[0].startsWith('25 model calls') && now(last, 'limits')[1] === 'user', told4() - before);
+
+  // ---------- 5. The tools ----------
+  let tools = await rpc('tools.list');
+  const tool = (n) => tools.find((t) => t.name === n);
+  check('5: every tool has a line, a heading and a source', tools.length > 30 && tools.every((t) => t.what && t.what.length < 400 && t.group && t.from === 'builtin'), tools.filter((t) => !t.what || !t.group));
+  check('5: submit_plan and load_tools, which are always there, are not listed', !tool('submit_plan') && !tool('load_tools'));
+  check('5: what runs by itself and what the mode decides', tool('read_file').goes === 'free' && tool('bash').goes === 'mode' && tool('web_fetch').goes === 'mode' && tool('edit_file').goes === 'mode');
+  check('5: a rule for some calls is counted', tool('bash').rules === 1 && !tool('bash').off && tool('read_file').rules === undefined, tool('bash'));
+  check('5: off by the project', same(tool('web_search').off, { by: 'project' }), tool('web_search'));
+  tools = await rpc('tools.setOff', ['browser_eval'], true);
+  const file = () => JSON.parse(fs.readFileSync(mine, 'utf8'));
+  check('5: turned off: in your own settings.json, the rest of it as it was', same(file().tools, { off: ['browser_eval'] }) && file().provider === 'work' && same(tool('browser_eval').off, { by: 'you' }) && same(app.config().tools.off.toSorted(), ['browser_eval', 'web_search']), file().tools);
+  tools = await rpc('tools.setOff', ['browser_eval'], false);
+  check('5: … and on again: the field is gone', file().tools === undefined && !tool('browser_eval').off && tool('web_search').off.by === 'project');
+  write(mine, { ...file(), tools: { off: ['browser_*', 'WebFetch'] } });
+  await rpc('settings.reload');
+  tools = await rpc('tools.setOff', ['browser_click'], false);
+  check('5: one of a pattern comes back alone', !tool('browser_click').off && tool('browser_type').off.by === 'you' && tool('web_fetch').off.by === 'you' && file().tools.off.includes('WebFetch') && !file().tools.off.some((t) => t.includes('*')), file().tools);
+  check('5: a name that is no tool is refused', await rpc('tools.setOff', ['teleport'], true).then(() => false, (e) => /no such tool: teleport/.test(e.message)));
+  app.updateConfig((c) => ({ ...c, allowRules: { ...c.allowRules, [project]: { allow: ['Edit'], deny: ['Skill'], ask: ['WebFetch'] } } }));
+  tools = await rpc('tools.list');
+  check('5: rules that count for every call are named', same([tool('edit_file').goes, tool('edit_file').rule], ['allow', 'Edit']) && same([tool('web_fetch').goes, tool('web_fetch').rule], ['ask', 'WebFetch']), [tool('edit_file'), tool('web_fetch')]);
+  const own = path.join(project, '.silo-harness/settings.json');
+  const edit = app.service('settings-files').edit;
+  check('5: the project\'s file changed by the app stays approved', edit('project', (d) => (d.maxTurns = 5)).applied && app.config().maxTurns === 5 && JSON.parse(fs.readFileSync(own, 'utf8')).permissionMode === 'plan');
+  write(own, { maxTurns: 6 });
+  await rpc('settings.reload');
+  check('5: … but one somebody else changed goes on waiting', !edit('project', (d) => (d.goalMaxChecks = 5)).applied && app.config().maxTurns !== 6 && JSON.parse(fs.readFileSync(own, 'utf8')).goalMaxChecks === 5);
+
+  settings.dispose();
+  app.quit?.();
+  fs.rmSync(tmp, { recursive: true, force: true });
+  done();
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

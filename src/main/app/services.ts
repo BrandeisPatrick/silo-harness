@@ -127,6 +127,16 @@ export interface SkillUsageService {
   usage(scope: 'session' | 'all', sessionId?: string): { name: string; count: number; lastUsedAt: number }[];
 }
 
+/** app.service<SettingsFilesService>('settings-files') */
+export interface SettingsFilesService {
+  /**
+   * Changes your settings.json, or that of the project on screen, and takes it in at once. A project's file you
+   * approved, or that the app makes now, stays approved: what is new in it is what you just chose. One that still waits
+   * for your approval goes on waiting (`applied` false).
+   */
+  edit(scope: 'user' | 'project', mutate: (data: Record<string, unknown>) => void): { file: string; applied: boolean };
+}
+
 /** app.service<AutoBlocksService>('auto-blocks') */
 export interface AutoBlocksService {
   /** A session's blocks of this app session (all of them, newest first), or the 20 newest of every session */

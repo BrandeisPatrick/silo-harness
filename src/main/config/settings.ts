@@ -107,6 +107,11 @@ export class SettingsLayer {
     return projectSettingsPath(cwd);
   }
 
+  /** What your own file sets at a path, whatever a project's puts over it. */
+  yours(p: string): unknown {
+    return this.userValues.get(p);
+  }
+
   /** The folder the layer was last computed for. */
   folder(): string {
     return this.cwd;

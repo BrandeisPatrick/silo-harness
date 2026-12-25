@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FlowRun } from '../../shared/flows';
 import type { App } from '../app';
+import { tally } from '../parts';
 import { onMachine } from '../platform';
 import { flowCommand } from './commands';
 import { standingText } from './describe';
@@ -160,6 +161,16 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   app.commands.register(flowCommand(flows));
   for (const tool of flowTools(app, flows)) app.tools.register({ ...tool, optional: true, group: 'flows', asksItself: true });
   app.prompt.add('flows', () => PROMPT_SECTION, { optional: true, group: 'flows' });
+  app.parts.register({
+    id: 'flows',
+    name: 'Flows',
+    what: 'Several agents that work one after another, written in a file.',
+    group: 'What you can add',
+    order: 2,
+    opens: { tab: 'flow' },
+    now: (cwd) => tally(flows.list(cwd), 'None yet'),
+    project: (cwd) => ({ text: tally(flows.list(cwd).filter((f) => f.source === 'project'), '').text }),
+  });
 
   // ---------- The files, read again when they change ----------
 
@@ -169,6 +180,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     const now = stampOfFlows(here());
     if (now === stamp) return;
     stamp = now;
+    app.parts.changed();
     app.push('flows:changed', null);
   }, opts.pollMs ?? 2000);
   look.unref?.();

@@ -1,0 +1,51 @@
+// The parts of the harness a person can change (docs/customize.md): what each is, what holds now, where that comes
+// from and what opens on a click. Each module of the main process registers its own (app.parts.register), and the
+// Customize page is drawn from the list, so a new kind of part appears there by itself. Types only.
+
+/** Where what holds comes from: the app itself, your own files and choices, the project's files, a plugin or mod, the organisation */
+export type PartSource = 'builtin' | 'user' | 'project' | 'plugin' | 'managed';
+
+/** The headings of the page, in this order (parts/registry.ts) */
+export type PartGroup = 'The agent' | 'What you can add' | 'The app';
+
+/** What a click opens: a section of Settings or a row of it, a page of the window, a tab beside the chat, or a file */
+export type PartOpens = { settings: string } | { page: 'scheduled' | 'dreaming' } | { tab: 'flow' } | { file: string };
+
+/** What holds now */
+export interface PartNow {
+  /** One line, for a person: "Ask before acting, 4 rules". Never a secret, nor where one is. */
+  text: string;
+  /** Every place it comes from; none: the app itself */
+  from?: PartSource[];
+}
+
+/** What the project's own files say, for a part they may set */
+export interface PartOfProject {
+  /** '' while they say nothing of it */
+  text: string;
+  opens?: PartOpens;
+}
+
+export interface PartInfo {
+  id: string;
+  /** "Model", "Skills and commands" */
+  name: string;
+  /** One sentence on what it is */
+  what: string;
+  group: PartGroup;
+  now: string;
+  from: PartSource[];
+  opens: PartOpens;
+  /** Absent: a project's files may not set it */
+  project?: { text: string; opens: PartOpens };
+}
+
+export interface PartsRpc {
+  /** The parts as they are in a folder (default: the one on screen) */
+  'parts.list': (cwd?: string) => PartInfo[];
+}
+
+export interface PartsEvents {
+  /** The parts of the folder on screen, once they differ from what was last given */
+  'parts:changed': PartInfo[];
+}

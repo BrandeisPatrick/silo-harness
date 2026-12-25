@@ -594,23 +594,38 @@ export function ruleVerdict(rules: CompiledRules, name: string, args: unknown, c
   return null;
 }
 
-/** The deny rule that refuses every call of this tool, whatever it is given ("Bash", "Read", "mcp__github"), or null. */
+/** Whether a rule counts for every call of this tool, whatever it is given ("Bash", "Read", "mcp__github") */
+function isWhole(r: Rule, name: string, server?: string): boolean {
+  switch (r.kind) {
+    case 'bash':
+      return r.spec.type === 'any' && BASH_TOOLS.has(name);
+    case 'path':
+      // (a Read rule that denies refuses writes too)
+      return r.pattern === null && (EDIT_TOOLS.has(name) ? r.tool === 'Edit' || r.list === 'deny' : r.tool === 'Read' && READ_TOOLS.has(name));
+    case 'webfetch':
+      return name === 'web_fetch' && (r.domain === null || r.domain === '*');
+    default:
+      return ruleMatchesCall(r, name, null, '/', server);
+  }
+}
+
+/** The deny rule that refuses every call of this tool, or null. */
 export function refusesWhole(rules: CompiledRules, name: string, server?: string): Omit<RuleVerdict, 'list'> | null {
-  const whole = (r: Rule): boolean => {
-    switch (r.kind) {
-      case 'bash':
-        return r.spec.type === 'any' && BASH_TOOLS.has(name);
-      case 'path':
-        // (a Read rule refuses writes too)
-        return r.pattern === null && (EDIT_TOOLS.has(name) || (r.tool === 'Read' && READ_TOOLS.has(name)));
-      case 'webfetch':
-        return name === 'web_fetch' && (r.domain === null || r.domain === '*');
-      default:
-        return ruleMatchesCall(r, name, null, '/', server);
-    }
-  };
-  const r = rules.deny.find(whole);
+  const r = rules.deny.find((x) => isWhole(x, name, server));
   return r ? { rule: r.text, ...(r.file ? { file: r.file } : {}) } : null;
+}
+
+/** What the rules say of a tool, for its row in Settings: the first that counts for every call, and how many name it at all */
+export function rulesOfTool(rules: CompiledRules, name: string, server?: string): { whole?: { list: RuleListName; rule: string; file?: string }; count: number } {
+  const all = RULE_LISTS.flatMap((l) => rules[l]);
+  const names = (r: Rule): boolean => {
+    if (r.kind === 'bash') return BASH_TOOLS.has(name);
+    if (r.kind === 'path') return EDIT_TOOLS.has(name) ? r.tool === 'Edit' || r.list === 'deny' : r.tool === 'Read' && READ_TOOLS.has(name);
+    if (r.kind === 'webfetch') return name === 'web_fetch';
+    return isWhole(r, name, server);
+  };
+  const w = all.find((r) => isWhole(r, name, server));
+  return { ...(w ? { whole: { list: w.list, rule: w.text, ...(w.file ? { file: w.file } : {}) } } : {}), count: all.filter(names).length };
 }
 
 /** What the model reads when a deny rule refuses a call. `file`: the project's own settings.json, when the rule is from there. */

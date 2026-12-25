@@ -9,11 +9,13 @@ import type { AppConfig, SessionGoal } from '../../shared/types';
 import { CHECK_TEST_IDS, runCheckTest } from './check-test';
 import { classifierTarget } from './classifier';
 import { resolveProvider } from '../providers';
+import { count } from '../parts';
 import { LearnedStore } from './learned';
+import { listTools, toolsLine, toolsOffChange } from './tools-list';
 import { probeSandbox } from '../permissions';
 import type { App } from '../app';
 import type { AutoBlocksService } from '../app';
-import type { ContextService } from '../app';
+import type { ContextService, SettingsFilesService } from '../app';
 import { formatRun } from './perf';
 import { goalChanged, goalOver, goalPrompt, MAX_GOAL_CHARS, newGoal, resumeMessage } from './goal';
 import { readGoal } from './goal-command';
@@ -227,6 +229,30 @@ export function setupGoal(app: App): void {
       changed(s.id);
       // The goal is the message too: the run it starts works toward it
       return { send: given.condition, replace: true };
+    },
+  });
+}
+
+/** The agent's tools, for Settings → Tools and the Customize page (tools-list.ts) */
+export function setupTools(app: App): void {
+  const here = () => listTools(app, app.config().workingDirectory);
+  app.rpc.handle('tools.list', here);
+  app.rpc.handle('tools.setOff', (names, off) => {
+    const change = toolsOffChange(app, Array.isArray(names) ? names.map(String) : [], Boolean(off));
+    app.service<SettingsFilesService>('settings-files')?.edit('user', change);
+    return here();
+  });
+  app.parts.register({
+    id: 'tools',
+    name: 'Tools',
+    what: 'What the agent can do: read and write files, run commands, browse.',
+    group: 'The agent',
+    order: 3,
+    opens: { settings: 'tools' },
+    now: (cwd) => toolsLine(listTools(app, cwd)),
+    project(cwd) {
+      const n = listTools(app, cwd).filter((t) => t.off?.by === 'project' || t.off?.file).length;
+      return { text: n ? `Turns off ${count(n, 'tool')}` : '', opens: { settings: 'file-project' } };
     },
   });
 }

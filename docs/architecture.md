@@ -75,7 +75,7 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                approval-keys.ts (what an approval answer concerned, the cards only the user answers, the
                words of an interrupted call and a hook's block),
                runtime.ts (SessionRuntime: one Agent per session, concurrent runs, foreground, LiveState, SessionStatus),
-               tool-set.ts (every built-in tool), tools-off.ts (those the settings take away), prompt.ts (the system prompt: the
+               tool-set.ts (every built-in tool), tools-off.ts (those the settings take away), tools-list.ts (all of them for Settings → Tools), prompt.ts (the system prompt: the
                app's text, the sections, skills, servers and instructions files; the context note), prompt-parts.ts (that text
                as named parts), prompt-changes.ts (what the user, an agent's file or an organisation changed of them, once per
                run), session-prompt.ts (SessionPrompt: both for one session's agent),
@@ -106,6 +106,8 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                breakdown as a local note), setupPrompt (/prompt, the system prompt in a file), setupGoal (/goal, the goal.* RPCs and its part of the context note)
 remote/        the phone page: its server, API, event stream, guard, the limits on connections, store and the certificate for HTTPS; setup.ts: setupRemote.
                What a flow waits with is signed there through the flows service (`waiting`, `sign`), with the hash of what the page showed
+parts/         what a person can change, for the Customize page (docs/customize.md): the list each module registers its own part in
+               (registry.ts, `app.parts`), whose a setting is (whose.ts); setup.ts answers the window
 mods/          the main process's side of mods: discovery, manifests, permissions, storage, the bridge's methods (mods.ts and
                the files beside it), tools.ts (the tools mods give the agent, which McpManager.setMods puts among a folder's servers); setup.ts: setupMods and the mod:// scheme
 app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),
@@ -343,6 +345,7 @@ export interface App {
   readonly tools: { register(tool: Tool): Disposer; list(): Tool[] };
   readonly prompt: { add(id: string, section: (info: { cwd: string; mode: PermissionMode; sessionId: string }) => string, opts?: { optional?: boolean; restricted?: boolean; perSession?: boolean; group?: ToolGroup }): Disposer };
   readonly commands: { register(cmd: Command): Disposer; list(): CommandInfo[] };
+  readonly parts: { register(part: Part): Disposer; changed(): void; onChanged(cb: () => void): Disposer; list(cwd: string): Promise<PartInfo[]> };
   provide(name: string, service: unknown): Disposer;
   service<T>(name: string): T | undefined;
   onQuit(fn: () => void | Promise<void>): void;   // last registered first, 3 s each, after every run was stopped
@@ -364,6 +367,11 @@ export interface App {
   `ctx.approve` for whatever needs a yes. A built-in tool's name is refused; `register(tool, { replace: true })` puts the
   tool in the built-in one's place, in every mode, until its disposer runs. Prompt sections are appended after the
   project instructions; an empty string adds nothing.
+- A part (`app.parts.register({ id, name, what, group, now(cwd), opens })`, src/main/parts/) is a row of the Customize page:
+  a plain name, a sentence on what it is, what holds in a folder now in one line, where that comes from, and what a
+  click opens. Each module registers its own in its setup.ts, and the page is drawn from the list, so a new kind of part
+  needs no change there. `now` never holds a secret (every line passes `scrub` all the same). A module whose part shows
+  something the config does not (files, servers) calls `app.parts.changed()` when that is another.
 - A tool that is not needed for plain coding work is registered with `optional: true`, and the prompt section that
   explains it with `{ optional: true }`. Both are left out altogether when the user chose the essential tools
   (`AppConfig.toolSet: 'essential'`, `essentialToolsOnly` in context-window.ts), and the model is told what is off.

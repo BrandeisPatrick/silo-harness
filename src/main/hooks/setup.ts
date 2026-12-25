@@ -5,6 +5,7 @@
 import type { App } from '../app';
 import type { HooksInfo } from '../../shared/hooks';
 import { settingsLayer } from '../config';
+import { tally } from '../parts';
 import { HookEngine } from './engine';
 import { SettingsHooks } from '../config';
 
@@ -24,6 +25,7 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
     timer = setTimeout(() => {
       timer = null;
       app.push('hooks:changed', info());
+      app.parts.changed();
     }, 150);
   };
   const engine = new HookEngine({
@@ -48,6 +50,22 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
       if (next.workingDirectory !== prev.workingDirectory || JSON.stringify(next.settingsTrusted) !== JSON.stringify(prev.settingsTrusted)) changed();
     }),
   ];
+  disposers.push(
+    app.parts.register({
+      id: 'hooks',
+      name: 'Hooks',
+      what: 'Commands of your own that run before and after the agent acts.',
+      group: 'What you can add',
+      order: 4,
+      opens: { settings: 'hooks' },
+      now(cwd) {
+        const off = engine.disabled(cwd);
+        const all = tally(engine.entries(cwd), off ? 'All turned off' : 'None yet');
+        return off ? { text: all.text === 'All turned off' ? all.text : `${all.text}; the others are turned off`, from: ['user', ...(all.from ?? [])] } : all;
+      },
+      project: (cwd) => ({ text: tally(engine.entries(cwd).filter((h) => h.source === 'project'), '').text }),
+    }),
+  );
   // SessionEnd for the sessions that started, within its budget (the quit handlers get 3 s each).
   app.onQuit(() => app.runtime.endSessions('quit'));
   const dispose = () => {

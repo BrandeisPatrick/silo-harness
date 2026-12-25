@@ -99,30 +99,31 @@ export function cleanKey(raw: unknown): string {
 }
 
 /**
- * Changes the user's settings.json: reads it (a missing or empty file is {}), lets `mutate` change the object and
- * writes it back atomically (json-file.ts: through a link, to the file it points to), two-space JSON, owner-only
- * (600), since it may hold a key. A file that is not a JSON object is left alone and the change refused.
+ * Changes a settings.json, the user's unless told otherwise: reads it (a missing or empty file is {}), lets `mutate`
+ * change the object and writes it back atomically (json-file.ts: through a link, to the file it points to), two-space
+ * JSON, owner-only (600), since yours may hold a key. A file that is not a JSON object is left alone and the change
+ * refused.
  */
-export function editUserSettings(file: string, mutate: (data: Record<string, unknown>) => void): void {
+export function editUserSettings(file: string, mutate: (data: Record<string, unknown>) => void, { what = 'Your settings.json', mode = 0o600 } = {}): void {
   let data: Record<string, unknown> = {};
   let raw = '';
   try {
     raw = fs.readFileSync(file, 'utf8');
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`Could not read your settings.json (${(err as NodeJS.ErrnoException).code ?? 'error'}). Nothing was changed.`);
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`${what} could not be read (${(err as NodeJS.ErrnoException).code ?? 'error'}). Nothing was changed.`);
   }
   if (raw.trim()) {
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
     } catch {
-      throw new Error('Your settings.json is not valid JSON. Fix it first; nothing was changed.');
+      throw new Error(`${what} is not valid JSON. Fix it first; nothing was changed.`);
     }
-    if (!isRecord(parsed)) throw new Error('Your settings.json must hold a JSON object. Fix it first; nothing was changed.');
+    if (!isRecord(parsed)) throw new Error(`${what} must hold a JSON object. Fix it first; nothing was changed.`);
     data = parsed;
   }
   mutate(data);
-  writeJsonAtomic(file, data, { mode: 0o600, space: 2 });
+  writeJsonAtomic(file, data, { mode, space: 2 });
 }
 
 /** Sets (or, with undefined, deletes) the value at `keys` in a plain object, making the objects on the way. */
