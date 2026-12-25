@@ -289,14 +289,12 @@ export class SessionRuntime {
     } catch (err) {
       return { ok: false, reason: 'gone', error: err instanceof Error ? err.message : String(err) };
     }
-    if (agent.compacting) return { ok: false, reason: 'busy', error: 'Compacting the context. Send again in a moment.' };
-    if (this.held.has(id)) return { ok: false, reason: 'busy', error: 'Rewinding. Send again in a moment.' };
     if (agent.running) {
       const queued = agent.enqueue(text, attachments, { ...opts, origin: opts.origin ?? 'queue' });
       return { ok: true, queued: true, id: queued.id };
     }
-    const full = this.full();
-    if (full) return { ok: false, reason: 'full', error: full };
+    const wait = this.whyWait(agent);
+    if (wait) return { ok: false, ...wait };
     agent.run(text, attachments, opts).catch((err: unknown) => console.error('[agent] run failed', err));
     return { ok: true };
   }
@@ -304,7 +302,15 @@ export class SessionRuntime {
   /** Why no other session can start a run now, or null */
   full(): string | null {
     const { maxTotal } = subagentLimits(this.opts.config());
-    return this.running().length >= maxTotal ? `${maxTotal === 1 ? 'A session is' : `${maxTotal} sessions are`} already running. Stop or wait for one, then send again.` : null;
+    return this.running().length >= maxTotal ? `${maxTotal === 1 ? 'A session is' : `${maxTotal} sessions are`} already running. Stop or wait for one, then try again.` : null;
+  }
+
+  /** Why no run can start in this session now, or null. */
+  private whyWait(agent: Agent): { reason: 'busy' | 'full'; error: string } | null {
+    if (agent.compacting) return { reason: 'busy', error: 'Compacting the context. Try again in a moment.' };
+    if (this.held.has(agent.session.id)) return { reason: 'busy', error: 'Rewinding. Try again in a moment.' };
+    const full = this.full();
+    return full ? { reason: 'full', error: full } : null;
   }
 
   /** Runs `work` on an idle session's files and messages: no run starts in it meanwhile. */
@@ -498,13 +504,17 @@ export class SessionRuntime {
   }
 
   /**
-   * Decides a proposed plan of a session; the build decisions switch the permission mode and start the build run.
+   * Decides a proposed plan of a session; the build decisions switch the permission mode and start the build run (when
+   * none can start now they are refused, and the plan still waits).
    * A plan a feature claims (a dream's) is marked decided here and handed to it instead.
    */
   respondPlan(sessionId: string, planId: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep'): void {
     if (decision !== 'build-ask' && decision !== 'build-acceptEdits' && decision !== 'keep') throw new Error(`Unknown plan decision ${decision}`);
     const agent = this.agentFor(sessionId);
     if (agent.running) throw new Error('Wait for the current run to finish before deciding on the plan.');
+    const proposed = agent.session.plans?.[planId];
+    const wait = decision !== 'keep' && proposed?.status === 'proposed' && !proposed.kind ? this.whyWait(agent) : null;
+    if (wait) throw new Error(wait.error);
     const plan = agent.respondPlan(planId, decision);
     this.planDecided(sessionId);
     for (const claim of [...this.planClaims]) {
