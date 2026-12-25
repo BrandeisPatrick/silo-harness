@@ -76,8 +76,8 @@ export function instructionsSection(ctx: Ctx): Section {
 
   function fileRows(f: InstructionFileInfo, i: number): HTMLElement[] {
     const there = f.size > 0;
-    const whose = f.scope === 'user' ? 'You, in every project' : f.folder ? 'Another folder of this session' : 'This project';
-    const r: Row = row({ id: there ? `instructions-${i}` : `instructions-new-${f.scope}`, title: f.label, desc: there ? `${whose} · ${formatBytes(f.size)}` : `${whose}. Not written yet.`, keywords: KEYWORDS }, button(there ? 'Edit' : 'Write', () => void (editors.has(f.path) ? editors.get(f.path)!.field.focus() : edit(f, r)), { icon: there ? 'pencil' : 'plus', aria: `${there ? 'Edit' : 'Write'} ${f.label}` }));
+    const whose = f.shared ? 'You, in every space: change it outside this one' : f.scope === 'user' ? 'You, in every project' : f.folder ? 'Another folder of this session' : 'This project';
+    const r: Row = row({ id: there ? `instructions-${i}` : `instructions-new-${f.scope}`, title: f.label, desc: there ? `${whose} · ${formatBytes(f.size)}` : `${whose}. Not written yet.`, keywords: KEYWORDS }, f.shared ? null : button(there ? 'Edit' : 'Write', () => void (editors.has(f.path) ? editors.get(f.path)!.field.focus() : edit(f, r)), { icon: there ? 'pencil' : 'plus', aria: `${there ? 'Edit' : 'Write'} ${f.label}` }));
     r.el.title = f.path;
     r.el.classList.add('sp-file');
     if (f.cut) {

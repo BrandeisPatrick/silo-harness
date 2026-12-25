@@ -141,7 +141,7 @@ export function agentForm(o: AgentFormOptions): AgentForm {
       },
       onCancel: () => o.onClose(),
     },
-    ...(reads ? [note(`Comes with ${from}. Copy it to change it.`)] : []),
+    ...(reads ? [note(agent?.shared ? 'Yours in every space. Copy it to have one of this space alone, or change it outside this space.' : `Comes with ${from}. Copy it to change it.`)] : []),
     formField('Name', name, how === 'copy' ? (agent!.source === 'builtin' ? 'With the same name, yours is used in its place.' : `A copy of ${agent!.name}.`) : ''),
     formField('When to use it', when, reads ? '' : 'An agent reads only this to decide whether to start it. Without it, only you can.'),
     formField('Instructions', text),

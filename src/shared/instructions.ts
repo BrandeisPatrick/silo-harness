@@ -12,6 +12,8 @@ export interface InstructionFileInfo {
   size: number;
   /** All of them together are more than what is sent: this one is shortened, or left out */
   cut?: 'shortened' | 'left out';
+  /** In a space: yours in every space, which this one only reads */
+  shared?: boolean;
 }
 
 export interface InstructionsInfo {

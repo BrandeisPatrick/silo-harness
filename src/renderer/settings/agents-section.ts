@@ -236,7 +236,7 @@ export function agentsSection(ctx: Ctx): Section {
     const r = row({ id, title: a.name, desc: firstSentence(a.description), keywords: `custom agent subagent model tools edit copy try ${a.description}` });
     const model = modelPicker(a, id, () => r);
     model.button.addEventListener('click', () => model.isOpen() && lists.ask());
-    const yours = a.source === 'user' || a.source === 'project';
+    const yours = (a.source === 'user' && !a.shared) || a.source === 'project';
     const toggle = () => (form?.at && same(form.at, a.name) && !form.el.typed() ? closeForm() : void showForm(yours ? 'edit' : 'read', a));
     const open = iconButton(yours ? 'pencil' : 'eye', `${yours ? 'Edit' : 'Show'} ${a.name}`, toggle);
     const input = switchControl(true, (on) => {

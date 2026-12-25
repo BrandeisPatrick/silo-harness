@@ -4,7 +4,7 @@
 import path from 'node:path';
 import type { InstructionFileInfo, InstructionsInfo } from '../../shared/instructions';
 import { diskOf } from '../machines';
-import { onMachine } from '../platform';
+import { onMachine, readOnlyHere } from '../platform';
 import { INSTRUCTION_FILES, INSTRUCTIONS_BUDGET, loadInstructions, readInstructionsThere, userInstructionsFile } from './instructions';
 import { refuseLinkOut } from './own-file';
 
@@ -19,10 +19,11 @@ export async function instructionFiles(cwd: string, folders?: string[]): Promise
   const files = loadInstructions(cwd, { folders, budget: Number.MAX_SAFE_INTEGER }).map((f): InstructionFileInfo => {
     const now = sent.get(f.path);
     const cut = !now?.text ? 'left out' : now.truncated ? 'shortened' : undefined;
-    return { path: f.path, label: f.label, scope: f.path === mine.path || f.label.startsWith('~/') ? 'user' : 'project', size: f.text.length, ...(f.folder ? { folder: f.folder } : {}), ...(cut ? { cut } : {}) };
+    const scope = f.path === mine.path || f.label.startsWith('~/') ? 'user' : 'project';
+    return { path: f.path, label: f.label, scope, ...(scope === 'user' && readOnlyHere(f.path) ? { shared: true } : {}), size: f.text.length, ...(f.folder ? { folder: f.folder } : {}), ...(cut ? { cut } : {}) };
   });
   const open: InstructionFileInfo[] = [];
-  if (!files.some((f) => f.scope === 'user')) open.push({ ...mine, scope: 'user', size: 0 });
+  if (!files.some((f) => f.scope === 'user' && !f.shared)) open.push({ ...mine, scope: 'user', size: 0 });
   if (!files.some((f) => f.scope === 'project' && !f.folder)) {
     const { disk, at } = diskOf(cwd);
     open.push({ path: disk.full(path.join(at, INSTRUCTION_FILES[0])), label: INSTRUCTION_FILES[0], scope: 'project', size: 0 });
@@ -44,7 +45,7 @@ async function known(cwd: string, folders: string[] | undefined, file: string) {
   const st = await disk.stat(at);
   if (st && st.kind !== 'file') throw new Error(`${name} is not a file.`);
   if (st && st.size > MAX_BYTES) throw new Error(`${name} is too long to edit here. Open it in your editor.`);
-  return { disk, at, was: st ? await disk.read(at) : null };
+  return { disk, at, was: st ? await disk.read(at) : null, shared: f.shared };
 }
 
 export async function readInstructionFile(cwd: string, folders: string[] | undefined, file: string): Promise<string> {
@@ -52,7 +53,8 @@ export async function readInstructionFile(cwd: string, folders: string[] | undef
 }
 
 export async function writeInstructionFile(cwd: string, folders: string[] | undefined, file: string, text: string, opened: string): Promise<void> {
-  const { disk, at, was } = await known(cwd, folders, file);
+  const { disk, at, was, shared } = await known(cwd, folders, file);
+  if (shared) throw new Error(`${path.basename(file)} is yours in every space. Change it outside this space.`);
   const before = was?.toString('utf8') ?? '';
   let next = text && !text.endsWith('\n') ? `${text}\n` : text;
   // A text field has no \r: the file keeps the line ends it had

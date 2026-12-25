@@ -190,6 +190,12 @@ export function userFolders(what: SpaceShares, mine: string[]): string[] {
   return [spaceFolder(space.name), ...(space.useMine.includes(what) ? mine : [])];
 }
 
+/** Whether a user-level file is one of yours that this space only reads: a change would reach every other space too */
+export function readOnlyHere(file: string): boolean {
+  const name = spaceName();
+  return !!name && !file.startsWith(spaceFolder(name) + path.sep);
+}
+
 /**
  * `fn`'s list, kept for a second while the variables it hangs on are the same: a search asks about every file it finds, and
  * these lists take a look at the disk.

@@ -215,6 +215,8 @@ export interface AgentInfo {
   /** This app's tool names (or patterns with *) it is limited to, and those it goes without */
   tools?: string[];
   disallowedTools?: string[];
+  /** In a space: yours in every space, which this one only reads */
+  shared?: boolean;
   /** What is wrong with the file, one short line each */
   problems: string[];
 }

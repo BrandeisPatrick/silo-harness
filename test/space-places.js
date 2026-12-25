@@ -105,6 +105,7 @@ const PLACES = {
   'tools/saved-output.ts': ['temp', 'long output: in <space>/tmp'],
   'tools/shell.ts': ['home', TILDE],
   'tools/terminal-manager.ts': ['home', 'your shell\'s own start-up files, in a space too: it is your shell (docs/spaces.md says so)'],
+  'workspace/agent-edit.ts': ['config silo', 'writes the space\'s own; yours only outside every space'],
   'workspace/agents.ts': ['home outer silo tool user', 'the space\'s own; yours, ~/.claude/agents too, only when space.json shares them'],
   'workspace/folders.ts': ['home', TILDE],
   'workspace/instructions.ts': ['config home outer silo tool', 'the space\'s own; yours, ~/.claude and ~/.agents too, only when space.json shares them'],

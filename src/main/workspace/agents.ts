@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentInfo, PermissionMode, PromptChanges, SessionAgent } from '../../shared/types';
-import { configDirOverride, outerConfigDir, parseFrontmatter, type FmValue, userFolders } from '../platform';
+import { configDirOverride, outerConfigDir, parseFrontmatter, type FmValue, readOnlyHere, userFolders } from '../platform';
 import { modeNamed } from '../permissions';
 import { readTools, type ToolLimits } from './agent-tools';
 import { BUILTIN_AGENTS } from './builtin-agents';
@@ -198,7 +198,7 @@ export function findAgent(agents: AgentFile[], name: string): AgentFile | undefi
 /** What the window gets of an agent */
 export function agentInfo(a: AgentFile): AgentInfo {
   const { name, description, path: file, source, model, mode, tools, disallowedTools, problems } = a;
-  return { name, description, path: file, source, model, ...(mode ? { mode } : {}), ...(tools ? { tools } : {}), ...(disallowedTools ? { disallowedTools } : {}), problems };
+  return { name, description, path: file, source, model, ...(mode ? { mode } : {}), ...(tools ? { tools } : {}), ...(disallowedTools ? { disallowedTools } : {}), ...(source === 'user' && readOnlyHere(file) ? { shared: true } : {}), problems };
 }
 
 /** All the agents' lines in the system prompt take at most about this many characters */

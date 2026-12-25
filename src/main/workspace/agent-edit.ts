@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { AgentDraft, AgentOpened, AgentTarget } from '../../shared/agents';
 import { diskOf } from '../machines';
 import { modeNamed } from '../permissions';
-import { configDir, editFrontmatter, type FmValue, onMachine, parseFrontmatter } from '../platform';
+import { configDir, editFrontmatter, type FmValue, onMachine, parseFrontmatter, readOnlyHere } from '../platform';
 import { readTools } from './agent-tools';
 import { type AgentFile, agentSources, loadAgents, parseAgent } from './agents';
 import { BUILTIN_AGENTS } from './builtin-agents';
@@ -114,6 +114,7 @@ export async function saveAgent(cwd: string, draft: AgentDraft, to: AgentTarget)
   const old = 'edit' in to ? named(cwd, to.edit) : undefined;
   const source = old ? old.source : (to as { scope: 'user' | 'project' }).scope;
   if (source !== 'user' && source !== 'project') throw new Error(`${old!.name} is not yours to change. Copy it.`);
+  if (old && source === 'user' && readOnlyHere(old.path)) throw new Error(`${old.name} is yours in every space. Copy it, or change it outside this space.`);
   if (source === 'project' && onMachine(cwd)) throw new Error('Agents of a project on another machine are not read. Save it for you instead.');
   const like = 'scope' in to && to.like ? named(cwd, to.like) : old;
   const raw = like ? rawOf(like) : '';

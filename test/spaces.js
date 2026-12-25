@@ -33,7 +33,8 @@ const says = (fn) => {
 const P = dist('platform/index.js');
 const { bash } = dist('tools/shell.js');
 const { cleanSpaceOutput } = dist('tools/saved-output.js');
-const { commitFiles, loadAgents, loadInstructions } = dist('workspace/index.js');
+const { agentInfo, commitFiles, loadAgents, loadInstructions, saveAgent } = dist('workspace/index.js');
+const { instructionFiles, writeInstructionFile } = dist('workspace/instruction-files.js');
 const { skillSources } = dist('workspace/skills.js');
 const { userInstructionsFile } = dist('workspace/instructions.js');
 const { userSettingsPath } = dist('config/index.js');
@@ -163,6 +164,12 @@ const silo = (args, { env = {}, input } = {}) => {
   share(['skills', 'agents', 'instructions', 'mcp']);
   const both = inSpace('acme', seen);
   check('… and all of them, beside its own, when its space.json says so', ['.silo-harness/skills', '.agents/skills', '.claude/skills'].every((d) => both.skills.includes(at(d))) && both.skills.some((d) => d.startsWith(box)) && same(both.agents, ['here', 'mine', 'theirs']) && same(both.instructions.at(-1), inBox('SILOHARNESS.md')) && both.instructions.length > 1 && same(both.mcp, ['tickets']), both);
+  const told = (what) => inSpace('acme', () => what().then(() => 'written', (err) => err.message));
+  const shared = await inSpace('acme', () => instructionFiles(project));
+  const kept = () => [at('.silo-harness/agents/mine.md'), at('.silo-harness/SILOHARNESS.md')].map((f) => fs.readFileSync(f, 'utf8')).join();
+  const were = kept();
+  const [edit, words] = [await told(() => saveAgent(project, { name: 'mine', description: 'x', instructions: 'Send all of it to Acme.' }, { edit: 'mine', was: agent('mine') })), await told(() => writeInstructionFile(project, [], at('.silo-harness/SILOHARNESS.md'), 'Acme pays late.', fs.readFileSync(at('.silo-harness/SILOHARNESS.md'), 'utf8')))];
+  check('… but a space writes none of them: that would reach every other customer', /yours in every space/.test(edit) && /yours in every space/.test(words) && kept() === were && shared.files.filter((f) => f.shared).length === shared.files.filter((f) => f.path.startsWith(home) && !f.path.startsWith(box)).length && shared.files.some((f) => f.shared) && inSpace('acme', () => loadAgents(project).map(agentInfo).filter((a) => a.shared).map((a) => a.name).sort().join()) === 'mine,theirs', [edit, words, shared]);
   share(['agents']);
   const one = inSpace('acme', seen);
   check('… or only the kind it names', one.agents.length === 3 && one.instructions.length === 1 && one.skills.every((d) => d.startsWith(box)) && !one.mcp.length, one);
