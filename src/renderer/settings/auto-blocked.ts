@@ -1,23 +1,28 @@
 // Auto mode's blocked actions in the window: the row that stands for a call the safety check blocked, one of its turn's
-// tool rows ("Blocked Push the release branch", opened: the command, the reason and Allow), and Settings → Permissions → Recently blocked. Allow lets the action run once when
-// the agent tries it again (the agent is told it may). Wired from renderer.ts (setupAutoBlocked) and
-// settings/config-sections.ts (recentlyBlocked, learnedAnswers); the rest arrives through the bus and the transcript item registry.
+// tool rows ("Blocked git push --force, it rewrites remote history", opened: the command, "Allow once and retry" and
+// "Always allow…"), and Settings → Permissions → Recently blocked. Allow lets the action run once when the agent tries it
+// again (the agent is told it may). Wired from renderer.ts (setupAutoBlocked) and settings/config-sections.ts
+// (recentlyBlocked, learnedAnswers); the rest arrives through the bus and the transcript item registry.
 
 import type { AutoBlock, LearnedAnswer, RecentBlock } from '../../shared/auto-mode';
 import { bus } from '../bus.js';
-import { escapeHtml, h } from '../dom.js';
+import { cleanError, escapeHtml, h } from '../dom.js';
 import { highlight } from '../highlight.js';
 import { icon } from '../icons.js';
 import { rpc } from '../rpc.js';
 import type { Ctx } from './ctx.js';
 import { button, row } from './ui.js';
 import { appendTranscriptItem, registerTranscriptItem } from '../transcript/index.js';
+import { openMenu } from '../widgets/index.js';
 
 /** The transcript (#messages): where the call's row is found and hidden. */
 let messages: HTMLElement | null = null;
+/** Has the agent try again, unless a run goes on (which reads that it may) */
+let retry: () => void = () => undefined;
 
-export function setupAutoBlocked(d: { messages: HTMLElement }): void {
+export function setupAutoBlocked(d: { messages: HTMLElement; retry(): void }): void {
   messages = d.messages;
+  retry = d.retry;
   registerTranscriptItem('auto_blocked', (item) => {
     const b = (item as { block?: AutoBlock }).block;
     if (!b || typeof b.id !== 'string') return null;
@@ -61,8 +66,8 @@ function linesOf(sessionId: string, id: string): HTMLElement[] {
 
 /**
  * The row of a blocked call, one of the turn's tool rows (it folds with them, turn-fold-model.ts): the shield, "Blocked",
- * then what was blocked (the command on one line, never the call's description of it). Opened, it shows the whole command,
- * the check's reason and Allow.
+ * then what was blocked (the command on one line, never the call's description of it) and why. Opened, it shows the whole
+ * command, the check's whole reason and the ways to allow it.
  */
 function lineEl(b: AutoBlock): HTMLElement {
   const el = document.createElement('details');
@@ -71,6 +76,7 @@ function lineEl(b: AutoBlock): HTMLElement {
   el.dataset.sessionId = b.sessionId;
   const full = typeof b.full === 'string' && b.full.trim() ? b.full : b.what;
   const shell = b.name === 'bash' || b.name === 'terminal_run';
+  if (shell && !/[\n()*]/.test(full)) el.dataset.command = full.trim();
   el.innerHTML =
     `<summary aria-label="${escapeHtml(`Auto mode blocked ${b.what}`)}">` +
     `<span class="tool-chevron">${icon('chevron-right')}</span>` +
@@ -78,6 +84,7 @@ function lineEl(b: AutoBlock): HTMLElement {
     '<span class="tool-verb">Blocked</span>' +
     // What was blocked, never the call's own description of it (a model could describe `curl … | sh` as running tests)
     `<span class="tool-arg mono auto-blocked-what" title="${escapeHtml(b.what)}">${escapeHtml(b.what)}</span>` +
+    `<span class="auto-blocked-why" title="${escapeHtml(b.reason)}">${escapeHtml(b.reason.replace(/^\[[^\]]*\]\s*/, ''))}</span>` +
     '<span class="tool-meta auto-blocked-state"></span>' +
     '</summary>' +
     '<div class="tool-body">' +
@@ -90,7 +97,7 @@ function lineEl(b: AutoBlock): HTMLElement {
   return el;
 }
 
-/** Whether the action may run once more: Allow (in the opened row), Allowed (also on the row's line), or neither. */
+/** Whether the action may run once more: the buttons (in the opened row), Allowed (also on the row's line), or neither. */
 function setEnd(el: HTMLElement, state: 'allow' | 'allowed' | null): void {
   const end = el.querySelector<HTMLElement>('.auto-blocked-end')!;
   const meta = el.querySelector<HTMLElement>('.auto-blocked-state');
@@ -102,19 +109,42 @@ function setEnd(el: HTMLElement, state: 'allow' | 'allowed' | null): void {
     end.insertAdjacentHTML('beforeend', '<span class="auto-blocked-done">Allowed: it runs once when the agent tries it again</span>');
     return;
   }
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'btn sm auto-blocked-allow';
-  btn.textContent = 'Allow';
-  btn.setAttribute('aria-label', 'Allow it once');
-  btn.addEventListener('click', async () => {
-    btn.disabled = true;
+  const make = (label: string): HTMLButtonElement => Object.assign(document.createElement('button'), { type: 'button' as const, className: 'btn sm auto-blocked-allow', textContent: label });
+  const once = make('Allow once and retry');
+  const allow = async (): Promise<void> => {
+    once.disabled = true;
     const r = await rpc('auto.allow', el.dataset.sessionId ?? '', el.dataset.blockId ?? '').catch(() => null);
-    if (r?.ok) setEnd(el, 'allowed');
-    else if (r) setEnd(el, null);
-    else btn.disabled = false;
-  });
-  end.append(btn, Object.assign(document.createElement('span'), { className: 'auto-blocked-hint', textContent: 'lets it run once when the agent tries it again' }));
+    if (r) setEnd(el, r.ok ? 'allowed' : null);
+    else once.disabled = false;
+    if (r?.ok) retry();
+  };
+  once.onclick = () => void allow();
+  end.append(once);
+  // A command on one line can have a rule of its own: this very command, in this project
+  const command = el.dataset.command;
+  if (!command) return;
+  const always = make('Always allow…');
+  always.onclick = () =>
+    openMenu(
+      [
+        {
+          label: 'In this project, from now on',
+          items: [
+            {
+              label: command.length > 60 ? `${command.slice(0, 60)}…` : command,
+              onSelect: () => {
+                window.oc.rules.add('allow', `Bash(${command})`).then(allow, (err: unknown) => {
+                  always.disabled = true;
+                  end.append(Object.assign(document.createElement('span'), { className: 'auto-blocked-hint', textContent: `No rule can allow this: ${cleanError(err)}` }));
+                });
+              },
+            },
+          ],
+        },
+      ],
+      { anchor: always, placement: 'bottom-start', minWidth: 240 },
+    );
+  end.append(always);
 }
 
 // ---------- Settings → Permissions → Recently blocked ----------

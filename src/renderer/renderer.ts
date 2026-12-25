@@ -1543,7 +1543,7 @@ setupImageView({ messages: messagesEl, openLightbox, showError: showInlineError 
 
 // [feature:auto-blocked]
 import { setupAutoBlocked } from './settings/index.js';
-setupAutoBlocked({ messages: messagesEl });
+setupAutoBlocked({ messages: messagesEl, retry: () => void (running() || sendPlain('Try it again')) });
 
 // [feature:next-step]
 import { setupNextStep } from './transcript/index.js';

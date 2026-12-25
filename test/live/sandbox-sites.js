@@ -34,7 +34,7 @@ const { launch, checker } = require('./rig.js');
     await app.waitFor(`window.oc.getConfig().then((c) => c.sandbox?.allowSites?.length === 2)`, 5000, 'the sites saved');
     check('an address becomes its site, each once', (await saved()) === '["registry.npmjs.org","*.pypi.org"]', await saved());
     // (a Linux machine has no sandbox and says so under the switch: not in the picture)
-    await app.evaluate(`(() => { document.querySelector('#sp-row-sandbox-enabled .sp-row-desc').textContent = 'Contained commands skip the safety check.'; document.activeElement?.blur(); document.querySelector('#sp-row-sandbox-enabled').closest('.sp-group').scrollIntoView({ block: 'start' }); })()`);
+    await app.evaluate(`(() => { document.querySelector('#sp-row-sandbox-enabled .sp-row-desc').textContent = 'In Auto mode, commands in the sandbox run without the check: they can write only in the project and temp folders.'; document.activeElement?.blur(); document.querySelector('#sp-row-sandbox-enabled').closest('.sp-group').scrollIntoView({ block: 'start' }); })()`);
     await app.evaluate(`document.querySelector('#sp-row-sandbox-enabled').closest('.sp-group').id = 'shot'`);
     await app.screenshotThemes(path.join(shots, 'sandbox-sites'), '#shot', 16);
   } catch (err) {
