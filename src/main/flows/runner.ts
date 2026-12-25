@@ -436,7 +436,7 @@ export class Runner {
       throw err;
     }
     if (changed) return no(`${changed} since this was shown. Look at it again, then sign.`);
-    this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${state.flow.name}: ${ask.step}`, change: answer.approve ? 'approved' : 'sent back', value: ask.hash });
+    this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${state.flow.name}: ${ask.step}`, change: answer.approve ? 'approved' : 'sent back', value: ask.hash, from: answer.via });
     this.pump();
     return { ok: true };
   }

@@ -206,8 +206,8 @@ const force = (data, cfg = testConfig({ workingDirectory: cwd })) => {
 
   mock.close?.();
   org.end();
-  fs.rmSync(org.dir, { recursive: true, force: true });
-  fs.rmSync(tmp, { recursive: true, force: true });
+  // (a run that was just stopped may still write its last line)
+  for (const dir of [org.dir, tmp]) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   done();
   setTimeout(() => process.exit(), 500).unref();
 })().catch((err) => {

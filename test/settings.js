@@ -9,6 +9,7 @@ const { SettingsLayer, contentHash, trustKey } = require(path.join(projectDir, '
 const { checkSetting } = require(path.join(projectDir, 'dist/main/config/settings-file.js'));
 const { setupSettings } = require(path.join(projectDir, 'dist/main/config/setup.js'));
 const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
+const { envOf } = require(path.join(projectDir, 'dist/main/platform/index.js'));
 const { check, done, same, sleep, eventually } = require('./support/check.js');
 
 // The service logs each problem once; keep it out of the suite's output and check it instead.
@@ -432,6 +433,10 @@ const fileOf = (layer, scope) => layer.info().files.find((f) => f.scope === scop
     const layer = new SettingsLayer({ userFile });
     let cfg = layer.load({ ...base(a), settingsTrusted: trustedFor(a) });
     check('env: the project file overrides the user file', process.env.OA_E_PRE === 'from-project' && process.env.OA_E_NEW === 'new' && process.env.OA_E_PROJ === 'p');
+    const named = () => (process.env.SILO_SETTINGS_ENV ?? '').split(',').filter((n) => n.startsWith('OA_')).sort().join();
+    check('env: what is started is told which variables a file set, by name', named() === 'OA_E_NEW,OA_E_PRE,OA_E_PROJ', process.env.SILO_SETTINGS_ENV);
+    const session = layer.configIn(cfg, b);
+    check('env: … a session of another project too', /OA_E_PRE/.test(envOf(session).SILO_SETTINGS_ENV) && envOf(session).OA_E_PROJ === undefined, envOf(session).SILO_SETTINGS_ENV);
     check('expansion sees env after both blocks applied', cfg.systemPromptExtra === 'from-project/new', cfg.systemPromptExtra);
     cfg = layer.recompute({ ...cfg, workingDirectory: b });
     check('env: restored on folder change (user value back, project variable gone)', process.env.OA_E_PRE === 'from-user' && process.env.OA_E_NEW === 'new' && process.env.OA_E_PROJ === undefined);
@@ -441,7 +446,7 @@ const fileOf = (layer, scope) => layer.info().files.find((f) => f.scope === scop
     cfg = layer.recompute(layer.withTrust(cfg, false));
     check('env: restored on untrust', process.env.OA_E_PRE === 'from-user' && process.env.OA_E_PROJ === undefined);
     layer.restoreEnv();
-    check('env: original values back, new ones gone', process.env.OA_E_PRE === 'original' && process.env.OA_E_NEW === undefined);
+    check('env: original values back, new ones gone', process.env.OA_E_PRE === 'original' && process.env.OA_E_NEW === undefined && process.env.SILO_SETTINGS_ENV === undefined);
     delete process.env.OA_E_PRE;
   }
 

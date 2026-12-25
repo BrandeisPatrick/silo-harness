@@ -30,6 +30,8 @@ function load(name) {
 // ---------- Output ----------
 
 let JSON_OUT = false;
+/** silo run --stream, wherever --space stands: an error is a line of JSON too */
+let STREAM = false;
 class CliError extends Error {
   constructor(message, code = 1) {
     super(message);
@@ -348,12 +350,12 @@ function helpFor(topic) {
 /** What only `silo run` takes, and what it takes of the others */
 const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'limits', 'record', 'audit', 'agent'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve', 'show-prompt'];
-const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes', 'space']);
+const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes']);
 /** Those only a flow takes, and those it does not */
 const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'limits', 'record', 'yes'];
 const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens', 'show-prompt', 'agent'];
 /** What `silo acp` takes */
-const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp', 'space']);
+const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
 /** What `silo audit` takes */
 const AUDIT_FLAGS = new Set(['from', 'to', 'session', 'csv']);
 /** … and `silo usage` */
@@ -1632,7 +1634,7 @@ const USAGE_BY = ['day', 'project', 'model', 'purpose'];
 
 function usageCmd(words, flags) {
   onlyFlags('usage', words, flags, USAGE_FLAGS);
-  const { addUsage, noUsage, readUsage, usageBy, usageCsv, usageDir, usageSince } = load('records/index.js');
+  const { addUsage, noUsage, readUsage, unreadUsage, usageBy, usageCsv, usageDir, usageSince } = load('records/index.js');
   const { formatUsd } = load('providers/index.js');
   const since = usageSince(flags.since ?? '30d');
   if (!since) fail(`--since: expected the last days, such as 30d, or a day such as 2026-12-01; got "${flags.since}"`, 2);
@@ -1642,7 +1644,12 @@ function usageCmd(words, flags) {
   if (wrong || !by.length) fail(`--by: expected ${USAGE_BY.join(', ')}, got "${wrong ?? ''}"`, 2);
   // (a project's label goes with it)
   const keys = USAGE_BY.filter((k) => by.includes(k)).flatMap((k) => (k === 'project' ? ['project', 'code'] : [k]));
-  const rows = readUsage(usageDir(path.dirname(configJsonFile())), since);
+  const dir = usageDir(path.dirname(configJsonFile()));
+  const rows = readUsage(dir, since);
+  // (the numbers are printed all the same, and are too small)
+  const unread = unreadUsage(dir, since).map((n) => path.join(dir, n));
+  if (unread.length) process.exitCode = 1;
+  if (!JSON_OUT) for (const f of unread) process.stderr.write(`silo: ${f} cannot be read, so its calls are not in these numbers. Repair it, or move it away.\n`);
   const groups = usageBy(rows, keys);
   const total = noUsage();
   for (const r of rows) addUsage(total, r);
@@ -1665,7 +1672,7 @@ function usageCmd(words, flags) {
           { title: 'OUTPUT', get: (g) => count(g.output) },
           { title: 'COST', get: cost },
         ])}`,
-    { since, groups, total },
+    { since, groups, total, ...(unread.length ? { unread } : {}) },
   );
 }
 
@@ -1681,15 +1688,23 @@ function scrubbed(message) {
 
 // ---------- Spaces ----------
 
-/** Puts this command into the space asked for (--space, or SILO_SPACE), before anything reads a path */
+/**
+ * Puts this command into the space asked for (--space, or SILO_SPACE), before anything reads a path. --space is taken out
+ * of the flags here: every command takes it, and none has to know.
+ */
 function enterAsked(cmd, flags) {
-  const asked = flags.space ?? (process.env.SILO_SPACE?.trim() || undefined);
+  const { space } = flags;
+  delete flags.space;
+  const asked = space ?? (process.env.SILO_SPACE?.trim() || undefined);
+  const { dropSettingsEnv, enterSpace } = load('platform/index.js');
+  // What the settings of the Silo it was started from put into its environment may be another customer's key
+  dropSettingsEnv();
   if (asked === undefined) return;
   try {
-    load('platform/index.js').enterSpace(asked);
+    enterSpace(asked);
   } catch (err) {
     // `silo space list` in a terminal whose space was removed
-    if (/^spaces?$/.test(cmd) && flags.space === undefined) delete process.env.SILO_SPACE;
+    if (/^spaces?$/.test(cmd) && space === undefined) delete process.env.SILO_SPACE;
     else fail(err.message, 2);
   }
 }
@@ -1719,7 +1734,8 @@ function gitIdentity(text) {
 function contentsLines(c) {
   const { formatBytes } = load('tools/index.js');
   const some = (list) => (list.length ? list.join(', ') : 'none');
-  const { git, useMine } = c.space;
+  const { git, useMine, name } = c.space;
+  const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
   return [
     `folder          ${c.folder}  (${formatBytes(c.bytes)})`,
     ...(git ? [`commits as      ${[git.name, git.email && `<${git.email}>`].filter(Boolean).join(' ')}`] : []),
@@ -1729,7 +1745,25 @@ function contentsLines(c) {
     `sign-ins        ${some(c.signIns)}`,
     `settings        ${some(c.settings)}`,
     ...(c.files ? [`its own files   ${c.files} in ${path.join(c.folder, 'Silo')}`] : []),
+    `records         ${c.auditDays || c.usageDays ? `audit log of ${days(c.auditDays)}, usage totals of ${c.usageDays}` : 'none'}`,
+    ...(c.auditDays ? [`                to keep the log: silo --space ${name} audit --json > ${name}-audit.json`] : []),
   ];
+}
+
+/** One line in the user's own audit log, the one outside every space, whichever space this command was in */
+function noteOutside(note) {
+  const clean = load('platform/index.js').outsideSpaces();
+  for (const k of Object.keys(process.env)) if (!(k in clean)) delete process.env[k];
+  const { auditDir, AuditLog, auditOn } = load('records/index.js');
+  const tell = (problem) => process.stderr.write(`silo: ${problem}\n`);
+  try {
+    const on = auditOn(effective().cfg);
+    const log = new AuditLog({ dir: auditDir(path.dirname(configJsonFile())), app: appVersion(), source: 'silo', on: () => on, tell });
+    log.note(note);
+    log.close();
+  } catch (err) {
+    tell(`The audit log could not be written: ${err.message}`);
+  }
 }
 
 /** Opens the receipt before anything is removed, so that a removal is never without the receipt that was asked for */
@@ -1745,12 +1779,12 @@ function openReceipt(file, folder) {
 
 async function spaceRemove(name, flags) {
   if (!name) fail('space remove needs a name (see: silo space list)', 2);
-  const { removeProblem, removeSpace, spaceContents } = load('spaces/index.js');
+  const { receiptText, removeProblem, removeSpace, spaceContents } = load('spaces/index.js');
   const space = load('platform/index.js').findSpace(name).name;
   const problem = removeProblem(space);
   if (problem) fail(problem);
   const contents = spaceContents(space);
-  if (!JSON_OUT) process.stdout.write(`${[`The space "${space}" holds:`, '', ...contentsLines(contents).map((l) => `  ${l}`), '', 'Its keys and sign-ins are deleted; its folder goes to the Trash.'].join('\n')}\n\n`);
+  if (!JSON_OUT) process.stdout.write(`${[`The space "${space}" holds:`, '', ...contentsLines(contents).map((l) => `  ${l}`), '', 'Its keys and sign-ins are deleted; its folder goes to the Trash, with its audit log and usage totals.'].join('\n')}\n\n`);
   const canAsk = process.stdin.isTTY && process.stdout.isTTY && !JSON_OUT;
   if (!flags.yes && !(canAsk && (await askYesNo(`Remove ${space}?`)))) {
     if (!canAsk) fail('nothing was removed. Add --yes to remove it.');
@@ -1766,10 +1800,11 @@ async function spaceRemove(name, flags) {
     throw err;
   }
   if (receipt) {
-    fs.writeSync(receipt.fd, `${JSON.stringify(done, null, 2)}\n`);
+    fs.writeSync(receipt.fd, receiptText(done));
     fs.closeSync(receipt.fd);
   }
-  for (const p of done.problems) process.stderr.write(`silo: ${p}\n`);
+  // (what the space's own log said went with it)
+  noteOutside({ event: 'space', target: space, change: 'removed', ...(receipt ? { value: load('records/index.js').hashOf(receiptText(done)) } : {}) });
   emit(`Removed "${space}". Its folder is in ${done.movedTo}.${receipt ? ` The receipt: ${receipt.file}` : ''}`, { removed: done, ...(receipt ? { receipt: receipt.file } : {}) });
 }
 
@@ -1805,6 +1840,8 @@ function spaceCmd(sub, rest, flags) {
 const CHANGES = new Set(['add', 'remove', 'use', 'set', 'unset', 'install', 'agree', 'rollback', 'update', 'enable', 'disable']);
 
 async function main(argv) {
+  // (before they are parsed: what is wrong with them is said in the same way)
+  STREAM = argv.includes('run') && argv.includes('--stream');
   const { pos, flags } = parseArgs(argv);
   JSON_OUT = Boolean(flags.json);
   const [cmd, sub, ...rest] = pos;
@@ -1844,7 +1881,7 @@ async function main(argv) {
 main(process.argv.slice(2)).catch((err) => {
   const code = err instanceof CliError ? err.code : 1;
   const message = scrubbed(err instanceof Error ? err.message : String(err));
-  if (process.argv[2] === 'run' && process.argv.includes('--stream')) process.stdout.write(JSON.stringify({ type: 'end', ok: false, error: message }) + '\n');
+  if (STREAM) process.stdout.write(JSON.stringify({ type: 'end', ok: false, error: message }) + '\n');
   else if (JSON_OUT) process.stdout.write(JSON.stringify({ ok: false, error: message }, null, 2) + '\n');
   else process.stderr.write(`silo: ${message}\n`);
   process.exitCode = code;

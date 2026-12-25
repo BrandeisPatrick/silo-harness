@@ -14,6 +14,9 @@ export interface SpaceContents {
   sessions: number;
   /** Runs of `silo run`, and conversations in an editor's panel */
   runs: number;
+  /** Days of its audit log, and of its usage totals (docs/records.md) */
+  auditDays: number;
+  usageDays: number;
   /** The names of the keys the Keychain keeps for it */
   keys: string[];
   /** Keys that are in its files themselves */
@@ -75,8 +78,12 @@ function keysOf(file: string, found: Set<string>): number {
   return inFile;
 }
 
-/** The files that hold sign-ins and secrets: removing a space deletes them, as it deletes its keys */
-export const secretFiles = (folder: string): string[] => ['mcp-auth.json', 'chatgpt.json', 'remote.json'].map((n) => path.join(folder, 'data', n)).concat(path.join(folder, 'plugins', '.installed.json'));
+/**
+ * The files and folders that hold sign-ins and secrets: removing a space deletes them, as it deletes its keys. The Browser
+ * pane's profile is in Partitions, whole: its cookies, and what sites keep to know you by.
+ */
+export const secretsIn = (folder: string): string[] =>
+  ['mcp-auth.json', 'chatgpt.json', 'remote.json', 'Partitions', 'Cookies', 'Cookies-journal', 'Network'].map((n) => path.join(folder, 'data', n)).concat(path.join(folder, 'plugins', '.installed.json'));
 
 function signInsOf(name: string): string[] {
   const data = spaceDataDir(name);
@@ -99,6 +106,7 @@ export function spaceContents(name: string): SpaceContents {
   const keys = new Set<string>();
   const keysInFiles = ['settings.json', path.join('data', 'config.json')].reduce((n, f) => n + keysOf(path.join(folder, f), keys), 0);
   const sessionsIn = (dir: string) => list(dir).filter((e) => e.isFile() && e.name.endsWith('.json')).length;
+  const days = (what: string, name: RegExp) => list(path.join(data, what)).filter((e) => name.test(e.name)).length;
   const folders = (what: string) => list(path.join(folder, what)).filter((e) => e.isDirectory() && !e.name.startsWith('.')).length;
   return {
     space: readSpace(name),
@@ -106,6 +114,8 @@ export function spaceContents(name: string): SpaceContents {
     bytes: measure(folder).bytes,
     sessions: sessionsIn(path.join(data, 'sessions')),
     runs: list(path.join(data, 'runs')).filter((e) => e.isDirectory() && e.name !== 'flows').length + list(path.join(data, 'editor')).filter((e) => e.isDirectory()).length,
+    auditDays: days('audit', /^\d{4}-\d{2}-\d{2}\.jsonl$/),
+    usageDays: days('usage', /^\d{4}-\d{2}-\d{2}\.json$/),
     keys: [...keys].sort(),
     keysInFiles,
     signIns: signInsOf(name),

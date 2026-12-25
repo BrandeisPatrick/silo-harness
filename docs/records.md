@@ -29,17 +29,20 @@ silo audit --from 7d
 | A key added or removed | Its name, never the key. |
 | Plugins and MCP servers | Added, removed, updated, on, off; each value of a plugin's settings you [said yes to](plugins.md#what-needs-your-yes). |
 | Remote control | A new link, and each address that connected with it. |
-| A flow's signature | The step, approved or sent back. |
+| A flow's signature | The step, approved or sent back, and where: in the window, on the phone or on the command line. |
 | A session deleted, restored, or removed for good | Its id. |
+| A [space](spaces.md#removing-one) removed | In the log outside every space: its name, and the SHA-256 of the receipt when one was written. |
 | What went for its [age](#how-long-things-are-kept) | How many sessions, runs and days of this log. |
 
 Each line also has the time, your account's name on this Mac, Silo's version, and whether it came from the app, `silo run`, `silo acp` or the `silo` command. The same change can have two lines, when the `silo` command makes it while the app is open.
 
 **What is not in it:** prompts, answers, file contents, search words, session names. Keys and tokens in a command are hidden where Silo recognises them, so do not write a password into a command.
 
-**Where:** `audit/` in the [data folder](reference.md#configuration), a file for each day (in UTC) with a JSON object per line, readable by you only. Files are kept until you delete them, or for as long as you [set](#how-long-things-are-kept); a full reset moves them to the Trash with everything else.
+**Of a command** the line has what ran, also a script on the lines after it (`bash <<EOF`, `python3 - <<EOF`). What it writes into a file, a commit or a message is left out, and of more than 600 characters so is the middle. Then the line ends with `[1290 of 1502 characters left out, SHA-256 of the whole 3fa8…]`: with the command from the conversation you can check that it is the same one (`printf %s '…' | shasum -a 256`). The hash is of the text with its secrets hidden as in the line, so nobody can try passwords on it.
 
-**Each line carries the hash of the line before it.** `silo audit` checks them all: a line that was changed, removed or put in between is said on standard error, and the exit code is 1. This shows tampering; it does not prevent it. Whoever can write to your files, a command the agent runs among them, can also work out new hashes, and lines cut off the end leave no trace. Where that matters, copy the files somewhere else as they are written.
+**Where:** `audit/` in the [data folder](reference.md#configuration), a file for each day (in UTC) with a JSON object per line, readable by you only. Files are kept, or go after as many days as you [set](#how-long-things-are-kept); a full reset moves them to the Trash with everything else.
+
+**Each line carries the hash of the line before it.** `silo audit` checks them all: a line that was changed, removed or put in between is said on standard error, and the exit code is 1. So are lines missing at the beginning: when `auditDays` removes old days, a line says where it cut the log (`cut`, the hash of the last line that went), and nothing else explains a beginning that is gone. Files you delete by hand show as missing too. This shows tampering; it does not prevent it. Whoever can write to your files, a command the agent runs among them, can also work out new hashes, and lines cut off the end leave no trace. Where that matters, copy the files somewhere else as they are written.
 
 **What it cannot see:** a change made to a settings file while neither the app nor the `silo` command runs, and what a program started by a command does on its own.
 
@@ -50,7 +53,7 @@ Each line also has the time, your account's name on this Mac, Silo's version, an
 | | |
 | --- | --- |
 | `silo audit --from 2026-12-01 --to 2026-12-07` | Some days. A time (`2026-12-01T09:00`) or how long ago (`7d`, `12h`) works too. |
-| `silo audit --session 6ee70714` | One session and those it started. |
+| `silo audit --session 6ee70714` | One session and all it started, and what those started. |
 | `silo audit --csv > audit.csv` | For a spreadsheet. |
 | `silo audit --json` | For a program. |
 
@@ -75,7 +78,7 @@ Nothing goes by itself unless you say so, but for the trash, which keeps a delet
 
 A session stays, however old, while it runs or is on screen, while a scheduled task goes on in it, while a dream in it has proposals for you, and while a flow that waits for somebody needs it. A run of a flow that is not over stays too. The usage totals stay: they are numbers.
 
-It is done shortly after the app opens and once a day; `silo run` and `silo acp` do it as they start, for runs and the log only. The audit log gets one line with how much went. A project's file may not set any of it. [Your organisation's](enterprise.md#what-to-set) number is the most for sessions, trash and runs, and the only one for the audit log.
+It is done shortly after the app opens and once a day; `silo run` and `silo acp` do it as they start, for runs and the log only. The audit log gets a line with how much went, and one more when days of its own go; when that one cannot be written, those days stay. A project's file may not set any of it. [Your organisation's](enterprise.md#what-to-set) number is the most for sessions, trash and runs, and the only one for the audit log.
 
 ## Usage
 
@@ -91,5 +94,7 @@ silo usage --since 2026-12-01 --csv > december.csv
 - **Without a price:** those calls are counted and named, and are not in the dollars. That is every call on a ChatGPT plan, and a model you have set no price for.
 - **By what:** `--by project`, `model`, `day`, `purpose` (`turn`, `check`, `title`, `compaction` …) or several with commas. A session in a git worktree counts for its project. `--csv` without `--by` has them all.
 - **A label for invoices:** `"costCode": "ACME-12"` in a project's `.silo-harness/settings.json`, once you [trust it](configure.md#trusting-a-projects-file), or in your own. It is a column of its own in the CSV.
+
+**A file that cannot be read**, after a crash or an edit by hand, is named by `silo usage`, which then ends with exit code 1, and on the Usage page: its calls are not in the numbers. Silo writes nothing over it; the next call that day sets it aside as `<day>.unreadable-…` and starts a new one.
 
 It is kept in `usage/` in the [data folder](reference.md#configuration), a small file for each day (where you are) with folders, model names and numbers. The dollars are an estimate; the provider's bill is the truth.

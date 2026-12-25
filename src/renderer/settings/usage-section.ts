@@ -33,7 +33,7 @@ export function usageSection(ctx: Ctx): Section {
   const total = row({ id: 'usage-total', title: 'Model calls', desc: '', keywords: 'usage cost costs money dollars spend spent tokens bill billing total week month days report' }, span);
   const projects = card('By project');
   const models = card('By model');
-  const about = note('Dollars are an estimate, from the prices known when each call was made. Deleted sessions are counted too. For a spreadsheet: silo usage --csv');
+  const about = note('');
   el.append(card(null, total), projects, models, about);
 
   function list(into: CardEl, kind: string, groups: UsageGroup[], name: (g: UsageGroup) => string): void {
@@ -49,6 +49,11 @@ export function usageSection(ctx: Ctx): Section {
 
   function render(t: UsageTotals): void {
     const { all } = t;
+    // (without the space it would print the numbers of your own folders)
+    const command = `silo ${t.space ? `--space ${t.space} ` : ''}usage`;
+    about.textContent = `Dollars are an estimate, from the prices known when each call was made. Deleted sessions are counted too. For a spreadsheet: ${command} --csv`;
+    const [first, ...more] = t.unread ?? [];
+    total.problem(first ? `${more.length ? `${more.length + 1} files` : first} cannot be read, so ${more.length ? 'their' : 'its'} calls are not in these numbers. To find ${more.length ? 'them' : 'it'}: ${command}` : null);
     total.setDesc(all.calls ? `${usageCost(all)} · ${calls(all.calls)} · ${usageTokens(all)}` : 'None yet.');
     list(projects, 'project', t.byProject, (g) => tilde(g.project ?? ''));
     list(models, 'model', t.byModel, (g) => g.model ?? '');
@@ -61,7 +66,6 @@ export function usageSection(ctx: Ctx): Section {
       const t = await ctx.call('usage.totals', asked);
       // (the other span was picked meanwhile)
       if (asked === days) render(t);
-      total.problem(null);
     } catch (err) {
       if (ctx.isUnknown(err)) return 'absent';
       total.problem(`Couldn't read the usage: ${ctx.cleanError(err)}`);

@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { configDir, forASecond, homes, inOtherSpace, localPart, OLD_PROJECT_DIR_NAME, otherSpaceFolders, outerConfigDir, outerDataDir, PROJECT_DIR_NAME, projectFolder, spaceDataDir, spaceName, tempDir } from '../platform';
 import { escapeRegex, OPEN_NAMES, PROTECTED_NAMES } from './sandbox-profile';
-import { argvOf, lineCommands, NULL_DEVICES, splitParts } from './shell-words';
+import { spelledCommands } from './shell-values';
+import { argvOf, NULL_DEVICES, splitParts } from './shell-words';
 
 export function expandHome(p: string): string {
   return p.replace(/^~(?=$|\/)/, os.homedir()).replace(/^\$\{?HOME\}?(?=$|\/)/, os.homedir());
@@ -45,7 +46,7 @@ export function lineFolders(command: string, cwd: string): LineFolders {
     if (out.dirs.length >= MAX_FOLDERS) out.unknown = true;
     else out.dirs.push(d);
   };
-  for (const simple of lineCommands(command)) {
+  for (const simple of spelledCommands(command)) {
     const argv = argvOf(simple).argv;
     const prog = path.basename(argv[0] ?? '');
     if (!CD_PROGRAMS.has(prog)) continue;
@@ -83,8 +84,9 @@ function braceVariants(p: string, limit = 32): string[] | null {
 
 /**
  * Where a path a command names may be: absolute, or resolved against each folder the line may be in. Null when the
- * guard cannot place it: an expansion it cannot resolve ($X/…, ${D}, $(…), ~user; ~ and $HOME are resolved), or a
- * relative path after a cd it could not follow.
+ * guard cannot place it: an expansion it cannot resolve ($X/…, ${D}, $(…), ~user; ~ and $HOME are resolved, and the
+ * guard reads a command also with the line's own variables put in, shell-values.ts), or a relative path after a cd it
+ * could not follow. Null is not "harmless": what asks about a place says what it makes of one nobody can tell.
  */
 export function placements(p: string, folders: LineFolders): string[] | null {
   const out: string[] = [];
@@ -126,13 +128,12 @@ export function secretAt(p: string, folders: LineFolders): boolean {
 
 /**
  * Why a call that reaches into another space than this one asks: what is there is another customer's (platform/space.ts).
- * The names of the files say a lot already, so ls asks too.
+ * The names of the files say a lot already, so ls asks too. What a command reaches is in space-guard.ts.
  */
 export const SPACE_REASON = 'reaches into another space';
 
 /** True for a path in another space, or the folder of them all (not the one above it) */
 export const reachesSpace = (p: string, cwd = '/'): boolean => inOtherSpace(path.join(realish(path.resolve(cwd, expandHome(p))), '.in'));
-export const reachesSpaceAt = (p: string, folders: LineFolders): boolean => (placements(p, folders) ?? []).flatMap(filesNamed).some((f) => reachesSpace(f));
 
 /** Files looked at for one word of a command, at most */
 const MAX_NAMED = 500;
@@ -410,14 +411,17 @@ export function operands(args: string[], shortValue: string, longValue: string[]
   return { ops, values };
 }
 
-/** A depth option's value (fd -d 1, tree -L 1, find -maxdepth 1) is 1 or less */
-const shallow = (v: string[] | undefined): boolean => !!v && v.some((x) => /^\d+$/.test(x) && Number(x) <= 1);
+/** The least a depth option says (fd -d 1, tree -L 1, find -maxdepth 1), of its names' values; undefined: no limit */
+export const depthOf = (values: Map<string, string[]>, ...names: string[]): number | undefined => {
+  const given = names.flatMap((n) => values.get(n) ?? []).filter((x) => /^\d+$/.test(x)).map(Number);
+  return given.length ? Math.min(...given) : undefined;
+};
 
 export interface Walk {
   /** The folders (or files) named; none: the working directory */
   roots: string[];
-  /** A depth limit of 1 (find -maxdepth 1, fd -d 1, tree -L 1) */
-  oneLevel: boolean;
+  /** How many levels down it goes (find -maxdepth 1, fd -d 1, tree -L 1); undefined: all */
+  depth?: number;
   /** Its options, as `operands` reads them (find: none) */
   values: Map<string, string[]>;
 }
@@ -436,13 +440,12 @@ export function searchWalk(prog: string, args: string[]): Walk | null {
         else starts.push(args[i]);
       }
       const max = args.indexOf('-maxdepth');
-      return { roots: starts, oneLevel: max >= 0 && shallow([args[max + 1]]), values: new Map() };
+      return { roots: starts, depth: depthOf(new Map([['-maxdepth', max >= 0 ? [args[max + 1] ?? ''] : []]]), '-maxdepth'), values: new Map() };
     }
     case 'fd':
     case 'fdfind': {
       const { ops, values } = operands(args, 'edtEcjSoxX', ['--extension', '--type', '--exclude', '--max-depth', '--min-depth', '--exact-depth', '--color', '--threads', '--size', '--changed-within', '--changed-before', '--owner', '--base-directory', '--search-path', '--path-separator', '--max-results', '--ignore-file', '--exec', '--exec-batch', '--batch-size', '--format']);
-      const oneLevel = shallow(values.get('-d')) || shallow(values.get('--max-depth')) || shallow(values.get('--exact-depth'));
-      return { roots: [...ops.slice(1), ...(values.get('--search-path') ?? []), ...(values.get('--base-directory') ?? [])], oneLevel, values };
+      return { roots: [...ops.slice(1), ...(values.get('--search-path') ?? []), ...(values.get('--base-directory') ?? [])], depth: depthOf(values, '-d', '--max-depth', '--exact-depth'), values };
     }
     case 'grep':
     case 'egrep':
@@ -455,10 +458,10 @@ export function searchWalk(prog: string, args: string[]): Walk | null {
         ? operands(args, 'efmABCdD', ['--regexp', '--file', '--max-count', '--context', '--after-context', '--before-context', '--directories', '--devices', '--include', '--exclude', '--exclude-dir', '--label', '--color', '--colour'])
         : operands(args, prog === 'rg' ? 'ABCefgmMtTjEdr' : 'ABCGgmp', ['--regexp', '--file', '--glob', '--iglob', '--type', '--type-not', '--max-count', '--max-columns', '--threads', '--encoding', '--replace', '--max-depth', '--maxdepth', '--depth', '--context', '--after-context', '--before-context', '--color', '--colors', '--sort', '--sortr', '--type-add', '--path-to-ignore', '--ignore', '--ignore-dir', '--file-search-regex']);
       if (isGrep && !(values.has('-r') || values.has('-R') || values.has('--recursive') || values.has('--dereference-recursive') || (values.get('-d') ?? values.get('--directories') ?? []).includes('recurse'))) return null;
-      const oneLevel = (prog === 'rg' && shallow(values.get('-d'))) || shallow(values.get('--max-depth')) || shallow(values.get('--maxdepth')) || shallow(values.get('--depth'));
+      const depth = depthOf(values, ...(prog === 'rg' ? ['-d'] : []), '--max-depth', '--maxdepth', '--depth');
       // the pattern comes first unless -e/-f gave it (rg --files lists, it takes no pattern)
       const given = values.has('-e') || values.has('-f') || values.has('--regexp') || values.has('--file') || values.has('--files') || (!isGrep && prog !== 'rg' && values.has('-g'));
-      return { roots: given ? ops : ops.slice(1), oneLevel, values };
+      return { roots: given ? ops : ops.slice(1), depth, values };
     }
     default:
       return null;
@@ -475,7 +478,7 @@ export function scansHome(prog: string, args: string[], cwd: string): boolean {
   switch (prog) {
     case 'tree': {
       const { ops, values } = operands(args, 'LPIoHT', ['--filelimit', '--charset', '--timefmt', '--sort']);
-      if (shallow(values.get('-L'))) return false;
+      if ((depthOf(values, '-L') ?? 2) <= 1) return false;
       roots = ops;
       break;
     }
@@ -493,7 +496,7 @@ export function scansHome(prog: string, args: string[], cwd: string): boolean {
     }
     default: {
       const walk = searchWalk(prog, args);
-      if (!walk || walk.oneLevel) return false;
+      if (!walk || (walk.depth ?? 2) <= 1) return false;
       roots = walk.roots;
     }
   }
@@ -562,8 +565,11 @@ export function writesRuleFile(p: string, cwd: string): boolean {
   return files.some((f) => [f, realish(f)].some((t) => [abs, real].some((x) => x === t || x === path.dirname(t))));
 }
 
+/** Why a command that answers a flow's sign-off asks, in every mode: a signature is a person's (silo-guard.ts) */
+export const SIGN_REASON = 'signs for a person';
+
 /** The reasons no allow rule or "for this session" answer covers */
-export const PROTECTED_REASONS: ReadonlySet<string> = new Set(['writes a protected file', 'modifies the .git directory', SPACE_REASON]);
+export const PROTECTED_REASONS: ReadonlySet<string> = new Set(['writes a protected file', 'modifies the .git directory', SPACE_REASON, SIGN_REASON]);
 
 /** True when the path's segments hold `name` (one or more segments, a/b) starting at some depth, in any case (APFS ignores case). */
 export function segmentsHold(segs: string[], name: string): boolean {

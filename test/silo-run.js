@@ -102,6 +102,11 @@ const json = (r) => {
   requests();
   j = json(r);
   check("even bypass does not write the file that holds the user's rules, and offers no rule for it", j.refused?.length === 1 && j.refused[0].reason === 'writes a protected file' && !j.refused[0].allow && fs.readFileSync(path.join(data, 'config.json'), 'utf8') === stored, j.refused);
+  reply(calls(call('bash', { command: 'silo run --resume last --approve' })), { content: 'No.' });
+  r = await run(['--json', '--mode', 'bypass', '--allow', 'Bash(silo:*)', 'x']);
+  requests();
+  j = json(r);
+  check('nor does it answer a flow\'s signature, whatever was allowed: a person signs', j.refused?.length === 1 && j.refused[0].reason === 'signs for a person' && !j.refused[0].allow, j.refused);
   reply(calls(call('bash', { command: 'touch no.txt' })), { content: 'No.' });
   r = await run(['--json', '--mode', 'bypass', '--deny', 'Bash(touch:*)', 'x']);
   check('--deny holds in every mode', !exists(path.join(cwd, 'no.txt')) && results(requests()[1])[0].includes('Bash(touch:*)'), r.out);

@@ -9,6 +9,6 @@ export { type CommandAudit, watchCommand } from './command';
 export { csvRow } from './csv';
 export { mostRuns } from './retention';
 export { firstDay, usageTotals } from './usage';
-export { addUsage, noUsage, readUsage, usageBy, usageDir } from './usage-file';
+export { addUsage, noUsage, readUsage, unreadUsage, usageBy, usageDir } from './usage-file';
 export { usageCsv, usageSince } from './usage-print';
 export { localDay, moment } from './when';

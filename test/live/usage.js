@@ -1,5 +1,5 @@
 // Live: Settings → Usage. The totals of the last 7 and 30 days, by project and by model, with the calls that have no
-// price named as such, a long list cut short, and a call made just now counted. In both themes.
+// price named as such, a long list cut short, a call made just now counted, and a day that cannot be read named. In both themes.
 // Run: npm run build && node test/live/usage.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -44,6 +44,12 @@ const day = (ago) => {
     const month = await rows('project');
     check('30 days: eight projects, and the rest in one row', month.length === 9 && /^6 more /.test(month[8]), month);
     await app.screenshotThemes(path.join(shots, 'usage-2-month'));
+    fs.writeFileSync(path.join(dir, `${day(2)}.json`), '{"rows":[');
+    await app.evaluate(`[...document.querySelectorAll('#sp-row-usage-total label')].find((l) => /7/.test(l.innerText)).click()`);
+    await app.waitFor(`/cannot be read/.test(document.querySelector('#sp-row-usage-total').innerText)`, 5000, 'the day that cannot be read');
+    const said = await app.evaluate(`document.querySelector('#sp-sec-usage').innerText.match(/[^\\n]*cannot be read[^\\n]*/g)`);
+    check('a day that cannot be read is named once, beside the numbers it is missing from', said.length === 1 && said[0].startsWith(`${day(2)}.json cannot be read, so its calls are not in these numbers. To find it: silo usage`) && /268 calls/.test(await text('usage-total')), said);
+    await app.screenshotThemes(path.join(shots, 'usage-3-unread'));
     check('no errors in the page', app.errors().length === 0, app.errors());
   } finally {
     await app.close();

@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AuditSource } from '../../shared/records';
+import type { AnsweredFrom, AuditSource } from '../../shared/records';
 import type { App, AuditService } from '../app';
 import { follow } from './audit';
 import { auditDir } from './audit-file';
@@ -38,6 +38,9 @@ export function setupRecords(app: App, o: AuditOptions): void {
 /** Without the window: once its parts are there, what is too old to keep goes */
 export const tidyRecords = (app: App): void => void applyRetention(app);
 
+/** Where a person sits who signs a flow in this process, when it is not somewhere else that the signature names */
+const SIGNS: Record<AuditSource, AnsweredFrom> = { app: 'window', 'silo run': 'command line', silo: 'command line', 'silo acp': 'editor' };
+
 export function setupAudit(app: App, o: AuditOptions): AuditService {
   const log = new AuditLog({
     dir: auditDir(app.userData),
@@ -47,7 +50,7 @@ export function setupAudit(app: App, o: AuditOptions): AuditService {
     copy: o.copy,
     tell: (message) => app.runtime.emit(app.runtime.foregroundId(), { type: 'error', kind: 'notice', message }),
   });
-  const service: AuditService = { note: (n) => log.note(n) };
+  const service: AuditService = { note: (n) => log.note(n.event === 'flow.sign' ? { ...n, from: n.from ?? SIGNS[o.source] } : n), noteNow: (n) => log.noteNow(n) };
   app.provide('audit', service);
   const off = follow(app, (n, always) => log.note(n, always), o.run);
   app.onQuit(() => {

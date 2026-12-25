@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { lineFolders } from './paths';
 import { EDIT_TOOLS } from './rules';
-import { commandArgv, lineCommands } from './shell-words';
+import { spelledCommands } from './shell-values';
+import { commandArgv } from './shell-words';
 import { homes, tilde } from '../platform';
 
 /** Blocks in a row, and in all, after which Auto mode pauses for the session (the approval cards come back). */
@@ -74,12 +75,13 @@ export function criticalTarget(target: string, cwd: string, base = cwd, more: re
  * Why a command asks the user even in Auto mode, whatever the safety check would say: it deletes a critical folder
  * (rm or rmdir of the home folder, /, the working directory itself, a system folder, from any folder a cd in the line
  * may have moved to), or it uses sudo; the first wins (sudo rm -rf ~ deletes a critical folder). Null otherwise.
- * Commands inside substitutions, sh -c and eval strings, what xargs or find -exec runs, and what sudo runs, count too.
+ * Commands inside substitutions, sh -c and eval strings, what xargs or find -exec runs, and what sudo runs, count too,
+ * each with the variables the line sets put in (D=~; rm -rf $D).
  */
 export function alwaysAskReason(command: string, cwd: string, more: readonly string[] = []): string | null {
   const folders = lineFolders(command, cwd);
   let sudo = false;
-  for (const simple of lineCommands(command)) {
+  for (const simple of spelledCommands(command)) {
     const argv = commandArgv(simple);
     const prog = path.basename(argv[0] ?? '');
     if (prog === 'sudo' || prog === 'doas') sudo = true;

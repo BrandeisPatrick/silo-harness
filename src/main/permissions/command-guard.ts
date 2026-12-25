@@ -6,16 +6,19 @@
 
 import path from 'node:path';
 import { isAwsRead } from './aws';
-import { BROAD_TARGETS, expandHome, gitWords, insideCwd, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, reachesSpaceAt, SCAN_REASON, scansHome, secretAt, segmentsHold, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
+import { BROAD_TARGETS, expandHome, gitWords, insideCwd, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, SCAN_REASON, scansHome, secretAt, segmentsHold, SIGN_REASON, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
 import { followsToSecret } from './links';
 import { isReadOnlyCommand } from './read-only';
-import { allSimpleCommands, argvOf, lineCommands, MAX_DEPTH, NULL_DEVICES, sudoInner, type Lexed } from './shell-words';
+import { lineValues, spelled, spelledCommands } from './shell-values';
+import { allSimpleCommands, argvOf, MAX_DEPTH, NULL_DEVICES, sudoInner, type Lexed } from './shell-words';
+import { signsForPerson } from './silo-guard';
+import { reachesOtherSpace } from './space-guard';
 
 /** True when a shell command writes, moves or removes a file that holds permission rules (as far as its text shows). */
 export function commandWritesRuleFile(command: string, cwd: string): boolean {
   const raw = command.trim();
   const folders = lineFolders(raw, cwd);
-  for (const simple of lineCommands(raw)) {
+  for (const simple of spelledCommands(raw)) {
     const { argv, lexed } = argvOf(simple);
     const prog = path.basename(argv[0] ?? '');
     for (const p of writtenOrLinked(prog, argv.slice(1), lexed)) {
@@ -104,6 +107,9 @@ const WRITE_PROGRAMS = new Set(['cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'rsync
 export function guardCommand(command: string, cwd: string, more: readonly string[] = []): string | null {
   const raw = command.trim();
   if (!raw) return null;
+  // What is the user's alone comes first, whatever else the line does
+  if (signsForPerson(raw)) return SIGN_REASON;
+  if (reachesOtherSpace(raw, cwd)) return SPACE_REASON;
   return guardLine(raw, cwd, more, lineFolders(raw, cwd), 0);
 }
 
@@ -132,13 +138,18 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
   let soft: string | null = null;
   // Where a walk with no folder named starts: it follows a `cd` earlier in the line (cd ~ && find . -name x)
   let walkCwd = cwd;
-  for (const simple of allSimpleCommands(raw)) {
+  const values = lineValues(raw);
+  // Each command with the line's own values put in, whose reasons say more, and then as it is written, where a variable
+  // is a place nobody knows
+  for (const [simple, again] of allSimpleCommands(raw).flatMap((s) => {
+    const ways = spelled(s, values).flatMap(allSimpleCommands);
+    return [...ways.map((w) => [w, false] as const), [s, ways.length > 0] as const];
+  })) {
     const { argv, lexed } = argvOf(simple);
     const prog = path.basename(argv[0] ?? '');
     const args = argv.slice(1);
     const flags = args.filter((a) => a.startsWith('-'));
     const targets = args.filter((a) => !a.startsWith('-'));
-    if ([...args.flatMap(pathsIn), ...lexed.reads, ...lexed.writes].some((p) => reachesSpaceAt(p, folders))) return SPACE_REASON;
     // a protected file written by a redirection, cp, mv, tee, sed -i, rm, dd of=, or linked to by ln, at every
     // folder the line may be in
     for (const p of writtenOrLinked(prog, args, lexed)) {
@@ -214,7 +225,7 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
     if (prog === 'tee' && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';
     // what it writes, relative paths too, at every folder the line may be in (rm said so above)
     if (prog !== 'rm' && writesOutside(writtenOperands(prog, args, lexed), folders, cwd, more)) return 'writes outside the working directory';
-    if ((prog === 'cd' || prog === 'pushd') && args[0] !== '-') walkCwd = path.resolve(walkCwd, expandHome(targets[0] ?? '~'));
+    if ((prog === 'cd' || prog === 'pushd') && args[0] !== '-' && !again) walkCwd = path.resolve(walkCwd, expandHome(targets[0] ?? '~'));
     soft ??= privacyReason(prog, args) ?? (scansHome(prog, args, walkCwd) ? SCAN_REASON : null);
   }
   return soft;

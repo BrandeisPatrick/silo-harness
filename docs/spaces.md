@@ -45,7 +45,15 @@ Its keys are in the Keychain under its own name, "Silo Harness (acme)". A key, a
 - **`git`**: whose name commits made in the space carry, yours from the Diff pane and the agent's, on another machine too. No repository's config is changed. Without it, what git is set to.
 - **`useMine`**: which of your own the space also reads from outside it: `skills`, `agents`, `instructions` and `mcp` (your MCP servers; you sign in to each again here). None by default, so your own `~/.claude` and `~/.agents` are not read either. The box in **New space…** sets the first three. Your changes to the [system prompt](configure.md#the-system-prompt) are never read here.
 
-The agent does not reach from one space into another: a command or a file tool that names another space's folder asks you each time, in every mode but Bypass, with Allow and Deny only: no rule, hook or earlier answer opens it.
+The agent does not reach from one space into another. What would do so asks you each time, in every mode but Bypass, with Allow and Deny only: no rule, hook or earlier answer opens it. `silo run` refuses it. That is:
+
+- a file tool or a command that names another space's folder, also through a variable the command sets, or one nobody can tell below `~/.silo-harness`;
+- a command that takes a folder above them whole: `tar`, `cp -r`, `grep -r` or `find` on `~/.silo-harness` or your home folder. `ls ~/.silo-harness` does not ask;
+- the `silo` command told to work in another space, or in none from inside one: `--space`, `SILO_SPACE`, `silo space show`, `open` and `remove`.
+
+What runs outside every space is held the same way from all of them.
+
+A variable that the `env` or `network` block of a space's `settings.json` sets, such as a key, is there for every program started in the space. `silo` takes them out again when it is started from there for another space, for none, or to open another window; `SILO_SETTINGS_ENV` holds their names. Only what no program runs without stays, such as `PATH`.
 
 ## What is not apart
 
@@ -63,9 +71,18 @@ What you send to a model goes to the provider the space uses. Give each space it
 silo space remove acme --receipt acme-removed.json
 ```
 
-It lists what the space holds (sessions, keys and sign-ins by name, settings, size) and asks. Then its keys and sign-ins are deleted and its folder goes to the Trash. A space whose window is open, or that a `silo run` works in, is not removed. On an older macOS, whose command line has no Trash, the folder waits in `spaces/.removed` until the app is next open; the receipt says so.
+It lists what the space holds (sessions, keys and sign-ins by name, settings, size, days of its records) and asks. Then its keys and sign-ins are deleted, those of its Browser pane too, and its folder goes to the Trash. A space whose window is open, or that a `silo run` works in, is not removed. On an older macOS, whose command line has no Trash, the folder waits in `spaces/.removed` until the app is next open; the receipt says so.
 
-The receipt says what was removed and when, as JSON a person can read. It also says what was not: your projects in other folders, and what model providers and other services keep.
+**Its records go with it.** The space's [audit log and usage totals](records.md) are in its folder. To keep them, write them out first:
+
+```sh
+silo --space acme audit --json > acme-audit.json
+silo --space acme usage --since 3650d --csv > acme-usage.csv
+```
+
+**When something cannot be deleted**, such as a key while the Keychain is locked, the command says so and ends with exit code 1. The space is still there: run the command again when the Keychain is open. The same holds for a removal that was cut off.
+
+The receipt says what was removed and when, as JSON a person can read. It also says what was not: your projects in other folders, and what model providers and other services keep. Your own audit log, the one outside every space, gets a line with your user name, the time and the receipt's SHA-256: `shasum -a 256 acme-removed.json` shows whether a receipt is the one that was written.
 
 | Command | |
 | --- | --- |

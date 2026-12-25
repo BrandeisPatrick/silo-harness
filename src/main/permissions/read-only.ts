@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { isAwsRead } from './aws';
-import { gitWords, leadingCd } from './paths';
-import { argvOf, NULL_DEVICES, splitCommands, substitutions } from './shell-words';
+import { gitWords, leadingCd, lineFolders, searchWalk } from './paths';
+import { lineValues, spelled } from './shell-values';
+import { argvOf, lex, lineCommands, NULL_DEVICES, splitCommands, substitutions } from './shell-words';
 
 const READ_ONLY_PROGRAMS = new Set([
   'ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'ag', 'find', 'fd', 'pwd', 'which', 'whereis', 'type', 'echo', 'printf', 'tree', 'du', 'df', 'stat', 'file',
@@ -267,6 +268,48 @@ export function isReadOnlyCall(name: string, command: string): boolean {
   return isReadOnlyCommand(command);
 }
 
+/** Programs on the list that open none of the files their words may name */
+const OPENS_NOTHING = new Set(['echo', 'printf', 'pwd', 'which', 'whereis', 'type', 'date', 'uname', 'sw_vers', 'hostname', 'whoami', 'id', 'true', 'false', 'test', '[', 'basename', 'dirname', 'tr', 'npm', 'pnpm', 'yarn', 'node', 'python3', 'python', 'pip', 'pip3', 'cargo', 'go', 'rustc', 'java', 'ruby', 'php', 'perl', 'swift', 'xcodebuild', 'cmake', 'mdfind', 'aws']);
+/** … and those whose first word is a pattern or a program text, unless an option gave it */
+const PATTERN_FIRST = new Set(['grep', 'rg', 'ag', 'fd', 'sed', 'awk', 'jq', 'yq']);
+
+/**
+ * True when a read in the line is of a file nobody can tell before it runs: cat "$X/notes" where the line does not set X
+ * to something that can be read, or a name after a cd that cannot be followed. Such a read is no plain one: what the
+ * guard would have said of the file, a key or another customer's folder, it cannot say. A variable the line sets, a
+ * loop's too, is read with its values. `part`: only that command of the line.
+ */
+export function readsUnknown(line: string, part?: string): boolean {
+  const values = lineValues(line);
+  const lost = lineFolders(line, '/').unknown;
+  return (part === undefined ? lineCommands(line) : [part]).some((simple) => {
+    const ways = spelled(simple, values);
+    return (ways.length ? ways : [simple]).some((way) => opensUnknown(way, lost));
+  });
+}
+
+/** `lost`: the line may be in a folder nobody can tell */
+function opensUnknown(simple: string, lost: boolean): boolean {
+  const { argv, lexed } = argvOf(simple);
+  const prog = path.basename(argv[0] ?? '');
+  const args = argv.slice(1);
+  if (!READ_ONLY_PROGRAMS.has(prog)) return false;
+  const written = writtenWords(simple).filter((w) => w.open).map((w) => lex(w.text));
+  const unknown = new Set(written.flatMap((w) => [...w.words, ...w.reads]).filter((w) => w.replace(/\$(?:HOME\b|\{HOME\})/g, '').includes('$')));
+  if (lexed.reads.some((r) => unknown.has(r))) return true;
+  if (OPENS_NOTHING.has(prog)) return false;
+  let files = args;
+  // (git reads what the repository holds, unless it is told where)
+  if (prog === 'git') files = args.includes('--no-index') ? args : gitWords(argv).before.filter((_, i, all) => all[i - 1] === '-C');
+  else if (prog === 'find') files = searchWalk(prog, args)?.roots ?? [];
+  else if (PATTERN_FIRST.has(prog) && !args.some((a) => /^(-e|-f|--regexp|--file|--files|--expression|--from-file)(=|$)/.test(a))) files = args.filter((_, i) => i !== args.findIndex((a) => !a.startsWith('-')));
+  // (head -n $N: a number)
+  if (prog === 'head' || prog === 'tail') files = args.filter((_, i) => !/^-[nc]$/.test(args[i - 1] ?? ''));
+  if (files.some((f) => unknown.has(f) && !/^-[^=/]*$/.test(f))) return true;
+  const named = files.filter((f) => !f.startsWith('-'));
+  return lost && prog !== 'git' && (named.length ? named.some((f) => !/^[/~$]/.test(f)) : ['ls', 'tree', 'du', 'find', 'fd', 'rg', 'ag'].includes(prog));
+}
+
 /** isReadOnlyCommand for a line as it is, a leading cd included (cd is not a read-only program) */
 function readOnlyLine(raw: string): boolean {
   if (!plainForShell(raw)) return false;
@@ -378,11 +421,12 @@ const HONOURS_DASH_DASH = new Set(['sort', 'sed', 'rg', 'git', 'diff', 'awk']);
 /**
  * The words of a simple command as written, each with what a wildcard in it could become: `glob` when it holds an
  * unquoted * ? or [, and `prefix`, the fixed text before the first one (quotes removed, $NAME left out since it may
- * be empty). zsh puts every matching file name in the word's place, so with an empty prefix, or one that starts with
- * -, a file named like an option becomes one (sort * with a file called -oout is sort -oout).
+ * be empty). `open`: the shell puts a variable's value into it. zsh puts every matching file name in the word's place,
+ * so with an empty prefix, or one that starts with -, a file named like an option becomes one (sort * with a file
+ * called -oout is sort -oout).
  */
-function writtenWords(simple: string): { text: string; glob: boolean; prefix: string }[] {
-  const out: { text: string; glob: boolean; prefix: string }[] = [];
+function writtenWords(simple: string): { text: string; glob: boolean; prefix: string; open: boolean }[] {
+  const out: { text: string; glob: boolean; prefix: string; open: boolean }[] = [];
   let i = 0;
   while (i < simple.length) {
     if (/\s/.test(simple[i])) {
@@ -392,6 +436,7 @@ function writtenWords(simple: string): { text: string; glob: boolean; prefix: st
     const start = i;
     let glob = false;
     let prefix = '';
+    let open = false;
     let quote: string | null = null;
     for (; i < simple.length; i++) {
       const c = simple[i];
@@ -407,6 +452,7 @@ function writtenWords(simple: string): { text: string; glob: boolean; prefix: st
       }
       if (c === '$') {
         const name = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})/.exec(simple.slice(i));
+        open ||= !!name || /^\$[({0-9@*]/.test(simple.slice(i));
         if (name) {
           i += name[0].length - 1;
           continue;
@@ -425,7 +471,7 @@ function writtenWords(simple: string): { text: string; glob: boolean; prefix: st
       if (c === '*' || c === '?' || c === '[') glob = true;
       else if (!glob) prefix += c;
     }
-    out.push({ text: simple.slice(start, i), glob, prefix });
+    out.push({ text: simple.slice(start, i), glob, prefix, open });
   }
   return out;
 }

@@ -83,6 +83,7 @@ const PLACES = {
   'permissions/rules.ts': ['home', TILDE],
   'permissions/sandbox-profile.ts': ['silo tool', 'names inside a project'],
   'permissions/sandbox.ts': ['home tmp', 'folders the sandbox may never have; the temp folder it may write'],
+  'permissions/shell-values.ts': ['tmp', 'what $TMPDIR stands for in a command: nothing is read there'],
   'platform/keychain.ts': ['outer', 'whether there is a Keychain for this copy; its items carry the space\'s name'],
   'platform/login-path.ts': ['home', TILDE],
   'platform/machine-path.ts': ['home', TILDE],

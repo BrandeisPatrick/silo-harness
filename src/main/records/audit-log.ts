@@ -74,6 +74,14 @@ export class AuditLog {
     });
   }
 
+  /** Adds a line before it returns, also when the log is off. False: it could not be written now (it still waits to be) */
+  noteNow(n: AuditNote): boolean {
+    this.note(n, true);
+    let how = 'busy';
+    untilWritten(() => (how = this.write()) !== 'busy');
+    return how === 'done';
+  }
+
   /** The process ends: writes what waits, and waits for another one that is writing */
   close(): void {
     untilWritten(() => this.write() !== 'busy');

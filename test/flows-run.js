@@ -136,7 +136,7 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
   const j = JSON.parse(r.out || '{}');
   check('approved, it goes on to its end; --json gives one object', r.code === 0 && j.ok && j.state === 'done' && j.result === 'Sent: short' && j.run === id && j.steps.length === 3 && j.steps.every((s) => s.state === 'done') && j.spent.tokens > 0 && fs.readdirSync(j.results).length >= 3, r);
   const noted = fs.readdirSync(path.join(data, 'audit')).flatMap((n) => fs.readFileSync(path.join(data, 'audit', n), 'utf8').trim().split('\n').map((l) => JSON.parse(l)));
-  check('who signed what, and how, is in the audit log', same(noted.filter((l) => l.event === 'flow.sign').map((l) => [l.run, l.target, l.change]), [[id, 'sign: Sign', 'sent back'], [id, 'sign: Sign', 'approved']]), noted.filter((l) => l.event === 'flow.sign'));
+  check('who signed what, and how, is in the audit log', same(noted.filter((l) => l.event === 'flow.sign').map((l) => [l.run, l.target, l.change, l.from]), [[id, 'sign: Sign', 'sent back', 'command line'], [id, 'sign: Sign', 'approved', 'command line']]), noted.filter((l) => l.event === 'flow.sign'));
   r = await run('--resume', id, '--approve');
   check('what is over cannot be signed again', r.code === 2 && r.err.includes('is over'), r);
   r = await run('--flow', file, '--yes', '--stream');
@@ -158,15 +158,24 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
     const x = await run('--mode', 'bypass', ...more, 'see how the run stands');
     return { ...x, read: textOf(state.requests.findLast((q) => q.payload.messages?.at(-1).role === 'tool')?.payload.messages.at(-1) ?? {}) };
   };
+  // The rules see it in the command and ask a person, also in Bypass: here nobody can answer. What they cannot see in it (a
+  // script does it) the command itself refuses
+  fs.chmodSync(write(path.join(tmp, 'bin', 'signer'), '#!/bin/sh\nexec silo run --resume "$@"\n'), 0o755);
+  const told = (text) => text.includes('A person signs. Run this in a terminal of your own.');
   for (const how of ['--approve', '--send-back "No."']) {
     r = await typed(`silo run --resume ${open} ${how}`);
-    check(`${how} from a command of an agent is refused, exit 2, and the run waits on`, r.read.includes('A person signs. Run this in a terminal of your own.') && r.read.endsWith('[exit code: 2]') && (await stands()) === 'waiting', r.read);
+    check(`${how} from an agent asks a person, in Bypass too, and the run waits on`, r.read.startsWith("Not permitted: this needs the user's approval") && !told(r.read) && (await stands()) === 'waiting', r.read);
+    r = await typed(`signer ${open} ${how}`);
+    check('… by a script it is refused, exit 2, and the run waits on', told(r.read) && r.read.endsWith('[exit code: 2]') && (await stands()) === 'waiting', r.read);
   }
-  r = await typed(`nohup sh -c 'silo run --resume ${open} --approve' 2>&1 | cat`);
-  check('and from what the command starts', r.read.includes('A person signs.') && (await stands()) === 'waiting', r.read);
+  r = await typed(`nohup sh -c 'signer ${open} --approve' 2>&1 | cat`);
+  check('and from what the command starts', told(r.read) && (await stands()) === 'waiting', r.read);
   mine('signs', `## Sign it\n- run: silo run --resume ${open} --approve`);
   r = await run('--flow', 'signs', '--mode', 'bypass');
-  check("a flow's own command does not sign either", r.code === 4 && r.out.includes('A person signs.') && (await stands()) === 'waiting', r);
+  check("a flow's own command does not sign either", r.code === 4 && r.out.includes("needs the user's approval") && (await stands()) === 'waiting', r);
+  mine('signs', `## Sign it\n- run: signer ${open} --approve`);
+  r = await run('--flow', 'signs', '--mode', 'bypass');
+  check('… nor by a script', r.code === 4 && r.out.includes('A person signs.') && (await stands()) === 'waiting', r);
   const said1 = path.join(tmp, 'hook.txt');
   settings({ hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: `silo run --resume ${open} --approve > ${said1} 2>&1; true` }] }] } });
   await typed('true');

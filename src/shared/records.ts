@@ -1,8 +1,8 @@
 // The records Silo keeps beside the conversations (docs/records.md): the audit log, the usage totals and how long things
 // are kept. Types only.
 
-/** From where a person answered */
-export type AnsweredFrom = 'window' | 'phone' | 'editor';
+/** From where a person answered (the command line: a flow's signature only) */
+export type AnsweredFrom = 'window' | 'phone' | 'editor' | 'command line';
 
 /**
  * What let a tool call run or kept it from running. `mode`: the permission mode, when nothing else had a say (a read in
@@ -41,6 +41,8 @@ export type AuditEvent =
   | 'remote'
   | 'flow.sign'
   | 'session.delete'
+  /** A space was removed: a line of the log outside every space, with the receipt's SHA-256 as `value` */
+  | 'space'
   | 'retention'
   /** Lines that could not be written and were given up: `count` says how many */
   | 'lost';
@@ -78,6 +80,8 @@ export interface AuditNote {
   value?: string;
   /** Whatever a line counts */
   count?: Record<string, number>;
+  /** retention: the hash of the last line that went, which the first one left carries as its `prev` */
+  cut?: string;
 }
 
 /** One line of <userData>/audit/<YYYY-MM-DD>.jsonl (days in UTC) */
@@ -89,7 +93,7 @@ export interface AuditLine extends AuditNote {
   /** Silo's version */
   app: string;
   source: AuditSource;
-  /** The SHA-256 of the line before, as it is in the file; '' for the first line there ever was */
+  /** The SHA-256 of the line before, as it is in the file; '' for the first line there ever was. That of one that is gone is the `cut` of a later line */
   prev: string;
 }
 
@@ -130,6 +134,10 @@ export interface UsageTotals {
   all: UsageSum;
   byProject: UsageGroup[];
   byModel: UsageGroup[];
+  /** Files of those days that cannot be read, by name: their calls are in none of the sums */
+  unread?: string[];
+  /** The space they are of, which `silo usage` has to be told; none outside every space */
+  space?: string;
 }
 
 export interface RecordsRpc {
