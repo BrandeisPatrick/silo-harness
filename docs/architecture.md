@@ -71,7 +71,7 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                approval-keys.ts (what an approval answer concerned, the cards only the user answers, the
                words of an interrupted call and a hook's block),
                runtime.ts (SessionRuntime: one Agent per session, concurrent runs, foreground, LiveState, SessionStatus),
-               tool-set.ts (every built-in tool), prompt.ts (the system prompt and its parts),
+               tool-set.ts (every built-in tool), tools-off.ts (those the settings take away), prompt.ts (the system prompt and its parts),
                permissions.ts (the permission rules as a pure decision, and the card's labels),
                classifier.ts (Auto mode's safety check: its instructions, what it reads, its model, its answer),
                check-test.ts and check-eval-actions.ts (Test as safety check and the eval's actions),

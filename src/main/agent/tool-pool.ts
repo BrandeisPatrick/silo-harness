@@ -6,6 +6,7 @@ import { clip, type Msg, type Session } from '../sessions';
 import { allowsTool } from '../workspace';
 import { FOLDED_GROUPS_HEADING, GROUP_GUIDANCE, LOAD_TOOLS, SHOWN as SHOWN_NEXT_STEP, TOOL_GROUPS, cleanGroups, isMcpGroup, isToolGroup, loadToolsTool, nextStepOrNull, requestedGroups, type GroupId, type McpGroup, type Tool } from '../tools';
 import { allTools, windowlessTools } from './tool-set';
+import { toolOff } from './tools-off';
 import type { AgentOptions } from './agent';
 
 export interface ToolPoolHost {
@@ -29,10 +30,12 @@ export interface ToolPoolHost {
  * the optional ones when the tool set is trimmed. A session with a tool set of its own gets exactly the built-in and
  * registered tools it names, in every mode, and never an MCP tool; scoped tools are offered to no other session. A
  * custom agent (Session.agent) gets what its file allows of the usual ones. A registered tool with a built-in one's
- * name stands in its place (app.tools.register with replace), in every mode.
+ * name stands in its place (app.tools.register with replace), in every mode. What the user's settings turn off
+ * (tools-off.ts) no session has.
  * Of these, a request offers those of the tool groups the session has loaded (toolsFor).
  */
 export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
+  const left = (t: Tool): boolean => !toolOff(cfg, t.name, host.mcp);
   const registered = host.opts.tools?.() ?? [];
   const names = new Set(registered.map((t) => t.name));
   const builtInOf = (mode: AppConfig['permissionMode']): Tool[] => allTools(mode, host.sandboxOffered(cfg)).filter((t) => !names.has(t.name));
@@ -44,7 +47,7 @@ export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
       const t = pool.find((x) => x.name === name && !x.mcp);
       if (t && !out.includes(t)) out.push(t);
     }
-    return out;
+    return out.filter(left);
   }
   const mcpTools = host.mcp?.tools() ?? [];
   const plan = cfg.permissionMode === 'plan';
@@ -54,7 +57,7 @@ export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
   const usual = builtInOf(cfg.permissionMode);
   const { unattended, editor } = host.opts;
   const builtIn = unattended || editor ? windowlessTools(usual, !unattended && editor?.questions) : usual.filter((t) => !(host.session.parentId && t.name === 'next_step'));
-  const every = [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)];
+  const every = [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)].filter(left);
   // A custom agent works with the tools its file allows
   return host.session.agent ? every.filter((t) => allowsTool(host.session.agent, t.name)) : every;
 }

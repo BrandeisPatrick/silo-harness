@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { SettingsLayer, contentHash, trustKey } = require(path.join(projectDir, 'dist/main/config/settings.js'));
+const { checkSetting } = require(path.join(projectDir, 'dist/main/config/settings-file.js'));
 const { setupSettings } = require(path.join(projectDir, 'dist/main/config/setup.js'));
 const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
 const { check, done, same, sleep, eventually } = require('./support/check.js');
@@ -362,6 +363,14 @@ const fileOf = (layer, scope) => layer.info().files.find((f) => f.scope === scop
     check('project: its instructions come after yours', r.cfg.systemPromptExtra === 'Never touch production.\n\nUse tabs.', r.cfg.systemPromptExtra);
     check('… and an empty text takes nothing away', both({ systemPromptExtra: 'Mine.' }, { systemPromptExtra: '' }).cfg.systemPromptExtra === 'Mine.');
     check('… and yours is stored without them', r.layer.withoutSettings(r.cfg).systemPromptExtra === '');
+
+    // Tools the agent goes without
+    r = both({ tools: { off: ['browser_*', 'WebSearch'] } }, { tools: { off: ['bash', 'browser_*'] } });
+    check('project: tools.off adds to yours', r.cfg.tools?.off.join() === 'browser_*,WebSearch,bash' && !Object.keys(r.skipped).length, r.cfg.tools);
+    check('… and an empty list brings none back', both({ tools: { off: ['bash'] } }, { tools: { off: [] } }).cfg.tools.off.join() === 'bash');
+    r = both(null, { tools: { off: ['Bash(rm:*)', 'grep', 'NoSuchTool', 'load_tools', 'a*b*c*d*e', 7, 'mcp__github'], on: ['x'] } });
+    check('tools.off: a name that is none is told, and the others still go', r.cfg.tools.off.join() === 'grep,mcp__github' && ['tools.off[0]', 'tools.off[2]', 'tools.off[3]', 'tools.off[4]', 'tools.off[5]', 'tools.on'].every((k) => r.skipped[k]) && /permissions\.deny/.test(r.skipped['tools.off[0]']) && /no such tool: NoSuchTool/.test(r.skipped['tools.off[2]']), r.skipped);
+    check('… the command line refuses it at once', checkSetting('tools.off', ['grep', 'mcp__github', 'WebSearch']) === null && /item 2: no such tool/.test(checkSetting('tools.off', ['grep', 'Nope'])) && /array|list/.test(checkSetting('tools.off', 'grep')), checkSetting('tools.off', 'grep'));
 
     // Limits on what a run may spend
     r = both({ maxTurns: 50, goalMaxChecks: 10 }, { maxTurns: 5000, goalMaxChecks: 1000, compactBeforePriceStep: false });

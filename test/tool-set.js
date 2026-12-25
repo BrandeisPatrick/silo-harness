@@ -134,6 +134,52 @@ const { testConfig } = require('./support/config.js');
   check('a replaced tool that is not read-only asks, though the built-in would not have', r.cards.length === 1 && r.ran.length === 1, r);
   mine();
 
+  // ---- tools.off and deny rules that cover a whole tool: the model is not offered them ----
+  const lastRequest = () => state.requests.filter((q) => q.payload?.stream).pop()?.payload;
+  const promptOf = (payload) => String(payload?.messages?.[0]?.content ?? '');
+  app.updateConfig({ tools: { off: ['bash', 'WebSearch', 'web_f*', 'Write', 'submit_plan'] } });
+  r = await call('bypass', 'bash', { command: 'echo hello' });
+  check('tools.off: the names it lists are not in the request, the others are', !r.names.includes('bash') && !r.names.includes('write_file') && r.names.includes('edit_file') && r.names.includes('writes_things'), r.names);
+  check('… a call by name does not run, and the model reads why', /bash is turned off in the settings \(tools\.off\)/.test(r.result ?? '') && !/hello/.test(r.result), r.result);
+  check('… the prompt says so, in the names the model knows', /turned these tools off: bash, terminal_\*, web_search, web_f\*, write_file/.test(promptOf(lastRequest())), promptOf(lastRequest()).match(/turned these.*/)?.[0]);
+  check('… a group whose tools are all off is not offered to load', !/"web"|web:/.test(JSON.stringify(lastRequest().tools.find((t) => t.function.name === 'load_tools'))) && !JSON.stringify(lastRequest().tools).includes('terminal_run'));
+  r = await call('plan', 'glob', { pattern: '*' });
+  check('… submit_plan stays: it ends Plan mode', r.names.includes('submit_plan') && !r.names.includes('bash'), r.names);
+  app.updateConfig({ tools: { off: ['writes_things'] } });
+  r = await call('bypass', 'writes_things', {});
+  check('… a registered tool can be off too', !r.names.includes('writes_things') && r.ran.length === 0, r);
+
+  app.updateConfig({ tools: undefined, permissions: { deny: ['Bash', 'WebFetch', 'Edit(secret/**)', 'only_reads', 'Bash(rm:*)'] } });
+  r = await call('bypass', 'bash', { command: 'echo hello' });
+  check('a deny rule for a whole tool takes its definition out', !r.names.includes('bash') && !r.names.includes('only_reads'), r.names);
+  check('… one for some of its calls does not', r.names.includes('edit_file') && r.names.includes('write_file'), r.names);
+  check('… a call by name is refused by the rule, as before', /the user's deny rule Bash refuses this/.test(r.result ?? ''), r.result);
+  check('… and the prompt does not go on about it', /turned these tools off: bash, terminal_run, web_fetch\./.test(promptOf(lastRequest())), promptOf(lastRequest()).match(/turned these.*/)?.[0]);
+  app.updateConfig({ permissions: { deny: ['Read'] } });
+  r = await call('bypass', 'glob', { pattern: '*' });
+  check('… Read covers what reads files and what writes them, as the rule does', !['read_file', 'glob', 'grep', 'list_directory', 'write_file', 'edit_file'].some((n) => r.names.includes(n)) && r.names.includes('bash'), r.names);
+  app.updateConfig({ permissions: { project: { file: '/x/.silo-harness/settings.json', ask: [], deny: ['Bash'] } } });
+  r = await call('bypass', 'bash', { command: 'echo hello' });
+  check('… and a rule of the project\'s own file, which the refusal names', !r.names.includes('bash') && /deny rule Bash in \/x\/\.silo-harness\/settings\.json/.test(r.result ?? ''), r.result);
+  app.updateConfig({ permissions: undefined });
+
+  // Decided once per run: a change while it works counts from the next message on, so the cached prompt stays whole
+  const before = state.requests.length;
+  const id = app.runtime.create({ foreground: false }).id;
+  const off = app.tools.register(tool('flips', { readOnly: true, run: async () => (app.updateConfig({ tools: { off: ['grep'] }, permissions: { deny: ['glob'] } }), { content: 'flipped' }) }));
+  state.replies.push({ toolCalls: [{ id: 'f1', name: 'flips', args: {} }] }, { content: 'done' });
+  app.runtime.send(id, 'flip');
+  while (app.runtime.isRunning(id)) await sleep(15);
+  const [one, two] = state.requests.slice(before).filter((q) => q.payload?.stream).map((q) => q.payload);
+  check('a change during a run leaves its tools and prompt as they were', JSON.stringify(one.tools) === JSON.stringify(two.tools) && promptOf(one) === promptOf(two) && JSON.stringify(two.tools).includes('"grep"'));
+  state.replies.push({ content: 'done' });
+  app.runtime.send(id, 'again');
+  while (app.runtime.isRunning(id)) await sleep(15);
+  const three = lastRequest().tools.map((t) => t.function.name);
+  check('… and holds from the next one on', !three.includes('grep') && !three.includes('glob') && three.includes('read_file'), three);
+  off();
+  app.updateConfig({ tools: undefined, permissions: undefined });
+
   await app.runQuit?.();
   mock.close();
   fs.rmSync(tmp, { recursive: true, force: true });

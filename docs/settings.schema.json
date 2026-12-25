@@ -455,6 +455,20 @@
         }
       }
     },
+    "tools": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "off": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Tools the agent goes without: names, as in a custom agent's file, or patterns with *, e.g. [\"browser_*\", \"WebSearch\", \"mcp__github\"]. The model is not told of them. A project file adds to yours."
+        }
+      }
+    },
     "providers": {
       "type": "object",
       "description": "Named providers. \"provider\" selects one by its name. The names \"ollama\" and \"portkey\" are taken by the built-in blocks.",

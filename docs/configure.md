@@ -217,7 +217,7 @@ The file comes with the repository, so it is someone else's text: it may tighten
 | --- | --- |
 | `permissionMode` | `ask`, `acceptEdits` or `plan`. `auto` and `bypass` run without asking you, so only you set those |
 | `maxTurns`, `goalMaxChecks` | lower than yours only: they limit what a run may spend. `compactBeforePriceStep` may not be turned off |
-| `systemPromptExtra`, `skillsOff`, `agentsOff`, `browser.sensitive` | added to yours, never instead of them |
+| `systemPromptExtra`, `skillsOff`, `agentsOff`, `tools.off`, `browser.sensitive` | added to yours, never instead of them |
 | `providers` | providers of its own, and `provider` to choose one. An entry with the name of one of yours is skipped, and no entry carries, chooses or moves a key ([keys](#keys)) |
 | `portkey` | `model`, `virtualKey`, `contextWindow`, `configId` (an id, not a config written out) and `provider` (not when you set a `providerApiKey`) |
 | `env` | any variable but keys, those Silo and your providers go by (`HOME`, `SHELL`, `TMPDIR`, `SILO_…`, proxies, certificates, `ANTHROPIC_BASE_URL` and the like), and a copy of one of your keys |
@@ -479,6 +479,8 @@ What a project's file may set of these: [above](#what-a-projects-file-may-set).
 `goalMaxChecks` (1 to 1000, default 25): how many checks in a row may send the agent back to work toward a `/goal` before it is paused and waits for you. See [Goals](reference.md#goals).
 
 `skillsOff` (a list of names, default none): skills that are turned off, as with the switches in Settings → Skills. See [skills.md](skills.md#turning-a-skill-off).
+
+`tools.off` (a list, default none): tools the agent goes without, as in `"tools": { "off": ["browser_*", "WebSearch", "mcp__github"] }`. An entry is a tool's name ([the tools](reference.md#tools); Claude Code's names work too), a pattern with `*`, or an MCP server. The model is not told of these tools, so they cost no tokens, and a call to one by name does not run. It holds in every session, sub-sessions and custom agents included; a change counts from your next message. To refuse only some commands or files, write a [deny rule](reference.md#permission-rules).
 
 `agentsOff` (a list of names, default none): custom agents that are turned off. `agentModels` (names to `"<provider>:<model>"` or `"inherit"`, in your own file only): the model each one runs on, whatever its file asks for. Both as in Settings → Agents. See [agents.md](agents.md#settings--agents).
 

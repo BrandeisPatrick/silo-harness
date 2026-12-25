@@ -15,6 +15,7 @@ import { configDir, onMachine, projectConfigDir, projectFolder } from '../platfo
 import { SUBAGENT_LIMITS } from './subagent-limits';
 import { handlerLabel, hooksSchema, validateHooks } from '../hooks';
 import { fileRules, parseRule } from '../permissions';
+import { readTools } from '../workspace';
 import { addressOf, keyReadProblem, newAddress, projectEnvProblem, projectValue, projectValueProblem, yoursAlone } from './project-scope';
 
 export type Scope = 'user' | 'project';
@@ -100,8 +101,28 @@ const folderList: Check = Object.assign((v: unknown): string | null => {
 /** One of the limits on sub-sessions (subagent-limits.ts) */
 const limit = (key: keyof typeof SUBAGENT_LIMITS, what: string): Check => describe(intBetween(1, SUBAGENT_LIMITS[key].most), `${what} Default ${SUBAGENT_LIMITS[key].usual}. Your own settings.json only.`);
 
+/** The most * in one pattern of tools.off: a repository's file may hold them */
+const TOOL_WILDCARDS = 3;
+
+/** What is wrong with one entry of tools.off, or null. A tool of a mod or server that is not there now is no mistake. */
+function toolNameProblem(v: unknown): string | null {
+  if (typeof v !== 'string') return `expected a tool's name, got ${kind(v)}`;
+  const name = v.trim();
+  if (!/^[\w.*-]{1,120}$/.test(name)) return 'expected a tool\'s name or a pattern with *, e.g. "browser_*" (for some commands or files only, use permissions.deny)';
+  if (name.split(/\*+/).length - 1 > TOOL_WILDCARDS) return `more than ${TOOL_WILDCARDS} wildcards`;
+  if (name === 'load_tools' || name === 'submit_plan') return `${name} is always there`;
+  return readTools('disallowedTools', [name], [])?.length ? null : `no such tool: ${name}`;
+}
+
+/** tools.off */
+const toolList: Check = Object.assign((v: unknown): string | null => {
+  if (!Array.isArray(v)) return stringList(v);
+  const i = v.findIndex((t) => toolNameProblem(t));
+  return i < 0 ? null : `item ${i + 1}: ${toolNameProblem(v[i])}`;
+}, { schema: stringList.schema });
+
 /** Sections a settings file may set field by field. */
-const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'worktrees', Record<string, Check>> = {
+const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'worktrees' | 'tools', Record<string, Check>> = {
   ollama: {
     baseURL: describe(str, "The Ollama server's OpenAI-compatible endpoint, e.g. http://localhost:11434/v1."),
     model: describe(str, 'The Ollama model tag, e.g. qwen3:8b.'),
@@ -163,6 +184,9 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
   },
   worktrees: {
     setup: describe(str, 'A command that runs in each new git worktree before the session starts there, e.g. "npm ci".'),
+  },
+  tools: {
+    off: describe(toolList, 'Tools the agent goes without: names, as in a custom agent\'s file, or patterns with *, e.g. ["browser_*", "WebSearch", "mcp__github"]. The model is not told of them. A project file adds to yours.'),
   },
 };
 
@@ -599,7 +623,7 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
       if (!Object.keys(others).length) continue;
       value = others;
     }
-    if (key === 'worktrees' || key === 'ollama' || key === 'portkey' || key === 'dreaming' || key === 'browser' || key === 'autoMode' || key === 'sandbox' || key === 'webSearch' || key === 'voice' || key === 'subagents') {
+    if (key === 'worktrees' || key === 'ollama' || key === 'portkey' || key === 'dreaming' || key === 'browser' || key === 'autoMode' || key === 'sandbox' || key === 'webSearch' || key === 'voice' || key === 'subagents' || key === 'tools') {
       if (!isRecord(value)) {
         bad(key, `expected an object of ${key} fields, got ${kind(value)}`);
         continue;
@@ -611,7 +635,10 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
           bad(p, `not a ${key} setting (known: ${Object.keys(fields).join(', ')})`);
           continue;
         }
-        set(p, fields[field], fv);
+        // One bad name does not bring the other tools back
+        const why = p === 'tools.off' && Array.isArray(fv) ? fv.map(toolNameProblem) : [];
+        why.forEach((m, i) => m && bad(`${p}[${i}]`, m));
+        set(p, fields[field], why.some(Boolean) ? (fv as unknown[]).filter((_, i) => !why[i]) : fv);
       }
       continue;
     }

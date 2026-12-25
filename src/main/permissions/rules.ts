@@ -594,6 +594,25 @@ export function ruleVerdict(rules: CompiledRules, name: string, args: unknown, c
   return null;
 }
 
+/** The deny rule that refuses every call of this tool, whatever it is given ("Bash", "Read", "mcp__github"), or null. */
+export function refusesWhole(rules: CompiledRules, name: string, server?: string): Omit<RuleVerdict, 'list'> | null {
+  const whole = (r: Rule): boolean => {
+    switch (r.kind) {
+      case 'bash':
+        return r.spec.type === 'any' && BASH_TOOLS.has(name);
+      case 'path':
+        // (a Read rule refuses writes too)
+        return r.pattern === null && (EDIT_TOOLS.has(name) || (r.tool === 'Read' && READ_TOOLS.has(name)));
+      case 'webfetch':
+        return name === 'web_fetch' && (r.domain === null || r.domain === '*');
+      default:
+        return ruleMatchesCall(r, name, null, '/', server);
+    }
+  };
+  const r = rules.deny.find(whole);
+  return r ? { rule: r.text, ...(r.file ? { file: r.file } : {}) } : null;
+}
+
 /** What the model reads when a deny rule refuses a call. `file`: the project's own settings.json, when the rule is from there. */
 export function deniedByRule(rule: string, file?: string): string {
   return `Not permitted: ${file ? `the deny rule ${rule} in ${tilde(file)}` : `the user's deny rule ${rule}`} refuses this. Do not retry it or work around it; continue with other work, or ask the user.`;

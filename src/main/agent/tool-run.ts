@@ -8,6 +8,7 @@ import { truncate, type ApprovalResult, type ApproveOptions, type BrowserApprova
 import { askedByRule, compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
 import { claudeToolInput, claudeToolName, nativeToolInput, toolMatchNames, type FireContext, type HookOutcome } from '../hooks';
 import { allTools } from './tool-set';
+import { toolOff } from './tools-off';
 import { argsProblem, readArgs, tidyArgs } from './tool-args';
 import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
 import type { Outcome, PermissionProbe, ToolTimer } from './perf';
@@ -131,9 +132,11 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   const tool = tools.find((t) => t.name === name);
   if (!tool) {
     host.emit({ type: 'tool_start', id: call.id, name, args: visible(args) });
-    const content = `Error: unknown tool "${name}". Available tools: ${tools.map((t) => t.name).join(', ')}`;
+    // (one the user turned off, or a deny rule covers whole: the model may know it from earlier in the session)
+    const off = toolOff(host.sessionConfig(), name, host.mcp);
+    const content = off ?? `Error: unknown tool "${name}". Available tools: ${tools.map((t) => t.name).join(', ')}`;
     host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
-    return end({ content }, 'failed');
+    return end({ content }, off ? 'blocked' : 'failed');
   }
   // Arguments that do not fit the tool (tool-args.ts): nothing runs, no card and no hook; the model reads what to mend
   const misfit = argsProblem(tool, args);

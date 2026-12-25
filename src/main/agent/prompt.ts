@@ -8,6 +8,7 @@ import type { AppConfig, ImageAttachment, SessionAgent } from '../../shared/type
 import { onMachine } from '../platform';
 import { CONTEXT_NOTE_PREFIX } from '../sessions';
 import { allowsTool, instructionsPrompt, loadInstructions } from '../workspace';
+import { toolOff, toolsOffNote } from './tools-off';
 import type { McpTools } from '../mcp';
 import type { Msg } from '../sessions';
 import { skillsPrompt, type Skill } from '../workspace';
@@ -198,8 +199,8 @@ How to work:
 - Skills: a <skill> block in a user message holds instructions for that request; follow them. Only load a skill with the skill tool when the user invoked it with /name or the task clearly matches its description, never as a substitute for finishing the task.
 - Mentions: when the user writes @path, that file's contents (or a folder's listing) follow their message in a <file> block; treat it as the current contents of that file and do not read it again unless the block says it was cut short.
 - Tasks: for work with several steps, keep a short task list with update_tasks so the user can follow along; skip it for quick answers.`;
-  // A custom agent is told only of what its tools reach
-  const keep = (tool: string) => allowsTool(agent, tool);
+  // Only what the session's tools reach: a custom agent's file, and what the user turned off
+  const keep = (tool: string) => allowsTool(agent, tool) && !toolOff(cfg, tool, mcp);
   const skillList = keep('skill') ? skillsPrompt(skills) : '';
   // Loaded when needed (groups set): the servers and their tools' names, the same all session long; a load brings the
   // descriptions and schemas. Otherwise every server's tools are in the request already.
@@ -212,7 +213,7 @@ How to work:
       : `\n\nMCP servers provide extra tools named mcp__<server>__<tool> (their descriptions say what they do). Use them when they fit the task; the user approves calls that can change something.\n${servers}${serverNotes(mcp, keep)}`;
   const userExtra = cfg.systemPromptExtra ? `\n\n${cfg.systemPromptExtra}` : '';
   const instructions = (agent?.omitInstructions ? [] : loadInstructions(cfg.workingDirectory, { folders: cfg.folders })).map((f) => ({ label: f.label, text: instructionsPrompt([f]) }));
-  return { base, sections: block(agent ? agentText(agent) : '') + block(extra.shared), skills: skillList, mcp: mcpText, userExtra, instructions };
+  return { base, sections: block(toolsOffNote(cfg)) + block(agent ? agentText(agent) : '') + block(extra.shared), skills: skillList, mcp: mcpText, userExtra, instructions };
 }
 
 /** All the servers' notes together take at most this many characters of the prompt (each is already capped) */

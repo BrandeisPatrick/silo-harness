@@ -128,6 +128,8 @@ export interface AppConfig {
   worktreeSetup?: Record<string, string>;
   /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */
   skillsOff?: string[];
+  /** Tools the agent goes without, by name or pattern ("browser_*", "WebSearch", "mcp__github"); settings.json only */
+  tools?: { off?: string[] };
   /** Custom agents turned off, by name (Settings → Agents): the model is not told of them and they do not start */
   agentsOff?: string[];
   /** The model the user picked for a custom agent, by its name: "<provider>:<model>" or "inherit". It wins over the agent's file. */
