@@ -192,6 +192,7 @@ export async function runCases(plan: CasesPlan, signal: AbortSignal): Promise<{ 
           of,
           cwd: copy.dir,
           keep: path.join(kept, name),
+          ...(u.ready.file.script ? { script: u.ready.file.script } : {}),
           ...(plan.agree ? { agree: true } : {}),
         };
         came = await runTry(job, plan.program ?? path.join(__dirname, '..', 'case-try.js'), signal);

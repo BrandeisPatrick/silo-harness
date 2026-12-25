@@ -18,6 +18,8 @@ export interface TryJob {
   cwd: string;
   /** The folder its conversation goes into; what came of it is beside it, in OUTCOME */
   keep: string;
+  /** What its script was when it was agreed to (CaseFile.script) */
+  script?: string;
   /** Who started it agreed to what the flow of the project runs */
   agree?: true;
 }

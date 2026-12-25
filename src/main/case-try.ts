@@ -9,7 +9,7 @@ import type { CaseCheck, CaseInfo, CaseTry } from '../shared/cases';
 import type { SiloFlowResult, SiloRunResult } from '../shared/types';
 import { builtInToolNames, judge, type JudgedWork } from './agent';
 import type { AppHost } from './app';
-import { below, duration, grade, type MadeCall, nothingOutside, OUTCOME, type Outside, scriptOf, type TryJob, USUAL_SECONDS } from './cases';
+import { below, duration, grade, type MadeCall, nothingOutside, OUTCOME, type Outside, readCase, scriptOf, type TryJob, USUAL_SECONDS } from './cases';
 import { outcomesOf } from './flows';
 import { parseRule } from './permissions';
 import { envOf, hideKnown, projectFolder } from './platform';
@@ -166,6 +166,8 @@ const quoted = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 async function runScript(job: TryJob, came: Came, signal: AbortSignal): Promise<{ check: CaseCheck } | { broken: string }> {
   const { case: c, options } = job;
   const { file, args } = scriptOf(c.command!);
+  // (somebody agreed to it as it was then)
+  if (readCase(c.file, c.source, job.of.dir)?.script !== job.script) return { broken: `command: ${file} was changed while the cases ran, so it was not run.` };
   const script = below(path.dirname(c.file), file)!;
   const dir = path.dirname(job.keep);
   const given = { answer: path.join(dir, 'answer.txt'), result: path.join(dir, 'result.json') };

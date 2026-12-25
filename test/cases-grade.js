@@ -41,8 +41,8 @@ check('what is otherwise than before, a changed case told apart', same(changesSi
 
 const text = resultText(result([o('a', ['passed', 'failed', 'failed'], { critical: true }), o('b', ['passed', 'passed', 'passed'])]), '/kept');
 check('the text: the number of cases that passed every try first, each reason once', /^2 cases, 3 tries each {4}passed all tries {4}passed some {4}failed\nm +1 +1 +0 {3}1 critical\n\na \(critical\): passed 1 of 3\n {2}2 times: Why a\.\n/.test(text), text);
-const page = reportPage(result([o('<img src=x onerror=alert(1)>', ['failed'])], { project: '/p/<b>' }));
-check('the page shows a text and never runs it', !/<img|<b>|<script/i.test(page) && page.includes('&#60;img'), page.length);
+const page = reportPage(result([o('<img src=x onerror=alert(1)>', ['failed'])], { project: '/p/<u>' }));
+check('the page shows a text and never runs it', !/<img|<u>|<script/i.test(page) && page.includes('&#60;img'), page.length);
 
 // ---------- What is kept ----------
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'silo-cases-kept-'));

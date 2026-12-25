@@ -115,6 +115,10 @@ const toolText = (messages) => messages.filter((m) => m.role === 'tool').map((m)
   check('the text says how many are critical, and tells the judge apart', /mock-model +2 +0 +6 {3}1 critical\n/.test(r.out) && /The judge \(a model\) was asked 2 times: yes 0, no 1, cannot tell 1\./.test(r.out) && /\nh-critical \(critical\): failed\n {2}The answer does not say "never said"\./.test(r.out), r.out);
   r = await a.silo('cases', 'a-contains', 'c-never');
   check('… or that none is', /mock-model +1 +0 +1 {3}\(not critical\)\n/.test(r.out) && r.code === 1, r.out);
+  const say = o.say;
+  o.say = (asked, n, ...more) => (n || fs.appendFileSync(path.join(a.cwd, '.silo-harness/cases/checks/size.sh'), '# more\n'), say(asked, n, ...more));
+  r = await a.cases('e-script', '--yes');
+  check('a script that is changed while the cases run is not the one somebody agreed to: not run', tries(r, 'e-script')[0].state === 'not run' && /size\.sh was changed while the cases ran, so it was not run/.test(tries(r, 'e-script')[0].why) && r.code === 3, r.json ?? r);
   const plan = JSON.parse(fs.readFileSync(path.join(a.data, 'config.json'), 'utf8'));
   check("nothing of the user's settings changed", !plan.casesTrusted && !plan.flowsTrusted, plan);
 
