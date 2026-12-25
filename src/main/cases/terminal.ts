@@ -1,7 +1,7 @@
 // What `silo cases` prints: how many cases passed every try, which is what somebody who asks once can count on, then the
 // ones that did not and why, in a sentence each. Pure.
 
-import type { CaseChange, CaseColumn, CaseOutcome, CasesResult, CaseState, CaseTry } from '../../shared/cases';
+import type { CaseChange, CaseColumn, CaseListed, CaseOutcome, CasesResult, CaseState, CaseTry } from '../../shared/cases';
 import { dollars, duration } from './grade';
 import { stateOf } from './results';
 
@@ -105,18 +105,8 @@ export function resultText(r: CasesResult, dir: string): string {
   return out.join('\n').replace(/^\n+/, '');
 }
 
-export interface Listed {
-  name: string;
-  file: string;
-  /** What it runs */
-  runs?: string;
-  critical: boolean;
-  problems: { line: number; text: string }[];
-  last?: { at: number; id: string; state: CaseState; passed: number; tries: number; why?: string; edited?: true };
-}
-
 /** `silo cases list` */
-export function listText(list: readonly Listed[], now = Date.now()): string {
+export function listText(list: readonly CaseListed[], now = Date.now()): string {
   const wide = Math.max(...list.map((c) => c.name.length)) + 2;
   return list
     .flatMap((c) => {

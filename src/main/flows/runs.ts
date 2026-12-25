@@ -250,6 +250,13 @@ export class Runs {
     return state && runOf(state);
   }
 
+  /** The flow of a run as it was, and the answers it began with */
+  begunWith(id: string): { flow: FlowInfo; answers: Record<string, string> } | null {
+    if (!runIds(this.root).includes(id)) return null;
+    const first = readJournal(this.folderOf(id)).find((f) => f.t === 'start');
+    return first?.t === 'start' ? { flow: first.flow, answers: first.answers } : null;
+  }
+
   // ---------- Start ----------
 
   /**

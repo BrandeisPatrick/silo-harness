@@ -143,3 +143,107 @@ export interface CasesResult {
   /** Held against an earlier result (--against) */
   against?: { id: string; at: number; changes: CaseChange[] };
 }
+
+// ---------- The window ----------
+
+/** A case in a list, with how it did when it ran last */
+export interface CaseListed {
+  name: string;
+  file: string;
+  source: CaseInfo['source'];
+  tries: number;
+  /** What it runs: "flow claim-triage" */
+  runs?: string;
+  critical: boolean;
+  /** It does not run until they are put right */
+  problems: CaseProblem[];
+  /** `edited`: the case was changed since */
+  last?: { at: number; id: string; state: CaseState; passed: number; tries: number; why?: string; edited?: true };
+  /** It is one of those that run now: so many of its tries are done */
+  now?: { done: number; of: number };
+}
+
+/** The cases of the folder on screen */
+export interface CasesView {
+  cwd: string;
+  cases: CaseListed[];
+  /** Cases of this project run now */
+  running: boolean;
+  /** Why none can run here */
+  why?: string;
+  /** What stopped the last run before its first try */
+  problem?: string;
+}
+
+/** What is behind a case's row: its file, and its tries the last time it ran */
+export interface CaseDetail {
+  text: string;
+  tries: {
+    /** Of which model, when there was more than one */
+    column?: string;
+    state: CaseTryState;
+    why?: string;
+    seconds: number;
+    usd?: number;
+    /** What was switched off, a line each */
+    off: string[];
+    /** Its conversation is kept still: cases.openTry */
+    opens: boolean;
+  }[];
+}
+
+/** What cases of the project or a plugin run by themselves, for the user to agree to before it runs the first time and after each change */
+export interface CaseConsent {
+  /** Sent back with the start when they agree; it stands for exactly what `shows` says */
+  hash: string;
+  shows: { case: string; what: string; text: string }[];
+}
+
+/** What "Save as a case" knows from the session */
+export interface CaseDraft {
+  name: string;
+  /** Its first message */
+  asked: string;
+  /** The files of the project it was given */
+  files: string[];
+  agent?: string;
+  /** It started a flow, or does a step of one */
+  flow?: { name: string; answers: Record<string, string> };
+  /** So many pictures came with the message, which a case cannot have */
+  pictures: number;
+  /** The project's folder by its name; none: it is on another machine */
+  project?: string;
+}
+
+export interface CaseSave {
+  name: string;
+  asked: string;
+  files: string[];
+  /** The answer it should have been, in the user's words */
+  should: string;
+  /** The flow is what is tried, not the message */
+  flow: boolean;
+  where: 'project' | 'user';
+}
+
+export interface CasesRpc {
+  'cases.list': () => CasesView;
+  'cases.look': (name: string) => CaseDetail | null;
+  /**
+   * Runs these, all without a name. With `consent` nothing started: the user sees what the project's cases run by
+   * themselves, and the same call with that hash as `agreed` starts them.
+   */
+  'cases.run': (names: string[], agreed?: string) => { ok: true } | { ok: false; error?: string; consent?: CaseConsent };
+  'cases.stop': () => void;
+  /** Brings the conversation of a try (its place in CaseDetail.tries) among the sessions, and says which it is */
+  'cases.openTry': (name: string, nth: number) => { ok: true; sessionId: string } | { ok: false; error: string };
+  'cases.openFile': (name: string) => { ok: boolean; error?: string };
+  'cases.draft': (sessionId: string) => CaseDraft;
+  /** Writes the file; the case has `name` from then on */
+  'cases.save': (sessionId: string, c: CaseSave) => { ok: true; name: string } | { ok: false; error: string };
+}
+
+export interface CasesEvents {
+  /** A try ended, a run began or is over, or a file changed: ask again */
+  'cases:changed': null;
+}

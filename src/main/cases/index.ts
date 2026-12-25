@@ -11,4 +11,4 @@ export { reportPage } from './report';
 export { changesSince, exitCode, lastOf, readResultFile, resultsOf, stateOf, writeResult } from './results';
 export { type CasesEvent, MOST_PARALLEL, runCases } from './runner';
 export { Cases, columnsFor, elsewhere } from './service';
-export { type Listed, listText, resultText } from './terminal';
+export { listText, resultText } from './terminal';

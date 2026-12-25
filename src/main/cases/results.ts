@@ -75,16 +75,30 @@ export function* resultsOf(root: string, project: string): Generator<CasesResult
   }
 }
 
-export const resultNamed = (root: string, id: string): CasesResult | null => (NAME.test(id) ? readQuietly(path.join(root, id)) : null);
-
 /** Not when it was stopped (or is at work still) before the case had all of its tries: that says less than the time before */
 const ran = (r: CasesResult, o: CaseOutcome): boolean => o.tries.length > 0 && !(r.stopped && o.tries.some((t) => t.state === 'not run'));
+
+/** Results as they were read last, without the long texts: a list is drawn often, and a case that never ran is looked for in all of them */
+const read = new Map<string, { at: number; r: CasesResult | null }>();
+function* briefOf(root: string, project: string): Generator<CasesResult> {
+  for (const id of idsIn(root)) {
+    const dir = path.join(root, id);
+    const at = fs.statSync(path.join(dir, FILE), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    let known = read.get(dir);
+    if (known?.at !== at) {
+      const r = readQuietly(dir);
+      if (r) for (const c of r.columns) for (const o of c.outcomes) for (const t of o.tries) Object.assign(t, { answer: '', checks: [] });
+      read.set(dir, (known = { at, r }));
+    }
+    if (known.r?.project === project) yield known.r;
+  }
+}
 
 /** The last time each of these cases ran, by name, with the columns it ran in */
 export function lastOf(root: string, project: string, names: readonly string[]): Map<string, { result: CasesResult; outcomes: { column: CaseColumn; outcome: CaseOutcome }[] }> {
   const out: ReturnType<typeof lastOf> = new Map();
   const left = new Set(names);
-  for (const result of resultsOf(root, project)) {
+  for (const result of briefOf(root, project)) {
     if (!left.size) break;
     for (const name of [...left]) {
       const outcomes = result.columns.flatMap((column) => column.outcomes.filter((o) => o.case === name && ran(result, o)).map((outcome) => ({ column, outcome })));

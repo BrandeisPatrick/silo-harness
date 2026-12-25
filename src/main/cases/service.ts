@@ -1,7 +1,7 @@
 // What the window and `silo cases` both do with cases: which there are and how each did last, which can run here, and one
 // run of them at a time.
 
-import type { CaseColumn, CasesResult, CaseState } from '../../shared/cases';
+import type { CaseColumn, CaseListed, CaseOutcome, CasesResult, CaseState, CaseTry } from '../../shared/cases';
 import type { AppConfig } from '../../shared/types';
 import type { App } from '../app';
 import { didYouMean, onMachine, projectFolder } from '../platform';
@@ -10,10 +10,11 @@ import { agreed, type CaseFile, loadCases, withAgreed } from './files';
 import { type ReadyCase, readyCase } from './here';
 import { casesRoot, lastOf, stateOf } from './results';
 import { type CasesPlan, runCases } from './runner';
-import type { Listed } from './terminal';
 
 /** From worst to best */
 const ORDER: CaseState[] = ['failed', 'some', 'not run', 'passed'];
+
+const worstFirst = <T extends { outcome: CaseOutcome }>(of: readonly T[]): T[] => [...of].sort((a, b) => ORDER.indexOf(stateOf(a.outcome)) - ORDER.indexOf(stateOf(b.outcome)));
 
 /** The cases that can run here, those that cannot, and what nobody agreed to yet */
 export interface Looked {
@@ -59,20 +60,27 @@ export class Cases {
     if (files.some((f) => !agreed(this.app.config(), cwd, f))) this.app.updateConfig((c) => withAgreed(c, cwd, files));
   }
 
+  /** What a case did when it ran last, a try each; of the models it ran with, the one that did worst first */
+  last(cwd: string, name: string): { result: CasesResult; tries: { column: CaseColumn; outcome: CaseOutcome; t: CaseTry }[] } | null {
+    const l = lastOf(this.root, projectFolder(cwd), [name]).get(name);
+    return l ? { result: l.result, tries: worstFirst(l.outcomes).flatMap(({ column, outcome }) => outcome.tries.map((t) => ({ column, outcome, t }))) } : null;
+  }
+
   /** Each case with how it did when it ran last */
-  list(cwd: string, cfg?: AppConfig): Listed[] {
+  list(cwd: string, cfg?: AppConfig): CaseListed[] {
     const files = this.files(cwd);
     const broken = new Map(this.look(cwd, files, cfg).broken.map((b) => [b.case, b.problems]));
     const last = lastOf(this.root, projectFolder(cwd), files.map((f) => f.info.name));
-    return files.map(({ info, hash }): Listed => {
+    return files.map(({ info, hash }): CaseListed => {
       const l = last.get(info.name);
-      // (it ran with several models: how it did with the one that did worst)
-      const worst = l?.outcomes.map((x) => x.outcome).sort((a, b) => ORDER.indexOf(stateOf(a)) - ORDER.indexOf(stateOf(b)))[0];
+      const worst = l && worstFirst(l.outcomes)[0].outcome;
       const runs = info.flow ? `flow ${info.flow}` : info.agent ? `agent ${info.agent}` : undefined;
       const why = worst?.tries.find((t) => t.state !== 'passed')?.why;
       return {
         name: info.name,
         file: info.file,
+        source: info.source,
+        tries: info.tries,
         ...(runs ? { runs } : {}),
         critical: info.critical,
         problems: broken.get(info.name) ?? [],

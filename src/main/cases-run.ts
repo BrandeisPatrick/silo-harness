@@ -5,9 +5,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { CasesResult } from '../shared/cases';
+import type { CaseListed, CasesResult } from '../shared/cases';
 import type { AppConfig } from '../shared/types';
-import { Cases, type CasesEvent, changesSince, columnsFor, elsewhere, exitCode, type Listed, readResultFile, resultsOf, type TryOptions, writeResult } from './cases';
+import { Cases, type CasesEvent, changesSince, columnsFor, elsewhere, exitCode, readResultFile, resultsOf, type TryOptions, writeResult } from './cases';
 import { readStoredConfig, settingsLayer } from './config';
 import { setupFlows } from './flows/setup';
 import { headlessApp } from './headless';
@@ -107,7 +107,7 @@ function toAgree(asks: ReturnType<Cases['look']>['ready']): string {
 }
 
 /** The cases of a folder, each with how it did when it ran last. Nothing runs, and no model has to be set up. */
-export async function listCases(o: Pick<SiloCasesOptions, 'dataDir' | 'appRoot' | 'version' | 'cwd'>): Promise<Listed[]> {
+export async function listCases(o: Pick<SiloCasesOptions, 'dataDir' | 'appRoot' | 'version' | 'cwd'>): Promise<CaseListed[]> {
   const cwd = folder(o.cwd);
   const cfg = settingsLayer.load({ ...readStoredConfig(path.join(o.dataDir, 'config.json')), workingDirectory: cwd });
   return withCases(o, cfg, (cases) => cases.list(cwd, cfg));

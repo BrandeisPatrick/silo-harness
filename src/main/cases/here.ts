@@ -82,7 +82,7 @@ export function flowAnswers(flow: FlowInfo, c: CaseInfo): { answers: Record<stri
   return { answers };
 }
 
-const stepsOf = (steps: readonly FlowStep[]): FlowStep[] => steps.flatMap((s) => [s, ...stepsOf(s.steps ?? [])]);
+export const stepsOf = (steps: readonly FlowStep[]): FlowStep[] => steps.flatMap((s) => [s, ...stepsOf(s.steps ?? [])]);
 
 /** Whether the flow can give what is expected under this name at all; '': it can */
 export function whyNever(flow: FlowInfo, name: string, expected: CaseValue): string {

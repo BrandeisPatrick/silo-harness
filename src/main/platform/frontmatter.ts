@@ -67,7 +67,7 @@ export function editFrontmatter(raw: string, set: Record<string, string | null>,
 }
 
 /** A text as a YAML value: bare when no reader could take it for anything else, a block for several lines, else in quotes */
-function yamlText(v: string): string {
+export function yamlText(v: string): string {
   if (v.includes('\n') && /^\S/.test(v) && /\S$/.test(v) && !/[\t\r]/.test(v)) return `|-\n${v.split('\n').map((l) => (l.trim() ? `  ${l}` : '')).join('\n')}`;
   const bare = /^[\p{L}\p{N}]/u.test(v) && !/:(\s|$)|\s#|[\t\r\n]|\s$/.test(v) && !/^([\d.:_-]+|true|false|yes|no|on|off|null|y|n)$/i.test(v);
   return bare ? v : JSON.stringify(v);

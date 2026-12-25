@@ -126,6 +126,11 @@ export class Flows implements FlowsService {
     return this.runs.sign(id, answer);
   }
 
+  startedFrom(sessionId: string): { flow: FlowInfo; answers: Record<string, string> } | null {
+    const id = this.app.store.get(sessionId)?.flow?.run ?? this.runs.list(sessionId)[0]?.id;
+    return id === undefined ? null : this.runs.begunWith(id);
+  }
+
   onState(cb: (run: FlowRun) => void): () => void {
     const last = new Map<string, string>();
     return this.runs.onChange((r) => {
