@@ -116,5 +116,5 @@ const js = (v) => JSON.stringify(v);
   } finally {
     await app.close();
   }
-  done();
+  process.exit(done() ? 1 : 0);
 })();
