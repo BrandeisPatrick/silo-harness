@@ -19,10 +19,10 @@ export interface HeaderDeps {
   cwdBtn: HTMLButtonElement;
   /** The menus stay inside this element */
   boundary: HTMLElement;
-  api: Pick<SiloHarnessApi, 'setConfig' | 'getConfig' | 'listOllamaModels'>;
+  api: Pick<SiloHarnessApi, 'getConfig' | 'listOllamaModels'>;
   /** The window's config, and where a config read or written here is kept */
   config(): AppConfig;
-  /** The session on screen: the model chosen here is its own */
+  /** The session on screen: the mode and the model chosen here are its own */
   sessionId(): string;
   setConfig(next: AppConfig): void;
   /** Leaving plan mode: the "keep planning" placeholder goes back to the default */
@@ -62,17 +62,14 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     notice(`Permission mode: ${MODES[now].label}. ${MODES[now].desc}.`, 'notice', 'mode');
   }
 
+  /** The session on screen works in another mode from its next step on; other sessions keep theirs. */
   async function setMode(mode: PermissionMode): Promise<void> {
     const before = currentMode();
-    try {
-      setConfig(await api.setConfig({ ...config(), permissionMode: mode }));
-    } catch (err) {
-      showError(modeBtn, `Couldn't change the mode: ${cleanError(err)}`);
-      return;
-    }
-    applyConfigToUi();
-    if (currentMode() !== mode) showError(modeBtn, `${MODES[mode].label} needs the updated app. Restart Silo Harness.`);
-    if (currentMode() === 'bypass') allowPendingApproval();
+    const id = sessionId();
+    if (!(await choose(modeBtn, "Couldn't change the mode", () => rpc('sessions.setMode', id, mode)))) return;
+    // (another session may have come on screen meanwhile)
+    if (sessionId() !== id) return;
+    if (mode === 'bypass') allowPendingApproval();
     announceMode(before);
   }
 
@@ -98,7 +95,9 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
         },
       };
     };
-    openMenu([{ label: 'Permission mode', items: MODE_CYCLE.map(item) }, { items: [item('bypass')] }], {
+    // It differs from what new sessions start in: the menu offers to make it theirs too, as the model's does
+    const forNew: MenuItem[] = mode === config().permissionMode ? [] : [{ label: 'Use for new sessions', icon: 'plus', onSelect: () => (focusComposer(), void choose(modeBtn, "Couldn't use it for new sessions", () => rpc('sessions.useModeForNew', sessionId()))) }];
+    openMenu([{ label: 'Permission mode', items: MODE_CYCLE.map(item) }, { items: [item('bypass')] }, ...(forNew.length ? [{ items: forNew }] : [])], {
       anchor: modeBtn,
       placement: 'top-start',
       boundary: transcriptWrap,
@@ -108,22 +107,27 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     });
   };
 
-  /** Runs a choice of the model menu, then the window follows. */
-  async function choose(failed: string, change: () => Promise<void>): Promise<void> {
+  /** Runs a choice of a menu, then the window follows. False when it failed, which is said at the menu's button. */
+  async function choose(btn: HTMLElement, failed: string, change: () => Promise<void>): Promise<boolean> {
     try {
       await change();
       setConfig(await api.getConfig());
     } catch (err) {
-      showError(modelBtn, `${failed}: ${cleanError(err)}`);
-      return;
+      showError(btn, `${failed}: ${cleanError(err)}`);
+      return false;
     }
     applyConfigToUi();
+    return true;
+  }
+
+  async function chooseModel(failed: string, change: () => Promise<void>): Promise<void> {
+    if (!(await choose(modelBtn, failed, change))) return;
     focusComposer();
     void refreshContext();
   }
 
   /** The session on screen has another model from its next message on; other sessions keep theirs. */
-  const setModel = (provider: string, model: string) => choose(`Couldn't choose ${model || provider}`, () => rpc('sessions.setModel', sessionId(), provider, model));
+  const setModel = (provider: string, model: string) => chooseModel(`Couldn't choose ${model || provider}`, () => rpc('sessions.setModel', sessionId(), provider, model));
 
   /** The session's choice differs from what new sessions start with: the menu offers to make it theirs too. */
   function onItsOwn(): boolean {
@@ -146,7 +150,7 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
       items: models.map((m) => ({ label: active.modelNames?.[m] ?? m, checked: m === current, onSelect: () => void (m === current ? focusComposer() : setModel(active.name, m)) })),
       note,
     });
-    const forNew: MenuItem[] = current && !active.error && onItsOwn() ? [{ label: 'Use for new sessions', icon: 'plus', onSelect: () => void choose("Couldn't use it for new sessions", () => rpc('sessions.useForNew', sessionId())) }] : [];
+    const forNew: MenuItem[] = current && !active.error && onItsOwn() ? [{ label: 'Use for new sessions', icon: 'plus', onSelect: () => void chooseModel("Couldn't use it for new sessions", () => rpc('sessions.useForNew', sessionId())) }] : [];
     const plan: MenuItem[] = active.type === 'chatgpt' ? [{ label: 'Using ChatGPT plan', icon: 'external-link', hint: 'Manage usage', onSelect: openChatGptUsage }] : [];
     const sections = (models: string[], note?: string) => [section(models, note), ...switchSection(), { items: [...forNew, ...plan, settingsItem] }];
     const own = [...new Set([...(current ? [current] : []), ...active.models])];

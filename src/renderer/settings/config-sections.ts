@@ -158,16 +158,17 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
   const order: PermissionMode[] = ['ask', 'acceptEdits', 'auto', 'plan', 'bypass'];
   const SHORT: Record<PermissionMode, string> = { ask: 'Ask', acceptEdits: 'Accept edits', auto: 'Auto', plan: 'Plan', bypass: 'Bypass' };
   const modeOf = (v: unknown): PermissionMode => (order.includes(v as PermissionMode) ? (v as PermissionMode) : 'ask');
-  // The mode is a segmented control; the row says what the chosen one does
+  // The mode is a segmented control; the row says what the chosen one does, and that a session with its own keeps it
+  const modeDesc = (cfg: AppConfig) => `${MODES[modeOf(cfg.permissionMode)].desc}.${cfg.sessionMode ? ' This session keeps its own mode.' : ''}`;
   const mode = ctx.segField({
     id: 'permissionMode',
     title: 'Default mode',
-    desc: MODES[modeOf(ctx.config().permissionMode)].desc + '.',
+    desc: modeDesc(ctx.config()),
     keywords: `ask accept edits auto plan bypass approval approve the mode each session starts in ${order.map((m) => MODES[m].desc).join(' ')}`,
     field: 'permissionMode',
     choices: order.map((m) => ({ value: m, label: SHORT[m] })),
     read: modeOf,
-    onSaved: (v) => mode.setDesc(MODES[v].desc + '.'),
+    onSaved: () => mode.setDesc(modeDesc(ctx.config())),
   });
   mode.control.querySelector('[role=radiogroup]')!.id = 'permissionMode';
 
@@ -207,7 +208,7 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
     loopback.el.hidden = !on;
     folders.el.hidden = !on;
     sites.el.hidden = !on;
-    mode.setDesc(MODES[modeOf(cfg.permissionMode)].desc + '.');
+    mode.setDesc(modeDesc(cfg));
     if (on && probed === null) {
       probed = true;
       ctx

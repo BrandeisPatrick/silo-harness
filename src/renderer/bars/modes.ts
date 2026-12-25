@@ -77,9 +77,10 @@ export function isMode(m: unknown): m is PermissionMode {
   return typeof m === 'string' && Object.prototype.hasOwnProperty.call(MODES, m);
 }
 
-/** The config's mode; unknown strings (e.g. the retired "readonly") fall back to ask. */
-export function modeOf(config: Pick<AppConfig, 'permissionMode'> | undefined): PermissionMode {
-  return config && isMode(config.permissionMode) ? config.permissionMode : 'ask';
+/** The mode of the session on screen: its own, else what new sessions start in; unknown strings (e.g. the retired "readonly") fall back to ask. */
+export function modeOf(config: Pick<AppConfig, 'permissionMode' | 'sessionMode'> | undefined): PermissionMode {
+  const mode = config?.sessionMode ?? config?.permissionMode;
+  return isMode(mode) ? mode : 'ask';
 }
 
 export function nextMode(mode: PermissionMode): PermissionMode {

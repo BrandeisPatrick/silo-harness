@@ -123,6 +123,8 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
   void load();
 
   const sessionTitle = (id: string) => d.sessions().find((s) => s.id === id)?.title;
+  /** The mode a task's runs work in: that of the session they continue, else what new sessions start in */
+  const modeOfRuns = (continues?: string) => MODES[(continues && d.sessions().find((s) => s.id === continues)?.mode) || (d.config()?.permissionMode ?? 'ask')] ?? MODES.ask;
 
   // ---------- The list ----------
 
@@ -401,7 +403,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
           } else where.append('a session that was deleted');
         } else where.append('Starts a new session');
         side.append(sideSection('Each run', where));
-        const mode = MODES[d.config()?.permissionMode ?? 'ask'] ?? MODES.ask;
+        const mode = modeOfRuns(s.target === 'session' ? s.sessionId : undefined);
         side.append(sideSection('Permissions', h('div', { class: 'pg-mode' }, h('span', { class: 'pg-mode-icon', html: icon(mode.icon, 14) }), h('span', {}, mode.label)), h('p', { class: 'pg-side-note' }, 'A run that needs approval waits in its session.')));
         col.append(h('div', { class: 'pg-detail' }, main, side));
       });
@@ -646,9 +648,8 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       const r = h('input', { type: 'radio', name: 'task-target', value, id: `task-target-${value}` }) as HTMLInputElement;
       r.checked = target === value;
       r.addEventListener('change', () => {
-        if (!r.checked) return;
         target = value;
-        sessionField.hidden = value !== 'session';
+        showTarget();
       });
       return h('label', {}, r, h('span', {}, label));
     };
@@ -663,11 +664,15 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     for (const m of candidates) sessionSel.append(h('option', { value: m.id }, `${m.title}${m.cwd ? ` — ${folderName(m.cwd)}` : ''}`));
     if (want && candidates.some((m) => m.id === want)) sessionSel.value = want;
     const sessionField = h('div', { class: 'task-session' }, h('span', { class: 'select' }, sessionSel, h('span', { class: 'select-chev', html: icon('chevron-down', 14) })));
-    sessionField.hidden = target !== 'session';
-    body.append(h('div', { class: 'field task-field' }, h('span', { class: 'field-label', id: 'task-target-label' }, 'Each run'), seg, sessionField));
-
-    const mode = MODES[d.config()?.permissionMode ?? 'ask'] ?? MODES.ask;
-    body.append(h('p', { class: 'hint task-mode' }, h('span', { class: 'task-mode-icon', html: icon(mode.icon, 14) }), h('span', {}, `Runs use the chat bar's permission mode, now ${mode.label}.`)));
+    const modeHint = h('p', { class: 'hint task-mode' });
+    const showTarget = () => {
+      sessionField.hidden = target !== 'session';
+      const mode = modeOfRuns(target === 'session' ? sessionSel.value : undefined);
+      modeHint.replaceChildren(h('span', { class: 'task-mode-icon', html: icon(mode.icon, 14) }), h('span', {}, `Runs use the permission mode of ${target === 'session' ? 'that session' : 'new sessions'}, now ${mode.label}.`));
+    };
+    sessionSel.addEventListener('change', showTarget);
+    showTarget();
+    body.append(h('div', { class: 'field task-field' }, h('span', { class: 'field-label', id: 'task-target-label' }, 'Each run'), seg, sessionField), modeHint);
 
     const problem = h('div', { class: 'task-problem', id: 'task-problem', role: 'alert', hidden: true });
     const setProblem = (m: string | null) => {

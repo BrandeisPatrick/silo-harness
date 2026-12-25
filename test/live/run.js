@@ -120,6 +120,7 @@ const SCRIPTS = [
   { name: 'command-ends' },
   { name: 'documents', packaged: true },
   { name: 'session-models' },
+  { name: 'session-modes' },
   { name: 'chatgpt' },
   { name: 'cost' },
   { name: 'packaged', packaged: true, packagedOnly: true },
