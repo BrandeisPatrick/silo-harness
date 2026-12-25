@@ -1043,6 +1043,7 @@ function factsText(r) {
     [r.source, r.commit].filter(Boolean).join(' · '),
     ...(r.description ? [r.description] : []),
     ...(r.replaces ? [`Takes the place of ${[r.replaces.source, r.replaces.version, r.replaces.commit].filter(Boolean).join(' · ')}. What is new or changed is marked; a script behind the rest may have changed too.`] : []),
+    ...(r.edited ? ['', r.edited] : []),
     ...(runs.length ? ['', 'Runs on this Mac as you, outside the sandbox:', ...runs.map(line)] : []),
     ...(rest.length ? ['', 'Adds:', ...rest.map(line)] : []),
     ...(r.parts.length ? [] : ['', r.needs.length ? `Brings together ${r.needs.map((n) => n.name).join(', ')}.` : 'Holds nothing this app uses.']),
@@ -1077,7 +1078,12 @@ async function agreeAndInstall(svc, r, verb, flags) {
     }
     return null;
   }
-  return svc.install(r.token, values);
+  const plugin = await svc.install(r.token, values);
+  if (!JSON_OUT) for (const x of [...r.brings, r]) {
+    const { kept } = (x.edited && svc.list().find((p) => p.name === x.name)) || {};
+    if (kept) process.stdout.write(`The files you had changed in ${x.name} are in ${kept}.\n`);
+  }
+  return plugin;
 }
 
 async function pluginCmd(sub, args, flags) {
@@ -1137,7 +1143,7 @@ async function pluginCmd(sub, args, flags) {
             continue;
           }
           const plugin = await agreeAndInstall(svc, review, 'Update', flags);
-          results.push(plugin ? { name: n, state: 'updated', version: plugin.version, commit: plugin.commit } : { name: n, state: 'available', review });
+          results.push(plugin ? { name: n, state: 'updated', version: plugin.version, commit: plugin.commit, ...(review.edited && plugin.kept ? { kept: plugin.kept } : {}) } : { name: n, state: 'available', review });
           if (plugin && !JSON_OUT) emit(`Updated ${n}.`);
         } catch (err) {
           if (names.length === 1) throw err;

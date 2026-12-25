@@ -161,10 +161,13 @@ const root = path.resolve(__dirname, '..', '..');
 
     // ---------- A newer version ----------
     commit('acme/format-tools', { '.claude-plugin/plugin.json': { name: 'format-tools', version: '1.4.0', description: 'Formats what the agent writes, and reviews it.', author: { name: 'Acme' } }, 'hooks/hooks.json': hook(' --all'), 'skills/fix/SKILL.md': md({ name: 'fix', description: 'Fixes what the review found.' }, 'x') });
+    write(path.join(folder, 'style.md'), 'No spaces at the end of a line, and tabs.\n');
+    write(path.join(folder, 'notes/ours.md'), 'Ours.\n');
     await app.openSettings('plugins');
     await app.waitFor(`document.querySelector('#sp-row-plugin-format-tools')`, 5000, 'the row');
     await app.click('[aria-label="Look for a newer format-tools"]');
     await app.waitFor(`document.querySelector('${card}')`, 15_000, 'the newer one');
+    check('it names the files you changed, and where yours will be kept', /Changed here since it was installed: notes\/ours\.md, style\.md\. The new version replaces them; yours are kept in .*format-tools\.edits-/.test(await text(card)), await text(card));
     const newer = await ev(`[...document.querySelectorAll('${card} li')].filter((l) => l.querySelector('.sp-chip, .chip')).map((l) => l.querySelector('.sp-plug-name').firstChild.textContent)`);
     check('it marks the hook that changed and the skill that is new, and nothing else', js(newer) === js(['PostToolUse · Write|Edit', '/format-tools:fix']), newer);
     await app.settle();
@@ -172,6 +175,11 @@ const root = path.resolve(__dirname, '..', '..');
     await press('Update', card);
     await app.waitFor(`/1\\.4\\.0/.test(document.querySelector('#sp-row-plugin-format-tools')?.innerText ?? '')`, 15_000, 'the update');
     check('updated', /2 skills/.test(await text('#sp-row-plugin-format-tools')));
+    const kept = fs.readdirSync(path.dirname(folder)).filter((n) => n.startsWith('format-tools.edits-'));
+    check('your files are beside it, and its row says so', kept.length === 1 && /and tabs/.test(fs.readFileSync(path.join(path.dirname(folder), kept[0], 'style.md'), 'utf8')) && (await text('#sp-row-plugin-format-tools .sp-plug-kept')).includes(kept[0]), await text('#sp-row-plugin-format-tools'));
+    await ev(`document.querySelector('#sp-row-plugin-format-tools').scrollIntoView({ block: 'start' })`);
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'plugins-kept'));
     await app.click('[aria-label="Look for a newer format-tools"]');
     await app.waitFor(`/Newest version/.test(document.querySelector('#sp-row-plugin-format-tools')?.innerText ?? '')`, 15_000, 'the chip');
     check('and there is none newer now', true);

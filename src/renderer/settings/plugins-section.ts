@@ -3,6 +3,7 @@
 
 import type { PluginCatalog, PluginFacts, PluginInfo, PluginPart, PluginPartKind, PluginReview } from '../../shared/plugins';
 import { h } from '../dom.js';
+import { tilde } from '../home.js';
 import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
 import { settingRows } from './plugin-fields.js';
@@ -73,6 +74,7 @@ function broughtBlock(p: PluginFacts): HTMLElement {
     { class: 'sp-plug-brought' },
     h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-detail-title' }, `${p.title}, which it needs`), h('div', { class: 'sp-plug-origin' }, originLine(p))),
     p.description ? h('div', { class: 'sp-plug-about' }, p.description) : null,
+    p.edited ? h('div', { class: 'sp-plug-about' }, p.edited) : null,
     ...partsList(p),
     ...remarks(p),
   );
@@ -156,7 +158,10 @@ export function pluginsSection(ctx: Ctx): Section {
       (b) =>
         void busy(b, async () => {
           try {
-            render(await ctx.call('plugins.install', r.token, values));
+            const list = await ctx.call('plugins.install', r.token, values);
+            // Its details say where your files went
+            for (const x of [r, ...r.brings]) if (x.edited) open.add(x.name);
+            render(list);
             token = '';
             input.set('');
             drop();
@@ -176,6 +181,7 @@ export function pluginsSection(ctx: Ctx): Section {
       h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-form-title' }, r.title), h('div', { class: 'sp-plug-origin' }, originLine(r))),
       r.description ? h('div', { class: 'sp-plug-about' }, r.description) : null,
       was ? note(was.source === r.source ? `Takes the place of ${[was.version, was.commit].filter(Boolean).join(' · ') || 'the installed one'}. New and changed parts are marked; a script behind an unmarked one may have changed too.` : `A plugin ${r.name} from ${was.source} is installed. This one takes its place.`) : null,
+      r.edited ? h('div', { class: 'sp-plug-about' }, r.edited) : null,
       ...partsList(r),
       ...r.brings.map(broughtBlock),
       r.settings.length ? h('div', { class: 'sp-plug-block' }, h('div', { class: 'sp-detail-title' }, 'Settings'), ...settingRows(r.name, r.settings, (s, v) => void (values[s.key] = v), true).map((x) => x.el)) : null,
@@ -250,7 +256,8 @@ export function pluginsSection(ctx: Ctx): Section {
     const r = row({ id: `plugin-${p.name.replace(/[^\w-]+/g, '_')}`, title: p.title, desc: holds(p), keywords: `plugin ${p.name} ${p.description} ${p.source} ${p.parts.map((x) => x.name).join(' ')}` });
     if (p.version) r.el.querySelector('.sp-row-title')?.append(h('span', { class: 'sp-plug-version' }, p.version));
     const detail = h('div', { class: 'sp-plug-detail', hidden: !open.has(p.name) });
-    const reveal = iconButton('folder', `Reveal ${p.title}`, () => void window.oc.changes.openInEditor(p.dir).catch((err: unknown) => r.problem(`Couldn't show the folder: ${ctx.cleanError(err)}`)));
+    const revealButton = (dir: string, label: string) => iconButton('folder', label, () => void window.oc.changes.openInEditor(dir).catch((err: unknown) => r.problem(`Couldn't show the folder: ${ctx.cleanError(err)}`)));
+    const reveal = revealButton(p.dir, `Reveal ${p.title}`);
     const check = iconButton('refresh', `Look for a newer ${p.title}`, (b) =>
       void busy(b, async () => {
         r.problem(null);
@@ -306,6 +313,7 @@ export function pluginsSection(ctx: Ctx): Section {
     detail.append(
       h('div', { class: 'sp-plug-origin' }, [originLine(p), p.author && `by ${p.author}`].filter(Boolean).join(' · ')),
       ...(p.description ? [h('div', { class: 'sp-plug-about' }, p.description)] : []),
+      ...(p.kept ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Files you had changed before an update: ${tilde(p.kept)}`), revealButton(p.kept, 'Reveal these files'))] : []),
       ...partsList(p),
       ...settings,
       ...(p.notes.length ? [note(`Not used here: ${p.notes.join('; ')}.`)] : []),

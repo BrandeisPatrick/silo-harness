@@ -102,7 +102,8 @@ subagents/     sub-sessions (service.ts: starting, limits, merge), who the sessi
 dreaming/      dreams (below); setup.ts: setupDreaming
 schedules/     scheduled tasks; setup.ts: setupSchedules, and setupPower (keep the Mac awake)
 plugins/       installing them (docs/plugins.md): what a link means (source.ts), fetching (fetch.ts), marketplaces (market.ts),
-               what is shown before installing (review.ts), the plugins one needs (needs.ts), install, update, settings and remove
+               what is shown before installing (review.ts), the plugins one needs (needs.ts), the files the user changed in an
+               installed one (edits.ts), install, update, settings and remove
                (service.ts; the silo command uses it too);
                setup.ts: setupPlugins. Reading an installed one is workspace/plugins.ts, below everything that uses its parts
 editors/       the agent's side of the Agent Client Protocol (docs/editors.md, below): the wire (connection.ts), the methods

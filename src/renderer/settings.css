@@ -441,6 +441,7 @@ button.sp-mod-icon:focus-visible { outline: 2px solid var(--focus-ring); outline
 .sp-plug-head { display: flex; flex-direction: column; gap: 2px; }
 .sp-plug-origin { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
 .sp-plug-about { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; }
+.sp-plug-kept { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; }
 .sp-plug-version { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); font-variant-numeric: tabular-nums; }
 .sp-plug-block { display: flex; flex-direction: column; gap: 4px; }
 .sp-plug-aside { margin-left: 8px; font-weight: 400; color: var(--text-400); }

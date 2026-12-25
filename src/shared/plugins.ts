@@ -71,6 +71,8 @@ export interface PluginFacts {
   notes: string[];
   /** What is wrong with it: a part that could not be read */
   problems: string[];
+  /** Before an update: the files the user changed in the copy it replaces, and where theirs are kept */
+  edited?: string;
 }
 
 /** An installed plugin */
@@ -80,6 +82,8 @@ export interface PluginInfo extends PluginFacts {
   updatedAt: number;
   /** Its folder */
   dir: string;
+  /** Where files the user had changed were kept by the last update that replaced some */
+  kept?: string;
 }
 
 /** A fetched plugin, not installed yet: what the user agrees to. `token` names the very copy that would be installed: another look at the same marketplace gets another. */

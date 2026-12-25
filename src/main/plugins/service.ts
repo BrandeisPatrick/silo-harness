@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { PluginCatalog, PluginFetched, PluginInfo, PluginReview } from '../../shared/plugins';
 import { checkOption, type OptionValues, unsetOptions } from '../platform';
 import { type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginsDir, readPackage, readRecords, writeRecords } from '../workspace';
+import { editsOf, editsText, forgetFiles, keepFiles, keptOf, placeFor, recordFiles } from './edits';
 import { copyPlugin, type Fetched, fetchSource, folderIn } from './fetch';
 import { type Market, type MarketPlugin, readMarket } from './market';
 import { fits, needText, unmet } from './needs';
@@ -71,7 +72,7 @@ export class Plugins {
   list(): PluginInfo[] {
     const there = installedPlugins(this.dir);
     const wants = (p: InstalledPlugin) => (p.record.enabled ? [...unmet(p.pkg.needs, there), ...unsetText(p)] : []);
-    return there.map((p) => ({ ...pluginFacts(p), problems: [...pluginFacts(p).problems, ...wants(p)], enabled: p.record.enabled, installedAt: p.record.installedAt, updatedAt: p.record.updatedAt, dir: p.root }));
+    return there.map((p) => ({ ...pluginFacts(p), problems: [...pluginFacts(p).problems, ...wants(p)], enabled: p.record.enabled, installedAt: p.record.installedAt, updatedAt: p.record.updatedAt, dir: p.root, kept: keptOf(this.dir, p.name) }));
   }
 
   /** Fetches a link or a folder: one plugin's review, or the list to pick from. */
@@ -130,6 +131,10 @@ export class Plugins {
     const old = this.installedAs(s.name, records);
     const root = path.join(this.dir, s.name);
     const aside = path.join(f.dir, 'old', s.name);
+    // What the user changed in it goes beside it first: when that fails, nothing has been replaced
+    const edits = old && (await editsOf(this.dir, s.name, old.hash, s.copy));
+    const keep = placeFor(this.dir, s.name, (this.o.now ?? Date.now)());
+    if (edits && edits.files !== 'all') await keepFiles(root, edits.files, keep);
     if (old) {
       fs.mkdirSync(path.dirname(aside), { recursive: true });
       if (fs.existsSync(root)) fs.renameSync(root, aside);
@@ -144,8 +149,12 @@ export class Plugins {
     } catch (err) {
       fs.rmSync(root, { recursive: true, force: true });
       if (fs.existsSync(aside)) fs.renameSync(aside, root);
+      fs.rmSync(keep, { recursive: true, force: true });
       throw err;
     }
+    // (without the list the next update still sees that something was changed, by the hash)
+    await recordFiles(this.dir, s.name, s.record.hash).catch((err: unknown) => console.warn('[plugins] its files were not written down:', err));
+    if (edits?.files === 'all') fs.renameSync(aside, keep);
     if (fs.existsSync(aside)) await this.o.trash(aside).catch((err: unknown) => console.warn('[plugins] the old copy was not moved to the Trash:', err));
   }
 
@@ -204,6 +213,7 @@ export class Plugins {
       const records = readRecords(this.dir);
       delete records[name];
       writeRecords(records, this.dir);
+      forgetFiles(this.dir, name);
       for (const dir of [path.join(this.dir, name), pluginData(name, this.dir)]) if (fs.existsSync(dir)) await this.o.trash(dir);
     });
   }
@@ -296,9 +306,11 @@ export class Plugins {
     const look = ++f.looks;
     const s = await this.copyOf(f, pick);
     await this.bring(f, s);
+    const review = this.review(tokenOf(token, s), s);
+    if (!review.same) review.edited = await this.edited(s);
+    for (const [i, b] of s.brings.entries()) review.brings[i].edited = await this.edited(b);
     // One that took longer than a later look is not what the user is looking at
     if (look !== f.looks) throw new PluginError(NOT_THIS_ONE);
-    const review = this.review(tokenOf(token, s), s);
     f.staged = s;
     return review;
   }
@@ -326,6 +338,13 @@ export class Plugins {
       }
     };
     await get(s);
+  }
+
+  /** What it would replace that the user changed, in words, or undefined */
+  private async edited(s: Staged): Promise<string | undefined> {
+    const old = this.installedAs(s.name);
+    const edits = old && (await editsOf(this.dir, s.name, old.hash, s.copy));
+    return edits ? editsText(edits, placeFor(this.dir, s.name, (this.o.now ?? Date.now)())) : undefined;
   }
 
   private async copyOf(f: Fetching, pick: MarketPlugin | null): Promise<Staged> {

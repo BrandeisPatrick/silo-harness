@@ -57,12 +57,13 @@ A skill or an agent of your own, or of the project, always keeps its name. What 
 ## Updating, turning off, removing
 
 - **Newer version:** the refresh button on its row. The review opens again with every new or changed part marked, and what is gone. A script can change behind a command that stays the same; the repository shows how. Plugins never update by themselves.
+- **Files you changed:** if you edited a plugin's files, the review names them before the update. The new version replaces them, and yours are kept beside the plugin, in `~/.silo-harness/plugins/<plugin>.edits-<date>`; the plugin's row says where. To keep an edit for good, make your own copy of the repository and install that.
 - **Off:** its switch. Nothing of it is used, and nothing is lost.
 - **Remove:** its folder, and what it kept, move to the Trash. Permissions given to its mods are forgotten.
 
 ## Where it is kept
 
-`~/.silo-harness/plugins/`: a folder for each plugin, `.installed.json` (where each came from, at which commit, on or off) and `.data/<plugin>` (what a plugin keeps for itself; an update leaves it). It is a [protected path](reference.md#protected-paths): the agent asks before it writes there.
+`~/.silo-harness/plugins/`: a folder for each plugin, `.installed.json` (where each came from, at which commit, on or off), `.files/` (what each file was as installed) and `.data/<plugin>` (what a plugin keeps for itself; an update leaves it). It is a [protected path](reference.md#protected-paths): the agent asks before it writes there.
 
 ## Making one
 
