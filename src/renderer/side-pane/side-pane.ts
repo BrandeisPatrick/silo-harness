@@ -1,8 +1,8 @@
 // The side pane next to the transcript: its one tab strip, where the browser's page tabs and the open tools (Diff,
 // Terminal, each pane a mod adds through mods-host.ts) are all tabs in the order they were opened, the pane's toggle,
-// the rail that resizes it, the browser's URL bar, the New tab page, and the native browser view's bounds and
-// visibility, which follow the pane because the view floats above the page. The browser's bars, interstitial and
-// downloads tray are browser-bars.ts; the find bar is browser-find.ts; the page tabs themselves are browser-pane.ts.
+// the browser's URL bar, the New tab page, and the native browser view's bounds and visibility, which follow the pane
+// because the view floats above the page. The rail that resizes it is pane-resizer.ts; the browser's bars, interstitial
+// and downloads tray are browser-bars.ts; the find bar is browser-find.ts; the page tabs themselves are browser-pane.ts.
 
 import type { BrowserState, ChangeDiff, ChangeEntry, ChangesApi, SiloHarnessApi, TerminalApi, TerminalTabInfo } from '../../shared/types';
 import { createBrowserBars } from './browser-bars.js';
@@ -13,6 +13,7 @@ import { byId } from '../dom.js';
 import { icon } from '../icons.js';
 import type { ModPaneTabs } from '../mods/index.js';
 import { createNewTabPage, type NewTabTool } from './new-tab-page.js';
+import { createPaneResizer } from './pane-resizer.js';
 import { fitStrip, type FitTab } from '../widgets/index.js';
 import { createTerminalPane, mockTerminalSource, type MockTerminalSource } from './terminal.js';
 import { forgetFile } from '../tool-calls/index.js';
@@ -65,7 +66,6 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
   const reloadBtn = byId<HTMLButtonElement>('reload-btn');
   const openExternalBtn = byId<HTMLButtonElement>('open-external-btn');
   const browserTitle = byId('browser-title');
-  const resizer = byId('pane-resizer');
   /** For fitting the strip: the active tab's least width (its title and its ×), and the gap a title takes with it */
   const ACTIVE_MIN = 112;
   const TITLE_GAP = 6;
@@ -420,9 +420,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
 
   /** The rail between the transcript and the pane opened, closed or was resized. */
   function paneLayoutChanged(): void {
-    const stored = sidePane.style.getPropertyValue('--browser-w');
-    if (stored) setBrowserWidth(parseFloat(stored));
-    reportBounds();
+    width.refit();
     requestAnimationFrame(reportBounds);
   }
 
@@ -623,63 +621,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     void terminalPane.newTab();
   }
 
-  const BROWSER_MIN = 360;
-  const TRANSCRIPT_MIN = 320;
-  function clampBrowserWidth(px: number): number {
-    // The mods' rail sits between the transcript and the pane: what it takes is not the pane's to have.
-    const rail = document.getElementById('mod-rail');
-    const railW = rail && !rail.hidden ? rail.offsetWidth : 0;
-    return Math.round(Math.max(BROWSER_MIN, Math.min(px, mainEl.clientWidth - TRANSCRIPT_MIN - resizer.offsetWidth - railW)));
-  }
-  function setBrowserWidth(px: number | null): void {
-    if (px === null) sidePane.style.removeProperty('--browser-w');
-    else sidePane.style.setProperty('--browser-w', `${clampBrowserWidth(px)}px`);
-  }
-  window.addEventListener('resize', () => {
-    const stored = sidePane.style.getPropertyValue('--browser-w');
-    if (stored) setBrowserWidth(parseFloat(stored));
-    reportBounds();
-  });
-
-  resizer.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    resizer.setPointerCapture(e.pointerId);
-    resizer.classList.add('dragging');
-    document.body.classList.add('resizing');
-    const startX = e.clientX;
-    const startW = sidePane.getBoundingClientRect().width;
-    const move = (ev: PointerEvent) => {
-      setBrowserWidth(startW + (startX - ev.clientX));
-      reportBounds();
-    };
-    const up = (ev: PointerEvent) => {
-      if (resizer.hasPointerCapture(ev.pointerId)) resizer.releasePointerCapture(ev.pointerId);
-      resizer.removeEventListener('pointermove', move);
-      resizer.removeEventListener('pointerup', up);
-      resizer.removeEventListener('pointercancel', up);
-      resizer.classList.remove('dragging');
-      document.body.classList.remove('resizing');
-      reportBounds();
-      try {
-        localStorage.setItem('browserWidth', String(Math.round(sidePane.getBoundingClientRect().width)));
-      } catch {
-        /* ignore */
-      }
-    };
-    resizer.addEventListener('pointermove', move);
-    resizer.addEventListener('pointerup', up);
-    resizer.addEventListener('pointercancel', up);
-  });
-  resizer.addEventListener('dblclick', () => {
-    setBrowserWidth(null);
-    try {
-      localStorage.removeItem('browserWidth');
-    } catch {
-      /* ignore */
-    }
-    requestAnimationFrame(reportBounds);
-  });
+  const width = createPaneResizer({ pane: sidePane, main: mainEl, rail: byId('pane-resizer'), moved: reportBounds });
 
   /** The session whose page tabs the strip shows */
   let pageSession: string | undefined;
@@ -771,7 +713,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     paneTab = (savedTab === 'diff' || savedTab === 'terminal') && tools.includes(savedTab) ? savedTab : 'browser';
     if (pendingModTab && !tools.includes(pendingModTab)) pendingModTab = null;
     const w = Number(localStorage.getItem('browserWidth'));
-    if (w > 0) setBrowserWidth(w);
+    if (w > 0) width.setWidth(w);
   }
 
   /** The pane's own chrome has the focus (the strip, the URL bar, a bar button): the browser's shortcuts apply. */
