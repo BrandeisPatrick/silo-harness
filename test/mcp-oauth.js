@@ -183,7 +183,57 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   })())));
 
   await m.close();
+
+  // ---- two projects, each with a server of one name ----
+  const other = await startMock(projectDir, { requireAuth: true });
+  const projects = ['a', 'b', 'same'].map((n) => path.join(tmp, n));
+  const [a, b, same] = projects;
+  const jira = (dir, url) => (fs.mkdirSync(dir, { recursive: true }), fs.writeFileSync(path.join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { jira: { type: 'http', url } } })));
+  jira(a, mock.mcpUrl);
+  jira(b, other.mcpUrl);
+  jira(same, mock.mcpUrl);
+  config = { mcpServers: {}, mcpTrusted: Object.fromEntries(projects.map((p) => [p, ['jira']])) };
+  let shown = a;
+  const file2 = path.join(tmp, 'data', 'projects.json');
+  const kept = () => Object.keys(JSON.parse(fs.readFileSync(file2, 'utf8')).servers).sort();
+  const makeP = () => new McpManager({ getConfig: () => config, saveConfig: (p) => { config = { ...config, ...p }; }, cwd: () => shown, keepMs: 0, auth: { store: new auth.FileTokenStore(file2), openExternal: opener.open, signInTimeoutMs: 5000 } });
+  let mp = makeP();
+  const go = async (p) => { shown = p; await mp.reload(); return st(mp, 'jira'); };
+  await go(a);
+  await mp.signIn('jira', 'project');
+  await go(b);
+  await mp.signIn('jira', 'project');
+  check('two projects: a sign-in in the second leaves the first one\'s', (await go(a)).status === 'connected' && (await go(b)).status === 'connected', [st(mp, 'jira')]);
+  check('… and a third with the same address as the first does not get its account', (await go(same)).status === 'needs-auth');
+  await go(b);
+  await mp.signOut('jira', 'project');
+  check('signing out in one leaves the other', st(mp, 'jira').status === 'needs-auth' && (await go(a)).status === 'connected');
+  await go(b);
+  await mp.signIn('jira', 'project');
+  await mp.remove('jira', 'project');
+  check('… and so does removing the server', kept().join() === `project:jira\n${a}` && (await go(a)).status === 'connected', kept());
+  await mp.close();
+
+  // As earlier versions kept it: by name alone, whichever project signed in last
+  jira(b, other.mcpUrl);
+  config.mcpTrusted[b] = ['jira'];
+  const old = JSON.parse(fs.readFileSync(file2, 'utf8')).servers[`project:jira\n${a}`];
+  const before = opener.opened.length;
+  fs.writeFileSync(file2, JSON.stringify({ version: 1, servers: { 'project:jira': old } }));
+  mp = makeP();
+  check('a sign-in of an earlier version is not the other project\'s', (await go(b)).status === 'needs-auth' && kept().join() === 'project:jira');
+  check('… and stays with the one whose address it is for', (await go(a)).status === 'connected' && kept().join() === `project:jira\n${a}` && opener.opened.length === before, kept());
+  check('… for that one alone', (await go(same)).status === 'needs-auth');
+  fs.writeFileSync(file2, JSON.stringify({ version: 1, servers: { 'project:jira': old } }));
+  config.mcpTrusted[a] = [];
+  config.mcpTrustedEntries = {};
+  await go(a);
+  await mp.remove('jira', 'project');
+  check('removing a server takes its old sign-in too', kept().length === 0, kept());
+  await mp.close();
+  await other.close();
   await mock.close();
+  mock.state.issued.push(...other.state.issued);
 
   // ---- no secret anywhere ----
   const secrets = mock.state.issued;

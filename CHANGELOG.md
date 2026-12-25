@@ -44,6 +44,7 @@
 - **Plans after a restart.** A session whose plan waits for you still says so when you open Silo again.
 
 - **MCP servers after a lost network.** A server that could not be reached for half a minute comes back by itself, and the model keeps its tools meanwhile ([details](docs/mcp.md#statuses)).
+- **One MCP sign-in per project.** Two projects that each have a server of the same name no longer share or delete each other's sign-in.
 
 ### Security
 

@@ -21,7 +21,7 @@ import type { PluginServer } from '../workspace';
 import type { McpGroup } from '../tools';
 import { cleanSavedOutput, savedOutputDir } from '../tools';
 import { expandEnvRefs, maskedConfig, scrub } from '../platform';
-import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, NeedsSignInError, signIn as runSignIn, type TokenStore } from './mcp-auth';
+import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, moveRecord, NeedsSignInError, signIn as runSignIn, type TokenStore } from './mcp-auth';
 import { CHANGED_SINCE_TRUSTED, configVars, expandHome, loginPath, NOT_TRUSTED_YET, parseServerSpec, PROJECT_FILE, projectKeys, projectValues, readProjectServers, refuseSecrets, targetOf, transportOf, writeProjectServers } from './config';
 import { pluginOptionVars, pluginVars } from './plugin-servers';
 import { approvalDetail, type CallResult, connectErrorText, contentToResult, errorText, firstLine, formatMs, isAway, isConnectionLoss, isOldServerAnswer, isTimeout, MAX_GROUP_NAME, sanitizeName, spillResult, toolTitle } from './results';
@@ -310,9 +310,14 @@ export class McpManager extends EventEmitter {
     return transportOf(e.config) !== 'stdio';
   }
 
-  /** The key of a server's record in the token store. */
+  /** The key of a server's record in the token store: two projects' servers of one name may be two accounts, also at one address. */
   private authKey(e: Entry): string {
-    return keyOf(e.scope, e.name);
+    return entryKey(e.scope, e.name, e.folder);
+  }
+
+  /** Has the record an earlier version kept for this server under its own key */
+  private async moveSignIn(e: Entry): Promise<void> {
+    if (e.folder && this.isRemote(e)) await moveRecord(this.store, keyOf(e.scope, e.name), this.authKey(e), this.urlOf(e));
   }
 
   private urlOf(e: Entry): string {
@@ -376,6 +381,7 @@ export class McpManager extends EventEmitter {
     e.stderr = [];
     e.respawn = false;
     this.notify();
+    await this.moveSignIn(e);
     if (this.isRemote(e)) e.signedIn = await hasTokens(this.store, this.authKey(e), this.urlOf(e));
     if (!current()) return 'stale';
     let client = new Client(this.clientInfo, { capabilities: {} });
@@ -766,6 +772,7 @@ export class McpManager extends EventEmitter {
 
   async remove(name: string, scope: McpScope): Promise<McpServerInfo[]> {
     if (scope === 'plugin') throw ofPlugin(`"${name}"`);
+    const entry = this.find(name, scope);
     const cfg = this.opts.getConfig();
     if (scope === 'user') {
       if (!cfg.mcpServers?.[name]) throw new Error(`No server named "${name}".`);
@@ -789,7 +796,7 @@ export class McpManager extends EventEmitter {
     }
     await this.reload();
     // Its sign-in goes with it: tokens and client registration (Claude Code does the same on remove)
-    await this.store.delete(keyOf(scope, name)).catch((err: unknown) => console.warn('[mcp] could not delete the sign-in of a removed server:', errorText(err)));
+    if (entry) await this.forgetSignIn(entry);
     return this.list();
   }
 
@@ -797,7 +804,16 @@ export class McpManager extends EventEmitter {
   async forgetPlugin(plugin: string): Promise<void> {
     for (const e of [...this.entries.values()].filter((x) => x.plugin?.plugin === plugin)) {
       await this.disconnect(e);
-      await this.store.delete(this.authKey(e)).catch((err: unknown) => console.warn('[mcp] could not delete the sign-in of a removed server:', errorText(err)));
+      await this.forgetSignIn(e);
+    }
+  }
+
+  private async forgetSignIn(e: Entry): Promise<void> {
+    try {
+      await this.moveSignIn(e);
+      await this.store.delete(this.authKey(e));
+    } catch (err) {
+      console.warn('[mcp] could not delete the sign-in of a removed server:', errorText(err));
     }
   }
 

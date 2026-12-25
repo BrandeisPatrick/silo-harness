@@ -172,6 +172,14 @@ export class FileTokenStore implements TokenStore {
   }
 }
 
+/** A project's sign-in was once kept by the server's name alone (`old`): it moves to the project whose server has its address. */
+export async function moveRecord(store: TokenStore, old: string, key: string, serverUrl: string): Promise<void> {
+  const r = await store.get(old);
+  if (r?.url !== serverUrl) return;
+  if (!(await store.get(key))) await store.set(key, r);
+  await store.delete(old);
+}
+
 // ---------- The provider ----------
 
 export interface InteractiveOptions {
