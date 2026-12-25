@@ -5,7 +5,7 @@
 import type { AppConfig, ArtifactInfo, PermissionMode, PlanInfo, SiloHarnessApi } from '../../shared/types';
 import { cardSeen, cleanError, isTextField } from '../dom.js';
 import { createArtifactCard, type ArtifactAction, type ArtifactCard } from '../tool-calls/index.js';
-import { isMenuOpen } from '../widgets/index.js';
+import { cardShown, isMenuOpen, yesByKey } from '../widgets/index.js';
 import { createPlanCard, type PlanCard, type PlanDecision } from './plan.js';
 
 export interface CardsDeps {
@@ -69,6 +69,7 @@ export function createCards(deps: CardsDeps) {
     planCards.set(plan.id, card);
     if (interactive) state.activePlan = card;
     addNode(card.el);
+    if (interactive) cardShown(card.el);
     if (card.pending() && plan.kind !== 'dream') setBasePlaceholder(PLAN_PLACEHOLDER);
     return card;
   }
@@ -176,8 +177,11 @@ export function createCards(deps: CardsDeps) {
       if (!isLastCard(state.activePlan.el) || !cardSeen(state.activePlan.el)) return;
       // Esc never throws away what was changed on the card
       if (e.key === 'Escape' && state.activePlan.edited()) return;
+      const what = e.key === 'Escape' ? 'yes' : yesByKey(e, state.activePlan.el);
+      if (what === 'pass') return;
       e.preventDefault();
       e.stopPropagation();
+      if (what === 'nothing') return;
       void state.activePlan.decide(e.key === 'Enter' ? 'build-ask' : 'keep');
     },
     true,

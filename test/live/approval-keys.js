@@ -2,7 +2,8 @@
 // ask_user. A message typed while a card waits answers nothing, whatever its first letter (a, p, s, a digit); ⌘↵ and Esc
 // answer from the chat bar; ↓ and Tab move the focus onto the card, where A, P, the arrows and ⌄ choose the wider
 // scopes. A card behind a page (Scheduled tasks) or a dialog (New task) takes no key at all, and one scrolled out of
-// view is shown first. The same for the question card.
+// view is shown first. The same for the question card. A card that just came takes no yes by key, nor does a held key:
+// one ⌘↵ too many answers no card the user has not seen, and sends no half-written message.
 // Run: npm run build && node test/live/approval-keys.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -11,6 +12,8 @@ const { launch, checker, sleep, match } = require('./rig.js');
 const { askUserReply } = require('../support/mock-model.js');
 
 const { check, done } = checker();
+/** After this long in view a card takes a yes by key (card-keys.ts: half a second, and up to 0.1 s until it is noticed) */
+const SEEN_MS = 700;
 const LIB = { question: 'Which chart library?', header: 'Library', options: [{ label: 'Chart.js', description: 'Small' }, { label: 'D3', description: 'Anything' }], multiSelect: false };
 
 (async () => {
@@ -33,7 +36,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await app.send(`Make ${file}.`);
     await app.waitFor(`Boolean(document.querySelector('${CARD} .btn.allow'))`, 20_000, 'the card');
     await app.evaluate(`document.querySelector('#input').focus()`);
-    await sleep(100);
+    await sleep(SEEN_MS);
   }
   const type = async (text) => {
     for (const c of text) await app.key(c);
@@ -139,6 +142,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await app.screenshot(path.join(shots, 'waiting-group.png'));
     await app.click(`.session-item[data-id="${waits}"]`);
     await app.waitFor(`Boolean(document.querySelector('.approval:not(.done)'))`, 5000, 'its card');
+    await sleep(SEEN_MS);
     check('… and back in its place once it is on screen', !(await groups()).includes('Waiting for you'), await groups());
     await app.key('Enter', { meta: true });
     await app.waitIdle(30_000);
@@ -163,6 +167,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await app.click('.session-item');
     await app.waitFor(`!document.querySelector('.shell').classList.contains('page-open')`, 5000, 'the session');
     await app.evaluate(`document.querySelector('#input').focus()`);
+    await sleep(SEEN_MS);
     await app.key('Enter', { meta: true });
     await app.waitIdle(30_000);
     check('back in the session ⌘↵ allows it', made('hidden.txt'));
@@ -179,6 +184,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await app.key('Enter', { meta: true });
     await sleep(300);
     check('⌘↵ with the card scrolled out of view only shows it', !before && (await inView()) && !made('far.txt'), { before, after: await inView(), ran: made('far.txt') });
+    await sleep(SEEN_MS);
     await app.key('Enter', { meta: true });
     await app.waitIdle(30_000);
     check('… and the next one allows it', made('far.txt'));
@@ -209,6 +215,80 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await app.key('Enter', { meta: true });
     await app.waitIdle(30_000);
     check('there 2 picks and ⌘↵ sends it', /D3/.test(lastTool() ?? ''), lastTool());
+    // ---------- 7. One press too many ----------
+    await app.fill('#input', '');
+    const keep = (f) => fs.writeFileSync(path.join(project, f), 'precious\n');
+    /** Two calls in one reply, the second one removing `file`: once the first card can be answered */
+    async function two(file) {
+      keep(file);
+      replies.push({ content: '', toolCalls: [{ id: `w${++n}`, name: 'bash', args: { command: `cp /dev/null first-${file}` } }, { id: `w${++n}`, name: 'bash', args: { command: `rm ${file}` } }] });
+      replies.push({ content: `Over ${n}.`, when: match.afterTool() });
+      await app.send(`Tidy up ${file}.`);
+      await app.waitFor(`/first-${file}/.test(document.querySelector('${CARD}')?.innerText ?? '')`, 20_000, 'the first card');
+      await app.evaluate(`document.querySelector('#input').focus()`);
+      await sleep(SEEN_MS);
+    }
+    const cardText = () => app.evaluate(`document.querySelector('${CARD}')?.innerText ?? ''`);
+    const down = (autoRepeat) => app.cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 4, autoRepeat });
+    const up = () => app.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 4 });
+
+    await two('keep-1.txt');
+    await type('half a mess');
+    await app.key('Enter', { meta: true });
+    await sleep(150);
+    await app.key('Enter', { meta: true });
+    await sleep(500);
+    check('two quick presses answer the first card only', made('first-keep-1.txt') && made('keep-1.txt') && /rm keep-1/.test(await cardText()), { kept: made('keep-1.txt'), card: await cardText() });
+    check('… and leave the message in the chat bar unsent', (await input()) === 'half a mess', await input());
+    await app.key('Enter', { meta: true });
+    await app.waitIdle(30_000);
+    check('… once it was in view the second one can be allowed', !made('keep-1.txt'));
+    await app.fill('#input', '');
+
+    await two('keep-2.txt');
+    await type('half a mess');
+    await down(false);
+    await sleep(500);
+    for (let i = 0; i < 20; i++) {
+      await down(true);
+      await sleep(80);
+    }
+    await up();
+    await sleep(300);
+    check('a held key answers the first card only', made('first-keep-2.txt') && made('keep-2.txt') && /rm keep-2/.test(await cardText()), { kept: made('keep-2.txt'), card: await cardText() });
+    check('… and sends nothing', (await input()) === 'half a mess', await input());
+    await app.key('Escape');
+    await app.waitIdle(30_000);
+    await app.fill('#input', '');
+
+    // The press that was to send a message, as a card comes up
+    replies.push({ content: '', delayMs: 1500, toolCalls: [{ id: `k${++n}`, name: 'bash', args: { command: 'cp /dev/null just-then.txt' } }] });
+    replies.push({ content: `Over ${n}.`, when: match.afterTool() });
+    await app.send('Take your time.');
+    await type('use yarn');
+    await app.waitFor(`Boolean(document.querySelector('${CARD}'))`, 20_000, 'the card');
+    await app.key('Enter', { meta: true });
+    await sleep(700);
+    check('⌘↵ to send a message as a card comes up sends it, and answers nothing', !made('just-then.txt') && (await seen()) && (await input()) === '' && (await app.evaluate(`document.body.innerText.includes('use yarn')`)), { ran: made('just-then.txt'), input: await input() });
+    replies.push({ content: 'Yarn it is.' });
+    await app.key('Escape');
+    await app.waitIdle(30_000);
+
+    // The question card takes the focus from nowhere, and still no key that was meant for something else
+    replies.push(askUserReply([LIB]));
+    replies.push({ content: 'Fine.', when: match.afterTool() });
+    await app.send('Ask me again.');
+    await app.evaluate(`document.activeElement?.blur()`);
+    await app.waitFor(`Boolean(document.querySelector('.question-card'))`, 20_000, 'the question');
+    await app.key('1');
+    await app.key('Enter', { meta: true });
+    await sleep(200);
+    check('a question that just came takes no answer by key', (await app.exists('.question-card')) && (await picked()) === 0, await picked());
+    await sleep(SEEN_MS);
+    await app.key('1');
+    await app.key('Enter', { meta: true });
+    await app.waitIdle(30_000);
+    check('… and a moment later it does', /Chart\.js/.test(lastTool() ?? ''), lastTool());
     const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);

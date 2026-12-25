@@ -11,7 +11,7 @@ import { icon, type IconName } from '../icons.js';
 import { rpc } from '../rpc.js';
 import type { ConfirmOptions } from '../side-pane/index.js';
 import type { createTranscript, PlanCard } from '../transcript/index.js';
-import { closeMenu, isMenuOpen } from '../widgets/index.js';
+import { closeMenu, isMenuOpen, stillAnswering } from '../widgets/index.js';
 import { imageType, type AddResult, type AttachmentTray, type ImageInput } from './attachments.js';
 import { createComposerHistory, createDoublePress, createInstructionFiles, memoryText, oneLine } from './composer.js';
 import { createDrafts, messageId } from './drafts.js';
@@ -535,7 +535,7 @@ export function createComposerView(deps: ComposerViewDeps) {
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      send();
+      if (!stillAnswering(e)) send();
     }
   });
 
