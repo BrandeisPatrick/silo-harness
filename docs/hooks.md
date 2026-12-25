@@ -96,9 +96,10 @@ Where this app's tool is the same thing as one of Claude Code's, a hook sees Cla
 | This app | `tool_name` | `tool_input` |
 | --- | --- | --- |
 | `bash` | `Bash` | `command`, `timeout`, `description` |
-| `read_file` | `Read` | `file_path` (absolute), `offset`, `limit`, `pages` |
+| `read_file` | `Read` | `file_path` (absolute), `offset`, `limit`, `pages`, `sheet`, `range`, `image` |
 | `write_file` | `Write` | `file_path`, `content` |
 | `edit_file` | `Edit` | `file_path`, `old_string`, `new_string`, `replace_all` |
+| `write_document`, `edit_document` | their own; a `Write` or `Edit` matcher and `Write(…)` or `Edit(…)` rules cover them too | `file_path` and their arguments |
 | `glob` | `Glob` | `pattern`, `path` |
 | `grep` | `Grep` | `pattern`, `path`, `glob`, `-i` |
 | `list_directory` | `LS` | `path` |

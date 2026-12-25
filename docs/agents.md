@@ -62,7 +62,8 @@ Use Claude Code's names or this app's; both work.
 
 | In the file | Gives |
 | --- | --- |
-| `Read`, `Write`, `Edit`, `Grep` | `read_file`, `write_file`, `edit_file`, `grep` |
+| `Read`, `Grep` | `read_file`, `grep` |
+| `Write`, `Edit` | `write_file` and `write_document`, `edit_file` and `edit_document` |
 | `Glob` | `glob`, `list_directory` |
 | `Bash` | `bash` and the `terminal_*` tools |
 | `WebFetch`, `WebSearch` | `web_fetch`, `web_search` |
