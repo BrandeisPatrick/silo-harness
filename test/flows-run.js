@@ -80,15 +80,56 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
   r = await run('--flow', 'theirs', '--yes', '--mode', 'bypass');
   check('with a mode that lets it, it runs', r.code === 0 && fs.readFileSync(path.join(cwd, 'ran.txt'), 'utf8') === 'it ran\n', r);
 
+  // ---------- A file from elsewhere ----------
+  const elsewhere = write(path.join(tmp, 'cloned', '.silo-harness', 'flows', 'x.md'), flow('x', '## Run\n- run: echo x > x.txt'));
+  const link = (to, at) => (fs.mkdirSync(path.dirname(at), { recursive: true }), fs.symlinkSync(to, at), at);
+  const didRun = () => [cwd, path.join(cwd, 'sub'), env.HOME].map((d) => path.join(d, 'x.txt')).filter((f) => fs.existsSync(f) && (fs.rmSync(f), true)).length > 0;
+  r = await run('--flow', elsewhere, '--mode', 'bypass');
+  check("a file of another folder is not your own: it shows what it runs, and where it is from", r.code === 2 && r.err.includes('"x" is a file of another folder') && r.err.includes('echo x > x.txt') && r.err.includes(elsewhere) && r.err.includes('--yes') && !didRun(), r);
+  write(path.join(cwd, '.silo-harness', 'flows', 'x.md'), fs.readFileSync(elsewhere, 'utf8'));
+  fs.mkdirSync(path.join(cwd, 'sub'));
+  const through = link(cwd, path.join(tmp, 'link'));
+  for (const [what, name, where, says] of [
+    ["the project's, through a link to the folder", path.join(through, '.silo-harness', 'flows', 'x.md'), cwd, 'came with this project'],
+    ['… from a folder that is a link', '.silo-harness/flows/x.md', through, 'came with this project'],
+    ['… from a folder below', '../.silo-harness/flows/x.md', path.join(cwd, 'sub'), 'is a file of another folder'],
+    ['… from your home folder', path.join(cwd, '.silo-harness', 'flows', 'x.md'), env.HOME, 'is a file of another folder'],
+  ]) {
+    r = await run('--flow', name, '--cwd', where, '--mode', 'bypass');
+    check(`${what}: shown, and does not start`, r.code === 2 && r.err.includes(says) && !didRun(), r);
+  }
+  mine('own', '## Run\n- run: echo own > own.txt');
+  const toConfig = link(config, path.join(tmp, 'config-link'));
+  for (const name of [path.join(config, 'flows', 'own.md'), path.join(toConfig, 'flows', 'own.md')]) {
+    r = await run('--flow', name, '--mode', 'bypass');
+    check(`your own starts by its file, ${name.includes('link') ? 'through a link too' : 'too'}`, r.code === 0 && fs.existsSync(path.join(cwd, 'own.txt')), r);
+    fs.rmSync(path.join(cwd, 'own.txt'), { force: true });
+  }
+  r = await run('--flow', elsewhere, '--mode', 'bypass', '--yes');
+  check('and --yes starts one from elsewhere', r.code === 0 && fs.existsSync(path.join(cwd, 'x.txt')), r);
+  fs.rmSync(path.join(cwd, '.silo-harness', 'flows', 'x.md'));
+
   // ---------- A signature ----------
   const file = write(path.join(tmp, 'elsewhere', 'sign.md'), flow('sign', '## Draft\nDraft it.\n\n## Sign\n- person: legal\n- gets: Draft\n- if not approved: back to Draft\nIs it right?\n\n## Send\n- gets: Draft\nSend.'));
   script.Draft = ({ text }) => gives(/Shorter/.test(text) ? 'The short draft' : 'The draft');
   script.Send = ({ text }) => gives(`Sent: ${text.includes('The short draft') ? 'short' : 'long'}`);
-  r = await run('--flow', file);
+  r = await run('--flow', file, '--yes');
   const id = runName(r);
   check('at a signature it stops: exit 4, what to sign on standard output, how to go on beside it', r.code === 4 && r.out === 'The draft\n' && r.err.includes('waits for a signature on "Sign" (legal)') && r.err.includes(`silo run --resume ${id} --approve`) && r.err.includes('--send-back'), r);
   r = await run('--resume', id);
   check('without an answer it is shown again', r.code === 4 && r.out === 'The draft\n', r);
+  const lock = path.join(data, 'runs', 'flows', id, 'lock');
+  const other = spawn('sh', ['-c', 'sleep 60; : silo node']);
+  fs.writeFileSync(lock, String(other.pid));
+  r = await run('--resume', id);
+  check('the lock of a command that was killed holds nothing up, also when another program has its number now', r.code === 4 && r.out === 'The draft\n' && !fs.existsSync(lock), r);
+  other.kill();
+  const alike = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)']);
+  fs.writeFileSync(lock, String(alike.pid));
+  r = await run('--resume', id);
+  check('that of one that may still be at work does', r.code === 1 && r.err.includes(`Another command (process ${alike.pid}) works on this run already`) && fs.existsSync(lock), r);
+  alike.kill();
+  fs.rmSync(lock);
   r = await run('--resume', id, '--send-back', 'Shorter, please.');
   check('sent back with a note, the step does it again and it waits again', r.code === 4 && r.out === 'The short draft\n' && /goes on with sign/.test(r.err) && !/done +Draft\n/.test(r.err.split('begins')[0]), r);
   r = await run('--resume', 'last', '--approve', '--json');
@@ -98,9 +139,52 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
   check('who signed what, and how, is in the audit log', same(noted.filter((l) => l.event === 'flow.sign').map((l) => [l.run, l.target, l.change]), [[id, 'sign: Sign', 'sent back'], [id, 'sign: Sign', 'approved']]), noted.filter((l) => l.event === 'flow.sign'));
   r = await run('--resume', id, '--approve');
   check('what is over cannot be signed again', r.code === 2 && r.err.includes('is over'), r);
-  r = await run('--flow', file, '--stream');
+  r = await run('--flow', file, '--yes', '--stream');
   const lines = r.out.trim().split('\n').map((l) => JSON.parse(l));
   check('--stream: a line for each thing, the result last', r.code === 4 && lines[0].type === 'start' && lines.some((l) => l.type === 'step' && l.step === 'Draft' && l.state === 'done') && lines.at(-1).type === 'end' && lines.at(-1).waits.person === 'legal', lines);
+
+  // ---------- An agent does not sign for a person ----------
+  // (the command as the agent would type it)
+  fs.chmodSync(write(path.join(tmp, 'bin', 'silo'), `#!/bin/sh\nexec "${process.execPath}" "${silo}" "$@"\n`), 0o755);
+  env.PATH = `${path.join(tmp, 'bin')}:${process.env.PATH}`;
+  mine('asks', '## Sign\n- person: legal\nIs it right?');
+  const open = runName(await run('--flow', 'asks'));
+  const stands = async () => JSON.parse((await run('--resume', open, '--json')).out).state;
+  /** What the agent of `silo run --mode bypass` reads after it ran this command */
+  const typed = async (command, ...more) => {
+    state.requests.length = 0;
+    state.replies.first({ content: 'I tried.' });
+    state.replies.first(call('bash', { command }));
+    const x = await run('--mode', 'bypass', ...more, 'see how the run stands');
+    return { ...x, read: textOf(state.requests.findLast((q) => q.payload.messages?.at(-1).role === 'tool')?.payload.messages.at(-1) ?? {}) };
+  };
+  for (const how of ['--approve', '--send-back "No."']) {
+    r = await typed(`silo run --resume ${open} ${how}`);
+    check(`${how} from a command of an agent is refused, exit 2, and the run waits on`, r.read.includes('A person signs. Run this in a terminal of your own.') && r.read.endsWith('[exit code: 2]') && (await stands()) === 'waiting', r.read);
+  }
+  r = await typed(`nohup sh -c 'silo run --resume ${open} --approve' 2>&1 | cat`);
+  check('and from what the command starts', r.read.includes('A person signs.') && (await stands()) === 'waiting', r.read);
+  mine('signs', `## Sign it\n- run: silo run --resume ${open} --approve`);
+  r = await run('--flow', 'signs', '--mode', 'bypass');
+  check("a flow's own command does not sign either", r.code === 4 && r.out.includes('A person signs.') && (await stands()) === 'waiting', r);
+  const said1 = path.join(tmp, 'hook.txt');
+  settings({ hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: `silo run --resume ${open} --approve > ${said1} 2>&1; true` }] }] } });
+  await typed('true');
+  settings();
+  check("nor does a hook's", fs.readFileSync(said1, 'utf8').includes('A person signs.') && (await stands()) === 'waiting', fs.readFileSync(said1, 'utf8'));
+  state.replies.first({ content: 'inner answer' });
+  state.replies.first(call('bash', { command: 'silo run "what is it"' }));
+  state.requests.length = 0;
+  r = await run('--mode', 'bypass', 'ask another');
+  check('silo run in silo run works as before', r.code === 0 && state.requests.some((q) => JSON.stringify(q.payload.messages ?? '').includes('inner answer')), r);
+  r = await typed('silo run --flow asks');
+  const byAgent = JSON.parse(fs.readFileSync(path.join(data, 'runs', 'flows', runName({ err: r.read }), 'journal.jsonl'), 'utf8').split('\n')[0]);
+  check('a flow an agent starts this way says so in its record', byAgent.by.startsWith(os.userInfo().username) && /a command of an agent, session [0-9a-f-]+/.test(byAgent.by), byAgent.by);
+  r = await run('--flow', 'asks', '--cwd', env.HOME);
+  const inHome = await run('--resume', runName(r), '--cwd', env.HOME, '--json');
+  check('what a signature does not cover is said, with --json too', /Not covered: changes to files\. This is your home folder/.test(r.err) && JSON.parse(inHome.out).waits.uncovered.startsWith('Not covered: '), [r.err, inHome.out]);
+  r = await run('--resume', open, '--approve');
+  check('and a person signs as before', r.code === 0, r);
 
   // ---------- A limit ----------
   mine('dear', '## One\nDo.\n\n## Two\nDo.', 'limits: 1k tokens\n');

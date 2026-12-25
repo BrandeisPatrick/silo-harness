@@ -7,13 +7,15 @@ import path from 'node:path';
 import type { FlowRun } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
+import { agentSession, isOurs } from '../platform';
 import { problemLines, standingText } from './describe';
-import { cameWith, agreed, type FlowFile, readFlow } from './files';
+import { agreed, cameWith, type FlowFile, flowAt } from './files';
 import { newRunId, readJournal, runIds } from './journal';
 import { lastResult } from './material';
 import { mayStart, readLimits } from './parse';
 import type { Flows } from './service';
 import { answersFor } from './runs';
+import { localUser } from './signature';
 import { replay, runOf } from './state';
 
 /** Asked for in a way that does not do (`usage`), or it cannot start as Silo is set up */
@@ -55,31 +57,29 @@ export function modeOfRun(root: string, name: string, cwd: string): PermissionMo
   }
 }
 
+/** The locks this process holds: one with its number that is not among them is of an earlier process that had it */
+const held = new Set<string>();
+
 /** Whether a command has this run: two at once would do its steps twice */
 export function lockRun(dir: string): () => void {
   const file = path.join(dir, 'lock');
   for (let i = 0; i < 3; i++) {
     try {
       fs.writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 });
-      return () => fs.rmSync(file, { force: true });
+      held.add(file);
+      return () => {
+        held.delete(file);
+        fs.rmSync(file, { force: true });
+      };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
       const pid = Number(fs.readFileSync(file, 'utf8'));
-      if (pid && alive(pid)) throw new FlowError(`Another command (process ${pid}) works on this run already.`, false);
-      // (it was killed: its lock stands for nothing)
+      if (pid === process.pid ? held.has(file) : isOurs(pid)) throw new FlowError(`Another command (process ${pid}) works on this run already.`, false);
+      // (it was killed, and another program may have its number by now: its lock stands for nothing)
       fs.rmSync(file, { force: true });
     }
   }
   throw new FlowError('Another command works on this run already.', false);
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM';
-  }
 }
 
 /** The flow `--flow` names: a file when it looks like one, else a name */
@@ -96,14 +96,19 @@ export function flowNamed(app: App, flows: Flows, cwd: string, name: string): Fl
   } catch (err) {
     throw new FlowError(`${name} could not be read (${(err as NodeJS.ErrnoException).code ?? String(err)}).`);
   }
-  const own = flows.files(cwd).find((f) => f.info.file === file);
-  return own ?? readFlow(app, cwd, raw, file, file.startsWith(cwd + path.sep) ? 'project' : 'user');
+  return flowAt(app, cwd, file, raw);
+}
+
+/** Who runs this command, for the run's record: a command an agent typed says so */
+export function commandUser(): string {
+  const session = agentSession();
+  return `${localUser()}${session ? ` (a command of an agent, ${session.startsWith('mcp:') ? '' : 'session '}${session})` : ''}`;
 }
 
 /** What somebody has to agree to who names a project's flow on the command line, or '' */
 export function toAgree(app: App, flows: Flows, cwd: string, f: FlowFile, mode: PermissionMode): string {
   if (!mayStart(f.info) || agreed(app, cwd, f)) return '';
-  return `"${f.info.name}" came with ${cameWith(f)}. This is what it runs:\n${flows.runsOf(cwd, f.info, mode).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
+  return `"${f.info.name}" ${cameWith(f)}. This is what it runs:\n${flows.runsOf(cwd, f.info, mode).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
 }
 
 export interface Drive {

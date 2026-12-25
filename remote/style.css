@@ -480,6 +480,7 @@ a.chat-card:active { background: var(--hover); }
 .sign-result { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-subtle); }
 .sign-result > h3 { margin: 0 0 8px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-400); }
 .sign-files { margin: 0; padding: 0; list-style: none; font-family: var(--mono); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.sign-uncovered { margin: 12px 0 0; font-size: 13px; line-height: 18px; color: var(--text-400); }
 .sign-foot { padding: 12px 20px 4px; border-top: 1px solid var(--border-subtle); }
 .sign-news { margin: 0 0 10px; font-size: 13px; line-height: 18px; color: var(--text-200); }
 .sign-news.wrong { color: var(--danger); }

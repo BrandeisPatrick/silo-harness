@@ -13,7 +13,7 @@ import { errorLine, resolveProvider, summarize } from '../providers';
 import { firstMessage, type Message, nextMessage, reminder } from './brief';
 import { FINISH, finishTool } from './finish';
 import type { Did, DoneBy, Out } from './journal';
-import { clip } from './material';
+import { clip, exitOf } from './material';
 import { briefOf, type RunState, type StepState, type Unit } from './state';
 
 /** A turn that ends without a result is reminded this often */
@@ -39,7 +39,7 @@ export interface StepHost {
 }
 
 /** For the record of the run */
-export type Noted = { t: 'held'; why: string } | (Did & { t: 'refused'; why: string }) | (Did & { t: 'acted'; how: 'ok' | 'failed' | 'cut' });
+export type Noted = { t: 'held'; why: string } | (Did & { t: 'refused'; why: string }) | (Did & { t: 'acted'; how: 'ok' | 'failed' | 'cut'; exit?: number });
 
 /** What a session for a step is made with, worked out before it is made (an agent's model is looked up) */
 export interface Made {
@@ -96,9 +96,6 @@ export function doneBy(app: App, session: string, command: boolean): DoneBy | un
   }
 }
 
-/** How a command ended: the last such line of what it gave */
-const exitOf = (text: string): string | undefined => [...text.matchAll(/\[exit code: ([^\]\n]*)\]/g)].pop()?.[1];
-
 /** The most of a call's arguments the record keeps */
 const MAX_GIVEN = 2000;
 
@@ -128,6 +125,8 @@ export class StepAtWork {
   private dropped = false;
   private takeBack: Disposer | null = null;
   private sentBack = 0;
+  /** How the command of a `run:` step ended: a code, or a word when it did not end by itself */
+  private exit: string | undefined;
   private readonly forgotten: { tokens: number; usd: number };
   /** Its calls that have not ended; asks: a card is up for it, so it has not run */
   private readonly calls = new Map<string, { name: string; args: unknown; asks?: string }>();
@@ -265,13 +264,21 @@ export class StepAtWork {
     if (ev.halted === 'refused') this.host.did({ t: 'refused', ...did, why: whyNot(ev.result) });
     else if (this.isOutside(call)) {
       // (a command that did not end by itself has a word there, not a number)
-      const code = BASH_TOOLS.has(call.name) ? exitOf(ev.result) : undefined;
-      const how = ev.halted === 'stopped' || (code !== undefined && !/^\d+$/.test(code)) ? 'cut' : ev.ok && (code === undefined || code === '0') ? 'ok' : 'failed';
-      this.host.did({ t: 'acted', ...did, how });
+      const code = BASH_TOOLS.has(call.name) ? (ev.exit?.toString() ?? exitOf(ev.result)) : undefined;
+      const exit = code !== undefined && /^\d+$/.test(code) ? Number(code) : undefined;
+      if (this.step.step.kind === 'command') {
+        this.exit = code;
+        // (it is no command that can end here, such as a sign-in: nothing ran)
+        if (code === undefined && ev.halted !== 'stopped') return;
+      }
+      const how = ev.halted === 'stopped' || (code !== undefined && exit === undefined) ? 'cut' : ev.ok && !exit ? 'ok' : 'failed';
+      this.host.did({ t: 'acted', ...did, how, ...(exit === undefined ? {} : { exit }) });
     }
   }
 
+  /** It reaches past this computer, or may: what the command of a `run:` line reaches nobody can tell from it */
   private isOutside({ name, args }: { name: string; args: unknown }): boolean {
+    if (this.step.step.kind === 'command') return true;
     const session = this.app.store.get(this.session);
     return actsOutside((session && accessOf(session)) ?? 'look', name, args, this.app.service<McpManager>('mcp')?.view(this.state.cwd).lookup(name));
   }
@@ -280,7 +287,7 @@ export class StepAtWork {
     const { command } = this.step.step;
     const said = this.app.store.get(this.session)?.messages.filter((m) => m.role === 'tool').pop()?.content;
     const text = typeof said === 'string' ? said : '';
-    const code = exitOf(text);
+    const code = this.exit ?? exitOf(text);
     if (reason === 'aborted' || code?.startsWith('stopped')) return this.host.stopped();
     if (reason === 'error' && code === undefined) return this.over({ why: this.error || 'It gave no reason.' });
     // Not allowed, or it is a sign-in that waits for the user: nothing was tried, so nothing goes back to be put right
@@ -318,7 +325,12 @@ export class StepAtWork {
   /** The run no longer wants it: it is stopped, and nothing more is heard from it */
   drop(stop: boolean): void {
     // (what it was in the middle of: nobody knows how far that got)
-    if (!this.dropped) for (const c of this.calls.values()) if (!c.asks && this.isOutside(c)) this.host.did({ t: 'acted', ...told(c.name, c.args), how: 'cut' });
+    if (!this.dropped) {
+      for (const c of this.calls.values()) {
+        if (!c.asks && this.isOutside(c)) this.host.did({ t: 'acted', ...told(c.name, c.args), how: 'cut' });
+        else if (c.asks && this.step.step.kind === 'command') this.host.did({ t: 'refused', ...told(c.name, c.args), why: 'The run was stopped before anybody allowed it' });
+      }
+    }
     this.leave();
     if (stop) this.app.runtime.stop(this.session);
   }

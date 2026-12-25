@@ -69,7 +69,7 @@ A `##` heading is a step. Under it come its settings, a `- key: value` line each
 | `may: look` | what it may do at most: `look` (the default), `run commands`, `change files`, `act outside` |
 | `if not approved: back to Write, at most 3 times` | the step is a check: its problems go back by number. After the last time, you decide |
 | `person: head of sales` | somebody reads what it gets, and [signs or sends it back](#signatures) |
-| `run: npm test` | a command and no agent. With `if not approved`, its exit code decides |
+| `run: npm test` | a command and no agent. With `if not approved`, its exit code decides. When it sends or pushes something, add `may: act outside`: it holds nothing back, and the page you start from, and the record, say so |
 | `gives: list of id, title` | the shape of the result; or `gives: one of refund, other` |
 | `each: ticket in Sort, at most 30` | one session for each entry of that list, a few at a time. `{ticket}` is the entry |
 | `only if: Sort is refund` | the step is skipped when `Sort` gave another word |
@@ -111,9 +111,13 @@ Your [limit for each request](reference.md#a-spending-limit) holds as well: each
 
 At a step with `person:` the run waits, for days if need be, and over a restart. You see the results it `gets` and the files the run changed. **Approve** and it goes on. **Send back** with a note and the step named in `if not approved` does it again; the checks in between start counting anew.
 
-You sign what you were shown. If one of those files changes before you sign, you are shown it again. A signature is not a permission: the step after it asks for what it always asks for.
+You sign what you were shown. If one of those files changes before you sign, you are told which, and shown it again. A program that keeps writing there, such as a development server with a log, keeps you from signing: stop it first. A signature is not a permission: the step after it asks for what it always asks for.
+
+**Which files count.** All that changed since the run began: in a git repository also those git ignores, and in a folder without git too. Folders of installed packages and of caches (`node_modules`, `.venv`, `.cache` and the like) are left out, and so is what a command changed outside the project. When Silo cannot look at everything, the signature says what it does not cover: a folder with more than 10,000 files to look at, your home folder, or, on another machine, files that git ignores there. The record says it too.
 
 You decide in the same way when a check still says no after its last round, or when a step says that it cannot be done.
+
+**A person signs, not an agent.** `--approve` and `--send-back` say no in a command that an agent, a step's `run:` line or a hook started ([how they know](reference.md#silo-run)). Sign in the window or in a terminal of your own.
 
 **From your phone.** The page of [Remote control](reference.md#remote-control) says which flows wait and shows the same text, with Approve and Send back. What changes meanwhile is shown anew, and an answer to the old text signs nothing. A text too long to show whole there is approved on your Mac. The record says that a signature came from the phone. The page asks nobody's name, so whoever has its link can sign.
 
@@ -133,7 +137,7 @@ silo run --resume <run> --approve
 silo run --resume <run> --send-back "The second table is last month's."
 ```
 
-At a signature the command prints what there is to sign and ends with exit code 4. `--resume` goes on from there, also after Ctrl-C. A run that reached a limit goes on with `--resume <run> --limits "$10"`. A project's flow needs `--yes`. Nobody is there to answer cards, so give a `--mode` and `--allow` rules that let the steps do their work; what was refused is listed at the end with the rule it needed. A run goes on in the mode it was started in, unless `--resume` comes with another `--mode`. The other options are those of [`silo run`](reference.md#silo-run). These runs are not the app's: each goes on only where it was started.
+At a signature the command prints what there is to sign and ends with exit code 4. `--resume` goes on from there, also after Ctrl-C. A run that reached a limit goes on with `--resume <run> --limits "$10"`. A project's flow needs `--yes`, and so does a file you name by its path, unless it lies in `~/.silo-harness/flows/`: without it, the command shows what the flow runs and starts nothing. Nobody is there to answer cards, so give a `--mode` and `--allow` rules that let the steps do their work; what was refused is listed at the end with the rule it needed. A run goes on in the mode it was started in, unless `--resume` comes with another `--mode`. The other options are those of [`silo run`](reference.md#silo-run). These runs are not the app's: each goes on only where it was started.
 
 ## The record of a run
 
@@ -145,6 +149,8 @@ silo run --flow weekly-report --record record.json
 One file to keep, or to hand over with the work: the flow file as it was; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; every signature with name, time, note and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
 
 `silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest. `--record` writes the file when the run ends or waits for you.
+
+What a command reaches cannot be told from the command. So each `run:` command that ran is listed as one that may have reached outside this computer, with its exit code; with `may: act outside` in the file, as one that did. Of an agent's step that may run commands, the record says that they are in its session.
 
 It says itself what it is worth. A name in it is that of the user account on that computer, and nobody checks who sat there. The file is not sealed: whoever has it can change it. Keys and passwords that Silo knows are left out.
 

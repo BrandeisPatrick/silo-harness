@@ -6,6 +6,9 @@ import { isRecord } from '../platform';
 import type { Out } from './journal';
 import type { RunState, StepState } from './state';
 
+/** How a command ended: the last such line of what it gave (tools/shell.ts). None: it did not run */
+export const exitOf = (text: string): string | undefined => [...text.matchAll(/\[exit code: ([^\]\n]*)\]/g)].pop()?.[1];
+
 export interface Material {
   /** The step it comes from */
   from: string;

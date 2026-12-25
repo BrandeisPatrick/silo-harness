@@ -143,6 +143,10 @@ export interface FlowSignoff {
   /** What is signed: the results the step gets, as Markdown, and the files changed when there are any */
   shows: { title: string; markdown: string }[];
   files?: string[];
+  /** Which changes to files the signature does not cover and why, in words; not there when it covers all of them */
+  uncovered?: string;
+  /** What changed after it was shown before, in a few words: "a.csv changed" */
+  since?: string;
   /** Of all that is shown: a signature for anything else is refused, and changed files ask again */
   hash: string;
 }

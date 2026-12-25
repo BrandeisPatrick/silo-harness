@@ -5,7 +5,7 @@
 import path from 'node:path';
 import type { TerminalTabInfo } from '../../shared/types';
 import { repoPrograms } from '../permissions';
-import { envOf, tilde } from '../platform';
+import { agentEnv, envOf, tilde } from '../platform';
 import { type CommandEnd, describeTabs, type TerminalManager } from './terminal-manager';
 import type { Tool } from './types';
 import { truncateMiddle } from './types';
@@ -71,7 +71,7 @@ export const terminalRun: Tool = {
     const repo = await repoPrograms(command, given && path.isAbsolute(given.cwd) ? given.cwd : ctx.cwd, { from, PATH: from.PATH, terminal: true });
     const approval = await ctx.approve('terminal_run', command, undefined, repo.starts.length ? { starts: repo.starts } : undefined);
     if (!approval.ok) return { content: approval.message };
-    const tabId = given ? given.id : tm.create(undefined, undefined, true, ctx.cwd, envOf(ctx.config)).id;
+    const tabId = given ? given.id : tm.create(undefined, undefined, true, ctx.cwd, { ...from, ...agentEnv(ctx.sessionId) }).id;
     const timeout = clampInt(args.timeout_ms, 1000, MAX_TIMEOUT, 15_000);
     const r = await tm.run(tabId, command, timeout);
     const t = tm.get(tabId);

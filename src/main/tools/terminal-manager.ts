@@ -10,7 +10,7 @@ import { Terminal as HeadlessTerminal, type IMarker } from '@xterm/headless';
 import type { TerminalTabInfo } from '../../shared/types';
 import { programsOf } from '../permissions';
 import { machine, quoted } from '../machines';
-import { onMachine, shownPath, spaceGitEnv, tilde } from '../platform';
+import { AGENT_SESSION, agentEnv, agentSession, onMachine, shownPath, spaceGitEnv, tilde } from '../platform';
 
 type IPty = import('node-pty').IPty;
 
@@ -191,13 +191,16 @@ export class TerminalManager extends EventEmitter {
     const shellPath = this.opts.shell ?? process.env.SHELL ?? '/bin/zsh';
     const shell = path.basename(shellPath);
     const env = this.environment(shell, from);
+    // A tab the user opens is the user's, also in an app that was itself started from a command of an agent
+    const session = agent ? agentSession(from) : undefined;
+    if (!session) delete env[AGENT_SESSION];
     const id = `tab-${++this.seq}`;
     const wanted = cols && rows ? { cols, rows } : (this.lastSize ?? { cols: 120, rows: 30 });
     const size = { cols: Math.max(2, Math.floor(wanted.cols) || 120), rows: Math.max(1, Math.floor(wanted.rows) || 30) };
     const there = onMachine(cwd);
     // On another machine: ssh itself, in a terminal where it may ask what it has to (a password, a new machine's key)
-    // (a commit made there carries the name of the space this window is in, as here)
-    const named = Object.entries(spaceGitEnv()).map(([k, v]) => `export ${k}=${quoted(v)} && `).join('');
+    // (a commit made there carries the name of the space this window is in, and an agent's tab the agent's session, as here)
+    const named = Object.entries({ ...spaceGitEnv(), ...(session ? agentEnv(session) : {}) }).map(([k, v]) => `export ${k}=${quoted(v)} && `).join('');
     const [program, args] = there ? ['ssh', machine(there.host).argv([`${named}cd ${quoted(there.dir)} && exec "$SHELL" -l`], true)] : [shellPath, ['-l']];
     const pty = loadPty().spawn(program, args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: there ? os.homedir() : cwd, env });
     const screen = new HeadlessTerminal({ cols: size.cols, rows: size.rows, scrollback: SCROLLBACK, allowProposedApi: true });

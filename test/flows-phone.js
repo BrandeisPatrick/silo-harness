@@ -84,7 +84,7 @@ function lists(base) {
   fs.writeFileSync(edited, 'two');
   const moved = await post({ run: made, step: 'Look', hash: page.hash, approve: true });
   const fresh = await get(`signoff?run=${made}`);
-  check('a file that changed since is asked about again', moved.status === 409 && /A file changed/.test(moved.error) && fresh.hash !== page.hash, moved);
+  check('a file that changed since is asked about again', moved.status === 409 && /^page\.html changed since/.test(moved.error) && fresh.since === 'page.html changed' && fresh.hash !== page.hash, moved);
   check('and the page is told of the new one', await eventually(() => phone.got.at(-1)?.[0]?.hash === fresh.hash), phone.got.at(-1));
   check('which can be signed', (await post({ run: made, step: 'Look', hash: fresh.hash, approve: true })).ok === true);
   await t.until(made, 'done');

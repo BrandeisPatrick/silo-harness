@@ -169,7 +169,7 @@ async function waitFor(win, code, ms = 4000) {
 async function waitingFlows(win, flows) {
   const waitsFor = (id, name, step, signoff) => ({ id, flow: { name }, state: signoff.why ? 'stuck' : 'waiting', signoff: { step, person: 'you', text: '', shows: [], ...signoff } });
   const report = '# Week 52\n\nSales were **4,210**, up 6% on the week before. Two orders are late:\n\n- 1187, waiting for the carrier\n- 1192, address to be checked\n\n## What to decide\nWhether the late ones get a discount. Last time it was 10%, and [the policy](https://example.com/policy) allows 15%.\n\n| Shop | Orders |\n| --- | --- |\n| North | 312 |\n| South | 288 |';
-  const letters = waitsFor('r1', 'weekly-report', 'Sign-off', { hash: 'h1', person: 'Ada', text: 'May this go to the whole team?', shows: [{ title: 'Write', markdown: report }, { title: 'Look up <b>', markdown: 'Every figure was found in `sales.csv`.' }], files: ['reports/2026-52.md', 'reports/figures.csv'] });
+  const letters = waitsFor('r1', 'weekly-report', 'Sign-off', { hash: 'h1', person: 'Ada', text: 'May this go to the whole team?', shows: [{ title: 'Write', markdown: report }, { title: 'Look up <b>', markdown: 'Every figure was found in `sales.csv`.' }], files: ['reports/2026-52.md', 'reports/figures.csv'], uncovered: 'Not covered: changes to files in data/. There is too much to look at, or it cannot be read.' });
   const shown = () => js(win, `(() => { const s = document.getElementById('sign'); const v = (id) => { const e = document.getElementById(id); return e.hidden ? null : e.disabled ? '(' + e.textContent.trim() + ')' : e.textContent.trim(); }; return { open: !s.hidden, title: v('sign-title'), step: v('sign-step'), body: document.getElementById('sign-body').innerText, news: v('sign-news'), buttons: ['sign-back', 'sign-approve', 'sign-cancel', 'sign-send'].map(v).filter(Boolean) }; })()`);
   const line = () => js(win, `(() => { const w = document.getElementById('waits'); return w.hidden ? null : w.innerText.replace(/\\s+/g, ' ').trim(); })()`);
   check('flows: no line while nothing waits', (await line()) === null, await line());
@@ -180,7 +180,7 @@ async function waitingFlows(win, flows) {
   await tap(win, '#waits button');
   check('flows: a tap opens the text to sign', await waitFor(win, `document.querySelectorAll('#sign-body .sign-result').length === 3`));
   let sheet = await shown();
-  check('flows: whose it is, the question, every result and the files', sheet.title === 'weekly-report' && sheet.step === 'Sign-off · for Ada to sign' && ['May this go to the whole team?', 'Sales were 4,210', 'Look up <b>', 'Every figure was found', '2 changed files', 'reports/2026-52.md'].every((w) => sheet.body.includes(w)) && JSON.stringify(sheet.buttons) === JSON.stringify(['Send back…', 'Approve']), sheet);
+  check('flows: whose it is, the question, every result and the files', sheet.title === 'weekly-report' && sheet.step === 'Sign-off · for Ada to sign' && ['May this go to the whole team?', 'Sales were 4,210', 'Look up <b>', 'Every figure was found', '2 changed files', 'reports/2026-52.md', 'Not covered: changes to files in data/.'].every((w) => sheet.body.includes(w)) && JSON.stringify(sheet.buttons) === JSON.stringify(['Send back…', 'Approve']), sheet);
   check('flows: the buttons are on the screen, and nothing is wider than it', await waitFor(win, `(() => { const b = document.getElementById('sign-approve').getBoundingClientRect(); const e = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return b.bottom <= innerHeight && e && e.id === 'sign-approve' && document.getElementById('sign-body').scrollWidth <= document.getElementById('sign-body').clientWidth; })()`));
   await shot(win, '6e-flow-sign');
 
@@ -191,9 +191,9 @@ async function waitingFlows(win, flows) {
   check('flows: with one it can go', await waitFor(win, `!document.getElementById('sign-send').disabled`));
   await shot(win, '6e-flow-back');
   // The text changes on the Mac while the note is written
-  letters.signoff = { ...letters.signoff, hash: 'h2', shows: [{ title: 'Write', markdown: report.replace('Two orders are', 'One order is') }] };
+  letters.signoff = { ...letters.signoff, hash: 'h2', since: 'reports/figures.csv changed', shows: [{ title: 'Write', markdown: report.replace('Two orders are', 'One order is') }] };
   flows.tell(letters);
-  check('flows: what changed meanwhile is shown, and said', await waitFor(win, `document.getElementById('sign-body').innerText.includes('One order is') && document.getElementById('sign-news').textContent.startsWith('Something changed since you looked')`));
+  check('flows: what changed meanwhile is shown, and said', await waitFor(win, `document.getElementById('sign-body').innerText.includes('One order is') && document.getElementById('sign-news').textContent.startsWith('reports/figures.csv changed since you looked')`));
   check('flows: the note that was begun is still there', (await js(win, `document.getElementById('sign-note').value`)) === 'Name the carrier.');
   await js(win, `document.getElementById('sign-send').click()`);
   await sleep(200);

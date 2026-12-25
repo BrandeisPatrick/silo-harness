@@ -16,7 +16,7 @@ import { removeOver } from './kept';
 import { limitsFor } from './limits';
 import { allSteps, mayStart } from './parse';
 import { type Answer, Runner, type RunnerHost, type Signature } from './runner';
-import { localUser } from './signature';
+import { keepBase, localUser } from './signature';
 import { replay, runOf, summaryOf } from './state';
 import { modelOfSpec, prepareStep } from './step';
 
@@ -330,12 +330,13 @@ export class Runs {
     if ('error' in looked) return no(looked.error);
     const said = answersFor(flow, input.answers);
     if ('error' in said) return { ...no(said.error), ...(said.missing ? { asks: said.missing } : {}) };
-    const base = flow.copy ? undefined : await markProject(cwd);
+    const marked = flow.copy ? undefined : await markProject(cwd, [this.app.userData]);
     if (this.closed) return no('The app is closing.');
     const id = input.id ?? newRunId(this.host.now());
     const by = this.host.who();
     try {
       const journal = Journal.create(this.root, id, input.raw);
+      const base = marked && keepBase(this.folderOf(id), marked);
       const entry = journal.add(
         { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers: said.answers, limits: limitsFor(flow.limits, input.limits), ...(by ? { by } : {}), ...(input.from ? { from: input.from } : {}), mode, ...(base ? { base } : {}), ...(input.tell ? { tell: true } : {}) },
         this.host.now(),
@@ -384,6 +385,7 @@ export class Runs {
       for (const { id: session } of sessions) {
         const own = this.app.store.get(session)?.mode;
         if (own) this.app.runtime.setMode(session, own === state.mode && !step.agent ? mode : narrower(own, mode));
+        this.app.runtime.tightenBelow(session, mode);
       }
     }
   }

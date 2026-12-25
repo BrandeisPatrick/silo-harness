@@ -113,6 +113,7 @@ const PLACES = {
   'workspace/folders.ts': ['home', TILDE],
   'workspace/instructions.ts': ['config home outer silo tool', 'the space\'s own; yours, ~/.claude and ~/.agents too, only when space.json shares them'],
   'workspace/plugins.ts': ['config', 'the space\'s own plugins, with their settings and data'],
+  'workspace/since.ts': ['home', 'the home folder is no project whose files are listed: the same in a space'],
   'workspace/skills.ts': ['home outer silo tool user', 'the space\'s own; yours, ~/.claude and ~/.agents too, only when space.json shares them'],
 };
 

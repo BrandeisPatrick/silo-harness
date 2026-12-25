@@ -3,7 +3,7 @@ import type { HookEvent } from '../../shared/hooks';
 import type { WorktreeSetupService } from '../app';
 import type { FireContext, HookEngine, HookOutcome } from '../hooks';
 import { errorMessage } from '../providers';
-import { envOf, projectFolder } from '../platform';
+import { agentEnv, envOf, projectFolder } from '../platform';
 import { HOOK_NOTE_PREFIX, type Session, type SessionStore } from '../sessions';
 import { plainReason } from './approval-keys';
 import type { AgentOptions } from './agent';
@@ -70,7 +70,7 @@ export async function fireHook(host: HooksHost, event: HookEvent, fields: Record
       sessionId: sessionId ?? host.session.id,
       cwd,
       projectDir: projectFolder(cwd),
-      env: envOf(host.getConfig()),
+      env: { ...envOf(host.getConfig()), ...agentEnv(host.session.id) },
       transcriptPath: transcriptPath ?? host.store.file(host.session.id),
       permissionMode: host.getConfig().permissionMode,
       sub: !!host.session.parentId,
@@ -159,7 +159,7 @@ export async function startSessionHooks(host: HooksHost): Promise<void> {
   // First, so that the hooks find what it installs
   const setup = worktreeSetup(host);
   if (setup?.waits(host.cwd())) {
-    const done = await setup.run(host.cwd(), { signal, status: (text) => host.emit({ type: 'hook_status', text }) });
+    const done = await setup.run(host.cwd(), { signal, session: host.session.id, status: (text) => host.emit({ type: 'hook_status', text }) });
     host.addHookNote('SessionStart', [done.note]);
     if (done.problem) host.emit({ type: 'error', kind: 'notice', message: done.problem });
     host.emit({ type: 'hook_status', text: '' });

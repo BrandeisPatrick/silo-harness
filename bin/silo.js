@@ -164,7 +164,7 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
   --flow <name|file>  start this flow; the options above but --agent, --goal, --check, --schema, --add-dir, --max-usd
                       and --max-tokens hold for each of its steps
   --answer <a>=<text> what the flow asks for (repeat it)
-  --yes               agree to what the flow of a project or a plugin runs; without it, that is shown and nothing starts
+  --yes               agree to what a flow runs that is not in your own flows folder; without it, that is shown and nothing starts
   --resume <run>      go on with the run of a flow; with --approve, or --send-back "<note>", when it waits for a person
   --limits "<what>"   with --resume, for a run that reached a limit: "$10, 2 h"
   --record <file>     write the record of the run here when it ends or waits (JSON when the name ends in .json);
@@ -1159,6 +1159,7 @@ function flowSummary(r) {
     ...(r.record ? [`The record of the run: ${r.record}`] : []),
     ...(r.worktree ? [`It worked in ${r.worktree.path}, on the branch ${r.worktree.branch}.`] : []),
     ...(r.waits?.files ? [`Changed so far: ${r.waits.files.join(', ')}`] : []),
+    ...(r.waits?.uncovered ? [r.waits.uncovered] : []),
     ...refusedLines(r.refused),
   ].join('\n');
 }

@@ -44,6 +44,8 @@ export interface SessionAgent {
   omitInstructions?: boolean;
   /** Model calls one request may make, when that is less than the app's limit */
   maxTurns?: number;
+  /** The permission mode its file asked for: a run that is gone on with (`silo run --resume`) gets no looser one, whatever became of the file */
+  mode?: PermissionMode;
   /** Its instructions stand in place of what the prompt says of who the agent is and how it works */
   promptReplaced?: boolean;
   /** …and what else its file changes of the prompt, the files it names read */

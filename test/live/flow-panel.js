@@ -229,10 +229,11 @@ const js = (v) => JSON.stringify(v);
     await paint();
     check('Show all opens it', !(await ev(`document.querySelector('#flow-pane .flow-result').classList.contains('folded')`)) && !(await drawnWell()).length, await drawnWell());
     // Refused, because the state behind it is another one now
-    await push(at('signing', { signoff: signoff('h2', { files: ['src/cart.ts', 'src/late-change.ts'] }) }), true);
+    await push(at('signing', { signoff: signoff('h2', { files: ['src/cart.ts', 'src/late-change.ts'], since: 'src/late-change.ts changed', uncovered: 'Not covered: changes to files in data/ and models/. There is too much to look at, or it cannot be read.' }) }), true);
     await press('Approve');
     await sleep(120);
-    check('something changed since: refused, the new state is there and says so', (await calls()).at(-1)[2].hash === 'h1' && /Something changed since you looked/.test(await text('.flow-changed')) && /late-change\.ts/.test(await text('.flow-sign')) && (await shown('.flow-sign')), [await calls(), await text('.flow-sign')]);
+    check('something changed since: refused, the new state is there and says so', (await calls()).at(-1)[2].hash === 'h1' && /^src\/late-change\.ts changed since you looked/.test(await text('.flow-changed')) && /late-change\.ts/.test(await text('.flow-sign')) && (await shown('.flow-sign')), [await calls(), await text('.flow-sign')]);
+    check('… and what it does not cover stands under the files', /^Not covered: changes to files in data\//.test(await text('.flow-uncovered')) && !(await drawnWell()).length, await drawnWell());
     await press('Approve');
     check('… a click right after, meant for what stood there before, is not taken', (await calls()).length === 1, await calls());
     await shoot('10-changed');

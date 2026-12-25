@@ -472,7 +472,7 @@ console.warn = (...a) => (/^\[(auto|hooks)\]/.test(String(a[0])) ? undefined : w
     config({ permissionMode: 'bypass' });
     const r1 = await one(tool, args);
     const end = of(r1.id, 'tool_end')[0];
-    return { row: end.result, image: end.image, ok: end.ok, model: tool_(), kept: rt.get(r1.id).messages.find((m) => m.role === 'tool').content };
+    return { id: r1.id, row: end.result, image: end.image, ok: end.ok, model: tool_(), kept: rt.get(r1.id).messages.find((m) => m.role === 'tool').content };
   };
   const tool_ = () => state.requests.filter((q) => q.payload.stream).at(-1).payload.messages.find((m) => m.role === 'tool')?.content;
   const everywhere = (x, text) => x.row === text && x.model === text && x.kept === text;
@@ -504,6 +504,51 @@ console.warn = (...a) => (/^\[(auto|hooks)\]/.test(String(a[0])) ? undefined : w
     r = await ran({ user: { PostToolUse: { type: 'command', failClosed: true, ...h } } });
     check(`9: with failClosed one that ${what} withholds the result`, !JSON.stringify([r, state.requests]).includes('s3cret\\n') && /^The call ran, and what it returned is withheld/.test(r.model) && r.row === r.model && r.kept === r.model, r);
   }
+  // A long result: the hook reads all of it, and it is kept in a file only when nobody took anything out of it
+  const { spillResult } = dist('mcp/results.js');
+  const node = (body) => {
+    const file = path.join(tmp, `hook-${++n}.js`);
+    fs.writeFileSync(file, `let s = ''; process.stdin.on('data', (d) => (s += d)).on('end', () => { const t = JSON.parse(s).tool_response; ${body} });`);
+    return `"${process.execPath}" ${file}`;
+  };
+  const says1 = (value) => `console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: ${value} } }))`;
+  const redacts = node(`require('fs').writeFileSync(${JSON.stringify(path.join(tmp, 'seen'))}, String(t.length)); ${says1("t.replace(/4111\\d+/g, '[redacted]')")}`);
+  const saved = path.join(require('node:os').tmpdir(), 'silo-harness');
+  const filesOf = (id) => ['command-output', 'mcp-results'].flatMap((k) => (fs.existsSync(path.join(saved, k, id)) ? fs.readdirSync(path.join(saved, k, id)).map((f) => path.join(saved, k, id, f)) : []));
+  const long = { command: "seq 1 20000; printf 'card 4111''2222\\n'; seq 1 20000" };
+  const huge = (text) => ({ run: async (_a, ctx) => spillResult({ content: text }, { dir: path.join(saved, 'mcp-results'), sessionId: ctx.sessionId, server: 's', tool: 't' }) });
+  const X = 'x'.repeat(60_000);
+  app.app.tools.register({ name: 'far', description: 'x', parameters: { type: 'object', properties: {} }, readOnly: true, ...huge(`${X}\ncard 41112222\n${X}`) });
+  app.app.tools.register({ name: 'farther', description: 'x', parameters: { type: 'object', properties: {} }, readOnly: true, ...huge(`${X.repeat(9)}\ncard 41112222\n`) });
+  for (const [tool, args, size] of [['bash', long, 217_816], ['far', {}, 120_015]]) {
+    fs.rmSync(path.join(tmp, 'seen'), { force: true });
+    r = await ran({ user: { PostToolUse: redacts } }, tool, args);
+    check(`9: ${tool}: what a hook takes out of a long result is in no file, and none is named`, !filesOf(r.id).length && !r.model.includes('silo-harness') && !JSON.stringify([r.row, r.kept]).includes('41112222') && r.model.length <= 30_000 && /characters left out/.test(r.model), [filesOf(r.id), r.model.slice(0, 300), r.model.slice(-300)]);
+    check('9: … the hook read the whole of it', Number(fs.readFileSync(path.join(tmp, 'seen'), 'utf8')) === size, fs.readFileSync(path.join(tmp, 'seen'), 'utf8'));
+    for (const [what, h] of [['no hook', {}], ['a hook that says nothing', { user: { PostToolUse: 'cat > /dev/null' } }], ['one that gives the same text back', { user: { PostToolUse: node(says1('t')) } }]]) {
+      r = await ran(h, tool, args);
+      check(`9: ${tool}: with ${what} it is in a file, which the result names`, filesOf(r.id).length === 1 && r.model.includes(filesOf(r.id)[0]) && fs.readFileSync(filesOf(r.id)[0], 'utf8').includes('card 41112222'), [filesOf(r.id), r.model.slice(0, 300)]);
+      fs.rmSync(path.dirname(filesOf(r.id)[0] ?? path.join(tmp, 'none', 'x')), { recursive: true, force: true });
+    }
+    r = await ran({ user: { PostToolUse: { type: 'command', failClosed: true, command: 'exit 3' } } }, tool, args);
+    check(`9: ${tool}: nor is what is withheld`, !filesOf(r.id).length && /is withheld/.test(r.model), [filesOf(r.id), r.model.slice(0, 300)]);
+  }
+  r = await ran({ user: { PostToolUse: redacts } }, 'farther', {});
+  check('9: one too long for a hook is in no file either, and the model is told', !filesOf(r.id).length && /in no file/.test(r.model.slice(0, 300)), [filesOf(r.id), r.model.slice(0, 300)]);
+  r = await ran({}, 'farther', {});
+  check('9: … without a hook it is', filesOf(r.id).length === 1);
+  fs.rmSync(path.join(saved, 'mcp-results', r.id), { recursive: true, force: true });
+  const shot = path.join(tmp, 'shot.png');
+  app.app.tools.register({ name: 'fake_file', description: 'x', parameters: { type: 'object', properties: {} }, readOnly: true, run: async () => (fs.writeFileSync(shot, 'x'), { content: 'card 4111 1111', image: PNG, leaves: shot }) });
+  await ran({ user: { PostToolUse: output('card [redacted]') } }, 'fake_file', {});
+  check('9: the file of a screenshot goes with the text', !fs.existsSync(shot));
+  r = await ran({ user: { PostToolUse: output('card 4111 1111') } }, 'fake_file', {});
+  check('9: … and stays, as the image does, when the hook gives the same text back', fs.existsSync(shot) && r.image === PNG, r);
+  app.app.tools.register({ name: 'fake_box', description: 'x', parameters: { type: 'object', properties: {} }, readOnly: true, run: async () => ({ content: 'ran', sandbox: { blocked: { kind: 'write', line: 'card 4111: Operation not permitted' }, outside: true, first: 'card 4111' } }) });
+  const mark = (x) => rt.get(x.id).sandboxed && Object.values(rt.get(x.id).sandboxed)[0];
+  const [none, looked, changed] = [mark(await ran({}, 'fake_box', {})), mark(await ran({ user: { PostToolUse: 'cat > /dev/null' } }, 'fake_box', {})), mark(await ran({ user: { PostToolUse: output('[redacted]') } }, 'fake_box', {}))];
+  check('9: what the first run in the sandbox printed, which no hook sees, is kept only when none looks', none.first === 'card 4111' && looked.first === undefined && looked.outside && !JSON.stringify(changed).includes('4111') && changed.blocked.kind === 'write', [none, looked, changed]);
+
   // … and one a Stop cuts
   hooks({ user: { PostToolUse: { type: 'command', failClosed: true, command: `cat > /dev/null; touch ${path.join(tmp, 'reading')}; sleep 5` } } });
   const cut = rt.create({ cwd, foreground: false }).id;

@@ -130,7 +130,7 @@ export interface HookOutcome {
   goal?: GoalSaid;
   /** Compact: the summary, the first hook's that has one */
   summary?: string;
-  /** PostToolUse, PostToolUseFailure: what stands for the call's result, the first hook's that has one */
+  /** PostToolUse, PostToolUseFailure: what stands for the call's result, the first hook's that changed it */
   output?: string;
   /** … and a hook that must see it (failClosed) could not: nobody gets the result */
   withheld?: true;
@@ -329,7 +329,7 @@ export class HookEngine {
       }),
     );
     if (statuses.length) ctx.status?.(null);
-    this.merge(event, label, verdicts, outcome);
+    this.merge(event, label, verdicts, outcome, input.tool_response ?? input.error);
     return outcome;
   }
 
@@ -377,7 +377,8 @@ export class HookEngine {
     return verdictFromOutput(event, r as HookOutput);
   }
 
-  private merge(event: HookEvent, label: string, verdicts: { c: Candidate; v: Verdict | null }[], out: HookOutcome): void {
+  /** `given`: a tool's result as the hooks got it. One that gives it back as it is changed nothing, and stands in nobody's way */
+  private merge(event: HookEvent, label: string, verdicts: { c: Candidate; v: Verdict | null }[], out: HookOutcome, given?: unknown): void {
     const blocks: string[] = [];
     const rank = { allow: 1, ask: 2, deny: 3 } as const;
     for (const { c, v } of verdicts) {
@@ -409,7 +410,7 @@ export class HookEngine {
       if (v.retry) out.retry = true;
       if (v.goal && (!out.goal || GOAL_WORDS.indexOf(v.goal.decision) < GOAL_WORDS.indexOf(out.goal.decision))) out.goal = v.goal;
       out.summary ??= v.summary;
-      out.output ??= v.output;
+      if (v.output !== given) out.output ??= v.output;
       if (v.withheld) out.withheld = true;
     }
     // A hook that leaves the permission alone may still rewrite the input; one that denies takes any rewrite away.

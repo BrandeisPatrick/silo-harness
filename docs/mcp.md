@@ -93,7 +93,7 @@ Calls of tools a server marks as read-only (`readOnlyHint`, and not `destructive
 
 ## Large results
 
-A text result over 100,000 characters is written in full to `<os tmp>/silo-harness/mcp-results/<session id>/` (folders 0700, files 0600; files older than a day are removed when the app starts). The model gets the path, the first 60,000 and last 10,000 characters and how many were left out, and can read the file in parts. The path comes first, so it survives the 30,000-character cut the conversation view applies to every tool result. Images and other parts are unchanged.
+A text result over 100,000 characters is written in full to `<os tmp>/silo-harness/mcp-results/<session id>/` (folders 0700, files 0600; files older than a day are removed when the app starts), once your [hooks](hooks.md#changing-what-a-tool-returned) have seen it and changed nothing. The model gets the path, the first 60,000 and last 10,000 characters and how many were left out, and can read the file in parts. The path comes first, so it survives the 30,000-character cut the conversation view applies to every tool result. Images and other parts are unchanged.
 
 ## Server instructions
 

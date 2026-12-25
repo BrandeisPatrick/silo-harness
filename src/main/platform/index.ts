@@ -1,7 +1,7 @@
 // Where the app's data lives, environment overrides, JSON files, a file's bytes as text and back, the login shell's PATH, secret masking and scrubbing, a sign-in's way back from
 // the browser, the way to the network (network.ts, with its certificates, words and fetch beside it), git for what a link points at, and the field checks settings are validated with. A leaf: it imports nothing else in src/main, and loads electron only when trashItem runs.
 export { between, bool, type Check, describe, envName, headerMap, httpUrl, intBetween, type JsonSchema, kind, nonEmpty, nonNegative, oneOf, positive, positiveInt, str, stringList, stringMap, timeOfDay } from './checks';
-export { ENV_NAME, envOf, expandEnvRefs, SECRET_ENV_NAME, withEnv, withEnvKept } from './env';
+export { AGENT_SESSION, agentEnv, agentSession, ENV_NAME, envOf, expandEnvRefs, SECRET_ENV_NAME, withEnv, withEnvKept } from './env';
 export { editFrontmatter, type FmValue, parseFrontmatter } from './frontmatter';
 export { isRecord, num, parseArgs } from './json';
 export { readJson, sweepTemps, writeJsonAtomic } from './json-file';
@@ -17,6 +17,7 @@ export { gitHint, gitNetwork, proxyEnv } from './network-git';
 export { clientCert, extraCa } from './network-tls';
 export { NetworkError, networkCause, proxyName } from './network-words';
 export { checkOption, fillForModel, OPTION_REF, optionTexts, optionValue, type OptionValues, optionVar, readOptions, unsetOptions } from './plugin-options';
+export { isOurs } from './process';
 export { isGitUrl, safeGit } from './safe-git';
 export { asRefusal, refusalIn } from './refusal';
 export { hideKnown, remember, scrub } from './secrets';

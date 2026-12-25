@@ -5,11 +5,12 @@
 import { createHash } from 'node:crypto';
 import type { FlowLimits, FlowRunState, FlowStep, FlowStepState } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
-import { modeWords } from '../permissions';
+import { BASH_TOOLS, modeWords } from '../permissions';
 import { scrub } from '../platform';
 import { limitsText } from './limits';
 import type { AskWhy, DoneBy, Entry } from './journal';
-import { shownFor } from './material';
+import { exitOf, shownFor } from './material';
+import type { Shown } from './signature';
 import { apply, replay, runOf, type RunState } from './state';
 
 /** One session's work on a step in one round. With `each` there is one for every entry. */
@@ -65,7 +66,9 @@ export interface RecordAnswer {
   /** What was on the screen, by its title; `round`: of that step */
   shown: { title: string; round?: number }[];
   files: string[];
-  /** Of the results and changed files that were shown */
+  /** Which changes to files it does not cover, and why; not there when it covers all of them (but see `proves`) */
+  uncovered?: string;
+  /** Of the results and changed files that were shown, and of `uncovered` */
   hash: string;
   answer: 'approved' | 'sent back' | 'not answered';
   at?: string;
@@ -110,8 +113,14 @@ export interface FlowRecord {
   steps: RecordStep[];
   signatures: RecordAnswer[];
   refused: (RecordAction & { why: string })[];
-  /** how: ok, failed, or cut: the step was stopped before it ended, and how far it got is not known */
-  outside: (RecordAction & { how: 'ok' | 'failed' | 'cut' })[];
+  /**
+   * What reached past this computer. maybe: a command, which may have: only one whose step says `may: act outside` did for
+   * sure. how: ok, failed, running: it had not ended when this was written, or cut: it was stopped, and how far it got is
+   * not known. exit: a command's exit code
+   */
+  outside: (RecordAction & { how: 'ok' | 'failed' | 'cut' | 'running'; exit?: number; maybe?: true })[];
+  /** Steps whose agents may run commands and not act outside: which they ran is in their sessions, and not in `outside` */
+  unlisted: string[];
   /** Pauses, raised limits, a restart in the middle of a step, … */
   events: { at: string; what: string }[];
   file: { path: string; sha256: string; text: string };
@@ -121,8 +130,10 @@ export interface FlowRecord {
 const PROVES = [
   'Silo Harness wrote this from the journal the run kept on the computer it ran on.',
   'A name here is that of the user account of that computer. That the person at the keyboard was its owner is not checked.',
+  'The silo command takes no signature from a command of an agent, which it knows by the variable SILO_AGENT_SESSION. That a program took the variable away before is not noticed.',
   'An answer on a phone came over the link of the phone page. It has the same name, whoever had the link.',
   'A signature is for what its hash stands for: the results and changed files that were on the screen. Had one of them changed before the answer, it would have been asked again.',
+  'It does not cover what a command changed outside the project, or in folders of installed packages and of caches (node_modules, .venv, .cache and the like). What else it does not cover stands beside it.',
   'Where a … stands in place of a key or a password, the app knew it and left it out.',
   'The file is not sealed. Whoever has it can change it, so keep it where that would be noticed.',
 ];
@@ -156,6 +167,12 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
   const events: FlowRecord['events'] = [];
   /** By session: the part it works on, when that began, and what the session had cost before */
   const at = new Map<string, { part: RecordPart; ms: number; before: { tokens: number; usd?: number } }>();
+  /** The commands of `run:` steps that began, by session: no entry says yet how they ended. waits: one nobody has allowed yet, so nothing ran */
+  const begun = new Map<string, { did: { at: string; step: string; session: string; tool: string; what: string }; waits?: boolean }>();
+  const reached = (step: string, x: Omit<FlowRecord['outside'][number], 'maybe'>): void => {
+    const of = state.steps.get(step)!.step;
+    outside.push({ ...x, ...(BASH_TOOLS.has(x.tool) && !(of.kind === 'command' && of.may === 'outside') ? { maybe: true as const } : {}) });
+  };
   const happened = (e: Entry, what: string): void => void events.push({ at: stamp(e.at), what });
   const action = (e: Entry & { t: 'refused' | 'acted' }) => ({ at: stamp(e.at), step: e.step, ...(e.entry === undefined ? {} : { entry: e.entry + 1 }), session: e.session, tool: e.tool, what: e.what, ...(e.given ? { given: e.given } : {}) });
 
@@ -169,11 +186,21 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
         break;
       case 'begin': {
         const known = at.get(e.session);
+        if (s!.step.kind === 'command') {
+          const before = begun.get(e.session);
+          if (before && !before.waits) reached(e.step, { ...before.did, how: 'cut' });
+          begun.set(e.session, { did: { at: stamp(e.at), step: e.step, session: e.session, tool: 'bash', what: s!.step.command ?? '' } });
+        }
         // Cut off in the middle, and it goes on: the same work
         if (known && known.part.outcome === 'not finished' && known.part.round === s!.round) break;
         const part: RecordPart = { round: s!.round, ...(e.entry === undefined ? {} : { entry: e.entry + 1, ...(unit?.label ? { of: unit.label } : {}) }), session: e.session, ...whoOf(e.with), startedAt: stamp(e.at), outcome: 'not finished' };
         steps.get(e.step)!.parts.push(part);
         at.set(e.session, { part, ms: e.ms, before: { ...(state.spent.get(e.session) ?? { tokens: 0, usd: 0 }) } });
+        break;
+      }
+      case 'wait': {
+        const its = unit?.session ? begun.get(unit.session) : undefined;
+        if (its) its.waits = e.on !== null;
         break;
       }
       case 'spent': {
@@ -188,6 +215,11 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
       case 'fail': {
         const now = unit?.session ? at.get(unit.session) : undefined;
         if (!now) break;
+        const ran = begun.get(unit!.session!);
+        begun.delete(unit!.session!);
+        const end = e.t === 'done' ? (e.out.exit?.toString() ?? exitOf(e.out.text)) : undefined;
+        // (a journal of before these were noted, and one that ran: a command that did not run has no code)
+        if (ran && e.t === 'done' && end !== undefined) reached(e.step, { ...ran.did, at: stamp(e.at), how: e.out.exit === undefined ? 'cut' : e.out.exit ? 'failed' : 'ok', ...(e.out.exit === undefined ? {} : { exit: e.out.exit }) });
         Object.assign(now.part, { endedAt: stamp(e.at), seconds: Math.round((e.ms - now.ms) / 1000) });
         if (e.t === 'fail') Object.assign(now.part, { outcome: 'failed', result: e.why });
         else {
@@ -222,10 +254,12 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
         break;
       }
       case 'refused':
+        begun.delete(e.session);
         refused.push({ ...action(e), why: e.why });
         break;
       case 'acted':
-        outside.push({ ...action(e), how: e.how });
+        begun.delete(e.session);
+        reached(e.step, { ...action(e), how: e.how, ...(e.exit === undefined ? {} : { exit: e.exit }) });
         break;
       case 'held':
         happened(e, `A hook did not let the result of "${e.step}"${e.entry === undefined ? '' : `, entry ${e.entry + 1},`} pass: ${e.why}`);
@@ -247,6 +281,10 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
   }
 
   const run = runOf(state);
+  for (const { did, waits } of begun.values()) {
+    const works = !state.over && state.steps.get(did.step)!.units.some((u) => u.session === did.session && u.state === 'running');
+    if (!waits) reached(did.step, { ...did, how: works ? 'running' : 'cut' });
+  }
   for (const r of run.steps) {
     const to = steps.get(r.step)!;
     Object.assign(to, { state: r.state, ...(r.note ? { note: r.note } : {}), ...(r.tokens === undefined ? {} : { tokens: r.tokens }), ...(r.usd === undefined ? {} : { usd: cents(r.usd) }) });
@@ -273,6 +311,7 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
     signatures,
     refused,
     outside,
+    unlisted: [...state.steps.values()].filter(({ step: s }) => s.kind === 'agent' && (s.may === 'commands' || s.may === 'files') && steps.get(s.name)!.parts.length).map(({ step: s }) => s.name),
     events,
     file: { path: run.flow.file, sha256: createHash('sha256').update(raw).digest('hex'), text: raw },
     written: { at: stamp(made.now), by: made.by },
@@ -281,7 +320,7 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
 
 const whoOf = (w: DoneBy | undefined): Partial<RecordPart> => (w ? { ...(w.agent ? { agent: w.agent } : {}), ...(w.model ? { model: w.model } : {}), ...(w.provider ? { provider: w.provider } : {}), mode: w.mode } : {});
 
-function asked(state: RunState, step: string, why: AskWhy, e: { at: number; hash: string; files?: string[] }): RecordAnswer {
+function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & Shown): RecordAnswer {
   const { text, person, shows } = shownFor(state, step, why);
   return {
     step,
@@ -291,6 +330,7 @@ function asked(state: RunState, step: string, why: AskWhy, e: { at: number; hash
     askedAt: stamp(e.at),
     shown: shows.map(({ title }) => ({ title, ...(state.steps.has(title) ? { round: state.steps.get(title)!.round } : {}) })),
     files: e.files ?? [],
+    ...(e.uncovered ? { uncovered: e.uncovered } : {}),
     hash: e.hash,
     answer: 'not answered',
   };

@@ -78,6 +78,8 @@ export async function serveEditor(o: AcpOptions): Promise<void> {
     if (earlier) {
       earlier.cwd = s.cwd;
       app.runtime.setForeground(earlier.id);
+      // A thread without a mode of its own has the one of this start: its sub-sessions get no more than that
+      if (!earlier.mode) app.runtime.tightenBelow(earlier.id, mode);
     }
     const id = app.runtime.foregroundId();
     if (s.folders.length || earlier?.folders) app.runtime.setFolders(id, s.folders);

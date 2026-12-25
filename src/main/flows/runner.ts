@@ -9,11 +9,11 @@ import { type App, type AuditService, makeWorktree } from '../app';
 import { policy } from '../config';
 import { markProject } from '../workspace';
 import { WorkClock } from './clock';
-import { type Fact, Journal, readJournal } from './journal';
+import { type AskWhy, type Fact, Journal, readJournal } from './journal';
 import { badLimits, limitReached } from './limits';
 import { outText } from './material';
 import { type Move, nextMove, type Start } from './next';
-import { whatIsShown } from './signature';
+import { dropListing, keepBase, type Shown, whatChanged, whatIsShown } from './signature';
 import { apply, replay, runOf, type RunState, standing, type StepState, type Unit } from './state';
 import { doneBy, handsOver, type Made, prepareStep, sessionFor, StepAtWork } from './step';
 
@@ -131,6 +131,7 @@ export class Runner {
       /* closed is closed */
     }
     this.journal = null;
+    if (this.over) dropListing(this.dir);
   }
 
   /** Forgets what runs; `stop`: ends it too */
@@ -190,7 +191,7 @@ export class Runner {
     if ('ask' in move) {
       const { epoch } = this;
       const { step, why } = move.ask;
-      const shown = await whatIsShown(state, step, why, this.edited());
+      const shown = await this.shown(step, why);
       if (epoch === this.epoch && !state.over) this.write({ t: 'ask', step, why, ...shown });
       return true;
     }
@@ -202,7 +203,7 @@ export class Runner {
     const { epoch, state } = this;
     try {
       const w = await makeWorktree(this.host.app, state.cwd, state.flow.name);
-      const base = await markProject(w.dir);
+      const base = keepBase(this.dir, await markProject(w.dir, [this.host.app.userData]));
       if (epoch === this.epoch) this.write({ t: 'copy', path: w.root, branch: w.branch, cwd: w.dir, base });
     } catch (err) {
       if (err instanceof NotWritten) throw err;
@@ -309,6 +310,14 @@ export class Runner {
     }
   }
 
+  private get dir(): string {
+    return path.join(this.host.root, this.id);
+  }
+
+  private shown(step: string, why: AskWhy): Promise<Shown> {
+    return whatIsShown(this.state, step, why, { dir: this.dir, edited: this.edited(), skip: [this.host.app.userData] });
+  }
+
   /** Files the steps' own tools changed, whether git knows them or not */
   private edited(): string[] {
     return [...this.state.steps.values()].flatMap((s) => s.sessions).flatMap((x) => Object.keys(this.host.app.store.get(x.id)?.changes ?? {}));
@@ -398,7 +407,7 @@ export class Runner {
 
   /** The disk had no room: what is on it counts, as after a restart */
   private reread(): boolean {
-    const state = replay(readJournal(path.join(this.host.root, this.id)));
+    const state = replay(readJournal(this.dir));
     if (!state) return false;
     this.broken = '';
     this.state = state;
@@ -414,19 +423,19 @@ export class Runner {
     const note = (answer.note ?? '').trim();
     if (answer.hash !== ask.hash) return no('This is not what waits for a signature now. Look at it again.');
     const { epoch } = this;
-    const shown = await whatIsShown(state, ask.step, ask.why, this.edited());
+    const shown = await this.shown(ask.step, ask.why);
     // (somebody else was quicker, or the run was stopped meanwhile)
     if (epoch !== this.epoch || state.ask !== ask) return no('Something changed while you answered. Look at it again.');
     // Who sends it back has seen that it is wrong; who approves must have seen exactly this
-    const changed = answer.approve && shown.hash !== ask.hash;
+    const changed = answer.approve && shown.hash !== ask.hash && whatChanged(ask, shown);
     try {
-      if (changed) this.write({ t: 'ask', step: ask.step, why: ask.why, ...shown });
+      if (changed) this.write({ t: 'ask', step: ask.step, why: ask.why, since: changed, ...shown });
       else this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}) });
     } catch (err) {
       if (err instanceof NotWritten) return no(this.broken);
       throw err;
     }
-    if (changed) return no('A file changed since this was shown. Look at it again, then sign.');
+    if (changed) return no(`${changed} since this was shown. Look at it again, then sign.`);
     this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${state.flow.name}: ${ask.step}`, change: answer.approve ? 'approved' : 'sent back', value: ask.hash });
     this.pump();
     return { ok: true };

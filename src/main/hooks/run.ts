@@ -10,7 +10,8 @@ import type { CommandHandler, HookHandler, HttpHandler } from './config';
 import { isRecord, netFetch, OPTION_REF, optionVar, reachMessage } from '../platform';
 import { portableArg, programOf } from './portable';
 
-const MAX_OUTPUT = 1024 * 1024;
+/** Read of what a hook answers. It may give back a long result it was handed (agent/tool-run.ts HOOK_READS), each character as \u0000 */
+const MAX_OUTPUT = 4 * 1024 * 1024;
 const EXTRA_PATH = ['/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', `${os.homedir()}/.local/bin`, '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 
 /** What came back from a handler before it is read. */
