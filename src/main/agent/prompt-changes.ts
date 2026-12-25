@@ -34,9 +34,13 @@ export interface ResolvedPrompt {
 
 const promptsDir = (): string => path.join(configDir(), 'prompts');
 
+/** A value that is only a file's name, which its writer took for the file */
+const FILE_NAME = /^\S+\.(?:md|markdown|txt)$/i;
+
 /** The text a value stands for: itself, or the file it names (`dir`: what ./ is beside). */
 export function partText(id: string, value: string, dir: string): { text: string } | { problem: string } {
   let text = value.trim();
+  if (!namesFile(text) && FILE_NAME.test(text)) return { problem: `${id}: "${text}" is taken as the text itself; for the file, write "./${text}"` };
   if (namesFile(text)) {
     const file = path.resolve(dir, text.replace(/^~(?=\/)/, os.homedir()));
     try {
@@ -125,8 +129,9 @@ export function resolvePrompt(cfg: Pick<AppConfig, 'prompt'>, agent?: SessionAge
       from.set(id, l.from(id));
     }
     const more = l.changes?.append?.trim();
-    const got = more ? (l.changes === files.changes ? partText('append', more, promptsDir()) : { text: more }) : null;
-    if (got && 'problem' in got) problems.push({ key: 'prompts/append.md', message: got.problem });
+    const ofFile = l.changes === files.changes;
+    const got = more ? (ofFile ? partText('append', more, promptsDir()) : FILE_NAME.test(more) ? { problem: `append takes the text itself, not the name of a file; a file's place is ${tilde(path.join(promptsDir(), 'append.md'))}` } : { text: more }) : null;
+    if (got && 'problem' in got) problems.push({ key: ofFile ? 'prompts/append.md' : 'prompt.append', message: got.problem });
     else if (got) append.push(got.text);
   }
   const changes = Object.keys(PROMPT_PARTS).filter((id) => from.has(id)).map((id): PartChange => ({ id, how: off.has(id) ? 'off' : 'replaced', from: from.get(id)! }));

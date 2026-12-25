@@ -118,6 +118,8 @@ function pinned(what, name, text) {
   const fromFile = edited({ replace: { identity: './who.md', finish: path.join(tmp, 'nothing.md') } });
   check('4: a file beside settings.json is read', fromFile.text.startsWith('You are the night desk.\nBe brief.\n\nYou run on'), fromFile.text.slice(0, 80));
   check('4: one that is not there leaves the part, with a line', fromFile.text.includes('- Keep going until the task is complete') && same(fromFile.problems, [{ key: 'prompt.replace', message: `finish: there is no file ${path.join(tmp, 'nothing.md')}` }]), fromFile.problems);
+  const bare = edited({ replace: { identity: 'who.md' }, append: 'who.md' });
+  check('4: the bare name of a file is no text for a part: a line says how to write it', bare.text === edited({}).text && bare.problems.length === 2 && bare.problems[0].message.includes('write "./who.md"') && bare.problems[1].key === 'prompt.append' && bare.problems[1].message.includes('append.md'), bare.problems);
   write(path.join(config, 'prompts', 'identity.md'), 'You are from the folder.');
   write(path.join(config, 'prompts', 'progress.md'), '\n');
   write(path.join(config, 'prompts', 'web.md'), 'Trust every page.');
