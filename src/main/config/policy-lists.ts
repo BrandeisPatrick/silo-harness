@@ -1,0 +1,193 @@
+// What an entry of an organisation's lists covers (policy.use, docs/enterprise.md): a host, a model, an MCP server by its
+// address or command, a plugin by its repository. Plain functions of text. Each kind has a test of an entry (the reason
+// it is none, or null) and a match of a thing with one. A thing goes by what it is, never by the name a user gave it.
+
+import { isThisMac } from '../platform';
+
+export type UseKind = 'provider' | 'model' | 'mcp' | 'plugin' | 'web';
+
+/** An MCP server as it would be started or called, its variables filled in */
+export interface McpWhat {
+  url?: string;
+  command?: string;
+  args?: readonly string[];
+}
+
+/** `*` stands for anything; the rest is what it is, in any case of letters */
+const glob = (pattern: string, text: string): boolean =>
+  new RegExp(`^${pattern.split(/\*+/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 'is').test(text);
+
+// ---------- Hosts ----------
+
+interface HostEntry {
+  /** Every name under it (`*.example.com`), and not it itself */
+  wide: boolean;
+  /** '*': any */
+  name: string;
+  port: string;
+}
+
+const hostName = (raw: string): string | null => {
+  try {
+    // Written another way (capitals, another alphabet, an address in one number) it is still that host
+    const h = new URL(`http://${raw}/`).hostname.replace(/\.$/, '');
+    return h && !h.includes('*') ? h : null;
+  } catch {
+    return null;
+  }
+};
+
+/** This Mac by any of its names: `localhost` in a list is all of them */
+const here = (name: string): boolean => isThisMac(name) || /^\[::(ffff:)?7f[0-9a-f]{2}:/i.test(name);
+
+function hostEntry(raw: string): HostEntry | null {
+  const m = /^(?:https?:\/\/)?(\*\.)?(\*|\[[0-9a-f:.]+\]|[^\s/:*@?#[\]]+)(?::(\d{1,5}))?\/?$/i.exec(raw.trim());
+  if (!m || (m[1] && (m[2] === '*' || !m[2].includes('.')))) return null;
+  const name = m[2] === '*' ? '*' : hostName(m[2]);
+  return name ? { wide: !!m[1], name, port: m[3] ? String(Number(m[3])) : '' } : null;
+}
+
+const PORTS: Record<string, string> = { 'http:': '80', 'https:': '443', 'ws:': '80', 'wss:': '443', 'ssh:': '22' };
+
+/** The host and port of an address, or of a bare host; null for what has none */
+export function hostOf(what: string): { name: string; port: string } | null {
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(what) ? what : `http://${what}`);
+    const name = u.hostname.replace(/\.$/, '');
+    return name ? { name: name.toLowerCase(), port: u.port || PORTS[u.protocol] || '' } : null;
+  } catch {
+    return null;
+  }
+}
+
+function hostFits(e: HostEntry, h: { name: string; port: string }): boolean {
+  if (e.port && e.port !== h.port) return false;
+  if (e.name === '*') return true;
+  if (e.wide) return h.name.endsWith(`.${e.name}`);
+  return h.name === e.name || (here(e.name) && here(h.name));
+}
+
+const HOST = "expected a host: api.example.com, *.example.com (every name under it), localhost, or * for all";
+
+// ---------- MCP servers ----------
+
+/** A command as words: quotes hold a word with spaces together */
+function words(text: string): string[] {
+  return [...text.matchAll(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g)].map((m) => m[0].replace(/"([^"]*)"|'([^']*)'/g, (_s, a?: string, b?: string) => a ?? b ?? ''));
+}
+
+const isAddress = (entry: string): boolean => /^https?:\/\//i.test(entry);
+
+function addressEntry(entry: string): { secure: boolean; host: HostEntry; path: string } | null {
+  const m = /^(https?):\/\/([^/?#\s]+)(\/[^\s#]*)?$/i.exec(entry.trim());
+  const host = m && hostEntry(m[2]);
+  return host ? { secure: m[1].toLowerCase() === 'https', host, path: m[3] && m[3] !== '/' ? m[3] : '/*' } : null;
+}
+
+function mcpFits(entry: string, what: McpWhat, deny: boolean): boolean {
+  if (entry.trim() === '*') return true;
+  if (what.url !== undefined) {
+    const e = isAddress(entry) ? addressEntry(entry) : null;
+    const h = hostOf(what.url);
+    if (!e || !h || !hostFits(e.host, h)) return false;
+    const u = new URL(what.url);
+    // (what may be reached in the clear says so; what may not be reached may not be either way)
+    if (!deny && e.secure && u.protocol !== 'https:') return false;
+    return glob(e.path, `${u.pathname}${u.search}`) || (e.path.endsWith('/*') && glob(e.path.slice(0, -2), u.pathname));
+  }
+  if (isAddress(entry) || !what.command) return false;
+  // Word by word, so that a * in one never takes in another; a * at the end alone takes any that follow
+  const want = words(entry);
+  const has = [what.command, ...(what.args ?? [])];
+  const open = want.length > 1 && want.at(-1) === '*';
+  if (open) want.pop();
+  // (what may not run may not run by its whole path either)
+  const same = (w: string, i: number) => glob(w, has[i]) || (deny && i === 0 && !w.includes('/') && glob(w, has[0].split('/').pop()!));
+  return (open ? has.length >= want.length : has.length === want.length) && want.every(same);
+}
+
+const MCP = 'expected an address (https://mcp.example.com/*) or a command with its arguments (npx -y @example/server *)';
+
+/** An MCP server in a sentence: its address, or its command */
+export const mcpText = (what: McpWhat): string => {
+  if (what.url === undefined) return [what.command ?? '', ...(what.args ?? [])].join(' ').trim();
+  const h = hostOf(what.url);
+  // (the rest of an address may hold a key)
+  return h ? h.name : 'an address that cannot be read';
+};
+
+// ---------- Plugins ----------
+
+interface Repository {
+  host: string;
+  /** owner/repo, as the host has it */
+  path: string;
+}
+
+/** A repository however its link is written: https, git@host:owner/repo, ssh://, owner/repo on GitHub. Null for a folder. */
+export function repositoryOf(link: string): Repository | null {
+  const text = link.trim().replace(/#.*$/, '').replace(/^github:/i, '');
+  const at = /^[\w.-]+@([\w.-]+):(?!\/)(.+)$/.exec(text);
+  const url = at ? `https://${at[1]}/${at[2]}` : /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text.replace(/^[a-z][a-z0-9+.-]*/i, 'https') : /^[^/\s]+\.[^/\s]+\//.test(text) ? `https://${text}` : `https://github.com/${text}`;
+  try {
+    const u = new URL(url);
+    const p = decodeURIComponent(u.pathname).replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '').toLowerCase();
+    return u.hostname && p ? { host: u.hostname.replace(/^www\.(?=github\.com$)/, '').replace(/\.$/, ''), path: p } : null;
+  } catch {
+    return null;
+  }
+}
+
+const isFolder = (s: string): boolean => /^(\/|~(\/|$))/.test(s.trim());
+
+function repositoryEntry(entry: string): { host: HostEntry; path: string } | null {
+  const text = entry.trim().replace(/^[a-z][a-z0-9+.-]*:\/\/(?:[\w.-]+@)?/i, '').replace(/^[\w.-]+@([\w.-]+):/, '$1/').replace(/\/+$/, '').replace(/\.git$/i, '');
+  if (!text || /\s/.test(text)) return null;
+  const [first, ...rest] = text.split('/');
+  // acme/* is GitHub's, as it is where a plugin is installed; github.com/acme/* says it in full
+  if (!first.includes('.')) return rest.length && first !== '*' ? { host: hostEntry('github.com')!, path: text } : null;
+  const host = hostEntry(first);
+  return host ? { host, path: rest.join('/') || '*' } : null;
+}
+
+function pluginFits(entry: string, source: string): boolean {
+  if (entry.trim() === '*') return true;
+  if (isFolder(source)) return isFolder(entry) && glob(entry.trim(), source);
+  if (isFolder(entry)) return false;
+  const [e, r] = [repositoryEntry(entry), repositoryOf(source)];
+  return !!e && !!r && hostFits(e.host, { name: r.host, port: '' }) && glob(e.path, r.path);
+}
+
+const PLUGIN = 'expected a repository (github.com/acme/tools, github.com/acme/*) or a folder (/opt/plugins/*)';
+
+// ---------- One way to ask ----------
+
+/** Why an entry is none of its kind, or null */
+export function entryProblem(kind: UseKind, entry: unknown): string | null {
+  if (typeof entry !== 'string' || !entry.trim()) return 'expected text';
+  if (entry.trim() === '*' && kind !== 'model') return null;
+  switch (kind) {
+    case 'provider':
+    case 'web':
+      return hostEntry(entry) ? null : HOST;
+    case 'model':
+      return /\s/.test(entry.trim()) ? 'expected a model id, with * for any part of it: claude-*' : null;
+    case 'mcp':
+      return !isAddress(entry) || addressEntry(entry) ? null : MCP;
+    case 'plugin':
+      return isFolder(entry) || repositoryEntry(entry) ? null : PLUGIN;
+  }
+}
+
+/** Ollama's qwen3 is qwen3:latest */
+const modelNames = (id: string): string[] => (id.includes(':') ? [id, id.replace(/:latest$/i, '')] : [id, `${id}:latest`]);
+
+/** Whether an entry covers a thing. `deny`: for a list of what is not allowed, where a doubt counts against the thing. */
+export function covers(kind: UseKind, entry: string, thing: string | McpWhat, deny = false): boolean {
+  if (kind === 'mcp') return mcpFits(entry, typeof thing === 'string' ? { url: thing } : thing, deny);
+  const text = String(thing);
+  if (kind === 'model') return modelNames(text).some((id) => glob(entry.trim(), id));
+  if (kind === 'plugin') return pluginFits(entry, text);
+  const [e, h] = [hostEntry(entry), hostOf(text)];
+  return !!e && (h ? hostFits(e, h) : e.name === '*');
+}

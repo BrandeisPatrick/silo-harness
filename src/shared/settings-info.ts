@@ -1,6 +1,7 @@
 // What the Settings page needs to know beyond the config itself: the settings.json files in play, which fields
 // they own, and facts about the app. Types only.
 
+import type { PermissionMode } from './permissions';
 import type { SkillInfo } from './workspace';
 
 /** An address of a project's own for a provider: your conversation would go there, so it needs a yes of its own */
@@ -82,6 +83,43 @@ export interface SettingsInfo {
   files: SettingsFileInfo[];
   /** Field path → the file that sets it. The Settings page shows these fields as read-only. */
   owned: Record<string, 'user' | 'project'>;
+}
+
+/** What an organisation can turn off (policy.features) */
+export type ManagedFeature = 'remoteControl' | 'voice' | 'mods' | 'browser' | 'plugins' | 'schedules' | 'machines';
+
+/** Something in an organisation's files that could not be read as it stands */
+export interface ManagedProblem {
+  file: string;
+  key: string;
+  message: string;
+}
+
+/** One thing an organisation holds: where it is written, and what it comes to */
+export interface ManagedLock {
+  key: string;
+  text: string;
+}
+
+/** An organisation's managed settings on this copy (docs/enterprise.md), as they are shown. The rules themselves are the main process's. */
+export interface ManagedInfo {
+  /** Where the main file is */
+  path: string;
+  /** The files that count, in their order; or the one that cannot be used */
+  files: string[];
+  /** The SHA-256 of what they hold */
+  hash?: string;
+  /** Why no run starts, as a sentence */
+  stop?: string;
+  locks: ManagedLock[];
+  problems: ManagedProblem[];
+  /** The modes and features that are not allowed, each with the sentence that says so */
+  modes: Partial<Record<PermissionMode, string>>;
+  features: Partial<Record<ManagedFeature, string>>;
+  /** Why only the organisation's rules count, only its hooks run, and Auto's commands stay in the sandbox */
+  rules?: string;
+  hooks?: string;
+  sandbox?: string;
 }
 
 export interface AppInfo {

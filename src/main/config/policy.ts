@@ -1,0 +1,326 @@
+// What an organisation does not allow on this copy: the "policy" block of its managed settings (managed-file.ts,
+// docs/enterprise.md), and the one way to ask about it. `policy.why(action, resource)` is null, or the sentence to show.
+// It is asked where something is added and again where it is used, so a file that comes later holds for what is there.
+//
+// Outside this block one bad entry is skipped and the rest of the file holds. Inside it a bad entry closes: a lock that
+// cannot be read counts as on, and a lock this version does not know, or a minimum version it cannot read, lets no run
+// start at all. A list of what may be used closes everything else; what may not be used wins over it.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { gte, valid } from 'semver';
+import type { PermissionMode } from '../../shared/permissions';
+import type { ManagedFeature, ManagedInfo, ManagedLock, ManagedProblem } from '../../shared/settings-info';
+import { isRecord } from '../platform';
+import { managedFile, type ManagedRead, type ManagedSource, readManaged } from './managed-file';
+import { covers, entryProblem, hostOf, type McpWhat, mcpText, repositoryOf, type UseKind } from './policy-lists';
+
+export type { McpWhat, UseKind } from './policy-lists';
+
+/** What can be asked, and what about */
+export interface PolicyQuestions {
+  /** A run of the agent, of whatever kind */
+  run: void;
+  mode: PermissionMode;
+  /** A model service, by its address */
+  provider: string;
+  model: string;
+  mcp: McpWhat;
+  /** A plugin, by the link or the folder it is from */
+  plugin: string;
+  /** A website, by its address or host */
+  web: string;
+  feature: ManagedFeature;
+  /** An allow rule, or a lasting yes, that is not the organisation's */
+  rule: void;
+  /** A hook that is not the organisation's */
+  hook: void;
+  /** A command of Auto mode outside the sandbox */
+  sandbox: void;
+}
+export type PolicyAction = keyof PolicyQuestions;
+
+/** From the one that lets the least run without a question to the one that lets everything run */
+const MODES: readonly PermissionMode[] = ['plan', 'ask', 'acceptEdits', 'auto', 'bypass'];
+const MODE_NAMES: Record<PermissionMode, string> = { plan: 'Plan', ask: 'Ask', acceptEdits: 'Accept edits', auto: 'Auto', bypass: 'Bypass' };
+const FEATURES: Record<ManagedFeature, string> = {
+  remoteControl: 'remote control',
+  voice: 'voice input',
+  mods: 'mods',
+  browser: 'the browser',
+  plugins: 'plugins',
+  schedules: 'schedules',
+  machines: 'work on other machines',
+};
+const KINDS: Record<UseKind, string> = { provider: 'model service', model: 'model', mcp: 'MCP server', plugin: 'plugin', web: 'website' };
+const FLAGS = ['managedRulesOnly', 'managedHooksOnly', 'sandboxRequired'] as const;
+type Flag = (typeof FLAGS)[number];
+
+interface UseList {
+  /** null: no list, so everything */
+  allow: string[] | null;
+  deny: string[];
+  /** The entry that cannot be read: nothing of this kind is allowed until it is put right */
+  shut?: string;
+}
+
+/** The policy blocks of every file, one over the other */
+export interface Policy {
+  modes: PermissionMode[] | null;
+  flags: Partial<Record<Flag, boolean>>;
+  features: Partial<Record<ManagedFeature, boolean>>;
+  minimum?: string;
+  use: Partial<Record<UseKind, UseList>>;
+  /** Why this version cannot keep it at all */
+  unkept?: string;
+  problems: ManagedProblem[];
+}
+
+const list = (items: string[]): string => (items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+const got = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'a list' : typeof v === 'object' ? 'an object' : JSON.stringify(v) ?? String(v));
+const COMPUTER = process.platform === 'darwin' ? 'this Mac' : 'this computer';
+const ASK = `Ask whoever looks after ${COMPUTER}.`;
+
+/** Reads the policy blocks, a later file over an earlier one; lists of what may and may not be used add up */
+export function readPolicy(files: readonly ManagedSource[]): Policy {
+  const out: Policy = { modes: null, flags: {}, features: {}, use: {}, problems: [] };
+  for (const { path: file, data } of files) {
+    if (data.policy === undefined) continue;
+    const bad = (key: string, message: string) => void out.problems.push({ file, key, message });
+    const unkept = (key: string, message: string) => {
+      bad(key, message);
+      out.unkept ??= `"${key}" in ${file}: ${message}`;
+    };
+    if (!isRecord(data.policy)) {
+      unkept('policy', `expected an object, got ${got(data.policy)}`);
+      continue;
+    }
+    for (const [key, v] of Object.entries(data.policy)) {
+      const at = `policy.${key}`;
+      if (key === 'allowedModes') out.modes = modesOf(v, (m) => bad(at, m));
+      else if (FLAGS.includes(key as Flag)) {
+        if (typeof v !== 'boolean') bad(at, `expected true or false, got ${got(v)}; it counts as true`);
+        out.flags[key as Flag] = v !== false;
+      } else if (key === 'minimumVersion') {
+        const min = typeof v === 'string' ? valid(v) : null;
+        if (min) out.minimum = min;
+        else unkept(at, `expected a version such as 1.4.0, got ${got(v)}`);
+      } else if (key === 'features') {
+        if (!isRecord(v)) {
+          bad(at, `expected an object such as { "voice": false }, got ${got(v)}; all of them are off`);
+          for (const f of Object.keys(FEATURES)) out.features[f as ManagedFeature] = false;
+          continue;
+        }
+        for (const [f, on] of Object.entries(v)) {
+          if (!Object.hasOwn(FEATURES, f)) {
+            unkept(`${at}.${f}`, `this version knows no such feature (it knows ${Object.keys(FEATURES).join(', ')})`);
+            continue;
+          }
+          if (typeof on !== 'boolean') bad(`${at}.${f}`, `expected true or false, got ${got(on)}; it counts as false`);
+          out.features[f as ManagedFeature] = on === true;
+        }
+      } else if (key === 'use') {
+        if (!isRecord(v)) {
+          bad(at, `expected an object such as { "provider": { "allow": [] } }, got ${got(v)}; nothing is allowed`);
+          for (const k of Object.keys(KINDS)) (out.use[k as UseKind] ??= { allow: null, deny: [] }).shut ??= at;
+          continue;
+        }
+        for (const [k, lists] of Object.entries(v)) {
+          if (!Object.hasOwn(KINDS, k)) unkept(`${at}.${k}`, `this version knows no such list (it knows ${Object.keys(KINDS).join(', ')})`);
+          else useOf(k as UseKind, lists, `${at}.${k}`, (out.use[k as UseKind] ??= { allow: null, deny: [] }), bad);
+        }
+      } else unkept(at, `this version knows no such lock (it knows allowedModes, ${FLAGS.join(', ')}, features, minimumVersion and use)`);
+    }
+  }
+  return out;
+}
+
+function modesOf(v: unknown, bad: (message: string) => void): PermissionMode[] {
+  if (!Array.isArray(v)) {
+    bad(`expected a list of modes, got ${got(v)}; only Plan is allowed`);
+    return ['plan'];
+  }
+  for (const m of v) if (!MODES.includes(m as PermissionMode)) bad(`no such mode: ${got(m)} (there are ${MODES.join(', ')})`);
+  const modes = MODES.filter((m) => v.includes(m));
+  if (modes.length) return modes;
+  bad('it names no mode; only Plan is allowed');
+  return ['plan'];
+}
+
+function useOf(kind: UseKind, v: unknown, at: string, into: UseList, bad: (key: string, message: string) => void): void {
+  const shut = (key: string, message: string) => {
+    bad(key, `${message}; no ${KINDS[kind]} is allowed`);
+    into.shut ??= key;
+  };
+  if (!isRecord(v)) return shut(at, `expected { "allow": [], "deny": [] }, got ${got(v)}`);
+  for (const [name, entries] of Object.entries(v)) {
+    const key = `${at}.${name}`;
+    if (name !== 'allow' && name !== 'deny') {
+      shut(key, 'expected "allow" or "deny"');
+      continue;
+    }
+    if (!Array.isArray(entries)) {
+      shut(key, `expected a list, got ${got(entries)}`);
+      continue;
+    }
+    if (name === 'allow') into.allow ??= [];
+    entries.forEach((e: unknown, i) => {
+      const problem = entryProblem(kind, e);
+      if (!problem) (name === 'allow' ? into.allow! : into.deny).push(String(e).trim());
+      // (one that would allow something is only skipped: the list still closes the rest)
+      else if (name === 'allow') bad(`${key}[${i}]`, `${problem}, got ${got(e)}`);
+      else shut(`${key}[${i}]`, `${problem}, got ${got(e)}`);
+    });
+  }
+}
+
+// ---------- What holds now ----------
+
+/** This copy's version */
+let version = '';
+function ownVersion(): string {
+  if (!version) {
+    try {
+      version = String((JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', 'package.json'), 'utf8')) as { version?: unknown }).version ?? '');
+    } catch {
+      /* told apart below: a version that cannot be read is not new enough */
+    }
+  }
+  return version;
+}
+
+interface Now {
+  read: ManagedRead;
+  /** The last one that could be read: a file that breaks while the app is open takes no lock away */
+  policy: Policy | null;
+  /** The files it came from */
+  files: ManagedSource[];
+  /** Why no run starts */
+  stop: string | null;
+  /** Nothing could ever be read here, so nothing is known to be allowed */
+  blind: boolean;
+}
+
+let last: Now | null = null;
+
+function now(): Now {
+  const read = readManaged();
+  if (last?.read === read) return last;
+  if (read.state === 'none') last = { read, policy: null, files: [], stop: null, blind: false };
+  else if (read.state === 'broken') {
+    const stop = `No run can start: ${read.file}, which holds the settings of your organisation, ${read.reason}. ${ASK}`;
+    last = { read, policy: last?.policy ?? null, files: last?.files ?? [], stop, blind: !last || last.blind };
+  } else {
+    const p = readPolicy(read.files);
+    const old = p.minimum && !(valid(ownVersion()) && gte(ownVersion(), p.minimum));
+    const stop = p.unkept
+      ? `No run can start: this copy of Silo Harness cannot keep a rule of your organisation (${p.unkept}). Update the app; if it is the newest, ask whoever looks after ${COMPUTER}.`
+      : old
+        ? `No run can start: your organisation asks for Silo Harness ${p.minimum} or newer, and this is ${ownVersion() || 'of an unknown version'}. Update the app.`
+        : null;
+    last = { read, policy: p, files: read.files, stop, blind: false };
+  }
+  return last;
+}
+
+/** Tests only: forgets the last file that could be read, as a new start of the app does */
+export const forgetPolicy = (): void => void (last = null);
+
+// ---------- The answers ----------
+
+function useWhy(p: Policy, kind: UseKind, thing: string | McpWhat): string | null {
+  const l = p.use[kind];
+  if (!l) return null;
+  if (l.shut) return `Your organisation's list "${l.shut}" cannot be read, so no ${KINDS[kind]} is allowed. ${ASK}`;
+  if (!l.deny.some((e) => covers(kind, e, thing, true)) && (l.allow === null || l.allow.some((e) => covers(kind, e, thing)))) return null;
+  return `Your organisation does not allow ${named(kind, thing)}.`;
+}
+
+function named(kind: UseKind, thing: string | McpWhat): string {
+  if (typeof thing !== 'string') return `this MCP server (${mcpText(thing)})`;
+  if (kind === 'model') return `the model ${thing}`;
+  if (kind === 'plugin') {
+    const r = repositoryOf(thing);
+    return `plugins from ${/^[/~]/.test(thing) || !r ? thing : `${r.host}/${r.path}`}`;
+  }
+  const host = hostOf(thing)?.name ?? thing;
+  return kind === 'provider' ? `a model service at ${host}` : host;
+}
+
+type Answers = { [A in PolicyAction]: (p: Policy, about: PolicyQuestions[A]) => string | null };
+
+const ANSWERS: Answers = {
+  run: () => null,
+  mode: (p, mode) => (!p.modes || p.modes.includes(mode) ? null : `Your organisation does not allow ${MODE_NAMES[mode] ?? mode} mode. It allows ${list(p.modes.map((m) => MODE_NAMES[m]))}.`),
+  provider: (p, url) => useWhy(p, 'provider', url),
+  model: (p, id) => useWhy(p, 'model', id),
+  mcp: (p, server) => useWhy(p, 'mcp', server),
+  plugin: (p, from) => (p.features.plugins === false ? off('plugins') : useWhy(p, 'plugin', from)),
+  web: (p, site) => useWhy(p, 'web', site),
+  feature: (p, name) => (p.features[name] === false ? off(name) : null),
+  rule: (p) => (p.flags.managedRulesOnly ? "Your organisation allows only its own rules, so an answer holds for one call." : null),
+  hook: (p) => (p.flags.managedHooksOnly ? 'Your organisation allows only its own hooks.' : null),
+  sandbox: (p) => (p.flags.sandboxRequired ? "Your organisation allows Auto mode's commands only in the sandbox." : null),
+};
+
+const off = (name: ManagedFeature): string => `Your organisation has turned off ${FEATURES[name]}.`;
+
+/** Where the locks are, each with what it comes to */
+function locksOf(p: Policy): ManagedLock[] {
+  const locks: ManagedLock[] = [];
+  if (p.modes) locks.push({ key: 'policy.allowedModes', text: `Permission modes: ${list(p.modes.map((m) => MODE_NAMES[m]))}` });
+  if (p.flags.managedRulesOnly) locks.push({ key: 'policy.managedRulesOnly', text: "Only the organisation's allow rules count" });
+  if (p.flags.managedHooksOnly) locks.push({ key: 'policy.managedHooksOnly', text: "Only the organisation's hooks run" });
+  if (p.flags.sandboxRequired) locks.push({ key: 'policy.sandboxRequired', text: "Auto mode's commands run in the sandbox or not at all" });
+  if (p.minimum) locks.push({ key: 'policy.minimumVersion', text: `Silo Harness ${p.minimum} or newer` });
+  for (const [f, on] of Object.entries(p.features)) if (!on) locks.push({ key: `policy.features.${f}`, text: `Off: ${FEATURES[f as ManagedFeature]}` });
+  for (const [k, l] of Object.entries(p.use)) {
+    const what = `${KINDS[k as UseKind]}s`;
+    const text = l.shut ? `No ${what}: "${l.shut}" cannot be read` : [l.allow ? (l.allow.length ? `Only these ${what}: ${l.allow.join(', ')}` : `No ${what}`) : '', l.deny.length ? `Never these ${what}: ${l.deny.join(', ')}` : ''].filter(Boolean).join('. ');
+    if (text) locks.push({ key: `policy.use.${k}`, text });
+  }
+  return locks;
+}
+
+export const policy = {
+  /** Null when it is allowed, or the sentence that says why not */
+  why<A extends PolicyAction>(action: A, ...about: PolicyQuestions[A] extends void ? [] : [PolicyQuestions[A]]): string | null {
+    const n = now();
+    if (action === 'run' || n.blind) return n.stop;
+    return n.policy ? (ANSWERS[action] as (p: Policy, about: unknown) => string | null)(n.policy, about[0]) : null;
+  },
+
+  /** The mode a session has instead of `mode`: itself when it is allowed, else the nearest stricter one, else the strictest there is */
+  mode(mode: PermissionMode): PermissionMode {
+    const modes = now().policy?.modes;
+    if (!modes || modes.includes(mode)) return mode;
+    return [...modes].reverse().find((m) => MODES.indexOf(m) < MODES.indexOf(mode)) ?? modes[0];
+  },
+
+  /** The files that hold now (none: nothing is managed); the same list while they are the same */
+  files: (): readonly ManagedSource[] => now().files,
+
+  /** The policy as it was read, for `silo doctor --policy` */
+  current: (): Policy | null => now().policy,
+
+  /** What there is to show about it; null on a copy nobody manages */
+  info(): ManagedInfo | null {
+    const n = now();
+    if (n.read.state === 'none') return null;
+    const p = n.policy;
+    const why = <K extends string>(names: readonly K[], one: (name: K) => string | null) => Object.fromEntries(names.flatMap((k) => (one(k) ? [[k, one(k)!]] : []))) as Partial<Record<K, string>>;
+    return {
+      path: managedFile(),
+      files: n.read.state === 'ok' ? n.read.files.map((f) => f.path) : [n.read.file],
+      ...(n.read.state === 'ok' ? { hash: n.read.hash } : {}),
+      ...(n.stop ? { stop: n.stop } : {}),
+      locks: p ? locksOf(p) : [],
+      problems: p?.problems ?? [],
+      modes: why(MODES, (m) => policy.why('mode', m)),
+      features: why(Object.keys(FEATURES) as ManagedFeature[], (f) => policy.why('feature', f)),
+      ...(policy.why('rule') ? { rules: policy.why('rule')! } : {}),
+      ...(policy.why('hook') ? { hooks: policy.why('hook')! } : {}),
+      ...(policy.why('sandbox') ? { sandbox: policy.why('sandbox')! } : {}),
+    };
+  },
+};
