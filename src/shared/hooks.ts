@@ -1,13 +1,14 @@
 // Hooks: commands, HTTP endpoints and mod handlers that run before and after the agent acts, in the shape of Claude
 // Code's `hooks` setting (docs/hooks.md). What the Settings page and the window see of them. Types only.
 
-/** The events this app fires. Claude Code's other events are accepted in a file but never fire (a problem line says so). */
+/** The events this app fires; SafetyCheck is its own. Claude Code's other events are accepted in a file but never fire (a problem line says so). */
 export type HookEvent =
   | 'SessionStart'
   | 'UserPromptSubmit'
   | 'PreToolUse'
   | 'PermissionRequest'
   | 'PermissionDenied'
+  | 'SafetyCheck'
   | 'PostToolUse'
   | 'PostToolUseFailure'
   | 'Notification'

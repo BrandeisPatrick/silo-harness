@@ -216,6 +216,12 @@ export class HookEngine {
     return this.candidates(cwd, event).length > 0;
   }
 
+  /** Of the hooks one occurrence would run: how many, and how many of them are waited for and may say yes */
+  asked(event: HookEvent, ctx: Pick<FireContext, 'cwd' | 'match' | 'tool' | 'sub'>): { hooks: number; deciders: number } {
+    const list = this.candidates(ctx.cwd, event).filter((c) => this.applies(c, event, ctx));
+    return { hooks: list.length, deciders: list.filter((c) => mayAllow(c) && !(c.handler.type === 'command' && c.handler.async)).length };
+  }
+
   /** The input JSON a handler receives. */
   input(event: HookEvent, ctx: FireContext): Record<string, unknown> {
     return { session_id: ctx.sessionId, transcript_path: ctx.transcriptPath, cwd: localPart(ctx.cwd), ...(onMachine(ctx.cwd) ? { machine: onMachine(ctx.cwd)!.host } : {}), permission_mode: claudePermissionMode(ctx.permissionMode), hook_event_name: event, ...ctx.fields };
@@ -283,7 +289,7 @@ export class HookEngine {
     return outcome;
   }
 
-  private applies(c: Candidate, event: HookEvent, ctx: FireContext): boolean {
+  private applies(c: Candidate, event: HookEvent, ctx: Pick<FireContext, 'cwd' | 'match' | 'tool' | 'sub'>): boolean {
     if (MATCHER_EVENTS.has(event) && !matcherMatches(c.matcher, ctx.match ?? [])) return false;
     // The open format starts a session, and asks about a request, for the user's own sessions only
     if (c.plugin?.portable && ctx.sub && (event === 'SessionStart' || event === 'UserPromptSubmit')) return false;

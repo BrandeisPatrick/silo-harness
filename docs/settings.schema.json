@@ -1129,6 +1129,7 @@
           "PreToolUse",
           "PermissionRequest",
           "PermissionDenied",
+          "SafetyCheck",
           "PostToolUse",
           "PostToolUseFailure",
           "Notification",
@@ -1192,7 +1193,7 @@
                   "timeout": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "Seconds before the hook is cancelled (default 600; 30 on UserPromptSubmit)."
+                    "description": "Seconds before the hook is cancelled (default 600; 30 on UserPromptSubmit, 60 on SafetyCheck)."
                   },
                   "if": {
                     "type": "string",

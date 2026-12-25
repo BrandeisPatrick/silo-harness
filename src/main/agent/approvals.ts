@@ -12,7 +12,7 @@ import { claudeToolName } from '../hooks';
 import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, OUTSIDE_REASON, UNATTENDED, type ApprovalDecision, type AutoLevel } from './permissions';
 import { type Checker, modelChecker } from './checker';
 import { classifierTarget, type ClassifiedAction } from './classifier';
-import { type DecisionHost, permissionHooks } from './decision-hooks';
+import { type DecisionHost, permissionHooks, safetyChecker } from './decision-hooks';
 import { browserActionKey, browserFacts, INTERRUPTED, learnKey, USER_ONLY_CARDS } from './approval-keys';
 import type { PermissionPath, PermissionProbe } from './perf';
 import type { SkillOffer, SkillUse } from './skill-use';
@@ -340,14 +340,15 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
     const now = atOnce(decision);
     if (now) return now;
     if (decision.kind !== 'classify') return settle(decision);
+    const action: ClassifiedAction = { name, detail, args: call?.args, callId: call?.id, ...(opts.browser ? { browser: browserFacts(detail, opts.browser) } : {}), ...(opts.sandboxBlock ? { sandbox: { kind: opts.sandboxBlock.kind, ...(sites.length ? { sites: true } : {}) } } : {}), ...(decision.starts ? { starts: true } : {}) };
     const target = classifierTarget(cfg);
-    if (!target) {
+    const checker = safetyChecker(host, action, target && modelChecker(target, (src, usage, info) => host.charge(src, usage, info)), mayHookAllow(decision, opts));
+    if (!checker) {
       // No model can run the check: the rule guard and its cards, as before Auto mode had a check
       host.autoNotice('model', "No model for Auto mode's check: risky actions ask instead.");
       return settle(decide('guard'));
     }
-    const action: ClassifiedAction = { name, detail, args: call?.args, callId: call?.id, ...(opts.browser ? { browser: browserFacts(detail, opts.browser) } : {}), ...(opts.sandboxBlock ? { sandbox: { kind: opts.sandboxBlock.kind, ...(sites.length ? { sites: true } : {}) } } : {}), ...(decision.starts ? { starts: true } : {}) };
-    const r = await host.autoCheck(modelChecker(target, (src, usage, info) => host.charge(src, usage, info)), cfg, action, () => settle(decide('guard')), { key: onceKey ?? actionKey(name, detail), browser: opts.browser }, probe);
+    const r = await host.autoCheck(checker, cfg, action, () => settle(decide('guard')), { key: onceKey ?? actionKey(name, detail), browser: opts.browser }, probe);
     if (r.ok && opts.sandboxBlock && call && !host.sandboxBy.has(call.id)) host.sandboxBy.set(call.id, 'check');
     return done('check', r);
   });

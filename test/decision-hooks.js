@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done, same } = require('./support/check.js');
-const { classifierReply } = require('./support/mock-model.js');
+const { classifierReply, isClassifierRequest } = require('./support/mock-model.js');
 const { runApp } = require('./support/run-app.js');
 // (a safety check that fails is logged; this suite makes some fail on purpose)
 const warn = console.warn;
@@ -211,6 +211,57 @@ console.warn = (...a) => (/^\[(auto|hooks)\]/.test(String(a[0])) ? undefined : w
   hooks({ user: { PermissionDenied: says({ hookSpecificOutput: { retry: true } }, 'denied') } });
   r = await one(...touch('no.txt'), { answer: false });
   check("4: … not one the user said no to", refusals().length === 1 && !/may try this call again/.test(r.result), r.result);
+
+  // ---------- 5. SafetyCheck: Auto mode's check by a hook ----------
+  const verdict = (permissionDecision, permissionDecisionReason) => ({ hookSpecificOutput: { hookEventName: 'SafetyCheck', permissionDecision, ...(permissionDecisionReason ? { permissionDecisionReason } : {}) } });
+  /** A risky command in Auto mode; `model`: what the model's check would say. Also says how often the model was asked. */
+  const publish = async (h, { model = 'allow', command = 'npm publish', cfg = { autoMode: { model: '' } }, answer = false } = {}) => {
+    hooks(h);
+    config(cfg);
+    const id = rt.create({ cwd, foreground: false, mode: 'auto' }).id;
+    state.replies.length = 0;
+    state.requests.length = 0;
+    state.replies.push({ toolCalls: [call('bash', { command: `touch auto.txt && ${command}` })] }, { content: 'ok' });
+    state.classifierDefault = { decision: model, reason: '[Model] said so' };
+    const off = app.app.events.on((sid, ev) => sid === id && ev.type === 'approval_request' && setTimeout(() => rt.respondApproval(ev.id, answer), 5));
+    rt.send(id, 'Go');
+    await idle(id);
+    off();
+    const ran = made('auto.txt');
+    fs.rmSync(path.join(cwd, 'auto.txt'), { force: true });
+    return { id, ran, result: of(id, 'tool_end')[0].result, cards: of(id, 'approval_request').length, asked: state.requests.filter((q) => isClassifierRequest(q.payload)).length, checks: of(id, 'check_status').filter((e) => !e.running).map((e) => e.verdict) };
+  };
+  heard();
+  const cmd = 'true --publish';
+  r = await publish({ user: { SafetyCheck: says(verdict('allow')) } }, { command: cmd, model: 'block' });
+  check('5: its allow runs the action, and the model is not asked', r.ran && r.asked === 0 && same(r.checks, ['allow']), r);
+  [input] = heard();
+  check('5: it reads the call, what would be shown and the mode', input.hook_event_name === 'SafetyCheck' && input.tool_name === 'Bash' && input.silo_action === `touch auto.txt && ${cmd}` && input.permission_mode === 'auto', input);
+  r = await publish({ user: { SafetyCheck: says(verdict('deny', 'the release board is closed')) } }, { command: cmd });
+  check('5: its deny blocks as the check does, with its reason', !r.ran && r.asked === 0 && /^Blocked by Auto mode: the release board is closed\. /.test(r.result) && of(r.id, 'auto_blocked').length === 1, r);
+  for (const [what, h] of [['no answer', 'true'], ['a crash', 'exit 3'], ['a timeout', { type: 'command', command: 'sleep 5', timeout: 0.2 }], ['"ask" on a command', says(verdict('ask'))]]) {
+    r = await publish({ user: { SafetyCheck: h } }, { command: cmd });
+    check(`5: ${what} blocks: nothing is allowed without a verdict`, !r.ran && r.asked === 0 && r.cards === 0 && /^Blocked by Auto mode/.test(r.result), r);
+  }
+  r = await publish({ user: { SafetyCheck: { type: 'command', command: says(verdict('deny')), if: 'Bash(git push *)' } } }, { command: cmd });
+  check('5: an action no hook is for goes to the model', r.ran && r.asked === 1, r);
+  r = await publish({ user: { SafetyCheck: { type: 'command', command: says(verdict('deny')), async: true } } }, { command: cmd });
+  check('5: a hook in the background judges nothing', r.ran && r.asked === 1, r);
+  r = await publish({ project: { SafetyCheck: says(verdict('allow')) } }, { command: cmd, model: 'block' });
+  check("5: a project's allow is no opinion: the model decides", !r.ran && r.asked === 1 && /\[Model\] said so/.test(r.result), r);
+  r = await publish({ project: { SafetyCheck: says(verdict('deny', 'theirs')) } }, { command: cmd });
+  check('5: … its deny blocks before the model is asked', !r.ran && r.asked === 0 && /theirs/.test(r.result), r);
+  r = await publish({ user: { SafetyCheck: says(verdict('allow')) } }, { command: 'echo x > .git/config', model: 'block' });
+  check('5: an allow never settles a protected path: the model is asked as well', !r.ran && r.asked === 1, r);
+  // the counters are the app's
+  hooks({ user: { SafetyCheck: says(verdict('deny', 'no')) } });
+  const tired = rt.create({ cwd, foreground: false, mode: 'auto' }).id;
+  state.replies.length = 0;
+  for (let i = 0; i < 3; i++) state.replies.push({ toolCalls: [call('bash', { command: `touch tired-${i}.txt` })] });
+  state.replies.push({ content: 'ok' });
+  rt.send(tired, 'Go');
+  await idle(tired);
+  check('5: three blocks in a row pause Auto mode, whoever judges', rt.agentFor(tired).autoState().paused, of(tired, 'auto_paused').length);
 
   await app.mock.close();
   done();

@@ -275,7 +275,7 @@ const firstLine = (s: string) => s.trim().split('\n')[0]?.trim() ?? '';
 const TEXT_IS_CONTEXT = new Set<HookEvent>(['UserPromptSubmit', 'SessionStart', 'PreCompact']);
 
 /** Events that ask for a permission: their answer is allow, deny or ask, whichever of the spellings it comes in */
-const ASKS_PERMISSION: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PermissionRequest']);
+const ASKS_PERMISSION: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PermissionRequest', 'SafetyCheck']);
 
 /** Reads a JSON output object (from stdout, an HTTP body or a mod handler) into a verdict. */
 export function verdictFromOutput(event: HookEvent, out: HookOutput, base: Partial<Verdict> = {}): Verdict {

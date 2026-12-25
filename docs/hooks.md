@@ -36,6 +36,7 @@ Hooks from several places all run; the same handler defined in both files runs o
 | `PreToolUse` | before a tool call, before the app's own approval check | the tool name | yes: `deny` refuses, `ask` forces the approval card, `allow` skips it; `updatedInput` replaces the arguments |
 | `PermissionRequest` | an approval card is about to come up; in `silo run`, where nobody could answer one, the call is about to be refused | the tool name | it answers the card: `allow` or `deny`. No answer leaves it to the person ([below](#answering-an-approval-card)) |
 | `PermissionDenied` | a tool call was refused: by you, Auto mode's check, a hook, a deny rule or the mode, or since nobody was there | the tool name | no; `retry: true` tells the model that it may try a call again that the check blocked |
+| `SafetyCheck` | Auto mode is about to have an action checked | the tool name | it is the check: `allow` or `deny`. No answer blocks the action ([below](#checking-actions-in-auto-mode)) |
 | `PostToolUse` | after a tool call that succeeded | the tool name | the tool already ran: a block's reason and `additionalContext` reach the model with the result |
 | `PostToolUseFailure` | after a tool call that failed (its result starts with `Error:`, `Not permitted` …) | the tool name | as PostToolUse |
 | `Notification` | `permission_prompt` when an approval card waits; `idle_prompt` when a run ends while the window is in the background | the type | no |
@@ -61,7 +62,7 @@ Claude Code's other events (`SubagentStart`, `FileChanged`, …) are not fired; 
 | `command` | command | run with `sh -c`; with `args`, the program to start directly, with no shell (`${CLAUDE_PROJECT_DIR}` is filled in) |
 | `args` | | exec form: the arguments, as they are |
 | `url` | http | POSTed the input; `headers` may use `$VAR` from `allowedEnvVars` only |
-| `timeout` | | seconds (default 600; 30 on UserPromptSubmit). A hook past it is stopped and decides nothing |
+| `timeout` | | seconds (default 600; 30 on UserPromptSubmit, 60 on SafetyCheck). A hook past it is stopped and decides nothing |
 | `async` | | run in the background; nothing waits for its decision (its run is still listed) |
 | `failClosed` | | `true`: a hook that fails, times out or cannot start refuses the action (not on Stop and SubagentStop), for a guard that must not be passed by breaking it. `"onFailure": "block"` is the same |
 | `statusMessage` | | said in the status line while the hook runs |
@@ -76,7 +77,7 @@ A command reads one JSON object on stdin; an HTTP hook gets it as the POST body.
 { "session_id": "…", "transcript_path": "~/Library/Application Support/Silo Harness/sessions/<id>.json", "cwd": "/the/session/folder", "permission_mode": "default", "hook_event_name": "PreToolUse" }
 ```
 
-`permission_mode` is Claude Code's name for the mode: `default` (Ask), `acceptEdits`, `auto`, `plan`, `bypassPermissions` (Bypass). `transcript_path` is the session's file, which may lag the conversation by a moment. The event's own fields: `tool_name`, `tool_input`, `tool_use_id` (tool events), `tool_response` (PostToolUse: the result text), `error` and `is_interrupt` (PostToolUseFailure), `silo_card` (PermissionRequest: `text` and `reason`, what the card would say), `reason` and `silo_denied_by` (PermissionDenied: `user`, `check`, `hook`, `rule`, `mode` or `unattended`), `prompt`, `silo_origin` and `silo_from_session` (UserPromptSubmit), `source` (SessionStart), `reason` (SessionEnd: `other`, with `silo_reason` `deleted` or `quit`), `message`, `notification_type` and `title` (Notification), `stop_hook_active` and `last_assistant_message` (Stop, SubagentStop; SubagentStop also `agent_id`, `agent_type` `"sub-session"` and `agent_transcript_path`, with the parent session as `session_id`), `trigger` and `custom_instructions` (PreCompact), `trigger` and `compact_summary` (PostCompact).
+`permission_mode` is Claude Code's name for the mode: `default` (Ask), `acceptEdits`, `auto`, `plan`, `bypassPermissions` (Bypass). `transcript_path` is the session's file, which may lag the conversation by a moment. The event's own fields: `tool_name`, `tool_input`, `tool_use_id` (tool events), `tool_response` (PostToolUse: the result text), `error` and `is_interrupt` (PostToolUseFailure), `silo_card` (PermissionRequest: `text` and `reason`, what the card would say), `reason` and `silo_denied_by` (PermissionDenied: `user`, `check`, `hook`, `rule`, `mode` or `unattended`), `silo_action` (SafetyCheck: what an approval card would show; `silo_browser` for a browser action, `silo_sandbox` for a command the sandbox stopped), `prompt`, `silo_origin` and `silo_from_session` (UserPromptSubmit), `source` (SessionStart), `reason` (SessionEnd: `other`, with `silo_reason` `deleted` or `quit`), `message`, `notification_type` and `title` (Notification), `stop_hook_active` and `last_assistant_message` (Stop, SubagentStop; SubagentStop also `agent_id`, `agent_type` `"sub-session"` and `agent_transcript_path`, with the parent session as `session_id`), `trigger` and `custom_instructions` (PreCompact), `trigger` and `compact_summary` (PostCompact).
 
 `silo_origin` says where the prompt came from: `user` (typed), `queue` (typed while a run went on), `session` (another session's message or a sub-session's report), `schedule`, `checks` (Keep fixing until green on a pull request), `terminal` (a command the session left running in the Terminal pane ended), `goal` (a check of the session's `/goal` that sends the agent on), `remote` (the phone), `mod`, `command` (a slash command's text) or `dream`. For `session`, `silo_from_session` is `{ "id": "…", "title": "…" }` of the sending session (both `null` when it is gone); a policy hook can block or annotate messages between sessions by it.
 
@@ -137,6 +138,19 @@ A `PermissionRequest` hook is asked just before a card, so a company's own servi
 - **An allow has limits.** It never lets through what a deny rule, Plan mode or a flow's step refuses, and the card still comes up for a [protected path](reference.md#protected-paths), a purchase or an account, a sub-session in a looser mode than this one, a file that holds permission rules, and where an organisation's managed settings ask. The same holds for a `PreToolUse` allow.
 - Nobody can answer the card while the hook thinks, so give one that waits for somebody a `timeout`.
 
+### Checking actions in Auto mode
+
+What Auto mode's rules do not settle goes to a [safety check](reference.md#auto-mode), which is a model. A `SafetyCheck` hook is the check in its place, for a policy service of your own:
+
+```json
+{ "hookSpecificOutput": { "hookEventName": "SafetyCheck", "permissionDecision": "deny", "permissionDecisionReason": "Deploys go through the release board" } }
+```
+
+- `allow` runs the action, `deny` (or exit code 2) blocks it; the agent reads the reason. For a browser action `ask` shows its card.
+- **It fails closed.** No answer, a crash or a timeout blocks. The pause after 3 blocks in a row, your Allow on a blocked action and the rules before the check stay as they are.
+- It is the check for the tools its `matcher` and `if` cover; the model checks the rest. To refuse a few actions and leave the others to the model, use `PreToolUse`.
+- An `allow` for a [protected path](reference.md#protected-paths), or from a project's hook, is no opinion: the model checks too. A project's `deny` blocks.
+
 **Stop.** A block sends the run back to the model with the reason as a note, and Stop fires again when it ends, with `stop_hook_active: true`. An exit code 2 sends a run back once; after that only a JSON `"decision": "block"` does, so a script that checks `stop_hook_active` decides for itself, and no run is sent back more than 8 times. A message that comes in while a Stop hook runs (yours, a sub-session's report, a schedule) is delivered in the same run, and Stop fires again after it.
 
 **When the user presses Stop.** The run ends at once, whatever hook it waits for: a hook that runs then is ended and decides nothing. `PostToolUse` or `PostToolUseFailure` of the call that was cut still runs and gets 2 seconds; `SessionEnd` and `Notification` are left alone. A `SessionStart` hook that was cut runs again with the next message. A message whose hooks had not let it through yet goes back to the composer.
@@ -184,5 +198,5 @@ npm test >/dev/null 2>&1 || { echo 'The tests fail; fix them before you stop.' >
 - No `/hooks` menu, no managed settings, no `allowedHttpHookUrls`; hooks in skills and agent files are not read; `terminalSequence`, `asyncRewake`'s wake-up and `once` are not supported; an async hook's output is recorded but not delivered to the model.
 - Shell-form commands run with `/bin/sh -c`; there is no PowerShell.
 - A Stop hook's exit code 2 sends a run back once per run (see Stop above).
-- Additions: the `silo_tool_name`, `silo_tool_input`, `silo_mcp_tool` (an MCP call's real tool name) and `silo_reason` fields, `SILO_PROJECT_DIR`, `failClosed`, and mods as a hook source.
+- Additions: the `SafetyCheck` event, the `silo_tool_name`, `silo_tool_input`, `silo_mcp_tool` (an MCP call's real tool name) and `silo_reason` fields, `SILO_PROJECT_DIR`, `failClosed`, and mods as a hook source.
 - A project's hook cannot allow a call.

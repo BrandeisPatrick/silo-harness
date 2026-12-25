@@ -12,6 +12,7 @@ export const HOOK_EVENTS: readonly HookEvent[] = [
   'PreToolUse',
   'PermissionRequest',
   'PermissionDenied',
+  'SafetyCheck',
   'PostToolUse',
   'PostToolUseFailure',
   'Notification',
@@ -47,16 +48,16 @@ export const OTHER_CLAUDE_EVENTS: readonly string[] = [
 ];
 
 /** Events whose matcher filters something; on the others a matcher is ignored, as in Claude Code. */
-export const MATCHER_EVENTS: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PermissionRequest', 'PermissionDenied', 'PostToolUse', 'PostToolUseFailure', 'SessionStart', 'SessionEnd', 'Notification', 'SubagentStop', 'PreCompact', 'PostCompact']);
+export const MATCHER_EVENTS: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PermissionRequest', 'PermissionDenied', 'SafetyCheck', 'PostToolUse', 'PostToolUseFailure', 'SessionStart', 'SessionEnd', 'Notification', 'SubagentStop', 'PreCompact', 'PostCompact']);
 
 /** Events whose handlers may use `if` (a permission rule on the tool call); elsewhere a handler with `if` never runs. */
-export const TOOL_EVENTS: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PermissionRequest', 'PermissionDenied', 'PostToolUse', 'PostToolUseFailure']);
+export const TOOL_EVENTS: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PermissionRequest', 'PermissionDenied', 'SafetyCheck', 'PostToolUse', 'PostToolUseFailure']);
 
 export const isHookEvent = (s: unknown): s is HookEvent => typeof s === 'string' && (HOOK_EVENTS as readonly string[]).includes(s);
 
-/** Seconds, as Claude Code: 600 for command and http hooks, 30 on UserPromptSubmit. */
+/** Seconds, as Claude Code: 600 for command and http hooks, 30 on UserPromptSubmit. A safety check gets what the model's gets. */
 export function defaultTimeout(event: HookEvent): number {
-  return event === 'UserPromptSubmit' ? 30 : 600;
+  return event === 'UserPromptSubmit' ? 30 : event === 'SafetyCheck' ? 60 : 600;
 }
 
 /** SessionEnd hooks share this budget (ms); a longer timeout set on one raises it, up to 60 s. */
@@ -250,7 +251,7 @@ function validateHandler(h: unknown, at: string, bad: (key: string, message: str
 /** The JSON Schema of the `hooks` key (docs/settings.schema.json). */
 export function hooksSchema(): JsonSchema {
   const common = {
-    timeout: { type: 'number', minimum: 0, description: 'Seconds before the hook is cancelled (default 600; 30 on UserPromptSubmit).' },
+    timeout: { type: 'number', minimum: 0, description: 'Seconds before the hook is cancelled (default 600; 30 on UserPromptSubmit, 60 on SafetyCheck).' },
     if: { type: 'string', description: 'Tool events only: one permission rule, e.g. "Bash(git *)" or "Edit(*.ts)". The handler runs only when the tool call matches it.' },
     statusMessage: { type: 'string', description: 'Shown in the status line while the hook runs.' },
     onFailure: { enum: ['continue', 'block'], description: 'Whether the action goes ahead when the hook fails, times out or cannot start (default "continue").' },
