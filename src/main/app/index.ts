@@ -1,9 +1,10 @@
 // What the rest of the app imports from app/: the App contract and its host (app.ts), the service interfaces features
 // share through app.service() (services.ts), the update check's wiring (updates.ts), and git worktrees for sessions
-// (worktrees.ts), commits from the Diff pane (commit.ts), and the way to the network (network.ts) with the check of every
-// connection (reach.ts). The entry takes registerCoreIpc from setup.ts.
+// (worktrees.ts), commits from the Diff pane (commit.ts), what closing the window and quitting do (closing.ts), and the way
+// to the network (network.ts) with the check of every connection (reach.ts). The entry takes registerCoreIpc from setup.ts.
 export { type App, type AppHost, type Command, createApp, type Disposer } from './app';
 export { type AutoBlocksService, type ContextService, type FlowsService, type HistoryService, type ImagesService, type ModsService, type RemoteService, type SchedulesService, type SkillUsageService, type SubagentsService, type WorktreeSetupService } from './services';
+export { createClosing } from './closing';
 export { setupCommit } from './commit';
 export { setupFolders } from './folders';
 export { setupMachines } from './machines';

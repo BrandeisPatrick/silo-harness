@@ -71,6 +71,7 @@ const SCRIPTS = [
   { name: 'group-live' },
   { name: 'interim-replies' },
   { name: 'typed-text' },
+  { name: 'run-ends' },
   { name: 'queue-look' },
   { name: 'queue-send-now' },
   { name: 'quiet' },

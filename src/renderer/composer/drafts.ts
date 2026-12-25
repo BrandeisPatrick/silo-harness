@@ -3,7 +3,7 @@
 // Those come back into the chat bar here, the next time their session is on screen.
 
 import type { Draft, ImageAttachment, QueuedMessage } from '../../shared/types';
-import { rpc } from '../rpc.js';
+import { onPush, rpc } from '../rpc.js';
 import type { AttachmentTray } from './attachments.js';
 
 const SAVE_AFTER_MS = 300;
@@ -63,6 +63,10 @@ export function createDrafts({ input, tray, fill, autosize }: DraftsOptions) {
 
   // A reload or a quit takes what was typed since the last save along
   window.addEventListener('pagehide', save);
+  onPush('drafts:save', () => {
+    save();
+    void rpc('drafts.saved');
+  });
 
   return {
     /** The chat bar's content changed */

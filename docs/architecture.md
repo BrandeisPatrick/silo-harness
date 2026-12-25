@@ -108,6 +108,7 @@ remote/        the phone page: its server, API, event stream, guard, the limits 
 mods/          the main process's side of mods: discovery, manifests, permissions, storage, the bridge's methods (mods.ts and
                the files beside it), tools.ts (the tools mods give the agent, which McpManager.setMods puts among a folder's servers); setup.ts: setupMods and the mod:// scheme
 app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),
+               closing.ts (what closing the window and quitting do: hide on a Mac, ask while sessions work, then end the runs),
                services.ts (the service interfaces), updates.ts (the update check and setupUpdates), network.ts (setupNetwork: the window's proxy and the RPCs of its card), reach.ts (every connection in use, called once),
                worktrees.ts (setupWorktrees: sessions in git worktrees, /worktree), commit.ts (setupCommit: commits and pull requests from the Diff pane), folders.ts (setupFolders: a session's other folders, /add-dir), machines.ts (setupMachines: a folder on another machine, /ssh), voice.ts (setupVoice: voice input, and who in the window may have the microphone); setup.ts: registerCoreIpc
                (the existing typed channels (window.oc.*) + the generic 'rpc' channel)

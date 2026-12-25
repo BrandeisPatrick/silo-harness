@@ -17,4 +17,11 @@ export interface DraftsRpc {
   'drafts.hold': (session: string, message: QueuedMessage) => void;
   /** That message was sent */
   'drafts.release': (session: string, id: string) => void;
+  /** The answer to drafts:save: what the chat bar holds is saved */
+  'drafts.saved': () => void;
+}
+
+export interface DraftsEvents {
+  /** The app quits: save what the chat bar holds now */
+  'drafts:save': null;
 }

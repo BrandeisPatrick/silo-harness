@@ -333,6 +333,7 @@ export class AppHost implements App {
     this.rpc.handle('drafts.save', (id, draft, taken) => this.drafts.save(String(id), draft, taken));
     this.rpc.handle('drafts.hold', (id, message) => this.drafts.hold(String(id), message));
     this.rpc.handle('drafts.release', (id, message) => this.drafts.release(String(id), String(message)));
+    this.rpc.handle('drafts.saved', () => this.windowSaved());
     this.rpc.handle('config.defaultWorkDir', () => {
       const dir = defaultWorkDir();
       try {
@@ -426,6 +427,18 @@ export class AppHost implements App {
 
   setWindow(win: BrowserWindow | null): void {
     this.win = win;
+  }
+
+  private windowSaved: () => void = () => undefined;
+
+  /** The app quits: the window saves what was typed in the last moment; a page that does not answer is not waited for */
+  async saveWindow(waitMs = 500): Promise<void> {
+    if (!this.window()) return;
+    await new Promise<void>((resolve) => {
+      this.windowSaved = resolve;
+      setTimeout(resolve, waitMs);
+      this.push('drafts:save', null);
+    });
   }
 
   push<K extends keyof RpcEvents>(channel: K, payload: RpcEvents[K]): void {

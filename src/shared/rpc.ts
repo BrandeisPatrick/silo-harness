@@ -30,7 +30,7 @@ import type { MachinesRpc } from './machines';
 import type { VoiceRpc } from './voice';
 import type { GoalRpc } from './goal';
 import type { PluginsEvents, PluginsRpc } from './plugins';
-import type { DraftsRpc } from './drafts';
+import type { DraftsEvents, DraftsRpc } from './drafts';
 import type { FlowsEvents, FlowsRpc } from './flows';
 import type { NetworkEvents, NetworkRpc } from './network';
 
@@ -59,4 +59,4 @@ export interface CoreEvents {
 }
 
 export type RpcMethods = CoreRpc & DraftsRpc & CommitRpc & FoldersRpc & MachinesRpc & VoiceRpc & ModsRpc & ContextRpc & HistoryRpc & ImagesRpc & SchedulesRpc & PowerRpc & SubagentsRpc & RemoteRpc & SettingsRpc & DreamingRpc & ProvidersRpc & HooksRpc & BrowserRpc & ChatCardsRpc & AutoModeRpc & UpdatesRpc & WorktreesRpc & GoalRpc & PluginsRpc & FlowsRpc & NetworkRpc;
-export type RpcEvents = CoreEvents & ModsEvents & SchedulesEvents & PowerEvents & RemoteEvents & SettingsEvents & DreamingEvents & HooksEvents & BrowserEvents & ChatCardsEvents & UpdatesEvents & AutoModeEvents & PluginsEvents & FlowsEvents & NetworkEvents;
+export type RpcEvents = CoreEvents & DraftsEvents & ModsEvents & SchedulesEvents & PowerEvents & RemoteEvents & SettingsEvents & DreamingEvents & HooksEvents & BrowserEvents & ChatCardsEvents & UpdatesEvents & AutoModeEvents & PluginsEvents & FlowsEvents & NetworkEvents;

@@ -4,7 +4,7 @@
 import { setAppDataDir } from './permissions';
 import './config/carry-over';
 import './config/reset-at-launch';
-import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, protocol, session, shell, systemPreferences, webContents } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, protocol, session, shell, systemPreferences, webContents } from 'electron';
 import path from 'node:path';
 import { envOf, projectFolder } from './platform';
 import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
@@ -15,7 +15,7 @@ import { loadConfig, saveConfig } from './config';
 import { NO_TABS, SessionTabs } from './browser';
 import { BrowserController, browserSession, openChatLink, setupBrowser, zoomMenuItems } from './browser/setup';
 import { cleanSavedOutput, COMMAND_OUTPUT, savedOutputDir, TerminalManager } from './tools';
-import { createApp, type AppHost } from './app';
+import { createApp, createClosing, type AppHost } from './app';
 import { pluginServers } from './workspace';
 import { registerCoreIpc } from './app/setup';
 import { setupSettings } from './config/setup';
@@ -172,14 +172,13 @@ function createWindow(): void {
   };
   term.on('data', onTermData);
   term.on('tabs', onTermTabs);
+  w.on('close', (e) => closing.windowClose(e));
   w.on('closed', () => {
     term.off('data', onTermData);
     term.off('tabs', onTermTabs);
     servers?.off('servers', onServers);
     offFront();
     offForget();
-    // The app quits with its window
-    a.runtime.shutDown();
     a.setWindow(null);
     win = null;
     browsers = null;
@@ -377,25 +376,48 @@ app.whenReady().then(() => {
   schedules.start();
   createWindow();
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (!win) createWindow();
+    else if (!LIVE_TEST) win.show();
   });
+  powerMonitor.on('shutdown', () => closing.now());
 });
 
+// The window is gone without its 'close' (its page closed it): on a Mac the app stays, with a new window at the next click
+// on its icon; elsewhere nothing is left to answer a question
 app.on('window-all-closed', () => {
-  app.quit();
+  if (process.platform !== 'darwin') closing.now();
 });
 
-/** Quit: stop every run and start no other, run the features' quit handlers (last registered first), then close terminals and MCP servers. */
-let quitting = false;
-app.on('before-quit', (e) => {
-  const a = host;
-  if (!a || quitting) return;
-  quitting = true;
-  e.preventDefault();
-  a.runtime.shutDown();
-  void a.runQuit().finally(() => {
+const closing = createClosing({
+  hides: process.platform === 'darwin',
+  hide: () => {
+    const w = win;
+    if (!w) return;
+    // A full-screen window hidden as it is leaves its empty space behind
+    if (w.isFullScreen()) {
+      w.once('leave-full-screen', () => w.hide());
+      w.setFullScreen(false);
+    } else w.hide();
+  },
+  // (nobody can answer in the hidden window of a live test)
+  working: () => (LIVE_TEST ? 0 : (host?.runtime.running().length ?? 0)),
+  ask: async (message, detail) => {
+    const box = { type: 'question' as const, message, detail, buttons: ['Quit', 'Cancel'], defaultId: 1, cancelId: 1 };
+    const { response } = await (win?.isVisible() ? dialog.showMessageBox(win, box) : dialog.showMessageBox(box));
+    return response === 0;
+  },
+  // Stop every run, run the features' quit handlers (last registered first), then close terminals and MCP servers
+  finish: async () => {
+    const a = host;
+    if (!a) return;
+    await a.runtime.close();
+    await a.saveWindow();
+    await a.runQuit();
     a.terminal?.closeAll();
     void a.mcp?.close();
-    app.quit();
-  });
+  },
+  quit: () => app.quit(),
 });
+app.on('before-quit', (e) => closing.beforeQuit(e));
+// Ended from outside (kill, a logout on Linux): it saves what there is and asks nothing
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => closing.now());
