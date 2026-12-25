@@ -2,7 +2,7 @@
 // installed, and with an installed one. A secret is never shown again: its field says that there is one.
 
 import type { PluginSetting } from '../../shared/plugins';
-import { button, row, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
+import { button, chip, row, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
 
 const DEFAULT = '';
 
@@ -25,6 +25,7 @@ export function settingRows(plugin: string, settings: PluginSetting[], set: (set
   return settings.map((s) => {
     const desc = [s.description, s.multiple ? 'One on each line.' : '', s.says ?? ''].filter(Boolean).join(' ');
     const r: Row = row({ id: `plugin-set-${plugin}-${s.key}`.replace(/[^\w-]+/g, '_'), title: s.title, desc, keywords: `plugin setting ${s.key}`, ...(s.required ? { pill: 'Required' } : {}) }, control(s, (v) => set(s, v, r)));
+    if (s.isNew) r.el.querySelector('.sp-row-title')?.append(chip('New', 'warn'));
     if (s.secret && s.set) r.control.append(button('Clear', () => set(s, null, r)));
     const field = r.control.querySelector<HTMLInputElement | HTMLTextAreaElement>('.sp-input');
     if (typing && field) field.addEventListener('input', () => set(s, field.value, r));

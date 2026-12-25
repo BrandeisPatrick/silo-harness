@@ -48,6 +48,8 @@ export interface PluginSetting extends PluginOption {
   set?: boolean;
   /** In an update's review: what becomes of the value it has, a sentence or two */
   says?: string;
+  /** … and that it is new, or has another value than before */
+  isNew?: boolean;
 }
 
 /** Another plugin this one needs */
@@ -63,7 +65,7 @@ export interface PluginNeed {
 
 /** What a plugin's settings.json sets, one field each (one that lists rules: those that hold alike) */
 export interface PluginSet {
-  /** "theme", "permissions.allow", "providers.acme", "env.CI" */
+  /** "theme", "permissions.allow", "providers.acme", "env.CI"; "userConfig.token" for a saved secret that an update sends to another host (`after`) */
   key: string;
   /** What it comes to, as text; a list has a line for each */
   after: string;

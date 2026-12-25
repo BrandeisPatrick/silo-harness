@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { PluginFacts, PluginPart, PluginReview, PluginSetting } from '../../shared/plugins';
 import { type SettingsLayer, settingsLayer } from '../config';
 import { parseFlow } from '../flows';
@@ -105,7 +106,11 @@ export function against(next: PluginFacts, now: PluginFacts): Pick<PluginReview,
   const set = new Set(now.sets.map((s) => `${s.key}\0${s.after}`));
   const setting = (s: PluginSetting): PluginSetting => {
     const was = now.settings.find((x) => x.key === s.key);
-    return was?.secret && was.set && !s.secret ? { ...s, says: 'It is no longer a secret in this version, so it does not get what you typed. Type it again if it should have it.' } : s;
+    if (!was) return { ...s, isNew: true };
+    if (was.secret && was.set && !s.secret) return { ...s, says: 'It is no longer a secret in this version, so it does not get what you typed. Type it again if it should have it.' };
+    if (isDeepStrictEqual(s.value, was.value)) return s;
+    const it = [was.value ?? 'not set'].flat().join(', ');
+    return { ...s, isNew: true, says: isDeepStrictEqual(was.value, was.default) ? `This version changes its default: it was ${it}.` : `What you set does not fit this version: it was ${it}.` };
   };
   return {
     settings: next.settings.map(setting),

@@ -22,7 +22,7 @@ export function settingLines(settings: PluginSetting[]): string[] {
   const wide = Math.max(0, ...settings.map((s) => s.key.length));
   const shown = (s: PluginSetting) => (s.secret ? (s.set ? '(saved)' : '') : s.value === undefined ? '' : [s.value].flat().join(', ')) || (s.required ? '(needed)' : '(not set)');
   const most = Math.min(30, Math.max(0, ...settings.map((s) => shown(s).length)));
-  return settings.flatMap((s) => [`  ${s.key.padEnd(wide)}  ${shown(s).padEnd(most)}  ${s.title}${s.choices ? `: ${s.choices.join(', ')}` : ''}${s.secret ? ' (a secret)' : ''}`, ...(s.says ? [`  ${' '.repeat(wide)}  ${s.says}`] : [])]);
+  return settings.flatMap((s) => [`  ${s.key.padEnd(wide)}  ${shown(s).padEnd(most)}  ${s.title}${s.choices ? `: ${s.choices.join(', ')}` : ''}${s.secret ? ' (a secret)' : ''}${s.isNew ? '  [new]' : ''}`, ...(s.says ? [`  ${' '.repeat(wide)}  ${s.says}`] : [])]);
 }
 
 const indent = (text: string, by: number): string => text.split('\n').join(`\n${' '.repeat(by)}`);

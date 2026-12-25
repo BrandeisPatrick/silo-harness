@@ -1454,6 +1454,8 @@ async function agreeAndInstall(svc, r, verb, flags) {
     if (now?.kept && (x.edited || answers.take[x.name])) process.stdout.write(`Your own files that ${x.name} no longer uses are in ${now.kept}.\n`);
     if (x.mine?.some((m) => !answers.take[x.name]?.includes(m.file))) process.stdout.write(`The files you had changed in ${x.name} are kept, in ${now.local.dir}.\n`);
     if (waits.length) process.stdout.write(`Not used until you say yes: ${waits.join(', ')} (silo plugin agree ${x.name}).\n`);
+    const lost = x.settings.filter((s) => s.set && !now?.settings.some((n) => n.key === s.key && n.set));
+    for (const s of lost) process.stdout.write(`Your saved "${s.title}" did not go to this version of ${x.name}. To give it one: silo plugin set ${x.name} --set-env ${s.key}=<VAR>\n`);
   }
   return plugin;
 }

@@ -6,7 +6,7 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PluginAnswers, PluginCatalog, PluginFetched, PluginInfo, PluginReview } from '../../shared/plugins';
+import type { PluginAnswers, PluginCatalog, PluginFacts, PluginFetched, PluginInfo, PluginReview, PluginSet } from '../../shared/plugins';
 import { agreeTo, belowPlugin, type SettingsLayer } from '../config';
 import { checkOption, dropSecret, keepSecret, keptFor, type KeptOptions, keychainName, namesKey, type OptionValues, tilde, unsetOptions } from '../platform';
 import { type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
@@ -16,6 +16,7 @@ import { type Market, type MarketPlugin, readMarket } from './market';
 import { fits, needText, unmet } from './needs';
 import { plain } from './plain';
 import { against, pluginFacts, unsetText } from './review';
+import { newlySent, sentKey } from './runs';
 import { parseSource, type PluginSource, showSource, sourceName } from './source';
 
 export interface PluginsOptions {
@@ -141,10 +142,12 @@ export class Plugins {
       const s = f.staged;
       if (!s || token !== tokenOf(token, s)) throw new PluginError(NOT_THIS_ONE);
       for (const x of [s, ...s.brings]) mustAllow(x.record);
-      const options = withValues(s.pkg, this.given(s), values);
+      const { given, held } = this.handed(s, answers);
+      const options = withValues(s.pkg, given, values);
       const unset = unsetOptions(s.pkg.options, options);
+      for (const o of unset) if (held[o.key]) throw new PluginError(`Your saved "${plain(o.title)}" would go to ${held[o.key]}, which it does not now. Say yes to that, or type it again.`);
       if (unset.length) throw new PluginError(`${unset.map((o) => `"${plain(o.title)}"`).join(' and ')} must be filled in first.`);
-      for (const b of s.brings.splice(0)) await this.place(f, b, withValues(b.pkg, this.given(b), {}), answers);
+      for (const b of s.brings.splice(0)) await this.place(f, b, withValues(b.pkg, this.handed(b, answers).given, {}), answers);
       await this.place(f, s, options, answers);
       if (f.staged === s) f.staged = null;
       if (!f.market || f.market.plugins.length === 1) this.cancel(token);
@@ -293,6 +296,19 @@ export class Plugins {
   private given(s: Pick<Staged, 'name' | 'pkg' | 'record'>): OptionValues | undefined {
     const old = this.installedAs(s.name) && installedPlugins(this.dir).find((p) => p.name === s.name)?.record;
     return old && sameOrigin(old, s.record) ? keptFor(s.pkg.options, old) : undefined;
+  }
+
+  /** The saved secrets that this copy would send where the installed one does not (newlySent) */
+  private sent(s: Pick<Staged, 'name' | 'copy' | 'pkg' | 'record'>): PluginSet[] {
+    const old = installedPlugins(this.dir).find((p) => p.name === s.name);
+    return old && sameOrigin(old.record, s.record) ? newlySent({ name: s.name, root: s.copy, data: pluginData(s.name, this.dir), pkg: s.pkg, record: { options: this.given(s) } }, old) : [];
+  }
+
+  /** The values it has and gets, without the secrets that need a yes to go with it; `held`: those, and where they would go */
+  private handed(s: Staged, answers: PluginAnswers): { given: OptionValues; held: Record<string, string> } {
+    const waits = this.sent(s).filter((x) => !answers.agree?.[s.name]?.includes(x.key));
+    const held = Object.fromEntries(s.pkg.options.flatMap((o) => waits.filter((x) => x.key === sentKey(o.key)).map((x) => [o.key, x.after.split('\n').join(', ')])));
+    return { given: Object.fromEntries(Object.entries(this.given(s) ?? {}).filter(([key]) => !(key in held))), held };
   }
 
   /** The values as the record holds them: a secret goes to the Keychain, and its name there takes its place */
@@ -585,15 +601,16 @@ export class Plugins {
       const had = this.installedAs(x.name);
       return { ...x.record, ...(had && sameOrigin(had, x.record) ? { options: this.given(x), agreed: had.agreed } : {}) };
     };
+    const asks = <T extends Pick<PluginFacts, 'sets'>>(x: Staged, of: T): T => ({ ...of, sets: [...this.sent(x), ...of.sets] });
     const facts = shown(s.name, s.copy, s.pkg, own(s));
     const now: InstalledPlugin | undefined = old ? installedPlugins(this.dir).find((p) => p.name === s.name) : undefined;
     // What will be there: its needs that this leaves unmet are said now
     const after = [...installedPlugins(this.dir).filter((p) => !s.brings.some((b) => b.name === p.name)), ...s.brings.map((b) => ({ name: b.name, pkg: b.pkg, record: { ...b.record, enabled: true } as PluginRecord }))];
     facts.problems.push(...unmet(s.pkg.needs, after));
-    const brings = s.brings.map((b) => shown(b.name, b.copy, b.pkg, own(b)));
+    const brings = s.brings.map((b) => asks(b, shown(b.name, b.copy, b.pkg, own(b))));
     if (!old || !now) return { ...facts, token, brings, gone: [] };
     const was = shown(now.name, now.root, now.pkg, now.record);
-    return { ...facts, ...against(facts, was), token, brings, replaces: { version: was.version, commit: was.commit, source: was.source }, ...(!s.brings.length && old.hash === s.record.hash && JSON.stringify(old.entry) === JSON.stringify(s.record.entry) ? { same: true } : {}) };
+    return { ...facts, ...asks(s, against(facts, was)), token, brings, replaces: { version: was.version, commit: was.commit, source: was.source }, ...(!s.brings.length && old.hash === s.record.hash && JSON.stringify(old.entry) === JSON.stringify(s.record.entry) ? { same: true } : {}) };
   }
 }
 

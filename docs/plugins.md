@@ -28,7 +28,7 @@ A plugin can ask for an address, a token, a folder or a choice. The fields are o
 
 - They go where the plugin's own files name them: its servers, its hooks, the text of its skills and agents. The card says which address each one is sent to.
 - **Secrets** are never shown again, and a model is never given one: a skill that names it reads `[the plugin's secret "API token"]`. They are kept [in your Keychain](configure.md#keys-in-the-keychain), as your providers' keys are; without one, in `.installed.json`, which only your account can read.
-- An update keeps what still fits. A version that no longer calls something a secret does not get the one you typed: it asks for it again. Another plugin of the same name gets none of your values.
+- An update keeps what still fits. A version that no longer calls something a secret does not get the one you typed: it asks for it again. One that would send a saved secret to another address, or to a first one, asks for a yes to that; without it the new version does not get the secret until you type it again. Another plugin of the same name gets none of your values.
 
 ### Plugins that need others
 
@@ -69,7 +69,7 @@ A skill or an agent of your own, or of the project, always keeps its name. What 
 
 ## Updating, turning off, removing
 
-- **Newer version:** the refresh button on its row. The review opens again with every new or changed part marked, what is gone, and the text of each file that is not the same, line by line. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
+- **Newer version:** the refresh button on its row. The review opens again with every new or changed part marked (a setting whose default is another now, and the hooks and servers it goes into, too), what is gone, and the text of each file that is not the same, line by line. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
 - **Files you changed** are yours to keep. The review names each, with your change and theirs:
   - **Keep mine** (the default): your file moves to `~/.silo-harness/plugins/local/<plugin>/`, and is used in place of the plugin's file of that name. No update writes there. One that changes the same file says so, and shows the difference.
   - **Take theirs:** the new version's is used. Yours is kept in `~/.silo-harness/plugins/<plugin>.edits-<date>`; the plugin's row says where.
