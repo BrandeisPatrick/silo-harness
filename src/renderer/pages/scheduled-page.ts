@@ -36,9 +36,7 @@ import {
   type Rhythm,
   type RhythmKind,
   type RunState,
-  type TaskFilter,
-  type TaskSort,
-  type TaskTemplate,
+  type TaskFilter, type TaskSort, type TaskTemplate,
 } from './pages-model.js';
 
 export interface ScheduledDeps {
