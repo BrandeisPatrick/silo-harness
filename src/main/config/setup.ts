@@ -20,6 +20,8 @@ import type { SettingsFilesService } from '../app';
 import { configDir, forgetKeychain, isRecord, projectFolder } from '../platform';
 import { envChanges } from './env-changes';
 import { policy } from './policy';
+import { pluginsOn } from '../workspace';
+import { backToPlugin } from './plugin-settings';
 import { settingsLayer, type SettingsLayer } from './settings';
 import { stampOf } from './settings-file';
 
@@ -100,9 +102,9 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
   }, pollMs * 4);
   managed.unref?.();
 
-  /** Watches exactly the user file and the current folder's project file. */
+  /** Watches exactly the user file, the current folder's project file and those of the plugins that are on (their words for the prompt too). */
   const syncWatches = () => {
-    const want = new Set([layer.userFile(), layer.projectFile()].map((f) => path.resolve(f)));
+    const want = new Set([layer.userFile(), layer.projectFile(), ...pluginsOn().flatMap((p) => [p.pkg.settings ?? [], Object.values(p.pkg.prompts)].flat())].map((f) => path.resolve(f)));
     for (const [file, stop] of watched) {
       if (!want.has(file)) {
         stop();
@@ -156,12 +158,13 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     return info;
   }
 
-  // A folder change (from the UI, or following the session brought on screen) or a trust change made elsewhere.
+  // A folder change (from the UI, or following the session brought on screen), a trust change made elsewhere, or a
+  // setting of a plugin's that you changed: from now on it is yours.
   // Deferred to a microtask: recomputing inside another updateConfig's listeners would hand the listeners after
   // this one, and the window, the outer change's config after ours.
   let queued = false;
   const offConfig = app.onConfig((next, prev) => {
-    if (next.workingDirectory === prev.workingDirectory && same(next.settingsTrusted, prev.settingsTrusted)) return;
+    if (next.workingDirectory === prev.workingDirectory && same(next.settingsTrusted, prev.settingsTrusted) && !layer.changedPlugin(next)) return;
     if (queued) return;
     queued = true;
     queueMicrotask(() => {
@@ -190,6 +193,7 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     app.rpc.handle('settings.info', () => layer.info(app.config())),
     app.rpc.handle('settings.projectChanges', () => layer.projectChanges(app.config())),
     app.rpc.handle('settings.trustProject', (trust, shown) => recompute((cfg) => layer.withTrust(cfg, Boolean(trust), isRecord(shown) ? { hash: String(shown.hash), addresses: Array.isArray(shown.addresses) ? shown.addresses.map(String) : [] } : undefined))),
+    app.rpc.handle('settings.usePlugin', (p) => recompute((cfg) => (Object.hasOwn(layer.info().plugins ?? {}, String(p)) ? backToPlugin(cfg, String(p)) : cfg))),
     app.rpc.handle('settings.reload', () => recompute()),
     app.rpc.handle('settings.open', async (scope) => {
       const file = scope === 'project' ? layer.projectFile(app.config().workingDirectory) : layer.userFile();
@@ -238,9 +242,11 @@ function registerParts(app: App): void {
     const mine = storedLists(cfg.allowRules?.[projectFolder(cwd)]);
     const yours = [mine.allow, mine.ask, mine.deny, mine.reasons, mine.programs, mine.mcp, cfg.permissions?.allow, cfg.permissions?.ask, cfg.permissions?.deny].reduce((n, l) => n + (l?.length ?? 0), 0);
     const file = (cfg.permissions?.project?.ask?.length ?? 0) + (cfg.permissions?.project?.deny?.length ?? 0);
+    const theirs = (cfg.permissions?.plugins ?? []).reduce((n, p) => n + p.allow.length + p.ask.length + p.deny.length, 0);
     const mode = modeWords(cfg.permissionMode);
-    const from = [...whose(app, cwd, 'permissionMode').filter((s) => s !== 'builtin'), ...(yours ? ['user' as const] : []), ...(file ? ['project' as const] : [])];
-    return { text: `${mode.name}: ${mode.description.charAt(0).toLowerCase()}${mode.description.slice(1)}${yours + file ? `. ${count(yours + file, 'rule')}` : ''}`, from: from.length ? from : undefined, file };
+    const from = [...whose(app, cwd, 'permissionMode').filter((s) => s !== 'builtin'), ...(yours ? ['user' as const] : []), ...(file ? ['project' as const] : []), ...(theirs ? ['plugin' as const] : [])];
+    const all = yours + file + theirs;
+    return { text: `${mode.name}: ${mode.description.charAt(0).toLowerCase()}${mode.description.slice(1)}${all ? `. ${count(all, 'rule')}` : ''}`, from: from.length ? from : undefined, file };
   };
   app.parts.register({
     id: 'permissions',

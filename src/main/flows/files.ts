@@ -1,6 +1,6 @@
 // The flow files there are for a folder: the project's (.silo-harness/flows, the nearest folder first), the user's
-// (~/.silo-harness/flows) and the plugins'. The first of a name wins. They are read when they are needed, so an edit
-// counts from the next start on; a run keeps the file as it was.
+// (~/.silo-harness/flows) and the plugins' (a plugin before the ones it builds on). The first of a name wins. They are
+// read when they are needed, so an edit counts from the next start on; a run keeps the file as it was.
 //
 // The flow of a project or a plugin names commands and agents that somebody else may have written. Before its first
 // start, and after each change of it or of an agent it names, the user sees what it runs and agrees
@@ -12,7 +12,7 @@ import type { FlowInfo } from '../../shared/flows';
 import type { App } from '../app';
 import { contentHash, trustKey } from '../config';
 import { configDir, onMachine } from '../platform';
-import { type AgentFile, agentsOn, findAgent, loadAgents, pluginsOn, projectFolders } from '../workspace';
+import { type AgentFile, agentsOn, byNeeds, fillPluginText, findAgent, loadAgents, pluginsOn, pluginText, type PluginText, projectFolders } from '../workspace';
 import { allSteps, parseFlow } from './parse';
 
 /** Bigger than any flow a person would read */
@@ -35,7 +35,7 @@ function folders(cwd: string): { dir: string; source: FlowInfo['source'] }[] {
   return [...project.filter((d) => d !== user).map((dir) => ({ dir, source: 'project' as const })), { dir: user, source: 'user' }];
 }
 
-function filesOf(cwd: string): { file: string; source: FlowInfo['source'] }[] {
+function filesOf(cwd: string): { file: string; source: FlowInfo['source']; plugin?: PluginText }[] {
   const own = folders(cwd).flatMap(({ dir, source }) => {
     let names: string[] = [];
     try {
@@ -45,7 +45,7 @@ function filesOf(cwd: string): { file: string; source: FlowInfo['source'] }[] {
     }
     return names.map((n) => ({ file: path.join(dir, n), source }));
   });
-  return [...own, ...pluginsOn().flatMap((p) => p.pkg.flows.map(({ file }) => ({ file, source: 'plugin' as const })))];
+  return [...own, ...byNeeds(pluginsOn()).reverse().flatMap((p) => p.pkg.flows.map(({ file }) => ({ file, source: 'plugin' as const, plugin: pluginText(p) })))];
 }
 
 function read(file: string): string | null {
@@ -77,10 +77,11 @@ export function readFlow(app: App, cwd: string, raw: string, file: string, sourc
 export function loadFlows(app: App, cwd: string): FlowFile[] {
   const agents = agentsFor(app, cwd);
   const byName = new Map<string, FlowFile>();
-  for (const { file, source } of filesOf(cwd)) {
+  for (const { file, source, plugin } of filesOf(cwd)) {
     const raw = read(file);
     if (raw === null) continue;
-    const f = readFlow(app, cwd, raw, file, source, agents);
+    // (a plugin's flow may run a script of the plugin's)
+    const f = readFlow(app, cwd, plugin ? fillPluginText(raw, plugin) : raw, file, source, agents);
     const key = f.info.name.toLowerCase();
     if (!byName.has(key)) byName.set(key, f);
   }

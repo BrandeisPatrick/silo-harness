@@ -3,17 +3,26 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import type { HookEvent } from '../../shared/hooks';
 import type { PluginFacts, PluginPart, PluginReview, PluginSetting } from '../../shared/plugins';
-import { hooksOfPlugin } from '../config';
+import { hooksOfPlugin, type SettingsLayer, settingsLayer } from '../config';
+import { parseFlow } from '../flows';
 import { handlerLabel, type HookHandler } from '../hooks';
 import { configVars, pluginServerConfig, pluginVars, targetOf } from '../mcp';
 import { OPTION_REF, optionValue, optionVar, unsetOptions } from '../platform';
 import { readManifest } from '../mods';
-import { agentsOfPlugin, type InstalledPlugin, skillsOfPlugin } from '../workspace';
+import { type AgentFile, agentsOfPlugin, type InstalledPlugin, INSTRUCTIONS_BUDGET, pluginInstructions, skillsOfPlugin } from '../workspace';
 import { plain } from './plain';
+import { setsOf } from './sets';
 import { showSource } from './source';
 
-type Shown = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { record: Pick<InstalledPlugin['record'], 'source' | 'ref' | 'path' | 'pick' | 'commit' | 'options'> };
+type Shown = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { record: Pick<InstalledPlugin['record'], 'source' | 'ref' | 'path' | 'pick' | 'commit' | 'options' | 'agreed'> };
+
+/** What a review is held against: your settings, and the plugins that are on */
+export interface Around {
+  layer?: SettingsLayer;
+  on?: readonly InstalledPlugin[];
+}
 
 /** The settings as the window sees them: whether a secret is set, never what to */
 function settingsOf(p: Shown): PluginSetting[] {
@@ -31,11 +40,44 @@ function sentBy(h: HookHandler): string[] {
   return [...new Set(named)].filter((n) => h.allowedEnvVars?.includes(n)).map((n) => `${n} → ${host}`);
 }
 
-export function pluginFacts(p: Shown): PluginFacts {
+/** What a hook of these events decides in the user's place (docs/hooks.md) */
+const DECIDES: Partial<Record<HookEvent, string>> = {
+  PermissionRequest: 'It answers approval cards in your place.',
+  SafetyCheck: 'It takes the place of Auto mode\'s safety check.',
+  GoalCheck: 'It decides whether a goal is met.',
+  Compact: 'It reads the conversation and writes its summary.',
+};
+
+/** What an agent's file changes of the system prompt, for its sessions */
+function ownPrompt(a: AgentFile): string {
+  const { replace, off } = a.promptChanges ?? {};
+  const some = [...Object.keys(replace ?? {}), ...(off ?? [])];
+  return a.promptReplaced ? 'Its instructions stand in place of Silo\'s own.' : some.length ? `In place of Silo's own words on: ${some.join(', ')}.` : '';
+}
+
+/** What it says of a plugin's INSTRUCTIONS.md that is too long, alone or with those of the others */
+function overBudget(text: string, name: string, on: readonly InstalledPlugin[]): string | null {
+  const kb = (n: number) => `${Math.ceil(n / 1024)} KB`;
+  const others = on.filter((x) => x.name !== name).reduce((n, x) => n + pluginInstructions(x).length, 0);
+  if (!text || text.length + others <= INSTRUCTIONS_BUDGET) return null;
+  return `INSTRUCTIONS.md is ${kb(text.length)}${others && text.length <= INSTRUCTIONS_BUDGET ? `, and with those of your other plugins ${kb(text.length + others)}` : ''}: a session is told ${kb(INSTRUCTIONS_BUDGET)} of instructions in all, your own included, so the end of it is left out`;
+}
+
+export function pluginFacts(p: Shown, { layer = settingsLayer, on = [] }: Around = {}): PluginFacts {
   const problems = [...p.pkg.problems];
+  const { sets, problems: wrong } = setsOf(p, layer, on);
+  problems.push(...wrong);
+  const instructions = pluginInstructions(p);
+  const tooLong = overBudget(instructions, p.name, on);
+  if (tooLong) problems.push(tooLong);
   const parts: PluginPart[] = [];
   for (const s of skillsOfPlugin(p)) parts.push({ kind: s.kind, name: `/${s.name}`, detail: s.description });
-  for (const a of agentsOfPlugin(p)) parts.push({ kind: 'agent', name: a.name, detail: a.description });
+  for (const a of agentsOfPlugin(p)) parts.push({ kind: 'agent', name: a.name, detail: a.description, ...(ownPrompt(a) ? { says: ownPrompt(a) } : {}) });
+  for (const { file } of p.pkg.flows) {
+    const flow = parseFlow(fs.readFileSync(file, 'utf8'), { file, source: 'plugin' });
+    parts.push({ kind: 'flow', name: flow.name, detail: flow.description });
+    for (const x of flow.problems) if (!x.warning) problems.push(`${path.relative(p.root, file)}, line ${x.line}: ${x.text}`);
+  }
   for (const block of hooksOfPlugin(p)) {
     for (const x of block.problems) problems.push(`${x.key}: ${x.message}`);
     for (const g of block.groups) {
@@ -45,7 +87,7 @@ export function pluginFacts(p: Shown): PluginFacts {
       for (const h of g.handlers) {
         const reads = sentBy(h);
         if (h.type === 'command' && !h.args && !block.portable && h.command.search(OPTION_REF) >= 0) problems.push(`${on}: a setting in a shell line is not filled in, so this hook cannot run`);
-        parts.push({ kind: 'hook', name: h.if ? `${on} · if ${h.if}` : on, detail: handlerLabel(h), ...(reads.length ? { reads } : {}) });
+        parts.push({ kind: 'hook', name: h.if ? `${on} · if ${h.if}` : on, detail: handlerLabel(h), ...(reads.length ? { reads } : {}), ...(DECIDES[g.event] ? { says: DECIDES[g.event] } : {}) });
       }
     }
   }
@@ -82,6 +124,8 @@ export function pluginFacts(p: Shown): PluginFacts {
     source: `${showSource({ url, ref, path: at })}${pick ? ` · ${pick}` : ''}`,
     commit: commit.slice(0, 7),
     parts: parts.map((x) => ({ ...x, name: plain(x.name), detail: plain(x.detail) })),
+    sets,
+    ...(instructions ? { instructions: plain(instructions) } : {}),
     settings: settingsOf(p),
     needs: p.pkg.needs,
     notes: p.pkg.notes.map(plain),
@@ -89,16 +133,18 @@ export function pluginFacts(p: Shown): PluginFacts {
   };
 }
 
-const key = (p: PluginPart): string => `${p.kind}\0${p.name}\0${p.kind === 'hook' || p.kind === 'server' ? `${p.detail}\0${(p.reads ?? []).join()}` : ''}`;
+const key = (p: PluginPart): string => `${p.kind}\0${p.name}\0${p.kind === 'hook' || p.kind === 'server' ? `${p.detail}\0${(p.reads ?? []).join()}` : (p.says ?? '')}`;
 
 /** The settings that must have a value before all of it works */
 export const unsetText = (p: Pick<InstalledPlugin, 'pkg' | 'record'>): string[] => unsetOptions(p.pkg.options, p.record.options).map((o) => `It needs its setting "${plain(o.title)}".`);
 
 /** An update beside what is installed: its new parts marked (a hook or a server that runs something else is new), and the names of those gone */
-export function against(next: PluginFacts, now: PluginFacts): Pick<PluginReview, 'parts' | 'gone'> {
+export function against(next: PluginFacts, now: PluginFacts): Pick<PluginReview, 'parts' | 'sets' | 'gone'> {
   const had = new Set(now.parts.map(key));
   const has = new Set(next.parts.map(key));
+  const set = new Set(now.sets.map((s) => `${s.key}\0${s.after}`));
   return {
+    sets: next.sets.map((s) => (set.has(`${s.key}\0${s.after}`) ? s : { ...s, isNew: true })),
     parts: next.parts.map((p) => (had.has(key(p)) ? p : { ...p, isNew: true })),
     gone: now.parts.filter((p) => !has.has(key(p)) && !next.parts.some((n) => n.kind === p.kind && n.name === p.name)).map((p) => p.name),
   };

@@ -1,7 +1,7 @@
 // Plugins: a package of skills, commands, agents, hooks, MCP servers and mods, installed from a Git link or a folder
 // (docs/plugins.md). What Settings → Plugins and the silo command see of them. Types only.
 
-export type PluginPartKind = 'skill' | 'command' | 'agent' | 'hook' | 'server' | 'mod';
+export type PluginPartKind = 'skill' | 'command' | 'agent' | 'flow' | 'hook' | 'server' | 'mod';
 
 /** One thing a plugin brings */
 export interface PluginPart {
@@ -12,6 +12,8 @@ export interface PluginPart {
   detail: string;
   /** A server's variables, read from your environment: "GITHUB_TOKEN", or "GITHUB_TOKEN → api.github.com" for one it is sent to */
   reads?: string[];
+  /** What it decides or changes in the user's place, a sentence: a hook that answers approval cards, an agent with a prompt of its own */
+  says?: string;
   /** In an update's review: this part is new, or not as it was */
   isNew?: boolean;
 }
@@ -49,6 +51,58 @@ export interface PluginNeed {
   version?: string;
   /** The marketplace it is in, when that is another one */
   marketplace?: string;
+  /** Its Git link, for the one who installs it first */
+  source?: string;
+}
+
+/** What a plugin's settings.json sets, one field each (one that lists rules: those that hold alike) */
+export interface PluginSet {
+  /** "theme", "permissions.allow", "providers.acme", "env.CI" */
+  key: string;
+  /** What it comes to, as text; a list has a line for each */
+  after: string;
+  /** What holds now ('' for nothing); absent for what is added to yours */
+  before?: string;
+  /** It loosens something, or sends something somewhere: why, in a few words. It applies only with a yes to this very value */
+  asks?: string;
+  /** … which it has */
+  agreed?: boolean;
+  /** It is for a setting of the plugin's that has no value yet */
+  waits?: boolean;
+  /** You set this yourself, so yours is used */
+  yours?: boolean;
+  /** In an update's review: not as it was */
+  isNew?: boolean;
+}
+
+/** A file of a plugin that you changed, met by an update: yours is kept over the plugin's unless you take theirs */
+export interface PluginEdit {
+  file: string;
+  /** In your layer already (<config folder>/plugins/local/<plugin>) */
+  kept?: boolean;
+  /** What the new version does to the plugin's own file */
+  theirs: 'same' | 'changed' | 'gone';
+  /** Your change to it, line by line ("-", "+"); absent when it is no text, or not known */
+  yours?: string;
+  /** The new version's change to it */
+  diff?: string;
+}
+
+/** A file that is not the same in an update */
+export interface PluginFileChange {
+  file: string;
+  kind: 'changed' | 'new' | 'gone';
+  /** Its text, line by line ("-", "+"); absent for one that goes, and for what is not shown (`note`) */
+  diff?: string;
+  note?: string;
+}
+
+/** What you answer to a review, by the plugin's name (one that comes with it has its own) */
+export interface PluginAnswers {
+  /** The settings you say yes to (PluginSet.key) */
+  agree?: Record<string, string[]>;
+  /** The files you changed where the new version's are to be used; the others stay yours */
+  take?: Record<string, string[]>;
 }
 
 /** What a plugin says of itself, and what is in it */
@@ -65,13 +119,20 @@ export interface PluginFacts {
   /** The commit it was taken from, 7 characters ('' for a folder) */
   commit: string;
   parts: PluginPart[];
+  /** What its settings.json sets, under your own settings */
+  sets: PluginSet[];
+  /** Its INSTRUCTIONS.md: every session is told it */
+  instructions?: string;
+  /** The settings it asks for */
   settings: PluginSetting[];
   needs: PluginNeed[];
   /** What it has that this app does not use, a clause each */
   notes: string[];
   /** What is wrong with it: a part that could not be read */
   problems: string[];
-  /** Before an update: the files the user changed in the copy it replaces, and where theirs are kept */
+  /** Before an update: the files you changed that it meets */
+  mine?: PluginEdit[];
+  /** … and what else of the copy it replaces is not as it was installed */
   edited?: string;
 }
 
@@ -84,8 +145,12 @@ export interface PluginInfo extends PluginFacts {
   updatedAt: number;
   /** Its folder */
   dir: string;
-  /** Where files the user had changed were kept by the last update that replaced some */
+  /** Where the last update that replaced files you had changed put yours */
   kept?: string;
+  /** Your own files over the plugin's, and the folder they are in */
+  local?: { dir: string; files: string[] };
+  /** The version before, which it can go back to */
+  before?: { version: string; commit: string; updatedAt: number };
 }
 
 /** A fetched plugin, not installed yet: what the user agrees to. `token` names the very copy that would be installed: another look at the same marketplace gets another. */
@@ -97,6 +162,8 @@ export interface PluginReview extends PluginFacts {
   brings: PluginFacts[];
   /** In an update: the names of what the new version no longer has */
   gone: string[];
+  /** … and the files that are not the same, with their text */
+  changes?: PluginFileChange[];
   /** The new copy is the same as the installed one */
   same?: boolean;
 }
@@ -119,8 +186,12 @@ export interface PluginsRpc {
   'plugins.fetch': (source: string) => PluginFetched;
   /** One plugin of a catalog */
   'plugins.pick': (token: string, name: string) => PluginReview;
-  /** Installs what was reviewed, with values for its settings */
-  'plugins.install': (token: string, values?: Record<string, unknown>) => PluginInfo[];
+  /** Installs what was reviewed, with values for its settings and your answers */
+  'plugins.install': (token: string, values?: Record<string, unknown>, answers?: PluginAnswers) => PluginInfo[];
+  /** Says yes, or no longer, to a setting of a plugin's settings.json. `shown`: what it said when you did (PluginSet.after) */
+  'plugins.agree': (name: string, key: string, yes: boolean, shown?: string) => PluginInfo[];
+  /** Puts the version before back */
+  'plugins.rollback': (name: string) => PluginInfo[];
   /** Drops what was fetched */
   'plugins.cancel': (token: string) => void;
   /** Fetches an installed plugin again from where it came: its review, `same` when nothing changed */

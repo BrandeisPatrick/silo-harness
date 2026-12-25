@@ -1,14 +1,16 @@
-// The plugins of this Mac: fetch one and show it, install exactly the copy that was shown, look for a newer one, turn
-// it on and off, remove it. Everything is under <config folder>/plugins: a folder for each plugin, .installed.json (the
-// record), .data (what plugins keep), and .fetch-… for what is being looked at.
+// The plugins of this Mac: fetch one and show it, install exactly the copy that was shown, look for a newer one, go back
+// to the one before, turn it on and off, remove it. Everything is under <config folder>/plugins: a folder for each
+// plugin, .installed.json (the record), .data (what plugins keep), local (the user's own files over a plugin's),
+// .versions (each plugin's copy as it was installed, and the one before), and .fetch-… for what is being looked at.
 
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PluginCatalog, PluginFetched, PluginInfo, PluginReview } from '../../shared/plugins';
-import { checkOption, type OptionValues, unsetOptions } from '../platform';
-import { type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, readPackage, readRecords, writeRecords } from '../workspace';
-import { editsOf, editsText, forgetFiles, keepFiles, keptOf, placeFor, recordFiles } from './edits';
+import type { PluginAnswers, PluginCatalog, PluginFetched, PluginInfo, PluginReview } from '../../shared/plugins';
+import { agreeTo, belowPlugin, type SettingsLayer } from '../config';
+import { checkOption, dropSecret, keepSecret, keychainName, type OptionValues, tilde, unsetOptions } from '../platform';
+import { type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
+import { asInstalled, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, keptOf, placeFor, read } from './edits';
 import { copyPlugin, type Fetched, fetchSource, folderIn } from './fetch';
 import { type Market, type MarketPlugin, readMarket } from './market';
 import { fits, needText, unmet } from './needs';
@@ -22,6 +24,10 @@ export interface PluginsOptions {
   /** Moves a folder to the Trash */
   trash: (dir: string) => Promise<void>;
   now?: () => number;
+  /** Your settings, which a review is held against (default: the app's) */
+  layer?: SettingsLayer;
+  /** Whether a secret typed for a plugin goes to the Keychain (default: where there is one) */
+  keychain?: () => boolean;
 }
 
 /** Where the silo command puts what it removes, for the app to move to the Trash */
@@ -34,7 +40,7 @@ interface Staged {
   name: string;
   copy: string;
   pkg: PluginPackage;
-  record: Omit<PluginRecord, 'installedAt' | 'updatedAt' | 'enabled' | 'options'>;
+  record: Omit<PluginRecord, 'installedAt' | 'updatedAt' | 'enabled' | 'options' | 'setAt' | 'agreed' | 'before'>;
   /** The plugins it needs that go in with it, in that order */
   brings: Staged[];
 }
@@ -72,7 +78,27 @@ export class Plugins {
   list(): PluginInfo[] {
     const there = installedPlugins(this.dir);
     const wants = (p: InstalledPlugin) => (p.record.enabled ? [...unmet(p.pkg.needs, there), ...unsetText(p)] : []);
-    return there.map((p) => ({ ...pluginFacts(p), problems: [...pluginFacts(p).problems, ...wants(p)], enabled: p.record.enabled, ...(pluginRefused(p.record) ? { refused: pluginRefused(p.record)! } : {}), installedAt: p.record.installedAt, updatedAt: p.record.updatedAt, dir: p.root, kept: keptOf(this.dir, p.name) }));
+    return there.map((p): PluginInfo => {
+      const facts = this.facts(p, there);
+      const files = localFiles(this.dir, p.name).map((f) => f.file);
+      const before = p.record.before;
+      return {
+        ...facts,
+        problems: [...facts.problems, ...wants(p)],
+        enabled: p.record.enabled,
+        ...(pluginRefused(p.record) ? { refused: pluginRefused(p.record)! } : {}),
+        installedAt: p.record.installedAt,
+        updatedAt: p.record.updatedAt,
+        dir: p.root,
+        kept: keptOf(this.dir, p.name),
+        ...(files.length ? { local: { dir: localLayer(this.dir, p.name), files: files.map(plain) } } : {}),
+        ...(before && fs.existsSync(versionDir(this.dir, p.name, before.hash)) ? { before: { version: plain(before.version), commit: (before.commit ?? '').slice(0, 7), updatedAt: before.updatedAt } } : {}),
+      };
+    });
+  }
+
+  private facts(p: Parameters<typeof pluginFacts>[0], there = installedPlugins(this.dir)): ReturnType<typeof pluginFacts> {
+    return pluginFacts(p, { layer: this.o.layer, on: there.filter((x) => x.record.enabled) });
   }
 
   /** Fetches a link or a folder: one plugin's review, or the list to pick from. */
@@ -106,9 +132,10 @@ export class Plugins {
 
   /**
    * Installs the copy that was reviewed, in the place of the one there was, after the plugins it brings. A new plugin is
-   * on; an updated one stays as it was. `values`: for its settings; those it has stay.
+   * on; an updated one stays as it was. `values`: for its settings; those it has stay. `answers`: which of the settings
+   * it brings the user said yes to, and which files they changed are to be the new version's.
    */
-  install(token: string, values: Record<string, unknown> = {}): Promise<PluginInfo> {
+  install(token: string, values: Record<string, unknown> = {}, answers: PluginAnswers = {}): Promise<PluginInfo> {
     return this.write(async () => {
       const f = this.must(token);
       const s = f.staged;
@@ -118,45 +145,199 @@ export class Plugins {
       const options = withValues(s.pkg, was && sameOrigin(was, s.record) ? was.options : undefined, values);
       const unset = unsetOptions(s.pkg.options, options);
       if (unset.length) throw new PluginError(`${unset.map((o) => `"${plain(o.title)}"`).join(' and ')} must be filled in first.`);
-      for (const b of s.brings.splice(0)) await this.place(f, b);
-      await this.place(f, s, options);
+      for (const b of s.brings.splice(0)) {
+        const had = this.installedAs(b.name);
+        await this.place(f, b, withValues(b.pkg, had && sameOrigin(had, b.record) ? had.options : undefined, {}), answers);
+      }
+      await this.place(f, s, options, answers);
       if (f.staged === s) f.staged = null;
       if (!f.market || f.market.plugins.length === 1) this.cancel(token);
       return this.info(s.name);
     });
   }
 
-  /** Puts a copy in its folder and in the record */
-  private async place(f: Fetching, s: Staged, options: OptionValues = {}): Promise<void> {
+  /** Puts a copy in its folder and in the record, with what the user changed in the old one kept over it */
+  private async place(f: Pick<Fetching, 'dir'>, s: Staged, options: OptionValues, answers: PluginAnswers, agreed?: PluginRecord['agreed']): Promise<void> {
     const records = readRecords(this.dir);
     const old = this.installedAs(s.name, records);
     const root = path.join(this.dir, s.name);
     const aside = path.join(f.dir, 'old', s.name);
-    // What the user changed in it goes beside it first: when that fails, nothing has been replaced
+    // Another source under the same name is another plugin: what the old one's mods were granted is not its, nor are
+    // its settings, and nor is what the user changed in it
+    const same = !!old && sameOrigin(old, s.record);
+    const now = (this.o.now ?? Date.now)();
+    // What the user changed goes to its place first: when that fails, nothing has been replaced
     const edits = old && (await editsOf(this.dir, s.name, old.hash, s.copy));
-    const keep = placeFor(this.dir, s.name, (this.o.now ?? Date.now)());
-    if (edits && edits.files !== 'all') await keepFiles(root, edits.files, keep);
-    if (old) {
-      fs.mkdirSync(path.dirname(aside), { recursive: true });
-      if (fs.existsSync(root)) fs.renameSync(root, aside);
-    } else if (fs.existsSync(root)) throw new PluginError(`${root} is in the way: it is not a plugin installed here. Move it, then try again.`);
+    const away = placeFor(this.dir, s.name, now);
+    // (read before it is in place: from then on the user's files may be laid over it at any moment)
+    const { files } = await read(s.copy);
+    const undo = await this.keep(s.name, edits, same ? new Set(answers.take?.[s.name]) : null, away);
     try {
-      fs.renameSync(s.copy, root);
-      const now = (this.o.now ?? Date.now)();
-      // Another source under the same name is another plugin: what the old one's mods were granted is not its, nor are its settings
-      const same = old && sameOrigin(old, s.record);
-      records[s.name] = { ...s.record, installedAt: same ? old.installedAt : now, updatedAt: now, enabled: old?.enabled ?? true, ...(Object.keys(options).length ? { options } : {}) };
-      writeRecords(records, this.dir);
+      if (old) await this.keepVersion(s.name, old.hash, edits || readInstalledFiles(this.dir, s.name)?.laid ? null : root);
+      await this.keepVersion(s.name, s.record.hash, s.copy);
+      if (old) {
+        fs.mkdirSync(path.dirname(aside), { recursive: true });
+        if (fs.existsSync(root)) fs.renameSync(root, aside);
+      } else if (fs.existsSync(root)) throw new PluginError(`${root} is in the way: it is not a plugin installed here. Move it, then try again.`);
+      try {
+        fs.renameSync(s.copy, root);
+        const pkg = { ...readPackage(root, { entry: s.record.entry, fallback: s.name }), name: s.name };
+        const before = !same ? undefined : old.hash === s.record.hash ? old.before : this.versionOf(s.name, old);
+        const yes = agreeTo({ root, data: pluginData(s.name, this.dir), pkg, record: { options, agreed: agreed ?? (same ? old.agreed : undefined) } }, belowPlugin({ name: s.name, pkg }, this.on()), answers.agree?.[s.name] ?? []);
+        records[s.name] = {
+          ...s.record,
+          installedAt: same ? old.installedAt : now,
+          updatedAt: now,
+          enabled: old?.enabled ?? true,
+          ...(Object.keys(options).length ? { options: this.stow(s.name, s.pkg, options), setAt: now } : {}),
+          ...(Object.keys(yes).length ? { agreed: yes } : {}),
+          ...(before ? { before } : {}),
+        };
+        writeRecords(records, this.dir);
+      } catch (err) {
+        fs.rmSync(root, { recursive: true, force: true });
+        if (fs.existsSync(aside)) fs.renameSync(aside, root);
+        throw err;
+      }
     } catch (err) {
-      fs.rmSync(root, { recursive: true, force: true });
-      if (fs.existsSync(aside)) fs.renameSync(aside, root);
-      fs.rmSync(keep, { recursive: true, force: true });
+      undo();
       throw err;
     }
-    // (without the list the next update still sees that something was changed, by the hash)
-    await recordFiles(this.dir, s.name, s.record.hash).catch((err: unknown) => console.warn('[plugins] its files were not written down:', err));
-    if (edits?.files === 'all') fs.renameSync(aside, keep);
+    this.pruneVersions(s.name, records[s.name]);
+    const used = Object.values(records[s.name].options ?? {});
+    for (const v of Object.values(old?.options ?? {})) if (!used.includes(v)) dropSecret(v);
+    try {
+      writeInstalledFiles(this.dir, s.name, { hash: s.record.hash, files });
+    } catch (err) {
+      // The next update still sees that something was changed, by the hash
+      console.warn('[plugins] its files were not written down:', err);
+    }
+    layLocal(this.dir, s.name, `${records[s.name].hash}:${records[s.name].updatedAt}`);
+    if (edits?.files === 'all') fs.renameSync(aside, away);
     if (fs.existsSync(aside)) await this.o.trash(aside).catch((err: unknown) => console.warn('[plugins] the old copy was not moved to the Trash:', err));
+  }
+
+  /**
+   * Moves what the user changed out of the way of a new copy: over it, in their layer, or to `away` when they take the
+   * new version's (`take`; null: all of it, as this is another plugin). Gives what puts everything back.
+   */
+  private async keep(name: string, edits: Edits | null, take: ReadonlySet<string> | null, away: string): Promise<() => void> {
+    const root = path.join(this.dir, name);
+    const layer = localLayer(this.dir, name);
+    const all = edits && edits.files !== 'all' ? edits.files : [];
+    const drop = (m: Edits['files'][number]) => typeof m === 'object' && (!take || take.has(m.file) || (!m.kept && fs.lstatSync(path.join(root, m.file)).isSymbolicLink()));
+    const mine = all.filter((m) => !m.kept);
+    const undoLayer = await copyFiles(root, mine.filter((m) => !drop(m)).map((m) => m.file), layer);
+    try {
+      const gone = take ? all.filter((m) => m.kept && drop(m)).map((m) => m.file) : localFiles(this.dir, name).map((x) => x.file);
+      const undoRoot = await copyFiles(root, mine.filter(drop).map((m) => m.file), away);
+      const undoGone = await copyFiles(layer, gone, away);
+      for (const file of gone) fs.rmSync(path.join(layer, file), { force: true });
+      dropEmpty(layer);
+      return () => {
+        if (gone.length) for (const file of gone) (fs.mkdirSync(path.dirname(path.join(layer, file)), { recursive: true }), fs.copyFileSync(path.join(away, file), path.join(layer, file)));
+        undoGone();
+        undoRoot();
+        undoLayer();
+      };
+    } catch (err) {
+      undoLayer();
+      throw err;
+    }
+  }
+
+  /** Keeps a plugin's copy as it was installed, to compare an update with and to go back to. `from`: null when there is only a changed one. */
+  private async keepVersion(name: string, hash: string, from: string | null): Promise<void> {
+    const to = versionDir(this.dir, name, hash);
+    if (!from || fs.existsSync(to) || fs.lstatSync(from, { throwIfNoEntry: false })?.isSymbolicLink()) return;
+    const tmp = `${to}.part`;
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 });
+    // (on a Mac's disk the copy shares the first one's blocks)
+    await fs.promises.cp(from, tmp, { recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
+    fs.renameSync(tmp, to);
+  }
+
+  /** Keeps what is installed as it was installed, where that was not done yet (by an older version of the app) and nothing was changed in it */
+  seed(): Promise<void> {
+    return this.write(async () => {
+      for (const [name, r] of Object.entries(readRecords(this.dir))) {
+        const root = path.join(this.dir, name);
+        if (fs.existsSync(versionDir(this.dir, name, r.hash)) || !fs.lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) continue;
+        if ((await read(root)).hash === r.hash) await this.keepVersion(name, r.hash, root);
+      }
+    });
+  }
+
+  /** Only the version in use and the one before it are kept */
+  private pruneVersions(name: string, record: PluginRecord): void {
+    const at = path.dirname(versionDir(this.dir, name, record.hash));
+    const keep = [record.hash, record.before?.hash].flatMap((h) => (h ? [path.basename(versionDir(this.dir, name, h))] : []));
+    for (const n of fs.existsSync(at) ? fs.readdirSync(at) : []) if (!keep.includes(n)) fs.rmSync(path.join(at, n), { recursive: true, force: true });
+  }
+
+  /** What a record keeps of the version it had, to go back to; undefined when there is no copy of that one */
+  private versionOf(name: string, r: PluginRecord): PluginVersion | undefined {
+    const copy = versionDir(this.dir, name, r.hash);
+    if (!fs.existsSync(copy)) return undefined;
+    let version = '';
+    try {
+      version = readPackage(copy, { entry: r.entry, fallback: name }).version;
+    } catch {
+      /* it has none to show */
+    }
+    return { version, source: r.source, ref: r.ref, path: r.path, pick: r.pick, entry: r.entry, commit: r.commit, hash: r.hash, agreed: r.agreed, updatedAt: r.updatedAt };
+  }
+
+  private on(): InstalledPlugin[] {
+    return installedPlugins(this.dir).filter((p) => p.record.enabled);
+  }
+
+  /** The values as the record holds them: a secret goes to the Keychain, and its name there takes its place */
+  private stow(name: string, pkg: PluginPackage, options: OptionValues): OptionValues {
+    if (this.o.keychain?.() === false) return options;
+    return Object.fromEntries(Object.entries(options).map(([key, v]) => [key, pkg.options.some((o) => o.key === key && o.secret && o.type === 'string') && typeof v === 'string' && !keychainName(v) ? keepSecret(secretName(name, key), v) : v]));
+  }
+
+  /** Puts the version before back, as it was installed, with the user's own files over it */
+  rollback(name: string): Promise<PluginInfo> {
+    return this.write(async () => {
+      const r = this.mustRecord(name);
+      const from = r.before && versionDir(this.dir, name, r.before.hash);
+      if (!r.before || !from || !fs.existsSync(from)) throw new PluginError(`There is no version of ${name} from before to go back to.`);
+      const { version: _v, updatedAt: _u, agreed, ...record } = r.before;
+      const dir = path.join(this.dir, `${FETCH_PREFIX}${randomBytes(8).toString('hex')}`);
+      try {
+        const copy = path.join(dir, 'copy');
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        await fs.promises.cp(from, copy, { recursive: true, verbatimSymlinks: true });
+        if ((await read(copy)).hash !== record.hash) throw new PluginError(`The copy kept of the version before is not as it was installed, so it was not put back. Install it again from ${showSource({ url: record.source, ref: record.commit ?? record.ref, path: record.path })}.`);
+        const pkg = { ...readPackage(copy, { entry: record.entry, fallback: name }), name };
+        await this.place({ dir }, { id: '', name, copy, pkg, record, brings: [] }, withValues(pkg, r.options, {}), {}, agreed ?? {});
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+      return this.info(name);
+    });
+  }
+
+  /** Says yes to a value of its settings.json, or takes that back. `shown`: what was read when it was said, which it must still be */
+  agree(name: string, key: string, yes: boolean, shown?: string): Promise<void> {
+    return this.write(async () => {
+      this.mustRecord(name);
+      const p = installedPlugins(this.dir).find((x) => x.name === name)!;
+      const records = readRecords(this.dir);
+      const agreed = { ...records[name].agreed };
+      if (yes) {
+        const asked = this.facts(p).sets.filter((s) => s.key === key && s.asks && !s.agreed && !s.waits);
+        if (!asked.length) throw new PluginError(`${name} asks for no yes to "${key}".`);
+        if (shown !== undefined && !asked.some((s) => s.after === shown)) throw new PluginError('It says something else now. Look at it again.');
+        Object.assign(agreed, agreeTo(p, belowPlugin(p, this.on()), [key]));
+      } else delete agreed[key];
+      records[name].agreed = agreed;
+      if (!Object.keys(agreed).length) delete records[name].agreed;
+      writeRecords(records, this.dir);
+    });
   }
 
   /** Drops what was fetched */
@@ -199,24 +380,32 @@ export class Plugins {
     return this.write(async () => {
       this.mustRecord(name);
       const p = installedPlugins(this.dir).find((x) => x.name === name)!;
-      const options = withValues(p.pkg, p.record.options, values);
+      const had = p.record.options ?? {};
+      const options = this.stow(name, p.pkg, withValues(p.pkg, had, values));
       const records = readRecords(this.dir);
       records[name].options = options;
       if (!Object.keys(options).length) delete records[name].options;
+      records[name].setAt = (this.o.now ?? Date.now)();
+      // What you agreed to with the old value of a setting holds with the one you typed
+      const agreed = agreeTo({ ...p, record: { ...p.record, options } }, belowPlugin(p, this.on()), [], p);
+      if (Object.keys(agreed).length) records[name].agreed = agreed;
       writeRecords(records, this.dir);
+      for (const [key, v] of Object.entries(had)) if (options[key] !== v) dropSecret(v);
     });
   }
 
-  /** Its folder and what it kept go to the Trash */
+  /** Its folder, what it kept and the user's files over it go to the Trash */
   remove(name: string): Promise<void> {
     return this.write(async () => {
-      this.mustRecord(name);
+      const r = this.mustRecord(name);
       // Out of the record first: whatever happens next, nothing of it is used any more
       const records = readRecords(this.dir);
       delete records[name];
       writeRecords(records, this.dir);
       forgetFiles(this.dir, name);
-      for (const dir of [path.join(this.dir, name), pluginData(name, this.dir)]) if (fs.existsSync(dir)) await this.o.trash(dir);
+      for (const v of Object.values(r.options ?? {})) dropSecret(v);
+      fs.rmSync(path.dirname(versionDir(this.dir, name, r.hash)), { recursive: true, force: true });
+      for (const dir of [path.join(this.dir, name), pluginData(name, this.dir), localLayer(this.dir, name)]) if (fs.existsSync(dir)) await this.o.trash(dir);
     });
   }
 
@@ -310,8 +499,8 @@ export class Plugins {
     const s = await this.copyOf(f, pick);
     await this.bring(f, s);
     const review = this.review(tokenOf(token, s), s);
-    if (!review.same) review.edited = await this.edited(s);
-    for (const [i, b] of s.brings.entries()) review.brings[i].edited = await this.edited(b);
+    if (!review.same) Object.assign(review, await this.edited(s, true));
+    for (const [i, b] of s.brings.entries()) Object.assign(review.brings[i], await this.edited(b));
     // One that took longer than a later look is not what the user is looking at
     if (look !== f.looks) throw new PluginError(NOT_THIS_ONE);
     f.staged = s;
@@ -343,11 +532,18 @@ export class Plugins {
     await get(s);
   }
 
-  /** What it would replace that the user changed, in words, or undefined */
-  private async edited(s: Staged): Promise<string | undefined> {
+  /** What it would replace that the user changed: the files they are asked about, and the rest in words. `all`: with every file that is another in it */
+  private async edited(s: Staged, all = false): Promise<Pick<PluginReview, 'mine' | 'edited' | 'changes'>> {
     const old = this.installedAs(s.name);
-    const edits = old && (await editsOf(this.dir, s.name, old.hash, s.copy));
-    return edits ? editsText(edits, placeFor(this.dir, s.name, (this.o.now ?? Date.now)())) : undefined;
+    if (!old) return {};
+    const was = asInstalled(this.dir, s.name, old.hash);
+    const edits = await editsOf(this.dir, s.name, old.hash, s.copy);
+    const away = placeFor(this.dir, s.name, (this.o.now ?? Date.now)());
+    const changes = all && !edits?.link && edits?.files !== 'all' ? { changes: await fileChanges(was, s.copy) } : {};
+    if (!edits) return changes;
+    if (!sameOrigin(old, s.record)) return { ...changes, edited: `What you changed in the plugin that is here goes to ${tilde(away)}: this one is from somewhere else.` };
+    const text = editsText(edits, away);
+    return { ...changes, ...(edits.files !== 'all' && edits.files.length ? { mine: editsShown(edits.files, this.dir, s.name, was, s.copy) } : {}), ...(text ? { edited: text } : {}) };
   }
 
   private async copyOf(f: Fetching, pick: MarketPlugin | null): Promise<Staged> {
@@ -369,6 +565,7 @@ export class Plugins {
     if (left.length) pkg.problems.push(`Left out, as links that lead out of it: ${left.slice(0, 5).join(', ')}${left.length > 5 ? ` and ${left.length - 5} more` : ''}`);
     // In a marketplace it goes by the marketplace's name for it
     const name = pick?.name ?? pkg.name;
+    if (name.toLowerCase() === LOCAL) throw new PluginError(`A plugin cannot be named "${LOCAL}": your own files over plugins are in the folder of that name.`);
     const { url: source, ref, path: at } = f.got.src;
     const record: Staged['record'] = { source, ...(ref ? { ref } : {}), ...(at ? { path: at } : {}), ...(pick ? { pick: pick.name, entry: pick.entry } : {}), ...(from.commit ? { commit: from.commit } : {}), hash };
     return { id: randomBytes(8).toString('hex'), name, copy, pkg, record, brings: [] };
@@ -376,13 +573,17 @@ export class Plugins {
 
   private review(token: string, s: Staged): PluginReview {
     const old = this.installedAs(s.name);
-    const shown = (name: string, root: string, pkg: PluginPackage, record: Staged['record'] & { options?: OptionValues }) => pluginFacts({ name, root, data: pluginData(name, this.dir), pkg, record });
-    const facts = shown(s.name, s.copy, s.pkg, { ...s.record, options: old && sameOrigin(old, s.record) ? old.options : undefined });
+    const shown = (name: string, root: string, pkg: PluginPackage, record: Staged['record'] & Pick<PluginRecord, 'options' | 'agreed'>) => this.facts({ name, root, data: pluginData(name, this.dir), pkg, record });
+    const own = old && sameOrigin(old, s.record) ? { options: old.options, agreed: old.agreed } : {};
+    const facts = shown(s.name, s.copy, s.pkg, { ...s.record, ...own });
     const now: InstalledPlugin | undefined = old ? installedPlugins(this.dir).find((p) => p.name === s.name) : undefined;
     // What will be there: its needs that this leaves unmet are said now
     const after = [...installedPlugins(this.dir).filter((p) => !s.brings.some((b) => b.name === p.name)), ...s.brings.map((b) => ({ name: b.name, pkg: b.pkg, record: { ...b.record, enabled: true } as PluginRecord }))];
     facts.problems.push(...unmet(s.pkg.needs, after));
-    const brings = s.brings.map((b) => shown(b.name, b.copy, b.pkg, b.record));
+    const brings = s.brings.map((b) => {
+      const had = this.installedAs(b.name);
+      return shown(b.name, b.copy, b.pkg, { ...b.record, ...(had && sameOrigin(had, b.record) ? { options: had.options, agreed: had.agreed } : {}) });
+    });
     if (!old || !now) return { ...facts, token, brings, gone: [] };
     const was = shown(now.name, now.root, now.pkg, now.record);
     return { ...facts, ...against(facts, was), token, brings, replaces: { version: was.version, commit: was.commit, source: was.source }, ...(!s.brings.length && old.hash === s.record.hash && JSON.stringify(old.entry) === JSON.stringify(s.record.entry) ? { same: true } : {}) };
@@ -401,6 +602,9 @@ const problemOf = (problem: string | null) => (problem ? { problem: plain(proble
 const fetchOf = (token: string): string => token.split('.')[0];
 const tokenOf = (token: string, s: Staged): string => `${fetchOf(token)}.${s.id}`;
 
+/** The name of a plugin's secret in the Keychain */
+const secretName = (plugin: string, key: string): string => `plugin.${plugin}.${key}`;
+
 /** The same plugin, whichever version: from the same place under the same name there */
 const sameOrigin = (a: Staged['record'], b: Staged['record']): boolean => a.source === b.source && a.pick === b.pick && a.path === b.path;
 
@@ -410,6 +614,8 @@ function withValues(pkg: PluginPackage, had: OptionValues | undefined, next: Rec
   for (const key of Object.keys(next)) if (!pkg.options.some((o) => o.key === key)) throw new PluginError(`The plugin has no setting "${key}"${pkg.options.length ? `: it has ${pkg.options.map((o) => o.key).join(', ')}` : ''}.`);
   for (const o of pkg.options) {
     const given = Object.hasOwn(next, o.key);
+    // (what stands for one in the Keychain is the app's to write: typed, it could name a key of another service)
+    if (given && o.secret && keychainName(next[o.key])) throw new PluginError(`"${plain(o.title)}" cannot be a name of the Keychain: type the value itself.`);
     const r = checkOption(o, given ? next[o.key] : had && Object.hasOwn(had, o.key) ? had[o.key] : undefined);
     if ('problem' in r) {
       // One it had may not fit a newer version's setting: the default then

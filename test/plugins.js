@@ -292,12 +292,13 @@ const trashed = () => (fs.existsSync(path.join(tmp, 'trash')) ? fs.readdirSync(p
     write(at('rules.md'), 'two');
     r = await svc.check('ours');
     const place = path.join(plugins, `ours.edits-${day}`);
-    check('6b: before the update: which files were changed, and where yours will be', r.edited?.includes('guard.sh') && r.edited.includes('notes/mine.md') && r.edited.includes(place), r.edited);
-    check('6b: … not what a run or an install made there, nor a change the new version has too', r.edited && !/node_modules|pycache|DS_Store|rules\.md/.test(r.edited), r.edited);
+    const files = (r) => (r.mine ?? []).map((m) => m.file);
+    check('6b: before the update: which files were changed, each to be answered for', same(files(r), ['guard.sh', 'notes/mine.md']) && r.mine.every((m) => m.theirs === 'same'), r.mine);
+    check('6b: … not what a run or an install made there, nor a change the new version has too', !/node_modules|pycache|DS_Store|rules\.md/.test(JSON.stringify([r.mine, r.edited])), r.edited);
     check('6b: … a file you took out comes back, and that is said', /old\.md/.test(r.edited ?? ''), r.edited);
     check('6b: nothing is moved before the yes', fs.readFileSync(at('guard.sh'), 'utf8') === 'exit 2 # mine' && !kept().length);
-    let info = await svc.install(r.token);
-    check('6b: updated: the new files are in place', info.version === '3.0.0' && fs.readFileSync(at('guard.sh'), 'utf8') === 'exit 0' && fs.existsSync(at('old.md')));
+    let info = await svc.install(r.token, {}, { take: { ours: ['guard.sh', 'notes/mine.md'] } });
+    check('6b: updated, with the new version\'s in the place of yours: they are there', info.version === '3.0.0' && fs.readFileSync(at('guard.sh'), 'utf8') === 'exit 0' && fs.existsSync(at('old.md')));
     const list = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(dir, path.join(e.parentPath ?? e.path, e.name))).sort();
     check('6b: … and yours are beside the plugin, those alone', fs.existsSync(place) && same(list(place), ['guard.sh', 'notes/mine.md']) && fs.readFileSync(path.join(place, 'guard.sh'), 'utf8') === 'exit 2 # mine', fs.existsSync(place) && list(place));
     check('6b: … which the list names as long as they are there', info.kept === place && svc.list().find((p) => p.name === 'ours').kept === place, info.kept);
@@ -306,11 +307,15 @@ const trashed = () => (fs.existsSync(path.join(tmp, 'trash')) ? fs.readdirSync(p
     v(4);
     r = await svc.check('ours');
     write(at('rules.md'), 'changed while the card was open');
-    info = await svc.install(r.token);
-    check('6b: a second time the same day gets a folder of its own, with what was changed up to the yes', r.edited?.includes(`${place}-2`) && info.kept === `${place}-2` && same(list(`${place}-2`), ['guard.sh', 'rules.md']) && list(place).length === 2, [r.edited, info.kept]);
+    info = await svc.install(r.token, {}, { take: { ours: ['guard.sh'] } });
+    check('6b: a second time the same day gets a folder of its own', info.kept === `${place}-2` && same(list(`${place}-2`), ['guard.sh']) && list(place).length === 2, info.kept);
+    check('6b: … and what was changed while the card was open is kept, as nobody said otherwise', fs.readFileSync(at('rules.md'), 'utf8') === 'changed while the card was open' && same(list(path.join(plugins, 'local', 'ours')), ['rules.md']));
+    fs.rmSync(path.join(plugins, 'local'), { recursive: true });
+    svc.list();
 
     // Installed before the app wrote down each file: it can tell that something was changed, not what
-    fs.rmSync(path.join(plugins, '.files'), { recursive: true, force: true });
+    const old = () => ['.files', '.versions'].forEach((d) => fs.rmSync(path.join(plugins, d), { recursive: true, force: true }));
+    old();
     v(5);
     r = await svc.check('ours');
     check('6b: a copy from an older version of the app, not touched: nothing is said', r.edited === undefined, r.edited);
@@ -340,9 +345,9 @@ const trashed = () => (fs.existsSync(path.join(tmp, 'trash')) ? fs.readdirSync(p
     write(path.join(plugins, 'dep', 'run.sh'), 'exit 9');
     wants(2);
     r = await svc.check('top');
-    check('6b: one it brings: its changed files are named with it', /run\.sh/.test(r.brings.find((b) => b.name === 'dep')?.edited ?? '') && !r.edited, r.brings);
-    await svc.install(r.token);
-    check('6b: … and kept', fs.readFileSync(path.join(plugins, `dep.edits-${day}`, 'run.sh'), 'utf8') === 'exit 9');
+    check('6b: one it brings: its changed files are named with it', same(files(r.brings.find((b) => b.name === 'dep')), ['run.sh']) && !r.mine, r.brings);
+    await svc.install(r.token, {}, { take: { dep: ['run.sh'] } });
+    check('6b: … and each is answered for by its plugin\'s name', fs.readFileSync(path.join(plugins, `dep.edits-${day}`, 'run.sh'), 'utf8') === 'exit 9');
 
     for (const n of ['ours', 'top', 'dep']) await svc.remove(n);
     check('6b: removed: only what was kept for you is left', !fs.readdirSync(plugins).some((n) => ['ours', 'top', 'dep'].includes(n)) && !(fs.existsSync(path.join(plugins, '.files')) && fs.readdirSync(path.join(plugins, '.files')).length) && kept().length === 3, fs.readdirSync(plugins));
@@ -534,9 +539,9 @@ const trashed = () => (fs.existsSync(path.join(tmp, 'trash')) ? fs.readdirSync(p
   commit('acme/fmt', { 'skills/lint/SKILL.md': md({ name: 'lint', description: 'Lints' }, 'x') });
   write(path.join(config, 'plugins', 'fmt', 'hook.js'), '// mine');
   s = silo('update', 'fmt');
-  check('10: files you changed are named before the update', /hook\.js/.test(s.out) && /fmt\.edits-/.test(s.out), s);
+  check('10: files you changed are named before the update, with your change', /You changed these files of it:\n {2}hook\.js {2}the new version leaves it as it was\n +your change:\n[^]*\+\/\/ mine/.test(s.out), s);
   s = silo('update', 'fmt', '--yes');
-  check('10: … and where they are, after it', /files you had changed in fmt are in \S*fmt\.edits-\d{4}-\d\d-\d\d\./.test(s.out) && /Updated fmt\./.test(s.out) && fs.readdirSync(path.join(config, 'plugins')).some((n) => /^fmt\.edits-/.test(n) && fs.readFileSync(path.join(config, 'plugins', n, 'hook.js'), 'utf8') === '// mine'), s);
+  check('10: … and where they are, after it', /files you had changed in fmt are kept, in \S*plugins\/local\/fmt\./.test(s.out) && /Updated fmt\./.test(s.out) && [['fmt'], ['local', 'fmt']].every((at) => fs.readFileSync(path.join(config, 'plugins', ...at, 'hook.js'), 'utf8') === '// mine'), s);
   check('10: an update', /\/fmt:lint .*\[new\]/.test(s.out) && /Updated fmt/.test(s.out), s);
   commit('acme/market', { '.claude-plugin/marketplace.json': { name: 'acme-tools', plugins: [{ name: 'in', source: './plugins/in', description: 'In it' }, { name: 'bare', source: './plugins/bare' }] } });
   s = silo('install', 'acme/market');

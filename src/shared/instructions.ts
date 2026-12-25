@@ -5,7 +5,9 @@ export interface InstructionFileInfo {
   path: string;
   /** From the project's root, or from your home folder */
   label: string;
-  scope: 'user' | 'project';
+  scope: 'user' | 'project' | 'plugin';
+  /** Of a plugin that is on: its name. The window lists it and cannot write it */
+  plugin?: string;
   /** One of the session's other folders, when it is from there */
   folder?: string;
   /** What it adds in characters, with what it imports; 0: there is no such file yet */

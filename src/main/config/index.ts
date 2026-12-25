@@ -9,6 +9,7 @@ export { FEATURES, type HookWhat, type McpWhat, type PolicyAction, type UseKind 
 export { mostDays, toolsTaken } from './managed';
 export { managedText } from './managed-file';
 export { covers, mcpText, sampleOf, UNLISTED } from './policy-lists';
+export { agreeTo, belowPlugin, hasSettings, pluginLayer, type PluginValue, readPluginSettings, textOf } from './plugin-settings';
 export { namedModel, PRESETS, PROVIDER_TYPES, providerNameProblem, providerNames, validateProviderEntry } from './provider-presets';
 export { envChanges } from './env-changes';
 export { finishReset, resetNotices, setupReset } from './reset';

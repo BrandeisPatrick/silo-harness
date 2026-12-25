@@ -5,6 +5,8 @@ import type { AuditNote } from '../../shared/records';
 import { scrub } from '../platform';
 import type { PluginRecord, PluginRecords } from '../workspace';
 
+const clip = (s: string): string => (s.length > 200 ? `${s.slice(0, 199)}…` : s);
+
 /** Where it came from and exactly which one it is */
 const which = (r: PluginRecord): string => scrub([r.source, r.path, r.commit ?? r.hash.slice(0, 12)].filter(Boolean).join(' '));
 
@@ -18,7 +20,14 @@ export function pluginChanges(was: PluginRecords, now: PluginRecords): AuditNote
     else {
       if (a.hash !== b.hash || a.commit !== b.commit) say(name, 'updated', b);
       if (a.enabled !== b.enabled) say(name, b.enabled ? 'on' : 'off');
-      if (JSON.stringify(a.options) !== JSON.stringify(b.options)) say(name, 'settings changed');
+      // (a secret in the Keychain is under the same name before and after)
+      if (JSON.stringify(a.options) !== JSON.stringify(b.options) || (a.hash === b.hash && a.setAt !== b.setAt)) say(name, 'settings changed');
+    }
+    // What the user said yes to of its settings.json, and no longer; of words for the model only which part
+    const yes = (r?: PluginRecord) => Object.entries(r?.agreed ?? {}).flatMap(([key, texts]) => texts.map((t) => (key.startsWith('prompt.') ? key : `${key}: ${t.replace(/\s+/g, ' ')}`)));
+    const [had, has] = [yes(a), yes(b)];
+    for (const [change, lines] of [['agreed', has.filter((x) => !had.includes(x))], ['no longer agreed', b ? had.filter((x) => !has.includes(x)) : []]] as const) {
+      for (const line of lines) out.push({ event: 'plugin', target: name, change, value: clip(scrub(line)) });
     }
   }
   return out;

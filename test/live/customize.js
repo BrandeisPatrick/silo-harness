@@ -123,7 +123,7 @@ const write = (file, text) => {
   };
   const mine = () => JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8'));
   await section('tools');
-  check('6: the tools by kind, folded, each kind with its number and a switch', await ev(`(() => { const f = [...document.querySelectorAll('.sp-tools')]; return f.length > 5 && f.every((x) => !x.classList.contains('open') && x.querySelector('.sp-disclosure-row > input.switch').checked) && /^Files and commands7 tools$/.test(f[0].querySelector('.sp-disclosure-row').textContent); })()`), await ev(`[...document.querySelectorAll('.sp-tools > .sp-disclosure-row')].map((e) => e.textContent)`));
+  check('6: the tools by kind, folded, each kind with its number and a switch', await ev(`(() => { const f = [...document.querySelectorAll('.sp-tools')]; return f.length > 5 && f.every((x) => !x.classList.contains('open') && x.querySelector('.sp-disclosure-row > input.switch').checked) && /^Files and commands9 tools$/.test(f[0].querySelector('.sp-disclosure-row').textContent); })()`), await ev(`[...document.querySelectorAll('.sp-tools > .sp-disclosure-row')].map((e) => e.textContent)`));
   await ev(`document.querySelector('.sp-tools .sp-disclosure').focus()`);
   await press('Enter');
   const tool = (n) => `document.querySelector('#sp-row-tool-${n}')`;
@@ -131,7 +131,7 @@ const write = (file, text) => {
   await ev(`${tool('glob')}.querySelector('input').focus()`);
   await press(' ');
   await until(`${tool('glob')}.classList.contains('sp-off')`, 'glob off');
-  check('6: the switch writes tools.off in your settings.json, and keeps the focus', js(mine().tools) === js({ off: ['glob*'] }) && mine().hooks.PreToolUse.length === 1 && (await ev(`document.activeElement === ${tool('glob')}.querySelector('input') && /6 of 7 on/.test(document.querySelector('.sp-tools .sp-tools-line').textContent)`)), mine().tools);
+  check('6: the switch writes tools.off in your settings.json, and keeps the focus', js(mine().tools) === js({ off: ['glob*'] }) && mine().hooks.PreToolUse.length === 1 && (await ev(`document.activeElement === ${tool('glob')}.querySelector('input') && /8 of 9 on/.test(document.querySelector('.sp-tools .sp-tools-line').textContent)`)), mine().tools);
   await shoot('6-tools');
   await ev(`[...document.querySelectorAll('.sp-tools')].find((f) => /^Browser/.test(f.textContent)).querySelector('.sp-disclosure-row > input').click()`);
   await until(`/^0 of/.test([...document.querySelectorAll('.sp-tools')].find((f) => /^Browser/.test(f.textContent)).querySelector('.sp-tools-line').textContent)`, 'the browser off');

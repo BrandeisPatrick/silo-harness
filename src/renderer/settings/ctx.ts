@@ -54,6 +54,8 @@ export interface Ctx {
   managed(): ManagedInfo | null;
   /** Greys a row's controls and says why, while the organisation does not allow what they do; null: as before */
   refuse(row: Row, why: string | null | undefined): void;
+  /** Says at a row which plugin sets its field, for a row a section builds itself; `what`: when the row's name is not the field's ("Its model") */
+  markPlugin(row: Row, field: string, what?: string): void;
 
   /** A switch for a boolean field, or for a field of two values: `values` names the one stored when on and when off (only the off one reads as off); `unset`: what an absent field means, off unless said */
   switchField(opts: FieldOptions & { invert?: boolean; unset?: boolean; values?: { on: string; off: string } }): Row;

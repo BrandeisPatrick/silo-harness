@@ -1,12 +1,12 @@
 // Settings → Tools: what the agent can do, by kind: each tool with where it comes from, how a call to it goes and a
 // switch, and one switch for a whole kind. The switch writes tools.off in your own settings.json (agent/tools-list.ts);
-// what a project's file or a rule takes away is changed where it is written, so its switch shows a lock.
+// what a project's file, a plugin or a rule takes away is changed where it is written, so its switch shows a lock.
 
 import type { ToolInfo } from '../../shared/tools-list';
 import { h } from '../dom.js';
 import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
-import { PART_SOURCES } from './model.js';
+import { PART_SOURCES, pluginRowId } from './model.js';
 import { card, disclosure, labelControls, lockButton, note, redraw, row, sectionTitle, switchControl, type Disclosure } from './ui.js';
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -14,7 +14,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 /** How a call goes when no rule names the tool, or the one that does */
 export function howItGoes(t: ToolInfo): string {
   if (t.off?.by === 'managed') return t.off.rule ? `Refused by your organisation: ${t.off.rule}` : 'Off by your organisation';
-  if (t.off) return t.off.by === 'rule' ? `Refused by ${t.off.rule}` : t.off.by === 'project' ? 'Off in this project' : 'Off';
+  if (t.off) return t.off.by === 'rule' ? `Refused by ${t.off.rule}` : t.off.by === 'project' ? 'Off in this project' : t.off.by === 'plugin' ? `Off, by the plugin ${t.off.plugin}` : 'Off';
   if (t.goes === 'allow') return `Allowed by ${t.rule}`;
   if (t.goes === 'ask') return `Always asks: ${t.rule}`;
   return t.goes === 'free' ? 'Runs by itself' : 'By permission mode';
@@ -40,9 +40,10 @@ export function toolsSection(ctx: Ctx): Section {
   const locked = (t: ToolInfo): HTMLElement | null => {
     if (!t.off || t.off.by === 'you') return null;
     if (t.off.by === 'managed') return ctx.lock('managed');
+    const { plugin } = t.off;
     const inFile = t.off.by === 'project' || Boolean(t.off.file);
-    const lock = lockButton('', '', () => (inFile ? ctx.show('developer', { row: 'file-project' }) : ctx.show('permissions', { row: 'rules' })));
-    lock.title = inFile ? 'Set in the project’s settings.json' : 'A permission rule';
+    const lock = lockButton('', '', () => (plugin ? ctx.show('plugins', { row: pluginRowId(plugin) }) : inFile ? ctx.show('developer', { row: 'file-project' }) : ctx.show('permissions', { row: 'rules' })));
+    lock.title = plugin ? `The plugin ${plugin}` : inFile ? 'Set in the project’s settings.json' : 'A permission rule';
     lock.setAttribute('aria-label', lock.title);
     return lock;
   };

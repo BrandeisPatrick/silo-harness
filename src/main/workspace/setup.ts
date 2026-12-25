@@ -5,7 +5,7 @@
 import path from 'node:path';
 import type { App } from '../app';
 import { count, tally, whose } from '../parts';
-import { instructionFiles, readInstructionFile, writeInstructionFile } from './instruction-files';
+import { instructionFiles, readInstructionFile, scopeOf, writeInstructionFile } from './instruction-files';
 import { loadInstructions, userInstructionsFile } from './instructions';
 import { loadSkills, skillsOn } from './skills';
 
@@ -35,11 +35,11 @@ export function setupWorkspace(app: App): void {
       const text = [files.length ? (files.length < 3 ? files.map(named).join(' and ') : count(files.length, 'file')) : '', extra ? 'a prompt of your own' : ''].filter(Boolean).join(', ');
       return {
         text: text || 'None yet',
-        from: [...(files.some((f) => !mine(f)) ? ['project' as const] : []), ...(files.some(mine) ? ['user' as const] : []), ...(extra ? whose(app, cwd, 'systemPromptExtra') : [])],
+        from: [...(['project', 'user', 'plugin'] as const).filter((s) => files.some((f) => scopeOf(f) === s)), ...(extra ? whose(app, cwd, 'systemPromptExtra') : [])],
       };
     },
     project(cwd) {
-      const files = loadInstructions(cwd).filter((f) => !mine(f));
+      const files = loadInstructions(cwd).filter((f) => scopeOf(f) === 'project');
       return { text: files.length < 3 ? files.map((f) => f.label).join(' and ') : count(files.length, 'file') };
     },
   });

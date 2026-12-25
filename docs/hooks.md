@@ -23,7 +23,7 @@ A hook you switch off stays in its file. Its name goes into `hooksOff` in your s
 | `~/.silo-harness/settings.json` | always |
 | `<project>/.silo-harness/settings.json` | only once you trust the file in Settings → Developer → Configuration files (the review lists every command, and where a hook posts to); an edit withdraws the trust |
 | an organisation's [managed settings](enterprise.md) | always, also under `disableAllHooks`; with `policy.managedHooksOnly` no other hook runs, and with `policy.use.hook` only those on its list |
-| an installed [plugin](plugins.md) | while the plugin is on |
+| an installed [plugin](plugins.md), in its `hooks/hooks.json`, manifest or `settings.json` | while the plugin is on; the card before the install names each, and says of one that decides in your place that it does |
 | a mod with the `hooks` permission | while the mod is on (see [mods.md](mods.md#hooks)) |
 
 **A project's hooks may tighten, never loosen.** They can refuse a call, ask for the card, rewrite the input and add context, but an `allow` of theirs counts as no opinion: your own hooks, plugins and mods can allow, a repository cannot allow itself. Where an organisation sets `policy.managedRulesOnly`, that goes for every hook but its own.

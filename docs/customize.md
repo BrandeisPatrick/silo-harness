@@ -16,7 +16,7 @@ where you change it.
 | Skills and commands | Know-how for certain tasks, and your `/commands` ([skills.md](skills.md)) |
 | Hooks | Your commands, run before and after the agent acts ([hooks.md](hooks.md)) |
 | MCP servers | Tools from other programs and services ([mcp.md](mcp.md)) |
-| Plugins | Skills, agents, hooks and servers in one package ([plugins.md](plugins.md)) |
+| Plugins | Skills, agents, hooks, servers and settings in one package ([plugins.md](plugins.md)) |
 | Mods | Panels, looks and tools for the app ([mods.md](mods.md)) |
 | Window | Theme, wallpaper, chat bar and conversation |
 
@@ -31,8 +31,9 @@ never looser. A setting opens at the project's `settings.json`, which does nothi
 
 ## Instructions
 
-Settings → Instructions lists the files the agent reads at the start of every session, in the order it reads them: yours
-in the config folder first, then the project's from its top folder down to the session's. The last has the last word.
+Settings → Instructions lists the files the agent reads at the start of every session, in the order it reads them: those
+of your plugins first, then yours in the config folder, then the project's from its top folder down to the session's. The
+last has the last word. **Show** goes to the plugin a file is from ([plugins.md](plugins.md#instructionsmd)).
 **Edit** opens a file under its row, and **Write** starts one that is not there yet; a save goes to the file, and to
 nothing else. When the files together are more than the 32 KB that are sent, those further up are shortened or left out,
 and their rows say so. A file that somebody changed while you were writing is not overwritten.
@@ -45,7 +46,7 @@ Settings → Tools has every tool of the agent, by kind, and those of your MCP s
 to it goes (it runs by itself, the permission mode decides, or a rule does) and a switch, with one switch for each kind.
 The switch writes `tools.off` in your own `settings.json`. A tool that is off is not described to the model, so it costs
 no tokens; the change counts from your next message. Turning `bash` off takes the terminals along, which run commands as
-well. A lock marks a tool that the project's file or a rule takes away: a click on it goes there.
+well. A lock marks a tool that the project's file, a plugin or a rule takes away: a click on it goes there.
 
 ## Agents
 

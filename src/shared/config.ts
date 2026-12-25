@@ -185,6 +185,8 @@ export interface AppConfig {
   flows?: { limits?: FlowLimits };
   /** A project's flows the user agreed to run, by project folder and name: the hash of what was shown (flows/files.ts) */
   flowsTrusted?: Record<string, Record<string, string>>;
+  /** Settings you changed though a plugin sets them, by path: yours is used (config/plugin-settings.ts) */
+  overPlugins?: string[];
   /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */
   skillsOff?: string[];
   /** Hooks turned off, by name: "<event>(<matcher>) <command or URL>" (Settings → Hooks); yours alone, since a hook may be a guard */
@@ -199,9 +201,10 @@ export interface AppConfig {
   models?: Partial<Record<ModelPurpose, string>>;
   /**
    * What the user changed of the system prompt's parts, settings.json only (agent/prompt-changes.ts). `managed`: what an
-   * organisation changed of them, over all else and also the fixed ones; written by the managed layer alone.
+   * organisation changed of them, over all else and also the fixed ones; written by the managed layer alone. `plugins`:
+   * what the user agreed to of their plugins', under all of theirs, a base first. Never stored.
    */
-  prompt?: PromptChanges & { managed?: PromptChanges };
+  prompt?: PromptChanges & { managed?: PromptChanges; plugins?: (Pick<PromptChanges, 'replace' | 'off'> & { name: string })[] };
   /**
    * The rules of a skill's `allowed-tools` the user agreed to on a card, by the skill's file: they hold while the skill
    * is in use. Written by the app alone, never read from a settings.json or a bundle.

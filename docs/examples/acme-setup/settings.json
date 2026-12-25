@@ -1,0 +1,19 @@
+{
+  "$schema": "https://brandeispatrick.github.io/silo-harness/settings.schema.json",
+  "providers": {
+    "acme": {
+      "type": "openai-compatible",
+      "label": "Acme",
+      "baseURL": "${user_config.gateway}",
+      "apiKey": "${user_config.token}",
+      "model": "acme-large"
+    }
+  },
+  "models": { "title": "acme:acme-small" },
+  "limits": { "usd": 5 },
+  "permissions": {
+    "allow": ["Bash(npm test)", "Bash(npm run lint)"],
+    "ask": ["Edit(infra/**)"],
+    "deny": ["Read(**/.env)", "Bash(git push --force *)"]
+  }
+}

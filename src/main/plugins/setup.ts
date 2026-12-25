@@ -1,11 +1,14 @@
 // Plugins in the app: what Settings → Plugins calls, and what follows a change, by the user here or by the silo command:
-// the MCP servers and the mods are read again. Skills, agents and hooks are read when they are used.
+// the MCP servers, the mods and the settings are read again. Skills, agents, instructions and hooks are read when they
+// are used.
 
 import fs from 'node:fs';
 import path from 'node:path';
+import type { PluginAnswers } from '../../shared/plugins';
 import type { AppHost, AuditService, ModsService } from '../app';
+import { reloadSettingsNow } from '../config/setup';
 import { count } from '../parts';
-import { isRecord, trashItem } from '../platform';
+import { isRecord, primeKeychain, trashItem } from '../platform';
 import { readRecords, recordsFile } from '../workspace';
 import { pluginChanges } from './changes';
 import { Plugins, REMOVED_DIR } from './service';
@@ -14,8 +17,10 @@ import { Plugins, REMOVED_DIR } from './service';
 const WATCH_MS = 2000;
 
 export function setupPlugins(app: AppHost): Plugins {
-  const svc = new Plugins({ trash: trashItem });
+  const svc = new Plugins({ trash: trashItem, keychain: () => app.config().keychain !== false });
   svc.close(); // sweeps what a crash left
+  primeKeychain(Object.values(readRecords(svc.dir)).flatMap((r) => Object.values(r.options ?? {})));
+  void svc.seed().catch((err: unknown) => console.warn('[plugins] what is installed could not be kept as it was installed:', err));
   const file = recordsFile(svc.dir);
   let known = JSON.stringify(readRecords(svc.dir));
 
@@ -30,6 +35,8 @@ export function setupPlugins(app: AppHost): Plugins {
     const was = JSON.parse(known) as typeof now;
     known = JSON.stringify(now);
     for (const line of pluginChanges(was, now)) app.service<AuditService>('audit')?.note(line);
+    // (first: the list says what of theirs holds)
+    reloadSettingsNow();
     app.push('plugins:changed', svc.list());
     app.parts.changed();
     app.service<ModsService>('mods')?.pluginsChanged();
@@ -57,7 +64,7 @@ export function setupPlugins(app: AppHost): Plugins {
   app.parts.register({
     id: 'plugins',
     name: 'Plugins',
-    what: 'Skills, agents, hooks and servers in one package.',
+    what: 'Skills, hooks, servers, settings in one package.',
     group: 'What you can add',
     order: 6,
     opens: { settings: 'plugins' },
@@ -70,11 +77,18 @@ export function setupPlugins(app: AppHost): Plugins {
   app.rpc.handle('plugins.list', () => svc.list());
   app.rpc.handle('plugins.fetch', (source) => svc.fetch(String(source ?? '')));
   app.rpc.handle('plugins.pick', (token, name) => svc.pick(String(token), String(name)));
-  app.rpc.handle('plugins.install', (token, values) => after(svc.install(String(token), isRecord(values) ? values : {})));
+  app.rpc.handle('plugins.install', (token, values, answers) => after(svc.install(String(token), isRecord(values) ? values : {}, { agree: namesIn(answers?.agree), take: namesIn(answers?.take) })));
+  app.rpc.handle('plugins.agree', (name, key, yes, shown) => after(svc.agree(String(name), String(key), yes === true, shown === undefined ? undefined : String(shown))));
+  app.rpc.handle('plugins.rollback', (name) => after(svc.rollback(String(name))));
   app.rpc.handle('plugins.cancel', (token) => svc.cancel(String(token)));
   app.rpc.handle('plugins.check', (name) => svc.check(String(name)));
   app.rpc.handle('plugins.setEnabled', (name, on) => after(svc.setEnabled(String(name), on === true)));
   app.rpc.handle('plugins.setOptions', (name, values) => after(svc.setOptions(String(name), isRecord(values) ? values : {})));
   app.rpc.handle('plugins.remove', (name) => after(svc.remove(String(name))));
   return svc;
+}
+
+/** The lists of an answer, by plugin */
+function namesIn(raw: unknown): NonNullable<PluginAnswers['agree']> {
+  return isRecord(raw) ? Object.fromEntries(Object.entries(raw).flatMap(([name, list]) => (Array.isArray(list) ? [[name, list.map(String)]] : []))) : {};
 }

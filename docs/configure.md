@@ -197,10 +197,11 @@ git diff origin/main | silo run --no-secrets --timeout 10m --max-turns 40 --json
 | --- | --- |
 | `~/.silo-harness/settings.json` | Yours. Always applied. The command line writes here, and so does Settings → Models → Add provider. |
 | `<project>/.silo-harness/settings.json` | A project's. Applied only once you [trust it](#trusting-a-projects-file); an edit withdraws the approval. Wins over yours. |
+| a plugin's `settings.json` | [A whole setup](plugins.md#a-whole-setup-in-one-plugin) brings settings under yours. What loosens something or sends your work somewhere waits for your yes to that value. |
 | `/Library/Application Support/Silo Harness/managed-settings.json` | Your organisation's, if there is one (`/etc/silo-harness/` on Linux). Over all the others, and nobody but an administrator can change it. See [For an organisation](enterprise.md). |
 | `~/Library/Application Support/Silo Harness/config.json` | What the window's Settings write. It also keeps the MCP servers' trust (`mcpTrusted`, `mcpTrustedEntries`) and the values typed for a project's servers (`mcpProjectValues`), which only Settings → MCP servers changes. |
 
-Precedence: defaults < config.json < your settings.json < the project's < your organisation's. A field a file sets is read-only in Settings (a lock on its control says so) and is never written into config.json. A value of the wrong type, or an unknown key, is skipped and reported (in Settings → Developer → Configuration files, in `silo doctor`); the rest of the file still applies. `${VAR}` and `${VAR:-default}` are expanded in every string. The schema, for editors and agents: [settings.schema.json](https://brandeispatrick.github.io/silo-harness/settings.schema.json) (put it in `"$schema"`).
+Precedence: defaults < plugins < config.json < your settings.json < the project's < your organisation's. A field a file sets is read-only in Settings (a lock on its control says so) and is never written into config.json. A value of the wrong type, or an unknown key, is skipped and reported (in Settings → Developer → Configuration files, in `silo doctor`); the rest of the file still applies. `${VAR}` and `${VAR:-default}` are expanded in every string. The schema, for editors and agents: [settings.schema.json](https://brandeispatrick.github.io/silo-harness/settings.schema.json) (put it in `"$schema"`).
 
 ### Trusting a project's file
 
@@ -342,7 +343,7 @@ A key you type in Settings, or pipe into `silo provider add --key-stdin` or `sil
 ```
 
 - **Keys from before** stay in their files until you press **Move** in Settings → Models → **Keep keys in your Keychain**, which takes all of them. A key that was in a synced folder or a backup is still there: replace it at the provider.
-- **What it covers:** providers' keys, keys in your `env` block, and the web search key. Sign-ins (a ChatGPT plan, MCP servers) and plugins' settings are still in owner-only files.
+- **What it covers:** providers' keys, keys in your `env` block, the web search key, and the secrets you give [plugins](plugins.md#settings-a-plugin-asks-for). Sign-ins (a ChatGPT plan, MCP servers) are still in owner-only files.
 - **What it does not do:** hide a key from other programs you run. They can ask macOS for it as Silo does, with Apple's `security` command. The agent cannot without asking you: the command counts as reading the keychain, and the [sandbox](reference.md#the-shell-sandbox) has no way to it.
 - **Another Mac** with the same settings file has its own Keychain, so it asks for the key once. Over SSH the Keychain is locked until you run `security unlock-keychain`.
 - `"keychain": false` in your settings.json keeps keys in the files. So does a copy of Silo with its own folders (`SILO_HARNESS_CONFIG_DIR`), such as a CI job. A [space](spaces.md) has Keychain items of its own, "Silo Harness (acme): …".
@@ -534,7 +535,7 @@ What the agent is told about itself and its work is a list of named parts. For a
 
 **What always stays.** `place` (where it runs, and what an approval means there), `permissions` (what to do when an action is not permitted), the rules for text from `browser` and `web` pages and from MCP servers, and how a `--schema` `answer` is given. No setting, file or agent changes those; only an [organisation](enterprise.md) may. Instructions files, the list of skills and the MCP servers have switches of their own.
 
-A [custom agent](agents.md#its-place-in-the-prompt) can do the same in its file. A project's file may only `append`. The parts are read when a run starts, so a change counts from your next message. A part that cannot be used stays as it was, with a line in Settings → Developer → Configuration files and in `silo doctor`.
+A [custom agent](agents.md#its-place-in-the-prompt) can do the same in its file. A project's file may only `append`. A [plugin](plugins.md#a-whole-setup-in-one-plugin) can replace and leave out parts once you agreed to its words; yours go over them. The parts are read when a run starts, so a change counts from your next message. A part that cannot be used stays as it was, with a line in Settings → Developer → Configuration files and in `silo doctor`.
 
 To see the text as it is sent, type `/prompt` in a session, or run `silo run --show-prompt`, which asks no model.
 

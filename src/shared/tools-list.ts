@@ -9,8 +9,8 @@ export interface ToolInfo {
   /** The heading it stands under: "Files", "Browser", or an MCP server's name */
   group: string;
   from: PartSource;
-  /** The agent does not have it: you, the project's settings.json, a deny rule or your organisation (its list or its rule) took it away */
-  off?: { by: 'you' | 'project' | 'rule' | 'managed'; rule?: string; file?: string };
+  /** The agent does not have it: you, the project's settings.json, a plugin, a deny rule (one of a plugin's with its name) or your organisation (its list or its rule) took it away */
+  off?: { by: 'you' | 'project' | 'plugin' | 'rule' | 'managed'; rule?: string; file?: string; plugin?: string };
   /** How a call goes: 'free' runs by itself, 'mode' by the permission mode; else the rule that counts for every call */
   goes: 'free' | 'mode' | 'allow' | 'ask';
   rule?: string;

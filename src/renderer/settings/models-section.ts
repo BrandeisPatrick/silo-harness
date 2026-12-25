@@ -134,6 +134,7 @@ export function modelSection(ctx: Ctx): Section {
     providerRow.descEl.title = st.reason !== shortReason(st.reason) ? st.reason : '';
     providerRow.descEl.classList.toggle('danger', st.tone === 'danger');
     providerPicker.disable(setLock(providerRow, ctx.ownerOf('provider')));
+    ctx.markPlugin(providerRow, 'provider');
     if (providerPicker.isOpen()) providerPicker.refresh();
   }
 
@@ -230,6 +231,7 @@ export function modelSection(ctx: Ctx): Section {
     modelRow.setDesc(p.error?.startsWith('There is no provider') ? '' : !p.model ? 'Choose a model to start.' : other ? 'For new sessions. This one keeps its own.' : 'For new sessions.');
     modelRow.descEl.title = other ? `This session: ${own.model} · ${own.label}` : '';
     modelPicker.disable(setLock(modelRow, ctx.ownerOf(modelField(p))) || Boolean(p.error?.startsWith('There is no provider')));
+    ctx.markPlugin(modelRow, modelField(p));
     testBtn.disabled = testing || !p.model || p.key === 'missing';
     testBtn.title = p.key === 'missing' ? (p.chatgpt ? 'Sign in first.' : 'Add its key first.') : 'Sends one short request';
     if (modelPicker.isOpen()) modelPicker.refresh();

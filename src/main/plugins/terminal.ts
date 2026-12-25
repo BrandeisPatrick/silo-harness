@@ -1,0 +1,119 @@
+// What the silo command prints of plugins: the installed ones, what a fetched one holds before it is installed, and
+// what a check found (bin/silo.js asks the questions). First what runs, in full, then what needs a yes, then the rest.
+
+import type { PluginEdit, PluginFacts, PluginFileChange, PluginInfo, PluginPart, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
+import { tilde } from '../platform';
+import { type PluginCheck, findingText } from './check';
+
+const PART_WORDS: Record<PluginPart['kind'], [one: string, many: string]> = { hook: ['hook', 'hooks'], server: ['MCP server', 'MCP servers'], skill: ['skill', 'skills'], command: ['command', 'commands'], agent: ['agent', 'agents'], flow: ['flow', 'flows'], mod: ['mod', 'mods'] };
+/** Of its INSTRUCTIONS.md on a first look; an update shows what changed in it */
+const MAX_TOLD = 200;
+
+const several = (n: number, [one, many]: [string, string]): string[] => (n ? [`${n} ${n === 1 ? one : many}`] : []);
+
+/** "2 skills, 1 hook, 4 settings, instructions" */
+export function partsLine(p: Pick<PluginFacts, 'parts' | 'sets' | 'instructions'>): string {
+  const kinds = Object.entries(PART_WORDS).flatMap(([kind, words]) => several(p.parts.filter((x) => x.kind === kind).length, words));
+  return [...kinds, ...several(new Set(p.sets.map((s) => s.key)).size, ['setting', 'settings']), ...(p.instructions ? ['instructions'] : [])].join(', ') || 'nothing this app uses';
+}
+
+/** A plugin's settings, a line each: the key, what it is set to, what it is */
+export function settingLines(settings: PluginSetting[]): string[] {
+  const wide = Math.max(0, ...settings.map((s) => s.key.length));
+  const shown = (s: PluginSetting) => (s.secret ? (s.set ? '(saved)' : '') : s.value === undefined ? '' : [s.value].flat().join(', ')) || (s.required ? '(needed)' : '(not set)');
+  const most = Math.min(30, Math.max(0, ...settings.map((s) => shown(s).length)));
+  return settings.map((s) => `  ${s.key.padEnd(wide)}  ${shown(s).padEnd(most)}  ${s.title}${s.choices ? `: ${s.choices.join(', ')}` : ''}${s.secret ? ' (a secret)' : ''}`);
+}
+
+const indent = (text: string, by: number): string => text.split('\n').join(`\n${' '.repeat(by)}`);
+
+/** One value its settings.json sets: "maxTurns  90  (now 40)", and why it needs a yes */
+export function setText(s: PluginSet, wide = s.key.length): string {
+  const by = wide + 4;
+  const now = s.yours ? '(yours is used)' : s.before === undefined ? '' : `(now ${s.before ? s.before.split('\n').join(', ') : 'not set'})`;
+  const many = s.after.includes('\n');
+  return [`  ${s.key.padEnd(wide)}  ${indent(s.after, by)}${!many && now ? `  ${now}` : ''}${s.isNew ? '  [new]' : ''}`, ...(many && now ? [now] : []), ...(s.asks ? [`${s.asks}${s.agreed ? ' (you said yes)' : ''}`] : [])].join(`\n${' '.repeat(by)}`);
+}
+
+function setLines(sets: PluginSet[]): string[] {
+  if (!sets.length) return [];
+  const wide = Math.min(32, Math.max(...sets.map((s) => s.key.length)));
+  const [asks, plain] = [sets.filter((s) => s.asks), sets.filter((s) => !s.asks)];
+  return [
+    ...(asks.length ? ['', 'Of your settings it would change these, each with a yes of its own:', ...asks.map((s) => setText(s, wide))] : []),
+    ...(plain.length ? ['', 'It sets these, under your own:', ...plain.map((s) => setText(s, wide))] : []),
+  ];
+}
+
+const THEIRS: Record<PluginEdit['theirs'], string> = { same: 'the new version leaves it as it was', changed: 'the new version changes it too', gone: 'the new version no longer has it' };
+
+/** A file of yours that an update meets, with both changes to it */
+export function editText(m: PluginEdit): string {
+  return [`  ${m.file}  ${m.kept ? 'yours stands over the plugin\'s; ' : ''}${THEIRS[m.theirs]}`, ...(m.yours ? ['your change:', ...m.yours.split('\n')] : []), ...(m.diff ? ['the new version\'s:', ...m.diff.split('\n')] : [])].join('\n      ');
+}
+
+const CHANGE = { changed: 'changed', new: 'new', gone: 'gone' };
+const changeText = (c: PluginFileChange): string => [`  ${c.file}  ${CHANGE[c.kind]}${c.note ? ` (${c.note})` : ''}`, ...(c.diff ? c.diff.split('\n') : [])].join('\n      ');
+
+function factsText(r: PluginFacts & Partial<PluginReview>): string {
+  const wide = Math.min(44, Math.max(0, ...r.parts.map((p) => p.name.length)));
+  const line = (p: PluginPart) => {
+    const text = p.kind === 'hook' || p.kind === 'server' ? p.detail : p.detail.length > 90 ? `${p.detail.slice(0, 89)}…` : p.detail;
+    return `  ${PART_WORDS[p.kind][0].padEnd(10)}  ${p.name.padEnd(wide)}  ${indent(text, wide + 16)}${p.reads?.length ? `  (reads ${p.reads.join(', ')})` : ''}${p.says ? `  ${p.says}` : ''}${p.isNew ? '  [new]' : ''}`.trimEnd();
+  };
+  const runs = r.parts.filter((p) => p.kind === 'hook' || p.kind === 'server');
+  const rest = r.parts.filter((p) => !runs.includes(p));
+  // (in an update its text is among the files that changed)
+  const told = r.changes ? [] : (r.instructions ?? '').split('\n').filter((l, i) => l || i);
+  return [
+    [r.title, r.version].filter(Boolean).join(' '),
+    [r.source, r.commit].filter(Boolean).join(' · '),
+    ...(r.description ? [r.description] : []),
+    ...(r.replaces ? [`Takes the place of ${[r.replaces.source, r.replaces.version, r.replaces.commit].filter(Boolean).join(' · ')}. What is new or changed is marked.`] : []),
+    ...(r.mine?.length ? ['', 'You changed these files of it:', ...r.mine.map(editText)] : []),
+    ...(r.edited ? ['', r.edited] : []),
+    ...(runs.length ? ['', 'Runs on this Mac as you, outside the sandbox:', ...runs.map(line)] : []),
+    ...(rest.length ? ['', 'Adds:', ...rest.map(line)] : []),
+    ...(r.parts.length || r.sets.length || r.instructions ? [] : ['', r.needs.length ? `Brings together ${r.needs.map((n) => n.name).join(', ')}.` : 'Holds nothing this app uses.']),
+    ...setLines(r.sets),
+    ...(told.length ? ['', 'Tells every session:', ...told.slice(0, MAX_TOLD).map((l) => `  ${l}`.trimEnd()), ...(told.length > MAX_TOLD ? [`  … and ${told.length - MAX_TOLD} more lines`] : [])] : []),
+    ...(r.settings.length ? ['', 'Its settings:', ...settingLines(r.settings)] : []),
+    ...(r.changes?.length ? ['', 'Its files that are not the same:', ...r.changes.map(changeText)] : []),
+    ...(r.gone?.length ? ['', `No longer in it: ${r.gone.join(', ')}`] : []),
+    ...(r.notes.length ? ['', `Not used here: ${r.notes.join('; ')}`] : []),
+    ...(r.problems.length ? ['', ...r.problems.map((p) => `Problem: ${p}`)] : []),
+  ].join('\n');
+}
+
+/** What a fetched plugin holds, and before it the plugins it brings */
+export function reviewText(r: PluginReview): string {
+  return [...r.brings.map((b) => `${factsText(b)}\n\n--- needed by ${r.name}:\n`), factsText(r)].join('\n');
+}
+
+/** The installed plugins, a line each, and under it what of yours stands above it, what waits and what is wrong */
+export function listText(plugins: PluginInfo[]): string {
+  const from = (p: PluginInfo) => [p.source, p.commit].filter(Boolean).join(' · ');
+  const wide = (of: (p: PluginInfo) => string) => Math.max(0, ...plugins.map((p) => of(p).length));
+  return plugins
+    .map((p) => {
+      const waits = [...new Set(p.sets.filter((s) => s.asks && !s.agreed && !s.waits).map((s) => s.key))];
+      const mine = [...new Set(p.sets.filter((s) => s.yours).map((s) => s.key))];
+      return [
+        `${p.name.padEnd(wide((x) => x.name))}  ${p.enabled ? 'on ' : 'off'}  ${p.version.padEnd(wide((x) => x.version))}  ${from(p).padEnd(wide(from))}  ${partsLine(p)}`,
+        ...(p.local ? [`Yours over its files: ${p.local.files.join(', ')} (${tilde(p.local.dir)})`] : []),
+        ...(mine.length ? [`Yours over its settings: ${mine.join(', ')}`] : []),
+        ...(waits.length ? [`Not used until you say yes: ${waits.join(', ')} (silo plugin agree ${p.name})`] : []),
+        ...(p.before ? [`Kept beside it: ${[p.before.version, p.before.commit].filter(Boolean).join(' · ') || 'another version'} (silo plugin rollback ${p.name})`] : []),
+        ...p.problems.map((x) => `Problem: ${x}`),
+      ].join('\n  ');
+    })
+    .join('\n');
+}
+
+/** What a check found, a line each, and what comes of it */
+export function checkText(c: PluginCheck): string {
+  const wrong = c.findings.filter((f) => f.wrong);
+  const look = c.findings.filter((f) => !f.wrong);
+  const end = !c.facts ? 'It would not install.' : wrong.length ? `It would install, but ${wrong.length === 1 ? 'one thing in it does' : `${wrong.length} things in it do`} not work as written.` : `${[c.name, c.version].filter(Boolean).join(' ')} would install: ${partsLine(c.facts)}.`;
+  return [...wrong.map(findingText), ...(look.length ? [...(wrong.length ? [''] : []), 'Worth a look:', ...look.map((f) => `  ${findingText(f)}`)] : []), ...(c.findings.length ? [''] : []), end].join('\n');
+}

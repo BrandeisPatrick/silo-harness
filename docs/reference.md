@@ -436,7 +436,7 @@ Panels in the right-hand rail, tabs beside the Browser, a strip above the compos
 
 ## Plugins
 
-A plugin is a Git repository that brings skills, commands, custom agents, hooks, MCP servers and mods in one package; those made for Claude Code work here. Settings → Plugins, or `silo plugin install owner/repo`: it first shows what is inside, with the exact command of every hook and server, and installs what it showed once you say so. Each plugin has a switch, a look for a newer version (which marks what changed) and Remove. How to install, update and make one: [plugins.md](plugins.md).
+A plugin is a Git repository that brings skills, commands, custom agents, flows, hooks, MCP servers and mods in one package, and settings and instructions for [a whole setup](plugins.md#a-whole-setup-in-one-plugin); those made for Claude Code work here. Settings → Plugins, or `silo plugin install owner/repo`: it first shows what is inside, with the exact command of every hook and server, and installs what it showed once you say so. Each plugin has a switch, a look for a newer version (which shows what changed and keeps the files you edited), a way back to the version before, and Remove. How to install, update and make one: [plugins.md](plugins.md).
 
 ## History
 
@@ -572,12 +572,12 @@ Zed, the JetBrains IDEs and other editors that speak the Agent Client Protocol r
 
 ## Configuration
 
-**Customize** in the sidebar lists every part you can change, with what holds now and where it comes from ([customize.md](customize.md)). Settings is the place for all of it: seventeen pages in three groups (General, Models, Instructions, Tools, Permissions, Appearance; Browser, Remote control, Plugins, Mods, MCP servers, Skills, Agents, Hooks; Usage, History, Developer). Each page keeps its less common rows under **Advanced** at the bottom, closed by default and remembered; a search finds rows inside it and opens it. A field a settings.json sets shows a small lock on its control ("Set in settings.json"); a click opens that file's row in Developer.
+**Customize** in the sidebar lists every part you can change, with what holds now and where it comes from ([customize.md](customize.md)). Settings is the place for all of it: seventeen pages in three groups (General, Models, Instructions, Tools, Permissions, Appearance; Browser, Remote control, Plugins, Mods, MCP servers, Skills, Agents, Hooks; Usage, History, Developer). Each page keeps its less common rows under **Advanced** at the bottom, closed by default and remembered; a search finds rows inside it and opens it. A field a settings.json sets shows a small lock on its control ("Set in settings.json"); a click opens that file's row in Developer. A field a plugin sets says so under its name and stays yours to change.
 
 On disk:
 
 - Data folder `~/Library/Application Support/Silo Harness/`: `config.json`, `sessions/`, `history/`, `trash/`, `runs/` (the newest 50 [silo runs](#silo-run)), `flows/` (the runs of [flows](flows.md#where-the-files-are): what happened and each step's result), `editor/` (the newest 200 conversations of [your editor's panel](editors.md)), `audit/` (the [audit log](records.md#the-audit-log)), `usage/` (the [usage totals](records.md#usage), a file for each day), `artifacts/` (with each session's images), `timing/` (the timing log, numbers only, [latency.md](latency.md#the-timing-log)), `schedules.json`, `dreaming.json` (the dreams, their proposals, what applying replaced, the per-project cursors), mod storage, and the Browser pane's: `Partitions/browser/` (its profile: cookies, site data, cache) and `browser/` (`permissions.json`, the saved permission answers; `zoom.json`, the zoom per site; `downloads.json`, the downloads list without their contents; `profile.json`, the one-time profile note).
-- Config folder `~/.silo-harness/` (or `SILO_HARNESS_CONFIG_DIR`): `settings.json`, `skills/`, `mods/`, `SILOHARNESS.md`.
+- Config folder `~/.silo-harness/` (or `SILO_HARNESS_CONFIG_DIR`): `settings.json`, `skills/`, `mods/`, `plugins/`, `SILOHARNESS.md`.
 - In a [space](spaces.md) both are in its own folder, `~/.silo-harness/spaces/<name>/`, the data folder as `data/`.
 - Before the app was renamed these were `~/Library/Application Support/Open Harness/`, `~/.open-harness/` (with `OPEN_HARNESS_CONFIG_DIR` and `OPENHARNESS.md`) and a project's `.open-harness/`. The first launch moves the two folders in your home and leaves a link at `~/.open-harness`; the old names in a project, the old file names and the old variables are still read when the new ones are absent.
 - In a project: `.silo-harness/settings.json`, `.silo-harness/skills/`, `.silo-harness/mods/`, `.mcp.json`, and an instructions file (`SILOHARNESS.md`, `AGENTS.md` or `CLAUDE.md`).
@@ -588,7 +588,7 @@ A project's `.mcp.json` servers, its mods and its `settings.json` all stay off u
 
 For providers and the command line, [configure.md](configure.md) supersedes this section.
 
-`~/.silo-harness/settings.json`, then `<project>/.silo-harness/settings.json`, layer over `config.json`. Precedence: defaults < `config.json` < user < project < your organisation's [managed settings](enterprise.md), if there are any.
+`~/.silo-harness/settings.json`, then `<project>/.silo-harness/settings.json`, layer over `config.json`. Precedence: defaults < [plugins](plugins.md#a-whole-setup-in-one-plugin) < `config.json` < user < project < your organisation's [managed settings](enterprise.md), if there are any.
 
 ```json
 {

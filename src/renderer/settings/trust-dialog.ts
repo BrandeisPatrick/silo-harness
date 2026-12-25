@@ -15,7 +15,7 @@ function runsTitle(runs: ProjectChange[]): string {
 }
 
 /** "theme   system → dark"; what is added to yours has no "before" */
-function changeRow(c: ProjectChange): HTMLElement {
+export function changeRow(c: ProjectChange): HTMLElement {
   const value = (text: string, none: string, cls: string) => h('span', { class: `trust-value ${cls}${text ? '' : ' none'}` }, text || none);
   const values =
     c.before === undefined

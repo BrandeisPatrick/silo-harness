@@ -129,8 +129,11 @@ export function agentsSection(ctx: Ctx): Section {
       model.disable(lockModel !== null);
       r.control.querySelectorAll(':scope > .sp-lock').forEach((x) => x.remove());
       if (lockModel) model.el.before(ctx.lock(lockModel));
+      ctx.markPlugin(r, `agentModels.${agent.name}`, 'Its model');
       if (lockOff || held) input.before(ctx.lock(held ? 'managed' : lockOff!));
     }
+    // (one list for all of them: said once, above)
+    ctx.markPlugin(tools, 'agentsOff', 'Which are off');
   }
 
   // ---------- The form ----------
@@ -271,10 +274,11 @@ export function agentsSection(ctx: Ctx): Section {
       );
       // (an open form goes back in as it was)
       place();
+      // (what it adds to a row is there before the focus looks for its control again)
+      sync();
     });
     mark();
     showMissing();
-    sync();
     ctx.refreshSearch();
   }
 

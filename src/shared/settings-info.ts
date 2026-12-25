@@ -86,6 +86,8 @@ export interface SettingsInfo {
   files: SettingsFileInfo[];
   /** Field path → the file that sets it. The Settings page shows these fields as read-only. */
   owned: Record<string, SettingOwner>;
+  /** Field path → the plugin whose settings.json sets it. You can still change it; `yours`: you did, and yours is used. */
+  plugins?: Record<string, { name: string; title: string; yours?: boolean }>;
   /** An organisation's managed settings, on a copy that has them */
   managed?: ManagedInfo;
 }
@@ -152,6 +154,8 @@ export interface SettingsRpc {
    * is another by now) and which of its addresses you said yes to; those you said yes to before stay.
    */
   'settings.trustProject': (trust: boolean, shown?: { hash: string; addresses: string[] }) => SettingsInfo;
+  /** Uses a plugin's value again for a setting you had changed (SettingsInfo.plugins) */
+  'settings.usePlugin': (path: string) => SettingsInfo;
   /** Reads the files again */
   'settings.reload': () => SettingsInfo;
   /** Opens the file in the default editor, creating it with {} when it does not exist */

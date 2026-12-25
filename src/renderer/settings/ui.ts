@@ -505,3 +505,16 @@ export async function busy<T>(btn: HTMLButtonElement | null, fn: () => Promise<T
 export function nextId(prefix: string): string {
   return `${prefix}-${++uid}`;
 }
+
+/** Greys a row's controls and says why, with a lock that `show`s where it comes from; '': as it was before */
+export function refuseRow(r: Row, why: string | null | undefined, show: () => void): void {
+  const was = r.el.classList.contains('refused');
+  if (!why && !was) return;
+  if (!was) r.el.dataset.desc = r.descEl.textContent ?? '';
+  r.el.classList.toggle('refused', Boolean(why));
+  r.el.classList.toggle('owned', Boolean(why));
+  for (const c of r.control.querySelectorAll<HTMLInputElement>('input, select, textarea, button:not(.sp-lock)')) c.disabled = Boolean(why);
+  r.control.querySelector(':scope > .sp-lock')?.remove();
+  if (why) r.control.querySelector('.sp-saved')!.after(lockButton(why, '', show));
+  r.setDesc(why || (r.el.dataset.desc ?? ''));
+}

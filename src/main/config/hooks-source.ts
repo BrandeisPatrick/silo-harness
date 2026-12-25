@@ -9,7 +9,7 @@ import type { AppConfig } from '../../shared/types';
 import { contentHash, projectSettingsPath, trustKey, userSettingsPath } from './settings';
 import { validateHooks, validatePortableHooks, type HooksBlock } from '../hooks';
 import type { HookHandler, HooksInEffect, SettingsHookSet } from '../hooks';
-import { type InstalledPlugin, pluginsOn } from '../workspace';
+import { type InstalledPlugin, pluginsOn, pluginValues } from '../workspace';
 import { isRecord, optionTexts } from '../platform';
 import type { ManagedSource } from './managed-file';
 import { policy } from './policy';
@@ -110,9 +110,9 @@ export class SettingsHooks {
 
   private ofPlugin(p: InstalledPlugin): SettingsHookSet[] {
     let known = this.plugins.get(p.pkg);
-    const options = JSON.stringify(p.record.options ?? {});
+    const options = JSON.stringify([p.record.options, p.record.setAt]);
     if (!known || known.options !== options) {
-      const plugin = { name: p.name, root: p.root, data: p.data, settings: optionTexts(p.pkg.options, p.record.options) };
+      const plugin = { name: p.name, root: p.root, data: p.data, settings: optionTexts(p.pkg.options, pluginValues(p)) };
       const sets = hooksOfPlugin(p).filter((b) => b.groups.length).map((b): SettingsHookSet => ({ groups: b.groups, source: 'plugin', label: p.name, plugin: { ...plugin, portable: b.portable } }));
       known = { options, sets };
       this.plugins.set(p.pkg, known);

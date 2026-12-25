@@ -32,6 +32,9 @@ export const PROMPT_PARTS: Readonly<Record<string, PartInfo>> = {
   answer: { what: 'how an answer with a schema is given', fixed: true },
 };
 
+/** One part takes at most this many characters */
+export const MAX_PART = 64_000;
+
 /** Why the part may not be changed, or null. `managed`: an organisation's settings ask, which may change the fixed ones too. */
 export function partProblem(id: string, managed = false): string | null {
   if (!Object.hasOwn(PROMPT_PARTS, id)) return `there is no part "${id}" (there are ${Object.keys(PROMPT_PARTS).filter((p) => managed || !PROMPT_PARTS[p].fixed).join(', ')})`;

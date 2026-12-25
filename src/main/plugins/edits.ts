@@ -1,22 +1,31 @@
-// What the user changed in an installed plugin's folder. An update puts another copy in its place, so before it the
-// changes are named, and the changed files go to a folder beside the plugin: "fmt.edits-2026-12-25". What was installed
-// is written down file by file (<plugins>/.files/<name>.json) to tell; for a copy from before that, its hash alone
-// says whether anything was changed, and then all of it is kept.
+// What the user changed in an installed plugin, and what an update does to it. Their files live in a layer over the
+// plugin's (workspace/plugin-local.ts), which no update writes to; one changed in the plugin's own folder is seen by
+// its hash and goes to that layer with the next update, unless they take the plugin's. What is not kept there goes to a
+// folder beside the plugin, "fmt.edits-2026-12-25": so does all of a copy that was installed before the files were
+// written down one by one, where nobody can tell which are theirs.
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isRecord, readJson, tilde, writeJsonAtomic } from '../platform';
-import { isPluginName, PluginError } from '../workspace';
+import type { PluginEdit, PluginFileChange } from '../../shared/plugins';
+import { tilde } from '../platform';
+import { digestOf, installedFilesPath, isPluginName, localFiles, localLayer, PluginError, type PluginFiles, readInstalledFiles, versionDir } from '../workspace';
 import { plain } from './plain';
+import { textDiff } from './text-diff';
 
-/** Each file by its path in the plugin, with what is in it */
-type Files = Record<string, string>;
+/** A file of the user's that an update meets */
+export interface Mine {
+  file: string;
+  /** In their layer already, from an earlier update or put there by hand */
+  kept?: boolean;
+  /** What the new version does to the plugin's own file */
+  theirs: 'same' | 'changed' | 'gone';
+}
 
 /** What an update would take away */
 export interface Edits {
   /** Changed or added; 'all' when it cannot be told which */
-  files: string[] | 'all';
+  files: Mine[] | 'all';
   /** Taken out by the user: the update brings them back */
   removed: string[];
   /** The plugin's folder is a link to this one, which an update does not touch */
@@ -27,14 +36,12 @@ export interface Edits {
 const MADE = new Set(['node_modules', '__pycache__', '.venv']);
 const MAX_NAMED = 6;
 
-const recordOf = (dir: string, name: string): string => path.join(dir, '.files', `${name}.json`);
-
 /**
  * The files of a plugin's folder. Links are not followed. `known`: what was installed; other folders that a run makes
  * are passed by. The hash is the one copyPlugin (fetch.ts) gives the same files.
  */
-async function read(root: string, known?: Files): Promise<{ files: Files; hash: string }> {
-  const files: Files = {};
+export async function read(root: string, known?: PluginFiles): Promise<{ files: PluginFiles; hash: string }> {
+  const files: PluginFiles = {};
   const all = createHash('sha256');
   const own = known && Object.keys(known);
   const walk = async (dir: string, rel: string): Promise<void> => {
@@ -50,9 +57,8 @@ async function read(root: string, known?: Files): Promise<{ files: Files; hash: 
         all.update(files[r]);
       } else if (st.isFile()) {
         const data = await fs.promises.readFile(at);
-        const program = (st.mode & 0o111) !== 0 ? 'x' : '-';
-        files[r] = `${program}${createHash('sha256').update(data).digest('hex')}`;
-        all.update(`${r}\0${program}\0${data.length}\0`).update(data);
+        files[r] = digestOf(data, st.mode);
+        all.update(`${r}\0${files[r][0]}\0${data.length}\0`).update(data);
       }
     }
   };
@@ -60,44 +66,38 @@ async function read(root: string, known?: Files): Promise<{ files: Files; hash: 
   return { files, hash: all.digest('hex') };
 }
 
-/** Writes down what was just installed */
-export async function recordFiles(dir: string, name: string, hash: string): Promise<void> {
-  const { files } = await read(path.join(dir, name));
-  fs.mkdirSync(path.dirname(recordOf(dir, name)), { recursive: true, mode: 0o700 });
-  writeJsonAtomic(recordOf(dir, name), { hash, files }, { mode: 0o600 });
-}
-
 export function forgetFiles(dir: string, name: string): void {
-  fs.rmSync(recordOf(dir, name), { force: true });
+  fs.rmSync(installedFilesPath(dir, name), { force: true });
 }
 
-/** The files as they were installed, when that was written down for this very copy */
-function installed(dir: string, name: string, hash: string): Files | undefined {
-  try {
-    const raw = readJson(recordOf(dir, name));
-    return isRecord(raw) && raw.hash === hash && isRecord(raw.files) ? (raw.files as Files) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** What putting `next` in the place of the plugin's folder would lose, or null. `hash`: its files' as they were installed. */
+/** What putting `next` in the place of the plugin's folder does to the user's files, or null. `hash`: its files' as they were installed. */
 export async function editsOf(dir: string, name: string, hash: string, next: string): Promise<Edits | null> {
   const root = path.join(dir, name);
   const st = fs.lstatSync(root, { throwIfNoEntry: false });
   if (!st) return null;
   if (st.isSymbolicLink()) return { files: [], removed: [], link: path.resolve(dir, fs.readlinkSync(root)) };
-  const was = installed(dir, name, hash);
+  const known = readInstalledFiles(dir, name);
+  const copy = versionDir(dir, name, hash);
+  const was = known?.hash === hash ? known.files : fs.existsSync(copy) ? (await read(copy)).files : undefined;
   const now = await read(root, was);
   if (!was) return now.hash === hash ? null : { files: 'all', removed: [] };
   const then = (await read(next)).files;
+  const theirs = (f: string): Mine['theirs'] => (was[f] === then[f] ? 'same' : then[f] === undefined ? 'gone' : 'changed');
   const made = (f: string): boolean => !Object.hasOwn(was, f) && f.split('/').some((part) => MADE.has(part));
-  const files = Object.keys(now.files).filter((f) => now.files[f] !== was[f] && now.files[f] !== then[f] && !made(f));
+  const files: Mine[] = Object.keys(now.files)
+    .filter((f) => now.files[f] !== was[f] && now.files[f] !== known?.laid?.[f] && now.files[f] !== then[f] && !made(f))
+    .map((file) => ({ file, theirs: theirs(file) }));
+  // Of those kept already, the ones whose own file is another now
+  for (const { file } of localFiles(dir, name)) {
+    const at = path.join(localLayer(dir, name), file);
+    const mine = digestOf(fs.readFileSync(at), fs.statSync(at).mode);
+    if (theirs(file) !== 'same' && mine !== then[file] && !files.some((x) => x.file === file)) files.push({ file, kept: true, theirs: theirs(file) });
+  }
   const removed = Object.keys(was).filter((f) => !Object.hasOwn(now.files, f) && Object.hasOwn(then, f));
   return files.length || removed.length ? { files, removed } : null;
 }
 
-/** Where a plugin's changed files go now: a folder that is not there yet */
+/** Where a plugin's changed files go that are not kept over it: a folder that is not there yet */
 export function placeFor(dir: string, name: string, now: number): string {
   const d = new Date(now);
   const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
@@ -105,20 +105,43 @@ export function placeFor(dir: string, name: string, now: number): string {
   for (let n = 1; ; n++) if (!fs.existsSync(n > 1 ? `${at}-${n}` : at)) return n > 1 ? `${at}-${n}` : at;
 }
 
-/** Copies the changed files, links as links. All of them, or it throws and leaves nothing. */
-export async function keepFiles(root: string, files: string[], to: string): Promise<void> {
+/** Copies files, links as links. All of them, or it throws and leaves nothing new. */
+export async function copyFiles(root: string, files: string[], to: string): Promise<() => void> {
+  const had = new Map<string, Buffer | null>();
+  const undo = () => {
+    for (const [f, was] of had) {
+      if (was) fs.writeFileSync(path.join(to, f), was);
+      else fs.rmSync(path.join(to, f), { force: true });
+    }
+    dropEmpty(to);
+  };
   try {
     for (const f of files) {
-      await fs.promises.mkdir(path.dirname(path.join(to, f)), { recursive: true });
-      await fs.promises.cp(path.join(root, f), path.join(to, f), { verbatimSymlinks: true, preserveTimestamps: true });
+      const at = path.join(to, f);
+      had.set(f, fs.statSync(at, { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(at) : null);
+      await fs.promises.mkdir(path.dirname(at), { recursive: true });
+      await fs.promises.cp(path.join(root, f), at, { verbatimSymlinks: true, preserveTimestamps: true });
     }
   } catch (err) {
-    fs.rmSync(to, { recursive: true, force: true });
+    undo();
     throw new PluginError(`The files you changed could not be kept, so nothing was updated: ${err instanceof Error ? err.message : String(err)}`);
   }
+  return undo;
 }
 
-/** The newest folder of files kept from before an update of this plugin, or undefined */
+/** Takes out folders with nothing in them, from the bottom up, `dir` itself too */
+export function dropEmpty(dir: string): void {
+  let names: fs.Dirent[] = [];
+  try {
+    names = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const e of names) if (e.isDirectory()) dropEmpty(path.join(dir, e.name));
+  if (!fs.readdirSync(dir).length) fs.rmdirSync(dir);
+}
+
+/** The newest folder of files put aside by an update of this plugin, or undefined */
 export function keptOf(dir: string, name: string): string | undefined {
   const mine = new RegExp(`^${name.replace(/[.]/g, '\\.')}\\.edits-(\\d{4}-\\d\\d-\\d\\d)(?:-(\\d+))?$`);
   let names: string[] = [];
@@ -137,14 +160,67 @@ export function keptOf(dir: string, name: string): string | undefined {
 
 const named = (files: string[]): string => `${files.slice(0, MAX_NAMED).map(plain).join(', ')}${files.length > MAX_NAMED ? ` and ${files.length - MAX_NAMED} more` : ''}`;
 
-/** What the user reads of it before they say yes */
+/** What the user reads of it before they say yes, beside the files they are asked about */
 export function editsText(e: Edits, place: string): string {
   if (e.link) return `Its folder here is a link to ${tilde(e.link)}. A copy takes the link's place; that folder stays as it is.`;
-  const at = tilde(place);
-  if (e.files === 'all') return `The copy here is not as it was installed. What is in it now is kept in ${at}.`;
-  const one = e.files.length === 1;
-  return [
-    e.files.length ? `Changed here since it was installed: ${named(e.files)}. The new version replaces ${one ? 'it; yours is' : 'them; yours are'} kept in ${at}.` : '',
-    e.removed.length ? `Taken out here, and back with the new version: ${named(e.removed)}.` : '',
-  ].filter(Boolean).join(' ');
+  if (e.files === 'all') return `The copy here is not as it was installed. What is in it now is kept in ${tilde(place)}.`;
+  return e.removed.length ? `Taken out here, and back with the new version: ${named(e.removed)}.` : '';
+}
+
+// ---------- The texts ----------
+
+/** Bigger files are named, not shown */
+const MAX_TEXT = 512 * 1024;
+/** Lines of difference in one review, and of one file */
+const MAX_LINES = 4000;
+const MAX_FILE_LINES = 400;
+
+/** A file's text; undefined when there is none, null when it is no text to show */
+function textAt(root: string, file: string): string | null | undefined {
+  const at = path.join(root, file);
+  const st = fs.lstatSync(at, { throwIfNoEntry: false });
+  if (!st) return undefined;
+  if (!st.isFile() || st.size > MAX_TEXT) return null;
+  const data = fs.readFileSync(at);
+  return data.includes(0) ? null : data.toString('utf8');
+}
+
+/** The difference of a file in two folders, as text; undefined when it cannot be shown */
+function between(from: string, to: string, file: string, max = MAX_FILE_LINES): string | undefined {
+  const [a, b] = [textAt(from, file), textAt(to, file)];
+  return a === null || b === null ? undefined : plain(textDiff(a ?? '', b ?? '', max));
+}
+
+/** The plugin as it was installed, without what the user changed: the copy kept of it, or the folder itself */
+export function asInstalled(dir: string, name: string, hash: string): string {
+  const kept = versionDir(dir, name, hash);
+  return fs.existsSync(kept) ? kept : path.join(dir, name);
+}
+
+/** The files an update changes, each with the difference of its text */
+export async function fileChanges(from: string, to: string): Promise<PluginFileChange[]> {
+  const [was, now] = [(await read(from)).files, (await read(to)).files];
+  let left = MAX_LINES;
+  const out: PluginFileChange[] = [];
+  for (const file of [...new Set([...Object.keys(now), ...Object.keys(was)])].sort((a, b) => a.localeCompare(b))) {
+    if (was[file] === now[file]) continue;
+    const kind = was[file] === undefined ? 'new' : now[file] === undefined ? 'gone' : 'changed';
+    const program = now[file]?.startsWith('x') && !was[file]?.startsWith('x');
+    // (what a file that goes had in it says little)
+    const diff = kind === 'gone' ? undefined : left > 0 ? between(from, to, file, Math.min(left, MAX_FILE_LINES)) : undefined;
+    left -= diff ? diff.split('\n').length : 0;
+    const note = [program ? 'a program' : '', kind !== 'gone' && diff === undefined ? (left > 0 ? 'not text, or too long to show' : 'not shown: this update changes too much to show it all') : ''].filter(Boolean).join('; ');
+    out.push({ file: plain(file), kind, ...(diff ? { diff } : {}), ...(note ? { note } : {}) });
+  }
+  return out;
+}
+
+/** The files the user is asked about, with their change and the plugin's own */
+export function editsShown(files: Mine[], dir: string, name: string, was: string, next: string): PluginEdit[] {
+  const has = was !== path.join(dir, name);
+  return files.map((m): PluginEdit => {
+    const yours = has ? between(was, m.kept ? localLayer(dir, name) : path.join(dir, name), m.file) : undefined;
+    const theirs = has && m.theirs === 'changed' ? between(was, next, m.file) : undefined;
+    return { file: m.file, theirs: m.theirs, ...(m.kept ? { kept: true } : {}), ...(yours ? { yours } : {}), ...(theirs ? { diff: theirs } : {}) };
+  });
 }

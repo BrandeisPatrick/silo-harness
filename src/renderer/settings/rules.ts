@@ -1,6 +1,6 @@
 // Settings → Permissions: the project's permission rules (Allow, Ask, Deny, and the auto-mode checks that no longer
-// pause) as removable chips, a field that adds one, and, read-only, the rules of the project's own settings.json and the
-// global ones of the user's.
+// pause) as removable chips, a field that adds one, and, read-only, the rules of the project's own settings.json, the
+// global ones of the user's and those a plugin brings.
 // Adding and removing go straight to oc.rules (not part of the Settings form's Save).
 // Also: an in-memory stand-in for oc.rules (the debug hook's mock).
 
@@ -42,6 +42,7 @@ export function cleanRules(r: unknown, cwd = ''): ProjectRules {
     reasons: uniqueStrings(o.reasons),
     ...(f ? { file: { file: typeof f.file === 'string' ? f.file : '', ask: entries(f.ask), deny: entries(f.deny) } } : {}),
     ...(m ? { managed: { files: m.files.map((x) => ({ file: String(x.file ?? ''), allow: entries(x.allow), ask: entries(x.ask), deny: entries(x.deny) })), ...(typeof m.only === 'string' && m.only ? { only: m.only } : {}) } } : {}),
+    ...(Array.isArray(o.plugins) && o.plugins.length ? { plugins: o.plugins.map((p) => ({ name: String(p?.name ?? ''), allow: entries(p?.allow), ask: entries(p?.ask), deny: entries(p?.deny) })) } : {}),
     global: { file: typeof g.file === 'string' ? g.file : '', allow: entries(g.allow), ask: entries(g.ask), deny: entries(g.deny) },
   };
 }
@@ -78,6 +79,8 @@ export interface RulesPanelElements {
   globalFor: HTMLElement;
   globalFile: HTMLElement;
   global: HTMLElement;
+  /** #rules-plugins: a list like the global one for each plugin that brings rules */
+  plugins: HTMLElement;
   /** #rules-ignored: the rules that do not parse, one line each */
   ignored: HTMLElement;
   /** #rules-status: why loading, adding or removing failed */
@@ -274,6 +277,16 @@ export function createRulesPanel(opts: RulesPanelOptions): RulesPanel {
       els.managedOnly.textContent = org?.only ?? '';
       fromFile(current.file ?? { file: '' }, els.file, els.fileFor, els.fileName);
       fromFile(g, els.global, els.globalFor, els.globalFile);
+      els.plugins.replaceChildren(
+        ...(current.plugins ?? []).flatMap((p) => {
+          const [box, title] = [els.global.cloneNode(true) as HTMLElement, els.globalFor.cloneNode(true) as HTMLElement];
+          for (const x of [box, title, ...title.querySelectorAll('[id]')]) x.removeAttribute('id');
+          for (const x of box.querySelectorAll('[aria-label]')) x.setAttribute('aria-label', x.getAttribute('aria-label')!.replace('settings.json', `the plugin ${p.name}`));
+          fromFile({ file: '', ...p }, box, title, title.querySelector('.rules-cwd')!);
+          title.textContent = `Every project, from the plugin ${p.name}`;
+          return [title, box];
+        }),
+      );
       const bad = [...LISTS.flatMap((l) => current![l]), ...LISTS.flatMap((l) => g[l])].filter((e) => e.error);
       els.ignored.hidden = bad.length === 0;
       els.ignored.innerHTML = bad.map((e) => `<span>Ignored <code>${escapeHtml(e.text)}</code>: ${escapeHtml(e.error!)}</span>`).join('<br>');

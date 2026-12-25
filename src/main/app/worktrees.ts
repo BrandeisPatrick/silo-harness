@@ -214,7 +214,7 @@ export function setupWorktrees(app: App): void {
       return { notice: args === 'off' ? 'No command runs in a new worktree of this project.' : `“${args}” runs in each new worktree of this project, before the session starts there.` };
     }
     const now = worktreeSetupOf(app.config(), project);
-    const from = { managed: ' (set by your organisation)', you: '', project: " (from the project's settings.json)", settings: ' (from your settings.json)' };
+    const from = { managed: ' (set by your organisation)', you: '', project: " (from the project's settings.json)", settings: ' (from your settings.json)', plugin: ` (from the plugin ${now?.plugin})` };
     let patterns: string[] = [];
     try {
       patterns = fs.readFileSync(path.join(worktreeOf(here())?.home ?? project, INCLUDE_FILE), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));

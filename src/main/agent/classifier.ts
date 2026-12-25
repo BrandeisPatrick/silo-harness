@@ -300,6 +300,8 @@ export function classifierRequest(s: Session, cfg: AppConfig, action: Classified
   const files: string[] = [];
   for (const f of instructions(cwd)) {
     if (budget <= 0) break;
+    // What a plugin tells sessions is its author's word: the check would take it for the user's
+    if (f.plugin) continue;
     const text = clip(f.text, budget);
     budget -= text.length;
     files.push(`<file name="${f.label}">\n${text}\n</file>`);

@@ -16,8 +16,9 @@ import { icon } from '../icons.js';
 import { onPush, rpc } from '../rpc.js';
 import { bus } from '../bus.js';
 import { getPath, landingFor, matchesQuery, movedRow, type PageTarget, patchFor, SECTIONS, type SectionId } from './model.js';
-import { lockButton, ownerWords, row, segmented, selectControl, switchControl, textControl, uncoverDisclosures, type Row } from './ui.js';
+import { lockButton, ownerWords, refuseRow, type Row, row, segmented, selectControl, switchControl, textControl, uncoverDisclosures } from './ui.js';
 import type { Call, Ctx, Section } from './ctx.js';
+import { markPlugin, pluginOf } from './plugin-sets.js';
 import { generalSection, permissionsSection } from './config-sections.js';
 import { modelSection } from './models-section.js';
 import { modsSection } from './mods-section.js';
@@ -145,6 +146,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
   const bindings: Binding[] = [];
   let owned: SettingsInfo['owned'] = {};
   let ownedFiles: Record<string, string> = {};
+  let fromPlugins: SettingsInfo['plugins'];
   let mock: SettingsMock | null = null;
   let forWhom: 'user' | 'project' = 'user';
   const callLog: { method: string; args: unknown[] }[] = [];
@@ -258,27 +260,13 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
 
   const ctx: Ctx = {
     config: () => deps.config(),
-    call,
-    isUnknown,
     cleanError: deps.cleanError,
     confirm: deps.confirm,
-    save,
-    savePatch,
-    adopt,
-    isOwned: (field) => isOwned(field),
-    ownerOf: (field) => ownerOf(field),
+    call, isUnknown, save, savePatch, adopt, isOwned, ownerOf,
     lock: (owner) => lockButton(ownerWords(owner), ownedFiles[owner] ?? '', () => ctx.show('developer', { row: `file-${owner}` })),
     managed: () => deps.config()?.managed ?? null,
-    refuse(r, why) {
-      if (!why && !r.el.classList.contains('refused')) return;
-      if (why && !r.el.classList.contains('refused')) r.el.dataset.desc = r.descEl.textContent ?? '';
-      r.el.classList.toggle('refused', Boolean(why));
-      r.el.classList.toggle('owned', Boolean(why));
-      for (const c of r.control.querySelectorAll<HTMLInputElement>('input, select, textarea, button:not(.sp-lock)')) c.disabled = Boolean(why);
-      r.control.querySelector(':scope > .sp-lock')?.remove();
-      if (why) r.control.querySelector('.sp-saved')!.after(lockButton(why, '', () => ctx.show('developer', { row: 'file-managed' })));
-      r.setDesc(why || (r.el.dataset.desc ?? ''));
-    },
+    refuse: (r, why) => refuseRow(r, why, () => ctx.show('developer', { row: 'file-managed' })),
+    markPlugin: (r, field, what) => markPlugin(r, ownerOf(field) ? null : pluginOf(fromPlugins, field), (path) => void usePlugin(r, path), what),
     switchField(o) {
       // Two named values: off only when the field holds the `off` one (absent reads as on, the default)
       const isOn = (v: unknown) => (o.values ? v !== o.values.off : Boolean(v ?? o.unset)) !== Boolean(o.invert);
@@ -659,8 +647,20 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     return null;
   }
 
+  /** Takes your own value away, so the plugin's is used again */
+  async function usePlugin(r: Row, path: string): Promise<void> {
+    try {
+      applyOwned(await call('settings.usePlugin', path));
+      adopt(await window.oc.getConfig());
+      r.saved();
+    } catch (err) {
+      r.problem(deps.cleanError(err));
+    }
+  }
+
   function applyOwned(info: SettingsInfo | null): void {
     owned = info?.owned ?? {};
+    fromPlugins = info?.plugins;
     ownedFiles = {};
     for (const f of info?.files ?? []) ownedFiles[f.scope] = f.path;
     if (info?.managed) ownedFiles.managed = info.managed.path;
@@ -678,6 +678,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
         lock.dataset.owner = owner;
         b.row.control.querySelector('.sp-saved')!.after(lock);
       }
+      ctx.markPlugin(b.row, b.field);
     }
     // Rows a section builds itself (Models) lock from the same facts
     const cfg = deps.config();
@@ -774,6 +775,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
   // The files can change while the page is open (an edit, a trust answer elsewhere).
   onPush('settings:changed', (info) => {
     if (!mock?.info) applyOwned(info);
+    if (dialog.open) void deps.rulesPanel.refresh();
   });
 
   return {

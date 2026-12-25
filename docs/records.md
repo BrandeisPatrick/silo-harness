@@ -27,7 +27,7 @@ silo audit --from 7d
 | A changed mode, setting or rule | What it was and what it is now. |
 | Trust given to a project's file, MCP server or flow | The folder and what was trusted. |
 | A key added or removed | Its name, never the key. |
-| Plugins and MCP servers | Added, removed, updated, on, off. |
+| Plugins and MCP servers | Added, removed, updated, on, off; each value of a plugin's settings you [said yes to](plugins.md#what-needs-your-yes). |
 | Remote control | A new link, and each address that connected with it. |
 | A flow's signature | The step, approved or sent back. |
 | A session deleted, restored, or removed for good | Its id. |

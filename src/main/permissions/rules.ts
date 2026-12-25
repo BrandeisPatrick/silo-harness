@@ -41,8 +41,8 @@ interface PathPattern {
   anchoredLiteral: boolean;
 }
 
-/** `file`: the project's own settings.json or an organisation's managed settings, when the rule is from there */
-export type Rule = { text: string; list: RuleListName; file?: string } & (
+/** `file`: where a rule that is not yours is from: the project's own settings.json or an organisation's managed settings, or "the plugin <name>", with that name in `plugin` */
+export type Rule = { text: string; list: RuleListName; file?: string; plugin?: string } & (
   | { kind: 'bash'; spec: BashSpec }
   | { kind: 'path'; tool: 'Read' | 'Edit'; pattern: PathPattern | null }
   | { kind: 'webfetch'; domain: string | null }
@@ -293,10 +293,10 @@ export function compileRules(stored: StoredRules | undefined, global?: FileRules
   if (hit) return hit;
   const out: CompiledRules = { allow: [], ask: [], deny: [], reasons: [], invalid: [] };
   const lists = storedLists(stored);
-  const add = (list: RuleListName, texts: string[], source: InvalidRule['source'], file?: string) => {
+  const add = (list: RuleListName, texts: string[], source: InvalidRule['source'], from: Pick<Rule, 'file' | 'plugin'> = {}) => {
     for (const t of texts) {
       const r = parseRule(t, list);
-      if ('rule' in r) out[list].push(file ? { ...r.rule, file } : r.rule);
+      if ('rule' in r) out[list].push({ ...r.rule, ...from });
       else out.invalid.push({ list, text: t, error: r.error, source });
     }
   };
@@ -309,8 +309,9 @@ export function compileRules(stored: StoredRules | undefined, global?: FileRules
   out.reasons = only ? [] : lists.reasons;
   if (global) for (const list of mine) add(list, strings(global[list]), 'global');
   const own = global?.project;
-  if (own) for (const list of ['deny', 'ask'] as const) add(list, own[list], 'file', own.file);
-  for (const m of global?.managed?.files ?? []) for (const list of RULE_LISTS) add(list, m[list], 'managed', m.file);
+  if (own) for (const list of ['deny', 'ask'] as const) add(list, own[list], 'file', { file: own.file });
+  for (const p of global?.plugins ?? []) for (const list of mine) add(list, p[list], 'global', { file: `the plugin ${p.name}`, plugin: p.name });
+  for (const m of global?.managed?.files ?? []) for (const list of RULE_LISTS) add(list, m[list], 'managed', { file: m.file });
   let inner = cache.get(a);
   if (!inner) cache.set(a, (inner = new WeakMap()));
   inner.set(b, out);
@@ -615,9 +616,9 @@ function isWhole(r: Rule, name: string, server?: string): boolean {
 }
 
 /** The deny rule that refuses every call of this tool, or null. */
-export function refusesWhole(rules: CompiledRules, name: string, server?: string): Omit<RuleVerdict, 'list'> | null {
+export function refusesWhole(rules: CompiledRules, name: string, server?: string): (Omit<RuleVerdict, 'list'> & Pick<Rule, 'plugin'>) | null {
   const r = rules.deny.find((x) => isWhole(x, name, server));
-  return r ? { rule: r.text, ...(r.file ? { file: r.file } : {}) } : null;
+  return r ? { rule: r.text, ...(r.file ? { file: r.file } : {}), ...(r.plugin ? { plugin: r.plugin } : {}) } : null;
 }
 
 /** What the rules say of a tool, for its row in Settings: the first that counts for every call, and how many name it at all */
@@ -633,7 +634,7 @@ export function rulesOfTool(rules: CompiledRules, name: string, server?: string)
   return { ...(w ? { whole: { list: w.list, rule: w.text, ...(w.file ? { file: w.file } : {}) } } : {}), count: all.filter(names).length };
 }
 
-/** What the model reads when a deny rule refuses a call. `file`: the project's own settings.json, when the rule is from there. */
+/** What the model reads when a deny rule refuses a call. `file`: where the rule is from, when it is not yours (Rule.file). */
 export function deniedByRule(rule: string, file?: string): string {
   return `Not permitted: ${file ? `the deny rule ${rule} in ${tilde(file)}` : `the user's deny rule ${rule}`} refuses this. Do not retry it or work around it; continue with other work, or ask the user.`;
 }

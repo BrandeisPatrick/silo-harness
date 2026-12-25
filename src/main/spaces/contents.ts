@@ -115,7 +115,7 @@ export function spaceContents(name: string): SpaceContents {
       ...counted(list(path.join(folder, 'agents')).filter((e) => e.name.endsWith('.md')).length, 'agent'),
       ...counted(list(path.join(folder, 'prompts')).filter((e) => e.name.endsWith('.md')).length, 'changed part of the prompt', 'changed parts of the prompt'),
       ...counted(folders('mods'), 'mod'),
-      ...counted(folders('plugins'), 'plugin'),
+      ...counted(Object.keys(readRecords(path.join(folder, 'plugins'))).length, 'plugin'),
       ...counted(list(path.join(folder, 'flows')).length, 'flow'),
       ...(fs.existsSync(path.join(folder, 'SILOHARNESS.md')) ? ['SILOHARNESS.md'] : []),
     ],
