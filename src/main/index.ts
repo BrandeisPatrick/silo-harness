@@ -177,7 +177,8 @@ function createWindow(): void {
     servers?.off('servers', onServers);
     offFront();
     offForget();
-    a.runtime.stopAll();
+    // The app quits with its window
+    a.runtime.shutDown();
     a.setWindow(null);
     win = null;
     browsers = null;
@@ -362,14 +363,14 @@ app.on('window-all-closed', () => {
   app.quit();
 });
 
-/** Quit: stop every run, run the features' quit handlers (last registered first), then close terminals and MCP servers. */
+/** Quit: stop every run and start no other, run the features' quit handlers (last registered first), then close terminals and MCP servers. */
 let quitting = false;
 app.on('before-quit', (e) => {
   const a = host;
   if (!a || quitting) return;
   quitting = true;
   e.preventDefault();
-  a.runtime.stopAll();
+  a.runtime.shutDown();
   void a.runQuit().finally(() => {
     a.terminal?.closeAll();
     void a.mcp?.close();

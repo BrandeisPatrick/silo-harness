@@ -501,6 +501,39 @@ const { testConfig } = require('./support/config.js');
     await allIdle();
   }
 
+  // ---------- 12: the app quits while sub-sessions work: no parent wakes up, the reports are there after the next start ----------
+  {
+    state.replies.length = 0;
+    app.updateConfig({ permissionMode: 'ask' });
+    const { id, kids } = await parentAndChildren('E', []);
+    reply('[E0]', { toolCalls: [call('bash', { command: 'touch asked' })] });
+    kids.push(svc.spawn(id, { title: 'Waits on a card', prompt: 'work [E0]' }).id);
+    await waitFor(() => rt.status(kids[0]).attention === 'approval', 5000, 'the card');
+    app.updateConfig({ permissionMode: 'bypass' });
+    reply('[E1]', { toolCalls: [call('bash', { command: "trap 'sleep 0.3; exit' TERM INT; sleep 30 & wait" })] });
+    kids.push(svc.spawn(id, { title: 'Runs a command', prompt: 'work [E1]' }).id);
+    await waitFor(() => of(kids[1], 'tool_start').length === 1, 5000, 'the command');
+    await sleep(100);
+    const asked = state.requests.length;
+    events = [];
+    rt.shutDown();
+    await app.runQuit();
+    await sleep(100);
+    check('12: a stopped sub-session wakes no parent, and asks the model nothing', of(id, 'run_start').length === 0 && state.requests.length === asked && rt.running().length === 0, [of(id).map((e) => e.type), state.requests.length - asked]);
+    const stored = JSON.parse(fs.readFileSync(app.store.file(id), 'utf8')).held ?? [];
+    check('12: … its report is kept with the parent, also when its command took a moment to end', stored.length === 2 && kids.every((k) => stored.some((h) => h.from === k && /finished a turn: it was stopped/.test(h.text))), stored);
+    check('12: nothing starts any more', !rt.send(id, 'too late').ok);
+
+    const next = createApp({ userData: tmp, appRoot: projectDir, loadConfig: () => base, saveConfig: () => {} });
+    const nextSvc = setupSubagents(next);
+    await sleep(50);
+    check('12: the next start runs nothing by itself', next.runtime.running().length === 0 && nextSvc.heldFor(id) === 2 && state.requests.length === asked);
+    next.runtime.send(id, 'I am back');
+    await waitFor(() => next.runtime.running().length === 0 && nextSvc.heldFor(id) === 0, 10000, 'the run');
+    const said = next.store.get(id).messages.filter((m) => m.role === 'user').map((m) => String(m.content));
+    check('12: … and the parent reads both reports in its next run', kids.every((k) => said.some((t) => t.startsWith('[Sub-session "') && t.includes(k))) && said.findIndex((t) => t === 'I am back') < said.findIndex((t) => t.includes(kids[0]) && t.startsWith('[Sub-session "')), said);
+  }
+
   mock.close();
   done();
 })().catch((err) => {

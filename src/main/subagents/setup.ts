@@ -46,6 +46,8 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
   app.store.onMutation((s, op) => {
     if (op.kind === 'delete') svc.messages.forget(s.id);
   });
+  // The quit stopped every run; one that has a command to end takes a moment, and its report is kept only then
+  app.onQuit(() => svc.messages.reportsKept());
 
   // From the window: the user is the one asking, so no approval card
   app.rpc.handle('sessions.spawn', (parentId, input) => svc.spawn(String(parentId), input));

@@ -333,7 +333,8 @@ foregroundId(): string;                      setForeground(id): Session;   onFor
 get(id): Session | undefined;                agentFor(id): Agent;          // made on first use, bound for life
 create(opts?: { cwd?; parentId?; origin?: SessionOrigin; title?; foreground? }): SessionMeta;
 send(id, text, attachments?, opts?: { origin?: MessageOrigin; from?: string }): SendResult; // run, or queue when running
-stop(id): void;  stopAll(): void;  isRunning(id): boolean;  running(): string[];   // MAX_RUNNING = 6
+stop(id): void;  stopAll(): void;  shutDown(): void;  // the app quits: every run stops and no other starts
+isRunning(id): boolean;  running(): string[];   // MAX_RUNNING = 6
 status(id): SessionStatus;  live(id): LiveState;  meta(id): SessionMeta;  list(): SessionMeta[];  // metas carry status
 respondApproval(id, ok, always?, scope?): boolean;   // finds the agent holding the card; mode switch / project rule for that session's folder
 respondPlan(sessionId, planId, decision): void;       // marks the plan; build decisions switch the mode and start the build (unless a claimPlans handler takes it)
@@ -397,8 +398,9 @@ parent chain (`unattended`) is refused anything but its kin, without a card. Whi
 after `onStatus` says it no longer waits (so a build run starts first); a message still queued when a run ends is held
 again rather than dropped; a deleted session's go with it. A report the parent refuses (it compacts, or every run slot
 is busy) is held with `until: 'room'` and goes when the compaction or any run ends, or with the parent's next run. What
-is held is in the session's file (`Session.held`), so it outlasts the app: after
-the next start all of it joins the receiver's next run. The prompt section `session-messages` (not optional) is
+is held is in the session's file (`Session.held`), so it outlasts the app: `shutDown()` lets no report start a run, the
+quit waits for the stopped sub-sessions to end (`reportsKept`), and after the next start all of it joins the receiver's
+next run. The prompt section `session-messages` (not optional) is
 there once the session has a turn with origin 'session' or is a sub-session. The runtime sets `unread` on an off-screen
 session as soon as such a message reaches it. In the window an item or event with origin 'session' is a
 `.msg.user.session-msg` line (`transcript.addUserRow` keeps Copy, Rewind and the matching to transcript items), and a

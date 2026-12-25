@@ -204,6 +204,12 @@ export class SessionMessages {
     return !this.planWaits(id) && (list.every((h) => h.until === 'plan') || this.wantsRoom(id));
   }
 
+  /** Resolves once no sub-session runs any more, so every one stopped by the quit has its report on disk. */
+  async reportsKept(): Promise<void> {
+    const { runtime, store } = this.app;
+    while (runtime.running().some((id) => store.get(id)?.origin === 'spawn')) await new Promise((r) => setTimeout(r, 20));
+  }
+
   /** The session was deleted: what was held for it goes. Wired to the store by setupSubagents. */
   forget(id: string): void {
     const s = this.app.store.get(id);

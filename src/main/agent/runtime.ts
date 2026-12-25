@@ -125,6 +125,8 @@ export class SessionRuntime {
   private readonly configs = new WeakMap<Session, { app: AppConfig; own: SessionModel | undefined; cfg: AppConfig }>();
   private sink: ((sessionId: string, ev: AgentEvent) => void) | null = null;
   private readonly planClaims = new Set<PlanClaim>();
+  /** The app quits: no run starts any more */
+  private closing = false;
 
   constructor(private readonly opts: RuntimeOptions) {
     this.fg = opts.store.create({ cwd: opts.config().workingDirectory, origin: 'user' }).id;
@@ -266,10 +268,11 @@ export class SessionRuntime {
 
   /**
    * Starts a run in the session, or queues the message when the session is running (it reaches the model after the
-   * current step). Refused while the session compacts and when MAX_RUNNING sessions already run.
+   * current step). Refused while the session compacts, when MAX_RUNNING sessions already run, and once the app quits.
    */
   send(id: string, text: string, attachments: ImageAttachment[] = [], opts: SendOptions = {}): SendResult {
     if (!text.trim() && !attachments.length) return { ok: false, error: 'Nothing to send.' };
+    if (this.closing) return { ok: false, error: 'The app is closing.' };
     let agent: Agent;
     try {
       agent = this.agentFor(id);
@@ -297,6 +300,12 @@ export class SessionRuntime {
 
   stopAll(): void {
     for (const a of this.agents.values()) a.stop();
+  }
+
+  /** The app quits: stops every run, and starts none any more (a stopped sub-session's report would wake its parent). */
+  shutDown(): void {
+    this.closing = true;
+    this.stopAll();
   }
 
   isRunning(id: string): boolean {

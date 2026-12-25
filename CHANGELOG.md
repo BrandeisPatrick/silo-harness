@@ -34,6 +34,7 @@
 - **Two projects at once.** A session keeps its own project's settings, variables, hooks and MCP servers when another project is on screen ([details](docs/reference.md#sessions)).
 - **Session names.** A session whose start hook adds context is named after your message again, not after the hook's note.
 - **Reports from sub-sessions.** None is lost when the parent is busy compacting or six sessions already run, and a goal that waits for it goes on ([details](docs/reference.md#sessions)).
+- **Quitting.** Closing the app while a sub-session waits for you no longer starts a run in its parent; the report is there with your next message.
 
 ### Security
 
