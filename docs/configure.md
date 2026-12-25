@@ -228,7 +228,7 @@ The file comes with the repository, so it is someone else's text: it may tighten
 | `browser` | `sensitive` and `openChatLinksInPane` |
 | `permissions` | `ask` and `deny`, added to yours at once, trusted or not ([rules](#permission-rules)). Never `allow` |
 | `ollama`, `theme`, `sendScreenshotsToModel`, `autoTitles`, `autoCompact`, `compactThreshold`, `pruneToolResults`, `toolSet`, `toolActivity`, `toolConcurrency`, `thinking`, `notifications`, `keepAwake`, `timingLog`, `costCode` | as in yours |
-| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prompt.replace`, `prompt.off`, `prices`, `audit`, `retention`, `historyTrashDays`, `checkForUpdates` |
+| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prompt.replace`, `prompt.off`, `hooksOff`, `prices`, `audit`, `retention`, `historyTrashDays`, `checkForUpdates` |
 
 A `${VAR}` in its strings may not name a key (`…KEY`, `…TOKEN`, `…SECRET`, `…PASSWORD`), and a provider entry may not have one at all.
 
@@ -604,7 +604,9 @@ What a project's file may set of these: [above](#what-a-projects-file-may-set).
 
 `skillsOff` (a list of names, default none): skills that are turned off, as with the switches in Settings → Skills. See [skills.md](skills.md#turning-a-skill-off).
 
-`tools.off` (a list, default none): tools the agent goes without, as in `"tools": { "off": ["browser_*", "WebSearch", "mcp__github"] }`. An entry is a tool's name ([the tools](reference.md#tools); Claude Code's names work too), a pattern with `*`, or an MCP server. The model is not told of these tools, so they cost no tokens, and a call to one by name does not run. It holds in every session, sub-sessions and custom agents included; a change counts from your next message. To refuse only some commands or files, write a [deny rule](reference.md#permission-rules).
+`tools.off` (a list, default none): tools the agent goes without, as in `"tools": { "off": ["browser_*", "WebSearch", "mcp__github"] }`. An entry is a tool's name ([the tools](reference.md#tools); Claude Code's names work too), a pattern with `*`, or an MCP server. The model is not told of these tools, so they cost no tokens, and a call to one by name does not run. It holds in every session, sub-sessions and custom agents included; a change counts from your next message. Settings → Tools has a switch for each, which writes this list ([customize.md](customize.md#tools)). To refuse only some commands or files, write a [deny rule](reference.md#permission-rules).
+
+`hooksOff` (a list of names, default none; in your own file only): hooks that are turned off, as with the switches in Settings → Hooks, e.g. `["PreToolUse(Bash) ./check.sh"]`. See [hooks.md](hooks.md).
 
 `agentsOff` (a list of names, default none): custom agents that are turned off. `agentModels` (names to `"<provider>:<model>"` or `"inherit"`, in your own file only): the model each one runs on, whatever its file asks for. Both as in Settings → Agents. See [agents.md](agents.md#settings--agents).
 

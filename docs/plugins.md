@@ -48,7 +48,7 @@ It shows the same review and asks. `silo plugin --help` lists the rest: `list`, 
 | --- | --- | --- |
 | Skill, command | `/fmt:tidy`, or `/tidy` when nothing else has that name | [Skills](skills.md) |
 | Agent | `fmt:checker`, or `checker` | [Agents](agents.md) |
-| Hook | by its command | Settings → Developer ([hooks.md](hooks.md)) |
+| Hook | by its command | [Hooks](hooks.md), with a switch of its own |
 | MCP server | `fmt: files`; its tools are `mcp__plugin_fmt_files__…`, for permission rules | [MCP servers](mcp.md), with a switch of its own |
 | Mod | by its name | [Mods](mods.md) |
 

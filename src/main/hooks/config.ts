@@ -125,6 +125,11 @@ export function handlerLabel(h: HookHandler): string {
   return h.args?.length ? [h.command, ...h.args].join(' ') : h.command;
 }
 
+/** What a hook is called in `hooksOff`, readable since it may stand in a file: "PreToolUse(Bash) ./check.sh" */
+export function hookName(event: HookEvent, matcher: string, label: string): string {
+  return `${event}${matcher && matcher !== '*' && MATCHER_EVENTS.has(event) ? `(${matcher})` : ''} ${label}`;
+}
+
 /** Same handler, for running it once when several files define it. */
 export function handlerKey(event: HookEvent, h: HookHandler): string {
   return JSON.stringify([event, h.type, h.type === 'http' ? h.url : h.command, h.type === 'command' ? (h.args ?? null) : null, h.if ?? null]);

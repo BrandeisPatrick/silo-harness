@@ -2,7 +2,7 @@
 // rules, the tool-name mapping, the exit-code and JSON-output rules, timeouts, onFailure, async, the merge of several
 // hooks' decisions; then the agent loop with a mock model and fake tools (deny, ask, allow, rewritten input, context,
 // UserPromptSubmit, SessionStart, Stop re-entry, PreCompact, Notification); then mods: the manifest, the bridge request
-// and its answer, and a view that never answers. Run: node test/hooks.js (after npm run build)
+// and its answer, and a view that never answers; then turning a hook off, adding one and taking one out. Run: node test/hooks.js (after npm run build)
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -703,6 +703,38 @@ const script = (dir, name, body) => {
     check('H: a mod that is off handles no hooks', !engine.has('PreToolUse', project));
     ctl.close();
     check('H: closing the mods detaches them from the engine', engine.entries(project).length === 0);
+  }
+
+  // ---------- I. Settings → Hooks: one turned off, one added, one taken out ----------
+  {
+    const { withHook, withoutHook } = dist('hooks/edit.js');
+    const { hookName } = dist('hooks/config.js');
+    const dir = tmp('oa-hooks-off-');
+    const ran = path.join(dir, 'ran');
+    const groups = validateHooks({ PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `echo a >> ${ran}` }, { type: 'command', command: `echo b >> ${ran}` }] }], Stop: [{ matcher: 'x', hooks: [{ type: 'command', command: 'true' }] }] }).groups;
+    let off = [];
+    const engine = new HookEngine({ settings: () => ({ sets: [{ groups, source: 'user', label: '/u/settings.json' }], disabled: false }), off: () => off });
+    const names = engine.entries(dir).map((e) => e.name);
+    check('I: a hook is named by its event, its matcher and its command', names[0] === `PreToolUse(Bash) echo a >> ${ran}` && names[2] === 'Stop true' && hookName('PreToolUse', '*', 'x') === 'PreToolUse x', names);
+    off = [names[0]];
+    await engine.fire('PreToolUse', { cwd: dir, mode: 'ask', match: ['Bash', 'bash'], input: { tool_name: 'Bash', tool_input: {} } });
+    check('I: one turned off is listed as off and does not run; the other does', engine.entries(dir).map((e) => !!e.off).join() === 'true,false,false' && fs.readFileSync(ran, 'utf8') === 'b\n');
+    off = names;
+    check('I: all of them off: nothing to fire', !engine.has('PreToolUse', dir) && !engine.has('Stop', dir));
+
+    const data = { theme: 'dark', hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'a' }, { type: 'prompt', prompt: 'Fine?' }] }] } };
+    withHook({ event: 'PreToolUse', matcher: ' Bash ', run: ' ./b.sh --all ', scope: 'user' })(data);
+    withHook({ event: 'Stop', matcher: 'ignored here', run: 'http://localhost:9/done', scope: 'user' })(data);
+    check('I: a hook goes to the group with its matcher, or to a new one; an address is posted to', JSON.stringify(data) === JSON.stringify({ theme: 'dark', hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'a' }, { type: 'prompt', prompt: 'Fine?' }, { type: 'command', command: './b.sh --all' }] }], Stop: [{ hooks: [{ type: 'http', url: 'http://localhost:9/done' }] }] } }), data);
+    const fails = (hook, re, on = {}) => { try { withHook({ event: 'PreToolUse', matcher: '', scope: 'user', ...hook })(on); return 'went through'; } catch (e) { return re.test(e.message) || e.message; } };
+    check('I: what is missing or wrong is said', fails({ run: ' ' }, /command/) === true && fails({ run: 'x', event: 'Nope' }, /when it runs/) === true && fails({ run: 'x', matcher: '(' }, /^Which ones: .*regular expression/) === true, fails({ run: 'x', matcher: '(' }, /^$/));
+    check('I: the same hook twice, or a file with something else there, is refused and stays as it is', fails({ run: './b.sh --all', matcher: 'Bash' }, /there already/, data) === true && fails({ run: 'x' }, /not an object/, { hooks: [] }) === true && fails({ run: 'x' }, /not a list/, { hooks: { PreToolUse: {} } }) === true);
+    withoutHook('PreToolUse(Bash) a')(data);
+    withoutHook('PreToolUse(Bash) ./b.sh --all')(data);
+    check('I: taken out: what this app does not run stays', JSON.stringify(data.hooks.PreToolUse) === JSON.stringify([{ matcher: 'Bash', hooks: [{ type: 'prompt', prompt: 'Fine?' }] }]), data.hooks);
+    withoutHook('Stop http://localhost:9/done')(data);
+    check('I: … and an event with nothing left is gone', !('Stop' in data.hooks) && data.theme === 'dark');
+    check('I: one that is not there is refused', (() => { try { withoutHook('Stop x')(data); } catch (e) { return /no longer/.test(e.message); } })() === true);
   }
 
   done();

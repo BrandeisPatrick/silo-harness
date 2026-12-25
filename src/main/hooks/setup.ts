@@ -2,10 +2,11 @@
 // hook handlers, run around the agent's actions (agent.ts fires them; hooks/engine.ts runs and merges them). This
 // file makes the engine, offers it as the 'hooks' service, answers Settings → Hooks and fires SessionEnd at quit.
 
-import type { App } from '../app';
+import type { App, SettingsFilesService } from '../app';
 import type { HooksInfo } from '../../shared/hooks';
 import { settingsLayer } from '../config';
 import { tally } from '../parts';
+import { withHook, withoutHook } from './edit';
 import { HookEngine } from './engine';
 import { SettingsHooks } from '../config';
 
@@ -30,10 +31,16 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
   };
   const engine = new HookEngine({
     settings: (cwd) => settings.forCwd(cwd),
+    off: () => app.config().hooksOff,
     onRuns: changed,
     log: (line) => console.warn(line),
   });
   const cwd = () => app.config().workingDirectory;
+  const files = () => {
+    const f = app.service<SettingsFilesService>('settings-files');
+    if (!f) throw new Error('The settings files cannot be changed here.');
+    return f;
+  };
   function info(): HooksInfo {
     const here = cwd();
     return { hooks: engine.entries(here), runs: engine.recentRuns(), disabled: engine.disabled(here), problems: settings.problems(here) };
@@ -45,9 +52,18 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
       engine.clearRuns();
       return info();
     }),
+    app.rpc.handle('hooks.add', (hook) => {
+      const change = withHook(hook);
+      const { applied } = files().edit(hook.scope === 'project' ? 'project' : 'user', change);
+      return { info: info(), applied };
+    }),
+    app.rpc.handle('hooks.remove', (scope, name) => {
+      files().edit(scope === 'project' ? 'project' : 'user', withoutHook(String(name)));
+      return info();
+    }),
     // The folder or a trust decision changed: the hooks in effect may have too.
     app.onConfig((next, prev) => {
-      if (next.workingDirectory !== prev.workingDirectory || JSON.stringify(next.settingsTrusted) !== JSON.stringify(prev.settingsTrusted)) changed();
+      if (next.workingDirectory !== prev.workingDirectory || JSON.stringify(next.settingsTrusted) !== JSON.stringify(prev.settingsTrusted) || JSON.stringify(next.hooksOff) !== JSON.stringify(prev.hooksOff)) changed();
     }),
   ];
   disposers.push(
@@ -60,8 +76,9 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
       opens: { settings: 'hooks' },
       now(cwd) {
         const off = engine.disabled(cwd);
-        const all = tally(engine.entries(cwd), 'hook', off ? 'All turned off' : 'None yet');
-        return off && engine.entries(cwd).length ? { ...all, text: `${all.text}, the others turned off` } : all;
+        const there = engine.entries(cwd);
+        const all = tally(there.filter((h) => !h.off), 'hook', off || there.length ? 'All turned off' : 'None yet');
+        return off && there.length ? { ...all, text: `${all.text}, the others turned off` } : all;
       },
       project: (cwd) => ({ text: tally(engine.entries(cwd).filter((h) => h.source === 'project'), 'hook', '').text }),
     }),

@@ -184,6 +184,8 @@ export interface AppConfig {
   flowsTrusted?: Record<string, Record<string, string>>;
   /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */
   skillsOff?: string[];
+  /** Hooks turned off, by name: "<event>(<matcher>) <command or URL>" (Settings → Hooks); yours alone, since a hook may be a guard */
+  hooksOff?: string[];
   /** Tools the agent goes without, by name or pattern ("browser_*", "WebSearch", "mcp__github"); settings.json only */
   tools?: { off?: string[] };
   /** Custom agents turned off, by name (Settings → Agents): the model is not told of them and they do not start */

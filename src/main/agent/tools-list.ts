@@ -62,17 +62,20 @@ export function listTools(app: App, cwd: string): ToolInfo[] {
 
 /**
  * The change of your own settings.json that turns tools off or on. One that a pattern there takes away ("browser_*")
- * comes back alone: the pattern becomes the names of the others it took.
+ * comes back alone: the pattern becomes the names of the others it took. Two names mean more than one tool, as Claude
+ * Code's do: "glob" is list_directory too, written "glob*" when it is meant alone; "bash" the terminals too, and that
+ * is what turning it off is for: they run commands as well.
  */
 export function toolsOffChange(app: App, names: string[], off: boolean): (data: Record<string, unknown>) => void {
   const known = every(app).map((t) => t.name);
   const strange = names.filter((n) => !known.includes(n));
   if (!names.length || strange.length) throw new Error(`There is no such tool: ${strange.join(', ') || 'none was named'}.`);
+  const alone = (n: string): string => (known.some((k) => k !== n && takes([n], k)) ? `${n}*` : n);
   return (data) => {
     const was: unknown[] = isRecord(data.tools) && Array.isArray(data.tools.off) ? data.tools.off : [];
     const next = off
-      ? [...was, ...names.filter((n) => !takes(was, n))]
-      : was.flatMap((entry) => (names.some((n) => takes([entry], n)) ? known.filter((k) => !names.includes(k) && takes([entry], k)) : [entry]));
+      ? [...was, ...names.filter((n) => !takes(was, n)).map((n) => (n === 'bash' ? n : alone(n)))]
+      : was.flatMap((entry) => (names.includes(String(entry)) ? [] : names.some((n) => takes([entry], n)) ? known.filter((k) => !names.includes(k) && takes([entry], k)).map(alone) : [entry]));
     setIn(data, ['tools', 'off'], next.length ? [...new Set(next)] : undefined);
     if (isRecord(data.tools) && !Object.keys(data.tools).length) delete data.tools;
   };

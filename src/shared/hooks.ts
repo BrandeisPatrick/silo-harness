@@ -27,6 +27,10 @@ export type HookSourceKind = 'managed' | 'user' | 'project' | 'plugin' | 'mod';
 
 /** One hook in effect, as Settings → Hooks lists it. */
 export interface HookEntryInfo {
+  /** What hooksOff calls it: "PreToolUse(Bash) ./check.sh" */
+  name: string;
+  /** You turned it off (Settings → Hooks) */
+  off?: boolean;
   event: HookEvent;
   /** The group's matcher ("" when it has none, which matches everything) */
   matcher: string;
@@ -49,6 +53,8 @@ export interface HookEntryInfo {
 export interface HookRunInfo {
   id: number;
   at: number;
+  /** The hook's own (HookEntryInfo.name) */
+  name: string;
   event: HookEvent;
   /** The tool name, the matcher value (startup, manual, permission_prompt …) or "" */
   target: string;
@@ -75,8 +81,22 @@ export interface HooksInfo {
   problems: { file: string; key: string; message: string }[];
 }
 
+/** A hook written in Settings → Hooks */
+export interface NewHook {
+  event: HookEvent;
+  /** "": every time */
+  matcher: string;
+  /** A command line, or an http(s) address that is sent the event */
+  run: string;
+  scope: 'user' | 'project';
+}
+
 export interface HooksRpc {
   'hooks.info': () => HooksInfo;
+  /** Writes a hook into your settings.json or the project's. `applied` false: the project's file still waits for your approval */
+  'hooks.add': (hook: NewHook) => { info: HooksInfo; applied: boolean };
+  /** Takes a hook of a settings.json out of it, by its name */
+  'hooks.remove': (scope: 'user' | 'project', name: string) => HooksInfo;
   'hooks.clearRuns': () => HooksInfo;
   /** A mod view answered a hook request (the window relays it): `result` is the output object or null */
   'mods.hookResult': (id: string, reply: { result?: unknown; error?: string; skipped?: string }) => void;

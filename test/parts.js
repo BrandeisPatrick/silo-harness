@@ -139,6 +139,20 @@ const folder = (name) => (fs.mkdirSync(path.join(tmp, name, '.git'), { recursive
   await rpc('settings.reload');
   tools = await rpc('tools.setOff', ['browser_click'], false);
   check('5: one of a pattern comes back alone', !tool('browser_click').off && tool('browser_type').off.by === 'you' && tool('web_fetch').off.by === 'you' && file().tools.off.includes('WebFetch') && !file().tools.off.some((t) => t.includes('*')), file().tools);
+  write(mine, { ...file(), tools: undefined });
+  await rpc('settings.reload');
+  tools = await rpc('tools.setOff', ['glob'], true);
+  check('5: glob off leaves list_directory, which Claude Code\'s Glob would take too', tool('glob').off && !tool('list_directory').off, file().tools);
+  tools = await rpc('tools.setOff', ['glob'], false);
+  tools = await rpc('tools.setOff', ['bash'], true);
+  const terminals = () => tools.filter((t) => t.group === 'Terminal');
+  check('5: bash off takes the terminals with it', file().tools.off.join() === 'bash' && terminals().every((t) => t.off), file().tools);
+  tools = await rpc('tools.setOff', ['terminal_read'], false);
+  check('5: … one of them comes back alone', tool('bash').off && !tool('terminal_read').off && terminals().filter((t) => t.off).length === terminals().length - 1, file().tools);
+  tools = await rpc('tools.setOff', ['bash', ...terminals().map((t) => t.name)], false);
+  await rpc('tools.setOff', ['bash'], true);
+  tools = await rpc('tools.setOff', ['bash'], false);
+  check('5: … and bash on again brings all it took', file().tools === undefined && !terminals().some((t) => t.off), file().tools);
   check('5: a name that is no tool is refused', await rpc('tools.setOff', ['teleport'], true).then(() => false, (e) => /no such tool: teleport/.test(e.message)));
   app.updateConfig((c) => ({ ...c, allowRules: { ...c.allowRules, [project]: { allow: ['Edit'], deny: ['Skill'], ask: ['WebFetch'] } } }));
   tools = await rpc('tools.list');
@@ -149,6 +163,17 @@ const folder = (name) => (fs.mkdirSync(path.join(tmp, name, '.git'), { recursive
   write(own, { maxTurns: 6 });
   await rpc('settings.reload');
   check('5: … but one somebody else changed goes on waiting', !edit('project', (d) => (d.goalMaxChecks = 5)).applied && app.config().maxTurns !== 6 && JSON.parse(fs.readFileSync(own, 'utf8')).goalMaxChecks === 5);
+
+  // ---------- 6. Instructions and hooks, as Settings writes them ----------
+  const written = await rpc('instructions.write', path.join(project, 'AGENTS.md'), 'Spaces.', await rpc('instructions.read', path.join(project, 'AGENTS.md')));
+  check('6: an instructions file saved from the window, and the list after it', fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8') === 'Spaces.\n' && written.files.some((f) => f.label === 'AGENTS.md' && f.size === 7) && written.open.length === 1, written);
+  let added = await rpc('hooks.add', { event: 'PreToolUse', matcher: 'Bash', run: './check.sh', scope: 'user' });
+  check('6: a hook added to your file is in effect at once', added.applied && added.info.hooks.some((h) => h.name === 'PreToolUse(Bash) ./check.sh' && h.source === 'user') && file().hooks.PreToolUse.length === 1, added);
+  added = await rpc('hooks.add', { event: 'Stop', matcher: '', run: 'make lint', scope: 'project' });
+  check('6: … and one in a project\'s file that waits for approval is written and waits too', !added.applied && !added.info.hooks.some((h) => h.command === 'make lint') && JSON.parse(fs.readFileSync(own, 'utf8')).hooks.Stop[0].hooks[0].command === 'make lint');
+  app.updateConfig((c) => ({ ...c, hooksOff: ['PreToolUse(Bash) ./check.sh'] }));
+  check('6: one turned off counts no more', (await rpc('hooks.info')).hooks.find((h) => h.command === './check.sh').off && now(await partsOf(), 'hooks')[0] === '1 hook', now(await partsOf(), 'hooks'));
+  check('6: taken out of your file', !(await rpc('hooks.remove', 'user', 'PreToolUse(Bash) ./check.sh')).hooks.some((h) => h.command === './check.sh') && file().hooks.PreToolUse === undefined && file().hooks.Stop.length === 1);
 
   settings.dispose();
   app.quit?.();

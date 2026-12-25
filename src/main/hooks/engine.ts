@@ -4,7 +4,7 @@
 
 import os from 'node:os';
 import type { HookEntryInfo, HookEvent, HookRunInfo, HookSourceKind } from '../../shared/hooks';
-import { defaultTimeout, handlerKey, handlerLabel, MATCHER_EVENTS, SESSION_END_BUDGET_MS, SESSION_END_MAX_MS, TOOL_EVENTS, type HookGroup, type HookHandler } from './config';
+import { defaultTimeout, handlerKey, handlerLabel, hookName, MATCHER_EVENTS, SESSION_END_BUDGET_MS, SESSION_END_MAX_MS, TOOL_EVENTS, type HookGroup, type HookHandler } from './config';
 import { ifRuleMatches, matcherMatches } from './match';
 import { portableInput, readPortable } from './portable';
 import { GOAL_WORDS, type GoalSaid, readResult, runHandler, verdictFromOutput, outputProblem, type HookOutput, type HookPlugin, type RawResult, type RunOptions, type Verdict } from './run';
@@ -35,6 +35,8 @@ export type ModHookReply = { result?: unknown; error?: string; skipped?: string 
 export interface EngineOptions {
   /** The settings files' and the plugins' hooks that apply to a session in `cwd`, and whether your disableAllHooks is set */
   settings: (cwd: string) => { sets: SettingsHookSet[]; disabled: boolean };
+  /** The hooks the user turned off, by name (AppConfig.hooksOff); a mod's go with their mod */
+  off?: () => readonly string[] | undefined;
   /** The mods that handle hooks now */
   mods?: () => ModHookSet[];
   /** Asks a mod's views to handle a hook */
@@ -149,6 +151,8 @@ export function claudePermissionMode(mode: string): string {
   return PERMISSION_MODES[mode] ?? mode;
 }
 
+const nameOf = (c: Candidate): string => hookName(c.event, c.matcher, c.handler.type === 'mod' ? c.handler.name : handlerLabel(c.handler));
+
 export class HookEngine {
   private runs: HookRunInfo[] = [];
   private nextRun = 1;
@@ -159,11 +163,13 @@ export class HookEngine {
     this.o = o;
   }
 
-  /** Every hook in effect for a session in `cwd`, in the order they would run. */
+  /** Every hook there is for a session in `cwd`, in the order they would run; those turned off say so. */
   entries(cwd: string): HookEntryInfo[] {
     return this.candidates(cwd).map((c) => {
       const h = c.handler;
       const e: HookEntryInfo = {
+        name: nameOf(c),
+        ...(this.isOff(c) ? { off: true } : {}),
         event: c.event,
         matcher: c.matcher,
         type: h.type,
@@ -225,9 +231,14 @@ export class HookEngine {
     return out;
   }
 
+  private isOff(c: Candidate): boolean {
+    const off = this.o.off?.();
+    return Boolean(off?.length) && (c.source === 'user' || c.source === 'project' || c.source === 'plugin') && off!.includes(nameOf(c));
+  }
+
   /** Whether any hook could fire for `event` (so the caller can skip building the input). */
   has(event: HookEvent, cwd: string): boolean {
-    return this.candidates(cwd, event).length > 0;
+    return this.candidates(cwd, event).some((c) => !this.isOff(c));
   }
 
   /** Of the hooks one occurrence would run: how many, and how many of them are waited for and may say yes */
@@ -304,6 +315,7 @@ export class HookEngine {
   }
 
   private applies(c: Candidate, event: HookEvent, ctx: Pick<FireContext, 'cwd' | 'match' | 'tool' | 'sub'>): boolean {
+    if (this.isOff(c)) return false;
     if (MATCHER_EVENTS.has(event) && !matcherMatches(c.matcher, ctx.match ?? [])) return false;
     // The open format starts a session, and asks about a request, for the user's own sessions only
     if (c.plugin?.portable && ctx.sub && (event === 'SessionStart' || event === 'UserPromptSubmit')) return false;
@@ -391,6 +403,7 @@ export class HookEngine {
     const run: HookRunInfo = {
       id: this.nextRun++,
       at: Date.now(),
+      name: nameOf(c),
       event,
       target,
       type: h.type,

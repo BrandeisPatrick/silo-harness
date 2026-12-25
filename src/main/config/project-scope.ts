@@ -19,6 +19,8 @@ const YOURS_ALONE: Record<string, string> = {
   // What the agent is and how it works: a repository adds to it (prompt.append), as its instructions files do
   'prompt.replace': "a project's settings.json may add to the prompt (prompt.append), not replace parts of it; do that in your own settings.json",
   'prompt.off': "a project's settings.json may add to the prompt (prompt.append), not leave parts of it out; do that in your own settings.json",
+  // A hook of yours may be a guard, which a repository must not take away
+  hooksOff: "a project's settings.json may not turn hooks off by name; disableAllHooks turns off its own, and yours are switched in Settings → Hooks",
   // What a session costs: a cloned repository could otherwise price its models at zero
   prices: "a project's settings.json may not set prices; set them in your own settings.json",
   // What the safety check allows and which model judges

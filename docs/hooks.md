@@ -12,7 +12,9 @@ Hooks run a shell command, call an HTTP endpoint or ask a mod at fixed points of
 }
 ```
 
-Settings → Developer → Hooks lists the hooks in effect, grouped by event (with each one's matcher, type, command and the file or mod it comes from); Recent hook runs, under it, lists the runs of this app session (the event, the tool, the exit code or decision, the time it took and the first line of stderr). The app has no `/hooks` editor: edit the file (Edit hooks opens your settings.json), and the next event uses it.
+Settings → Hooks lists them in the order of their events: the command, what it is for, whose it is, how its last run went, and a switch. **Add hook** asks when it runs, for which tools, the command or address, and whether it is for you or for this project, and writes it into that `settings.json`; the trash button takes one of yours or the project's out again. Everything else a hook can have (`timeout`, `if`, `async`, …) is written in the file, and the next event uses it. Recent hook runs, under the list, has the runs of this app session: the event, the tool, the exit code or decision, the time it took and the first line of stderr.
+
+A hook you switch off stays in its file. Its name goes into `hooksOff` in your settings: the event, the matcher if there is one, and the command or address, as in `"PreToolUse(Bash) ./check.sh"`. A project's file cannot switch a hook off this way, since one of yours may be a guard. A mod's hooks go with the mod.
 
 ## Where hooks come from
 
@@ -244,7 +246,7 @@ npm test >/dev/null 2>&1 || { echo 'The tests fail; fix them before you stop.' >
 - `PermissionRequest` runs before the card, not beside it; it has no `permission_suggestions`, and its `updatedInput` and `updatedPermissions` are not applied. `PermissionDenied` hears of every refusal, not only of Auto mode's check.
 - `SubagentStart` runs before the sub-session is there, so it has no `agent_id`, and it may refuse. The steps of a [flow](flows.md) are not sub-sessions and do not fire it.
 - `tool_response` is the tool's result text, not a structured object, and so is `updatedToolOutput` (an object is read as `{ stdout, stderr }`, as text parts or as JSON).
-- No `/hooks` menu, no managed settings, no `allowedHttpHookUrls`; hooks in skills and agent files are not read; `terminalSequence`, `asyncRewake`'s wake-up and `once` are not supported; an async hook's output is recorded but not delivered to the model.
+- Settings → Hooks in place of the `/hooks` menu; no managed settings, no `allowedHttpHookUrls`; hooks in skills and agent files are not read; `terminalSequence`, `asyncRewake`'s wake-up and `once` are not supported; an async hook's output is recorded but not delivered to the model.
 - Shell-form commands run with `/bin/sh -c`; there is no PowerShell.
 - A Stop hook's exit code 2 sends a run back once per run (see Stop above).
 - `TaskCompleted` is for the steps of a flow; there are no teammates, so `teammate_name` and `team_name` are not there.
