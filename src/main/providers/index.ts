@@ -5,6 +5,7 @@
 // streaming progress (progress.ts), one-shot questions (ask.ts) and the model each goes to (purpose.ts), speech to text (voice.ts) and what calls
 // cost (cost.ts, calls.ts). setup.ts answers the providers.* RPCs and /cost.
 export { agentModel } from './agent-model';
+export { mustAllow, notAllowed } from './allowed';
 export { isNativeAnthropic, nativeError, nativeUsage, type ThinkingMode, thinkingModeOf, withoutNative } from './anthropic';
 export { askNative, askText, CACHE_MIN_CHARS, leastThinking, type LeastThinking, type NativeMessage, systemText } from './ask';
 export { CALL_PURPOSES, formatUsd, logModelId } from './calls';

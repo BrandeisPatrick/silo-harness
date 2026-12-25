@@ -9,6 +9,7 @@ import type { SettingOwner } from '../../shared/settings-info';
 import type { CliStatus } from '../../shared/providers';
 import type { App, Disposer } from '../app';
 import type { EffortLevel } from '../../shared/types';
+import { mustAllow } from './allowed';
 import { isEffortLevel } from './effort';
 import { activeModel, effortOf, listModels, providerCatalog, providerNames, providerView, resolveProvider, testProvider, withModel } from './providers';
 import { modelProblems } from './purpose';
@@ -25,7 +26,7 @@ import { bundledProviders } from '../config';
 import { projectSets, whose } from '../parts';
 import { costNote } from './cost';
 import { listChatGptModels } from './responses';
-import { chatGptAccounts, chatGptProblem, signInWithChatGpt, signOutOfChatGpt, takeChatGptWelcome, useChatGptAccount } from './chatgpt';
+import { CHATGPT_API, chatGptAccounts, chatGptProblem, signInWithChatGpt, signOutOfChatGpt, takeChatGptWelcome, useChatGptAccount } from './chatgpt';
 
 /** The command's name (it was open-harness before the rename) */
 export const CLI_NAME = 'silo';
@@ -102,12 +103,14 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     app.rpc.handle('providers.use', async (name) => {
       const n = String(name ?? '');
       if (!providerNames(app.config()).includes(n)) throw new Error(`There is no provider named "${n}".`);
+      mustAllow(resolveProvider(app.config(), n).baseURL);
       if (app.config().provider !== n) await writeField(['provider'], n);
     }),
     app.rpc.handle('sessions.setModel', async (id, provider, model) => {
       const cfg = app.config();
       const n = String(provider ?? '');
       if (!providerNames(cfg).includes(n)) throw new Error(`There is no provider named "${n}".`);
+      mustAllow(resolveProvider(cfg, n).baseURL, String(model ?? '').trim());
       const now = modelOf(app.configFor(String(id)));
       // Another provider starts on its own effort and, with no model named, on its own model
       const effort = now.provider === n ? now.effort : effortOf(cfg, n);
@@ -298,6 +301,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
   /** Signs in, adds the plan as a provider when there is none yet (on the first model OpenAI lists) and puts it in use. */
   async function signInChatGpt(another: boolean): Promise<{ welcome: boolean }> {
     if (!opts.openExternal) throw new Error('Sign in from the app.');
+    mustAllow(CHATGPT_API);
     signingIn?.abort();
     const mine = (signingIn = new AbortController());
     try {
@@ -364,6 +368,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
       if (!url) throw new Error('Enter the base URL.');
       entry.baseURL = url;
     }
+    mustAllow(String(entry.baseURL ?? preset.baseURL));
     if (key) entry.apiKey = key;
     else if (preset.keyRequired && !(preset.keyEnv && process.env[preset.keyEnv])) throw new Error('Paste the key.');
     const { entry: valid, problems } = validateProviderEntry(name, entry, { scope: 'user' });
@@ -412,6 +417,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
   /** Stores the model new sessions with provider `n` start on. */
   async function setDefaultModel(n: string, model: string): Promise<void> {
     if (!model) throw new Error('Choose a model.');
+    mustAllow('', model);
     if (!providerNames(app.config()).includes(n)) throw new Error(`There is no provider named "${n}".`);
     await writeField(n === 'ollama' ? ['ollama', 'model'] : n === 'portkey' ? ['portkey', 'model'] : ['providers', n, 'model'], model);
   }

@@ -3,7 +3,7 @@
 // Nothing is stored: a recording lives in memory until its text is there.
 
 import type { Session, SystemPreferences } from 'electron';
-import { settingsLayer } from '../config';
+import { policy, settingsLayer } from '../config';
 import { transcribe, VOICE_SECONDS, voiceService, voiceServices } from '../providers';
 import type { App } from './app';
 
@@ -48,6 +48,8 @@ export function setupVoice(app: App, { session, macOS }: VoiceDeps): void {
 
   /** The user's own service: a project's file may define a provider of the same name, with an address of its own */
   const ready = () => {
+    const no = policy.why('feature', 'voice');
+    if (no) throw new Error(no);
     const cfg = app.config();
     const name = cfg.voice?.provider;
     if (name && settingsLayer.info().owned[`providers.${name}`] === 'project') throw new Error(`This project's settings.json changes “${name}”, and voice input uses only a service of your own.`);

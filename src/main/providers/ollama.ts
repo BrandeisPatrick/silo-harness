@@ -1,4 +1,5 @@
 import type OpenAI from 'openai';
+import { mustAllow } from './allowed';
 import { StreamDropped } from './retry';
 import { netFetch, parseArgs } from '../platform';
 import { pairToolResults, type Msg } from '../sessions';
@@ -122,6 +123,7 @@ export interface OllamaChatOptions {
  * are not silently truncated at the server's default context size.
  */
 export async function ollamaChat(o: OllamaChatOptions): Promise<{ text: string; toolCalls: ToolCall[]; cut?: boolean }> {
+  mustAllow(o.baseURL, o.model);
   const root = ollamaRoot(o.baseURL);
   const body: Record<string, unknown> = {
     model: o.model,
@@ -207,6 +209,7 @@ export async function ollamaComplete(o: {
   /** The call's token counts (for the session's cost) */
   onUsage?: (usage: Usage) => void;
 }): Promise<string> {
+  mustAllow(o.baseURL, o.model);
   const body: Record<string, unknown> = { model: o.model, messages: toOllamaMessages(o.messages), stream: false, options: o.options };
   if (o.think !== undefined) body.think = o.think;
   const res = await netFetch(`${ollamaRoot(o.baseURL)}/api/chat`, {

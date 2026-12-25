@@ -31,6 +31,8 @@ export interface ProviderCatalog {
   unreachable?: boolean;
   /** Why it could not list, in plain words, never with the key */
   error?: string;
+  /** Models of the list the organisation that manages this copy does not allow, each with the sentence that says so */
+  refused?: Record<string, string>;
 }
 
 /** The `silo` command and its link on the PATH. */
@@ -236,6 +238,10 @@ export interface ProviderView {
   removable?: boolean;
   /** Why it cannot be used as it is (no key, no model, no base URL), in plain words */
   error?: string;
+  /** Why the organisation that manages this copy does not allow this service */
+  refused?: string;
+  /** … or some of its own models, by id */
+  refusedModels?: Record<string, string>;
   /** The effort pill; absent where the model or the service takes no effort setting */
   effort?: EffortInfo;
   /** True when its requests go to Anthropic's own Messages API, where the thinking setting applies */

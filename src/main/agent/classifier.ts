@@ -11,7 +11,7 @@ import { isSyntheticUser } from '../sessions';
 import { localPart, onMachine } from '../platform';
 import { loadInstructions, type InstructionFile } from '../workspace';
 import { contextSize, ollamaComplete, type Usage } from '../providers';
-import { isOllama, makeClient, ollamaOf, providerNames, resolveProvider, withModel } from '../providers';
+import { isOllama, makeClient, notAllowed, ollamaOf, providerNames, resolveProvider, withModel } from '../providers';
 import { displayText, type Msg, type Session } from '../sessions';
 import { LOAD_TOOLS } from '../tools';
 import { askNative, CACHE_MIN_CHARS, isNativeAnthropic, leastThinking, type LeastThinking, type NativeMessage, systemText } from '../providers';
@@ -412,7 +412,7 @@ export function classifierTarget(cfg: AppConfig, candidate: string = CHECK_MODEL
     const at = spec.indexOf(':');
     const prefix = at > 0 ? spec.slice(0, at) : '';
     use = prefix && providerNames(cfg).includes(prefix) ? withModel(cfg, prefix, spec.slice(at + 1).trim()) : withModel(cfg, cfg.provider || 'ollama', spec);
-  } else if (candidate.trim() && !candidateRefused.has(candidate.trim())) {
+  } else if (candidate.trim() && !candidateRefused.has(candidate.trim()) && !notAllowed('', candidate.trim())) {
     const own = resolveProvider(cfg);
     const size = claudeSize(candidate);
     if (!own.error && isNativeAnthropic(own) && size > 0 && claudeSize(own.model) > size) {

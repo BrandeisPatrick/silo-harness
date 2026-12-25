@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { AgentEvent, PermissionMode, PlanInfo, SessionModel, TranscriptItem } from '../../shared/types';
 import type { AppHost, SubagentsService } from '../app';
 import { formatTokens, toTranscript } from '../sessions';
+import { policy } from '../config';
 import { envOf } from '../platform';
 import { modeWords } from '../permissions';
 import { listModels, modelOf, providerNames, providerView, resolveProvider, summarize } from '../providers';
@@ -460,11 +461,19 @@ export class EditorSession {
   }
 
   modes(): Params {
-    return { currentModeId: this.config().permissionMode, availableModes: MODES };
+    return { currentModeId: this.config().permissionMode, availableModes: this.choices() };
+  }
+
+  /** The modes there are to choose from: those an organisation allows, and the one it is in */
+  private choices(): typeof MODES {
+    const now = this.config().permissionMode;
+    return MODES.filter((m) => m.id === now || !policy.why('mode', m.id));
   }
 
   setMode(id: unknown): void {
     if (!MODES.some((m) => m.id === id)) throw new RpcError(INVALID_PARAMS, `Silo has no mode "${String(id)}".`);
+    const no = policy.why('mode', id as PermissionMode);
+    if (no) throw new RpcError(INVALID_PARAMS, no);
     this.app.runtime.setMode(this.id, id as PermissionMode);
   }
 
@@ -475,9 +484,10 @@ export class EditorSession {
     const now = modelOf(cfg);
     return providerNames(cfg).flatMap((group) => {
       const r = resolveProvider(cfg, group, env);
-      const names = [...new Set([...(now.provider === group ? [now.model] : []), r.model, ...r.models, ...(this.listed.get(group) ?? [])])].filter(Boolean);
+      const names = [...new Set([...(now.provider === group ? [now.model] : []), r.model, ...r.models, ...(this.listed.get(group) ?? [])])].filter((m) => m && !policy.why('model', m));
       // One that cannot answer is no choice: no key, or a server on this machine that is not running
-      const there = !r.error && (!isLocal(r.type) || this.listed.has(group));
+      // (one that only its own model keeps from being used has others)
+      const there = (!r.error || r.error === policy.why('model', r.model)) && (!isLocal(r.type) || this.listed.has(group));
       if (!names.length || (!there && now.provider !== group)) return [];
       const shown = providerView(r).modelNames ?? {};
       return [{ group, name: r.label, options: names.map((model) => ({ value: `${group}/${model}`, name: shown[model] ?? model, model: { provider: group, model } })) }];
@@ -491,7 +501,7 @@ export class EditorSession {
     const groups = this.models().map((g) => ({ ...g, options: g.options.map(({ value, name }) => ({ value, name })) }));
     const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
     return [
-      { id: 'mode', name: 'Mode', description: 'What runs without asking you', category: 'mode', type: 'select', currentValue: cfg.permissionMode, options: MODES.map(({ id, ...m }) => ({ value: id, ...m })) },
+      { id: 'mode', name: 'Mode', description: 'What runs without asking you', category: 'mode', type: 'select', currentValue: cfg.permissionMode, options: this.choices().map(({ id, ...m }) => ({ value: id, ...m })) },
       ...(groups.length ? [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: `${now.provider}/${now.model}`, options: groups }] : []),
       ...(effort
         ? [{ id: 'effort', name: 'Effort', description: 'How much the model thinks', category: 'thought_level', type: 'select', currentValue: effort.chosen ?? 'default', options: [{ value: 'default', name: effort.default ? `Default (${effort.default})` : 'Default' }, ...effort.levels.map((l) => ({ value: l, name: cap(l) }))] }]

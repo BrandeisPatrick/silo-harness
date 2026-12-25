@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { gte, valid } from 'semver';
+import type { AppConfig } from '../../shared/config';
 import type { PermissionMode } from '../../shared/permissions';
 import type { ManagedFeature, ManagedInfo, ManagedLock, ManagedProblem } from '../../shared/settings-info';
 import { isRecord } from '../platform';
@@ -282,6 +283,8 @@ function locksOf(p: Policy): ManagedLock[] {
   return locks;
 }
 
+/** The configs policy.held made, so that a session's stays the same object from step to step */
+const held = new WeakMap<AppConfig, AppConfig>();
 const listeners = new Set<() => void>();
 /** The reading the listeners know of */
 let told: ManagedRead | null = null;
@@ -299,6 +302,23 @@ export const policy = {
     const modes = now().policy?.modes;
     if (!modes || modes.includes(mode)) return mode;
     return [...modes].reverse().find((m) => MODES.indexOf(m) < MODES.indexOf(mode)) ?? modes[0];
+  },
+
+  /** `cfg` in a mode that is allowed: the same object when its own is. For a session's own mode; the app's is held in managed.ts */
+  held(cfg: AppConfig): AppConfig {
+    const mode = policy.mode(cfg.permissionMode);
+    if (mode === cfg.permissionMode) return cfg;
+    const known = held.get(cfg);
+    if (known?.permissionMode === mode) return known;
+    const next = { ...cfg, permissionMode: mode };
+    held.set(cfg, next);
+    return next;
+  },
+
+  /** What a session is told that was in `mode`, which is not allowed: why, and the mode it has now */
+  dropped(mode: PermissionMode): string | null {
+    const no = policy.why('mode', mode);
+    return no && `${no} This session goes on in ${MODE_NAMES[policy.mode(mode)]}.`;
   },
 
   /** The files that hold now (none: nothing is managed); the same list while they are the same */

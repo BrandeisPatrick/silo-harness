@@ -25,7 +25,7 @@
 // app runs lives in memory until the next recompute applies the file again.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppConfig, FileRules } from '../../shared/types';
+import type { AppConfig, FileRules, PermissionMode } from '../../shared/types';
 import type { ProjectChanges, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
 import { expandEnvRefs, isRecord, keychainName, keychainProblem, networkEnv, secretValue, useNetwork, withEnv } from '../platform';
 import { type Managed, readManagedSettings, withManaged, withoutManaged } from './managed';
@@ -88,6 +88,8 @@ export class SettingsLayer {
   private readonly others = new Map<string, { from: AppConfig; stamp: string; cfg: AppConfig }>();
   /** What an organisation's files set, as of the last recompute (which fields are theirs is known then too) */
   private managed: Managed | null = null;
+  /** The last mode that was asked for and is not one they allow: a session that may have worked in it is told */
+  private dropped: PermissionMode | null = null;
 
   /** Checks your file's values beside the whole config (addCheck) */
   private readonly checks: LayerCheck[] = [];
@@ -186,7 +188,13 @@ export class SettingsLayer {
 
   /** `cfg` with what an organisation holds put back, whatever changed it: every config the app or a session gets went through here */
   hold(cfg: AppConfig): AppConfig {
-    return withManaged(cfg, (this.managed ??= readManagedSettings()));
+    const out = withManaged(cfg, (this.managed ??= readManagedSettings()));
+    if (out.permissionMode !== cfg.permissionMode) this.dropped = cfg.permissionMode;
+    return out;
+  }
+
+  droppedMode(): PermissionMode | null {
+    return this.dropped;
   }
 
   /** What holds without the project on screen, for each field it sets */
@@ -278,6 +286,7 @@ export class SettingsLayer {
     }
     // Last, so that nothing said before it counts
     const managed = (this.managed = readManagedSettings(applyEnvOf('managed')));
+    if (policy.why('mode', cfg.permissionMode)) this.dropped = cfg.permissionMode;
     cfg = withManaged(cfg, managed, true);
     for (const p of managed.values.keys()) this.ownedBy[p] = 'managed';
     managed.problems.push(...notGiven.splice(0).map((n) => ({ file: managed.from.at(-1)!.path, ...n })));

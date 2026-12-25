@@ -3,7 +3,7 @@
 // tagged with its session, so the runtime always knows what is in flight in each session (LiveState) and whether it
 // needs the user (SessionStatus). No Electron here: the headless tests drive it directly.
 
-import { subagentLimits } from '../config';
+import { policy, subagentLimits } from '../config';
 import { cardRules, isPermissionMode, normalizeStoredRules } from '../permissions';
 import { projectFolder } from '../platform';
 import { modelOf, sessionConfig } from '../providers';
@@ -41,6 +41,8 @@ export interface RuntimeOptions {
    * tests) that part is skipped.
    */
   updateConfig?: (change: (current: AppConfig) => AppConfig) => AppConfig;
+  /** The mode that was chosen for every session and is not one the organisation allows (SettingsLayer.droppedMode) */
+  droppedMode?: () => PermissionMode | null;
   /** Nobody is there to answer (AgentOptions.unattended): the session and the action refused */
   unattended?: (sessionId: string, refused: RefusedAction, callId?: string) => void;
   /** The sessions are in an editor's panel (AgentOptions.editor) */
@@ -127,6 +129,8 @@ export class SessionRuntime {
   private readonly configs = new WeakMap<Session, { app: AppConfig; own: SessionModel | undefined; mode: PermissionMode | undefined; cfg: AppConfig }>();
   private sink: ((sessionId: string, ev: AgentEvent) => void) | null = null;
   private readonly planClaims = new Set<PlanClaim>();
+  /** The sessions that were told that their mode is not allowed */
+  private readonly modeTold = new Set<string>();
   /** The app quits: no run starts any more */
   private closing = false;
   /** Tools made for one session alone, by its id (handTool) */
@@ -177,13 +181,17 @@ export class SessionRuntime {
 
   // ---------- A session's own model and permission mode ----------
 
-  /** The app's config as the session runs with it: with its own model and permission mode, once it has them. */
+  /** The app's config as the session runs with it: with its own model and permission mode, once it has them (a mode the organisation allows). */
   configFor(id: string): AppConfig {
     const s = this.opts.store.get(id);
     return s ? this.sessionConfig(s) : this.opts.config();
   }
 
   private sessionConfig(s: Session): AppConfig {
+    return policy.held(this.ownConfig(s));
+  }
+
+  private ownConfig(s: Session): AppConfig {
     // A run goes on in the folder it began in
     const agent = this.agents.get(s.id);
     const cwd = s.cwd && agent?.running ? agent.cwd() : s.cwd;
@@ -216,6 +224,8 @@ export class SessionRuntime {
     const s = this.opts.store.get(id);
     if (!s) throw new Error(`No conversation ${id}`);
     if (!isPermissionMode(mode)) throw new Error(`There is no permission mode "${String(mode)}".`);
+    const no = policy.why('mode', mode);
+    if (no) throw new Error(no);
     if (s.mode === mode) return;
     this.opts.store.setMode(s, mode);
     this.opts.store.save(s, false);
@@ -318,8 +328,20 @@ export class SessionRuntime {
     }
     const wait = this.whyWait(agent);
     if (wait) return { ok: false, ...wait };
+    const dropped = this.modeNotice(agent.session);
     agent.run(text, attachments, opts).catch((err: unknown) => console.error('[agent] run failed', err));
+    if (dropped) this.dispatch(id, { type: 'error', kind: 'notice', message: dropped });
     return { ok: true };
+  }
+
+  /** Once per session that worked before: the mode it had is not allowed any more, and it has another */
+  private modeNotice(s: Session): string | null {
+    if (!s.messages.length || this.modeTold.has(s.id)) return null;
+    // (the app's own counts for a session that has none)
+    const had = [this.ownConfig(s).permissionMode, s.mode ? null : this.opts.droppedMode?.()].find((m) => m && policy.why('mode', m));
+    if (!had) return null;
+    this.modeTold.add(s.id);
+    return policy.dropped(had);
   }
 
   /** Why no other session can start a run now, or null */
@@ -329,10 +351,12 @@ export class SessionRuntime {
   }
 
   /** Why no run can start in this session now, or null. */
-  private whyWait(agent: Agent): { reason: 'busy' | 'full'; error: string } | null {
+  private whyWait(agent: Agent): { reason: 'busy' | 'full' | 'managed'; error: string } | null {
     if (agent.compacting) return { reason: 'busy', error: 'Compacting the context. Try again in a moment.' };
     if (this.held.has(agent.session.id)) return { reason: 'busy', error: 'Rewinding. Try again in a moment.' };
     if (this.allHeld) return { reason: 'busy', error: 'Deleting the sessions. Try again in a moment.' };
+    const no = policy.why('run');
+    if (no) return { reason: 'managed', error: no };
     const full = this.full();
     return full ? { reason: 'full', error: full } : null;
   }

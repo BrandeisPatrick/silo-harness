@@ -275,6 +275,7 @@ export class AppHost implements App {
       tools: () => this.tools.list(),
       prompt: (info) => this.promptFor(info),
       updateConfig: (fn) => this.updateConfig(fn),
+      droppedMode: () => this.settings.droppedMode(),
       unattended: opts.unattended,
       editor: opts.editor,
     });

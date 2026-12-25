@@ -8,6 +8,7 @@
 // namespace, and no max_output_tokens, temperature or user.
 
 import crypto from 'node:crypto';
+import { mustAllow } from './allowed';
 import type { ToolSpec } from './ollama';
 import type { Msg } from '../sessions';
 import { isRecord, netFetch } from '../platform';
@@ -280,6 +281,7 @@ function tokenFor(signal: AbortSignal | null | undefined, refused?: string): Pro
 
 /** Sends one request with the account's token; a token that was turned down is renewed and the request sent once more. */
 async function sendWithToken(path: string, signal: AbortSignal | null | undefined, init: (t: ChatGptToken) => RequestInit): Promise<{ res: Response; owner: ChatGptToken }> {
+  mustAllow(CHATGPT_API);
   let owner = await tokenFor(signal);
   const go = () => netFetch(`${CHATGPT_API}${path}`, { ...init(owner), signal, headers: { authorization: `Bearer ${owner.token}`, 'content-type': 'application/json' }, redirect: 'error' });
   let res = await go();
