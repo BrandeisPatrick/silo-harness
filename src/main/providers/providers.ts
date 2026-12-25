@@ -15,7 +15,7 @@ import OpenAI from 'openai';
 import type { AppConfig, EffortInfo, EffortLevel, ModelCapabilities, NamedProviderConfig, OllamaConfig, ProviderType, ProvidersView, ProviderView } from '../../shared/types';
 import { envOf, expandEnvRefs, keychainName, keychainOn, keychainProblem, secretValue } from '../platform';
 import { maskedConfig } from '../platform';
-import { remember, scrub } from '../platform';
+import { netFetch, networkMessage, remember, scrub, shownProxy } from '../platform';
 import { anthropicClient, isNativeAnthropic } from './anthropic';
 import { effortInfo } from './effort';
 import { contextSize, ollamaRoot } from './ollama';
@@ -280,7 +280,7 @@ export function listProviders(cfg: AppConfig, env: NodeJS.ProcessEnv = envOf(cfg
  * (retry.ts), and the other calls (summary, titles, Auto mode's check, …) pass their own.
  */
 export function clientFor(r: ResolvedProvider): OpenAI {
-  return new OpenAI({ baseURL: r.baseURL, apiKey: r.bearer || 'none', defaultHeaders: r.headers, maxRetries: 0, ...(r.type === 'chatgpt' ? { fetch: responsesFetch } : {}) });
+  return new OpenAI({ baseURL: r.baseURL, apiKey: r.bearer || 'none', defaultHeaders: r.headers, maxRetries: 0, fetch: r.type === 'chatgpt' ? responsesFetch : netFetch });
 }
 
 /**
@@ -400,6 +400,7 @@ export function windowConfig(cfg: AppConfig, owned: Record<string, 'user' | 'pro
     ...cfg,
     portkey: { ...cfg.portkey, apiKey: mask(cfg.portkey?.apiKey), providerApiKey: mask(cfg.portkey?.providerApiKey) },
     ...(cfg.webSearch ? { webSearch: { ...cfg.webSearch, apiKey: mask(cfg.webSearch.apiKey) } } : {}),
+    ...(cfg.network ? { network: { ...cfg.network, proxy: shownProxy(cfg.network.proxy) } } : {}),
     providers,
     providerView: { ...providersView(cfg, owned, process.env, envBy), ...(session ? { session: providerView(resolveProvider(session), owned[`providers.${session.provider}`]) } : {}) },
     // MCP env and header values stay in the main process (config:set keeps the current ones)
@@ -438,7 +439,7 @@ export async function modelCapabilities(cfg: AppConfig): Promise<ModelCapabiliti
   if (r.type !== 'ollama') return { provider: r.name, model: r.model, vision: null, tools: null };
   const model = r.model;
   try {
-    const res = await fetch(`${ollamaRoot(r.baseURL)}/api/show`, {
+    const res = await netFetch(`${ollamaRoot(r.baseURL)}/api/show`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ model }),
@@ -454,7 +455,7 @@ export async function modelCapabilities(cfg: AppConfig): Promise<ModelCapabiliti
 
 /** Lists locally available Ollama models via the native /api/tags endpoint. */
 export async function listOllamaModels(baseURL: string, signal?: AbortSignal): Promise<string[]> {
-  const res = await fetch(`${ollamaRoot(baseURL)}/api/tags`, signal ? { signal } : undefined);
+  const res = await netFetch(`${ollamaRoot(baseURL)}/api/tags`, signal ? { signal } : undefined);
   if (!res.ok) throw new Error(`Ollama returned HTTP ${res.status}`);
   const data = (await res.json()) as { models?: { name: string }[] };
   return (data.models ?? []).map((m) => m.name).sort();
@@ -527,6 +528,7 @@ export async function providerCatalog(r: ResolvedProvider, timeoutMs = 8000): Pr
       const status = (err as { status?: number })?.status;
       return { ...base, models: own, listed: false, error: status === 404 ? scrub(`${r.label} has no list of models at ${r.baseURL}/models (HTTP 404).`) : plainError(err, r) };
     }
+    if (networkMessage(err)) return { ...base, models: own, listed: false, unreachable: true, error: plainError(err, r) };
     const words = /did not answer in time/.test(plainError(err, r)) ? `${r.label} did not answer in time at ${r.baseURL}.` : `Could not reach ${r.label} at ${r.baseURL}.`;
     return { ...base, models: own, listed: false, unreachable: true, error: scrub(r.type === 'ollama' ? `${words} Is Ollama running? Start it with ollama serve.` : words) };
   }
@@ -558,6 +560,8 @@ export function plainError(err: unknown, r: ResolvedProvider): string {
   const detail = String(e?.error?.message || e?.message || err || 'unknown error').replace(/^\d{3}\s+/, '').trim();
   let msg: string;
   const f = connectionFacts(err);
+  const onTheWay = networkMessage(err);
+  if (onTheWay) return scrub(`${r.label}: ${onTheWay}`);
   if (/APIConnectionTimeoutError|AbortError|TimeoutError/.test(f.kind) || /timed? ?out|aborted/i.test(String(e?.message))) msg = `${r.label} did not answer in time (${r.baseURL}).`;
   else if (f.kind === 'APIConnectionError' || f.code || (!e?.status && /^Connection error/i.test(String(e?.message)))) msg = `Could not reach ${r.label} at ${r.baseURL}${f.code ? ` (${f.code})` : ''}. Check ${r.type === 'chatgpt' ? '' : 'the base URL and '}your connection.`;
   else if (r.type === 'chatgpt' && (e?.status === 401 || e?.status === 403)) msg = `OpenAI turned this request down (HTTP ${e.status}): ${detail} Check the account in Settings → Models.`;

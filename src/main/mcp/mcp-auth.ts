@@ -15,7 +15,7 @@ import { auth, type OAuthClientProvider, type OAuthDiscoveryState } from '@model
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { McpOAuthConfig } from '../../shared/types';
-import { remember, startCallbackListener, writeJsonAtomic } from '../platform';
+import { netFetch, remember, startCallbackListener, writeJsonAtomic } from '../platform';
 
 export const CALLBACK_PATH = '/callback';
 const CLIENT_NAME = 'Silo Harness';
@@ -79,7 +79,7 @@ export function checkDiscovery(state: OAuthDiscoveryState): void {
  * fetch for a remote server's transport: requests to the server's own origin go through as configured; anything else
  * (the authorization server, its metadata) must be https or loopback.
  */
-export function guardedFetch(serverUrl: URL, base: FetchLike = fetch): FetchLike {
+export function guardedFetch(serverUrl: URL, base: FetchLike = netFetch): FetchLike {
   return (input, init) => {
     const u = new URL(typeof input === 'string' ? input : input.href);
     if (u.origin !== serverUrl.origin && !isSecureOrLoopback(u)) return Promise.reject(new InsecureEndpointError(u.href));

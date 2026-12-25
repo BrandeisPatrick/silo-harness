@@ -14,7 +14,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type { ChatGptAccounts } from '../../shared/types';
-import { isRecord, remember, SignInRefused, startCallbackListener, writeJsonAtomic } from '../platform';
+import { isRecord, netFetch, remember, SignInRefused, startCallbackListener, writeJsonAtomic } from '../platform';
 import { retryTiming } from './retry';
 
 const ISSUER = 'https://auth.openai.com';
@@ -188,7 +188,7 @@ class OAuthError extends Error {
 
 async function send(url: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
   // (a redirect would take the form, and the tokens in it, somewhere else)
-  const res = await fetch(url, { ...init, redirect: 'error', signal: init.signal ?? AbortSignal.timeout(REQUEST_MS) });
+  const res = await netFetch(url, { ...init, redirect: 'error', signal: init.signal ?? AbortSignal.timeout(REQUEST_MS) });
   const body: unknown = await res.json().catch(() => ({}));
   const data = isRecord(body) ? body : {};
   if (res.ok) return data;

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import type { HookEvent } from '../../shared/hooks';
 import type { CommandHandler, HookHandler, HttpHandler } from './config';
-import { isRecord, OPTION_REF, optionVar } from '../platform';
+import { isRecord, netFetch, networkMessage, OPTION_REF, optionVar } from '../platform';
 import { portableArg, programOf } from './portable';
 
 const MAX_OUTPUT = 1024 * 1024;
@@ -144,14 +144,14 @@ export async function runHttp(h: HttpHandler, input: string, o: RunOptions): Pro
   const timeout = AbortSignal.timeout(o.timeoutMs);
   const signal = o.signal ? AbortSignal.any([o.signal, timeout]) : timeout;
   try {
-    const res = await fetch(h.url, { method: 'POST', headers, body: input, signal });
+    const res = await netFetch(h.url, { method: 'POST', headers, body: input, signal });
     const body = (await res.text()).slice(0, MAX_OUTPUT);
     if (res.status < 200 || res.status > 299) return { kind: 'exit', code: res.status, stdout: '', stderr: `HTTP ${res.status}${body.trim() ? `: ${body.trim().split('\n')[0]}` : ''}` };
     return { kind: 'exit', code: 0, stdout: body, stderr: '' };
   } catch (err) {
     if (o.signal?.aborted) return { kind: 'stopped' };
     if (timeout.aborted) return { kind: 'timeout' };
-    return { kind: 'error', message: err instanceof Error ? err.message : String(err) };
+    return { kind: 'error', message: networkMessage(err) ?? (err instanceof Error ? err.message : String(err)) };
   }
 }
 

@@ -8,7 +8,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { EffortLevel } from '../../shared/types';
 import type { ToolCall, ToolSpec, Usage } from './ollama';
 import { THINKING_KEY, type Msg } from '../sessions';
-import { parseArgs } from '../platform';
+import { netFetch, parseArgs } from '../platform';
 import { foldedGroups, FOLDED_GROUPS_HEADING, groupOfSpec, LOAD_TOOLS, requestedGroups, type GroupId } from '../tools';
 import type { CompletionHost, Reply } from './complete';
 import { dropEffort, effortRefused, isEffortRefusal, nativeEffortFor, thinkingWithEffort } from './effort';
@@ -566,5 +566,5 @@ export function anthropicClient(r: { baseURL: string; apiKey: string; bearer: st
   const key = r.apiKey || (r.bearer && r.bearer !== 'none' ? r.bearer : '');
   // authToken null: an ANTHROPIC_AUTH_TOKEN in the environment must not ride along with the provider's own key
   // maxRetries 0: the agent's own loop retries (retry.ts); calls that want the SDK's pass their own
-  return new Anthropic({ apiKey: key || null, authToken: null, baseURL, defaultHeaders: headers, maxRetries: 0 });
+  return new Anthropic({ apiKey: key || null, authToken: null, baseURL, defaultHeaders: headers, maxRetries: 0, fetch: netFetch });
 }

@@ -9,7 +9,7 @@ import dns from 'node:dns/promises';
 import http from 'node:http';
 import net from 'node:net';
 import { type Duplex, pipeline } from 'node:stream';
-import { siteFor, type AllowedSite } from '../platform';
+import { envProxy, proxyAuth, siteFor, type AllowedSite } from '../platform';
 import { blockedReason, isLocalName } from './address';
 
 /** One run's way to the network: what its environment gets, the sites it was refused, and its end */
@@ -51,21 +51,11 @@ function target(s: string | undefined): { host: string; port: number } | null {
   return m && port > 0 && port < 65536 ? { host: m[1].toLowerCase(), port } : null;
 }
 
-/** The proxy an environment names for this kind of address, when it is one this file can speak to (http://) and NO_PROXY does not except the host */
-function upstreamOf(env: NodeJS.ProcessEnv, secure: boolean, host: string): URL | null {
-  const raw = secure ? (env.https_proxy ?? env.HTTPS_PROXY) : (env.http_proxy ?? env.HTTP_PROXY);
-  if (!raw) return null;
-  const except = (env.no_proxy ?? env.NO_PROXY ?? '').split(',').map((x) => x.trim().toLowerCase().replace(/^\*?\./, '')).filter(Boolean);
-  if (except.some((x) => x === '*' || host === x || host.endsWith(`.${x}`))) return null;
-  try {
-    const u = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : `http://${raw}`);
-    return u.protocol === 'http:' ? u : null;
-  } catch {
-    return null;
-  }
+/** The proxy an environment names for this kind of address, when it is one this file can speak to (http://) */
+function upstreamOf(env: NodeJS.ProcessEnv, secure: boolean, host: string, port: number): URL | null {
+  const via = envProxy(env, new URL(`${secure ? 'https' : 'http'}://${host}:${port}`));
+  return via?.protocol === 'http:' ? via : null;
 }
-
-const authOf = (u: URL): string | null => (u.username ? `Basic ${Buffer.from(`${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}`).toString('base64')}` : null);
 
 /** For tests: names and addresses of their own */
 export interface FilterOptions {
@@ -101,7 +91,7 @@ export async function startSiteFilter(opts: FilterOptions = {}): Promise<SiteFil
       const why = blocked(address);
       return why && !(OWN_NETWORK.has(why) && !site.wide) ? why : null;
     };
-    const via = upstreamOf(pass.from, secure, host);
+    const via = upstreamOf(pass.from, secure, host, port);
     if (via) return (net.isIP(host) ? bad(host) : isLocalName(host) && site.wide) ? `${host} is on the local network.` : { via };
     let addresses: { address: string; family: number }[];
     try {
@@ -158,7 +148,7 @@ export async function startSiteFilter(opts: FilterOptions = {}): Promise<SiteFil
       const headers: http.OutgoingHttpHeaders = { ...req.headers, host: url.host };
       delete headers['proxy-authorization'];
       delete headers['proxy-connection'];
-      const auth = 'via' in to ? authOf(to.via) : null;
+      const auth = 'via' in to ? proxyAuth(to.via) : null;
       if (auth) headers['proxy-authorization'] = auth;
       const socket = dial(to, host, port);
       keep(pass, socket);
@@ -203,7 +193,7 @@ export async function startSiteFilter(opts: FilterOptions = {}): Promise<SiteFil
       };
       if (!('via' in way)) return void site.once('connect', () => join());
       // Through the user's own proxy: the same request, and its answer up to the blank line
-      const auth = authOf(way.via);
+      const auth = proxyAuth(way.via);
       site.once('connect', () => site.write(`CONNECT ${to.host}:${to.port} HTTP/1.1\r\nhost: ${to.host}:${to.port}\r\n${auth ? `proxy-authorization: ${auth}\r\n` : ''}\r\n`));
       let got = Buffer.alloc(0);
       const answer = (d: Buffer) => {

@@ -1,6 +1,6 @@
 import type OpenAI from 'openai';
 import { StreamDropped } from './retry';
-import { parseArgs } from '../platform';
+import { netFetch, parseArgs } from '../platform';
 import { pairToolResults, type Msg } from '../sessions';
 
 export type ToolSpec = OpenAI.Chat.Completions.ChatCompletionTool;
@@ -133,7 +133,7 @@ export async function ollamaChat(o: OllamaChatOptions): Promise<{ text: string; 
   if (o.tools.length) body.tools = o.tools;
   if (o.think !== 'auto') body.think = o.think === 'on';
 
-  const res = await fetch(`${root}/api/chat`, {
+  const res = await netFetch(`${root}/api/chat`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -209,7 +209,7 @@ export async function ollamaComplete(o: {
 }): Promise<string> {
   const body: Record<string, unknown> = { model: o.model, messages: toOllamaMessages(o.messages), stream: false, options: o.options };
   if (o.think !== undefined) body.think = o.think;
-  const res = await fetch(`${ollamaRoot(o.baseURL)}/api/chat`, {
+  const res = await netFetch(`${ollamaRoot(o.baseURL)}/api/chat`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),

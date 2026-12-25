@@ -8,7 +8,7 @@
 // Asked before a model call, never of a service on the internet, and never waited for long.
 
 import type { AppConfig } from '../../shared/types';
-import { isRecord } from '../platform';
+import { isRecord, netFetch } from '../platform';
 import { ollamaRoot } from './ollama';
 import { resolveProvider } from './providers';
 
@@ -59,7 +59,7 @@ export function knownWindow(r: Resolved): LocalWindow | null {
 
 async function json(url: string, r: Resolved, signal: AbortSignal, body?: unknown): Promise<Record<string, unknown> | null> {
   const headers: Record<string, string> = { ...(r.apiKey ? { authorization: `Bearer ${r.apiKey}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) };
-  const res = await fetch(url, { signal, headers, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) });
+  const res = await netFetch(url, { signal, headers, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) });
   if (!res.ok) return null;
   const data: unknown = await res.json().catch(() => null);
   return isRecord(data) ? data : null;

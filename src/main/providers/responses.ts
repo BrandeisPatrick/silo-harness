@@ -10,7 +10,7 @@
 import crypto from 'node:crypto';
 import type { ToolSpec } from './ollama';
 import type { Msg } from '../sessions';
-import { isRecord } from '../platform';
+import { isRecord, netFetch } from '../platform';
 import { CHATGPT_API, CHATGPT_USAGE_URL, ChatGptSignInNeeded, type ChatGptModel, type ChatGptToken, chatGptToken, keepChatGptModels } from './chatgpt';
 
 /** The group the app's functions are sent in */
@@ -281,7 +281,7 @@ function tokenFor(signal: AbortSignal | null | undefined, refused?: string): Pro
 /** Sends one request with the account's token; a token that was turned down is renewed and the request sent once more. */
 async function sendWithToken(path: string, signal: AbortSignal | null | undefined, init: (t: ChatGptToken) => RequestInit): Promise<{ res: Response; owner: ChatGptToken }> {
   let owner = await tokenFor(signal);
-  const go = () => fetch(`${CHATGPT_API}${path}`, { ...init(owner), signal, headers: { authorization: `Bearer ${owner.token}`, 'content-type': 'application/json' }, redirect: 'error' });
+  const go = () => netFetch(`${CHATGPT_API}${path}`, { ...init(owner), signal, headers: { authorization: `Bearer ${owner.token}`, 'content-type': 'application/json' }, redirect: 'error' });
   let res = await go();
   if (res.status === 401) {
     void res.body?.cancel();

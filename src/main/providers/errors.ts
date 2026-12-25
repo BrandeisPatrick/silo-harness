@@ -3,7 +3,7 @@
 import type { AppConfig } from '../../shared/types';
 import { isContextLengthError } from '../sessions';
 import { plainError, resolveProvider } from './providers';
-import { scrub } from '../platform';
+import { networkMessage, scrub } from '../platform';
 import { RetryGaveUp } from './retry';
 import { chatGptWords } from './responses';
 
@@ -25,7 +25,7 @@ export function providerErrorMessage(err: unknown, cfg: AppConfig): string {
   }
 }
 
-/** An error's message, with any key the providers resolved taken out (a service's error may quote it). */
+/** An error's message (what is wrong with the proxy or a certificate comes first), with any key the providers resolved taken out (a service's error may quote it). */
 export function errorMessage(err: unknown): string {
-  return scrub(err instanceof Error ? err.message : String(err));
+  return scrub(networkMessage(err) ?? (err instanceof Error ? err.message : String(err)));
 }

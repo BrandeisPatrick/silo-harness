@@ -1,6 +1,6 @@
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { formatBytes, safeSegment, saveOutput, type ToolResult } from '../tools';
-import { scrub } from '../platform';
+import { networkCause, networkMessage, scrub } from '../platform';
 
 const MAX_DETAIL = 2000;
 /** A text result longer than this is written to a file; the model gets its start and end and the path */
@@ -87,7 +87,7 @@ export function errorText(err: unknown): string {
       const m = /spawn (\S+) ENOENT/.exec(err.message);
       return `Command not found${m ? `: ${m[1]}` : ''}. Check that it is installed and on your PATH.`;
     }
-    return scrub(err.message || String(err));
+    return scrub(networkMessage(err) ?? (err.message || String(err)));
   }
   return scrub(String(err));
 }
@@ -108,6 +108,8 @@ export const firstLine = (s: string): string => s.trim().split('\n')[0] ?? '';
 export function isConnectionLoss(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const e = err as { message?: unknown; code?: unknown; cause?: { code?: unknown; message?: unknown } };
+  // (a certificate nobody here knows, a proxy that says no: the next try ends the same)
+  if (networkCause(err).own?.final) return false;
   if (e.code === 404) return true; // streamable HTTP: the server no longer knows the session (it restarted)
   const text = `${String(e.message ?? '')} ${String(e.cause?.code ?? '')} ${String(e.cause?.message ?? '')}`;
   return /fetch failed|ECONNREFUSED|ECONNRESET|EPIPE|ETIMEDOUT|EHOSTUNREACH|ENOTFOUND|socket hang up|other side closed|terminated|SSE stream disconnected|Failed to reconnect|Maximum reconnection attempts|SSE error/i.test(text);

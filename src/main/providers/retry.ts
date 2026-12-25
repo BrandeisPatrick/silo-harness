@@ -7,6 +7,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { isContextLengthError } from '../sessions';
 import type { FailKind } from '../agent';
+import { networkCause } from '../platform';
 
 /** The first try and five retries */
 export const MAX_ATTEMPTS = 6;
@@ -112,6 +113,8 @@ export function isConnectionError(err: unknown): boolean {
 export function isRetryable(err: unknown): boolean {
   if (!err || isAbort(err)) return false;
   if (isContextLengthError(err)) return false;
+  // A certificate nobody here knows, a proxy that wants a password: the next try ends the same
+  if (networkCause(err).own?.final) return false;
   const e = err as Loose;
   const message = String(e?.error?.message ?? e?.message ?? '');
   if (QUOTA.test(message) || QUOTA.test(String(e?.code ?? e?.error?.code ?? '')) || QUOTA.test(bodyType(err))) return false;

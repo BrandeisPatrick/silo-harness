@@ -1,3 +1,9 @@
+// The suites speak to servers on this machine only. A proxy of whoever runs them is not theirs to use.
+for (const name of ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS']) {
+  delete process.env[name];
+  delete process.env[name.toLowerCase()];
+}
+
 let failures = 0;
 exports.check = (label, cond, detail) => {
   if (!cond) failures++;
