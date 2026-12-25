@@ -137,9 +137,9 @@ export function shownFor(state: RunState, name: string, why: 'sign' | 'loop' | '
   };
 }
 
-/** The last step that gave something */
+/** What came out of the run: the result of the last step that made something. A check says that it is good, not what it is. */
 export function lastResult(state: RunState): { name: string; text: string } | null {
   const done = [...state.steps.values()].filter((s) => s.phase === 'over' && s.step.kind !== 'person' && s.step.kind !== 'group' && s.units.some((u) => u.out));
-  const last = done.pop();
+  const last = done.filter((s) => !state.flow.steps[s.top].back).pop() ?? done.pop();
   return last ? { name: last.step.name, text: resultOf(last) } : null;
 }

@@ -116,7 +116,7 @@ export type SiloFlowEvent =
 export interface SiloFlowResult {
   /** The flow is done */
   ok: boolean;
-  /** What its last step gave; when a person is needed, what they have to look at */
+  /** What the last step gave that is not a check; when a person is needed, what they have to look at */
   result: string;
   /** Why it is not done, and what to do next */
   error?: string;

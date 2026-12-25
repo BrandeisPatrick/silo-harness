@@ -50,7 +50,7 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
   script.Write = ({ n }) => gives(`Notes, version ${n}.`);
   script.Check = ({ messages }) => (JSON.stringify(messages).includes('version 2') ? approves() : refuses('Too short.'));
   let r = await run('--flow', 'notes', '--answer', 'what=a=b');
-  check('it runs to its end: exit 0, and the last result is all of standard output', r.code === 0 && r.out === 'Looked at all of it.\n', r);
+  check('it runs to its end: exit 0, and the approved work is all of standard output, not what the check said of it', r.code === 0 && r.out === 'Notes, version 2.\n', r);
   check('each step is a line on standard error as it goes', /notes, mock-model \(Acme\), ask mode, /.test(r.err) && /begins +Write\n[\s\S]*done +Write[\s\S]*begins +Check[\s\S]*begins +Write, round 2[\s\S]*done +Check, round 2/.test(r.err) && /Done in .* of work: .* tokens/.test(r.err), r.err);
   check('the answer is in the brief, a = in it and all', state.requests.some((q) => JSON.stringify(q.payload.messages ?? '').includes('Write about a=b.')));
   check("nothing of the app's is written", fs.readFileSync(path.join(data, 'config.json'), 'utf8') === stored && same(fs.readdirSync(data).sort(), ['config.json', 'runs']), fs.readdirSync(data));
