@@ -65,8 +65,9 @@ providers/     providers.ts (below), complete.ts (one model call, streamed or no
 web/           web_fetch and web_search without the Browser pane: the one checked way to the network (fetch.ts, address.ts),
                HTML to Markdown (html.ts), the search backends (search.ts), the two tools (tools.ts); the filter a
                sandboxed command reaches its listed websites through (site-filter.ts)
-agent/         agent.ts (Agent: one run loop bound to one session for its life: approvals, hooks, context accounting,
-               compaction, tool execution), approval-keys.ts (what an approval answer concerned, the cards only the user answers, the
+agent/         agent.ts (Agent: one run loop bound to one session for its life: approvals, hooks, tool execution),
+               context.ts (ContextKeeper: how full the context window is, old tool output pruned, the conversation compacted),
+               approval-keys.ts (what an approval answer concerned, the cards only the user answers, the
                words of an interrupted call and a hook's block),
                runtime.ts (SessionRuntime: one Agent per session, concurrent runs, foreground, LiveState, SessionStatus),
                tool-set.ts (every built-in tool), prompt.ts (the system prompt and its parts),
