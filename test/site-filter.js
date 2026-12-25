@@ -101,6 +101,19 @@ const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1'
     const other = f.pass(sites);
     await sh('curl -sS https://evil.example/', other.env);
     check('filter: each run knows its own refusals', other.refused().length === 1 && other.refused()[0] === 'evil.example');
+    // An answer that breaks off: the command hears it at once, as it would without the filter
+    const cut = net.createServer((s) => s.on('error', () => {}).once('data', (d) => {
+      s.write(`HTTP/1.1 200 OK\r\n${/chunked/.test(String(d)) ? 'Transfer-Encoding: chunked\r\n\r\n4\r\nhalf\r\n' : 'Content-Length: 1000\r\n\r\nhalf'}`);
+      setTimeout(() => s.destroy(), 100);
+    }));
+    const cutPort = await listen(cut);
+    const broken = f.pass(sitesOf([`listed.test:${cutPort}`]));
+    for (const how of ['sized', 'chunked']) {
+      const t0 = Date.now();
+      r = await sh(`curl -sS -m 8 http://listed.test:${cutPort}/${how}`, broken.env);
+      check(`filter: a plain download that is cut off midway fails at once (${how})`, r.out.startsWith('half') && r.code !== 0 && r.code !== 28 && Date.now() - t0 < 4000, [r, Date.now() - t0]);
+    }
+    cut.close();
     // A run that ends takes its open connections, and its pass, with it
     const sock = net.connect(f.port, '127.0.0.1');
     const auth = Buffer.from(new URL(p.env.HTTPS_PROXY).username + ':' + new URL(p.env.HTTPS_PROXY).password).toString('base64');

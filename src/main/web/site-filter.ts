@@ -8,7 +8,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import dns from 'node:dns/promises';
 import http from 'node:http';
 import net from 'node:net';
-import type { Duplex } from 'node:stream';
+import { type Duplex, pipeline } from 'node:stream';
 import { siteFor, type AllowedSite } from '../platform';
 import { blockedReason, isLocalName } from './address';
 
@@ -164,7 +164,8 @@ export async function startSiteFilter(opts: FilterOptions = {}): Promise<SiteFil
       keep(pass, socket);
       const out = http.request({ method: req.method, path: 'via' in to ? url.href : `${url.pathname}${url.search}`, headers, createConnection: () => socket }, (back) => {
         res.writeHead(back.statusCode ?? 502, back.headers);
-        back.pipe(res);
+        // (an answer that breaks off breaks off for the command too)
+        pipeline(back, res, () => undefined);
       });
       out.on('error', (err) => say(502, `${host} could not be reached: ${err.message}`));
       res.on('close', () => out.destroy());
