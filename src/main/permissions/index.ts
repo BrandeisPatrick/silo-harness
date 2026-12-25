@@ -1,5 +1,5 @@
 // What a command or a write may do: the shell guard (command-guard.ts, which reads a command with shell-words.ts, its
-// paths with paths.ts, plain reads with read-only.ts and aws.ts, and what a repository makes of one with
+// paths with paths.ts, the links below them with links.ts, plain reads with read-only.ts and aws.ts, and what a repository makes of one with
 // repo-programs.ts), the permission rules (rules.ts), what always asks in Auto mode (auto-rules.ts), the shell sandbox
 // with its profile (sandbox.ts, sandbox-profile.ts) and the permission modes in order (modes.ts).
 export { actionDetails, actionKey, actionLine, allowedNote, alwaysAskReason, AUTO_NOTE_PREFIX, blockedReason, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, UNAVAILABLE_REASON } from './auto-rules';

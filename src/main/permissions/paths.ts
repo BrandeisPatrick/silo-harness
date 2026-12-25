@@ -128,7 +128,7 @@ export function secretAt(p: string, folders: LineFolders): boolean {
 const MAX_NAMED = 500;
 
 /** The files a word with wildcards names (docs/*.md), as the shell does: links too, dotfiles only when asked for */
-function filesNamed(abs: string): string[] {
+export function filesNamed(abs: string): string[] {
   if (!/[*?[]/.test(abs)) return [abs];
   let at = ['/'];
   for (const seg of abs.split('/').filter(Boolean)) {
@@ -317,7 +317,7 @@ export function isHomeScanRoot(p: string, cwd: string): boolean {
  * A command's operands and option values: short clusters (-rn) and `--long=value` read, a value taken from the rest of
  * the cluster or the next word for the letters in `shortValue` and the names in `longValue`; after `--` all are operands.
  */
-function operands(args: string[], shortValue: string, longValue: string[] = []): { ops: string[]; values: Map<string, string[]> } {
+export function operands(args: string[], shortValue: string, longValue: string[] = []): { ops: string[]; values: Map<string, string[]> } {
   const ops: string[] = [];
   const values = new Map<string, string[]>();
   const put = (k: string, v: string | undefined) => values.set(k, [...(values.get(k) ?? []), v ?? '']);
@@ -355,13 +355,17 @@ function operands(args: string[], shortValue: string, longValue: string[] = []):
 /** A depth option's value (fd -d 1, tree -L 1, find -maxdepth 1) is 1 or less */
 const shallow = (v: string[] | undefined): boolean => !!v && v.some((x) => /^\d+$/.test(x) && Number(x) <= 1);
 
-/**
- * True when a simple command walks a folder recursively whose root is the home folder, /, /Users, /Volumes or
- * ~/Library (isHomeScanRoot): find, fd, grep -r, rg, ag, ack, tree and du, ls -R. With no folder named it walks the
- * working directory. A depth limit of 1 (find -maxdepth 1, fd -d 1, tree -L 1) lists one level only; du always walks.
- */
-export function scansHome(prog: string, args: string[], cwd: string): boolean {
-  let roots: string[];
+export interface Walk {
+  /** The folders (or files) named; none: the working directory */
+  roots: string[];
+  /** A depth limit of 1 (find -maxdepth 1, fd -d 1, tree -L 1) */
+  oneLevel: boolean;
+  /** Its options, as `operands` reads them (find: none) */
+  values: Map<string, string[]>;
+}
+
+/** What a simple command that searches walks: find, fd, and grep -r, rg, ag, ack; null for a grep that does not recurse, and any other */
+export function searchWalk(prog: string, args: string[]): Walk | null {
   switch (prog) {
     case 'find': {
       // options (-H -L -P -E -X -s -x, -f path), then the starting points, then the expression
@@ -374,16 +378,13 @@ export function scansHome(prog: string, args: string[], cwd: string): boolean {
         else starts.push(args[i]);
       }
       const max = args.indexOf('-maxdepth');
-      if (max >= 0 && shallow([args[max + 1]])) return false;
-      roots = starts.length ? starts : ['.'];
-      break;
+      return { roots: starts, oneLevel: max >= 0 && shallow([args[max + 1]]), values: new Map() };
     }
     case 'fd':
     case 'fdfind': {
       const { ops, values } = operands(args, 'edtEcjSoxX', ['--extension', '--type', '--exclude', '--max-depth', '--min-depth', '--exact-depth', '--color', '--threads', '--size', '--changed-within', '--changed-before', '--owner', '--base-directory', '--search-path', '--path-separator', '--max-results', '--ignore-file', '--exec', '--exec-batch', '--batch-size', '--format']);
-      if (shallow(values.get('-d')) || shallow(values.get('--max-depth')) || shallow(values.get('--exact-depth'))) return false;
-      roots = [...ops.slice(1), ...(values.get('--search-path') ?? []), ...(values.get('--base-directory') ?? [])];
-      break;
+      const oneLevel = shallow(values.get('-d')) || shallow(values.get('--max-depth')) || shallow(values.get('--exact-depth'));
+      return { roots: [...ops.slice(1), ...(values.get('--search-path') ?? []), ...(values.get('--base-directory') ?? [])], oneLevel, values };
     }
     case 'grep':
     case 'egrep':
@@ -395,13 +396,25 @@ export function scansHome(prog: string, args: string[], cwd: string): boolean {
       const { ops, values } = isGrep
         ? operands(args, 'efmABCdD', ['--regexp', '--file', '--max-count', '--context', '--after-context', '--before-context', '--directories', '--devices', '--include', '--exclude', '--exclude-dir', '--label', '--color', '--colour'])
         : operands(args, prog === 'rg' ? 'ABCefgmMtTjEdr' : 'ABCGgmp', ['--regexp', '--file', '--glob', '--iglob', '--type', '--type-not', '--max-count', '--max-columns', '--threads', '--encoding', '--replace', '--max-depth', '--maxdepth', '--depth', '--context', '--after-context', '--before-context', '--color', '--colors', '--sort', '--sortr', '--type-add', '--path-to-ignore', '--ignore', '--ignore-dir', '--file-search-regex']);
-      if (isGrep && !(values.has('-r') || values.has('-R') || values.has('--recursive') || values.has('--dereference-recursive') || (values.get('-d') ?? values.get('--directories') ?? []).includes('recurse'))) return false;
-      if ((prog === 'rg' && shallow(values.get('-d'))) || shallow(values.get('--max-depth')) || shallow(values.get('--maxdepth')) || shallow(values.get('--depth'))) return false;
+      if (isGrep && !(values.has('-r') || values.has('-R') || values.has('--recursive') || values.has('--dereference-recursive') || (values.get('-d') ?? values.get('--directories') ?? []).includes('recurse'))) return null;
+      const oneLevel = (prog === 'rg' && shallow(values.get('-d'))) || shallow(values.get('--max-depth')) || shallow(values.get('--maxdepth')) || shallow(values.get('--depth'));
       // the pattern comes first unless -e/-f gave it (rg --files lists, it takes no pattern)
       const given = values.has('-e') || values.has('-f') || values.has('--regexp') || values.has('--file') || values.has('--files') || (!isGrep && prog !== 'rg' && values.has('-g'));
-      roots = given ? ops : ops.slice(1);
-      break;
+      return { roots: given ? ops : ops.slice(1), oneLevel, values };
     }
+    default:
+      return null;
+  }
+}
+
+/**
+ * True when a simple command walks a folder recursively whose root is the home folder, /, /Users, /Volumes or
+ * ~/Library (isHomeScanRoot): find, fd, grep -r, rg, ag, ack, tree and du, ls -R. With no folder named it walks the
+ * working directory. A depth limit of 1 lists one level only; du always walks.
+ */
+export function scansHome(prog: string, args: string[], cwd: string): boolean {
+  let roots: string[];
+  switch (prog) {
     case 'tree': {
       const { ops, values } = operands(args, 'LPIoHT', ['--filelimit', '--charset', '--timefmt', '--sort']);
       if (shallow(values.get('-L'))) return false;
@@ -420,8 +433,11 @@ export function scansHome(prog: string, args: string[], cwd: string): boolean {
       // ls ~/* lists what is inside every folder in home (Desktop, Documents …); ls -d names them only
       return !values.has('-d') && !values.has('--directory') && ops.some((o) => o.endsWith('*') && isHomeScanRoot(o, cwd));
     }
-    default:
-      return false;
+    default: {
+      const walk = searchWalk(prog, args);
+      if (!walk || walk.oneLevel) return false;
+      roots = walk.roots;
+    }
   }
   if (!roots.length) roots = ['.'];
   return roots.some((r) => isHomeScanRoot(r, cwd));
@@ -448,7 +464,7 @@ export function setAppDataDir(dir: string | null): void {
 }
 
 /** The real path of `p`, or of its nearest existing folder with the rest appended */
-function realish(p: string): string {
+export function realish(p: string): string {
   let cur = p;
   const rest: string[] = [];
   for (let i = 0; i < 64; i++) {

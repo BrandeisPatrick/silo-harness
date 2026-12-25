@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { onMachine } from '../platform';
 import { gitChangedFiles, gitTop, textOf } from './changes';
-import { quiet } from './git-run';
+import { quiet } from '../machines';
 
 export interface ProjectMark {
   /** The commit; none: no git repository, or one with no commit yet */

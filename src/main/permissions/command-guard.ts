@@ -7,6 +7,7 @@
 import path from 'node:path';
 import { isAwsRead } from './aws';
 import { BROAD_TARGETS, expandHome, gitWords, insideCwd, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, SCAN_REASON, scansHome, secretAt, segmentsHold, writesOutside, writesRuleFile, type LineFolders } from './paths';
+import { followsToSecret } from './links';
 import { isReadOnlyCommand } from './read-only';
 import { allSimpleCommands, argvOf, lineCommands, MAX_DEPTH, NULL_DEVICES, sudoInner, type Lexed } from './shell-words';
 
@@ -206,6 +207,7 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
     if ((prog === 'echo' || prog === 'printf' || prog === 'print') && printsSecret(simple)) return 'reads secrets';
     if (prog === 'env' && !targets.length && !flags.length) return 'reads secrets';
     if (!NO_READ_PROGRAMS.has(prog) && args.some((a) => pathsIn(a).some((p) => secretAt(p, folders)))) return 'reads secrets';
+    if (followsToSecret(prog, args, folders)) return 'reads secrets';
     if (prog === 'sed' && flags.some((f) => /^-[a-zA-Z]*i/.test(f) || f === '--in-place') && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';
     if (WRITE_PROGRAMS.has(prog) && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';
     if (prog === 'tee' && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';
