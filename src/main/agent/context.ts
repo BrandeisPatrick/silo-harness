@@ -530,7 +530,7 @@ export class ContextKeeper {
         const brief = compactedPreamble(summary, filesTouched(folded), this.requestToCarry(folded), this.foldedLoads(cfg, cut));
         if (estimateMessageTokens({ role: 'user', content: brief }) >= estimateTokens(folded)) throw new Error('The summary was not smaller than the messages.');
         const info = this.fold(cut, brief, summary, { reason, before, pruned, stage: 'summary' });
-        await this.host.fireHook('PostCompact', { trigger: reason, compact_summary: summary }, { match: [reason] });
+        await this.host.fireHook('PostCompact', { trigger: reason, compact_summary: summary }, { match: [reason], signal });
         return { ok: true, info };
       } catch (err) {
         error = signal.aborted ? 'Compaction was stopped.' : errorMessage(err);

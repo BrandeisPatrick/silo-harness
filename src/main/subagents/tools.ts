@@ -206,7 +206,7 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
         } catch {
           id = named(ref, ctx).id; // not related: let the merge say why it is refused
         }
-        const r = await svc.mergeFull(ctx.sessionId, id, { viaTool: true });
+        const r = await svc.mergeFull(ctx.sessionId, id, { viaTool: true, signal: ctx.signal });
         if (!r.ok) return { content: `Error: ${r.error}` };
         return { content: `${r.text ?? ''}${await branchNote(dir.cwdOf(ctx.sessionId), dir.cwdOf(id))}` };
       }),

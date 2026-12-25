@@ -42,7 +42,7 @@ import { madeCall } from './flow-wall';
 import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan, type ApprovalOutcome, type PendingApproval } from './approvals';
 import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
-import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, messageFor, queue, sendNow, startTurn, stopTurnClock, takeSendingNow, unqueue } from './queue';
+import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, messageFor, queue, sendNow, startTurn, stopTurnClock, takeBack, takeSendingNow, unqueue } from './queue';
 import { SkillUse, type SkillOffer } from './skill-use';
 import { tidyCall } from './tool-args';
 import { inLane, outcomeOf, prepareTool, shareable, storedCalls } from './tool-run';
@@ -417,7 +417,14 @@ export class Agent {
     return hasQueued(this, id);
   }
 
+  /** The user's Stop: the run ends, and nothing follows it (a message on its way with "Send now" included). */
   stop(): void {
+    takeBack(this);
+    this.cut();
+  }
+
+  /** Ends the step in progress and with it the run; what comes after it is the caller's to say (sendNow). */
+  cut(): void {
     stop(this);
   }
 
@@ -961,6 +968,8 @@ export class Agent {
         console.error('[agent] the end of a run failed:', err);
         this.emit({ type: 'error', message: errorMessage(err) });
       }
+      // The user's message is neither in the conversation nor refused by a hook: it goes back to the composer
+      if (!entered && !queuedId && origin === 'user' && reason !== 'done') this.emit({ type: 'message_returned', text: userText, attachments });
       this.runEnded(reason, { entered, lastText, queuedId, ...this.runResult(this.finishTiming(timer, reason), runSession) });
     }
   }

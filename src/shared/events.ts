@@ -3,7 +3,7 @@ import type { McpCallNames } from './mcp';
 import type { ImageInfo } from './images';
 import type { AutoBlock } from './auto-mode';
 import type { ArtifactInfo } from './workspace';
-import type { CompactionInfo, ContextInfo, MessageOrigin, PlanInfo, QuestionAnswer, QueuedMessage, SessionMeta, TaskItem, UserQuestion } from './session';
+import type { CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PlanInfo, QuestionAnswer, QueuedMessage, SessionMeta, TaskItem, UserQuestion } from './session';
 import type { CallRecord, RunInfo, RunResult } from './history';
 
 export type AgentEvent =
@@ -47,6 +47,8 @@ export type AgentEvent =
   | { type: 'queue_delivered'; id: string }
   /** The run ended before a queued message was delivered; the renderer puts it back into the composer */
   | { type: 'queue_dropped'; id: string }
+  /** The run ended (a Stop, an error) before the user's message was in the conversation: it goes back to the composer */
+  | { type: 'message_returned'; text: string; attachments: ImageAttachment[] }
   /** The model created or updated an artifact; the main process has already navigated the Browser pane to it */
   | { type: 'artifact'; artifact: ArtifactInfo; action: 'created' | 'updated' }
   /** The agent replaced its task list (update_tasks); an empty list clears the card */

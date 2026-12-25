@@ -363,7 +363,8 @@ Every agent emits through the runtime, which notes the event in the session's Li
 a run ends with its turn, and looks at the queue again after a Stop hook and the goal's check. `send` with a non-user origin to a running session queues it like a typed message; if the run is
 stopped before delivery the message is dropped (`queue_dropped`), so the sender decides whether to resend (a message
 from another session is held instead: see Messages between sessions). "Send now" on a queued row (`chat:sendNow` →
-`Agent.sendNow(id)`) takes the message out of the queue and calls `stop()`; the run's end emits
+`Agent.sendNow(id)`) takes the message out of the queue and cuts the run (`cut()`; a Stop until the next run starts puts it
+back, and nothing follows); the run's end emits
 `run_end { reason, continued: true }` with the agent still `running` and starts the next run with that message at once
 (`queue_delivered` when its UserPromptSubmit hooks accept it, `queue_dropped` when they refuse it). The rest of the queue
 stays and is delivered after that run's first model call. Listeners treat a `continued` end as no end at all: no
@@ -381,7 +382,8 @@ artifact is stored without navigating). Terminal tabs and MCP servers are shared
 - `new Agent(getConfig, browser, store, getSkills(cwd), emit, terminal?, artifacts?, mcp?, opts?: { session?, app?, foreground?, tools?, prompt? })`.
   `run(text, attachments?, { origin?, from? })`, `enqueue(text, attachments?, { origin?, from? })`, `cwd()`.
 - Events added: `user_message { text, images, origin, turn?, from? }` after each user message enters the
-  conversation, `assistant_message { text, toolCalls }`, `approval_resolved { id, ok, scope }`, `run_end.text`.
+  conversation (`message_returned { text, attachments }` instead when the run ended before the user's message did),
+  `assistant_message { text, toolCalls }`, `approval_resolved { id, ok, scope }`, `run_end.text`.
 - `ToolContext` adds `sessionId`, `app?`, `foreground()`, and `approve(name, detail, target?, { custom?, alwaysAsk?, sessionKey?, sessionLabel? })`:
   a custom approval is refused in plan mode, asks in ask/acceptEdits/auto, runs in bypass unless `alwaysAsk`; its
   card has only Allow and Deny (`alwaysLabel`/`projectLabel` are ''), unless it has a `sessionKey`: then `alwaysLabel`

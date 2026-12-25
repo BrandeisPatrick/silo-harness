@@ -98,6 +98,7 @@ export function portableInput(event: HookEvent, input: Record<string, unknown>):
 /** Reads a handler's answer: nothing for no opinion, or one object in exactly one of the event's shapes; anything else is a failure, which decides nothing. */
 export function readPortable(event: HookEvent, r: RawResult): Verdict {
   const fail = (failure: string, label = 'error', exitCode?: number): Verdict => ({ failure, label, ...(exitCode !== undefined ? { exitCode } : {}), stderr: failure.split('\n')[0] });
+  if (r.kind === 'stopped') return { label: 'stopped' };
   if (r.kind === 'timeout') return fail('timed out', 'timeout');
   if (r.kind === 'error') return fail(`could not run: ${r.message}`);
   if (r.code !== 0) return fail(`exit code ${r.code}${r.stderr.trim() ? `: ${r.stderr.trim().split('\n')[0]}` : ''}`, 'error', r.code);

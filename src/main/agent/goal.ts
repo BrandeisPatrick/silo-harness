@@ -171,11 +171,13 @@ export class GoalKeeper {
     this.sending = true;
     try {
       host.enqueue(goalMessage(goal, verdict.reason), [], { origin: 'goal' });
-      if (!(await host.drainQueue(skills))) return this.pause(goal, 'A hook held back the message that sends the agent on.');
+      const sent = await host.drainQueue(skills);
+      if (signal.aborted) return 'end';
+      if (!sent) return this.pause(goal, 'A hook held back the message that sends the agent on.');
     } finally {
       this.sending = false;
     }
-    return host.hookStop || signal.aborted ? 'end' : 'go';
+    return host.hookStop ? 'end' : 'go';
   }
 
   /** The run is over: a goal still at work is paused, unless something it waits for starts the next run. */

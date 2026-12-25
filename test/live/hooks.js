@@ -1,7 +1,7 @@
 // Live check of hooks in the real window, with the mock model scripted to call tools: a PreToolUse command hook that
 // blocks rm (a notice in the transcript, the file survives), a PostToolUse hook that appends to a log file (with a
 // statusMessage in the status line while it runs), a UserPromptSubmit hook whose stdout reaches the model, a Stop hook
-// that sends the run back once, the fixture mod (test/fixtures/hooks-mod) whose worker view asks before every read
+// that sends the run back once, Stop while a UserPromptSubmit hook runs (the message is back in the composer), the fixture mod (test/fixtures/hooks-mod) whose worker view asks before every read
 // (the approval card appears, even in bypass mode), and Settings → Developer → Hooks listing them and their runs.
 // Screenshots (light and dark, scale 2): Settings → Developer → Hooks and the hook notice in the transcript, into $SHOTS.
 // Run: npm run build && node test/live/hooks.js
@@ -52,7 +52,7 @@ function setUp() {
     hooks: {
       PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', if: 'Bash(rm *)', command: blockRm, timeout: 30 }] }],
       PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: logCall, statusMessage: 'Logging the call…' }] }],
-      UserPromptSubmit: [{ hooks: [{ type: 'command', command: "echo 'Hook note: the codename is MARMOT'" }] }],
+      UserPromptSubmit: [{ hooks: [{ type: 'command', command: "grep -q '\\[slow\\]' && sleep 20; echo 'Hook note: the codename is MARMOT'" }] }],
       Stop: [{ hooks: [{ type: 'command', command: stopOnce }] }],
     },
   };
@@ -140,6 +140,17 @@ const notices = (app) => app.evaluate(`[...document.querySelectorAll('#messages 
     check('once allowed, the read runs', !!readResult, readResult);
     const n3 = await notices(app);
     check('the mod\'s PostToolUse systemMessage is a notice', n3.some((t) => /Hooks fixture saw Read/.test(t)), n3);
+
+    // 3b. Stop while the UserPromptSubmit hook runs: the message is in no conversation yet, so it is back in the composer
+    const before = await app.evaluate(`document.querySelectorAll('#messages .msg.user').length`);
+    await app.send('Words worth keeping [slow]');
+    await app.waitFor(`document.getElementById('send-btn').classList.contains('stop')`, 5_000, 'the run to start');
+    await sleep(300);
+    await app.evaluate(`document.getElementById('send-btn').click()`);
+    await app.waitIdle(5_000);
+    const returned = await app.evaluate(`({ text: document.getElementById('input').value, bubbles: document.querySelectorAll('#messages .msg.user').length, last: [...document.querySelectorAll('#messages .msg.system')].pop()?.innerText.trim() })`);
+    check('Stop during a UserPromptSubmit hook: the message is back in the composer, not in the chat', returned.text === 'Words worth keeping [slow]' && returned.bubbles === before && returned.last === 'Interrupted.', returned);
+    await app.evaluate(`document.getElementById('input').value = ''`);
 
     // 4. Settings → Developer → Hooks (the old 'hooks' page id lands there)
     await app.evaluate(`window.__oc_debug.settings.open('hooks')`);

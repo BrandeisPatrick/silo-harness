@@ -14,6 +14,7 @@ import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
 import type { Outcome, PermissionProbe, ToolTimer } from './perf';
 import type { CallRef, PreparedTool } from './agent';
 import type { SkillUse } from './skill-use';
+import { untilStop } from './hooks';
 
 /** The built-in tools (the reads below are shared only when the tool is the built-in one, not a registered namesake) */
 const BUILT_IN_TOOLS: ReadonlySet<Tool> = new Set([...allTools('ask'), ...allTools('plan'), ...allTools('plan', true), ...allTools('plan', 'sites'), ...allTools('plan', 'there')]);
@@ -282,8 +283,8 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     const outcome: Outcome = host.outcomeOf(ok, interrupted, result.content, timing);
     const postAt = performance.now();
     const post = ok
-      ? await host.fireHook('PostToolUse', { ...hookFields(), tool_response: result.content }, { match: names, tool: { names, input: toolInput() } })
-      : await host.fireHook('PostToolUseFailure', { ...hookFields(), error: result.content, is_interrupt: interrupted }, { match: names, tool: { names, input: toolInput() } });
+      ? await host.fireHook('PostToolUse', { ...hookFields(), tool_response: result.content }, { match: names, tool: { names, input: toolInput() }, ...untilStop(ctx.signal) })
+      : await host.fireHook('PostToolUseFailure', { ...hookFields(), error: result.content, is_interrupt: interrupted }, { match: names, tool: { names, input: toolInput() }, ...untilStop(ctx.signal) });
     await ctx.afterHooks?.(Boolean(post?.ran)).catch((err: unknown) => console.warn('[agent] what the hooks made of a file could not be noted:', err));
     timing?.postHook(performance.now() - postAt);
     const event = ok ? 'PostToolUse' : 'PostToolUseFailure';

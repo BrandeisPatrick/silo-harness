@@ -40,7 +40,7 @@ export interface MergeOutcome {
 
 export interface SubagentsOptions {
   /** The merge report; default: the model of the session it goes `into` (summary.ts). Tests and the live rig use the real one. */
-  summarize?: (title: string, kind: 'sub-session' | 'fork', messages: Msg[], onUsage: ((u: Usage) => void) | undefined, into: string) => Promise<string>;
+  summarize?: (title: string, kind: 'sub-session' | 'fork', messages: Msg[], onUsage: ((u: Usage) => void) | undefined, into: string, signal?: AbortSignal) => Promise<string>;
 }
 
 export class Subagents {
@@ -54,7 +54,7 @@ export class Subagents {
     private readonly app: App,
     opts: SubagentsOptions = {},
   ) {
-    this.summarize = opts.summarize ?? ((title, kind, messages, onUsage, into) => writeMergeReport(app.configFor(into), title, kind, messages, onUsage));
+    this.summarize = opts.summarize ?? ((title, kind, messages, onUsage, into, signal) => writeMergeReport(app.configFor(into), title, kind, messages, onUsage, signal));
     this.directory = new SessionDirectory(app);
     this.messages = new SessionMessages(app, this.directory);
   }
@@ -188,9 +188,9 @@ export class Subagents {
 
   /**
    * Merges a sub-session or fork into the session it came from. With `viaTool` the report is only returned (the
-   * tool result puts it in the caller's context); otherwise it is added to the target's conversation.
+   * tool result puts it in the caller's context); otherwise it is added to the target's conversation. `signal`: a Stop.
    */
-  async mergeFull(intoId: string, fromId: string, opts: { viaTool?: boolean } = {}): Promise<MergeOutcome> {
+  async mergeFull(intoId: string, fromId: string, opts: { viaTool?: boolean; signal?: AbortSignal } = {}): Promise<MergeOutcome> {
     let src: ReturnType<Subagents['mergeSource']>;
     try {
       src = this.mergeSource(intoId, fromId, opts.viaTool === true);
@@ -208,9 +208,10 @@ export class Subagents {
         const s = this.app.store.get(into.id);
         const cfg = this.app.configFor(into.id);
         if (s) this.app.runtime.emit(s.id, chargeSession(s, callSource(cfg), usage, cfg, { for: 'merge', ms: Date.now() - sent }));
-      }, into.id);
+      }, into.id, opts.signal);
+      opts.signal?.throwIfAborted();
     } catch (err) {
-      return { ok: false, error: `The merge summary could not be written: ${err instanceof Error ? err.message : String(err)}` };
+      return { ok: false, error: opts.signal?.aborted ? 'The merge was stopped; nothing was merged.' : `The merge summary could not be written: ${err instanceof Error ? err.message : String(err)}` };
     } finally {
       this.merging.delete(from.id);
     }

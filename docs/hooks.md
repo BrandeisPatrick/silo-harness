@@ -122,6 +122,8 @@ The hooks of one event run in parallel, each within its own timeout. Their decis
 
 **Stop.** A block sends the run back to the model with the reason as a note, and Stop fires again when it ends, with `stop_hook_active: true`. An exit code 2 sends a run back once; after that only a JSON `"decision": "block"` does, so a script that checks `stop_hook_active` decides for itself, and no run is sent back more than 8 times. A message that comes in while a Stop hook runs (yours, a sub-session's report, a schedule) is delivered in the same run, and Stop fires again after it.
 
+**When the user presses Stop.** The run ends at once, whatever hook it waits for: a hook that runs then is ended and decides nothing. `PostToolUse` or `PostToolUseFailure` of the call that was cut still runs and gets 2 seconds; `SessionEnd` and `Notification` are left alone. A `SessionStart` hook that was cut runs again with the next message. A message whose hooks had not let it through yet goes back to the composer.
+
 ## Examples
 
 Block `rm` in Bash:

@@ -14,6 +14,7 @@ export interface QueueHost {
   runStartedAt: number;
   turnClock: { at: number; startedAt: number } | null;
   running: boolean;
+  readonly abortController: AbortController | null;
   readonly store: SessionStore;
   readonly emit: (ev: AgentEvent) => void;
   queued: QueuedMessage[];
@@ -21,7 +22,7 @@ export interface QueueHost {
   readonly skillUse: SkillUse;
   modelView(): Msg[];
   cwd(): string;
-  stop(): void;
+  cut(): void;
   addHookNote(event: HookEvent, lines: string[], what?: string): void;
   promptHooks(text: string, origin: MessageOrigin, from?: string): Promise<{ ok: boolean; context: string[] }>;
   startRun(userText: string, attachments: ImageAttachment[], opts: SendOptions, queuedId?: string): Promise<void>;
@@ -69,7 +70,7 @@ export function messageFor(host: Pick<QueueHost, 'session' | 'skillUse' | 'model
 
 /**
  * Moves queued messages into the conversation (in order), each past the UserPromptSubmit hooks. Returns true when
- * any was delivered.
+ * any was delivered. A Stop during a hook leaves that message and those behind it in the queue.
  */
 export async function drainQueue(host: QueueHost, skills: Skill[]): Promise<boolean> {
   if (!host.queued.length) return false;
@@ -78,6 +79,10 @@ export async function drainQueue(host: QueueHost, skills: Skill[]): Promise<bool
   let delivered = false;
   for (const m of batch) {
     const accepted = await host.promptHooks(m.text, m.origin ?? 'queue', m.from);
+    if (host.abortController?.signal.aborted) {
+      host.queued.unshift(...batch.slice(batch.indexOf(m)));
+      break;
+    }
     if (!accepted.ok) {
       host.emit({ type: 'queue_dropped', id: m.id });
       continue;
@@ -95,18 +100,25 @@ export async function drainQueue(host: QueueHost, skills: Skill[]): Promise<bool
 }
 
 /**
- * "Send now" on the queued message `id`: cuts the current step short exactly as stop() does (a running command is
+ * "Send now" on the queued message `id`: cuts the current step short exactly as a Stop does (a running command is
  * stopped, a waiting card closes as interrupted, a retry wait ends) and, when the run has ended (its tail repaired
  * and saved), starts the next run with this message. The rest of the queue stays queued. False when the message is
- * not queued here any more, or another message is already on its way this way.
+ * not queued here any more, or another message is already on its way this way. A Stop until then takes it back
+ * (takeBack): the run ends and nothing follows.
  */
 export function sendNow(host: QueueHost, id: string): boolean {
   if (!host.running || host.sendingNow) return false;
   const i = host.queued.findIndex((m) => m.id === id);
   if (i < 0) return false;
   host.sendingNow = host.queued.splice(i, 1)[0];
-  host.stop();
+  host.cut();
   return true;
+}
+
+/** The message "Send now" chose waits again, first in the queue. */
+export function takeBack(host: QueueHost): void {
+  const m = takeSendingNow(host);
+  if (m) host.queued.unshift(m);
 }
 
 export function takeSendingNow(host: QueueHost): QueuedMessage | null {

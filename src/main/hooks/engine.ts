@@ -63,10 +63,11 @@ export interface FireContext {
   match?: string[];
   /** Tool events: the tool's names and its Claude Code-shaped input, for `if` rules */
   tool?: { names: string[]; input: Record<string, unknown> };
+  /** Ends the hooks that run with it (a Stop) */
   signal?: AbortSignal;
   /** Called with a handler's statusMessage while it runs, then with null */
   status?: (text: string | null) => void;
-  /** SessionEnd: the shared budget (ms) */
+  /** All of them together get no longer than this (ms); on SessionEnd a longer timeout of a hook's own raises it */
   budgetMs?: number;
 }
 
@@ -232,7 +233,9 @@ export class HookEngine {
         const plugin = c.plugin;
         const text = plugin?.portable ? JSON.stringify(portableInput(event, input)) : json;
         const read = (r: RawResult, o: { onFailure?: 'continue' | 'block' }) => (plugin?.portable ? readPortable(event, r) : readResult(event, o, r));
-        const timeoutMs = budget !== undefined ? Math.max(1, budget - (Date.now() - started)) : h.type === 'mod' ? h.timeoutMs : (h.timeout ?? defaultTimeout(event)) * 1000;
+        const own = h.type === 'mod' ? h.timeoutMs : (h.timeout ?? defaultTimeout(event)) * 1000;
+        const left = budget === undefined ? own : Math.max(1, budget - (Date.now() - started));
+        const timeoutMs = event === 'SessionEnd' ? left : Math.min(own, left);
         const t0 = Date.now();
         if (h.type === 'command' && h.async) {
           // In the background: no decision is waited for; its output is reported when it ends.
@@ -243,7 +246,7 @@ export class HookEngine {
           return { c, v: null };
         }
         if (h.type === 'mod') {
-          const v = await this.runModHandler(h.mod, h.name, event, input, timeoutMs);
+          const v = await this.runModHandler(h.mod, h.name, event, input, timeoutMs, ctx.signal);
           this.record(c, event, target, v, Date.now() - t0, ctx.sessionId);
           return { c, v };
         }
@@ -271,17 +274,23 @@ export class HookEngine {
     return true;
   }
 
-  private async runModHandler(mod: string, name: string, event: HookEvent, input: Record<string, unknown>, timeoutMs: number): Promise<Verdict> {
+  private async runModHandler(mod: string, name: string, event: HookEvent, input: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<Verdict> {
     if (!this.o.runMod) return { label: 'skipped', failure: undefined };
-    let reply: ModHookReply;
+    if (signal?.aborted) return { label: 'stopped' };
+    let reply: ModHookReply | null;
+    let stopped = () => {};
     try {
       reply = await Promise.race([
+        new Promise<null>((r) => signal?.addEventListener('abort', (stopped = () => r(null)), { once: true })),
         this.o.runMod(mod, event, input, timeoutMs),
         new Promise<ModHookReply>((r) => setTimeout(() => r({ skipped: `did not answer within ${Math.round(timeoutMs / 100) / 10} s` }), timeoutMs + 50)),
       ]);
     } catch (err) {
       reply = { error: err instanceof Error ? err.message : String(err) };
+    } finally {
+      signal?.removeEventListener('abort', stopped);
     }
+    if (!reply) return { label: 'stopped' };
     if (reply.skipped) {
       this.o.log?.(`[hooks] ${event}: the mod ${name} was skipped: ${reply.skipped}`);
       return { label: 'skipped', stderr: reply.skipped };

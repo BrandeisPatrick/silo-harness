@@ -10,6 +10,11 @@ import type { AgentOptions } from './agent';
 
 /** How many times Stop hooks may send one run back to work (a hook that keeps blocking is stopped here) */
 const MAX_STOP_CONTINUES = 8;
+/** What the hooks of a call a Stop cut get in all: they still hear of it, and the run waits no longer than this */
+const AFTER_STOP_MS = 2000;
+
+/** For a hook about something that has happened: a Stop ends one that runs, and one that starts after it gets a moment. */
+export const untilStop = (signal: AbortSignal | undefined): Pick<FireContext, 'signal' | 'budgetMs'> => (signal?.aborted ? { budgetMs: AFTER_STOP_MS } : { signal });
 
 export interface HooksHost {
   session: Session;
@@ -94,11 +99,12 @@ export function windowFocused(host: HooksHost): boolean {
  */
 export async function stopHooks(host: HooksHost, last: string, continues: number): Promise<string | null> {
   const active = continues > 0;
+  const signal = host.abortController?.signal;
   const parent = host.session.parentId;
   const fields: Record<string, unknown> = { stop_hook_active: active, last_assistant_message: last };
   const out = parent
-    ? await host.fireHook('SubagentStop', { ...fields, agent_id: host.session.id, agent_type: 'sub-session', agent_transcript_path: host.store.file(host.session.id) }, { match: ['sub-session'], sessionId: parent, transcriptPath: host.store.file(parent) })
-    : await host.fireHook('Stop', fields);
+    ? await host.fireHook('SubagentStop', { ...fields, agent_id: host.session.id, agent_type: 'sub-session', agent_transcript_path: host.store.file(host.session.id) }, { match: ['sub-session'], sessionId: parent, transcriptPath: host.store.file(parent), signal })
+    : await host.fireHook('Stop', fields, { signal });
   if (!out?.block) return null;
   const event = parent ? 'SubagentStop' : 'Stop';
   if (continues >= MAX_STOP_CONTINUES) {
@@ -122,21 +128,25 @@ export function addHookNote(host: HooksHost, event: HookEvent, lines: string[], 
   if (text) host.store.append(host.session, { role: 'user', content: `${HOOK_NOTE_PREFIX}${what}: ${event}]\n${text}` });
 }
 
-/** SessionStart, once per session in this app session: startup for a new session, resume for one that has messages. */
+/**
+ * SessionStart, once per session in this app session: startup for a new session, resume for one that has messages. Cut by a
+ * Stop, it starts over with the next message.
+ */
 export async function startSessionHooks(host: HooksHost): Promise<void> {
   if (host.sessionStarted) return;
   host.sessionStarted = true;
+  const signal = host.abortController?.signal;
   const source = host.session.messages.length ? 'resume' : 'startup';
   // First, so that the hooks find what it installs
   const setup = worktreeSetup(host);
   if (setup?.waits(host.cwd())) {
-    const done = await setup.run(host.cwd(), { signal: host.abortController?.signal, status: (text) => host.emit({ type: 'hook_status', text }) });
+    const done = await setup.run(host.cwd(), { signal, status: (text) => host.emit({ type: 'hook_status', text }) });
     host.addHookNote('SessionStart', [done.note]);
     if (done.problem) host.emit({ type: 'error', kind: 'notice', message: done.problem });
     host.emit({ type: 'hook_status', text: '' });
-    if (host.abortController?.signal.aborted) return;
   }
-  const out = await host.fireHook('SessionStart', { source }, { match: [source] });
+  const out = signal?.aborted ? null : await host.fireHook('SessionStart', { source }, { match: [source], signal });
+  if (signal?.aborted) return void (host.sessionStarted = false);
   if (out?.context.length) host.addHookNote('SessionStart', out.context);
   if (out?.block) host.emit({ type: 'error', kind: 'notice', message: out.block });
 }
@@ -150,13 +160,15 @@ export async function endSession(host: HooksHost, reason: 'deleted' | 'quit'): P
 
 /**
  * UserPromptSubmit for a message about to enter the conversation. Returns false when a hook blocked it (the message is
- * dropped and the reason shown); its context follows the message as a note. The hook sees where the message came from
+ * dropped and the reason shown) or the run was stopped meanwhile; its context follows the message as a note. The hook sees where the message came from
  * (silo_origin) and, for one from another session, which session sent it (silo_from_session).
  */
 export async function promptHooks(host: HooksHost, text: string, origin: MessageOrigin, from?: string): Promise<{ ok: boolean; context: string[] }> {
   const fields: Record<string, unknown> = { prompt: text, silo_origin: origin };
   if (origin === 'session') fields.silo_from_session = { id: from ?? null, title: (from && host.store.get(from)?.title) || null };
-  const out = await host.fireHook('UserPromptSubmit', fields);
+  const signal = host.abortController?.signal;
+  const out = await host.fireHook('UserPromptSubmit', fields, { signal });
+  if (signal?.aborted) return { ok: false, context: [] };
   if (!out) return { ok: true, context: [] };
   if (out.block) {
     host.emit({ type: 'error', kind: 'notice', message: `A UserPromptSubmit hook blocked this message: ${plainReason(out.block)}` });

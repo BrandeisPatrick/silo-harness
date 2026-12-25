@@ -54,8 +54,9 @@ export function cleanReport(raw: string): string {
 }
 
 /** Asks the configured model for the report. Throws when the call fails or the reply is empty. `onUsage` gets the call's tokens. */
-export async function writeMergeReport(cfg: AppConfig, title: string, kind: 'sub-session' | 'fork', messages: Msg[], onUsage?: (u: Usage) => void): Promise<string> {
-  const raw = await askText(cfg, mergeRequest(title, kind, messages), { maxTokens: 1200, signal: AbortSignal.timeout(TIMEOUT_MS), onUsage });
+export async function writeMergeReport(cfg: AppConfig, title: string, kind: 'sub-session' | 'fork', messages: Msg[], onUsage?: (u: Usage) => void, stopped?: AbortSignal): Promise<string> {
+  const late = AbortSignal.timeout(TIMEOUT_MS);
+  const raw = await askText(cfg, mergeRequest(title, kind, messages), { maxTokens: 1200, signal: stopped ? AbortSignal.any([late, stopped]) : late, onUsage });
   const report = cleanReport(raw);
   if (!report) throw new Error('The model returned an empty summary.');
   return report;

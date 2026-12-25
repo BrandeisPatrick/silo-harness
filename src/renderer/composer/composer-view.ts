@@ -175,6 +175,13 @@ export function createComposerView(deps: ComposerViewDeps) {
     if (!dialogOpen() && !titleEditing() && (active === inputEl || !isTextField(active))) inputEl.focus();
   }
 
+  /** The message sent last was stopped before it was in the conversation: its bubble goes, its text and images come back. */
+  function returnTyped(text: string, attachments: ImageAttachment[]): void {
+    const bubble = [...messagesEl.querySelectorAll<HTMLElement>(':scope > .msg.user:not([data-local])')].at(-1);
+    if (bubble && transcript.userText(bubble) === text) bubble.remove();
+    returnToComposer([{ id: '', text, attachments, createdAt: Date.now() }]);
+  }
+
   /** While a run is in progress the message waits in the queue until the agent's next step. */
   async function queueMessage(text: string, images: ImageAttachment[]): Promise<void> {
     const res = await sendToAgent(text, images);
@@ -652,5 +659,5 @@ export function createComposerView(deps: ComposerViewDeps) {
     flashTimer = window.setTimeout(() => statusFlash.classList.remove('show'), 1200);
   }
 
-  return { updateSendButton, sendPlain, restoreComposerText, returnToComposer, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus };
+  return { updateSendButton, sendPlain, restoreComposerText, returnToComposer, returnTyped, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus };
 }

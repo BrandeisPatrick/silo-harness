@@ -17,6 +17,8 @@ const EXTRA_PATH = ['/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin',
 export type RawResult =
   | { kind: 'exit'; code: number; stdout: string; stderr: string }
   | { kind: 'timeout' }
+  /** Its run was stopped: it says nothing any more */
+  | { kind: 'stopped' }
   | { kind: 'error'; message: string };
 
 /** The plugin a hook is from: its folder, its own folder for what it keeps, and whether it is in the open format */
@@ -74,6 +76,7 @@ function launch(h: CommandHandler, o: RunOptions): [string, string[], string] {
 /** Runs a command handler: shell form through sh -c, exec form (args) directly. Never rejects. */
 export function runCommand(h: CommandHandler, input: string, o: RunOptions): Promise<RawResult> {
   return new Promise((resolve) => {
+    if (o.signal?.aborted) return resolve({ kind: 'stopped' });
     const p = o.plugin;
     const from = o.env ?? process.env;
     const env = { ...from, PATH: hookPath(from), CLAUDE_PROJECT_DIR: o.projectDir, SILO_PROJECT_DIR: o.projectDir, ...(p ? { ...settingVars(p), CLAUDE_PLUGIN_ROOT: p.root, CLAUDE_PLUGIN_DATA: p.data, PLUGIN_ROOT: p.root, PLUGIN_DATA: p.data } : {}) };
@@ -112,7 +115,7 @@ export function runCommand(h: CommandHandler, input: string, o: RunOptions): Pro
     }, o.timeoutMs);
     const onAbort = () => {
       kill();
-      finish({ kind: 'error', message: 'the run was stopped' });
+      finish({ kind: 'stopped' });
     };
     o.signal?.addEventListener('abort', onAbort, { once: true });
     child.stdout?.on('data', (d: Buffer) => {
@@ -146,6 +149,7 @@ export async function runHttp(h: HttpHandler, input: string, o: RunOptions): Pro
     if (res.status < 200 || res.status > 299) return { kind: 'exit', code: res.status, stdout: '', stderr: `HTTP ${res.status}${body.trim() ? `: ${body.trim().split('\n')[0]}` : ''}` };
     return { kind: 'exit', code: 0, stdout: body, stderr: '' };
   } catch (err) {
+    if (o.signal?.aborted) return { kind: 'stopped' };
     if (timeout.aborted) return { kind: 'timeout' };
     return { kind: 'error', message: err instanceof Error ? err.message : String(err) };
   }
@@ -246,7 +250,7 @@ export interface Verdict {
   exitCode?: number;
   /** The first line of stderr */
   stderr?: string;
-  /** For the runs list: allow, deny, ask, block, context, timeout, error, or "" */
+  /** For the runs list: allow, deny, ask, block, context, timeout, stopped, error, or "" */
   label: string;
 }
 
@@ -290,6 +294,8 @@ export function readResult(event: HookEvent, h: { onFailure?: 'continue' | 'bloc
     }
     return v;
   };
+  // No failure to tell of, nor one that blocks: the action does not come about in a run that was stopped
+  if (r.kind === 'stopped') return { label: 'stopped' };
   if (r.kind === 'timeout') return fail('timed out', '', 'timeout');
   if (r.kind === 'error') return fail('could not run', r.message, 'error');
   const parsed = parseStdout(r.stdout);

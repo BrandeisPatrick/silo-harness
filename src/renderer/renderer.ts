@@ -828,6 +828,9 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       if (msg) returnToComposer([msg]);
       break;
     }
+    case 'message_returned':
+      returnTyped(ev.text, ev.attachments);
+      break;
     case 'tasks_updated':
       showTasks(ev.tasks);
       break;
@@ -897,7 +900,7 @@ function searchFiles(query: string, limit: number): Promise<FileHit[]> {
   return debugFiles ? Promise.resolve(debugFiles.slice(0, limit)) : oc.files.search(query, limit);
 }
 
-const { updateSendButton, sendPlain, restoreComposerText, returnToComposer, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
+const { updateSendButton, sendPlain, restoreComposerText, returnToComposer, returnTyped, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
   state,
   oc,
   inputEl,
