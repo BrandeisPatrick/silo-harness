@@ -406,6 +406,11 @@ kbd {
 .shell.page-open .window-actions { display: none; }
 /* The session's title, then its folder in a quieter colour on the same line */
 .title-block { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; }
+/* The space this window is in, before the title on every page: its name, and the one place its colour is used */
+.space-mark { display: flex; align-items: center; gap: 7px; flex: none; max-width: 220px; height: 18px; padding-right: 12px; margin-right: 4px; border-right: 1px solid var(--border); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); }
+.shell.page-open:not(.page-detail) .space-mark { border-right-color: transparent; }
+.space-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.space-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
 .session-title {
   flex: 0 1 auto; min-width: 0; padding: 0 6px; margin-left: -6px; border-radius: var(--r-control);
   font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 400; color: var(--text-100);
@@ -1600,6 +1605,27 @@ dialog.dialog.machine-dialog { width: 440px; }
 .machine-note { margin-top: -8px; }
 .machine-problem { color: var(--danger); overflow-wrap: anywhere; }
 .machine-dialog .dialog-foot { border-top: none; padding-top: 12px; padding-bottom: 16px; }
+
+/* File → New space… (widgets/space-dialog.ts) */
+dialog.dialog.space-dialog { width: 440px; }
+.space-dialog .dialog-body { display: flex; flex-direction: column; gap: 14px; padding-top: 20px; padding-bottom: 4px; }
+.space-dialog h2 { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: 600; }
+.space-note, .space-problem { margin: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-400); }
+.space-note { margin-top: -10px; }
+.space-problem { color: var(--danger); overflow-wrap: anywhere; }
+.space-colours { display: flex; gap: 6px; margin-left: -6px; }
+.field .space-colours input {
+  -webkit-appearance: none; appearance: none; display: grid; place-items: center; width: 24px; height: 24px; margin: 0; padding: 0;
+  border: 1px solid transparent; border-radius: 50%; background: none; cursor: pointer;
+}
+.space-colours input::before { content: ''; width: 12px; height: 12px; border-radius: 50%; background: var(--dot); }
+.field .space-colours input:hover { border-color: var(--border); }
+.field .space-colours input:checked { border-color: var(--text-400); }
+.field .space-colours input:focus { box-shadow: none; }
+.field .space-colours input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.space-mine { display: flex; align-items: center; gap: 8px; font-size: var(--fs-ui); line-height: var(--lh-ui); cursor: pointer; }
+.space-mine input { margin: 0; }
+.space-dialog .dialog-foot { border-top: none; padding-top: 12px; padding-bottom: 16px; }
 
 /* ---------- Motion ---------- */
 @keyframes spin { to { transform: rotate(360deg); } }

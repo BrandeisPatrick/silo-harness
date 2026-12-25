@@ -1560,8 +1560,9 @@ setupNextStep({
 });
 
 // [feature:updates]
-import { setupUpdateLine } from './bars/index.js';
+import { setupSpaceMark, setupUpdateLine } from './bars/index.js';
 setupUpdateLine($('sidebar'));
+setupSpaceMark({ cleanError, hideBrowser: () => oc.browser.setVisible(false), afterClose: () => syncBrowserView() });
 
 // [feature:history]
 

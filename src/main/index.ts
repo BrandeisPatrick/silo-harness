@@ -6,9 +6,9 @@ import { setAppDataDir } from './permissions';
 import './config/space-at-launch';
 import './config/carry-over';
 import './config/reset-at-launch';
-import { app, BrowserWindow, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, protocol, session, shell, systemPreferences, webContents } from 'electron';
+import { app, BrowserWindow, Menu, type MenuItemConstructorOptions, nativeImage, nativeTheme, net, Notification, powerMonitor, protocol, session, shell, systemPreferences, webContents } from 'electron';
 import path from 'node:path';
-import { envOf, projectFolder } from './platform';
+import { envOf, projectFolder, spaceName } from './platform';
 import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
 import { McpManager, PROJECT_FILE } from './mcp';
 import { FileTokenStore, myServers } from './mcp';
@@ -43,6 +43,7 @@ import { setupGoal, setupPrompt, setupTiming } from './agent/setup';
 import { setupCost } from './providers/setup';
 import { setupReport } from './history/setup';
 import { finishReset, resetNotices, setupReset } from './config';
+import { setupSpaces } from './spaces/setup';
 
 let host: AppHost | null = null;
 let win: BrowserWindow | null = null;
@@ -54,6 +55,8 @@ const frontBrowser = (create = false): BrowserController | null => browsers?.cur
 const notifiedBlocked = new Set<string>();
 
 const APP_NAME = 'Silo Harness';
+/** What the window and its notifications are called: in a space, its name too, since other windows are open beside it */
+const WINDOW_NAME = spaceName() ? `${APP_NAME} (${spaceName()})` : APP_NAME;
 // Packaged builds keep build/icon.png outside the asar (see asarUnpack) so native APIs can read it.
 const ICON_PATH = path.join(app.getAppPath().replace(/app\.asar$/, 'app.asar.unpacked'), 'build', 'icon.png');
 
@@ -95,7 +98,7 @@ function createWindow(): void {
     height: 900,
     minWidth: 960,
     minHeight: 600,
-    title: APP_NAME,
+    title: WINDOW_NAME,
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 14, y: 15 },
     backgroundColor: windowBackground(),
@@ -110,6 +113,8 @@ function createWindow(): void {
       backgroundThrottling: !LIVE_TEST,
     },
   });
+  // (the page names the session in it; in a space the app's name there has the space's beside it)
+  if (WINDOW_NAME !== APP_NAME) win.on('page-title-updated', (e, title) => (e.preventDefault(), win?.setTitle(title.replace(APP_NAME, WINDOW_NAME))));
   // A link in the chat: the default browser, or a tab of the pane when Settings → Browser says so (browser/setup.ts)
   win.webContents.setWindowOpenHandler(({ url }) => {
     openChatLink(host!, () => frontBrowser(true), url);
@@ -218,13 +223,13 @@ function notify(a: AppHost, sessionId: string, ev: AgentEvent): void {
     const goal = a.store.get(sessionId)?.goal;
     if (goal?.waiting === 'sessions') return;
     const settled = goal?.endedAt && Date.now() - goal.endedAt < 10_000;
-    title = ev.reason === 'error' ? `${APP_NAME} hit an error` : ev.reason === 'plan' ? `${APP_NAME} has a plan for you` : ev.reason === 'max_turns' ? `${APP_NAME} stopped at the turn limit` : ev.reason === 'loop' ? `${APP_NAME} stopped a repeating call` : ev.reason === 'max_spend' ? `${APP_NAME} stopped at the spending limit` : settled && goal.state === 'met' ? `${APP_NAME} met its goal` : goal?.state === 'paused' ? `${APP_NAME} paused its goal` : `${APP_NAME} finished`;
+    title = ev.reason === 'error' ? `${WINDOW_NAME} hit an error` : ev.reason === 'plan' ? `${WINDOW_NAME} has a plan for you` : ev.reason === 'max_turns' ? `${WINDOW_NAME} stopped at the turn limit` : ev.reason === 'loop' ? `${WINDOW_NAME} stopped a repeating call` : ev.reason === 'max_spend' ? `${WINDOW_NAME} stopped at the spending limit` : settled && goal.state === 'met' ? `${WINDOW_NAME} met its goal` : goal?.state === 'paused' ? `${WINDOW_NAME} paused its goal` : `${WINDOW_NAME} finished`;
     body = name;
   } else if (ev.type === 'approval_request') {
-    title = `${APP_NAME} needs your approval`;
+    title = `${WINDOW_NAME} needs your approval`;
     body = `${name}: ${ev.detail.split('\n')[0].slice(0, 120)}`;
   } else if (ev.type === 'question_request') {
-    title = `${APP_NAME} has a question for you`;
+    title = `${WINDOW_NAME} has a question for you`;
     body = `${name}: ${(ev.questions[0]?.question ?? '').slice(0, 120)}`;
   } else return;
   tellUser(a, sessionId, title, body);
@@ -283,11 +288,12 @@ function buildApp(tokens: FileTokenStore): AppHost {
   return a;
 }
 
-function buildMenu(): void {
+/** `file`: the File menu, which has the spaces in it (spaces/setup.ts) */
+function buildMenu(file: MenuItemConstructorOptions): void {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       { role: 'appMenu' },
-      { role: 'fileMenu' },
+      file,
       { role: 'editMenu' },
       // The View menu's own items, but zoom of our own: a role zooms whichever page has the focus, the Browser pane's
       // included, with steps of its own and nothing kept. A page of the browser zooms as ⌘+ in it does (per site);
@@ -331,7 +337,6 @@ app.whenReady().then(() => {
   protocol.handle(ARTIFACT_SCHEME, serveArtifact);
   // The Browser pane has a session of its own (persist:browser): artifacts must be served there too.
   browserSession().protocol.handle(ARTIFACT_SCHEME, serveArtifact);
-  buildMenu();
   registerCoreIpc(a, {
     browser: frontBrowser,
     pane: () => browsers && { setBounds: (b) => browsers?.setBounds(b), setVisible: (v) => browsers?.setVisible(v), state: () => frontBrowser()?.state() ?? { ...NO_TABS, session: browsers?.frontId() } },
@@ -375,6 +380,7 @@ app.whenReady().then(() => {
   setupCost(a);
   setupReport(a);
   setupReset(a);
+  setupSpaces(a, buildMenu);
   // What a reset moved aside at this launch (or one before that could not finish) goes to the Trash
   void finishReset(app.getPath('userData'), (line) => console.log(line));
   schedules.start();
