@@ -202,7 +202,7 @@ const write = (file, text) => {
   const errors = await app.errors();
   check('no error in the window', errors.length === 0, errors);
   await app.close();
-  done();
+  process.exit(done() ? 1 : 0);
 })().catch((err) => {
   console.error(err);
   process.exit(1);
