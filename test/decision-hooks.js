@@ -118,6 +118,9 @@ console.warn = (...a) => (/^\[(auto|hooks)\]/.test(String(a[0])) ? undefined : w
   check("2: an organisation's ask rule, also where one of yours is found first", !made('six.txt') && r.cards.length === 1, r);
   r = await one(...touch('seven.txt'), { answer: false });
   check('2: … and it is that rule: another call is allowed', made('seven.txt') && !r.cards.length, r);
+  hooks({ user: { PreToolUse: says({ hookSpecificOutput: { permissionDecision: 'allow' } }) } });
+  r = await one(...touch('six.txt'), { answer: false });
+  check("2: … nor does a PreToolUse hook's allow", !made('six.txt') && r.cards.length === 1, r);
   config();
   hooks({ managed: { PreToolUse: says({ hookSpecificOutput: { permissionDecision: 'ask', permissionDecisionReason: 'policy 7' } }) }, user: { PermissionRequest: allow() } });
   r = await one(...touch('eight.txt'), { answer: false });
@@ -149,8 +152,8 @@ console.warn = (...a) => (/^\[(auto|hooks)\]/.test(String(a[0])) ? undefined : w
   // ---------- 3. Nobody there: silo run ----------
   const conf = path.join(tmp, 'run-config');
   fs.mkdirSync(conf);
-  const silo = (hook) => {
-    fs.writeFileSync(path.join(conf, 'settings.json'), JSON.stringify({ provider: 'acme', providers: { acme: { type: 'openai-compatible', baseURL: `http://127.0.0.1:${app.mock.port}/v1`, model: 'mock', apiKey: 'k' } }, hooks: { PermissionRequest: [{ hooks: [{ type: 'command', command: hook }] }] } }));
+  const silo = (hook, denied = 'true') => {
+    fs.writeFileSync(path.join(conf, 'settings.json'), JSON.stringify({ provider: 'acme', providers: { acme: { type: 'openai-compatible', baseURL: `http://127.0.0.1:${app.mock.port}/v1`, model: 'mock', apiKey: 'k' } }, hooks: { PermissionRequest: [{ hooks: [{ type: 'command', command: hook }] }], PermissionDenied: [{ hooks: [{ type: 'command', command: denied }] }] } }));
     state.replies.length = 0;
     state.requests.length = 0;
     state.replies.push({ toolCalls: [call(...touch('run.txt'))] }, { content: 'done' });
@@ -160,7 +163,10 @@ console.warn = (...a) => (/^\[(auto|hooks)\]/.test(String(a[0])) ? undefined : w
     return new Promise((resolve) => child.on('close', (code) => resolve({ code, err })));
   };
   const tool = () => state.requests.at(-1).payload.messages.find((m) => m.role === 'tool')?.content ?? '';
-  let run = await silo('true');
+  heard('denied');
+  let run = await silo('true', says('', 'denied'));
+  const [unseen] = heard('denied');
+  check('3: PermissionDenied hears that nobody was there', unseen?.silo_denied_by === 'unattended' && unseen.tool_input.command === 'touch run.txt', unseen);
   check('3: with no answer of the hook the call is refused, as without one', !made('run.txt') && /nobody is here to give it/.test(tool()), run);
   run = await silo('sleep 0.1; exit 3');
   check('3: … and with one that breaks', !made('run.txt') && /nobody is here to give it/.test(tool()), run);
@@ -243,6 +249,12 @@ console.warn = (...a) => (/^\[(auto|hooks)\]/.test(String(a[0])) ? undefined : w
     r = await publish({ user: { SafetyCheck: h } }, { command: cmd });
     check(`5: ${what} blocks: nothing is allowed without a verdict`, !r.ran && r.asked === 0 && r.cards === 0 && /^Blocked by Auto mode/.test(r.result), r);
   }
+  r = await publish({ user: { SafetyCheck: [says(verdict('allow')), 'exit 3'] } }, { command: cmd });
+  check('5: … also beside one that allows', !r.ran && /could not run/.test(r.result), r);
+  r = await publish({ project: { SafetyCheck: 'exit 3' } }, { command: cmd });
+  check("5: … and a project's that breaks", !r.ran && r.asked === 0, r);
+  r = await publish({ project: { SafetyCheck: 'true' } }, { command: cmd });
+  check("5: a project's that says nothing leaves it to the model", r.ran && r.asked === 1, r);
   r = await publish({ user: { SafetyCheck: { type: 'command', command: says(verdict('deny')), if: 'Bash(git push *)' } } }, { command: cmd });
   check('5: an action no hook is for goes to the model', r.ran && r.asked === 1, r);
   r = await publish({ user: { SafetyCheck: { type: 'command', command: says(verdict('deny')), async: true } } }, { command: cmd });

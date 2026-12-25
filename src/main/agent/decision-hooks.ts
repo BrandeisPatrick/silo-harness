@@ -1,8 +1,8 @@
 // The decisions of the app that a hook may take part in (docs/hooks.md): the answer to an approval card
-// (PermissionRequest), Auto mode's verdict on an action (SafetyCheck), whether a goal is met (GoalCheck) and the summary
-// that takes the earlier messages' place (Compact), whether a sub-session may start (SubagentStart). What a hook's yes never settles is not here but where the decision
-// is: approvals.ts mayHookAllow, auto-mode.ts autoCheck. A hook that fails, is late or says nothing leaves the card and
-// the model's summary where they were, allows nothing and pauses a goal.
+// (PermissionRequest), Auto mode's verdict on an action (SafetyCheck), whether a goal is met (GoalCheck), the summary
+// that takes the earlier messages' place (Compact) and whether a sub-session may start (SubagentStart). What a hook's yes
+// never settles is not here but where the decision is: approvals.ts mayHookAllow, auto-mode.ts autoCheck. A hook that
+// fails, is late or says nothing leaves the card and the model's summary where they were, allows nothing and pauses a goal.
 
 import type { AgentEvent, AppConfig, PermissionMode, SessionGoal } from '../../shared/types';
 import type { HookEvent } from '../../shared/hooks';
@@ -74,7 +74,7 @@ export async function permissionHooks(host: DecisionHost, call: { name: string; 
  * SafetyCheck: who judges an action in Auto mode when a hook is for it. Yours, a plugin's or an organisation's does in
  * place of the model, and no answer of theirs blocks. A project's comes before the model and can only block, since its yes
  * is no opinion; so does yours where `mayAllow` is false (a protected path). Without a hook for this action: `model`, as
- * it was.
+ * it was. One that breaks blocks, also beside one that allows.
  */
 export function safetyChecker(host: DecisionHost, action: ClassifiedAction, model: Checker | null, mayAllow: boolean): Checker | null {
   if (!host.hasHooks('SafetyCheck')) return model;
@@ -89,6 +89,7 @@ export function safetyChecker(host: DecisionHost, action: ClassifiedAction, mode
       const more = { silo_action: on.detail, ...(on.browser ? { silo_browser: on.browser } : {}), ...(on.sandbox ? { silo_sandbox: on.sandbox.kind } : {}) };
       const out = await host.fireHook('SafetyCheck', { ...fields, ...more }, { ...opts, signal });
       if (out?.block || out?.permission === 'deny') return { decision: 'block', reason: whyNot(out) || 'A SafetyCheck hook blocked it' };
+      if (out?.failed) return null;
       if (out?.permission === 'allow' && decide) return { decision: 'allow', reason: '' };
       if (out?.permission === 'ask' && facts.mayAsk) return { decision: 'ask', reason: out.permissionReason ?? '' };
       return decide ? null : model!.check(on, facts, signal);
