@@ -38,7 +38,7 @@ const { check, done } = checker();
     await app.send('Check git [one]');
     await app.waitFor(`Boolean(document.querySelector('.approval:not(.decided)'))`, 20_000, 'the approval card');
     const cardText = await app.evaluate(`[...document.querySelectorAll('.approval')].pop().innerText`);
-    await app.evaluate(`document.activeElement?.blur?.()`);
+    await app.evaluate(`document.querySelector('.approval:not(.decided) .btn.allow').focus()`);
     await app.key('p');
     await app.waitIdle(30_000);
     let r = await rules();
