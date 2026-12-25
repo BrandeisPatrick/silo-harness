@@ -11,7 +11,7 @@ import { DAY_NAMES, RHYTHM_KINDS, RUN_WORDS, fullRhythm, rhythmToWhen, rhythmWor
 
 /** A schedule error from the main process without its code ("bad_time: …" → "…") */
 export const plainError = (msg: string): string => {
-  const m = msg.replace(/^[a-z_]+: /, '');
+  const m = msg.replace(/^(?:ScheduleError: )?[a-z_]+: /, '');
   return m.charAt(0).toUpperCase() + m.slice(1);
 };
 
@@ -31,13 +31,19 @@ export function runRow(d: RunRowDeps, r: ScheduleRun, i: number, latest: boolean
     done: icon('circle-check', 14),
     failed: icon('circle-alert', 14),
     stopped: icon('circle-dashed', 14),
+    'not-approved': '<span class="pg-dot attention" aria-hidden="true"></span>',
+    stuck: '<span class="pg-dot attention" aria-hidden="true"></span>',
+    limit: '<span class="pg-dot attention" aria-hidden="true"></span>',
+    paused: '<span class="pg-dot attention" aria-hidden="true"></span>',
+    overtaken: icon('circle-dashed', 14),
   };
-  const title = meta?.title ?? 'A deleted session';
+  // (a flow that could not start got no session)
+  const title = meta?.title ?? (r.sessionId ? 'A deleted session' : 'Did not start');
   const why = r.note ?? r.error;
   const when = `${formatWhenAt(r.at)}${r.continued ? ' · continued' : ''}${why ? ` · ${why.replace(/\.$/, '')}` : ''}`;
   const b = h(
     'button',
-    { type: 'button', class: `pg-row run-row ${state}`, 'data-session': r.sessionId, 'data-focus': `run:${i}`, 'data-state': state, disabled: !meta, 'aria-label': `${title}, ${when}, ${RUN_WORDS[state]}${meta ? '' : ', its session was deleted'}` },
+    { type: 'button', class: `pg-row run-row ${state}`, 'data-session': r.sessionId, 'data-focus': `run:${i}`, 'data-state': state, disabled: !meta, 'aria-label': `${title}, ${when}, ${RUN_WORDS[state]}${meta || !r.sessionId ? '' : ', its session was deleted'}` },
     h('span', { class: `pg-row-glyph ${state}`, html: glyph[state] }),
     h('span', { class: 'pg-row-text' }, h('span', { class: 'pg-row-title' }, title), h('span', { class: 'pg-row-meta' }, when)),
     h('span', { class: `pg-row-state ${state}` }, RUN_WORDS[state]),

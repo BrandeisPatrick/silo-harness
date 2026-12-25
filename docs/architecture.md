@@ -124,7 +124,8 @@ flows/         several agents working together after a file (docs/flows.md): the
                the way to start one for everybody (service.ts), /flow (commands.ts), flow_write and flow_start (tools.ts), the one
                message to the agent that started it (tell.ts), a run for `silo run --flow` (unattended.ts); setup.ts: setupFlows.
                What a step may do is decided lower down: agent/flow-wall.ts, from the session's `flow` field
-schedules/     scheduled tasks; setup.ts: setupSchedules, and setupPower (keep the Mac awake)
+schedules/     scheduled tasks; flow-runs.ts: those that start a flow, whose state is the run's (through
+               app.service('flows')); setup.ts: setupSchedules, and setupPower (keep the Mac awake)
 plugins/       installing them (docs/plugins.md): what a link means (source.ts), fetching (fetch.ts), marketplaces (market.ts),
                what is shown before installing (review.ts), the plugins one needs (needs.ts), the files the user changed in an
                installed one (edits.ts), install, update, settings and remove
@@ -579,7 +580,8 @@ mods/             mods-host.ts (the seats, injected styles, the bridge, the card
 settings/         settings-page.ts (the page around the sections), the sections (…-section(s).ts, look-tab.ts, look-preview.ts,
                   browser-section.ts is Settings → Browser), model.ts and models-model.ts (pure), rules.ts (the rules panel),
                   auto-blocked.ts (Auto mode's blocked actions)
-pages/            pages.ts (the host, below), scheduled-page.ts, dreaming-page.ts, dreaming.ts (the dreams and their proposal
+pages/            pages.ts (the host, below), scheduled-page.ts (with task-parts.ts: a run's row and the rhythm's fields, and
+                  task-flow.ts: a task that starts a flow), dreaming-page.ts, dreaming.ts (the dreams and their proposal
                   cards), pages-model.ts (pure; test/pages.js)
 ```
 

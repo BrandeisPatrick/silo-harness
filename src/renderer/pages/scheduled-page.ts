@@ -23,16 +23,19 @@ import {
   nextRunWords,
   rhythmToWhen,
   rhythmWords,
+  needsUser,
   shownTasks,
   targetWords,
   taskFooter,
   taskRuns,
   taskState,
+  taskText,
   whenToRhythm,
   type TaskFilter,
   type TaskSort,
   type TaskTemplate,
 } from './pages-model.js';
+import { doesField, flowFacts } from './task-flow.js';
 import { plainError, rhythmField, rhythmLine, runRow } from './task-parts.js';
 
 export interface ScheduledDeps {
@@ -279,14 +282,15 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
   function taskCard(s: Schedule, host: PageHost): HTMLElement {
     const st = taskState(s);
     const foot = taskFooter(s);
+    const text = taskText(s);
     const b = h(
       'button',
       { type: 'button', class: `pg-card task-card state-${st}`, 'data-task': s.id, 'data-focus': `task:${s.id}`, 'aria-label': `${s.name}, ${targetWords(s)}, ${foot}` },
       h('span', { class: 'pg-card-head' }, h('span', { class: 'pg-card-title' }, s.name), h('span', { class: 'pg-chip' }, targetWords(s))),
-      h('span', { class: 'pg-card-text' }, s.prompt),
-      h('span', { class: 'pg-card-foot' }, st === 'running' ? h('span', { class: 'spinner sm pg-card-spin', 'aria-hidden': 'true' }) : null, h('span', {}, foot)),
+      h('span', { class: 'pg-card-text' }, text),
+      h('span', { class: 'pg-card-foot' }, st === 'running' ? h('span', { class: 'spinner sm pg-card-spin', 'aria-hidden': 'true' }) : needsUser(s) ? h('span', { class: 'pg-dot attention', 'aria-hidden': 'true' }) : null, h('span', {}, foot)),
     );
-    b.title = s.prompt.length > 200 ? `${s.prompt.slice(0, 200)}…` : s.prompt;
+    b.title = text.length > 200 ? `${text.slice(0, 200)}…` : text;
     b.addEventListener('click', () => host.open({ page: 'task', id: s.id }));
     return b;
   }
@@ -368,7 +372,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
         }
         const side = h('aside', { class: 'pg-side', 'aria-label': 'About this task' });
         const instr = h('p', { class: `pg-prompt${prompt ? ' open' : ''}`, id: 'task-prompt-text' }, s.prompt);
-        const instrSec = sideSection('Instructions', instr);
+        const instrSec = s.flow ? sideSection('Flow', ...flowFacts(s)) : sideSection('Instructions', instr);
         if (s.prompt.length > 220 || s.prompt.split('\n').length > 5) {
           const more = h('button', { type: 'button', class: 'link-btn pg-more', 'data-focus': 'prompt-more', 'aria-expanded': String(prompt), 'aria-controls': 'task-prompt-text' }, prompt ? 'Show less' : 'Show all');
           more.addEventListener('click', () => {
@@ -483,9 +487,8 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
 
     const name = h('input', { id: 'task-name', type: 'text', placeholder: 'Morning summary', maxlength: '80', autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
     name.value = edit?.name ?? tpl?.name ?? '';
-    const prompt = h('textarea', { id: 'task-prompt', rows: '5', placeholder: 'Summarise what changed in the repo since yesterday…', maxlength: '8000' }) as HTMLTextAreaElement;
-    prompt.value = edit?.prompt ?? tpl?.prompt ?? '';
-    body.append(field('Name', 'task-name', name), field('Instructions', 'task-prompt', prompt));
+    const does = doesField({ prompt: edit?.prompt ?? tpl?.prompt ?? '', flow: edit?.flow, cwd: edit?.cwd ?? d.config()?.workingDirectory ?? '' }, (flow) => (name.placeholder = flow));
+    body.append(field('Name', 'task-name', name), does.el);
 
     // Folder
     const folder = h('select', { id: 'task-folder' }) as HTMLSelectElement;
@@ -500,6 +503,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     folder.addEventListener('change', async () => {
       if (folder.value !== '__choose') {
         folderNow = folder.value;
+        does.folder(folderNow);
         return;
       }
       let picked: string | null = null;
@@ -508,7 +512,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       } catch (err) {
         setProblem(`Couldn't open the folder picker: ${d.cleanError(err)}`);
       }
-      if (picked) folderNow = picked;
+      if (picked) does.folder((folderNow = picked));
       fillFolders(folderNow);
     });
     const folderWrap = h('span', { class: 'select' }, folder, h('span', { class: 'select-chev', html: icon('chevron-down', 14) }));
@@ -565,18 +569,19 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       setProblem(null);
-      const n = name.value.replace(/\s+/g, ' ').trim();
-      const p = prompt.value.trim();
+      const what = does.read();
+      const n = name.value.replace(/\s+/g, ' ').trim() || does.name();
       if (!n) {
         setProblem('Give the task a name.');
         name.focus();
         return;
       }
-      if (!p) {
-        setProblem('Write what each run should do.');
-        prompt.focus();
+      if (!what.ok) {
+        setProblem(what.error);
+        does.focus();
         return;
       }
+      const job = what.flow ? { flow: what.flow } : { prompt: what.prompt };
       const w = rhythm.when();
       if (!w.ok) {
         setProblem(w.error);
@@ -591,10 +596,10 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       try {
         let saved: Schedule;
         if (edit) {
-          const patch: SchedulePatch = { name: n, prompt: p, when: w.value, target, ...(target === 'session' ? { sessionId: sessionSel.value } : {}) };
+          const patch: SchedulePatch = { name: n, ...job, when: w.value, target, ...(target === 'session' ? { sessionId: sessionSel.value } : {}) };
           saved = await rpc('schedules.update', edit.id, patch);
         } else {
-          const input: ScheduleInput = { name: n, prompt: p, when: w.value, target, cwd: folderNow || undefined, ...(target === 'session' ? { sessionId: sessionSel.value } : {}) };
+          const input: ScheduleInput = { name: n, ...job, when: w.value, target, cwd: folderNow || undefined, ...(target === 'session' ? { sessionId: sessionSel.value } : {}) };
           saved = await rpc('schedules.create', input);
         }
         adopt(await rpc('schedules.list'));

@@ -187,6 +187,7 @@ export function agentArgFromApproval(name: string, detail: string): string | nul
 
 /** What the agent hands over, shown in the row's body above the result: a brief, a message, a schedule's prompt. */
 export function agentBrief(name: string, a: Args): string {
+  if (name.startsWith('schedule_') && str(a, 'flow')) return [`Starts the flow "${str(a, 'flow')}"`, ...Object.entries((a.answers ?? {}) as Args).map(([k, v]) => `${k}: ${String(v)}`)].join('\n');
   if (name === 'session_spawn' || name === 'schedule_create' || name === 'schedule_update') return typeof a.prompt === 'string' ? a.prompt.trim() : '';
   if (name === 'session_send') return typeof a.message === 'string' ? a.message.trim() : '';
   if (name === 'flow_write') return str(a, 'text');

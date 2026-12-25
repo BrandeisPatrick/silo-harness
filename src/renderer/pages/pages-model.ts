@@ -41,10 +41,22 @@ export function taskState(s: Pick<Schedule, 'enabled' | 'nextRunAt' | 'when' | '
 
 export const TASK_STATE_WORDS: Record<TaskState, string> = { running: 'Running now', active: 'Active', paused: 'Paused', done: 'Done' };
 
+/** How the run of a flow stands when it goes on only with the user, or did not start at all */
+const RESTS: Partial<Record<NonNullable<Schedule['lastStatus']>, string>> = { needs_you: 'Waiting for you', not_approved: 'Not approved', stuck: 'Stuck', limit: 'At its limit', paused: 'Its run is paused' };
+
+/** A task whose last run needs the user: the word for its card. '': none does. */
+export function needsUser(s: Pick<Schedule, 'lastStatus' | 'flow'>): string {
+  if (!s.lastStatus) return '';
+  return RESTS[s.lastStatus] ?? (s.flow && s.lastStatus === 'error' ? 'Failed' : '');
+}
+
+/** What it does, for its card */
+export const taskText = (s: Pick<Schedule, 'prompt' | 'flow'>): string => (s.flow ? `Starts the flow “${s.flow.name}”` : s.prompt);
+
 /** The card's footer: "Active · Weekdays at 08:40", "Paused · Every day at 02:00", "Done · Once on Nov 27 at 09:00" */
 export function taskFooter(s: Schedule, now = Date.now()): string {
   const st = taskState(s, now);
-  const word = st === 'done' && s.lastStatus === 'missed' ? 'Missed' : st === 'active' && s.lastStatus === 'waiting' ? 'Due now' : TASK_STATE_WORDS[st];
+  const word = st !== 'running' && needsUser(s) ? needsUser(s) : st === 'done' && s.lastStatus === 'missed' ? 'Missed' : st === 'active' && s.lastStatus === 'waiting' ? 'Due now' : TASK_STATE_WORDS[st];
   return `${word} · ${rhythmWords(s)}`;
 }
 
@@ -77,13 +89,13 @@ export const TASK_SORTS: { value: TaskSort; label: string }[] = [
   { value: 'last', label: 'Last run' },
 ];
 
-/** The tasks a list shows: matching the search (name and prompt), passing the filter, in the order asked for. */
+/** The tasks a list shows: matching the search (name, prompt and flow), passing the filter, in the order asked for. */
 export function shownTasks(list: Schedule[], o: { query?: string; filter?: TaskFilter; sort?: TaskSort; now?: number } = {}): Schedule[] {
   const now = o.now ?? Date.now();
   const q = (o.query ?? '').trim();
   const filter = o.filter ?? 'all';
   const out = list.filter((s) => {
-    if (q && !matchesQuery([s.name, s.prompt], q)) return false;
+    if (q && !matchesQuery([s.name, s.prompt, s.flow?.name], q)) return false;
     const st = taskState(s, now);
     if (filter === 'active') return st === 'active' || st === 'running';
     if (filter === 'paused') return st === 'paused';
@@ -285,9 +297,11 @@ export function fullRhythm(r: Partial<Rhythm>, now = Date.now()): Required<Rhyth
 
 // ---------- A task's runs ----------
 
-export type RunState = 'running' | 'waiting' | 'done' | 'failed' | 'stopped';
+export type RunState = 'running' | 'waiting' | 'done' | 'failed' | 'stopped' | 'not-approved' | 'stuck' | 'limit' | 'paused' | 'overtaken';
 
-export const RUN_WORDS: Record<RunState, string> = { running: 'Running', waiting: 'Waiting for you', done: 'Done', failed: 'Failed', stopped: 'Stopped' };
+export const RUN_WORDS: Record<RunState, string> = { running: 'Running', waiting: 'Waiting for you', done: 'Done', failed: 'Failed', stopped: 'Stopped', 'not-approved': 'Not approved', stuck: 'Stuck', limit: 'At its limit', paused: 'Paused', overtaken: 'Overtaken' };
+
+const OF_FLOW: Partial<Record<ScheduleRun['status'], RunState>> = { needs_you: 'waiting', not_approved: 'not-approved', stuck: 'stuck', limit: 'limit', paused: 'paused', overtaken: 'overtaken' };
 
 /** The runs of a task, newest first; a task from before run history shows its last run alone. */
 export function taskRuns(s: Schedule): ScheduleRun[] {
@@ -301,9 +315,12 @@ export function taskRuns(s: Schedule): ScheduleRun[] {
 
 /**
  * What a run row says. A run still going shows its session's state: running, or waiting for you (an approval, a
- * question or a plan); only the newest run of a session can be the one going.
+ * question or a plan); only the newest run of a session can be the one going. A flow's run says itself how it stands.
  */
 export function runState(run: ScheduleRun, latestOfSession: boolean, session?: { running?: boolean; attention?: unknown }): RunState {
+  const own = OF_FLOW[run.status];
+  if (own) return own;
+  if (run.runId && run.status === 'running') return 'running';
   if (run.status === 'running' && latestOfSession) {
     if (session?.attention) return 'waiting';
     return 'running';

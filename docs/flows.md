@@ -117,6 +117,10 @@ You decide in the same way when a check still says no after its last round, or w
 
 A flow names commands and agents, and in a project or a [plugin](plugins.md) somebody else may have written it. Before its first start, and again after each change of the file or of an agent it names, Silo shows what it runs and asks. It does so in Bypass too. Your own flows, in `~/.silo-harness/flows/`, start without that question.
 
+## On a schedule
+
+A [scheduled task](reference.md#scheduled-tasks) can start a flow instead of sending a prompt: choose "Starts a flow" in the New task form and answer its questions, or ask the agent. It says how the run stands, days later too. A run that waits for a signature does not hold up next week's.
+
 ## Without the window
 
 ```

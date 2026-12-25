@@ -219,6 +219,14 @@ dialog.dialog.dream-settings-dialog { width: 460px; }
 .task-preview { min-height: 18px; }
 .task-preview.bad { color: var(--danger); }
 .task-target span { font-size: var(--fs-small); line-height: var(--lh-small); height: 26px; }
+.task-does { display: flex; flex-direction: column; gap: 8px; }
+.task-flow { display: flex; flex-direction: column; gap: 10px; }
+.task-flow[hidden], .task-field > textarea[hidden] { display: none; }
+.task-flow-about { display: flex; flex-direction: column; gap: 10px; }
+.task-flow-about .task-flow-bad { color: var(--danger); }
+.task-flow-about .task-flow-agree { color: var(--text-200); }
+.task-older { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); cursor: pointer; }
+.task-older[hidden] { display: none; }
 .task-session { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
 .task-mode { display: flex; align-items: flex-start; gap: 6px; }
 .task-mode-icon { display: inline-flex; flex: none; margin-top: 2px; }

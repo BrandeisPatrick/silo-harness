@@ -124,7 +124,7 @@ const { check, done } = require('./support/check.js');
   check('other tools get no summary here', agentToolMeta('bash', {}, 'x') === null);
 
   // ---------- Bodies ----------
-  check('the brief, the message and the prompt show in the body', agentBrief('session_spawn', { prompt: ' Do it ' }) === 'Do it' && agentBrief('session_send', { message: 'hi' }) === 'hi' && agentBrief('schedule_create', { prompt: 'p' }) === 'p' && agentBrief('session_list', {}) === '');
+  check('the brief, the message and the prompt show in the body', agentBrief('session_spawn', { prompt: ' Do it ' }) === 'Do it' && agentBrief('session_send', { message: 'hi' }) === 'hi' && agentBrief('schedule_create', { prompt: 'p' }) === 'p' && agentBrief('schedule_create', { flow: 'report', answers: { week: '51', topic: 'sales' } }) === 'Starts the flow "report"\nweek: 51\ntopic: sales' && agentBrief('schedule_update', { flow: 'report' }) === 'Starts the flow "report"' && agentBrief('session_list', {}) === '');
 
   // ---------- Approval cards ----------
   const spawn = agentApproval('session_spawn', 'Start sub-session "Load-test the limiter"\n\nLoad-test the new rate limiter');

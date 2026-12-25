@@ -41,6 +41,7 @@ const SCRIPTS = [
   { name: 'rewind' },
   { name: 'commit' },
   { name: 'flow-panel' },
+  { name: 'schedule-flows' },
   { name: 'thinking' },
   { name: 'folders' },
   { name: 'machines' },
