@@ -8,7 +8,7 @@ import type { AppConfig, PermissionMode } from '../shared/types';
 import { normalizeConfig, policy, readStoredConfig, SettingsLayer } from './config';
 import { Connection, EditorServer, INTERNAL, KEEP_SESSIONS, RpcError, type OpenedSession, type OpenSession } from './editors';
 import { headlessApp, serverNotices } from './headless';
-import { errorMessage, notAllowed, resolveProvider, useChatGptFile, withModel } from './providers';
+import { errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
 import { mostRuns } from './records';
 import { tidyRecords } from './records/setup';
 
@@ -44,7 +44,7 @@ export async function serveEditor(o: AcpOptions): Promise<void> {
   const mustWork = (cfg: AppConfig): void => {
     const r = resolveProvider(cfg);
     // (not as a sign-in that is missing, which an editor offers a button for)
-    const closed = policy.why('run') ?? notAllowed(r.baseURL, r.model);
+    const closed = policy.why('run') ?? r.refused;
     if (closed) throw new RpcError(INTERNAL, closed);
     if (r.error) throw new Error(`${r.error} Set it up in Silo (Settings → Models), then try again.`);
     if (!r.model) throw new Error(`No model is set for ${r.label}. Choose one in Silo (Settings → Models), then try again.`);

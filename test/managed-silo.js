@@ -24,7 +24,7 @@ fs.mkdirSync(cwd);
   const env = org.env({ ...process.env, NODE_OPTIONS: '', SILO_HARNESS_CONFIG_DIR: config, SILO_HARNESS_USER_DATA: path.join(tmp, 'data'), HOME: path.join(tmp, 'home') });
   for (const k of ['ELECTRON_RUN_AS_NODE', 'SILO_HARNESS_DEFAULTS']) delete env[k];
   const service = (m) => ({ type: 'openai-compatible', label: 'Acme', baseURL: `http://127.0.0.1:${m.port}/v1`, model: 'mock-model' });
-  fs.writeFileSync(path.join(config, 'settings.json'), JSON.stringify({ provider: 'acme', providers: { acme: service(mock), other: service(second) }, permissions: { allow: ['Bash(touch:*)'] } }));
+  fs.writeFileSync(path.join(config, 'settings.json'), JSON.stringify({ provider: 'acme', providers: { acme: service(mock), other: service(second), printed: { ...service(second), keyCommand: `touch '${path.join(cwd, 'printed')}'; echo key` } }, permissions: { allow: ['Bash(touch:*)'] } }));
 
   // ---------- silo run ----------
   const run = (args) =>
@@ -69,6 +69,12 @@ fs.mkdirSync(cwd);
   check('… a model that is not', r.code === 5 && /does not allow the model bad-one/.test(r.err) && r.asked === 0, r);
   r = await run(['--provider', 'other', 'say hello']);
   check('… and one that is', r.code === 0 && r.asked > 0, r);
+
+  org.write({ limits: { usd: 5 }, policy: { features: { keyCommand: false } } });
+  r = await run(['--provider', 'printed', 'say hello']);
+  check('a key from a command, turned off: the command does not run', r.code === 5 && /turned off keys from a command/.test(r.err) && r.asked === 0 && !fs.existsSync(path.join(cwd, 'printed')), r);
+  r = await run(['--max-usd', '50', 'say hello']);
+  check('a spending limit of theirs is not raised', r.code === 5 && /--max-usd: your organisation sets this/.test(r.err) && r.asked === 0, r);
 
   org.write({ provider: 'acme', maxTurns: 3 });
   r = await run(['--provider', 'other', 'say hello']);

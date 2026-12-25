@@ -78,6 +78,8 @@ export interface ResolvedProvider {
   effort?: EffortLevel;
   /** Why it cannot be used as it is; makeClient throws it */
   error?: string;
+  /** The same, when it is that an organisation does not allow the service, the model or where the key is from (allowed.ts) */
+  refused?: string;
   /** Problems with the entry's fields (skipped ones), for doctor */
   problems: string[];
 }
@@ -270,7 +272,7 @@ function resolveChatGpt(e: NamedProviderConfig, name: string, label: string): Re
 export function resolveProvider(cfg: AppConfig, name: string = cfg.provider || 'ollama', env: NodeJS.ProcessEnv = envOf(cfg)): ResolvedProvider {
   const r = name === 'ollama' ? resolveOllamaBlock(cfg) : name === 'portkey' ? resolvePortkeyBlock(cfg, env) : resolveNamed(cfg, name, env);
   const no = notAllowed(r.baseURL, r.model, r.keyCommand);
-  return no ? { ...r, error: no } : r;
+  return no ? { ...r, error: no, refused: no } : r;
 }
 
 /** Every provider, resolved. */

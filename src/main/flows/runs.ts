@@ -6,10 +6,10 @@ import path from 'node:path';
 import type { FlowAsk, FlowConsent, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
-import { subagentLimits } from '../config';
+import { policy, subagentLimits } from '../config';
 import { narrower } from '../permissions';
 import { onMachine } from '../platform';
-import { providerNames } from '../providers';
+import { providerNames, resolveProvider, withModel } from '../providers';
 import { markProject, whyNoWorktree } from '../workspace';
 import { Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
 import { removeOver } from './kept';
@@ -257,6 +257,8 @@ export class Runs {
 
   /** Why the flow cannot start here; with the notes of its agents (one that gets another model than its file asks for) */
   private async whyNot(flow: FlowInfo, cwd: string, mode: PermissionMode, sessionId?: string): Promise<{ error: string } | { notes: string[] }> {
+    const closed = policy.why('run');
+    if (closed) return { error: closed };
     const wrong = mistakesOf(flow);
     if (wrong) return { error: wrong };
     if (!onMachine(cwd) && !fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return { error: `The folder ${cwd} is not there.` };
@@ -266,7 +268,11 @@ export class Runs {
     const providers = providerNames(cfg);
     for (const s of steps) {
       const spec = s.kind === 'agent' ? (s.model ?? flow.model) : undefined;
-      if (spec && !providers.includes(modelOfSpec(spec).provider)) return { error: `"${s.name}" is to run on ${spec}, and there is no provider "${modelOfSpec(spec).provider}" here. They are: ${providers.join(', ')}.` };
+      if (!spec) continue;
+      const { provider, model } = modelOfSpec(spec);
+      if (!providers.includes(provider)) return { error: `"${s.name}" is to run on ${spec}, and there is no provider "${provider}" here. They are: ${providers.join(', ')}.` };
+      const { refused } = resolveProvider(withModel(cfg, provider, model), provider);
+      if (refused) return { error: `"${s.name}" cannot start. ${refused}` };
     }
     if (flow.copy) {
       const why = await whyNoWorktree(cwd);

@@ -6,7 +6,7 @@
 import type { AppConfig, SessionModel } from '../../shared/types';
 import { notAllowed } from './allowed';
 import { isEffortLevel } from './effort';
-import { listModels, resolveProvider } from './providers';
+import { listModels, resolveProvider, withModel } from './providers';
 import { namedModel } from '../config';
 
 export interface AgentModelWish {
@@ -70,7 +70,7 @@ export interface AgentModelFound {
 export async function agentModel(cfg: AppConfig, base: SessionModel, wish: AgentModelWish): Promise<AgentModelFound> {
   const found = await wished(cfg, base, wish);
   const { provider, model } = found.model;
-  if ((provider === base.provider && model === base.model) || !notAllowed(resolveProvider(cfg, provider).baseURL, model)) return found;
+  if ((provider === base.provider && model === base.model) || !resolveProvider(withModel(cfg, provider, model), provider).refused) return found;
   return {
     ...(await wished(cfg, base, { picked: 'inherit', effort: wish.effort })),
     note: `your organisation does not allow ${provider}:${model}, which it would run on`,

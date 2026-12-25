@@ -20,7 +20,7 @@ import { hideKnown, scrub, tilde } from './platform';
 import { mostRuns } from './records';
 import { tidyRecords } from './records/setup';
 import { type AgentFile, findAgent, loadAgents, withFolder } from './workspace';
-import { callSource, errorMessage, notAllowed, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
+import { callSource, errorMessage, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { agentNamed } from './subagents/setup';
 import { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, keepSecretsFromCommands, savedOutputDir, saveOutput } from './tools';
@@ -71,8 +71,7 @@ function runConfig(o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
   if (o.model) cfg = withModel(cfg, cfg.provider, o.model);
   cfg = asSet(cfg, o);
   const provider = resolveProvider(cfg);
-  const no = notAllowed(provider.baseURL, provider.model);
-  if (no) throw refusedBy(no);
+  if (provider.refused) throw refusedBy(provider.refused);
   if (provider.error) throw new SiloRunError(`${provider.error} "silo doctor" shows what is set up.`);
   if (!provider.model) throw new SiloRunError(`No model is set for ${provider.label}: give one with --model.`, true);
   const rules = cfg.permissions ?? {};

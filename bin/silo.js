@@ -671,12 +671,13 @@ async function providerCmd(sub, pos, flags) {
       const name = pos[0];
       if (!name) fail('provider use needs a name (see: silo provider list)', 2);
       const before = effective();
-      const { providerNames } = load('providers/index.js');
+      const { providerNames, resolveProvider, withModel } = load('providers/index.js');
       const names = providerNames(before.cfg);
       if (!names.includes(name)) fail(`there is no provider named "${name}". Known: ${names.join(', ')}`);
       notTheirs(before, 'provider', 'which provider is in use');
       const wanted = providerRows(before.cfg, before.info).find((r) => r.name === name);
-      const no = load('providers/index.js').notAllowed(wanted.baseURL, flags.model !== undefined ? String(flags.model).trim() : '');
+      const model = flags.model !== undefined ? String(flags.model).trim() : wanted.model;
+      const no = resolveProvider(withModel(before.cfg, name, model), name).refused;
       if (no) fail(no, 5);
       const { file, data } = readSettings();
       data.provider = name;
