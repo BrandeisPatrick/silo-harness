@@ -16,7 +16,8 @@ function validate(schema, value, at = '$') {
   for (const k of Object.keys(schema)) if (!KNOWN.has(k)) throw new Error(`json-schema.js does not know the keyword "${k}" (at ${at})`);
   const t = typeOf(value);
   if (schema.type) {
-    const ok = schema.type === t || (schema.type === 'number' && t === 'integer');
+    // (a list of types: any one of them)
+    const ok = [schema.type].flat().some((x) => x === t || (x === 'number' && t === 'integer'));
     if (!ok) return [`${at}: expected ${schema.type}, got ${t}`];
   }
   if (schema.enum && !schema.enum.some((x) => x === value)) errors.push(`${at}: not one of ${schema.enum.join(', ')}`);
