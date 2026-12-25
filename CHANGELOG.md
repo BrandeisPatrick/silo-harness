@@ -52,6 +52,7 @@
 ### Fixed
 
 - **Keys with special characters.** A key with an accent, a space at its end or a line break is kept in the Keychain too, and one macOS does not give back leaves no copy there.
+- **Typing never answers a card.** A letter typed in the chat bar while a card waits stays text, and a card you cannot see takes no key ([details](docs/reference.md#approval-cards)).
 - **Two projects at once.** A session keeps its own project's settings, variables, hooks and MCP servers when another project is on screen ([details](docs/reference.md#sessions)).
 - **A full disk.** A conversation that cannot be saved no longer keeps its session busy for good: you are told, the run ends as it should, and it is saved as soon as that works ([details](docs/reference.md#sessions)).
 - **Messages at the end of a turn.** What comes in while a Stop hook or a goal's check runs, such as a sub-session's report, is answered in the same run instead of being dropped ([details](docs/hooks.md)).

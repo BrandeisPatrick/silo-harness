@@ -3,7 +3,7 @@
 // cards themselves are plan.ts and tool-calls' artifacts.ts.
 
 import type { AppConfig, ArtifactInfo, PermissionMode, PlanInfo, SiloHarnessApi } from '../../shared/types';
-import { cleanError, isTextField } from '../dom.js';
+import { cardSeen, cleanError, isTextField } from '../dom.js';
 import { createArtifactCard, type ArtifactAction, type ArtifactCard } from '../tool-calls/index.js';
 import { isMenuOpen } from '../widgets/index.js';
 import { createPlanCard, type PlanCard, type PlanDecision } from './plan.js';
@@ -159,7 +159,7 @@ export function createCards(deps: CardsDeps) {
       if (isTextField(t) && !(t === inputEl && composerEmpty())) return;
       if (composerHasContent()) return;
       if (e.key === 'Enter' && (t instanceof HTMLButtonElement || t.closest('[role="tab"]'))) return;
-      if (!isLastCard(state.activePlan.el)) return;
+      if (!isLastCard(state.activePlan.el) || !cardSeen(state.activePlan.el)) return;
       e.preventDefault();
       e.stopPropagation();
       void state.activePlan.decide(e.key === 'Enter' ? 'build-ask' : 'keep');

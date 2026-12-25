@@ -1,12 +1,13 @@
 // Approval card, as Claude Code draws it: the question as the title in a header band; what the call does (its own
 // description) and why it stopped to ask in muted text; the command or the change; Deny and "Allow once ⌘↵" on the
-// right, with ⌄ for the wider scopes. ⌘↵ allows once, Esc denies, A and P pick the scopes. Once decided the card goes
+// right, with ⌄ for the wider scopes. ⌘↵ allows once and Esc denies, from the chat bar too; the wider scopes (A, P, S)
+// need the focus on the card, so that no letter of a message ever answers it (waitingKeys below). Once decided the card goes
 // and the call's own row says what was decided (a call without a row keeps a one-line decided card). A browser card
 // shows the action, the model's reason in grey under it, a browser_eval's code, and the amber note of a sensitive site.
 
 import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, QuestionAnswer, SiloHarnessApi } from '../../shared/types';
 import { lineDiff, numberRows, parseEditPreview, renderDiff } from '../widgets/index.js';
-import { basename, escapeHtml, isTextField } from '../dom.js';
+import { basename, cardPlace, composerListOpen, escapeHtml, isTextField } from '../dom.js';
 import { highlight } from '../highlight.js';
 import { icon } from '../icons.js';
 import { closeMenu, isMenuOpen, menuAnchoredTo, openMenu } from '../widgets/index.js';
@@ -42,7 +43,7 @@ export interface ApprovalsDeps {
   /** A project rule was saved: Settings → Permissions shows it */
   refreshRules(): Promise<unknown>;
   dialogOpen(): boolean;
-  /** Nothing typed and nothing attached: plain keys go to the card */
+  /** Nothing typed and nothing attached: ↓ moves onto the card */
   composerEmpty(): boolean;
   systemMessage(text: string, kind: 'error'): void;
   cleanError(err: unknown): string;
@@ -64,6 +65,38 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
   /** The ask_user card waiting for an answer, if any */
   let pendingQuestion: { id: string; el: HTMLElement; cancel: () => void; dispose: () => void } | null = null;
   let promptSeq = 0;
+
+  /** The card goes and had the focus: the chat bar takes it back */
+  const focusBar = () => {
+    if (!dialogOpen()) inputEl.focus();
+  };
+
+  /**
+   * What a key may do to a waiting card. Only a card the user can see is answered: behind a page or a dialog it takes no
+   * key, and one scrolled out of view is shown first. ⌘↵ and Esc work with the chat bar focused, whatever is typed in it;
+   * ↓ (in an empty one) and Tab move the focus from there onto the card, and every other key needs the focus on the
+   * card. In any other text field all keys are that field's.
+   */
+  function cardKey(e: KeyboardEvent, el: HTMLElement): 'yes' | 'esc' | 'move' | 'show' | 'on-card' | null {
+    if (e.isComposing || e.altKey || dialogOpen()) return null;
+    const t = e.target as HTMLElement;
+    const inCard = el.contains(t);
+    const inBar = t === inputEl;
+    if (!inCard && !inBar && isTextField(t)) return null;
+    const plain = !e.metaKey && !e.ctrlKey;
+    let key: 'yes' | 'esc' | 'move' | null = null;
+    if (e.key === 'Enter' && !plain && !e.shiftKey) key = 'yes';
+    else if (e.key === 'Escape' && plain && !(inBar && composerListOpen())) key = 'esc';
+    else if (!inCard && plain && !e.shiftKey && !(inBar && composerListOpen()) && ((e.key === 'Tab' && inBar) || (e.key === 'ArrowDown' && (inBar ? composerEmpty() : t === document.body)))) key = 'move';
+    if (!key) return inCard && plain ? 'on-card' : null;
+    const place = cardPlace(el);
+    if (place === 'hidden') return null;
+    if (place === 'scrolled') {
+      el.scrollIntoView({ block: 'nearest' });
+      return 'show';
+    }
+    return key;
+  }
 
   /**
    * Why a card asks although the mode would have run it: "Auto mode stopped to ask: it pushes to a remote." A card
@@ -235,6 +268,7 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
     /** The card goes; the call's row keeps the outcome. Without a row the card folds to a decided line instead. */
     const settle = (text: string, ok: boolean, note = true) => {
       document.removeEventListener('keydown', onKey, true);
+      if (el.contains(document.activeElement) || (more && menuAnchoredTo(more))) focusBar();
       if (more && menuAnchoredTo(more)) closeMenu();
       if (pendingApproval?.el === el) pendingApproval = null;
       const row = card && card.el.isConnected ? card : null;
@@ -284,26 +318,27 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
       });
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || e.altKey || settled) return;
-      const k = e.key;
+      if (settled) return;
       const menu = more !== null && menuAnchoredTo(more);
-      if ((dialogOpen() || isMenuOpen()) && !menu) return;
-      // ⌘↵ (Ctrl+↵ too) allows once from anywhere, the composer included
-      if (k === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
-        e.preventDefault();
-        e.stopPropagation();
-        void decide(true);
-        return;
-      }
-      if (e.metaKey || e.ctrlKey) return;
-      // Plain keys only where they type nothing: not in a field with text (the empty composer is fine)
-      const t = e.target as HTMLElement;
-      if (isTextField(t) && !(t === inputEl && composerEmpty())) return;
+      if (isMenuOpen() && !menu) return;
+      const what = menu ? (e.key === 'Enter' && (e.metaKey || e.ctrlKey) ? 'yes' : e.metaKey || e.ctrlKey || e.altKey ? null : 'on-card') : cardKey(e, el);
       let action: (() => void) | null = null;
-      if (k === 'Escape' && !menu) action = () => void decide(false);
-      else if ((k === 'a' || k === 'A') && !noAlways) action = () => void decide(true, 'session');
-      else if ((k === 'p' || k === 'P') && !noProject) action = () => void decide(true, 'project');
-      else if ((k === 's' || k === 'S') && skill) action = () => void decide(true, 'skill');
+      if (what === 'yes') action = () => void decide(true);
+      else if (what === 'esc') action = () => void decide(false);
+      else if (what === 'move') action = () => allow.focus();
+      else if (what === 'show') action = () => {};
+      else if (what === 'on-card') {
+        // The focus is on the card or its menu: a letter picks a scope, ↓ opens the menu, ← → move over the buttons
+        const scope = scopes.find((sc) => sc.key === e.key.toUpperCase());
+        if (scope) action = () => void decide(true, scope.kind);
+        else if (!menu && e.key === 'ArrowDown' && more) action = openScopes;
+        else if (!menu && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          const row = [deny, allow, more].filter((b): b is HTMLButtonElement => b !== null);
+          const at = row.indexOf(document.activeElement as HTMLButtonElement);
+          const next = row[at + (e.key === 'ArrowLeft' ? -1 : 1)];
+          if (at >= 0 && next) action = () => next.focus();
+        }
+      }
       if (!action) return;
       e.preventDefault();
       e.stopPropagation();
@@ -345,8 +380,8 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
   }
 
   // Question card (ask_user): the approval card's frame around the questions. The run waits for it like an approval:
-  // ⌘↵ goes on (Next, then Submit), Esc skips, 1–4 pick an option. Answered, it goes, and the call's row (in Summary
-  // the line "Asked a question") holds the answers.
+  // ⌘↵ goes on (Next, then Submit), Esc skips, and with the focus on the card 1–4 pick an option. Answered, it goes, and
+  // the call's row (in Summary the line "Asked a question") holds the answers.
   function addQuestionCard(ev: Extract<AgentEvent, { type: 'question_request' }>, synthetic = false): void {
     const questions = Array.isArray(ev.questions) ? ev.questions.filter((q) => q && typeof q === 'object' && Array.isArray(q.options)) : [];
     if (!questions.length) return;
@@ -365,7 +400,7 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
       card.el.remove();
       if (row?.el.isConnected) settleRun(row.el);
       if (running()) setStatusText(baseVerb());
-      if (hadFocus && !dialogOpen()) inputEl.focus();
+      if (hadFocus) focusBar();
     };
     const send = (answers: QuestionAnswer[] | null) => {
       if (settled) return;
@@ -375,31 +410,14 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
     };
     const card = createQuestionCard({ uid: `prompt-${++promptSeq}`, questions, onSubmit: (a) => send(a), onSkip: () => send(null) });
     const onKey = (e: KeyboardEvent) => {
-      if (settled || e.isComposing || e.altKey || dialogOpen() || isMenuOpen()) return;
-      // ⌘↵ (Ctrl+↵ too): the next question, or send the answers
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
-        e.preventDefault();
-        e.stopPropagation();
-        card.next();
-        return;
-      }
-      if (e.metaKey || e.ctrlKey) return;
-      const t = e.target as HTMLElement;
-      const inCard = card.el.contains(t);
-      const typing = !inCard && isTextField(t) && !(t === inputEl && composerEmpty());
-      if (e.key === 'Escape') {
-        // Skips the questions instead of stopping the run (not while the user types elsewhere)
-        if (typing) return;
-        e.preventDefault();
-        e.stopPropagation();
-        card.skip();
-        return;
-      }
-      if (inCard || typing) return;
-      if (card.key(e)) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
+      if (settled || isMenuOpen()) return;
+      const what = cardKey(e, card.el);
+      // ⌘↵: the next question, or send the answers. The card's own keys (digits, arrows) are in questions.ts.
+      const action = what === 'yes' ? () => card.next() : what === 'esc' ? () => card.skip() : what === 'move' ? () => card.focus() : what === 'show' ? () => {} : null;
+      if (!action) return;
+      e.preventDefault();
+      e.stopPropagation();
+      action();
     };
     document.addEventListener('keydown', onKey, true);
     pendingQuestion = {
@@ -416,9 +434,9 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
     };
     addNode(card.el);
     scrollToBottom(true);
-    // The keyboard moves into the card unless the user is typing a message
-    const active = document.activeElement;
-    if (!synthetic && (active === document.body || active === null || (active === inputEl && composerEmpty()))) card.focus();
+    // The keyboard moves into the card only from nowhere: in the chat bar the user may be about to type, and what is
+    // typed there never answers a card (↓ or Tab moves onto it)
+    if (!synthetic && (document.activeElement === document.body || document.activeElement === null) && cardPlace(card.el) === 'seen') card.focus();
   }
 
   return {

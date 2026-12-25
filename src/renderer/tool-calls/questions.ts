@@ -79,8 +79,6 @@ export interface QuestionCard {
   next(): void;
   /** Esc / Skip */
   skip(): void;
-  /** Handles a key that came from outside the card (the empty composer); true when it was used */
-  key(e: KeyboardEvent): boolean;
 }
 
 export interface QuestionCardOptions {
@@ -253,7 +251,12 @@ export function createQuestionCard(o: QuestionCardOptions): QuestionCard {
     }
     if (!row) return;
     if (/^[1-9]$/.test(e.key)) {
-      if (card.key(e)) e.preventDefault();
+      // 1–4 pick an option of the question on screen
+      const nth = options().filter((r) => !r.classList.contains('other'))[Number(e.key) - 1];
+      if (!nth) return;
+      e.preventDefault();
+      toggle(nth);
+      focusRow(nth);
       return;
     }
     const rows = options();
@@ -302,31 +305,14 @@ export function createQuestionCard(o: QuestionCardOptions): QuestionCard {
 
   render();
 
-  const card: QuestionCard = {
+  return {
     el,
     focus() {
       focusRow(options()[0]);
     },
     next,
     skip: () => finish(null),
-    key(e: KeyboardEvent): boolean {
-      if (done) return false;
-      // 1–4 pick an option of the question on screen; ↓ moves into the card
-      if (/^[1-9]$/.test(e.key)) {
-        const row = options().filter((r) => !r.classList.contains('other'))[Number(e.key) - 1];
-        if (!row) return false;
-        toggle(row);
-        focusRow(row);
-        return true;
-      }
-      if (e.key === 'ArrowDown') {
-        focusRow(options()[0]);
-        return true;
-      }
-      return false;
-    },
   };
-  return card;
 }
 
 function button(label: string, cls: string): HTMLButtonElement {

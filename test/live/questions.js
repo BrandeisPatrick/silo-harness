@@ -1,5 +1,6 @@
 // Live check of the question card (ask_user) and the approval card's keys in the real window, with the mock model
-// scripted to call ask_user and bash. The question card: its parts and names, a click and the number keys pick, ⌘↵
+// scripted to call ask_user and bash (which keys a card takes from where: approval-keys.js). The question card: its
+// parts and names, a click and the number keys pick, ⌘↵
 // submits, "Other" takes the user's own words, Esc skips, several questions go one at a time (Next, Back, checkboxes),
 // Plan mode asks too, and a card survives a switch to another session and back; each answer reaches the model as the
 // tool's result, and the answered call folds to one line ("Asked a question") with the answers inside. The approval
@@ -74,7 +75,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
         keys: c.querySelector('.submit .keys')?.getAttribute('aria-hidden'),
         submitDisabled: c.querySelector('.submit').disabled,
         status: document.querySelector('#status-text')?.textContent,
-        focus: document.activeElement?.classList.contains('q-option') && c.contains(document.activeElement),
+        focus: document.activeElement === document.querySelector('#input'),
         frame: c.classList.contains('prompt-card'),
         radius: getComputedStyle(c).borderTopLeftRadius,
       };
@@ -86,7 +87,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     check('…Skip and Submit (keycaps hidden from screen readers); Submit waits for a choice', look.buttons.join('|') === 'Skip|Submit' && look.keys === 'true' && look.submitDisabled, look);
     check('…in the approval card\'s frame (.prompt-card, rounded)', look.frame && parseFloat(look.radius) > 0, look);
     check('the status line says it waits for your answer', /Waiting for your answer/.test(look.status), look.status);
-    check('the keyboard moves into the card', look.focus);
+    check('the focus stays in the chat bar', look.focus);
     check('the session waits for the user ("question", for the Dock badge and the phone)', look.attention === 'question', look.attention);
     await both('question-one', '.question-card');
     await app.evaluate(`${opts}[1].querySelector('.q-desc').click()`);
@@ -246,10 +247,11 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await app.send('Make c.txt and d.txt.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the third card');
     await app.evaluate(`document.getElementById('input').focus()`);
+    await app.key('ArrowDown');
     await app.key('a');
     await app.waitIdle(30_000);
     line = await lastLine();
-    check('A allowed touch for the session: the second touch ran without a card', fs.existsSync(path.join(project, 'c.txt')) && fs.existsSync(path.join(project, 'd.txt')) && line.words === 'Ran 2 commands' && line.decision === 'Allowed touch for this session' && (await app.evaluate(`document.getElementById('input').value`)) === '', line);
+    check('↓, then A allowed touch for the session: the second touch ran without a card', fs.existsSync(path.join(project, 'c.txt')) && fs.existsSync(path.join(project, 'd.txt')) && line.words === 'Ran 2 commands' && line.decision === 'Allowed touch for this session' && (await app.evaluate(`document.getElementById('input').value`)) === '', line);
 
     // ---------- 7. Auto mode: why it stopped, as a muted note (sudo asks even in Auto mode) ----------
     await setConfig({ permissionMode: 'auto' });

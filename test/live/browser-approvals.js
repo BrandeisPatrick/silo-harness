@@ -70,6 +70,7 @@ const describe = (i) => `(() => {
     if (answer === 'once') return app.evaluate(`${c}.querySelector('.btn.allow').click()`);
     if (answer === 'session-key') {
       await app.evaluate(`document.querySelector('#input').focus()`);
+      await app.key('ArrowDown');
       return app.key('a');
     }
     if (answer === 'session-menu' || answer === 'always-menu') {

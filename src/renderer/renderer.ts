@@ -276,7 +276,7 @@ function showInlineError(anchor: HTMLElement, message: string): void {
 }
 
 function dialogOpen(): boolean {
-  return settingsDialog.open || shortcutsDialog.open || confirmDialog.open || lightbox.open || document.querySelector('dialog.machine-dialog[open]') !== null;
+  return document.querySelector('dialog[open]') !== null;
 }
 
 /** A page (Scheduled tasks, Dreaming) is in the main column in place of the session */
@@ -1552,7 +1552,7 @@ setupNextStep({
   send: async (label) => !running() && sendPlain(label),
   ready: () => !running() && !state.rewinding && !state.sending,
   canPick: (e) => {
-    if (dialogOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || state.rewinding) return false;
+    if (dialogOpen() || pageOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || state.rewinding) return false;
     const t = e.target as HTMLElement;
     if (isTextField(t) && t !== inputEl) return false;
     return composerEmpty();

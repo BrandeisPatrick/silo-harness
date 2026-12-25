@@ -1,0 +1,171 @@
+// Live check of which keys may answer a waiting card in the real window, with the mock model scripted to call bash and
+// ask_user. A message typed while a card waits answers nothing, whatever its first letter (a, p, s, a digit); ⌘↵ and Esc
+// answer from the chat bar; ↓ and Tab move the focus onto the card, where A, P, the arrows and ⌄ choose the wider
+// scopes. A card behind a page (Scheduled tasks) or a dialog (New task) takes no key at all, and one scrolled out of
+// view is shown first. The same for the question card.
+// Run: npm run build && node test/live/approval-keys.js [screenshot-dir]
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { launch, checker, sleep, match } = require('./rig.js');
+const { askUserReply } = require('../support/mock-model.js');
+
+const { check, done } = checker();
+const LIB = { question: 'Which chart library?', header: 'Library', options: [{ label: 'Chart.js', description: 'Small' }, { label: 'D3', description: 'Anything' }], multiSelect: false };
+
+(async () => {
+  const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-approval-keys-'));
+  fs.mkdirSync(shots, { recursive: true });
+  const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-approval-keys-project-')));
+  const app = await launch({ mode: 'ask', mock: true, project, size: { width: 1100, height: 760 } });
+  const { replies, requests } = app.mock.state;
+  const made = (f) => fs.existsSync(path.join(project, f));
+  const CARD = '.approval.prompt-card';
+  const seen = () => app.exists(CARD);
+  const input = () => app.evaluate(`document.querySelector('#input').value`);
+  const focused = (sel) => app.evaluate(`Boolean(document.activeElement?.closest(${JSON.stringify(sel)}))`);
+  const lastTool = () => requests.flatMap((r) => r.payload.messages ?? []).filter((m) => m.role === 'tool').pop()?.content;
+  let n = 0;
+  /** Has the model ask to run `touch <file>`, and waits for its card with the focus in the chat bar */
+  async function card(file, program = 'touch') {
+    replies.push({ content: '', toolCalls: [{ id: `k${++n}`, name: 'bash', args: { command: `${program} ${file}` } }] });
+    replies.push({ content: `Over ${n}.`, when: match.afterTool() });
+    await app.send(`Make ${file}.`);
+    await app.waitFor(`Boolean(document.querySelector('${CARD} .btn.allow'))`, 20_000, 'the card');
+    await app.evaluate(`document.querySelector('#input').focus()`);
+    await sleep(100);
+  }
+  const type = async (text) => {
+    for (const c of text) await app.key(c);
+  };
+  const settle = async () => {
+    await app.waitIdle(30_000);
+    await app.fill('#input', '');
+  };
+  try {
+    if (await app.evaluate(`!document.querySelector('.shell').classList.contains('pane-hidden')`)) await app.click('#pane-toggle');
+
+    // ---------- 1. A message typed while the card waits answers nothing ----------
+    for (const [i, text] of ['also add a test', 'please use yarn', 'so do not publish it', '1 more thing'].entries()) {
+      await card(`t${i}.txt`);
+      await type(text);
+      await sleep(150);
+      check(`typing "${text}" writes it whole in the chat bar and answers nothing`, (await input()) === text && (await seen()) && !made(`t${i}.txt`), { input: await input(), card: await seen(), ran: made(`t${i}.txt`) });
+      await app.key('Escape');
+      await settle();
+      check('… Esc denies it from there, with the text kept', !made(`t${i}.txt`) && /denied/i.test(lastTool() ?? ''), lastTool());
+    }
+    const rules = await app.evaluate(`oc.rules.list()`);
+    check('no rule was saved', JSON.stringify(rules).includes('touch') === false, rules);
+
+    // ---------- 2. ↓ moves the focus onto the card, where the keys and arrows choose ----------
+    await card('once.txt');
+    await app.key('ArrowDown');
+    check('↓ in the empty chat bar moves the focus onto Allow once', await focused(`${CARD} .btn.allow`));
+    await app.screenshot(path.join(shots, 'card-focused.png'));
+    await app.key('ArrowRight');
+    check('→ goes to the ⌄', await focused(`${CARD} .btn.more`));
+    await app.key('ArrowDown');
+    await app.waitFor(`document.querySelectorAll('.scope-menu .pop-item').length === 2`, 3000, 'the scopes');
+    check('↓ opens the wider answers', true);
+    await app.key('ArrowDown');
+    await app.key('Enter');
+    await app.waitIdle(30_000);
+    const decision = await app.evaluate(`[...document.querySelectorAll('.tool .tool-decision')].pop()?.textContent`);
+    check('↓ and ↵ choose the first: allowed for the session', made('once.txt') && /for this session/.test(decision ?? ''), decision);
+    check('the chat bar has the focus again', await focused('#input'));
+
+    await card('dir-a', 'mkdir');
+    await app.key('Tab');
+    check('Tab moves onto the card too', await focused(`${CARD} .btn.allow`));
+    await app.key('p');
+    await settle();
+    const saved = JSON.stringify(await app.evaluate(`oc.rules.list()`));
+    check('P on the card allows it in this project and saves the rule', made('dir-a') && saved.includes('mkdir'), saved);
+
+    // ---------- 3. ⌘↵ from the chat bar, with text in it ----------
+    await card('meta.txt', 'cp /dev/null');
+    await type('half a thou');
+    await app.key('Enter', { meta: true });
+    await app.waitIdle(30_000);
+    check('⌘↵ allows once from the chat bar, and the text stays', made('meta.txt') && (await input()) === 'half a thou', await input());
+    await app.fill('#input', '');
+
+    // ---------- 4. Behind a page or a dialog the card takes no key ----------
+    await card('hidden.txt', 'cp /dev/null');
+    await app.evaluate(`document.querySelector('#scheduled-row').click()`);
+    await app.waitFor(`document.querySelector('.shell').classList.contains('page-open')`, 5000, 'the page');
+    await app.evaluate(`document.activeElement?.blur()`);
+    for (const [k, mods] of [['p'], ['a'], ['ArrowDown'], ['Escape'], ['Enter', { meta: true }]]) await app.key(k, mods);
+    await sleep(300);
+    check('on Scheduled tasks no key answers the card behind it', !made('hidden.txt') && (await seen()), { ran: made('hidden.txt'), card: await seen() });
+    await app.evaluate(`[...document.querySelectorAll('button')].find((b) => /New task/.test(b.innerText) && b.offsetParent).click()`);
+    await sleep(300);
+    if (!(await app.exists('#task-dialog[open]'))) await app.evaluate(`[...document.querySelectorAll('[role^="menuitem"]')].find((e) => /New task/.test(e.innerText))?.click()`);
+    await app.waitFor(`Boolean(document.querySelector('#task-dialog[open]'))`, 5000, 'the New task dialog');
+    await app.evaluate(`document.querySelector('#task-prompt').focus()`);
+    await app.key('Enter', { meta: true });
+    await sleep(300);
+    check('⌘↵ in the New task dialog does not answer it either', !made('hidden.txt') && (await seen()));
+    await app.evaluate(`document.querySelector('#task-dialog').close()`);
+    await app.click('.session-item');
+    await app.waitFor(`!document.querySelector('.shell').classList.contains('page-open')`, 5000, 'the session');
+    await app.evaluate(`document.querySelector('#input').focus()`);
+    await app.key('Enter', { meta: true });
+    await app.waitIdle(30_000);
+    check('back in the session ⌘↵ allows it', made('hidden.txt'));
+
+    // ---------- 5. Scrolled out of view: the first press shows it ----------
+    replies.push({ content: Array.from({ length: 80 }, (_, i) => `Line ${i}`).join('\n\n') });
+    await app.send('Say a lot.');
+    await app.waitIdle(30_000);
+    await card('far.txt', 'cp /dev/null');
+    await app.evaluate(`document.querySelector('#messages').scrollTop = 0`);
+    await sleep(200);
+    const inView = () => app.evaluate(`(() => { const r = document.querySelector('${CARD}').getBoundingClientRect(), b = document.querySelector('#messages').getBoundingClientRect(); return r.bottom <= b.bottom + 1 && r.top < b.bottom; })()`);
+    const before = await inView();
+    await app.key('Enter', { meta: true });
+    await sleep(300);
+    check('⌘↵ with the card scrolled out of view only shows it', !before && (await inView()) && !made('far.txt'), { before, after: await inView(), ran: made('far.txt') });
+    await app.key('Enter', { meta: true });
+    await app.waitIdle(30_000);
+    check('… and the next one allows it', made('far.txt'));
+
+    // ---------- 6. The question card ----------
+    replies.push(askUserReply([LIB]));
+    replies.push({ content: 'Fine.', when: match.afterTool() });
+    await app.send('Ask me.');
+    await app.waitFor(`Boolean(document.querySelector('.question-card'))`, 20_000, 'the question');
+    await sleep(100);
+    check('a question leaves the focus in the chat bar', await focused('#input'));
+    await type('2 things first');
+    const picked = () => app.evaluate(`document.querySelectorAll('.question-card .q-option[aria-checked="true"]').length`);
+    check('a digit typed there is text, not an answer', (await input()) === '2 things first' && (await picked()) === 0, await input());
+    await app.evaluate(`document.querySelector('#scheduled-row').click()`);
+    await app.waitFor(`document.querySelector('.shell').classList.contains('page-open')`, 5000, 'the page');
+    await app.evaluate(`document.activeElement?.blur()`);
+    await app.key('1');
+    await app.key('Escape');
+    await sleep(200);
+    check('behind a page neither a digit nor Esc answers it', (await app.exists('.question-card')) && (await picked()) === 0);
+    await app.click('.session-item');
+    await app.waitFor(`!document.querySelector('.shell').classList.contains('page-open')`, 5000, 'the session');
+    await app.evaluate(`document.querySelector('#input').focus()`);
+    await app.key('Tab');
+    check('Tab moves onto the first answer', await focused('.question-card .q-option'));
+    await app.key('2');
+    await app.key('Enter', { meta: true });
+    await app.waitIdle(30_000);
+    check('there 2 picks and ⌘↵ sends it', /D3/.test(lastTool() ?? ''), lastTool());
+    const errors = app.errors();
+    check('no renderer errors', errors.length === 0, errors.slice(0, 3));
+    console.log(`screenshots: ${shots}`);
+  } finally {
+    await app.close();
+    fs.rmSync(project, { recursive: true, force: true });
+  }
+  process.exit(done() ? 1 : 0);
+})().catch((err) => {
+  console.error('LIVE TEST CRASHED', err);
+  process.exit(1);
+});

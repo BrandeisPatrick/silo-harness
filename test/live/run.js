@@ -85,6 +85,7 @@ const SCRIPTS = [
   { name: 'dreaming' },
   { name: 'pages' },
   { name: 'hooks', shots: 'env', packaged: true },
+  { name: 'approval-keys' },
   { name: 'questions' },
   { name: 'auto-mode' },
   { name: 'cd-reads' },
