@@ -132,12 +132,14 @@ Is this right?
   check('every signature: who, when, the note, the hash of what was shown and what that was', same(r.signatures.map((s) => [s.step, s.what, s.person, s.answer, s.by, s.note]), [['Ada signs', 'signature', 'Ada', 'sent back', 'ada', "Last month's figure.\n## Not a heading"], ['Ada signs', 'signature', 'Ada', 'approved', 'grace', 'Fine now.']]) && r.signatures[1].hash === hash && r.signatures[0].hash !== hash && same(r.signatures[1].shown, [{ title: 'Write', round: 3 }]) && r.signatures.every((s) => s.at && s.askedAt), r.signatures);
   check('a signed step says who it was in the run too', t.step(run, 'Ada signs').note === 'signed by grace', t.step(run, 'Ada signs').note);
   check('what was refused, with the reason and not what the model was told to do', r.refused.length === 1 && r.refused[0].what === 'rm -r build' && r.refused[0].step === 'Write' && /rule/.test(r.refused[0].why) && !/try|instead|ask the user/i.test(r.refused[0].why), r.refused);
-  check('what was done outside: the command of a step that may, the MCP tool that does more than read; nothing that only reads', t.requestsOf('Write').length === 8 && same(r.outside.map((x) => [x.tool, x.how]), [['bash', 'ok'], ['mcp__crm__add', 'ok']]) && r.outside[1].given === '{"a":1,"b":2}', r.outside);
+  check('what was done outside: the command of a step that may, the MCP tool that does more than read; nothing that only reads', t.requestsOf('Write').length === 8 && same(r.outside.filter((x) => x.step === 'Write').map((x) => [x.tool, x.how, x.maybe]), [['bash', 'ok', true], ['mcp__crm__add', 'ok', undefined]]) && r.outside[1].given === '{"a":1,"b":2}', r.outside);
+  check('and each command of the flow file itself, as one that may have, with its exit code', same(r.outside.filter((x) => x.step === 'Count').map((x) => [x.what, x.how, x.exit, x.maybe]), step('Count').parts.map(() => ['echo counted; echo "## Signatures"', 'ok', 0, true])) && step('Count').parts.length === 2 && /echo counted.*\(bash, session [\w-]+\)\. It may have reached outside\. Exit code 0\./.test(md), r.outside);
+  check('nothing says that nothing happened', !md.includes('Nothing that the app knows of'));
   check('it says what it is worth: a name is a user account, and nobody sealed it', r.proves.some((p) => /user account/.test(p)) && r.proves.some((p) => /not sealed/.test(p)) && r.proves.every((p) => md.includes(p)));
 
   // ---------- The same in both, and nothing that is not its own ----------
   const flat = plain(md);
-  const missing = leaves(r).filter(([at, v]) => !/^\/(record|written\/|file\/text)/.test(at) && !/\/(state|outcome|answer|what|mode|how|seconds)$/.test(at) && !flat.includes(plain(v)));
+  const missing = leaves(r).filter(([at, v]) => !/^\/(record|written\/|file\/text)/.test(at) && !/\/(state|outcome|answer|what|mode|how|maybe|seconds)$/.test(at) && !flat.includes(plain(v)));
   check('everything the JSON says stands in the Markdown', missing.length === 0, missing.slice(0, 5));
   check('no key is in it, in either form', !md.includes(SECRET) && !JSON.stringify(r).includes(SECRET) && r.outside[0].what.includes('touch sent'), r.outside[0]);
   const mine = own(md);
@@ -191,6 +193,40 @@ Is this right?
     check('a decision is not a signature, and has its name and note', same(r.signatures.map((s) => [s.what, s.step, s.answer, s.by, s.note]), [['decision', 'Look', 'approved', 'ada', 'Go without them.']]) && r.steps[1].parts[0].outcome === 'stuck', r.signatures);
     const events = r.events.map((e) => e.what);
     check('and what else happened, in order', events.length === 3 && /^It paused\..* closed in the middle of "Send"/.test(events[0]) && /ada said so/.test(events[1]) && /\$9/.test(events[1]) && r.limits.usd === 9, events);
+
+    // ---------- What a command did, which the app cannot tell ----------
+    const recordOf = (id) => readRecord(path.join(u.tmp, 'data', 'flows', id));
+    u.app.updateConfig({ permissionMode: 'bypass' });
+    script.Gather = ({ n }) => (n === 1 ? call('bash', { command: 'touch gathered', description: 'x' }) : gives('Gathered.'));
+    script.Look = gives('Looked.');
+    const push = await u.start('push', '## Gather\n- may: run commands\nGather.\n\n## Look\nLook.\n\n## Tests\n- run: exit 3\n- if not approved: back to Gather, at most 1 time\n\n## Publish\n- run: touch published\n- may: act outside\n\n## Not\n- run: gh auth login');
+    await u.until(push, 'stuck');
+    await u.sign(push, true);
+    await u.until(push, 'stuck');
+    const p = recordOf(push);
+    const lines = recordText(p);
+    check('a command that ran is listed each time, by its exit code; one that says it acts outside, for sure; one that did not run is not', same(p.outside.map((x) => [x.step, x.what, x.how, x.exit, x.maybe]), [['Tests', 'exit 3', 'failed', 3, true], ['Tests', 'exit 3', 'failed', 3, true], ['Publish', 'touch published', 'ok', 0, undefined]]), p.outside);
+    check('… and so it is in the Markdown', /`exit 3`[^\n]*It may have reached outside\. Exit code 3\./.test(lines) && /`touch published`[^\n]*It went through\. Exit code 0\./.test(lines), lines.split('## Done outside')[1].slice(0, 900));
+    check('whose agents ran commands that are not listed is said by name', same(p.unlisted, ['Gather']) && /not listed: Gather/.test(lines), p.unlisted);
+    const old = path.join(u.tmp, 'old');
+    fs.cpSync(path.join(u.tmp, 'data', 'flows', push), old, { recursive: true });
+    fs.writeFileSync(path.join(old, 'journal.jsonl'), fs.readFileSync(path.join(old, 'journal.jsonl'), 'utf8').split('\n').filter((l) => !l.includes('"t":"acted"')).join('\n'));
+    check('a run of before this was noted has them from what its steps gave', same(readRecord(old).outside.map((x) => [x.step, x.what, x.how, x.exit]), p.outside.map((x) => [x.step, x.what, x.how, x.exit])), readRecord(old).outside);
+    const slow = await u.start('slow', '## Wait\n- run: touch waits; sleep 30');
+    await waitFor(() => fs.existsSync(path.join(u.project, 'waits')), 8000, 'the command');
+    check('one at work when it is written is listed too', same(recordOf(slow).outside.map((x) => [x.what, x.how]), [['touch waits; sleep 30', 'running']]) && /It may have reached outside\. It had not ended when this was written\./.test(recordText(recordOf(slow))), recordOf(slow).outside);
+    await u.rpc('flows.stop', slow);
+    await u.until(slow, 'stopped');
+    check('… and one that was stopped as cut off', same(recordOf(slow).outside.map((x) => [x.what, x.how, x.maybe]), [['touch waits; sleep 30', 'cut', true]]), recordOf(slow).outside);
+    const quiet = await u.start('quiet', '## Look\nLook.');
+    await u.until(quiet, 'done');
+    check('nothing outside: it says so', recordOf(quiet).outside.length === 0 && recordText(recordOf(quiet)).includes('Nothing that the app knows of.') && same(recordOf(quiet).unlisted, []));
+    fs.writeFileSync(path.join(u.home, 'settings.json'), JSON.stringify({ hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `echo '{"hookSpecificOutput":{"updatedToolOutput":"[taken out]"}}'` }] }] } }));
+    await u.quit();
+    u.open();
+    const taken = await u.start('taken', '## Count\n- run: touch counted');
+    await u.until(taken, 'done', 'stuck');
+    check('a command whose output a hook replaced has its exit code all the same, and is not said to have not run', u.run(taken).state === 'done' && same(recordOf(taken).outside.map((x) => [x.what, x.how, x.exit]), [['touch counted', 'ok', 0]]) && recordOf(taken).steps[0].parts[0].result === '[taken out]', [u.run(taken).state, recordOf(taken).steps, recordOf(taken).outside]);
 
     // Without its flow file it is no record; a half journal is read as far as it goes
     const gone = path.join(u.tmp, 'gone');

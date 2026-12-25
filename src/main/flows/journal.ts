@@ -61,9 +61,9 @@ export type Fact =
   /** A person is asked: to sign, or what to do now that a loop ran out or a step is stuck. `since`: what changed after they were shown it before */
   | ({ t: 'ask'; step: string; why: AskWhy; since?: string } & Shown)
   | { t: 'signed'; step: string; hash: string; approve: boolean; note?: string; entries?: number[]; by?: string; via?: 'phone' }
-  /** Something a step was not allowed to do, and something it did outside this computer: for the record (record.ts) */
+  /** Something a step was not allowed to do, and something it did outside this computer or may have (every `run:` command): for the record (record.ts) */
   | ({ t: 'refused'; session: string; why: string } & Did & UnitId)
-  | ({ t: 'acted'; session: string; how: 'ok' | 'failed' | 'cut' } & Did & UnitId)
+  | ({ t: 'acted'; session: string; how: 'ok' | 'failed' | 'cut'; exit?: number } & Did & UnitId)
   /** A hook of the user's did not let a result pass, and its step had to put that right first */
   | ({ t: 'held'; session: string; why: string } & UnitId)
   /** Nothing runs any more until the user says so */

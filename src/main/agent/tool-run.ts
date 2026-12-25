@@ -354,7 +354,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     }
     if (post?.context.length) extra.push(`${HOOK_NOTE_PREFIX}context: ${event}]\n${post.context.join('\n\n')}`);
     if (extra.length) result = { ...result, content: `${result.content}\n\n${extra.join('\n\n')}` };
-    row({ type: 'tool_end', id: call.id, name, result: result.content, ok, ...(said === 'no' || interrupted ? { halted: said !== 'no' ? ('stopped' as const) : interrupted ? ('skipped' as const) : ('refused' as const) } : {}), image: result.image, durationMs, ...(sandbox ? { sandbox } : {}), decided: decided() });
+    row({ type: 'tool_end', id: call.id, name, result: result.content, ok, ...(result.exit === undefined ? {} : { exit: result.exit }), ...(said === 'no' || interrupted ? { halted: said !== 'no' ? ('stopped' as const) : interrupted ? ('skipped' as const) : ('refused' as const) } : {}), image: result.image, durationMs, ...(sandbox ? { sandbox } : {}), decided: decided() });
     timing?.done(outcome);
     // The skills that are for this file: for the model only, so after the row got its result
     const file = (args as { path?: unknown } | null)?.path;

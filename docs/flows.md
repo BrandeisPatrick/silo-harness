@@ -69,7 +69,7 @@ A `##` heading is a step. Under it come its settings, a `- key: value` line each
 | `may: look` | what it may do at most: `look` (the default), `run commands`, `change files`, `act outside` |
 | `if not approved: back to Write, at most 3 times` | the step is a check: its problems go back by number. After the last time, you decide |
 | `person: head of sales` | somebody reads what it gets, and [signs or sends it back](#signatures) |
-| `run: npm test` | a command and no agent. With `if not approved`, its exit code decides |
+| `run: npm test` | a command and no agent. With `if not approved`, its exit code decides. When it sends or pushes something, add `may: act outside`: it holds nothing back, and the page you start from, and the record, say so |
 | `gives: list of id, title` | the shape of the result; or `gives: one of refund, other` |
 | `each: ticket in Sort, at most 30` | one session for each entry of that list, a few at a time. `{ticket}` is the entry |
 | `only if: Sort is refund` | the step is skipped when `Sort` gave another word |
@@ -148,6 +148,8 @@ silo run --flow weekly-report --record record.json
 One file to keep, or to hand over with the work: the flow file as it was; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; every signature with name, time, note and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
 
 `silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest. `--record` writes the file when the run ends or waits for you.
+
+What a command reaches cannot be told from the command. So each `run:` command that ran is listed as one that may have reached outside this computer, with its exit code; with `may: act outside` in the file, as one that did. Of an agent's step that may run commands, the record says that they are in its session.
 
 It says itself what it is worth. A name in it is that of the user account on that computer, and nobody checks who sat there. The file is not sealed: whoever has it can change it. Keys and passwords that Silo knows are left out.
 
