@@ -127,8 +127,6 @@ export interface FlowStepRun {
   sessions: FlowSession[];
   /** state waiting: for a signature, for an answer to a card, or for an answer to a question (in the step's last session) */
   waits?: 'signature' | 'approval' | 'question';
-  /** kind command: the last lines of what its last round printed (4000 characters at most): it has no session to read them in */
-  output?: string;
 }
 
 /** What a person is asked to sign: the run stands still, on disk, until they do */
