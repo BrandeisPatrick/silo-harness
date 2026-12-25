@@ -46,7 +46,7 @@ export const SHOT_BATCH = 4;
 export const CACHE_TTL_MS = 5 * 60_000;
 /** A prompt shorter than this may be below a provider's smallest cacheable prefix, so a miss on it says nothing. */
 export const CACHE_EXPECT_MIN_TOKENS = 2_000;
-/** Warm requests in a row that report no cache read or write before a session is treated as not caching (Agent.noteCache). */
+/** Warm requests in a row that report no cache read or write before a session is treated as not caching (ContextKeeper.noteCache). */
 export const CACHE_MISSES_TO_FALLBACK = 3;
 /** After a pause longer than CACHE_TTL_MS a batch starts this far from the low-water mark to the high one (60K at 50K/90K). */
 export const COLD_BATCH_FROM = 0.25;
