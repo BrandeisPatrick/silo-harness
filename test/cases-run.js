@@ -121,6 +121,13 @@ const toolText = (messages) => messages.filter((m) => m.role === 'tool').map((m)
   check('a script that is changed while the cases run is not the one somebody agreed to: not run', tries(r, 'e-script')[0].state === 'not run' && /size\.sh was changed while the cases ran, so it was not run/.test(tries(r, 'e-script')[0].why) && r.code === 3, r.json ?? r);
   const plan = JSON.parse(fs.readFileSync(path.join(a.data, 'config.json'), 'utf8'));
   check("nothing of the user's settings changed", !plan.casesTrusted && !plan.flowsTrusted, plan);
+  a.noCases();
+  a.case('word', 'judge: The letter names clause 4.', 'Write letter.docx.');
+  let shown = '';
+  o.say = (asked, n) => (n ? 'It is written.' : call('write_document', { path: 'letter.docx', content: '# Your claim\n\nBy clause 4 we pay.' }));
+  o.judge = (text) => ((shown = text), '{"answer":"yes","reason":"It does."}');
+  r = await a.cases();
+  check('the judge reads the text of a Word file the agent wrote', r.code === 0 && /<file name="letter\.docx">[^<]*By clause 4 we pay\./.test(shown), [r.json?.columns[0].outcomes[0].tries, shown.slice(-600)]);
 
   // ---------- Passed some, and what is otherwise than before ----------
   a.noCases();

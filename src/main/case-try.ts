@@ -11,6 +11,7 @@ import { builtInToolNames, judge, type JudgedWork } from './agent';
 import type { AppHost } from './app';
 import { below, duration, grade, type MadeCall, nothingOutside, OUTCOME, type Outside, readCase, scriptOf, type TryJob, USUAL_SECONDS } from './cases';
 import { outcomesOf } from './flows';
+import { isOfficePath, MAX_OFFICE_BYTES } from './office';
 import { parseRule } from './permissions';
 import { envOf, hideKnown, projectFolder } from './platform';
 import { callRecord, callSource } from './providers';
@@ -18,6 +19,7 @@ import { UsageCounter, usageDir } from './records';
 import { runConfig, runFlow, type RunHost, runSilo, SiloRunError } from './run';
 import { clip } from './sessions';
 import { runShell } from './tools';
+import { officeText } from './workspace';
 
 const SCRIPT_MS = 2 * 60_000;
 const MAX_ANSWER = 20_000;
@@ -189,18 +191,22 @@ async function runScript(job: TryJob, came: Came, signal: AbortSignal): Promise<
   return { check: { what: `command: ${c.command}`, ok: r.code === 0, ...(r.code === 0 ? {} : { why: last ? clip(last, 300) : `${file} ended with exit code ${r.code}.` }) } };
 }
 
-/** The text files it changed, as they are now */
-function changed(came: Came): JudgedWork['files'] {
+/** The files it changed as they are now, those of Word, Excel and PowerPoint as text */
+async function changed(came: Came): Promise<JudgedWork['files']> {
+  const out: NonNullable<JudgedWork['files']> = [];
   let room = MAX_JUDGED;
-  return came.files.flatMap((name) => {
+  for (const name of came.files) {
     const at = path.resolve(came.cwd, name);
     const st = fs.statSync(at, { throwIfNoEntry: false });
-    if (!st?.isFile() || st.size > room) return [];
+    const office = isOfficePath(at);
+    if (!st?.isFile() || st.size > (office ? MAX_OFFICE_BYTES : room)) continue;
     const bytes = fs.readFileSync(at);
-    if (bytes.includes(0)) return [];
-    room -= st.size;
-    return [{ name, text: bytes.toString('utf8') }];
-  });
+    const text = office ? await officeText(at, bytes) : bytes.includes(0) ? null : bytes.toString('utf8');
+    if (text === null || text.length > room) continue;
+    room -= text.length;
+    out.push({ name, text });
+  }
+  return out;
 }
 
 /** Asks the judge; what it costs is counted for the project, apart from the run */
@@ -210,7 +216,7 @@ async function askJudge(job: TryJob, came: Came, signal: AbortSignal): Promise<{
   const sums: (number | undefined)[] = [];
   const asked = job.work.prompt ?? Object.entries(job.work.flow?.answers ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n');
   try {
-    const said = await judge(cfg, job.case.judge!, { asked, answer: came.answer, files: changed(came) }, signal, (on, usage, ms) => {
+    const said = await judge(cfg, job.case.judge!, { asked, answer: came.answer, files: await changed(came) }, signal, (on, usage, ms) => {
       const call = callRecord(callSource(on), usage, { for: 'judge', ms }, cfg.prices);
       sums.push(call.usd);
       counter.count(call, { project: projectFolder(job.of.dir), code: cfg.costCode });
