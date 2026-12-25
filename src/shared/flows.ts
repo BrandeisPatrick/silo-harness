@@ -6,6 +6,8 @@
 // Everything the window draws comes from FlowRun, which is worked out from the run's journal, so a run looks the same
 // after the app was closed and opened again. Types only.
 
+import type { PermissionMode } from './permissions';
+
 /**
  * What a step may do on top of reading. It only narrows what the app allows: a step that may change files still meets
  * every rule and card. look: read and search; commands: also run commands; files: also change files; outside: also
@@ -161,6 +163,8 @@ export interface FlowRun {
   /** The session it was started from (a schedule's run has one of its own); none: from a script */
   sessionId?: string;
   cwd: string;
+  /** The permission mode its steps work in: that of the session that started it, at that time. An agent's file can only narrow it. */
+  mode?: PermissionMode;
   /** copy: the worktree it works in, and its branch */
   worktree?: { path: string; branch: string };
   startedAt: number;
