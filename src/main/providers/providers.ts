@@ -405,6 +405,8 @@ export function windowConfig(cfg: AppConfig, owned: Record<string, 'user' | 'pro
     // MCP env and header values stay in the main process (config:set keeps the current ones)
     mcpServers: Object.fromEntries(Object.entries(cfg.mcpServers ?? {}).map(([n, c]) => [n, maskedConfig(n, c)])),
     mcpProjectValues: {},
+    // (nor the files you approved: the question before one applies says what is in it)
+    settingsApproved: undefined,
   };
 }
 

@@ -47,7 +47,7 @@ outputs/       what the agent hands the user: artifacts and the artifact:// serv
                setupChatCards
 browser/       the Browser pane's main-process side and the browser_* tools (below)
 config/        config.json and the settings files: the stored config and its normalising (config.ts), what a settings file may
-               set and reading one (settings-file.ts), the layer they make (settings.ts), provider types (provider-presets.ts), the files' hooks (hooks-source.ts), migrate.ts, Full
+               set and reading one (settings-file.ts), the layer they make (settings.ts), what a project's may set (project-scope.ts) and would change (project-changes.ts), provider types (provider-presets.ts), the files' hooks (hooks-source.ts), migrate.ts, Full
                reset and Reset settings (reset.ts), the launch-order carry-over.ts and reset-at-launch.ts; setup.ts:
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, planWaits, the Msg

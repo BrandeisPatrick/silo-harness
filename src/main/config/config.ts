@@ -77,7 +77,17 @@ export function defaultConfig(): AppConfig {
 }
 
 /** Trust and approval records: they record what a person agreed to, so a bundle cannot carry them. */
-const CONSENT_FIELDS = ['settingsTrusted', 'mcpTrusted', 'mcpTrustedEntries', 'mcpProjectValues', 'mcpPluginsOff', 'allowRules', 'skillTools', 'recentDirs', 'worktreeSetup'];
+const CONSENT_FIELDS = ['settingsTrusted', 'settingsApproved', 'mcpTrusted', 'mcpTrustedEntries', 'mcpProjectValues', 'mcpPluginsOff', 'allowRules', 'skillTools', 'recentDirs', 'worktreeSetup'];
+
+/** settingsApproved as stored, anything that is not such a record dropped */
+function approvedFiles(raw: Record<string, unknown>): NonNullable<AppConfig['settingsApproved']> {
+  const out: NonNullable<AppConfig['settingsApproved']> = {};
+  for (const [dir, r] of Object.entries(raw)) {
+    if (!isRecord(r)) continue;
+    out[dir] = { ...(typeof r.text === 'string' ? { text: r.text } : {}), addresses: Array.isArray(r.addresses) ? r.addresses.filter((a): a is string => typeof a === 'string') : [] };
+  }
+  return out;
+}
 
 /**
  * The top-level keys a bundle may set: those defaultConfig() fills in plus those settings-file.ts validates (so optional
@@ -342,6 +352,7 @@ export function readStoredConfig(file: string): AppConfig {
       mods: modsSection(d.mods, raw.mods),
       remote: { ...d.remote, ...(isRecord(raw.remote) ? raw.remote : {}) },
       settingsTrusted: isRecord(raw.settingsTrusted) ? (raw.settingsTrusted as Record<string, string>) : {},
+      ...(isRecord(raw.settingsApproved) ? { settingsApproved: approvedFiles(raw.settingsApproved) } : {}),
       dreaming: { ...d.dreaming, ...(isRecord(raw.dreaming) ? raw.dreaming : {}) },
       // Named providers are kept as written, even a broken one: resolving reports what is wrong with it. A bundled
       // entry stays underneath, so config.json's entry of the same name changes only the fields it sets.

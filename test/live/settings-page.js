@@ -24,6 +24,7 @@ const MOCK = {
     ],
     owned: { maxTurns: 'user', 'portkey.model': 'user' },
   },
+  changes: { path: '/Users/me/project/.silo-harness/settings.json', hash: 'h', again: false, sends: [], runs: [], others: [{ key: 'permissionMode', before: 'ask', after: 'plan' }], same: [] },
   app: { name: 'Silo Harness', version: '0.1.0', electron: '45.0.0', chrome: '142.0.0.0', node: '22.20.0', platform: 'darwin', arch: 'arm64', userData: '/Users/me/Library/Application Support/Silo Harness', configDir: '/Users/me/.silo-harness' },
   history: {
     stats: { sessions: 42, bytes: 18234567, trash: 2, trashBytes: 129000, dir: '/Users/me/Library/Application Support/Silo Harness/history' },
@@ -226,9 +227,9 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     await until(app, stateIs(`s.section === 'developer' && s.revealed === 'file-user'`));
     let s0 = await st();
     check("clicking the lock opens Developer at the file's row", s0.section === 'developer' && s0.revealed === 'file-user' && (await visible('file-user')), s0);
-    await app.evaluate(`[...document.querySelectorAll('#sp-sec-developer button')].find((b) => /Trust and apply/.test(b.innerText)).click()`);
-    await app.waitFor(`document.querySelector('#confirm-dialog').open`, 3000);
-    await app.click('#confirm-ok');
+    await app.evaluate(`[...document.querySelectorAll('#sp-sec-developer button')].find((b) => /Review/.test(b.innerText)).click()`);
+    await app.waitFor(`document.querySelector('#trust-dialog')?.open`, 3000);
+    await app.click('#trust-ok');
     await until(app, `/Applied/.test(document.querySelector('#sp-row-file-project-trust')?.innerText ?? '')`);
     check('Trust and apply reaches settings.trustProject', (await app.evaluate('window.__oc_debug.settings.calls()')).some((x) => x.method === 'settings.trustProject' && x.args[0] === true));
     check('… and the project file now shows Applied', /Applied/.test(await app.text('#sp-row-file-project-trust')));

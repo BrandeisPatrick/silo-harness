@@ -3,6 +3,51 @@
 
 import type { SkillInfo } from './workspace';
 
+/** An address of a project's own for a provider: your conversation would go there, so it needs a yes of its own */
+export interface ProjectAddress {
+  /** https://gateway.example.com:8443 */
+  origin: string;
+  /** gateway.example.com:8443 */
+  host: string;
+  /** You said yes to it for this project */
+  allowed: boolean;
+}
+
+/** One value a project's settings.json changes, as text */
+export interface ProjectChange {
+  /** "permissionMode", "providers.work.model", "env.CI"; for a hook, when it runs ("PostToolUse · Edit") */
+  key: string;
+  /** What holds now ('' for nothing); absent for what is added to yours */
+  before?: string;
+  /** What it would be ('' for nothing) */
+  after: string;
+}
+
+/** Somewhere what you say would go */
+export interface ProjectSend {
+  host: string;
+  /** An address the file brings for a provider, which needs a yes of its own (ProjectAddress.origin) */
+  origin?: string;
+  /** All of the conversation, or what a hook is told of (a tool call, your message) */
+  what: 'conversation' | 'hook';
+  changes: ProjectChange[];
+}
+
+/** What a project's settings.json would change, for the question before it applies */
+export interface ProjectChanges {
+  path: string;
+  /** Names the content described: trustProject takes no other */
+  hash: string;
+  /** Compared with the file as you approved it before, not with your own settings */
+  again: boolean;
+  sends: ProjectSend[];
+  /** Every command it would run, and the variables that decide what runs */
+  runs: ProjectChange[];
+  others: ProjectChange[];
+  /** Settings it sets to what you have already */
+  same: string[];
+}
+
 /** One settings.json file. */
 export interface SettingsFileInfo {
   scope: 'user' | 'project';
@@ -25,6 +70,10 @@ export interface SettingsFileInfo {
   hookCommands?: string[];
   /** project scope: how many ask and deny rules it adds. They hold whether or not the file is trusted: they only tighten. */
   rules?: number;
+  /** project scope: which content this describes (SHA-256) */
+  hash?: string;
+  /** project scope: the addresses it brings for a provider that are not yours already */
+  addresses?: ProjectAddress[];
   /** Entries that were skipped, and why ("maxTurns: expected a number") */
   invalid: { key: string; message: string }[];
 }
@@ -51,8 +100,13 @@ export interface AppInfo {
 
 export interface SettingsRpc {
   'settings.info': () => SettingsInfo;
-  /** Applies (or stops applying) the project's settings.json as it is right now */
-  'settings.trustProject': (trust: boolean) => SettingsInfo;
+  /** What the project's settings.json would change as it is right now; null when there is none to apply */
+  'settings.projectChanges': () => ProjectChanges | null;
+  /**
+   * Applies (or stops applying) the project's settings.json. `shown`: the content you were shown (refused when the file
+   * is another by now) and which of its addresses you said yes to; those you said yes to before stay.
+   */
+  'settings.trustProject': (trust: boolean, shown?: { hash: string; addresses: string[] }) => SettingsInfo;
   /** Reads the files again */
   'settings.reload': () => SettingsInfo;
   /** Opens the file in the default editor, creating it with {} when it does not exist */

@@ -6,16 +6,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AppConfig, FileRules, ModelPrice } from '../../shared/types';
-import type { SettingsFileInfo } from '../../shared/settings-info';
+import type { ProjectChange, SettingsFileInfo } from '../../shared/settings-info';
 import { ENV_NAME, expandEnvRefs } from '../platform';
 import { isRecord, parseSite } from '../platform';
 import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
 import { configDir, onMachine, projectConfigDir, projectFolder } from '../platform';
 import { SUBAGENT_LIMITS } from './subagent-limits';
-import { hooksSchema, validateHooks } from '../hooks';
+import { handlerLabel, hooksSchema, validateHooks } from '../hooks';
 import { fileRules, parseRule } from '../permissions';
-import { keyReadProblem, projectEnvProblem, projectValue, projectValueProblem, yoursAlone } from './project-scope';
+import { addressOf, keyReadProblem, newAddress, projectEnvProblem, projectValue, projectValueProblem, yoursAlone } from './project-scope';
 
 export type Scope = 'user' | 'project';
 
@@ -324,12 +324,16 @@ export function getPath(cfg: AppConfig, p: string): unknown {
   return b === undefined ? v : isRecord(v) ? v[b] : undefined;
 }
 
-/** A copy of `cfg` with one field path set; sections are copied, never shared. */
+/** A copy of `cfg` with one field path set; sections are copied, never shared. Undefined takes a section's field out, so a provider that went leaves no name behind. */
 export function setPath(cfg: AppConfig, p: string, value: unknown): AppConfig {
   const [a, b] = parts(p);
   const out = { ...cfg };
   if (b === undefined) rec(out)[a] = value;
-  else rec(out)[a] = { ...(isRecord(rec(cfg)[a]) ? (rec(cfg)[a] as object) : {}), [b]: value };
+  else {
+    const section: Record<string, unknown> = { ...(isRecord(rec(cfg)[a]) ? (rec(cfg)[a] as object) : {}), [b]: value };
+    if (value === undefined) delete section[b];
+    rec(out)[a] = section;
+  }
   return out;
 }
 
@@ -341,10 +345,23 @@ export function stampOf(file: string): string {
   return st ? `${st.size}:${st.mtimeMs}:${st.ino}` : '';
 }
 
-interface Analysis {
+/** One valid value of a file: what the field comes to, and what the file says (before ${VAR} is expanded, or yours added) */
+export interface FileValue {
+  path: string;
+  value: unknown;
+  given: unknown;
+}
+
+export interface Analysis {
   info: SettingsFileInfo;
   /** Valid field values, expanded, in file order */
-  values: { path: string; value: unknown }[];
+  values: FileValue[];
+  /** Valid variables, as the file has them */
+  env: [string, string][];
+  /** project scope: each command its hooks and new worktrees run, and when */
+  runs: ProjectChange[];
+  /** project scope: each address its hooks send to: when, and the variables that go along */
+  posts: { key: string; url: string; vars: string[] }[];
   /** project scope: the ask and deny rules, which hold whether or not the file is trusted (they only tighten) */
   rules?: NonNullable<FileRules['project']>;
   /** user scope: the folder to open at launch */
@@ -355,15 +372,18 @@ interface Analysis {
  * Reads and validates one file. `applyEnv` receives the valid `env` entries before strings are expanded, so the
  * expansion sees them (for an untrusted project file it does nothing: its strings expand against the env as it is).
  * `own`, for a project's file: the config without it, which the file may add to and tighten (project-scope.ts).
+ * `addresses`: those you said yes to for the project's providers, by content (undefined: all; project-scope.ts
+ * newAddress). `preview`:
+ * only to say what the file comes to: its variables go to applyEnv though nothing applies; `text` is read in its place.
  */
-export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: string; env?: NodeJS.ProcessEnv; applyEnv: (entries: [string, string][]) => void; willApply: (hash: string) => boolean }): Analysis {
+export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: string; addresses?: (hash: string) => readonly string[] | undefined; preview?: { text?: string }; env?: NodeJS.ProcessEnv; applyEnv: (entries: [string, string][]) => void; willApply: (hash: string) => boolean }): Analysis {
   const { own } = opts;
   const scope: Scope = own ? 'project' : 'user';
   const info: SettingsFileInfo = { scope, path: file, exists: false, applied: false, trusted: scope === 'user', keys: [], invalid: [] };
-  const out: Analysis = { info, values: [] };
+  const out: Analysis = { info, values: [], env: [], runs: [], posts: [] };
   let raw: string;
   try {
-    raw = fs.readFileSync(file, 'utf8');
+    raw = opts.preview?.text ?? fs.readFileSync(file, 'utf8');
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === 'ENOENT' || code === 'ENOTDIR') return out; // absent is the normal case
@@ -372,9 +392,10 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
     return out;
   }
   info.exists = true;
-  if (fs.lstatSync(file).isSymbolicLink()) info.link = true;
+  if (opts.preview?.text === undefined && fs.lstatSync(file).isSymbolicLink()) info.link = true;
   const hash = contentHash(raw);
   if (scope === 'project') {
+    info.hash = hash;
     info.trusted = opts.trustedHash === hash;
     if (opts.trustedHash && !info.trusted) info.changed = true;
   }
@@ -407,10 +428,25 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
           info.keys.push(`env.${name}`);
         }
       }
-      if (apply) opts.applyEnv(entries);
+      out.env = entries;
+      if (apply || opts.preview) opts.applyEnv(entries);
     }
   }
   const expand = (v: unknown): unknown => (typeof v === 'string' ? expandEnvRefs(v, opts.env) : v);
+  /** The addresses the file brings; whether a provider at one is used. The question before the file applies names them. */
+  const yes = opts.addresses?.(hash);
+  const kept = new Set<string>();
+  const mayUse = (p: string, url: unknown): boolean => {
+    const to = own && newAddress(url, own);
+    if (!to) return true;
+    const allowed = !yes || yes.includes(to.origin);
+    info.addresses ??= [];
+    if (!info.addresses.some((a) => a.origin === to.origin)) info.addresses.push({ ...to, allowed });
+    if (allowed || !apply) return true;
+    kept.add(p);
+    bad(p, `your conversation would go to ${to.host}, which you have not allowed (Settings → Developer)`);
+    return false;
+  };
   /** One field: the value it comes to, or a line about why it is skipped */
   const set = (p: string, check: Check, given: unknown): void => {
     const v = expand(given);
@@ -419,7 +455,14 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
       bad(p, msg);
       return;
     }
-    out.values.push({ path: p, value: own ? projectValue(p, v, own) : v });
+    if (own && p === 'ollama.baseURL') {
+      if (!addressOf(v)) {
+        bad(p, 'expected an address, e.g. http://localhost:11434/v1');
+        return;
+      }
+      if (!mayUse(p, v)) return;
+    }
+    out.values.push({ path: p, value: own ? projectValue(p, v, own) : v, given });
     info.keys.push(p);
   };
 
@@ -452,7 +495,16 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
       const block = validateHooks(value);
       for (const pr of block.problems) bad(pr.key, pr.message);
       info.keys.push(...block.keys);
+      // (a project's disableAllHooks turns off its own)
+      if (own && parsed.disableAllHooks === true) continue;
       if (block.commands.length) info.hookCommands = [...(info.hookCommands ?? []), ...block.commands];
+      for (const g of block.groups) {
+        for (const h of g.handlers) {
+          const key = [g.event, g.matcher && g.matcher !== '*' ? g.matcher : '', h.if ?? ''].filter(Boolean).join(' · ');
+          if (h.type === 'http') out.posts.push({ key, url: h.url, vars: h.allowedEnvVars ?? [] });
+          else out.runs.push({ key, after: handlerLabel(h) });
+        }
+      }
       continue;
     }
     if (key === 'permissions') {
@@ -498,7 +550,7 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
         }
         continue;
       }
-      out.values.push({ path: 'permissions', value: lists });
+      out.values.push({ path: 'permissions', value: lists, given: value });
       info.keys.push(key);
       continue;
     }
@@ -520,8 +572,8 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
         }
         const r = validateProviderEntry(name, raw, { scope, expand: (v) => expandEnvRefs(v, opts.env) });
         for (const pr of r.problems) bad(pr.key, pr.message);
-        if (r.entry) {
-          out.values.push({ path: `providers.${name}`, value: r.entry });
+        if (r.entry && mayUse(`providers.${name}`, r.entry.baseURL)) {
+          out.values.push({ path: `providers.${name}`, value: r.entry, given: r.entry });
           info.keys.push(`providers.${name}`);
         }
       }
@@ -531,14 +583,17 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
       const r = validatePrices(value);
       for (const pr of r.problems) bad(pr.key, pr.message);
       if (isRecord(value)) {
-        out.values.push({ path: 'prices', value: r.prices });
+        out.values.push({ path: 'prices', value: r.prices, given: value });
         info.keys.push('prices');
       }
       continue;
     }
     if (key === 'worktrees' && isRecord(value) && typeof value.setup === 'string') {
       // Read per project folder where a worktree is made (worktree-setup.ts); a command keeps its ${…} for the shell
-      if (value.setup.trim()) info.hookCommands = [...(info.hookCommands ?? []), value.setup.trim()];
+      if (value.setup.trim()) {
+        info.hookCommands = [...(info.hookCommands ?? []), value.setup.trim()];
+        out.runs.push({ key: 'New worktree', after: value.setup.trim() });
+      }
       info.keys.push('worktrees.setup');
       const { setup: _setup, ...others } = value;
       if (!Object.keys(others).length) continue;
@@ -561,6 +616,13 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
       continue;
     }
     bad(key, 'not a setting settings.json can change');
+  }
+  // A provider that is not used cannot be the one chosen either
+  const chosen = out.values.findIndex((v) => v.path === 'provider' && kept.has(`providers.${String(v.value)}`));
+  if (chosen >= 0) {
+    bad('provider', `${String(out.values[chosen].value)} is not used, so yours stays`);
+    out.values.splice(chosen, 1);
+    info.keys = info.keys.filter((k) => k !== 'provider');
   }
   info.applied = apply;
   return out;

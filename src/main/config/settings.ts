@@ -23,8 +23,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppConfig, FileRules } from '../../shared/types';
-import type { SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
+import type { ProjectChanges, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
 import { expandEnvRefs, isRecord, keychainName, keychainProblem, secretValue, withEnv } from '../platform';
+import { projectChanges } from './project-changes';
 import { analyse, contentHash, getPath, projectSettingsPath, type Scope, setPath, stampOf, trustKey, userSettingsPath } from './settings-file';
 
 export { checkSetting, contentHash, projectSettingsPath, SECRET_FIELDS, settableFields, settingsSchema, trustKey, userSettingsPath, validatePrices } from './settings-file';
@@ -47,6 +48,12 @@ function withProjectRules(cfg: AppConfig, project?: FileRules['project']): AppCo
   const { project: _was, ...lists } = cfg.permissions ?? {};
   return { ...cfg, permissions: project ? { ...lists, project } : Object.keys(lists).length ? lists : undefined };
 }
+
+/** The longest file kept as it was approved, to compare the next one with */
+const APPROVED_TEXT = 64 * 1024;
+
+/** The provider addresses you said yes to for a project's file of this content; undefined: all (approved before they were asked for) */
+const addressesFor = (cfg: AppConfig, key: string) => (hash: string): readonly string[] | undefined => cfg.settingsApproved?.[key]?.addresses ?? (cfg.settingsTrusted?.[key] === hash ? undefined : []);
 
 export class SettingsLayer {
   /** The config without the layer: owned fields hold the values config.json keeps for them */
@@ -127,13 +134,12 @@ export class SettingsLayer {
       for (const [name, v] of entries) env[name] = expandEnvRefs(v, env);
       ownEnv ||= entries.length > 0;
     };
-    const values = new Map<string, unknown>();
-    for (const [p, scope] of Object.entries(this.ownedBy)) if (scope === 'project') values.set(p, this.userValues.has(p) ? this.userValues.get(p) : getPath(this.baseline, p));
+    const values = this.ownValues();
     let own = current;
     for (const [p, value] of values) own = setPath(own, p, value);
 
     const trustedHash = current.settingsTrusted?.[key];
-    const project = path.resolve(file) !== path.resolve(this.userFile()) ? analyse(file, { own, trustedHash, env, applyEnv, willApply: (hash) => hash === trustedHash }) : null;
+    const project = path.resolve(file) !== path.resolve(this.userFile()) ? analyse(file, { own, trustedHash, addresses: addressesFor(current, key), env, applyEnv, willApply: (hash) => hash === trustedHash }) : null;
     const applied = project?.info.applied ? project.values : [];
     for (const { path: p, value } of applied) values.set(p, value);
     const left = this.left.get(key);
@@ -145,6 +151,36 @@ export class SettingsLayer {
     if (ownEnv) cfg = withEnv(cfg, env);
     this.others.set(key, { from: current, stamp, cfg });
     return cfg;
+  }
+
+  /** What holds without the project on screen, for each field it sets */
+  private ownValues(): Map<string, unknown> {
+    const values = new Map<string, unknown>();
+    for (const [p, scope] of Object.entries(this.ownedBy)) if (scope === 'project') values.set(p, this.userValues.has(p) ? this.userValues.get(p) : getPath(this.baseline!, p));
+    return values;
+  }
+
+  /** What the settings.json of the project on screen would change as it is on disk now; null when there is none to apply. */
+  projectChanges(current: AppConfig): ProjectChanges | null {
+    const file = this.projectFile();
+    if (!this.baseline || path.resolve(file) === path.resolve(this.userFile())) return null;
+    let own = current;
+    for (const [p, value] of this.ownValues()) own = setPath(own, p, value);
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    for (const [name, was] of this.projectEnv) {
+      if (was === undefined) delete env[name];
+      else env[name] = was;
+    }
+    /** (nothing is applied: only what the file would come to) */
+    const read = (text?: string) => {
+      const theirs = { ...env };
+      const applyEnv = (entries: [string, string][]) => entries.forEach(([name, v]) => (theirs[name] = expandEnvRefs(v, theirs)));
+      return analyse(file, { own, addresses: addressesFor(current, this.cwd), preview: { text }, env: theirs, applyEnv, willApply: () => false });
+    };
+    const next = read();
+    if (!next.info.exists || next.info.error) return null;
+    const text = current.settingsApproved?.[this.cwd]?.text;
+    return projectChanges({ file, own, next, prior: text === undefined ? null : read(text), hasEnv: (name) => env[name] !== undefined });
   }
 
   /** An answer given in a session of a folder that is not on screen changed the setting `p`: it holds there too, where a project's file sets it. */
@@ -212,7 +248,7 @@ export class SettingsLayer {
     // A user file whose workingDirectory is its own config folder's parent would otherwise be read twice.
     if (path.resolve(projectFile) !== path.resolve(userFile)) {
       const trustedHash = (cfg.settingsTrusted ?? {})[this.cwd];
-      const project = analyse(projectFile, { own: cfg, trustedHash, applyEnv: applyEnvOf('project'), willApply: (hash) => trustedHash === hash });
+      const project = analyse(projectFile, { own: cfg, trustedHash, addresses: addressesFor(cfg, this.cwd), applyEnv: applyEnvOf('project'), willApply: (hash) => trustedHash === hash });
       if (project.info.applied) {
         this.projectHash = trustedHash ?? '';
         for (const { path: p, value } of project.values) {
@@ -250,13 +286,18 @@ export class SettingsLayer {
     return out;
   }
 
-  /** `current` with the project file of its folder approved as it is on disk now (or the approval removed). */
-  withTrust(current: AppConfig, trust: boolean): AppConfig {
+  /**
+   * `current` with the project file of its folder approved (or the approval removed). `shown`: the content the user was
+   * shown, which it must still be, and the provider addresses they said yes to; without it, as it is on disk now and none.
+   */
+  withTrust(current: AppConfig, trust: boolean, shown?: { hash: string; addresses: string[] }): AppConfig {
     const key = trustKey(current.workingDirectory);
     const trusted = { ...(current.settingsTrusted ?? {}) };
+    const approved = { ...(current.settingsApproved ?? {}) };
     if (!trust) {
       delete trusted[key];
-      return { ...current, settingsTrusted: trusted };
+      delete approved[key];
+      return { ...current, settingsTrusted: trusted, settingsApproved: approved };
     }
     const file = projectSettingsPath(key);
     let raw: string;
@@ -272,13 +313,18 @@ export class SettingsLayer {
       parsed = null;
     }
     if (!isRecord(parsed)) throw new Error(`${file} is not a JSON object; fix it before approving it.`);
-    trusted[key] = contentHash(raw);
-    return { ...current, settingsTrusted: trusted };
+    const hash = contentHash(raw);
+    if (shown && shown.hash !== hash) throw new Error('The file changed while you were reading. Look at what it changes again.');
+    // Approved before addresses had a question of their own: what it brought then stays
+    const before = addressesFor(current, key)(hash) ?? (this.fileInfo.find((f) => f.scope === 'project' && f.hash === hash)?.addresses ?? []).map((a) => a.origin);
+    trusted[key] = hash;
+    approved[key] = { ...(raw.length <= APPROVED_TEXT ? { text: raw } : {}), addresses: [...new Set([...before, ...(shown?.addresses ?? [])])] };
+    return { ...current, settingsTrusted: trusted, settingsApproved: approved };
   }
 
   /** The files and the fields they own. Keys only, never a value. */
   info(): SettingsInfo {
-    return { files: this.fileInfo.map((f) => ({ ...f, keys: [...f.keys], invalid: f.invalid.map((i) => ({ ...i })) })), owned: { ...this.ownedBy } };
+    return { files: this.fileInfo.map((f) => ({ ...f, ...(f.addresses ? { addresses: f.addresses.map((a) => ({ ...a })) } : {}), keys: [...f.keys], invalid: f.invalid.map((i) => ({ ...i })) })), owned: { ...this.ownedBy } };
   }
 
   /** Which file set each variable of an env block now (names only, never a value). */

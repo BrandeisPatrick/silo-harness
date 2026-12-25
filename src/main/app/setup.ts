@@ -122,6 +122,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         recentDirs: current.recentDirs,
         worktreeSetup: current.worktreeSetup,
         settingsTrusted: current.settingsTrusted,
+        settingsApproved: current.settingsApproved,
         mods: current.mods,
         remote: current.remote,
       };

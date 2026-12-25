@@ -12,7 +12,7 @@ import type { AppConfig } from '../../shared/types';
 import type { AppInfo, SettingsInfo } from '../../shared/settings-info';
 import type { App } from '../app';
 import { normalizeConfig } from './config';
-import { configDir, forgetKeychain } from '../platform';
+import { configDir, forgetKeychain, isRecord } from '../platform';
 import { settingsLayer, type SettingsLayer } from './settings';
 import { stampOf } from './settings-file';
 
@@ -154,7 +154,8 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
   const disposers = [
     offConfig,
     app.rpc.handle('settings.info', () => layer.info()),
-    app.rpc.handle('settings.trustProject', (trust) => recompute((cfg) => layer.withTrust(cfg, Boolean(trust)))),
+    app.rpc.handle('settings.projectChanges', () => layer.projectChanges(app.config())),
+    app.rpc.handle('settings.trustProject', (trust, shown) => recompute((cfg) => layer.withTrust(cfg, Boolean(trust), isRecord(shown) ? { hash: String(shown.hash), addresses: Array.isArray(shown.addresses) ? shown.addresses.map(String) : [] } : undefined))),
     app.rpc.handle('settings.reload', () => recompute()),
     app.rpc.handle('settings.open', async (scope) => {
       const file = scope === 'project' ? layer.projectFile(app.config().workingDirectory) : layer.userFile();

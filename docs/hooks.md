@@ -19,7 +19,7 @@ Settings → Developer → Hooks lists the hooks in effect, grouped by event (wi
 | Source | When it runs |
 | --- | --- |
 | `~/.silo-harness/settings.json` | always |
-| `<project>/.silo-harness/settings.json` | only once you trust the file in Settings → Developer → Configuration files (Settings and the chat notice say the file defines hooks that run commands); an edit withdraws the trust |
+| `<project>/.silo-harness/settings.json` | only once you trust the file in Settings → Developer → Configuration files (the review lists every command, and where a hook posts to); an edit withdraws the trust |
 | an installed [plugin](plugins.md) | while the plugin is on |
 | a mod with the `hooks` permission | while the mod is on (see [mods.md](mods.md#hooks)) |
 

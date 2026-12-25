@@ -192,10 +192,22 @@ git diff origin/main | silo run --no-secrets --timeout 10m --max-turns 40 --json
 | File | What it is |
 | --- | --- |
 | `~/.silo-harness/settings.json` | Yours. Always applied. The command line writes here, and so does Settings → Models → Add provider. |
-| `<project>/.silo-harness/settings.json` | A project's. Applied only once you trust it in Settings → Developer → Configuration files; an edit withdraws the approval. Wins over yours. |
+| `<project>/.silo-harness/settings.json` | A project's. Applied only once you [trust it](#trusting-a-projects-file); an edit withdraws the approval. Wins over yours. |
 | `~/Library/Application Support/Silo Harness/config.json` | What the window's Settings write. It also keeps the MCP servers' trust (`mcpTrusted`, `mcpTrustedEntries`) and the values typed for a project's servers (`mcpProjectValues`), which only Settings → MCP servers changes. |
 
 Precedence: defaults < config.json < your settings.json < the project's. A field a file sets is read-only in Settings (a lock on its control says so) and is never written into config.json. A value of the wrong type, or an unknown key, is skipped and reported (in Settings → Developer → Configuration files, in `silo doctor`); the rest of the file still applies. `${VAR}` and `${VAR:-default}` are expanded in every string. The schema, for editors and agents: [settings.schema.json](https://brandeispatrick.github.io/silo-harness/settings.schema.json) (put it in `"$schema"`).
+
+### Trusting a project's file
+
+"Review" in Settings → Developer → Configuration files shows what the file would change before anything applies, each value as it is and as it would be:
+
+1. **Where your conversation goes**: a provider with an address of the file's own, another provider than yours, or a hook that posts to a site, with the variables it may send.
+2. **What runs on your Mac**: every command of its hooks and new worktrees, in full, and variables such as `PATH` or `NODE_OPTIONS` that decide what runs.
+3. **The rest**, and which settings are the same as yours already.
+
+**An address for a provider has a tick of its own, off at first.** Without it the rest of the file applies and that provider is not used; "Allow" under the file adds it later. An address on this Mac, or of a provider of yours, needs none. You are asked again for another address.
+
+When the file changes it stops applying, and Review shows only what is different from what you approved. "Stop applying" takes back all of it.
 
 ### What a project's file may set
 
@@ -313,7 +325,7 @@ Changing the effort re-writes the cached prompt once, so the app never changes i
   - no value of an entry may contain a `${VAR}` reference, and an entry for a service that takes a key may not add `headers`, which could name another account or address;
   - the built-in gateway block's `portkey.baseURL` is ignored (the gateway key would follow it); `portkey.model`, `virtualKey` and `configId` still apply, since they go to the address you chose, and `portkey.provider` too unless you set a `providerApiKey`, which would follow it;
   - an entry with the name of one of your own providers is skipped, and yours is used;
-  - a `baseURL` for `ollama` or `lmstudio` (no key) is fine. For a provider with another variable or address, define it in your own settings.json and select it from the project with `"provider"`.
+  - a `baseURL` of its own for `ollama`, `lmstudio` or `openai-compatible` (no key), and `ollama.baseURL`, needs [a yes of its own](#trusting-a-projects-file), unless it is on this Mac. For a provider with another variable or address, define it in your own settings.json and select it from the project with `"provider"`.
 
 #### Keys in the Keychain
 

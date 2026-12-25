@@ -84,6 +84,11 @@ export function routingProblem(value: unknown): string | null {
 
 const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : []);
 
+/** Settings whose value in a project's file goes with yours, not in its place */
+export function addsToYours(path: string): boolean {
+  return path === 'skillsOff' || path === 'agentsOff' || path === 'browser.sensitive' || path === 'systemPromptExtra';
+}
+
 /** What a project's value comes to: what it adds to yours, where replacing yours would take a limit of yours away. */
 export function projectValue(path: string, value: unknown, own: AppConfig): unknown {
   switch (path) {
@@ -121,4 +126,27 @@ export function keyReadProblem(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const key = [...value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)/g)].find((m) => SECRET_ENV_NAME.test(m[1]));
   return key ? `a project's settings.json may not read your keys (\${${key[1]}})` : null;
+}
+
+/** Where a provider's address points: its origin and host, `mac` when that is this Mac itself; null when it is no web address. */
+export function addressOf(url: unknown): { origin: string; host: string; mac: boolean } | null {
+  let u: URL;
+  try {
+    u = new URL(String(url));
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  return { origin: u.origin, host: u.host, mac: /^(localhost|.+\.localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(u.hostname) };
+}
+
+/**
+ * Where a project would send your conversation with a provider address of its own, or null when that is this Mac or a
+ * place you send it to already. Trusting the file is not a yes to it: it has one of its own.
+ */
+export function newAddress(url: unknown, own: AppConfig): { origin: string; host: string } | null {
+  const to = addressOf(url);
+  if (!to || to.mac) return null;
+  const yours = [own.ollama?.baseURL, own.portkey?.baseURL, ...Object.values(own.providers ?? {}).map((e) => e?.baseURL)];
+  return yours.some((y) => y && addressOf(y)?.origin === to.origin) ? null : { origin: to.origin, host: to.host };
 }

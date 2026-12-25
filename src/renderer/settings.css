@@ -462,3 +462,27 @@ button.sp-mod-icon:focus-visible { outline: 2px solid var(--focus-ring); outline
 .sp-plug > .sp-row-text { flex: 1 1 0; }
 .sp-plug-detail { flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 4px 0 8px; }
 .sp-plug-detail[hidden] { display: none; }
+
+/* ---------- The question before a project's settings.json applies (settings/trust-dialog.ts) ---------- */
+dialog.dialog.trust-dialog { width: 560px; }
+.trust-dialog .dialog-body { padding-top: 20px; padding-bottom: 16px; }
+.trust-dialog h2 { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: 600; }
+.trust-note { margin: 4px 0 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
+.trust-group { margin-top: 16px; }
+.trust-group + .trust-note { margin-top: 16px; }
+.trust-group h3 { margin: 0 0 6px; font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 600; overflow-wrap: anywhere; }
+.trust-changes, .trust-runs { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border-subtle); border-radius: var(--r-card); overflow: hidden; }
+.trust-changes li, .trust-runs li { padding: 8px 12px; }
+.trust-changes li + li, .trust-runs li + li { border-top: 1px solid var(--border-subtle); }
+.trust-change { display: flex; align-items: flex-start; gap: 12px; }
+.trust-key { flex: 0 0 168px; font-family: var(--mono); font-size: var(--fs-micro); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
+.trust-values { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 8px; font-size: var(--fs-small); line-height: var(--lh-small); }
+.trust-value { max-width: 100%; max-height: 144px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-100); }
+.trust-value.before, .trust-value.none, .trust-arrow { color: var(--text-400); }
+/* All of them, however many: the list scrolls, nothing is left out */
+.trust-runs { max-height: 220px; overflow-y: auto; }
+.trust-runs:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring, var(--accent-soft)); }
+.trust-runs code { display: block; font: var(--fs-code)/var(--lh-code) var(--mono); color: var(--text-100); white-space: pre-wrap; overflow-wrap: anywhere; }
+.trust-when { font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--text-400); }
+.trust-tick { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); cursor: pointer; }
+.trust-tick input { flex: none; margin: 2px 0 0; accent-color: var(--accent); }

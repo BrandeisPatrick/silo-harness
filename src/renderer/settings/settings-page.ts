@@ -6,7 +6,7 @@
 
 import type { AppConfig } from '../../shared/types';
 import type { RpcMethods } from '../../shared/rpc';
-import type { AppInfo, SettingsInfo } from '../../shared/settings-info';
+import type { AppInfo, ProjectChanges, SettingsInfo } from '../../shared/settings-info';
 import type { HistoryStats, TrashEntry } from '../../shared/history';
 import type { ConfirmOptions } from '../side-pane/index.js';
 import type { McpPanel } from '../mcp/index.js';
@@ -59,6 +59,8 @@ export interface SettingsPageDeps {
 export interface SettingsMock {
   /** settings.info and the rest of the settings.* methods work on this copy */
   info?: SettingsInfo | null;
+  /** settings.projectChanges */
+  changes?: ProjectChanges;
   app?: AppInfo | null;
   history?: { stats: HistoryStats; trash: TrashEntry[] } | null;
   /** Methods to treat as unknown, to see a section hide itself */
@@ -162,11 +164,13 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
           return { value: structuredClone(info) };
         case 'settings.trustProject': {
           const trust = Boolean(args[0]);
+          const yes = (args[1] as { addresses?: string[] } | undefined)?.addresses ?? [];
           for (const f of info.files) {
             if (f.scope !== 'project' || !f.exists || f.error) continue;
             f.trusted = trust;
             f.applied = trust;
             f.changed = false;
+            for (const a of f.addresses ?? []) a.allowed ||= yes.includes(a.origin);
             for (const k of f.keys) {
               if (trust) info.owned[k] = 'project';
               else if (info.owned[k] === 'project') delete info.owned[k];
@@ -174,6 +178,8 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
           }
           return { value: structuredClone(info) };
         }
+        case 'settings.projectChanges':
+          return { value: m.changes ?? null };
         case 'settings.open':
           return { value: undefined };
       }

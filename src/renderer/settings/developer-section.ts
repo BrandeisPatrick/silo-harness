@@ -8,7 +8,7 @@ import type { CliStatus } from '../../shared/providers';
 import type { HookEntryInfo, HookRunInfo, HooksInfo } from '../../shared/hooks';
 import type { HistoryStats } from '../../shared/history';
 import type { ModInfo } from '../../shared/mods';
-import type { AppInfo, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
+import type { AppInfo, ProjectAddress, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
 import { h } from '../dom.js';
 import { onPush } from '../rpc.js';
 import { fileState, hookEntryLine, hookRunLine, HOOK_EVENT_ORDER } from './model.js';
@@ -16,6 +16,7 @@ import { actions, button, card, cardAction, chip, iconButton, note, pathDesc, ro
 import { tilde } from '../home.js';
 import type { Ctx, Section } from './ctx.js';
 import { resetRows } from './full-reset.js';
+import { askProjectTrust } from './trust-dialog.js';
 
 export interface DeveloperDeps {
   /** The files and the fields they own (the page shows those fields read-only, with a lock) */
@@ -70,7 +71,8 @@ function filesCard(ctx: Ctx, onInfo: (info: SettingsInfo | null) => void): { car
     const st = fileState(f);
     const keys = f.keys.filter((k) => !k.startsWith('env.')).map((k) => (k.startsWith('hooks.') ? `${k} (runs commands)` : k));
     const envs = f.keys.filter((k) => k.startsWith('env.')).map((k) => k.slice(4));
-    const sets = [keys.join(', '), envs.length ? `environment: ${envs.join(', ')}` : ''].filter(Boolean).join(' · ');
+    const rules = f.rules ? `${f.rules} ask or deny rule${f.rules === 1 ? '' : 's'}, in effect already` : '';
+    const sets = [keys.join(', '), rules, envs.length ? `environment: ${envs.join(', ')}` : ''].filter(Boolean).join(' · ');
     const fileRow: Row = row(
       {
         id: `file-${f.scope}`,
@@ -109,32 +111,49 @@ function filesCard(ctx: Ctx, onInfo: (info: SettingsInfo | null) => void): { car
 
     const commands = f.hookCommands ?? [];
     if (project && f.exists && !f.error) {
-      const runsWhat = commands.length ? `It runs commands on your Mac: ${commands.slice(0, 3).join('; ')}${commands.length > 3 ? ` and ${commands.length - 3} more` : ''}.` : '';
       const trusted = f.trusted && !f.changed;
       const trustRow: Row = row(
         {
           id: 'file-project-trust',
           title: trusted ? 'Applied to this project' : f.changed ? 'Changed since you approved' : 'Apply this file',
-          desc: trusted ? (commands.length ? 'In effect here; it runs commands.' : 'In effect while this project is open.') : 'It can change the model and mode.',
+          desc: trusted ? (commands.length ? 'In effect here; it runs commands.' : 'In effect while this project is open.') : f.changed ? 'It is off until you agree to what is different.' : 'See first what it changes.',
           keywords: 'trust approve apply project',
         },
-        button(trusted ? 'Stop applying' : 'Trust and apply', async (b) => {
-          if (!trusted) {
-            const ok = await ctx.confirm({ title: 'Apply the project’s settings.json?', description: `${keys.length ? `It sets ${keys.join(', ')} until the file changes.` : 'It applies until the file changes.'}${runsWhat ? ` ${runsWhat}` : ''}`, confirmLabel: 'Trust and apply', icon: 'shield-check' });
-            if (!ok) return;
-          }
+        button(trusted ? 'Stop applying' : 'Review…', async (b) => {
           b.disabled = true;
           try {
-            render(await ctx.call('settings.trustProject', !trusted));
+            if (trusted) return render(await ctx.call('settings.trustProject', false));
+            const changes = await ctx.call('settings.projectChanges');
+            const addresses = changes && (await askProjectTrust(changes));
+            if (changes && addresses) return render(await ctx.call('settings.trustProject', true, { hash: changes.hash, addresses }));
           } catch (err) {
             trustRow.problem(ctx.cleanError(err));
-            b.disabled = false;
           }
+          b.disabled = false;
         }, { primary: !trusted, icon: trusted ? undefined : 'shield-check' }),
       );
       out.push(trustRow.el);
+      // An address it brings for a provider that you did not say yes to: that provider is not used until you do
+      if (trusted) for (const a of f.addresses ?? []) if (!a.allowed) out.push(addressRow(f, a).el);
     }
     return out;
+  }
+
+  function addressRow(f: SettingsFileInfo, a: ProjectAddress): Row {
+    const r: Row = row(
+      { id: `file-address-${a.host.replace(/[^a-z0-9]+/gi, '-')}`, title: `Provider at ${a.host}`, desc: 'Not used: your conversation would go there.', keywords: 'trust allow project provider address conversation' },
+      button('Allow…', async (b) => {
+        if (!(await ctx.confirm({ title: `Send your conversation to ${a.host}?`, description: 'This project’s settings name it as a provider. Only you know whether it is one you trust.', confirmLabel: 'Allow', icon: 'shield-check' }))) return;
+        b.disabled = true;
+        try {
+          render(await ctx.call('settings.trustProject', true, { hash: f.hash ?? '', addresses: [a.origin] }));
+        } catch (err) {
+          r.problem(ctx.cleanError(err));
+          b.disabled = false;
+        }
+      }),
+    );
+    return r;
   }
 
   function render(info: SettingsInfo): void {

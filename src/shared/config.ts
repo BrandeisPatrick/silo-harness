@@ -97,6 +97,11 @@ export interface AppConfig {
   remote: { enabled: boolean; bind: 'localhost' | 'lan'; port: number; https?: boolean };
   /** Project settings.json files the user agreed to apply, by working directory: the SHA-256 of the content that was approved */
   settingsTrusted: Record<string, string>;
+  /**
+   * With settingsTrusted: the content as it was approved, to say what changed when the file does (absent when it is long),
+   * and the addresses for a provider approved with it. None: approved before addresses had a question of their own.
+   */
+  settingsApproved?: Record<string, { text?: string; addresses: string[] }>;
   /** Dreaming: once a day at a time (off by default), the mode, and what to look for (see src/shared/dreaming.ts) */
   dreaming: DreamingConfig;
   /** The Browser pane: whether its profile's cookies survive a quit (see src/shared/browser.ts) */
