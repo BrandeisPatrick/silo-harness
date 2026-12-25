@@ -173,9 +173,13 @@ require(path.join(projectDir, 'dist/main/providers/retry.js')).retryTiming.sleep
     const off = app.events.on((sid, ev) => sid !== others[0] && ev.type === 'session_changed' && !rt.isRunning(sid) && rt.send(others[1], 'hold [T1]'));
     await waitFor(() => svc.heldFor(top) === 1, 5000, 'the report to be held');
     off();
+    // (its answer comes at once: by the time the report is seen here, the run it started may be over)
+    let most = 0;
+    const count = app.events.on(() => (most = Math.max(most, rt.running().length)));
     limited({ maxTotal: 3 });
     await waitFor(() => notesTo(top).length === parentNotes + 1, 1000, 'the report');
-    check('2b: … one more slot: the report that waited is delivered', rt.running().length === 3 && svc.heldFor(top) === 0, rt.running().length);
+    count();
+    check('2b: … one more slot: the report that waited is delivered', most === 3 && svc.heldFor(top) === 0, most);
     await allIdle();
     app.updateConfig({ subagents: undefined });
     check('2b: a config without them has the usual ones', same(svc.limits(), { maxDepth: 2, maxRunning: 4, maxChildren: 12, maxTotal: 6 }), svc.limits());
