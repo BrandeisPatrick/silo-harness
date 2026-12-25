@@ -5,9 +5,8 @@
 
 import type { FlowStep } from '../../shared/flows';
 import { FINISH } from './finish';
-import { handed, numbered } from './material';
+import { fill, handed, numbered } from './material';
 import { briefOf, type RunState, type StepState, type Unit } from './state';
-import { fill } from './material';
 
 export interface Message {
   text: string;

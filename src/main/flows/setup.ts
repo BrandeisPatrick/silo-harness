@@ -6,13 +6,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FlowRun } from '../../shared/flows';
 import type { App } from '../app';
+import { onMachine } from '../platform';
 import { flowCommand } from './commands';
 import { standingText } from './describe';
-import { projectFlows, stampOfFlows } from './files';
+import { placeFor, stampOfFlows } from './files';
 import type { Runner } from './runner';
 import { Runs, type RunsOptions } from './runs';
 import { Flows } from './service';
 import { tellStarter } from './tell';
+import { ELSEWHERE, flowTools, PROMPT_SECTION } from './tools';
 
 export interface FlowsOptions extends RunsOptions {
   /** How long after the start the runs of before go on (ms); the window and the MCP servers come first */
@@ -75,13 +77,13 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     let file = name === undefined ? undefined : flows.find(cwd, id(name))?.info.file;
     if (name !== undefined && !file) return { ok: false, error: flows.unknown(cwd, id(name)) };
     if (!file) {
-      const dir = projectFlows(cwd);
-      file = path.join(dir, 'first-flow.md');
+      if (onMachine(cwd)) return { ok: false, error: ELSEWHERE };
       try {
-        fs.mkdirSync(dir, { recursive: true });
+        file = placeFor(cwd, 'first-flow', []).file;
+        fs.mkdirSync(path.dirname(file), { recursive: true });
         if (!fs.existsSync(file)) fs.writeFileSync(file, FIRST, { flag: 'wx' });
       } catch (err) {
-        return { ok: false, error: `Could not make ${file}: ${err instanceof Error ? err.message : String(err)}` };
+        return { ok: false, error: `The flow could not be made: ${err instanceof Error ? err.message : String(err)}` };
       }
     }
     opts.reveal?.(file);
@@ -128,6 +130,8 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   });
 
   app.commands.register(flowCommand(flows));
+  for (const tool of flowTools(app, flows)) app.tools.register({ ...tool, optional: true, group: 'flows' });
+  app.prompt.add('flows', () => PROMPT_SECTION, { optional: true, group: 'flows' });
 
   // ---------- The files, read again when they change ----------
 

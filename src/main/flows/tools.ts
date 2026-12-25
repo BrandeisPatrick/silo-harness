@@ -1,0 +1,106 @@
+// The model's side: it can design a flow and have the user start it. flow_write puts a file into the project, flow_start
+// runs one; each shows one card with what the flow does. From then on code runs it, and the model hears of it once.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import type { App } from '../app';
+import { onMachine } from '../platform';
+import type { Tool, ToolContext, ToolResult } from '../tools';
+import { problemLines } from './describe';
+import { agree, agreed, cameWith, placeFor, projectFlows, readFlow } from './files';
+import { mayStart } from './parse';
+import type { Flows } from './service';
+
+export const ELSEWHERE = 'This project is on another machine, and flows are read on this one only. Put the file in ~/.silo-harness/flows.';
+
+export const PROMPT_SECTION = [
+  '## Flows',
+  'A flow is a Markdown file in .silo-harness/flows: steps that several agents do one after another or side by side, each in a session of its own, with checks that send work back and signatures of people. Code runs it, not you.',
+  'It is worth it when the same work comes back (each week, for each ticket), when one agent must check what another made, when a person has to sign before something goes out, or when the work is too much for one conversation. It is not for a question, a small change or work done once: do that yourself, or start a sub-session.',
+  'Before you write one, load the create-flow skill: it has the format and examples. Keep it to the steps that matter (three to six), give each only what it needs to do (`may`), and put a signature before the step that acts outside. Write it with flow_write, and offer to start it; flow_start needs the answers to what it asks, so ask the user rather than guess.',
+  'After flow_start end your turn, or go on with other work: you get one message when the run is over or needs the user. Do not wait, poll or do its steps yourself.',
+].join('\n');
+
+/** More of an answer than this is not on the card */
+const SHOWN = 300;
+
+const says = (content: string): ToolResult => ({ content });
+const why = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+export function flowTools(app: App, flows: Flows): Tool[] {
+  const write: Tool = {
+    name: 'flow_write',
+    description:
+      'Write a flow (a Markdown file of steps that several agents and people do) into this project, or change one it has: `text` is the whole file, and its `name` says which flow it is. ' +
+      'The file is checked first: with mistakes nothing is written, and the answer names each by its line. Without any, the user sees its steps, limits and what acts outside, and allows it. It does not start the flow. Load the create-flow skill for the format before you write your first one.',
+    parameters: { type: 'object', properties: { text: { type: 'string', description: 'The whole file: front matter (name, description, limits, asks) and a ## heading for each step' } }, required: ['text'] },
+    async run(args: { text?: unknown }, ctx: ToolContext): Promise<ToolResult> {
+      const text = typeof args?.text === 'string' ? `${args.text.trim()}\n` : '';
+      if (!text.trim()) return says('Error: `text` is the whole file of the flow.');
+      const cwd = flows.cwdOf(ctx.sessionId);
+      if (onMachine(cwd)) return says(`Not written: ${ELSEWHERE}`);
+      const { info } = readFlow(app, cwd, text, path.join(projectFlows(cwd), 'new.md'), 'project');
+      if (!mayStart(info)) return says(`Not written: the file has mistakes.\n${problemLines(info).map((l) => `- ${l}`).join('\n')}\nPut them right and call flow_write again with the whole file.`);
+      let place: ReturnType<typeof placeFor>;
+      try {
+        place = placeFor(cwd, info.name, flows.files(cwd));
+      } catch (err) {
+        return says(`Not written: ${why(err)}`);
+      }
+      const { file, old } = place;
+      const takesPlace = old && old.info.source !== 'project' ? `\nIn this project it takes the place of ${old.info.source === 'user' ? 'your own flow' : "a plugin's flow"} of that name.` : '';
+      const changes = old?.info.source === 'project' || fs.existsSync(file);
+      const card = `${changes ? 'Change' : 'Write'} the flow "${info.name}": ${info.description || 'no description'}${takesPlace}\n\n${flows.runsOf(cwd, info).join('\n')}\n\nThe file: ${path.relative(cwd, file)}. This does not start it.`;
+      const ok = await ctx.approve('flow_write', card, undefined, { custom: true });
+      if (!ok.ok) return says(`Not written: ${ok.message}`);
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        await ctx.beforeChange(file);
+        fs.writeFileSync(file, text);
+      } catch (err) {
+        return says(`Error: ${file} could not be written: ${why(err)}`);
+      }
+      const now = flows.find(cwd, info.name);
+      // They have just read what it runs. (In Bypass there was no card: then it is shown before the first start.)
+      if (now && now.raw === text && ctx.mode !== 'bypass') agree(app, cwd, now);
+      const notes = problemLines(info);
+      return says(`Written: ${file}${notes.length ? `\nIt can run, but look at this:\n${notes.map((l) => `- ${l}`).join('\n')}` : ''}\nThe user can start it with /flow ${info.name} or in the Flows panel, or you with flow_start.${info.asks.length ? ` It asks for: ${info.asks.map((a) => `${a.name} (${a.question})`).join(', ')}.` : ''}`);
+    },
+  };
+
+  const start: Tool = {
+    name: 'flow_start',
+    description:
+      'Start a flow of this project, of the user or of a plugin, by its name. The user sees its steps, limits and what acts outside, and allows it. Then it runs by itself, in sessions of its own. ' +
+      'You get one message, when it is over or needs the user: end your turn or do other work meanwhile, and do not wait for it.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'The name of the flow' },
+        answers: { type: 'object', additionalProperties: { type: 'string' }, description: 'What the flow asks for, by name. Ask the user for what you do not know' },
+      },
+      required: ['name'],
+    },
+    async run(args: { name?: unknown; answers?: unknown }, ctx: ToolContext): Promise<ToolResult> {
+      const cwd = flows.cwdOf(ctx.sessionId);
+      const name = String(args?.name ?? '').trim();
+      const f = name ? flows.find(cwd, name) : undefined;
+      if (!f) return says(`Error: ${name ? flows.unknown(cwd, name) : 'say which flow: `name`.'}`);
+      const answers = args.answers && typeof args.answers === 'object' && !Array.isArray(args.answers) ? (args.answers as Record<string, unknown>) : {};
+      // Nobody is asked about a flow that cannot start
+      const not = await flows.runs.whyNotNow(f.info, cwd, ctx.sessionId, answers);
+      if (not) return says(`Not started: ${not}`);
+      const said = Object.entries(answers).map(([k, v]) => `${k}: ${String(v).length > SHOWN ? `${String(v).slice(0, SHOWN)} … (${String(v).length} characters)` : v}`);
+      const first = !agreed(app, cwd, f);
+      const card = `Start the flow "${f.info.name}": ${f.info.description || 'no description'}${said.length ? `\n${said.join('\n')}` : ''}\n\n${flows.runsOf(cwd, f.info).join('\n')}${first ? `\n\nIt came with ${cameWith(f)}, and you have not started it as it is now: ${f.info.file}` : ''}`;
+      const ok = await ctx.approve('flow_start', card, undefined, { custom: true, alwaysAsk: first });
+      if (!ok.ok) return says(`Not started: ${ok.message}`);
+      // (what they allowed, not what the file has become meanwhile)
+      const r = await flows.startFile(f, { cwd, sessionId: ctx.sessionId, answers, agreed: f.hash, tell: true });
+      if (!r.ok) return says(`Not started: ${r.error}`);
+      return says(`Started the flow "${f.info.name}" (run ${r.runId}).${r.notes.length ? ` ${r.notes.join('. ')}.` : ''} It runs by itself, and the user follows it in the Flows panel. You get one message when it is over or needs the user.`);
+    },
+  };
+
+  return [write, start];
+}

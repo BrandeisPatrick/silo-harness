@@ -233,6 +233,14 @@ export class Runs {
     return { notes: [...notes] };
   }
 
+  /** The same for those who ask the user only about what can start: the answers looked at too */
+  async whyNotNow(flow: FlowInfo, cwd: string, sessionId: string | undefined, answers: Record<string, unknown>): Promise<string | null> {
+    const looked = await this.whyNot(flow, cwd, sessionId);
+    if ('error' in looked) return looked.error;
+    const said = answersFor(flow, answers);
+    return 'error' in said ? said.error : null;
+  }
+
   async start(input: StartInput): Promise<Started> {
     this.awake();
     const { flow, cwd, sessionId } = input;

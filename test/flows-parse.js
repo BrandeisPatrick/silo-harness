@@ -20,6 +20,8 @@ const examples = Object.fromEntries(fs.readdirSync(dir).map((f) => [f.replace('.
 check('there are five examples', same(Object.keys(examples).sort(), ['contract-review', 'customer-import', 'fix-and-review', 'support-tickets', 'weekly-report']), Object.keys(examples));
 for (const [name, flow] of Object.entries(examples)) check(`${name} reads without a problem`, flow.problems.length === 0 && flow.name === name && mayStart(flow), said(flow));
 
+const taught = /```markdown\n([\s\S]*?)\n```/.exec(fs.readFileSync(path.join(dir, '..', 'SKILL.md'), 'utf8'))[1];
+check('the flow the skill teaches with reads too', parseFlow(taught, { file: 'x.md', source: 'user' }).problems.length === 0, parseFlow(taught, { file: 'x.md', source: 'user' }).problems);
 const weekly = examples['weekly-report'];
 check('limits are read', same(weekly.limits, { usd: 4, minutes: 40 }) && same(examples['customer-import'].limits, { usd: 10, minutes: 120 }), weekly.limits);
 check('what it asks, with the default in brackets', same(weekly.asks, [{ name: 'week', question: 'Which week?', default: 'the last full week' }]), weekly.asks);

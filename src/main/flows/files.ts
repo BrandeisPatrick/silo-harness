@@ -2,15 +2,16 @@
 // (~/.silo-harness/flows) and the plugins'. The first of a name wins. They are read when they are needed, so an edit
 // counts from the next start on; a run keeps the file as it was.
 //
-// A project's flow names commands and agents that somebody else may have written. Before its first start, and after each
-// change of it or of an agent it names, the user sees what it runs and agrees (config.flowsTrusted has the hash).
+// The flow of a project or a plugin names commands and agents that somebody else may have written. Before its first
+// start, and after each change of it or of an agent it names, the user sees what it runs and agrees
+// (config.flowsTrusted has the hash).
 
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FlowInfo } from '../../shared/flows';
 import type { App } from '../app';
 import { contentHash, trustKey } from '../config';
-import { configDir, onMachine, projectConfigDir } from '../platform';
+import { configDir, onMachine } from '../platform';
 import { type AgentFile, agentsOn, findAgent, loadAgents, pluginsOn, projectFolders } from '../workspace';
 import { allSteps, parseFlow } from './parse';
 
@@ -20,12 +21,12 @@ const MAX_BYTES = 200_000;
 export interface FlowFile {
   info: FlowInfo;
   raw: string;
-  /** Of the file and the project's agents it names: what the user agrees to */
+  /** Of the file and the agents it names that are not the user's own: what the user agrees to */
   hash: string;
 }
 
 /** Where a project's own flows go */
-export const projectFlows = (cwd: string): string => path.join(projectConfigDir(cwd), 'flows');
+export const projectFlows = (cwd: string): string => path.join(cwd, '.silo-harness', 'flows');
 
 function folders(cwd: string): { dir: string; source: FlowInfo['source'] }[] {
   const user = path.join(configDir(), 'flows');
@@ -62,7 +63,7 @@ const agentsFor = (app: App, cwd: string): AgentFile[] => agentsOn(loadAgents(cw
 const namesOf = (agents: AgentFile[]): string[] => agents.flatMap((a) => [a.name, ...(a.source === 'plugin' ? [a.name.split(':').pop()!] : [])]);
 
 function hashOf(raw: string, info: FlowInfo, agents: AgentFile[]): string {
-  const named = [...new Set(allSteps(info.steps).flatMap((s) => (s.agent ? [findAgent(agents, s.agent)] : [])))].filter((a) => a?.source === 'project');
+  const named = [...new Set(allSteps(info.steps).flatMap((s) => (s.agent ? [findAgent(agents, s.agent)] : [])))].filter((a) => a && a.source !== 'user');
   return contentHash([raw, ...named.map((a) => read(a!.path) ?? '')].join('\0'));
 }
 
@@ -98,15 +99,36 @@ export function stampOfFlows(cwd: string): string {
     .join('\n');
 }
 
+/**
+ * Where a flow of this name goes in the project: the file that has it, or a new one. Throws an Error for a folder that is
+ * a link to somewhere else: a project somebody else wrote must not say where the app writes.
+ */
+export function placeFor(cwd: string, name: string, flows: readonly FlowFile[]): { file: string; old: FlowFile | undefined } {
+  const old = findFlow(flows, name);
+  const file = old?.info.source === 'project' ? old.info.file : path.join(projectFlows(cwd), `${name.toLowerCase()}.md`);
+  const root = fs.realpathSync(cwd);
+  for (let dir = path.dirname(file); dir.startsWith(cwd) && dir !== cwd; dir = path.dirname(dir)) {
+    if (fs.existsSync(dir) && !fs.realpathSync(dir).startsWith(root + path.sep)) throw new Error(`${dir} is a link to a folder outside the project.`);
+  }
+  if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${file} is a link.`);
+  return { file, old };
+}
+
 // ---------- What the user agreed to ----------
 
-/** The user has seen what this flow runs, as it is now. Their own files, and a plugin's they installed, are theirs. */
+/** Where the answer is kept: by project, and for a plugin's flow once for all of them */
+const keyOf = (cwd: string, f: FlowFile): string => (f.info.source === 'plugin' ? 'plugins' : trustKey(cwd));
+
+/** Who brought it, for the sentence that asks */
+export const cameWith = (f: FlowFile): string => (f.info.source === 'plugin' ? 'a plugin' : 'this project');
+
+/** The user has seen what this flow runs, as it is now. Their own files need no question. */
 export function agreed(app: App, cwd: string, f: FlowFile): boolean {
-  return f.info.source !== 'project' || app.config().flowsTrusted?.[trustKey(cwd)]?.[f.info.name] === f.hash;
+  return f.info.source === 'user' || app.config().flowsTrusted?.[keyOf(cwd, f)]?.[f.info.name] === f.hash;
 }
 
 export function agree(app: App, cwd: string, f: FlowFile): void {
-  if (f.info.source !== 'project' || agreed(app, cwd, f)) return;
-  const key = trustKey(cwd);
+  if (agreed(app, cwd, f)) return;
+  const key = keyOf(cwd, f);
   app.updateConfig((c) => ({ ...c, flowsTrusted: { ...c.flowsTrusted, [key]: { ...c.flowsTrusted?.[key], [f.info.name]: f.hash } } }));
 }

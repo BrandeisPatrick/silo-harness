@@ -90,10 +90,10 @@ const LIGHT = new Set<Fact['t']>(['spent', 'wait']);
 
 export const runsFolder = (userData: string): string => path.join(userData, 'flows');
 
-/** A run's name: when it began (UTC), so that names sort by age, and a few random letters */
+/** A run's name: when it began (UTC, the last three digits before the random ones are the milliseconds), so that names sort by age */
 export function newRunId(now: number): string {
   const [day, time] = new Date(now).toISOString().slice(0, 19).split('T');
-  return `${day.replace(/-/g, '')}-${time.replace(/:/g, '')}-${randomBytes(3).toString('hex')}`;
+  return `${day.replace(/-/g, '')}-${time.replace(/:/g, '')}-${(now % 1000).toString(16).padStart(3, '0')}${randomBytes(2).toString('hex').slice(1)}`;
 }
 
 /** The runs in a folder, newest first */

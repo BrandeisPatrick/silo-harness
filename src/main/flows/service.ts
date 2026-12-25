@@ -4,7 +4,7 @@
 import type { FlowConsent, FlowInfo, FlowRun } from '../../shared/flows';
 import type { App, FlowsService } from '../app';
 import { whatItRuns } from './describe';
-import { agree, agreed, type FlowFile, findFlow, loadFlows } from './files';
+import { agree, agreed, cameWith, type FlowFile, findFlow, loadFlows } from './files';
 import { limitsFor } from './limits';
 import { didYouMean, mayStart } from './parse';
 import { type Runs, type Started } from './runs';
@@ -69,7 +69,7 @@ export class Flows implements FlowsService {
     const { cwd } = input;
     if (mayStart(f.info) && !agreed(this.app, cwd, f)) {
       if (!input.agreed || input.agreed.length < ENOUGH || !f.hash.startsWith(input.agreed)) {
-        return { ok: false, error: `"${f.info.name}" came with this project${input.agreed ? ' and changed since you were shown what it runs' : ''}. See what it runs and agree before it starts: /flow ${f.info.name}`, consent: { hash: f.hash, runs: this.runsOf(cwd, f.info) } };
+        return { ok: false, error: `"${f.info.name}" came with ${cameWith(f)}${input.agreed ? ' and changed since you were shown what it runs' : ''}. See what it runs and agree before it starts: /flow ${f.info.name}`, consent: { hash: f.hash, runs: this.runsOf(cwd, f.info) } };
       }
       agree(this.app, cwd, f);
     }
