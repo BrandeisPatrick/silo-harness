@@ -90,7 +90,7 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
         const ok = await ctx.approve('session_spawn', `${lines.join('\n')}\n\n${prompt}`, undefined, { custom: true, autoRuns: !works.looserBy, userOnly: here === 'plan' || needsWord(works) });
         if (!ok.ok) return { content: `Not started: ${ok.message}` };
         const input = { title, prompt, as, mode };
-        const { meta, made } = worktree ? await svc.spawnInWorktree(ctx.sessionId, input) : { meta: svc.spawn(ctx.sessionId, input), made: null };
+        const { meta, made } = await svc.start(ctx.sessionId, input, { worktree, signal: ctx.signal });
         const who = as ? ` as the agent "${as.agent.name}", on ${modelWords(as.model)}` : '';
         const how = mode === here && mode !== 'plan' ? '' : ` It works in the permission mode ${modeWords(mode).name}: ${modeWords(mode).description.toLowerCase()}.`;
         const where = made ? ` It works in the git worktree ${made.root}, on the new branch ${made.branch}.${made.uncommitted ? ` ${made.uncommitted} changed file${made.uncommitted === 1 ? '' : 's'} in this folder ${made.uncommitted === 1 ? 'is' : 'are'} not committed, so not in it.` : ''}` : '';

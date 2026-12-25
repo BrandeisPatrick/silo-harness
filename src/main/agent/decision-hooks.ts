@@ -1,10 +1,10 @@
 // The decisions of the app that a hook may take part in (docs/hooks.md): the answer to an approval card
 // (PermissionRequest), Auto mode's verdict on an action (SafetyCheck), whether a goal is met (GoalCheck) and the summary
-// that takes the earlier messages' place (Compact). What a hook's yes never settles is not here but where the decision
+// that takes the earlier messages' place (Compact), whether a sub-session may start (SubagentStart). What a hook's yes never settles is not here but where the decision
 // is: approvals.ts mayHookAllow, auto-mode.ts autoCheck. A hook that fails, is late or says nothing leaves the card and
 // the model's summary where they were, allows nothing and pauses a goal.
 
-import type { AgentEvent, AppConfig, SessionGoal } from '../../shared/types';
+import type { AgentEvent, AppConfig, PermissionMode, SessionGoal } from '../../shared/types';
 import type { HookEvent } from '../../shared/hooks';
 import type { McpTools } from '../mcp';
 import { claudeToolInput, claudeToolName, type HookEngine, toolMatchNames, type FireContext, type HookOutcome } from '../hooks';
@@ -36,6 +36,9 @@ export function hookCall(mcp: McpTools | null, name: string, args: unknown, cwd:
     opts: { match: names, tool: { names, input } },
   };
 }
+
+/** What SubagentStart and SubagentStop call a sub-session that runs as no custom agent */
+export const SUB_SESSION = 'sub-session';
 
 /** Why the hooks said no: the reason they gave, else what the hook that blocked wrote; '' for none */
 const whyNot = (out: HookOutcome): string => (out.block ? plainReason(out.block) : (out.permissionReason ?? '')).trim().replace(/[.\s]+$/, '');
@@ -100,7 +103,7 @@ export function safetyChecker(host: DecisionHost, action: ClassifiedAction, mode
 export async function goalHooks(host: Pick<DecisionHost, 'hasHooks' | 'fireHook'>, goal: SessionGoal, last: string, signal: AbortSignal): Promise<CommandVerdict | null> {
   if (!host.hasHooks('GoalCheck')) return null;
   const out = await host.fireHook('GoalCheck', { goal: goal.condition, ...(goal.check ? { goal_command: goal.check } : {}), goal_checks: goal.checks, goal_set_at: new Date(goal.setAt).toISOString(), last_assistant_message: last }, { signal });
-  if (!out || out.failed) return { pause: 'A GoalCheck hook failed.' };
+  if (!out || out.failed || out.block) return { pause: 'A GoalCheck hook failed.' };
   if (out.goal) return { decision: out.goal.decision, reason: cleanReason(out.goal.reason) || (out.goal.decision === 'met' ? '' : 'A GoalCheck hook says so.') };
   return out.deciders ? { pause: 'A GoalCheck hook gave no answer.' } : null;
 }
@@ -110,4 +113,13 @@ export async function compactHooks(host: Pick<DecisionHost, 'hasHooks' | 'fireHo
   if (!host.hasHooks('Compact')) return {};
   const out = await host.fireHook('Compact', { ...what, conversation: what.conversation() }, { match: [what.trigger], signal });
   return out?.block ? { block: whyNot(out) } : { summary: out?.summary };
+}
+
+/** SubagentStart, as `host`'s session is about to start a sub-session: why hooks refuse it, or what they add to its conversation. */
+export async function subagentHooks(host: Pick<DecisionHost, 'hasHooks' | 'fireHook'>, sub: { type: string; title: string; prompt: string; mode: PermissionMode; worktree: boolean }, signal?: AbortSignal): Promise<{ block?: string; context: string[] }> {
+  if (!host.hasHooks('SubagentStart')) return { context: [] };
+  const fields = { agent_type: sub.type, silo_title: sub.title, silo_prompt: sub.prompt, silo_mode: sub.mode, silo_worktree: sub.worktree };
+  const out = await host.fireHook('SubagentStart', fields, { match: [...new Set([sub.type, SUB_SESSION])], signal });
+  if (out?.block || out?.stop) return { block: whyNot(out) || out.stop?.reason || 'it stopped the run', context: [] };
+  return { context: out?.context ?? [] };
 }

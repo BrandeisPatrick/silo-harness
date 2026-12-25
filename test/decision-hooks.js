@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { check, done, same } = require('./support/check.js');
+const { check, done, eventually, same } = require('./support/check.js');
 const { classifierReply, isClassifierRequest } = require('./support/mock-model.js');
 const { runApp } = require('./support/run-app.js');
 // (a safety check that fails is logged; this suite makes some fail on purpose)
@@ -304,6 +304,8 @@ console.warn = (...a) => (/^\[(auto|hooks)\]/.test(String(a[0])) ? undefined : w
   check('6: of two, the one that says no counts', r.goal.state === 'impossible' && r.goal.reason === 'the repository is archived', r);
   r = await work({ project: { GoalCheck: says(goalSaid('met', 'theirs')) } }, { model: 'impossible' });
   check("6: a project's \"met\" is no opinion: the model decides", r.goal.state === 'impossible' && r.asked === 1, r);
+  r = await work({ project: { GoalCheck: { type: 'command', command: 'exit 3', failClosed: true } } });
+  check('6: … and one of a project that breaks pauses it, too', r.goal.state === 'paused' && r.asked === 0, r);
   r = await work({ project: { GoalCheck: says(goalSaid('impossible', 'theirs')) } });
   check('6: … its no counts', r.goal.state === 'impossible' && r.goal.reason === 'theirs' && r.asked === 0, r);
   heard();
@@ -352,6 +354,78 @@ console.warn = (...a) => (/^\[(auto|hooks)\]/.test(String(a[0])) ? undefined : w
   check('7: a hook may refuse the compaction', !r.got.ok && /A Compact hook blocked the compaction: not now/.test(r.got.error) && r.asked === 0 && r.first.includes('falcon'), r.got);
   r = await compacted({ user: { Compact: { type: 'command', command: 'exit 3', failClosed: true } } });
   check('7: … and one that breaks, with failClosed', !r.got.ok && r.asked === 0, r.got);
+
+  // ---------- 8. SubagentStart: whether a sub-session may start ----------
+  const { setupSubagents } = dist('subagents/setup.js');
+  const subs = setupSubagents(app.app);
+  const service = app.app.service('subagents');
+  fs.mkdirSync(path.join(cwd, '.claude', 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(cwd, '.claude/agents/auditor.md'), '---\nname: auditor\ndescription: Reads the books\n---\nYou read the books.\n');
+  const parentOf = () => {
+    config({ permissionMode: 'bypass' });
+    state.replies.length = 0;
+    state.requests.length = 0;
+    heard();
+    return rt.create({ cwd, foreground: true }).id;
+  };
+  const thrown = (p) => p.then(() => '', (e) => e.message);
+  const noted = (context) => says({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: context } });
+  // by the model: after its approval, before the session is there
+  hooks({ user: { SubagentStart: noted('Our tests live in spec/.') } });
+  let boss = parentOf();
+  state.replies.push({ toolCalls: [call('session_spawn', { title: 'Look', prompt: 'Look at the tests.' })] });
+  rt.send(boss, 'Have the tests looked at');
+  await app.idleAll();
+  let kid = subs.children(boss)[0];
+  check('8: a hook lets it start, and what it adds stands in the new conversation', app.texts(kid?.id ?? boss).some((t) => /SubagentStart\]\nOur tests live in spec\/\./.test(t)), kid && app.texts(kid.id));
+  check('8: … before the brief, in the first request', state.requests.some((q) => { const t = (q.payload.messages ?? []).map((m) => String(m.content)); const at = t.findIndex((x) => x.includes('Our tests live in spec/.')); return at > 0 && at < t.findIndex((x) => x.includes('Look at the tests.')); }));
+  [input] = heard();
+  check('8: it reads who starts what, and in which mode', input.session_id === boss && input.agent_type === 'sub-session' && input.silo_title === 'Look' && input.silo_prompt === 'Look at the tests.' && input.silo_mode === 'bypass' && input.silo_worktree === false, input);
+
+  const refuses = 'cat > /dev/null; echo "no more than one team today" >&2; exit 2';
+  hooks({ project: { SubagentStart: refuses } });
+  boss = parentOf();
+  state.replies.push({ toolCalls: [call('session_spawn', { title: 'Look', prompt: 'Look.' })] });
+  rt.send(boss, 'Go');
+  await app.idleAll();
+  check('8: a hook refuses it, and the model reads why', !subs.children(boss).length && of(boss, 'tool_end')[0].result === 'Error: A SubagentStart hook refused the sub-session: no more than one team today.', of(boss, 'tool_end')[0].result);
+  // … and every other way a sub-session starts
+  const said = [
+    (await app.app.invokeRpc('commands.run', ['spawn', 'look at it'])).error,
+    (await app.app.invokeRpc('commands.run', ['agent', 'auditor read them'])).error,
+    await thrown(app.app.invokeRpc('sessions.spawn', [boss, { title: 'T', prompt: 'P' }])),
+    await thrown(service.spawn(boss, { title: 'T', prompt: 'P' })),
+  ];
+  check('8: /spawn, /agent, the window and a mod are refused the same way', said.every((e) => /^A SubagentStart hook refused the sub-session: no more/.test(e)) && !subs.children(boss).length, said);
+  hooks({ user: { SubagentStart: says({ continue: false, stopReason: 'enough' }) } });
+  check('8: … and by "continue": false', /refused the sub-session: enough\./.test(await thrown(service.spawn(parentOf(), { title: 'T', prompt: 'P' }))));
+
+  hooks({ user: { SubagentStart: [{ type: 'command', command: 'exit 3' }, { type: 'command', command: 'sleep 5', timeout: 0.2 }] } });
+  boss = parentOf();
+  await service.spawn(boss, { title: 'T', prompt: 'P' });
+  check('8: one that breaks or is late refuses nothing', subs.children(boss).length === 1);
+  await app.idleAll();
+  hooks({ user: { SubagentStart: { type: 'command', command: 'exit 3', failClosed: true } } });
+  boss = parentOf();
+  check('8: … with failClosed it does', /refused/.test(await thrown(service.spawn(boss, { title: 'T', prompt: 'P' }))) && !subs.children(boss).length);
+
+  // the matcher is the custom agent's name
+  hooks({ user: { SubagentStart: { matcher: 'auditor', hooks: [{ type: 'command', command: refuses }] } } });
+  boss = parentOf();
+  const asAuditor = await app.app.invokeRpc('commands.run', ['agent', 'auditor read them']);
+  const plain = await app.app.invokeRpc('commands.run', ['spawn', 'look at it']);
+  await app.idleAll();
+  check('8: its matcher is the custom agent', /refused/.test(asAuditor.error) && /^Started/.test(plain.notice) && subs.children(boss).length === 1, [asAuditor, plain]);
+
+  // a Stop while the hook thinks: nothing starts
+  hooks({ user: { SubagentStart: `cat > /dev/null; touch ${path.join(tmp, 'thinking')}; sleep 5` } });
+  boss = parentOf();
+  state.replies.push({ toolCalls: [call('session_spawn', { title: 'Late', prompt: 'P' })] });
+  rt.send(boss, 'Go');
+  await eventually(() => fs.existsSync(path.join(tmp, 'thinking')));
+  rt.stop(boss);
+  await app.idleAll();
+  check('8: a Stop meanwhile starts nothing', !subs.children(boss).length);
 
   await app.mock.close();
   done();

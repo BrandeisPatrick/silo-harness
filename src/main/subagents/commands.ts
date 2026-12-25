@@ -46,11 +46,11 @@ export function subagentCommands(app: App, svc: Subagents): Command[] {
       description: 'Start a sub-session with this task',
       source: 'app',
       argsHint: '<task>',
-      run: (args, { sessionId }) => {
+      run: async (args, { sessionId }) => {
         const task = args.trim();
         if (!task) return { error: 'Usage: /spawn <task>' };
         try {
-          const meta = svc.spawn(sessionId, { title: titleFromTask(task), prompt: task });
+          const { meta } = await svc.start(sessionId, { title: titleFromTask(task), prompt: task });
           return { notice: `Started sub-session "${meta.title}". It reports back here.` };
         } catch (err) {
           return refused(err);
@@ -81,7 +81,7 @@ export function subagentCommands(app: App, svc: Subagents): Command[] {
           const mode = needsWord(works) ? works.usual : works.mode;
           if (mode !== works.mode) as.notes.push(`its mode is ${modeWords(mode).name}, since only your own agent files may ask for a looser one (${modeWords(works.mode).name})`);
           const input = { title: titleFromTask(task), prompt: task, as, mode };
-          const { title } = as.worktree ? (await svc.spawnInWorktree(sessionId, input)).meta : svc.spawn(sessionId, input);
+          const { title } = (await svc.start(sessionId, input, { worktree: as.worktree })).meta;
           return { notice: `Started "${title}" as ${as.agent.name}, on ${modelWords(as.model)}${mode === app.configFor(sessionId).permissionMode ? '' : `, in ${modeWords(mode).name}`}. It reports back here.${notesText(as.notes)}` };
         } catch (err) {
           return { error: (err as Error).message };

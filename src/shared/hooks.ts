@@ -13,6 +13,7 @@ export type HookEvent =
   | 'PostToolUseFailure'
   | 'Notification'
   | 'Stop'
+  | 'SubagentStart'
   | 'SubagentStop'
   | 'GoalCheck'
   | 'PreCompact'

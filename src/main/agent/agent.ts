@@ -230,6 +230,8 @@ export class Agent {
   compacting = false;
   /** SessionStart fired for this session in this app session (SessionEnd fires only then) */
   sessionStarted = false;
+  /** What SubagentStart hooks add to this sub-session's conversation, until its first run puts it there */
+  startContext: string[] = [];
   /** The models without a price the user was told of, once each (spending.ts) */
   private readonly toldUnpriced = new Set<string>();
   /** A hook said continue: false; the run stops after the current step */
@@ -602,6 +604,7 @@ export class Agent {
         if (signal.aborted) reason = 'aborted';
         if (!accepted.ok || signal.aborted) return;
       } else this.sessionStarted = true;
+      this.addHookNote('SubagentStart', this.startContext.splice(0));
       this.startTurn(userText, origin, opts.from);
       this.store.append(this.session, userMessage(content, attachments));
       entered = true;

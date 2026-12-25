@@ -28,6 +28,8 @@ export interface SpawnInput {
   as?: AgentStart;
   /** The permission mode it works in; default: the usual one (mode.ts), whatever the agent's file asks for */
   mode?: PermissionMode;
+  /** What SubagentStart hooks add to its conversation */
+  context?: string[];
 }
 
 /** The agents of a folder that are on */

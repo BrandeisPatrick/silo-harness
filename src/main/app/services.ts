@@ -54,7 +54,7 @@ export interface RemoteService {
 
 /** app.service<SubagentsService>('subagents') */
 export interface SubagentsService {
-  spawn(parentId: string, input: { title: string; prompt: string }): SessionMeta;
+  spawn(parentId: string, input: { title: string; prompt: string }): Promise<SessionMeta>;
   merge(intoId: string, fromId: string): Promise<{ ok: boolean; error?: string }>;
   related(id: string): RelatedSessions;
   /** The custom agent `name` made ready for a session in `cwd` that `parentId` starts ('': no session does); throws an Error that says why it cannot */

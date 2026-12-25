@@ -9,6 +9,7 @@ export { setupCommandEnds } from './command-ends';
 export { commitPrompt, writeCommitMessage } from './commit-message';
 export { MAX_GOAL_CHARS, newGoal, pauseGoal } from './goal';
 export { checkedBy } from './goal-command';
+export { SUB_SESSION, subagentHooks } from './decision-hooks';
 export { type Delivery, type Handover, handoverOf, type HandoverResult } from './handover';
 export { LearnedStore } from './learned';
 export { SessionRuntime } from './runtime';

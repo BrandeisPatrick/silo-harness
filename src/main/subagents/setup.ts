@@ -34,7 +34,7 @@ export const MESSAGES_SECTION = [
 export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents {
   const svc = new Subagents(app, opts);
   const service: SubagentsService = {
-    spawn: (parentId, input) => svc.spawn(parentId, input),
+    spawn: async (parentId, input) => (await svc.start(parentId, input)).meta,
     merge: (intoId, fromId) => svc.merge(intoId, fromId),
     related: (id) => svc.directory.related(id),
     prepare: (parentId, cwd, name) => prepareAgent(app, parentId, cwd, name),
@@ -49,7 +49,7 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
   app.onQuit(() => svc.messages.reportsKept());
 
   // From the window: the user is the one asking, so no approval card
-  app.rpc.handle('sessions.spawn', (parentId, input) => svc.spawn(String(parentId), input));
+  app.rpc.handle('sessions.spawn', (parentId, input) => service.spawn(String(parentId), input));
   app.rpc.handle('sessions.merge', (intoId, fromId) => svc.merge(String(intoId), String(fromId)));
   app.rpc.handle('sessions.related', (id) => svc.directory.related(String(id)));
   app.rpc.handle('agents.list', () => loadAgents(app.config().workingDirectory).map(agentInfo));

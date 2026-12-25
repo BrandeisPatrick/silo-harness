@@ -7,6 +7,7 @@ import { envOf, projectFolder } from '../platform';
 import { HOOK_NOTE_PREFIX, type Session, type SessionStore } from '../sessions';
 import { plainReason } from './approval-keys';
 import type { AgentOptions } from './agent';
+import { SUB_SESSION } from './decision-hooks';
 
 /** How many times Stop hooks may send one run back to work (a hook that keeps blocking is stopped here) */
 const MAX_STOP_CONTINUES = 8;
@@ -103,7 +104,7 @@ export async function stopHooks(host: HooksHost, last: string, continues: number
   const parent = host.session.parentId;
   const fields: Record<string, unknown> = { stop_hook_active: active, last_assistant_message: last };
   const out = parent
-    ? await host.fireHook('SubagentStop', { ...fields, agent_id: host.session.id, agent_type: 'sub-session', agent_transcript_path: host.store.file(host.session.id) }, { match: ['sub-session'], sessionId: parent, transcriptPath: host.store.file(parent), signal })
+    ? await host.fireHook('SubagentStop', { ...fields, agent_id: host.session.id, agent_type: SUB_SESSION, agent_transcript_path: host.store.file(host.session.id) }, { match: [SUB_SESSION], sessionId: parent, transcriptPath: host.store.file(parent), signal })
     : await host.fireHook('Stop', fields, { signal });
   if (!out?.block) return null;
   const event = parent ? 'SubagentStop' : 'Stop';

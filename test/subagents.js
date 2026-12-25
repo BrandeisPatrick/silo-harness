@@ -462,7 +462,7 @@ require(path.join(projectDir, 'dist/main/providers/retry.js')).retryTiming.sleep
     sThrew = err.message;
   }
   check('9: sessions.spawn without a title rejects', /needs a title/.test(sThrew), sThrew);
-  const sv = service.spawn(lone, { title: 'From service', prompt: 'svc [W1]' });
+  const sv = await service.spawn(lone, { title: 'From service', prompt: 'svc [W1]' });
   check('9: service.spawn', sv.parentId === lone);
   await allIdle();
 

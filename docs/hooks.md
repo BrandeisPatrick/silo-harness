@@ -41,6 +41,7 @@ Hooks from several places all run; the same handler defined in both files runs o
 | `PostToolUseFailure` | after a tool call that failed (its result starts with `Error:`, `Not permitted` …) | the tool name | as PostToolUse |
 | `Notification` | `permission_prompt` when an approval card waits; `idle_prompt` when a run ends while the window is in the background | the type | no |
 | `Stop` | a run ended with the model's answer | none | yes: the reason is sent to the model and the run goes on |
+| `SubagentStart` | a sub-session is about to start, however it was asked for: by the agent (once its approval is there), `/spawn`, `/agent`, the window or a mod | the custom agent's name, or `sub-session` | yes: it does not start, and the agent reads why; `additionalContext` goes into the new session's conversation |
 | `SubagentStop` | a sub-session's run ended (instead of `Stop`) | `sub-session` | yes, as Stop |
 | `GoalCheck` | the agent ended a turn and its session has a [goal](reference.md#goals) | none | it says whether the goal is met. No answer pauses the goal ([below](#checking-a-goal)) |
 | `PreCompact` | before the conversation is summarised | `manual`, `auto` | yes: that compaction is skipped; stdout is instructions for the summary |
@@ -48,7 +49,7 @@ Hooks from several places all run; the same handler defined in both files runs o
 | `PostCompact` | after a summary replaced the earlier messages | `manual`, `auto` | no |
 | `SessionEnd` | a session is deleted, or the app quits | `other`, and `deleted` or `quit` | no; all SessionEnd hooks share 1.5 s (a longer `timeout` raises it, up to 60 s) |
 
-Claude Code's other events (`SubagentStart`, `FileChanged`, …) are not fired; a file that names one gets a problem line in Settings and the rest applies.
+Claude Code's other events (`FileChanged`, `ConfigChange`, …) are not fired; a file that names one gets a problem line in Settings and the rest applies.
 
 ## The format
 
@@ -79,7 +80,7 @@ A command reads one JSON object on stdin; an HTTP hook gets it as the POST body.
 { "session_id": "…", "transcript_path": "~/Library/Application Support/Silo Harness/sessions/<id>.json", "cwd": "/the/session/folder", "permission_mode": "default", "hook_event_name": "PreToolUse" }
 ```
 
-`permission_mode` is Claude Code's name for the mode: `default` (Ask), `acceptEdits`, `auto`, `plan`, `bypassPermissions` (Bypass). `transcript_path` is the session's file, which may lag the conversation by a moment. The event's own fields: `tool_name`, `tool_input`, `tool_use_id` (tool events), `tool_response` (PostToolUse: the result text), `error` and `is_interrupt` (PostToolUseFailure), `silo_card` (PermissionRequest: `text` and `reason`, what the card would say), `reason` and `silo_denied_by` (PermissionDenied: `user`, `check`, `hook`, `rule`, `mode` or `unattended`), `silo_action` (SafetyCheck: what an approval card would show; `silo_browser` for a browser action, `silo_sandbox` for a command the sandbox stopped), `prompt`, `silo_origin` and `silo_from_session` (UserPromptSubmit), `source` (SessionStart), `reason` (SessionEnd: `other`, with `silo_reason` `deleted` or `quit`), `message`, `notification_type` and `title` (Notification), `stop_hook_active` and `last_assistant_message` (Stop, SubagentStop; SubagentStop also `agent_id`, `agent_type` `"sub-session"` and `agent_transcript_path`, with the parent session as `session_id`), `goal`, `goal_command` (with `--check`), `goal_checks` (how many there were), `goal_set_at` and `last_assistant_message` (GoalCheck), `trigger` and `custom_instructions` (PreCompact, Compact; Compact also `conversation`, the messages to sum up as text), `trigger` and `compact_summary` (PostCompact).
+`permission_mode` is Claude Code's name for the mode: `default` (Ask), `acceptEdits`, `auto`, `plan`, `bypassPermissions` (Bypass). `transcript_path` is the session's file, which may lag the conversation by a moment. The event's own fields: `tool_name`, `tool_input`, `tool_use_id` (tool events), `tool_response` (PostToolUse: the result text), `error` and `is_interrupt` (PostToolUseFailure), `silo_card` (PermissionRequest: `text` and `reason`, what the card would say), `reason` and `silo_denied_by` (PermissionDenied: `user`, `check`, `hook`, `rule`, `mode` or `unattended`), `silo_action` (SafetyCheck: what an approval card would show; `silo_browser` for a browser action, `silo_sandbox` for a command the sandbox stopped), `prompt`, `silo_origin` and `silo_from_session` (UserPromptSubmit), `source` (SessionStart), `reason` (SessionEnd: `other`, with `silo_reason` `deleted` or `quit`), `message`, `notification_type` and `title` (Notification), `stop_hook_active` and `last_assistant_message` (Stop, SubagentStop; SubagentStop also `agent_id`, `agent_type` `"sub-session"` and `agent_transcript_path`, with the parent session as `session_id`), `agent_type`, `silo_title`, `silo_prompt`, `silo_mode` and `silo_worktree` (SubagentStart, also with the parent as `session_id`), `goal`, `goal_command` (with `--check`), `goal_checks` (how many there were), `goal_set_at` and `last_assistant_message` (GoalCheck), `trigger` and `custom_instructions` (PreCompact, Compact; Compact also `conversation`, the messages to sum up as text), `trigger` and `compact_summary` (PostCompact).
 
 `silo_origin` says where the prompt came from: `user` (typed), `queue` (typed while a run went on), `session` (another session's message or a sub-session's report), `schedule`, `checks` (Keep fixing until green on a pull request), `terminal` (a command the session left running in the Terminal pane ended), `goal` (a check of the session's `/goal` that sends the agent on), `remote` (the phone), `mod`, `command` (a slash command's text) or `dream`. For `session`, `silo_from_session` is `{ "id": "…", "title": "…" }` of the sending session (both `null` when it is gone); a policy hook can block or annotate messages between sessions by it.
 
@@ -213,11 +214,12 @@ npm test >/dev/null 2>&1 || { echo 'The tests fail; fix them before you stop.' >
 
 ## Differences from Claude Code
 
-- Events not fired: `Setup`, `UserPromptExpansion`, `PostToolBatch`, `MessageDisplay`, `SubagentStart`, `TaskCreated`, `TaskCompleted`, `StopFailure`, `TeammateIdle`, `InstructionsLoaded`, `ConfigChange`, `CwdChanged`, `DirectoryAdded`, `FileChanged`, `WorktreeCreate`, `WorktreeRemove`, `PreModelSwitch`, `PostModelSwitch`, `Elicitation`, `ElicitationResult`.
+- Events not fired: `Setup`, `UserPromptExpansion`, `PostToolBatch`, `MessageDisplay`, `TaskCreated`, `TaskCompleted`, `StopFailure`, `TeammateIdle`, `InstructionsLoaded`, `ConfigChange`, `CwdChanged`, `DirectoryAdded`, `FileChanged`, `WorktreeCreate`, `WorktreeRemove`, `PreModelSwitch`, `PostModelSwitch`, `Elicitation`, `ElicitationResult`.
 - Handler types not run: `mcp_tool`, `prompt`, `agent`.
 - `SessionStart` fires at a session's first run in this app session (not when the window opens on it), with `startup` or `resume` only; `SessionEnd`'s reason is always `other`.
 - `Notification` has `permission_prompt` and `idle_prompt` only, and fires whatever the Notifications setting says.
 - `PermissionRequest` runs before the card, not beside it; it has no `permission_suggestions`, and its `updatedInput` and `updatedPermissions` are not applied. `PermissionDenied` hears of every refusal, not only of Auto mode's check.
+- `SubagentStart` runs before the sub-session is there, so it has no `agent_id`, and it may refuse. The steps of a [flow](flows.md) are not sub-sessions and do not fire it.
 - `tool_response` is the tool's result text, not a structured object.
 - No `/hooks` menu, no managed settings, no `allowedHttpHookUrls`; hooks in skills and agent files are not read; `terminalSequence`, `asyncRewake`'s wake-up and `once` are not supported; an async hook's output is recorded but not delivered to the model.
 - Shell-form commands run with `/bin/sh -c`; there is no PowerShell.

@@ -306,7 +306,7 @@ export class ModBridgeHandler {
         const title = str(p, 'title', { max: 200 })!;
         const prompt = str(p, 'prompt', { max: 100_000 })!;
         const svc = this.service<SubagentsService>('subagents', 'Starting sub-sessions');
-        return toModSession(svc.spawn(fg, { title, prompt }), this.cwd());
+        return toModSession(await svc.spawn(fg, { title, prompt }), this.cwd());
       }
       case 'sessions.merge': {
         const id = str(p, 'id', { max: 200 })!;

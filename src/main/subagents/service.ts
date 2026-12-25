@@ -4,6 +4,7 @@
 // to each other and what a sub-session reports is the messages' (messages.ts); this class holds both.
 
 import type { AgentEvent, AppConfig, SessionMeta, SubagentLimits } from '../../shared/types';
+import { SUB_SESSION, subagentHooks } from '../agent';
 import { dropUntouched, makeWorktree, type App } from '../app';
 import { subagentLimits } from '../config';
 import { clip, ownMessages, toMeta, type Msg, type Session } from '../sessions';
@@ -123,12 +124,34 @@ export class Subagents {
     return parent;
   }
 
-  /** Starts a sub-session in the parent's folder, or in `cwd`. */
-  spawn(parentId: string, input: SpawnInput, cwd?: string): SessionMeta {
+  /** A start's title and brief as they are used, or a refusal */
+  private brief(input: SpawnInput): { title: string; prompt: string } {
     const title = clip(String(input?.title ?? '').replace(/\s+/g, ' ').trim(), 80).trim();
     const prompt = String(input?.prompt ?? '').trim();
     if (!title) throw new SubagentError('A sub-session needs a title.');
     if (!prompt) throw new SubagentError('A sub-session needs a prompt: its whole brief.');
+    return { title, prompt };
+  }
+
+  /**
+   * Starts a sub-session, when the limits and the SubagentStart hooks let it: in the parent's folder, or in a git worktree
+   * of its own (`made`). Every start by the model, a command, the window or a mod comes through here. `signal`: a Stop.
+   */
+  async start(parentId: string, input: SpawnInput, opts: { worktree?: boolean; signal?: AbortSignal } = {}): Promise<{ meta: SessionMeta; made: NewWorktree | null }> {
+    const { title, prompt } = this.brief(input);
+    const parent = this.checkSpawn(parentId);
+    const mode = input.mode ?? workerMode(this.app, parent.id).mode;
+    const { block, context } = await subagentHooks(this.app.runtime.agentFor(parent.id), { type: input.as?.agent.name ?? SUB_SESSION, title, prompt, mode, worktree: opts.worktree === true }, opts.signal);
+    if (opts.signal?.aborted) throw new SubagentError('Stopped before the sub-session started.');
+    if (block) throw new SubagentError(`A SubagentStart hook refused the sub-session: ${block}.`);
+    // (the limits count again in there: others may have started while the hooks ran)
+    const as: SpawnInput = { ...input, title, prompt, mode, context };
+    return opts.worktree ? this.spawnInWorktree(parent.id, as) : { meta: this.spawn(parent.id, as), made: null };
+  }
+
+  /** Starts it, in the parent's folder or in `cwd`, without asking the hooks: start() is for everyone else. */
+  spawn(parentId: string, input: SpawnInput, cwd?: string): SessionMeta {
+    const { title, prompt } = this.brief(input);
     const parent = this.checkSpawn(parentId);
     const meta = this.app.runtime.create({
       cwd: cwd ?? this.directory.cwdOf(parent),
@@ -142,6 +165,7 @@ export class Subagents {
       mode: input.mode ?? workerMode(this.app, parent.id).mode,
       agent: input.as?.agent,
     });
+    if (input.context?.length) this.app.runtime.agentFor(meta.id).startContext = input.context;
     const r = this.app.runtime.send(meta.id, prompt, [], { origin: 'session', from: parent.id });
     if (!r.ok) {
       this.app.runtime.forget(meta.id);
