@@ -207,7 +207,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     onEvent({ type: 'refused', ...(callId ? { id: callId } : {}), ...r });
   };
   if (o.secrets === false) keepSecretsFromCommands();
-  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir, config: cfg, mcp: o.mcp, unattended: (_id, r, callId) => refuse(r, callId) });
+  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir, config: cfg, mcp: o.mcp, unattended: (_id, r, callId) => refuse(r, callId), audit: { source: 'silo run', run, copy: o.audit } });
   cfg = app.config();
   if (answer) {
     app.tools.register(answer.tool);
@@ -448,6 +448,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       sessionsDir: path.join(dir, 'sessions'),
       config: cfg,
       mcp: o.mcp,
+      audit: { source: 'silo run', run, copy: o.audit },
       unattended: (id, r) => {
         const step = app?.store.get(id)?.flow?.step;
         if (!refused.some((x) => x.tool === r.tool && x.action === r.action)) refused.push(r);

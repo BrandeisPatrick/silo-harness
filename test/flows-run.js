@@ -54,7 +54,7 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
   check('it runs to its end: exit 0, and the approved work is all of standard output, not what the check said of it', r.code === 0 && r.out === 'Notes, version 2.\n', r);
   check('each step is a line on standard error as it goes', /notes, mock-model \(Acme\), ask mode, /.test(r.err) && /begins +Write\n[\s\S]*done +Write[\s\S]*begins +Check[\s\S]*begins +Write, round 2[\s\S]*done +Check, round 2/.test(r.err) && /Done in .* of work: .* tokens/.test(r.err), r.err);
   check('the answer is in the brief, a = in it and all', state.requests.some((q) => JSON.stringify(q.payload.messages ?? '').includes('Write about a=b.')));
-  check("nothing of the app's is written", fs.readFileSync(path.join(data, 'config.json'), 'utf8') === stored && same(fs.readdirSync(data).sort(), ['config.json', 'runs']), fs.readdirSync(data));
+  check("nothing of the app's is written but the audit log", fs.readFileSync(path.join(data, 'config.json'), 'utf8') === stored && same(fs.readdirSync(data).sort(), ['audit', 'config.json', 'runs']), fs.readdirSync(data));
 
   // ---------- Asked for in a way that does not do ----------
   r = await run('--flow', 'notes');
@@ -94,6 +94,8 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
   r = await run('--resume', 'last', '--approve', '--json');
   const j = JSON.parse(r.out || '{}');
   check('approved, it goes on to its end; --json gives one object', r.code === 0 && j.ok && j.state === 'done' && j.result === 'Sent: short' && j.run === id && j.steps.length === 3 && j.steps.every((s) => s.state === 'done') && j.spent.tokens > 0 && fs.readdirSync(j.results).length >= 3, r);
+  const noted = fs.readdirSync(path.join(data, 'audit')).flatMap((n) => fs.readFileSync(path.join(data, 'audit', n), 'utf8').trim().split('\n').map((l) => JSON.parse(l)));
+  check('who signed what, and how, is in the audit log', same(noted.filter((l) => l.event === 'flow.sign').map((l) => [l.run, l.target, l.change]), [[id, 'sign: Sign', 'sent back'], [id, 'sign: Sign', 'approved']]), noted.filter((l) => l.event === 'flow.sign'));
   r = await run('--resume', id, '--approve');
   check('what is over cannot be signed again', r.code === 2 && r.err.includes('is over'), r);
   r = await run('--flow', file, '--stream');

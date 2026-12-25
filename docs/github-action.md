@@ -43,7 +43,7 @@ The agent gets the title, the description and the diff, and reads the files arou
 | `comment` | `false` for no comment. The answer is always in the job's summary. |
 | `working-directory`, `github-token`, `package` | The folder to work in; the token that reads the diff and writes the comment (default: the job's); another copy of the command. |
 
-**Outputs:** `ok`, `result`, `answer` (with `schema`), `changed`, `refused` and `usd`. The answer is text a model wrote after reading a stranger's change, so give it to a script as a variable, never inside the script:
+**Outputs:** `ok`, `result`, `answer` (with `schema`), `changed`, `refused`, `usd` and `audit`. The answer is text a model wrote after reading a stranger's change, so give it to a script as a variable, never inside the script:
 
 ```yaml
       - run: node scripts/triage.js
@@ -66,6 +66,16 @@ Changes the agent makes stay in the checkout, for the steps after it to commit:
           provider: openrouter
           model: anthropic/claude-sonnet-4.5
           api-key: ${{ secrets.OPENROUTER_API_KEY }}
+```
+
+To keep a record of what the agent did, and which rule or mode allowed each call, save the file that `audit` names. It is the run's [audit log](records.md#the-audit-log), without prompts or file contents, and it is there for a run that failed too:
+
+```yaml
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.silo.outputs.audit
+        with:
+          name: silo-audit
+          path: ${{ steps.silo.outputs.audit }}
 ```
 
 ## What keeps it safe

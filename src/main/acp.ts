@@ -66,6 +66,7 @@ export async function serveEditor(o: AcpOptions): Promise<void> {
       }),
       mcp: o.mcp,
       editor: { questions: s.can.questions },
+      audit: { source: 'silo acp' },
     });
     const earlier = app.store.all().find((x) => x.messages.length > 0);
     if (earlier) {

@@ -53,6 +53,8 @@ export interface SiloRunOptions {
   secrets?: boolean;
   /** Go on with an earlier run (SiloRunResult.run) */
   resume?: string;
+  /** A file that gets this run's lines of the audit log, also when that is off */
+  audit?: string;
 }
 
 export type SiloRunEvent =

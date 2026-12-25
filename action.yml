@@ -59,6 +59,8 @@ outputs:
     description: What it was not allowed to do, as a JSON list
   usd:
     description: What it cost, when the model's price is known
+  audit:
+    description: The path of a file with what the run did and what allowed it, a JSON line each, to keep with actions/upload-artifact
 runs:
   using: node24
   main: action/index.js

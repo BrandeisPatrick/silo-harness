@@ -76,6 +76,9 @@ Settings
   config set <key> <value>           set a field in your settings.json (checked like the app checks it)
   config unset <key>                 remove it from your settings.json
 
+Records
+  audit [--from <day>] [--csv]       what was done here and what allowed it, from the audit log (silo audit --help)
+
   doctor [--reach]                   what the app would use right now, and what is wrong; --reach calls everything in use
 
 Spaces: one closed place per customer, with its own sessions, keys, sign-ins and settings (silo space --help)
@@ -145,6 +148,7 @@ which rule would allow it.
   --stream            a JSON object per line for everything that happens, the result last
   --quiet             only the answer, and errors
   --show-prompt       print the system prompt such a run sends, and ask no model (docs/configure.md says how to change it)
+  --audit <file>      add what the run does, and what allowed it, to this file: a JSON line each (docs/records.md)
 
 A flow (several agents working after a file, docs/flows.md) runs to its end, or to where a person has to sign:
 
@@ -271,6 +275,22 @@ folder of its own. Nothing of yours is read in it unless you say so.
 remove shows what goes, asks, deletes the space's keys and sign-ins, and puts its folder in the Trash. A space whose
 window is open is not removed.
 See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/spaces.md`,
+  audit: `Usage: silo audit [options]
+
+The audit log: each run, each tool call with what allowed or refused it, and each change of a setting, rule, key or
+plugin. Oldest first, times where you are. It holds no prompts and no file contents.
+
+  silo audit --from 2026-12-01 --to 2026-12-07
+  silo audit --from 7d --csv > week.csv
+
+  --from <when>     a day (2026-12-01), a time (2026-12-01T09:00) or how long ago (7d, 12h); without it, from the start
+  --to <when>       up to then; a day counts to its end
+  --session <id>    one session and those it started: its id, or the first characters of it
+  --csv             rows for a spreadsheet
+  --json            the lines as they are
+
+Each line carries the hash of the one before it. A line that does not fit is said on standard error, and the exit code
+is 1. See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/records.md`,
   doctor: `Usage: silo doctor [--reach]
 
 What the app would use right now (files, provider, model, key set or not, proxy) and what is wrong, if anything. It
@@ -295,7 +315,7 @@ function helpFor(topic) {
 // ---------- Arguments ----------
 
 /** What only `silo run` takes, and what it takes of the others */
-const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'limits', 'record'];
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'limits', 'record', 'audit'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve', 'show-prompt'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes', 'space']);
 /** Those only a flow takes, and those it does not */
@@ -303,10 +323,12 @@ const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'limits', 'record',
 const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens', 'show-prompt'];
 /** What `silo acp` takes */
 const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp', 'space']);
+/** What `silo audit` takes */
+const AUDIT_FLAGS = new Set(['from', 'to', 'session', 'csv']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'space', 'colour', 'color', 'git', 'mine', 'receipt', ...RUN_VALUE_FLAGS]);
-const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', ...RUN_BOOL_FLAGS]);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', ...RUN_VALUE_FLAGS]);
+const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'csv', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
@@ -1107,6 +1129,14 @@ async function runCmd(words, flags) {
   const maxUsd = flags['max-usd'] === undefined ? undefined : Number(flags['max-usd']);
   if (maxUsd !== undefined && !(maxUsd > 0 && Number.isFinite(maxUsd))) fail(`--max-usd: expected dollars above 0, such as 0.50, got "${flags['max-usd']}"`, 2);
   const schema = schemaFlag(flags.schema);
+  const audit = flags.audit === undefined ? undefined : path.resolve(flags.audit);
+  if (audit) {
+    try {
+      fs.closeSync(fs.openSync(audit, 'a', 0o600));
+    } catch (err) {
+      fail(`--audit: ${audit} could not be written (${err.code || err.message})`, 2);
+    }
+  }
   // Standard output is the answer's alone: what the app's code logs goes to standard error
   console.log = console.info = console.error;
   if (flags['show-prompt'] && !flow) return showPrompt(runPrompt, { ...runHow(flags, mode), schema });
@@ -1135,7 +1165,8 @@ async function runCmd(words, flags) {
   const follow = quiet ? (ev) => ev.warn && say(ev.text) : (flow ? flowProgress : runProgress)(say, note);
   const line = (ev) => process.stdout.write(JSON.stringify(ev) + '\n');
   let r;
-  const { folders, ...how } = { ...runHow(flags, mode), maxTurns, timeoutMs, resume: flags.resume };
+  const { folders, ...how } = { ...runHow(flags, mode), maxTurns, timeoutMs, resume: flags.resume   audit,
+  };
   const tell = flags.stream ? line : follow;
   try {
     r = flow
@@ -1401,6 +1432,54 @@ async function pluginCmd(sub, args, flags) {
   fail(`unknown command "plugin ${sub}" (see: silo plugin --help)`, 2);
 }
 
+// ---------- Records ----------
+
+/** Runs a command that may change your settings, keys or plugins: what it changed goes into the audit log */
+async function noted(command) {
+  const { readRecords } = load('workspace/index.js');
+  const { pluginChanges } = load('plugins/index.js');
+  const { envChanges } = load('config/index.js');
+  const was = { info: effective().info, plugins: readRecords() };
+  const done = load('records/index.js').watchCommand({
+    dataDir: path.dirname(configJsonFile()),
+    app: appVersion(),
+    config: () => effective().cfg,
+    more: () => [...envChanges(was.info, effective().info), ...pluginChanges(was.plugins, readRecords())],
+    tell: (problem) => process.stderr.write(`silo: ${problem}\n`),
+  });
+  try {
+    return await command();
+  } finally {
+    done();
+  }
+}
+
+/** The options a command does not take, and a moment one of them names */
+function onlyFlags(cmd, words, flags, takes) {
+  if (words.length) fail(`${cmd} takes no arguments (see: silo ${cmd} --help)`, 2);
+  const extra = Object.keys(flags).filter((f) => !takes.has(f) && f !== 'json' && !(Array.isArray(flags[f]) && !flags[f].length));
+  if (extra.length) fail(`${cmd} does not take --${extra[0]} (see: silo ${cmd} --help)`, 2);
+}
+function momentFlag(name, flags, end) {
+  if (flags[name] === undefined) return undefined;
+  const at = load('records/index.js').moment(flags[name], end);
+  if (!at) fail(`--${name}: expected a day such as 2026-12-01, a time such as 2026-12-01T09:00, or how long ago, such as 7d; got "${flags[name]}"`, 2);
+  return at;
+}
+
+function auditCmd(words, flags) {
+  onlyFlags('audit', words, flags, AUDIT_FLAGS);
+  const { auditCsv, auditLines, auditOn, auditText } = load('records/index.js');
+  const { lines, broken } = auditLines(path.dirname(configJsonFile()), { from: momentFlag('from', flags), to: momentFlag('to', flags, true), session: flags.session });
+  const none = `Nothing in the audit log${flags.from || flags.to || flags.session ? ' for that' : ''}.${auditOn(effective().cfg) ? '' : ' It is off ("audit": { "off": true } in your settings.json).'}`;
+  // (the reader of a long log goes away: silo audit | head)
+  process.stdout.on('error', () => process.exit(1));
+  if (flags.csv && !JSON_OUT) process.stdout.write(`${auditCsv(lines)}\n`);
+  else emit(lines.length ? auditText(lines) : none, { lines, broken });
+  for (const b of broken) if (!JSON_OUT) process.stderr.write(`silo: ${b.file} line ${b.line}: ${b.why}\n`);
+  if (broken.length) process.exitCode = 1;
+}
+
 // ---------- Main ----------
 
 function scrubbed(message) {
@@ -1533,6 +1612,9 @@ function spaceCmd(sub, rest, flags) {
   fail(`unknown command "space ${sub}" (see: silo space --help)`, 2);
 }
 
+/** Subcommands of provider, config and plugin that change something */
+const CHANGES = new Set(['add', 'remove', 'use', 'set', 'unset', 'install', 'update', 'enable', 'disable']);
+
 async function main(argv) {
   const { pos, flags } = parseArgs(argv);
   JSON_OUT = Boolean(flags.json);
@@ -1557,9 +1639,10 @@ async function main(argv) {
   if (cmd === 'run') return runCmd(pos.slice(1), flags);
   if (cmd === 'acp') return acpCmd(pos.slice(1), flags);
   if (cmd === 'flow') return flowCmd(sub, rest, flags);
-  if (cmd === 'provider') return providerCmd(sub, rest, flags);
-  if (cmd === 'config') return configCmd(sub, rest, flags);
-  if (cmd === 'plugin' || cmd === 'plugins') return pluginCmd(sub, rest, flags);
+  if (cmd === 'provider') return CHANGES.has(sub) ? noted(() => providerCmd(sub, rest, flags)) : providerCmd(sub, rest, flags);
+  if (cmd === 'config') return CHANGES.has(sub) ? noted(() => configCmd(sub, rest, flags)) : configCmd(sub, rest, flags);
+  if (cmd === 'plugin' || cmd === 'plugins') return CHANGES.has(sub) ? noted(() => pluginCmd(sub, rest, flags)) : pluginCmd(sub, rest, flags);
+  if (cmd === 'audit') return auditCmd(pos.slice(1), flags);
   if (cmd === 'doctor') {
     if (sub) fail(`doctor takes no arguments`, 2);
     return doctor(flags);

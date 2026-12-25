@@ -178,11 +178,13 @@ async function main() {
   if (input('api-key')) childEnv[KEY] = input('api-key');
 
   const one = (flag, name = flag) => (input(name) ? [`--${flag}`, input(name)] : []);
-  const args = [...one('mode'), ...one('goal'), ...one('check'), ...one('max-turns'), ...one('timeout'), ...(input('schema') ? ['--schema', path.resolve(cwd, input('schema'))] : []), ...lines('allow').flatMap((r) => ['--allow', r]), ...lines('deny').flatMap((r) => ['--deny', r]), '--no-secrets', '--', ...(prompt ? [prompt] : [])];
+  const audit = path.join(tmp, 'silo-audit.jsonl');
+  const args = ['--audit', audit, ...one('mode'), ...one('goal'), ...one('check'), ...one('max-turns'), ...one('timeout'), ...(input('schema') ? ['--schema', path.resolve(cwd, input('schema'))] : []), ...lines('allow').flatMap((r) => ['--allow', r]), ...lines('deny').flatMap((r) => ['--deny', r]), '--no-secrets', '--', ...(prompt ? [prompt] : [])];
   // Nothing the agent prints is taken for a command to the runner
   const stop = crypto.randomUUID();
   console.log(`::stop-commands::${stop}`);
   let end;
+  output('audit', audit);
   try {
     end = await run(bin, args, pr?.text ?? '', childEnv, cwd);
   } finally {

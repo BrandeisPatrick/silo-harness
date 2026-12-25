@@ -150,13 +150,14 @@ silo provider test
 | `run [options] "<what to do>"` | Runs the agent once in this folder, without the window ([reference.md](reference.md#silo-run), `silo run --help`). |
 | `acp`, `acp --setup` | The agent in your editor's own panel (Zed, JetBrains), and what to put into its settings ([editors.md](editors.md)). |
 | `space new\|list\|show\|remove`, `--space <name>` | A closed place per customer, and any command in it ([spaces.md](spaces.md)). |
+| `audit [--from <day>] [--to <day>] [--session <id>] [--csv]` | What was done and what allowed it, from the [audit log](records.md#the-audit-log). |
 | `doctor [--reach]` | What the app would use right now (files, provider, base URL, model, proxy, whether the key is set) and what is wrong. It calls nobody; `--reach` [tries every connection](#check-the-connections). |
 
 Every command but `run` and `acp`, which have their own output, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, with a one-line reason.
 
 A key is never taken from a command-line argument, which would stay in your shell history: `--key-env VAR` names the variable that holds it, and `--key-stdin` reads it from standard input (`pbpaste | silo provider add openrouter --type openrouter --key-stdin`, or type it at the prompt, where it is not shown) and stores it as `apiKey` in your settings.json.
 
-But for `run`, `acp`, `plugin` and `space`, the command writes only your settings.json, atomically, keeping every key it does not know about, in two-space JSON. `SILO_HARNESS_CONFIG_DIR` moves the folder it uses, as it does for the app; `SILO_HARNESS_USER_DATA` tells it where the app's data folder (with config.json) is, if not in the usual place. `--space <name>`, or `SILO_SPACE`, puts any command into a [space](spaces.md), whose data and default folder no other variable moves.
+But for `run`, `acp`, `plugin` and `space`, the command writes only your settings.json (and what it changed there into the audit log), atomically, keeping every key it does not know about, in two-space JSON. `SILO_HARNESS_CONFIG_DIR` moves the folder it uses, as it does for the app; `SILO_HARNESS_USER_DATA` tells it where the app's data folder (with config.json) is, if not in the usual place. `--space <name>`, or `SILO_SPACE`, puts any command into a [space](spaces.md), whose data and default folder no other variable moves.
 
 ### silo run in CI
 
@@ -593,6 +594,8 @@ What a project's file may set of these: [above](#what-a-projects-file-may-set).
 `guards` (`continuations`, 0 to 20, default 2; `repeatWarn`, 2 to 50, default 3; `repeatStop`, 3 to 50, default 5; in your own file only): how often a reply cut at the output limit is continued, and after how many identical calls in a row with the same result the agent is told to try something else and then stopped. See [Retries](reference.md#retries).
 
 `limits` (`usd`, `tokens`, both off unless set; in your own file only): what one request may cost, its sub-sessions included, before it stops and waits for you, e.g. `"limits": { "usd": 5 }`. See [A spending limit](reference.md#a-spending-limit).
+
+`audit.off` (default `false`; in your own file only): `true` keeps no [audit log](records.md#the-audit-log).
 
 `skillsOff` (a list of names, default none): skills that are turned off, as with the switches in Settings → Skills. See [skills.md](skills.md#turning-a-skill-off).
 

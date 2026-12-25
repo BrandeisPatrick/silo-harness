@@ -351,6 +351,8 @@ const calls = (...toolCalls) => ({ content: '', toolCalls });
 
   // ---------- The app's own files ----------
   check('nothing of the app\'s is written: its settings, its sessions, what Auto mode learned', !['config.json', 'sessions', 'auto-learned.json'].some((x) => fs.existsSync(path.join(data, x))), fs.readdirSync(data));
+  const noted = fs.readdirSync(path.join(data, 'audit')).flatMap((n) => fs.readFileSync(path.join(data, 'audit', n), 'utf8').trim().split('\n').map((l) => JSON.parse(l)));
+  check('its runs are in the audit log, and what a person allowed in the editor', noted.every((l) => l.source === 'silo acp') && noted.some((l) => l.event === 'run.start') && noted.some((l) => l.event === 'tool' && l.by === 'person' && l.from === 'editor' && l.decision === 'allowed') && noted.some((l) => l.by === 'person' && l.decision === 'refused'), noted.slice(0, 3));
   const mode = (p) => (fs.statSync(p).mode & 0o777).toString(8);
   check('the conversations are the user\'s alone', mode(path.join(data, 'editor')) === '700' && mode(path.join(data, 'editor', s)) === '700', mode(path.join(data, 'editor')));
 

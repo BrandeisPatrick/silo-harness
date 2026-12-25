@@ -116,6 +116,8 @@ function startGitHub() {
   check('… and notifies nobody, with code left as it is', first.includes('@\u200bsomeone') && first.includes('`@decorator`'), first);
   check('what was refused is in the summary, with the rule for it', r.summary.includes('Not allowed: 1') && r.summary.includes('Bash(npm test'), r.summary);
   check('outputs: what a later step can use', r.outputs.ok === 'true' && r.outputs.result.includes('breaks callers') && JSON.parse(r.outputs.refused).length === 1 && r.outputs.changed === '[]', r.outputs);
+  const kept = fs.existsSync(r.outputs.audit) ? fs.readFileSync(r.outputs.audit, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+  check('… the audit log of the run among them, to keep', same(kept.map((l) => [l.event, l.decision]), [['run.start', undefined], ['tool', 'allowed'], ['tool', 'refused'], ['run.end', undefined]]), kept);
   check('the log follows along, and takes no commands from the agent', /::stop-commands::(\S+)[\s\S]*· read_file a\.js[\s\S]*::\1::/i.test(r.out), r.out);
   reply({ content: 'All fixed.' });
   await step();
