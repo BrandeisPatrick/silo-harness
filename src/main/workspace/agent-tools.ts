@@ -15,9 +15,9 @@ const SHELL = ['bash', 'terminal_*'];
 /** Claude Code's tool names, in lower case → this app's tools that do the same */
 const CLAUDE_TOOLS: Record<string, string[]> = {
   read: ['read_file'],
-  write: ['write_file'],
-  edit: ['edit_file'],
-  multiedit: ['edit_file'],
+  write: ['write_file', 'write_document'],
+  edit: ['edit_file', 'edit_document'],
+  multiedit: ['edit_file', 'edit_document'],
   glob: ['glob', 'list_directory'],
   ls: ['list_directory'],
   grep: ['grep'],

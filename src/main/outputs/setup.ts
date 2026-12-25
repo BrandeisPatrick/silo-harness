@@ -7,7 +7,8 @@ import type { App } from '../app';
 import { clearLocalImages, localImagePath } from './images/local';
 import { MAX_IMAGE_BYTES, servableImage } from './images/sniff';
 import { copyImages, dropImages, imagesByCall, listImages, resolveUserPath } from './images/store';
-import type { ImagesService } from '../app';
+import type { ImagesService, PrintService } from '../app';
+import { pdf } from './print';
 import { showImageTool } from './image';
 import type { BrowserController } from '../browser';
 import type { DocumentOpened, PullRequestInfo } from '../../shared/chat-cards';
@@ -42,6 +43,8 @@ export function setupImages(app: App): void {
     get: (sessionId, id) => app.store.get(sessionId)?.images?.[id],
   };
   app.provide('images', service);
+  // write_document's PDFs
+  app.provide('print', { pdf } satisfies PrintService);
 
   app.store.onMutation((s, op) => {
     if (op.kind === 'fork') {

@@ -7,7 +7,7 @@ import type { AppConfig, PlanInfo, TaskItem } from '../../shared/types';
 import type { Msg } from './sessions';
 import { textOf } from './message-text';
 import { isSkillResult, SKILL_KEEP_CHARS } from './skill-text';
-import { AUTO_NOTE_PREFIX } from '../permissions';
+import { AUTO_NOTE_PREFIX, EDIT_TOOLS } from '../permissions';
 
 /** First line of the user message that stands in for the folded conversation; the transcript hides it. */
 export const COMPACT_MARK = '[Context compacted]';
@@ -396,7 +396,6 @@ export function cleanSummary(raw: string): string {
 // ---------- Files touched ----------
 
 const READ_TOOLS = new Set(['read_file']);
-const EDIT_TOOLS = new Set(['write_file', 'edit_file']);
 
 /** Paths the agent read or edited in `messages` (from its tool calls), plus those an earlier brief listed. */
 export function filesTouched(messages: Msg[]): { read: string[]; edited: string[] } {

@@ -89,6 +89,12 @@ export interface FlowsService {
   onRest(cb: (run: FlowRun) => void): () => void;
 }
 
+/** app.service<PrintService>('print'): only with the window; `silo run` has none */
+export interface PrintService {
+  /** A page of the app's own as a PDF, with page numbers. No script in it runs and nothing is fetched for it. */
+  pdf(html: string, opts: { letter: boolean }): Promise<Buffer>;
+}
+
 /** app.service<ContextService>('context') */
 export interface ContextService {
   /** What fills the context window of a session */

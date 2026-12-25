@@ -5,7 +5,7 @@ import type { PermissionLists, PermissionMode, StoredRules } from '../../shared/
 import type { AllowedSite } from '../platform';
 import { siteCardLabels, type Site } from '../browser';
 import { commandWritesRuleFile, guardCommand, guardWrite, isHomeScanRoot, isReadOnlyCall, programsOf, reachesSpace, SCAN_REASON, SPACE_REASON, writesRuleFile } from '../permissions';
-import { bashAllow, compileRules, mcpRuleMatches, pathAllow, type RepoProgram } from '../permissions';
+import { bashAllow, compileRules, EDIT_TOOLS, mcpRuleMatches, pathAllow, type RepoProgram } from '../permissions';
 import type { McpToolRef } from '../mcp';
 import type { ApproveOptions } from '../tools';
 import { alwaysAskReason, protectedWrite, PROTECTED_REASONS } from '../permissions';
@@ -155,7 +155,7 @@ const listed = (texts: string[]): string => (texts.length > 1 ? `${texts.slice(0
 function byTheRules(name: string, detail: string, target: string | undefined, opts: ApproveOptions, ctx: ApprovalContext): ApprovalDecision {
   const { mode, cwd, folders = [] } = ctx;
   const rules = compileRules(ctx.rules, ctx.global);
-  const isEdit = name === 'write_file' || name === 'edit_file';
+  const isEdit = EDIT_TOOLS.has(name);
   const isCmd = name === 'bash' || name === 'terminal_run';
   const allow: ApprovalDecision = { kind: 'allow' };
   const refuse = (message: string): ApprovalDecision => ({ kind: 'refuse', message });

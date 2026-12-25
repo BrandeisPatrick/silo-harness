@@ -5,6 +5,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { lineFolders } from './paths';
+import { EDIT_TOOLS } from './rules';
 import { commandArgv, lineCommands } from './shell-words';
 import { homes, tilde } from '../platform';
 
@@ -151,9 +152,9 @@ export function actionLine(name: string, args: unknown, detail = ''): string {
   const s = (k: string) => (typeof a[k] === 'string' ? (a[k] as string) : '');
   // (bash's path, as its row shows it: cd <path> && <command>)
   if (name === 'bash' || name === 'terminal_run') return oneLine((name === 'bash' && s('path').trim() && s('command') ? `cd ${s('path').trim()} && ` : '') + (s('command') || detail));
-  if (name === 'write_file' || name === 'edit_file') {
+  if (EDIT_TOOLS.has(name)) {
     const p = s('path') || detail.split('\n')[0];
-    return oneLine(`${name === 'write_file' ? 'write' : 'edit'} ${tilde(expandHome(p))}`);
+    return oneLine(`${name.startsWith('write') ? 'write' : 'edit'} ${tilde(expandHome(p))}`);
   }
   // A browser action: the card's first line, lower-cased for "Auto mode blocked open example.com" (a stored
   // transcript has no card: the URL, or the tool)

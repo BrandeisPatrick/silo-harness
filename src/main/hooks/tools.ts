@@ -28,12 +28,15 @@ export function claudeToolName(native: string): string {
 
 /**
  * The names a matcher or an `if` rule may use for a tool: Claude Code's, this app's, and for terminal_run (which runs
- * a shell command in the Terminal pane) also Bash, so a Bash policy hook covers it too.
+ * a shell command in the Terminal pane) also Bash, so a Bash policy hook covers it too; so for the tools that write a
+ * document, which are Write and Edit to a policy.
  */
 export function toolMatchNames(native: string): string[] {
   const names = [claudeToolName(native)];
   if (!names.includes(native)) names.push(native);
   if (native === 'terminal_run') names.push('Bash');
+  if (native === 'write_document') names.push('Write');
+  if (native === 'edit_document') names.push('Edit');
   return names;
 }
 
@@ -59,6 +62,11 @@ export function claudeToolInput(native: string, args: unknown, cwd: string): Rec
       return defined({ file_path: abs(cwd, a.path), content: a.content });
     case 'edit_file':
       return defined({ file_path: abs(cwd, a.path), old_string: a.old_string, new_string: a.new_string, replace_all: a.replace_all, edits: a.edits });
+    case 'write_document':
+    case 'edit_document': {
+      const { path: file, ...rest } = a;
+      return defined({ file_path: abs(cwd, file), ...rest });
+    }
     case 'glob':
       return defined({ pattern: a.pattern, path: abs(cwd, a.path) });
     case 'grep':
@@ -93,6 +101,8 @@ export function nativeToolInput(native: string, updated: Record<string, unknown>
     case 'read_file':
     case 'write_file':
     case 'edit_file':
+    case 'write_document':
+    case 'edit_document':
       take('file_path', 'path');
       break;
     case 'grep':

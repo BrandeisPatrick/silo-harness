@@ -8,7 +8,7 @@ import type { FmValue } from '../platform';
 import type { Skill } from './skills';
 
 /** This app's names (and an old one of Claude Code's) for the tools a permission rule can name */
-const RULE_TOOLS: Record<string, string> = { bash: 'Bash', terminal_run: 'Bash', read_file: 'Read', write_file: 'Write', edit_file: 'Edit', MultiEdit: 'Edit' };
+const RULE_TOOLS: Record<string, string> = { bash: 'Bash', terminal_run: 'Bash', read_file: 'Read', write_file: 'Write', edit_file: 'Edit', write_document: 'Write', edit_document: 'Edit', MultiEdit: 'Edit' };
 const TAKES_RULES = new Set(['Bash', 'Read', 'Write', 'Edit']);
 
 /** Splits at the separators that stand outside ( ) and { } */

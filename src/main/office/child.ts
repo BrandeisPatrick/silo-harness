@@ -3,10 +3,17 @@
 // app: with a memory limit, a time limit, none of the app's environment and no word of where the file is.
 
 import { linesOfCsv, readCsv } from './csv';
+import { editText, nextId, type TextEdit } from './docx-edit';
 import { readDocx } from './docx-read';
+import { fromTemplate, newDocx } from './docx-write';
+import { pageOf } from './html';
+import { blocksOf, imagesOf } from './markdown';
+import { type Given, Package } from './package';
 import { openOffice, pictureType, plural } from './parts';
 import { readPptx } from './pptx-read';
+import { attr, first, write } from './xml';
 import { linesOfXlsx, previewXlsx, readXlsx } from './xlsx-read';
+import { type CellEdit, cellsBefore, changesOf, editXlsx, type NewSheet, newXlsx, type Value } from './xlsx-write';
 import { DAMAGED, OfficeError, Zip } from './zip';
 
 export type OfficeAsk =
@@ -17,7 +24,25 @@ export type OfficeAsk =
   /** The same as Markdown, for the user to look at */
   | { do: 'preview'; ext: string; room: number }
   /** One of its pictures */
-  | { do: 'image'; ext: string; image: number };
+  | { do: 'image'; ext: string; image: number }
+  /** The pictures a Markdown text names, a JSON list in `text` */
+  | { do: 'pictures'; markdown: string }
+  /** A page to print, from Markdown; the files are its pictures. HTML in `text`, its title in `title` */
+  | { do: 'page'; markdown: string; images: string[] }
+  /** A Word document from Markdown, or a workbook from rows. The files: the template when there is one, then the pictures */
+  | ({ do: 'docx'; markdown?: string; images: string[] } & Made)
+  | ({ do: 'xlsx'; sheets?: NewSheet[]; cells?: CellEdit[]; title: string } & Made)
+  /** A change to one that leaves the rest as it is. `track`: as a tracked change, with this name */
+  | { do: 'edit'; ext: string; edits?: TextEdit[]; cells?: CellEdit[]; track?: { author: string; date: string } };
+interface Made {
+  /** The ending of the template, which is the first of the files */
+  template?: string;
+  /** For its {{placeholders}} */
+  values: Record<string, Value>;
+  letter: boolean;
+  author: string;
+  date: string;
+}
 
 export interface OfficeAnswer {
   /** Why not, in words that go on after the file's name */
@@ -25,6 +50,12 @@ export interface OfficeAnswer {
   text?: string;
   /** Of the picture in `bytes` */
   mime?: string;
+  title?: string;
+  /** What a change of cells took away and what it put there, a line each, for the user to see */
+  old?: string;
+  next?: string;
+  /** Placeholders of a template that no value was given for */
+  open?: string[];
   bytes?: Buffer;
 }
 
@@ -140,8 +171,75 @@ function open(bytes: Buffer, ext: string): Zip {
   return Zip.read(bytes);
 }
 
+// ---------- Writing ----------
+
+/** A signature says that nobody changed the file since, and somebody would have to sign again */
+function unsigned(file: Package, done: string): void {
+  if (file.rels('').some((r) => /^origin$/.test(r.type))) throw new OfficeError(`${done}: it is signed, and a change would break the signature. Ask the user for a copy without it`);
+}
+/** Whoever protected it in Word or Excel meant that it is not changed without their say */
+function unprotected(file: Package, main: string, tracked: boolean): void {
+  const settings = file.rels(main).find((r) => r.type === 'settings')?.target;
+  const lock = settings ? first(file.tree(settings), 'w:documentProtection') : undefined;
+  const on = lock && !/^(0|false|off)$/.test(attr(lock, 'enforcement') ?? '0') ? attr(lock, 'edit') : undefined;
+  if (on && on !== 'none' && !(on === 'trackedChanges' && tracked)) throw new OfficeError(on === 'trackedChanges' ? 'was not changed: it allows only tracked changes. Leave out track: false' : 'was not changed: it is protected against changes. Ask the user to stop the protection in Word (Review › Protect Document)');
+}
+
+const kindIn = (bytes: Buffer, ext: string, want: 'docx' | 'xlsx', what: string): string => {
+  const zip = open(bytes, ext);
+  const { kind, main } = openOffice(zip, ext);
+  unsigned(new Package(zip), 'cannot be used as a template');
+  if (kind !== want) throw new OfficeError(what);
+  return main;
+};
+const named = (images: string[], files: Buffer[]): Given[] => images.map((src, i) => ({ src, bytes: files[i] }));
+
+function make(ask: Extract<OfficeAsk, { do: 'docx' | 'xlsx' }>, files: Buffer[]): OfficeAnswer {
+  if (ask.do === 'docx') {
+    const blocks = ask.markdown === undefined ? null : blocksOf(ask.markdown);
+    if (!ask.template) return { bytes: newDocx(blocks ?? [], named(ask.images, files), ask, ask.author, ask.date) };
+    const main = kindIn(files[0], ask.template, 'docx', 'cannot be used as a template for a Word document: it is another kind of file');
+    return fromTemplate(files[0], main, blocks, named(ask.images, files.slice(1)), Object.fromEntries(Object.entries(ask.values).map(([k, v]) => [k, v === null ? '' : String(v)])));
+  }
+  if (!ask.template) return { bytes: newXlsx(ask.sheets ?? [], ask.title, ask.author, ask.date) };
+  const main = kindIn(files[0], ask.template, 'xlsx', 'cannot be used as a template for a workbook: it is another kind of file');
+  const values = new Map(Object.entries(ask.values).map(([k, v]) => [k.trim().toLowerCase(), v]));
+  const left = new Set<string>();
+  return { bytes: editXlsx(files[0], main, changesOf(ask.cells ?? []), { values, open: left }), open: [...left] };
+}
+
+function edit(ask: Extract<OfficeAsk, { do: 'edit' }>, bytes: Buffer): OfficeAnswer {
+  const { kind, main } = openOffice(open(bytes, ask.ext), ask.ext);
+  if (kind === 'pptx') throw new OfficeError('was not changed: a PowerPoint file can be read here, not changed');
+  if (kind === 'xlsx') {
+    if (!ask.cells?.length) throw new OfficeError('was not changed: give cells for an Excel file, as [{"sheet": "Sales", "cell": "B5", "value": 12}]');
+    const changes = changesOf(ask.cells);
+    unsigned(new Package(Zip.read(bytes)), 'was not changed');
+    return { bytes: editXlsx(bytes, main, changes), ...cellsBefore(bytes, main, changes) };
+  }
+  if (!ask.edits?.length) throw new OfficeError('was not changed: give edits for a Word document, as [{"old_text": "…", "new_text": "…"}]');
+  const file = new Package(Zip.read(bytes));
+  unsigned(file, 'was not changed');
+  unprotected(file, main, Boolean(ask.track));
+  const parts = [main, ...file.rels(main).filter((r) => !r.external && /^(header|footer|footnotes|endnotes)$/.test(r.type)).map((r) => r.target)];
+  const roots = parts.map((p) => file.tree(p));
+  const was = roots.map(write);
+  const by = ask.track ? { ...ask.track, id: nextId(roots) } : null;
+  let places = 0;
+  for (const e of ask.edits) places += editText(roots, e, by);
+  parts.forEach((p, i) => write(roots[i]) !== was[i] && file.put(p, roots[i]));
+  return { bytes: file.zip.bytes(), text: String(places) };
+}
+
 export function work(ask: OfficeAsk, files: Buffer[]): OfficeAnswer {
   try {
+    if (ask.do === 'pictures') return { text: JSON.stringify(imagesOf(blocksOf(ask.markdown))) };
+    if (ask.do === 'page') {
+      const { html, title } = pageOf(ask.markdown, named(ask.images, files));
+      return { text: html, title };
+    }
+    if (ask.do === 'docx' || ask.do === 'xlsx') return make(ask, files);
+    if (ask.do === 'edit') return edit(ask, files[0]);
     if (ask.do === 'read') return { text: read(ask, files[0]) };
     if (ask.do === 'image') return image(ask, files[0]);
     return { text: whole(ask, files[0]) };

@@ -20,7 +20,7 @@ import { AUTO_NOTE_PREFIX } from '../permissions';
 import { cacheShape, checkCacheFields, isFieldRefusal, refusedCacheFields } from '../providers';
 import type OpenAI from 'openai';
 import { errorMessage } from '../providers';
-import { BLOCK_KIND_WORDS } from '../permissions';
+import { BLOCK_KIND_WORDS, EDIT_TOOLS } from '../permissions';
 
 /** How long the check may take before the action is blocked (a local model reads the whole request first). */
 export const CLASSIFIER_TIMEOUT_MS = 60_000;
@@ -257,7 +257,7 @@ function actionText(a: ClassifiedAction, cwd: string, folders: readonly string[]
   const lines = [`tool: ${a.name}`];
   if (args !== undefined) lines.push(`arguments: ${clip(JSON.stringify(args), MAX_ACTION_CHARS)}`);
   else lines.push(`detail: ${clip(a.detail, MAX_ACTION_CHARS)}`);
-  if ((a.name === 'write_file' || a.name === 'edit_file') && a.detail) lines.push(`file: ${a.detail.split('\n')[0]}`);
+  if (EDIT_TOOLS.has(a.name) && a.detail) lines.push(`file: ${a.detail.split('\n')[0]}`);
   lines.push(`working directory: ${localPart(cwd)}${onMachine(cwd) ? ` on ${onMachine(cwd)!.host}, another machine reached over SSH: the action runs there` : ''}`);
   if (folders.length) lines.push(`other folders of the session: ${folders.join(', ')}`);
   if (a.starts) lines.push("note: it also runs the repository's own programs for such a command: its git hooks, or the files its package manager runs.");

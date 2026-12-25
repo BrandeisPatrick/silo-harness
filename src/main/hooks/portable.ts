@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { HookEvent } from '../../shared/hooks';
+import { EDIT_TOOLS } from '../permissions';
 import { isRecord, kind } from '../platform';
 import { handlerLabel, type CommandHandler, type HookGroup, type HooksBlock } from './config';
 import type { RawResult, Verdict } from './run';
@@ -72,7 +73,7 @@ function profile(tool: string, input: Record<string, unknown>, claude: Record<st
   const file = typeof claude.file_path === 'string' ? claude.file_path : '';
   if ((tool === 'bash' || tool === 'terminal_run') && typeof input.command === 'string') return { name: 'shell', input: { command: input.command } };
   if (tool === 'read_file' && file) return { name: 'file.read', input: { path: file } };
-  if ((tool === 'write_file' || tool === 'edit_file') && file) return { name: 'file.modify', input: { operations: [{ kind: tool === 'write_file' ? 'write' : 'edit', path: file }] } };
+  if (EDIT_TOOLS.has(tool) && file) return { name: 'file.modify', input: { operations: [{ kind: tool.startsWith('write') ? 'write' : 'edit', path: file }] } };
   if (tool === 'web_fetch' && typeof input.url === 'string' && /^https?:\/\//i.test(input.url)) return { name: 'web.fetch', input: { url: input.url } };
   if (tool === 'web_search' && typeof input.query === 'string') return { name: 'web.search', input: { queries: [input.query] } };
   return undefined;

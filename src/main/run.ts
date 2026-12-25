@@ -14,7 +14,7 @@ import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
 import { commandRuns, drive, findCommandRun, FlowError, flowNamed, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, toAgree, writeRecord } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
-import { actionLine, parseRule, probeSandbox, sandboxSettings } from './permissions';
+import { actionLine, EDIT_TOOLS, parseRule, probeSandbox, sandboxSettings } from './permissions';
 import { hideKnown, scrub, tilde } from './platform';
 import { withFolder } from './workspace';
 import { callSource, errorMessage, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
@@ -202,7 +202,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   const refused: RefusedAction[] = [];
   const refuse = (r: RefusedAction, callId?: string) => {
     // (an edit's card names the whole path; the caller knows the folder)
-    if (r.tool === 'edit_file' || r.tool === 'write_file') r = { ...r, action: r.action.replace(`${tilde(cwd)}/`, '') };
+    if (EDIT_TOOLS.has(r.tool)) r = { ...r, action: r.action.replace(`${tilde(cwd)}/`, '') };
     if (!refused.some((x) => x.tool === r.tool && x.action === r.action)) refused.push(r);
     onEvent({ type: 'refused', ...(callId ? { id: callId } : {}), ...r });
   };

@@ -208,8 +208,10 @@ export function readDocx(zip: Zip, main: string): DocxText {
           const inside = pieces(k, from, change, by);
           const to = from.find((r) => r.id === attr(k, 'id'));
           const words = inside.map((p) => p.text).join('');
-          if (to?.external && words.trim() && inside.length === 1 && words.trim() !== to.target.replace(/^mailto:/, '')) inside[0].text = `[${words}](${to.target})`;
-          out.push(...inside);
+          if (!to?.external || !words.trim() || words.trim() === to.target.replace(/^mailto:/, '')) out.push(...inside);
+          else if (inside.length === 1) out.push({ ...inside[0], text: `[${words}](${to.target})` });
+          // (changes inside of it have their marks there)
+          else out.push({ change: '', by: '', text: '[' }, ...inside, { change: '', by: '', text: `](${to.target})` });
           break;
         }
         case 'w:commentRangeStart':

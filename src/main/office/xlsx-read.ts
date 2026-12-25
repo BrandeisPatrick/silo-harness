@@ -142,6 +142,8 @@ export class Workbook {
         at = null;
         const cell: Cell = { c, r, text: '' };
         if (f) {
+          // Functions newer than 2007 have a longer name in the file than in the cell
+          formula = formula.replace(/_xl(?:fn|ws|pm|udf)\./g, '');
           if (f.type === 'shared') {
             if (formula) shared.set(f.si, { f: formula, c, r });
             const from = shared.get(f.si);
@@ -375,7 +377,7 @@ export function previewXlsx(zip: Zip, main: string, most: { rows: number; column
   return out;
 }
 
-/** Every cell on a line of its own, so that two versions of a workbook can be compared; formulas with what they show */
+/** Every cell on a line of its own, so that two versions of a workbook can be compared; of a formula not what it comes to, which changes with others */
 export function linesOfXlsx(zip: Zip, main: string, room: number): string[] {
   const book = new Workbook(zip, main);
   const out: string[] = [];
@@ -385,7 +387,7 @@ export function linesOfXlsx(zip: Zip, main: string, room: number): string[] {
     out.push(`--- sheet "${s.name}"${s.hidden ? ' (hidden)' : ''} ---`);
     const { comments, lines } = sheetExtras(book, s, new Pictures());
     book.cells(s, (cell) => {
-      const line = cellText(cell, true, false);
+      const line = cell.formula ? `${address(cell.c, cell.r)}: ${cell.formula}` : cellText(cell, true, false);
       used += line.length + 1;
       if (used > room) return false;
       out.push(line);

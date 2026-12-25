@@ -53,7 +53,8 @@ export type Rule = { text: string; list: RuleListName; file?: string } & (
 
 export const BASH_TOOLS: ReadonlySet<string> = new Set(['bash', 'terminal_run']);
 export const READ_TOOLS: ReadonlySet<string> = new Set(['read_file', 'grep', 'glob', 'list_directory']);
-export const EDIT_TOOLS: ReadonlySet<string> = new Set(['write_file', 'edit_file']);
+/** (all of them name the file they write as `path`) */
+export const EDIT_TOOLS: ReadonlySet<string> = new Set(['write_file', 'edit_file', 'write_document', 'edit_document']);
 
 const DOCS = 'see docs/reference.md#permission-rules';
 

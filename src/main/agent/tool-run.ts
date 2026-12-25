@@ -4,7 +4,7 @@ import { localPart, projectFolder } from '../platform';
 import { approvalDetail, type McpTools } from '../mcp';
 import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Msg, type Session } from '../sessions';
 import { truncate, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
-import { askedByRule, blockedReason, compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
+import { askedByRule, blockedReason, compileRules, deniedByRule, EDIT_TOOLS, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
 import { claudeToolName, nativeToolInput } from '../hooks';
 import { allTools } from './tool-set';
 import { toolOff } from './tools-off';
@@ -27,7 +27,7 @@ const asksFor = (tool: Tool): boolean => !tool.mcp && !tool.readOnly && !tool.as
 /** Built-in tools that only read, safe to run alongside each other (Agent.shareable; bash is judged per command) */
 const SHARED_READS = new Set(['read_file', 'grep', 'glob', 'list_directory', 'web_fetch']);
 /** The tools that work on one file, which may have skills of its own (`paths`) */
-const FILE_TOOLS = new Set(['read_file', 'write_file', 'edit_file']);
+const FILE_TOOLS = new Set(['read_file', ...EDIT_TOOLS]);
 
 export interface ToolRunHost extends DecisionHost {
   session: Session;

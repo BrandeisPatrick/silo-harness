@@ -53,7 +53,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
 
   // ---------- 2. Its tools ----------
   const tools = (v, field = 'tools') => { const problems = []; return { out: readTools(field, v, problems), problems }; };
-  check('2: a list in brackets, under dashes or with commas', same(tools(['Read', 'Edit']).out, ['read_file', 'edit_file']) && same(tools('Read Edit').out, tools('Read, Edit').out));
+  check('2: a list in brackets, under dashes or with commas', same(tools(['Read', 'Edit']).out, ['read_file', 'edit_file', 'edit_document']) && same(tools('Read Edit').out, tools('Read, Edit').out));
   check('2: * is every tool', tools('*').out === undefined);
   check("2: this app's own names, and patterns", same(tools('web_fetch, browser_*').out, ['web_fetch', 'browser_*']));
   check('2: a whole MCP server, one of its tools, all of them', same(tools('mcp__github, mcp__db__query, mcp__db__*, mcp__*').out, ['mcp__github__*', 'mcp__db__query', 'mcp__db__*', 'mcp__*']), tools('mcp__github, mcp__db__query, mcp__db__*, mcp__*').out);

@@ -495,7 +495,7 @@ export class EditorSession {
       }
       const file = EDITS.has(it.name) && it.ok ? fileOf(it.name, args, this.cwd) : undefined;
       // (what a written file replaced is not known any more)
-      const content = file && it.name === 'edit_file' ? proposedDiff(it.name, args, file) : it.ok ? resultOf(it.name, it.result) : [plain(it.result)];
+      const content = file && it.name.startsWith('edit_') ? proposedDiff(it.name, args, file) : it.ok ? resultOf(it.name, it.result) : [plain(it.result)];
       this.link.update({ sessionUpdate: 'tool_call', toolCallId: id, status: it.ok ? 'completed' : 'failed', ...callOf(it.name, args, this.cwd), content });
     }
   }
