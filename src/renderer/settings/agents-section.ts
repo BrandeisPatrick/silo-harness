@@ -1,9 +1,9 @@
 // Settings → Agents: the custom agents of the project, the user and the plugins (docs/agents.md), each with the model it runs on, a
 // switch, and what is wrong with its file.
 
-import type { AgentInfo, AppConfig } from '../../shared/types';
+import type { AgentInfo, AppConfig, PermissionMode } from '../../shared/types';
 import type { ProviderCatalog } from '../../shared/providers';
-import { allProviders } from '../bars/index.js';
+import { allProviders, MODES } from '../bars/index.js';
 import { dirname, h } from '../dom.js';
 import type { Ctx, Section } from './ctx.js';
 import { firstSentence } from './feature-sections.js';
@@ -12,6 +12,8 @@ import { type AgentModelGroup, agentModelChoices, agentModelWords, cutId, modelI
 import { picker, type Picker } from './picker.js';
 import { advanced, button, card, iconButton, labelControls, lockButton, note, row, sectionTitle, switchControl, type Row } from './ui.js';
 
+/** From the tightest to the loosest, as main's permissions/modes.ts has them */
+const MODE_ORDER: PermissionMode[] = ['plan', 'ask', 'acceptEdits', 'auto', 'bypass'];
 /** The providers' lists are asked for again when a picker opens this long after the last time */
 const FRESH_MS = 2 * 60_000;
 const GROUPS: { source: AgentInfo['source']; title: string }[] = [
@@ -36,7 +38,18 @@ export function agentsSection(ctx: Ctx): Section {
   const limits = SUB_SESSION_LIMITS.map(({ key, title, desc, most }) =>
     ctx.textField({ id: `subagents-${key}`, inputId: `subagents-${key}`, title, desc, keywords: 'sub-session subagent limit parallel concurrent nested depth', field: `subagents.${key}`, type: 'number', width: 72, parse: (t) => parseInteger(t, 1, most) }),
   );
-  el.append(folderRow.el, listEl, advanced('agents', card('Sub-sessions', ...limits)));
+  const mode = ctx.selectField({
+    id: 'subagents-mode',
+    inputId: 'subagents-mode',
+    title: 'Permission mode',
+    desc: 'What they start in. From a session in Plan mode they plan too.',
+    keywords: 'sub-session subagent permission mode default bypass auto accept edits plan ask',
+    field: 'subagents.mode',
+    width: 180,
+    choices: [{ value: '', label: 'Same as the session' }, ...MODE_ORDER.map((m) => ({ value: m, label: MODES[m].label }))],
+    read: (v) => MODE_ORDER.find((m) => m === v) ?? '',
+  });
+  el.append(folderRow.el, listEl, advanced('agents', card('Sub-sessions', mode, ...limits)));
 
   const open = new Set<string>();
   let rows: AgentRow[] = [];
@@ -141,7 +154,7 @@ export function agentsSection(ctx: Ctx): Section {
   /** A click on the text opens the whole description and the tools */
   function expandable(a: AgentInfo, r: Row, id: string): void {
     const line = (label: string, values: string[]) => h('div', { class: 'sp-skill-fact' }, h('span', { class: 'sp-skill-label' }, label), h('span', { class: 'sp-skill-values' }, ...values.map((v) => h('code', {}, v))));
-    const facts = [...(a.tools?.length ? [line('Tools', a.tools)] : []), ...(a.disallowedTools?.length ? [line('Without', a.disallowedTools)] : [])];
+    const facts = [...(a.tools?.length ? [line('Tools', a.tools)] : []), ...(a.disallowedTools?.length ? [line('Without', a.disallowedTools)] : []), ...(a.mode ? [line('Mode', [MODES[a.mode].label])] : [])];
     if (a.description.trim() === firstSentence(a.description) && !facts.length) return;
     const full = h('div', { class: 'sp-skill-full', hidden: !open.has(id) }, h('div', {}, a.description), ...facts);
     r.descEl.after(full);

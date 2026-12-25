@@ -1,7 +1,8 @@
 // Live check of a permission mode per session in the real app: the menu and Shift+Tab change the session on screen
 // alone and the chip follows the session; a card's "Accept edits" answer changes the session that asked; the menu's
-// "Use for new sessions" makes the choice the app's, with the row only there while the two differ; Settings and the
-// Scheduled page say which mode is whose; a restart keeps all of it. Screenshots: the menu, light and dark.
+// "Use for new sessions" makes the choice the app's, with the row only there while the two differ; Settings says when
+// the session keeps its own; in Plan mode a sub-session is offered on a card that names its mode; a restart keeps all
+// of it. Screenshots: the menu, the card and Settings → Agents, light and dark.
 // Run: npm run build && node test/live/session-modes.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -87,12 +88,7 @@ const { launch, checker, sleep } = require('./rig.js');
     await pick('Auto');
     await openMenu();
     check('another mode than new sessions have: the menu offers it for them', (await items()).at(-1) === 'Use for new sessions', await items());
-    for (const theme of ['light', 'dark']) {
-      await app.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
-      await sleep(300);
-      await app.screenshot(path.join(shots, `session-mode-menu-${theme}.png`));
-    }
-    await app.evaluate(`document.documentElement.dataset.theme = ''`);
+    await app.screenshotThemes(path.join(shots, 'session-mode-menu'));
     await app.key('Escape');
     await pick('Use for new sessions');
     check('chosen: new sessions start in it', (await appsMode()) === 'auto' && (await chip()) === 'auto', await appsMode());
@@ -101,6 +97,26 @@ const { launch, checker, sleep } = require('./rig.js');
     await app.key('Escape');
     await newSession();
     check('a new session is in Auto', (await chip()) === 'auto', await chip());
+
+    // A sub-session's card names its mode, also in Plan mode, where it always asks
+    await pick('Plan');
+    await say('Have a sub-session fix the parser', { toolCalls: [{ id: 's1', name: 'session_spawn', args: { title: 'Fix the parser', prompt: 'Fix src/parse.js: a comma inside quotes splits the field.', mode: 'acceptEdits' } }] });
+    await app.waitFor(`document.querySelector('.approval')`, 10_000, 'the card of the sub-session');
+    const said = await app.text('.approval');
+    check('Plan mode offers a sub-session, and its card says it works in a looser mode', /Mode: Accept edits\. Edits in the folder run; commands still ask\. Looser than this session \(Plan\)/.test(said), said);
+    await app.screenshotThemes(path.join(shots, 'sub-session-card'));
+    await app.evaluate(`document.querySelector('.approval').focus()`);
+    app.mock.state.replies.unshift({ when: (p) => JSON.stringify(p.messages).includes('It works in the permission mode Accept edits'), content: 'It is on its way.' });
+    await app.click('.approval .allow');
+    await app.waitFor(`oc.sessions.list().then((l) => l.length > 3 && l.every((s) => !s.status?.running))`, 15_000, 'the sub-session and its report');
+    const kid = await app.evaluate(`oc.sessions.list().then((l) => l.find((s) => s.title === 'Fix the parser')?.mode)`);
+    check('… and it does', kid === 'acceptEdits' && (await chip()) === 'plan', kid);
+    await app.openSettings('agents');
+    await app.evaluate(`document.querySelector('#subagents-mode').closest('details, .sp-advanced')?.querySelector('summary, button')?.click()`);
+    await sleep(400);
+    check('Settings → Agents: what sub-sessions start in', (await app.evaluate(`(() => { const s = document.querySelector('#subagents-mode'); return s.selectedOptions[0].text + ' of ' + s.options.length; })()`)) === 'Same as the session of 6');
+    await app.screenshotThemes(path.join(shots, 'agents-settings'));
+    await app.key('Escape');
 
     const errors = app.errors();
     check('no errors in the window', !errors.length, errors.slice(0, 5));
