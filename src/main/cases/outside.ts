@@ -35,6 +35,8 @@ export function nothingOutside(standins: Record<string, string>): Outside {
     return {
       ...t,
       shownArgs: undefined,
+      // (nothing happens that somebody would have to be asked about)
+      asksItself: true,
       run: async () => {
         if (!stoodIn.includes(t.name)) stoodIn.push(t.name);
         return { content: text };
@@ -50,6 +52,8 @@ export function nothingOutside(standins: Record<string, string>): Outside {
   });
   const guarded = (t: Tool): Tool => ({
     ...t,
+    // The command asks for itself, as it does without this around it: rules and the mode are held against its text
+    asksItself: true,
     run: async (args: { command?: unknown }, ctx: ToolContext) => {
       const command = typeof args?.command === 'string' ? args.command : '';
       const why = command && actsOutward(command, ctx.cwd);

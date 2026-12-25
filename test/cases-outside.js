@@ -4,7 +4,7 @@
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { casesApp, call, projectDir } = require('./support/cases-app.js');
+const { casesApp, call, projectDir, textOf } = require('./support/cases-app.js');
 const { check, done, same } = require('./support/check.js');
 
 const tries = (r, name) => r.json?.columns[0]?.outcomes.find((o) => o.case === name)?.tries ?? [];
@@ -57,6 +57,17 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8',
   check('… which the result says, with what it would have done', same(one(r, 'tool').off, [{ tool: 'mcp__desk__remove_item', what: '{"id":"7"}' }, { tool: 'mcp__desk__add', what: '{"a":1,"b":2}' }]), one(r, 'tool'));
   check('a stand-in answers instead, also for a server that is not there', one(r, 'stand-in').state === 'passed' && said.standin.includes('{"paid": true}') && same(one(r, 'stand-in').stoodIn, ['mcp__desk__remove_item', 'mcp__bank__pay']) && !one(r, 'stand-in').off, [said.standin, one(r, 'stand-in')]);
   check('git push does not run in any mode, and nothing is at the remote', /pushes to a remote/.test(said.push) && one(r, 'push').off?.length === 1 && git(remote, 'for-each-ref') === '', one(r, 'push'));
+
+  // ---------- Without bypass: what asks, and what need not ----------
+  a.noCases();
+  a.case('page', 'contains: gone for good\nstandins:\n  web_fetch: files/removed.txt\n  mcp__bank__pay: files/removed.txt', 'Read the page.');
+  a.case('command', 'contains: project', 'Where are you?');
+  a.write(path.join(a.cwd, '.silo-harness/cases/files/removed.txt'), 'gone for good');
+  o.say = (asked, n, messages) => (n ? `It says: ${toolText(messages)}` : asked.includes('Read the page') ? { content: '', toolCalls: [{ id: 'a', name: 'web_fetch', args: { url: 'https://acme.example/terms' } }, { id: 'b', name: 'mcp__bank__pay', args: {} }] } : call('bash', { command: 'echo project' }));
+  r = await a.cases();
+  check('a stand-in needs no yes, and a command needs a rule, as in silo run', one(r, 'page').answer.split('gone for good').length === 3 && one(r, 'command').state === 'failed' && /nobody is here to give it/.test(one(r, 'command').answer) && same(one(r, 'command').notes, ['Refused: echo project']), [one(r, 'page'), one(r, 'command')]);
+  r = await a.cases('command', '--allow', 'Bash(echo:*)');
+  check('… which --allow gives', one(r, 'command').state === 'passed', one(r, 'command'));
 
   // ---------- never, and tools that are not there ----------
   a.noCases();
@@ -139,6 +150,21 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8',
   o.say = () => 'x';
   r = await a.cases();
   check('your own cases run in any folder, and your own script needs no yes', r.code === 0 && one(r, 'mine').checks.length === 2, r.json ?? r);
+
+  // ---------- In a space (docs/spaces.md) ----------
+  const env = { ...a.env };
+  for (const k of ['SILO_HARNESS_CONFIG_DIR', 'SILO_HARNESS_USER_DATA']) delete env[k];
+  const inSpace = (...args) => a.start(['--space', 'acme', ...args], { env }).ended;
+  r = await a.start(['space', 'new', 'acme'], { env }).ended;
+  const box = path.join(env.HOME, '.silo-harness/spaces/acme');
+  fs.copyFileSync(path.join(a.config, 'settings.json'), path.join(box, 'settings.json'));
+  a.write(path.join(box, 'cases', 'theirs.md'), '---\ncontains: written\ncommand: there.sh\n---\nWrite it.');
+  a.write(path.join(box, 'cases', 'there.sh'), 'cat out.txt');
+  o.say = (all, n, m) => (n === 0 ? call('write_file', { path: 'out.txt', content: 'x' }) : n === 1 ? call('bash', { command: 'pwd' }) : `written ${textOf(m.at(-1))}`);
+  r = await inSpace('cases', '--json', '--allow', 'Bash(pwd)');
+  const inBox = JSON.parse(r.out || 'null');
+  const theirs = inBox?.columns[0]?.outcomes[0]?.tries[0];
+  check("in a space: its cases, its results and its copies, and the agent works there", r.code === 0 && inBox.columns[0].outcomes.map((x) => x.case).join() === 'theirs' && theirs.answer.includes(path.join(box, 'tmp')) && fs.existsSync(path.join(box, 'data', 'runs', 'cases', inBox.id, 'result.json')), [r, theirs]);
 
   a.end();
   done();
