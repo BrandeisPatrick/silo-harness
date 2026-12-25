@@ -61,7 +61,7 @@ exports.proxy = async ({ hosts = {}, auth, refuse, tls: tlsOptions } = {}) => {
     log.push(`${req.method} ${req.url}`);
     const url = new URL(req.url);
     const no = !allowed(req) ? 407 : refuse?.(url.hostname);
-    if (no) return res.writeHead(no).end();
+    if (no) return res.writeHead(no, no === 407 ? { 'proxy-authenticate': 'Basic realm="grid"' } : {}).end();
     const { 'proxy-authorization': _mine, ...headers } = req.headers;
     const out = http.request({ host: '127.0.0.1', port: portFor(url.hostname, url.port || 80), method: req.method, path: url.pathname + url.search, headers }, (back) => (res.writeHead(back.statusCode, back.headers), back.pipe(res)));
     out.on('error', () => res.writeHead(502).end());
@@ -72,7 +72,7 @@ exports.proxy = async ({ hosts = {}, auth, refuse, tls: tlsOptions } = {}) => {
     log.push(`CONNECT ${req.url}`);
     client.on('error', () => undefined);
     const [host, port] = req.url.split(':');
-    const say = (line) => client.end(`HTTP/1.1 ${line}\r\ncontent-length: 0\r\n\r\n`);
+    const say = (line) => client.end(`HTTP/1.1 ${line}\r\n${line.startsWith('407') ? 'proxy-authenticate: Basic realm="grid"\r\n' : ''}content-length: 0\r\n\r\n`);
     if (!allowed(req)) return say('407 Proxy Authentication Required');
     const no = refuse?.(host);
     if (no) return say(`${no} ${http.STATUS_CODES[no]}`);

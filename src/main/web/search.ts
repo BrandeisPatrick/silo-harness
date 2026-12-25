@@ -58,6 +58,9 @@ export function providerHost(s: SearchSettings): string {
   }
 }
 
+/** The service as its people call it */
+export const searchLabel = (s: SearchSettings): string => PROVIDER_LABELS[s.provider];
+
 const clip = (s: string, max = MAX_SNIPPET): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 const oneLine = (s: unknown): string => decodeEntities(String(s ?? '').replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim();
 

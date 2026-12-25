@@ -75,7 +75,7 @@ Settings
   config set <key> <value>           set a field in your settings.json (checked like the app checks it)
   config unset <key>                 remove it from your settings.json
 
-  doctor                             what the app would use right now, and what is wrong
+  doctor [--reach]                   what the app would use right now, and what is wrong; --reach calls everything in use
 
 Options on every command
   --json     machine-readable output: {"ok": true, ...} or {"ok": false, "error": "..."}
@@ -222,7 +222,15 @@ commands its hooks and servers run, and then ask; with nobody to ask (a script) 
   --yes           install without asking
 
 The app sees a change at once when it is open.`,
-  doctor: 'Usage: silo doctor\n\nWhat the app would use right now (files, provider, model, key set or not) and what is wrong, if anything.\nExit code 0 when the provider in use can be used.',
+  doctor: `Usage: silo doctor [--reach]
+
+What the app would use right now (files, provider, model, key set or not, proxy) and what is wrong, if anything. It
+reads the settings and calls nobody. Exit code 0 when the provider in use can be used.
+
+  --reach   also call each thing in use, the way the app does: the model, its list of models, web search when a service
+            is chosen, the MCP servers over HTTP, the update check and the Git hosts of installed plugins. One line each:
+            it answered and how fast, or why not and what to do. The model is asked for one word and the search service
+            for one result, which costs a little. Exit code 1 when one of them failed.`,
 };
 
 function helpFor(topic) {
@@ -245,7 +253,7 @@ const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer']);
 const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', ...RUN_VALUE_FLAGS]);
-const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', ...RUN_BOOL_FLAGS]);
+const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
@@ -615,6 +623,7 @@ const getPath = (o, p) => p.split('.').reduce((v, k) => (isRecord(v) ? v[k] : un
 function displayValue(key, v) {
   const { SECRET_FIELDS } = load('config/index.js');
   if (SECRET_FIELDS.includes(key) || (/^env\./.test(key) && /(KEY|TOKEN|SECRET|PASSWORD)$/i.test(key))) return v ? 'set' : 'not set';
+  if (key === 'network.proxy') return load('platform/index.js').shownProxy(v) || v;
   if (/^providers\.[^.]+$/.test(key)) return redactEntry(v);
   if (key === 'providers' && isRecord(v)) return Object.fromEntries(Object.entries(v).map(([n, e]) => [n, redactEntry(e)]));
   return v;
@@ -670,6 +679,7 @@ async function configCmd(sub, pos, flags) {
         if (pos.length < 2) fail(`config set ${key} needs a value`, 2);
         if (pos.length > 2) fail(`config set takes one value; quote it if it has spaces`, 2);
         value = pos[1];
+        if (key === 'network.proxy' && load('platform/index.js').shownProxy(value).includes('…@') && !String(value).includes('${')) fail(`the address holds a password, which is never taken from the command line. Pipe it in: silo config set ${key} --stdin`, 2);
       }
       const { file, data } = readSettings();
       if (/^env\./.test(key)) {
@@ -742,7 +752,34 @@ async function configCmd(sub, pos, flags) {
   }
 }
 
-function doctor() {
+/** The way to the network, when anything decides about it */
+function networkLine(n) {
+  const parts = [];
+  if (n.proxy) parts.push(`${n.proxy} (${n.from})`);
+  else if (n.from === 'network.proxy') parts.push('no proxy (network.proxy)');
+  if (n.caFile) parts.push(n.caFile.problem ? `${n.caFile.from}: ${n.caFile.problem}` : `${n.caFile.count} certificate ${n.caFile.count === 1 ? 'authority' : 'authorities'} from ${n.caFile.path}`);
+  if (n.clientCert) parts.push(n.clientCert.problem ? `network.clientCert: ${n.clientCert.problem}` : `client certificate ${n.clientCert.path}`);
+  if (n.offline) parts.push('offline');
+  return parts.join('; ');
+}
+
+/** The connections as lines: ok, FAILED or - (not tried), what, its host and the time; under a failed one the reason */
+function reachLines(reach, status) {
+  const word = (r) => (r.skipped ? '-' : r.ok ? 'ok' : 'FAILED');
+  const width = (get) => Math.max(...reach.map((r) => get(r).length));
+  const [names, hosts] = [width((r) => r.name), width((r) => r.host)];
+  const issuers = [...new Set(reach.map((r) => r.issuer).filter(Boolean))];
+  const other = (r) => (r.via && r.via !== status.proxy ? `  through ${r.via}` : '');
+  return [
+    ...reach.flatMap((r) => [
+      `${word(r).padEnd(6)}  ${r.name.padEnd(names)}  ${r.host.padEnd(hosts)}  ${r.skipped ?? `${r.ms} ms${other(r)}`}`.trimEnd(),
+      ...(r.error ? [`        ${r.error}`] : []),
+    ]),
+    ...issuers.map((i) => `\n${reach.filter((r) => r.issuer === i).length} of these show a certificate signed by ${i}, which is not a public authority.`),
+  ];
+}
+
+async function doctor(flags) {
   const { cfg, info, stored } = effective();
   const rows = providerRows(cfg, info);
   const active = rows.find((r) => r.active) || { name: cfg.provider, label: cfg.provider, error: `There is no provider named "${cfg.provider}".`, key: 'missing', keySource: '', model: '', baseURL: '', type: '?' };
@@ -761,6 +798,9 @@ function doctor() {
     const fromFile = info.files.some((f) => f.applied && f.keys.includes(`env.${active.keySource}`));
     if (!fromFile) notes.push(`${active.keySource} is set in this shell. The app sees it only when started from this shell (open -a "Silo Harness"); started from the Dock or Finder it does not. To be sure, put it in the "env" block of ${settingsFile()} or store the key with --key-stdin.`);
   }
+  const app = load('app/index.js');
+  const network = await app.networkStatus(cfg);
+  if (network.problem) problems.push(`${network.problem}.`);
   const ownerOfProvider = info.owned.provider === 'user' ? 'settings.json' : info.owned.provider === 'project' ? "the project's settings.json" : 'config.json (the window)';
   const userFile = info.files.find((f) => f.scope === 'user');
   const projectFile = info.files.find((f) => f.scope === 'project');
@@ -774,14 +814,29 @@ function doctor() {
     `base URL        ${active.baseURL || '-'}`,
     `model           ${active.model || '-'}`,
     `key             ${keyText(active)}`,
+    ...(networkLine(network) ? [`network         ${networkLine(network)}`] : []),
     '',
-    problems.length ? `Problems:\n${problems.map((p) => `  - ${p}`).join('\n')}` : 'No problems found.',
+    problems.length ? `Problems:\n${problems.map((p) => `  - ${p}`).join('\n')}` : `No problems found in the settings.${flags.reach ? '' : ' Nothing was called yet: silo doctor --reach tries the connections.'}`,
     ...(notes.length ? ['', ...notes] : []),
   ];
-  const ok = !active.error && !(userFile && userFile.error);
-  const data = { usable: ok, files: { settings: settingsFile(), config: configJsonFile(), project: projectFile ? projectFile.path : null }, folder: cfg.workingDirectory, provider: active, chosenIn: ownerOfProvider, problems, notes, storedProvider: stored.provider };
+  let ok = !active.error && !(userFile && userFile.error);
+  let reach;
+  let failed = '';
+  if (flags.reach) {
+    if (!JSON_OUT) process.stdout.write(lines.join('\n') + '\n\n');
+    if (process.stderr.isTTY) process.stderr.write('Trying the connections…\r');
+    const { FileTokenStore } = load('mcp/index.js');
+    reach = await app.checkReach(cfg, { tokens: new FileTokenStore(path.join(path.dirname(configJsonFile()), 'mcp-auth.json')), version: appVersion() });
+    if (process.stderr.isTTY) process.stderr.write('\x1b[K');
+    const [bad, tried] = [reach.filter((r) => !r.ok && !r.skipped).length, reach.filter((r) => !r.skipped).length];
+    if (bad) failed = `${bad} of ${tried} connections failed`;
+    lines.length = 0;
+    lines.push(...reachLines(reach, network), '', failed ? `${failed}.` : `${tried === 1 ? 'The connection' : `All ${tried} connections`} answered.`);
+    if (bad) ok = false;
+  }
+  const data = { usable: ok, files: { settings: settingsFile(), config: configJsonFile(), project: projectFile ? projectFile.path : null }, folder: cfg.workingDirectory, provider: active, chosenIn: ownerOfProvider, problems, notes, network, ...(reach ? { reach } : {}), storedProvider: stored.provider };
   if (JSON_OUT) {
-    process.stdout.write(JSON.stringify({ ok, ...data, ...(ok ? {} : { error: problems[0] }) }, null, 2) + '\n');
+    process.stdout.write(JSON.stringify({ ok, ...data, ...(ok ? {} : { error: active.error || (userFile && userFile.error) ? problems[0] : failed }) }, null, 2) + '\n');
   } else process.stdout.write(lines.join('\n') + '\n');
   if (!ok) process.exitCode = 1;
 }
@@ -1284,7 +1339,7 @@ async function main(argv) {
   if (cmd === 'plugin' || cmd === 'plugins') return pluginCmd(sub, rest, flags);
   if (cmd === 'doctor') {
     if (sub) fail(`doctor takes no arguments`, 2);
-    return doctor();
+    return doctor(flags);
   }
   fail(`unknown command "${cmd}" (see: silo --help)`, 2);
 }

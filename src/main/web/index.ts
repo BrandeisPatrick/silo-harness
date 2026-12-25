@@ -2,5 +2,6 @@
 // address rules in address.ts), HTML to Markdown (html.ts), the search backends (search.ts) and the two tools (tools.ts).
 // And the filter a sandboxed command reaches its websites through (site-filter.ts).
 export { deadline, request } from './fetch';
+export { providerHost, runSearch, searchLabel, searchSettings } from './search';
 export { siteFilter } from './site-filter';
 export { webTools } from './tools';

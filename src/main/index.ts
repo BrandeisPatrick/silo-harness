@@ -36,7 +36,7 @@ import { setupDreaming } from './dreaming/setup';
 import { useChatGptFile } from './providers';
 import { setupPlugins } from './plugins/setup';
 import { setupProviders } from './providers/setup';
-import { setupCommit, setupFolders, setupMachines, setupUpdates, setupVoice, setupWorktrees } from './app';
+import { setupCommit, setupFolders, setupMachines, setupNetwork, setupUpdates, setupVoice, setupWorktrees, windowNetwork } from './app';
 import { setupGoal, setupTiming } from './agent/setup';
 import { setupCost } from './providers/setup';
 import { setupReport } from './history/setup';
@@ -247,7 +247,7 @@ function tellUser(a: AppHost, sessionId: string | undefined, title: string, body
 }
 
 /** The core: config, sessions, runtime, terminal, artifacts and MCP servers, all reached through the App. */
-function buildApp(): AppHost {
+function buildApp(tokens: FileTokenStore): AppHost {
   const userData = app.getPath('userData');
   // config.json there holds every project's permission rules: a write to it by the agent always asks (permissions/paths.ts)
   setAppDataDir(userData);
@@ -271,7 +271,7 @@ function buildApp(): AppHost {
         plugins: pluginServers,
         version: app.getVersion(),
         // OAuth for remote servers: tokens in a 0600 file in the data folder.
-        auth: { store: new FileTokenStore(path.join(userData, 'mcp-auth.json')), openExternal: (url) => shell.openExternal(url) },
+        auth: { store: tokens, openExternal: (url) => shell.openExternal(url) },
       }),
   });
   a.events.on((sessionId, ev) => notify(a, sessionId, ev));
@@ -317,7 +317,10 @@ protocol.registerSchemesAsPrivileged([
 app.whenReady().then(() => {
   if (LIVE_TEST) app.dock?.hide();
   applyBranding();
-  host = buildApp();
+  // Before the app is built: its MCP servers connect at once, and macOS may know a proxy
+  const network = windowNetwork(app, [session.defaultSession, browserSession()]);
+  const tokens = new FileTokenStore(path.join(app.getPath('userData'), 'mcp-auth.json'));
+  host = buildApp(tokens);
   const a = host;
   powerMonitor.on('resume', () => a.mcp?.woke());
   // Every artifact: response carries the artifact CSP (artifacts.ts): an HTML artifact sends nothing anywhere.
@@ -362,6 +365,7 @@ app.whenReady().then(() => {
   setupBrowser(a, () => browsers);
   setupChatCards(a, () => frontBrowser(true));
   setupUpdates(a);
+  setupNetwork(a, network, tokens);
   setupGoal(a);
   setupTiming(a);
   setupCost(a);

@@ -56,6 +56,8 @@ export interface McpManagerOptions {
   env?: (folder: string) => NodeJS.ProcessEnv;
   /** The servers of the plugins that are on */
   plugins?: () => PluginServer[];
+  /** A check of the connections (app/reach.ts): no program is started, only remote servers are asked */
+  remoteOnly?: boolean;
   version?: string;
   /** OAuth for remote servers: where tokens are kept, and how the authorization page is opened (shell.openExternal) */
   auth?: { store: TokenStore; openExternal: (url: string) => Promise<void>; signInTimeoutMs?: number };
@@ -264,7 +266,7 @@ export class McpManager extends EventEmitter {
     }
     // Add new ones.
     for (const [key, want] of desired) {
-      if (this.entries.has(key)) continue;
+      if (this.entries.has(key) || (this.opts.remoteOnly && transportOf(want.config) === 'stdio')) continue;
       const e: Entry = {
         name: want.name,
         scope: want.scope,

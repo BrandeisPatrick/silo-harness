@@ -40,7 +40,7 @@ export interface ReachResult {
   name: string;
   /** Its host ('' when it has none) */
   host: string;
-  /** Not tried, and why: off, offline, not signed in */
+  /** Not tried, and why: off, offline, not trusted */
   skipped?: string;
   ok: boolean;
   ms: number;

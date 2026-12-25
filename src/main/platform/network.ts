@@ -73,8 +73,14 @@ export function shownProxy(raw: unknown): string {
   return u?.username || u?.password ? `${u.protocol}//…@${u.host}` : text(raw);
 }
 
-/** What a proxy is told about who asks, from the name and password in its address */
-export const proxyAuth = (proxy: URL): string | null => (proxy.username ? `Basic ${Buffer.from(`${decode(proxy.username)}:${decode(proxy.password)}`).toString('base64')}` : null);
+/** The name and password in a proxy's address; null when it has none */
+export const proxyLogin = (proxy: URL): { name: string; password: string } | null => (proxy.username ? { name: decode(proxy.username), password: decode(proxy.password) } : null);
+
+/** What a proxy is told about who asks */
+export function proxyAuth(proxy: URL): string | null {
+  const l = proxyLogin(proxy);
+  return l && `Basic ${Buffer.from(`${l.name}:${l.password}`).toString('base64')}`;
+}
 
 const bare = (host: string): string => host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
 
@@ -141,11 +147,14 @@ export function parseSystem(said: string): Way[] {
   return ways.length ? ways : [null];
 }
 
+/** The hosts reached without the proxy: the settings' list, else the environment's */
+export const exceptions = (): string[] => (settings.noProxy === undefined ? names(variable(process.env, 'NO_PROXY')) : names(settings.noProxy));
+
 /** The ways to a URL, the first to try first. Only macOS's answer takes time. */
 export function waysTo(url: URL): Way[] | Promise<Way[]> {
   if (isLoopback(url.hostname) || text(settings.proxy) === NONE) return [null];
   const own = parseProxy(settings.proxy);
-  if (own) return [exempt(settings.noProxy === undefined ? names(variable(process.env, 'NO_PROXY')) : names(settings.noProxy), url.hostname, portOf(url)) ? null : { proxy: own, from: 'settings' }];
+  if (own) return [exempt(exceptions(), url.hostname, portOf(url)) ? null : { proxy: own, from: 'settings' }];
   if (envSpeaks(process.env) || !system) {
     const proxy = envProxy(process.env, url);
     return [proxy && { proxy, from: 'environment' }];
@@ -242,4 +251,17 @@ export function proxyInUse(): { address?: string; from: ProxyFrom | 'off' | 'non
     if (raw) return { from: 'none', source: name, other: `${name} names a proxy Silo cannot use (only http:// and https:// ones): ${HERE} connects directly` };
   }
   return system ? { from: 'system', source: 'macOS' } : { from: 'none', source: '' };
+}
+
+/** The same way for the app's own window and the Browser pane, in Electron's words (session.setProxy): macOS decides unless `network.proxy` is set */
+export function windowProxy(): { mode: 'system' | 'direct' } | { mode: 'fixed_servers'; proxyRules: string; proxyBypassRules: string } {
+  if (text(settings.proxy) === NONE) return { mode: 'direct' };
+  const own = parseProxy(settings.proxy);
+  if (!own) return { mode: 'system' };
+  // (a bare name means that host alone there; this machine is left out by itself)
+  const bypass = exceptions().flatMap((n) => {
+    const name = n.replace(/^\*?\./, '');
+    return n === '*' || n.includes('/') || net.isIP(bare(n)) ? [n] : [name, `*.${name}`];
+  });
+  return { mode: 'fixed_servers', proxyRules: `${own.protocol}//${own.host}`, proxyBypassRules: bypass.join(';') };
 }
