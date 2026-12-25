@@ -12,7 +12,7 @@ import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble
 import { imagesByCall } from '../outputs';
 import { FILE_BLOCK_RE, mentionedPaths, SKILL_NOTE_RE } from '../workspace';
 import { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from '../tools';
-import { actionDetails, actionLine, AUTO_NOTE_PREFIX, blockedReason } from '../permissions';
+import { actionDetails, actionLine, blockedReason } from '../permissions';
 import { LOAD_TOOLS } from '../tools';
 import { nextStepOrNull } from '../tools';
 import { type SavedListener, Unsaved } from './unsaved';
@@ -302,10 +302,7 @@ export function pairToolResults(messages: Msg[]): Map<StoredToolCall, Extract<Ms
 
 /** What a user message shows as in the transcript, or null for one the app put there for the model alone. */
 function shownUserText(m: Msg): string | null {
-  if (m.role !== 'user' || isCompactPreamble(m)) return null;
-  const text = displayText(m.content);
-  if (text.startsWith('[Screenshot returned by') || text.startsWith('You returned an empty response.') || text.startsWith(HOOK_NOTE_PREFIX) || text.startsWith(AUTO_NOTE_PREFIX) || text.startsWith(CONTEXT_NOTE_PREFIX)) return null;
-  return text;
+  return m.role !== 'user' || isSyntheticUser(m) ? null : displayText(m.content);
 }
 
 /** How many user messages the transcript shows (compactions' folded ones included): the key of the next turn's time. */

@@ -192,6 +192,7 @@ Every tool offered is described to the model in every request, so the tools come
 ## Sessions
 
 - Several sessions run at once (six at most, unless you [set another limit](configure.md#the-other-settings)). Switch freely: a running session keeps going off screen, and the sidebar shows a spinner while it runs, a dot when it waits for you, and a blue dot when it finished unseen.
+- **Stop** (`Esc`) ends the step in progress and the run, whatever it waits for. What the model had written by then stays in the conversation, with a note for the model that you stopped it; messages still waiting go back to the composer.
 - **When it cannot be saved.** With a full disk, or a data folder that cannot be written to, a session goes on in memory: one line in the conversation says so and why, Silo tries again every few seconds (at most a minute apart) and once more when you quit, and says when it is saved.
 - Each session has its own folder; the app's folder follows the session on screen. It works with its own project's settings, variables, hooks and MCP servers, whichever project is on screen. A project's servers run while it is on screen or a session works there, and for five minutes after; your own servers and those of plugins run once, for every session.
 - Each session has its own browser tabs. A background session's agent keeps browsing in its own, out of sight; a popup, a permission or download bar or a certificate page it raises waits until you open that session.

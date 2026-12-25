@@ -384,6 +384,8 @@ artifact is stored without navigating). Terminal tabs and MCP servers are shared
 - Events added: `user_message { text, images, origin, turn?, from? }` after each user message enters the
   conversation (`message_returned { text, attachments }` instead when the run ended before the user's message did),
   `assistant_message { text, toolCalls }`, `approval_resolved { id, ok, scope }`, `run_end.text`.
+- A Stop in the middle of a reply keeps its text (`Thoughts.cut`) and adds `STOPPED_NOTE` for the model; calls that had not
+  arrived whole are dropped.
 - `ToolContext` adds `sessionId`, `app?`, `foreground()`, and `approve(name, detail, target?, { custom?, alwaysAsk?, sessionKey?, sessionLabel? })`:
   a custom approval is refused in plan mode, asks in ask/acceptEdits/auto, runs in bypass unless `alwaysAsk`; its
   card has only Allow and Deny (`alwaysLabel`/`projectLabel` are ''), unless it has a `sessionKey`: then `alwaysLabel`

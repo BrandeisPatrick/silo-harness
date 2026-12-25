@@ -12,7 +12,7 @@ import { realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../
 import { groupsForMessage, mcpGroupsForMessage, type GroupId } from '../tools';
 import type { BrowserController } from '../browser';
 import type { Skill } from '../workspace';
-import { isContextLengthError, lastContextNote, noteChange, noteHooks, toMeta, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
+import { isContextLengthError, lastContextNote, noteChange, noteHooks, STOPPED_NOTE, toMeta, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
 import { ContextKeeper } from './context';
 import { GoalKeeper } from './goal';
 import { Thoughts } from './thoughts';
@@ -794,6 +794,11 @@ export class Agent {
           throw err;
         }
         tt.end(this.finishOf(reply), reply.toolCalls.length);
+        // (some clients end a stopped stream quietly: what came of the reply is not all of it)
+        if (signal.aborted) {
+          reason = 'aborted';
+          break;
+        }
         this.context.replied();
         let { text } = reply;
         // Ids unique within the session, so each result stays with its own call (Ollama reuses them across runs)
@@ -961,6 +966,9 @@ export class Agent {
         this.currentTurn = null;
         this.shownArgs.clear();
         this.repairTail();
+        // Stopped while the model wrote: the text the user has read stays, and the model reads why it ends there
+        const cut = signal.aborted ? this.thoughts.cut() : null;
+        if (cut) for (const m of [cut, { role: 'user', content: STOPPED_NOTE } as const]) this.store.append(this.session, m);
         this.goal.runEnded(reason);
         if (entered) this.store.save(this.session);
       } catch (err) {

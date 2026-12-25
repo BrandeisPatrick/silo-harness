@@ -77,12 +77,15 @@ export function summaryBudgetChars(limit: number): number {
 
 // ---------- Where the conversation can be cut ----------
 
+/** Follows a reply that a Stop cut, for the model: what it wrote after that point was never there */
+export const STOPPED_NOTE = '[The user stopped your last reply before it was complete.]';
+
 /** A user message the app wrote itself (screenshot carrier, empty-reply nudge, compaction brief), not one the user sent. */
 export function isSyntheticUser(m: Msg): boolean {
   if (m.role !== 'user') return false;
   if (isCompactPreamble(m)) return true;
   const t = textOf(m.content).text;
-  return t.startsWith('[Screenshot returned by') || t.startsWith('You returned an empty response.') || t.startsWith(HOOK_NOTE_PREFIX) || t.startsWith(AUTO_NOTE_PREFIX) || t.startsWith(CONTEXT_NOTE_PREFIX);
+  return t.startsWith('[Screenshot returned by') || t === STOPPED_NOTE || t.startsWith('You returned an empty response.') || t.startsWith(HOOK_NOTE_PREFIX) || t.startsWith(AUTO_NOTE_PREFIX) || t.startsWith(CONTEXT_NOTE_PREFIX);
 }
 
 /** A user-role message a hook added (context, a Stop hook's reason to keep going): sent to the model, not shown as a turn. */
