@@ -53,7 +53,7 @@ const silo = (...args) => {
       managedHooksOnly: true,
       sandboxRequired: true,
       minimumVersion: '0.1.0',
-      features: { remoteControl: false, voice: false, mods: false, browser: false, plugins: true, schedules: false, machines: false, keyCommand: false },
+      features: { remoteControl: false, voice: false, mods: false, browser: false, plugins: true, schedules: false, flows: false, machines: false, keyCommand: false },
       use: {
         provider: { allow: ['*.acme.com', 'localhost:11434'], deny: ['old.acme.com'] },
         model: { deny: ['*preview*'] },

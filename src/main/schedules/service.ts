@@ -125,8 +125,8 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
   /** The flow of an input or a patch; one that cannot run is not stored */
   const checkFlow = (raw: unknown, cwd: string): ScheduledFlow => {
     const flow = flowFrom(raw);
-    const { error } = flowRuns.look(flow, cwd);
-    if (error) throw new ScheduleError('flow', error);
+    const { error, closed } = flowRuns.look(flow, cwd);
+    if (error) throw new ScheduleError(closed ? 'not_allowed' : 'flow', error);
     return flow;
   };
   const find = (id: string): Schedule => {
@@ -182,7 +182,10 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
     }
     if (s.flow) {
       // By hand somebody is there to read why it cannot start; else the run says so. Its steps wait for a slot by themselves.
-      const { error, agree } = flowRuns.look(s.flow, s.cwd);
+      const { error, agree, closed } = flowRuns.look(s.flow, s.cwd);
+      // (as a prompt's does, it waits for what an organisation closed)
+      if (closed && !byHand) return error!;
+      if (closed) throw new ScheduleError('not_allowed', error!);
       if (byHand && (error || agree)) throw new ScheduleError('flow', error ?? agree!);
       const run: ScheduleRun = { at, sessionId: '', status: 'running', ...(s.target === 'session' ? { continued: true } : {}) };
       Object.assign(s, { lastRunAt: at, lastStatus: 'running', runs: s.runs + 1, history: [...(s.history ?? []), run].slice(-MAX_HISTORY) });

@@ -17,7 +17,7 @@ const ADDED = new Set(['skillsOff', 'agentsOff', 'tools.off', 'browser.sensitive
 /** Where a session starts, which is a choice of yours after that (policy.allowedModes says which there are) */
 const STARTS = 'permissionMode';
 
-const FEATURE_TOOLS = [['browser', 'browser_*'], ['schedules', 'schedule_*']] as const;
+const FEATURE_TOOLS = [['browser', 'browser_*'], ['schedules', 'schedule_*'], ['flows', 'flow_*']] as const;
 
 export interface Managed {
   /** What it was read from: the same list while the files are the same */

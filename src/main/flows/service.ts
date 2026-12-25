@@ -67,13 +67,14 @@ export class Flows implements FlowsService {
     return whatItRuns(flow, limitsFor(flow.limits, this.app.configIn(cwd).flows?.limits), mode);
   }
 
-  look({ name, cwd, answers, sessionId }: { name: string; cwd: string; answers?: Record<string, unknown>; sessionId?: string }): { runs: string[]; error?: string; agree?: string } {
+  look({ name, cwd, answers, sessionId }: { name: string; cwd: string; answers?: Record<string, unknown>; sessionId?: string }): ReturnType<FlowsService['look']> {
     const f = this.find(cwd, name);
     if (!f) return { runs: [], error: this.unknown(cwd, name) };
     const said = answersFor(f.info, answers);
-    const error = mistakesOf(f.info) || ('error' in said ? said.error : '');
+    const closed = this.runs.notAllowed(f.info, cwd, sessionId);
+    const error = closed || mistakesOf(f.info) || ('error' in said ? said.error : '');
     const agree = toAgreeTo(this.app, cwd, f);
-    return { runs: this.runsOf(cwd, f.info, this.runs.modeFor(sessionId, cwd)), ...(error ? { error } : {}), ...(agree ? { agree } : {}) };
+    return { runs: this.runsOf(cwd, f.info, this.runs.modeFor(sessionId, cwd)), ...(error ? { error } : {}), ...(closed ? { closed: true as const } : {}), ...(agree ? { agree } : {}) };
   }
 
   async start(input: FlowStart): Promise<Started> {

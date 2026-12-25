@@ -25,7 +25,7 @@ const root = path.join(__dirname, '..', '..');
     allowedModes: ['ask', 'acceptEdits', 'plan'],
     managedRulesOnly: true,
     managedHooksOnly: true,
-    features: { voice: false, remoteControl: false, mods: false, plugins: false, schedules: false },
+    features: { voice: false, remoteControl: false, mods: false, plugins: false, schedules: false, flows: false },
     use: { model: { deny: ['mock-large'] }, web: { deny: [`localhost:${port}`] } },
   };
   const FILE = {
@@ -144,6 +144,23 @@ const root = path.join(__dirname, '..', '..');
     await app.screenshotThemes(path.join(shots, 'scheduled'));
     await app.click('#new-session-btn');
     await app.waitFor(`document.querySelector('#page-view')?.hidden !== false`, 5000, 'the chat again');
+    await app.settle();
+
+    // The Flow tab
+    const flows = path.join(app.project, '.silo-harness', 'flows');
+    fs.mkdirSync(flows, { recursive: true });
+    fs.writeFileSync(path.join(flows, 'weekly.md'), '---\nname: weekly\ndescription: Gathers the figures of a week.\n---\n## Write\nWrite it.\n');
+    const inFlow = (label) => app.evaluate(`[...document.querySelectorAll('#flow-pane button')].filter((b) => b.offsetParent && b.innerText.trim() === ${JSON.stringify(label)}).map((b) => b.disabled).join()`);
+    await app.key('f', { meta: true, shift: true });
+    await app.waitFor(`document.querySelector('#flow-pane .flow-row')?.offsetParent`, 10_000, 'the flow in its list');
+    await app.settle();
+    check('the Flow tab: flows are off, with the reason, and none is new', /turned off flows/.test(await text('#flow-pane .flow-notice')) && (await inFlow('New flow')) === 'true', [await text('#flow-pane'), await inFlow('New flow')]);
+    await app.screenshotThemes(path.join(shots, 'flows'));
+    await app.click('#flow-pane .flow-row');
+    await app.settle();
+    check('… and none starts', /turned off flows/.test(await text('#flow-pane .flow-notice')) && (await inFlow('Start')) === 'true', await inFlow('Start'));
+    await app.screenshot(path.join(shots, 'flow.png'));
+    await app.key('f', { meta: true, shift: true });
     await app.settle();
 
     // The model menu

@@ -55,6 +55,7 @@ export const FEATURES: Record<ManagedFeature, string> = {
   browser: 'the browser',
   plugins: 'plugins',
   schedules: 'schedules',
+  flows: 'flows',
   machines: 'work on other machines',
   keyCommand: 'keys from a command',
 };
@@ -328,10 +329,10 @@ export const policy = {
     return next;
   },
 
-  /** What a session is told that was in `mode`, which is not allowed: why, and the mode it has now */
-  dropped(mode: PermissionMode): string | null {
+  /** What a session, or a run, is told that was in `mode`, which is not allowed: why, and the mode it has now */
+  dropped(mode: PermissionMode, what: 'session' | 'run' = 'session'): string | null {
     const no = policy.why('mode', mode);
-    return no && `${no} This session goes on in ${MODE_NAMES[policy.mode(mode)]}.`;
+    return no && `${no} This ${what} goes on in ${MODE_NAMES[policy.mode(mode)]}.`;
   },
 
   /** Why a copy of version `v` (this one's by itself) would start no run, or null */

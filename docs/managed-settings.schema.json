@@ -1443,6 +1443,10 @@
               "type": "boolean",
               "description": "false: no schedules"
             },
+            "flows": {
+              "type": "boolean",
+              "description": "false: no flows"
+            },
             "machines": {
               "type": "boolean",
               "description": "false: no work on other machines"

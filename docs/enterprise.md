@@ -80,10 +80,14 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | Only MCP servers we know | `policy.use.mcp`: an address (`https://mcp.acme.example/*`) or a command (`npx -y @acme/server *`; a `*` at the end takes any more arguments) | Settings → MCP servers |
 | Only plugins from our repositories | `policy.use.plugin`: `github.com/acme/*`, or a folder | Settings → Plugins → a link from elsewhere |
 | Only some websites, or all but some | `policy.use.web`: hosts, for the Browser pane, pages the agent reads, the search service, mods and commands in the sandbox | Open one that is not allowed |
-| No remote control, voice, mods, browser, plugins, schedules or other machines | `policy.features`: `remoteControl`, `voice`, `mods`, `browser`, `plugins`, `schedules`, `machines`, each `false` | The page in Settings says so |
+| No remote control, voice, mods, browser, plugins, schedules, flows or other machines | `policy.features`: `remoteControl`, `voice`, `mods`, `browser`, `plugins`, `schedules`, `flows`, `machines`, each `false` | The page in Settings says so; for flows, the Flow tab |
 | No old versions | `policy.minimumVersion`; raise it when everyone has the new one | `silo doctor --policy` |
 | What one request may cost | `limits`: `usd`, `tokens` ([what counts](reference.md#a-spending-limit)). `flows.limits` is only for a flow whose own file names none | It stops there and asks |
 | We hand out new versions ourselves | `"checkForUpdates": false` | Settings → General |
+
+**Closed modes, models and parts hold wherever work starts**: in a session, a sub-session, a scheduled task, a [flow](flows.md), `silo run` and an editor's panel. An agent's file, a flow or a session of before that asks for a mode that is closed works in the nearest stricter one and says so. An agent whose model is not allowed runs on the session's model; a flow with a step on such a model does not start, and names the step. A scheduled task waits until it may run.
+
+With `flows` off, none starts from anywhere. One that is at work stands still before its next step, and nobody signs what waits, on the Mac or a phone, until they are on again.
 
 With `sandboxRequired`, a command that cannot run in the sandbox does not run in Auto mode. The sandbox is macOS's own, so on Linux Auto mode then runs no command.
 

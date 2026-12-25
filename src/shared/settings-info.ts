@@ -91,7 +91,7 @@ export interface SettingsInfo {
 }
 
 /** What an organisation can turn off (policy.features) */
-export type ManagedFeature = 'remoteControl' | 'voice' | 'mods' | 'browser' | 'plugins' | 'schedules' | 'machines' | 'keyCommand';
+export type ManagedFeature = 'remoteControl' | 'voice' | 'mods' | 'browser' | 'plugins' | 'schedules' | 'flows' | 'machines' | 'keyCommand';
 
 /** Something in an organisation's files that could not be read as it stands */
 export interface ManagedProblem {

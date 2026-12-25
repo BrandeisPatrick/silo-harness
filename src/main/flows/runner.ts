@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { FlowLimits, FlowRun } from '../../shared/flows';
 import type { AgentEvent, SessionStatus } from '../../shared/types';
 import { type App, type AuditService, makeWorktree } from '../app';
+import { policy } from '../config';
 import { markProject } from '../workspace';
 import { WorkClock } from './clock';
 import { type Fact, Journal, readJournal } from './journal';
@@ -223,8 +224,14 @@ export class Runner {
       this.waiting = true;
       return false;
     }
+    // (turned off while the run was at work, or while the app was closed)
+    const off = policy.why('feature', 'flows');
+    if (off) {
+      this.pause(`${off} This run stands still.`);
+      return true;
+    }
     // (a run from before it had a mode of its own has that of its session)
-    const mode = state.mode ?? app.configFor(state.sessionId ?? '').permissionMode;
+    const mode = policy.mode(state.mode ?? app.configFor(state.sessionId ?? '').permissionMode);
     const old = sessionFor(app, unit);
     if ((old ? app.configFor(old).permissionMode : mode) === 'plan') {
       this.pause(`${old ? `The session of "${step.step.name}" is in Plan mode` : 'This run is in Plan mode'}, and nothing is done in it. Switch to another mode, then go on.`);

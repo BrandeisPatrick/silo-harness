@@ -91,9 +91,10 @@ export interface FlowsService {
   start(input: { name: string; cwd: string; answers?: Record<string, unknown>; sessionId?: string; mode?: PermissionMode; from?: string }): Promise<{ ok: true; runId: string } | { ok: false; error: string }>;
   /**
    * What it runs, a line each, for those who ask the user before. `error`: why it cannot start with these answers;
-   * `agree`: the user has not agreed to a file that came with the project, and how they do.
+   * `agree`: the user has not agreed to a file that came with the project, and how they do. `closed`: the error is an
+   * organisation's doing, which may pass by itself.
    */
-  look(input: { name: string; cwd: string; answers?: Record<string, unknown>; sessionId?: string }): { runs: string[]; error?: string; agree?: string };
+  look(input: { name: string; cwd: string; answers?: Record<string, unknown>; sessionId?: string }): { runs: string[]; error?: string; agree?: string; closed?: true };
   run(id: string): FlowRun | null;
   stop(id: string): { ok: boolean; error?: string };
   /** The runs in which a person has to sign or decide (`signoff`), newest first */
