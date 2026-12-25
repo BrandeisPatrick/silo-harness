@@ -60,6 +60,11 @@
 - **Printed keys.** A command that shows a key, such as `echo $OPENAI_API_KEY`, now asks first in Plan and Auto mode too.
 - **Keys in scripts.** `silo run --no-secrets` keeps keys and tokens from the agent's commands, and no answer shows the key a run used.
 - **Your hooks stay on.** `disableAllHooks` in a project's settings file turns off that project's hooks only, never yours or a plugin's ([details](docs/hooks.md#where-hooks-come-from)).
+- **What a repository may set.** A project's settings file can tighten what you allow and no longer loosen it: not Auto or Bypass, not your limits, web search or trash ([details](docs/configure.md#what-a-projects-file-may-set)).
+
+### Upgrade notes
+
+- **Settings files in your repositories.** One that sets `auto` or `bypass`, `dreaming`, `webSearch` or a higher `maxTurns` no longer does; put those in your own `settings.json`. What is skipped is listed under the file in Settings → Developer.
 
 ## 0.23.0 — 2026-12-23
 

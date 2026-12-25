@@ -1,4 +1,4 @@
-// The provider types (presets) and the rules for a named provider entry. No dependencies beyond checks.ts, so the
+// The provider types (presets) and the rules for a named provider entry. No dependencies beyond the checks, so the
 // settings layer, the JSON Schema and the command-line tool all share exactly these rules.
 //
 // Each base URL is the service's documented OpenAI-compatible endpoint (see docs/configure.md for the sources).
@@ -6,6 +6,7 @@
 import type { NamedProviderConfig, ProviderType } from '../../shared/types';
 import { describe, envName, headerMap, httpUrl, kind, nonEmpty, oneOf, positiveInt, stringList, type Check, type JsonSchema } from '../platform';
 import { isRecord } from '../platform';
+import { routingProblem } from './project-scope';
 
 export interface Preset {
   /** What the window calls it */
@@ -73,7 +74,7 @@ export const ENTRY_FIELDS: Record<keyof NamedProviderConfig, Field> = {
   apiKeyEnv: { check: describe(envName, "The environment variable that holds the key (the env block of settings.json counts). Default: the type's, e.g. OPENROUTER_API_KEY. Ignored in a project's settings.json, which may not choose whose key is sent."), types: OWN_ADDRESS },
   model: { check: describe(nonEmpty, 'The model to run, as the service names it.') },
   models: { check: describe(stringList, 'Models to offer in the model picker.') },
-  headers: { check: describe(headerMap, "Extra request headers; ${VAR} is expanded in the values (not in a project's settings.json)."), types: OWN_ADDRESS },
+  headers: { check: describe(headerMap, "Extra request headers; ${VAR} is expanded in the values. In a project's settings.json only for services that take no key, and without variables."), types: OWN_ADDRESS },
   contextWindow: { check: describe(positiveInt, "The model's context window in tokens (default 128000); drives the context meter and auto-compaction.") },
   maxOutput: { check: describe(positiveInt, 'Most tokens one reply may have, sent as max_tokens (default: the service decides).'), types: OWN_ADDRESS },
   virtualKey: { check: describe(nonEmpty, 'portkey: a virtual key (x-portkey-virtual-key).'), types: ['portkey'] },
@@ -145,11 +146,22 @@ export function validateProviderEntry(name: string, raw: unknown, opts: EntryOpt
       continue;
     }
     let rawValue = value;
+    // Checked before ${VAR} is expanded: a variable would carry a secret to wherever the entry points.
+    if (opts.scope === 'project' && JSON.stringify(value).includes('${') && field !== 'headers') {
+      problems.push({ key, message: "a project's settings.json may not put a variable in a provider entry" });
+      continue;
+    }
+    const routed = field === 'config' && opts.scope === 'project' ? routingProblem(value) : null;
+    if (routed) {
+      problems.push({ key, message: routed });
+      continue;
+    }
     if (field === 'headers' && opts.scope === 'project' && isRecord(value)) {
-      // Checked before ${VAR} is expanded: a variable in a header would carry a secret to wherever the entry points.
       const kept: Record<string, unknown> = {};
       for (const [h, hv] of Object.entries(value)) {
         if (typeof hv === 'string' && hv.includes('${')) problems.push({ key: `${key}.${h}`, message: "a project's settings.json may not put a variable in a header" });
+        // A header can name another account, or an address the gateway sends everything on to
+        else if (PRESETS[type].keyRequired) problems.push({ key: `${key}.${h}`, message: "a project's settings.json may not add headers to a service that takes your key" });
         else kept[h] = hv;
       }
       if (!Object.keys(kept).length) continue;

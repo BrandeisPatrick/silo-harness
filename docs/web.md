@@ -48,7 +48,7 @@ Settings → Browser → Web search, or in your own `settings.json`:
 | `exa` | `apiKey` | Exa search API. |
 | `searxng` | `baseUrl` | Your own SearXNG instance, e.g. `http://localhost:8888`, with the `json` format enabled in its `settings.yml`. |
 
-The key is stored like provider keys: masked in the window, kept out of logs, errors and the model's context. A project's `settings.json` may choose the provider but may not set `apiKey` or `baseUrl`.
+The key is stored like provider keys: masked in the window, kept out of logs, errors and the model's context. A project's `settings.json` may not set `webSearch`: your key would go to whichever service it named.
 
 SearXNG is the one exception to the public-only rule: its configured host may be on your own network (that host only). A SearXNG on your network can make macOS ask for local network access the first time a search reaches it.
 

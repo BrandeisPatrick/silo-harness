@@ -119,12 +119,14 @@ export class SettingsLayer {
       for (const [name, v] of entries) env[name] = expandEnvRefs(v, env);
       ownEnv ||= entries.length > 0;
     };
-    const trustedHash = current.settingsTrusted?.[key];
-    const project = trustedHash && path.resolve(file) !== path.resolve(this.userFile()) ? analyse(file, 'project', { trustedHash, env, applyEnv, willApply: (hash) => hash === trustedHash }) : null;
-    const applied = project?.info.applied ? project.values : [];
-
     const values = new Map<string, unknown>();
     for (const [p, scope] of Object.entries(this.ownedBy)) if (scope === 'project') values.set(p, this.userValues.has(p) ? this.userValues.get(p) : getPath(this.baseline, p));
+    let own = current;
+    for (const [p, value] of values) own = setPath(own, p, value);
+
+    const trustedHash = current.settingsTrusted?.[key];
+    const project = trustedHash && path.resolve(file) !== path.resolve(this.userFile()) ? analyse(file, { own, trustedHash, env, applyEnv, willApply: (hash) => hash === trustedHash }) : null;
+    const applied = project?.info.applied ? project.values : [];
     for (const { path: p, value } of applied) values.set(p, value);
     const left = this.left.get(key);
     if (left?.hash === (project?.info.applied ? trustedHash : '')) for (const [p, value] of left.values) if (values.has(p)) values.set(p, value);
@@ -183,7 +185,7 @@ export class SettingsLayer {
     };
 
     const userFile = this.userFile();
-    const user = analyse(userFile, 'user', { applyEnv: applyEnvOf('user'), willApply: () => true });
+    const user = analyse(userFile, { applyEnv: applyEnvOf('user'), willApply: () => true });
     user.info.invalid.push(...notGiven);
     let cfg: AppConfig = base;
     this.userValues = new Map(user.values.map((v) => [v.path, v.value]));
@@ -202,7 +204,7 @@ export class SettingsLayer {
     // A user file whose workingDirectory is its own config folder's parent would otherwise be read twice.
     if (path.resolve(projectFile) !== path.resolve(userFile)) {
       const trustedHash = (cfg.settingsTrusted ?? {})[this.cwd];
-      const project = analyse(projectFile, 'project', { trustedHash, applyEnv: applyEnvOf('project'), willApply: (hash) => trustedHash === hash });
+      const project = analyse(projectFile, { own: cfg, trustedHash, applyEnv: applyEnvOf('project'), willApply: (hash) => trustedHash === hash });
       if (project.info.applied) {
         this.projectHash = trustedHash ?? '';
         for (const { path: p, value } of project.values) {

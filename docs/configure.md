@@ -197,6 +197,25 @@ git diff origin/main | silo run --no-secrets --timeout 10m --max-turns 40 --json
 
 Precedence: defaults < config.json < your settings.json < the project's. A field a file sets is read-only in Settings (a lock on its control says so) and is never written into config.json. A value of the wrong type, or an unknown key, is skipped and reported (in Settings → Developer → Configuration files, in `silo doctor`); the rest of the file still applies. `${VAR}` and `${VAR:-default}` are expanded in every string. The schema, for editors and agents: [settings.schema.json](https://brandeispatrick.github.io/silo-harness/settings.schema.json) (put it in `"$schema"`).
 
+### What a project's file may set
+
+The file comes with the repository, so it is someone else's text: it may tighten what you allow, never loosen it. What it may not set is skipped and named under the file in Settings → Developer → Configuration files; the rest applies once you trust it.
+
+| In a project's file | |
+| --- | --- |
+| `permissionMode` | `ask`, `acceptEdits` or `plan`. `auto` and `bypass` run without asking you, so only you set those |
+| `maxTurns`, `goalMaxChecks` | lower than yours only: they limit what a run may spend. `compactBeforePriceStep` may not be turned off |
+| `systemPromptExtra`, `skillsOff`, `agentsOff`, `browser.sensitive` | added to yours, never instead of them |
+| `providers` | providers of its own, and `provider` to choose one. An entry with the name of one of yours is skipped, and no entry carries, chooses or moves a key ([keys](#keys)) |
+| `portkey` | `model`, `virtualKey`, `contextWindow`, `configId` (an id, not a config written out) and `provider` (not when you set a `providerApiKey`) |
+| `env` | any variable but keys, those Silo and your providers go by (`HOME`, `SHELL`, `TMPDIR`, `SILO_…`, proxies, certificates, `ANTHROPIC_BASE_URL` and the like), and a copy of one of your keys |
+| `hooks`, `worktrees.setup` | commands, which run on your Mac. `disableAllHooks` turns off that file's hooks only |
+| `browser` | `sensitive` and `openChatLinksInPane` |
+| `ollama`, `theme`, `sendScreenshotsToModel`, `autoTitles`, `autoCompact`, `compactThreshold`, `pruneToolResults`, `toolSet`, `toolActivity`, `toolConcurrency`, `thinking`, `notifications`, `keepAwake`, `timingLog` | as in yours |
+| Yours alone | `workingDirectory`, `keychain`, `permissions`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `prices`, `historyTrashDays`, `checkForUpdates` |
+
+A `${VAR}` in its strings may not name a key (`…KEY`, `…TOKEN`, `…SECRET`, `…PASSWORD`), and a provider entry may not have one at all.
+
 ### Providers
 
 `"provider"` is the name of the provider in use, which new sessions start with ([a session that has replied keeps its own](reference.md#a-model-per-session)): `ollama` (the `ollama` block), `portkey` (the `portkey` block, any gateway) or a key of `"providers"`. The names `ollama` and `portkey` cannot be used for a named entry.
@@ -290,8 +309,9 @@ Changing the effort re-writes the cached prompt once, so the app never changes i
   - a key is never accepted: `apiKey`, `portkey.apiKey`, `portkey.providerApiKey`, and `env` variables whose names end in `KEY`, `TOKEN`, `SECRET` or `PASSWORD` are ignored with a problem line;
   - the variable that holds the key is never chosen there: `apiKeyEnv` is ignored with a problem line and the type's usual variable is used (`OPENAI_API_KEY` for `openai`, …); an `openai-compatible` entry applies without a key;
   - a service that takes a key (any type but `ollama`, `lmstudio` and `openai-compatible`) keeps its documented address: an entry that sets its own `baseURL` is skipped whole;
-  - a header value may not contain a `${VAR}` reference;
-  - the built-in gateway block's `portkey.baseURL` is ignored (the gateway key would follow it); `portkey.model`, `virtualKey`, `provider` and `configId` still apply, since they go to the address you chose;
+  - no value of an entry may contain a `${VAR}` reference, and an entry for a service that takes a key may not add `headers`, which could name another account or address;
+  - the built-in gateway block's `portkey.baseURL` is ignored (the gateway key would follow it); `portkey.model`, `virtualKey` and `configId` still apply, since they go to the address you chose, and `portkey.provider` too unless you set a `providerApiKey`, which would follow it;
+  - an entry with the name of one of your own providers is skipped, and yours is used;
   - a `baseURL` for `ollama` or `lmstudio` (no key) is fine. For a provider with another variable or address, define it in your own settings.json and select it from the project with `"provider"`.
 
 #### Keys in the Keychain
@@ -327,7 +347,7 @@ The `browser` block is what Settings → Browser edits.
 }
 ```
 
-**A project's settings.json may not set `alwaysAllowed` or `exempt`**: they decide where the agent acts without asking you, which a repository must not choose. They are ignored there with a problem line; add sites in Settings → Browser or in your own settings.json. The rest of the block applies from a trusted project's file. The saved permission answers, the zoom per site and the downloads list are the browser's own files in the data folder, not settings.
+**A project's settings.json may set `sensitive`, which adds to yours, and `openChatLinksInPane`.** The rest is ignored there with a problem line: `alwaysAllowed` and `exempt` decide where the agent acts without asking you, `keepCookies` would clear your sign-ins, and `downloadsDir` could be a folder whose files are opened at login. The saved permission answers, the zoom per site and the downloads list are the browser's own files in the data folder, not settings.
 
 ### Auto mode
 
@@ -436,6 +456,8 @@ Precedence: defaults < bundled defaults < config.json < your settings.json < the
 ### The other settings
 
 `permissionMode`, `maxTurns`, `sendScreenshotsToModel`, `systemPromptExtra`, `theme`, `autoTitles`, `keychain` (see [Keys in the Keychain](#keys-in-the-keychain)), `autoCompact`, `compactThreshold`, `compactBeforePriceStep`, `pruneToolResults`, `toolSet`, `toolActivity`, `thinking` (see [Thinking](#thinking)), `notifications`, `keepAwake`, `historyTrashDays`; the `ollama` block (`baseURL`, `model`, `numCtx`, `think`), the `portkey` block (`baseURL`, `apiKey`, `model`, `virtualKey`, `provider`, `providerApiKey`, `configId`, `contextWindow`), `dreaming` (`daily`, `time`, `mode`, `skills`, `mods`, `memory`); `browser` (see [The browser](#the-browser)); `env`; `hooks`, commands run before and after the agent acts, in Claude Code's format (a project's run only once you trust its file; see [hooks.md](hooks.md)), and `disableAllHooks`; and in your own file `workingDirectory`, the folder the app opens in. The schema has the allowed values of each.
+
+What a project's file may set of these: [above](#what-a-projects-file-may-set).
 
 `toolConcurrency` (1 to 10, default 4): how many read-only tool calls of one reply run at the same time; `1` runs every call one after another. See [latency.md](latency.md).
 

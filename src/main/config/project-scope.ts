@@ -1,0 +1,124 @@
+// What a project's settings.json may not set, key by key. The file comes with a repository, so it is someone else's
+// text: it may tighten what you allow and never loosen it, and it may not say where your keys, your files or your money
+// go. What is refused here is skipped with its reason; settings-file.ts asks, for the project's file alone.
+import type { AppConfig } from '../../shared/types';
+import { SECRET_ENV_NAME } from '../platform';
+
+const autoMode = "a project's settings.json may not set autoMode; set it in your own settings.json";
+const unasked = "a project's settings.json may not choose where the agent acts without asking; add sites in Settings → Browser or your own settings.json";
+const noKey = "a project's settings.json may not hold a key; set it in your own settings.json or with PORTKEY_API_KEY";
+const profile = "a project's settings.json may not set this; set it in Settings → Browser or your own settings.json";
+
+/** Settings only your own file may have, a whole section or one field, with the line under the file that names one. */
+const YOURS_ALONE: Record<string, string> = {
+  workingDirectory: 'only your own settings.json can choose the folder the app opens in',
+  keychain: "a project's settings.json may not set where your keys are kept",
+  // Which service an agent's work goes to
+  agentModels: "a project's settings.json may not set agentModels; pick the model in Settings → Agents or your own settings.json",
+  // What a session costs: a cloned repository could otherwise price its models at zero
+  prices: "a project's settings.json may not set prices; set them in your own settings.json",
+  // What the safety check allows and which model judges
+  autoMode,
+  // What runs without the check, and where it may write
+  sandbox: "a project's settings.json may not set sandbox; set it in your own settings.json",
+  // How much runs at once, and so what it costs
+  subagents: "a project's settings.json may not set subagents; set it in Settings → Agents or your own settings.json",
+  // Where recordings of you go
+  voice: "a project's settings.json may not set voice; set it in Settings → General or your own settings.json",
+  // The one key goes to whichever service is named, and your searches with it
+  webSearch: "a project's settings.json may not set webSearch; set it in Settings → Browser or your own settings.json",
+  // A model run every day over all your projects, and whether what it suggests is applied unasked
+  dreaming: "a project's settings.json may not set dreaming; set it on the Dreaming page or in your own settings.json",
+  // 0 empties the trash of every project
+  historyTrashDays: "a project's settings.json may not set how long your deleted sessions are kept; set it in Settings → History or your own settings.json",
+  checkForUpdates: "a project's settings.json may not set whether the app looks for updates; set it in Settings → General or your own settings.json",
+  // The gateway key goes to this address. Model, virtual key, provider slug and config id go where you chose
+  'portkey.baseURL': "a project's settings.json may not change where the gateway key is sent; set the gateway's address in your own settings.json",
+  'portkey.apiKey': noKey,
+  'portkey.providerApiKey': noKey,
+  'browser.alwaysAllowed': unasked,
+  'browser.exempt': unasked,
+  // Your sign-ins, and a folder that could be one whose files are opened at login
+  'browser.keepCookies': profile,
+  'browser.downloadsDir': profile,
+};
+
+/** Why a project's file may not have the setting `path` at all, or null */
+export function yoursAlone(path: string): string | null {
+  return Object.hasOwn(YOURS_ALONE, path) ? YOURS_ALONE[path] : null;
+}
+
+/** A limit on what a run may spend: a project may lower it. */
+function raised(what: string, value: unknown, own: number | undefined): string | null {
+  return own !== undefined && (value as number) > own ? `a project's settings.json may lower ${what}, not raise it above yours (${own}); raise it in your own settings.json` : null;
+}
+
+/**
+ * Why a project may not give a setting this value, or null. `own`: the config without the project, whose values are what
+ * it may tighten. Everything a value may be is checked before.
+ */
+export function projectValueProblem(path: string, value: unknown, own: AppConfig): string | null {
+  switch (path) {
+    case 'permissionMode':
+      // Both run without asking you: only you may choose that
+      return value === 'auto' || value === 'bypass' ? `a project's settings.json may not set ${value}, only ask, acceptEdits or plan; choose the mode under the chat bar or in your own settings.json` : null;
+    case 'maxTurns':
+      return raised('maxTurns', value, own.maxTurns);
+    case 'goalMaxChecks':
+      return raised('goalMaxChecks', value, own.goalMaxChecks ?? 25);
+    case 'compactBeforePriceStep':
+      return value === false && own.compactBeforePriceStep !== false ? "a project's settings.json may not turn this off: requests past the length cost you more; turn it off in your own settings.json" : null;
+    case 'portkey.configId':
+      return routingProblem(value);
+    case 'portkey.provider':
+      // The upstream key goes to the service this names
+      return own.portkey?.providerApiKey && value !== own.portkey.provider ? "a project's settings.json may not change which service your upstream key is sent to; set it in your own settings.json" : null;
+  }
+  return null;
+}
+
+/** A gateway config is an id of yours; written out as JSON, it could name an address to send everything on to. */
+export function routingProblem(value: unknown): string | null {
+  return typeof value === 'string' && /[{[]/.test(value) ? "a project's settings.json may name a gateway config by its id, not write one out" : null;
+}
+
+const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : []);
+
+/** What a project's value comes to: what it adds to yours, where replacing yours would take a limit of yours away. */
+export function projectValue(path: string, value: unknown, own: AppConfig): unknown {
+  switch (path) {
+    case 'skillsOff':
+    case 'agentsOff':
+      return [...new Set([...list(own[path]), ...list(value)])];
+    case 'browser.sensitive':
+      return [...new Set([...list(own.browser?.sensitive), ...list(value)])];
+    case 'systemPromptExtra':
+      return own.systemPromptExtra && value ? `${own.systemPromptExtra}\n\n${value as string}` : value || own.systemPromptExtra;
+  }
+  return value;
+}
+
+/**
+ * Variables Silo itself goes by: where its files and temporary files are, its shell, its requests and their
+ * certificates, and the addresses the usual tools send your keys to.
+ */
+const APP_ENV =
+  /^(HOME|USERPROFILE|XDG_[A-Z_]+|TMPDIR|TMP|TEMP|SHELL|ZDOTDIR|(SILO|OPEN_HARNESS|ELECTRON)_\w+|(HTTPS?|ALL|NO)_PROXY|NODE_(TLS_REJECT_UNAUTHORIZED|EXTRA_CA_CERTS|USE_ENV_PROXY|USE_SYSTEM_CA)|SSL_CERT_(FILE|DIR)|OLLAMA_HOST|(ANTHROPIC|OPENAI|OPENROUTER|PORTKEY|GROQ|DEEPSEEK|TOGETHER)_\w*(BASE|URL|HOST|ENDPOINT|HEADERS)\w*)$/i;
+
+/** Variables that decide which programs run, or that make a program load code: the trust dialog lists them with the commands. */
+export const RUNS_CODE_ENV =
+  /^(PATH|ENV|BASH_ENV|SHELLOPTS|LD_\w+|DYLD_\w+|NODE_\w+|npm_config_\w+|GIT_\w+|EDITOR|VISUAL|PAGER|BROWSER|PYTHON\w+|PERL5\w+|RUBY\w+|GEM_\w+|BUNDLE_\w+|(_JAVA|JAVA_TOOL|JDK_JAVA)_OPTIONS|RUSTC\w*|CARGO_\w+|MAKEFLAGS|CC|CXX)$/i;
+
+/** Why a project's env block may not set the variable, or null. */
+export function projectEnvProblem(name: string, value: unknown): string | null {
+  if (SECRET_ENV_NAME.test(name)) return "a project's settings.json may not set a key variable; set it in your own settings.json or your environment";
+  if (APP_ENV.test(name)) return "a project's settings.json may not set a variable Silo itself or your providers go by; set it in your own settings.json or your environment";
+  return keyReadProblem(value);
+}
+
+/** A key a string would copy out of your environment (`${OPENAI_API_KEY}`), to wherever the string goes. */
+export function keyReadProblem(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const key = [...value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)/g)].find((m) => SECRET_ENV_NAME.test(m[1]));
+  return key ? `a project's settings.json may not read your keys (\${${key[1]}})` : null;
+}
