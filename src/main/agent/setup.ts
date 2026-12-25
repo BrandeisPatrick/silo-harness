@@ -251,7 +251,7 @@ export function setupTools(app: App): void {
     opens: { settings: 'tools' },
     now: (cwd) => toolsLine(listTools(app, cwd)),
     project(cwd) {
-      const n = listTools(app, cwd).filter((t) => t.off?.by === 'project' || t.off?.file).length;
+      const n = listTools(app, cwd).filter((t) => t.off && !t.off.plugin && (t.off.by === 'project' || t.off.file)).length;
       return { text: n ? `Turns off ${count(n, 'tool')}` : '', opens: { settings: 'file-project' } };
     },
   });

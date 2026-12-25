@@ -126,6 +126,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         recentDirs: current.recentDirs,
         worktreeSetup: current.worktreeSetup,
         flowsTrusted: current.flowsTrusted,
+        overPlugins: current.overPlugins,
         settingsTrusted: current.settingsTrusted,
         settingsApproved: current.settingsApproved,
         mods: current.mods,
@@ -300,6 +301,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
       deny: entries('deny', l.deny),
       reasons: l.reasons,
       ...(own ? { file: { file: own.file, ask: entries('ask', own.ask), deny: entries('deny', own.deny) } } : {}),
+      ...(global.plugins?.length ? { plugins: global.plugins.map((p) => ({ name: p.name, allow: entries('allow', p.allow), ask: entries('ask', p.ask), deny: entries('deny', p.deny) })) } : {}),
       global: { file: settingsLayer.userFile(), allow: entries('allow', global.allow ?? []), ask: entries('ask', global.ask ?? []), deny: entries('deny', global.deny ?? []) },
     };
   };

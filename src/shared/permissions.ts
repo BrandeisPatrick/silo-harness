@@ -86,6 +86,8 @@ export interface PermissionLists {
 export interface FileRules extends PermissionLists {
   /** From the project's own settings.json: ask and deny only, which hold before the file is trusted. Never stored. */
   project?: { file: string; ask: string[]; deny: string[] };
+  /** From the settings.json of your plugins, by plugin; of allow those you agreed to. Never stored. */
+  plugins?: { name: string; file: string; allow: string[]; ask: string[]; deny: string[] }[];
   /** An organisation's (docs/enterprise.md). `only`: no other allow rule and no lasting yes counts beside them. Never stored. */
   managed?: { files: ManagedRules[]; only?: true };
 }
@@ -130,6 +132,8 @@ export interface ProjectRules {
   reasons: string[];
   /** From the project's own settings.json, when it has any: read-only here too */
   file?: { file: string; ask: RuleEntry[]; deny: RuleEntry[] };
+  /** From the settings.json of each plugin that brings some: read-only here (Settings → Plugins) */
+  plugins?: { name: string; allow: RuleEntry[]; ask: RuleEntry[]; deny: RuleEntry[] }[];
   /** From the user's settings.json: read-only here (edit the file) */
   global: { file: string; allow: RuleEntry[]; ask: RuleEntry[]; deny: RuleEntry[] };
 }

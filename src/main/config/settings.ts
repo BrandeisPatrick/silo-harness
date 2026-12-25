@@ -3,7 +3,7 @@
 //   <configDir>/settings.json                     user scope, always applied
 //   <workingDirectory>/.silo-harness/settings.json   project scope (.open-harness/ when only that one is there), wins over user, applied only once trusted
 //
-// Precedence: defaults < config.json < user settings.json < project settings.json.
+// Precedence: defaults < plugins (plugin-settings.ts) < config.json < user settings.json < project settings.json.
 //
 // A project file comes with whatever repository was cloned, so it is not applied until the user approves its exact
 // content (config.settingsTrusted[cwd] holds the SHA-256 of what was approved); an edit withdraws the approval, the
@@ -26,6 +26,7 @@ import path from 'node:path';
 import type { AppConfig, FileRules } from '../../shared/types';
 import type { ProjectChanges, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
 import { expandEnvRefs, isRecord, keychainName, keychainProblem, networkEnv, secretValue, useNetwork, withEnv } from '../platform';
+import { changedAny, isYours, type Placed, placePlugins, pluginLayer, takeOut } from './plugin-settings';
 import { projectChanges } from './project-changes';
 import { analyse, contentHash, getPath, projectSettingsPath, type Scope, setPath, stampOf, trustKey, userSettingsPath } from './settings-file';
 
@@ -43,11 +44,18 @@ export interface LayerOptions {
 /** Which file set a variable; 'keychain': yours, with the value kept in the macOS Keychain */
 export type EnvOwner = Scope | 'keychain';
 
-/** `cfg` with the ask and deny rules of its project's own file (none: without any it had) */
-function withProjectRules(cfg: AppConfig, project?: FileRules['project']): AppConfig {
-  if (!project && !cfg.permissions?.project) return cfg;
-  const { project: _was, ...lists } = cfg.permissions ?? {};
-  return { ...cfg, permissions: project ? { ...lists, project } : Object.keys(lists).length ? lists : undefined };
+/** `cfg` with the rules of someone else's files, the project's own or the plugins' (none: without any it had) */
+function withRulesOf<K extends 'project' | 'plugins'>(from: K, cfg: AppConfig, rules?: FileRules[K]): AppConfig {
+  if (!rules && !cfg.permissions?.[from]) return cfg;
+  const { [from]: _was, ...lists } = cfg.permissions ?? {};
+  return { ...cfg, permissions: rules ? { ...lists, [from]: rules } : Object.keys(lists).length ? lists : undefined };
+}
+
+/** `cfg` with what plugins change of the system prompt (none: without any it had) */
+function withPromptOf(cfg: AppConfig, plugins?: NonNullable<AppConfig['prompt']>['plugins']): AppConfig {
+  if (!plugins?.length && !cfg.prompt?.plugins) return cfg;
+  const { plugins: _was, ...yours } = cfg.prompt ?? {};
+  return { ...cfg, prompt: plugins?.length ? { ...yours, plugins } : Object.keys(yours).length ? yours : undefined };
 }
 
 /** A check of your settings beside the whole config; `beside`: the line is of a file of yours next to settings.json */
@@ -69,8 +77,11 @@ export class SettingsLayer {
   /** Which file set each variable (names only): a key from a variable no file set comes from the shell */
   private envBy: Record<string, EnvOwner> = {};
   private cwd = '';
-  /** What the user's file sets, by path */
+  /** What your own file sets (yours) */
   private userValues = new Map<string, unknown>();
+  /** The config without the project on screen, and what plugins set in it */
+  private own: AppConfig | null = null;
+  private placed = new Map<string, Placed>();
   /** The variables the project on screen set, with the value each had without it */
   private projectEnv = new Map<string, string | undefined>();
   /** The content of the project file that is applied ('' for none) */
@@ -107,7 +118,7 @@ export class SettingsLayer {
     return projectSettingsPath(cwd);
   }
 
-  /** What your own file sets at a path, whatever a project's puts over it. */
+  /** What your own file sets at a path, whatever a project's or a plugin's comes to beside it. */
   yours(p: string): unknown {
     return this.userValues.get(p);
   }
@@ -167,7 +178,7 @@ export class SettingsLayer {
     const left = this.left.get(key);
     if (left?.hash === (project?.info.applied ? trustedHash : '')) for (const [p, value] of left.values) if (values.has(p)) values.set(p, value);
 
-    let cfg = withProjectRules(current, project?.rules);
+    let cfg = withRulesOf('project', current, project?.rules);
     for (const [p, value] of values) cfg = setPath(cfg, p, value);
     if (cfg !== current) cfg = finish(cfg);
     if (ownEnv) cfg = withEnv(cfg, env);
@@ -178,7 +189,7 @@ export class SettingsLayer {
   /** What holds without the project on screen, for each field it sets */
   private ownValues(): Map<string, unknown> {
     const values = new Map<string, unknown>();
-    for (const [p, scope] of Object.entries(this.ownedBy)) if (scope === 'project') values.set(p, this.userValues.has(p) ? this.userValues.get(p) : getPath(this.baseline!, p));
+    for (const [p, scope] of Object.entries(this.ownedBy)) if (scope === 'project') values.set(p, getPath(this.own!, p));
     return values;
   }
 
@@ -230,16 +241,28 @@ export class SettingsLayer {
       }
     };
 
+    // Plugins first, and only where your shell says nothing: your own env block goes over theirs
+    const plugins = pluginLayer();
+    for (const { name, value } of plugins?.env ?? []) {
+      if (process.env[name] !== undefined && !this.envSaved.has(name)) continue;
+      if (!this.envSaved.has(name)) this.envSaved.set(name, undefined);
+      process.env[name] = value;
+    }
+
     const userFile = this.userFile();
     const user = analyse(userFile, { applyEnv: applyEnvOf('user'), willApply: () => true });
     user.info.invalid.push(...notGiven);
-    let cfg: AppConfig = base;
     this.userValues = new Map(user.values.map((v) => [v.path, v.value]));
+    let cfg: AppConfig = base;
     for (const { path: p, value } of user.values) {
       cfg = setPath(cfg, p, value);
       this.ownedBy[p] = 'user';
     }
+    const put = placePlugins(plugins, cfg, base, (p) => this.inFile(p, cfg));
+    this.placed = put.placed;
+    cfg = withPromptOf(withRulesOf('plugins', put.cfg, plugins?.rules.length ? plugins.rules : undefined), plugins?.prompt);
     if (launch && user.workingDirectory) cfg = { ...cfg, workingDirectory: user.workingDirectory };
+    this.own = cfg;
 
     this.cwd = trustKey(cfg.workingDirectory);
     if (from.cwd && from.cwd !== this.cwd) this.left.set(from.cwd, { hash: from.hash, values: from.values });
@@ -258,7 +281,7 @@ export class SettingsLayer {
           this.ownedBy[p] = 'project';
         }
       }
-      cfg = withProjectRules(cfg, project.rules);
+      cfg = withRulesOf('project', cfg, project.rules);
       files.push(project.info);
     }
     this.fileInfo = files;
@@ -282,6 +305,11 @@ export class SettingsLayer {
     this.envSaved.clear();
   }
 
+  /** Whether a settings file sets the path, or in `cfg` the section it is in with that very entry ("agentModels") */
+  private inFile(p: string, cfg: AppConfig): boolean {
+    return this.ownedBy[p] !== undefined || (this.ownedBy[p.split('.')[0]] !== undefined && getPath(cfg, p) !== undefined);
+  }
+
   /**
    * `current` with every owned field put back to its stored value: what config.json may hold. Returns `current`
    * itself when nothing is owned.
@@ -289,10 +317,26 @@ export class SettingsLayer {
   withoutSettings(current: AppConfig): AppConfig {
     const baseline = this.baseline;
     const paths = Object.keys(this.ownedBy);
-    let out = withProjectRules(current);
-    if (!baseline || !paths.length) return out;
+    let out = withPromptOf(withRulesOf('project', withRulesOf('plugins', current)));
+    if (!baseline) return out;
+    if (this.placed.size) out = takeOut(out, this.placed, baseline, (p) => this.ownedBy[p] !== undefined);
     for (const p of paths) out = setPath(out, p, getPath(baseline, p));
     return out;
+  }
+
+  /** Whether `current` has another value for a setting than the plugin that set it */
+  changedPlugin(current: AppConfig): boolean {
+    return changedAny(current, this.placed, (p) => this.ownedBy[p] !== undefined);
+  }
+
+  /** The config without the project on screen: what a plugin's settings are compared with. Null before the first load. */
+  ownConfig(): AppConfig | null {
+    return this.own;
+  }
+
+  /** Whether you set the field yourself, so that a plugin's value for it is not used */
+  isYours(p: string): boolean {
+    return this.placed.has(p) ? this.placed.get(p)!.yours === true : this.ownedBy[p] === 'user' || (!!this.baseline && isYours(this.baseline, p));
   }
 
   /**
@@ -334,7 +378,8 @@ export class SettingsLayer {
   /** The files and the fields they own. Keys only, never a value. `now`: the config the values stand in, for the checks that need all of it. */
   info(now?: AppConfig): SettingsInfo {
     const more = now ? this.checks.flatMap((check) => check(now)).filter((p) => p.beside || this.ownedBy[p.key] === 'user').map(({ key, message }) => ({ key, message })) : [];
-    return { files: this.fileInfo.map((f) => ({ ...f, ...(f.addresses ? { addresses: f.addresses.map((a) => ({ ...a })) } : {}), keys: [...f.keys], invalid: [...f.invalid, ...(f.scope === 'user' ? more : [])].map((i) => ({ ...i })) })), owned: { ...this.ownedBy } };
+    const plugins = [...this.placed].filter(([, at]) => !at.hidden).map(([p, at]) => [p, { name: at.plugin, title: at.title ?? at.plugin, ...(at.yours ? { yours: true } : {}) }] as const);
+    return { files: this.fileInfo.map((f) => ({ ...f, ...(f.addresses ? { addresses: f.addresses.map((a) => ({ ...a })) } : {}), keys: [...f.keys], invalid: [...f.invalid, ...(f.scope === 'user' ? more : [])].map((i) => ({ ...i })) })), owned: { ...this.ownedBy }, ...(plugins.length ? { plugins: Object.fromEntries(plugins) } : {}) };
   }
 
   /** Which file set each variable of an env block now (names only, never a value). */

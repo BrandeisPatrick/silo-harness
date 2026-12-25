@@ -1,17 +1,15 @@
-// What is changed of the system prompt's parts (prompt-parts.ts), and by whom: the files in ~/.silo-harness/prompts, the
-// `prompt` setting, the file of the custom agent a session runs as, and an organisation's managed settings, each over the
-// one before. A run reads them once, as it starts, so the prompt stays the same from its first request to its last and a
-// provider's cache keeps it. What cannot be used is a problem line, and the part stays as it was.
+// What is changed of the system prompt's parts (prompt-parts.ts), and by whom: the plugins whose words the user agreed
+// to, the files in ~/.silo-harness/prompts, the `prompt` setting, the file of the custom agent a session runs as, and an
+// organisation's managed settings, each over the one before. A run reads them once, as it starts, so the prompt stays
+// the same from its first request to its last and a provider's cache keeps it. What cannot be used is a problem line,
+// and the part stays as it was.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AppConfig, PromptChanges, SessionAgent } from '../../shared/types';
 import { configDir, tilde } from '../platform';
-import { namesFile, partProblem, PROMPT_PARTS } from '../workspace';
+import { MAX_PART, namesFile, partProblem, PROMPT_PARTS } from '../workspace';
 import type { PromptEdits } from './prompt-parts';
-
-/** One part takes at most this many characters */
-export const MAX_PART = 64_000;
 
 export interface PromptProblem {
   /** The setting ("prompt.replace"), or the file under ~/.silo-harness */
@@ -76,7 +74,7 @@ function fromFiles(dir: string): { changes: PromptChanges; problems: PromptProbl
 
 interface Layer {
   changes: PromptChanges | undefined;
-  /** What ./ is beside; unset: the values are texts, their files were read before (an agent's) */
+  /** What ./ is beside; unset: the values are texts, their files were read before (an agent's, a plugin's) */
   dir?: string;
   from: (id: string) => string;
   /** What a problem of `replace` and `off` is listed under */
@@ -92,9 +90,11 @@ const agentChanges = (a: SessionAgent): PromptChanges => (a.promptReplaced ? { r
 /** What is changed of the prompt now, for a session of `cfg` that runs as `agent` */
 export function resolvePrompt(cfg: Pick<AppConfig, 'prompt'>, agent?: SessionAgent): ResolvedPrompt {
   const files = fromFiles(promptsDir());
-  const { managed, ...yours } = cfg.prompt ?? {};
+  const { managed, plugins, ...yours } = cfg.prompt ?? {};
   const agentFile = () => `the agent "${agent?.name}"`;
   const layers: Layer[] = [
+    // (their files were read with their settings.json: config/plugin-settings.ts)
+    ...(plugins ?? []).map((p): Layer => ({ changes: p, from: () => `the plugin ${p.name}` })),
     { changes: files.changes, dir: promptsDir(), from: (id) => `prompts/${id}.md`, key: (id) => `prompts/${id}.md` },
     { changes: yours, dir: configDir(), from: () => 'settings.json', key: (_id, field) => `prompt.${field}` },
     ...(agent ? [agentChanges(agent), agent.promptChanges].map((changes) => ({ changes, from: agentFile })) : []),

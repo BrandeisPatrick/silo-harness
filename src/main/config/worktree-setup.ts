@@ -1,14 +1,18 @@
 // The command that makes a new git worktree ready to work in ("npm ci"), for a project folder: what the user set with
-// /worktree setup, else the project's settings.json once its exact content is trusted, else the user's own.
+// /worktree setup, else the project's settings.json once its exact content is trusted, else the user's own, else a
+// plugin's, once the user agreed to that very command.
 
 import fs from 'node:fs';
 import type { AppConfig } from '../../shared/types';
 import { isRecord } from '../platform';
+import { pluginLayer } from './plugin-settings';
 import { contentHash, projectSettingsPath, trustKey, userSettingsPath } from './settings';
 
 export interface WorktreeCommand {
   command: string;
-  from: 'you' | 'project' | 'settings';
+  from: 'you' | 'project' | 'settings' | 'plugin';
+  /** The plugin's name */
+  plugin?: string;
 }
 
 /** `worktrees.setup` of a settings file; '' when it has none, cannot be read, or is not the content that was trusted */
@@ -32,5 +36,7 @@ export function worktreeSetupOf(cfg: Pick<AppConfig, 'worktreeSetup' | 'settings
   const project = setupIn(projectSettingsPath(key), cfg.settingsTrusted?.[key] ?? null);
   if (project) return { command: project, from: 'project' };
   const user = setupIn(userSettingsPath());
-  return user ? { command: user, from: 'settings' } : null;
+  if (user) return { command: user, from: 'settings' };
+  const plugin = pluginLayer()?.worktree;
+  return plugin?.command ? { ...plugin, from: 'plugin' } : null;
 }
