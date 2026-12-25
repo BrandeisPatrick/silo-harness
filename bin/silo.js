@@ -374,7 +374,8 @@ function effective() {
   // (a ChatGPT plan's sign-in is the app's, kept beside its settings)
   load('providers/index.js').useChatGptFile(path.join(path.dirname(configJsonFile()), 'chatgpt.json'));
   const cfg = normalizeConfig(layer.load(stored));
-  return { cfg, stored, layer, info: layer.info() };
+  layer.addCheck(load('providers/index.js').modelProblems);
+  return { cfg, stored, layer, info: layer.info(cfg) };
 }
 
 async function readSecretFromStdin(what) {

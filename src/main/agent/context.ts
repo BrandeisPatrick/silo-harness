@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import type { ContextBreakdown, ContextSlice } from '../../shared/context';
 import type { AgentEvent, AppConfig, CompactionInfo, ContextInfo } from '../../shared/types';
 import type { HookOutcome } from '../hooks';
-import { askText, type CallInfo, callSource, type CallSource, type CompactPoint, compactPoint, contextLimit, errorMessage, isOllama, makeClient, ollamaOf, resolveProvider, type Usage, windowPoint, withoutNative } from '../providers';
+import { askFor, askText, type CallInfo, callSource, type CallSource, type CompactPoint, compactPoint, contextLimit, errorMessage, isOllama, makeClient, MAX_ATTEMPTS, ollamaOf, resolveProvider, type Usage, windowPoint, withoutNative } from '../providers';
 import {
   batchMarks,
   CACHE_EXPECT_MIN_TOKENS,
@@ -650,8 +650,15 @@ export class ContextKeeper {
     return info;
   }
 
-  private async summarize(cfg: AppConfig, folded: Msg[], focus: string | undefined, signal: AbortSignal): Promise<string> {
-    const limit = contextLimit(cfg);
+  /** The brief of `folded`, by the model set for summaries; when that one fails, by the session's own */
+  private summarize(cfg: AppConfig, folded: Msg[], focus: string | undefined, signal: AbortSignal): Promise<string> {
+    const failed = (model: string, why: string) => this.host.emit({ type: 'error', kind: 'notice', message: `Your model for summaries, ${model}, failed: ${why.replace(/\.$/, '')}. The session's own model writes this one.` });
+    return askFor(cfg, 'compaction', (on, tries = MAX_ATTEMPTS) => this.summaryBy(on, cfg, folded, focus, signal, tries), { signal, failed });
+  }
+
+  /** `on`: the config of the model that writes; what it reads must fit its window, what it writes that of the session (`cfg`) too */
+  private async summaryBy(on: AppConfig, cfg: AppConfig, folded: Msg[], focus: string | undefined, signal: AbortSignal, tries: number): Promise<string> {
+    const limit = Math.min(contextLimit(on), contextLimit(cfg));
     const plan = latestPlan(this.host.session);
     // Words, not tokens: about three quarters of a token each; the brief has to stay well under what it replaces.
     const maxWords = Math.round(Math.min(summaryMaxTokens(limit), estimateTokens(folded) * 0.5) * 0.75);
@@ -660,9 +667,9 @@ export class ContextKeeper {
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)]);
     const ask = (budget: number): Promise<string> => {
       const sent = Date.now();
-      return askText(cfg, summaryRequest(folded, extras, budget), { maxTokens, signal: timeout, onUsage: (usage) => this.host.charge(callSource(cfg), usage, { for: 'compaction', ms: Date.now() - sent }) });
+      return askText(on, summaryRequest(folded, extras, budget), { maxTokens, signal: timeout, onUsage: (usage) => this.host.charge(callSource(on), usage, { for: 'compaction', ms: Date.now() - sent }), tries });
     };
-    const budget = summaryBudgetChars(limit);
+    const budget = summaryBudgetChars(contextLimit(on));
     let raw: string;
     try {
       raw = await ask(budget);

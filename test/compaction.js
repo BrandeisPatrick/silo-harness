@@ -16,6 +16,8 @@ const { setupContext } = require(path.join(projectDir, 'dist/main/agent/setup.js
 const C = require(path.join(projectDir, 'dist/main/sessions/compact.js'));
 const { check, done } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
+// The waits of the retry loop return at once
+require(path.join(projectDir, 'dist/main/providers/retry.js')).retryTiming.sleep = async () => {};
 const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
 
 // ---------- A mock model ----------

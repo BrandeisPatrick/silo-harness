@@ -57,8 +57,8 @@ export function setupCommit(app: App, opts: { gh?: GhExec } = {}): void {
     if (!changes) return '';
     const cfg = app.configFor(id);
     const sent = Date.now();
-    return writeCommitMessage(cfg, commitPrompt({ title: session?.titleLocked ? session.title : '', subjects, changes }), (usage) => {
-      if (session && app.store.get(id) === session) app.runtime.emit(id, chargeSession(session, callSource(cfg), usage, cfg, { for: 'commit', ms: Date.now() - sent }));
+    return writeCommitMessage(cfg, commitPrompt({ title: session?.titleLocked ? session.title : '', subjects, changes }), (usage, on) => {
+      if (session && app.store.get(id) === session) app.runtime.emit(id, chargeSession(session, callSource(on), usage, cfg, { for: 'commit', ms: Date.now() - sent }));
     });
   });
 

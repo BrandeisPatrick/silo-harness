@@ -227,7 +227,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgo=';
   state.replies.push({ status: 400, errorType: 'invalid_request_error', error: 'prompt is too long: 210000 tokens > 200000 maximum' });
   state.replies.push({ content: 'After the fold.' });
   await agent.run('One more thing');
-  check('6: "prompt is too long" compacts and retries the call', events.some((e) => e.type === 'compact_end' && e.compaction) && events.find((e) => e.type === 'run_end')?.text === 'After the fold.' && native().length === 2, events.filter((e) => e.type === 'error').map((e) => e.message));
+  check('6: "prompt is too long" compacts and retries the call', events.some((e) => e.type === 'compact_end' && e.compaction) && events.find((e) => e.type === 'run_end')?.text === 'After the fold.' && native().filter((r) => r.payload.stream).length === 2, events.filter((e) => e.type === 'error').map((e) => e.message));
   // a bad key
   reset();
   state.replies.push({ status: 401, errorType: 'authentication_error', error: 'invalid x-api-key' });

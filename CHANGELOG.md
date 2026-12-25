@@ -32,6 +32,7 @@
 - **Keys from a command.** A provider's `keyCommand` fetches a key that ends after an hour, and fetches the next one in time ([details](docs/configure.md#a-key-from-a-command)).
 - **Undo one change.** In the Diff pane, Undo on a changed line takes back that change and leaves the rest of the file ([details](docs/reference.md#undoing-changes)).
 - **Tools you turn off.** `tools.off` in your settings names tools the agent goes without, such as `browser_*`; the model is not even told of them ([details](docs/configure.md#the-other-settings)).
+- **A smaller model for small jobs.** `models` in your settings gives summaries, titles, goal checks, commit messages and merge reports a model of their own, with the session's behind it ([details](docs/configure.md#the-other-settings)).
 
 ### Improved
 
@@ -39,6 +40,7 @@
 - **Pictures and binaries.** Reading a file that is not text says what it is instead of filling the conversation with its bytes.
 - **Plugins you changed.** An update names the plugin files you edited before it replaces them, and keeps yours beside the plugin ([details](docs/plugins.md#updating-turning-off-removing)).
 - **When a run goes in circles.** How often a cut reply is continued, and after how many identical calls the agent is stopped, are settings now ([details](docs/reference.md#retries)).
+- **Titles, summaries and commit messages on Claude.** With Anthropic's own API they also work on models that always think, and on every service they are tried again when it is busy.
 
 ### Fixed
 

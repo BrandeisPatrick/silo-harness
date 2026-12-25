@@ -10,6 +10,7 @@ import type { App } from '../app';
 import type { EffortLevel } from '../../shared/types';
 import { isEffortLevel } from './effort';
 import { activeModel, effortOf, listModels, providerCatalog, providerNames, providerView, resolveProvider, testProvider, withModel } from './providers';
+import { modelProblems } from './purpose';
 import { modelOf } from './session-model';
 import { dropSecret, envVar, keepSecret, keychainName, loginPath, primeKeychain, readJson } from '../platform';
 import type { AddProviderInput, AddProviderResult, ProviderPresetInfo } from '../../shared/providers';
@@ -93,6 +94,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
   }
 
   const disposers = [
+    settingsLayer.addCheck(modelProblems),
     app.rpc.handle('providers.models', async (name) => listModels(resolveProvider(app.config(), String(name || app.config().provider)))),
     app.rpc.handle('providers.setModel', (name, model) => setDefaultModel(String(name || app.config().provider), String(model ?? '').trim())),
     app.rpc.handle('providers.use', async (name) => {

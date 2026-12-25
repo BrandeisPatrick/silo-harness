@@ -80,7 +80,19 @@ export class SettingsLayer {
   /** configIn's last answer per folder, good while the config and the file are the same */
   private readonly others = new Map<string, { from: AppConfig; stamp: string; cfg: AppConfig }>();
 
+  /** Checks your file's values beside the whole config (addCheck) */
+  private readonly checks: ((cfg: AppConfig) => { key: string; message: string }[])[] = [];
+
   constructor(private readonly opts: LayerOptions = {}) {}
+
+  /**
+   * A check of values that depend on the rest of the config: a model of a provider that must be there and have its key
+   * (providers/purpose.ts). info() asks it each time, since that can change without the file.
+   */
+  addCheck(check: (cfg: AppConfig) => { key: string; message: string }[]): () => void {
+    this.checks.push(check);
+    return () => void this.checks.splice(this.checks.indexOf(check), 1);
+  }
 
   userFile(): string {
     return this.opts.userFile ?? userSettingsPath();
@@ -310,9 +322,10 @@ export class SettingsLayer {
     return { ...current, settingsTrusted: trusted, settingsApproved: approved };
   }
 
-  /** The files and the fields they own. Keys only, never a value. */
-  info(): SettingsInfo {
-    return { files: this.fileInfo.map((f) => ({ ...f, ...(f.addresses ? { addresses: f.addresses.map((a) => ({ ...a })) } : {}), keys: [...f.keys], invalid: f.invalid.map((i) => ({ ...i })) })), owned: { ...this.ownedBy } };
+  /** The files and the fields they own. Keys only, never a value. `now`: the config the values stand in, for the checks that need all of it. */
+  info(now?: AppConfig): SettingsInfo {
+    const more = now ? this.checks.flatMap((check) => check(now)).filter((p) => this.ownedBy[p.key] === 'user') : [];
+    return { files: this.fileInfo.map((f) => ({ ...f, ...(f.addresses ? { addresses: f.addresses.map((a) => ({ ...a })) } : {}), keys: [...f.keys], invalid: [...f.invalid, ...(f.scope === 'user' ? more : [])].map((i) => ({ ...i })) })), owned: { ...this.ownedBy } };
   }
 
   /** Which file set each variable of an env block now (names only, never a value). */

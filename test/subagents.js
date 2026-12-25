@@ -15,6 +15,9 @@ const { startMock, classifierReply, isClassifierRequest } = require('./support/m
 const { check, done, same, sleep, waitFor } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
 
+// The waits of the retry loop return at once
+require(path.join(projectDir, 'dist/main/providers/retry.js')).retryTiming.sleep = async () => {};
+
 (async () => {
   const mock = await startMock();
   const { state } = mock;

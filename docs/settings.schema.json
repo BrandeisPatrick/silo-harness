@@ -346,6 +346,37 @@
         }
       }
     },
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "compaction": {
+          "type": "string",
+          "pattern": "^[^:]+:.+",
+          "description": "The model that summarises a conversation that nears the context window, or on /compact: \"<provider>:<model>\". Without it, or when it cannot be used, the session's model. Your own settings.json only."
+        },
+        "title": {
+          "type": "string",
+          "pattern": "^[^:]+:.+",
+          "description": "The model that names a session: \"<provider>:<model>\". Without it, or when it cannot be used, the session's model. Your own settings.json only."
+        },
+        "goal": {
+          "type": "string",
+          "pattern": "^[^:]+:.+",
+          "description": "The model that checks whether a goal (/goal) is met: \"<provider>:<model>\". Without it, or when it cannot be used, the session's model. Your own settings.json only."
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[^:]+:.+",
+          "description": "The model that suggests a commit message in the Diff pane: \"<provider>:<model>\". Without it, or when it cannot be used, the session's model. Your own settings.json only."
+        },
+        "report": {
+          "type": "string",
+          "pattern": "^[^:]+:.+",
+          "description": "The model that writes the report when a sub-session or fork is merged: \"<provider>:<model>\". Without it, or when it cannot be used, the session's model. Your own settings.json only."
+        }
+      }
+    },
     "sandbox": {
       "type": "object",
       "additionalProperties": false,

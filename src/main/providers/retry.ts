@@ -182,9 +182,9 @@ export function waitWords(ms: number): string {
 }
 
 /** The status line while waiting: `Connection lost. Retrying in 4 s (2 of 6).` */
-export function retryStatusText(err: unknown, delayMs: number, nextAttempt: number): string {
+export function retryStatusText(err: unknown, delayMs: number, nextAttempt: number, tries = MAX_ATTEMPTS): string {
   const what = isBusy(err) ? 'Provider busy.' : 'Connection lost.';
-  return `${what} Retrying in ${Math.max(1, Math.ceil(delayMs / 1000))} s (${nextAttempt} of ${MAX_ATTEMPTS}).`;
+  return `${what} Retrying in ${Math.max(1, Math.ceil(delayMs / 1000))} s (${nextAttempt} of ${tries}).`;
 }
 
 /** A wait that a fired signal ends at once (rejecting with an AbortError). */
@@ -222,10 +222,10 @@ export interface RetryHooks {
 }
 
 /**
- * Runs `attempt` until it succeeds, fails in a way another try would not mend, or MAX_ATTEMPTS have failed (then
+ * Runs `attempt` until it succeeds, fails in a way another try would not mend, or `tries` have failed (then
  * RetryGaveUp, which says so). A user Stop during a wait ends it at once with an AbortError.
  */
-export async function withRetries<T>(attempt: (n: number) => Promise<T>, signal: AbortSignal, hooks: RetryHooks): Promise<T> {
+export async function withRetries<T>(attempt: (n: number) => Promise<T>, signal: AbortSignal, hooks: RetryHooks, tries = MAX_ATTEMPTS): Promise<T> {
   let waiting = false;
   const clear = () => {
     if (!waiting) return;
@@ -240,9 +240,9 @@ export async function withRetries<T>(attempt: (n: number) => Promise<T>, signal:
         if (signal.aborted || !isRetryable(err)) throw err;
         const delay = retryDelayMs(n, err, retryTiming.random, retryTiming.now());
         if (delay > MAX_RETRY_AFTER_MS) throw new RetryGaveUp(`${statusOf(err) === 429 ? 'Rate limited.' : 'Provider busy.'} Try again in ${waitWords(delay)}.`, err);
-        if (n >= MAX_ATTEMPTS) throw new RetryGaveUp(`Could not reach the provider after ${MAX_ATTEMPTS} tries:`, err);
+        if (n >= tries) throw new RetryGaveUp(`Could not reach the provider after ${tries} tries:`, err);
         waiting = true;
-        hooks.onWait(retryStatusText(err, delay, n + 1), delay, n + 1, err);
+        hooks.onWait(retryStatusText(err, delay, n + 1, tries), delay, n + 1, err);
         await retryTiming.sleep(delay, signal);
       }
     }

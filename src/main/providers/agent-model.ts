@@ -5,7 +5,8 @@
 
 import type { AppConfig, SessionModel } from '../../shared/types';
 import { isEffortLevel } from './effort';
-import { listModels, providerNames, resolveProvider } from './providers';
+import { listModels, resolveProvider } from './providers';
+import { namedModel } from '../config';
 
 export interface AgentModelWish {
   /** AppConfig.agentModels: "<provider>:<model>" or "inherit"; '' for none */
@@ -52,14 +53,6 @@ export function newestOf(family: string, ids: readonly string[]): string | undef
   return ids.find((id) => id.toLowerCase() === family) ?? ids.filter((id) => familyOf(id) === family).sort(newer)[0];
 }
 
-/** "<provider>:<model>" of a provider that is there (an Ollama tag has a colon too: "qwen3:8b") */
-function named(cfg: AppConfig, spec: string): { provider: string; model: string } | null {
-  const at = spec.indexOf(':');
-  const provider = spec.slice(0, Math.max(0, at));
-  const model = spec.slice(at + 1).trim();
-  return at > 0 && model && providerNames(cfg).includes(provider) ? { provider, model } : null;
-}
-
 /**
  * The model a custom agent runs on when a session on `base` starts it, and a `note` when it is not the one asked for:
  * then it is the starting session's, never another provider's. An effort in the file holds on whichever it is; without
@@ -76,13 +69,13 @@ export async function agentModel(cfg: AppConfig, base: SessionModel, wish: Agent
   const picked = (wish.picked ?? '').trim();
   if (picked === 'inherit') return inherit();
   if (picked) {
-    const m = named(cfg, picked);
+    const m = namedModel(cfg, picked);
     return m ? { model: on(m.provider, m.model) } : inherit(`the model picked for it in Settings, ${picked}, is not there any more`);
   }
 
   const spec = (wish.model ?? '').trim();
   if (!spec || spec.toLowerCase() === 'inherit' || spec === base.model) return inherit();
-  const m = named(cfg, spec);
+  const m = namedModel(cfg, spec);
   if (m && (wish.own || m.provider === base.provider)) return { model: on(m.provider, m.model) };
   if (m) return inherit(`its file asks for ${spec}, another provider than this session's; the user can pick that in Settings → Agents`);
   const family = FAMILY.exec(spec.toLowerCase())?.[1];

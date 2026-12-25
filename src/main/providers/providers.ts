@@ -20,7 +20,7 @@ import { fetchFor, KEY_FROM_COMMAND, keyCommandWords } from './key-command';
 import { anthropicClient, isNativeAnthropic } from './anthropic';
 import { effortInfo } from './effort';
 import { contextSize, ollamaRoot } from './ollama';
-import { bundledProviders, type EnvOwner, PRESETS, validateProviderEntry } from '../config';
+import { bundledProviders, type EnvOwner, PRESETS, providerNames, validateProviderEntry } from '../config';
 import os from 'node:os';
 import path from 'node:path';
 import { configDir } from '../platform';
@@ -28,6 +28,8 @@ import type { ProviderCatalog } from '../../shared/providers';
 import { keyPlace, type KeyPlace } from './provider-keys';
 import { CHATGPT_API, chatGptAccounts, chatGptModel, chatGptModelNames, chatGptProblem } from './chatgpt';
 import { chatGptWords, listChatGptModels, responsesFetch } from './responses';
+
+export { providerNames };
 
 /** The user's settings.json as messages show it (~/… when it is under the home folder). */
 function shownSettingsPath(): string {
@@ -92,11 +94,6 @@ const isPortkeyHost = (u: string) => {
 };
 
 // ---------- Resolving ----------
-
-/** The names of every provider: the two built-in ones, then the named ones in file order. */
-export function providerNames(cfg: AppConfig): string[] {
-  return ['ollama', 'portkey', ...Object.keys(cfg.providers ?? {}).filter((n) => n !== 'ollama' && n !== 'portkey')];
-}
 
 function resolveOllamaBlock(cfg: AppConfig): ResolvedProvider {
   const o = cfg.ollama;

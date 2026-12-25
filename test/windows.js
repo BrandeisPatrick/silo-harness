@@ -19,6 +19,8 @@ const { callCost, costEvent, chargeSession, priceStep } = dist('providers/cost.j
 const { isNearby } = dist('providers/local-window.js');
 const { validatePrices } = dist('config/settings.js');
 
+// The waits of the retry loop return at once
+dist('providers/retry.js').retryTiming.sleep = async () => {};
 const gateway = (model, more = {}) => testConfig({ provider: 'gw', providers: { gw: { type: 'openrouter', apiKey: 'k', model, contextWindow: 1_000_000 } }, ...more });
 const near = (a, b) => Math.abs(a - b) < 1e-9;
 

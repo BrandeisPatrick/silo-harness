@@ -66,8 +66,8 @@ export function isNativeAnthropic(r: { type: string; baseURL: string }): boolean
 /**
  * The `thinking` setting (AppConfig.thinking): auto asks every Claude model that has adaptive thinking for it, with
  * readable summaries, as Claude Code does; off turns it off where the model lets it be turned off (the agent's way
- * before 0.20). Only the agent's own requests on this path read it: Auto mode's check has its own (classifier.ts
- * checkReasoning), and titles, compaction and summaries go through the OpenAI-shaped client, which sends no thinking.
+ * before 0.20). Only the agent's own requests on this path read it: Auto mode's check, titles, summaries and the other
+ * one-shot calls think the least their model can (ask.ts leastThinking).
  */
 export type ThinkingMode = 'auto' | 'off';
 

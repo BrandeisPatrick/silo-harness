@@ -15,6 +15,7 @@ const YOURS_ALONE: Record<string, string> = {
   keychain: "a project's settings.json may not set where your keys are kept",
   // Which service an agent's work goes to
   agentModels: "a project's settings.json may not set agentModels; pick the model in Settings → Agents or your own settings.json",
+  models: "a project's settings.json may not set models; set it in your own settings.json",
   // What a session costs: a cloned repository could otherwise price its models at zero
   prices: "a project's settings.json may not set prices; set them in your own settings.json",
   // What the safety check allows and which model judges

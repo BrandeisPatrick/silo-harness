@@ -5,7 +5,7 @@
 // actions and never gets what the agent read.
 
 import type { AppConfig, SessionGoal } from '../../shared/types';
-import { providerErrorMessage, retryTiming, type Usage } from '../providers';
+import { providerErrorMessage, purposeConfig, retryTiming, type Usage } from '../providers';
 import { type Msg, renderForSummary } from '../sessions';
 import { candidateRefused, type ClassifierTarget, classifierTarget, isModelRefusal, runClassifier } from './classifier';
 
@@ -108,9 +108,13 @@ export function parseGoalVerdict(raw: string): GoalVerdict | null {
   return { decision, reason: cleanReason(/"reason"\s*:\s*"([\s\S]*?)"\s*[,}]/i.exec(text)?.[1]?.replace(/\\"/g, '"')) };
 }
 
-/** The model that checks: the session's provider, whatever autoMode.model names. */
-export function goalCheckTarget(cfg: AppConfig): ClassifierTarget | null {
-  return classifierTarget({ ...cfg, autoMode: undefined });
+/**
+ * The model that checks: the one set for goals (`models.goal`), else as Auto mode's check would choose one, whatever
+ * autoMode.model names. `refused`: the one set was not to be had, so the session's provider does it.
+ */
+export function goalCheckTarget(cfg: AppConfig, refused = false): ClassifierTarget | null {
+  const own = refused ? cfg : purposeConfig(cfg, 'goal');
+  return classifierTarget({ ...own, autoMode: undefined }, own === cfg ? undefined : '');
 }
 
 /**
@@ -127,8 +131,9 @@ export async function checkGoal(
 ): Promise<GoalVerdict> {
   const request = goalCheckRequest(goal, progress, messages);
   let problem = '';
+  let refused = false;
   for (let attempt = 0; ; attempt++) {
-    const target = goalCheckTarget(cfg);
+    const target = goalCheckTarget(cfg, refused);
     if (!target) throw new Error('No model is set up to check it.');
     const sent = Date.now();
     try {
@@ -143,6 +148,12 @@ export async function checkGoal(
       // The faster model is one this key may not use: the session's own checks from here on, at once
       if (target.candidate && isModelRefusal(err)) {
         candidateRefused.add(target.candidate);
+        attempt--;
+        continue;
+      }
+      // So is the one set for goals: this check goes to the session's
+      if (!refused && isModelRefusal(err) && purposeConfig(cfg, 'goal') !== cfg) {
+        refused = true;
         attempt--;
         continue;
       }

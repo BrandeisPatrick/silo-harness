@@ -65,7 +65,7 @@ providers/     providers.ts (below), complete.ts (one model call, streamed or no
                progress.ts (what the window hears while a request streams: a tool call's input being written, a long silence),
                context-window.ts (contextLimit, essentialToolsOnly, allGroupsUpFront: facts about the provider and the config; compactPoint: where
                a session is shortened, by its window or its model's price step), local-window.ts (what a local server says the window is),
-               ask.ts (one-shot questions), provider-keys.ts (where a key is saved), key-command.ts (a key from a command), cost.ts and calls.ts (what calls cost);
+               ask.ts (one-shot questions), purpose.ts (which model each goes to), provider-keys.ts (where a key is saved), key-command.ts (a key from a command), cost.ts and calls.ts (what calls cost);
                setup.ts: setupProviders and setupCost (/cost)
 web/           web_fetch and web_search without the Browser pane: the one checked way to the network (fetch.ts, address.ts),
                HTML to Markdown (html.ts), the search backends (search.ts), the two tools (tools.ts); the filter a

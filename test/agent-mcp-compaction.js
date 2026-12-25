@@ -14,6 +14,9 @@ const { titlePrompt } = require(path.join(projectDir, 'dist/main/agent/titles.js
 const { startMock, classifierReply } = require('./support/mock-model.js');
 const { check, done, sleep } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
+const { MAX_ATTEMPTS } = require(path.join(projectDir, 'dist/main/providers/index.js'));
+// The waits of the retry loop return at once
+require(path.join(projectDir, 'dist/main/providers/retry.js')).retryTiming.sleep = async () => {};
 const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
 
 (async () => {
@@ -222,7 +225,7 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   state.replies.push({ content: 'end' });
   await agent.run('go');
   // Changed on purpose: over the limit, a failed summary falls back (here: nothing worth dropping) and says so in a notice.
-  check('H: failed auto compaction tried once per run', state.requests.filter((q) => q.url === '/api/chat' && q.payload.stream === false).length === 1 && events.filter((e) => e.type === 'compact_end').length === 1 && events.filter((e) => e.type === 'error' && e.kind === 'notice' && /Couldn't summarise/.test(e.message)).length === 1 && events.find((e) => e.type === 'run_end').reason === 'done', events.filter((e) => e.type === 'error'));
+  check('H: failed auto compaction tried once per run', state.requests.filter((q) => q.url === '/api/chat' && q.payload.stream === false).length === MAX_ATTEMPTS && events.filter((e) => e.type === 'compact_end').length === 1 && events.filter((e) => e.type === 'error' && e.kind === 'notice' && /Couldn't summarise/.test(e.message)).length === 1 && events.find((e) => e.type === 'run_end').reason === 'done', events.filter((e) => e.type === 'error'));
   state.summaryFails = false;
   // auto-compact off
   reset();

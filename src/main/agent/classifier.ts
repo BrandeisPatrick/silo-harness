@@ -6,7 +6,6 @@
 // On Anthropic's own API it asks for the least thinking each model accepts (checkReasoning), set here and nowhere
 // else, so a reasoning setting of the session's never reaches it.
 
-import type Anthropic from '@anthropic-ai/sdk';
 import type { AppConfig, BlockKind } from '../../shared/types';
 import { isSyntheticUser } from '../sessions';
 import { localPart, onMachine } from '../platform';
@@ -15,7 +14,7 @@ import { contextSize, ollamaComplete, type Usage } from '../providers';
 import { isOllama, makeClient, ollamaOf, providerNames, resolveProvider, withModel } from '../providers';
 import { displayText, type Msg, type Session } from '../sessions';
 import { LOAD_TOOLS } from '../tools';
-import { isNativeAnthropic, nativeError, nativeUsage } from '../providers';
+import { askNative, CACHE_MIN_CHARS, isNativeAnthropic, leastThinking, type LeastThinking, type NativeMessage, systemText } from '../providers';
 import { usageOf, type RawUsage } from '../providers';
 import { AUTO_NOTE_PREFIX } from '../permissions';
 import { cacheShape, checkCacheFields, isFieldRefusal, refusedCacheFields } from '../providers';
@@ -48,28 +47,10 @@ export function isModelRefusal(err: unknown): boolean {
   return status === 404 || status === 403;
 }
 
-/**
- * What the check's request on Anthropic's own API sets for thinking and effort: the least thinking each model accepts
- * (off where it can be turned off, else effort low), from the API's model notes. Nothing for a model of a family
- * this does not know beyond its adaptive thinking, as before: an effort it may not take would fail every check.
- */
-export interface CheckReasoning {
-  thinking?: Anthropic.ThinkingConfigParam;
-  effort?: 'low';
-  maxTokens: number;
-}
-
-export function checkReasoning(model: string): CheckReasoning {
-  const m = model.toLowerCase();
-  // Claude 3 and 4 (up to 4.8): no thinking unless asked for
-  if (/claude-(?:opus|sonnet|haiku)-[34](?:-|$)|claude-[34]-/.test(m)) return { maxTokens: MAX_REPLY_TOKENS };
-  // Off: Haiku 5.5, Opus 5 and Sonnet 5 accept "disabled" at their default effort (high or below)
-  if (/claude-haiku-5-5|claude-opus-5(?!-\d)|claude-sonnet-5(?!-\d)/.test(m)) return { thinking: { type: 'disabled' }, maxTokens: MAX_REPLY_TOKENS };
-  // Off on Sonnet 5.5 is "between_tools" (its default effort is high)
-  if (/claude-sonnet-5-5/.test(m)) return { thinking: { type: 'between_tools' }, maxTokens: MAX_REPLY_TOKENS };
-  // Always thinks (Opus 5.5, Fable, Mythos): the lowest effort, with room for the thinking before the line of JSON
-  if (/claude-opus-5-5(?!\d)|claude-(?:fable|mythos)-5(?:-1)?(?!-?\d)/.test(m)) return { thinking: { type: 'adaptive' }, effort: 'low', maxTokens: MAX_REPLY_TOKENS * 10 };
-  return { thinking: { type: 'adaptive' }, maxTokens: MAX_REPLY_TOKENS * 10 };
+/** What the check's request on Anthropic's own API sets for thinking and effort (leastThinking), with room for its line of JSON after the thinking. */
+export function checkReasoning(model: string): Omit<LeastThinking, 'always'> & { maxTokens: number } {
+  const { always, ...least } = leastThinking(model);
+  return { ...least, maxTokens: MAX_REPLY_TOKENS * (always ? 10 : 1) };
 }
 
 const FAMILY_SIZE: Record<string, number> = { haiku: 1, sonnet: 2, opus: 3, fable: 4, mythos: 4 };
@@ -344,8 +325,6 @@ export function classifierRequest(s: Session, cfg: AppConfig, action: Classified
   return [{ role: 'system', content: CLASSIFIER_INSTRUCTIONS }, user];
 }
 
-type NativeMessage = { role: 'user' | 'assistant'; content: string | { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }[] };
-
 /**
  * A message of the check as Anthropic's native API gets it. A user message whose start is the same on every check, and
  * long enough with the instructions to be cached, is sent as two text blocks with a cache mark after that start; the
@@ -446,7 +425,6 @@ export function classifierTarget(cfg: AppConfig, candidate: string = CHECK_MODEL
   return { cfg: use, label: `${r.label} · ${r.model}`, ...(faster ? { candidate: faster } : {}) };
 }
 
-/** The provider could not be reached at all (as opposed to an error it answered with). */
 /**
  * One call of the check; resolves with the model's raw answer. Throws on a provider error or the timeout. `onUsage`
  * gets the tokens it used, when the provider reports them (the evals count them); `onCallUsage` gets them in the
@@ -489,26 +467,9 @@ export async function runClassifier(target: ClassifierTarget, messages: Msg[], s
     // Anthropic's own API: the instructions are the same on every check, so they are marked for its prompt cache
     // (when long enough to be cached: 512 tokens on the Claude 5 models, about four characters each), and so are the
     // user's notes and the instruction files at the start of the user message (nativeMessage)
-    const system = messages.filter((m) => m.role === 'system').map((m) => String(m.content)).join('\n\n');
+    const system = systemText(messages);
     const rest = messages.filter((m) => m.role !== 'system').map((m) => nativeMessage(m, system.length));
-    const { thinking, effort, maxTokens: least } = checkReasoning(model);
-    try {
-      const res = await native.messages.create(
-        {
-          model,
-          max_tokens: Math.max(least, maxTokens),
-          system: [{ type: 'text', text: system, ...(system.length >= CACHE_MIN_CHARS ? { cache_control: { type: 'ephemeral' as const } } : {}) }],
-          messages: rest,
-          ...(thinking ? { thinking } : {}),
-          ...(effort ? { output_config: { effort } } : {}),
-        },
-        { signal: timeout, maxRetries: 0 },
-      );
-      if (res.usage) counted(nativeUsage(res.usage));
-      return res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
-    } catch (err) {
-      throw nativeError(err);
-    }
+    return askNative(native, model, system, rest, { maxTokens: Math.max(checkReasoning(model).maxTokens, maxTokens), signal: timeout, onUsage: counted });
   }
   // A gateway with a Claude model (or OpenAI) caches what the request marks: the instructions and the start of the
   // user message that is the same on every check, under the conditions the agent's own requests use (gateway-cache.ts).
@@ -522,7 +483,7 @@ export async function runClassifier(target: ClassifierTarget, messages: Msg[], s
     client.chat.completions.create({ model, messages: body.messages, max_tokens: maxTokens, stream: false, ...body.extra } as OpenAI.ChatCompletionCreateParamsNonStreaming, { signal: timeout, maxRetries: 0 });
   let res: OpenAI.ChatCompletion;
   if (withFields) {
-    const system = messages.filter((m) => m.role === 'system').map((m) => String(m.content)).join('\n\n');
+    const system = systemText(messages);
     const user = messages.find((m) => m.role === 'user');
     // As on the native path: each stable end long enough, with the instructions, to be cached
     const ends = user ? (stableChars.get(user) ?? []).filter((e) => e < String(user.content).length && system.length + e >= CACHE_MIN_CHARS) : [];
@@ -537,6 +498,3 @@ export async function runClassifier(target: ClassifierTarget, messages: Msg[], s
   if (res.usage) counted(usageOf(res.usage as RawUsage));
   return res.choices?.[0]?.message?.content ?? '';
 }
-
-/** The shortest system prompt worth a cache mark (512 tokens on the Claude 5 models, about four characters each). */
-const CACHE_MIN_CHARS = 2048;

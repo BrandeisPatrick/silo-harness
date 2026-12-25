@@ -99,6 +99,13 @@ const folderList: Check = Object.assign((v: unknown): string | null => {
   return null;
 }, { schema: stringList.schema });
 
+/** One of `models`: whether the provider is there is seen beside the rest of the config (SettingsLayer.info) */
+const modelRef = (what: string): Check =>
+  describe(
+    Object.assign((v: unknown): string | null => (typeof v === 'string' && /^[^:]*[^:\s][^:]*:.*\S/.test(v) ? null : `expected "<provider>:<model>", e.g. "anthropic:claude-haiku-5-5", got ${typeof v === 'string' ? `"${v}"` : kind(v)}`), { schema: { type: 'string', pattern: '^[^:]+:.+' } }),
+    `The model that ${what}: "<provider>:<model>". Without it, or when it cannot be used, the session's model. Your own settings.json only.`,
+  );
+
 /** One of the limits on sub-sessions (subagent-limits.ts) */
 const limit = (key: keyof typeof SUBAGENT_LIMITS, what: string): Check => describe(intBetween(1, SUBAGENT_LIMITS[key].most), `${what} Default ${SUBAGENT_LIMITS[key].usual}. Your own settings.json only.`);
 
@@ -133,7 +140,7 @@ const flowLimits: Check = Object.assign((v: unknown): string | null => {
 }, { schema: { type: 'object', additionalProperties: false, properties: Object.fromEntries(['usd', 'minutes', 'tokens'].map((k) => [k, { type: 'number', exclusiveMinimum: 0 }])) } });
 
 /** Sections a settings file may set field by field. */
-const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'limits' | 'worktrees' | 'tools' | 'flows' | 'network', Record<string, Check>> = {
+const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'models' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'limits' | 'worktrees' | 'tools' | 'flows' | 'network', Record<string, Check>> = {
   ollama: {
     baseURL: describe(str, "The Ollama server's OpenAI-compatible endpoint, e.g. http://localhost:11434/v1."),
     model: describe(str, 'The Ollama model tag, e.g. qwen3:8b.'),
@@ -171,6 +178,13 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
     allow: describe(stringList, 'Plain-language rules the safety check allows, e.g. "Deploys to staging". Your own settings.json only.'),
     model: describe(str, 'The safety check\'s model: "<provider>:<model>" or a model id of the session\'s provider. Empty: Claude Haiku 5.5 when the session runs a larger Claude model on Anthropic\'s API, else the session\'s own model. Your own settings.json only.'),
     learn: describe(bool, 'Record your answers on approval cards and give them to the safety check as earlier decisions (default true). Your own settings.json only.'),
+  },
+  models: {
+    compaction: modelRef('summarises a conversation that nears the context window, or on /compact'),
+    title: modelRef('names a session'),
+    goal: modelRef('checks whether a goal (/goal) is met'),
+    commit: modelRef('suggests a commit message in the Diff pane'),
+    report: modelRef('writes the report when a sub-session or fork is merged'),
   },
   sandbox: {
     enabled: describe(bool, "Run Auto mode's commands in a macOS sandbox that writes only in the project and temp folders, with no network and no secrets, instead of the safety check; Plan mode's reads run read-only (default false). Your own settings.json only."),

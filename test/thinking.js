@@ -270,7 +270,7 @@ const sent = (model, level, mode) => {
   state.summary = '## 1. Request and intent\nThe conversation so far, in a brief.';
   const comp = await agent.compactNow();
   const summaryReqs = state.requests.filter((r) => r.url !== '/v1/models');
-  check("5: compaction's summary request carries no thinking", comp.ok && summaryReqs.length >= 1 && summaryReqs.every((r) => r.payload.thinking === undefined && !JSON.stringify(r.payload).includes('sig-')), { comp, urls: summaryReqs.map((r) => r.url) });
+  check("5: compaction's summary request thinks not at all and carries none", comp.ok && summaryReqs.length >= 1 && summaryReqs.every((r) => r.url.startsWith('/v1/messages') && same(r.payload.thinking, { type: 'disabled' }) && !JSON.stringify(r.payload).includes('sig-')), { comp, urls: summaryReqs.map((r) => r.url) });
   check('5: after the fold no kept message holds thinking', comp.ok && !agent.session.messages.some((m) => A.thinkingOf(m)));
   reset();
   state.replies.push({ thinking: 'After the fold.', signature: 'sig-after', content: 'Next.' });
@@ -311,7 +311,7 @@ const sent = (model, level, mode) => {
   await titled.run('Say hello to the team at example.com');
   for (let i = 0; i < 40 && !state.requests.some((r) => r.payload.max_tokens === 32); i++) await new Promise((r) => setTimeout(r, 50));
   const titleReq = state.requests.find((r) => r.payload.max_tokens === 32);
-  check('5: the title request carries no thinking; the session\'s does', titleReq && titleReq.payload.thinking === undefined && same(streamed()[0]?.payload.thinking, ADAPTIVE), titleReq && Object.keys(titleReq.payload));
+  check('5: nor does the title request; the session\'s does', titleReq && same(titleReq.payload.thinking, { type: 'disabled' }) && same(streamed()[0]?.payload.thinking, ADAPTIVE), titleReq && Object.keys(titleReq.payload));
   config = { ...config, autoTitles: false };
 
   // ---------- 6: other providers: the setting changes nothing ----------

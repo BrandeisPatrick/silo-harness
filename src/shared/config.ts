@@ -36,6 +36,9 @@ export interface GuardLimits {
   repeatStop?: number;
 }
 
+/** What a call beside a session's own replies is for: a summary of the conversation, a title, a goal's check, a commit message, a merge report */
+export type ModelPurpose = 'compaction' | 'title' | 'goal' | 'commit' | 'report';
+
 export interface AppConfig {
   /** The provider in use: 'ollama', 'portkey' or a name in `providers` */
   provider: ProviderKind;
@@ -168,6 +171,8 @@ export interface AppConfig {
   agentsOff?: string[];
   /** The model the user picked for a custom agent, by its name: "<provider>:<model>" or "inherit". It wins over the agent's file. */
   agentModels?: Record<string, string>;
+  /** The model of the calls the app makes beside a session's own replies: "<provider>:<model>"; absent: the session's (providers/purpose.ts) */
+  models?: Partial<Record<ModelPurpose, string>>;
   /**
    * The rules of a skill's `allowed-tools` the user agreed to on a card, by the skill's file: they hold while the skill
    * is in use. Written by the app alone, never read from a settings.json or a bundle.

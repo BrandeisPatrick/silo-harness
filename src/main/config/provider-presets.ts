@@ -3,7 +3,7 @@
 //
 // Each base URL is the service's documented OpenAI-compatible endpoint (see docs/configure.md for the sources).
 
-import type { NamedProviderConfig, ProviderType } from '../../shared/types';
+import type { AppConfig, NamedProviderConfig, ProviderType } from '../../shared/types';
 import { describe, envName, headerMap, httpUrl, kind, nonEmpty, oneOf, positiveInt, stringList, type Check, type JsonSchema } from '../platform';
 import { isRecord } from '../platform';
 import { routingProblem } from './project-scope';
@@ -50,6 +50,19 @@ export const PROVIDER_TYPES = Object.keys(PRESETS) as ProviderType[];
 
 /** The names of the two config.json blocks; a named entry may not take them. */
 export const BUILT_IN_PROVIDERS = ['ollama', 'portkey'] as const;
+
+/** Every provider of a config by name, the built-in two first */
+export function providerNames(cfg: AppConfig): string[] {
+  return [...BUILT_IN_PROVIDERS, ...Object.keys(cfg.providers ?? {}).filter((n) => !(BUILT_IN_PROVIDERS as readonly string[]).includes(n))];
+}
+
+/** "<provider>:<model>" of a provider that is there, else null (an Ollama tag has a colon too: "ollama:qwen3:8b") */
+export function namedModel(cfg: AppConfig, spec: string): { provider: string; model: string } | null {
+  const at = spec.indexOf(':');
+  const provider = spec.slice(0, Math.max(0, at)).trim();
+  const model = spec.slice(at + 1).trim();
+  return at > 0 && model && providerNames(cfg).includes(provider) ? { provider, model } : null;
+}
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/;
 

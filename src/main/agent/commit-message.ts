@@ -1,8 +1,9 @@
-// The message of a commit from the Diff pane (app/commit.ts), written by the session's model from the files' changes.
+// The message of a commit from the Diff pane (app/commit.ts), written from the files' changes by the model set for
+// them, else the session's.
 
 import type { AppConfig } from '../../shared/types';
-import { askText, type Usage } from '../providers';
-import { clip } from '../sessions';
+import { askFor, askText, type Usage } from '../providers';
+import { clip, type Msg } from '../sessions';
 
 const SYSTEM = `You write git commit messages. Reply with only the message.
 First a subject line of at most 72 characters that says what the change does, in the imperative and in the style of the recent subjects if there are any. Then, only when the subject leaves out something a reader needs, a blank line and one to three short sentences on what changed and why.
@@ -36,6 +37,10 @@ export function cleanCommitMessage(raw: string): string {
   return body ? `${subject}\n\n${body}` : subject;
 }
 
-export async function writeCommitMessage(cfg: AppConfig, prompt: string, onUsage?: (u: Usage) => void): Promise<string> {
-  return cleanCommitMessage(await askText(cfg, [{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt }], { maxTokens: 400, signal: AbortSignal.timeout(TIMEOUT_MS), onUsage }));
+export async function writeCommitMessage(cfg: AppConfig, prompt: string, onUsage?: (u: Usage, on: AppConfig) => void): Promise<string> {
+  const messages: Msg[] = [
+    { role: 'system', content: SYSTEM },
+    { role: 'user', content: prompt },
+  ];
+  return askFor(cfg, 'commit', async (on, tries) => cleanCommitMessage(await askText(on, messages, { maxTokens: 400, signal: AbortSignal.timeout(TIMEOUT_MS), onUsage: (u) => onUsage?.(u, on), tries })));
 }

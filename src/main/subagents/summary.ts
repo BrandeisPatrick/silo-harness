@@ -4,7 +4,7 @@
 
 import type { AppConfig } from '../../shared/types';
 import type { Usage } from '../providers';
-import { askText } from '../providers';
+import { askFor, askText } from '../providers';
 import { renderForSummary } from '../sessions';
 import type { Msg } from '../sessions';
 
@@ -53,11 +53,14 @@ export function cleanReport(raw: string): string {
   return t.replace(/^(?:here is|here's|below is)[^\n]*\n+/i, '').trim();
 }
 
-/** Asks the configured model for the report. Throws when the call fails or the reply is empty. `onUsage` gets the call's tokens. */
-export async function writeMergeReport(cfg: AppConfig, title: string, kind: 'sub-session' | 'fork', messages: Msg[], onUsage?: (u: Usage) => void, stopped?: AbortSignal): Promise<string> {
-  const late = AbortSignal.timeout(TIMEOUT_MS);
-  const raw = await askText(cfg, mergeRequest(title, kind, messages), { maxTokens: 1200, signal: stopped ? AbortSignal.any([late, stopped]) : late, onUsage });
-  const report = cleanReport(raw);
-  if (!report) throw new Error('The model returned an empty summary.');
-  return report;
+/** Asks the model set for reports, else the session's, for one. Throws when the call fails or the reply is empty. `onUsage` gets the call's tokens and the config it ran on. */
+export async function writeMergeReport(cfg: AppConfig, title: string, kind: 'sub-session' | 'fork', messages: Msg[], onUsage?: (u: Usage, on: AppConfig) => void, stopped?: AbortSignal): Promise<string> {
+  const write = async (on: AppConfig, tries?: number): Promise<string> => {
+    const late = AbortSignal.timeout(TIMEOUT_MS);
+    const raw = await askText(on, mergeRequest(title, kind, messages), { maxTokens: 1200, signal: stopped ? AbortSignal.any([late, stopped]) : late, onUsage: (u) => onUsage?.(u, on), tries });
+    const report = cleanReport(raw);
+    if (!report) throw new Error('The model returned an empty summary.');
+    return report;
+  };
+  return askFor(cfg, 'report', write, { signal: stopped });
 }

@@ -3,7 +3,7 @@
 // transcript and the queue treat them like any other. Who is who is the directory's (directory.ts), what sessions say
 // to each other and what a sub-session reports is the messages' (messages.ts); this class holds both.
 
-import type { AgentEvent, SessionMeta, SubagentLimits } from '../../shared/types';
+import type { AgentEvent, AppConfig, SessionMeta, SubagentLimits } from '../../shared/types';
 import { dropUntouched, makeWorktree, type App } from '../app';
 import { subagentLimits } from '../config';
 import { clip, ownMessages, toMeta, type Msg, type Session } from '../sessions';
@@ -40,8 +40,8 @@ export interface MergeOutcome {
 }
 
 export interface SubagentsOptions {
-  /** The merge report; default: the model of the session it goes `into` (summary.ts). Tests and the live rig use the real one. */
-  summarize?: (title: string, kind: 'sub-session' | 'fork', messages: Msg[], onUsage: ((u: Usage) => void) | undefined, into: string, signal?: AbortSignal) => Promise<string>;
+  /** The merge report; default: the model set for reports, else that of the session it goes `into` (summary.ts). Tests and the live rig use the real one. */
+  summarize?: (title: string, kind: 'sub-session' | 'fork', messages: Msg[], onUsage: ((u: Usage, on?: AppConfig) => void) | undefined, into: string, signal?: AbortSignal) => Promise<string>;
 }
 
 export class Subagents {
@@ -210,10 +210,10 @@ export class Subagents {
     try {
       // The summary's tokens count toward the session it is merged into (which asked for it)
       const sent = Date.now();
-      report = await this.summarize(from.title, kind, messages, (usage) => {
+      report = await this.summarize(from.title, kind, messages, (usage, on) => {
         const s = this.app.store.get(into.id);
         const cfg = this.app.configFor(into.id);
-        if (s) this.app.runtime.emit(s.id, chargeSession(s, callSource(cfg), usage, cfg, { for: 'merge', ms: Date.now() - sent }));
+        if (s) this.app.runtime.emit(s.id, chargeSession(s, callSource(on ?? cfg), usage, cfg, { for: 'merge', ms: Date.now() - sent }));
       }, into.id, opts.signal);
       opts.signal?.throwIfAborted();
     } catch (err) {

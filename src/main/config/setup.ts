@@ -122,11 +122,11 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
    * Pushes settings:changed when the files' description or the effective config changed.
    */
   function recompute(change?: (cfg: AppConfig) => AppConfig): SettingsInfo {
-    const before = layer.info();
     const cur = app.config();
+    const before = layer.info(cur);
     const next = normalizeConfig(layer.recompute(change ? change(cur) : cur));
     syncWatches();
-    const info = layer.info();
+    const info = layer.info(next);
     report(info);
     const configChanged = !same(next, cur);
     if (configChanged) app.updateConfig(() => next);
@@ -153,7 +153,7 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
 
   const disposers = [
     offConfig,
-    app.rpc.handle('settings.info', () => layer.info()),
+    app.rpc.handle('settings.info', () => layer.info(app.config())),
     app.rpc.handle('settings.projectChanges', () => layer.projectChanges(app.config())),
     app.rpc.handle('settings.trustProject', (trust, shown) => recompute((cfg) => layer.withTrust(cfg, Boolean(trust), isRecord(shown) ? { hash: String(shown.hash), addresses: Array.isArray(shown.addresses) ? shown.addresses.map(String) : [] } : undefined))),
     app.rpc.handle('settings.reload', () => recompute()),

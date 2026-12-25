@@ -225,7 +225,7 @@ The file comes with the repository, so it is someone else's text: it may tighten
 | `browser` | `sensitive` and `openChatLinksInPane` |
 | `permissions` | `ask` and `deny`, added to yours at once, trusted or not ([rules](#permission-rules)). Never `allow` |
 | `ollama`, `theme`, `sendScreenshotsToModel`, `autoTitles`, `autoCompact`, `compactThreshold`, `pruneToolResults`, `toolSet`, `toolActivity`, `toolConcurrency`, `thinking`, `notifications`, `keepAwake`, `timingLog` | as in yours |
-| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `prices`, `historyTrashDays`, `checkForUpdates` |
+| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prices`, `historyTrashDays`, `checkForUpdates` |
 
 A `${VAR}` in its strings may not name a key (`…KEY`, `…TOKEN`, `…SECRET`, `…PASSWORD`), and a provider entry may not have one at all.
 
@@ -563,6 +563,14 @@ What a project's file may set of these: [above](#what-a-projects-file-may-set).
 `tools.off` (a list, default none): tools the agent goes without, as in `"tools": { "off": ["browser_*", "WebSearch", "mcp__github"] }`. An entry is a tool's name ([the tools](reference.md#tools); Claude Code's names work too), a pattern with `*`, or an MCP server. The model is not told of these tools, so they cost no tokens, and a call to one by name does not run. It holds in every session, sub-sessions and custom agents included; a change counts from your next message. To refuse only some commands or files, write a [deny rule](reference.md#permission-rules).
 
 `agentsOff` (a list of names, default none): custom agents that are turned off. `agentModels` (names to `"<provider>:<model>"` or `"inherit"`, in your own file only): the model each one runs on, whatever its file asks for. Both as in Settings → Agents. See [agents.md](agents.md#settings--agents).
+
+`models` (in your own file only): a model of its own, usually a smaller one, for the calls the app makes beside a session's replies: `compaction` (the summary of a long conversation), `title`, `goal` (the check of a [goal](reference.md#goals)), `commit` (the message suggested in the Diff pane) and `report` (what a merged sub-session or fork did). Each is `"<provider>:<model>"`, with the name of a provider you have set up:
+
+```json
+{ "models": { "compaction": "anthropic:claude-haiku-5-5", "title": "ollama:qwen3:8b" } }
+```
+
+Without one, or when it cannot be used, the session's own model does it; Settings → Developer → Configuration files says what is wrong. A summary reads no more of the conversation than fits the window of the model that writes it. That model's service gets the conversation, so a project's file may not set this.
 
 `subagents` (in your own file only): the limits on [sub-sessions](reference.md#sessions) and their permission mode, as in Settings → Agents → Advanced. `maxRunning` (1 to 12, default 4): how many of one session run at the same time. `maxChildren` (1 to 100, default 12): how many one session may start in all. `maxDepth` (1 to 4, default 2): how deep they nest; with `1` a sub-session starts none of its own. `maxTotal` (1 to 12, default 6): how many sessions run at the same time in the whole app, yours included. Every running session makes its own requests, so higher numbers cost more at once. `mode` (`plan`, `ask`, `acceptEdits`, `auto` or `bypass`, default `""`: that of the session that starts one): the [permission mode](agents.md#permission-mode) they start in.
 
