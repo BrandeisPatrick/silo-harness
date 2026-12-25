@@ -47,6 +47,8 @@ export interface Ctx {
   isOwned(field: string): boolean;
   /** Which settings.json sets this field (or one above it), or null */
   ownerOf(field: string): 'user' | 'project' | null;
+  /** Says at a row which plugin sets its field, for a row a section builds itself; `what`: when the row's name is not the field's ("Its model") */
+  markPlugin(row: Row, field: string, what?: string): void;
 
   /** A switch for a boolean field, or for a field of two values: `values` names the one stored when on and when off (only the off one reads as off); `unset`: what an absent field means, off unless said */
   switchField(opts: FieldOptions & { invert?: boolean; unset?: boolean; values?: { on: string; off: string } }): Row;

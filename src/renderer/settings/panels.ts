@@ -125,6 +125,7 @@ export function createPanels(deps: PanelsDeps) {
       globalFor: $('rules-global-for'),
       globalFile: $('rules-global-file'),
       global: $('rules-global'),
+      plugins: $('rules-plugins'),
       ignored: $('rules-ignored'),
       status: $('rules-status'),
     },

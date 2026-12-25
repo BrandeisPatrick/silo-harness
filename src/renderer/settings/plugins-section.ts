@@ -8,7 +8,8 @@ import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
 import { pluginRowId } from './model.js';
 import { settingRows } from './plugin-fields.js';
-import { actions, busy, button, card, chip, iconButton, labelControls, note, row, sectionTitle, switchControl, textControl, type Row } from './ui.js';
+import { changesBlock, mineBlock, setsBlocks, setsCount, toldBlock } from './plugin-sets.js';
+import { actions, busy, button, card, chip, disclosure, iconButton, labelControls, note, row, sectionTitle, switchControl, textControl, type Row } from './ui.js';
 
 /** What runs comes first: that is what the user agrees to */
 const KINDS: { kind: PluginPartKind; one: string; many: string }[] = [
@@ -33,7 +34,7 @@ export function partsLine(parts: PluginPart[]): string {
 }
 
 /** … or what else it is for */
-const holds = (p: PluginFacts): string => partsLine(p.parts) || (p.needs.length ? `Brings together ${p.needs.map((n) => n.name).join(', ')}` : 'Nothing this app uses');
+const holds = (p: PluginFacts): string => [partsLine(p.parts), setsCount(p), p.instructions ? 'instructions' : ''].filter(Boolean).join(', ') || (p.needs.length ? `Brings together ${p.needs.map((n) => n.name).join(', ')}` : 'Nothing this app uses');
 
 /** "github.com/acme/tools · 1.2.0 · 3f2a1bc" */
 export function originLine(p: Pick<PluginFacts, 'source' | 'version' | 'commit'>): string {
@@ -61,6 +62,7 @@ function partsList(p: PluginFacts): HTMLElement[] {
               h('span', { class: 'sp-plug-name' }, x.name, x.isNew ? chip('New', 'warn') : null),
               x.detail ? h(runs ? 'code' : 'span', { class: 'sp-plug-what' }, x.detail) : null,
               x.reads?.length ? h('span', { class: 'sp-plug-reads' }, `Reads ${x.reads.join(', ')}`) : null,
+              x.says ? h('span', { class: 'sp-plug-reads' }, x.says) : null,
             ),
           ),
         ),
@@ -69,15 +71,34 @@ function partsList(p: PluginFacts): HTMLElement[] {
   });
 }
 
+/** The user's answers to a review: the settings they say yes to, and the files of theirs that give way to the new version's */
+interface Answers {
+  agree: Record<string, string[]>;
+  take: Record<string, string[]>;
+}
+const put = (map: Record<string, string[]>, name: string, x: string, on: boolean): void => {
+  const rest = (map[name] ?? []).filter((y) => y !== x);
+  map[name] = on ? [...rest, x] : rest;
+};
+/** What a review asks about one plugin: its values, its files that are yours, and what it tells every session */
+const askedOf = (p: PluginFacts, a: Answers): { mine: HTMLElement[]; sets: HTMLElement[] } => ({
+  mine: mineBlock(p.mine ?? [], (file, take) => put(a.take, p.name, file, take)),
+  sets: setsBlocks(p, (key, yes) => put(a.agree, p.name, key, yes)),
+});
+
 /** A plugin that comes along, as the one that needs it is laid out */
-function broughtBlock(p: PluginFacts): HTMLElement {
+function broughtBlock(p: PluginFacts, answers: Answers): HTMLElement {
+  const asked = askedOf(p, answers);
   return h(
     'div',
     { class: 'sp-plug-brought' },
     h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-detail-title' }, `${p.title}, which it needs`), h('div', { class: 'sp-plug-origin' }, originLine(p))),
     p.description ? h('div', { class: 'sp-plug-about' }, p.description) : null,
+    ...asked.mine,
     p.edited ? h('div', { class: 'sp-plug-about' }, p.edited) : null,
     ...partsList(p),
+    ...asked.sets,
+    ...toldBlock(p),
     ...remarks(p),
   );
 }
@@ -154,15 +175,17 @@ export function pluginsSection(ctx: Ctx): Section {
   function reviewCard(r: PluginReview, back?: () => void): HTMLElement {
     const runs = [r, ...r.brings].some((x) => x.parts.some((p) => p.kind === 'hook' || p.kind === 'server'));
     const values: Record<string, unknown> = {};
+    const answers: Answers = { agree: {}, take: {} };
+    const asked = askedOf(r, answers);
     const bad = h('div', { class: 'sp-problem', role: 'alert', hidden: true });
     const go = button(
       r.replaces ? (r.replaces.source === r.source ? 'Update' : 'Replace') : 'Install',
       (b) =>
         void busy(b, async () => {
           try {
-            const list = await ctx.call('plugins.install', r.token, values);
+            const list = await ctx.call('plugins.install', r.token, values, answers);
             // Its details say where your files went
-            for (const x of [r, ...r.brings]) if (x.edited) open.add(x.name);
+            for (const x of [r, ...r.brings]) if (x.edited || x.mine?.length) open.add(x.name);
             render(list);
             token = '';
             input.set('');
@@ -182,11 +205,15 @@ export function pluginsSection(ctx: Ctx): Section {
       { class: 'sp-form sp-plug-review', role: 'group', 'aria-label': `What ${r.title} brings`, tabindex: '-1' },
       h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-form-title' }, r.title), h('div', { class: 'sp-plug-origin' }, originLine(r))),
       r.description ? h('div', { class: 'sp-plug-about' }, r.description) : null,
-      was ? note(was.source === r.source ? `Takes the place of ${[was.version, was.commit].filter(Boolean).join(' · ') || 'the installed one'}. New and changed parts are marked; a script behind an unmarked one may have changed too.` : `A plugin ${r.name} from ${was.source} is installed. This one takes its place.`) : null,
+      was ? note(was.source === r.source ? `Takes the place of ${[was.version, was.commit].filter(Boolean).join(' · ') || 'the installed one'}. New and changed parts are marked, and the text of what changed is below.` : `A plugin ${r.name} from ${was.source} is installed. This one takes its place.`) : null,
+      ...asked.mine,
       r.edited ? h('div', { class: 'sp-plug-about' }, r.edited) : null,
       ...partsList(r),
-      ...r.brings.map(broughtBlock),
+      ...asked.sets,
+      ...(r.changes ? [] : toldBlock(r)),
+      ...r.brings.map((b) => broughtBlock(b, answers)),
       r.settings.length ? h('div', { class: 'sp-plug-block' }, h('div', { class: 'sp-detail-title' }, 'Settings'), ...settingRows(r.name, r.settings, (s, v) => void (values[s.key] = v), true).map((x) => x.el)) : null,
+      ...changesBlock(r.changes ?? []),
       r.gone.length ? note(`No longer in it: ${r.gone.join(', ')}.`) : null,
       ...remarks(r),
       runs ? h('div', { class: 'sp-plug-warn' }, `${r.brings.length ? 'Their' : 'Its'} hooks and servers run on this Mac as you, outside the sandbox. Go on only if you trust who made ${r.brings.length ? 'them' : 'it'}.`) : null,
@@ -294,7 +321,7 @@ export function pluginsSection(ctx: Ctx): Section {
     const remove = button(
       'Remove',
       async () => {
-        const ok = await ctx.confirm({ title: `Remove ${p.title}?`, description: `${users.length ? `${users.join(' and ')} need${users.length === 1 ? 's' : ''} it. ` : ''}Its folder, and what it kept, move to the Trash.`, confirmLabel: 'Move to Trash', danger: true });
+        const ok = await ctx.confirm({ title: `Remove ${p.title}?`, description: `${users.length ? `${users.join(' and ')} need${users.length === 1 ? 's' : ''} it. ` : ''}Its folder, ${p.local ? 'your own files over it, ' : ''}and what it kept, move to the Trash.`, confirmLabel: 'Move to Trash', danger: true });
         if (ok) await ctx.call('plugins.remove', p.name).then(render, (err) => r.problem(`Couldn't remove: ${ctx.cleanError(err)}`));
       },
       { icon: 'trash', danger: true },
@@ -310,16 +337,29 @@ export function pluginsSection(ctx: Ctx): Section {
       );
     });
     fieldRows.push(...fields.map((f, i) => ({ name: p.name, key: p.settings[i].key, row: f })));
+    const sets = setsBlocks(p, (key, yes, tick, shown) => {
+      void ctx.call('plugins.agree', p.name, key, yes, yes ? shown : undefined).then(render, (err) => {
+        tick.checked = !yes;
+        r.problem(ctx.cleanError(err));
+      });
+    });
+    const back = p.before;
+    const rollback = back
+      ? button(`Back to ${back.version || 'the version before'}`, (b) => void busy(b, () => ctx.call('plugins.rollback', p.name).then(render, (err) => r.problem(ctx.cleanError(err)))), { aria: `Put ${p.title} ${back.version} back`.replace(/ +/g, ' ') })
+      : null;
     const settings = fields.length ? [h('div', { class: 'sp-plug-block' }, h('div', { class: 'sp-detail-title' }, 'Settings'), ...fields.map((f) => f.el))] : [];
     const users = plugins.filter((x) => x.name !== p.name && x.enabled && x.needs.some((n) => n.name === p.name)).map((x) => x.title);
     detail.append(
       h('div', { class: 'sp-plug-origin' }, [originLine(p), p.author && `by ${p.author}`].filter(Boolean).join(' · ')),
       ...(p.description ? [h('div', { class: 'sp-plug-about' }, p.description)] : []),
-      ...(p.kept ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Files you had changed before an update: ${tilde(p.kept)}`), revealButton(p.kept, 'Reveal these files'))] : []),
+      ...(p.local ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Yours in place of its own: ${p.local.files.join(', ')}`), revealButton(p.local.dir, 'Reveal your files'))] : []),
+      ...(p.kept ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Files of yours an update replaced: ${tilde(p.kept)}`), revealButton(p.kept, 'Reveal these files'))] : []),
       ...partsList(p),
+      ...sets,
       ...settings,
+      ...(p.instructions ? [disclosure('What it tells every session', { cls: 'sp-inner-fold' }, h('div', { class: 'sp-plug-told', tabindex: '0' }, p.instructions))] : []),
       ...(p.notes.length ? [note(`Not used here: ${p.notes.join('; ')}.`)] : []),
-      actions(h('span', { class: 'spacer' }), remove),
+      actions(h('span', { class: 'spacer' }), rollback, remove),
     );
     r.el.append(detail);
     if (p.problems.length) r.problem(p.problems.join('\n'));
@@ -344,7 +384,7 @@ export function pluginsSection(ctx: Ctx): Section {
     fieldRows = [];
     rows = plugins.map((p) => ({ name: p.name, row: pluginRow(p) }));
     if (rows.length) listEl.append(card('Installed', ...rows.map((r) => r.row)));
-    else listEl.append(note('No plugins yet. A plugin brings skills, commands, agents, hooks, MCP servers and mods in one package. Those made for Claude Code work here.'));
+    else listEl.append(note('No plugins yet. A plugin brings skills, commands, agents, flows, hooks, MCP servers, mods and settings in one package. Those made for Claude Code work here.'));
     ctx.refreshSearch();
   }
   onPush('plugins:changed', (list) => {

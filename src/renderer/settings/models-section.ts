@@ -137,6 +137,7 @@ export function modelSection(ctx: Ctx): Section {
     providerRow.descEl.classList.toggle('danger', st.tone === 'danger');
     const owner = ctx.ownerOf('provider');
     setLock(providerRow, owner);
+    ctx.markPlugin(providerRow, 'provider');
     providerPicker.disable(owner === 'project');
     if (providerPicker.isOpen()) providerPicker.refresh();
   }
@@ -233,6 +234,7 @@ export function modelSection(ctx: Ctx): Section {
     modelRow.descEl.title = other ? `This session: ${own.model} · ${own.label}` : '';
     const owner = ctx.ownerOf(modelField(p));
     setLock(modelRow, owner);
+    ctx.markPlugin(modelRow, modelField(p));
     modelPicker.disable(owner === 'project' || Boolean(p.error?.startsWith('There is no provider')));
     testBtn.disabled = testing || !p.model || p.key === 'missing';
     testBtn.title = p.key === 'missing' ? (p.chatgpt ? 'Sign in first.' : 'Add its key first.') : 'Sends one short request';

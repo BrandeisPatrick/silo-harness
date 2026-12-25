@@ -47,6 +47,8 @@ export function skillsSection(ctx: Ctx): Section {
       s.row.control.querySelector(':scope > .sp-lock')?.remove();
       if (owner) s.input.before(lockButton('', () => ctx.show('developer', { row: owner === 'project' ? 'file-project' : 'file-user' })));
     }
+    // (one list for all of them: said once, above)
+    ctx.markPlugin(folderRow, 'skillsOff', 'Which are off');
   }
 
   /** The tools the skill asks for, with the way back once the user agreed to them on a card, and the files it is for */
