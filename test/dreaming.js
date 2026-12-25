@@ -283,7 +283,8 @@ const { testConfig } = require('./support/config.js');
 
   // ---- 7: Plan mode: one plan; approving it applies all without a model call ----
   app.updateConfig({ dreaming: { ...app.config().dreaming, mode: 'plan' } });
-  clock += 1000;
+  // (the turns' times are real ones: on a slow machine this clock must not fall behind them)
+  clock = Math.max(clock, Date.now()) + 1000;
   const E = await send(proj, 'Release chore once more [sE]', [{ content: 'Done.' }]);
   dreamReply({ toolCalls: [call('propose_skill', { ...skillArgs, sessions: [A, B, E] }), call('propose_memory', { ...memArgs, scope: 'user', add: ['Use pnpm'] })] });
   dreamReply({ content: 'Two suggestions.' });
