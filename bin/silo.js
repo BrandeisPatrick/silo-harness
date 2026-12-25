@@ -1217,7 +1217,7 @@ function runHow(flags, mode) {
 
 /** silo run --show-prompt: the prompt goes to standard output as it is sent, what is said of it to standard error */
 async function showPrompt(runPrompt, how) {
-  const { prompt, note, changes } = await runPrompt(how).catch((err) => fail(err.message, err.usage ? 2 : 1));
+  const { prompt, note, changes } = await runPrompt(how).catch((err) => fail(err.message, err.policy ? 5 : err.usage ? 2 : 1));
   emit(prompt, { prompt, note, changes: changes ? changes.split('\n') : [] });
   if (!JSON_OUT) process.stderr.write(`\nsilo: ${prompt.length.toLocaleString('en-US')} characters. A note with the folder, the date and the mode goes with the first message.\n${changes ? `${changes}\n` : ''}`);
   await new Promise((resolve) => process.stdout.write('', resolve));

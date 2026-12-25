@@ -19,7 +19,7 @@ import { actionLine, modeWords, narrower, parseRule, probeSandbox, sandboxSettin
 import { hideKnown, scrub, tilde } from './platform';
 import { mostRuns } from './records';
 import { tidyRecords } from './records/setup';
-import { type AgentFile, findAgent, loadAgents, withFolder } from './workspace';
+import { type AgentFile, agentsOn, findAgent, loadAgents, withFolder } from './workspace';
 import { callSource, errorMessage, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { agentNamed } from './subagents/setup';
@@ -176,12 +176,17 @@ function callLine(name: string, args: unknown): string {
 
 /** The file of the agent --agent names */
 function agentGiven(cwd: string, cfg: AppConfig, name: string): AgentFile {
+  const all = loadAgents(cwd);
+  if (findAgent(all, name) && !findAgent(agentsOn(all, settingsLayer.info().managed?.lists?.agentsOff), name)) throw refusedBy(`--agent: your organisation has turned off the agent ${name}.`);
   try {
     return agentNamed(cwd, cfg.agentsOff, name);
   } catch (err) {
     throw new SiloRunError(`--agent: ${errorMessage(err)}`, true);
   }
 }
+
+/** The mode of a run as the agent of `file`, which may ask for a tighter one and never for a looser; one that is allowed */
+const modeAs = (file: AgentFile | undefined, mode: PermissionMode): PermissionMode => policy.mode(file?.mode ? narrower(mode, file.mode) : mode);
 
 const ENDED: Partial<Record<SiloRunResult['reason'], (cfg: AppConfig, o: SiloRunOptions) => string>> = {
   max_turns: (cfg) => `Stopped at the turn limit (${cfg.maxTurns}); raise it with --max-turns.`,
@@ -237,11 +242,11 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   }
   let cfg = await readyConfig(o);
   const before = o.resume ? findRun(o) : undefined;
-  // The agent it runs as, or ran as before. Its file may ask for a tighter mode than --mode, never for a looser one
+  // The agent it runs as, or ran as before
   const was = before && storedSession(path.join(runsDir(o.dataDir), before))?.agent?.name;
   const file = o.agent !== undefined ? agentGiven(cwd, cfg, o.agent) : was ? findAgent(loadAgents(cwd), was) : undefined;
-  const mode = file?.mode ? narrower(o.mode, file.mode) : o.mode;
-  if (mode === 'plan' && o.mode !== 'plan') notInPlan(`the agent "${file!.name}" is in Plan mode by its file, which`);
+  const mode = modeAs(file, o.mode);
+  if (mode === 'plan' && o.mode !== 'plan') notInPlan(`the agent "${file!.name}" is in Plan mode by its file${file!.mode === 'plan' ? '' : ' and what your organisation allows'}, which`);
   const run = before ?? newRun(o.dataDir, mostRuns(cfg, KEEP_RUNS));
   const sessionsDir = path.join(runsDir(o.dataDir), run);
   fs.mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
@@ -375,9 +380,10 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     const ownModel = !!(o.model || o.provider);
     if (!ownModel) app.runtime.setModel(id, ready.model);
     const notes = ownModel ? [] : ready.notes;
-    if (a.mode && a.mode !== mode) notes.push(`its mode is ${modeWords(mode).name}, that of the run, and not ${modeWords(a.mode).name} (--mode ${a.mode})`);
+    const closed = a.mode && narrower(o.mode, a.mode) === a.mode && policy.dropped(a.mode, 'run');
+    if (a.mode && a.mode !== mode && !closed) notes.push(`its mode is ${modeWords(mode).name}, that of the run, and not ${modeWords(a.mode).name} (--mode ${a.mode})`);
     if (a.worktree) notes.push('it works in this folder, since only a sub-session gets a git worktree of its own');
-    return notes.map((n) => `Not as the file of the agent "${a.name}" asks: ${n}.`);
+    return [...(closed ? [closed] : []), ...notes.map((n) => `Not as the file of the agent "${a.name}" asks: ${n}.`)];
   };
 
   let end: RunEnd | null = null;
@@ -472,7 +478,7 @@ export async function runPrompt(o: Omit<SiloRunOptions, 'prompt'>): Promise<{ pr
       const ready = await app.service<SubagentsService>('subagents')!.prepare(id, cwd, file.name);
       app.store.get(id)!.agent = ready.agent;
       if (!o.model && !o.provider) app.runtime.setModel(id, ready.model);
-      if (file.mode) app.runtime.setMode(id, narrower(o.mode, file.mode));
+      if (file.mode) app.runtime.setMode(id, modeAs(file, o.mode));
     }
     const { prompt } = app.runtime.agentFor(id);
     const cfg = app.configFor(id);
@@ -532,8 +538,11 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
   // Known before the work is done, not after it
   if (o.record !== undefined && (!o.record || isDir(o.record) || !isDir(path.dirname(o.record)))) throw new SiloRunError(`--record: ${!o.record ? 'name a file' : isDir(o.record) ? `${o.record} is a folder; name a file in it` : `there is no folder ${path.dirname(o.record)}`}.`, true);
   const root = commandRuns(o.dataDir);
-  // Who goes on with a run and names no mode goes on in the one it is in
-  const mode = o.mode ?? (o.resume ? modeOfRun(root, o.resume, cwd) : undefined) ?? 'ask';
+  const off = policy.why('run') ?? policy.why('feature', 'flows');
+  if (off) throw refusedBy(off);
+  // Who goes on with a run and names no mode goes on in the one it is in, or in the nearest that is allowed
+  const was = o.mode || !o.resume ? undefined : modeOfRun(root, o.resume, cwd);
+  const mode = o.mode ?? (was ? policy.mode(was) : 'ask');
   o = { ...o, cwd, mode };
   const cfg = await readyConfig({ ...o, mode });
   let unlock = () => {};
@@ -566,6 +575,8 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     let start: Parameters<typeof drive>[0]['start'];
     if (!o.resume) {
       const file = flowNamed(app, flows, cwd, o.flow ?? '');
+      const no = flows.runs.notAllowed(file.info, cwd);
+      if (no) throw refusedBy(no);
       const ask = o.agree ? '' : toAgree(app, flows, cwd, file, mode);
       if (ask) throw new SiloRunError(ask, true);
       start = { file, answers: o.answers ?? {} };
@@ -592,7 +603,11 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     const provider = resolveProvider(cfg);
     const about = { run, folder: cwd, provider: provider.label, model: provider.model, mode };
     const name = start?.file.info.name ?? flows.runs.nameOf(run);
-    const begun = () => onEvent({ type: 'start', flow: name, ...about, resumed: !start });
+    const dropped = was && policy.dropped(was, 'run');
+    const begun = () => {
+      onEvent({ type: 'start', flow: name, ...about, resumed: !start });
+      if (dropped) onEvent({ type: 'notice', text: dropped });
+    };
     const came = await drive({
       app,
       flows,
