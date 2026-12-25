@@ -69,7 +69,7 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
     const { checkSetting } = dist('config/settings.js');
     const file = path.join(t.tmp, 'settings.json');
     fs.writeFileSync(file, JSON.stringify({ flows: { limits: { usd: 100 } } }));
-    const read = (scope) => dist('config/settings-file.js').analyse(file, scope, { env: {}, applyEnv: () => undefined, trustedHash: '', willApply: () => true });
+    const read = (scope) => dist('config/settings-file.js').analyse(file, { own: scope === 'project' ? t.cfg() : undefined, env: {}, applyEnv: () => undefined, trustedHash: '', willApply: () => true });
     check("a project's settings may not raise what a run may cost", read('project').info.invalid.some((x) => /may not set flows/.test(x.message)) && !read('project').info.keys.length && !read('user').info.invalid.length && read('user').info.keys.length === 1, [read('project').info, read('user').info]);
     check('limits are looked at', checkSetting('flows.limits', { usd: 3 }) === null && /above 0/.test(checkSetting('flows.limits', { usd: 0 })) && /not a limit/.test(checkSetting('flows.limits', { euros: 3 })), checkSetting('flows.limits', { usd: 0 }));
   }

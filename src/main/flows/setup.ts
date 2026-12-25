@@ -130,7 +130,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   });
 
   app.commands.register(flowCommand(flows));
-  for (const tool of flowTools(app, flows)) app.tools.register({ ...tool, optional: true, group: 'flows' });
+  for (const tool of flowTools(app, flows)) app.tools.register({ ...tool, optional: true, group: 'flows', asksItself: true });
   app.prompt.add('flows', () => PROMPT_SECTION, { optional: true, group: 'flows' });
 
   // ---------- The files, read again when they change ----------

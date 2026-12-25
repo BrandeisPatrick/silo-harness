@@ -55,7 +55,7 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       if (!ok.ok) return says(`Not written: ${ok.message}`);
       try {
         fs.mkdirSync(path.dirname(file), { recursive: true });
-        await ctx.beforeChange(file);
+        await ctx.beforeChange(file, Buffer.from(text));
         fs.writeFileSync(file, text);
       } catch (err) {
         return says(`Error: ${file} could not be written: ${why(err)}`);

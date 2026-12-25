@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FlowAsk, FlowConsent, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { App } from '../app';
-import { MAX_RUNNING } from '../agent';
+import { subagentLimits } from '../config';
 import { onMachine } from '../platform';
 import { providerNames } from '../providers';
 import { markProject, whyNoWorktree } from '../workspace';
@@ -86,12 +86,12 @@ export class Runs {
     opts: RunsOptions = {},
   ) {
     this.root = opts.root ?? runsFolder(app.userData);
-    const places = opts.places ?? MAX_RUNNING - FREE;
+    const places = () => opts.places ?? Math.max(1, subagentLimits(app.config()).maxTotal - FREE);
     this.host = {
       app,
       root: this.root,
       now: opts.now ?? Date.now,
-      mayStart: () => app.runtime.running().length < places,
+      mayStart: () => app.runtime.running().length < places(),
       changed: (run) => {
         for (const cb of [...this.listeners]) cb(run);
         const rest = run.rest();
