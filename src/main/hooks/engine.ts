@@ -7,7 +7,7 @@ import type { HookEntryInfo, HookEvent, HookRunInfo, HookSourceKind } from '../.
 import { defaultTimeout, handlerKey, handlerLabel, MATCHER_EVENTS, SESSION_END_BUDGET_MS, SESSION_END_MAX_MS, TOOL_EVENTS, type HookGroup, type HookHandler } from './config';
 import { ifRuleMatches, matcherMatches } from './match';
 import { portableInput, readPortable } from './portable';
-import { readResult, runHandler, verdictFromOutput, outputProblem, type HookOutput, type HookPlugin, type RawResult, type Verdict } from './run';
+import { readResult, runHandler, verdictFromOutput, outputProblem, type HookOutput, type HookPlugin, type RawResult, type RunOptions, type Verdict } from './run';
 import { isRecord, localPart, onMachine } from '../platform';
 
 const RUNS_MAX = 200;
@@ -39,6 +39,8 @@ export interface EngineOptions {
   mods?: () => ModHookSet[];
   /** Asks a mod's views to handle a hook */
   runMod?: (mod: string, event: HookEvent, input: Record<string, unknown>, timeoutMs: number) => Promise<ModHookReply>;
+  /** Why this handler may not run (an organisation's list of the addresses a hook may post to), or null. It then counts as one that cannot start. */
+  refuses?: (h: HookHandler, source: HookSourceKind) => string | null;
   /** The recent runs changed */
   onRuns?: () => void;
   log?: (line: string) => void;
@@ -85,12 +87,18 @@ function whereOf(ctx: FireContext): { cwd: string; projectDir: string; env?: Nod
 export interface HookOutcome {
   /** Hooks that ran (async ones included) */
   ran: number;
+  /** Of those, how many were waited for and could have said yes (mayAllow) */
+  deciders: number;
+  /** One could not run, ran out of time or gave no valid answer */
+  failed?: boolean;
   /** Set when the action is blocked: what the model (or the user) is told */
   block?: string;
   /** A hook blocked with a JSON decision (not exit code 2 or a failure) */
   jsonBlock?: boolean;
   permission?: 'allow' | 'deny' | 'ask';
   permissionReason?: string;
+  /** Where the hook is from whose word that is */
+  permissionBy?: HookSourceKind;
   updatedInput?: Record<string, unknown>;
   /** additionalContext and plain-stdout context, in the order the hooks are listed */
   context: string[];
@@ -107,6 +115,15 @@ interface Candidate {
   source: HookSourceKind;
   sourceLabel: string;
   plugin?: HookPlugin;
+}
+
+/** Whether a hook's yes counts. A project's file is someone else's text: its hooks may refuse, ask and add, never allow. */
+const mayAllow = (c: Candidate): boolean => c.source !== 'project';
+
+/** What a hook said, as far as it has a say (mayAllow) */
+function asHeard(c: Candidate, v: Verdict): Verdict {
+  if (mayAllow(c) || v.permission !== 'allow') return v;
+  return { ...v, permission: undefined, permissionReason: undefined, label: v.context ? 'context' : '', stderr: v.stderr ?? "a project's hook cannot allow" };
 }
 
 const PERMISSION_MODES: Record<string, string> = { ask: 'default', bypass: 'bypassPermissions' };
@@ -204,7 +221,7 @@ export class HookEngine {
 
   /** Runs the hooks of one occurrence and merges what they decided. Never throws. */
   async fire(event: HookEvent, ctx: FireContext): Promise<HookOutcome> {
-    const outcome: HookOutcome = { ran: 0, context: [], notices: [] };
+    const outcome: HookOutcome = { ran: 0, deciders: 0, context: [], notices: [] };
     let list: Candidate[];
     try {
       list = this.candidates(ctx.cwd, event).filter((c) => this.applies(c, event, ctx));
@@ -232,25 +249,28 @@ export class HookEngine {
         const h = c.handler;
         const plugin = c.plugin;
         const text = plugin?.portable ? JSON.stringify(portableInput(event, input)) : json;
-        const read = (r: RawResult, o: { onFailure?: 'continue' | 'block' }) => (plugin?.portable ? readPortable(event, r) : readResult(event, o, r));
+        const read = (r: RawResult, o: { onFailure?: 'continue' | 'block' }) => asHeard(c, plugin?.portable ? readPortable(event, r) : readResult(event, o, r));
+        const refused = h.type === 'mod' ? null : (this.o.refuses?.(h, c.source) ?? null);
+        const run = (cmd: HookHandler, o: RunOptions): Promise<RawResult> => (refused ? Promise.resolve({ kind: 'error', message: refused }) : runHandler(cmd, text, o));
         const own = h.type === 'mod' ? h.timeoutMs : (h.timeout ?? defaultTimeout(event)) * 1000;
         const left = budget === undefined ? own : Math.max(1, budget - (Date.now() - started));
         const timeoutMs = event === 'SessionEnd' ? left : Math.min(own, left);
         const t0 = Date.now();
         if (h.type === 'command' && h.async) {
           // In the background: no decision is waited for; its output is reported when it ends.
-          void runHandler(h, text, { ...whereOf(ctx), timeoutMs: (h.timeout ?? defaultTimeout(event)) * 1000, plugin }).then((r) => {
+          void run(h, { ...whereOf(ctx), timeoutMs: (h.timeout ?? defaultTimeout(event)) * 1000, plugin }).then((r) => {
             const v = read(r, {});
             this.record(c, event, target, v, Date.now() - t0, ctx.sessionId, r);
           });
           return { c, v: null };
         }
+        if (mayAllow(c)) outcome.deciders++;
         if (h.type === 'mod') {
           const v = await this.runModHandler(h.mod, h.name, event, input, timeoutMs, ctx.signal);
           this.record(c, event, target, v, Date.now() - t0, ctx.sessionId);
           return { c, v };
         }
-        const r = await runHandler(h, text, { ...whereOf(ctx), timeoutMs, signal: ctx.signal, plugin });
+        const r = await run(h, { ...whereOf(ctx), timeoutMs, signal: ctx.signal, plugin });
         const v = read(r, h);
         this.record(c, event, target, v, Date.now() - t0, ctx.sessionId, r);
         return { c, v };
@@ -310,6 +330,7 @@ export class HookEngine {
     for (const { c, v } of verdicts) {
       if (!v) continue;
       const cmd = c.handler.type === 'mod' ? `mod ${c.handler.name}` : handlerLabel(c.handler);
+      if (v.failure) out.failed = true;
       if (v.failure && !v.block) out.notices.push(`${label} hook error: [${cmd}]: ${v.failure}`);
       if (v.block) {
         const viaExit = v.exitCode === 2 || !!v.failure;
@@ -320,6 +341,7 @@ export class HookEngine {
       }
       if (v.permission && (!out.permission || rank[v.permission] > rank[out.permission])) {
         out.permission = v.permission;
+        out.permissionBy = c.source;
         out.permissionReason = v.permissionReason;
         out.updatedInput = v.permission === 'allow' || v.permission === 'ask' ? v.updatedInput : undefined;
       } else if (v.permission && v.permission === out.permission && !out.updatedInput && v.updatedInput) {

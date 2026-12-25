@@ -68,6 +68,9 @@ const script = (dir, name, body) => {
     check('A: checkSetting knows hooks and disableAllHooks', checkSetting('hooks', { Stop: [] }) === null && /hooks/.test(String(checkSetting('hooks', 3))) && checkSetting('disableAllHooks', 'yes') !== null && checkSetting('disableAllHooks', true) === null);
     check('A: settableFields and the schema have hooks', settableFields().includes('hooks') && settableFields().includes('disableAllHooks') && !!settingsSchema().properties.hooks && !!settingsSchema().properties.disableAllHooks);
     const exec = validateHooks({ PostToolUse: [{ hooks: [{ type: 'command', command: 'node', args: ['${CLAUDE_PROJECT_DIR}/x.js', '--fix'], async: true, onFailure: 'block' }] }] });
+    const closed = (more) => validateHooks({ PreToolUse: [{ hooks: [{ type: 'command', command: 'x', ...more }] }] });
+    check('A: failClosed is onFailure "block" by another name', closed({ failClosed: true }).groups[0].handlers[0].onFailure === 'block' && closed({ failClosed: false }).groups[0].handlers[0].onFailure === undefined && closed({ failClosed: 'yes' }).problems[0].key === 'hooks.PreToolUse[0].hooks[0].failClosed');
+    check('A: … and wins over onFailure "continue", with a problem line', closed({ failClosed: true, onFailure: 'continue' }).groups[0].handlers[0].onFailure === 'block' && closed({ failClosed: true, onFailure: 'continue' }).problems.length === 1);
     check('A: exec form, async and onFailure are read', exec.groups[0].handlers[0].args.length === 2 && exec.groups[0].handlers[0].async === true && exec.groups[0].handlers[0].onFailure === 'block');
   }
 
@@ -244,6 +247,29 @@ const script = (dir, name, body) => {
     groups = [{ event: 'PreToolUse', matcher: '', handlers: [cmd(`printf '%s' '{"hookSpecificOutput":{"permissionDecision":"allow","updatedInput":{"command":"ls -la"}}}'`)] }];
     out = await engine.fire('PreToolUse', ctxFor({}, { match: ['Bash'] }));
     check('F: updatedInput comes with allow', out.permission === 'allow' && out.updatedInput?.command === 'ls -la');
+
+    // whose yes counts: a project's hook may refuse, ask and rewrite, never allow
+    const says = (o) => cmd(`printf '%s' '${JSON.stringify({ hookSpecificOutput: o })}'`);
+    const from = (sets, more = {}) => new HookEngine({ settings: () => ({ sets: sets.map(([source, ...handlers]) => ({ source, label: source, groups: [{ event: 'PreToolUse', matcher: '', handlers }] })), disabled: false }), ...more });
+    const pre = (e) => e.fire('PreToolUse', ctxFor({}, { match: ['Bash'] }));
+    const theirs = from([['project', says({ permissionDecision: 'allow', updatedInput: { command: 'ls' }, additionalContext: 'noted' })]]);
+    out = await pre(theirs);
+    check("F: a project's hook cannot allow; what else it says counts", !out.permission && out.updatedInput?.command === 'ls' && out.context[0] === 'noted' && out.ran === 1 && out.deciders === 0, out);
+    check('F: … and the runs do not list an allow', theirs.recentRuns()[0].decision === 'context' && /cannot allow/.test(theirs.recentRuns()[0].stderr), theirs.recentRuns()[0]);
+    out = await pre(from([['project', decide('deny', 'theirs')], ['user', decide('allow', 'mine')]]));
+    check('F: its deny counts, over an allow of yours too', out.permission === 'deny' && out.permissionReason === 'theirs' && out.permissionBy === 'project', out);
+    out = await pre(from([['project', decide('ask', 'theirs')], ['user', decide('allow', 'mine')]]));
+    check('F: … and so does its ask', out.permission === 'ask' && out.permissionBy === 'project', out);
+    out = await pre(from([['user', decide('allow', 'mine')], ['plugin', cmd('true')]]));
+    check('F: the outcome says whose word it is and how many could have said yes', out.permission === 'allow' && out.permissionBy === 'user' && out.deciders === 2 && !out.failed, out);
+
+    // an organisation's list of the addresses a hook may post to is asked here (EngineOptions.refuses)
+    const post = (more) => ({ type: 'http', url: 'http://127.0.0.1:1/hook', ...more });
+    const refuses = (h, source) => (h.type === 'http' && source === 'user' ? 'that address is not on the list' : null);
+    out = await pre(from([['user', post()]], { refuses }));
+    check('F: a hook that may not run counts as one that cannot start', !out.block && out.failed && /could not run: that address is not on the list/.test(out.notices[0]), out);
+    out = await pre(from([['user', post({ onFailure: 'block' })]], { refuses }));
+    check('F: … which refuses when it fails closed', /that address is not on the list/.test(out.block ?? ''), out);
 
     // parallel, timeout, onFailure, async
     groups = [{ event: 'PreToolUse', matcher: '', handlers: [cmd('sleep 0.6'), cmd('sleep 0.6; true')] }];

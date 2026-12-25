@@ -23,6 +23,8 @@ Settings → Developer → Hooks lists the hooks in effect, grouped by event (wi
 | an installed [plugin](plugins.md) | while the plugin is on |
 | a mod with the `hooks` permission | while the mod is on (see [mods.md](mods.md#hooks)) |
 
+**A project's hooks may tighten, never loosen.** They can refuse a call, ask for the card, rewrite the input and add context, but an `allow` of theirs counts as no opinion: your own hooks, plugins and mods can allow, a repository cannot allow itself.
+
 Hooks from several places all run; the same handler defined in both files runs once. `"disableAllHooks": true` in your own file turns off every hook from the settings files and from plugins (a mod's still run; turn the mod off for that). In a project's file it turns off that file's hooks only: yours and your plugins' go on. Hooks of a project are those of the session's own folder.
 
 ## Events
@@ -59,7 +61,7 @@ Claude Code's other events (`PermissionRequest`, `SubagentStart`, `FileChanged`,
 | `url` | http | POSTed the input; `headers` may use `$VAR` from `allowedEnvVars` only |
 | `timeout` | | seconds (default 600; 30 on UserPromptSubmit). A hook past it is stopped and decides nothing |
 | `async` | | run in the background; nothing waits for its decision (its run is still listed) |
-| `onFailure` | | `"block"`: a hook that fails, times out or cannot start blocks the action (not on Stop and SubagentStop) |
+| `failClosed` | | `true`: a hook that fails, times out or cannot start refuses the action (not on Stop and SubagentStop), for a guard that must not be passed by breaking it. `"onFailure": "block"` is the same |
 | `statusMessage` | | said in the status line while the hook runs |
 
 `shell` is accepted (shell-form commands always run with `sh`); `asyncRewake` is read as `async`; `once` is ignored, as in Claude Code's settings files.
@@ -110,7 +112,7 @@ Credentials never reach a hook. When `browser_type` types into a password, one-t
 
 | Stdout | Exit 0 | Exit 2 | Another code |
 | --- | --- | --- | --- |
-| one JSON object that fits the schema | its fields apply | blocks; the fields are read but cannot undo the block | the fields alone decide (with `onFailure: "block"`, a failure) |
+| one JSON object that fits the schema | its fields apply | blocks; the fields are read but cannot undo the block | the fields alone decide (with `failClosed`, a failure) |
 | JSON that does not parse or fit | a non-blocking error | blocks, with stderr as the reason | a non-blocking error |
 | plain text or nothing | nothing, except on UserPromptSubmit and SessionStart (context) and PreCompact (summary instructions) | blocks, with stderr as the reason | a non-blocking error with the first line of stderr |
 
@@ -118,7 +120,7 @@ A block on a tool call reaches the model as Claude Code words it: `PreToolUse:Ba
 
 JSON fields: `continue` (`false` ends the run after the current step; `stopReason` is shown), `stopReason`, `suppressOutput` (accepted), `systemMessage` (a notice), `decision: "block"` with `reason` (PostToolUse, PostToolUseFailure, UserPromptSubmit, Stop, SubagentStop), and `hookSpecificOutput` with `permissionDecision` (`allow`, `deny`, `ask`), `permissionDecisionReason` and `updatedInput` (PreToolUse; the older `decision: "approve"`/`"block"` is read as allow/deny) and `additionalContext` (PreToolUse, PostToolUse, UserPromptSubmit, SessionStart).
 
-The hooks of one event run in parallel, each within its own timeout. Their decisions merge: `deny` wins over `ask`, which wins over `allow`; any block blocks; context is joined in order. `allow` skips the approval card, but what the mode refuses outright (edits in Plan mode) stays refused. `ask` shows the card in every mode, Bypass included, with the hook's reason on it. A hook that says nothing leaves the usual approval rules in charge: staying silent does not approve.
+The hooks of one event run in parallel, each within its own timeout. Their decisions merge: `deny` wins over `ask`, which wins over `allow`; any block blocks; context is joined in order. `allow` skips the approval card, but what the mode refuses outright (edits in Plan mode) stays refused. `ask` shows the card in every mode, Bypass included, with the hook's reason on it. A hook that says nothing leaves the usual approval rules in charge: staying silent does not approve. No `allow` counts from a project's hook.
 
 **Stop.** A block sends the run back to the model with the reason as a note, and Stop fires again when it ends, with `stop_hook_active: true`. An exit code 2 sends a run back once; after that only a JSON `"decision": "block"` does, so a script that checks `stop_hook_active` decides for itself, and no run is sent back more than 8 times. A message that comes in while a Stop hook runs (yours, a sub-session's report, a schedule) is delivered in the same run, and Stop fires again after it.
 
@@ -166,4 +168,5 @@ npm test >/dev/null 2>&1 || { echo 'The tests fail; fix them before you stop.' >
 - No `/hooks` menu, no managed settings, no `allowedHttpHookUrls`; hooks in skills and agent files are not read; `terminalSequence`, `asyncRewake`'s wake-up and `once` are not supported; an async hook's output is recorded but not delivered to the model.
 - Shell-form commands run with `/bin/sh -c`; there is no PowerShell.
 - A Stop hook's exit code 2 sends a run back once per run (see Stop above).
-- Additions: the `silo_tool_name`, `silo_tool_input`, `silo_mcp_tool` (an MCP call's real tool name) and `silo_reason` fields, `SILO_PROJECT_DIR`, and mods as a hook source.
+- Additions: the `silo_tool_name`, `silo_tool_input`, `silo_mcp_tool` (an MCP call's real tool name) and `silo_reason` fields, `SILO_PROJECT_DIR`, `failClosed`, and mods as a hook source.
+- A project's hook cannot allow a call.

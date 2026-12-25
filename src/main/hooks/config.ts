@@ -196,6 +196,14 @@ function validateHandler(h: unknown, at: string, bad: (key: string, message: str
     if (h.onFailure !== 'continue' && h.onFailure !== 'block') no('onFailure', `expected "continue" or "block"`);
     else common.onFailure = h.onFailure;
   }
+  // The same by another name, and the stricter of the two when a handler says both
+  if (h.failClosed !== undefined) {
+    if (typeof h.failClosed !== 'boolean') no('failClosed', `expected true or false, got ${kind(h.failClosed)}`);
+    else if (h.failClosed) {
+      if (common.onFailure === 'continue') bad(`${at}.onFailure`, 'says "continue", and failClosed says to block; it blocks');
+      common.onFailure = 'block';
+    }
+  }
   if (h.if !== undefined) {
     if (typeof h.if !== 'string' || !h.if.trim()) no('if', 'expected one permission rule, e.g. "Bash(git *)" or "Edit(*.ts)"');
     else if (!/^[A-Za-z0-9_.\-]+(\(.*\))?$/s.test(h.if.trim())) no('if', `"${h.if}" is not a permission rule; write Tool or Tool(pattern), e.g. "Bash(rm *)"`);
@@ -246,6 +254,7 @@ export function hooksSchema(): JsonSchema {
     if: { type: 'string', description: 'Tool events only: one permission rule, e.g. "Bash(git *)" or "Edit(*.ts)". The handler runs only when the tool call matches it.' },
     statusMessage: { type: 'string', description: 'Shown in the status line while the hook runs.' },
     onFailure: { enum: ['continue', 'block'], description: 'Whether the action goes ahead when the hook fails, times out or cannot start (default "continue").' },
+    failClosed: { type: 'boolean', description: 'true: a hook that fails, times out or cannot start refuses the action. The same as onFailure "block".' },
   };
   const handler = {
     type: 'object',

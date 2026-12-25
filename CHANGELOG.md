@@ -89,6 +89,7 @@
 - **What a repository may set.** A project's settings file can tighten what you allow and no longer loosen it: not Auto or Bypass, not your limits, web search or trash ([details](docs/configure.md#what-a-projects-file-may-set)).
 - **Rules that come with a repository.** A project's settings file may refuse commands or ask first, such as `terraform apply`; its rules hold at once and never allow anything ([details](docs/configure.md#permission-rules)).
 - **See what a project changes.** Before its settings apply you see each value before and after and every command; a provider's own address needs a tick of its own ([details](docs/configure.md#trusting-a-projects-file)).
+- **A project's hook can no longer allow a tool call.** A repository's hooks may refuse, ask and add, as its permission rules may; only yours, your plugins' and your mods' can say yes. `failClosed: true` on a hook refuses the action when the hook itself breaks. ([details](docs/hooks.md#where-hooks-come-from))
 
 ### Upgrade notes
 

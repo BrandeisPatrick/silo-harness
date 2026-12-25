@@ -15,8 +15,8 @@ export type HookEvent =
   | 'PostCompact'
   | 'SessionEnd';
 
-/** Where a hook comes from: a settings.json file, an installed plugin, or a mod (its key). */
-export type HookSourceKind = 'user' | 'project' | 'plugin' | 'mod';
+/** Where a hook comes from: an organisation's managed settings, a settings.json file, an installed plugin, or a mod (its key). */
+export type HookSourceKind = 'managed' | 'user' | 'project' | 'plugin' | 'mod';
 
 /** One hook in effect, as Settings → Hooks lists it. */
 export interface HookEntryInfo {

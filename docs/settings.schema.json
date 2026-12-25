@@ -1208,6 +1208,10 @@
                       "block"
                     ],
                     "description": "Whether the action goes ahead when the hook fails, times out or cannot start (default \"continue\")."
+                  },
+                  "failClosed": {
+                    "type": "boolean",
+                    "description": "true: a hook that fails, times out or cannot start refuses the action. The same as onFailure \"block\"."
                   }
                 },
                 "allOf": [
