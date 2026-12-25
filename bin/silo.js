@@ -801,6 +801,10 @@ async function doctor(flags) {
   const app = load('app/index.js');
   const network = await app.networkStatus(cfg);
   if (network.problem) problems.push(`${network.problem}.`);
+  // (the same goes for a proxy and a certificate file)
+  const named = [network.proxy && network.from, network.caFile && network.caFile.from].filter((n) => /^[A-Z_]+$/.test(n || '') && !info.files.some((f) => f.applied && f.keys.some((k) => k.toUpperCase() === `ENV.${n}`)));
+  if (named.length) notes.push(`${named.join(' and ')} ${named.length > 1 ? 'are' : 'is'} set in this shell. The app started from the Dock or Finder does not see ${named.length > 1 ? 'them' : 'it'}; network.proxy and network.caFile in ${settingsFile()} count for both.`);
+  if (flags.reach && process.platform === 'darwin' && !network.from) notes.push('The app also asks macOS for a proxy, which this command cannot. Settings → Developer → Check connections shows what the app reaches.');
   const ownerOfProvider = info.owned.provider === 'user' ? 'settings.json' : info.owned.provider === 'project' ? "the project's settings.json" : 'config.json (the window)';
   const userFile = info.files.find((f) => f.scope === 'user');
   const projectFile = info.files.find((f) => f.scope === 'project');
