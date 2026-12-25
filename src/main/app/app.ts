@@ -191,6 +191,8 @@ export class AppHost implements App {
     this.terminal = opts.terminal;
     this.artifacts = opts.artifacts;
     this.store = new SessionStore(opts.sessionsDir ?? path.join(opts.userData, 'sessions'));
+    // (the first quit handler registered is the last to run)
+    this.onQuit(() => this.store.saveUnsaved());
 
     this.events = { on: (cb) => this.runtime.onEvent(cb) };
     this.tools = {

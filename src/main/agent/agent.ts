@@ -1,5 +1,5 @@
 import type { ContextBreakdown } from '../../shared/context';
-import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, RefusedAction, TaskItem, UserQuestion } from '../../shared/types';
+import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, RefusedAction, RunEndReason, TaskItem, UserQuestion } from '../../shared/types';
 import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolveProvider } from '../providers';
 import type { ToolCall, Usage } from '../providers';
 import { allGroupsUpFront, essentialToolsOnly } from '../providers';
@@ -580,81 +580,72 @@ export class Agent {
    * run keeps the rest of the queue until after its first model call.
    */
   async startRun(userText: string, attachments: ImageAttachment[], opts: SendOptions, queuedId?: string): Promise<void> {
+    let cfg = this.getConfig();
     this.running = true;
     this.planSubmitted = false;
+    this.hookStop = null;
     this.abortController = new AbortController();
     const signal = this.abortController.signal;
-    // A session from before folders were per session adopts the app's folder the first time it runs.
-    if (!this.session.cwd) this.session.cwd = this.getConfig().workingDirectory;
-    this.runCwd = this.session.cwd;
-    this.context.beforeRun();
-    let cfg = withEnvKept(this.sessionConfig());
-    // The thinking setting holds for the whole run, so one tool loop never switches between thinking and not
-    this.runThinking = thinkingModeOf(cfg);
-    let reason: 'done' | 'aborted' | 'max_turns' | 'error' | 'plan' | 'loop' = 'done';
-    let lastText = '';
-    // Where the run's time goes (agent/perf.ts): always kept in memory, written to a file only when asked for
-    // How many read-only calls of one reply may run together (AppConfig.toolConcurrency; 1: one at a time)
-    const limit = concurrencyLimit(cfg.toolConcurrency);
-    const timer = new RunTimer({ session: this.timingId, mode: cfg.permissionMode, limit });
-    this.runTimer = timer;
-    this.turnTimer = null;
-    // Every counted call of the run, checks included, for run.end's result (cost.ts)
-    const runSession = this.session;
-    startRunTally(runSession);
-    const info = this.runInfo(cfg);
-
-    const skills = this.getSkills(cfg.workingDirectory);
-    this.skillUse.begin();
-    const content = messageFor(this, userText, cfg.workingDirectory, skills) + (opts.blocks ? `\n\n${opts.blocks}` : '');
-    this.repairTail(); // a session saved mid-run (rename, generated title) and then quit may end in unanswered tool calls
     const origin = opts.origin ?? 'user';
-    this.hookStop = null;
-    // Hooks: SessionStart the first time this session runs, then UserPromptSubmit, which may drop the message. Without
-    // any, nothing here waits, so the message is in the conversation by the time send() returns.
-    const early = (!this.sessionStarted && this.hasHooks('SessionStart')) || this.hasHooks('UserPromptSubmit');
-    let accepted: { ok: boolean; context: string[] } = { ok: true, context: [] };
-    this.runStartedAt = Date.now();
-    this.turnClock = null;
-    if (early) {
-      this.emit({ type: 'run_start', timing: timer.id, info });
-      await this.startSessionHooks();
-      accepted = await this.promptHooks(userText, origin, opts.from);
-      if (!accepted.ok || signal.aborted) {
-        // A message sent from the queue goes back to the composer as a refused queued one does
-        if (queuedId) this.emit({ type: 'queue_dropped', id: queuedId });
-        const next = this.takeSendingNow();
-        this.abortController = null;
-        this.runCwd = null;
-        this.runThinking = null;
-        this.runTimer = null;
-        if (!next) {
-          this.running = false;
-          this.dropQueue();
-        }
-        const ended = signal.aborted ? 'aborted' : 'done';
-        const result = this.runResult(timer.finish(ended), runSession);
-        this.emit(next ? { type: 'run_end', reason: ended, continued: true, ...result } : { type: 'run_end', reason: ended, ...result });
-        if (next) this.continueWith(next);
-        return;
-      }
-    } else this.sessionStarted = true;
-    this.startTurn(userText, origin, opts.from);
-    this.store.append(this.session, userMessage(content, attachments));
-    this.addHookNote('UserPromptSubmit', accepted.context);
-    this.context.runStarted();
-    // Auto mode's check gets another chance to reach its model with each run
-    this.autoState().unavailable = false;
-    if (!early) this.emit({ type: 'run_start', timing: timer.id, info });
-    // The queued row leaves the queue and becomes the message's bubble, as a delivered queued message does
-    if (queuedId) this.emit({ type: 'queue_delivered', id: queuedId });
-    this.emitUserMessage(userText, attachments.length, origin, opts.from);
-    // Saved now, not only at the end: the session gets its title from this message at once, so a sidebar with
-    // several running sessions does not show several "New session" rows.
-    this.store.save(this.session);
-    this.emit({ type: 'session_changed', session: toMeta(this.session) });
-
+    const runSession = this.session;
+    let reason: RunEndReason = 'done';
+    let lastText = '';
+    /** Where the run's time goes (agent/perf.ts): always kept in memory, written to a file only when asked for */
+    let timer: RunTimer | null = null;
+    /** The message is in the conversation: until then a hook may drop it, and nothing of the run is kept */
+    let entered = false;
+    // Whatever goes wrong from here on, the run ends: what it needs before the message is stored included
     try {
+      // A session from before folders were per session adopts the app's folder the first time it runs.
+      if (!this.session.cwd) this.session.cwd = cfg.workingDirectory;
+      this.runCwd = this.session.cwd;
+      this.context.beforeRun();
+      cfg = withEnvKept(this.sessionConfig());
+      // The thinking setting holds for the whole run, so one tool loop never switches between thinking and not
+      this.runThinking = thinkingModeOf(cfg);
+      // How many read-only calls of one reply may run together (AppConfig.toolConcurrency; 1: one at a time)
+      const limit = concurrencyLimit(cfg.toolConcurrency);
+      timer = new RunTimer({ session: this.timingId, mode: cfg.permissionMode, limit });
+      const { id: timing } = timer;
+      this.runTimer = timer;
+      this.turnTimer = null;
+      // Every counted call of the run, checks included, for run.end's result (cost.ts)
+      startRunTally(runSession);
+      const info = this.runInfo(cfg);
+
+      const skills = this.getSkills(cfg.workingDirectory);
+      this.skillUse.begin();
+      const content = messageFor(this, userText, cfg.workingDirectory, skills) + (opts.blocks ? `\n\n${opts.blocks}` : '');
+      this.repairTail(); // a session saved mid-run (rename, generated title) and then quit may end in unanswered tool calls
+      // Hooks: SessionStart the first time this session runs, then UserPromptSubmit, which may drop the message. Without
+      // any, nothing here waits, so the message is in the conversation by the time send() returns.
+      const early = (!this.sessionStarted && this.hasHooks('SessionStart')) || this.hasHooks('UserPromptSubmit');
+      let accepted: { ok: boolean; context: string[] } = { ok: true, context: [] };
+      this.runStartedAt = Date.now();
+      this.turnClock = null;
+      if (early) {
+        this.emit({ type: 'run_start', timing, info });
+        await this.startSessionHooks();
+        accepted = await this.promptHooks(userText, origin, opts.from);
+        if (signal.aborted) reason = 'aborted';
+        if (!accepted.ok || signal.aborted) return;
+      } else this.sessionStarted = true;
+      this.startTurn(userText, origin, opts.from);
+      this.store.append(this.session, userMessage(content, attachments));
+      entered = true;
+      this.addHookNote('UserPromptSubmit', accepted.context);
+      this.context.runStarted();
+      // Auto mode's check gets another chance to reach its model with each run
+      this.autoState().unavailable = false;
+      if (!early) this.emit({ type: 'run_start', timing, info });
+      // The queued row leaves the queue and becomes the message's bubble, as a delivered queued message does
+      if (queuedId) this.emit({ type: 'queue_delivered', id: queuedId });
+      this.emitUserMessage(userText, attachments.length, origin, opts.from);
+      // Saved now, not only at the end: the session gets its title from this message at once, so a sidebar with
+      // several running sessions does not show several "New session" rows.
+      this.store.save(this.session);
+      this.emit({ type: 'session_changed', session: toMeta(this.session) });
+
       // On another machine: connected first (one that cannot be reached ends the run here), with the instructions kept there
       if (onMachine(cfg.workingDirectory)) await readInstructionsThere(cfg.workingDirectory);
       const { client, model, maxOutput, native } = opts.call ? { client: null, model: 'none', maxOutput: undefined, native: undefined } : isOllama(cfg) ? { client: null, model: ollamaOf(cfg).model, maxOutput: undefined, native: undefined } : makeClient(cfg);
@@ -669,14 +660,14 @@ export class Agent {
       // …one that names an MCP server (a whole word) its tools, and one from another session the session tools
       if (this.mcp && !opts.call && !this.ownTools() && !allGroupsUpFront(cfg)) wanted.push(...mcpGroupsForMessage(userText, this.mcp.loadable()));
       if (origin === 'session' && !wanted.includes('sessions')) wanted.push('sessions');
-      const early = this.ownTools() ? [] : this.loadGroups(cfg, wanted);
-      if (early.length) {
+      const needed = this.ownTools() ? [] : this.loadGroups(cfg, wanted);
+      if (needed.length) {
         // The note first, so it sits with the message (the model gets it before the message) and not after the load
         this.addContextNote(cfg);
-        const load = this.syntheticLoad(early);
+        const load = this.syntheticLoad(needed);
         const pool = this.toolPool(cfg);
         this.store.append(this.session, { role: 'assistant', content: '', tool_calls: [load] });
-        this.store.append(this.session, { role: 'tool', tool_call_id: load.id, content: early.map((g) => this.groupLoadText(cfg, g, pool)).join('\n\n') });
+        this.store.append(this.session, { role: 'tool', tool_call_id: load.id, content: needed.map((g) => this.groupLoadText(cfg, g, pool)).join('\n\n') });
       }
       let tools = this.toolsFor(cfg);
       let specs = tools.map(toSpec);
@@ -967,32 +958,43 @@ export class Agent {
         this.emit({ type: 'error', message: providerErrorMessage(err, cfg) });
       }
     } finally {
-      this.stopTurnClock();
-      this.currentTurn = null;
-      this.shownArgs.clear();
-      this.repairTail();
-      this.goal.runEnded(reason);
-      this.store.save(this.session);
-      const result = this.runResult(this.finishTiming(timer, reason), runSession);
-      // "Send now": the session stays running (no other send can start a run, the queue stays) into the next run
-      const next = this.takeSendingNow();
-      this.abortController = null;
-      this.runCwd = null;
-      this.runThinking = null;
-      if (!next) {
-        this.running = false;
-        this.dropQueue();
+      try {
+        this.stopTurnClock();
+        this.currentTurn = null;
+        this.shownArgs.clear();
+        this.repairTail();
+        this.goal.runEnded(reason);
+        if (entered) this.store.save(this.session);
+      } catch (err) {
+        // Nothing here decides whether the run ends: without its run_end the session would stay running for good
+        console.error('[agent] the end of a run failed:', err);
+        this.emit({ type: 'error', message: errorMessage(err) });
       }
-      this.emit({ type: 'session_changed', session: toMeta(this.session) });
-      const end: AgentEvent = { type: 'run_end', reason, ...(lastText ? { text: lastText } : {}), ...(next ? { continued: true } : {}), ...(this.hookStop ? { hook: this.hookStop } : {}), ...result };
-      this.emit(end);
-      if (next) this.continueWith(next);
-      else {
-        if (reason !== 'aborted' && !this.windowFocused()) this.notifyHook('idle_prompt', 'Silo Harness is waiting for your input');
-        if (reason === 'done' || reason === 'max_turns' || reason === 'plan' || reason === 'loop') {
-          this.generateSessionTitle(this.session).catch((err: unknown) => console.warn('[agent] title generation failed:', errorMessage(err)));
-        }
-      }
+      this.runEnded(reason, { entered, lastText, queuedId, ...this.runResult(this.finishTiming(timer, reason), runSession) });
+    }
+  }
+
+  /** The run is over: the session is free again, or goes straight on with the message of "Send now". */
+  private runEnded(reason: RunEndReason, run: { entered: boolean; lastText: string; queuedId?: string; result?: RunResult }): void {
+    const { entered, lastText: text, queuedId, result } = run;
+    // A message sent from the queue goes back to the composer as a refused queued one does
+    if (!entered && queuedId) this.emit({ type: 'queue_dropped', id: queuedId });
+    // "Send now": the session stays running (no other send can start a run, the queue stays) into the next run
+    const next = this.takeSendingNow();
+    this.abortController = null;
+    this.runCwd = null;
+    this.runThinking = null;
+    if (!next) {
+      this.running = false;
+      this.dropQueue();
+    }
+    if (entered) this.emit({ type: 'session_changed', session: toMeta(this.session) });
+    this.emit({ type: 'run_end', reason, ...(text ? { text } : {}), ...(next ? { continued: true } : {}), ...(this.hookStop ? { hook: this.hookStop } : {}), ...(result ? { result } : {}) });
+    if (next) return this.continueWith(next);
+    if (!entered) return;
+    if (reason !== 'aborted' && !this.windowFocused()) this.notifyHook('idle_prompt', 'Silo Harness is waiting for your input');
+    if (reason === 'done' || reason === 'max_turns' || reason === 'plan' || reason === 'loop') {
+      this.generateSessionTitle(this.session).catch((err: unknown) => console.warn('[agent] title generation failed:', errorMessage(err)));
     }
   }
 
@@ -1090,7 +1092,8 @@ export class Agent {
   }
 
   /** Sums the run up, keeps it for /timing and, when the log is on, appends it to the profile's timing log. */
-  private finishTiming(timer: RunTimer, reason: string): RunRecord | null {
+  private finishTiming(timer: RunTimer | null, reason: string): RunRecord | null {
+    if (!timer) return null;
     try {
       const record = timer.finish(reason);
       this.lastRun = record;

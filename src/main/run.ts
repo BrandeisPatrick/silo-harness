@@ -271,6 +271,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
         break;
     }
   });
+  app.store.onSaved((_s, problem) => onEvent({ type: 'notice', text: problem ? `The run could not be saved: ${problem}. --resume may not know all of it.` : 'The run is saved again.' }));
   const onStop = () => stop('stopped');
   if (signal?.aborted) onStop();
   signal?.addEventListener('abort', onStop, { once: true });

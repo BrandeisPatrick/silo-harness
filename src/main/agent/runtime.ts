@@ -132,6 +132,12 @@ export class SessionRuntime {
 
   constructor(private readonly opts: RuntimeOptions) {
     this.fg = opts.store.create({ cwd: opts.config().workingDirectory, origin: 'user' }).id;
+    // Whatever was saving goes on; the user hears of it here, once until it works again (`silo run` says it its own way)
+    if (!opts.unattended) {
+      opts.store.onSaved((s, problem) =>
+        this.dispatch(s.id, problem ? { type: 'error', message: `The conversation could not be saved: ${problem}. Silo keeps trying; until it works, do not quit.` } : { type: 'error', kind: 'notice', message: 'The conversation is saved again.' }),
+      );
+    }
   }
 
   get store(): SessionStore {
@@ -674,7 +680,11 @@ export class SessionRuntime {
         console.warn('[runtime] an event listener failed:', err);
       }
     }
-    this.sink?.(id, ev);
+    try {
+      this.sink?.(id, ev);
+    } catch (err) {
+      console.warn('[runtime] the window could not be told:', err);
+    }
     if (status) this.statusChanged(id);
   }
 

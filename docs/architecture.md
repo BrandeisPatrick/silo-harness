@@ -52,7 +52,8 @@ config/        config.json and the settings files: the stored config and its nor
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, planWaits, the Msg
                alias), checkpoints.ts (what files held before a run changed them, noted beside the session's file until it
-               is saved, and rewindSession), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session),
+               is saved, and rewindSession), unsaved.ts (sessions whose file could not be written: told once, written again
+               later; a save never throws), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session),
                skill-text.ts (loaded skills: whole through pruning, carried over a compaction)
 providers/     providers.ts (below), complete.ts (one model call, streamed or not, and its fallbacks; anthropic.ts, effort.ts,
                gateway-cache.ts, ollama.ts and retry.ts under it), chatgpt.ts (a ChatGPT plan's sign-in and tokens),

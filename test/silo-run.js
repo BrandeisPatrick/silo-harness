@@ -223,6 +223,13 @@ const json = (r) => {
   r = await run(['--stream', '--mode', 'yolo', 'x']);
   check('… a wrong usage too', r.code === 2 && JSON.parse(r.out).type === 'end' && JSON.parse(r.out).ok === false, r.out);
 
+  // The run's folder gives way to a file: nothing of it can be saved from there on
+  reply(calls(call('bash', { command: `d=$(ls -d '${data}'/runs/* | tail -1); rm -r "$d" && touch "$d"` })), { content: 'All the same.' });
+  r = await run(['--mode', 'bypass', 'x']);
+  requests();
+  check('a run that cannot be saved still ends and answers, and says so', r.code === 0 && r.out === 'All the same.\n' && r.err.match(/The run could not be saved: /g)?.length === 1, r);
+  for (const f of fs.readdirSync(path.join(data, 'runs'))) if (!fs.statSync(path.join(data, 'runs', f)).isDirectory()) fs.rmSync(path.join(data, 'runs', f));
+
   // ---------- 7. The user's hooks and settings ----------
   const log = path.join(tmp, 'hooks.log');
   const hook = (command, matcher) => [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command }] }];

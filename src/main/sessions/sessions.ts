@@ -15,6 +15,7 @@ import { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from '../tools';
 import { actionDetails, actionLine, AUTO_NOTE_PREFIX, blockedReason } from '../permissions';
 import { LOAD_TOOLS } from '../tools';
 import { nextStepOrNull } from '../tools';
+import { type SavedListener, Unsaved } from './unsaved';
 
 export type Msg = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
@@ -481,8 +482,11 @@ export class SessionStore {
   private mutationListeners = new Set<(session: Session, op: SessionMutation) => void>();
   /** Sessions with notes beside their file (note) */
   private noted = new Set<string>();
+  /** Those whose last save failed (unsaved.ts) */
+  private readonly unsaved: Unsaved;
 
-  constructor(private readonly dir: string) {
+  constructor(private readonly dir: string, opts: { saveAgainMs?: number } = {}) {
+    this.unsaved = new Unsaved((s) => this.save(s, false), opts.saveAgainMs);
     fs.mkdirSync(dir, { recursive: true });
     for (const file of fs.readdirSync(dir)) {
       // What a crash left between a write and its rename never became the session's file
@@ -655,6 +659,7 @@ export class SessionStore {
     const s = this.sessions.get(id);
     if (s) this.notify(s, { kind: 'delete' });
     this.sessions.delete(id);
+    this.unsaved.forget(id);
     fs.rmSync(path.join(this.dir, `${id}.json`), { force: true });
     this.dropNotes(id);
   }
@@ -681,7 +686,10 @@ export class SessionStore {
     this.notify(s, { kind: 'model', model: s.model });
   }
 
-  /** Writes the session to disk. `touch` bumps updatedAt (the sidebar's sort key); renames pass false. */
+  /**
+   * Writes the session to disk. `touch` bumps updatedAt (the sidebar's sort key); renames pass false. Never throws: one
+   * that cannot be written is told (onSaved) and written again later.
+   */
   save(s: Session, touch = true): void {
     // A session deleted while something still held its object (a run that was stopped and is ending) stays deleted.
     if (!this.sessions.has(s.id)) return;
@@ -694,8 +702,24 @@ export class SessionStore {
       }
     }
     if (!s.messages.length) return;
-    writeJsonAtomic(this.file(s.id), s);
+    try {
+      writeJsonAtomic(this.file(s.id), s);
+    } catch (err) {
+      return this.unsaved.failed(s, err);
+    }
+    // (what the notes hold is in the file now; a save that failed keeps them)
     this.dropNotes(s.id);
+    this.unsaved.written(s);
     this.notify(s, { kind: 'save', messages: s.messages.length });
+  }
+
+  /** Called when a session could not be saved (once, with why) and when it is on disk again (null). */
+  onSaved(cb: SavedListener): () => void {
+    return this.unsaved.on(cb);
+  }
+
+  /** Tries the sessions that could not be saved once more, before the app quits. */
+  saveUnsaved(): void {
+    this.unsaved.saveAll();
   }
 }
