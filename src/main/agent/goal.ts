@@ -1,5 +1,5 @@
 // A session's goal (/goal): "keep working until this holds". Each time the agent ends a turn, a check reads the
-// transcript (goal-check.ts). Not met yet: what is missing goes to the agent as a message and the same run goes on, so
+// transcript (goal-check.ts), or the command the user named says it with its exit code (goal-command.ts). Not met yet: what is missing goes to the agent as a message and the same run goes on, so
 // a Stop ends all of it and nothing counts as finished in between. It never changes what the agent may do: the
 // permission mode, the approval cards and the hooks stay as they are.
 //
@@ -13,6 +13,7 @@ import { type Session, type SessionStore, toMeta } from '../sessions';
 import type { Skill } from '../workspace';
 import type { AgentOptions, SendOptions } from './agent';
 import { checkGoal } from './goal-check';
+import type { CommandVerdict } from './goal-command';
 
 export const MAX_GOAL_CHARS = 4000;
 /** goalMaxChecks: how many checks may send the agent back to work before the user has to say so again */
@@ -38,11 +39,13 @@ export interface GoalHost {
   enqueue(text: string, attachments?: [], opts?: SendOptions): QueuedMessage;
   drainQueue(skills: Skill[]): Promise<boolean>;
   charge(src: CallSource | null, usage: Usage, info: CallInfo): void;
+  /** Runs the goal's command, when it has one */
+  goalCommand(goal: SessionGoal): Promise<CommandVerdict>;
 }
 
 /** A new goal. It begins as its message reaches the agent, so until then it is paused with nothing said about why. */
-export function newGoal(condition: string, now = Date.now()): SessionGoal {
-  return { condition, state: 'paused', setAt: now, checks: 0 };
+export function newGoal(condition: string, now = Date.now(), check?: string): SessionGoal {
+  return { condition, ...(check ? { check } : {}), state: 'paused', setAt: now, checks: 0 };
 }
 
 export function goalOver(goal: SessionGoal): boolean {
@@ -52,10 +55,21 @@ export function goalOver(goal: SessionGoal): boolean {
 /** The session's context note while its goal is worked on: what is in the note stays through a compaction. */
 export function goalPrompt(goal: SessionGoal | undefined): string {
   if (goal?.state !== 'active') return '';
+  const inert = (s: string) => s.replace(/<\/(goal|check)>/gi, '<\\/$1>');
+  if (goal.check) {
+    return [
+      '## Goal',
+      "The user gave this session a goal, and a command that says whether it holds. When you end a turn, the app runs the command in the session's folder: with exit code 0 the goal is met, else it sends you back to work with the end of what the command printed.",
+      `<goal>\n${inert(goal.condition)}\n</goal>`,
+      `<check>\n${inert(goal.check)}\n</check>`,
+      'Work until it holds: do not stop to report progress or to ask whether to go on. Make the command pass by doing what the goal asks, never by changing what the command checks. ' +
+        'It gives you no more permission than you had. When it cannot be met, or only the user can decide how to go on, say so plainly and end the turn.',
+    ].join('\n');
+  }
   return [
     '## Goal',
     'The user gave this session a goal. When you end a turn, the app reads the transcript and, until the goal holds, sends you back to work with what is missing.',
-    `<goal>\n${goal.condition.replace(/<\/goal>/gi, '<\\/goal>')}\n</goal>`,
+    `<goal>\n${inert(goal.condition)}\n</goal>`,
     'Work until it holds: do not stop to report progress or to ask whether to go on. Before you end a turn, run what shows that it holds (the tests, the command, a look at the file) after your last change, since the app counts what your tools returned and not what you say. ' +
       'It gives you no more permission than you had. When it cannot be met, or only the user can decide how to go on, say so plainly and end the turn.',
   ].join('\n');
@@ -141,20 +155,21 @@ export class GoalKeeper {
     if (this.childrenRunning()) return this.wait(goal, 'sessions');
     const idle = usedTools(session) ? 0 : this.idle + 1;
 
-    host.emit({ type: 'hook_status', text: 'Checking the goal…' });
-    let verdict;
+    host.emit({ type: 'hook_status', text: goal.check ? `Checking the goal: ${goal.check.replace(/\s+/g, ' ').slice(0, 80)}` : 'Checking the goal…' });
+    let verdict: CommandVerdict;
     try {
       const progress = { turns: goal.checks + 1, minutes: Math.floor((Date.now() - goal.setAt) / 60_000) };
-      verdict = await checkGoal(cfg, goal, progress, session.messages, signal, (on, usage, ms) => host.charge(callSource(on), usage, { for: 'goal', ms }));
+      verdict = goal.check ? await host.goalCommand(goal) : await checkGoal(cfg, goal, progress, session.messages, signal, (on, usage, ms) => host.charge(callSource(on), usage, { for: 'goal', ms }));
     } catch (err) {
       if (signal.aborted) return 'end';
       return this.pause(goal, `The goal could not be checked. ${errorMessage(err)}`);
     } finally {
       host.emit({ type: 'hook_status', text: null });
     }
-    if (signal.aborted) return 'end';
+    if (signal.aborted || host.hookStop) return 'end';
     // Cleared or replaced while the check ran: its answer is about a goal that is gone
     if (session.goal !== goal) return 'end';
+    if ('pause' in verdict) return this.pause(goal, verdict.pause);
     goal.checks++;
     goal.reason = verdict.reason;
     if (verdict.decision === 'met' || verdict.decision === 'impossible' || verdict.decision === 'limit') {
@@ -177,7 +192,7 @@ export class GoalKeeper {
     this.changed();
     this.sending = true;
     try {
-      host.enqueue(goalMessage(goal, verdict.reason), [], { origin: 'goal' });
+      host.enqueue(goalMessage(goal, 'output' in verdict && verdict.output ? verdict.output : verdict.reason), [], { origin: 'goal' });
       const sent = await host.drainQueue(skills);
       if (signal.aborted) return 'end';
       if (!sent) return this.pause(goal, 'A hook held back the message that sends the agent on.');

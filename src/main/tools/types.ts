@@ -136,6 +136,8 @@ export interface ToolContext {
 
 export interface ToolResult {
   content: string;
+  /** bash, once the command ran: its exit code, or why it was stopped or did not start */
+  exit?: number | string;
   /** bash: how the call went in the shell sandbox (its row's mark; never sent to the model) */
   sandbox?: SandboxMark;
   /** Optional data: URL of an image (PNG) produced by the tool, e.g. a screenshot */

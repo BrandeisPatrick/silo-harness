@@ -1,5 +1,6 @@
-// The session's goal (/goal) above the chat bar: what it works toward, where that stands and why, with Resume while it
-// is paused and × to end it. One that is over stays until the next message, or until × puts it away.
+// The session's goal (/goal) above the chat bar: what it works toward, the command that checks it, where that stands and
+// why, with Resume while it is paused and × to end it. One that is over stays until the next message, or until × puts it
+// away.
 
 import type { SessionGoal } from '../../shared/types';
 import { bus } from '../bus.js';
@@ -42,7 +43,7 @@ export function goalNews(goal: SessionGoal): string {
 
 export function createGoalStrip({ root, sessionId, failed }: GoalStripDeps): { show(goal: SessionGoal | undefined): void } {
   root.innerHTML =
-    `<span class="goal-icon"></span><div class="goal-lines"><div class="goal-line"><span class="goal-title"></span><span class="goal-text"></span></div><div class="goal-news"></div></div>` +
+    `<span class="goal-icon"></span><div class="goal-lines"><div class="goal-line"><span class="goal-title"></span><span class="goal-text"></span><code class="goal-check"></code></div><div class="goal-news"></div></div>` +
     `<span class="goal-count"></span><button type="button" class="btn sm goal-resume">Resume</button>` +
     `<button type="button" class="icon-btn sm goal-clear">${icon('x', 14)}</button>`;
   const part = <T extends HTMLElement>(cls: string) => root.querySelector<T>(`.${cls}`)!;
@@ -59,6 +60,10 @@ export function createGoalStrip({ root, sessionId, failed }: GoalStripDeps): { s
     const text = part('goal-text');
     text.textContent = goal.condition.replace(/\s+/g, ' ');
     text.dataset.tip = goal.condition.length > 1200 ? `${goal.condition.slice(0, 1200)}…` : goal.condition;
+    const check = part('goal-check');
+    check.textContent = goal.check?.replace(/\s+/g, ' ') ?? '';
+    check.dataset.tip = goal.check ? `Met when this command ends with exit code 0: ${goal.check}` : '';
+    check.hidden = !goal.check;
     const news = part('goal-news');
     news.textContent = goalNews(goal);
     news.dataset.tip = news.textContent;

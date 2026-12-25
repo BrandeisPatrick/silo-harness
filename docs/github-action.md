@@ -38,7 +38,7 @@ The agent gets the title, the description and the diff, and reads the files arou
 | `config` | Instead of those: a folder in the repository with a `settings.json`, for more than a model (hooks, MCP servers, rules). Its key comes from the variable it names, set with `env:`. |
 | `mode` | `ask` (default), `acceptEdits`, `auto`, `plan` or `bypass`, as in [`silo run`](reference.md#silo-run). |
 | `allow`, `deny` | [Permission rules](reference.md#permission-rules), one per line, such as `Bash(npm test:*)`. |
-| `goal`, `schema` | A condition to work towards; a file with the shape the answer must have. |
+| `goal`, `check`, `schema` | A condition to work towards; the command that says whether it holds, by its exit code (`allow` must cover it); a file with the shape the answer must have. |
 | `max-turns`, `timeout` | Where it stops: 60 turns, 15 minutes. |
 | `comment` | `false` for no comment. The answer is always in the job's summary. |
 | `working-directory`, `github-token`, `package` | The folder to work in; the token that reads the diff and writes the comment (default: the job's); another copy of the command. |

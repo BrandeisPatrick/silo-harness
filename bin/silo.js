@@ -127,6 +127,8 @@ which rule would allow it.
   --max-usd <n>       stop once the run has cost this many dollars, e.g. 0.50 (for models whose price is known)
   --max-tokens <n>    stop once it has used this many tokens, those from the prompt cache included
   --goal "<what>"     keep working until this holds, checked each time the agent stops (with no prompt it is the prompt)
+  --check "<command>"  this command says whether the goal holds: met at exit code 0, else the agent goes on with the end of
+                      its output (e.g. "npm test"; without --goal, that it passes is the goal)
   --schema <file>     the answer is JSON that fits this JSON schema, for a program to read (a file, or the schema itself)
   --timeout <time>    stop after this long: 90 (seconds), 10m, 1h
   --sandbox           Auto and Plan mode's commands in the shell sandbox (macOS)
@@ -143,8 +145,8 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
   silo run --resume <run> --approve
   silo run --resume <run> --send-back "The second table is last month's."
 
-  --flow <name|file>  start this flow; the options above but --goal, --schema, --add-dir, --max-usd and
-                      --max-tokens hold for each of its steps
+  --flow <name|file>  start this flow; the options above but --goal, --check, --schema, --add-dir, --max-usd
+                      and --max-tokens hold for each of its steps
   --answer <a>=<text> what the flow asks for (repeat it)
   --yes               agree to what the flow of a project or a plugin runs; without it, that is shown and nothing starts
   --resume <run>      go on with the run of a flow; with --approve, or --send-back "<note>", when it waits for a person
@@ -242,12 +244,12 @@ function helpFor(topic) {
 // ---------- Arguments ----------
 
 /** What only `silo run` takes, and what it takes of the others */
-const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'schema', 'flow', 'answer', 'send-back', 'limits'];
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'limits'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes']);
 /** Those only a flow takes, and those it does not */
 const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'limits', 'yes'];
-const NOT_A_FLOW = ['goal', 'schema', 'add-dir', 'max-usd', 'max-tokens'];
+const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens'];
 /** What `silo acp` takes */
 const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
 /** Flags that may be repeated: each value is kept */
@@ -1014,8 +1016,8 @@ async function runCmd(words, flags) {
   const say = (text) => void (flags.quiet || process.stderr.write(`silo: ${text}\n`));
   const note = (text) => void process.stderr.write(`${dim(text)}\n`);
   const typed = words.join(' ').trim() || (flags.goal ?? '').trim();
-  const piped = flow ? '' : await readPiped(!typed, say);
-  if (!flow && !typed && !piped.trim()) fail('run needs something to do: silo run "<what to do>" (see: silo run --help)', 2);
+  const piped = flow ? '' : await readPiped(!typed && !flags.check, say);
+  if (!flow && !typed && !flags.check && !piped.trim()) fail('run needs something to do: silo run "<what to do>" (see: silo run --help)', 2);
 
   // Ctrl-C and kill let the agent end what it started; a second one leaves at once
   const ctl = new AbortController();
@@ -1053,7 +1055,7 @@ async function runCmd(words, flags) {
   try {
     r = flow
       ? await runFlow({ ...how, ...flowRun }, tell, ctl.signal)
-      : await runSilo({ ...how, folders: flags['add-dir'].map((f) => path.resolve(f)), prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, schema, maxUsd, maxTokens }, tell, ctl.signal);
+      : await runSilo({ ...how, folders: flags['add-dir'].map((f) => path.resolve(f)), prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, check: flags.check, schema, maxUsd, maxTokens }, tell, ctl.signal);
   } catch (err) {
     fail(err.message, err.usage ? 2 : 1);
   }

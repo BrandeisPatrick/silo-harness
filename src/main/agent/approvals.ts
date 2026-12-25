@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, PlanInfo, QuestionAnswer, UserQuestion } from '../../shared/types';
+import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, PlanInfo, QuestionAnswer, RefusedAction, UserQuestion } from '../../shared/types';
 import type { McpTools } from '../mcp';
 import { localPart, onMachine, projectFolder, tilde } from '../platform';
 import { clip, type Session, type SessionStore } from '../sessions';
@@ -63,6 +63,7 @@ export interface ApprovalsHost {
   allowedCustom: Map<string, Set<string>>;
   autoAllowed: Map<string, Set<string>>;
   sandboxBy: Map<string, 'check' | 'user'>;
+  refusedLast: { callId?: string; action: RefusedAction } | null;
   readonly getConfig: () => AppConfig;
   readonly store: SessionStore;
   readonly emit: (ev: AgentEvent) => void;
@@ -342,7 +343,9 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
  * let it through. Auto mode learns nothing from it: the user said neither yes nor no.
  */
 function refuseUnattended(host: ApprovalsHost, name: string, detail: string, reason: string | null, callId?: string, allow: string[] = []): ApprovalResult {
-  host.opts.unattended?.({ tool: name, action: actionLine(name, undefined, detail), ...(reason ? { reason } : {}), ...(allow.length ? { allow } : {}) }, callId);
+  const action: RefusedAction = { tool: name, action: actionLine(name, undefined, detail), ...(reason ? { reason } : {}), ...(allow.length ? { allow } : {}) };
+  host.refusedLast = { ...(callId ? { callId } : {}), action };
+  host.opts.unattended?.(action, callId);
   return { ok: false, message: UNATTENDED };
 }
 

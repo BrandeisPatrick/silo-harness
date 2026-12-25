@@ -1,7 +1,7 @@
 // silo run: the agent without the window, started as a script starts it (a child process that has no electron, against
 // the mock model). What it prints and where, the exit codes, piped input, the refusals (what asks is not run, the rule
 // that would allow it is named and works, nothing is learned), the modes, stops and limits, MCP servers, hooks and
-// --resume, --goal, --schema, and that nothing of the app's is written. Run: npm run build && node test/silo-run.js
+// --resume, --goal, --check, --schema, and that nothing of the app's is written. Run: npm run build && node test/silo-run.js
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -333,6 +333,30 @@ const json = (r) => {
   check('… beside a prompt it is in the notes the agent gets', sent[0].messages.at(-1).content === 'fix the test' && sent[0].messages.some((m) => /<goal>\nnpm test passes\n<\/goal>/.test(m.content)), sent[0].messages);
   r = await run(['--goal', 'x', '--mode', 'plan', 'y']);
   check('… Plan mode does no work toward one', r.code === 2 && r.err.includes('--goal needs a mode that does the work'), r.err);
+
+  // A command says whether it holds
+  write(path.join(cwd, 'check.sh'), 'test -e three.txt || { echo "three.txt is missing"; exit 4; }\n');
+  const three = () => [{ content: 'I looked.' }, calls(call('write_file', { path: 'three.txt', content: '3\n' })), { content: 'Three is there.' }];
+  reply(...three());
+  r = await run(['--mode', 'acceptEdits', '--check', 'sh check.sh', '--goal', 'three.txt exists', '--allow', 'Bash(sh check.sh)']);
+  sent = requests();
+  check('--check: sent back with the end of its output until it ends with exit code 0, and no model is asked', r.code === 0 && r.out === 'Three is there.\n' && sent.length === 3 && /Not met yet: sh check\.sh ended with exit code 4\.[^]*three\.txt is missing/.test(sent[1].messages.at(-1).content), [r, sent.length]);
+  check('… said on the way', r.err.includes('silo: Goal check 1, not met yet: sh check.sh ended with exit code 4. It printed last: three.txt is missing') && r.err.includes('Goal met after 2 checks.'), r.err);
+  fs.rmSync(path.join(cwd, 'three.txt'));
+  reply({ content: 'Done.' });
+  r = await run(['--json', '--mode', 'acceptEdits', '--check', 'sh check.sh', 'make three.txt']);
+  again = json(r);
+  requests();
+  check('… one that needs a yes is refused, and the run says which rule it lacks', r.code === 1 && again.reason === 'goal' && again.error === 'The goal was not met. Its check (sh check.sh) needs a yes, and nobody is here to give it. Allow it with the rule Bash(sh check.sh:*).' && same(again.refused, [{ tool: 'bash', action: 'sh check.sh', allow: ['Bash(sh check.sh:*)'] }]), again);
+  check('… without --goal, that it passes is the goal', same(again.goal, { condition: 'sh check.sh ends without an error', check: 'sh check.sh', met: false, checks: 0 }), again.goal);
+  reply(...three());
+  r = await run(['--mode', 'acceptEdits', '--check', 'sh check.sh', '--allow', again.refused[0]?.allow[0] ?? 'x']);
+  sent = requests();
+  check('… and that rule lets it through; with no prompt the goal is the prompt', r.code === 0 && sent[0]?.messages.at(-1).content === 'sh check.sh ends without an error', r);
+  r = await run(['--check', ' ', 'y']);
+  check('… it takes a command', r.code === 2 && r.err.includes('--check: give the command'), r.err);
+  r = await run(['--check', 'true', '--mode', 'plan', 'y']);
+  check('… not in Plan mode', r.code === 2 && r.err.includes('--check needs a mode that does the work'), r.err);
 
   // ---------- 11. --schema ----------
   const shape = {

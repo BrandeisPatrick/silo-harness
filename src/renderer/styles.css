@@ -1730,6 +1730,7 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
 .goal-title { flex: none; font-weight: 500; }
 .goal-text, .goal-news { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .goal-text { color: var(--text-200); }
+.goal-check { flex: 0 1 auto; min-width: 48px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-small); color: var(--text-400); }
 .goal-news, .goal-count { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .goal-count { flex: none; white-space: nowrap; }
 .goal-strip .btn.sm { flex: none; height: 26px; }

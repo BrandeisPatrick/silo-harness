@@ -103,9 +103,11 @@ export function shareable(host: ToolRunHost, name: string, args: unknown, tools:
  * A call's first part, in call order: its arguments, the early exits (not JSON, an unknown tool, arguments that do not
  * fit the tool), the PreToolUse hook (which may rewrite the arguments, block, deny, ask or allow) and
  * tool_start. Returns the result of an early exit, or the call ready to run: its final arguments, `finish` (approval,
- * the tool, PostToolUse, tool_end) and `skip` (a stop came before it ran).
+ * the tool, PostToolUse, tool_end) and `skip` (a stop came before it ran). `row: false`: a call of the app's that is
+ * not in the conversation (goal-command.ts), so the window gets no row for it.
  */
-export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool[], ctx: ToolContext, timing?: ToolTimer): Promise<{ result: ToolResult } | PreparedTool> {
+export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool[], ctx: ToolContext, timing?: ToolTimer, opts: { row?: boolean } = {}): Promise<{ result: ToolResult } | PreparedTool> {
+  const row = (ev: Extract<AgentEvent, { type: 'tool_start' | 'tool_end' }>) => (opts.row === false ? undefined : host.emit(ev));
   const name = call.function.name;
   // The call's timing ends with how it ended (agent/perf.ts Outcome); an early exit ends it as failed or blocked
   const end = (r: ToolResult, outcome: Outcome): { result: ToolResult } => {
@@ -114,9 +116,9 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   };
   let args: unknown = readArgs(call.function.arguments);
   if (args === undefined) {
-    host.emit({ type: 'tool_start', id: call.id, name, args: call.function.arguments });
+    row({ type: 'tool_start', id: call.id, name, args: call.function.arguments });
     const content = `Error: arguments for ${name} were not valid JSON, so it was not run. Send the call again with valid JSON. They were: ${truncate(call.function.arguments, 500)}`;
-    host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    row({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
     return end({ content }, 'failed');
   }
   // Arguments that hold a secret (Tool.shownArgs) reach the tool row and hooks hidden; the tool gets the real ones.
@@ -132,18 +134,18 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   };
   const tool = tools.find((t) => t.name === name);
   if (!tool) {
-    host.emit({ type: 'tool_start', id: call.id, name, args: visible(args) });
+    row({ type: 'tool_start', id: call.id, name, args: visible(args) });
     // (one the user turned off, or a deny rule covers whole: the model may know it from earlier in the session)
     const off = toolOff(host.sessionConfig(), name, host.mcp);
     const content = off ?? `Error: unknown tool "${name}". Available tools: ${tools.map((t) => t.name).join(', ')}`;
-    host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    row({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
     return end({ content }, off ? 'blocked' : 'failed');
   }
   // Arguments that do not fit the tool (tool-args.ts): nothing runs, no card and no hook; the model reads what to mend
   const misfit = argsProblem(tool, args);
   if (misfit) {
-    host.emit({ type: 'tool_start', id: call.id, name, args: visible(args) });
-    host.emit({ type: 'tool_end', id: call.id, name, result: misfit, ok: false, durationMs: 0 });
+    row({ type: 'tool_start', id: call.id, name, args: visible(args) });
+    row({ type: 'tool_end', id: call.id, name, result: misfit, ok: false, durationMs: 0 });
     return end({ content: misfit }, 'failed');
   }
 
@@ -167,10 +169,10 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     }
     hidden = hiddenKeys();
   }
-  host.emit({ type: 'tool_start', id: call.id, name, args: visible(args) });
+  row({ type: 'tool_start', id: call.id, name, args: visible(args) });
   if (pre?.block || pre?.permission === 'deny') {
     const content = pre.block ?? `PreToolUse:${claudeName} hook denied this tool call${pre.permissionReason ? `: ${pre.permissionReason}` : '.'}`;
-    host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    row({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
     host.emit({ type: 'error', kind: 'notice', message: `A PreToolUse hook blocked ${name}: ${pre.block ? plainReason(content) : pre.permissionReason || 'denied'}` });
     return end({ content }, 'blocked');
   }
@@ -178,7 +180,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   const rewritten = pre?.updatedInput ? argsProblem(tool, args) : null;
   if (rewritten) {
     const content = rewritten.replace(/^Error: /, 'Error: a PreToolUse hook changed the arguments. ');
-    host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    row({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
     return end({ content }, 'failed');
   }
   const hookContext = pre?.context ?? [];
@@ -193,7 +195,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   const verdict = ruleVerdict(compileRules(scfg.allowRules?.[projectFolder(ctx.cwd)], scfg.permissions), name, args, localPart(ctx.cwd), name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
   if (verdict?.list === 'deny') {
     const content = deniedByRule(verdict.rule, verdict.file);
-    host.emit({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    row({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
     return end({ content }, 'blocked');
   }
   if (verdict?.list === 'ask' && !host.planRefuses(name, args)) {
@@ -210,7 +212,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     const answer = await host.inLane(() => (ctx.signal?.aborted ? Promise.resolve<ApprovalResult>({ ok: false, message: INTERRUPTED }) : host.ask(name, what, host.getConfig().permissionMode, askReason, [], true, undefined, undefined, probe, call.id)));
     probe?.settle('hook', answer.ok);
     if (!answer.ok) {
-      host.emit({ type: 'tool_end', id: call.id, name, result: answer.message, ok: false, durationMs: 0 });
+      row({ type: 'tool_end', id: call.id, name, result: answer.message, ok: false, durationMs: 0 });
       return end({ content: answer.message }, ctx.signal?.aborted ? 'stopped' : 'denied');
     }
     hookApproval = 'allow';
@@ -265,7 +267,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     if (result.sandbox) {
       const by = host.sandboxBy.get(call.id);
       sandbox = { ...result.sandbox, ...(result.sandbox.outside && by ? { by } : {}) };
-      (host.session.sandboxed ??= {})[call.id] = sandbox;
+      if (opts.row !== false) (host.session.sandboxed ??= {})[call.id] = sandbox;
       timing?.sandboxed(sandbox);
     }
     host.sandboxBy.delete(call.id);
@@ -294,7 +296,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     }
     if (post?.context.length) extra.push(`${HOOK_NOTE_PREFIX}context: ${event}]\n${post.context.join('\n\n')}`);
     if (extra.length) result = { ...result, content: `${result.content}\n\n${extra.join('\n\n')}` };
-    host.emit({ type: 'tool_end', id: call.id, name, result: result.content, ok, image: result.image, durationMs, ...(sandbox ? { sandbox } : {}) });
+    row({ type: 'tool_end', id: call.id, name, result: result.content, ok, image: result.image, durationMs, ...(sandbox ? { sandbox } : {}) });
     timing?.done(outcome);
     // The skills that are for this file: for the model only, so after the row got its result
     const file = (args as { path?: unknown } | null)?.path;
@@ -303,7 +305,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   };
   // A stop came before the call could run: its row ends, and the model reads that it did not run
   const skip = (): ToolResult => {
-    host.emit({ type: 'tool_end', id: call.id, name, result: INTERRUPTED, ok: false, durationMs: 0 });
+    row({ type: 'tool_end', id: call.id, name, result: INTERRUPTED, ok: false, durationMs: 0 });
     timing?.done('stopped');
     return { content: INTERRUPTED };
   };

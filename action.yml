@@ -25,6 +25,8 @@ inputs:
     description: What it may never do, one rule per line
   goal:
     description: Keep working until this holds
+  check:
+    description: The command that says whether the goal holds, by its exit code, such as npm test (allow must cover it)
   schema:
     description: A file with a JSON schema the answer must fit; it is then in the output answer, and no comment is written
   max-turns:

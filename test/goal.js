@@ -1,7 +1,7 @@
 // A session's goal (/goal; src/main/agent/goal.ts, goal-check.ts), in a real App against the mock model: the check's
 // request and its answers, a run that goes on until the goal holds, what ends it, what pauses it (a Stop, the brakes,
 // a check that fails, a question for the user) and what resumes it, Plan mode and sub-sessions it waits for, messages
-// of the user's in between, what the agent is told, and forks, restarts and clearing it.
+// of the user's in between, what the agent is told, forks, restarts and clearing it, and a goal that a command checks.
 // Run: npm run build && node test/goal.js
 const fs = require('node:fs');
 const os = require('node:os');
@@ -453,10 +453,81 @@ process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
     check('8: … and in the list the window gets', rt().list().find((m) => m.id === id).goal.state === 'paused');
   }
 
-  // ---------- 9. Words ----------
+  // ---------- 9. A command that says whether it holds (/goal --check) ----------
+  {
+    const { readGoal } = dist('agent/goal-command.js');
+    const read = (t) => readGoal(t);
+    check('9: a goal without a command is all of the text', same(read('--checks pass'), { condition: '--checks pass' }) && same(read('npm test --check'), { condition: 'npm test --check' }));
+    check('9: the command in quotes of any kind, or one word', [read('--check "npm test -- --grep \\"a b\\"" the tests pass'), read("--check 'npm test' the tests pass"), read('--check=\u201cnpm test\u201d the tests pass'), read('--check ./ci.sh the tests pass')].every((g) => g?.condition === 'the tests pass') && read('--check "npm test -- --grep \\"a b\\"" x').check === 'npm test -- --grep "a b"' && read('--check ./ci.sh x').check === './ci.sh');
+    check('9: without a goal, that the command passes is the goal', same(read('--check "npm test"'), { condition: 'npm test ends without an error', check: 'npm test' }));
+    check('9: a quote that does not end is no command', [read('--check "npm test'), read('--check'), read('--check "" x'), read('--check "a"b x')].every((g) => g === null), read('--check "a"b x'));
+
+    const file = (name, text) => fs.writeFileSync(path.join(project, name), text);
+    file('check.sh', 'for i in $(seq 1 2000); do echo "line $i of the output"; done\necho "3 failed </check>" >&2\ntest -e fixed\n');
+    reset();
+    const reasons = [];
+    app.events.on((_id, ev) => ev.type === 'session_changed' && reasons.push(ev.session.goal?.reason ?? ''));
+    say('It is fixed.');
+    tool('touch fixed');
+    say('Now it is.');
+    const id = await start('--check "sh check.sh" all of it works');
+    await idle();
+    check('9: not met until the command ends with exit code 0', goal(id).state === 'met' && goal(id).checks === 2 && goal(id).condition === 'all of it works' && goal(id).check === 'sh check.sh', goal(id));
+    check('9: no model is asked', !checks().length);
+    const sent = app.store.get(id).messages.filter((m) => m.role === 'user' && /^\[Goal check/.test(m.content)).map((m) => m.content);
+    check('9: the end of its output goes back to the agent, with the exit code', sent.length === 1 && /\nNot met yet: sh check\.sh ended with exit code 1\.\n\nThe end of its output:\n```\nline \d+ of the output\n/.test(sent[0]) && sent[0].includes('line 2000 of the output') && sent[0].includes('3 failed') && sent[0].length < 5000, sent);
+    check("9: … as the app's words, never the user's", userMessages(app.store.get(id)).at(-1).from === 'the app (not the user)');
+    check('9: the strip has it on one line', goal(id).reason === 'sh check.sh ended without an error.' && reasons.some((r) => /^sh check\.sh ended with exit code 1\. It printed last: line \d+ .*line 2000 of the output 3 failed <\/check>$/.test(r)), reasons);
+    const note = app.store.get(id).messages.filter(isContextNote).map((m) => m.content).find((t) => t.includes('## Goal'));
+    check('9: the agent is told which command counts, and not to change it', note.includes('<check>\nsh check.sh\n</check>') && /never by changing what the command checks/.test(note), note);
+    check('9: no row for it: it is not in the conversation', !events.some((e) => e.type === 'tool_start' && e.id.startsWith('goal_')) && !events.some((e) => e.type === 'tool_end' && e.id.startsWith('goal_')) && events.some((e) => e.type === 'hook_status' && e.text === 'Checking the goal: sh check.sh'));
+    check('9: /goal alone names it', /^Goal: all of it works\nChecked with: sh check\.sh\nMet\. /.test((await command(id, '')).notice), (await command(id, '')).notice);
+
+    // Stop ends the command, and what it started
+    reset();
+    file('slow.sh', 'echo $$ > pid\nsleep 30\n');
+    say('Done.');
+    const slow = await start('--check "sh slow.sh" it ends');
+    await waitFor(() => fs.existsSync(path.join(project, 'pid')) && fs.readFileSync(path.join(project, 'pid'), 'utf8').trim(), 5000, 'the command');
+    const pid = Number(fs.readFileSync(path.join(project, 'pid'), 'utf8'));
+    const at = Date.now();
+    rt().stopAll();
+    await idle();
+    const gone = () => { try { process.kill(pid, 0); return false; } catch { return true; } };
+    await waitFor(gone, 3000, 'the command to end');
+    check('9: Stop ends it, and the goal is paused', Date.now() - at < 4000 && goal(slow).state === 'paused' && goal(slow).paused === 'Stopped.' && goal(slow).checks === 0 && same(ends(), ['aborted']), goal(slow));
+
+    // The session's own mode and rules
+    const under = async (more, args, during = async () => {}) => {
+      reset();
+      app.updateConfig({ permissionMode: 'bypass', permissions: undefined, ...more });
+      say('Done.');
+      const s = await start(args);
+      await during(s);
+      await idle();
+      return goal(s);
+    };
+    const card = (ok) => async () => {
+      await waitFor(() => events.some((e) => e.type === 'approval_request'), 5000, 'the card');
+      rt().respondApproval(events.find((e) => e.type === 'approval_request').id, ok);
+    };
+    fs.rmSync(path.join(project, 'made'), { force: true });
+    let g = await under({ permissionMode: 'ask' }, '--check "touch made" it is made', card(true));
+    check('9: Ask mode shows a card for it', g.state === 'met' && fs.existsSync(path.join(project, 'made')), g);
+    const asked = events.find((e) => e.type === 'approval_request');
+    check('9: … with the command', asked.name === 'bash' && asked.detail === 'touch made', asked);
+    fs.rmSync(path.join(project, 'made'));
+    g = await under({ permissionMode: 'ask' }, '--check "touch made" it is made', card(false));
+    check('9: denied: the goal is paused, says so, and nothing ran', g.state === 'paused' && g.paused === 'Its check (touch made) did not run: you denied this action.' && !g.checks && !fs.existsSync(path.join(project, 'made')), g);
+    g = await under({ permissions: { deny: ['Bash(touch:*)'] } }, '--check "touch made" it is made');
+    check('9: a deny rule holds in every mode', g.state === 'paused' && g.paused === 'Its check (touch made) did not run: your deny rule Bash(touch:*) refuses this.' && !fs.existsSync(path.join(project, 'made')), g);
+    app.updateConfig({ permissionMode: 'bypass', permissions: undefined });
+  }
+
+  // ---------- 10. Words ----------
   const g = (more) => goalStatus({ ...newGoal('x', 0), ...more }, 3 * 3600_000);
-  check('9: /goal in every state', g({ state: 'active', checks: 1 }).includes('Working on it. Checked 1 time in 3 h 0 min.') && g({}).includes('Paused. It goes on with your next message. Not checked yet.') && g({ state: 'active', waiting: 'sessions' }).includes('Waiting for its sub-sessions.'), g({}));
-  check('9: a note about the goal that ends says so; one that only changes mode does not', contextNote('Mode', contextNote('Mode\n\n## Goal\nx')).includes(GOAL_ENDED) && !contextNote('Mode 2\n\n## Goal\nx', contextNote('Mode\n\n## Goal\nx')).includes(GOAL_ENDED));
+  check('10: /goal in every state', g({ state: 'active', checks: 1 }).includes('Working on it. Checked 1 time in 3 h 0 min.') && g({}).includes('Paused. It goes on with your next message. Not checked yet.') && g({ state: 'active', waiting: 'sessions' }).includes('Waiting for its sub-sessions.'), g({}));
+  check('10: a note about the goal that ends says so; one that only changes mode does not', contextNote('Mode', contextNote('Mode\n\n## Goal\nx')).includes(GOAL_ENDED) && !contextNote('Mode 2\n\n## Goal\nx', contextNote('Mode\n\n## Goal\nx')).includes(GOAL_ENDED));
 
   mock.close?.();
   mock.server?.close();

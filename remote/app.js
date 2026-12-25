@@ -1612,7 +1612,7 @@
     const count = goal.checks ? `${goal.checks} check${goal.checks === 1 ? '' : 's'}` : '';
     d.innerHTML = `<summary class="${esc(goal.state)}">${icon(goal.state === 'met' ? 'check' : 'target', 15)}<b>${GOAL_TITLE[goal.state] || 'Goal'}</b><span class="what">${esc(goal.condition)}</span><span class="count">${count}</span></summary>`;
     const news = [goal.waiting === 'sessions' ? 'Waiting for its sub-sessions.' : goal.waiting === 'plan' ? 'Waiting for your answer to the plan.' : '', goal.state === 'paused' ? goal.paused : '', goal.reason ? `Last check: ${goal.reason}` : ''].filter(Boolean);
-    d.append(...[goal.condition, ...news].map((text) => Object.assign(h('p'), { textContent: text })));
+    d.append(...[goal.condition, ...(goal.check ? [`Checked with: ${goal.check}`] : []), ...news].map((text) => Object.assign(h('p'), { textContent: text })));
     el.goal.append(d);
   }
 

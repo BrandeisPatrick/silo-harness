@@ -29,6 +29,8 @@ export interface SiloRunOptions {
   prompt: string;
   /** What must hold before the run is done (/goal): the agent is sent back to work until it does */
   goal?: string;
+  /** The command that says whether the goal holds, by its exit code (without a goal, that it ends without an error is the goal) */
+  check?: string;
   /** The answer is read by a program: the JSON schema it must fit */
   schema?: unknown;
   /** Text piped in: the agent gets it as data beside the prompt, never as the user's words */
@@ -91,11 +93,11 @@ export interface SiloRunResult {
   /** Only when every call's price is known */
   usd?: number;
   /** With a goal: whether it was met, after how many checks, and what the last one said */
-  goal?: { condition: string; met: boolean; checks: number; reason?: string };
+  goal?: { condition: string; check?: string; met: boolean; checks: number; reason?: string };
 }
 
 /** `silo run --flow`: a flow from its start to its end, or to where a person is needed */
-export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' | 'schema' | 'piped' | 'folders' | 'resume'> {
+export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' | 'check' | 'schema' | 'piped' | 'folders' | 'resume'> {
   /** The flow to start: its name, or a file */
   flow?: string;
   answers?: Record<string, string>;

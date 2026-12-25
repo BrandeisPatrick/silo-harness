@@ -16,6 +16,7 @@ import type { AutoBlocksService } from '../app';
 import type { ContextService } from '../app';
 import { formatRun } from './perf';
 import { goalChanged, goalOver, goalPrompt, MAX_GOAL_CHARS, newGoal, resumeMessage } from './goal';
+import { readGoal } from './goal-command';
 
 /** How many blocks "Recently blocked" lists. */
 export const RECENT_BLOCKS = 20;
@@ -153,7 +154,7 @@ export function goalStatus(goal: SessionGoal, now = Date.now()): string {
     limit: 'It reached its limit.',
   }[goal.state];
   const checks = goal.checks ? `Checked ${goal.checks} time${goal.checks === 1 ? '' : 's'} in ${minutes((goal.endedAt ?? now) - goal.setAt)}.` : 'Not checked yet.';
-  return [`Goal: ${goal.condition}`, `${state} ${checks}`, ...(goal.reason ? [`Last check: ${goal.reason}`] : [])].join('\n');
+  return [`Goal: ${goal.condition}`, ...(goal.check ? [`Checked with: ${goal.check}`] : []), `${state} ${checks}`, ...(goal.reason ? [`Last check: ${goal.reason}`] : [])].join('\n');
 }
 
 export function setupGoal(app: App): void {
@@ -183,7 +184,7 @@ export function setupGoal(app: App): void {
     name: 'goal',
     description: 'Keep working until a condition holds; alone it shows the goal, "clear" ends it',
     source: 'app',
-    argsHint: '<what must hold> | clear | resume',
+    argsHint: '[--check "<command>"] <what must hold> | clear | resume',
     run: (args, { sessionId }) => {
       const text = args.trim();
       const s = sessionId ? app.store.get(sessionId) : undefined;
@@ -196,10 +197,12 @@ export function setupGoal(app: App): void {
         return r.ok ? {} : { error: r.error };
       }
       if (text.length > MAX_GOAL_CHARS) return { error: `A goal can be ${MAX_GOAL_CHARS} characters long; this one has ${text.length}.` };
-      s.goal = newGoal(text);
+      const given = readGoal(text);
+      if (!given) return { error: 'Give the command after --check in quotes, then what must hold: /goal --check "npm test" the tests pass' };
+      s.goal = newGoal(given.condition, Date.now(), given.check);
       changed(s.id);
       // The goal is the message too: the run it starts works toward it
-      return { send: text, replace: true };
+      return { send: given.condition, replace: true };
     },
   });
 }

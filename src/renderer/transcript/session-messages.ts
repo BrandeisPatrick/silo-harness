@@ -131,7 +131,8 @@ export function createSessionMessages({ messages: messagesEl, sessions, openSess
     const wrap = document.createElement('div');
     wrap.className = 'session-msg received goal';
     const { el, words, body } = lineEl('session-msg-line');
-    words.textContent = shown.note ? `Goal ${shown.note} · ${shown.text}` : 'Goal resumed';
+    // (a goal's command sends the end of its output along, under the line that says how it ended)
+    words.textContent = shown.note ? `Goal ${shown.note} · ${shown.text.split('\n')[0]}` : 'Goal resumed';
     body.append(markdownEl(shown.text));
     const actions = document.createElement('div');
     actions.className = 'msg-actions';

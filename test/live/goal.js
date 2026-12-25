@@ -103,9 +103,29 @@ const js = (v) => JSON.stringify(v);
     await idle();
     check('Resume goes on without a message of the user, as a line in the chat', /Goal resumed/.test(await ev(`document.querySelector('#messages').innerText`)));
 
+    // ---------- A command that checks it ----------
+    write('test.js', "const slug = require(process.cwd() + '/slug.js');\nif (slug('Straße') !== 'strasse') {\n  console.log('FAIL Straße -> ' + slug('Straße'));\n  process.exit(1);\n}\nconsole.log('ok');\n");
+    const fixing = held();
+    say('It should work already.');
+    say('', { held: fixing.held, toolCalls: [{ id: 'cy', name: 'write_file', args: js({ path: 'slug.js', content: "module.exports = (s) => s.toLowerCase().replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');\n" }) }] });
+    say('An ß is two letters now.');
+    await app.send('/goal --check "node test.js" slugs of German titles are right, without changing test.js');
+    await app.waitFor(`/exit code 1/.test(${strip}.innerText)`, 15_000, "the command's answer");
+    check('the strip shows the command and what it said', /^Goal slugs of German titles are right, without changing test\.js node test\.js Not met yet: node test\.js ended with exit code 1\. It printed last: FAIL Straße -> stra-e 1 check$/.test(await says()), await says());
+    const told = `[...document.querySelectorAll('.session-msg.goal')].at(-1)`;
+    check('… the chat has it on one line', (await ev(`${told}.querySelector('.session-msg-words').textContent`)) === 'Goal check 1 · Not met yet: node test.js ended with exit code 1.', await ev(`${told}.innerText`));
+    await ev(`${told}.querySelector('details').open = true`);
+    check('… which opens to the end of the output', /FAIL Straße -> stra-e/.test(await ev(`${told}.querySelector('pre').innerText`)));
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'goal-command'));
+    fixing.release();
+    await idle();
+    await app.waitFor(`${strip}.dataset.state === 'met'`, 5000, 'met');
+    check('met at exit code 0, and no model was asked', /^Goal met .* node test\.js ended without an error\. 2 checks$/.test(await says()), await says());
+
     // ---------- /goal by itself, and the next message ----------
     await app.send('/goal');
-    await app.waitFor(`/Goal: slugs of accented titles/.test(document.querySelector('#messages').innerText)`, 5000, 'the status');
+    await app.waitFor(`/Goal: slugs of German titles/.test(document.querySelector('#messages').innerText)`, 5000, 'the status');
     check('/goal says where it stands', /Met\. Checked 2 times/.test(await ev(`document.querySelector('#messages').innerText`)));
     say('You are welcome.');
     await app.send('Thanks');

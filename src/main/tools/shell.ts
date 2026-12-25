@@ -284,12 +284,12 @@ function makeBash(sandboxed: boolean | 'sites' | 'there'): Tool {
       const timeout = Math.min(Math.max(1000, Number(args.timeout_ms) || 120_000), 600_000);
       if (there) {
         const r = await runThere(there.host, command, start, { timeout, signal: ctx.signal, env: repo.env });
-        return { content: rendered(r, timeout, savedNote(r, ctx.sessionId)) };
+        return { content: rendered(r, timeout, savedNote(r, ctx.sessionId)), exit: r.code };
       }
       if (start !== path.resolve(cwd) && !(await fs.stat(start).then((st) => st.isDirectory(), () => false))) throw new Error(`path is not a folder: ${start}`);
       /** The result the model gets, a long output saved first */
-      const told = (r: ShellRun) => rendered(r, timeout, savedNote(r, ctx.sessionId));
-      const outside = async () => ({ content: told(await runShell(command, start, { timeout, signal: ctx.signal, from, env: repo.env })) });
+      const told = (r: ShellRun) => ({ content: rendered(r, timeout, savedNote(r, ctx.sessionId)), exit: r.code });
+      const outside = async () => told(await runShell(command, start, { timeout, signal: ctx.signal, from, env: repo.env }));
       const plan = approval.sandbox;
       if (!plan) return outside();
       const pass = plan.pass?.();
@@ -306,14 +306,14 @@ function makeBash(sandboxed: boolean | 'sites' | 'there'): Tool {
       const site = siteBlock(inside.code, pass?.refused() ?? []);
       let block = site ?? detectBlock(inside.code, inside.stdout, inside.stderr);
       if (block && !site) block = detectBlock(inside.code, inside.stdout, inside.stderr, await plan.baseline().catch(() => []));
-      if (!block || ctx.signal?.aborted) return { content: told(inside), sandbox: mark({}) };
+      if (!block || ctx.signal?.aborted) return { ...told(inside), sandbox: mark({}) };
       const blocked = { kind: block.kind, line: block.line };
-      if (plan.readOnly) return { content: `${told(inside)}\n${PLAN_SANDBOX_NOTE}`, sandbox: mark({ blocked }) };
+      if (plan.readOnly) return { content: `${told(inside).content}\n${PLAN_SANDBOX_NOTE}`, exit: inside.code, sandbox: mark({ blocked }) };
       // Blocked: the check (or a card) decides on a run outside, told what kind of wall the first run hit
       const again = await ctx.approve('bash', judged, undefined, { ...starts, sandboxBlock: blocked });
-      if (!again.ok) return { content: `${again.message}\n\n[the run in the sandbox]\n${told(inside)}`, sandbox: { blocked } };
+      if (!again.ok) return { content: `${again.message}\n\n[the run in the sandbox]\n${told(inside).content}`, sandbox: { blocked } };
       const out = await runShell(command, start, { timeout, signal: ctx.signal, from, env: repo.env });
-      return { content: `${rerunNote(block.line)}\n${told(out)}`, sandbox: { blocked, outside: true, first: truncateMiddle(rendered(inside, timeout), FIRST_RUN_KEPT) } };
+      return { content: `${rerunNote(block.line)}\n${told(out).content}`, exit: out.code, sandbox: { blocked, outside: true, first: truncateMiddle(rendered(inside, timeout), FIRST_RUN_KEPT) } };
     },
   };
 }

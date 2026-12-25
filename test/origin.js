@@ -109,6 +109,8 @@ const { check, done } = require('./support/check.js');
   const goal = { ...newGoal('npm test passes\n\nand the linter is clean'), checks: 3 };
   u = unframe('goal', goalMessage(goal, '2 tests fail [api].'));
   check('a goal check shows what it said, its number in the label', u.text === 'Not met yet: 2 tests fail [api].' && u.note === 'check 3', u);
+  u = unframe('goal', goalMessage({ ...goal, check: 'npm test' }, 'npm test ended with exit code 1.\n\nThe end of its output:\n```\n2 failed\n```'));
+  check('… and with a command the end of its output', u.text === 'Not met yet: npm test ended with exit code 1.\n\nThe end of its output:\n```\n2 failed\n```' && u.note === 'check 3', u);
   u = unframe('goal', resumeMessage(goal));
   check('a goal the user resumed', u.text === 'Go on with the goal.' && u.note === undefined, u);
 

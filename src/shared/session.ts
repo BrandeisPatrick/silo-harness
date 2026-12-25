@@ -109,6 +109,8 @@ export type MessageOrigin = 'user' | 'queue' | 'schedule' | 'session' | 'remote'
 export interface SessionGoal {
   /** In the user's words */
   condition: string;
+  /** The command that says whether it holds, by its exit code; without one a model reads the transcript */
+  check?: string;
   /**
    * active: checked each time the agent ends a turn; paused: goes on with the user's next message; met, impossible,
    * limit (the goal named one, and it was reached): over, kept until the user's next message so the window can say so.

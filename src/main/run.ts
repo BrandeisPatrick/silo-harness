@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SessionGoal, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from '../shared/types';
-import { limitText, MAX_GOAL_CHARS, newGoal, unpricedNote } from './agent';
+import { checkedBy, limitText, MAX_GOAL_CHARS, newGoal, unpricedNote } from './agent';
 import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
 import { commandRuns, drive, findCommandRun, FlowError, flowNamed, lockRun, newCommandRun, nextStep, toAgree } from './flows';
 import { setupFlows } from './flows/setup';
@@ -171,9 +171,14 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     folders = next.folders;
   }
   o = { ...o, cwd };
+  if (o.check !== undefined) {
+    if (!o.check.trim()) throw new SiloRunError('--check: give the command that says whether the goal holds, e.g. --check "npm test".', true);
+    o = { ...o, check: o.check.trim(), goal: o.goal ?? checkedBy(o.check.trim()) };
+    if (!o.prompt.trim()) o = { ...o, prompt: o.goal! };
+  }
   if (!o.prompt.trim()) throw new SiloRunError('Nothing to do: give a prompt.', true);
   if (o.goal !== undefined && (!o.goal.trim() || o.goal.length > MAX_GOAL_CHARS)) throw new SiloRunError(`--goal: say what must hold, in at most ${MAX_GOAL_CHARS} characters.`, true);
-  if (o.goal && o.mode === 'plan') throw new SiloRunError('--goal needs a mode that does the work; --mode plan only looks.', true);
+  if (o.goal && o.mode === 'plan') throw new SiloRunError(`${o.check ? '--check' : '--goal'} needs a mode that does the work; --mode plan only looks.`, true);
   if (o.schema !== undefined && o.mode === 'plan') throw new SiloRunError('--schema needs a mode that answers; --mode plan answers with a plan. --mode ask (the default) only looks too.', true);
   let answer: AnswerTool | null = null;
   try {
@@ -210,7 +215,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   // A fixed title: no model call to make one up
   if (!session.titleLocked) Object.assign(session, { title: clip(o.prompt.replace(/\s+/g, ' ').trim(), 60), titleLocked: true });
 
-  if (o.goal) session.goal = newGoal(o.goal.trim());
+  if (o.goal) session.goal = newGoal(o.goal.trim(), Date.now(), o.check);
 
   const info = { run, folder: cwd, provider: provider.label, model: provider.model, mode: o.mode };
   const started = Date.now();
@@ -334,7 +339,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     toolCalls: sum((p) => p.toolCalls),
     tokens: { input: sum((p) => p.tokens.input), output: sum((p) => p.tokens.output), cacheRead: sum((p) => p.tokens.cacheRead), cacheWrite: sum((p) => p.tokens.cacheWrite) },
     ...(parts.length && parts.every((p) => p?.usd !== undefined) ? { usd: sum((p) => p.usd!) } : {}),
-    ...(goal ? { goal: { condition: goal.condition, met: goal.state === 'met', checks: goal.checks, ...(goal.reason ? { reason: scrub(goal.reason) } : {}) } } : {}),
+    ...(goal ? { goal: { condition: goal.condition, ...(goal.check ? { check: goal.check } : {}), met: goal.state === 'met', checks: goal.checks, ...(goal.reason ? { reason: scrub(goal.reason) } : {}) } } : {}),
   });
   onEvent({ type: 'end', ...result });
   return result;

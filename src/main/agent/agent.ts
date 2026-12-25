@@ -1,5 +1,5 @@
 import type { ContextBreakdown } from '../../shared/context';
-import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, RefusedAction, RunEndReason, TaskItem, UserQuestion } from '../../shared/types';
+import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, RefusedAction, RunEndReason, SessionGoal, TaskItem, UserQuestion } from '../../shared/types';
 import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolveProvider } from '../providers';
 import type { ToolCall, Usage } from '../providers';
 import { allGroupsUpFront, essentialToolsOnly } from '../providers';
@@ -7,16 +7,16 @@ import type { McpTools } from '../mcp';
 import { builtInToolNames } from './tool-set';
 import { toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from '../tools';
 import { sandboxPlan } from './sandbox-plan';
-import { realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
-import { groupsForMessage, mcpGroupsForMessage, type GroupId } from '../tools';
+import { actionKey, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
+import { groupsForMessage, mcpGroupsForMessage, TerminalManager, type GroupId } from '../tools';
 import type { BrowserController } from '../browser';
 import type { Skill } from '../workspace';
 import { isContextLengthError, lastContextNote, noteChange, noteHooks, STOPPED_NOTE, toMeta, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
 import { ContextKeeper } from './context';
 import { GoalKeeper } from './goal';
+import { runGoalCommand, type CommandVerdict } from './goal-command';
 import { Thoughts } from './thoughts';
 import { generateSessionTitle } from './titles';
-import { TerminalManager } from '../tools';
 import { ArtifactStore, type ArtifactInput } from '../outputs';
 import os from 'node:os';
 import fs from 'node:fs';
@@ -46,7 +46,6 @@ import { SkillUse, type SkillOffer } from './skill-use';
 import { openRequest, overLimit, unpricedNote } from './spending';
 import { tidyCall } from './tool-args';
 import { inLane, outcomeOf, prepareTool, shareable, storedCalls } from './tool-run';
-import { actionKey } from '../permissions';
 import type { AutoBlock } from '../../shared/auto-mode';
 import { concurrencyLimit, runSchedule } from './schedule';
 import { RunTimer, setBuiltInToolNames, shortId, TimingLog, timingLogOn, type Finish, type Outcome, type PermissionProbe, type RunRecord, type ToolTimer, type TurnTimer } from './perf';
@@ -211,6 +210,10 @@ export class Agent {
   sandboxBaselines = new Map<string, Promise<string[]>>();
   /** bash calls a sandbox block's question allowed, by call id: by the check or by the user on a card (the row says which) */
   sandboxBy = new Map<string, 'check' | 'user'>();
+  /** The last action refused because nobody is there to allow it, and its call (a goal's command says which rule it lacks) */
+  refusedLast: { callId?: string; action: RefusedAction } | null = null;
+  /** What the run's tool calls work with */
+  private callContext: ToolContext | null = null;
   /** The model and API of the run's own calls, which their usage is charged to (cost.ts) */
   private costSource: CallSource | null = null;
   /** The checkpoint that file changes are recorded on during a run (the latest user message) */
@@ -733,6 +736,7 @@ export class Agent {
         askUser: (questions) => this.askUser(questions),
         signal,
       };
+      this.callContext = ctx;
 
       /** What the model is told after a cut, an empty or a repeated reply, and how often */
       const guards = new TurnGuards(cfg.guards);
@@ -976,7 +980,7 @@ export class Agent {
     } finally {
       try {
         this.stopTurnClock();
-        this.currentTurn = null;
+        this.currentTurn = this.callContext = null;
         this.shownArgs.clear();
         this.repairTail();
         // Stopped while the model wrote: the text the user has read stays, and the model reads why it ends there
@@ -1328,6 +1332,11 @@ export class Agent {
 
   private prepareTool(call: ToolCall, tools: Tool[], ctx: ToolContext, timing?: ToolTimer): Promise<{ result: ToolResult } | PreparedTool> {
     return prepareTool(this, call, tools, ctx, timing);
+  }
+
+  /** The goal's command (/goal --check), run as a bash call of the agent's own */
+  goalCommand(goal: SessionGoal): Promise<CommandVerdict> {
+    return runGoalCommand(this, goal, this.toolsFor(this.sessionConfig()), this.callContext!);
   }
 
   inLane<T>(fn: () => Promise<T>): Promise<T> {

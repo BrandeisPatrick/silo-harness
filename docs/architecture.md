@@ -88,7 +88,8 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                spending.ts (what a request may cost: which runs belong to one request, and when it reached the limit; its
                calls are summed in providers/cost.ts),
                goal.ts (/goal: what a turn's end means for the session's goal, its pauses and limits) and goal-check.ts (the model
-               call that reads the transcript and says whether the goal holds),
+               call that reads the transcript and says whether the goal holds), goal-command.ts (or the user's command, which runs as
+               a bash call of the agent's own without a row in the chat, and says it with its exit code),
                handover.ts (what a session is told by something other than its user: when it goes, and where it is held) and
                command-ends.ts (the end of a command it left running),
                perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log);
