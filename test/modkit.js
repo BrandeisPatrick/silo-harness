@@ -887,6 +887,16 @@ async function readyPage(hello = HELLO) {
     check('rules: a reserved seat is a warning', reserved.some((p) => p.level === 'warning' && /reserved/.test(p.message)) && !reserved.some((p) => p.level === 'error'));
   }
 
+  // The hook events the playground and the guide know are those the app fires
+  {
+    const { HOOK_EVENTS } = require(path.join(ROOT, 'dist/main/hooks/config.js'));
+    const asked = { protocol: 1, id: 'watcher', name: 'Watcher', version: '0.1.0', permissions: ['hooks'], contributes: { views: [{ id: 'main', title: 'W', entry: 'panel.html', seat: 'worker' }], hooks: [...HOOK_EVENTS] } };
+    const unknown = validateManifest(asked, { folder: 'watcher' }).filter((p) => /hook event/.test(p.message)).map((p) => p.message);
+    check('the playground knows every hook event', unknown.length === 0, unknown);
+    const list = /Events the app fires: ([^.]*)\./.exec(fs.readFileSync(path.join(ROOT, 'skills/create-mod/reference.md'), 'utf8'))?.[1].match(/\w+/g) ?? [];
+    check("the create-mod guide lists them, too", same(list, [...HOOK_EVENTS]), list);
+  }
+
   // The words a mod author and a bundled page read name the Settings pages as they are now
   {
     const texts = ['skills/create-mod/SKILL.md', 'skills/create-mod/reference.md', 'docs/mods.md', ...fs.readdirSync(path.join(ROOT, 'mods')).flatMap((m) => fs.readdirSync(path.join(ROOT, 'mods', m)).filter((f) => f.endsWith('.html')).map((f) => `mods/${m}/${f}`))];

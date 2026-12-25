@@ -104,7 +104,7 @@ Always available:
 
 `network`: no call.
 
-`hooks`: `harness.hooks.on(event, handler)` returns an off function (`harness.hooks.off(event)` too). `handler(input)` gets what a command hook reads on stdin and returns what it would print, or nothing. List the events in `contributes.hooks`; the default timeout is 10 s, at most 600. Events the app fires: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Notification`, `Stop`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionEnd`. A view receives hook requests only while loaded; use the `worker` seat for one that always is.
+`hooks`: `harness.hooks.on(event, handler)` returns an off function (`harness.hooks.off(event)` too). `handler(input)` gets what a command hook reads on stdin and returns what it would print, or nothing. List the events in `contributes.hooks`; the default timeout is 10 s, at most 600. Events the app fires: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `PermissionDenied`, `SafetyCheck`, `PostToolUse`, `PostToolUseFailure`, `Notification`, `Stop`, `SubagentStart`, `SubagentStop`, `GoalCheck`, `PreCompact`, `Compact`, `PostCompact`, `SessionEnd`. What each may answer: docs/hooks.md. A view receives hook requests only while loaded; use the `worker` seat for one that always is.
 
 `tools`: `harness.tools.on(name, handler)` for each tool in `contributes.tools`, at load. `handler(input, { sessionId })` returns text, any JSON value or a promise of one; a throw is an error to the agent. The agent calls it as `mcp__mod_<id>__<name>` once the user turned the mod on. A call asks first, unless the tool is `readOnly` and the mod holds no permission that sends or changes.
 

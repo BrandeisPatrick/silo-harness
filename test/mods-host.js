@@ -176,7 +176,7 @@ process.emitWarning = () => {};
     const gives = L.askLines(mod('tl', [v('worker', 'worker', 'W')], { state: 'off', permissions: ['tools', 'network'], contributes: { tools: [{ name: 'find_page', description: 'd', parameters: {} }] } }));
     check('tools: the card names them, and says what they mean with the network', gives.some((l) => /Give the agent tools.*\(find_page\)/.test(l.text)) && gives.some((l) => l.strong && /Together with tools for the agent, it could send what it is given/.test(l.text)), gives);
     const asks = L.askLines(mod('hk', [v('worker', 'worker', 'W')], { state: 'off', permissions: ['hooks'] }));
-    check('hooks: the card says what the permission does, plainly', asks.some((l) => l.strong && /React to the agent's actions before and after they happen, and block them/.test(l.text) && /file contents/.test(l.text)), asks);
+    check('hooks: the card says what the permission does, plainly', asks.some((l) => l.strong && /React to the agent's actions before and after they happen, block or allow them, and change what they return/.test(l.text) && /file contents/.test(l.text)), asks);
   }
 
   done();

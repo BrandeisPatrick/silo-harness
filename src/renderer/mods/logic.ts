@@ -276,7 +276,7 @@ const PERMISSION_WORDS: Record<ModPermission, string> = {
   schedules: 'List, create, change and delete scheduled tasks',
   remote: 'See and switch remote control',
   network: 'Reach the internet',
-  hooks: "React to the agent's actions before and after they happen, and block them: tool calls, prompts, the end of a turn",
+  hooks: "React to the agent's actions before and after they happen, block or allow them, and change what they return: tool calls, approval cards, prompts, the end of a turn",
   tools: 'Give the agent tools: it sees what the agent hands them, and the agent reads what they answer',
 };
 

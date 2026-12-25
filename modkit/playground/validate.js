@@ -11,7 +11,11 @@
 
   var PERMISSIONS = ['session:read', 'session:send', 'session:control', 'sessions:read', 'model', 'skills:read', 'config:read', 'config:write', 'schedules', 'remote', 'network', 'hooks', 'tools'];
   var SEATS = ['rail', 'tab', 'composer', 'background', 'worker'];
-  var HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'SubagentStop', 'PreCompact', 'PostCompact', 'SessionEnd'];
+  var HOOK_EVENTS = [
+    'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PermissionDenied', 'SafetyCheck',
+    'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'SubagentStart', 'SubagentStop',
+    'GoalCheck', 'PreCompact', 'Compact', 'PostCompact', 'SessionEnd',
+  ];
   var RESERVED_SEATS = ['transcript', 'status', 'sidebar'];
   var LOOK_TARGETS = ['conversation', 'composer'];
   var SETTING_TYPES = ['boolean', 'string', 'number', 'select'];

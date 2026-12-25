@@ -380,7 +380,7 @@ No call: with this permission the page may load and fetch `https:` resources.
 
 *Added in 0.8.0. An older app ignores `contributes.hooks`, the `hooks` permission and the `worker` seat, so the protocol version stays 1.*
 
-A mod can handle the same hook events as a command in `settings.json` ([hooks.md](hooks.md)): see a tool call before it runs and deny it, ask for the approval card, allow it or rewrite its input; add context to a prompt; keep a turn going. List the events in `contributes.hooks` (Settings shows them, and the app sends no others), ask for the `hooks` permission, and register a handler in a view:
+A mod can handle the same hook events as a command in `settings.json` ([hooks.md](hooks.md)): see a tool call before it runs and deny it, ask for the approval card, allow it or rewrite its input; change what it returned; answer an approval card; add context to a prompt; keep a turn going. List the events in `contributes.hooks` (Settings shows them, and the app sends no others), ask for the `hooks` permission, and register a handler in a view:
 
 ```js
 harness.hooks.on('PreToolUse', (input) => {
@@ -425,7 +425,7 @@ One view answers a call: the first in `contributes.views` that registered the to
 | `schedules` | list, create, change and delete scheduled tasks |
 | `remote` | see and switch remote control |
 | `network` | reach the internet |
-| `hooks` | react to the agent's actions before and after they happen, and block them: tool calls, prompts, the end of a turn. It sees every tool call's input, file contents included (0.8.0) |
+| `hooks` | react to the agent's actions before and after they happen, block or allow them, and change what they return: tool calls, approval cards, prompts, the end of a turn. It sees every tool call's input, file contents included (0.8.0) |
 | `tools` | give the agent tools (`contributes.tools`): it sees what the agent hands them, and the agent reads what they answer |
 
 Not available to any mod, whatever it asks for: answering approval cards, changing the permission mode, reading API keys, trusting MCP servers, settings files or other mods, and reading or writing files outside its own folder.
