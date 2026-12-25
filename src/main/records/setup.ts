@@ -1,4 +1,5 @@
-// Feature: records. What a business can keep beside the conversations (docs/records.md): the audit log and the usage totals.
+// Feature: records. What a business can keep beside the conversations (docs/records.md): the audit log, the usage totals and how
+// long things are kept.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import { follow } from './audit';
 import { auditDir } from './audit-file';
 import { AuditLog } from './audit-log';
 import { auditOn } from './audit-on';
+import { applyRetention, keepWithin } from './retention';
 import { countUsage } from './usage';
 
 const versionIn = (appRoot: string): string => {
@@ -30,7 +32,11 @@ export interface AuditOptions {
 export function setupRecords(app: App, o: AuditOptions): void {
   setupAudit(app, o);
   countUsage(app);
+  if (o.source === 'app') keepWithin(app);
 }
+
+/** Without the window: once its parts are there, what is too old to keep goes */
+export const tidyRecords = (app: App): void => void applyRetention(app);
 
 export function setupAudit(app: App, o: AuditOptions): AuditService {
   const log = new AuditLog({

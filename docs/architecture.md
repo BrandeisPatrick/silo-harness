@@ -112,7 +112,7 @@ app/           app.ts (AppHost implements App: config, store, runtime, event bus
                services.ts (the service interfaces), updates.ts (the update check and setupUpdates), network.ts (setupNetwork: the window's proxy and the RPCs of its card), reach.ts (every connection in use, called once),
                worktrees.ts (setupWorktrees: sessions in git worktrees, /worktree), commit.ts (setupCommit: commits and pull requests from the Diff pane), folders.ts (setupFolders: a session's other folders, /add-dir), machines.ts (setupMachines: a folder on another machine, /ssh), voice.ts (setupVoice: voice input, and who in the window may have the microphone); setup.ts: registerCoreIpc
                (the existing typed channels (window.oc.*) + the generic 'rpc' channel)
-history/       the history log, search, the trash, export, report.ts (/report: numbers and fixed words from a session's log);
+history/       the history log, search, the trash, export, expire.ts (which sessions are old enough to go), report.ts (/report: numbers and fixed words from a session's log);
                setup.ts: setupHistory and setupReport (the report as a card)
 subagents/     sub-sessions (service.ts: starting, limits, merge), who the sessions are to each other (directory.ts), messages between
                sessions and reports (messages.ts, below), started as a custom agent (agents.ts), the permission mode one
@@ -146,7 +146,8 @@ records/       what is kept beside the conversations (docs/records.md). The audi
                (audit-print.ts) and what the other silo commands change (command.ts); setup.ts: setupRecords.
                What decided a tool call is noted where it is decided: agent/decided.ts. The usage totals: the calls of the `cost`
                events counted into the day's file (usage.ts, usage-file.ts), Settings → Usage and `silo usage` (usage-print.ts).
-               lock.ts: one writer at a time, since the app and a script's run write to the same files
+               lock.ts: one writer at a time, since the app and a script's run write to the same files. How long things are kept
+               (`retention`) and when they go: retention.ts, which has each module remove its own (history/expire.ts, flows/kept.ts)
 ```
 
 `tools/groups.ts` holds the tool groups loaded when needed, load_tools, and the groups a message clearly needs (below).

@@ -14,7 +14,8 @@ export type { EditorAbilities };
 
 const VERSION = 1;
 /** How many conversations are kept */
-const KEEP = 200;
+/** How many sessions are kept, when nobody says (EditorServerOptions.most) */
+export const KEEP_SESSIONS = 200;
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const ABOUT = 'about.json';
 
@@ -42,6 +43,8 @@ export interface EditorServerOptions {
   open(o: OpenSession): OpenedSession;
   /** Throws as `open` does when no model is set up */
   check(): void;
+  /** How many sessions are kept */
+  most?(): number;
 }
 
 interface About {
@@ -265,7 +268,7 @@ export class EditorServer {
 
   /** The oldest go, past what is kept; one nobody wrote in leaves an empty folder, which goes when a day old */
   private prune(): void {
-    for (const { id } of this.all().slice(KEEP)) if (!this.sessions.has(id)) fs.rmSync(this.dir(id), { recursive: true, force: true });
+    for (const { id } of this.all().slice(this.opts.most?.() ?? KEEP_SESSIONS)) if (!this.sessions.has(id)) fs.rmSync(this.dir(id), { recursive: true, force: true });
     let names: string[] = [];
     try {
       names = fs.readdirSync(this.opts.dir).filter((n) => ID.test(n) && !this.sessions.has(n));

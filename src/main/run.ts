@@ -11,11 +11,13 @@ import { randomBytes } from 'node:crypto';
 import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SessionGoal, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from '../shared/types';
 import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, unpricedNote } from './agent';
 import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
-import { commandRuns, drive, findCommandRun, FlowError, flowNamed, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, toAgree, writeRecord } from './flows';
+import { commandRuns, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, toAgree, writeRecord } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
 import { actionLine, parseRule, probeSandbox, sandboxSettings } from './permissions';
 import { hideKnown, scrub, tilde } from './platform';
+import { mostRuns } from './records';
+import { tidyRecords } from './records/setup';
 import { withFolder } from './workspace';
 import { callSource, errorMessage, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
@@ -24,7 +26,7 @@ import { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, keepSecretsFr
 
 /** What `--mode` takes */
 export const RUN_MODES: PermissionMode[] = ['ask', 'acceptEdits', 'auto', 'plan', 'bypass'];
-/** How many runs are kept for --resume */
+/** How many runs are kept for --resume, when your settings do not say for how long (retention.runsDays) */
 const KEEP_RUNS = 50;
 /** The most piped text that goes into the message; the rest is in a file the agent can read */
 const MAX_PIPED = 40_000;
@@ -115,8 +117,8 @@ function findRun(o: SiloRunOptions): string {
   return found;
 }
 
-function newRun(dataDir: string): string {
-  const old = runNames(dataDir).slice(KEEP_RUNS - 1);
+function newRun(dataDir: string, most: number): string {
+  const old = runNames(dataDir).slice(most - 1);
   for (const name of old) fs.rmSync(path.join(runsDir(dataDir), name), { recursive: true, force: true });
   // To the millisecond: a script's runs may begin in the same second, and `last` is the newest
   const [seconds, ms] = new Date().toISOString().slice(0, 23).split('.');
@@ -195,7 +197,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   }
   let cfg = await readyConfig(o);
   const provider = resolveProvider(cfg);
-  const run = o.resume ? findRun(o) : newRun(o.dataDir);
+  const run = o.resume ? findRun(o) : newRun(o.dataDir, mostRuns(cfg, KEEP_RUNS));
   const sessionsDir = path.join(runsDir(o.dataDir), run);
   fs.mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
 
@@ -208,6 +210,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   };
   if (o.secrets === false) keepSecretsFromCommands();
   const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir, config: cfg, mcp: o.mcp, unattended: (_id, r, callId) => refuse(r, callId), audit: { source: 'silo run', run, copy: o.audit } });
+  tidyRecords(app);
   cfg = app.config();
   if (answer) {
     app.tools.register(answer.tool);
@@ -437,7 +440,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
   let onStop = () => {};
   const refused: RefusedAction[] = [];
   try {
-    const run = o.resume ? findCommandRun(root, o.resume, cwd) : newCommandRun(root);
+    const run = o.resume ? findCommandRun(root, o.resume, cwd) : newCommandRun(root, mostRuns(cfg, KEEP_FLOW_RUNS));
     dir = path.join(root, run);
     unlock = lockRun(dir);
     if (o.secrets === false) keepSecretsFromCommands();
@@ -457,6 +460,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     });
     setupSubagents(app);
     const flows = setupFlows(app, { root });
+    tidyRecords(app);
     let start: Parameters<typeof drive>[0]['start'];
     if (!o.resume) {
       const file = flowNamed(app, flows, cwd, o.flow ?? '');

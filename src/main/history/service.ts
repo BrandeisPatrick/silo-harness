@@ -13,11 +13,12 @@ import type { AuditService, HistoryService } from '../app';
 import { isRecord, projectFolder } from '../platform';
 import type { Msg, Session, SessionMutation } from '../sessions';
 import { pruneTurnTimes, readNotes } from '../sessions';
+import { inUse, overdue } from './expire';
 import { HistoryLog, safeId } from './log';
 import { activeModel } from '../providers';
 import { CONVERSATION_TYPES, hasOpenRun, lastSnapshot, missingToolResults, replayConversation } from './replay';
 import { DEFAULT_LIMIT, queryWords, SearchIndex } from './search';
-import { DAY_MS, sizeOf, Trash } from './trash';
+import { sizeOf, Trash } from './trash';
 import { sessionMarkdown, type ExportFormat } from './export';
 import { count, failKindLabel, verdictLabel } from '../agent';
 import { isPermissionMode, sandboxWord } from '../permissions';
@@ -110,8 +111,6 @@ export interface HistoryOptions {
   now?: () => number;
   /** Where an export is written; default: Electron's save dialog. null cancels. */
   chooseExportPath?: (defaultName: string, format: ExportFormat) => string | null | Promise<string | null>;
-  /** How often the trash is swept while the app runs (default once a day) */
-  sweepEveryMs?: number;
   /** Delay before the "restored" notice is sent after a session is brought on screen (default 60 ms) */
   noticeDelayMs?: number;
 }
@@ -541,6 +540,8 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     const s = trash.take(key, { log: log.file(key), artifacts: artifactsDir(key) });
     log.forget(key);
     index.drop(`trash:${key}`);
+    // (brought back on purpose: it does not go again tomorrow for its age)
+    if (app.config().retention?.sessionsDays) s.updatedAt = now();
     // The log first, then the store: the store's save adds the snapshot after the restored record.
     log.append(key, 'session.restored', {});
     store.adopt(s);
@@ -555,7 +556,24 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     return gone;
   }
 
-  // ---------- Deleting every session ----------
+  // ---------- Deleting many ----------
+
+  /** Deletes a session as sessions:delete does: into the trash, or at once with historyTrashDays 0 (onDelete above) */
+  function drop(s: Session): void {
+    app.runtime.forget(s.id);
+    store.delete(s.id);
+    (app as App & { artifacts?: { remove(id: string): void } }).artifacts?.remove(s.id);
+    if (recoveredIds.delete(s.id)) saveRecovered();
+  }
+
+  function expire(before?: number): { sessions: number; trash: number } {
+    const old = before === undefined ? [] : overdue(store.all(), before, inUse(app));
+    for (const s of old) drop(s);
+    if (old.length) pushList();
+    const trashed = swept + sweep().length;
+    swept = 0;
+    return { sessions: old.filter((s) => s.messages.length).length, trash: trashed };
+  }
 
   /** How long a stopped run is given to end before its session is deleted anyway */
   const STOP_WAIT_MS = 5000;
@@ -570,22 +588,16 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
    */
   async function deleteAll(): Promise<{ deleted: number; session: SessionMeta }> {
     const runtime = app.runtime;
-    const host = app as App & { artifacts?: { remove(id: string): void } };
     let deleted = 0;
-    let forgotten = false;
     await runtime.holdAll(async () => {
       for (const id of runtime.running()) runtime.stop(id);
       const until = Date.now() + STOP_WAIT_MS;
       while (runtime.running().length && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
       for (const s of store.all()) {
         if (s.messages.length) deleted++;
-        runtime.forget(s.id);
-        store.delete(s.id);
-        host.artifacts?.remove(s.id);
-        if (recoveredIds.delete(s.id)) forgotten = true;
+        drop(s);
       }
     });
-    if (forgotten) saveRecovered();
     const fresh = runtime.create({ foreground: true, cwd: projectFolder(app.config().workingDirectory), origin: 'user' });
     app.push('sessions:show', fresh.id);
     return { deleted, session: fresh };
@@ -658,15 +670,8 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
   // ---------- Start-up, the service, RPC ----------
 
   recover();
-  sweep();
-  const sweepTimer = setInterval(() => {
-    try {
-      sweep();
-    } catch (err) {
-      console.warn('[history] the trash sweep failed:', err);
-    }
-  }, opts.sweepEveryMs ?? DAY_MS);
-  sweepTimer.unref?.();
+  /** What went from the trash as the app opened, for the count of the next expire() */
+  let swept = sweep().length;
 
   const service: History = {
     log,
@@ -689,9 +694,9 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     },
     deleteAll,
     sweep,
+    expire,
     stats,
     dispose: () => {
-      clearInterval(sweepTimer);
       for (const d of disposers.splice(0)) d();
     },
   };
@@ -714,7 +719,6 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
 
   // A quit stops every run first; wait a little for their run.end so a clean quit is never taken for a crash.
   app.onQuit(async () => {
-    clearInterval(sweepTimer);
     const until = Date.now() + 2500;
     while (app.runtime.running().length && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
   });

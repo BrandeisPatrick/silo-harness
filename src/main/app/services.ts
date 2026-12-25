@@ -19,6 +19,12 @@ export interface HistoryService {
   search(query: string, opts?: { limit?: number; includeTrash?: boolean }): SearchHit[];
   /** A session's log, oldest record first (empty when it has none) */
   read(sessionId: string): HistoryRecord[];
+  /**
+   * For retention (records/retention.ts): moves the sessions nothing was written in since `before` to the trash (none
+   * given: no session), but for those something still needs, and removes what has been in the trash long enough. How
+   * many of each went.
+   */
+  expire(before?: number): { sessions: number; trash: number };
 }
 
 /** app.service<AuditService>('audit'): the audit log (docs/records.md) */
@@ -94,6 +100,10 @@ export interface FlowsService {
   onState(cb: (run: FlowRun) => void): () => void;
   /** A run no longer goes on by itself: it is over, paused, failed, or a person has to sign or decide */
   onRest(cb: (run: FlowRun) => void): () => void;
+  /** The runs that are not over, those that wait for a person among them, and the session each was started from */
+  unfinished(): { id: string; sessionId?: string }[];
+  /** Removes what is kept of runs that were over before `time`, the app's and those of `silo run --flow`; how many */
+  expire(time: number): number;
 }
 
 /** app.service<ContextService>('context') */

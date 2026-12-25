@@ -31,12 +31,13 @@ silo audit --from 7d
 | Remote control | A new link, and each address that connected with it. |
 | A flow's signature | The step, approved or sent back. |
 | A session deleted, restored, or removed for good | Its id. |
+| What went for its [age](#how-long-things-are-kept) | How many sessions, runs and days of this log. |
 
 Each line also has the time, your account's name on this Mac, Silo's version, and whether it came from the app, `silo run`, `silo acp` or the `silo` command. The same change can have two lines, when the `silo` command makes it while the app is open.
 
 **What is not in it:** prompts, answers, file contents, search words, session names. Keys and tokens in a command are hidden where Silo recognises them, so do not write a password into a command.
 
-**Where:** `audit/` in the [data folder](reference.md#configuration), a file for each day (in UTC) with a JSON object per line, readable by you only. Files are kept until you delete them; a full reset moves them to the Trash with everything else.
+**Where:** `audit/` in the [data folder](reference.md#configuration), a file for each day (in UTC) with a JSON object per line, readable by you only. Files are kept until you delete them, or for as long as you [set](#how-long-things-are-kept); a full reset moves them to the Trash with everything else.
 
 **Each line carries the hash of the line before it.** `silo audit` checks them all: a line that was changed, removed or put in between is said on standard error, and the exit code is 1. This shows tampering; it does not prevent it. Whoever can write to your files, a command the agent runs among them, can also work out new hashes, and lines cut off the end leave no trace. Where that matters, copy the files somewhere else as they are written.
 
@@ -56,6 +57,25 @@ Each line also has the time, your account's name on this Mac, Silo's version, an
 **In a script:** `silo run` and `silo acp` write the same lines. `silo run --audit run.jsonl` also puts this run's into a file of its own, for a CI job to keep; the [GitHub Action](github-action.md) has it as the output `audit`.
 
 **Turn it off** in your own `settings.json`: `"audit": { "off": true }`. A project's file cannot.
+
+## How long things are kept
+
+Nothing goes by itself unless you say so, but for the trash, which keeps a deleted session for 30 days, and the runs of scripts and editors, of which the newest are kept. In your own `~/.silo-harness/settings.json`:
+
+```json
+{ "retention": { "sessionsDays": 90, "trashDays": 30, "runsDays": 30, "auditDays": 730 } }
+```
+
+| Setting | What goes after so many days | Not set |
+|---|---|---|
+| `sessionsDays` | Sessions nothing was written in, with their sub-sessions, to the trash. They come back from Settings → History | Kept |
+| `trashDays` | What is in the trash, for good; `0` deletes at once. The same setting as `historyTrashDays`, over which it goes | 30 days |
+| `runsDays` | Runs of `silo run`, conversations of `silo acp`, and runs of flows that are over, for good. With it the days decide, not the number | The newest 50 and 200, and all of the app's flows |
+| `auditDays` | Days of the audit log | Kept |
+
+A session stays, however old, while it runs or is on screen, while a scheduled task goes on in it, while a dream in it has proposals for you, and while a flow that waits for somebody needs it. A run of a flow that is not over stays too. The usage totals stay: they are numbers.
+
+It is done shortly after the app opens and once a day; `silo run` and `silo acp` do it as they start, for runs and the log only. The audit log gets one line with how much went. A project's file may not set any of it.
 
 ## Usage
 

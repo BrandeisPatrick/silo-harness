@@ -3,6 +3,7 @@
 // servers, hooks and permission rules), without the parts that need a window. Nothing here may load Electron, and
 // nothing of the app's is written: config.json, its sessions and what Auto mode learned stay as they are.
 
+import fs from 'node:fs';
 import path from 'node:path';
 import type { AppConfig } from '../shared/types';
 import { LearnedStore } from './agent';
@@ -35,6 +36,8 @@ export interface HeadlessOptions {
 export function headlessApp(o: HeadlessOptions): AppHost {
   // config.json there holds every project's permission rules: a write to it always asks
   setAppDataDir(o.dataDir);
+  // It is in use again: what is kept goes by when it last was (records/retention.ts)
+  if (fs.existsSync(o.sessionsDir)) fs.utimesSync(o.sessionsDir, new Date(), new Date());
   const app = createApp({
     userData: o.dataDir,
     appRoot: o.appRoot,

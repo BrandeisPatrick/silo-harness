@@ -3,4 +3,5 @@
 // record.ts is what is kept of one.
 export { allSteps, didYouMean, mayStart, parseFlow } from './parse';
 export { type RecordFormat, readRecord, recordAs, recordedRun, writeRecord } from './record-file';
-export { commandRuns, drive, findCommandRun, FlowError, flowNamed, lockRun, modeOfRun, newCommandRun, nextStep, toAgree } from './unattended';
+export { commandRuns } from './kept';
+export { drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, toAgree } from './unattended';

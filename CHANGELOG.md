@@ -47,6 +47,7 @@
 - **A hook can take things out of a tool's result.** `updatedToolOutput` of a `PostToolUse` hook stands for what the call returned: in the chat, for the model and in the saved conversation. With `failClosed` the result is withheld when the hook breaks. ([details](docs/hooks.md#changing-what-a-tool-returned))
 - **An audit log.** What the agent did and what allowed it, a rule, a person or the mode, in small local files that deleting a session leaves alone; `silo audit` prints them ([details](docs/records.md#the-audit-log)).
 - **What it all costs.** Settings → Usage adds up the last 7 and 30 days by project and model; `silo usage` exports them as CSV, with a label per project for invoices ([details](docs/records.md#usage)).
+- **Keep things as long as you want.** `retention` in your settings.json moves old sessions to the trash and removes old runs and days of the audit log; what runs or waits for you stays ([details](docs/records.md#how-long-things-are-kept)).
 
 ### Improved
 

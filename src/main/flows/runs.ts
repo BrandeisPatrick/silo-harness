@@ -12,6 +12,7 @@ import { onMachine } from '../platform';
 import { providerNames } from '../providers';
 import { markProject, whyNoWorktree } from '../workspace';
 import { Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
+import { removeOver } from './kept';
 import { limitsFor } from './limits';
 import { allSteps, mayStart } from './parse';
 import { type Answer, Runner, type RunnerHost, type Signature } from './runner';
@@ -82,7 +83,7 @@ export function mistakesOf(flow: FlowInfo): string {
 }
 
 export class Runs {
-  private readonly root: string;
+  readonly root: string;
   private readonly going = new Map<string, Runner>();
   /** Runs that are over do not change: their lines for the lists are kept */
   private readonly past = new Map<string, FlowRunSummary | null>();
@@ -216,6 +217,16 @@ export class Runs {
     if (sessionId === undefined) return out;
     const worksIn = this.app.store.get(sessionId)?.flow?.run;
     return out.filter((r) => r.sessionId === sessionId || r.id === worksIn);
+  }
+
+  /** Removes the runs that were over before `time` (retention) */
+  expire(time: number): number {
+    const gone = removeOver(this.root, time);
+    for (const id of gone) {
+      this.past.delete(id);
+      this.going.delete(id);
+    }
+    return gone.length;
   }
 
   /** The name of the flow a run is of, without opening anything */

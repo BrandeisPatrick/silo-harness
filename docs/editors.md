@@ -64,7 +64,7 @@ What a new thread starts with can be added to `args`:
 - **`@` and pictures.** Files and passages you add go with the message, as they are in the editor, saved or not.
 - **`/`** lists `/compact`, [`/goal`](reference.md#goals) and your [skills](skills.md).
 - **MCP servers.** Silo's own, plus those the editor passes on. Of two with the same name, Silo's is used. A project's `.mcp.json` works once you have trusted it in the app.
-- **Conversations** are kept in `editor/` in Silo's [data folder](reference.md#configuration), the newest 200, apart from the app's own: a thread of the editor is not in the app's sidebar, nor the other way round. The editor opens them again after a restart.
+- **Conversations** are kept in `editor/` in Silo's [data folder](reference.md#configuration), the newest 200 (or those of [so many days](records.md#how-long-things-are-kept)), apart from the app's own: a thread of the editor is not in the app's sidebar, nor the other way round. The editor opens them again after a restart.
 
 ## What only the app has
 

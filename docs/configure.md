@@ -227,8 +227,8 @@ The file comes with the repository, so it is someone else's text: it may tighten
 | `hooks`, `worktrees.setup` | commands, which run on your Mac. `disableAllHooks` turns off that file's hooks only |
 | `browser` | `sensitive` and `openChatLinksInPane` |
 | `permissions` | `ask` and `deny`, added to yours at once, trusted or not ([rules](#permission-rules)). Never `allow` |
-| `ollama`, `theme`, `sendScreenshotsToModel`, `autoTitles`, `autoCompact`, `compactThreshold`, `pruneToolResults`, `toolSet`, `toolActivity`, `toolConcurrency`, `thinking`, `notifications`, `keepAwake`, `timingLog` | as in yours |
-| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prompt.replace`, `prompt.off`, `prices`, `historyTrashDays`, `checkForUpdates` |
+| `ollama`, `theme`, `sendScreenshotsToModel`, `autoTitles`, `autoCompact`, `compactThreshold`, `pruneToolResults`, `toolSet`, `toolActivity`, `toolConcurrency`, `thinking`, `notifications`, `keepAwake`, `timingLog`, `costCode` | as in yours |
+| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prompt.replace`, `prompt.off`, `prices`, `audit`, `retention`, `historyTrashDays`, `checkForUpdates` |
 
 A `${VAR}` in its strings may not name a key (`…KEY`, `…TOKEN`, `…SECRET`, `…PASSWORD`), and a provider entry may not have one at all.
 
@@ -597,6 +597,8 @@ What a project's file may set of these: [above](#what-a-projects-file-may-set).
 `limits` (`usd`, `tokens`, both off unless set; in your own file only): what one request may cost, its sub-sessions included, before it stops and waits for you, e.g. `"limits": { "usd": 5 }`. See [A spending limit](reference.md#a-spending-limit).
 
 `audit.off` (default `false`; in your own file only): `true` keeps no [audit log](records.md#the-audit-log).
+
+`retention` (in your own file only; default: everything is kept): after how many days [things go](records.md#how-long-things-are-kept): `sessionsDays`, `trashDays` (which is `historyTrashDays`), `runsDays` and `auditDays`.
 
 `costCode` (a label of up to 64 letters, digits, spaces and `. _ / : # -`; default none): what the model calls are counted under in the [usage totals](records.md#usage), as `"costCode": "ACME-12"` in the file of a customer's project.
 

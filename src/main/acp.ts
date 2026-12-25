@@ -6,9 +6,11 @@
 import path from 'node:path';
 import type { AppConfig, PermissionMode } from '../shared/types';
 import { normalizeConfig, readStoredConfig, SettingsLayer } from './config';
-import { Connection, EditorServer, type OpenedSession, type OpenSession } from './editors';
+import { Connection, EditorServer, KEEP_SESSIONS, type OpenedSession, type OpenSession } from './editors';
 import { headlessApp, serverNotices } from './headless';
 import { errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
+import { mostRuns } from './records';
+import { tidyRecords } from './records/setup';
 
 export interface AcpOptions {
   dataDir: string;
@@ -79,6 +81,7 @@ export async function serveEditor(o: AcpOptions): Promise<void> {
       () => serverNotices(app),
       (err: unknown) => [`MCP servers: ${errorMessage(err)}`],
     );
+    tidyRecords(app);
     return { app, servers };
   };
 
@@ -90,6 +93,7 @@ export async function serveEditor(o: AcpOptions): Promise<void> {
       const why = problem(settings().cfg);
       if (why) throw new Error(why);
     },
+    most: () => mostRuns(settings().cfg, KEEP_SESSIONS),
   });
   const link = new Connection((line) => void o.output.write(line), server);
   server.attach(link);

@@ -171,6 +171,11 @@ export interface AppConfig {
   costCode?: string;
   /** The audit log (docs/records.md): on unless `off`. Your own settings.json only, never config.json */
   audit?: { off?: boolean };
+  /**
+   * After how many days something goes (docs/records.md); what is not set is kept. Your own settings.json only, never
+   * config.json. `trashDays` is historyTrashDays by its name here: a file that has it sets that too.
+   */
+  retention?: { sessionsDays?: number; auditDays?: number; runsDays?: number; trashDays?: number };
   /** `/worktree setup`: the command that runs in a new git worktree, by project folder; '' for none though a settings.json names one */
   worktreeSetup?: Record<string, string>;
   /** Flows (docs/flows.md): the limits of a run where its file names none */

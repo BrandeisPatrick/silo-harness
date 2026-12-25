@@ -58,7 +58,9 @@ export function historySection(ctx: Ctx): Section {
 
   async function refreshStats(): Promise<void> {
     stats = await ctx.call('history.stats');
-    stored.setDesc(`${stats.sessions} session${stats.sessions === 1 ? '' : 's'} · ${formatBytes(stats.bytes)} on disk`);
+    // (nothing here sets it, so what makes sessions go by themselves is said)
+    const days = ctx.config().retention?.sessionsDays;
+    stored.setDesc(`${stats.sessions} session${stats.sessions === 1 ? '' : 's'} · ${formatBytes(stats.bytes)} on disk${days ? ` · deleted after ${days} day${days === 1 ? '' : 's'} without a change (settings.json)` : ''}`);
   }
 
   function render(): void {

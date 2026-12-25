@@ -153,8 +153,11 @@ const flowLimits: Check = Object.assign((v: unknown): string | null => {
   return null;
 }, { schema: { type: 'object', additionalProperties: false, properties: Object.fromEntries(['usd', 'minutes', 'tokens'].map((k) => [k, { type: 'number', exclusiveMinimum: 0 }])) } });
 
+/** retention: whole days, up to a hundred years */
+const days = intBetween(1, 36_500);
+
 /** Sections a settings file may set field by field. */
-const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'models' | 'prompt' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'limits' | 'audit' | 'worktrees' | 'tools' | 'flows' | 'network', Record<string, Check>> = {
+const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'models' | 'prompt' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'limits' | 'audit' | 'retention' | 'worktrees' | 'tools' | 'flows' | 'network', Record<string, Check>> = {
   ollama: {
     baseURL: describe(str, "The Ollama server's OpenAI-compatible endpoint, e.g. http://localhost:11434/v1."),
     model: describe(str, 'The Ollama model tag, e.g. qwen3:8b.'),
@@ -238,6 +241,12 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
   },
   audit: {
     off: describe(bool, 'Keep no audit log (default false: runs, tool calls with what decided them, and changed settings are noted in the app\'s data folder, without prompts or file contents). Your own settings.json only.'),
+  },
+  retention: {
+    sessionsDays: describe(days, 'After how many days without a change a session goes to the trash, its sub-sessions with it. Kept unless set. The session on screen, one that runs, one a scheduled task goes on in and one a waiting flow needs stay. Your own settings.json only.'),
+    auditDays: describe(days, 'How many days of the audit log are kept. All of them unless set. Your own settings.json only.'),
+    runsDays: describe(days, 'How many days the runs of silo run, the conversations of silo acp and the runs of flows that are over are kept. Unless set, the newest 50, 200 and all of the app\'s. Your own settings.json only.'),
+    trashDays: describe(nonNegative, 'Days a deleted session stays in the trash; 0 deletes it for good at once. The same as historyTrashDays, over which it goes. Your own settings.json only.'),
   },
   worktrees: {
     setup: describe(str, 'A command that runs in each new git worktree before the session starts there, e.g. "npm ci".'),
@@ -713,6 +722,9 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
     }
     bad(key, 'not a setting settings.json can change');
   }
+  // The trash has one setting, with a second name beside the other days: whoever reads the first has this one too
+  const trash = out.values.find((v) => v.path === 'retention.trashDays');
+  if (trash) out.values.push({ ...trash, path: 'historyTrashDays' });
   // A provider that is not used cannot be the one chosen either
   const chosen = out.values.findIndex((v) => v.path === 'provider' && kept.has(`providers.${String(v.value)}`));
   if (chosen >= 0) {

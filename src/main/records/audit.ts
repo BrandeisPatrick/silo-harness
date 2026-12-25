@@ -11,6 +11,7 @@ import type { Session } from '../sessions';
 import { settingsChanges } from './audit-changes';
 import { hostOf, targetOf } from './audit-line';
 import { auditOn } from './audit-on';
+import { retentionAtWork } from './retention';
 
 type Note = (n: AuditNote, always?: boolean) => void;
 
@@ -79,7 +80,7 @@ export function follow(app: App, note: Note, run?: string): () => void {
     app.store.onMutation((s: Session, op) => {
       if (op.kind === 'mode') note({ event: 'mode', session: s.id, folder: s.cwd, value: op.mode });
       // (a new session nobody wrote in comes and goes with the window)
-      if (op.kind === 'delete' && s.messages.length) note({ event: 'session.delete', session: s.id, folder: s.cwd, change: 'deleted' });
+      if (op.kind === 'delete' && s.messages.length && !retentionAtWork()) note({ event: 'session.delete', session: s.id, folder: s.cwd, change: 'deleted' });
     }),
     onKeyChange((target, change) => note({ event: 'key', target, change })),
     settings(app, note),

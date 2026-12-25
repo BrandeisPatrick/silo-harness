@@ -6,6 +6,7 @@ import type { PermissionMode } from '../../shared/types';
 import type { App, FlowsService } from '../app';
 import { whatItRuns } from './describe';
 import { agree, agreed, cameWith, type FlowFile, findFlow, loadFlows, toAgreeTo } from './files';
+import { commandRuns, openRuns, type OpenRun, removeOver } from './kept';
 import { limitsFor } from './limits';
 import { didYouMean, mayStart } from './parse';
 import type { Signature } from './runner';
@@ -138,5 +139,14 @@ export class Flows implements FlowsService {
 
   onRest(cb: (run: FlowRun) => void): () => void {
     return this.runs.onRest((r) => cb(r.run()));
+  }
+
+  unfinished(): OpenRun[] {
+    return openRuns(this.runs.root);
+  }
+
+  expire(time: number): number {
+    const commands = commandRuns(this.app.userData);
+    return this.runs.expire(time) + (commands === this.runs.root ? 0 : removeOver(commands, time).length);
   }
 }
