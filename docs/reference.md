@@ -363,6 +363,7 @@ The Flow tab of the side pane (`⌘⇧F`) draws agents that work together, live:
 - **While it runs** every step shows its state, who does it, one line of result and its time, over the time and cost of the whole run against their limits (tokens when a price is not known). An arrow at the right goes back to an earlier step, with how often it has been used: `1/3`. Click a step to open its session. A step that ran more than once, or once for each entry of a list, opens into those first. A command's session shows what it printed.
 - **Your signature.** The step that waits for you shows what you are signing: the results, and the changed files with a way to the Diff tab. **Approve**, or **Send back…** with a note on what should be different. When something changes before you answer, you see the new state first.
 - **When it stands still.** At a limit the run waits until you let it go on with more, or stop it. A step that is stuck says why: send it back with what it needs to know, or approve it as it is. After an error you can try again.
+- **When it is over** **Export** saves [its record](flows.md#the-record-of-a-run) where you say, as Markdown or JSON.
 
 The arrow keys move between the steps, `↵` opens one, and `Tab` reaches everything.
 

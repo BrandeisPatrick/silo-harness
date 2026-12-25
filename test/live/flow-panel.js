@@ -169,6 +169,7 @@ const js = (v) => JSON.stringify(v);
     await mock([audit], [at('looking')]);
     check('a run: three side by side at work, their arcs turning', (await app.count('#flow-pane .flow-mark.running')) === 2 && (await state()).turning && (await state()).ticking, await state());
     check('nothing lies over anything', (await drawnWell()).length === 0, await drawnWell());
+    check('… and no Export while it runs', (await press('Export')).startsWith('no button'));
     await shoot('5-looking');
     await push(at('refixing'));
     s = await state();
@@ -285,6 +286,24 @@ const js = (v) => JSON.stringify(v);
     check('done: every step has its tick, nothing is in the accent', (await text('.flow-words')) === 'Done' && (await app.count('#flow-pane .flow-mark.done')) === 8 && !(await app.count('#flow-pane .flow-graph.live')));
     await shoot('14-done');
     check('… and the dot is gone', await ev(`document.querySelector('#pane-tab-flow .busy-dot').hidden`));
+
+    // ---------- Its record as a file ----------
+    const menu = () => ev(`[...document.querySelectorAll('.popover .pop-title')].map((e) => e.innerText)`);
+    check('a run that is over has Export', (await press('Export')) === 'ok' && js(await menu()) === js(['Markdown', 'JSON']), await menu());
+    await app.screenshotThemes(path.join(shots, '14-export'), '#side-pane');
+    await app.key('Escape');
+    check('… Escape closes the menu, and the focus is on the button again', !(await menu()).length && (await ev('document.activeElement.innerText.trim()')) === 'Export');
+    await app.key('Enter');
+    await app.key('ArrowDown');
+    await app.key('ArrowDown');
+    await app.key('Enter');
+    await sleep(120);
+    check('… with the keyboard: the second is JSON, it says that it is saved, and the focus stays', js((await calls()).at(-1)) === js(['record', 'run-audit', 'json']) && (await text('.flow-words')) === 'Exported' && (await ev('document.activeElement.innerText.trim()')) === 'Export', [(await calls()).at(-1), await text('.flow-words')]);
+    await ev(`window.__oc_debug.flow.refuse('The disk is full.')`);
+    await press('Export');
+    await ev(`document.querySelector('.popover .pop-item').click()`);
+    await sleep(120);
+    check('… and why, when it was not', js((await calls()).at(-1)) === js(['record', 'run-audit', 'markdown']) && (await text('.flow-error')) === "Couldn't export it: The disk is full.", await text('.flow-error'));
 
     // ---------- Reduced motion ----------
     await app.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });

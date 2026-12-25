@@ -4,6 +4,7 @@
 import type { FlowConsent, FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowsRpc } from '../../shared/flows';
 import { onPush, rpc } from '../rpc.js';
 
+export type RecordFormat = Parameters<FlowsRpc['flows.record']>[1];
 type Answer<K extends keyof FlowsRpc> = Promise<ReturnType<FlowsRpc[K]>>;
 
 export interface FlowSource {
@@ -15,6 +16,8 @@ export interface FlowSource {
   resume(runId: string, limits?: FlowLimits): Answer<'flows.resume'>;
   sign(runId: string, answer: Parameters<FlowsRpc['flows.sign']>[1]): Answer<'flows.sign'>;
   open(sessionId: string, name?: string): Answer<'flows.open'>;
+  /** The record of a run as a file, where the save dialog says; no file in the answer: it was closed */
+  record(runId: string, as: RecordFormat): Answer<'flows.record'>;
   /** Follows the runs and the files; returns the function that stops it */
   follow(onRun: (run: FlowRun) => void, onChanged: () => void): () => void;
 }
@@ -28,6 +31,7 @@ export const appFlows: FlowSource = {
   resume: (id, limits) => rpc('flows.resume', id, limits),
   sign: (id, answer) => rpc('flows.sign', id, answer),
   open: (id, name) => rpc('flows.open', id, name),
+  record: (id, as) => rpc('flows.record', id, as),
   follow: (onRun, onChanged) => {
     const off = [onPush('flows:run', onRun), onPush('flows:changed', onChanged)];
     return () => off.forEach((f) => f());
@@ -91,6 +95,7 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
       return change(id, { state: 'running', signoff: undefined, steps: find(id)!.steps.map((s) => (s.step === answer.step ? { ...s, state: answer.approve ? 'done' : 'refused', note: answer.approve ? 'signed by you' : answer.note, waits: undefined } : s)) });
     },
     open: async (_session, name) => (calls.push(['open', name]), { ok: true }),
+    record: async (id, as) => (calls.push(['record', id, as]), no() ?? { ok: true, file: `/tmp/${find(id)?.flow.name} ${id}.${as === 'json' ? 'json' : 'md'}` }),
     follow: (run, changed) => {
       onRun = run;
       onChanged = changed;

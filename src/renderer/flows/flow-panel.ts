@@ -9,10 +9,11 @@ import { copyWithFeedback, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { renderMarkdown } from '../markdown.js';
 import { rpc } from '../rpc.js';
+import { openMenu } from '../widgets/index.js';
 import { createGraph, markHtml } from './flow-graph.js';
 import { allSteps, type Card, type Entry, goOn, isOver, meters, needsYou, type Picture, pictureOf, pictureOfSessions, rootOf, RUN_WORDS, signCard, stepFacts, treeOf } from './flow-model.js';
 import { createSignForm } from './flow-sign.js';
-import { appFlows, type FlowMock, type FlowSource, mockFlows } from './flow-source.js';
+import { appFlows, type FlowMock, type FlowSource, mockFlows, type RecordFormat } from './flow-source.js';
 import { createFlowList, createStartPage, mistakesOf } from './flow-start.js';
 
 export interface FlowPaneDeps {
@@ -80,9 +81,11 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   const openFile = button('btn sm', '', () => void act(() => source.open(session, view.at === 'flow' ? view.name : undefined), "Couldn't open the file"), `${icon('external-link', 14)}<span>Open file</span>`);
   const newFlow = button('btn sm', '', () => void act(() => source.open(session), "Couldn't make a flow"), `${icon('plus', 14)}<span>New flow</span>`);
   const stop = button('btn sm', 'Stop', () => stopRun());
+  const exportBtn = button('btn sm', '', () => chooseExport(), `${icon('file-export', 14)}<span>Export</span>`);
+  exportBtn.setAttribute('aria-haspopup', 'menu');
   const again = button('btn sm', 'Start again', () => run && go({ at: 'flow', name: run.flow.name }));
   const startBtn = button('btn sm flow-approve', 'Start', () => void startFlow());
-  const head = h('div', { class: 'flow-head' }, back, title, words, h('span', { class: 'spacer' }), openFile, newFlow, stop, again, startBtn);
+  const head = h('div', { class: 'flow-head' }, back, title, words, h('span', { class: 'spacer' }), openFile, newFlow, stop, exportBtn, again, startBtn);
   const meterBox = h('div', { class: 'flow-meters' });
   const noticeText = h('p', { role: 'status' });
   const resume = button('btn sm flow-approve', '', () => run && void act(() => source.resume(run!.id, goOn(run!).limits), "Couldn't go on"));
@@ -266,6 +269,33 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     if (run) void act(() => source.stop(run!.id), "Couldn't stop it");
   }
 
+  function chooseExport(): void {
+    // (where the focus goes back to when the menu closes)
+    exportBtn.focus();
+    openMenu([{ items: [{ label: 'Markdown', description: 'To read, or to send', onSelect: () => void exportRun('markdown') }, { label: 'JSON', description: 'The same, for a program', onSelect: () => void exportRun('json') }] }], { anchor: exportBtn, placement: 'bottom-end', minWidth: 210 });
+  }
+
+  /** The run whose record was just saved: that is said in place of its state for a moment */
+  let exported = '';
+  async function exportRun(as: RecordFormat): Promise<void> {
+    exportBtn.focus();
+    const id = run?.id;
+    if (!id) return;
+    let file: string | undefined;
+    await act(async () => {
+      const r = await source.record(id, as);
+      file = r.file;
+      return r;
+    }, "Couldn't export it");
+    if (!file) return;
+    exported = id;
+    draw();
+    setTimeout(() => {
+      exported = '';
+      draw();
+    }, 2500);
+  }
+
   /** `agreed`: the hash of what the user was shown */
   async function startFlow(agreed?: string): Promise<void> {
     const flow = view.at === 'flow' ? flows?.find((f) => f.name === (view as { name: string }).name) : undefined;
@@ -412,14 +442,14 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     back.hidden = at === 'list';
     text(title, shown ? shown.flow.name : at === 'flow' ? (flow?.name ?? '') : at === 'tree' ? 'Sub-sessions' : at === 'list' ? 'Flows' : '');
     const working = at === 'tree' ? cards().filter((c) => c.mark === 'running').length : 0;
-    text(words, shown ? RUN_WORDS[shown.state] : working ? `${working} running` : '');
+    text(words, shown ? (exported === shown.id ? 'Exported' : RUN_WORDS[shown.state]) : working ? `${working} running` : '');
     openFile.hidden = !flow;
     newFlow.hidden = at !== 'list' || !flows || nothing;
     newFlow.disabled = emptyNew.disabled = !!off;
     // It stands still and has nothing to sign: what it goes on with is under its name
     const still = !!shown && !shown.signoff && needsYou(shown.state) && shown.state !== 'waiting';
     stop.hidden = !shown || over || still;
-    again.hidden = !over;
+    again.hidden = exportBtn.hidden = !over;
     startBtn.hidden = !flow || !!consent;
     startBtn.disabled = busy || !!off || !flow || mistakesOf(flow) > 0;
     stop.disabled = pausedStop.disabled = busy;
