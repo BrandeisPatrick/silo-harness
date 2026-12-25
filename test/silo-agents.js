@@ -263,7 +263,7 @@ const call = (name, args) => ({ id: `c${++n}`, name, args });
   r = await run(['--agent', 'planner', '--goal', 'x', 'y']);
   check('a goal and an agent that only plans do not go together', r.code === 2 && r.err.includes('the agent "planner" is in Plan mode by its file'), r.err);
   for (const [args, says] of [
-    [['--agent', 'nobody', 'x'], 'There is no agent named "nobody". Available: fixer, planner, reviewer.'],
+    [['--agent', 'nobody', 'x'], 'There is no agent named "nobody". Available: Explore, fixer, General, Plan, planner, reviewer.'],
     [['--agent', 'reviewer', '--resume', 'last', 'x'], '--agent is for a new run'],
     [['--agent', 'reviewer', '--flow', 'weekly'], '--agent does not go with a flow'],
   ]) {
