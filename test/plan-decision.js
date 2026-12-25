@@ -11,7 +11,7 @@ const { runApp } = require('./support/run-app.js');
 (async () => {
   const r = await runApp(projectDir, 'plan-decision', { permissionMode: 'plan' });
   const { app, rt, state, of, idle, call, sent } = r;
-  const { MAX_RUNNING } = r.dist('agent/runtime.js');
+  const MAX_RUNNING = r.dist('config/index.js').subagentLimits(r.app.config()).maxTotal;
   const { PLAN_APPROVED_TEXT } = r.dist('agent/agent.js');
   const mode = () => app.config().permissionMode;
   const planned = async (markdown = '1. Do it.') => {

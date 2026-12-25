@@ -68,7 +68,7 @@ const { runApp } = require('./support/run-app.js');
   // ---- 2: rewound to before the split, then further than the split again ----
   const G = app.store.fork(A).id;
   await turn(G, 'do WORK-1.', 'WORK-1.');
-  rewindSession(rt.get(G), r.cwd, rt.get(G).turns.length - 3, app.store);
+  await rewindSession(rt.get(G), r.cwd, rt.get(G).turns.length - 3, app.store);
   const cut = rt.get(G).messages.length;
   check('2: the rewind went behind the split', cut < seed && rt.get(G).seedLength === cut, [seed, cut, rt.get(G).seedLength]);
   for (const w of work(2, 7)) await turn(G, `do ${w}`, w);
