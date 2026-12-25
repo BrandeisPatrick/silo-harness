@@ -53,6 +53,17 @@ export function flowRefuses(may: FlowAccess, name: string, detail: string, opts:
   return null;
 }
 
+/**
+ * The call reaches past this computer, for the record of a run: an MCP tool that is not only for reading, an act on a
+ * web page, or a command of a step that may act outside (what a command reaches cannot be told from it).
+ */
+export function actsOutside(may: FlowAccess, name: string, args: unknown, mcp: McpToolRef | undefined): boolean {
+  if (name.startsWith('browser_')) return !READ_ONLY_BROWSER_TOOLS.has(name);
+  if (mcp) return !mcp.readOnly || mcp.destructive;
+  const command = (args as { command?: unknown } | null)?.command;
+  return may === 'outside' && BASH_TOOLS.has(name) && typeof command === 'string' && !isReadOnlyCall(name, command);
+}
+
 /** The reply a model would have given to make this one call: a flow's `run:` step has no model (SendOptions.call) */
 export function madeCall(call: { name: string; args: Record<string, unknown> }): Reply {
   return { text: '', toolCalls: [{ id: `call_${randomUUID().slice(0, 8)}`, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }] };

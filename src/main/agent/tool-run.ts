@@ -141,7 +141,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     // (one the user turned off, or a deny rule covers whole: the model may know it from earlier in the session)
     const off = toolOff(host.sessionConfig(), name, host.mcp);
     const content = off ?? `Error: unknown tool "${name}". Available tools: ${tools.map((t) => t.name).join(', ')}`;
-    row({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    row({ type: 'tool_end', id: call.id, name, result: content, ok: false, ...(off ? { halted: 'refused' as const } : {}), durationMs: 0 });
     return end({ content }, off ? 'blocked' : 'failed');
   }
   // Arguments that do not fit the tool (tool-args.ts): nothing runs, no card and no hook; the model reads what to mend
@@ -173,7 +173,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   row({ type: 'tool_start', id: call.id, name, args: visible(args) });
   if (pre?.block || pre?.permission === 'deny') {
     const content = pre.block ?? `PreToolUse:${claudeName} hook denied this tool call${pre.permissionReason ? `: ${pre.permissionReason}` : '.'}`;
-    row({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    row({ type: 'tool_end', id: call.id, name, result: content, ok: false, halted: 'refused', durationMs: 0 });
     host.emit({ type: 'error', kind: 'notice', message: `A PreToolUse hook blocked ${name}: ${pre.block ? plainReason(content) : pre.permissionReason || 'denied'}` });
     return end({ content }, 'blocked');
   }
@@ -204,7 +204,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   const verdict = ruleVerdict(compileRules(scfg.allowRules?.[projectFolder(ctx.cwd)], scfg.permissions), name, args, localPart(ctx.cwd), name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
   if (verdict?.list === 'deny') {
     const content = deniedByRule(verdict.rule, verdict.file);
-    row({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    row({ type: 'tool_end', id: call.id, name, result: content, ok: false, halted: 'refused', durationMs: 0 });
     await denied({ ok: false, message: content, by: 'rule' });
     return end({ content }, 'blocked');
   }
@@ -230,7 +230,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     probe?.settle('hook', answer.ok);
     if (!answer.ok) {
       await denied(answer.by ? answer : { ...answer, by: 'user' });
-      row({ type: 'tool_end', id: call.id, name, result: answer.message, ok: false, durationMs: 0 });
+      row({ type: 'tool_end', id: call.id, name, result: answer.message, ok: false, halted: ctx.signal?.aborted ? 'skipped' : 'refused', durationMs: 0 });
       return end({ content: answer.message }, ctx.signal?.aborted ? 'stopped' : 'denied');
     }
   }
@@ -239,12 +239,16 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   const finish = async (): Promise<ToolResult> => {
     // durationMs covers the tool's own work: time spent waiting on an approval card is left out.
     let waited = 0;
+    // The last answer to whether it may
+    let said: 'yes' | 'no' | undefined;
     const timedCtx: ToolContext = {
       ...ctx,
       approve: async (toolName, detail, target, approveOpts) => {
         const askedAt = Date.now();
         try {
-          return await denied(await host.requestApproval(toolName, detail, target, approveOpts, allowed, { id: call.id, args: visible(args), timing }));
+          const answer = await denied(await host.requestApproval(toolName, detail, target, approveOpts, allowed, { id: call.id, args: visible(args), timing }));
+          said = answer.ok ? 'yes' : 'no';
+          return answer;
         } finally {
           waited += Date.now() - askedAt;
         }
@@ -318,7 +322,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     }
     if (post?.context.length) extra.push(`${HOOK_NOTE_PREFIX}context: ${event}]\n${post.context.join('\n\n')}`);
     if (extra.length) result = { ...result, content: `${result.content}\n\n${extra.join('\n\n')}` };
-    row({ type: 'tool_end', id: call.id, name, result: result.content, ok, image: result.image, durationMs, ...(sandbox ? { sandbox } : {}) });
+    row({ type: 'tool_end', id: call.id, name, result: result.content, ok, ...(said === 'no' || interrupted ? { halted: said !== 'no' ? ('stopped' as const) : interrupted ? ('skipped' as const) : ('refused' as const) } : {}), image: result.image, durationMs, ...(sandbox ? { sandbox } : {}) });
     timing?.done(outcome);
     // The skills that are for this file: for the model only, so after the row got its result
     const file = (args as { path?: unknown } | null)?.path;
@@ -327,7 +331,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   };
   // A stop came before the call could run: its row ends, and the model reads that it did not run
   const skip = (): ToolResult => {
-    row({ type: 'tool_end', id: call.id, name, result: INTERRUPTED, ok: false, durationMs: 0 });
+    row({ type: 'tool_end', id: call.id, name, result: INTERRUPTED, ok: false, halted: 'skipped', durationMs: 0 });
     timing?.done('stopped');
     return { content: INTERRUPTED };
   };

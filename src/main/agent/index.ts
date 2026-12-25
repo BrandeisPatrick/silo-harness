@@ -5,6 +5,7 @@
 // the context window's figures, pruning and compaction (context.ts), where a run's time goes
 // (perf.ts), the skills a run is using (skill-use.ts), session titles (titles.ts) and commit messages (commit-message.ts). setup.ts holds the auto-blocks service, the context breakdown and /timing.
 export { CHECK_VERDICTS, count, duration, FAIL_KINDS, type FailKind, failKindLabel, type RequestTiming, toolLabel, verdictLabel } from './perf';
+export { accessOf, actsOutside } from './flow-wall';
 export { setupCommandEnds } from './command-ends';
 export { commitPrompt, writeCommitMessage } from './commit-message';
 export { MAX_GOAL_CHARS, newGoal, pauseGoal } from './goal';
