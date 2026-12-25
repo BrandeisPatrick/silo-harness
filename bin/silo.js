@@ -30,6 +30,8 @@ function load(name) {
 // ---------- Output ----------
 
 let JSON_OUT = false;
+/** silo run --stream, wherever --space stands: an error is a line of JSON too */
+let STREAM = false;
 class CliError extends Error {
   constructor(message, code = 1) {
     super(message);
@@ -335,12 +337,12 @@ function helpFor(topic) {
 /** What only `silo run` takes, and what it takes of the others */
 const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'limits', 'record', 'audit', 'agent'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve', 'show-prompt'];
-const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes', 'space']);
+const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes']);
 /** Those only a flow takes, and those it does not */
 const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'limits', 'record', 'yes'];
 const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens', 'show-prompt', 'agent'];
 /** What `silo acp` takes */
-const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp', 'space']);
+const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
 /** What `silo audit` takes */
 const AUDIT_FLAGS = new Set(['from', 'to', 'session', 'csv']);
 /** … and `silo usage` */
@@ -1568,9 +1570,14 @@ function scrubbed(message) {
 
 // ---------- Spaces ----------
 
-/** Puts this command into the space asked for (--space, or SILO_SPACE), before anything reads a path */
+/**
+ * Puts this command into the space asked for (--space, or SILO_SPACE), before anything reads a path. --space is taken out
+ * of the flags here: every command takes it, and none has to know.
+ */
 function enterAsked(cmd, flags) {
-  const asked = flags.space ?? (process.env.SILO_SPACE?.trim() || undefined);
+  const { space } = flags;
+  delete flags.space;
+  const asked = space ?? (process.env.SILO_SPACE?.trim() || undefined);
   const { dropSettingsEnv, enterSpace } = load('platform/index.js');
   // What the settings of the Silo it was started from put into its environment may be another customer's key
   dropSettingsEnv();
@@ -1579,7 +1586,7 @@ function enterAsked(cmd, flags) {
     enterSpace(asked);
   } catch (err) {
     // `silo space list` in a terminal whose space was removed
-    if (/^spaces?$/.test(cmd) && flags.space === undefined) delete process.env.SILO_SPACE;
+    if (/^spaces?$/.test(cmd) && space === undefined) delete process.env.SILO_SPACE;
     else fail(err.message, 2);
   }
 }
@@ -1715,6 +1722,8 @@ function spaceCmd(sub, rest, flags) {
 const CHANGES = new Set(['add', 'remove', 'use', 'set', 'unset', 'install', 'update', 'enable', 'disable']);
 
 async function main(argv) {
+  // (before they are parsed: what is wrong with them is said in the same way)
+  STREAM = argv.includes('run') && argv.includes('--stream');
   const { pos, flags } = parseArgs(argv);
   JSON_OUT = Boolean(flags.json);
   const [cmd, sub, ...rest] = pos;
@@ -1753,7 +1762,7 @@ async function main(argv) {
 main(process.argv.slice(2)).catch((err) => {
   const code = err instanceof CliError ? err.code : 1;
   const message = scrubbed(err instanceof Error ? err.message : String(err));
-  if (process.argv[2] === 'run' && process.argv.includes('--stream')) process.stdout.write(JSON.stringify({ type: 'end', ok: false, error: message }) + '\n');
+  if (STREAM) process.stdout.write(JSON.stringify({ type: 'end', ok: false, error: message }) + '\n');
   else if (JSON_OUT) process.stdout.write(JSON.stringify({ ok: false, error: message }, null, 2) + '\n');
   else process.stderr.write(`silo: ${message}\n`);
   process.exitCode = code;
