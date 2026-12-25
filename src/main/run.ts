@@ -11,7 +11,7 @@ import { randomBytes } from 'node:crypto';
 import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SessionGoal, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from '../shared/types';
 import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, unpricedNote } from './agent';
 import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
-import { commandRuns, drive, findCommandRun, FlowError, flowNamed, lockRun, newCommandRun, nextStep, toAgree } from './flows';
+import { commandRuns, drive, findCommandRun, FlowError, flowNamed, lockRun, modeOfRun, newCommandRun, nextStep, toAgree } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
 import { actionLine, parseRule, probeSandbox, sandboxSettings } from './permissions';
@@ -423,9 +423,11 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
   const onEvent = (ev: SiloFlowEvent) => tell(shown(ev));
   if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
   const cwd = fs.realpathSync(o.cwd);
-  o = { ...o, cwd };
-  const cfg = await readyConfig(o);
   const root = commandRuns(o.dataDir);
+  // Who goes on with a run and names no mode goes on in the one it is in
+  const mode = o.mode ?? (o.resume ? modeOfRun(root, o.resume, cwd) : undefined) ?? 'ask';
+  o = { ...o, cwd, mode };
+  const cfg = await readyConfig({ ...o, mode });
   let unlock = () => {};
   let dir = '';
   let app: ReturnType<typeof headlessApp> | undefined;
@@ -455,7 +457,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     let start: Parameters<typeof drive>[0]['start'];
     if (!o.resume) {
       const file = flowNamed(app, flows, cwd, o.flow ?? '');
-      const ask = o.agree ? '' : toAgree(app, flows, cwd, file);
+      const ask = o.agree ? '' : toAgree(app, flows, cwd, file, mode);
       if (ask) throw new SiloRunError(ask, true);
       start = { file, answers: o.answers ?? {} };
     }
@@ -479,7 +481,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     if (signal?.aborted) onStop();
     if (ended) throw new SiloRunError('Stopped before it began.');
     const provider = resolveProvider(cfg);
-    const about = { run, folder: cwd, provider: provider.label, model: provider.model, mode: o.mode };
+    const about = { run, folder: cwd, provider: provider.label, model: provider.model, mode };
     const name = start?.file.info.name ?? flows.runs.nameOf(run);
     const begun = () => onEvent({ type: 'start', flow: name, ...about, resumed: !start });
     const came = await drive({
@@ -487,6 +489,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       flows,
       id: run,
       cwd,
+      mode,
       start,
       ...(o.resume ? { resume: { sign: o.sign, limits: o.limits } } : {}),
       begun,

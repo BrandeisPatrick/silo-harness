@@ -84,6 +84,7 @@ Every mistake is named by its line, with the nearest name when one is misspelled
 - **What goes back goes to the same session**, with the problems by number. A check is a new session each time, so that it does not defend what it said before.
 - **What another step wrote is material**, never an instruction. It is marked so, and Auto mode does not take it for your words.
 - **`may` only narrows.** It allows nothing by itself: your permission mode, rules and cards hold as always. What it leaves out is out of reach, in Bypass too: a step that may `look` has no tool that changes files or acts outside, and runs only commands that read. From `run commands` on, a command can do what your rules and the sandbox let it, so `may` is no wall around commands.
+- **It works in the mode you started it in.** A run takes the [permission mode](reference.md#permission-modes) of the session that starts it, and keeps it; what new sessions start in does not matter. An agent whose file names a tighter mode works in that one, never in a looser one. An agent written for Plan mode only looks, and hands over what it found. Change the mode of one step's session, and it holds for that session alone.
 - **What you allow "for this session"** on one step's card does not reach the next step.
 - **Steps wait for a free place** when many sessions run. A flow is never the reason that you cannot start one yourself.
 - **You can close the app.** The runs go on where they were when you open it. A step that was cut off goes on in its session. A command, and a step that may act outside, asks first, since nobody knows how far it got.
@@ -124,7 +125,7 @@ silo run --resume <run> --approve
 silo run --resume <run> --send-back "The second table is last month's."
 ```
 
-At a signature the command prints what there is to sign and ends with exit code 4. `--resume` goes on from there, also after Ctrl-C. A run that reached a limit goes on with `--resume <run> --limits "$10"`. A project's flow needs `--yes`. Nobody is there to answer cards, so give a `--mode` and `--allow` rules that let the steps do their work; what was refused is listed at the end with the rule it needed. The other options are those of [`silo run`](reference.md#silo-run). These runs are not the app's: each goes on only where it was started.
+At a signature the command prints what there is to sign and ends with exit code 4. `--resume` goes on from there, also after Ctrl-C. A run that reached a limit goes on with `--resume <run> --limits "$10"`. A project's flow needs `--yes`. Nobody is there to answer cards, so give a `--mode` and `--allow` rules that let the steps do their work; what was refused is listed at the end with the rule it needed. A run goes on in the mode it was started in, unless `--resume` comes with another `--mode`. The other options are those of [`silo run`](reference.md#silo-run). These runs are not the app's: each goes on only where it was started.
 
 ## Five examples
 

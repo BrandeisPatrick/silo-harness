@@ -2,10 +2,11 @@
 // and its run is over; a turn that ends without it is reminded twice, then the step is stuck. A command's step is one
 // call of the shell tool, made without a model, under the same rules, card and sandbox as any command.
 
-import type { FlowStep } from '../../shared/flows';
-import type { AgentEvent, SessionAgent, SessionModel } from '../../shared/types';
+import type { FlowAccess, FlowStep } from '../../shared/flows';
+import type { AgentEvent, PermissionMode, SessionAgent, SessionModel } from '../../shared/types';
 import { overLimit } from '../agent';
 import type { App, Disposer, SubagentsService } from '../app';
+import { narrower } from '../permissions';
 import { summarize } from '../providers';
 import { firstMessage, type Message, nextMessage, reminder } from './brief';
 import { FINISH, finishTool } from './finish';
@@ -35,6 +36,8 @@ export interface StepHost {
 export interface Made {
   agent?: SessionAgent;
   model?: SessionModel;
+  /** The permission mode its agent's file asks for */
+  asks?: PermissionMode;
 }
 
 /** '<provider>:<model>' */
@@ -54,10 +57,19 @@ export async function prepareStep(app: App, step: FlowStep, from: { sessionId?: 
     const agents = app.service<SubagentsService>('subagents');
     if (!agents) throw new Error('Custom agents are not available here.');
     const ready = await agents.prepare(from.sessionId ?? '', from.cwd, step.agent);
-    return { agent: ready.agent, model: own ?? ready.model, notes: own ? [] : ready.notes };
+    return { agent: ready.agent, model: own ?? ready.model, ...(ready.mode ? { asks: ready.mode.mode } : {}), notes: own ? [] : ready.notes };
   }
   const model = own ?? (from.sessionId ? app.store.get(from.sessionId)?.model : undefined);
   return model ? { model } : {};
+}
+
+/**
+ * What the step's session may do, and in which permission mode: that of the run, which an agent's file can narrow and
+ * never widen. A file that says plan is of an agent that only looks. In a step nobody waits for a plan, so there it
+ * looks, whatever the step may do, and hands over what it found.
+ */
+export function worksIn(run: PermissionMode, may: FlowAccess, asks?: PermissionMode): { mode: PermissionMode; may: FlowAccess } {
+  return asks === 'plan' ? { mode: narrower(run, 'ask'), may: 'look' } : { mode: asks ? narrower(run, asks) : run, may };
 }
 
 function titleOf(state: RunState, s: StepState, unit: Unit): string {
@@ -87,13 +99,15 @@ export class StepAtWork {
     private readonly host: StepHost,
   ) {}
 
-  static newSession(app: App, state: RunState, s: StepState, unit: Unit, made: Made): string {
+  static newSession(app: App, state: RunState, s: StepState, unit: Unit, made: Made, run: PermissionMode): string {
     const { step } = s;
+    const { mode, may } = worksIn(run, step.may, made.asks);
     return app.runtime.create({
       cwd: state.cwd,
       origin: 'flow',
       title: titleOf(state, s, unit),
-      flow: { run: state.id, step: step.name, may: step.may },
+      flow: { run: state.id, step: step.name, may },
+      mode,
       ...(state.sessionId && app.store.get(state.sessionId) ? { parentId: state.sessionId } : {}),
       ...(made.agent ? { agent: made.agent } : {}),
       ...(made.model ? { model: made.model } : {}),

@@ -14,7 +14,7 @@ import { outText } from './material';
 import { type Move, nextMove, type Start } from './next';
 import { whatIsShown } from './signature';
 import { apply, replay, runOf, type RunState, standing, type StepState, type Unit } from './state';
-import { handsOver, prepareStep, sessionFor, StepAtWork } from './step';
+import { handsOver, type Made, prepareStep, sessionFor, StepAtWork } from './step';
 
 export type Answer = { ok: boolean; error?: string };
 export interface Signature {
@@ -219,12 +219,14 @@ export class Runner {
       this.waiting = true;
       return false;
     }
-    if (app.configIn(state.cwd).permissionMode === 'plan') {
-      this.pause('Plan mode is on, and nothing is done in it. Switch to another mode, then go on.');
+    // (a run from before it had a mode of its own has that of its session)
+    const mode = state.mode ?? app.configFor(state.sessionId ?? '').permissionMode;
+    const old = sessionFor(app, unit);
+    if ((old ? app.configFor(old).permissionMode : mode) === 'plan') {
+      this.pause(`${old ? `The session of "${step.step.name}" is in Plan mode` : 'This run is in Plan mode'}, and nothing is done in it. Switch to another mode, then go on.`);
       return true;
     }
-    const old = sessionFor(app, unit);
-    let made = {};
+    let made: Made = {};
     if (!old && step.step.kind === 'agent') {
       try {
         made = await prepareStep(app, step.step, { sessionId: state.sessionId, cwd: state.cwd, model: state.flow.model });
@@ -239,7 +241,7 @@ export class Runner {
       }
     }
     // From here to the first message nothing waits: the line, the session and its message belong together
-    const session = old ?? StepAtWork.newSession(app, state, step, unit, made);
+    const session = old ?? StepAtWork.newSession(app, state, step, unit, made, mode);
     this.write({ t: 'begin', ...id, session });
     const at = this.at(step, unit, session, old !== undefined);
     this.live.set(session, at);

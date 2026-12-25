@@ -97,7 +97,9 @@ export interface SiloRunResult {
 }
 
 /** `silo run --flow`: a flow from its start to its end, or to where a person is needed */
-export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' | 'check' | 'schema' | 'piped' | 'folders' | 'resume'> {
+export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' | 'check' | 'schema' | 'piped' | 'folders' | 'resume' | 'mode'> {
+  /** Its steps work in it. Default: ask, or with resume the one the run is in. */
+  mode?: PermissionMode;
   /** The flow to start: its name, or a file */
   flow?: string;
   answers?: Record<string, string>;

@@ -172,6 +172,28 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
   r = await run('--flow', 'look', '--mode', 'bypass');
   check('a step that looks changes nothing, --mode bypass or not', r.code === 0 && !fs.existsSync(path.join(cwd, 'no.txt')) && /only looks/.test(said[0]), said);
 
+  // ---------- The mode of a run ----------
+  mine('signed', '## Sign\n- person: you\nMay it?\n\n## Act\n- run: touch acted.txt');
+  const acted = path.join(cwd, 'acted.txt');
+  let s = runName(await run('--flow', 'signed', '--mode', 'bypass'));
+  r = await run('--resume', s, '--approve');
+  check('a run goes on in the mode it was started in', r.code === 0 && fs.existsSync(acted) && r.err.includes('bypass mode'), r);
+  fs.rmSync(acted, { force: true });
+  s = runName(await run('--flow', 'signed'));
+  r = await run('--resume', s, '--approve');
+  check('one started without a mode asks, and nobody is there', r.code !== 0 && !fs.existsSync(acted) && r.err.includes('ask mode'), r);
+  s = runName(await run('--flow', 'signed'));
+  r = await run('--resume', s, '--approve', '--mode', 'bypass');
+  check('or in another that this command names', r.code === 0 && fs.existsSync(acted) && r.err.includes('bypass mode'), r);
+
+  write(path.join(config, 'agents', 'careful.md'), '---\nname: careful\ndescription: Asks.\npermissionMode: default\n---\nYou ask.');
+  mine('two', '## Plain\n- may: change files\nDo.\n\n## Careful\n- agent: careful\n- may: change files\nDo.\n\n## Sign\n- person: you\n- if not approved: back to Plain\nGood?');
+  const later = (file) => ({ n }) => (n === 2 ? call('bash', { command: `touch ${file}` }) : gives('ok'));
+  Object.assign(script, { Plain: later('plain.txt'), Careful: later('careful.txt') });
+  s = runName(await run('--flow', 'two'));
+  r = await run('--resume', s, '--send-back', 'Now act.', '--mode', 'bypass');
+  check("its sessions go along, but one whose agent's file asks for a tighter mode", r.code === 4 && fs.existsSync(path.join(cwd, 'plain.txt')) && !fs.existsSync(path.join(cwd, 'careful.txt')), r);
+
   mock.close();
   fs.rmSync(tmp, { recursive: true, force: true });
   done();

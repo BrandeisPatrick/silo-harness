@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FlowRun } from '../../shared/flows';
+import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
 import { problemLines, standingText } from './describe';
 import { cameWith, agreed, type FlowFile, readFlow } from './files';
@@ -45,6 +46,15 @@ export function findCommandRun(root: string, name: string, cwd: string): string 
   if (s.over) throw new FlowError(`The run ${found} of "${s.flow.name}" is over (${s.over}). Start the flow again.`);
   if (s.cwd !== cwd) throw new FlowError(`The run ${found} works in ${s.cwd}. Go on with it there, or give that folder with --cwd.`);
   return found;
+}
+
+/** The permission mode the run `name` stands for works in; none: there is no such run, which is said once it is taken up */
+export function modeOfRun(root: string, name: string, cwd: string): PermissionMode | undefined {
+  try {
+    return replay(readJournal(path.join(root, findCommandRun(root, name, cwd))))?.mode;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Whether a command has this run: two at once would do its steps twice */
@@ -93,9 +103,9 @@ export function flowNamed(app: App, flows: Flows, cwd: string, name: string): Fl
 }
 
 /** What somebody has to agree to who names a project's flow on the command line, or '' */
-export function toAgree(app: App, flows: Flows, cwd: string, f: FlowFile): string {
+export function toAgree(app: App, flows: Flows, cwd: string, f: FlowFile, mode: PermissionMode): string {
   if (!mayStart(f.info) || agreed(app, cwd, f)) return '';
-  return `"${f.info.name}" came with ${cameWith(f)}. This is what it runs:\n${flows.runsOf(cwd, f.info).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
+  return `"${f.info.name}" came with ${cameWith(f)}. This is what it runs:\n${flows.runsOf(cwd, f.info, mode).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
 }
 
 export interface Drive {
@@ -106,6 +116,8 @@ export interface Drive {
   cwd: string;
   start?: { file: FlowFile; answers: Record<string, string> };
   resume?: { sign?: { approve: boolean; note?: string }; limits?: string };
+  /** The permission mode of the run; one that is resumed goes on in it */
+  mode: PermissionMode;
   /** It starts, after everything that could keep it from it was looked at */
   begun(): void;
   /** A step began, ended or goes round again */
@@ -153,7 +165,7 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
       const said = answersFor(file.info, answers);
       if ('error' in said) throw new FlowError(`${said.error}${said.missing ? ` Answer with ${said.missing.map((a) => `--answer ${a.name}="…"`).join(' ')}` : ''}`);
       runs.open(null);
-      const r = await flows.startFile(file, { cwd: d.cwd, answers, agreed: file.hash, id });
+      const r = await flows.startFile(file, { cwd: d.cwd, answers, agreed: file.hash, id, mode: d.mode });
       if (!r.ok) throw new FlowError(r.error, false);
       for (const n of r.notes) d.notice(n);
     } else if (await goOn(d)) rest();
@@ -169,11 +181,12 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
 }
 
 /** Takes up a run. true: it is at rest already, so nothing more comes of it. */
-async function goOn({ flows: { runs }, id, resume = {}, notice }: Drive): Promise<boolean> {
+async function goOn({ flows: { runs }, id, resume = {}, mode, notice }: Drive): Promise<boolean> {
   const { limits, bad } = readLimits(resume.limits ?? '');
   if (bad.length) throw new FlowError(`--limits: "${bad[0]}" does not do. Write "$10, 2 h" or "500k tokens".`);
   const before = replay(readJournal(runs.folderOf(id)))!;
   if (resume.sign && !before.ask) throw new FlowError('Nothing in this run waits for an answer. Go on with it without --approve or --send-back.');
+  runs.changeMode(id, mode);
   runs.open(id);
   const raise = Object.keys(limits).length ? limits : undefined;
   if (resume.sign) {

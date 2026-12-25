@@ -1094,7 +1094,7 @@ async function runCmd(words, flags) {
   const tell = flags.stream ? line : follow;
   try {
     r = flow
-      ? await runFlow({ ...how, ...flowRun }, tell, ctl.signal)
+      ? await runFlow({ ...how, ...flowRun, mode: flags.mode }, tell, ctl.signal)
       : await runSilo({ ...how, folders, prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, check: flags.check, schema, maxUsd, maxTokens }, tell, ctl.signal);
   } catch (err) {
     fail(err.message, err.usage ? 2 : 1);

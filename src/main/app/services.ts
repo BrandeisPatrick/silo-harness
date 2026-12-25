@@ -8,7 +8,7 @@ import type { ImageInfo } from '../../shared/images';
 import type { RemoteStatus } from '../../shared/remote';
 import type { Schedule, ScheduleInput, SchedulePatch } from '../../shared/schedules';
 import type { RelatedSessions } from '../../shared/subagents';
-import type { SessionAgent, SessionMeta, SessionModel } from '../../shared/types';
+import type { PermissionMode, SessionAgent, SessionMeta, SessionModel } from '../../shared/types';
 import type { RecentBlock } from '../../shared/auto-mode';
 
 /** app.service<HistoryService>('history') */
@@ -58,7 +58,7 @@ export interface SubagentsService {
   merge(intoId: string, fromId: string): Promise<{ ok: boolean; error?: string }>;
   related(id: string): RelatedSessions;
   /** The custom agent `name` made ready for a session in `cwd` that `parentId` starts ('': no session does); throws an Error that says why it cannot */
-  prepare(parentId: string, cwd: string, name: string): Promise<{ agent: SessionAgent; model: SessionModel; notes: string[] }>;
+  prepare(parentId: string, cwd: string, name: string): Promise<{ agent: SessionAgent; model: SessionModel; mode?: { mode: PermissionMode }; notes: string[] }>;
   /** Adds a line of the app's own ("[…]") to a session, shown as a quiet notice. No run starts. */
   notice(sessionId: string, text: string): void;
 }
@@ -71,12 +71,12 @@ export interface FlowsService {
    * Starts one and returns as soon as it runs; onRest says how it went. Nobody is asked here: a flow of the project
    * the user has not agreed to yet is refused (it is started by hand once), as is one with an open question.
    */
-  start(input: { name: string; cwd: string; answers?: Record<string, unknown>; sessionId?: string }): Promise<{ ok: true; runId: string } | { ok: false; error: string }>;
+  start(input: { name: string; cwd: string; answers?: Record<string, unknown>; sessionId?: string; mode?: PermissionMode }): Promise<{ ok: true; runId: string } | { ok: false; error: string }>;
   /**
    * What it runs, a line each, for those who ask the user before. `error`: why it cannot start with these answers;
    * `agree`: the user has not agreed to a file that came with the project, and how they do.
    */
-  look(input: { name: string; cwd: string; answers?: Record<string, unknown> }): { runs: string[]; error?: string; agree?: string };
+  look(input: { name: string; cwd: string; answers?: Record<string, unknown>; sessionId?: string }): { runs: string[]; error?: string; agree?: string };
   run(id: string): FlowRun | null;
   stop(id: string): { ok: boolean; error?: string };
   /** A run stands otherwise than before: at work, waiting, paused, over … */

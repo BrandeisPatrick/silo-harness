@@ -1,6 +1,8 @@
 // A flow and a run in words, for cards, /flow and the command line. Pure.
 
 import type { FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
+import type { PermissionMode } from '../../shared/types';
+import { modeWords } from '../permissions';
 import { limitsText } from './limits';
 import { clip } from './material';
 import { allSteps } from './parse';
@@ -26,8 +28,14 @@ export function stepLines(flow: FlowInfo): string[] {
   return flow.steps.flatMap((s, i) => [`${i + 1}. ${stepLine(s, flow)}`, ...(s.steps ?? []).map((k) => `   - ${stepLine(k, flow)}`)]);
 }
 
-/** What the flow does that the user should know before it starts, a line each */
-export function whatItRuns(flow: FlowInfo, limits: FlowLimits): string[] {
+/** "the mode Ask: commands and edits ask first" */
+const modeText = (mode: PermissionMode): string => {
+  const { name, description } = modeWords(mode);
+  return `the mode ${name}: ${description.charAt(0).toLowerCase()}${description.slice(1)}`;
+};
+
+/** What the flow does that the user should know before it starts, a line each. `mode`: what it would work in if it started now */
+export function whatItRuns(flow: FlowInfo, limits: FlowLimits, mode?: PermissionMode): string[] {
   const steps = allSteps(flow.steps);
   const names = (of: FlowStep[]): string => of.map((s) => s.name).join(', ');
   const outside = steps.filter((s) => s.may === 'outside');
@@ -39,6 +47,7 @@ export function whatItRuns(flow: FlowInfo, limits: FlowLimits): string[] {
     ...stepLines(flow),
     `Stops and asks at: ${limitsText(limits)}`,
     flow.copy ? 'Works in a copy of the project (a git worktree)' : 'Works in this folder',
+    ...(mode ? [`Works in ${modeText(mode)}`] : []),
     ...(files.length ? [`Changes files: ${names(files)}`] : []),
     ...(outside.length ? [`Acts outside (sends, pushes, uses the browser): ${names(outside)}`] : []),
     ...(commands ? ['Commands can reach outside this folder: they meet your usual rules and cards'] : outside.length ? [] : ['Its agents only read']),

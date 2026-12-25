@@ -2,6 +2,7 @@
 // Pure, and the only place that knows what a line of the journal means.
 
 import type { FlowInfo, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
+import type { PermissionMode } from '../../shared/types';
 import type { ProjectMark } from '../workspace';
 import type { AskWhy, Entry, GoBack, Out } from './journal';
 import { clip, entriesOf, fill, shownFor } from './material';
@@ -59,6 +60,7 @@ export interface RunState {
   sessionId?: string;
   words: Record<string, string>;
   limits: FlowLimits;
+  mode?: PermissionMode;
   base?: ProjectMark;
   worktree?: { path: string; branch: string };
   startedAt: number;
@@ -111,6 +113,7 @@ export function replay(entries: readonly Entry[]): RunState | null {
     ...(first.sessionId ? { sessionId: first.sessionId } : {}),
     words: { today: dayOf(first.at), ...first.answers },
     limits: first.limits,
+    ...(first.mode ? { mode: first.mode } : {}),
     ...(first.base ? { base: first.base } : {}),
     ...(first.tell ? { tell: true } : {}),
     startedAt: first.at,
@@ -217,6 +220,9 @@ export function apply(state: RunState, e: Entry): void {
     case 'resume':
       state.paused = undefined;
       if (e.limits) state.limits = { ...state.limits, ...e.limits };
+      break;
+    case 'mode':
+      state.mode = e.mode;
       break;
     case 'told':
       state.tell = undefined;
@@ -395,6 +401,7 @@ export function runOf(state: RunState): FlowRun {
     ...standing(state),
     ...(state.sessionId ? { sessionId: state.sessionId } : {}),
     cwd: state.cwd,
+    ...(state.mode ? { mode: state.mode } : {}),
     ...(state.worktree ? { worktree: state.worktree } : {}),
     startedAt: state.startedAt,
     ...(state.endedAt === undefined ? {} : { endedAt: state.endedAt }),

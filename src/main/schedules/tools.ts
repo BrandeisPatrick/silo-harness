@@ -62,9 +62,9 @@ const SHOWN = 300;
 const NOT_YET = 'Until then the schedule does not start it.';
 
 /** What the user allows: the prompt, or the flow with its answers and what it runs */
-function whatLines(svc: Scheduler, prompt: string, flow: ScheduledFlow | undefined, cwd: string): string[] {
+function whatLines(svc: Scheduler, prompt: string, flow: ScheduledFlow | undefined, cwd: string, sessionId?: string): string[] {
   if (!flow) return ['Prompt:', prompt];
-  const { runs, agree } = svc.lookAt(flow, cwd);
+  const { runs, agree } = svc.lookAt(flow, cwd, sessionId);
   return [
     `Flow: ${flow.name}`,
     ...Object.entries(flow.answers ?? {}).map(([k, v]) => `${k}: ${v.length > SHOWN ? `${v.slice(0, SHOWN)} … (${v.length} characters)` : v}`),
@@ -146,7 +146,7 @@ export function scheduleTools(svc: Scheduler, now: () => number): Tool[] {
           `Create schedule "${probe.name}"`,
           `When: ${preview.describe}${preview.nextRunAt !== null ? ` (first run ${formatLocal(preview.nextRunAt, t)})` : ''}`,
           `Runs in: ${whereWords(target, projectFolder(ctx.cwd), flow)}`,
-          ...whatLines(svc, prompt, flow, ctx.cwd),
+          ...whatLines(svc, prompt, flow, ctx.cwd, input.sessionId),
         ].join('\n');
         const ok = await ctx.approve('schedule_create', detail, undefined, { custom: true, alwaysAsk: true });
         if (!ok.ok) return { content: `Not scheduled: ${ok.message}` };
@@ -227,7 +227,7 @@ export function scheduleTools(svc: Scheduler, now: () => number): Tool[] {
           const runs = patch.flow ?? (patch.prompt ? undefined : before.flow);
           if (patch.target) lines.push(`Runs in: ${whereWords(patch.target, before.cwd, runs)}`);
           if (patch.enabled !== undefined) lines.push(patch.enabled ? 'Enable it' : 'Disable it');
-          lines.push(...whatLines(svc, patch.prompt ?? before.prompt, runs, before.cwd));
+          lines.push(...whatLines(svc, patch.prompt ?? before.prompt, runs, before.cwd, (patch.target ?? before.target) === 'session' ? (patch.sessionId ?? before.sessionId) : undefined));
           const ok = await ctx.approve('schedule_update', lines.join('\n'), undefined, { custom: true, alwaysAsk: true });
           if (!ok.ok) return { content: `Not changed: ${ok.message}` };
         }

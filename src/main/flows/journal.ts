@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { FlowInfo, FlowLimits } from '../../shared/flows';
+import type { PermissionMode } from '../../shared/types';
 import { isRecord } from '../platform';
 import type { ProjectMark } from '../workspace';
 
@@ -34,8 +35,8 @@ export interface UnitId {
 }
 
 export type Fact =
-  /** `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went */
-  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; base?: ProjectMark; tell?: true }
+  /** `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went */
+  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; mode?: PermissionMode; base?: ProjectMark; tell?: true }
   /** copy: the worktree the run works in */
   | { t: 'copy'; path: string; branch: string; cwd: string; base: ProjectMark }
   /** The run came to this step */
@@ -63,6 +64,8 @@ export type Fact =
   /** Nothing runs any more until the user says so */
   | { t: 'pause'; reason: string; reached?: keyof FlowLimits }
   | { t: 'resume'; limits?: FlowLimits }
+  /** From here on its steps work in another permission mode: the user said so */
+  | { t: 'mode'; mode: PermissionMode }
   /** The agent that started it has heard */
   | { t: 'told' }
   | { t: 'stop' }
@@ -84,7 +87,7 @@ export interface GoBack {
 export type Entry = Fact & { at: number; ms: number };
 
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
-const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'pause', 'resume', 'told', 'stop', 'end'] satisfies Fact['t'][]);
+const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'pause', 'resume', 'mode', 'told', 'stop', 'end'] satisfies Fact['t'][]);
 /** Written often, and nothing is lost with the last one of them: they do not wait for the disk */
 const LIGHT = new Set<Fact['t']>(['spent', 'wait']);
 

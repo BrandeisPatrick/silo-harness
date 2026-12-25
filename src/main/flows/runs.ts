@@ -4,8 +4,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FlowAsk, FlowConsent, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
+import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
 import { subagentLimits } from '../config';
+import { narrower } from '../permissions';
 import { onMachine } from '../platform';
 import { providerNames } from '../providers';
 import { markProject, whyNoWorktree } from '../workspace';
@@ -27,6 +29,8 @@ export interface StartInput {
   raw: string;
   cwd: string;
   sessionId?: string;
+  /** The permission mode its steps work in; default: that of the session, or without one what new sessions start in */
+  mode?: PermissionMode;
   answers?: Record<string, unknown>;
   /** What the settings say where the file says nothing */
   limits?: FlowLimits;
@@ -224,13 +228,18 @@ export class Runs {
 
   // ---------- Start ----------
 
+  /** The permission mode of a run that starts now */
+  modeFor(sessionId: string | undefined, cwd: string): PermissionMode {
+    return (sessionId && this.app.store.get(sessionId) ? this.app.configFor(sessionId) : this.app.configIn(cwd)).permissionMode;
+  }
+
   /** Why the flow cannot start here; with the notes of its agents (one that gets another model than its file asks for) */
-  private async whyNot(flow: FlowInfo, cwd: string, sessionId?: string): Promise<{ error: string } | { notes: string[] }> {
+  private async whyNot(flow: FlowInfo, cwd: string, mode: PermissionMode, sessionId?: string): Promise<{ error: string } | { notes: string[] }> {
     const wrong = mistakesOf(flow);
     if (wrong) return { error: wrong };
     if (!onMachine(cwd) && !fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return { error: `The folder ${cwd} is not there.` };
     const cfg = this.app.configIn(cwd);
-    if (cfg.permissionMode === 'plan') return { error: 'Plan mode is on, and nothing is done in it. Switch to another mode, then start the flow.' };
+    if (mode === 'plan') return { error: 'Plan mode is on, and nothing is done in it. Switch to another mode, then start the flow.' };
     const steps = allSteps(flow.steps);
     const providers = providerNames(cfg);
     for (const s of steps) {
@@ -256,7 +265,7 @@ export class Runs {
 
   /** The same for those who ask the user only about what can start: the answers looked at too */
   async whyNotNow(flow: FlowInfo, cwd: string, sessionId: string | undefined, answers: Record<string, unknown>): Promise<string | null> {
-    const looked = await this.whyNot(flow, cwd, sessionId);
+    const looked = await this.whyNot(flow, cwd, this.modeFor(sessionId, cwd), sessionId);
     if ('error' in looked) return looked.error;
     const said = answersFor(flow, answers);
     return 'error' in said ? said.error : null;
@@ -265,7 +274,9 @@ export class Runs {
   async start(input: StartInput): Promise<Started> {
     this.awake();
     const { flow, cwd, sessionId } = input;
-    const looked = await this.whyNot(flow, cwd, sessionId);
+    // (as it is when they start it: what they switch to while it is looked at is for the next one)
+    const mode = input.mode ?? this.modeFor(sessionId, cwd);
+    const looked = await this.whyNot(flow, cwd, mode, sessionId);
     if ('error' in looked) return no(looked.error);
     const said = answersFor(flow, input.answers);
     if ('error' in said) return { ...no(said.error), ...(said.missing ? { asks: said.missing } : {}) };
@@ -275,7 +286,7 @@ export class Runs {
     try {
       const journal = Journal.create(this.root, id, input.raw);
       const entry = journal.add(
-        { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers: said.answers, limits: limitsFor(flow.limits, input.limits), ...(base ? { base } : {}), ...(input.tell ? { tell: true } : {}) },
+        { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers: said.answers, limits: limitsFor(flow.limits, input.limits), mode, ...(base ? { base } : {}), ...(input.tell ? { tell: true } : {}) },
         this.host.now(),
         0,
       );
@@ -305,6 +316,24 @@ export class Runs {
 
   resume(id: string, limits?: FlowLimits): Answer {
     return this.find(id)?.resume(limits) ?? this.gone(id);
+  }
+
+  /**
+   * Before a run is opened (`silo run --resume`): it goes on in another permission mode, and its sessions with it. One
+   * of an agent, whose file may have asked for its mode, or one that is in a mode of its own, only gets tighter.
+   */
+  changeMode(id: string, mode: PermissionMode): void {
+    const state = replay(readJournal(this.folderOf(id)));
+    if (!state || state.over || this.going.has(id) || state.mode === mode) return;
+    const journal = Journal.open(this.root, id);
+    journal.add({ t: 'mode', mode }, this.host.now(), state.ms);
+    journal.close();
+    for (const { step, sessions } of state.steps.values()) {
+      for (const { id: session } of sessions) {
+        const own = this.app.store.get(session)?.mode;
+        if (own) this.app.runtime.setMode(session, own === state.mode && !step.agent ? mode : narrower(own, mode));
+      }
+    }
   }
 
   async sign(id: string, answer: Signature): Promise<Answer> {

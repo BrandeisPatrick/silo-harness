@@ -46,7 +46,7 @@ export interface Scheduler extends SchedulesService {
   /** A rhythm validated and described, without storing anything (for the approval card) */
   preview(when: ScheduleWhen): { when: ScheduleWhen; describe: string; nextRunAt: number | null };
   /** What a flow would run in this folder, and what stands in its way */
-  lookAt(flow: ScheduledFlow, cwd: string): ReturnType<FlowRuns['look']>;
+  lookAt(flow: ScheduledFlow, cwd: string, sessionId?: string): ReturnType<FlowRuns['look']>;
   /** The schedule an input or a patch would produce; throws what createWith / updateWith would, stores nothing */
   checkCreate(input: ScheduleInput, by: 'user' | 'agent'): Schedule;
   checkUpdate(id: string, patch: InternalPatch): Schedule;
@@ -374,7 +374,7 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
       const w = normalizeWhen(when, t);
       return { when: w, describe: describeWhen(w, t), nextRunAt: firstRun(w, t) };
     },
-    lookAt: (flow, cwd) => flowRuns.look(flow, projectFolder(cwd)),
+    lookAt: (flow, cwd, sessionId) => flowRuns.look(flow, projectFolder(cwd), sessionId),
     start() {
       flowRuns.follow();
       tick();

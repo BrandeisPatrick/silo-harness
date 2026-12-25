@@ -2,6 +2,7 @@
 // and the runs. One way to start a flow, whoever asks.
 
 import type { FlowConsent, FlowInfo, FlowRun } from '../../shared/flows';
+import type { PermissionMode } from '../../shared/types';
 import type { App, FlowsService } from '../app';
 import { whatItRuns } from './describe';
 import { agree, agreed, cameWith, type FlowFile, findFlow, loadFlows, toAgreeTo } from './files';
@@ -13,6 +14,8 @@ export interface FlowStart {
   name: string;
   cwd: string;
   sessionId?: string;
+  /** The permission mode its steps work in; default: that of the session that starts it */
+  mode?: PermissionMode;
   answers?: Record<string, unknown>;
   /** The hash of what the user was shown and agreed to (its first letters do) */
   agreed?: string;
@@ -51,21 +54,22 @@ export class Flows implements FlowsService {
   }
 
   /** What the user agrees to, when this file still needs it */
-  consent(cwd: string, f: FlowFile): FlowConsent | null {
-    return agreed(this.app, cwd, f) ? null : { hash: f.hash, runs: this.runsOf(cwd, f.info) };
+  consent(cwd: string, f: FlowFile, mode: PermissionMode): FlowConsent | null {
+    return agreed(this.app, cwd, f) ? null : { hash: f.hash, runs: this.runsOf(cwd, f.info, mode) };
   }
 
-  runsOf(cwd: string, flow: FlowInfo): string[] {
-    return whatItRuns(flow, limitsFor(flow.limits, this.app.configIn(cwd).flows?.limits));
+  /** `mode`: of the session it would start from. Without it nothing is said of one: it is not about to start. */
+  runsOf(cwd: string, flow: FlowInfo, mode?: PermissionMode): string[] {
+    return whatItRuns(flow, limitsFor(flow.limits, this.app.configIn(cwd).flows?.limits), mode);
   }
 
-  look({ name, cwd, answers }: { name: string; cwd: string; answers?: Record<string, unknown> }): { runs: string[]; error?: string; agree?: string } {
+  look({ name, cwd, answers, sessionId }: { name: string; cwd: string; answers?: Record<string, unknown>; sessionId?: string }): { runs: string[]; error?: string; agree?: string } {
     const f = this.find(cwd, name);
     if (!f) return { runs: [], error: this.unknown(cwd, name) };
     const said = answersFor(f.info, answers);
     const error = mistakesOf(f.info) || ('error' in said ? said.error : '');
     const agree = toAgreeTo(this.app, cwd, f);
-    return { runs: this.runsOf(cwd, f.info), ...(error ? { error } : {}), ...(agree ? { agree } : {}) };
+    return { runs: this.runsOf(cwd, f.info, this.runs.modeFor(sessionId, cwd)), ...(error ? { error } : {}), ...(agree ? { agree } : {}) };
   }
 
   async start(input: FlowStart): Promise<Started> {
@@ -77,9 +81,10 @@ export class Flows implements FlowsService {
 
   async startFile(f: FlowFile, input: Omit<FlowStart, 'name'>): Promise<Started> {
     const { cwd } = input;
+    const mode = input.mode ?? this.runs.modeFor(input.sessionId, cwd);
     if (mayStart(f.info) && !agreed(this.app, cwd, f)) {
       if (!input.agreed || input.agreed.length < ENOUGH || !f.hash.startsWith(input.agreed)) {
-        return { ok: false, error: `"${f.info.name}" came with ${cameWith(f)}${input.agreed ? ' and changed since you were shown what it runs' : ''}. See what it runs and agree before it starts: /flow ${f.info.name}`, consent: { hash: f.hash, runs: this.runsOf(cwd, f.info) } };
+        return { ok: false, error: `"${f.info.name}" came with ${cameWith(f)}${input.agreed ? ' and changed since you were shown what it runs' : ''}. See what it runs and agree before it starts: /flow ${f.info.name}`, consent: { hash: f.hash, runs: this.runsOf(cwd, f.info, mode) } };
       }
       agree(this.app, cwd, f);
     }
@@ -88,6 +93,7 @@ export class Flows implements FlowsService {
       raw: f.raw,
       cwd,
       ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+      mode,
       answers: input.answers,
       limits: this.app.configIn(cwd).flows?.limits,
       ...(input.tell ? { tell: true } : {}),

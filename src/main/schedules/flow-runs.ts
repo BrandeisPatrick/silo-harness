@@ -78,8 +78,9 @@ export class FlowRuns {
     return this.host.app.service<FlowsService>('flows');
   }
 
-  look(flow: ScheduledFlow, cwd: string): ReturnType<FlowsService['look']> {
-    return this.flows()?.look({ ...flow, cwd }) ?? { runs: [], error: 'There are no flows here.' };
+  /** `sessionId`: the one its steps would hang under, whose permission mode they have */
+  look(flow: ScheduledFlow, cwd: string, sessionId?: string): ReturnType<FlowsService['look']> {
+    return this.flows()?.look({ ...flow, cwd, sessionId }) ?? { runs: [], error: 'There are no flows here.' };
   }
 
   /** The runs of before are followed from now on. Once every feature is set up, and before a flow is started. */
@@ -144,7 +145,7 @@ export class FlowRuns {
     s.lastSessionId = r.sessionId;
     this.starting.add(s.id);
     flows
-      .start({ name: flow.name, cwd: s.cwd, sessionId: r.sessionId, answers: flow.answers })
+      .start({ name: flow.name, cwd: s.cwd, sessionId: r.sessionId, answers: flow.answers, mode: app.configFor(r.sessionId).permissionMode })
       .then(
         (got) => {
           if (!got.ok) return fail(got.error);
