@@ -97,6 +97,7 @@
 - **A customer's key stays in its space.** A key in the `env` block of one space's settings no longer goes along when `silo` is started from there for another space ([details](docs/spaces.md#what-is-apart)).
 - **Removing a space deletes what it says.** Keys and sign-ins go first, those of the Browser pane too; with a locked Keychain the space stays, to be removed again. Its audit log is named before it goes, and your own notes the removal ([details](docs/spaces.md#removing-one)).
 - **An audit log without its beginning.** `silo audit` now says so when the first lines or days are gone; days that went for their age leave a line that explains it ([details](docs/records.md#the-audit-log)).
+- **What a command did, in the audit log.** A script given to a shell on the lines below it is told, a long command keeps its end, and what is left out is said with a hash of the whole ([details](docs/records.md#the-audit-log)).
 - **No agent signs for you.** A command that answers a flow's signature asks you in every mode, Bypass too, and `silo run` refuses it ([details](docs/reference.md#signing-for-you)).
 - **Variables in a command.** `S=~/.aws; cat $S/credentials` is judged as the file it reads, and a line that only starts with a variable is no longer let through as if a rule covered it ([details](docs/reference.md#auto-mode)).
 - **An agent keeps to its tools.** An agent file whose list of tools had its dashes at the edge gave the agent every tool; now it gets those listed ([details](docs/agents.md#tools)).

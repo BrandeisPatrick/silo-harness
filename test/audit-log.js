@@ -2,6 +2,7 @@
 // setting, rule, trust and key, deleted session; no prompt and no file's contents in any of them; each line with the hash
 // of the one before, also with several processes writing; off by the user's setting; a write that fails is told once.
 // Run: npm run build && node test/audit-log.js
+const { createHash } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -103,7 +104,8 @@ const pick = (o, ...keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== un
   const targets = [
     ['bash', { command: 'curl -H "Authorization: Bearer abcdefghijklmnop123456" https://x.test' }, /^curl/, /abcdefghijklmnop/],
     ['bash', { command: 'STRIPE_API_KEY=hunter2 deploy --token swordfish now' }, /^STRIPE_API_KEY=… deploy --token … now$/, /hunter2|swordfish/],
-    ['bash', { command: "cat > a.txt <<'EOF'\nthe secret plan\nEOF\necho done" }, /^cat > a.txt <<EOF ⏎ echo done$/, /secret plan/],
+    ['bash', { command: "cat > a.txt <<'EOF'\nthe secret plan\nEOF\necho done" }, /^cat > a.txt <<'EOF' ⏎ … ⏎ EOF ⏎ echo done \[15 of 49 characters left out, SHA-256 of the whole [0-9a-f]{64}\]$/, /secret plan/],
+    ['bash', { command: "git commit -F - <<'EOF'\nWhat we talked about\nEOF" }, /^git commit -F - <<'EOF' ⏎ … ⏎ EOF \[20 of 48 characters left out/, /talked/],
     ['write_file', { path: 'src/a.ts', content: 'the contents' }, /^src\/a\.ts$/, /contents/],
     ['web_fetch', { url: 'https://user:pw@example.com:8443/path?q=private' }, /^example\.com:8443$/, /private|pw/],
     ['web_search', { query: 'what I searched for' }, /^$/, /search/],
@@ -111,6 +113,21 @@ const pick = (o, ...keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== un
   ];
   const wrong = targets.filter(([tool, args, is, not]) => !is.test(targetOf(tool, args)) || not.test(targetOf(tool, args))).map(([tool, args]) => [tool, targetOf(tool, args)]);
   check('a path, a host or a command: no secret, no contents, nothing searched for', !wrong.length, wrong);
+  // What ran is told: also the script a here-document gives a shell, and the end of a long line
+  const sha = (s) => createHash('sha256').update(s).digest('hex');
+  const ran = [
+    "bash <<'EOF'\ntouch deleted-it\nEOF", 'sh -s -- a <<EOF\ntouch deleted-it\nEOF', '/bin/zsh <<-EOF\n\ttouch deleted-it\n\tEOF', "python3 - <<'PY'\ntouch(\"deleted-it\")\nPY\necho ok", 'sudo -u x psql db <<SQL\nDROP TABLE users; -- deleted-it\nSQL', 'ssh host <<EOF\ntouch deleted-it\nEOF', 'cat <<EOF | sh\ntouch deleted-it\nEOF', 'docker exec -i c bash <<EOF\ntouch deleted-it\nEOF', 'source /dev/stdin <<EOF\ntouch deleted-it\nEOF', 'eval "$(cat <<EOF\ntouch deleted-it\nEOF\n)"',
+    "cat > run.sh <<'EOF'\ntouch deleted-it\nEOF\nbash run.sh", "cat <<'EOF' > /tmp/x\ntouch deleted-it\nEOF\nchmod +x /tmp/x && /tmp/x", 'tee a.py <<EOF\ndeleted-it\nEOF\npython3 ./a.py',
+  ];
+  const untold = ran.filter((command) => !targetOf('bash', { command }).includes('deleted-it') || targetOf('bash', { command }).includes('left out'));
+  check('a script on the lines below a shell or an interpreter is what ran, and is told', !untold.length, untold.map((command) => targetOf('bash', { command })));
+  const long = `echo ${'x'.repeat(900)}; touch pushed-to-production`;
+  const cut = targetOf('bash', { command: long });
+  check('a long command keeps its beginning and its end, and says how much is missing, with the hash of it all', /^echo x+ … x+; touch pushed-to-production \[\d+ of 933 characters left out, SHA-256 of the whole /.test(cut) && cut.includes(sha(long)) && cut.length < 800, cut);
+  check('… also a long script, whose beginning and end are told', /^bash <<EOF ⏎ line 0 ⏎.* … .*line 199 ⏎ EOF \[\d+ of/.test(targetOf('bash', { command: `bash <<EOF\n${Array.from({ length: 200 }, (_, i) => `line ${i}`).join('\n')}\nEOF` })));
+  const hidden = `API_KEY=hunter2 deploy ${'x'.repeat(900)}`;
+  check('… the hash is of the text with its secrets hidden: it gives nobody a way to try them out', targetOf('bash', { command: hidden }).includes(sha(hidden.replace('hunter2', '…'))) && !targetOf('bash', { command: hidden }).includes('hunter2'));
+  check('… and one that is told whole says nothing of it', targetOf('bash', { command: 'npm test' }) === 'npm test' && targetOf('bash', { command: `echo ${'y'.repeat(500)}` }).length === 505);
   check('… short, on one line', short('a\u202eb\nc'.repeat(400)).length <= 301 && !/[\n\u202e]/.test(short('a\u202eb\nc')));
 
   // Which saved rules let a line of commands run: only those it needs
