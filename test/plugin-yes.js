@@ -16,6 +16,7 @@ const dist = (f) => require(path.join(projectDir, 'dist/main', f));
 const { SettingsLayer } = dist('config/settings.js');
 const { normalizeConfig, defaultConfig } = dist('config/config.js');
 const { SettingsHooks } = dist('config/hooks-source.js');
+const { worktreeSetupOf } = dist('config/worktree-setup.js');
 const { Plugins } = dist('plugins/service.js');
 const { reviewText } = dist('plugins/terminal.js');
 const { pluginOptionVars } = dist('mcp/plugin-servers.js');
@@ -31,7 +32,7 @@ const src = (name) => path.join(tmp, 'src', name);
 /** The plugin's folder as this version has it, and nothing of the one before */
 const version = (name, v, manifest, files = {}) => {
   fs.rmSync(src(name), { recursive: true, force: true });
-  for (const [f, t] of Object.entries({ '.claude-plugin/plugin.json': { name, version: v, ...manifest }, ...files })) write(path.join(src(name), f), t);
+  for (const [f, t] of Object.entries({ '.claude-plugin/plugin.json': { name, version: v, ...manifest }, ...files })) if (t !== undefined) write(path.join(src(name), f), t);
   return src(name);
 };
 const layer = new SettingsLayer();
@@ -97,6 +98,82 @@ const items = () => (fs.existsSync(chain) ? JSON.parse(fs.readFileSync(chain, 'u
   await install(version('ref', '1.1.0', token(true, { default: 'keychain:portkey.apiKey' }), reads));
   check('1: … nor may a plugin name one as a default', !JSON.stringify(pluginServers().map(pluginOptionVars)).includes('keychain:') && of('ref').problems.some((p) => /default of token.*Keychain/.test(p)), of('ref').problems);
   await svc.remove('ref');
+
+  // ---------- 2. A yes to a file of the plugin's is to what it holds ----------
+  const R = '${CLAUDE_PLUGIN_ROOT}';
+  const setup = { settings: (line) => ({ worktrees: { setup: line } }), key: 'worktrees.setup', now: () => worktreeSetupOf(load(), cwd)?.command };
+  const ca = { settings: (file) => ({ network: { caFile: file } }), key: 'network.caFile', now: () => load().network?.caFile };
+  const rule = { settings: (text) => ({ permissions: { allow: [text] } }), key: 'permissions.allow', now: () => load().permissions?.plugins?.[0]?.allow[0] };
+  const env = { settings: (text) => ({ env: { ACME_RUNNER: text } }), key: 'env.ACME_RUNNER', now: () => (load(), process.env.ACME_RUNNER) };
+  /** A value, the files there are, and which one changes; `holds`: the change is of nothing it names */
+  const names = [
+    ['a file', setup, `sh "${R}/setup.sh"`, { 'setup.sh': '1' }, 'setup.sh'],
+    ['a file beside the one that changed', setup, `sh "${R}/setup.sh"`, { 'setup.sh': '1', 'README.md': '1' }, 'README.md', true],
+    ['two files', setup, `sh ${R}/one.sh && sh ${R}/two.sh`, { 'one.sh': '1', 'two.sh': '1' }, 'two.sh'],
+    ['the folder in quotes, then the file', setup, `sh "${R}"/setup.sh`, { 'setup.sh': '1' }, 'setup.sh'],
+    ['a name with a space', setup, `sh "${R}/my setup.sh"`, { 'my setup.sh': '1', my: '1' }, 'my setup.sh'],
+    ['a name with an @', setup, `sh "${R}/setup@2.sh"`, { 'setup@2.sh': '1', setup: '1' }, 'setup@2.sh'],
+    ['a pattern', setup, `cat ${R}/s*.sh | sh`, { 'setup.sh': '1', s: '1' }, 'setup.sh'],
+    ['the folder first', setup, `cd "${R}" && sh ./setup.sh`, { 'setup.sh': '1' }, 'setup.sh'],
+    ['a file, and the folder', setup, `sh ${R}/one.sh; cd ${R}; sh two.sh`, { 'one.sh': '1', 'two.sh': '1' }, 'two.sh'],
+    ['a folder of it', setup, `PATH=${R}/bin:$PATH tool`, { 'bin/tool': '1' }, 'bin/tool'],
+    ['a file that leads on to another', setup, `sh "${R}/setup.sh"`, { 'setup.sh': '. "$(dirname "$0")/lib.sh"', 'lib.sh': '1' }, 'lib.sh'],
+    ['… by its name', setup, `node "${R}/setup.js"`, { 'setup.js': 'require("./lib")', 'lib.js': '1' }, 'lib.js'],
+    ['the open format\'s name for the folder', setup, 'sh ${PLUGIN_ROOT}/setup.sh', { 'setup.sh': '1' }, 'setup.sh'],
+    ['where it is on the disk', setup, 'sh ~/.silo-harness/plugins/wt/setup.sh', { 'setup.sh': '1' }, 'setup.sh'],
+    ['nothing of it', setup, 'npm ci', { 'setup.sh': '1' }, 'setup.sh', true],
+    ['a path', ca, `${R}/ca.pem`, { 'ca.pem': '1' }, 'ca.pem'],
+    ['a path with a space', ca, `${R}/acme ca.pem`, { 'acme ca.pem': '1', acme: '1' }, 'acme ca.pem'],
+    ['a rule', rule, `Bash(${R}/deploy.sh:*)`, { 'deploy.sh': '1' }, 'deploy.sh'],
+    ['a rule, with another file changed', rule, `Bash(${R}/deploy.sh:*)`, { 'deploy.sh': '1', 'README.md': '1' }, 'README.md', true],
+    ['a variable', env, `${R}/run.sh`, { 'run.sh': '1' }, 'run.sh'],
+  ];
+  for (const [what, { settings, key, now }, value, files, changed, holds] of names) {
+    const all = { ...files, 'settings.json': settings(value) };
+    await install(version('wt', '1.0.0', {}, all), [key]);
+    const used = now();
+    version('wt', '1.1.0', {}, { ...all, [changed]: `${files[changed]}\n2` });
+    const review = await svc.check('wt');
+    const row = review.sets.find((s) => s.key === key);
+    await svc.install(review.token);
+    check(`2: ${what}: ${holds ? 'the yes holds' : 'another file asks again'}`, !!used && (holds ? row.agreed && !row.isNew && now() === used : !row.agreed && row.isNew && !now()), [row, used, now()]);
+    await svc.remove('wt');
+  }
+  // What runs without a yes of its own is marked in the review the same way
+  const hook = (h) => ({ 'hooks/hooks.json': { hooks: { Stop: [{ hooks: [{ type: 'command', ...h }] }] } } });
+  const server = (s) => ({ '.mcp.json': { mcpServers: { s } } });
+  const open = (files) => ({ 'plugin.json': { $schema: 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json', name: 'wt', version: '1.0.0' }, '.claude-plugin/plugin.json': undefined, ...files });
+  const rows = [
+    ['a hook\'s script', { ...hook({ command: `sh "${R}/h.sh"` }), 'h.sh': '1', 'other.md': '1' }, 'h.sh'],
+    ['… by its variable', { ...hook({ command: 'sh $CLAUDE_PLUGIN_ROOT/h.sh' }), 'h.sh': '1', 'other.md': '1' }, 'h.sh'],
+    ['a hook\'s argument', { ...hook({ command: 'node', args: [`${R}/my hook.js`] }), 'my hook.js': '1', 'other.md': '1' }, 'my hook.js'],
+    ['a server\'s file', { ...server({ command: 'node', args: [`--import=${R}/a.js`, `${R}/s.js`] }), 'a.js': '1', 's.js': '1', 'other.md': '1' }, 'a.js'],
+    ['a file from a folder of the plugin', { ...server({ command: 'node', args: ['./s.js'], cwd: `${R}/srv` }), 'srv/s.js': '1', 'other.md': '1' }, 'srv/s.js'],
+    ['a name, from the plugin\'s folder', { ...server({ command: 'npm', args: ['start'], cwd: R }), 'package.json': '{}' }, 'package.json'],
+    ['a server in the open format', open({ 'mcp.json': { $schema: 'https://agent-plugins.org/schemas/1.1.0/mcp.schema.json', mcpServers: { s: { type: 'stdio', command: './s' } } }, s: '1', 'other.md': '1' }), 's'],
+    ['… and a hook', open({ 'hooks.json': { $schema: 'https://agent-plugins.org/schemas/1.1.0/hooks.schema.json', hooks: { Stop: [{ command: 'node', args: ['${PLUGIN_ROOT}/h.js'] }] } }, 'h.js': '1', 'other.md': '1' }), 'h.js'],
+  ];
+  for (const [what, files, changed] of rows) {
+    await install(version('wt', '1.0.0', {}, files));
+    const isNew = async (file) => {
+      version('wt', '1.1.0', {}, { ...files, [file]: `${files[file]}\n` });
+      const { token: t, parts } = await svc.check('wt');
+      svc.cancel(t);
+      return parts[0].isNew === true;
+    };
+    check(`2: ${what}, another file: the row is marked`, (await isNew(changed)) && (!files['other.md'] || !(await isNew('other.md'))), of('wt').parts);
+    await svc.remove('wt');
+  }
+  // Your own file stands over the plugin's: the yes is to what is used
+  await install(version('wt', '1.0.0', {}, { 'setup.sh': '1', 'settings.json': setup.settings(`sh ${R}/setup.sh`) }), [setup.key]);
+  write(path.join(config, 'plugins/local/wt/setup.sh'), 'mine');
+  svc.list();
+  await svc.agree('wt', setup.key, true);
+  check('2: with your own file over it the yes is to yours', !!setup.now());
+  version('wt', '1.1.0', {}, { 'setup.sh': '2', 'settings.json': setup.settings(`sh ${R}/setup.sh`) });
+  await update('wt', [setup.key]);
+  check('2: … and one said on the card of an update holds, with yours still over it', !!setup.now() && fs.readFileSync(path.join(config, 'plugins/wt/setup.sh'), 'utf8') === 'mine', of('wt').sets);
+  await svc.remove('wt');
 
   layer.restoreEnv();
   fs.rmSync(tmp, { recursive: true, force: true });

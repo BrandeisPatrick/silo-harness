@@ -9,14 +9,14 @@ import { hooksOfPlugin, type SettingsLayer, settingsLayer } from '../config';
 import { parseFlow } from '../flows';
 import { handlerLabel, type HookHandler } from '../hooks';
 import { configVars, pluginServerConfig, pluginVars, targetOf } from '../mcp';
-import { OPTION_REF, optionValue, optionVar, unsetOptions } from '../platform';
+import { isRecord, OPTION_REF, optionValue, optionVar, unsetOptions } from '../platform';
 import { readManifest } from '../mods';
-import { type AgentFile, agentsOfPlugin, type InstalledPlugin, INSTRUCTIONS_BUDGET, pluginInstructions, skillsOfPlugin } from '../workspace';
+import { type AgentFile, agentsOfPlugin, type InstalledPlugin, INSTRUCTIONS_BUDGET, type MarkedPlugin, marksOf, marksOfWords, pluginInstructions, skillsOfPlugin } from '../workspace';
 import { plain } from './plain';
 import { setsOf } from './sets';
 import { showSource } from './source';
 
-type Shown = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { record: Pick<InstalledPlugin['record'], 'source' | 'ref' | 'path' | 'pick' | 'commit' | 'options' | 'agreed'> };
+type Shown = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { local?: string; record: Pick<InstalledPlugin['record'], 'source' | 'ref' | 'path' | 'pick' | 'commit' | 'hash' | 'options' | 'agreed'> };
 
 /** What a review is held against: your settings, and the plugins that are on */
 export interface Around {
@@ -71,6 +71,7 @@ export function pluginFacts(p: Shown, { layer = settingsLayer, on = [] }: Around
   const tooLong = overBudget(instructions, p.name, on);
   if (tooLong) problems.push(tooLong);
   const parts: PluginPart[] = [];
+  const marked: MarkedPlugin = { root: p.root, name: p.name, hash: p.record.hash, local: p.local, alone: true };
   for (const s of skillsOfPlugin(p)) parts.push({ kind: s.kind, name: `/${s.name}`, detail: s.description });
   for (const a of agentsOfPlugin(p)) parts.push({ kind: 'agent', name: a.name, detail: a.description, ...(ownPrompt(a) ? { says: ownPrompt(a) } : {}) });
   for (const { file } of p.pkg.flows) {
@@ -87,7 +88,8 @@ export function pluginFacts(p: Shown, { layer = settingsLayer, on = [] }: Around
       for (const h of g.handlers) {
         const reads = sentBy(h);
         if (h.type === 'command' && !h.args && !block.portable && h.command.search(OPTION_REF) >= 0) problems.push(`${on}: a setting in a shell line is not filled in, so this hook cannot run`);
-        parts.push({ kind: 'hook', name: h.if ? `${on} · if ${h.if}` : on, detail: handlerLabel(h), ...(reads.length ? { reads } : {}), ...(DECIDES[g.event] ? { says: DECIDES[g.event] } : {}) });
+        const mark = h.type === 'http' ? '' : h.args ? marksOfWords([h.command, ...h.args], marked, block.portable ? p.root : undefined, false) : marksOf(h.command, marked);
+        parts.push({ kind: 'hook', name: h.if ? `${on} · if ${h.if}` : on, detail: handlerLabel(h), ...(mark ? { mark } : {}), ...(reads.length ? { reads } : {}), ...(DECIDES[g.event] ? { says: DECIDES[g.event] } : {}) });
       }
     }
   }
@@ -99,7 +101,8 @@ export function pluginFacts(p: Shown, { layer = settingsLayer, on = [] }: Around
     try {
       const config = pluginServerConfig(server);
       const reads = s.portable ? [] : configVars(config).filter((v) => !(v.name in own)).map((v) => (v.to ? `${readName(v.name)} → ${v.to}` : readName(v.name)));
-      parts.push({ kind: 'server', name: s.name, detail: targetOf(config).split(p.root).join('${CLAUDE_PLUGIN_ROOT}').replace(/\$\{(CLAUDE_PLUGIN_OPTION_\w+)\}/g, (all, name: string) => (setting.has(name) ? `\${user_config.${setting.get(name)!.key}}` : all)), ...(reads.length ? { reads } : {}) });
+      const mark = 'command' in config && config.command ? marksOfWords([config.command, ...(config.args ?? []), ...Object.values(config.env ?? {})], marked, config.cwd, isRecord(s.raw) && s.raw.cwd !== undefined) : '';
+      parts.push({ kind: 'server', name: s.name, ...(mark ? { mark } : {}), detail: targetOf(config).split(p.root).join('${CLAUDE_PLUGIN_ROOT}').replace(/\$\{(CLAUDE_PLUGIN_OPTION_\w+)\}/g, (all, name: string) => (setting.has(name) ? `\${user_config.${setting.get(name)!.key}}` : all)), ...(reads.length ? { reads } : {}) });
     } catch (err) {
       problems.push(`The server ${s.name}: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -133,7 +136,7 @@ export function pluginFacts(p: Shown, { layer = settingsLayer, on = [] }: Around
   };
 }
 
-const key = (p: PluginPart): string => `${p.kind}\0${p.name}\0${p.kind === 'hook' || p.kind === 'server' ? `${p.detail}\0${(p.reads ?? []).join()}` : (p.says ?? '')}`;
+const key = (p: PluginPart): string => `${p.kind}\0${p.name}\0${p.kind === 'hook' || p.kind === 'server' ? `${p.detail}\0${(p.reads ?? []).join()}\0${p.mark ?? ''}` : (p.says ?? '')}`;
 
 /** The settings that must have a value before all of it works */
 export const unsetText = (p: Pick<InstalledPlugin, 'pkg' | 'record'>): string[] => unsetOptions(p.pkg.options, p.record.options).map((o) => `It needs its setting "${plain(o.title)}".`);

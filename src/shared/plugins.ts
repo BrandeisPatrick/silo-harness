@@ -14,6 +14,8 @@ export interface PluginPart {
   reads?: string[];
   /** What it decides or changes in the user's place, a sentence: a hook that answers approval cards, an agent with a prompt of its own */
   says?: string;
+  /** What the plugin's own files that it runs hold ("server.js 5477f1c0a2b3"): with another one it is another program */
+  mark?: string;
   /** In an update's review: this part is new, or not as it was */
   isNew?: boolean;
 }

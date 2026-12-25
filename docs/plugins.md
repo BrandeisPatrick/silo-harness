@@ -192,7 +192,7 @@ Looks, limits that are lower than yours, and rules that ask or refuse apply with
 | `browser.keepCookies` and `downloadsDir`, `historyTrashDays`, `retention`, `checkForUpdates` | it decides what is kept of you, and what you hear of |
 | a limit above what holds now: `maxTurns`, `goalMaxChecks`, `limits`, `flows.limits`, `subagents`, `guards`; `dreaming.daily` | you pay for it |
 
-The yes is for the value you saw. An update that changes it, or the file it names, asks again; each `allow` rule stands for itself.
+The yes is for the value you saw. An update that changes it asks again, and so does one that changes a file of the plugin it uses: the card shows a mark of that file behind the value, or of all the plugin's files when it does not come down to one (`cd` into the folder, a script that starts others). Each `allow` rule stands for itself.
 
 **Never from a plugin:** a key in the file, `keychain`, `prices`, `audit`, `workingDirectory`, `disableAllHooks`, `hooksOff`, and variables that hold a key, name a proxy or a certificate, or that Silo itself goes by. For `systemPromptExtra` and `prompt.append` there is `INSTRUCTIONS.md`.
 

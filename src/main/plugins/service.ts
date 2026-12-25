@@ -179,7 +179,7 @@ export class Plugins {
         fs.renameSync(s.copy, root);
         const pkg = { ...readPackage(root, { entry: s.record.entry, fallback: s.name }), name: s.name };
         const before = !same ? undefined : old.hash === s.record.hash ? old.before : this.versionOf(s.name, old);
-        const yes = agreeTo({ root, data: pluginData(s.name, this.dir), pkg, record: { options, agreed: agreed ?? (same ? old.agreed : undefined) } }, belowPlugin({ name: s.name, pkg }, this.on()), answers.agree?.[s.name] ?? []);
+        const yes = agreeTo({ root, data: pluginData(s.name, this.dir), pkg, local: localLayer(this.dir, s.name), record: { options, hash: s.record.hash, agreed: agreed ?? (same ? old.agreed : undefined) } }, belowPlugin({ name: s.name, pkg }, this.on()), answers.agree?.[s.name] ?? []);
         records[s.name] = {
           ...s.record,
           installedAt: same ? old.installedAt : now,
@@ -580,7 +580,7 @@ export class Plugins {
 
   private review(token: string, s: Staged): PluginReview {
     const old = this.installedAs(s.name);
-    const shown = (name: string, root: string, pkg: PluginPackage, record: Staged['record'] & Pick<PluginRecord, 'options' | 'agreed'>) => this.facts({ name, root, data: pluginData(name, this.dir), pkg, record });
+    const shown = (name: string, root: string, pkg: PluginPackage, record: Staged['record'] & Pick<PluginRecord, 'options' | 'agreed'>) => this.facts({ name, root, data: pluginData(name, this.dir), pkg, record, local: localLayer(this.dir, name) });
     const own = (x: Staged) => {
       const had = this.installedAs(x.name);
       return { ...x.record, ...(had && sameOrigin(had, x.record) ? { options: this.given(x), agreed: had.agreed } : {}) };
