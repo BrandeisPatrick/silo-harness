@@ -143,8 +143,9 @@
     ok: { label: 'Ran', cls: 'success', icon: ICON.check, tip: 'The last run finished' },
     error: { label: 'Failed', cls: 'danger', icon: ICON.x, tip: 'The last run failed' },
     stopped: { label: 'Stopped', cls: '', icon: ICON.x, tip: 'The last run was stopped' },
+    waiting: { label: 'Due', cls: '', icon: ICON.clock, tip: 'Starts as soon as a run can' },
     skipped: { label: 'Skipped', cls: '', icon: ICON.skip, tip: 'The previous run was going' },
-    missed: { label: 'Missed', cls: 'warn', icon: ICON.moon, tip: 'The app was closed' },
+    missed: { label: 'Missed', cls: 'warn', icon: ICON.moon, tip: 'It could not run within a day of its time' },
   };
   const DAY = 86400000;
 
@@ -221,6 +222,7 @@
     if (!s.enabled) return { text: 'paused', title: '' };
     if (s.lastStatus === 'running' && !s.nextRunAt) return { text: 'running now', title: '' };
     if (!s.nextRunAt) return { text: 'will not run again', title: '' };
+    if (s.lastStatus === 'waiting') return { text: 'due now', title: exact(s.nextRunAt) };
     return { text: `next run ${rel(s.nextRunAt)}`, title: exact(s.nextRunAt) };
   }
 
@@ -274,7 +276,9 @@
       if (canOpen) { chip.type = 'button'; chip.onclick = () => openSession(s.lastSessionId); }
       chip.innerHTML = st.icon;
       chip.appendChild(document.createTextNode(st.label));
-      chip.title = st.tip + (s.lastRunAt ? ` · ${exact(s.lastRunAt)}` : '') + (canOpen ? ' · open its session' : '');
+      const run = (s.history || [])[(s.history || []).length - 1];
+      const why = ['ok', 'error', 'stopped'].includes(s.lastStatus) && run && (run.note || run.error);
+      chip.title = (why || st.tip) + (s.lastRunAt ? ` · ${exact(s.lastRunAt)}` : '') + (canOpen ? ' · open its session' : '');
       last.appendChild(chip);
       if (s.lastRunAt && s.lastStatus !== 'running') { const w = el('span', 'h-muted when', rel(s.lastRunAt)); w.title = exact(s.lastRunAt); last.appendChild(w); }
     } else last.appendChild(el('span', 'h-muted when', 'Not run yet'));

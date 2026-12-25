@@ -44,7 +44,7 @@ export const TASK_STATE_WORDS: Record<TaskState, string> = { running: 'Running n
 /** The card's footer: "Active · Weekdays at 08:40", "Paused · Every day at 02:00", "Done · Once on Nov 27 at 09:00" */
 export function taskFooter(s: Schedule, now = Date.now()): string {
   const st = taskState(s, now);
-  const word = st === 'done' && s.lastStatus === 'missed' ? 'Missed' : TASK_STATE_WORDS[st];
+  const word = st === 'done' && s.lastStatus === 'missed' ? 'Missed' : st === 'active' && s.lastStatus === 'waiting' ? 'Due now' : TASK_STATE_WORDS[st];
   return `${word} · ${rhythmWords(s)}`;
 }
 
@@ -52,8 +52,9 @@ export function taskFooter(s: Schedule, now = Date.now()): string {
 export function nextRunWords(s: Schedule, now = Date.now()): string {
   const st = taskState(s, now);
   if (st === 'running') return s.nextRunAt ? `Running now · next run ${lower(formatWhenAt(s.nextRunAt, now))}` : 'Running now';
+  if (s.enabled && s.lastStatus === 'waiting') return 'Due now: starts as soon as a run can';
   if (s.enabled && s.nextRunAt) return `Next run: ${formatWhenAt(s.nextRunAt, now)}`;
-  if (st === 'done') return s.lastStatus === 'missed' ? 'Missed: the app was closed' : s.lastRunAt ? `Ran ${lower(formatWhenAt(s.lastRunAt, now))}` : 'Will not run again';
+  if (st === 'done') return s.lastStatus === 'missed' ? 'Missed: it could not run within a day' : s.lastRunAt ? `Ran ${lower(formatWhenAt(s.lastRunAt, now))}` : 'Will not run again';
   return 'Paused';
 }
 

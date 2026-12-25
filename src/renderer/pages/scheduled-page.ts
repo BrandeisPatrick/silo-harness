@@ -419,7 +419,8 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
         stopped: icon('circle-dashed', 14),
       };
       const title = meta?.title ?? 'A deleted session';
-      const when = `${formatWhenAt(r.at)}${r.continued ? ' · continued' : ''}`;
+      const why = r.note ?? r.error;
+      const when = `${formatWhenAt(r.at)}${r.continued ? ' · continued' : ''}${why ? ` · ${why.replace(/\.$/, '')}` : ''}`;
       const b = h(
         'button',
         { type: 'button', class: `pg-row run-row ${state}`, 'data-session': r.sessionId, 'data-focus': `run:${i}`, 'data-state': state, disabled: !meta, 'aria-label': `${title}, ${when}, ${RUN_WORDS[state]}${meta ? '' : ', its session was deleted'}` },
@@ -427,7 +428,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
         h('span', { class: 'pg-row-text' }, h('span', { class: 'pg-row-title' }, title), h('span', { class: 'pg-row-meta' }, when)),
         h('span', { class: `pg-row-state ${state}` }, RUN_WORDS[state]),
       );
-      if (r.error) b.title = r.error;
+      if (why) b.title = why;
       b.addEventListener('click', () => d.openSession(r.sessionId));
       return b;
     }

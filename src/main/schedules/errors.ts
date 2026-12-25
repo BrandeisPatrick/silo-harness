@@ -8,6 +8,8 @@ export type ScheduleErrorCode =
   | 'bad_cron'
   | 'too_many'
   | 'not_found'
+  /** Run now, while no run can start */
+  | 'busy'
   | 'too_long'
   /** A required argument is missing or of the wrong kind (an empty prompt, an unknown target) */
   | 'bad_input';

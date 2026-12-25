@@ -221,6 +221,9 @@ function fakeApp(userData, cfg = {}) {
     created: [],
     sent: [],
     sendFails: false,
+    /** Runs at a time, and sessions being compacted */
+    slots: 6,
+    busy: new Set(),
     sessions,
     running,
     config: { workingDirectory: '/work', keepAwake: 'running', ...cfg },
@@ -229,9 +232,9 @@ function fakeApp(userData, cfg = {}) {
       running.add(id);
       h.emit(id, { type: 'run_start' });
     },
-    end(id, reason = 'done') {
+    end(id, reason = 'done', more = { text: 'report' }) {
       running.delete(id);
-      h.emit(id, { type: 'run_end', reason, text: 'report' });
+      h.emit(id, { type: 'run_end', reason, ...more });
     },
     pushed: (ch) => h.pushes.filter((p) => p.ch === ch),
     async runQuit() {
@@ -263,7 +266,10 @@ function fakeApp(userData, cfg = {}) {
         h.created.push(o);
         return s;
       },
+      full: () => (running.size >= h.slots ? 'the limit is reached' : null),
       send(id, text, attachments, opts) {
+        if (h.busy.has(id)) return { ok: false, reason: 'busy', error: 'compacting' };
+        if (!running.has(id) && running.size >= h.slots) return { ok: false, reason: 'full', error: 'the limit is reached' };
         h.sent.push({ id, text, attachments, opts });
         if (h.sendFails) return { ok: false, error: 'no model' };
         if (running.has(id)) return { ok: true, queued: true, id: 'q1' };
@@ -562,6 +568,8 @@ function rig(opts = {}) {
   const t = T0 + HOUR; // 10:00
   let tickFn;
   const svc = setupSchedules(h.app, { now: () => t, setInterval: (fn) => (tickFn = fn), clearInterval: () => {} });
+  check('nothing runs before every feature is set up', h.sent.length === 0);
+  svc.start();
   const by = (id) => svc.get(id);
   const sentTo = (name) => h.sent.filter((m) => m.opts.from === name).length;
   check('recurring, newest missed < 24 h: runs once', sentTo('hourly') === 1 && by('hourly').runs === 1);
@@ -578,6 +586,104 @@ function rig(opts = {}) {
   tickFn();
   check('further ticks add no catch-up runs', h.sent.length === 3, h.sent.map((m) => m.opts.from));
   check('start-up catch-up pushes the list', h.pushed('schedules:changed').length >= 1);
+}
+
+// --- no free slot ------------------------------------------------------------------
+{
+  const r = rig({ t: L(2026, 11, 5, 7, 0) });
+  const { h, svc } = r;
+  const eight = Array.from({ length: 8 }, (_, i) => svc.create({ name: `Daily ${i + 1}`, prompt: 'x', when: { kind: 'cron', expr: '0 8 * * *' } }, 'user'));
+  const once = svc.create({ name: 'Once', prompt: 'x', when: { kind: 'at', at: iso(L(2026, 11, 5, 8, 0)) }, target: 'new' }, 'user');
+  r.advance(HOUR);
+  const from = () => h.sent.map((m) => m.opts.from);
+  check('more tasks than slots: six run, the rest wait and stay due', from().join() === 'Daily 1,Daily 2,Daily 3,Daily 4,Daily 5,Daily 6' && [eight[6], eight[7], once].every((s) => svc.get(s.id).lastStatus === 'waiting' && svc.get(s.id).nextRunAt === L(2026, 11, 5, 8, 0) && svc.get(s.id).enabled && svc.get(s.id).runs === 0 && !svc.get(s.id).history), svc.list().map((s) => [s.name, s.lastStatus]));
+  check('… no session is made for one that waits', h.created.length === 6);
+  const pushes = h.pushed('schedules:changed').length;
+  r.advance(15_000);
+  check('… and waiting on changes nothing', h.sent.length === 6 && h.pushed('schedules:changed').length === pushes);
+  check('Run now without a slot says why, and records nothing', errCode(() => svc.runNow(once.id)) === 'busy' && svc.get(once.id).lastStatus === 'waiting');
+  h.end('s1');
+  r.advance(15_000);
+  check('a slot is free: the next in line runs', from().at(-1) === 'Daily 7' && h.sent.length === 7);
+  h.end('s2');
+  h.end('s3');
+  r.advance(15_000);
+  check('… and the one-time task, which is then done', from().slice(-2).join() === 'Daily 8,Once' && svc.get(once.id).runs === 1 && svc.get(once.id).enabled === false && svc.get(once.id).nextRunAt === null);
+  check('… the daily ones go on tomorrow', eight.every((s) => svc.get(s.id).runs === 1 && svc.get(s.id).nextRunAt === L(2026, 11, 6, 8, 0)));
+
+  // A session that is being compacted
+  h.sessions.set('chat', { id: 'chat' });
+  h.running.clear();
+  h.busy.add('chat');
+  const remind = svc.create({ name: 'Remind', prompt: 'x', when: { kind: 'at', at: iso(r.clock.t + 10 * MIN) }, sessionId: 'chat' }, 'user');
+  r.advance(10 * MIN);
+  check('its session is being compacted: it waits', svc.get(remind.id).lastStatus === 'waiting' && svc.get(remind.id).runs === 0 && svc.get(remind.id).lastRunAt === undefined, svc.get(remind.id));
+  h.busy.clear();
+  r.advance(15_000);
+  check('… and is sent after that', h.sent.at(-1).id === 'chat' && svc.get(remind.id).lastStatus === 'running');
+  h.end('chat');
+
+  // Run now on one that waits is its run; a one-time task whose run by hand still goes waits for it
+  h.slots = 0;
+  const both = svc.create({ name: 'Both', prompt: 'x', when: { kind: 'at', at: iso(r.clock.t + 10 * MIN) }, target: 'new' }, 'user');
+  r.advance(10 * MIN);
+  h.slots = 6;
+  svc.runNow(both.id);
+  r.advance(15_000);
+  check('Run now on a waiting one is the run it waited for', svc.get(both.id).runs === 1 && svc.get(both.id).nextRunAt === null && svc.get(both.id).lastStatus === 'running');
+  const early = svc.create({ name: 'Early', prompt: 'x', when: { kind: 'at', at: iso(r.clock.t + 10 * MIN) }, target: 'new' }, 'user');
+  const sid = svc.runNow(early.id).lastSessionId;
+  r.advance(10 * MIN);
+  check('a one-time task whose run by hand still goes is not lost', svc.get(early.id).runs === 1 && svc.get(early.id).enabled);
+  h.end(sid);
+  r.advance(15_000);
+  check('… it runs after it', svc.get(early.id).runs === 2 && !svc.get(early.id).enabled);
+
+  // Not for ever
+  h.slots = 0;
+  const late = svc.create({ name: 'Late', prompt: 'x', when: { kind: 'at', at: iso(r.clock.t + 10 * MIN) }, target: 'new' }, 'user');
+  r.advance(10 * MIN);
+  const moved = svc.create({ name: 'Moved', prompt: 'x', when: { kind: 'every', minutes: 5 } }, 'user');
+  r.advance(5 * MIN);
+  check('one that waits and gets a new time waits no more', svc.get(moved.id).lastStatus === 'waiting' && svc.update(moved.id, { when: { kind: 'every', minutes: 60 } }).lastStatus === undefined);
+  r.advance(DAY);
+  check('after a day it is missed', svc.get(late.id).lastStatus === 'missed' && !svc.get(late.id).enabled, svc.get(late.id));
+
+  // Waiting outlives the app
+  const dir = tmp();
+  const a = rig({ dir, t: L(2026, 11, 5, 7, 59) });
+  a.h.slots = 0;
+  a.svc.create({ name: 'Kept', prompt: 'x', when: { kind: 'at', at: iso(L(2026, 11, 5, 8, 0)) }, target: 'new' }, 'user');
+  a.advance(MIN);
+  const b = rig({ dir, t: L(2026, 11, 5, 9, 0) });
+  b.svc.start();
+  check('one that waited when the app quit runs at the next start', b.h.sent.length === 1 && b.svc.list()[0].runs === 1);
+}
+
+// --- how a run ended ---------------------------------------------------------------
+{
+  const r = rig();
+  const { h, svc } = r;
+  const s = svc.create({ name: 'Report', prompt: 'x', when: { kind: 'every', minutes: 30 } }, 'user');
+  const how = (reason, more) => {
+    const sid = svc.runNow(s.id).lastSessionId;
+    h.end(sid, reason, more);
+    const now = svc.get(s.id);
+    return [now.lastStatus, now.history.at(-1).status, now.history.at(-1).note];
+  };
+  const result = (o) => ({ modelCalls: 2, toolCalls: 1, blocked: 0, retries: 0, ...o });
+  for (const [label, got, want] of [
+    ['an answer', how('done', { text: 'All fine.', result: result() }), ['ok', 'ok', undefined]],
+    ['an answer, with actions that were not allowed', how('done', { text: 'I could not push.', result: result({ blocked: 2 }) }), ['ok', 'ok', '2 actions were not allowed.']],
+    ['no answer', how('done', { result: result() }), ['error', 'error', 'It ended without an answer.']],
+    ['a message a hook refused', how('done', { result: result({ modelCalls: 0 }) }), ['error', 'error', 'It ended before the model was asked.']],
+    ['stopped by a hook', how('done', { text: 'Half way.', hook: 'Not at night.' }), ['stopped', 'stopped', 'A hook stopped it: Not at night.']],
+    ['the limit of steps', how('max_turns', { text: 'Half way.' }), ['error', 'error', 'It reached the limit of steps before it was done.']],
+    ['one call again and again', how('loop', { text: 'Again.' }), ['error', 'error', 'It was stopped for repeating one call.']],
+    ['an error', how('error', { text: 'Starting.' }), ['error', 'error', 'It ended with an error.']],
+    ['a plan', how('plan', {}), ['ok', 'ok', 'It ended with a plan for you to decide on.']],
+    ['stopped by the user', how('aborted', { text: 'Half way.' }), ['stopped', 'stopped', undefined]],
+  ]) check(`how a run ended: ${label}`, JSON.stringify(got) === JSON.stringify(want), got);
 }
 
 // --- tools -------------------------------------------------------------------------

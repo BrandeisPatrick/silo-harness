@@ -285,10 +285,16 @@ export class SessionRuntime {
       const queued = agent.enqueue(text, attachments, { ...opts, origin: opts.origin ?? 'queue' });
       return { ok: true, queued: true, id: queued.id };
     }
-    const { maxTotal } = subagentLimits(this.opts.config());
-    if (this.running().length >= maxTotal) return { ok: false, reason: 'full', error: `${maxTotal === 1 ? 'A session is' : `${maxTotal} sessions are`} already running. Stop or wait for one, then send again.` };
+    const full = this.full();
+    if (full) return { ok: false, reason: 'full', error: full };
     agent.run(text, attachments, opts).catch((err: unknown) => console.error('[agent] run failed', err));
     return { ok: true };
+  }
+
+  /** Why no other session can start a run now, or null */
+  full(): string | null {
+    const { maxTotal } = subagentLimits(this.opts.config());
+    return this.running().length >= maxTotal ? `${maxTotal === 1 ? 'A session is' : `${maxTotal} sessions are`} already running. Stop or wait for one, then send again.` : null;
   }
 
   /** Runs `work` on an idle session's files and messages: no run starts in it meanwhile. */

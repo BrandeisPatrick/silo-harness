@@ -331,7 +331,7 @@ app.whenReady().then(() => {
   setupImages(a);
   setupMods(a);
   setupPlugins(a);
-  setupSchedules(a);
+  const schedules = setupSchedules(a);
   setupSubagents(a);
   setupWorktrees(a);
   setupCommit(a);
@@ -353,6 +353,7 @@ app.whenReady().then(() => {
   setupReset(a);
   // What a reset moved aside at this launch (or one before that could not finish) goes to the Trash
   void finishReset(app.getPath('userData'), (line) => console.log(line));
+  schedules.start();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

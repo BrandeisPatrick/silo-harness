@@ -12,12 +12,14 @@ export interface ScheduleRun {
   /** Unix ms when it fired */
   at: number;
   sessionId: string;
-  /** running; ok (it ended); error (it failed, or could not start); stopped (by the user, or the app closed during it) */
+  /** running; ok (it ended with an answer); error (it failed, gave none, or could not start); stopped (by the user or a hook, or the app closed during it) */
   status: 'running' | 'ok' | 'error' | 'stopped';
   /** It went into a session that existed already (target 'session') instead of a new one */
   continued?: boolean;
   /** Why it could not start */
   error?: string;
+  /** What its end says besides the status, in a sentence: why it is not ok, or what an ok one was not allowed to do */
+  note?: string;
 }
 
 export interface Schedule {
@@ -36,11 +38,11 @@ export interface Schedule {
   createdBy: 'user' | 'agent';
   /** The session whose agent created it */
   createdInSession?: string;
-  /** Unix ms of the next run; null when it will not run again */
+  /** Unix ms of the next run (in the past while it waits for a free slot); null when it will not run again */
   nextRunAt: number | null;
   lastRunAt?: number;
-  /** skipped: the previous run was still going. missed: the app was closed for too long. */
-  lastStatus?: 'running' | 'ok' | 'error' | 'stopped' | 'skipped' | 'missed';
+  /** waiting: due, and tried again until a run can start. skipped: the previous run was still going. missed: it could not run within a day of its time. */
+  lastStatus?: 'running' | 'ok' | 'error' | 'stopped' | 'waiting' | 'skipped' | 'missed';
   /** The session of the last run */
   lastSessionId?: string;
   runs: number;

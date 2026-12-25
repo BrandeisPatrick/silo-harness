@@ -1,5 +1,6 @@
 // The scheduler: owns the list, fires due schedules on a timer, follows the runs it started through app.events,
-// and catches up once on runs missed while the app was closed (or asleep).
+// and catches up once on runs missed while the app was closed (or asleep). One that is due while no run can start
+// (every slot is taken, its session is being compacted) stays due and is tried again with each tick.
 
 import { randomBytes } from 'node:crypto';
 import type { App, Disposer } from '../app';
@@ -14,7 +15,7 @@ import { describeWhen, firstRun, isRecurring, nextAfter, normalizeWhen, occursBe
 export const MAX_SCHEDULES = 50;
 export const MAX_NAME = 80;
 export const MAX_PROMPT = 8000;
-/** A run missed by less than this still happens (once); older ones are marked missed */
+/** A run missed or kept waiting for less than this still happens (once); older ones are marked missed */
 export const CATCH_UP_MS = 24 * 60 * 60_000;
 export const TICK_MS = 15_000;
 /** Runs kept on a schedule (its History); older ones drop off, their sessions stay */
@@ -34,6 +35,8 @@ export interface InternalPatch extends SchedulePatch {
 }
 
 export interface Scheduler extends SchedulesService {
+  /** Catches up on what was missed while the app was closed: called once every feature is set up, so those runs have them all */
+  start(): void;
   /** Checks for due schedules now (the timer calls this) */
   tick(): void;
   get(id: string): Schedule | undefined;
@@ -47,16 +50,19 @@ export interface Scheduler extends SchedulesService {
   dispose(): void;
 }
 
-const runStatus: Record<Extract<AgentEvent, { type: 'run_end' }>['reason'], Schedule['lastStatus']> = {
-  done: 'ok',
+/** What a run's end tells of how it went, and no more: whether it did the task well, only its answer can say. */
+function outcome(ev: Extract<AgentEvent, { type: 'run_end' }>): Pick<ScheduleRun, 'note'> & { status: 'ok' | 'error' | 'stopped' } {
+  if (ev.reason === 'aborted') return { status: 'stopped' };
+  if (ev.hook) return { status: 'stopped', note: `A hook stopped it: ${ev.hook.slice(0, 200)}` };
+  if (ev.reason === 'error') return { status: 'error', note: 'It ended with an error.' };
+  if (ev.reason === 'max_turns') return { status: 'error', note: 'It reached the limit of steps before it was done.' };
+  if (ev.reason === 'loop') return { status: 'error', note: 'It was stopped for repeating one call.' };
   // Plan mode ends a run by proposing a plan for the user: the schedule did its part
-  plan: 'ok',
-  aborted: 'stopped',
-  error: 'error',
-  max_turns: 'error',
-  // Stopped for repeating one call: the task was not done
-  loop: 'error',
-};
+  if (ev.reason === 'plan') return { status: 'ok', note: 'It ended with a plan for you to decide on.' };
+  if (!ev.text?.trim()) return { status: 'error', note: ev.result?.modelCalls === 0 ? 'It ended before the model was asked.' : 'It ended without an answer.' };
+  const blocked = ev.result?.blocked ?? 0;
+  return { status: 'ok', ...(blocked ? { note: `${blocked} ${blocked === 1 ? 'action was' : 'actions were'} not allowed.` } : {}) };
+}
 
 /** The message a run receives: says where it came from so the model does not take it for something just typed. */
 export function frameMessage(s: Pick<Schedule, 'name' | 'describe' | 'prompt'>): string {
@@ -125,7 +131,6 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
     return true;
   };
 
-  /** Sends one run, or records why it could not (skipped, session gone, send refused) in lastStatus. */
   /** The session the window shows, when there is one. */
   const onScreen = (): string | undefined => {
     try {
@@ -135,10 +140,16 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
     }
   };
 
-  function fire(s: Schedule, at: number): void {
+  /**
+   * Sends one run, or records why it could not (skipped, session gone, send refused) in lastStatus. Returns why it has
+   * to wait when that passes by itself; nothing is recorded then.
+   */
+  function fire(s: Schedule, at: number, byHand = false): string | null {
     if (going(s)) {
+      // A one-time task has no next time to leave it to
+      if (!isRecurring(s.when) && !byHand) return 'Its last run is still going.';
       s.lastStatus = 'skipped';
-      return;
+      return null;
     }
     let sessionId: string;
     if (s.target === 'session') {
@@ -146,13 +157,17 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
         s.enabled = false;
         s.nextRunAt = null;
         s.lastStatus = 'error';
-        return;
+        return null;
       }
       sessionId = s.sessionId;
     } else {
+      // (asked before a session is made for it)
+      const full = app.runtime.full();
+      if (full) return full;
       sessionId = app.runtime.create({ cwd: s.cwd, origin: 'schedule', title: s.name, foreground: false }).id;
     }
     // Recorded before sending: a runtime may emit run_start / run_end while send() is still on the stack
+    const before = { lastRunAt: s.lastRunAt, lastSessionId: s.lastSessionId, lastStatus: s.lastStatus, runs: s.runs, history: s.history };
     inflight.set(s.id, sessionId);
     s.lastRunAt = at;
     s.lastSessionId = sessionId;
@@ -163,37 +178,43 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
     const res = app.runtime.send(sessionId, frameMessage(s), [], { origin: 'schedule', from: s.name });
     if (!res.ok) {
       inflight.delete(s.id);
+      if (res.reason === 'busy' || res.reason === 'full') {
+        Object.assign(s, before);
+        return res.error ?? 'It cannot start now.';
+      }
       s.lastStatus = 'error';
       run.status = 'error';
       run.error = res.error ?? 'It could not start.';
       console.warn(`[schedules] "${s.name}" could not start: ${res.error ?? 'unknown error'}`);
     }
+    return null;
   }
 
-  /** Fires (or marks missed) one due schedule and moves its next run on. */
-  function handleDue(s: Schedule, t: number): void {
+  /** Fires (or marks missed) one due schedule and moves its next run on; one that has to wait stays due. False: nothing changed. */
+  function handleDue(s: Schedule, t: number): boolean {
     const due = s.nextRunAt!;
-    if (!isRecurring(s.when)) {
-      if (t - due < CATCH_UP_MS) fire(s, t);
-      else s.lastStatus = 'missed';
-      s.enabled = false;
-      s.nextRunAt = null;
-      return;
-    }
     // At most one catch-up run, and only for an occurrence less than a day old
-    if (occursBetween(s.when, due, t - CATCH_UP_MS, t)) fire(s, t);
-    else s.lastStatus = 'missed';
-    if (s.enabled) s.nextRunAt = nextAfter(s.when, due, t);
+    if (!(isRecurring(s.when) ? occursBetween(s.when, due, t - CATCH_UP_MS, t) : t - due < CATCH_UP_MS)) s.lastStatus = 'missed';
+    else if (fire(s, t)) {
+      const known = s.lastStatus === 'waiting';
+      s.lastStatus = 'waiting';
+      return !known;
+    }
+    moveOn(s, t);
+    return true;
+  }
+
+  function moveOn(s: Schedule, t: number): void {
+    if (!isRecurring(s.when)) s.enabled = false;
+    s.nextRunAt = s.enabled ? nextAfter(s.when, s.nextRunAt!, t) : null;
   }
 
   function tick(): void {
     const t = now();
     let any = false;
-    for (const s of list) {
-      if (!s.enabled || s.nextRunAt === null || s.nextRunAt > t) continue;
-      handleDue(s, t);
-      any = true;
-    }
+    // The one that has waited longest first
+    const due = list.filter((s) => s.enabled && s.nextRunAt !== null && s.nextRunAt <= t).sort((a, b) => a.nextRunAt! - b.nextRunAt!);
+    for (const s of due) any = handleDue(s, t) || any;
     if (any) changed();
   }
 
@@ -207,10 +228,11 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
       inflight.delete(id);
       const s = list.find((x) => x.id === id);
       if (!s) continue;
-      s.lastStatus = runStatus[ev.reason] ?? 'error';
+      const how = outcome(ev);
+      s.lastStatus = how.status;
       s.lastSessionId = sessionId;
       const run = [...(s.history ?? [])].reverse().find((r) => r.sessionId === sessionId && r.status === 'running');
-      if (run) run.status = s.lastStatus === 'ok' ? 'ok' : s.lastStatus === 'stopped' ? 'stopped' : 'error';
+      if (run) Object.assign(run, how);
       any = true;
     }
     if (any) changed();
@@ -272,6 +294,8 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
       if (!whenChanged) normalizeWhen(next.when, t);
       next.nextRunAt = firstRun(next.when, t);
     }
+    // A new time is not one it waits for
+    if (next.lastStatus === 'waiting' && next.nextRunAt !== s.nextRunAt) delete next.lastStatus;
     next.describe = describeWhen(next.when, t);
     return next;
   }
@@ -309,8 +333,11 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
     },
     runNow(id) {
       const s = find(id);
-      // Out of rhythm: the next scheduled time stays as it was
-      fire(s, now());
+      const waits = s.lastStatus === 'waiting';
+      const why = fire(s, now(), true);
+      if (why) throw new ScheduleError('busy', why);
+      // Out of rhythm: the next scheduled time stays as it was, unless this is the run it was waiting for
+      if (waits) moveOn(s, now());
       changed();
       return copy(s);
     },
@@ -319,6 +346,7 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
       const w = normalizeWhen(when, t);
       return { when: w, describe: describeWhen(w, t), nextRunAt: firstRun(w, t) };
     },
+    start: tick,
     tick,
     dispose() {
       for (const d of disposers.splice(0)) d();
@@ -326,8 +354,6 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
   };
 
   disposers.push(app.events.on(onEvent));
-  // Catch up on what was missed while the app was closed before the first timer tick
-  tick();
   const setI = opts.setInterval ?? ((fn: () => void, ms: number) => {
     const h = setInterval(fn, ms);
     // The timer alone should not keep a process alive (matters for headless tests and quit)

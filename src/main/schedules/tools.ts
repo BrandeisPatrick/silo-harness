@@ -50,11 +50,15 @@ function whereWords(target: 'new' | 'session', cwd: string): string {
 
 function lastWords(s: Schedule): string {
   if (!s.lastStatus) return 'not run yet';
-  return `${s.lastStatus}${s.lastSessionId ? ` (session ${s.lastSessionId})` : ''}`;
+  // (a waiting, skipped or missed time has no run of its own)
+  const run = ['ok', 'error', 'stopped'].includes(s.lastStatus) ? s.history?.at(-1) : undefined;
+  const why = run?.note ?? run?.error;
+  return `${s.lastStatus}${s.lastSessionId ? ` (session ${s.lastSessionId})` : ''}${why ? `: ${why}` : ''}`;
 }
 
 function nextWords(s: Schedule, now: number): string {
   if (!s.enabled) return 'disabled';
+  if (s.lastStatus === 'waiting') return 'due, starts as soon as a run can';
   return s.nextRunAt === null ? 'none' : formatLocal(s.nextRunAt, now);
 }
 
