@@ -337,6 +337,34 @@ const calls = (...toolCalls) => ({ content: '', toolCalls });
   r = await e.ask('session/load', { sessionId: s4, cwd, mcpServers: [] });
   check('opened again, it is the conversation and not that of a sub-session', !r.error && e.of('user_message_chunk', s4).some((u) => u.content.text === 'Have it written') && !e.of('user_message_chunk', s4).some((u) => u.content.text === BRIEF), e.of('user_message_chunk', s4));
 
+  // ---------- A sub-session gets no more than its thread ----------
+  const threadFiles = (id) => fs.readdirSync(path.join(data, 'editor', id)).filter((f) => /^[0-9a-f-]{36}\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(path.join(data, 'editor', id, f), 'utf8')));
+  const helper = () => threadFiles(tight).find((x) => x.parentId)?.mode;
+  let loose = editor(['--mode', 'bypass']);
+  await loose.ask('initialize', { protocolVersion: 1, clientCapabilities: CAN });
+  const tight = (await loose.ask('session/new', { cwd, mcpServers: [] })).result.sessionId;
+  mainSays(spawns(), { content: 'I wait.' }, { content: 'Good.' });
+  subSays({ content: 'Looked.' });
+  await loose.ask('session/prompt', { sessionId: tight, prompt: text('Start one') });
+  const wide = helper();
+  await loose.ask('session/set_mode', { sessionId: tight, modeId: 'acceptEdits' });
+  check('a thread put into a tighter mode takes its sub-sessions along, which the panel does not show', wide === 'bypass' && helper() === 'acceptEdits', [wide, helper()]);
+  loose.child.stdin.end();
+  await loose.ended;
+  loose = editor(['--mode', 'bypass']);
+  await loose.ask('initialize', { protocolVersion: 1, clientCapabilities: CAN });
+  const later = (await loose.ask('session/new', { cwd, mcpServers: [] })).result.sessionId;
+  mainSays(spawns(), { content: 'I wait.' }, { content: 'Good.' });
+  subSays({ content: 'Looked.' });
+  await loose.ask('session/prompt', { sessionId: later, prompt: text('Start one') });
+  loose.child.stdin.end();
+  await loose.ended;
+  r = await e.ask('session/load', { sessionId: later, cwd, mcpServers: [] });
+  await eventually(() => threadFiles(later).find((x) => x.parentId)?.mode === 'ask', 3000);
+  check('… and so does one that is opened again where less is allowed', r.result?.modes.currentModeId === 'ask' && threadFiles(later).find((x) => x.parentId)?.mode === 'ask', [r.result?.modes, threadFiles(later).map((x) => x.mode)]);
+  state.replies.length = 0;
+  for (const sessionId of [tight, later]) await e.ask('session/delete', { sessionId });
+
   // ---------- Two folders at once, with the editor's servers ----------
   const server = { name: 'tester', command: process.execPath, args: [path.join(projectDir, 'test/support/test-mcp-server.js')], env: [{ name: 'MARK', value: 'x' }] };
   const gone = { name: 'gone', command: path.join(tmp, 'no-such-server'), args: [], env: [] };

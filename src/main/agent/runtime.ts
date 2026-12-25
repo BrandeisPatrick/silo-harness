@@ -4,7 +4,7 @@
 // needs the user (SessionStatus). No Electron here: the headless tests drive it directly.
 
 import { subagentLimits } from '../config';
-import { cardRules, isPermissionMode, normalizeStoredRules } from '../permissions';
+import { cardRules, isPermissionMode, narrower, normalizeStoredRules } from '../permissions';
 import { projectFolder } from '../platform';
 import { modelOf, sessionConfig } from '../providers';
 import type { AnsweredFrom } from '../../shared/records';
@@ -221,6 +221,18 @@ export class SessionRuntime {
     this.opts.store.save(s, false);
     for (const cb of [...this.modelListeners]) cb(id);
     this.listChanged();
+  }
+
+  /**
+   * What works for a session, at any depth, gets no looser mode than `mode` from now on; what is tighter stays so. For where
+   * nobody sees the mode of a sub-session: a run without the window, a flow, an editor's panel.
+   */
+  tightenBelow(id: string, mode: PermissionMode): void {
+    for (const s of this.opts.store.all()) {
+      if (s.parentId !== id) continue;
+      this.setMode(s.id, narrower(this.configFor(s.id).permissionMode, mode));
+      this.tightenBelow(s.id, mode);
+    }
   }
 
   /** The mode of new sessions is about to change: a session at work keeps the one it runs in. */

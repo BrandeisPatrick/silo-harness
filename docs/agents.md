@@ -108,7 +108,7 @@ A sub-session, custom agent or not, has a [permission mode](reference.md#permiss
 - **The card always names it,** in words: "Mode: Accept edits. Edits in the folder run; commands still ask."
 - **A looser one is yours to give.** The card then says that it is looser and, when an agent's file asks for it, whose file. It shows in Auto too, and no hook answers it for you. Your setting for sub-sessions, or a mode in your own agent file, counts as your word already and asks no more than any sub-session does; only in Auto a looser mode in your file is still asked, since an agent could have written it.
 - **`/agent` has no card.** Your own file's mode is used as it is. A project's or a plugin's may only tighten: a looser mode there is left out, and the result says so.
-- **In `silo run`** nobody is there to give a looser one: a sub-session gets the mode of the run at most, whatever asked for more, and is told so.
+- **In `silo run`** nobody is there to give a looser one: a sub-session gets the mode of the run at most, whatever asked for more, and is told so. With `--resume` that holds for those of before as well, and a run of an agent gets no looser mode than its file asked for at the start, whatever became of the file.
 - **In Plan mode** the agent may offer a sub-session, and that always asks. It plans too, whatever you set for sub-sessions, unless the card names another mode.
 - It stays that sub-session's own: what you change in the session above does not reach it. Change it under its own chat bar.
 

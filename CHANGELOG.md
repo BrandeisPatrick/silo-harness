@@ -93,6 +93,7 @@
 
 ### Security
 
+- **Going on never loosens.** `silo run --resume` with a tighter `--mode`, and a tighter mode in an editor's panel, hold for the sub-sessions of before too; a run of an agent keeps its file's mode when the file is gone ([details](docs/agents.md#permission-mode)).
 - **What a signature covers.** Files a command changed in a folder without git, and files git ignores, are shown and signed too; what cannot be looked at is named beside the signature ([details](docs/flows.md#signatures)).
 - **A person signs.** `silo run --approve` and `--send-back` refuse in a command an agent runs; every such command can tell by `SILO_AGENT_SESSION` ([details](docs/flows.md#signatures)).
 - **An agent keeps to its tools.** An agent file whose list of tools had its dashes at the edge gave the agent every tool; now it gets those listed ([details](docs/agents.md#tools)).

@@ -356,6 +356,7 @@ export class Runs {
       for (const { id: session } of sessions) {
         const own = this.app.store.get(session)?.mode;
         if (own) this.app.runtime.setMode(session, own === state.mode && !step.agent ? mode : narrower(own, mode));
+        this.app.runtime.tightenBelow(session, mode);
       }
     }
   }

@@ -213,11 +213,12 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   }
   let cfg = await readyConfig(o);
   const before = o.resume ? findRun(o) : undefined;
-  // The agent it runs as, or ran as before. Its file may ask for a tighter mode than --mode, never for a looser one
-  const was = before && storedSession(path.join(runsDir(o.dataDir), before))?.agent?.name;
-  const file = o.agent !== undefined ? agentGiven(cwd, cfg, o.agent) : was ? findAgent(loadAgents(cwd), was) : undefined;
-  const mode = file?.mode ? narrower(o.mode, file.mode) : o.mode;
-  if (mode === 'plan' && o.mode !== 'plan') notInPlan(`the agent "${file!.name}" is in Plan mode by its file, which`);
+  // The agent it runs as, or ran as before. Its file may ask for a tighter mode than --mode, never for a looser one; what it
+  // asked for at the start holds too, since the file may be gone, renamed or another one by now
+  const was = before ? storedSession(path.join(runsDir(o.dataDir), before))?.agent : undefined;
+  const file = o.agent !== undefined ? agentGiven(cwd, cfg, o.agent) : was ? findAgent(loadAgents(cwd), was.name) : undefined;
+  const mode = [was?.mode, file?.mode].reduce<PermissionMode>((m, asks) => (asks ? narrower(m, asks) : m), o.mode);
+  if (mode === 'plan' && o.mode !== 'plan') notInPlan(`the agent "${(was ?? file)!.name}" is in Plan mode by its file, which`);
   const run = before ?? newRun(o.dataDir, mostRuns(cfg, KEEP_RUNS));
   const sessionsDir = path.join(runsDir(o.dataDir), run);
   fs.mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
@@ -245,6 +246,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   if (!session.titleLocked) Object.assign(session, { title: clip(o.prompt.replace(/\s+/g, ' ').trim(), 60), titleLocked: true });
 
   if (session.mode || mode !== o.mode) app.runtime.setMode(id, mode);
+  if (before) app.runtime.tightenBelow(id, mode);
   // Given on the command line, they stand over what the agent of the run came with
   if (o.model || o.provider) delete session.model;
   if (o.maxTurns && session.agent) delete session.agent.maxTurns;
