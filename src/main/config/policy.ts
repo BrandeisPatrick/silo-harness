@@ -258,7 +258,7 @@ const ANSWERS: Answers = {
   plugin: (p, from) => (p.features.plugins === false ? off('plugins') : useWhy(p, 'plugin', from)),
   web: (p, site) => useWhy(p, 'web', site),
   feature: (p, name) => (p.features[name] === false ? off(name) : null),
-  rule: (p) => (p.flags.managedRulesOnly ? "Your organisation allows only its own rules, so an answer holds for one call." : null),
+  rule: (p) => (p.flags.managedRulesOnly ? "Only your organisation's allow rules count here." : null),
   hook: (p) => (p.flags.managedHooksOnly ? 'Your organisation allows only its own hooks.' : null),
   sandbox: (p) => (p.flags.sandboxRequired ? "Your organisation allows Auto mode's commands only in the sandbox." : null),
 };
@@ -282,6 +282,10 @@ function locksOf(p: Policy): ManagedLock[] {
   return locks;
 }
 
+const listeners = new Set<() => void>();
+/** The reading the listeners know of */
+let told: ManagedRead | null = null;
+
 export const policy = {
   /** Null when it is allowed, or the sentence that says why not */
   why<A extends PolicyAction>(action: A, ...about: PolicyQuestions[A] extends void ? [] : [PolicyQuestions[A]]): string | null {
@@ -302,6 +306,21 @@ export const policy = {
 
   /** The policy as it was read, for `silo doctor --policy` */
   current: (): Policy | null => now().policy,
+
+  /** Calls `cb` when the files say something else than before: what is running may no longer be allowed */
+  onChange(cb: () => void): () => void {
+    listeners.add(cb);
+    return () => listeners.delete(cb);
+  },
+
+  /** Looks at the files (config/setup.ts does, while the app is open); true when they say something else than the last time */
+  look(): boolean {
+    const { read } = now();
+    const changed = told !== null && told !== read;
+    told = read;
+    return changed;
+  },
+  tell: (): void => listeners.forEach((cb) => cb()),
 
   /** What there is to show about it; null on a copy nobody manages */
   info(): ManagedInfo | null {

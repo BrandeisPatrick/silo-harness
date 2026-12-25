@@ -6,7 +6,7 @@
 
 import type { AppConfig } from '../../shared/types';
 import type { RpcMethods } from '../../shared/rpc';
-import type { AppInfo, ProjectChanges, SettingsInfo } from '../../shared/settings-info';
+import type { AppInfo, ProjectChanges, SettingOwner, SettingsInfo } from '../../shared/settings-info';
 import type { HistoryStats, TrashEntry } from '../../shared/history';
 import type { ConfirmOptions } from '../side-pane/index.js';
 import type { McpPanel } from '../mcp/index.js';
@@ -626,7 +626,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     return ownerOf(field) !== null;
   }
 
-  function ownerOf(field: string): 'user' | 'project' | null {
+  function ownerOf(field: string): SettingOwner | null {
     const parts = field.split('.');
     for (let i = parts.length; i > 0; i--) {
       const o = owned[parts.slice(0, i).join('.')];

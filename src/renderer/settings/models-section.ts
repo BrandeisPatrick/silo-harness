@@ -11,6 +11,7 @@
 // main process once, when saved, and never comes back whole (providerView: set or not, and its last four characters).
 // The section's id stays 'model', so openSettings('model') and the old targets still land here.
 
+import type { SettingOwner } from '../../shared/settings-info';
 import type { AppConfig, ProviderView } from '../../shared/types';
 import type { ProviderCatalog, ProviderPresetInfo } from '../../shared/providers';
 import type { CheckModelInfo } from '../../shared/auto-mode';
@@ -48,7 +49,7 @@ export function modelSection(ctx: Ctx): Section {
   const pair = (control: HTMLElement, ...side: HTMLElement[]) => h('div', { class: 'sp-pair' }, control, h('div', { class: 'sp-pair-side' }, ...side));
 
   /** The lock on a control a project's settings.json sets (your own file is written to, so it does not lock) */
-  function setLock(r: Row, owner: 'user' | 'project' | null): void {
+  function setLock(r: Row, owner: SettingOwner | null): void {
     let lock = r.control.querySelector<HTMLButtonElement>(':scope > .sp-lock');
     if (owner === 'project') {
       if (!lock) {

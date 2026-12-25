@@ -49,6 +49,9 @@ export interface ProjectChanges {
   same: string[];
 }
 
+/** Which file sets a field: yours, the project's, or an organisation's managed settings, which win over both */
+export type SettingOwner = 'user' | 'project' | 'managed';
+
 /** One settings.json file. */
 export interface SettingsFileInfo {
   scope: 'user' | 'project';
@@ -82,7 +85,9 @@ export interface SettingsFileInfo {
 export interface SettingsInfo {
   files: SettingsFileInfo[];
   /** Field path → the file that sets it. The Settings page shows these fields as read-only. */
-  owned: Record<string, 'user' | 'project'>;
+  owned: Record<string, SettingOwner>;
+  /** An organisation's managed settings, on a copy that has them */
+  managed?: ManagedInfo;
 }
 
 /** What an organisation can turn off (policy.features) */
@@ -116,6 +121,8 @@ export interface ManagedInfo {
   /** The modes and features that are not allowed, each with the sentence that says so */
   modes: Partial<Record<PermissionMode, string>>;
   features: Partial<Record<ManagedFeature, string>>;
+  /** Lists of yours it adds to, by field path ("skillsOff"), with what it added: that stays */
+  lists?: Record<string, string[]>;
   /** Why only the organisation's rules count, only its hooks run, and Auto's commands stay in the sandbox */
   rules?: string;
   hooks?: string;

@@ -182,11 +182,12 @@ function readAll(at: ManagedPlace): ManagedRead {
   }
 }
 
+const NONE: ManagedRead = { state: 'none' };
 let known: { stamp: string; read: ManagedRead } | null = null;
 
 /** What the organisation's files say now. Read again only when one of them changed, so it can be asked at every step. */
 export function readManaged(): ManagedRead {
-  if (!place) return { state: 'none' };
+  if (!place) return NONE;
   const now = stamp(place);
   if (known?.stamp === now) return known.read;
   known = { stamp: now, read: readAll(place) };

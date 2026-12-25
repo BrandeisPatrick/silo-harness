@@ -4,6 +4,7 @@
 // carry-over.ts (with migrate.ts) and reset-at-launch.ts run first at launch, imported by the entry directly.
 export { baseConfig, bundledProviders, DEFAULT_DREAMING, loadConfig, normalizeConfig, normalizeDreaming, readStoredConfig, saveConfig, withRecentDir } from './config';
 export { hooksOfPlugin, SettingsHooks } from './hooks-source';
+export { type McpWhat, policy, type PolicyAction } from './policy';
 export { namedModel, PRESETS, PROVIDER_TYPES, providerNameProblem, providerNames, validateProviderEntry } from './provider-presets';
 export { envChanges } from './env-changes';
 export { finishReset, resetNotices, setupReset } from './reset';

@@ -75,6 +75,8 @@ export function keyFromWords(p: Pick<ProviderView, 'key' | 'keyFrom'>): string {
       return "From this project's settings.json";
     case 'command':
       return 'Key from a command';
+    case 'managed':
+      return 'Set by your organisation';
     default:
       return '';
   }

@@ -17,10 +17,21 @@ export const MOD_HOOK_TIMEOUT_MS = 10_000;
 /** A settings file's or a plugin's hooks, with where they come from. */
 export interface SettingsHookSet {
   groups: HookGroup[];
-  source: 'user' | 'project' | 'plugin';
+  source: 'managed' | 'user' | 'project' | 'plugin';
   /** The file's path, or the plugin's name */
   label: string;
   plugin?: HookPlugin;
+}
+
+/** What the settings files and the plugins come to for a session's folder. */
+export interface HooksInEffect {
+  sets: SettingsHookSet[];
+  /** disableAllHooks is set: only an organisation's own run (and mods') */
+  disabled: boolean;
+  /** An organisation lets no hook run but its own, mods' included */
+  managedOnly?: boolean;
+  /** … or lets no hook but its own allow a tool call; the others still ask, refuse and add context */
+  managedAllow?: boolean;
 }
 
 /** A mod that handles hooks: which events, and how long each may take. */
@@ -34,7 +45,7 @@ export type ModHookReply = { result?: unknown; error?: string; skipped?: string 
 
 export interface EngineOptions {
   /** The settings files' and the plugins' hooks that apply to a session in `cwd`, and whether your disableAllHooks is set */
-  settings: (cwd: string) => { sets: SettingsHookSet[]; disabled: boolean };
+  settings: (cwd: string) => HooksInEffect;
   /** The hooks the user turned off, by name (AppConfig.hooksOff); a mod's go with their mod */
   off?: () => readonly string[] | undefined;
   /** The mods that handle hooks now */
@@ -204,25 +215,24 @@ export class HookEngine {
     return this.o.settings(cwd).disabled;
   }
 
-  /** The settings hooks first (user, then project; the same handler once), then the plugins', then each mod's. */
+  /** The settings hooks first (an organisation's, user, then project; the same handler once), then the plugins', then each mod's. */
   private candidates(cwd: string, event?: HookEvent): Candidate[] {
     const out: Candidate[] = [];
     const s = this.o.settings(cwd);
-    if (!s.disabled) {
-      const seen = new Set<string>();
-      for (const set of s.sets) {
-        for (const g of set.groups) {
-          if (event && g.event !== event) continue;
-          for (const h of g.handlers) {
-            const key = `${set.plugin?.root ?? ''}\u0000${g.matcher}\u0000${handlerKey(g.event, h)}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            out.push({ event: g.event, matcher: g.matcher, handler: h, source: set.source, sourceLabel: set.label, plugin: set.plugin });
-          }
+    const seen = new Set<string>();
+    for (const set of s.sets) {
+      if (set.source !== 'managed' && (s.disabled || s.managedOnly)) continue;
+      for (const g of set.groups) {
+        if (event && g.event !== event) continue;
+        for (const h of g.handlers) {
+          const key = `${set.plugin?.root ?? ''}\u0000${g.matcher}\u0000${handlerKey(g.event, h)}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          out.push({ event: g.event, matcher: g.matcher, handler: h, source: set.source, sourceLabel: set.label, plugin: set.plugin });
         }
       }
     }
-    for (const m of this.o.mods?.() ?? []) {
+    for (const m of (!s.managedOnly && this.o.mods?.()) || []) {
       for (const e of m.events) {
         if (event && e.event !== event) continue;
         out.push({ event: e.event, matcher: '', handler: { type: 'mod', mod: m.key, name: m.name, timeoutMs: e.timeoutMs }, source: 'mod', sourceLabel: m.name });
@@ -310,7 +320,7 @@ export class HookEngine {
       }),
     );
     if (statuses.length) ctx.status?.(null);
-    this.merge(event, label, verdicts, outcome);
+    this.merge(event, label, verdicts, outcome, this.o.settings(ctx.cwd).managedAllow === true);
     return outcome;
   }
 
@@ -358,7 +368,7 @@ export class HookEngine {
     return verdictFromOutput(event, r as HookOutput);
   }
 
-  private merge(event: HookEvent, label: string, verdicts: { c: Candidate; v: Verdict | null }[], out: HookOutcome): void {
+  private merge(event: HookEvent, label: string, verdicts: { c: Candidate; v: Verdict | null }[], out: HookOutcome, managedAllow: boolean): void {
     const blocks: string[] = [];
     const rank = { allow: 1, ask: 2, deny: 3 } as const;
     for (const { c, v } of verdicts) {
@@ -375,6 +385,8 @@ export class HookEngine {
         if (!viaExit) out.jsonBlock = true;
         if (v.failure) out.broke = true;
       }
+      // (it may still rewrite the input: the call is asked about as it then is)
+      if (managedAllow && v.permission === 'allow' && c.source !== 'managed') delete v.permission;
       if (v.permission && (!out.permission || rank[v.permission] > rank[out.permission])) {
         out.permission = v.permission;
         out.permissionBy = c.source;

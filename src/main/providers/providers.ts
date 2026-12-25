@@ -10,6 +10,7 @@
 // Keys: read from the entry (apiKey) or the environment (apiKeyEnv, else the preset's variable). A key never leaves
 // this module except as a request header: the window gets providerView (set / not set), errors are scrubbed.
 
+import type { SettingOwner } from '../../shared/settings-info';
 import type Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import type { AppConfig, EffortInfo, EffortLevel, ModelCapabilities, NamedProviderConfig, OllamaConfig, ProviderType, ProvidersView, ProviderView } from '../../shared/types';
@@ -333,7 +334,7 @@ export function keyTail(key: string): string {
  * A resolved provider with the key reduced to set / not set (and the last four characters of a long one), where it
  * comes from and whether the window may save or remove one (`place`, provider-keys.ts).
  */
-export function providerView(r: ResolvedProvider, owner?: 'user' | 'project', place?: KeyPlace): ProviderView {
+export function providerView(r: ResolvedProvider, owner?: SettingOwner, place?: KeyPlace): ProviderView {
   const tail = r.keyCommand ? '' : keyTail(r.apiKey);
   const chatgpt = r.type === 'chatgpt' ? chatGptAccounts() : undefined;
   return {
@@ -355,7 +356,7 @@ export function providerView(r: ResolvedProvider, owner?: 'user' | 'project', pl
     ...(place?.from ? { keyFrom: place.from } : {}),
     ...(place ? { keyEditable: Boolean(place.save), keyRemovable: Boolean(place.remove) } : {}),
     // An entry of your own (config.json or your settings.json); never a built-in block, a project's entry or one the app ships with
-    ...(!r.builtIn && owner !== 'project' && !(owner !== 'user' && r.name in bundledProviders()) && !r.error?.startsWith('There is no provider') ? { removable: true } : {}),
+    ...(!r.builtIn && owner !== 'project' && owner !== 'managed' && !(owner !== 'user' && r.name in bundledProviders()) && !r.error?.startsWith('There is no provider') ? { removable: true } : {}),
     ...(r.error ? { error: scrub(r.error) } : {}),
     ...withEffort(r),
     ...(isNativeAnthropic(r) ? { native: true } : {}),
@@ -375,7 +376,7 @@ export function effortOf(cfg: AppConfig, name: string): EffortLevel | undefined 
 }
 
 /** Every provider as the window sees it. `envBy`: which settings file set each variable (SettingsLayer.envOwners). */
-export function providersView(cfg: AppConfig, owned: Record<string, 'user' | 'project'> = {}, env: NodeJS.ProcessEnv = process.env, envBy: Record<string, EnvOwner> = {}): ProvidersView {
+export function providersView(cfg: AppConfig, owned: Record<string, SettingOwner> = {}, env: NodeJS.ProcessEnv = process.env, envBy: Record<string, EnvOwner> = {}): ProvidersView {
   const all = providerNames(cfg).map((n) => providerView(resolveProvider(cfg, n, env), owned[`providers.${n}`], keyPlace(cfg, n, owned, envBy, env)));
   const name = cfg.provider || 'ollama';
   const active = all.find((p) => p.name === name) ?? providerView(resolveProvider(cfg, name, env));
@@ -387,7 +388,7 @@ export function providersView(cfg: AppConfig, owned: Record<string, 'user' | 'pr
  * providers resolved in providerView. acceptFromWindow undoes the masks on the way back. `session`: the config of the
  * session on screen, when it has a model of its own.
  */
-export function windowConfig(cfg: AppConfig, owned: Record<string, 'user' | 'project'> = {}, envBy: Record<string, EnvOwner> = {}, session?: AppConfig): AppConfig {
+export function windowConfig(cfg: AppConfig, owned: Record<string, SettingOwner> = {}, envBy: Record<string, EnvOwner> = {}, session?: AppConfig): AppConfig {
   const mask = (v: string | undefined) => (v ? KEY_MASK : '');
   const providers: AppConfig['providers'] = {};
   for (const [name, e] of Object.entries(cfg.providers ?? {})) {

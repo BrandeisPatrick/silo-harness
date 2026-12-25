@@ -1,6 +1,8 @@
 // The providers feature's contract with the window (src/main/providers/setup.ts): the models a provider offers,
 // choosing one, its effort, a quick test, and the command-line tool's row in Settings → General. Types only.
 
+import type { SettingOwner } from './settings-info';
+
 export interface ProviderTestInfo {
   ok: boolean;
   name: string;
@@ -221,11 +223,11 @@ export interface ProviderView {
   /** Names of the extra headers (never their values) */
   headers: string[];
   /** The settings file that defines it, when one does (its fields are read-only in Settings) */
-  owner?: 'user' | 'project';
+  owner?: SettingOwner;
   /** The last four characters of a key that is set and long enough to keep them hidden (12 or more); never more */
   keyTail?: string;
-  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, the macOS Keychain, your shell, a project's settings.json, a command (keyCommand) */
-  keyFrom?: 'app' | 'settings' | 'keychain' | 'shell' | 'project' | 'command';
+  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, the macOS Keychain, your shell, a project's settings.json, a command (keyCommand), an organisation's settings */
+  keyFrom?: 'app' | 'settings' | 'keychain' | 'shell' | 'project' | 'command' | 'managed';
   /** A key typed in Settings → Models can be saved for it (in your own files) */
   keyEditable?: boolean;
   /** The key in effect is kept in your own files, so Settings → Models can remove it */

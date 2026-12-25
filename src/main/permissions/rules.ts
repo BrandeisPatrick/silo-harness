@@ -41,7 +41,7 @@ interface PathPattern {
   anchoredLiteral: boolean;
 }
 
-/** `file`: the project's own settings.json, when the rule is from there */
+/** `file`: the project's own settings.json or an organisation's managed settings, when the rule is from there */
 export type Rule = { text: string; list: RuleListName; file?: string } & (
   | { kind: 'bash'; spec: BashSpec }
   | { kind: 'path'; tool: 'Read' | 'Edit'; pattern: PathPattern | null }
@@ -227,8 +227,8 @@ export interface InvalidRule {
   list: RuleListName;
   text: string;
   error: string;
-  /** project: what you saved for it; global: your settings.json; file: the project's own settings.json */
-  source: 'project' | 'global' | 'file';
+  /** project: what you saved for it; global: your settings.json; file: the project's own settings.json; managed: an organisation's */
+  source: 'project' | 'global' | 'file' | 'managed';
 }
 
 export interface CompiledRules {
@@ -281,8 +281,9 @@ const cache = new WeakMap<object, WeakMap<object, CompiledRules>>();
 const NONE = {};
 
 /**
- * The project's rules and those of the settings files (the user's, and the ask and deny rules of the project's own),
- * parsed. Cached per pair of objects.
+ * The project's rules and those of the settings files (the user's, the ask and deny rules of the project's own, and an
+ * organisation's), parsed. Where only an organisation's allow rules count (managed.only) the others that allow are left
+ * out, the saved reasons too; what asks or refuses holds whoever wrote it. Cached per pair of objects.
  */
 export function compileRules(stored: StoredRules | undefined, global?: FileRules): CompiledRules {
   const a = (stored ?? NONE) as object;
@@ -298,14 +299,17 @@ export function compileRules(stored: StoredRules | undefined, global?: FileRules
       else out.invalid.push({ list, text: t, error: r.error, source });
     }
   };
-  for (const list of RULE_LISTS) add(list, lists[list], 'project');
+  const only = global?.managed?.only === true;
+  const mine = only ? RULE_LISTS.filter((l) => l !== 'allow') : RULE_LISTS;
+  for (const list of mine) add(list, lists[list], 'project');
   // Old names the grammar cannot hold: a program or server rule as before
-  for (const p of lists.programs ?? []) out.allow.push({ text: `Bash(${p}:*)`, list: 'allow', kind: 'bash', spec: { type: 'pattern', matches: () => false, bare: null, strong: false, program: p, firstWild: false } });
-  for (const m of lists.mcp ?? []) out.allow.push({ text: `mcp__${m}`, list: 'allow', kind: 'mcp', server: m, tool: null });
-  out.reasons = lists.reasons;
-  if (global) for (const list of RULE_LISTS) add(list, strings(global[list]), 'global');
+  for (const p of (!only && lists.programs) || []) out.allow.push({ text: `Bash(${p}:*)`, list: 'allow', kind: 'bash', spec: { type: 'pattern', matches: () => false, bare: null, strong: false, program: p, firstWild: false } });
+  for (const m of (!only && lists.mcp) || []) out.allow.push({ text: `mcp__${m}`, list: 'allow', kind: 'mcp', server: m, tool: null });
+  out.reasons = only ? [] : lists.reasons;
+  if (global) for (const list of mine) add(list, strings(global[list]), 'global');
   const own = global?.project;
   if (own) for (const list of ['deny', 'ask'] as const) add(list, own[list], 'file', own.file);
+  for (const m of global?.managed?.files ?? []) for (const list of RULE_LISTS) add(list, m[list], 'managed', m.file);
   let inner = cache.get(a);
   if (!inner) cache.set(a, (inner = new WeakMap()));
   inner.set(b, out);

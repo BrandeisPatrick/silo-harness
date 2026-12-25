@@ -2,6 +2,7 @@
 // model it runs on, a switch, and what is wrong with its file. A click opens the form (agent-form.ts) under the row; New
 // agent and Copy open it at the top. One form at a time, and it stays while the list is read again.
 
+import type { SettingOwner } from '../../shared/settings-info';
 import type { AgentInfo, PermissionMode } from '../../shared/types';
 import { allProviders, MODES } from '../bars/index.js';
 import { dirname, h } from '../dom.js';
@@ -125,7 +126,7 @@ export function agentsSection(ctx: Ctx): Section {
       model.show(cutId(words.label, 24), { title: words.title });
       model.disable(lockModel !== null);
       r.control.querySelectorAll(':scope > .sp-lock').forEach((x) => x.remove());
-      const lock = (owner: 'user' | 'project') => lockButton('', () => ctx.show('developer', { row: owner === 'project' ? 'file-project' : 'file-user' }));
+      const lock = (owner: SettingOwner) => lockButton('', () => ctx.show('developer', { row: owner === 'project' ? 'file-project' : 'file-user' }));
       if (lockModel) model.el.before(lock(lockModel));
       if (lockOff) input.before(lock(lockOff));
     }

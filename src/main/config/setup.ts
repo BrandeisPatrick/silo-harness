@@ -19,6 +19,7 @@ import { editUserSettings } from '../providers';
 import type { SettingsFilesService } from '../app';
 import { configDir, forgetKeychain, isRecord, projectFolder } from '../platform';
 import { envChanges } from './env-changes';
+import { policy } from './policy';
 import { settingsLayer, type SettingsLayer } from './settings';
 import { stampOf } from './settings-file';
 
@@ -87,6 +88,17 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
       if (!disposed) recompute();
     }, debounceMs);
   };
+  // An organisation's files: looked at by what is asked of them at every step anyway, so here only for what is running
+  policy.look();
+  const managed = setInterval(() => {
+    if (!policy.look()) return;
+    recompute();
+    policy.tell();
+    // (which hooks, modes and features there are may have changed with no field of the config)
+    app.push('settings:changed', layer.info());
+  }, pollMs * 4);
+  managed.unref?.();
+
   /** Watches exactly the user file and the current folder's project file. */
   const syncWatches = () => {
     const want = new Set([layer.userFile(), layer.projectFile()].map((f) => path.resolve(f)));
@@ -113,13 +125,12 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
 
   /** Logs each problem once, so a broken file is visible in the log without repeating on every poll. */
   const report = (info: SettingsInfo) => {
-    for (const f of info.files) {
-      const lines = [...(f.error ? [`${f.path} ${f.error}`] : []), ...f.invalid.map((i) => `${f.path}: ${i.key}: ${i.message}`)];
-      for (const line of lines) {
-        if (reported.has(line)) continue;
-        reported.add(line);
-        console.warn(`[settings] ${line}`);
-      }
+    const lines = info.files.flatMap((f) => [...(f.error ? [`${f.path} ${f.error}`] : []), ...f.invalid.map((i) => `${f.path}: ${i.key}: ${i.message}`)]);
+    if (info.managed) lines.push(...(info.managed.stop ? [info.managed.stop] : []), ...info.managed.problems.map((i) => `${i.file}: ${i.key}: ${i.message}`));
+    for (const line of lines) {
+      if (reported.has(line)) continue;
+      reported.add(line);
+      console.warn(`[settings] ${line}`);
     }
   };
 
@@ -203,6 +214,7 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     disposed = true;
     if (recomputeNow === mine) recomputeNow = null;
     if (timer) clearTimeout(timer);
+    clearInterval(managed);
     for (const stop of watched.values()) stop();
     watched.clear();
     for (const d of disposers) d();

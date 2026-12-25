@@ -1,24 +1,29 @@
 // The command that makes a new git worktree ready to work in ("npm ci"), for a project folder: what the user set with
-// /worktree setup, else the project's settings.json once its exact content is trusted, else the user's own.
+// /worktree setup, else the project's settings.json once its exact content is trusted, else the user's own. What an
+// organisation sets in its managed settings comes before all of them.
 
 import fs from 'node:fs';
 import type { AppConfig } from '../../shared/types';
 import { isRecord } from '../platform';
+import { policy } from './policy';
 import { contentHash, projectSettingsPath, trustKey, userSettingsPath } from './settings';
 
 export interface WorktreeCommand {
   command: string;
-  from: 'you' | 'project' | 'settings';
+  from: 'managed' | 'you' | 'project' | 'settings';
 }
+
+const setupOf = (parsed: unknown): string => {
+  const setup = isRecord(parsed) && isRecord(parsed.worktrees) ? parsed.worktrees.setup : '';
+  return typeof setup === 'string' ? setup.trim() : '';
+};
 
 /** `worktrees.setup` of a settings file; '' when it has none, cannot be read, or is not the content that was trusted */
 function setupIn(file: string, trusted?: string | null): string {
   try {
     const raw = fs.readFileSync(file, 'utf8');
     if (trusted !== undefined && trusted !== contentHash(raw)) return '';
-    const parsed = JSON.parse(raw) as unknown;
-    const setup = isRecord(parsed) && isRecord(parsed.worktrees) ? parsed.worktrees.setup : '';
-    return typeof setup === 'string' ? setup.trim() : '';
+    return setupOf(JSON.parse(raw));
   } catch {
     return '';
   }
@@ -26,6 +31,8 @@ function setupIn(file: string, trusted?: string | null): string {
 
 /** What runs in a new worktree of the project `cwd` is in, or null */
 export function worktreeSetupOf(cfg: Pick<AppConfig, 'worktreeSetup' | 'settingsTrusted'>, cwd: string): WorktreeCommand | null {
+  const theirs = policy.files().map((f) => setupOf(f.data)).filter(Boolean).at(-1);
+  if (theirs) return { command: theirs, from: 'managed' };
   const key = trustKey(cwd);
   const own = cfg.worktreeSetup?.[key];
   if (own !== undefined) return own ? { command: own, from: 'you' } : null;

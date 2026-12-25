@@ -1,6 +1,7 @@
 // What every section of the settings page gets from the page: the config and how to change it, the bridge (with
 // the debug mock in front of it), the bound-field helpers and a few things that belong to the rest of the window.
 
+import type { SettingOwner } from '../../shared/settings-info';
 import type { AppConfig } from '../../shared/types';
 import type { RpcMethods } from '../../shared/rpc';
 import type { ConfirmOptions } from '../side-pane/index.js';
@@ -46,7 +47,7 @@ export interface Ctx {
   /** A settings.json file sets this field (its row is read-only here) */
   isOwned(field: string): boolean;
   /** Which settings.json sets this field (or one above it), or null */
-  ownerOf(field: string): 'user' | 'project' | null;
+  ownerOf(field: string): SettingOwner | null;
 
   /** A switch for a boolean field, or for a field of two values: `values` names the one stored when on and when off (only the off one reads as off); `unset`: what an absent field means, off unless said */
   switchField(opts: FieldOptions & { invert?: boolean; unset?: boolean; values?: { on: string; off: string } }): Row;

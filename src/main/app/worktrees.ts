@@ -197,6 +197,7 @@ export function setupWorktrees(app: App): void {
   /** /worktree setup: what a new worktree gets, or a new command for this project ('off': none) */
   function setup(args: string): CommandResult {
     const project = projectFolder(here());
+    if (args && worktreeSetupOf(app.config(), project)?.from === 'managed') return { error: 'Your organisation sets the command that runs in a new worktree.' };
     if (args) {
       app.updateConfig((c) => {
         const all = { ...c.worktreeSetup };
@@ -209,7 +210,7 @@ export function setupWorktrees(app: App): void {
       return { notice: args === 'off' ? 'No command runs in a new worktree of this project.' : `“${args}” runs in each new worktree of this project, before the session starts there.` };
     }
     const now = worktreeSetupOf(app.config(), project);
-    const from = { you: '', project: " (from the project's settings.json)", settings: ' (from your settings.json)' };
+    const from = { managed: ' (set by your organisation)', you: '', project: " (from the project's settings.json)", settings: ' (from your settings.json)' };
     let patterns: string[] = [];
     try {
       patterns = fs.readFileSync(path.join(worktreeOf(here())?.home ?? project, INCLUDE_FILE), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));

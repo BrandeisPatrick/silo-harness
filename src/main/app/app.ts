@@ -194,9 +194,9 @@ export class AppHost implements App {
     this.unattended = !!opts.unattended;
     this.userData = opts.userData;
     this.appRoot = opts.appRoot;
-    this.cfg = normalizeConfig(opts.loadConfig());
     this.saveFn = opts.saveConfig;
     this.settings = opts.settings ?? settingsLayer;
+    this.cfg = this.settled(opts.loadConfig());
     this.terminal = opts.terminal;
     this.artifacts = opts.artifacts;
     this.store = new SessionStore(opts.sessionsDir ?? path.join(opts.userData, 'sessions'));
@@ -372,9 +372,14 @@ export class AppHost implements App {
     this.push('config:changed', this.windowConfig());
   }
 
+  /** A config as it may stand: checked, and with what an organisation holds in it, whoever changed it */
+  private settled(cfg: AppConfig): AppConfig {
+    return normalizeConfig(this.settings.hold(cfg));
+  }
+
   updateConfig(change: Partial<AppConfig> | ((current: AppConfig) => AppConfig)): AppConfig {
     const prev = this.cfg;
-    let next = normalizeConfig(typeof change === 'function' ? change(prev) : { ...prev, ...change });
+    let next = this.settled(typeof change === 'function' ? change(prev) : { ...prev, ...change });
     // Every folder change puts the new folder first in the recent list (and drops folders that are gone).
     if (next.workingDirectory !== prev.workingDirectory && next.recentDirs === prev.recentDirs) {
       next = { ...next, recentDirs: withRecentDir(prev.recentDirs, next.workingDirectory, prev.workingDirectory) };
