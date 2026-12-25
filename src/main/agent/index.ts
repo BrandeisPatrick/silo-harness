@@ -14,6 +14,6 @@ export { type Delivery, type Handover, handoverOf, type HandoverResult } from '.
 export { LearnedStore } from './learned';
 export { SessionRuntime } from './runtime';
 export { agentPrompt, changesText, promptProblems, resolvePrompt } from './prompt-changes';
-export { limitText, unpricedNote } from './spending';
+export { limitText, overLimit, unpricedNote } from './spending';
 export { skillKey } from './skill-use';
 export { builtInToolNames } from './tool-set';

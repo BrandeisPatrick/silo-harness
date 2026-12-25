@@ -102,6 +102,8 @@ A limit the file leaves out comes from your settings.json, and without one there
 
 A project's settings.json cannot set this.
 
+Your [limit for each request](reference.md#a-spending-limit) holds as well: each step is a request of its own. A step that reaches it pauses the run, and the run says that it was that limit. Go on, and the step may use as much again.
+
 ## Signatures
 
 At a step with `person:` the run waits, for days if need be, and over a restart. You see the results it `gets` and the files the run changed. **Approve** and it goes on. **Send back** with a note and the step named in `if not approved` does it again; the checks in between start counting anew.

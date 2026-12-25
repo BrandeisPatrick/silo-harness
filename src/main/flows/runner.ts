@@ -268,6 +268,7 @@ export class Runner {
         if (why !== undefined) this.tryWrite({ t: 'fail', ...id, why });
         this.pump();
       },
+      dear: (spent) => this.pause(`"${step.step.name}" stopped at your spending limit${spent.replace(/^Stopped at the spending limit/, '') || '.'} Go on, and it may use that much again; raise "limits" in settings.json first if that is too little; or stop the run.`),
       stopped: () => this.pause(`You stopped "${step.step.name}". Go on, and it takes up where it was; or stop the run.`),
       mayGoOn: () => {
         if (!limitReached(this.state, this.clock.ms())) return true;

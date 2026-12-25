@@ -144,8 +144,8 @@ export interface FlowSignoff {
 }
 
 /**
- * running; waiting: for a person; paused: a limit was reached, or the app was closed in the middle of a step that acts
- * outside: it goes on when the user says so; done; stuck: a loop ran out or a step could not go on; failed; stopped
+ * running; waiting: for a person; paused: a limit was reached (the run's own, or in a step the user's limit for each
+ * request), or the app was closed in the middle of a step that acts outside: it goes on when the user says so; done; stuck: a loop ran out or a step could not go on; failed; stopped
  */
 export type FlowRunState = 'running' | 'waiting' | 'paused' | 'done' | 'stuck' | 'failed' | 'stopped';
 
@@ -172,7 +172,7 @@ export interface FlowRun {
   limits: FlowLimits;
   /** state waiting for a signature, or stuck: approve (go on as it is) or send back (try again, with a note) */
   signoff?: FlowSignoff;
-  /** state paused at a limit: which one */
+  /** state paused at one of the run's own limits: which one. Without it, going on needs no higher limit. */
   reached?: keyof FlowLimits;
 }
 

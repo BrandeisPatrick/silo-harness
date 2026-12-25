@@ -92,6 +92,30 @@ const { gate } = require('./support/mock-model.js');
     await t.rpc('flows.stop', std);
   }
 
+  // ---------- The limit for each request (`limits` in settings.json): a step is one, with its reminders ----------
+  {
+    t.app.updateConfig({ limits: { usd: 0.05 } });
+    const dear = (more) => ({ usage: { prompt_tokens: 60_000, completion_tokens: 0 }, ...more });
+    script.Dear = ({ n }) => (n < 3 ? dear({ ...call('bash', { command: `echo ${n}` }) }) : gives('dear', dear()));
+    const spend = await t.start('spend', '---\nname: spend\ndescription: A test.\nlimits: $9\n---\n## Dear\n- may: run commands\nDo.\n\n## Next\nDo.');
+    const at = await t.until(spend, 'paused', 'stuck', 'done');
+    const asked = () => t.requestsOf('Dear').length;
+    check('at the limit for each request the run is paused: no reminder starts another one', at.state === 'paused' && asked() === 1 && t.step(spend, 'Dear').sessions.length === 1, [at.state, asked(), at.reason]);
+    check('and it says which limit that was, not one of the flow', /^"Dear" stopped at your spending limit: this request cost \$0\.06 of \$0\.05\./.test(at.reason) && at.reached === undefined, [at.reason, at.reached]);
+    check('gone on by the user, the step has that much again, in its session', (await t.rpc('flows.resume', spend)).ok && (await t.until(spend, 'paused')) && asked() === 2 && t.step(spend, 'Dear').sessions.length === 1, asked());
+    await t.quit();
+    t.open();
+    check('and that pause holds over a restart', (await t.until(spend, 'paused')).reason === at.reason && (await sleep(60), asked() === 2), asked());
+    await t.rpc('flows.stop', spend);
+
+    script.Vague = ({ n }) => (n === 1 ? { content: 'Hm.', usage: { prompt_tokens: 30_000, completion_tokens: 0 } } : n < 4 ? dear({ ...call('bash', { command: `echo ${n}` }) }) : gives('vague'));
+    const vague = await t.start('vague', '---\nname: vague\ndescription: A test.\nlimits: $9\n---\n## Vague\n- may: run commands\nDo.');
+    const v = await t.until(vague, 'paused', 'stuck', 'done');
+    check('a reminder goes on with the same request', v.state === 'paused' && /cost \$0\.09 of/.test(v.reason) && t.requestsOf('Vague').length === 2, [v.state, v.reason, t.requestsOf('Vague').length]);
+    await t.rpc('flows.stop', vague);
+    t.app.updateConfig({ limits: undefined });
+  }
+
   // ---------- A stop in each state ----------
   {
     script.Hold = () => gives('late', { held: gate() });

@@ -4,6 +4,7 @@
 
 import type { FlowStep } from '../../shared/flows';
 import type { AgentEvent, SessionAgent, SessionModel } from '../../shared/types';
+import { overLimit } from '../agent';
 import type { App, Disposer, SubagentsService } from '../app';
 import { summarize } from '../providers';
 import { firstMessage, type Message, nextMessage, reminder } from './brief';
@@ -24,6 +25,8 @@ export interface StepHost {
   over(end: { why?: string }): void;
   /** The user stopped it, in its session */
   stopped(): void;
+  /** It used up what the user lets a request cost (`limits` in settings.json). `spent`: how much that was */
+  dear(spent: string): void;
   /** Whether it may go on: at a limit it is not reminded */
   mayGoOn(): boolean;
 }
@@ -101,7 +104,7 @@ export class StepAtWork {
   start(): string | null {
     const { step } = this.step;
     if (step.kind === 'command') {
-      return this.say({ text: `[Flow "${this.state.flow.name}", step "${step.name}"]\n\nRuns \`${step.command}\`` }, { name: 'bash', args: { command: step.command, description: clip(`${this.state.flow.name}: ${step.name}`, 80), timeout_ms: COMMAND_MS } });
+      return this.say({ text: `[Flow "${this.state.flow.name}", step "${step.name}"]\n\nRuns \`${step.command}\`` }, { call: { name: 'bash', args: { command: step.command, description: clip(`${this.state.flow.name}: ${step.name}`, 80), timeout_ms: COMMAND_MS } } });
     }
     const check = isCheck(this.state, this.step);
     this.takeBack = this.app.runtime.handTool(this.session, finishTool(step, check, (out) => {
@@ -112,8 +115,9 @@ export class StepAtWork {
     return this.say(this.goesOn ? nextMessage(this.state, this.step, this.unit, check) : firstMessage(this.state, this.step, this.unit, check));
   }
 
-  private say(m: Message, call?: { name: string; args: Record<string, unknown> }): string | null {
-    const r = this.app.runtime.send(this.session, m.text, [], { origin: 'flow', from: `flow ${this.state.flow.name}`, ...(m.blocks ? { blocks: m.blocks } : {}), ...(call ? { call } : {}) });
+  /** `goesOn`: it is part of the request before it, and what that cost counts (agent/spending.ts) */
+  private say(m: Message, { call, goesOn }: { call?: { name: string; args: Record<string, unknown> }; goesOn?: true } = {}): string | null {
+    const r = this.app.runtime.send(this.session, m.text, [], { origin: 'flow', from: `flow ${this.state.flow.name}`, ...(m.blocks ? { blocks: m.blocks } : {}), ...(call ? { call } : {}), ...(goesOn ? { goesOn } : {}) });
     return r.ok ? null : (r.error ?? 'Its session could not start.');
   }
 
@@ -132,6 +136,8 @@ export class StepAtWork {
     if (this.handed) return this.over({});
     if (ev.reason === 'aborted') return this.host.stopped();
     if (ev.reason === 'error') return this.over({ why: this.error || 'It gave no reason.' });
+    // (a reminder would be stopped at once, and a new request would have as much again: that is for the user to say)
+    if (ev.reason === 'max_spend') return this.host.dear(overLimit(this.app.store.get(this.session)!, this.app.configIn(this.state.cwd)) ?? '');
     if (!this.host.mayGoOn()) return;
     if (this.reminded >= REMINDERS) {
       const last = clip(ev.text ?? '', 400);
@@ -141,7 +147,7 @@ export class StepAtWork {
     // (after everybody has heard that the run is over)
     setImmediate(() => {
       if (this.dropped || !this.host.mayGoOn()) return;
-      const bad = this.say(reminder(this.state, this.step, this.unit, isCheck(this.state, this.step)));
+      const bad = this.say(reminder(this.state, this.step, this.unit, isCheck(this.state, this.step)), { goesOn: true });
       if (bad) this.over({ why: bad });
     });
   }
