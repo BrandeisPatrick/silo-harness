@@ -122,10 +122,17 @@ async function create(from: string, title: string, opts: GitOptions): Promise<Ne
   await ignoreWorktrees(home, root);
   const uncommitted = (await statusLines(from)).length;
   fs.mkdirSync(path.dirname(root), { recursive: true });
+  let made = false;
   try {
-    await git(['worktree', 'add', '--no-track', '-b', branch, root, head], home, { ...opts, timeout: ADD_TIMEOUT });
+    // Made empty and filled from inside it: which programs its config names can go by its branch or its folder
+    // (includeIf), and git-run.ts reads them where it runs
+    await git(['worktree', 'add', '--no-checkout', '--no-track', '-b', branch, root, head], home, opts);
+    made = true;
+    await git(['reset', '--hard', '--quiet'], root, { ...opts, timeout: ADD_TIMEOUT });
   } catch (err) {
-    // git takes back the folder; the branch goes too while it is still where it was made
+    // (nothing in it is anybody's yet)
+    if (made) await quiet(['worktree', 'remove', '--force', root], home);
+    // The branch goes too while it is still where it was made
     if (!fs.existsSync(root)) await quiet(['update-ref', '-d', `refs/heads/${branch}`, head], home);
     throw err;
   }
@@ -304,7 +311,8 @@ export async function removeWorktree(w: WorktreeInfo): Promise<RemovedWorktree> 
   const status = await statusLines(w.root, true);
   const open = status.filter((l) => !l.startsWith('!! ')).length;
   if (open) throw new GitError(`${w.name} has ${open} file${open === 1 ? '' : 's'} with changes that are not committed. Commit them (or undo them) first.`);
-  await git(['worktree', 'remove', w.root], w.home, { timeout: ADD_TIMEOUT });
+  // (it looks at the files in the worktree, whose config may not be the project's)
+  await git(['worktree', 'remove', w.root], w.home, { timeout: ADD_TIMEOUT, configOf: w.root });
   // -d, never -D: git keeps a branch with commits that are merged nowhere
   const branchDeleted = !!w.branch && w.ahead === 0 && (await quiet(['branch', '-d', w.branch], w.home)) !== null;
   return { branch: w.branch, branchDeleted, ahead: w.ahead, ignored: status.map((l) => l.slice(3)) };

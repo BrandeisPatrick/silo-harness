@@ -138,7 +138,7 @@ export async function commitFiles(cwd: string, req: CommitRequest, opts: GitOpti
   try {
     // Named to git without their content: a commit of these paths alone takes the content from the disk
     if (fresh.length) await git(['--literal-pathspecs', 'add', '--intent-to-add', ...FROM_INPUT], top, { ...opts, ...list(fresh) });
-    await git(['--literal-pathspecs', 'commit', '--only', '-m', message, ...FROM_INPUT], top, { ...opts, ...list(files), timeout: LONG, hooks: true });
+    await git(['--literal-pathspecs', 'commit', '--only', '-m', message, ...FROM_INPUT], top, { ...opts, ...list(files), timeout: LONG, asked: true });
   } catch (err) {
     if (fresh.length) await git(['--literal-pathspecs', 'rm', '--cached', '--force', '--quiet', '--ignore-unmatch', ...FROM_INPUT], top, list(fresh)).catch(() => undefined);
     if (isNew) {
@@ -164,7 +164,7 @@ export async function diffText(cwd: string, wanted: string[], max: number): Prom
     let text = `${f.status} ${f.path} (+${f.additions} −${f.deletions})`;
     if (left <= 0) text = `${f.status} ${f.path}`;
     else if (f.untracked && !f.secret) text += `\n${((await textOf(path.join(top, f.path))) ?? '(not text)').slice(0, share)}`;
-    else if (!f.secret) text += `\n${((await quiet(['--literal-pathspecs', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--', f.path], top)) ?? '').split('\n').slice(4).join('\n').slice(0, share)}`;
+    else if (!f.secret) text += `\n${((await quiet(['--literal-pathspecs', 'diff', '--no-color', 'HEAD', '--', f.path], top)) ?? '').split('\n').slice(4).join('\n').slice(0, share)}`;
     parts.push(text);
     left -= text.length;
   }
@@ -198,7 +198,7 @@ export async function pushBranch(cwd: string, opts: GitOptions = {}): Promise<Pu
   if (!main || branch === main) throw new GitError(`A pull request needs a branch of its own, not ${branch}.`);
   const log = names((await quiet(['log', '-z', '--reverse', '--no-merges', '--format=%s%n%b', `refs/remotes/${remote}/${main}..HEAD`], top)) ?? '').map((c) => c.trim());
   if (!log.length) throw new GitError(`${branch} has no commits that ${main} does not have.`);
-  await git(['push', '--set-upstream', remote, `HEAD:refs/heads/${branch}`], top, { ...opts, timeout: LONG, hooks: true });
+  await git(['push', '--set-upstream', remote, `HEAD:refs/heads/${branch}`], top, { ...opts, timeout: LONG, asked: true });
   const [subject, ...rest] = log[log.length - 1].split('\n');
   const url = onMachine(top) ? await quiet(['remote', 'get-url', remote], top) : null;
   return { top, branch, main, repo: url && ghRepo(url), title: subject, body: log.length === 1 ? rest.join('\n').trim() : log.map((c) => `- ${c.split('\n')[0]}`).join('\n') };

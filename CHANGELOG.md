@@ -46,6 +46,7 @@
 ### Security
 
 - **Reading other sessions.** The agent lists only sessions of its own project, and asks before it reads one that is not its parent, a sub-session or a fork ([details](docs/reference.md#tools)).
+- **Repositories from strangers.** Opening a folder no longer starts programs its git config names, such as a file monitor or a content filter ([details](docs/reference.md#programs-a-repository-names)).
 - **HTTPS for the phone page.** One switch encrypts it; each phone installs Silo's certificate once ([details](docs/reference.md#remote-control)).
 - **Websites for the sandbox.** List the sites sandboxed commands may reach, such as npm's registry; installs then run inside, with nothing else open ([details](docs/reference.md#the-shell-sandbox)).
 - **Keys in the Keychain.** API keys you enter are kept in the macOS Keychain, and one click moves those in your settings files ([details](docs/configure.md#keys-in-the-keychain)).

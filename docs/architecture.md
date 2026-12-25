@@ -37,7 +37,7 @@ hooks/         user hooks: the `hooks` block and its checks (config.ts), matcher
 workspace/     what the app reads in the project: instruction files (instructions.ts), skills and slash commands (skills.ts),
                the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
                agents' files (agents.ts) and the tools they allow (agent-tools.ts), installed plugins and what their folders hold (plugins.ts), the file index
-               for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts: every git command about them, with the repository's hooks off; git-run.ts)
+               for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts), and the one way all of them run git (git-run.ts: which programs a repository's config can name, and how each is kept from starting)
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), the servers there should
                be (wanted.ts), a plugin's (plugin-servers.ts), what a project folder has of them (view.ts), what a call's result
                becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)

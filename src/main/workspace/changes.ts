@@ -3,12 +3,11 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
 import type { ChangeDiff, ChangeEntry, ChangePart } from '../../shared/types';
 import { diskOf } from '../machines';
 import { decodeText, encodeText, isBinary, machinePath, onMachine, type TextEncoding, trashCopy } from '../platform';
 import { undoPart } from './change-parts';
-import { git as gitRun } from './git-run';
+import { git } from './git-run';
 import { asLeft, keptBytes, MAX_SNAPSHOT, readNow, realFile as canon, replaceFile, setLeft, type Snapshot, snapshotOf } from './snapshots';
 
 export interface TrackedSession {
@@ -20,7 +19,6 @@ export interface TrackedSession {
   turns?: { others?: string[] }[];
 }
 
-const GIT_TIMEOUT = 5000;
 
 /** A file's text now: undefined when it is missing, null when it is binary or too large */
 type Text = { text: string; encoding: TextEncoding } | null | undefined;
@@ -82,16 +80,6 @@ export function countDiff(a: string, b: string): { additions: number; deletions:
     }
   }
   return { additions: y.length - same, deletions: x.length - same };
-}
-
-function git(args: string[], cwd: string): Promise<string> {
-  if (onMachine(cwd)) return gitRun(args, cwd);
-  return new Promise((resolve, reject) => {
-    execFile('git', args, { cwd, timeout: GIT_TIMEOUT, maxBuffer: 20 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }, (err, stdout) => {
-      if (err) reject(err);
-      else resolve(stdout);
-    });
-  });
 }
 
 const topCache = new Map<string, { at: number; top: string | null }>();
@@ -365,7 +353,7 @@ export async function revertChange(session: TrackedSession, rawCwd: string, absP
   } else {
     const now = await readNow(abs);
     if (now) await trashCopy(path.basename(diskOf(abs).at), now);
-    await git(['--literal-pathspecs', 'checkout', 'HEAD', '--', rel], top);
+    await git(['--literal-pathspecs', 'checkout', 'HEAD', '--', rel], top, { asked: true });
   }
   return listChanges(session, cwd);
 }
