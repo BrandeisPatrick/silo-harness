@@ -4,12 +4,14 @@ import type { McpTools } from '../mcp';
 import { localPart, onMachine, projectFolder, tilde } from '../platform';
 import { clip, type Session, type SessionStore } from '../sessions';
 import { sitesOf } from '../platform';
+import type { CallInfo, CallSource, Usage } from '../providers';
 import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan } from '../tools';
 import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, probeSandbox, sandboxHostNow, sandboxSettings } from '../permissions';
 import { repositoryOf } from '../workspace';
 import { claudeToolName } from '../hooks';
 import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, OUTSIDE_REASON, UNATTENDED, type ApprovalDecision, type AutoLevel } from './permissions';
-import { classifierTarget, type ClassifiedAction, type ClassifierTarget } from './classifier';
+import { type Checker, modelChecker } from './checker';
+import { classifierTarget, type ClassifiedAction } from './classifier';
 import { browserActionKey, browserFacts, INTERRUPTED, learnKey, USER_ONLY_CARDS } from './approval-keys';
 import type { PermissionPath, PermissionProbe } from './perf';
 import type { SkillOffer, SkillUse } from './skill-use';
@@ -77,8 +79,9 @@ export interface ApprovalsHost {
   sandboxPlan(cfg: AppConfig, readOnly: boolean): Promise<SandboxPlan | null>;
   autoState(): AutoState;
   autoNotice(kind: string, message: string): void;
-  autoCheck(checker: ClassifierTarget, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult>;
+  autoCheck(checker: Checker, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult>;
   learnAnswer(learn: { tool: string; key: string; line: string } | undefined, decision: 'allow' | 'deny'): void;
+  charge(src: CallSource | null, usage: Usage, info: CallInfo): void;
   ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom?: boolean, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string): Promise<ApprovalResult>;
   notifyHook(type: 'permission_prompt' | 'idle_prompt', message: string): void;
   inLane<T>(fn: () => Promise<T>): Promise<T>;
@@ -325,14 +328,14 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
     const now = atOnce(decision);
     if (now) return now;
     if (decision.kind !== 'classify') return settle(decision);
-    const checker = classifierTarget(cfg);
-    if (!checker) {
+    const target = classifierTarget(cfg);
+    if (!target) {
       // No model can run the check: the rule guard and its cards, as before Auto mode had a check
       host.autoNotice('model', "No model for Auto mode's check: risky actions ask instead.");
       return settle(decide('guard'));
     }
     const action: ClassifiedAction = { name, detail, args: call?.args, callId: call?.id, ...(opts.browser ? { browser: browserFacts(detail, opts.browser) } : {}), ...(opts.sandboxBlock ? { sandbox: { kind: opts.sandboxBlock.kind, ...(sites.length ? { sites: true } : {}) } } : {}), ...(decision.starts ? { starts: true } : {}) };
-    const r = await host.autoCheck(checker, cfg, action, () => settle(decide('guard')), { key: onceKey ?? actionKey(name, detail), browser: opts.browser }, probe);
+    const r = await host.autoCheck(modelChecker(target, (src, usage, info) => host.charge(src, usage, info)), cfg, action, () => settle(decide('guard')), { key: onceKey ?? actionKey(name, detail), browser: opts.browser }, probe);
     if (r.ok && opts.sandboxBlock && call && !host.sandboxBy.has(call.id)) host.sandboxBy.set(call.id, 'check');
     return probe ? done('check', r) : r;
   });

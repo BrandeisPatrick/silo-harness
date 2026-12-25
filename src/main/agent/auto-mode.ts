@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import type { AgentEvent, AppConfig, CheckVerdictWord } from '../../shared/types';
 import type { AutoBlock } from '../../shared/auto-mode';
 import { onMachine, sitesOf } from '../platform';
-import { callSource, errorMessage, isConnectionError, type CallInfo, type CallSource, type Usage } from '../providers';
+import { errorMessage, isConnectionError } from '../providers';
 import type { Session, SessionStore } from '../sessions';
 import type { ApprovalResult, BrowserApproval } from '../tools';
 import { actionDetails, actionKey, actionLine, allowedNote, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, probeSandbox, realish, sandboxableFolder, sandboxHostNow, sandboxSettings, UNAVAILABLE_REASON } from '../permissions';
-import { CLASSIFIER_TIMEOUT_MS, candidateRefused, classifierRequest, classifierTarget, isModelRefusal, parentsOf, parseVerdict, runClassifier, type ClassifiedAction, type ClassifierTarget, type Verdict } from './classifier';
+import type { Checker, CheckFacts } from './checker';
+import { CLASSIFIER_TIMEOUT_MS, parentsOf, type ClassifiedAction, type Verdict } from './classifier';
 import { answerText, forCheck, type LearnedStore } from './learned';
 import { INTERRUPTED } from './approval-keys';
 import type { PermissionProbe } from './perf';
@@ -36,7 +37,6 @@ export interface AutoModeHost {
   autoBlock(action: ClassifiedAction, reason: string, key?: string): ApprovalResult;
   sessionMap<V>(map: Map<string, Map<string, V>>): Map<string, V>;
   sessionList<V>(map: Map<string, V[]>): V[];
-  charge(src: CallSource | null, usage: Usage, info: CallInfo): void;
 }
 
 // ---------- The shell sandbox ----------
@@ -76,7 +76,7 @@ export function autoNotice(host: AutoModeHost, kind: string, message: string): v
 }
 
 /**
- * Auto mode's safety check on one action: allowed, it runs; blocked, the agent reads why (and the window shows the
+ * Auto mode's safety check on one action, by `checker` (checker.ts): allowed, it runs; blocked, the agent reads why (and the window shows the
  * quiet line). Fails closed: an error, a timeout or an answer that is not one blocks. Only when the model cannot be
  * reached before it ever answered does the session fall back to the rule guard (`fallback`) until its next run.
  * A browser action (`on.browser`) has a third answer, ask, which shows its card (`fallback`) without counting toward
@@ -84,7 +84,7 @@ export function autoNotice(host: AutoModeHost, kind: string, message: string): v
  * allowed site card allows the site for the session, as the user's "for this session" does; an act on a sensitive
  * page and page script are checked each time. `on.key` is what the user's Allow on a block lets through once.
  */
-export async function autoCheck(host: AutoModeHost, checker: ClassifierTarget, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult> {
+export async function autoCheck(host: AutoModeHost, checker: Checker, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult> {
   const st = host.autoState();
   const signal = host.abortController?.signal;
   const browser = on.browser;
@@ -97,28 +97,11 @@ export async function autoCheck(host: AutoModeHost, checker: ClassifierTarget, c
   const checked = (said: CheckVerdictWord, timedOut = false) =>
     host.emit({ type: 'check_status', ...(callId ? { id: callId } : {}), running: false, ms: Math.max(0, Date.now() - checkAt), verdict: said, ...(timedOut ? { timedOut: true } : {}) });
   try {
-    const ask = (t: ClassifierTarget) => {
-      const sent = Date.now();
-      return runClassifier(t, classifierRequest(host.session, cfg, action, host.learnedLines(cfg), undefined, parentsOf(host.session, (id) => host.store.get(id))), signal, undefined, (usage) => host.charge(callSource(t.cfg), usage, { for: 'check', ms: Date.now() - sent }));
-    };
-    let raw: string;
-    try {
-      raw = await ask(checker);
-    } catch (err) {
-      // The faster default model is one this key may not use, or is not there: the session's own model checks
-      // instead, now and until the app restarts. Nothing is allowed without a verdict either way.
-      if (!checker.candidate || !isModelRefusal(err) || signal?.aborted) throw err;
-      candidateRefused.add(checker.candidate);
-      const own = classifierTarget(cfg);
-      if (!own || own.candidate) throw err;
-      console.warn(`[auto] ${checker.label} is not available to this key; the check runs on ${own.label}`);
-      raw = await ask(own);
-    }
+    const facts: CheckFacts = { cfg, session: host.session, parents: parentsOf(host.session, (id) => host.store.get(id)), learned: host.learnedLines(cfg), mayAsk: !!browser };
+    verdict = await checker.check(action, facts, signal);
     st.reached = true;
-    verdict = parseVerdict(raw, { ask: !!browser });
     probe?.checkEnded(verdict?.decision ?? 'error');
     checked(signal?.aborted ? 'stopped' : (verdict?.decision ?? 'error'));
-    if (!verdict) console.warn('[auto] the safety check gave no decision:', raw.slice(0, 200));
   } catch (err) {
     const timedOut = !signal?.aborted && ((err as { name?: string })?.name === 'TimeoutError' || Date.now() - checkAt >= CLASSIFIER_TIMEOUT_MS - 250);
     probe?.checkEnded('error', timedOut);

@@ -570,6 +570,30 @@ console.warn = (...a) => {
   check('runtime: auto_blocked reaches the listeners', seenEv.some(([id, e]) => id === sid && e.type === 'auto_blocked' && e.block.id === 'c_rt'));
   check('runtime: allowBlocked by session', rt.allowBlocked(sid, 'c_rt').ok && !rt.allowBlocked('no-such-session', 'c_rt').ok && seenEv.some(([, e]) => e.type === 'auto_allowed'));
 
+  // ---------- 6. Whoever judges (checker.ts): what stands around it holds ----------
+  const judged = new Agent(() => config, null, new SessionStore(path.join(cwd, '..', `oh-auto-chk-${process.pid}`)), () => [], () => {}, undefined, artifacts);
+  const asked = [];
+  let cards = 0;
+  const judge = (verdict, on = {}) =>
+    judged.autoCheck(
+      { label: 'Acme policy', check: async (action, facts) => (asked.push([action, facts]), typeof verdict === 'function' ? verdict() : verdict) },
+      config,
+      { name: 'bash', detail: 'npm publish' },
+      async () => (cards++, { ok: true }),
+      { key: 'k', ...on },
+    );
+  const unreachable = () => {
+    throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+  };
+  check('checker: its allow runs the action, its block says why', (await judge({ decision: 'allow', reason: '' })).ok && /\[Acme\] not on a Friday/.test((await judge({ decision: 'block', reason: '[Acme] not on a Friday' })).message));
+  check('checker: it gets the action, the session and what the user allowed before', asked[0][0].detail === 'npm publish' && asked[0][1].session === judged.session && Array.isArray(asked[0][1].learned) && asked[0][1].mayAsk === false, asked[0]);
+  const none = await judge(null);
+  const broke = await judge(() => { throw new Error('broken'); });
+  check('checker: no verdict and an error block, and count toward the pause', !none.ok && !broke.ok && none.message.includes(UNAVAILABLE_REASON) && broke.message.includes(UNAVAILABLE_REASON) && judged.autoState().paused, [none, broke]);
+  check('checker: once it has answered, one that cannot be reached blocks too', !(await judge(unreachable)).ok && cards === 0);
+  const siteCard = { card: 'site', site: { origin: 'https://a.example', display: 'a.example', key: 'a' } };
+  check('checker: a browser action left open shows its card, and may be left to it', (await judge({ decision: 'ask', reason: '' }, { browser: siteCard })).ok && (await judge(null, { browser: siteCard })).ok && cards === 2 && asked.at(-1)[1].mayAsk === true, cards);
+
   mock.close();
   console.log(failures ? `\n${failures} FAILED` : '\nALL OK');
   process.exit(failures ? 1 : 0);

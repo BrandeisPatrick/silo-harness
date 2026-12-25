@@ -80,7 +80,8 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                as named parts), prompt-changes.ts (what the user, an agent's file or an organisation changed of them, once per
                run), session-prompt.ts (SessionPrompt: both for one session's agent),
                permissions.ts (the permission rules as a pure decision, and the card's labels),
-               classifier.ts (Auto mode's safety check: its instructions, what it reads, its model, its answer),
+               checker.ts (Checker: who judges an action in Auto mode; the model is one), classifier.ts (that model's
+               instructions, what it reads, which model it is, its answer),
                check-test.ts and check-eval-actions.ts (Test as safety check and the eval's actions),
                learned.ts (the user's answers on cards, which the check reads as earlier decisions),
                tool-args.ts (a call's name and arguments against the tool: slips put right, misfits refused before a hook, rule or card),

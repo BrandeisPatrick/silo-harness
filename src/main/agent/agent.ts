@@ -36,7 +36,8 @@ import { isNativeAnthropic, thinkingModeOf, type ThinkingMode } from '../provide
 import { CUT_CALL_TEXT, cutWhileWriting, REFUSAL_NOTICE, TurnGuards } from './turn-guards';
 import { LearnedStore } from './learned';
 import { onMachine, parseArgs, withEnvKept } from '../platform';
-import { type ClassifiedAction, type ClassifierTarget } from './classifier';
+import type { Checker } from './checker';
+import type { ClassifiedAction } from './classifier';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
 import { madeCall } from './flow-wall';
 import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan, type ApprovalOutcome, type PendingApproval } from './approvals';
@@ -442,7 +443,7 @@ export class Agent {
     autoNotice(this, kind, message);
   }
 
-  autoCheck(checker: ClassifierTarget, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult> {
+  autoCheck(checker: Checker, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult> {
     return autoCheck(this, checker, cfg, action, fallback, on, probe);
   }
 
