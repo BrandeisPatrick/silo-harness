@@ -48,7 +48,7 @@ const day = (ago) => {
     await app.evaluate(`[...document.querySelectorAll('#sp-row-usage-total label')].find((l) => /7/.test(l.innerText)).click()`);
     await app.waitFor(`/cannot be read/.test(document.querySelector('#sp-row-usage-total').innerText)`, 5000, 'the day that cannot be read');
     const said = await app.evaluate(`document.querySelector('#sp-sec-usage').innerText.match(/[^\\n]*cannot be read[^\\n]*/g)`);
-    check('a day that cannot be read is named once, beside the numbers it is missing from', said.length === 1 && said[0].startsWith(`${day(2)}.json cannot be read, so its calls are not in these numbers.`) && /268 calls/.test(await text('usage-total')), said);
+    check('a day that cannot be read is named once, beside the numbers it is missing from', said.length === 1 && said[0].startsWith(`${day(2)}.json cannot be read, so its calls are not in these numbers. To find it: silo usage`) && /268 calls/.test(await text('usage-total')), said);
     await app.screenshotThemes(path.join(shots, 'usage-3-unread'));
     check('no errors in the page', app.errors().length === 0, app.errors());
   } finally {

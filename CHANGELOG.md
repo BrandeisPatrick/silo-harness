@@ -99,6 +99,7 @@
 - **An audit log without its beginning.** `silo audit` now says so when the first lines or days are gone; days that went for their age leave a line that explains it ([details](docs/records.md#the-audit-log)).
 - **What a command did, in the audit log.** A script given to a shell on the lines below it is told, a long command keeps its end, and what is left out is said with a hash of the whole ([details](docs/records.md#the-audit-log)).
 - **Whose work, and where it was signed.** `silo audit --session` shows sub-sessions of sub-sessions too, and a flow's signature says whether it came from the window, a phone or the command line ([details](docs/records.md#the-audit-log)).
+- **The command on the Usage page is the space's.** In a space it reads `silo --space acme usage --csv`; without the name it would print your own numbers ([details](docs/records.md#usage)).
 - **Usage that cannot be read is said.** `silo usage` and Settings → Usage name a day's file they could not read, instead of showing less ([details](docs/records.md#usage)).
 - **`--space` on every command.** `silo --space acme audit`, `usage` and `flow record` refused it; `silo run --stream` with it in front now ends a failure with its line of JSON too ([details](docs/spaces.md)).
 - **No agent signs for you.** A command that answers a flow's signature asks you in every mode, Bypass too, and `silo run` refuses it ([details](docs/reference.md#signing-for-you)).

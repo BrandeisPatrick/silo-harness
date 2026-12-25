@@ -99,6 +99,14 @@ const row = (day, project, model, more = {}) => ({ day, project, code: '', model
   check('… and the window is told which', same((await app.invokeRpc('usage.totals', [7])).unread, [path.basename(today)]), (await app.invokeRpc('usage.totals', [7])).unread);
   fs.writeFileSync(today, good);
   check('… which is over when the file is whole again', silo().code === 0 && silo().err === '' && (await app.invokeRpc('usage.totals', [7])).unread === undefined);
+  const { createSpace, enterSpace } = dist('platform/index.js');
+  const outer = process.env.SILO_SPACE;
+  const none = (await app.invokeRpc('usage.totals', [7])).space;
+  createSpace({ name: 'acme' });
+  enterSpace('acme');
+  check('the window is told its space, so that the command it names reads the same numbers', none === undefined && (await app.invokeRpc('usage.totals', [7])).space === 'acme', none);
+  if (outer === undefined) delete process.env.SILO_SPACE;
+  else process.env.SILO_SPACE = outer;
   check('wrong use is said', silo('--by', 'agent').code === 2 && silo('--since', 'monday').code === 2 && silo('more').code === 2);
   await sleep(1);
   t.mock.close?.();

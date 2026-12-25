@@ -4,7 +4,7 @@
 import type { CallRecord } from '../../shared/history';
 import type { UsageKeys, UsageRow, UsageSum, UsageTotals } from '../../shared/records';
 import type { App } from '../app';
-import { projectFolder } from '../platform';
+import { currentSpace, projectFolder } from '../platform';
 import { BUSY_MS, untilWritten } from './lock';
 import { addToDays, addUsage, noUsage, readUsage, unreadUsage, usageBy, usageDir } from './usage-file';
 import { localDay } from './when';
@@ -82,7 +82,8 @@ export function usageTotals(dir: string, days: number): UsageTotals {
   const all = noUsage();
   for (const r of rows) addUsage(all, r);
   const unread = unreadUsage(dir, since);
-  return { ...(unread.length ? { unread } : {}), since, all, byProject: usageBy(rows, ['project', 'code']), byModel: usageBy(rows, ['model']) };
+  const space = currentSpace()?.name;
+  return { ...(unread.length ? { unread } : {}), ...(space ? { space } : {}), since, all, byProject: usageBy(rows, ['project', 'code']), byModel: usageBy(rows, ['model']) };
 }
 
 export function countUsage(app: App): void {

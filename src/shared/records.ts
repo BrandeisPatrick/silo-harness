@@ -136,6 +136,8 @@ export interface UsageTotals {
   byModel: UsageGroup[];
   /** Files of those days that cannot be read, by name: their calls are in none of the sums */
   unread?: string[];
+  /** The space they are of, which `silo usage` has to be told; none outside every space */
+  space?: string;
 }
 
 export interface RecordsRpc {
