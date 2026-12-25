@@ -90,6 +90,8 @@
 - **Broken downloads in the sandbox.** A plain `http://` download that is cut off midway fails at once instead of waiting for the command's timeout.
 - **Git LFS.** The Diff pane and Revert find `git-lfs`, and other filters, when Homebrew put them there and Silo was opened from the Dock.
 - **One MCP sign-in per project.** Two projects that each have a server of the same name no longer share or delete each other's sign-in.
+- **A killed `silo run --flow`** no longer keeps its run from going on when another program has its process number.
+- **`usd` in `silo run --json`** is there when all prices are known, also when a part of the run ended at a limit before it asked a model.
 
 ### Security
 

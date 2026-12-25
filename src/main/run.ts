@@ -408,6 +408,8 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   const text = (reason === 'plan' ? plan : answer ? given && JSON.stringify(given.value, null, 2) : end?.text) ?? '';
   const error = ok ? '' : reason === 'hook' ? end?.hook || lastError || 'A hook stopped the run.' : reason === 'goal' ? `The goal was not met. ${goalNews(goal!)}` : ENDED[reason]?.(app.configFor(id), o) || lastError || 'The run failed.';
   const parts = [...ends, ...theirs].map((e) => e.result);
+  // (one that ended before it asked a model, at a limit, has no price and cost nothing)
+  const priced = (p: RunEnd['result']): boolean => p !== undefined && (p.usd !== undefined || (!p.modelCalls && !Object.keys(p.byModel).length));
   const sum = (of: (r: NonNullable<RunEnd['result']>) => number): number => parts.reduce((n, p) => n + (p ? of(p) : 0), 0);
   const result: SiloRunResult = shown({
     ok,
@@ -422,7 +424,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     modelCalls: sum((p) => p.modelCalls),
     toolCalls: sum((p) => p.toolCalls),
     tokens: { input: sum((p) => p.tokens.input), output: sum((p) => p.tokens.output), cacheRead: sum((p) => p.tokens.cacheRead), cacheWrite: sum((p) => p.tokens.cacheWrite) },
-    ...(parts.length && parts.every((p) => p?.usd !== undefined) ? { usd: sum((p) => p.usd!) } : {}),
+    ...(parts.length && parts.every(priced) ? { usd: sum((p) => p.usd ?? 0) } : {}),
     ...(goal ? { goal: { condition: goal.condition, ...(goal.check ? { check: goal.check } : {}), met: goal.state === 'met', checks: goal.checks, ...(goal.reason ? { reason: scrub(goal.reason) } : {}) } } : {}),
   });
   onEvent({ type: 'end', ...result });

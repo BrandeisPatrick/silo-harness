@@ -167,6 +167,24 @@ const call = (name, args) => ({ id: `c${++n}`, name, args });
   check('--max-tokens counts what the sub-sessions use, and ends all of it: exit 4', r.code === 4 && json(r).reason === 'max_spend' && json(r).tokens.input === 900 && left() >= 1, json(r));
   requests();
 
+  // What it cost: a part at the limit that asked no model has no price, and takes none away
+  const prices = { 'mock-model': { input: 1, output: 1 }, 'small-model': { input: 1, output: 1 } };
+  const looped = async (what, model) => {
+    reply(spawns(model ? { model } : {}), { content: 'Waiting.' }, { content: 'Never said.' });
+    sub(calls(call('read_file', { path: 'sum.js' })), { content: 'Never either.' });
+    const x = json(await run(['--json', '--max-tokens', '900', what]));
+    requests();
+    left();
+    return x;
+  };
+  settings({ prices });
+  r = await looped('x');
+  check('… with what all of it came to in dollars', r.reason === 'max_spend' && Math.abs(r.usd - (r.tokens.input + r.tokens.output) / 1e6) < 1e-9, r);
+  settings({ prices: { 'small-model': prices['small-model'] } });
+  r = await looped('x');
+  check('… and none when a model that was asked has no known price', r.reason === 'max_spend' && r.tokens.input > 0 && !('usd' in r), r);
+  settings();
+
   // ---------- A run that ends another way takes its sub-sessions with it ----------
   reply(spawns(), { status: 400, error: 'no more' }, { nonStream: true, status: 400, error: 'no more' });
   sub(calls(call('bash', { command: 'sleep 20' })));
