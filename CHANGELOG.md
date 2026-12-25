@@ -50,6 +50,7 @@
 - **Each changed file has its line.** An edit is never folded in with commands or reads, so its +/− stands by its own name ([details](docs/reference.md#tools)).
 - **Your answers stay.** A question and what you answered remain in the conversation, and the Markdown export has them, and your decisions on plans, with the time ([details](docs/reference.md#questions)).
 - **Change a plan before it is built.** Edit on the plan card makes it a text field; Build it builds your version ([details](docs/reference.md#plans)).
+- **Undo a saved rule.** After "Always allow" on a card a line under the call says what was saved, with Undo ([details](docs/reference.md#approval-cards)).
 - **Errors you can act on.** One message in plain words with the button that helps, such as Start Ollama or Change key, and the codes under Details ([details](docs/reference.md#retries)).
 - **Actions Auto mode blocked.** The row says why, and allows the action once with a retry, or always in this project ([details](docs/reference.md#auto-mode)).
 - **Pictures and binaries.** Reading a file that is not text says what it is instead of filling the conversation with its bytes.

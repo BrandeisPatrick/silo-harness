@@ -41,6 +41,8 @@ export interface CoreRpc {
   'sessions.live': (id: string) => LiveState;
   /** A session's transcript without bringing it on screen (sessions.switch does both) */
   'sessions.transcript': (id: string) => TranscriptItem[];
+  /** Takes back the rule "Always allow" on an approval card (by its id) saved; false when there is none to take back */
+  'approval.undo': (id: string) => boolean;
   /**
    * Takes back the file changes of the turn a message (by its checkpoint) started; the conversation stays. Only between
    * runs, and only for the newest turn that changed files. A file something else changed since stays, unless `agreed` names it

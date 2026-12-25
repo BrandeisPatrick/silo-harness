@@ -63,7 +63,7 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
   function liveGroup(group: Element): boolean {
     if (!running() || !summaryMode()) return false;
     for (let n = group.nextElementSibling; n; n = n.nextElementSibling) {
-      if (n.classList.contains('thinking') || n.classList.contains('approval') || n.classList.contains('question-card') || (n as HTMLElement).hidden) continue;
+      if (n.classList.contains('thinking') || n.classList.contains('approval') || n.classList.contains('question-card') || n.classList.contains('rule-saved') || (n as HTMLElement).hidden) continue;
       return false;
     }
     return true;

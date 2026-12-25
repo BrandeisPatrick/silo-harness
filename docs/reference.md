@@ -18,7 +18,7 @@ An action that needs your OK waits on a card, as in Claude Code: the question as
 
 Keys while a card waits: `⌘↵` allows once and `Esc` denies (instead of stopping the run), from the chat bar too, whatever is typed in it. The wider answers need the focus on the card: `↓` (from an empty chat bar) or `Tab` moves it there, then `A`, `P` and `S` pick a scope, and `↓` opens the ⌄ menu. A letter typed in the chat bar is always text. A card you cannot see takes no key: behind a page or a dialog nothing happens, and one scrolled out of view is shown first. While a card waits, the line over the chat bar says "Waiting for you" with that card's keys, and the turn's clock stands still, so "Worked for" is the agent's time. Once answered the card goes; the call's row keeps the answer ("Allowed once", "Allowed git for this session", "Denied") at the top of its details.
 
-"Always allow … in this project" saves a [permission rule](#permission-rules) (`Bash(git:*)`, `Edit`, `mcp__github`), or the guard's reason for a card that gave one. One thing asks in every mode, Bypass included: a schedule the agent wants to create or re-time, because it outlives the conversation.
+"Always allow … in this project" saves a [permission rule](#permission-rules) (`Bash(git:*)`, `Edit`, `mcp__github`), or the guard's reason for a card that gave one. A line under the call says what was saved, with **Undo**, which takes that rule back so that the next one asks again; later you find it in Settings → Permissions. One thing asks in every mode, Bypass included: a schedule the agent wants to create or re-time, because it outlives the conversation.
 
 ## Plans
 

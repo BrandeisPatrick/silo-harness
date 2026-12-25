@@ -260,6 +260,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     app.window()?.webContents.send('agent:event', { type: 'session_changed', session: meta }, s.id);
     return { transcript: toTranscript(s), session: meta, ...out };
   });
+  app.rpc.handle('approval.undo', (id) => runtime.undoAnswer(String(id)));
   app.rpc.handle('sessions.undoTurn', async (id, turn, agreed) => {
     const s = named(id);
     refuseRunning(s.id, 'changed back');

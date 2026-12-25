@@ -30,6 +30,8 @@ export interface ApprovalOutcome {
   folder?: string;
   /** (skill: where a skill's agreed rules are kept) */
   rule?: { kind: 'program' | 'reason' | 'edits' | 'mcp' | 'site' | 'skill'; values: string[]; skill?: string };
+  /** Takes back what the answer allowed for this run of the session (Undo of a saved rule) */
+  forget?: () => void;
 }
 
 export interface PendingApproval {
@@ -127,6 +129,13 @@ export function resolveApproval(host: ApprovalsHost, id: string, ok: boolean, al
   const step = accessOf(host.session);
   if (!ok || !step) host.learnAnswer(p.learn, ok ? 'allow' : 'deny');
   const out: ApprovalOutcome = {};
+  const allow = (map: Map<string, Set<string>>, key: string) => {
+    const set = host.sessionSet(map);
+    if (set.has(key)) return;
+    const before = out.forget;
+    out.forget = () => (before?.(), void set.delete(key));
+    set.add(key);
+  };
   // A tool's own question has no wider answer, except the "for this session" one its key offers (never a project rule)
   const keep = p.custom && ok && always && !!p.sessionKey;
   if (keep) host.sessionSet(host.allowedCustom).add(p.sessionKey!);
@@ -138,7 +147,7 @@ export function resolveApproval(host: ApprovalsHost, id: string, ok: boolean, al
     const b = p.browser;
     if (ok && b.card === 'sensitive' && b.page) host.sessionSet(host.signInPages).add(b.page);
     if (ok && always && b.card === 'site' && b.site.origin) {
-      host.sessionSet(host.allowedSites).add(b.site.origin);
+      allow(host.allowedSites, b.site.origin);
       if (scope === 'project') out.rule = { kind: 'site', values: [b.site.origin] };
     }
     p.resolve(ok ? { ok: true } : { ok: false, message: DENIED });
@@ -155,9 +164,9 @@ export function resolveApproval(host: ApprovalsHost, id: string, ok: boolean, al
     const isCmd = p.name === 'bash' || p.name === 'terminal_run';
     const isEdit = p.name === 'write_file' || p.name === 'edit_file';
     // The session sets cover the rest of this run either way; a project rule is persisted by the caller as well.
-    if (isMcp) host.sessionSet(host.mcpAllowed).add(p.programs[0]);
-    else if (p.reason) host.sessionSet(host.allowedReasons).add(p.reason);
-    else if (isCmd) for (const prog of p.programs) host.sessionSet(host.allowedPrograms).add(prog);
+    if (isMcp) allow(host.mcpAllowed, p.programs[0]);
+    else if (p.reason) allow(host.allowedReasons, p.reason);
+    else if (isCmd) for (const prog of p.programs) allow(host.allowedPrograms, prog);
     if (scope === 'project') {
       if (isMcp) out.rule = { kind: 'mcp', values: [p.programs[0]] };
       else if (p.reason) out.rule = { kind: 'reason', values: [p.reason] };

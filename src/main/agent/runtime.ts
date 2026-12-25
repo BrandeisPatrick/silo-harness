@@ -5,11 +5,12 @@
 
 import { randomUUID } from 'node:crypto';
 import { subagentLimits } from '../config';
-import { cardRules, isPermissionMode, normalizeStoredRules } from '../permissions';
+import { isPermissionMode } from '../permissions';
 import { appClosed, projectFolder } from '../platform';
 import { modelOf, sessionConfig } from '../providers';
-import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ErrorHelp, ImageAttachment, LiveState, PermissionMode, PlanInfo, RefusedAction, RunEndReason, SendResult, SessionMeta, SessionAgent, SessionModel, SessionNote, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
+import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ErrorHelp, ImageAttachment, LiveState, PermissionMode, PlanInfo, RefusedAction, RunEndReason, SendResult, SessionMeta, SessionAgent, SessionModel, SessionNote, SessionOrigin, SessionStatus } from '../../shared/types';
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
+import { savedBetween, withRule } from './saved-answer';
 import type { App, Disposer } from '../app';
 import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
@@ -137,6 +138,8 @@ export class SessionRuntime {
   /** Tools made for one session alone, by its id (handTool) */
   private readonly handed = new Map<string, Tool>();
   private readonly stopListeners = new Set<() => void>();
+  /** What Undo under a call takes back, by the id of the card that was answered (undoAnswer) */
+  private savedAnswers = new Map<string, () => void>();
   /** The message a run starts with, until it is in the conversation, by session */
   private readonly starting = new Map<string, string>();
 
@@ -529,29 +532,21 @@ export class SessionRuntime {
     if (outcome.setMode) this.setMode(agent.session.id, outcome.setMode);
     const update = this.opts.updateConfig;
     if (!update) return true;
-    const rule = outcome.rule;
-    if (rule?.kind === 'site') {
-      // "Always allow example.com": saved on this Mac for every project (Settings → Browser lists it), not in allowRules
-      update((c) => ({ ...c, browser: { ...c.browser, alwaysAllowed: [...new Set([...(c.browser?.alwaysAllowed ?? []), ...rule.values])] } }));
-    } else if (rule?.kind === 'skill') {
-      const key = rule.skill!;
-      update((c) => ({ ...c, skillTools: { ...c.skillTools, [key]: [...new Set([...(c.skillTools?.[key] ?? []), ...rule.values])] } }));
-    } else if (rule) {
-      update((c) => {
-        // Saved as rule strings: "Always allow git" is Bash(git:*), edits Edit, a server mcp__server (permissions/rules.ts)
-        const r: StoredRules = normalizeStoredRules(c.allowRules?.[project]) ?? {};
-        const add = (list: string[] | undefined, values: string[]) => [...new Set([...(list ?? []), ...values])];
-        if (rule.kind === 'reason') r.reasons = add(r.reasons, rule.values);
-        else {
-          const saved = cardRules(rule.kind as 'program' | 'edits' | 'mcp', rule.values);
-          if (saved.allow.length) r.allow = add(r.allow, saved.allow);
-          if (saved.programs.length) r.programs = add(r.programs, saved.programs);
-          if (saved.mcp.length) r.mcp = add(r.mcp, saved.mcp);
-        }
-        return { ...c, allowRules: { ...(c.allowRules ?? {}), [project]: r } };
-      });
-    }
+    const { rule } = outcome;
+    if (!rule) return true;
+    const was = this.opts.config();
+    update((c) => withRule(c, rule, project));
+    const back = savedBetween(was, this.opts.config(), project);
+    if (back) this.savedAnswers.set(id, () => (outcome.forget?.(), void update(back)));
     return true;
+  }
+
+  /** Takes back what "Always allow" on the card `id` saved. False when it saved nothing, or that is undone already. */
+  undoAnswer(id: string): boolean {
+    const undo = this.savedAnswers.get(id);
+    this.savedAnswers.delete(id);
+    undo?.();
+    return !!undo;
   }
 
   /**

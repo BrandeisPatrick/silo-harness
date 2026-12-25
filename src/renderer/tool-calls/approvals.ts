@@ -12,6 +12,7 @@ import { highlight } from '../highlight.js';
 import { icon } from '../icons.js';
 import { closeMenu, isMenuOpen, menuAnchoredTo, openMenu } from '../widgets/index.js';
 import { createQuestionCard, unfinishedAnswers } from './questions.js';
+import { savedRule } from './saved-rule.js';
 import { agentApproval, browserApproval, browserDecision } from './tool-labels.js';
 import { argsListHtml, argsObject } from '../mcp/index.js';
 import { mcpParts } from './labels.js';
@@ -286,6 +287,17 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
       // The decided line belongs with the call it answered: it folds into the run with it
       settleRun(el);
     };
+    /** The rule that was saved, in a line under the call, with Undo */
+    const sayRule = (what: string) => {
+      const at = (card?.el.isConnected ? card.el : el).closest('#messages > *');
+      at?.after(
+        savedRule(ev.id, what, async () => {
+          setConfig(await api.getConfig());
+          await refreshRules();
+        }),
+      );
+      scrollToBottom();
+    };
     const decide = async (ok: boolean, answer: Answer = 'once') => {
       if (settled) return;
       settled = true;
@@ -297,6 +309,7 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
         const next = kind === 'project' || kind === 'skill' ? await api.respondApproval(ev.id, true, true, kind) : await api.respondApproval(ev.id, ok, kind === 'session');
         if (next && typeof next === 'object' && 'permissionMode' in next) setConfig(next);
         else if (kind !== 'once') setConfig(await api.getConfig());
+        if (kind === 'project' || kind === 'skill') sayRule(words(ok, kind));
       } catch (err) {
         systemMessage(`Couldn't send your answer: ${cleanError(err)}`, 'error');
         return;

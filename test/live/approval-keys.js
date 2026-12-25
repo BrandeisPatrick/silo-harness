@@ -82,6 +82,19 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await settle();
     const saved = JSON.stringify(await app.evaluate(`oc.rules.list()`));
     check('P on the card allows it in this project and saves the rule', made('dir-a') && saved.includes('mkdir'), saved);
+    const ruleLine = () => app.evaluate(`(() => { const l = document.querySelector('#messages > .rule-saved'); return l && { text: l.innerText.replace(/\\s+/g, ' ').trim(), seen: l.checkVisibility(), under: l.previousElementSibling.className }; })()`);
+    const said = await ruleLine();
+    check('a line under the call says what was saved, also when the turn is over', said?.text === 'Always allowed mkdir in this project. Undo' && said.seen && /tool/.test(said.under), said);
+    await app.screenshotThemes(path.join(shots, 'rule-saved'));
+    await app.evaluate(`document.documentElement.dataset.theme = 'light'`);
+    await app.click('.rule-saved .btn');
+    await app.waitFor(`document.querySelector('.rule-saved').innerText.trim() === 'Undone. The next one asks again.'`, 3000, 'the rule to be taken back').catch(() => {});
+    const gone = JSON.stringify(await app.evaluate(`oc.rules.list()`));
+    check('Undo takes the rule back, and says so', !gone.includes('mkdir') && !(await app.exists('.rule-saved .btn')), { gone, line: await ruleLine() });
+    await card('dir-b', 'mkdir');
+    check('…and the next one asks again', true);
+    await app.approve('deny');
+    await settle();
 
     // ---------- 3. ⌘↵ from the chat bar, with text in it ----------
     await card('meta.txt', 'cp /dev/null');
