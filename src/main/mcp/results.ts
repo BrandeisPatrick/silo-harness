@@ -1,6 +1,6 @@
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { formatBytes, safeSegment, saveOutput, type ToolResult } from '../tools';
-import { networkCause, networkMessage, scrub } from '../platform';
+import { networkCause, reachMessage, scrub } from '../platform';
 
 const MAX_DETAIL = 2000;
 /** A text result longer than this is written to a file; the model gets its start and end and the path */
@@ -87,7 +87,7 @@ export function errorText(err: unknown): string {
       const m = /spawn (\S+) ENOENT/.exec(err.message);
       return `Command not found${m ? `: ${m[1]}` : ''}. Check that it is installed and on your PATH.`;
     }
-    return scrub(networkMessage(err) ?? (err.message || String(err)));
+    return scrub(reachMessage(err) ?? (err.message || String(err)));
   }
   return scrub(String(err));
 }

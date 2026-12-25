@@ -111,6 +111,7 @@ const lab = require('../support/net-lab.js');
     await until(async () => (await results()).length === 6 && (await app.text('#sp-row-network-check button')).trim() === 'Check', 40_000);
     const off = await results();
     check('… Check connections leaves the internet alone and says why', ['Tavily', 'Updates'].every((n) => off.find((r) => r.name.includes(n)).chip === 'Not tried' && /network\.offline is on/.test(off.find((r) => r.name.includes(n)).desc)), off);
+    check('… and a server that is not found is said with its name', /^Could not reach mcp\.grid\.test: this (Mac|machine) does not find that name/.test(off.find((r) => r.name.includes('tickets')).problem), off.find((r) => r.name.includes('tickets')));
     await app.evaluate(`document.querySelector('#sp-row-network-proxy').closest('.sp-group').scrollIntoView({ block: 'start' })`);
     await app.screenshotThemes(path.join(shots, 'network-offline'));
     await app.evaluate(`window.__oc_debug.settings.open('checkForUpdates')`);

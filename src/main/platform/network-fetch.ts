@@ -9,7 +9,7 @@ import tls from 'node:tls';
 import type { Agent, Dispatcher } from 'undici';
 import { proxyAuth, waysTo, type Way } from './network';
 import { type SeenCertificate, seenCertificate, tlsFacts, tlsStamp, withAuthorities } from './network-tls';
-import { NetworkError, networkCause, proxyDown, proxyRefused, tlsWords } from './network-words';
+import { goneWords, NetworkError, networkCause, proxyDown, proxyRefused, tlsWords } from './network-words';
 
 /** As Node's own fetch has it; a proxy also has to connect further */
 const CONNECT_MS = 10_000;
@@ -267,13 +267,18 @@ const dispatcher = {
   },
 };
 
+/** The host a failed request was for: a socket's error does not always name it */
+const askedFor = new WeakMap<Error, string>();
+
 /** fetch, by the way the user's network needs */
 export const netFetch: typeof fetch = async (input, init) => {
   try {
     return await fetch(input, { ...init, dispatcher } as RequestInit);
   } catch (err) {
     if (err instanceof TypeError && !networkCause(err).own) {
-      const said = inWords(new URL(typeof input === 'string' || input instanceof URL ? input : input.url), alertOf(err) ?? err);
+      const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+      askedFor.set(err, url.host);
+      const said = inWords(url, alertOf(err) ?? err);
       if (said instanceof NetworkError) err.cause = said;
     }
     throw err;
@@ -282,6 +287,13 @@ export const netFetch: typeof fetch = async (input, init) => {
 
 /** What went wrong on the way, in a sentence, when the network module has one: for whoever shows an error */
 export const networkMessage = (err: unknown): string | null => networkCause(err).own?.message ?? null;
+
+/** The same, or a sentence for a host that is not there: for whoever would else show "fetch failed" */
+export function reachMessage(err: unknown): string | null {
+  const { own, code } = networkCause(err);
+  const host = err instanceof Error ? askedFor.get(err) : undefined;
+  return own?.message ?? (host ? goneWords(host, code) : null);
+}
 
 /** The certificate a host shows by the way in effect, and that way: for the connection check */
 export async function seeHost(url: URL, signal?: AbortSignal): Promise<{ way: Way; seen: SeenCertificate | null }> {

@@ -1,5 +1,5 @@
 // What went wrong on the way to a host, in words that name the way out: the proxy in between, the certificate nobody
-// here knows, the client certificate a server asks for. The sentences of a refused connection stay with their callers.
+// here knows, the client certificate a server asks for, a host that is not there.
 
 import tls from 'node:tls';
 
@@ -108,6 +108,16 @@ export function networkCause(err: unknown): { own?: NetworkError; code: string }
     code ||= codeOf(e);
   }
   return { code };
+}
+
+/** A host that is not there, by the code a socket gives; null for any other failure */
+export function goneWords(host: string, code: string): string | null {
+  const start = `Could not reach ${host}: `;
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return `${start}${HERE} does not find that name (${code}). Check the address and your connection.`;
+  if (code === 'ECONNREFUSED') return `${start}nothing answers there (${code}). Check the address, and that the server is running.`;
+  if (/^(UND_ERR_CONNECT_TIMEOUT|ETIMEDOUT|EHOSTUNREACH|EHOSTDOWN|ENETUNREACH|ENETDOWN)$/.test(code)) return `${start}it did not answer${/^E/.test(code) ? ` (${code})` : ''}. Check your connection, or the VPN it needs.`;
+  if (/^(ECONNRESET|EPIPE)$/.test(code)) return `${start}the connection was cut (${code}). Try again.`;
+  return null;
 }
 
 /** The common name of a certificate's side ("Grid Internal CA"), else its organisation */

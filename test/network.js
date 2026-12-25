@@ -261,6 +261,17 @@ const words = (url, init) => P.netFetch(url, init).then(() => 'it worked', (err)
     const { runHttp } = dist('hooks/run.js');
     const hook = await runHttp({ type: 'http', url: `${here}/hook` }, '{}', { timeoutMs: 5000 });
     check('so does an HTTP hook', hook.kind === 'error' && /signed by "Grid Internal CA"/.test(hook.message), hook);
+    // Nobody there, or no such name: "fetch failed" says neither which host nor what to do
+    const dead = await lab.deadPort();
+    const cfg3 = { mcpServers: { gone: { type: 'http', url: `http://127.0.0.1:${dead}/mcp` }, nowhere: { type: 'http', url: 'http://nowhere.invalid/mcp' } } };
+    const m3 = new McpManager({ getConfig: () => cfg3, saveConfig: () => undefined, cwd: () => scratch, resultsDir: path.join(scratch, 'results'), reconnect: { tries: 0 } });
+    await m3.reload();
+    const [gone, nowhere] = ['gone', 'nowhere'].map((n) => m3.list().find((r) => r.name === n).error);
+    await m3.close();
+    check("a server that is not there: its row names the host and what to look at", gone === `Could not reach 127.0.0.1:${dead}: nothing answers there (ECONNREFUSED). Check the address, and that the server is running.`, gone);
+    check('… or whose name nobody knows', /^Could not reach nowhere\.invalid: this (Mac|machine) does not find that name \((ENOTFOUND|EAI_AGAIN)\)\. Check the address and your connection\.$/.test(nowhere), nowhere);
+    const deaf = await runHttp({ type: 'http', url: `http://127.0.0.1:${dead}/hook` }, '{}', { timeoutMs: 5000 });
+    check('… and the same for an HTTP hook', deaf.kind === 'error' && deaf.message === gone, deaf);
     const { testProvider, resolveProvider } = dist('providers/providers.js');
     const { isRetryable } = dist('providers/retry.js');
     const { defaultConfig } = dist('config/config.js');

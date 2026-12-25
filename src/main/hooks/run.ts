@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import type { HookEvent } from '../../shared/hooks';
 import type { CommandHandler, HookHandler, HttpHandler } from './config';
-import { isRecord, netFetch, networkMessage, OPTION_REF, optionVar } from '../platform';
+import { isRecord, netFetch, OPTION_REF, optionVar, reachMessage } from '../platform';
 import { portableArg, programOf } from './portable';
 
 const MAX_OUTPUT = 1024 * 1024;
@@ -151,7 +151,7 @@ export async function runHttp(h: HttpHandler, input: string, o: RunOptions): Pro
   } catch (err) {
     if (o.signal?.aborted) return { kind: 'stopped' };
     if (timeout.aborted) return { kind: 'timeout' };
-    return { kind: 'error', message: networkMessage(err) ?? (err instanceof Error ? err.message : String(err)) };
+    return { kind: 'error', message: reachMessage(err) ?? (err instanceof Error ? err.message : String(err)) };
   }
 }
 
