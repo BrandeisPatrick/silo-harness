@@ -40,6 +40,7 @@ const SCRIPTS = [
   { name: 'diff-undo' },
   { name: 'rewind' },
   { name: 'commit' },
+  { name: 'flow-panel' },
   { name: 'thinking' },
   { name: 'folders' },
   { name: 'machines' },
