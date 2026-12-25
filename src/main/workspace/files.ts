@@ -5,9 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FileHit } from '../../shared/types';
-import { filesThere } from '../machines';
+import { filesThere, git } from '../machines';
 import { onMachine, WORKTREES_DIR } from '../platform';
-import { git } from './git-run';
 
 const IGNORED_DIRS = new Set([
   'node_modules', '.git', '.hg', '.svn', 'dist', 'build', 'out', 'target', 'vendor', '.next', '.nuxt', '.svelte-kit', '.cache', '.turbo', '.parcel-cache',

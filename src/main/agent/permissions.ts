@@ -5,7 +5,7 @@ import type { PermissionLists, PermissionMode, StoredRules } from '../../shared/
 import type { AllowedSite } from '../platform';
 import { siteCardLabels, type Site } from '../browser';
 import { commandWritesRuleFile, guardCommand, guardWrite, isHomeScanRoot, isReadOnlyCall, programsOf, SCAN_REASON, writesRuleFile } from '../permissions';
-import { bashAllow, compileRules, mcpRuleMatches, pathAllow } from '../permissions';
+import { bashAllow, compileRules, mcpRuleMatches, pathAllow, type RepoProgram } from '../permissions';
 import type { McpToolRef } from '../mcp';
 import type { ApproveOptions } from '../tools';
 import { alwaysAskReason, protectedWrite, PROTECTED_REASONS } from '../permissions';
@@ -47,7 +47,7 @@ export type ApprovalDecision =
   | { kind: 'allow' }
   | { kind: 'refuse'; message: string }
   | { kind: 'ask'; reason: string | null; programs: string[]; custom: boolean; firm?: boolean }
-  | { kind: 'classify'; reason: string | null; programs: string[] }
+  | { kind: 'classify'; reason: string | null; programs: string[]; /** It runs programs of the repository's own too (ApproveOptions.starts) */ starts?: boolean }
   | { kind: 'sandbox'; readOnly: boolean };
 
 /**
@@ -108,8 +108,49 @@ export interface ApprovalContext {
  * Deny only, while Auto mode is paused or has no check). Plan mode runs its read-only commands in a read-only sandbox.
  * outside: true decides as without the sandbox. Every other mode, terminal_run, and everything before these steps
  * (browser and custom cards, rule files, Bypass, MCP tools, read tools, protected paths, sudo) is unchanged.
+ *
+ * Programs the repository names (opts.starts) come on top: see withPrograms.
  */
 export function decideApproval(name: string, detail: string, target: string | undefined, opts: ApproveOptions, ctx: ApprovalContext): ApprovalDecision {
+  const decision = byTheRules(name, detail, target, opts, ctx);
+  return opts.starts?.length && ctx.mode !== 'bypass' ? withPrograms(decision, opts.starts, name, detail, target, opts, ctx) : decision;
+}
+
+/**
+ * The decision about a command that would also start programs the repository names (permissions/repo-programs.ts): what let
+ * the command through (it only reads, a rule names it) did not know of them. The sandbox holds them as it holds a build; else
+ * the user is asked, by name, and the answer is kept by that name. A rule that names the command covers what is usual for it, a
+ * project's own git hooks for Bash(git commit:*); in Auto mode the check decides about those.
+ */
+function withPrograms(d: ApprovalDecision, starts: RepoProgram[], name: string, detail: string, target: string | undefined, opts: ApproveOptions, ctx: ApprovalContext): ApprovalDecision {
+  if (d.kind === 'refuse' || d.kind === 'sandbox') return d;
+  const rules = compileRules(ctx.rules, ctx.global);
+  const allowed = (reason: string) => ctx.allowed.reason(reason) || rules.reasons.includes(reason);
+  const covered = (s: RepoProgram) => {
+    const by = bashAllow(s.command, rules, (p) => s.by !== 'git' && ctx.allowed.program(p));
+    return s.usual && by.covered && (by.strong || s.by !== 'git');
+  };
+  const left = starts.filter((s) => !allowed(s.text) && !covered(s));
+  const texts = [...new Set(left.map((s) => s.text))];
+  if (!texts.length || allowed(listed(texts))) return d;
+  if (d.kind === 'allow') {
+    // (let through by a rule: without it the sandbox may take it)
+    const none = { mcp: () => false, reason: () => false, program: () => false };
+    const alone = byTheRules(name, detail, target, opts, { ...ctx, rules: undefined, global: undefined, allowed: none });
+    if (alone.kind === 'sandbox') return alone;
+  }
+  const programs = programsOf(detail);
+  if (ctx.mode === 'auto' && ctx.auto === 'check' && d.kind !== 'ask' && left.every((s) => s.usual)) return { kind: 'classify', reason: d.kind === 'classify' ? d.reason : listed(texts), programs, starts: true };
+  const why = d.kind === 'allow' ? null : d.reason;
+  const reason = listed(why ? [why, ...texts] : texts);
+  if (allowed(reason)) return d.kind === 'classify' ? d : { kind: 'allow' };
+  return d.kind === 'ask' ? { ...d, reason } : { kind: 'ask', reason, programs, custom: !!opts.sandboxBlock };
+}
+
+/** "runs a, runs b and runs c" */
+const listed = (texts: string[]): string => (texts.length > 1 ? `${texts.slice(0, -1).join(', ')} and ${texts[texts.length - 1]}` : texts[0]);
+
+function byTheRules(name: string, detail: string, target: string | undefined, opts: ApproveOptions, ctx: ApprovalContext): ApprovalDecision {
   const { mode, cwd, folders = [] } = ctx;
   const rules = compileRules(ctx.rules, ctx.global);
   const isEdit = name === 'write_file' || name === 'edit_file';

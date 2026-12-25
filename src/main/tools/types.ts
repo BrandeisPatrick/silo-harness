@@ -1,5 +1,6 @@
 import type { AppConfig, ArtifactInfo, BlockKind, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
 import type { ArtifactInput } from '../outputs';
+import type { RepoProgram } from '../permissions';
 import type { BrowserController } from '../browser';
 import type { BrowserCard, Site } from '../browser';
 import type { Skill } from '../workspace';
@@ -49,6 +50,8 @@ export interface ApproveOptions {
    * kind in fixed words, never the line (the command's own output); a card may show the line.
    */
   sandboxBlock?: { kind: BlockKind; line: string };
+  /** bash and terminal_run: the programs the command would start because the repository names them (permissions/repo-programs.ts) */
+  starts?: RepoProgram[];
 }
 
 /**

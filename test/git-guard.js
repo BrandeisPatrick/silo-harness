@@ -1,4 +1,4 @@
-// The git the app runs by itself, in a repository whose own config names programs (workspace/git-run.ts): each key that can
+// The git the app runs by itself, in a repository whose own config names programs (machines/git.ts): each key that can
 // start one, poisoned in turn, and the Diff pane's list, a diff, the commit form, a commit's message and a new worktree
 // on top of it. Here, and on another machine where an sshd can run. What the user asked for (Commit, Revert) still runs the
 // project's filters and hooks. Run: npm run build && node test/git-guard.js
@@ -9,7 +9,7 @@ const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (f) => require(path.join(projectDir, 'dist/main', f));
 const { listChanges, diffOf, revertChange, commitInfo, commitFiles, diffText, recentSubjects, createWorktree, removeUntouched, gitInfo, indexThere } = dist('workspace');
-const { switchedOff } = dist('workspace/git-run.js');
+const { switchedOff } = dist('machines/git-programs.js');
 const { closeMachines, openFolder } = dist('machines');
 const { startSshd } = require('./support/sshd.js');
 const { check, done, same } = require('./support/check.js');

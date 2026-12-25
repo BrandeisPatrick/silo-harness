@@ -222,7 +222,8 @@ export const BROAD_TARGETS = new Set(['/', '~', '$HOME', '*', './*', '..', '../'
 /** Git's global options before the subcommand that take a value as the next word */
 const GIT_VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env', '--super-prefix']);
 
-export function gitWords(w: string[]): { sub: string; rest: string[]; globals: string[] } {
+/** `before`: the global options as they are written, values included */
+export function gitWords(w: string[]): { sub: string; rest: string[]; globals: string[]; before: string[] } {
   // skip global options such as -C <dir> or --no-pager
   let i = 1;
   const globals: string[] = [];
@@ -231,7 +232,7 @@ export function gitWords(w: string[]): { sub: string; rest: string[]; globals: s
     if (GIT_VALUE_OPTIONS.has(w[i])) i++;
     i++;
   }
-  return { sub: w[i] ?? '', rest: w.slice(i + 1), globals };
+  return { sub: w[i] ?? '', rest: w.slice(i + 1), globals, before: w.slice(1, i) };
 }
 
 /**

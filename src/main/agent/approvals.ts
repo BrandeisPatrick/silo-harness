@@ -330,7 +330,7 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
       host.autoNotice('model', "No model for Auto mode's check: risky actions ask instead.");
       return settle(decide('guard'));
     }
-    const action: ClassifiedAction = { name, detail, args: call?.args, callId: call?.id, ...(opts.browser ? { browser: browserFacts(detail, opts.browser) } : {}), ...(opts.sandboxBlock ? { sandbox: { kind: opts.sandboxBlock.kind, ...(sites.length ? { sites: true } : {}) } } : {}) };
+    const action: ClassifiedAction = { name, detail, args: call?.args, callId: call?.id, ...(opts.browser ? { browser: browserFacts(detail, opts.browser) } : {}), ...(opts.sandboxBlock ? { sandbox: { kind: opts.sandboxBlock.kind, ...(sites.length ? { sites: true } : {}) } } : {}), ...(decision.starts ? { starts: true } : {}) };
     const r = await host.autoCheck(checker, cfg, action, () => settle(decide('guard')), { key: onceKey ?? actionKey(name, detail), browser: opts.browser }, probe);
     if (r.ok && opts.sandboxBlock && call && !host.sandboxBy.has(call.id)) host.sandboxBy.set(call.id, 'check');
     return probe ? done('check', r) : r;

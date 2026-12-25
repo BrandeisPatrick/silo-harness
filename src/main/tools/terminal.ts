@@ -2,7 +2,9 @@
 // list the tabs, interrupt a command. Like Claude Code's terminal tools, this is for work the user should
 // be able to watch or take over (servers, watchers, a tab they are already using); bash stays the default.
 
+import path from 'node:path';
 import type { TerminalTabInfo } from '../../shared/types';
+import { repoPrograms } from '../permissions';
 import { envOf, tilde } from '../platform';
 import { type CommandEnd, describeTabs, type TerminalManager } from './terminal-manager';
 import type { Tool } from './types';
@@ -63,10 +65,13 @@ export const terminalRun: Tool = {
   async run(args, ctx) {
     const command = String(args.command ?? '').trim();
     if (!command) throw new Error('command is required');
-    const approval = await ctx.approve('terminal_run', command);
-    if (!approval.ok) return { content: approval.message };
     const tm = ctx.terminal;
-    const tabId = args.tab_id !== undefined && args.tab_id !== null && String(args.tab_id).trim() ? resolveTab(tm, args.tab_id).id : tm.create(undefined, undefined, true, ctx.cwd, envOf(ctx.config)).id;
+    const given = args.tab_id !== undefined && args.tab_id !== null && String(args.tab_id).trim() ? resolveTab(tm, args.tab_id) : null;
+    const from = envOf(ctx.config);
+    const repo = await repoPrograms(command, given && path.isAbsolute(given.cwd) ? given.cwd : ctx.cwd, { from, PATH: from.PATH, terminal: true });
+    const approval = await ctx.approve('terminal_run', command, undefined, repo.starts.length ? { starts: repo.starts } : undefined);
+    if (!approval.ok) return { content: approval.message };
+    const tabId = given ? given.id : tm.create(undefined, undefined, true, ctx.cwd, envOf(ctx.config)).id;
     const timeout = clampInt(args.timeout_ms, 1000, MAX_TIMEOUT, 15_000);
     const r = await tm.run(tabId, command, timeout);
     const t = tm.get(tabId);

@@ -25,9 +25,10 @@ platform/      a leaf: where data lives (paths.ts), environment overrides (env.t
                (network-git.ts), the words of what went wrong (network-words.ts); it imports nothing else in src/main
 machines/      other machines over SSH, for a session whose folder is on one (platform/machine-path.ts: the folder as one string,
                /ssh:<host>:<path>, which finds nothing locally by itself): the connection and commands (ssh.ts), files over SFTP
-               (sftp.ts), `diskOf(path)`: the same few file operations here and there (disk.ts), opening a folder there (open.ts)
+               (sftp.ts), `diskOf(path)`: the same few file operations here and there (disk.ts), opening a folder there (open.ts);
+               git here and there (git.ts), and the programs a repository's config can name: the keys, which command starts each, what keeps it from starting (git-programs.ts)
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
-               (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts (permission rules),
+               (command-guard.ts over shell-words.ts, paths.ts, read-only.ts and aws.ts), what a repository makes of a command that only reads (repo-programs.ts), rules.ts (permission rules),
                sandbox.ts and sandbox-profile.ts (the shell sandbox), the modes in order (modes.ts)
 tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the
                agent's own tools: files (fs.ts; find-text.ts, where the text of an edit is; text-kept.ts, the bytes an edit keeps; notebook.ts for Jupyter's, pdf.ts and the process that parses, pdf-child.ts, for PDFs), the shell (shell.ts), long output saved to a file (saved-output.ts),
@@ -39,7 +40,7 @@ hooks/         user hooks: the `hooks` block and its checks (config.ts), matcher
 workspace/     what the app reads in the project: instruction files (instructions.ts), skills and slash commands (skills.ts),
                the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
                agents' files (agents.ts) and the tools they allow (agent-tools.ts), installed plugins and what their folders hold (plugins.ts), the file index
-               for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts), and the one way all of them run git (git-run.ts: which programs a repository's config can name, and how each is kept from starting)
+               for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), the servers there should
                be (wanted.ts), a plugin's (plugin-servers.ts), what a project folder has of them (view.ts), what a call's result
                becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)

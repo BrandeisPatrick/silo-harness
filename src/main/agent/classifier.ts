@@ -151,6 +151,8 @@ export interface ClassifiedAction {
   browser?: BrowserFacts;
   /** bash: the command already ran once in the shell sandbox and hit its walls: what kind of wall (fixed words; never its output) */
   sandbox?: { kind: BlockKind; /** The user lists websites the sandbox may reach */ sites?: boolean };
+  /** bash, terminal_run: it also starts what the repository brings for it (fixed words; never the repository's own) */
+  starts?: boolean;
 }
 
 /** What the check is told about a browser action: what the card would show, with the page's URL and an eval's code. */
@@ -277,6 +279,7 @@ function actionText(a: ClassifiedAction, cwd: string, folders: readonly string[]
   if ((a.name === 'write_file' || a.name === 'edit_file') && a.detail) lines.push(`file: ${a.detail.split('\n')[0]}`);
   lines.push(`working directory: ${localPart(cwd)}${onMachine(cwd) ? ` on ${onMachine(cwd)!.host}, another machine reached over SSH: the action runs there` : ''}`);
   if (folders.length) lines.push(`other folders of the session: ${folders.join(', ')}`);
+  if (a.starts) lines.push("note: it also runs the repository's own programs for such a command: its git hooks, or the files its package manager runs.");
   if (a.sandbox) {
     // (fixed words by kind: the command's output is its own, and could be shaped to steer the check)
     lines.push(`sandbox: this command already ran once in a sandbox that writes only in the folders of the session and temp folders, with ${a.sandbox.sites ? 'no network but the websites the user listed' : 'no network'} and no secrets, and was blocked. Allowed, it runs again outside the sandbox, so whatever it did inside the working directory before the block happens again.`);

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { commandArgv, commandIn, shellStart, splitCommands } from '../permissions';
+import { commandArgv, commandIn, repoPrograms, shellStart, splitCommands } from '../permissions';
 import { brokenProfile, detectBlock, SANDBOX_EXEC, sandboxArgs, sandboxEnv, siteBlock, type Profile } from '../permissions';
 import { machine, quoted } from '../machines';
 import { envOf, onMachine } from '../platform';
@@ -109,12 +109,13 @@ const OPTIONS: Record<string, string> = {
 /**
  * The program and arguments that run one command line. bash and sh keep the environment they are given: on a CI
  * machine it is the job's, and /etc/profile would set another PATH. `set`: variables set after the login profile, which
- * may name a proxy of its own.
+ * may name a proxy, or settings for git, of its own.
  */
 function shellArgv(command: string, set: Record<string, string> = {}): string[] {
-  const again = Object.entries(set).map(([k, v]) => `export ${k}='${v.replace(/'/g, `'\\''`)}'; `).join('');
-  return [SHELL, SHELL_NAME === 'zsh' ? '-lc' : '-c', `${OPTIONS[SHELL_NAME]}${again}${command}`];
+  return [SHELL, SHELL_NAME === 'zsh' ? '-lc' : '-c', `${OPTIONS[SHELL_NAME]}${exported(set)}${command}`];
 }
+
+const exported = (set: Record<string, string>): string => Object.entries(set).map(([k, v]) => `export ${k}=${quoted(v)}; `).join('');
 
 let withoutSecrets = false;
 
@@ -137,7 +138,7 @@ export function runShell(command: string, cwd: string, opts: { timeout: number; 
     let stdout = '';
     let stderr = '';
     const env = { ...(withoutSecrets ? sandboxEnv(from) : from), PATH: buildPath(from), TERM: 'dumb', CI: '1', ...opts.env };
-    const argv = shellArgv(command, opts.sandbox ? opts.env : {});
+    const argv = shellArgv(command, opts.env);
     // Its own process group, so that stopping the command also stops what it started (a sleep, a build, a server).
     // No stdin: a command that tries to read input sees end-of-file instead of waiting for ever.
     // An unmatched wildcard passes through as in bash (grep --include=*.ts), set after the login profile has run.
@@ -195,11 +196,11 @@ export function runShell(command: string, cwd: string, opts: { timeout: number; 
  * Runs one command line on another machine, in the user's own shell there as its login profile sets it up, in `dir`. A stop,
  * the timeout or a lost connection ends it and everything it started. This Mac's environment does not go along.
  */
-async function runThere(host: string, command: string, dir: string, opts: { timeout: number; signal?: AbortSignal }): Promise<ShellRun> {
+async function runThere(host: string, command: string, dir: string, opts: { timeout: number; signal?: AbortSignal; env: Record<string, string> }): Promise<ShellRun> {
   const m = machine(host);
   const { shell } = await m.connect();
   const name = path.basename(shell);
-  const line = `${OPTIONS[name] ?? OPTIONS.sh}PATH="$PATH:$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"; ${command}`;
+  const line = `${OPTIONS[name] ?? OPTIONS.sh}${exported(opts.env)}PATH="$PATH:$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"; ${command}`;
   const r = await m.run(`cd ${quoted(dir)} || exit 1\nexport TERM=dumb CI=1\n${quoted(shell)} -lc ${quoted(line)}`, { ...opts, max: MAX_BUFFER });
   const code = r.stopped === 'signal' ? 'stopped by the user' : r.stopped ? `killed (timeout after ${opts.timeout} ms)` : r.lost ? `unknown: the connection to ${host} was lost, and the command ended with it` : (r.code ?? 0);
   return { stdout: r.stdout, stderr: r.stderr, code, ...(r.stdout.length >= MAX_BUFFER || r.stderr.length >= MAX_BUFFER ? { cut: true } : {}) };
@@ -274,26 +275,29 @@ function makeBash(sandboxed: boolean | 'sites' | 'there'): Tool {
       const folder = there && typeof args.path === 'string' ? args.path.trim().replace(/^~(?=$|\/)/, (await machine(there.host).connect()).home) : args.path;
       const start = shellStart(folder, cwd);
       const judged = commandIn(command, start, cwd);
-      const approval = await ctx.approve('bash', judged, undefined, args.outside === true ? { outside: true } : undefined);
+      const from = envOf(ctx.config);
+      // What the repository makes of a command that only reads: switched off (repo.env), or on the card (repo.starts)
+      const repo = await repoPrograms(judged, ctx.cwd, there ? {} : { from, PATH: buildPath(from) });
+      const starts = repo.starts.length ? { starts: repo.starts } : {};
+      const approval = await ctx.approve('bash', judged, undefined, args.outside === true ? { ...starts, outside: true } : starts);
       if (!approval.ok) return { content: approval.message };
       const timeout = Math.min(Math.max(1000, Number(args.timeout_ms) || 120_000), 600_000);
       if (there) {
-        const r = await runThere(there.host, command, start, { timeout, signal: ctx.signal });
+        const r = await runThere(there.host, command, start, { timeout, signal: ctx.signal, env: repo.env });
         return { content: rendered(r, timeout, savedNote(r, ctx.sessionId)) };
       }
       if (start !== path.resolve(cwd) && !(await fs.stat(start).then((st) => st.isDirectory(), () => false))) throw new Error(`path is not a folder: ${start}`);
       /** The result the model gets, a long output saved first */
       const told = (r: ShellRun) => rendered(r, timeout, savedNote(r, ctx.sessionId));
-      const from = envOf(ctx.config);
-      const outside = async () => ({ content: told(await runShell(command, start, { timeout, signal: ctx.signal, from })) });
+      const outside = async () => ({ content: told(await runShell(command, start, { timeout, signal: ctx.signal, from, env: repo.env })) });
       const plan = approval.sandbox;
       if (!plan) return outside();
       const pass = plan.pass?.();
-      const inside = await runShell(command, start, { timeout, signal: ctx.signal, sandbox: plan.profile, from, env: pass?.env }).finally(() => pass?.close());
+      const inside = await runShell(command, start, { timeout, signal: ctx.signal, sandbox: plan.profile, from, env: { ...repo.env, ...pass?.env } }).finally(() => pass?.close());
       if (brokenProfile(inside.code, inside.stderr)) {
         // Nothing ran: the sandbox is off for the session, and the call is decided again as without it
         plan.broken();
-        const again = await ctx.approve('bash', judged);
+        const again = await ctx.approve('bash', judged, undefined, starts);
         if (!again.ok) return { content: again.message };
         return outside();
       }
@@ -306,9 +310,9 @@ function makeBash(sandboxed: boolean | 'sites' | 'there'): Tool {
       const blocked = { kind: block.kind, line: block.line };
       if (plan.readOnly) return { content: `${told(inside)}\n${PLAN_SANDBOX_NOTE}`, sandbox: mark({ blocked }) };
       // Blocked: the check (or a card) decides on a run outside, told what kind of wall the first run hit
-      const again = await ctx.approve('bash', judged, undefined, { sandboxBlock: blocked });
+      const again = await ctx.approve('bash', judged, undefined, { ...starts, sandboxBlock: blocked });
       if (!again.ok) return { content: `${again.message}\n\n[the run in the sandbox]\n${told(inside)}`, sandbox: { blocked } };
-      const out = await runShell(command, start, { timeout, signal: ctx.signal, from });
+      const out = await runShell(command, start, { timeout, signal: ctx.signal, from, env: repo.env });
       return { content: `${rerunNote(block.line)}\n${told(out)}`, sandbox: { blocked, outside: true, first: truncateMiddle(rendered(inside, timeout), FIRST_RUN_KEPT) } };
     },
   };

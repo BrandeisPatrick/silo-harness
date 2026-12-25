@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { WorktreeInfo } from '../../shared/worktrees';
 import { onMachine, projectFolder, worktreeOf, WORKTREES_DIR } from '../platform';
-import { git, GitError, type GitOptions, quiet } from './git-run';
+import { git, GitError, type GitOptions, quiet } from '../machines';
 
 /** What the user (or the model) reads: not a repository, no commit yet, what git said */
 export { GitError as WorktreeError };
@@ -125,7 +125,7 @@ async function create(from: string, title: string, opts: GitOptions): Promise<Ne
   let made = false;
   try {
     // Made empty and filled from inside it: which programs its config names can go by its branch or its folder
-    // (includeIf), and git-run.ts reads them where it runs
+    // (includeIf), and git.ts reads them where it runs
     await git(['worktree', 'add', '--no-checkout', '--no-track', '-b', branch, root, head], home, opts);
     made = true;
     await git(['reset', '--hard', '--quiet'], root, { ...opts, timeout: ADD_TIMEOUT });

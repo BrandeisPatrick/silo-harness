@@ -80,7 +80,17 @@ In the project, at any depth (`sub/.git`, `pkg/.vscode/tasks.json`): `.git`, `.s
 
 ### Programs a repository names
 
-Git starts programs that a repository's own config (`.git/config`) names: hooks, content filters, a file monitor, a diff tool. Silo starts none of them when it runs git by itself, for the Diff pane, the commit form, `@` files or a new worktree, so opening a project someone sent you runs nothing of theirs. **Commit**, the push of its branch and **Revert** run them, as in a terminal. Filters in your own `~/.gitconfig`, such as Git LFS, keep working. With a filter that only the repository's config names (git-crypt, nbstripout), a file you touched can show as changed when it is not, and a new worktree has such files as git stores them.
+Git starts programs that a repository's own config (`.git/config`) names: hooks, content filters, a file monitor, a diff tool. A clone does not bring that file, but a zip or a shared folder does. Silo starts none of them when it runs git by itself, for the Diff pane, the commit form, `@` files or a new worktree, so opening a project someone sent you runs nothing of theirs. **Commit**, the push of its branch and **Revert** run them, as in a terminal. Filters in your own `~/.gitconfig`, such as Git LFS, keep working. With a filter that only the repository's config names (git-crypt, nbstripout), a file you touched can show as changed when it is not, and a new worktree has such files as git stores them.
+
+**Commands of the agent.** `git status` and the like get no card, so Silo looks at the repository's config first. In one that names nothing, which is most, nothing changes. Otherwise:
+
+- What the answer does not depend on is switched off for that command, without a question: the file monitor and, in a line that only reads, hooks and the programs that check a signature.
+- What git needs (a filter, a diff converter, an ssh command, an editor) is asked about: "it runs ./tools/clean (filter.x.clean in this repository's git config)". "Always allow this kind of action in this project" is kept for that very program. A rule such as `Bash(git status:*)` does not cover it. In the [sandbox](#the-shell-sandbox) such a command runs without the question, held as a build is.
+- The project's hooks in a commit, a push or a checkout are common, and so are its own copy of yarn (`yarnPath`) and `.pnpmfile.cjs`, which run with every `yarn` and `pnpm` command, `yarn list` too. In Auto mode its check decides about those. Elsewhere they are named on the card, and a rule that names the command (`Bash(git commit:*)`) covers them; one for all of git does not.
+- `cargo` and `rustc` ask when a config file in the project names another compiler or toolchain by its path.
+- Git LFS as `git lfs install` sets it up, and ssh commands that only pick a key, are not asked about. Nor are programs from your own `~/.gitconfig`.
+
+In a Terminal tab nothing can be switched off, so a file monitor or a pager asks there too. In Bypass nothing asks. Not seen: what a script, a `Makefile` or an npm script starts when it runs git itself.
 
 ### The shell sandbox
 

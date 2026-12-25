@@ -9,7 +9,8 @@ import { loginPath } from '../mcp';
 import { ghError, ghExec, type GhExec, parsePullRequestUrl } from '../outputs';
 import { onMachine } from '../platform';
 import { callSource, chargeSession } from '../providers';
-import { commitFiles, commitInfo, diffText, GitError, listChanges, pushBranch, recentSubjects, repositories } from '../workspace';
+import { GitError } from '../machines';
+import { commitFiles, commitInfo, diffText, listChanges, pushBranch, recentSubjects, repositories } from '../workspace';
 import type { App } from './app';
 
 /** What the model reads of the changes, at most: about 6,000 tokens */

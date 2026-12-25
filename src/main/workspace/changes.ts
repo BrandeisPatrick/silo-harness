@@ -4,10 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ChangeDiff, ChangeEntry, ChangePart } from '../../shared/types';
-import { diskOf } from '../machines';
+import { diskOf, git } from '../machines';
 import { decodeText, encodeText, isBinary, machinePath, onMachine, type TextEncoding, trashCopy } from '../platform';
 import { undoPart } from './change-parts';
-import { git } from './git-run';
 import { asLeft, keptBytes, MAX_SNAPSHOT, readNow, realFile as canon, replaceFile, setLeft, type Snapshot, snapshotOf } from './snapshots';
 
 export interface TrackedSession {

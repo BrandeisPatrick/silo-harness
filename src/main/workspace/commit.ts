@@ -7,7 +7,7 @@ import type { CommitFile, CommitInfo, CommitRequest } from '../../shared/commit'
 import { diskOf } from '../machines';
 import { gitNetwork, onMachine } from '../platform';
 import { forgetGitInfo, gitChangedFiles, gitNumstat, gitTop, textOf, repoFromRemote, splitLines } from './changes';
-import { git, GitError, type GitOptions, quiet } from './git-run';
+import { git, GitError, type GitOptions, quiet } from '../machines';
 
 /** Hooks may run the project's tests; a push may be large */
 const LONG = 10 * 60_000;

@@ -7,7 +7,6 @@ export { diffOf, gitInfo, listChanges, putChangeBack, repositories, revertChange
 export { commitFiles, commitInfo, diffText, pushBranch, recentSubjects } from './commit';
 export { indexThere, searchFiles } from './files';
 export { repositoryOf, withFolder } from './folders';
-export { GitError } from './git-run';
 export { appendInstruction, INSTRUCTION_FILES, type InstructionFile, instructionsPrompt, loadInstructions, projectFolders, readInstructionsThere, USER_INSTRUCTION_NAMES, userInstructionsFile } from './instructions';
 export { expandMentions, FILE_BLOCK_RE, mentionedPaths } from './mentions';
 export { type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, type PackageOptions, pathInside, pluginData, PluginError, type PluginPackage, type PluginParts, type PluginRecord, type PluginRecords, type PluginServer, pluginsDir, pluginServers, pluginsOn, readPackage, readRecords, recordsFile, writeRecords } from './plugins';
