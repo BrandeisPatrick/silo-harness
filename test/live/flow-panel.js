@@ -48,7 +48,12 @@ const js = (v) => JSON.stringify(v);
   const shoot = async (name) => {
     for (const [tag, px] of [['wide', 640], ['narrow', 390]]) {
       await width(px);
-      await app.screenshotThemes(path.join(shots, `${name}-${tag}`), '#side-pane');
+      const base = path.join(shots, `${name}-${tag}`);
+      // A hidden window sometimes gives an empty frame, which is a very small file: then once more
+      for (let i = 0; i < 5; i++) {
+        await app.screenshotThemes(base, '#side-pane');
+        if (['light', 'dark'].every((t) => fs.statSync(`${base}-${t}.png`).size > 6000)) break;
+      }
     }
     await width(640);
   };
@@ -116,6 +121,36 @@ const js = (v) => JSON.stringify(v);
     await press('Stop');
     await sleep(80);
     check('Stop stops it, and it can be started again', (await calls()).at(-1)[0] === 'stop' && (await text('.flow-words')) === 'Stopped' && (await press('Start again')) === 'ok' && (await state()).view.at === 'flow', await state());
+
+    // ---------- A flow that came with the project ----------
+    const runs = (hash, last) => ({ hash, runs: ['1. Look: side by side', '   - Audit cart totals: agent code-reviewer', '   - Audit tax rates: agent code-reviewer', '2. Fix: an agent; changes files', '3. Tests: runs `npm test`; if not approved back to Fix, at most 4 times', '4. Pull request: an agent; acts outside', 'Stops and asks at: $8, 90 min', 'Works in a copy of the project (a git worktree)', last] });
+    await mock([audit]);
+    await ev(`document.querySelectorAll('#flow-pane .flow-row')[0].click()`);
+    await sleep(60);
+    await app.fill('#flow-pane input[data-ask="ticket"]', 'SHOP-12');
+    await ev(`window.__oc_debug.flow.consent(${js(runs('c1', 'Acts outside (sends, pushes, uses the browser): Pull request'))})`);
+    await press('Start');
+    await sleep(80);
+    const starts = () => ev(`[...document.querySelectorAll('#flow-pane button')].filter((b) => b.offsetParent && b.innerText.trim() === 'Start').length`);
+    check('a flow that came with the project: it does not start, what it runs is there line by line, with one Start', (await state()).view.at === 'flow' && (await app.count('#flow-pane .flow-part-consent li')) === 9 && /runs `npm test`/.test(await text('.flow-part-consent')) && (await starts()) === 1 && !(await shown('.flow-error')), await text('.flow-part-consent'));
+    check('… the keyboard is at it, not on its button', await ev(`document.activeElement === document.querySelector('#flow-pane .flow-part-consent')`));
+    await press('Start');
+    await sleep(80);
+    check('… a click meant for the first Start does not agree to it', (await calls()).filter((c) => c[0] === 'start').length === 1);
+    await shoot('3-consent');
+    await press('Cancel');
+    await sleep(60);
+    check('Cancel puts the page back, with what was typed', !(await shown('.flow-part-consent')) && (await starts()) === 1 && (await ev(`document.querySelector('#flow-pane input[data-ask="ticket"]').value`)) === 'SHOP-12');
+    await press('Start');
+    await sleep(800);
+    await ev(`window.__oc_debug.flow.consent(${js(runs('c2', 'Acts outside (sends, pushes, uses the browser): Pull request, Mail'))})`);
+    await press('Start');
+    await sleep(80);
+    check('it changed in between: the hash that was shown went along, and the new lines are there and say so', (await calls()).at(-1)[3] === 'c1' && /changed since you looked/.test(await text('.flow-part-consent')) && /Pull request, Mail/.test(await text('.flow-part-consent')), await calls());
+    await sleep(750);
+    await press('Start');
+    await sleep(100);
+    check('agreed: it starts with the hash that was shown', (await calls()).at(-1)[3] === 'c2' && (await state()).view.at === 'run' && (await text('.flow-words')) === 'Running', (await calls()).at(-1));
 
     await mock([audit, letters, broken]);
     await ev(`document.querySelectorAll('#flow-pane .flow-row')[2].click()`);
@@ -232,8 +267,17 @@ const js = (v) => JSON.stringify(v);
     await sleep(80);
     check('… and it runs on', (await text('.flow-words')) === 'Running' && !(await shown('.flow-notice')) && /of \$14/.test(await text('.flow-meters')));
     await push(at('stuck'));
-    check('stuck: the reason in red, whole at its step too', /only an owner of the repository/.test(await text('.flow-notice.bad p')) && /the branch is protected/.test(await ev(`document.querySelector('${step('Pull request')}').innerText`)) && !(await drawnWell()).length, await drawnWell());
+    check('stuck: why, and what there is to decide, stand once, at its step; it is not over', (await text('.flow-words')) === 'Stuck' && !(await shown('.flow-notice')) && /only an owner of the repository/.test(await text('.flow-sign')) && (await press('Start again')).startsWith('no button') && (await ev(`[...document.querySelectorAll('#flow-pane .flow-head .btn')].filter((b) => b.offsetParent).map((b) => b.innerText).join()`)) === 'Stop' && (await ev(`!document.querySelector('#pane-tab-flow .busy-dot').hidden`)) && !(await drawnWell()).length, [await text('.flow-sign'), await drawnWell()]);
     await shoot('13-stuck');
+    await press('Send back…');
+    await app.fill('#flow-pane .flow-back textarea', 'Push to a branch of your own.');
+    await press('Send back');
+    await sleep(80);
+    check('… it is sent back with what it needs to know', js((await calls()).at(-1)) === js(['sign', 'run-audit', { step: 'Pull request', hash: 'x1', approve: false, note: 'Push to a branch of your own.' }]), (await calls()).at(-1));
+    await push(at('stuck', { state: 'failed', signoff: undefined, reason: '"Pull request" ended in an error: the model did not answer.' }));
+    check('failed: the reason in red, and it can be tried again or stopped', /did not answer/.test(await text('.flow-notice.bad p')) && (await text('.flow-notice .flow-actions')).replace(/\s+/g, ' ') === 'Try again Stop' && (await press('Try again')) === 'ok', await text('.flow-notice'));
+    await sleep(80);
+    check('… it goes on without a new limit', js((await calls()).at(-1)) === js(['resume', 'run-audit', null]) || js((await calls()).at(-1)) === js(['resume', 'run-audit']), (await calls()).at(-1));
     await push(at('done'));
     check('done: every step has its tick, nothing is in the accent', (await text('.flow-words')) === 'Done' && (await app.count('#flow-pane .flow-mark.done')) === 8 && !(await app.count('#flow-pane .flow-graph.live')));
     await shoot('14-done');

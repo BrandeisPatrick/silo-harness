@@ -52,7 +52,7 @@
 
 .flow-card { position: absolute; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg-000); }
 .flow-card[data-state="running"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.flow-card[data-state="waiting"] { border-color: var(--text-100); box-shadow: 0 0 0 1px var(--text-100); }
+.flow-card[data-state="waiting"], .flow-card:has(.flow-sign) { border-color: var(--text-100); box-shadow: 0 0 0 1px var(--text-100); }
 .flow-card[data-state="todo"], .flow-card[data-state="skipped"] { border-color: var(--border-subtle); }
 
 .flow-main {
@@ -120,6 +120,7 @@
 .flow-text, .flow-sign { font-size: var(--fs-small); line-height: 19px; color: var(--text-200); }
 .flow-text > *, .flow-sign p { margin: 0; }
 .flow-text > * + * { margin-top: 8px; }
+.flow-entries + .flow-sign { margin-top: 10px; }
 .flow-facts { color: var(--text-400); }
 .flow-text pre { max-height: 200px; padding: 8px 10px; overflow: auto; border-radius: var(--r-control); background: var(--code-bg); font: var(--fs-micro)/18px var(--mono); color: var(--text-200); white-space: pre-wrap; overflow-wrap: anywhere; }
 .flow-pane .md h1, .flow-pane .md h2, .flow-pane .md h3, .flow-pane .md h4 { margin: 12px 0 4px; font-size: var(--fs-small); line-height: 19px; }
@@ -164,6 +165,12 @@
 
 .flow-start { display: flex; flex-direction: column; gap: 14px; max-width: 672px; padding: 14px 16px 4px; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); }
 .flow-start p { margin: 0; }
+/* What a project's or a plugin's flow runs, before the user agrees to it */
+.flow-part-consent:not(:empty) { padding: 12px; border: 1px solid var(--text-100); border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--text-100); color: var(--text-100); }
+.flow-part-consent:focus { outline: none; }
+.flow-part-consent ul { margin: 8px 0 12px; padding: 8px 0 0; border-top: 1px solid var(--border-subtle); list-style: none; font-size: var(--fs-small); line-height: 19px; color: var(--text-200); }
+.flow-part-consent li { padding: 1px 0; overflow-wrap: anywhere; }
+.flow-part-consent li.in { padding-left: 18px; }
 .flow-part-asks { display: flex; flex-direction: column; gap: 12px; }
 .flow-part-facts { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .flow-part-problems { font-size: var(--fs-small); line-height: var(--lh-small); }

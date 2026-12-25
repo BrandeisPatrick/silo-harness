@@ -1,7 +1,7 @@
 // The Flow tab before anything runs: the list of flows (with this session's runs), and one flow's page above its
 // graph: what it is for, its mistakes by line, what it asks for, where it stops and what may act outside.
 
-import type { FlowInfo, FlowRunSummary } from '../../shared/flows';
+import type { FlowConsent, FlowInfo, FlowRunSummary } from '../../shared/flows';
 import { escapeHtml, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { relativeTime } from '../transcript/index.js';
@@ -61,10 +61,22 @@ export function createFlowList({ openFlow, openRun, openTree }: ListDeps) {
   };
 }
 
+/** After what a flow runs came on screen, a click meant for what stood there before does not agree to it */
+const SETTLE_MS = 700;
+
+export interface StartDeps {
+  start(): void;
+  /** The user has read what it runs: the hash of that */
+  agree(hash: string): void;
+  cancel(): void;
+}
+
 /** One flow, before a run: everything but its graph */
-export function createStartPage({ start }: { start(): void }) {
+export function createStartPage({ start, agree, cancel }: StartDeps) {
   const el = h('div', { class: 'flow-start' });
   const part = parts(el);
+  let asked = '';
+  let askedAt = 0;
   /** By name: what the user typed stays when the file changes under it */
   let answers: Record<string, string> = {};
   let name = '';
@@ -85,9 +97,29 @@ export function createStartPage({ start }: { start(): void }) {
     return h('div', { class: 'field' }, h('label', { class: 'field-label', for: id }, ask.question), input, h('p', { class: 'flow-ask-hint', id: `${id}-hint` }, 'It needs an answer to start.'));
   }
 
-  function draw(next: FlowInfo): void {
+  /** What it runs, when the file is not the user's own: a line each, then Start and Cancel */
+  function agreement(flow: FlowInfo, c: FlowConsent, again: boolean): Node[] {
+    const from = flow.source === 'plugin' ? 'a plugin' : 'the project';
+    const why = again ? 'The flow changed since you looked. This is what it runs now.' : `This flow came with ${from}, so somebody else may have written it. Read what it runs, then start it.`;
+    const go = h('button', { type: 'button', class: 'btn sm flow-approve' }, 'Start');
+    const no = h('button', { type: 'button', class: 'btn sm' }, 'Cancel');
+    go.onclick = () => performance.now() - askedAt >= SETTLE_MS && agree(c.hash);
+    no.onclick = cancel;
+    // A step inside a group is set in, as the engine wrote it
+    const lines = c.runs.map((l) => h('li', { class: /^\s/.test(l) ? 'in' : '' }, l.trim().replace(/^- /, '')));
+    return [h('p', { id: 'flow-consent-why' }, why), h('ul', {}, ...lines), h('div', { class: 'flow-actions' }, go, no)];
+  }
+
+  function draw(next: FlowInfo, consent: FlowConsent | null, busy: boolean): void {
     if (name !== next.name) answers = {};
+    // (Cancel and another flow forget what was shown; a start under way does not)
+    const again = !!asked && name === next.name && asked !== consent?.hash;
+    if (consent && consent.hash !== asked) askedAt = performance.now();
     name = next.name;
+    part('consent', consent ? JSON.stringify([next.source, consent]) : '', () => (consent ? agreement(next, consent, again) : []));
+    asked = consent?.hash ?? '';
+    const box = el.firstElementChild as HTMLElement;
+    for (const b of box.querySelectorAll('button')) b.disabled = busy;
     part('about', next.description, () => (next.description ? [h('p', {}, next.description)] : []));
     part('problems', JSON.stringify(next.problems), () => {
       if (!next.problems.length) return [];
@@ -99,7 +131,8 @@ export function createStartPage({ start }: { start(): void }) {
     });
     part('asks', JSON.stringify([name, next.asks]), () => next.asks.map(field));
     const facts = [limitsText(next.limits), next.copy ? 'Works in a copy of the project, on a branch of its own.' : '', outsideText(next)].filter(Boolean);
-    part('facts', facts.join('\n'), () => facts.map((f) => h('p', {}, f)));
+    // What it runs says these too
+    part('facts', consent ? '-' : facts.join('\n'), () => (consent ? [] : facts.map((f) => h('p', {}, f))));
   }
 
   const inputs = (): HTMLInputElement[] => [...el.querySelectorAll<HTMLInputElement>('[data-ask]')];
@@ -107,6 +140,14 @@ export function createStartPage({ start }: { start(): void }) {
   return {
     el,
     draw,
+    /** What it runs came on screen: the keyboard, and a screen reader, go there and not to its button */
+    showConsent(): void {
+      const box = el.firstElementChild as HTMLElement;
+      box.tabIndex = -1;
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-labelledby', 'flow-consent-why');
+      box.focus();
+    },
     /** Where the cursor goes when the page opens: the first question without an answer */
     first: () => (el.hidden ? undefined : (inputs().find((i) => !i.value) ?? inputs()[0])),
     /** The answers; null when one is missing: its field has the cursor and says so */

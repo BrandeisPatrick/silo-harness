@@ -1,7 +1,7 @@
 // Where the Flow tab gets its runs from: the main process (flows.*), or a stand-in in memory for the live checks and
 // for working on the tab (__oc_debug.flow.mock), as the Diff and Terminal tabs have one.
 
-import type { FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowsRpc } from '../../shared/flows';
+import type { FlowConsent, FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowsRpc } from '../../shared/flows';
 import { onPush, rpc } from '../rpc.js';
 
 type Answer<K extends keyof FlowsRpc> = Promise<ReturnType<FlowsRpc[K]>>;
@@ -10,7 +10,7 @@ export interface FlowSource {
   list(sessionId: string): Answer<'flows.list'>;
   runs(sessionId: string): Answer<'flows.runs'>;
   run(runId: string): Answer<'flows.run'>;
-  start(sessionId: string, name: string, answers: Record<string, string>): Answer<'flows.start'>;
+  start(sessionId: string, name: string, answers: Record<string, string>, agreed?: string): Answer<'flows.start'>;
   stop(runId: string): Answer<'flows.stop'>;
   resume(runId: string, limits?: FlowLimits): Answer<'flows.resume'>;
   sign(runId: string, answer: Parameters<FlowsRpc['flows.sign']>[1]): Answer<'flows.sign'>;
@@ -23,7 +23,7 @@ export const appFlows: FlowSource = {
   list: (id) => rpc('flows.list', id),
   runs: (id) => rpc('flows.runs', id),
   run: (id) => rpc('flows.run', id),
-  start: (id, name, answers) => rpc('flows.start', id, name, answers),
+  start: (id, name, answers, agreed) => rpc('flows.start', id, name, answers, agreed),
   stop: (id) => rpc('flows.stop', id),
   resume: (id, limits) => rpc('flows.resume', id, limits),
   sign: (id, answer) => rpc('flows.sign', id, answer),
@@ -45,6 +45,8 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
   const calls: [string, ...unknown[]][] = [];
   /** The next answer that is not a yes (refuse) */
   let refusal: string | null = null;
+  /** What has to be agreed to before the next start */
+  let wanted: FlowConsent | null = null;
   const no = (): { ok: false; error: string } | null => {
     const error = refusal;
     refusal = null;
@@ -68,11 +70,12 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
     list: async () => copy(flows),
     runs: async (session) => runs.filter((r) => r.sessionId === session || r.steps.some((s) => s.sessions.some((x) => x.id === session))).map(summary),
     run: async (id) => copy(find(id) ?? null),
-    start: async (sessionId, name, answers) => {
-      calls.push(['start', name, answers]);
+    start: async (sessionId, name, answers, agreed) => {
+      calls.push(['start', name, answers, ...(agreed ? [agreed] : [])]);
       const flow = flows.find((f) => f.name === name)!;
       const refused = no();
       if (refused) return refused;
+      if (wanted && agreed !== wanted.hash) return { ok: false, error: 'See what it runs first.', consent: copy(wanted) };
       const run: FlowRun = {
         id: `run-${calls.length}`, flow, state: 'running', sessionId, cwd: '/tmp', startedAt: Date.now(), limits: flow.limits, spent: { usd: 0, tokens: 0, minutes: 0 }, loops: [],
         steps: flow.steps.flatMap((s) => [s, ...(s.steps ?? [])]).map((s, i) => ({ step: s.name, state: i ? 'todo' : 'running', round: i ? 0 : 1, startedAt: i ? undefined : Date.now(), sessions: [] })),
@@ -102,6 +105,9 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
     push,
     refuse: (error: string) => {
       refusal = error;
+    },
+    consent: (c: FlowConsent) => {
+      wanted = c;
     },
     files: (next: FlowInfo[]) => {
       flows = next;

@@ -100,7 +100,18 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
   const long = M.pictureOf({ ...audit, steps: [step('Compare the prices of every supplier in the south with the ones we paid last year', 'agent')] }, null, NOW);
   check('a long name takes no more room than the pane has', tidy(long, lay(long, 360), 360));
   run = auditRun('stuck', { now: NOW });
-  const stuck = M.pictureOf(audit, run, NOW);
+  c = card(M.pictureOf(audit, run, NOW), 'Pull request');
+  check('a stuck step that waits for an answer: its session still opens, and why is said once, by what is to be signed', M.signCard(run) === 'Pull request' && c.mark === 'failed' && c.note === 'stuck' && c.opens.session === 's3' && !M.isOver('stuck') && M.needsYou('stuck'), c);
+  const inLook = { ...run, steps: run.steps.map((s) => (s.step === 'Audit tax rates' ? { ...s, state: 'stuck' } : s)), signoff: { ...run.signoff, step: 'Look' } };
+  check('… one in a group: at its stuck step, and the group stands under each other to make room', M.signCard(inLook) === 'Audit tax rates' && M.columnsOf(M.pictureOf(audit, inLook, NOW), 900).across.get('Look') === 1);
+  check('… and a group that did not approve: at its last step', M.signCard({ ...inLook, steps: auditRun('sending', { now: NOW }).steps }) === 'Security review of checkout');
+  const failed = { ...run, state: 'failed', signoff: undefined, reason: 'The model did not answer.' };
+  check('a failed run is not over: it can be tried again', !M.isOver('failed') && M.needsYou('failed') && M.goOn(failed).label === 'Try again' && M.goOn({ ...failed, state: 'stuck' }).label === 'Go on' && !M.signCard(failed));
+  const cut = auditRun('paused', { now: NOW });
+  cut.steps.find((s) => s.step === 'Fix').state = 'waiting';
+  c = card(M.pictureOf(audit, cut, NOW), 'Fix');
+  check('a step cut off by a pause waits for the run to go on, not for an answer of its own', c.mark === 'paused' && c.note === 'paused' && c.time === '', c);
+  const stuck = M.pictureOf(audit, failed, NOW);
   check('a long note goes on lines of its own; a short one stays beside the name', M.columnsOf(stuck, 600).cards.get('Pull request').shape === 'under' && M.columnsOf(stuck, 600).cards.get('Tests').shape === 'beside' && M.columnsOf(stuck, 700).cards.get('Audit tax rates').shape === 'tight');
 
   // ---------- Loops ----------

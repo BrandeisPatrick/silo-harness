@@ -143,7 +143,7 @@ function auditRun(moment, { now = 1_000_000_000, ids = [], session = 'main' } = 
     cwd: '/tmp/storefront',
     worktree: { path: '/tmp/storefront-audit', branch: 'flow/audit-and-fix-1' },
     startedAt: started,
-    endedAt: moment === 'done' || moment === 'stuck' ? now : undefined,
+    endedAt: moment === 'done' ? now : undefined,
     steps,
     loops,
     spent: { usd, tokens: Math.round(usd * 160_000), minutes: (now - started) / MIN },
@@ -151,7 +151,10 @@ function auditRun(moment, { now = 1_000_000_000, ids = [], session = 'main' } = 
   };
   if (moment === 'signing') run.signoff = signoff();
   if (moment === 'paused') Object.assign(run, { reached: 'usd', reason: 'It has used the $8 it may cost.', spent: { ...run.spent, usd: 8.12 } });
-  if (moment === 'stuck') run.reason = 'Pull request could not go on: the branch is protected, and only an owner of the repository may change that.';
+  if (moment === 'stuck') {
+    run.reason = '"Pull request" could not be done. Send it back with what it needs to know, and it tries again. Or approve it as it is, and the flow goes on without it.';
+    run.signoff = { step: 'Pull request', person: 'you', text: run.reason, shows: [{ title: 'Pull request', markdown: 'GitHub refuses the push: the branch `main` is protected, and only an **owner** of the repository may change that.' }], hash: 'x1' };
+  }
   return run;
 }
 

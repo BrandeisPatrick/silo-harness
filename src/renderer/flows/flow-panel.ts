@@ -2,7 +2,7 @@
 // sub-sessions, all drawn the same way. This file knows what is on screen and why; what a picture looks like is
 // flow-model.ts and flow-graph.ts, the first pages are flow-start.ts, the signature is flow-sign.ts.
 
-import type { FlowInfo, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
+import type { FlowConsent, FlowInfo, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
 import type { AgentEvent, SessionMeta, SessionStatus } from '../../shared/types';
 import { bus } from '../bus.js';
 import { copyWithFeedback, h } from '../dom.js';
@@ -10,7 +10,7 @@ import { icon } from '../icons.js';
 import { renderMarkdown } from '../markdown.js';
 import { rpc } from '../rpc.js';
 import { createGraph, markHtml } from './flow-graph.js';
-import { allSteps, type Card, type Entry, goOn, isOver, meters, type Picture, pictureOf, pictureOfSessions, rootOf, RUN_WORDS, stepFacts, treeOf } from './flow-model.js';
+import { allSteps, type Card, type Entry, goOn, isOver, meters, needsYou, type Picture, pictureOf, pictureOfSessions, rootOf, RUN_WORDS, signCard, stepFacts, treeOf } from './flow-model.js';
 import { createSignForm } from './flow-sign.js';
 import { appFlows, type FlowMock, type FlowSource, mockFlows } from './flow-source.js';
 import { createFlowList, createStartPage, mistakesOf } from './flow-start.js';
@@ -57,6 +57,8 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   const open = new Set<string>();
   const insides = new Map<string, { key: string; el: HTMLElement }>();
   let picture: Picture | null = null;
+  /** What the flow on screen would run: a project's or a plugin's starts only after the user agreed to it */
+  let consent: FlowConsent | null = null;
   let busy = false;
   let error = '';
   let token = 0;
@@ -86,7 +88,15 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   const notice = h('div', { class: 'flow-notice' }, noticeText, h('div', { class: 'flow-actions' }, resume, pausedStop));
   const failed = h('p', { class: 'flow-error', role: 'alert' });
   const list = createFlowList({ openFlow: (name) => go({ at: 'flow', name }), openRun: (id) => go({ at: 'run', id }), openTree: () => go({ at: 'tree' }) });
-  const page = createStartPage({ start: () => void startFlow() });
+  const page = createStartPage({
+    start: () => void startFlow(),
+    agree: (hash) => void startFlow(hash),
+    cancel: () => {
+      consent = null;
+      draw();
+      startBtn.focus();
+    },
+  });
   const scroller = h('div', { class: 'flow-scroll' });
   const graph = createGraph({ scroller, open: openCard, more: inside });
   scroller.append(list.el, page.el, graph.el);
@@ -138,6 +148,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     if (!same) {
       open.clear();
       insides.clear();
+      consent = null;
       error = '';
     }
     view = to;
@@ -207,9 +218,8 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     const before = runs.find((r) => r.id === next.id);
     const line = lineOf(next);
     runs = before ? runs.map((r) => (r.id === next.id ? line : r)) : [line, ...runs];
-    const asks = (s?: string): boolean => s === 'waiting' || s === 'paused';
     // It starts, or it needs the user and the tab was closed
-    if ((!before && !isOver(next.state)) || (asks(next.state) && !asks(before?.state))) appear();
+    if ((!before && !isOver(next.state)) || (needsYou(next.state) && !needsYou(before?.state))) appear();
     if (!before && !isOver(next.state)) {
       chosen = false;
       show({ at: 'run', id: next.id });
@@ -254,17 +264,28 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     if (run) void act(() => source.stop(run!.id), "Couldn't stop it");
   }
 
-  async function startFlow(): Promise<void> {
+  /** `agreed`: the hash of what the user was shown */
+  async function startFlow(agreed?: string): Promise<void> {
     const flow = view.at === 'flow' ? flows?.find((f) => f.name === (view as { name: string }).name) : undefined;
     if (!flow || mistakesOf(flow) || busy) return;
     const answers = page.answers();
     if (!answers) return;
     let id = '';
+    let asks: FlowConsent | undefined;
     const ok = await act(async () => {
-      const r = await source.start(session, flow.name, answers);
+      const r = await source.start(session, flow.name, answers, agreed);
       if (r.ok) id = r.runId;
-      return r;
+      else asks = r.consent;
+      // It asks: that is no error
+      return asks ? { ok: true } : r;
     }, "Couldn't start it");
+    if (asks && view.at === 'flow' && view.name === flow.name) {
+      consent = asks;
+      draw();
+      scroller.scrollTop = 0;
+      page.showConsent();
+      return;
+    }
     if (!ok || !id || (view.at === 'run' && view.id === id)) return;
     chosen = false;
     show({ at: 'run', id });
@@ -284,10 +305,13 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
   // ---------- What stands open in a card ----------
 
-  const signsAt = (id: string): boolean => view.at === 'run' && run?.state === 'waiting' && run.signoff?.step === id;
+  function inside(id: string): { els: HTMLElement[]; open: boolean } {
+    const opened = openedIn(id);
+    const signs = view.at === 'run' && !!run && signCard(run) === id;
+    return { els: [...(opened ? [opened] : []), ...(signs ? [sign.el] : [])], open: !!opened };
+  }
 
-  function inside(id: string): HTMLElement | null {
-    if (signsAt(id)) return sign.el;
+  function openedIn(id: string): HTMLElement | null {
     const card = open.has(id) ? cardOf(id) : undefined;
     if (!card) return null;
     if (typeof card.opens === 'object' && 'entries' in card.opens) return entriesOf(id, card.opens.entries);
@@ -361,7 +385,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   let drawnMeters = '';
 
   function draw(): void {
-    const waits = runs.some((r) => r.state === 'waiting' || r.state === 'paused') || (!runs.length && treeOf(rootOf(session, metas), metas).some((m) => m.id !== session && statusOf(m.id).attention));
+    const waits = runs.some((r) => needsYou(r.state)) || (!runs.length && treeOf(rootOf(session, metas), metas).some((m) => m.id !== session && statusOf(m.id).attention));
     if (dot.hidden === waits) dot.hidden = !waits;
     const label = waits ? 'Flow, waiting for you' : 'Flow';
     if (tab.getAttribute('aria-label') !== label) tab.setAttribute('aria-label', label);
@@ -389,20 +413,22 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     text(words, shown ? RUN_WORDS[shown.state] : working ? `${working} running` : '');
     openFile.hidden = !flow;
     newFlow.hidden = at !== 'list' || !flows || nothing;
-    stop.hidden = !shown || over || shown.state === 'paused';
+    // It stands still and has nothing to sign: what it goes on with is under its name
+    const still = !!shown && !shown.signoff && needsYou(shown.state) && shown.state !== 'waiting';
+    stop.hidden = !shown || over || still;
     again.hidden = !over;
-    startBtn.hidden = !flow;
+    startBtn.hidden = !flow || !!consent;
     startBtn.disabled = busy || !flow || mistakesOf(flow) > 0;
     stop.disabled = pausedStop.disabled = resume.disabled = busy;
 
     drawMeters(shown, now);
-    const reason = shown && shown.state !== 'running' && shown.state !== 'waiting' ? (shown.reason ?? (shown.state === 'paused' ? 'It waits for you to go on.' : '')) : '';
+    // (what is to be signed says it itself)
+    const reason = !shown || shown.state === 'running' || shown.state === 'waiting' || shown.signoff ? '' : (shown.reason ?? (still ? 'It waits for you to go on.' : ''));
     notice.hidden = !reason;
     text(noticeText, reason);
     notice.classList.toggle('bad', shown?.state === 'failed' || shown?.state === 'stuck');
-    resume.hidden = pausedStop.hidden = shown?.state !== 'paused';
-    (resume.parentElement as HTMLElement).hidden = shown?.state !== 'paused';
-    if (shown?.state === 'paused') text(resume, goOn(shown).label);
+    (resume.parentElement as HTMLElement).hidden = !still;
+    if (still) text(resume, goOn(shown).label);
     failed.hidden = !error;
     text(failed, error);
 
@@ -411,10 +437,10 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     list.el.hidden = at !== 'list';
     if (at === 'list') list.draw(flows ?? [], runs, treeSize, now);
     page.el.hidden = !flow;
-    if (flow) page.draw(flow);
+    if (flow) page.draw(flow, consent, busy);
     graph.el.hidden = !picture;
     if (picture) {
-      const signed = shown?.signoff && signsAt(shown.signoff.step) && sign.show(shown.signoff);
+      const signed = shown?.signoff && sign.show(shown.signoff);
       graph.draw(picture, shown || flow ? `Steps of ${(shown?.flow ?? flow)!.name}` : 'Sub-sessions');
       if (signed) {
         sign.fold();
@@ -427,12 +453,13 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
   /** The step at work is brought into view once, and again when one begins to wait for the user */
   function reveal(r: FlowRun): void {
-    const step = (cards().find((c) => c.mark === 'waiting') ?? cards().find((c) => c.mark === 'running'))?.id;
-    const key = `${r.id} ${r.state === 'waiting' ? step : ''}`;
+    const step = (cards().find((c) => c.signs) ?? cards().find((c) => c.mark === 'waiting') ?? cards().find((c) => c.mark === 'running') ?? cards().find((c) => c.mark === 'failed'))?.id;
+    const waits = needsYou(r.state);
+    const key = `${r.id} ${waits ? step : ''}`;
     if (!step || key === revealed) return;
     const first = !revealed.startsWith(`${r.id} `);
     revealed = key;
-    if (first || (r.state === 'waiting' && !scroller.contains(document.activeElement))) graph.reveal(step);
+    if (first || (waits && !scroller.contains(document.activeElement))) graph.reveal(step);
   }
 
   function drawMeters(r: FlowRun | null, now: number): void {
@@ -535,6 +562,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
       push: (r: FlowRun, quiet?: boolean) => mock?.push(r, quiet),
       files: (next: FlowInfo[]) => mock?.files(next),
       refuse: (why: string) => mock?.refuse(why),
+      consent: (c: FlowConsent) => mock?.consent(c),
       calls: () => mock?.calls(),
       state: () => ({ view, session, runs: runs.map((r) => [r.id, r.state]), run: run?.state, open: [...open], graph: graph.debug(), ticking: ticking > 0, turning: turning > 0 }),
     },

@@ -24,8 +24,8 @@ export interface GraphDeps {
   scroller: HTMLElement;
   /** A click or ↵ on a card */
   open(id: string): void;
-  /** What stands open in a card, below its lines; the same element as long as it is the same thing */
-  more(id: string): HTMLElement | null;
+  /** What stands in a card below its lines, the same elements as long as it is the same; `open`: the user opened it */
+  more(id: string): { els: HTMLElement[]; open: boolean };
 }
 
 /** A card's elements and what was last written into each */
@@ -87,12 +87,12 @@ export function createGraph({ scroller, open, more }: GraphDeps) {
     write(d, 'bad', String(c.bad), () => parts.note.classList.toggle('bad', c.bad));
     write(d, 'label', c.label, (v) => main.setAttribute('aria-label', v));
     write(d, 'current', String(c.current), () => (c.current ? main.setAttribute('aria-current', 'true') : main.removeAttribute('aria-current')));
-    const inside = more(c.id);
-    if (d.more.firstElementChild !== inside) d.more.replaceChildren(...(inside ? [inside] : []));
+    const { els, open: isOpen } = more(c.id);
+    arrange(d.more, els);
     const opens = typeof c.opens === 'string' ? c.opens : 'entries' in c.opens ? 'list' : 'session';
     write(d, 'opens', opens, (v) => (main.dataset.opens = v));
     const folds = opens === 'text' || opens === 'list';
-    write(d, 'expanded', folds ? String(!!inside) : '', (v) => (v ? main.setAttribute('aria-expanded', v) : main.removeAttribute('aria-expanded')));
+    write(d, 'expanded', folds ? String(isOpen) : '', (v) => (v ? main.setAttribute('aria-expanded', v) : main.removeAttribute('aria-expanded')));
     return d;
   }
 

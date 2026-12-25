@@ -29,8 +29,10 @@ export interface Card {
   /** What it used, for the tooltip on the time */
   used: string;
   mark: Mark;
-  /** What a click does: opens this session, a small list of sessions first, or the step's own text; sign: it stands open, waiting for a signature */
+  /** What a click does: opens this session, a small list of sessions first, or the step's own text; sign: goes to what is to be signed */
   opens: { session: string } | { entries: Entry[] } | 'text' | 'sign';
+  /** What is to be signed stands open in it */
+  signs: boolean;
   /** The whole card in words, for a screen reader */
   label: string;
   /** Its session is the one on screen */
@@ -78,7 +80,9 @@ export const RUN_WORDS: Record<FlowRunState, string> = {
   stopped: 'Stopped',
 };
 
-export const isOver = (state: FlowRunState): boolean => state === 'done' || state === 'stuck' || state === 'failed' || state === 'stopped';
+/** A run that is stuck or failed is not over: the user decides how it goes on */
+export const isOver = (state: FlowRunState): boolean => state === 'done' || state === 'stopped';
+export const needsYou = (state?: FlowRunState): boolean => state === 'waiting' || state === 'paused' || state === 'stuck' || state === 'failed';
 
 export function markOf(state: FlowStepState | FlowRunState): Mark {
   if (state === 'refused' || state === 'stuck' || state === 'failed') return 'failed';
@@ -166,10 +170,10 @@ const MORE = {
   minutes: { from: [5, 10, 15, 30, 60, 120], share: 0.35 },
 };
 
-/** The button of a paused run: what it says, and the new limit it sets */
+/** The button of a run that stands still: what it says, and the new limit it sets */
 export function goOn(run: FlowRun): { label: string; limits?: FlowLimits } {
   const at = run.reached;
-  if (!at) return { label: 'Go on' };
+  if (!at) return { label: run.state === 'failed' ? 'Try again' : 'Go on' };
   const limit = run.limits[at] ?? 0;
   const { from, share } = MORE[at];
   const more = from.filter((n) => n <= limit * share).pop() ?? from[0];
@@ -209,13 +213,23 @@ function noteOf(st: FlowStepRun): string {
   }
 }
 
+/** The card what is to be signed stands in. A group has no card of its own: the one of its steps that is stuck, or its last. */
+export function signCard(run: FlowRun): string | undefined {
+  const at = run.signoff?.step;
+  const members = run.flow.steps.find((s) => s.name === at)?.steps ?? [];
+  if (!members.length) return at;
+  return (members.find((m) => run.steps.some((s) => s.step === m.name && s.state === 'stuck')) ?? members[members.length - 1]).name;
+}
+
 function stepCard(step: FlowStep, st: FlowStepRun | undefined, run: FlowRun | null, loops: FlowRun['loops'], now: number, onScreen?: string): Card {
   const state = st?.state ?? 'todo';
   /** In the middle of its work, in a run that stands still */
-  const paused = state === 'running' && run?.state === 'paused';
+  const paused = run?.state === 'paused' && (state === 'running' || (state === 'waiting' && !st?.waits));
+  const signs = !!run && signCard(run) === step.name;
   const stateWords = paused ? 'paused' : STATE_WORDS[state];
   const who = whoDoes(step);
-  const note = paused ? 'paused' : st ? noteOf(st) : '';
+  // (why it is stuck stands in what is to be signed)
+  const note = paused ? 'paused' : signs && state === 'stuck' ? STATE_WORDS.stuck : st ? noteOf(st) : '';
   const sessions = st?.sessions ?? [];
   // A person's step has no time of its own: it is as long as the person took
   const ran = st?.startedAt !== undefined && step.kind !== 'person' && state !== 'skipped' && !paused;
@@ -232,7 +246,8 @@ function stepCard(step: FlowStep, st: FlowStepRun | undefined, run: FlowRun | nu
     time,
     used,
     mark: paused ? 'paused' : markOf(state),
-    opens: state === 'waiting' && st?.waits === 'signature' ? 'sign' : !sessions.length ? 'text' : sessions.length === 1 && !step.each ? { session: sessions[0].id } : { entries: entriesOf(sessions, !!step.each) },
+    signs,
+    opens: !sessions.length ? (signs ? 'sign' : 'text') : sessions.length === 1 && !step.each ? { session: sessions[0].id } : { entries: entriesOf(sessions, !!step.each) },
     label: [...new Set(words.filter(Boolean))].join(', '),
     current: !!onScreen && sessions.some((s) => s.id === onScreen),
   };
@@ -294,7 +309,7 @@ export function pictureOfSessions(root: string, metas: SessionMeta[], known: { s
     const note = waits || (st.running ? 'running' : m.mergedInto ? 'merged' : st.unread ? 'new reply' : mark === 'done' ? 'finished' : '');
     const who = m.agent ?? (m.id === root ? 'main session' : 'agent');
     const time = tokens ? `${formatCount(tokens)} tokens` : '';
-    return { id: m.id, name: m.title, who, note, bad: false, time, used: '', mark, opens: { session: m.id }, label: [m.title, note, who, time].filter(Boolean).join(', '), current: m.id === onScreen };
+    return { id: m.id, name: m.title, who, note, bad: false, time, used: '', mark, opens: { session: m.id }, signs: false, label: [m.title, note, who, time].filter(Boolean).join(', '), current: m.id === onScreen };
   };
   const rows: Row[] = tree.length ? [{ card: card(tree[0]) }] : [];
   for (const parent of tree) {
@@ -419,7 +434,8 @@ export function columnsOf(pic: Picture, width: number): Columns {
       continue;
     }
     const room = rows - GROUP_PAD * 2;
-    const n = across(r.cards.length, room);
+    // What is to be signed is read there: it needs the width
+    const n = r.cards.some((c) => c.signs) ? 1 : across(r.cards.length, room);
     out.across.set(r.group, n);
     for (const c of r.cards) set(c, Math.floor((room - GROUP_GAP * (n - 1)) / n));
   }
