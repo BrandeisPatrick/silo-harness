@@ -1,0 +1,213 @@
+// Flows: several agents working together after a file the user can read and change (docs/flows.md). A flow is one
+// Markdown file: each ## heading is a step, the text under it is the brief, and a few "- key: value" lines say who does
+// it, what it gets and what happens when it is not approved. The app runs the file, never a model: which step comes
+// next, how often a loop turns, what it may cost and whether a person has to sign is decided in code.
+//
+// Everything the window draws comes from FlowRun, which is worked out from the run's journal, so a run looks the same
+// after the app was closed and opened again. Types only.
+
+/**
+ * What a step may do on top of reading. It only narrows what the app allows: a step that may change files still meets
+ * every rule and card. look: read and search; commands: also run commands; files: also change files; outside: also
+ * act outside the folder (MCP tools that write, the browser, sending, pushing).
+ */
+export type FlowAccess = 'look' | 'commands' | 'files' | 'outside';
+
+/** agent: a session does it; person: the run waits for a signature; command: a command decides, with no model; group: its `steps` run side by side */
+export type FlowStepKind = 'agent' | 'person' | 'command' | 'group';
+
+export interface FlowStep {
+  /** The heading: how other steps, the journal and the window name it. No two steps of a flow share one. */
+  name: string;
+  /** The heading's line in the file, from 1 */
+  line: number;
+  kind: FlowStepKind;
+  /** The brief, as written (its {words} not filled in) */
+  brief: string;
+  may: FlowAccess;
+  /** kind agent: the custom agent it runs as; none: a plain one */
+  agent?: string;
+  /** '<provider>:<model>' of its own */
+  model?: string;
+  /** kind person: who signs, in the file's words ("head of sales") */
+  person?: string;
+  /** kind command: the command line; it is approved when it exits with 0 */
+  command?: string;
+  /** Steps whose results it gets, whole. None written: the step before it. */
+  gets?: string[];
+  /** The fixed shape of its result: a list whose entries have these fields, or one of these words */
+  gives?: { list: string[] } | { oneOf: string[] };
+  /** One agent for each entry of the list another step gave */
+  each?: { word: string; in: string; max: number };
+  /** Skipped unless that step gave this word */
+  onlyIf?: { step: string; is: string };
+  /** What makes it a check: when it is not approved the run goes back to `to`, at most `max` times, then a person decides. A person's step has no `max`. */
+  back?: { to: string; max?: number };
+  /** kind group: the steps under it, side by side */
+  steps?: FlowStep[];
+}
+
+/** One thing the file asks for before it starts */
+export interface FlowAsk {
+  name: string;
+  question: string;
+  default?: string;
+}
+
+/** Where a run stops and asks. Whatever a file leaves out is the app's own limit (settings: flows.limits), never "none". */
+export interface FlowLimits {
+  usd?: number;
+  tokens?: number;
+  minutes?: number;
+}
+
+export interface FlowProblem {
+  line: number;
+  text: string;
+  /** The flow can run, but look at this first */
+  warning?: boolean;
+}
+
+/** A flow file, as read */
+export interface FlowInfo {
+  /** From the front matter, or the file's name */
+  name: string;
+  description: string;
+  /** The file's path */
+  file: string;
+  source: 'project' | 'user' | 'plugin';
+  /** What every agent gets before its brief: the text before the first step */
+  background: string;
+  steps: FlowStep[];
+  limits: FlowLimits;
+  /** The whole run works in a git worktree of its own */
+  copy: boolean;
+  /** Every step's model, unless it names its own */
+  model?: string;
+  asks: FlowAsk[];
+  /** Mistakes by line; one that is not a warning keeps the flow from starting */
+  problems: FlowProblem[];
+}
+
+/**
+ * todo: not reached yet; running; waiting: for a person (a signature, a card, a question); done; refused: the check did
+ * not approve, and the run went back; stuck: the agent said it cannot, or the loop ran out; failed: it ended in an
+ * error; skipped: its `only if` did not hold; stopped: the user stopped the run there
+ */
+export type FlowStepState = 'todo' | 'running' | 'waiting' | 'done' | 'refused' | 'stuck' | 'failed' | 'skipped' | 'stopped';
+
+/** One session a step used: one a round for a check, one an entry for `each` */
+export interface FlowSession {
+  id: string;
+  round: number;
+  /** each: which entry, from 0, and a few words of it */
+  entry?: number;
+  label?: string;
+  state: FlowStepState;
+}
+
+/** How one step stands in a run */
+export interface FlowStepRun {
+  /** The step's name */
+  step: string;
+  state: FlowStepState;
+  /** Times it was started: 1 for the first; 0 before */
+  round: number;
+  /** One line for the window: "2 problems", "48 passed", "signed by Ada", why it is stuck */
+  note?: string;
+  startedAt?: number;
+  /** Of its last round */
+  endedAt?: number;
+  tokens?: number;
+  /** Not there when a price is unknown */
+  usd?: number;
+  /** each: entries done, and how many there are */
+  progress?: { done: number; of: number };
+  /** Newest last; none for a person and a command */
+  sessions: FlowSession[];
+  /** state waiting: for a signature, for an answer to a card, or for an answer to a question (in the step's last session) */
+  waits?: 'signature' | 'approval' | 'question';
+}
+
+/** What a person is asked to sign: the run stands still, on disk, until they do */
+export interface FlowSignoff {
+  step: string;
+  person: string;
+  /** The question, from the step's text */
+  text: string;
+  /** What is signed: the results the step gets, as Markdown, and the files changed when there are any */
+  shows: { title: string; markdown: string }[];
+  files?: string[];
+  /** Of all that is shown: a signature for anything else is refused, and changed files ask again */
+  hash: string;
+}
+
+/**
+ * running; waiting: for a person; paused: a limit was reached, or the app was closed in the middle of a step that acts
+ * outside: it goes on when the user says so; done; stuck: a loop ran out or a step could not go on; failed; stopped
+ */
+export type FlowRunState = 'running' | 'waiting' | 'paused' | 'done' | 'stuck' | 'failed' | 'stopped';
+
+export interface FlowRun {
+  id: string;
+  /** The flow as it was when the run started: the run has a copy of the file */
+  flow: FlowInfo;
+  state: FlowRunState;
+  /** Why it is paused, stuck or failed, in a sentence */
+  reason?: string;
+  /** The session it was started from; none: from a schedule or a script */
+  sessionId?: string;
+  cwd: string;
+  /** copy: the worktree it works in, and its branch */
+  worktree?: { path: string; branch: string };
+  startedAt: number;
+  endedAt?: number;
+  /** One per step of the flow, groups included, in the file's order (a group's own steps right after it) */
+  steps: FlowStepRun[];
+  /** How often each loop has turned; `max` is not there for a person's step */
+  loops: { from: string; to: string; used: number; max?: number }[];
+  /** `usd` is not there when the price of a model is unknown: then only tokens and time count */
+  spent: { usd?: number; tokens: number; minutes: number };
+  limits: FlowLimits;
+  /** state waiting for a signature */
+  signoff?: FlowSignoff;
+  /** state paused at a limit: which one */
+  reached?: keyof FlowLimits;
+}
+
+/** A run in a list: without its flow's text */
+export interface FlowRunSummary {
+  id: string;
+  name: string;
+  state: FlowRunState;
+  sessionId?: string;
+  cwd: string;
+  startedAt: number;
+  endedAt?: number;
+  /** The step it is at */
+  at?: string;
+}
+
+export interface FlowsRpc {
+  /** The flows a session can start: its project's, the user's, and plugins' (those with mistakes included) */
+  'flows.list': (sessionId: string) => FlowInfo[];
+  /** Runs that belong to a session, newest first; without an id, every run */
+  'flows.runs': (sessionId?: string) => FlowRunSummary[];
+  'flows.run': (runId: string) => FlowRun | null;
+  /** Starts one: `answers` are for its `asks` */
+  'flows.start': (sessionId: string, name: string, answers: Record<string, string>) => { ok: true; runId: string } | { ok: false; error: string };
+  'flows.stop': (runId: string) => { ok: boolean; error?: string };
+  /** Goes on after a pause; `limits` raises the ones named */
+  'flows.resume': (runId: string, limits?: FlowLimits) => { ok: boolean; error?: string };
+  /** Signs, or sends back with a note. `hash` is the one that was shown: refused when something changed since. */
+  'flows.sign': (runId: string, answer: { step: string; hash: string; approve: boolean; note?: string }) => { ok: boolean; error?: string };
+  /** Reveals the flow's file, or makes a first one in the project */
+  'flows.open': (sessionId: string, name?: string) => { ok: boolean; error?: string };
+}
+
+export interface FlowsEvents {
+  /** A run changed (at most a few times a second) */
+  'flows:run': FlowRun;
+  /** A file of the flows folders changed, or a run came or went */
+  'flows:changed': null;
+}
