@@ -97,6 +97,9 @@ export class Cases {
 /** Cases run in copies of a project on this computer */
 export const elsewhere = (cwd: string): string => (onMachine(cwd) ? 'This project is on another machine. Cases run in copies of a project on this computer.' : '');
 
+/** The organisation does not allow it */
+export class NotAllowed extends Error {}
+
 /** A column for each model, `<provider>:<model>` or the model of the provider in use; without one, how things stand. Throws an Error for one that cannot be used. */
 export function columnsFor(cfg: AppConfig, models: readonly string[]): Omit<CaseColumn, 'outcomes'>[] {
   const known = providerNames(cfg);
@@ -106,6 +109,7 @@ export function columnsFor(cfg: AppConfig, models: readonly string[]): Omit<Case
     const model = named ? said.slice(at + 1) : said;
     const provider = named ?? cfg.provider;
     const p = resolveProvider(model ? withModel({ ...cfg, provider }, provider, model) : { ...cfg, provider });
+    if (p.refused) throw new NotAllowed(p.refused);
     if (p.error) throw new Error(p.error);
     if (!p.model) throw new Error(`No model is set for ${p.label}.`);
     return { name: said || p.model, provider, model: p.model };

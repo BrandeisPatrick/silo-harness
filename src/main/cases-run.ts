@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { CaseListed, CasesResult } from '../shared/cases';
 import type { AppConfig } from '../shared/types';
-import { Cases, type CasesEvent, changesSince, columnsFor, elsewhere, exitCode, readResultFile, resultsOf, type TryOptions, writeResult } from './cases';
+import { Cases, type CasesEvent, changesSince, columnsFor, elsewhere, exitCode, NotAllowed, readResultFile, resultsOf, type TryOptions, writeResult } from './cases';
 import { readStoredConfig, settingsLayer } from './config';
 import { setupFlows } from './flows/setup';
 import { headlessApp } from './headless';
@@ -74,7 +74,16 @@ export async function siloCases(o: SiloCasesOptions, tell: (ev: CasesEvent) => v
   try {
     columns = columnsFor(cfg, models);
   } catch (err) {
-    throw new SiloRunError(`${models.length ? '--model: ' : ''}${(err as Error).message}`, true);
+    const not = err instanceof NotAllowed;
+    throw new SiloRunError(`${models.length ? '--model: ' : ''}${(err as Error).message}`, !not, not);
+  }
+  // Known now, and not from each try
+  for (const { name, provider: from, model } of models.length ? columns : []) {
+    try {
+      runConfig({ ...options, cwd, provider: from, model });
+    } catch (err) {
+      throw err instanceof SiloRunError && err.policy ? new SiloRunError(`--model ${name}: your organisation sets which model is used. Leave it out.`, false, true) : err;
+    }
   }
   return withCases(o, cfg, async (cases, tidy) => {
     tidy();

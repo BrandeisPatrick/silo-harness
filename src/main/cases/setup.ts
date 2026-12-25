@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CaseConsent, CasesView } from '../../shared/cases';
 import type { App } from '../app';
-import { contentHash } from '../config';
+import { contentHash, policy } from '../config';
 import { tally } from '../parts';
 import { projectFolder } from '../platform';
 import { SessionStore } from '../sessions';
@@ -79,7 +79,7 @@ export function setupCases(app: App, opts: CasesOptions): Cases {
   app.rpc.handle('cases.run', (names, agreedTo) => {
     const cwd = here();
     const project = projectFolder(cwd);
-    const why = elsewhere(cwd);
+    const why = policy.why('run') || elsewhere(cwd);
     if (why) return { ok: false, error: why };
     if (going) return { ok: false, error: going.project === project ? 'Cases run already. Stop them first, or wait until they are done.' : `The cases of ${path.basename(going.project)} run still. Wait until they are done.` };
     const found = cases.named(cwd, Array.isArray(names) ? names.map(String) : []);
@@ -106,7 +106,7 @@ export function setupCases(app: App, opts: CasesOptions): Cases {
       if (at) at.done++;
       changed();
     };
-    const options = { dataDir: app.userData, appRoot: app.appRoot, version: opts.version, mode: 'acceptEdits' as const };
+    const options = { dataDir: app.userData, appRoot: app.appRoot, version: opts.version, mode: policy.mode('acceptEdits') };
     void cases
       .run({ cwd, cfg, cases: ready, broken, columns, options, ...(consent ? { agree: true } : {}), tell, ...(opts.program ? { program: opts.program } : {}) }, run.stop.signal)
       .then(({ result }) => {

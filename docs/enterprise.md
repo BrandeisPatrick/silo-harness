@@ -87,7 +87,7 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | What one request may cost | `limits`: `usd`, `tokens` ([what counts](reference.md#a-spending-limit)). `flows.limits` is only for a flow whose own file names none | It stops there and asks |
 | We hand out new versions ourselves | `"checkForUpdates": false` | Settings → General |
 
-**Closed modes, models and parts hold wherever work starts**: in a session, a sub-session, a scheduled task, a [flow](flows.md), `silo run` and an editor's panel. An agent's file, a flow or a session of before that asks for a mode that is closed works in the nearest stricter one and says so. An agent whose model is not allowed runs on the session's model; a flow with a step on such a model does not start, and names the step. A scheduled task waits until it may run.
+**Closed modes, models and parts hold wherever work starts**: in a session, a sub-session, a scheduled task, a [flow](flows.md), a [case](cases.md), `silo run` and an editor's panel. An agent's file, a flow or a session of before that asks for a mode that is closed works in the nearest stricter one and says so. An agent whose model is not allowed runs on the session's model; a flow with a step on such a model does not start, and names the step. A scheduled task waits until it may run.
 
 With `flows` off, none starts from anywhere. One that is at work stands still before its next step, and nobody signs what waits, on the Mac or a phone, until they are on again.
 

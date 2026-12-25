@@ -10,6 +10,7 @@ import type { SiloFlowResult, SiloRunResult } from '../shared/types';
 import { builtInToolNames, judge, type JudgedWork } from './agent';
 import type { AppHost } from './app';
 import { below, duration, grade, type MadeCall, nothingOutside, OUTCOME, type Outside, readCase, scriptOf, type TryJob, USUAL_SECONDS } from './cases';
+import { settingsLayer } from './config';
 import { outcomesOf } from './flows';
 import { isOfficePath, MAX_OFFICE_BYTES } from './office';
 import { parseRule } from './permissions';
@@ -132,8 +133,10 @@ async function work(job: TryJob, outside: Outside, signal: AbortSignal): Promise
     },
   };
   // The user's own limits hold beside those of the case, and the smaller one counts
-  const { limits } = runConfig({ ...options, cwd }, job.of);
-  const usd = Math.min(c.maxUsd ?? Infinity, limits?.usd ?? Infinity);
+  const cfg = runConfig({ ...options, cwd }, job.of);
+  const least = Math.min(c.maxUsd ?? Infinity, cfg.limits?.usd ?? Infinity);
+  // (an organisation's is the one that stops it: what the case may cost is then held against what it did cost)
+  const usd = settingsLayer.hold({ ...cfg, limits: { ...cfg.limits, usd: least } }).limits?.usd === least ? least : Infinity;
   const timeoutMs = c.maxSeconds ? c.maxSeconds * 1000 : c.flow ? undefined : USUAL_SECONDS * 1000;
   const shared = { ...options, cwd, ...(Number.isFinite(usd) ? { maxUsd: usd } : {}), ...(timeoutMs ? { timeoutMs } : {}) };
   let came: Came;

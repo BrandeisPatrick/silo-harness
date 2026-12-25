@@ -108,7 +108,7 @@ A key it does not know, a file that is not there, a step the flow does not have:
 
 Each in a fresh copy of the project as it is now, with what is not committed yet, and without what git ignores. The copy has the project's commits but no remote, and is gone afterwards; [the command that sets up a worktree](reference.md#git-worktrees) runs in it once. The agent has your settings, rules, hooks, skills and servers, and is not told that it is tried; the cases are not in its copy.
 
-Nobody is there to say yes. The mode is `acceptEdits`, so it changes files in its copy, and a command runs when a rule allows it, as in [`silo run`](reference.md#silo-run): `--allow "Bash(npm test:*)"`. Your limits hold, and an organisation's.
+Nobody is there to say yes. The mode is `acceptEdits`, so it changes files in its copy, and a command runs when a rule allows it, as in [`silo run`](reference.md#silo-run): `--allow "Bash(npm test:*)"`. Your limits hold, and [an organisation's](enterprise.md): where it does not allow this mode, name one it does (`--mode ask`); the window takes the nearest.
 
 ### What acts outside
 
@@ -152,6 +152,7 @@ silo cases list                              # each with its last result, and mi
 | 1 | a case failed, or passed only some tries |
 | 2 | asked for in a way that does not do, or a script needs your yes |
 | 3 | something could not run, and nothing failed: a mistake in a file, no model, a server that is not there |
+| 5 | [your organisation](enterprise.md) does not allow it, so nothing ran |
 
 A try that could not run says nothing of the agent, so it is never counted as failed.
 

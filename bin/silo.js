@@ -197,7 +197,7 @@ Options
 list shows every case with its last result, and the mistakes in the files.
 
 Exit codes: 0 every case passed every try, 1 a case failed, 2 asked for in a way that does not do, 3 something could not
-run (a file with a mistake, no model, stopped).
+run (a file with a mistake, no model, stopped), 5 your organisation does not allow it.
 
 The guide: docs/cases.md`,
   flow: `Usage: silo flow record <run> [<file>]
@@ -1359,7 +1359,7 @@ async function casesCmd(words, flags, models) {
   const { folders, model, ...how } = runHow(flags, mode);
   if (words[0] === 'list') {
     if (words.length > 1) fail('cases list takes no names', 2);
-    const cases = await listCases(how).catch((err) => fail(err.message, err.usage ? 2 : 3));
+    const cases = await listCases(how).catch((err) => fail(err.message, err.policy ? 5 : err.usage ? 2 : 3));
     emit(cases.length ? listText(cases) : `There are no cases for ${how.cwd}. A case is a Markdown file in .silo-harness/cases (docs/cases.md).`, { cases });
     if (cases.some((c) => c.problems.length)) process.exitCode = 3;
     return;
@@ -1384,7 +1384,7 @@ async function casesCmd(words, flags, models) {
   try {
     done = await siloCases({ ...how, names: words, models, tries, parallel, against: flags.against, agree: flags.yes === true }, told, stop.signal);
   } catch (err) {
-    fail(err.message, err.usage ? 2 : 3);
+    fail(err.message, err.policy ? 5 : err.usage ? 2 : 3);
   }
   if (report) {
     try {

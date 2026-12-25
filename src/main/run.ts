@@ -75,6 +75,7 @@ export function runConfig(o: Omit<SiloRunOptions, 'prompt'>, of?: CopyOf): AppCo
   if (closed) throw refusedBy(closed);
   const allow = checkedRules('allow', o.allow);
   const deny = checkedRules('deny', o.deny);
+  if (of) settingsLayer.workIn(of);
   // settings.json may name the folder the app opens in; the run works in its own, with that folder's project settings
   const stored = readStoredConfig(path.join(o.dataDir, 'config.json'));
   const layered = settingsLayer.load({ ...(of ? agreedInCopy(stored, of) : stored), workingDirectory: o.cwd });
