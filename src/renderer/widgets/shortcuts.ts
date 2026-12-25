@@ -10,6 +10,7 @@ const SHORTCUTS: [string, string[], string[]?][] = [
   ['Toggle browser', ['⌘', '⇧', 'B']],
   ['Toggle diff', ['⌘', '⇧', 'D']],
   ['Toggle terminal', ['⌘', '⇧', 'T']],
+  ['Toggle flow', ['⌘', '⇧', 'F']],
   ['Toggle mods rail', ['⌘', '⇧', 'E']],
   ['New terminal tab', ['⌘', 'T']],
   ['New browser tab', ['⌘', '⇧', 'N']],

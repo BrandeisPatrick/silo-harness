@@ -6,6 +6,7 @@
 // context meter (context.ts) and rewind (rewind.ts).
 export { createCards } from './cards.js';
 export { createChatCards } from './chat-cards.js';
+export { relativeTime } from './chat-cards-model.js';
 export { createContextMeter, normalizeContext } from './context.js';
 export { setupImageView } from './images.js';
 export { setupNextStep } from './next-step.js';

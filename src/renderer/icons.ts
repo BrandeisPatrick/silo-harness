@@ -98,6 +98,8 @@ const ICONS = {
   clock: '<circle cx="8" cy="8" r="6"/><path d="M8 4.75V8l2.25 1.5"/>',
   sliders: `<path d="M2.5 5h4.25M10.25 5h3.25M2.5 11h1.75M7.75 11h5.75"/><circle cx="8.5" cy="5" r="1.75"/><circle cx="6" cy="11" r="1.75"/>`,
   'sub-session': '<path d="M4 2.5v5.25c0 1.1.9 2 2 2h6.5M10 7.25l2.5 2.5-2.5 2.5"/>',
+  // The Flow tab: a step, and the line on to the next one
+  flow: '<rect x="2" y="2.25" width="6" height="4.5" rx="1.25"/><rect x="8" y="9.25" width="6" height="4.5" rx="1.25"/><path d="M5 6.75v2.75c0 1.1.9 2 2 2h1"/>',
   // Chat cards: a pull request (two commits and the branch that comes back), the repository's page (a browser window
   // with code in it), a document (a note with its corner turned) and a failed check
   'git-pull-request': '<circle cx="4.5" cy="3.75" r="1.5"/><circle cx="4.5" cy="12.25" r="1.5"/><circle cx="11.5" cy="12.25" r="1.5"/><path d="M4.5 5.25v5.5M11.5 10.75V6.25c0-1.1-.9-2-2-2H7.25M8.75 2.5L7 4.25 8.75 6"/>',

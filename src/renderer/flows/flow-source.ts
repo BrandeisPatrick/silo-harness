@@ -1,0 +1,114 @@
+// Where the Flow tab gets its runs from: the main process (flows.*), or a stand-in in memory for the live checks and
+// for working on the tab (__oc_debug.flow.mock), as the Diff and Terminal tabs have one.
+
+import type { FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowsRpc } from '../../shared/flows';
+import { onPush, rpc } from '../rpc.js';
+
+type Answer<K extends keyof FlowsRpc> = Promise<ReturnType<FlowsRpc[K]>>;
+
+export interface FlowSource {
+  list(sessionId: string): Answer<'flows.list'>;
+  runs(sessionId: string): Answer<'flows.runs'>;
+  run(runId: string): Answer<'flows.run'>;
+  start(sessionId: string, name: string, answers: Record<string, string>): Answer<'flows.start'>;
+  stop(runId: string): Answer<'flows.stop'>;
+  resume(runId: string, limits?: FlowLimits): Answer<'flows.resume'>;
+  sign(runId: string, answer: Parameters<FlowsRpc['flows.sign']>[1]): Answer<'flows.sign'>;
+  open(sessionId: string, name?: string): Answer<'flows.open'>;
+  /** Follows the runs and the files; returns the function that stops it */
+  follow(onRun: (run: FlowRun) => void, onChanged: () => void): () => void;
+}
+
+export const appFlows: FlowSource = {
+  list: (id) => rpc('flows.list', id),
+  runs: (id) => rpc('flows.runs', id),
+  run: (id) => rpc('flows.run', id),
+  start: (id, name, answers) => rpc('flows.start', id, name, answers),
+  stop: (id) => rpc('flows.stop', id),
+  resume: (id, limits) => rpc('flows.resume', id, limits),
+  sign: (id, answer) => rpc('flows.sign', id, answer),
+  open: (id, name) => rpc('flows.open', id, name),
+  follow: (onRun, onChanged) => {
+    const off = [onPush('flows:run', onRun), onPush('flows:changed', onChanged)];
+    return () => off.forEach((f) => f());
+  },
+};
+
+const summary = (r: FlowRun): FlowRunSummary => ({ id: r.id, name: r.flow.name, state: r.state, sessionId: r.sessionId, cwd: r.cwd, startedAt: r.startedAt, endedAt: r.endedAt });
+
+/** The stand-in: flows and runs in memory. It runs nothing; the check pushes each state of a run itself. */
+export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
+  const copy = <T>(v: T): T => structuredClone(v);
+  runs = [...runs].sort((a, b) => b.startedAt - a.startedAt);
+  let onRun: (run: FlowRun) => void = () => {};
+  let onChanged: () => void = () => {};
+  const calls: [string, ...unknown[]][] = [];
+  /** The next answer that is not a yes (refuse) */
+  let refusal: string | null = null;
+  const no = (): { ok: false; error: string } | null => {
+    const error = refusal;
+    refusal = null;
+    return error === null ? null : { ok: false, error };
+  };
+  const find = (id: string): FlowRun | undefined => runs.find((r) => r.id === id);
+  /** `quiet`: the state changes, and the window is not told */
+  function push(run: FlowRun, quiet = false): void {
+    runs = [copy(run), ...runs.filter((r) => r.id !== run.id)].sort((a, b) => b.startedAt - a.startedAt);
+    if (!quiet) onRun(copy(run));
+  }
+  function change(id: string, patch: Partial<FlowRun>): { ok: boolean; error?: string } {
+    const run = find(id);
+    const refused = no();
+    if (refused) return refused;
+    if (!run) return { ok: false, error: 'This run is gone.' };
+    push({ ...run, ...patch });
+    return { ok: true };
+  }
+  const source: FlowSource = {
+    list: async () => copy(flows),
+    runs: async (session) => runs.filter((r) => r.sessionId === session || r.steps.some((s) => s.sessions.some((x) => x.id === session))).map(summary),
+    run: async (id) => copy(find(id) ?? null),
+    start: async (sessionId, name, answers) => {
+      calls.push(['start', name, answers]);
+      const flow = flows.find((f) => f.name === name)!;
+      const refused = no();
+      if (refused) return refused;
+      const run: FlowRun = {
+        id: `run-${calls.length}`, flow, state: 'running', sessionId, cwd: '/tmp', startedAt: Date.now(), limits: flow.limits, spent: { usd: 0, tokens: 0, minutes: 0 }, loops: [],
+        steps: flow.steps.flatMap((s) => [s, ...(s.steps ?? [])]).map((s, i) => ({ step: s.name, state: i ? 'todo' : 'running', round: i ? 0 : 1, startedAt: i ? undefined : Date.now(), sessions: [] })),
+      };
+      push(run);
+      return { ok: true, runId: run.id };
+    },
+    stop: async (id) => (calls.push(['stop', id]), change(id, { state: 'stopped', endedAt: Date.now() })),
+    resume: async (id, limits) => (calls.push(['resume', id, limits]), change(id, { state: 'running', reached: undefined, reason: undefined, limits: { ...find(id)?.limits, ...limits } })),
+    sign: async (id, answer) => {
+      calls.push(['sign', id, answer]);
+      if (find(id)?.signoff?.hash !== answer.hash) return { ok: false, error: 'What you were shown has changed.' };
+      return change(id, { state: 'running', signoff: undefined, steps: find(id)!.steps.map((s) => (s.step === answer.step ? { ...s, state: answer.approve ? 'done' : 'refused', note: answer.approve ? 'signed by you' : answer.note, waits: undefined } : s)) });
+    },
+    open: async (_session, name) => (calls.push(['open', name]), { ok: true }),
+    follow: (run, changed) => {
+      onRun = run;
+      onChanged = changed;
+      return () => {
+        onRun = () => {};
+        onChanged = () => {};
+      };
+    },
+  };
+  return {
+    source,
+    push,
+    refuse: (error: string) => {
+      refusal = error;
+    },
+    files: (next: FlowInfo[]) => {
+      flows = next;
+      onChanged();
+    },
+    calls: () => copy(calls),
+  };
+}
+
+export type FlowMock = ReturnType<typeof mockFlows>;

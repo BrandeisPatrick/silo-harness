@@ -1,0 +1,542 @@
+// The Flow tab: a run of a flow as it goes, a flow before it runs, the list of flows, and without a flow the session's
+// sub-sessions, all drawn the same way. This file knows what is on screen and why; what a picture looks like is
+// flow-model.ts and flow-graph.ts, the first pages are flow-start.ts, the signature is flow-sign.ts.
+
+import type { FlowInfo, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
+import type { AgentEvent, SessionMeta, SessionStatus } from '../../shared/types';
+import { bus } from '../bus.js';
+import { copyWithFeedback, h } from '../dom.js';
+import { icon } from '../icons.js';
+import { renderMarkdown } from '../markdown.js';
+import { rpc } from '../rpc.js';
+import { createGraph, markHtml } from './flow-graph.js';
+import { allSteps, type Card, type Entry, goOn, isOver, meters, type Picture, pictureOf, pictureOfSessions, rootOf, RUN_WORDS, stepFacts, treeOf } from './flow-model.js';
+import { createSignForm } from './flow-sign.js';
+import { appFlows, type FlowMock, type FlowSource, mockFlows } from './flow-source.js';
+import { createFlowList, createStartPage, mistakesOf } from './flow-start.js';
+
+export interface FlowPaneDeps {
+  root: HTMLElement;
+  tab: HTMLElement;
+  sessionId(): string;
+  statusOf(id: string): SessionStatus;
+  openSession(id: string): void;
+  showDiff(): void;
+  /** Something began that belongs here: the tab joins the strip, in the back */
+  appear(): void;
+  cleanError(err: unknown): string;
+}
+
+type View = { at: 'list' } | { at: 'tree' } | { at: 'flow'; name: string } | { at: 'run'; id: string };
+type Done = { ok: boolean; error?: string };
+
+/** Events after which a session's card may look different */
+const TELLING = new Set<AgentEvent['type']>(['run_start', 'run_end', 'approval_request', 'approval_resolved', 'question_request', 'question_resolved', 'context', 'user_message']);
+
+export function createFlowPane({ root, tab, sessionId, statusOf, openSession, showDiff, appear, cleanError }: FlowPaneDeps) {
+  let source: FlowSource = appFlows;
+  let mock: FlowMock | null = null;
+  let unfollow = (): void => {};
+
+  let visible = false;
+  let session = '';
+  let view: View = { at: 'list' };
+  /** The user went to this page: only a run that starts, or another session, takes them away from it */
+  let chosen = false;
+  let runs: FlowRunSummary[] = [];
+  let run: FlowRun | null = null;
+  /** When `run` came in: its time goes on from there */
+  let seenAt = 0;
+  /** null: not asked for yet; `stale`: a file changed since */
+  let flows: FlowInfo[] | null = null;
+  let stale = false;
+  let metas: SessionMeta[] = [];
+  /** How full each session's context is, as last heard */
+  const tokens = new Map<string, number>();
+  /** The cards that stand open, and what is in them */
+  const open = new Set<string>();
+  const insides = new Map<string, { key: string; el: HTMLElement }>();
+  let picture: Picture | null = null;
+  let busy = false;
+  let error = '';
+  let token = 0;
+
+  // ---------- The pane's elements: they stay, only their contents change ----------
+
+  const button = (cls: string, label: string, run: () => void, html?: string): HTMLButtonElement => {
+    const b = h('button', html ? { type: 'button', class: cls, html } : { type: 'button', class: cls }, html ? '' : label);
+    b.onclick = run;
+    return b;
+  };
+  const back = button('icon-btn sm flow-home', '', () => go({ at: 'list' }), icon('arrow-left', 16));
+  back.setAttribute('aria-label', 'All flows');
+  back.dataset.tip = 'All flows';
+  const title = h('h2', { class: 'flow-title' });
+  const words = h('span', { class: 'flow-words', role: 'status' });
+  const openFile = button('btn sm', '', () => void act(() => source.open(session, view.at === 'flow' ? view.name : undefined), "Couldn't open the file"), `${icon('external-link', 14)}<span>Open file</span>`);
+  const newFlow = button('btn sm', '', () => void act(() => source.open(session), "Couldn't make a flow"), `${icon('plus', 14)}<span>New flow</span>`);
+  const stop = button('btn sm', 'Stop', () => stopRun());
+  const again = button('btn sm', 'Start again', () => run && go({ at: 'flow', name: run.flow.name }));
+  const startBtn = button('btn sm flow-approve', 'Start', () => void startFlow());
+  const head = h('div', { class: 'flow-head' }, back, title, words, h('span', { class: 'spacer' }), openFile, newFlow, stop, again, startBtn);
+  const meterBox = h('div', { class: 'flow-meters' });
+  const noticeText = h('p', { role: 'status' });
+  const resume = button('btn sm flow-approve', '', () => run && void act(() => source.resume(run!.id, goOn(run!).limits), "Couldn't go on"));
+  const pausedStop = button('btn sm', 'Stop', () => stopRun());
+  const notice = h('div', { class: 'flow-notice' }, noticeText, h('div', { class: 'flow-actions' }, resume, pausedStop));
+  const failed = h('p', { class: 'flow-error', role: 'alert' });
+  const list = createFlowList({ openFlow: (name) => go({ at: 'flow', name }), openRun: (id) => go({ at: 'run', id }), openTree: () => go({ at: 'tree' }) });
+  const page = createStartPage({ start: () => void startFlow() });
+  const scroller = h('div', { class: 'flow-scroll' });
+  const graph = createGraph({ scroller, open: openCard, more: inside });
+  scroller.append(list.el, page.el, graph.el);
+  const emptyNew = button('btn sm', '', () => newFlow.click(), `${icon('plus', 14)}<span>New flow</span>`);
+  const empty = h('div', { class: 'changes-empty' }, h('span', { class: 'changes-empty-icon', html: icon('flow', 20) }), h('p', {}, 'A flow is a file that says which agents work together, in which order, and where you sign. Start one here and watch each step as it runs.'), emptyNew);
+  root.append(head, meterBox, notice, failed, scroller, empty);
+  const dot = tab.querySelector<HTMLElement>('.busy-dot')!;
+
+  const sign = createSignForm({
+    showDiff,
+    answer: async (a) => {
+      const id = run!.id;
+      const r = await settle(() => source.sign(id, a));
+      if (r.ok) return true;
+      // Refused: the run as it is now tells why. A new state shows itself, and says that it is new.
+      const now = await source.run(id).catch(() => null);
+      if (now && view.at === 'run' && view.id === id) setRun(now);
+      if (!now?.signoff || now.signoff.hash === a.hash) sign.fail(`Couldn't send your answer: ${r.error ?? 'try again.'}`);
+      return false;
+    },
+  });
+
+  // ---------- What to show ----------
+
+  const belongs = (r: FlowRun, id: string): boolean => r.sessionId === id || r.steps.some((s) => s.sessions.some((x) => x.id === id));
+  const hasTree = (): boolean => treeOf(rootOf(session, metas), metas).length > 1;
+  const waitsAt = (r: FlowRun): string | undefined => r.steps.find((s) => s.state === 'waiting')?.step ?? r.steps.find((s) => s.state === 'running')?.step;
+
+  const lineOf = (r: FlowRun): FlowRunSummary => ({ id: r.id, name: r.flow.name, state: r.state, sessionId: r.sessionId, cwd: r.cwd, startedAt: r.startedAt, endedAt: r.endedAt, at: waitsAt(r) });
+
+  function setRun(next: FlowRun): void {
+    run = next;
+    seenAt = Date.now();
+    if (!next.signoff) sign.clear();
+    draw();
+  }
+
+  /** The user chose a page */
+  function go(to: View): void {
+    chosen = true;
+    show(to);
+    scroller.scrollTop = 0;
+    // The button that was used is gone: the keyboard goes on from the first field, or the page's first button
+    if (!root.contains(document.activeElement) || (document.activeElement as HTMLElement).offsetParent === null) (page.first() ?? (back.hidden ? root.querySelector<HTMLElement>('.flow-row') : back))?.focus();
+  }
+
+  function show(to: View): void {
+    const same = to.at === 'run' && view.at === 'run' && to.id === view.id;
+    if (!same) {
+      open.clear();
+      insides.clear();
+      error = '';
+    }
+    view = to;
+    if (to.at === 'run' && run?.id !== to.id) {
+      run = null;
+      void source.run(to.id).catch(() => null).then((r) => {
+        // An event may have been faster than this answer
+        if (view.at !== 'run' || view.id !== to.id || run) return;
+        if (r) return setRun(r);
+        // Its journal is gone
+        runs = runs.filter((x) => x.id !== to.id);
+        show({ at: 'list' });
+      });
+    }
+    draw();
+  }
+
+  /** The page the tab shows by itself: the newest run, else the sub-sessions, else the flows */
+  function settleView(): void {
+    if (chosen) return draw();
+    const to: View = runs.length ? { at: 'run', id: runs[0].id } : hasTree() ? { at: 'tree' } : { at: 'list' };
+    if (to.at !== view.at || (to.at === 'run' && view.at === 'run' && to.id !== view.id)) show(to);
+    else draw();
+  }
+
+  async function loadRuns(): Promise<void> {
+    const mine = ++token;
+    // Without the engine (or without a session) there are none
+    const found = session ? await source.runs(session).catch(() => []) : [];
+    if (mine !== token) return;
+    runs = found;
+    // The run on screen belongs to this session, whatever the list says
+    if (view.at === 'run' && run && belongs(run, session) && !runs.some((r) => r.id === run!.id)) runs = [lineOf(run), ...runs];
+    settleView();
+  }
+
+  let asking = false;
+  async function loadFlows(): Promise<void> {
+    if (asking || !session) return;
+    asking = true;
+    stale = false;
+    const id = session;
+    const found = await source.list(id).catch(() => []);
+    asking = false;
+    if (id !== session || stale) return void loadFlows();
+    flows = found;
+    draw();
+  }
+
+  /** Another session is on screen. One of the same run or the same tree (a click on a card) changes nothing else. */
+  function showSession(id: string): void {
+    if (id === session) return;
+    const stays = (view.at === 'run' && run && belongs(run, id)) || (view.at === 'tree' && rootOf(id, metas) === rootOf(session, metas));
+    session = id;
+    flows = null;
+    started = null;
+    if (!stays) {
+      chosen = false;
+      runs = [];
+      show({ at: 'list' });
+    } else draw();
+    void loadRuns();
+  }
+
+  function onRun(next: FlowRun): void {
+    if (!belongs(next, session)) return;
+    const before = runs.find((r) => r.id === next.id);
+    const line = lineOf(next);
+    runs = before ? runs.map((r) => (r.id === next.id ? line : r)) : [line, ...runs];
+    const asks = (s?: string): boolean => s === 'waiting' || s === 'paused';
+    // It starts, or it needs the user and the tab was closed
+    if ((!before && !isOver(next.state)) || (asks(next.state) && !asks(before?.state))) appear();
+    if (!before && !isOver(next.state)) {
+      chosen = false;
+      show({ at: 'run', id: next.id });
+    }
+    if (view.at === 'run' && view.id === next.id) setRun(next);
+    else draw();
+  }
+
+  /** How many sub-sessions the session on screen had: the first one brings the tab */
+  let started: number | null = null;
+  function onSessions(next: SessionMeta[]): void {
+    metas = next;
+    const now = session ? treeOf(session, metas).length - 1 : 0;
+    if (started === 0 && now > 0) appear();
+    started = Math.max(0, now);
+    settleView();
+  }
+
+  // ---------- Actions ----------
+
+  async function settle(call: () => Promise<Done>): Promise<Done> {
+    try {
+      return await call();
+    } catch (err) {
+      return { ok: false, error: cleanError(err) };
+    }
+  }
+
+  async function act(call: () => Promise<Done>, otherwise: string): Promise<boolean> {
+    if (busy) return false;
+    busy = true;
+    error = '';
+    draw();
+    const r = await settle(call);
+    busy = false;
+    error = r.ok ? '' : `${otherwise}: ${r.error ?? 'try again.'}`;
+    draw();
+    return r.ok;
+  }
+
+  function stopRun(): void {
+    if (run) void act(() => source.stop(run!.id), "Couldn't stop it");
+  }
+
+  async function startFlow(): Promise<void> {
+    const flow = view.at === 'flow' ? flows?.find((f) => f.name === (view as { name: string }).name) : undefined;
+    if (!flow || mistakesOf(flow) || busy) return;
+    const answers = page.answers();
+    if (!answers) return;
+    let id = '';
+    const ok = await act(async () => {
+      const r = await source.start(session, flow.name, answers);
+      if (r.ok) id = r.runId;
+      return r;
+    }, "Couldn't start it");
+    if (!ok || !id || (view.at === 'run' && view.id === id)) return;
+    chosen = false;
+    show({ at: 'run', id });
+  }
+
+  const cards = (): Card[] => picture?.rows.flatMap((r) => ('card' in r ? [r.card] : r.cards)) ?? [];
+  const cardOf = (id: string): Card | undefined => cards().find((c) => c.id === id);
+
+  function openCard(id: string): void {
+    const card = cardOf(id);
+    if (!card) return;
+    if (card.opens === 'sign') return sign.focus();
+    if (typeof card.opens === 'object' && 'session' in card.opens) return openSession(card.opens.session);
+    if (!open.delete(id)) open.add(id);
+    draw();
+  }
+
+  // ---------- What stands open in a card ----------
+
+  const signsAt = (id: string): boolean => view.at === 'run' && run?.state === 'waiting' && run.signoff?.step === id;
+
+  function inside(id: string): HTMLElement | null {
+    if (signsAt(id)) return sign.el;
+    const card = open.has(id) ? cardOf(id) : undefined;
+    if (!card) return null;
+    if (typeof card.opens === 'object' && 'entries' in card.opens) return entriesOf(id, card.opens.entries);
+    const flow = view.at === 'run' ? run?.flow : flows?.find((f) => view.at === 'flow' && f.name === view.name);
+    const step = flow && allSteps(flow).find((s) => s.name === id);
+    return step ? textOf(step) : null;
+  }
+
+  /** The rounds or entries of a step: rows that keep their place while their states change */
+  function entriesOf(id: string, entries: Entry[]): HTMLElement {
+    const at = insides.get(id) ?? { key: '', el: h('ul', { class: 'flow-entries', 'aria-label': `Sessions of ${id}` }) };
+    insides.set(id, at);
+    const key = JSON.stringify([entries, session]);
+    if (at.key === key) return at.el;
+    at.key = key;
+    entries.forEach((e, i) => {
+      let row = at.el.children.item(i)?.firstElementChild as HTMLButtonElement | null | undefined;
+      if (!row) {
+        row = h('button', { type: 'button' }, h('span', { class: 'flow-state' }), h('span', { class: 'flow-entry-name' }), h('span', { class: 'flow-entry-state' }));
+        at.el.append(h('li', {}, row));
+      }
+      const [mark, name, state] = row.children;
+      if (mark.getAttribute('data-mark') !== e.mark) mark.innerHTML = markHtml(e.mark);
+      mark.setAttribute('data-mark', e.mark);
+      if (name.textContent !== e.text) name.textContent = e.text;
+      if (state.textContent !== e.state) state.textContent = e.state;
+      if (e.session === session) row.setAttribute('aria-current', 'true');
+      else row.removeAttribute('aria-current');
+      row.title = e.text;
+      row.onclick = () => openSession(e.session);
+    });
+    while (at.el.children.length > entries.length) at.el.lastElementChild!.remove();
+    return at.el;
+  }
+
+  /** A step without a session, in its own words: the command and what it printed, or the brief */
+  function textOf(step: FlowStep): HTMLElement {
+    const st = view.at === 'run' ? run?.steps.find((s) => s.step === step.name) : undefined;
+    const key = JSON.stringify([step, st?.output, st?.note]);
+    const before = insides.get(step.name);
+    if (before?.key === key) return before.el;
+    const facts = stepFacts(step);
+    const el = h(
+      'div',
+      { class: 'flow-text' },
+      // The card has the note on one line; a long one is whole here
+      st?.note && st.note.length > 40 ? h('p', {}, st.note) : null,
+      step.command ? h('pre', {}, `$ ${step.command}${st?.output ? `\n${st.output.trimEnd()}` : ''}`) : null,
+      step.brief.trim() ? h('div', { class: 'md', html: renderMarkdown(step.brief) }) : null,
+      facts.length ? h('p', { class: 'flow-facts' }, facts.join(' ')) : null,
+    );
+    if (!el.childNodes.length) el.append(h('p', { class: 'flow-facts' }, 'This step has no text.'));
+    insides.set(step.name, { key, el });
+    return el;
+  }
+
+  scroller.addEventListener('click', (e) => {
+    const copy = (e.target as HTMLElement).closest<HTMLElement>('.code-copy');
+    const code = copy?.closest('.code-block')?.querySelector('code');
+    if (copy && code) void copyWithFeedback(copy, code.textContent ?? '');
+  });
+
+  // ---------- Drawing ----------
+
+  const text = (el: HTMLElement, value: string): void => {
+    if (el.textContent !== value) el.textContent = value;
+  };
+
+  /** The run (and the step in it) that was scrolled to: later the scroll position is the user's */
+  let revealed = '';
+  let drawnMeters = '';
+
+  function draw(): void {
+    const waits = runs.some((r) => r.state === 'waiting' || r.state === 'paused') || (!runs.length && treeOf(rootOf(session, metas), metas).some((m) => m.id !== session && statusOf(m.id).attention));
+    if (dot.hidden === waits) dot.hidden = !waits;
+    const label = waits ? 'Flow, waiting for you' : 'Flow';
+    if (tab.getAttribute('aria-label') !== label) tab.setAttribute('aria-label', label);
+    if (!visible) return clocks();
+
+    if ((view.at === 'list' || view.at === 'flow') && (!flows || stale)) void loadFlows();
+    const flow = view.at === 'flow' ? flows?.find((f) => f.name === (view as { name: string }).name) : undefined;
+    // Its file is gone
+    if (view.at === 'flow' && flows && !flow) view = { at: 'list' };
+    const at = view.at;
+    const now = Date.now();
+    const shown = at === 'run' ? run : null;
+    const over = !!shown && isOver(shown.state);
+    const treeSize = at === 'list' ? treeOf(rootOf(session, metas), metas).length - 1 : 0;
+    const nothing = at === 'list' && !!flows && !flows.length && !runs.length && treeSize < 1;
+
+    if (shown) picture = pictureOf(shown.flow, shown, now, session);
+    else if (flow) picture = pictureOf(flow, null, now);
+    else if (at === 'tree') picture = pictureOfSessions(rootOf(session, metas), metas, { status: statusOf, tokens: tokensOf }, session);
+    else picture = null;
+
+    back.hidden = at === 'list';
+    text(title, shown ? shown.flow.name : at === 'flow' ? (flow?.name ?? '') : at === 'tree' ? 'Sub-sessions' : at === 'list' ? 'Flows' : '');
+    const working = at === 'tree' ? cards().filter((c) => c.mark === 'running').length : 0;
+    text(words, shown ? RUN_WORDS[shown.state] : working ? `${working} running` : '');
+    openFile.hidden = !flow;
+    newFlow.hidden = at !== 'list' || !flows || nothing;
+    stop.hidden = !shown || over || shown.state === 'paused';
+    again.hidden = !over;
+    startBtn.hidden = !flow;
+    startBtn.disabled = busy || !flow || mistakesOf(flow) > 0;
+    stop.disabled = pausedStop.disabled = resume.disabled = busy;
+
+    drawMeters(shown, now);
+    const reason = shown && shown.state !== 'running' && shown.state !== 'waiting' ? (shown.reason ?? (shown.state === 'paused' ? 'It waits for you to go on.' : '')) : '';
+    notice.hidden = !reason;
+    text(noticeText, reason);
+    notice.classList.toggle('bad', shown?.state === 'failed' || shown?.state === 'stuck');
+    resume.hidden = pausedStop.hidden = shown?.state !== 'paused';
+    (resume.parentElement as HTMLElement).hidden = shown?.state !== 'paused';
+    if (shown?.state === 'paused') text(resume, goOn(shown).label);
+    failed.hidden = !error;
+    text(failed, error);
+
+    empty.hidden = !nothing;
+    scroller.hidden = nothing;
+    list.el.hidden = at !== 'list';
+    if (at === 'list') list.draw(flows ?? [], runs, treeSize, now);
+    page.el.hidden = !flow;
+    if (flow) page.draw(flow);
+    graph.el.hidden = !picture;
+    if (picture) {
+      const signed = shown?.signoff && signsAt(shown.signoff.step) && sign.show(shown.signoff);
+      graph.draw(picture, shown || flow ? `Steps of ${(shown?.flow ?? flow)!.name}` : 'Sub-sessions');
+      if (signed) {
+        sign.fold();
+        graph.layout();
+      }
+    }
+    if (shown) reveal(shown);
+    clocks();
+  }
+
+  /** The step at work is brought into view once, and again when one begins to wait for the user */
+  function reveal(r: FlowRun): void {
+    const step = (cards().find((c) => c.mark === 'waiting') ?? cards().find((c) => c.mark === 'running'))?.id;
+    const key = `${r.id} ${r.state === 'waiting' ? step : ''}`;
+    if (!step || key === revealed) return;
+    const first = !revealed.startsWith(`${r.id} `);
+    revealed = key;
+    if (first || (r.state === 'waiting' && !scroller.contains(document.activeElement))) graph.reveal(step);
+  }
+
+  function drawMeters(r: FlowRun | null, now: number): void {
+    const rows: { name: string; text: string; part: number | null }[] = r ? meters(r, seenAt, now) : [];
+    if (r?.worktree) rows.push({ name: 'Branch', text: r.worktree.branch, part: null });
+    const key = JSON.stringify(rows);
+    meterBox.hidden = !rows.length;
+    if (key === drawnMeters) return;
+    drawnMeters = key;
+    // No focus and nothing open is in here: it is written anew
+    meterBox.replaceChildren(
+      ...rows.flatMap((m) => [
+        h('span', {}, m.name),
+        m.part === null ? h('span', { class: 'flow-value wide', title: m.text }, m.text) : h('span', { class: 'flow-bar' }, h('i', { style: `width:${(m.part * 100).toFixed(1)}%` })),
+        ...(m.part === null ? [] : [h('span', { class: 'flow-value' }, m.text)]),
+      ]),
+    );
+  }
+
+  const asked = new Set<string>();
+  function tokensOf(id: string): number | undefined {
+    if (!tokens.has(id) && !asked.has(id)) {
+      asked.add(id);
+      rpc('context.breakdown', id).then((b) => {
+        if (tokens.has(id) || !b?.tokens) return;
+        tokens.set(id, b.tokens);
+        soon();
+      }, () => {});
+    }
+    return tokens.get(id);
+  }
+
+  let queued = false;
+  /** After this event's other listeners, and once for many events */
+  function soon(): void {
+    if (queued) return;
+    queued = true;
+    setTimeout(() => {
+      queued = false;
+      draw();
+    }, 60);
+  }
+
+  // Times tick once a second and the arcs turn in steps, both only while the tab shows something at work
+  let ticking = 0;
+  let turning = 0;
+  let turn = 0;
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function clocks(): void {
+    const live = visible && !!picture?.live && view.at === 'run';
+    if (live && !ticking) ticking = window.setInterval(draw, 1000);
+    else if (!live && ticking) ticking = (window.clearInterval(ticking), 0);
+    const turns = visible && !still.matches && !!root.querySelector('.flow-mark.running');
+    if (turns && !turning) turning = window.setInterval(() => root.style.setProperty('--flow-spin', `${(turn = (turn + 30) % 360)}deg`), 125);
+    else if (!turns && turning) turning = (window.clearInterval(turning), 0);
+  }
+
+  // ---------- Following ----------
+
+  let changing = 0;
+  function follow(next: FlowSource): void {
+    unfollow();
+    source = next;
+    unfollow = source.follow(onRun, () => {
+      window.clearTimeout(changing);
+      changing = window.setTimeout(() => {
+        stale = true;
+        void loadRuns();
+      }, 150);
+    });
+  }
+  follow(appFlows);
+  bus.on('session-shown', showSession);
+  bus.on('sessions', onSessions);
+  bus.on('agent-event', (ev, id) => {
+    if (!TELLING.has(ev.type)) return;
+    if (ev.type === 'context') tokens.set(id, ev.context.tokens);
+    if (!runs.length && metas.some((m) => m.id === id)) soon();
+  });
+
+  return {
+    setVisible(on: boolean): void {
+      if (on && !session) showSession(sessionId());
+      if (visible === on) return;
+      visible = on;
+      draw();
+    },
+    debug: {
+      /** Flows and runs from memory; null: the app's again */
+      mock(files: FlowInfo[] | null, started: FlowRun[] = []): void {
+        mock = files && mockFlows(files, started);
+        follow(mock?.source ?? appFlows);
+        const id = session || sessionId();
+        session = '';
+        view = { at: 'list' };
+        run = null;
+        revealed = '';
+        showSession(id);
+      },
+      push: (r: FlowRun, quiet?: boolean) => mock?.push(r, quiet),
+      files: (next: FlowInfo[]) => mock?.files(next),
+      refuse: (why: string) => mock?.refuse(why),
+      calls: () => mock?.calls(),
+      state: () => ({ view, session, runs: runs.map((r) => [r.id, r.state]), run: run?.state, open: [...open], graph: graph.debug(), ticking: ticking > 0, turning: turning > 0 }),
+    },
+  };
+}

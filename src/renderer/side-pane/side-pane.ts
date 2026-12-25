@@ -1,15 +1,16 @@
 // The side pane next to the transcript: its one tab strip, where the browser's page tabs and the open tools (Diff,
-// Terminal, each pane a mod adds through mods-host.ts) are all tabs in the order they were opened, the pane's toggle,
+// Terminal, Flow, each pane a mod adds through mods-host.ts) are all tabs in the order they were opened, the pane's toggle,
 // the browser's URL bar, the New tab page, and the native browser view's bounds and visibility, which follow the pane
 // because the view floats above the page. The rail that resizes it is pane-resizer.ts; the browser's bars, interstitial
 // and downloads tray are browser-bars.ts; the find bar is browser-find.ts; the page tabs themselves are browser-pane.ts.
 
-import type { BrowserState, ChangeDiff, ChangeEntry, ChangesApi, SiloHarnessApi, TerminalApi, TerminalTabInfo } from '../../shared/types';
+import type { BrowserState, ChangeDiff, ChangeEntry, ChangesApi, SessionStatus, SiloHarnessApi, TerminalApi, TerminalTabInfo } from '../../shared/types';
 import { createBrowserBars } from './browser-bars.js';
 import { createBrowserFind } from './browser-find.js';
 import { createBrowserPane, hostOf } from './browser-pane.js';
 import { createChangesPane, mockChangesSource } from './changes.js';
 import { byId } from '../dom.js';
+import { createFlowPane } from '../flows/index.js';
 import { icon } from '../icons.js';
 import type { ModPaneTabs } from '../mods/index.js';
 import { createNewTabPage, type NewTabTool } from './new-tab-page.js';
@@ -20,7 +21,7 @@ import { forgetFile } from '../tool-calls/index.js';
 import { onPush, rpc } from '../rpc.js';
 
 /** A built-in tab, or a mod's tab view as 'mod:<mod key>/<view id>' (mods-host.ts makes those). */
-export type PaneTab = 'browser' | 'diff' | 'terminal' | `mod:${string}`;
+export type PaneTab = 'browser' | 'diff' | 'terminal' | 'flow' | `mod:${string}`;
 
 export interface SidePaneDeps {
   shell: HTMLElement;
@@ -44,9 +45,12 @@ export interface SidePaneDeps {
   /** The session on screen, and a message to its agent (comments on the diff); false: not sent */
   sessionId(): string;
   sendComments(text: string): Promise<boolean>;
+  /** The Flow tab: how a session stands, and a click on one */
+  statusOf(id: string): SessionStatus;
+  openSession(id: string): void;
 }
 
-export function createSidePane({ shell, main: mainEl, browserView, dialogs, browser, changesApi, terminalApi, dialogOpen, pageOpen, focusComposer, showError, cleanError, confirm, sessionId, sendComments }: SidePaneDeps) {
+export function createSidePane({ shell, main: mainEl, browserView, dialogs, browser, changesApi, terminalApi, dialogOpen, pageOpen, focusComposer, showError, cleanError, confirm, sessionId, sendComments, statusOf, openSession }: SidePaneDeps) {
   const sidePane = byId('side-pane');
   const browserPane = byId('browser-pane');
   const diffPane = byId('diff-pane');
@@ -60,6 +64,8 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
   const terminalPaneEl = byId('terminal-pane');
   const paneTabTerminal = byId<HTMLButtonElement>('pane-tab-terminal');
   const terminalBusyDot = byId('pane-terminal-busy');
+  const flowPaneEl = byId('flow-pane');
+  const paneTabFlow = byId<HTMLButtonElement>('pane-tab-flow');
   const urlEl = byId<HTMLInputElement>('url');
   const backBtn = byId<HTMLButtonElement>('back-btn');
   const fwdBtn = byId<HTMLButtonElement>('fwd-btn');
@@ -122,7 +128,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
   let paneVisible = true;
   let paneTab: PaneTab = 'browser';
   /**
-   * The strip in order: 'page:<id>' for a page tab, the tab itself for an open tool ('diff', 'terminal',
+   * The strip in order: 'page:<id>' for a page tab, the tab itself for an open tool ('diff', 'terminal', 'flow',
    * 'mod:<view key>'). New ones go last; the tools and their order are kept with the pane (localStorage 'paneTools').
    */
   let order: string[] = [];
@@ -144,13 +150,14 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
 
   const modTabKey = (tab: PaneTab): string | null => (tab.startsWith('mod:') ? tab.slice(4) : null);
   const isPage = (entry: string) => entry.startsWith('page:');
-  const isToolTab = (v: unknown): v is PaneTab => typeof v === 'string' && (v === 'diff' || v === 'terminal' || (v.startsWith('mod:') && v.length > 4));
+  const isToolTab = (v: unknown): v is PaneTab => typeof v === 'string' && (v === 'diff' || v === 'terminal' || v === 'flow' || (v.startsWith('mod:') && v.length > 4));
   const isOpen = (tab: PaneTab) => order.includes(tab);
 
   /** A tool's tab element: the built-in buttons, or the one the mod host made for a mod's pane (null: not there yet) */
   function toolElement(tab: PaneTab): HTMLElement | null {
     if (tab === 'diff') return paneTabDiff;
     if (tab === 'terminal') return paneTabTerminal;
+    if (tab === 'flow') return paneTabFlow;
     const key = modTabKey(tab);
     return (key && paneMods?.tabs().find((t) => t.key === key)?.el) || null;
   }
@@ -177,7 +184,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     if (fresh.length) order = pagesPlaced ? [...order, ...fresh] : [...fresh, ...order];
     if (pages.length) pagesPlaced = true;
     const shown = drawnEntries().map((e) => entryElement(e)!);
-    const closed = [paneTabDiff, paneTabTerminal, ...(paneMods?.tabs().map((t) => t.el) ?? [])].filter((el) => !shown.includes(el));
+    const closed = [paneTabDiff, paneTabTerminal, paneTabFlow, ...(paneMods?.tabs().map((t) => t.el) ?? [])].filter((el) => !shown.includes(el));
     [...shown, ...closed].forEach((el, i) => {
       if (strip.children.item(i) !== el) strip.insertBefore(el, strip.children.item(i));
     });
@@ -327,7 +334,8 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     browserPane.hidden = paneTab !== 'browser';
     diffPane.hidden = paneTab !== 'diff';
     terminalPaneEl.hidden = paneTab !== 'terminal';
-    for (const [tab, el] of [['diff', paneTabDiff], ['terminal', paneTabTerminal]] as const) {
+    flowPaneEl.hidden = paneTab !== 'flow';
+    for (const [tab, el] of [['diff', paneTabDiff], ['terminal', paneTabTerminal], ['flow', paneTabFlow]] as const) {
       el.classList.toggle('active', paneTab === tab);
       el.setAttribute('aria-selected', String(paneTab === tab));
     }
@@ -344,6 +352,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     newTabPage.refresh();
     changesPane.setVisible(showDiff);
     terminalPane.setVisible(showTerminal);
+    flowPane.setVisible(paneVisible && paneTab === 'flow');
     syncBrowserView();
     if (persist) {
       try {
@@ -501,6 +510,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
         ? { tab: 'terminal:new', title: 'New terminal', iconHtml: icon('terminal'), kbd: '⌘ T' }
         : { tab: 'terminal', title: 'Terminal', iconHtml: icon('terminal'), kbd: '⌘ ⇧ T' },
       { tab: 'diff', title: 'Diff', iconHtml: icon('file-diff'), kbd: '⌘ ⇧ D', count: changeCount },
+      { tab: 'flow', title: 'Flow', iconHtml: icon('flow'), kbd: '⌘ ⇧ F' },
       ...(paneMods?.tabs() ?? []).map((t) => ({ tab: `mod:${t.key}`, title: t.title, iconHtml: t.el.querySelector('.tab-icon')?.innerHTML ?? '' })),
     ],
     open: (tab) => {
@@ -555,6 +565,22 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     sendComments,
     commit: () => ({ info: (root) => rpc('commit.info', root), suggest: (files, root) => rpc('commit.suggest', files, root), run: (req) => rpc('commit.run', req), pullRequest: (root) => rpc('commit.pullRequest', root) }),
     openLink: (url) => void browser.openExternal(url),
+  });
+
+  // Flow tab
+  const flowPane = createFlowPane({
+    root: flowPaneEl,
+    tab: paneTabFlow,
+    sessionId,
+    statusOf,
+    openSession,
+    showDiff: () => showPaneTab('diff'),
+    appear: () => {
+      if (isOpen('flow')) return;
+      openTool('flow');
+      applyPane();
+    },
+    cleanError,
   });
 
   // Terminal tab
@@ -710,7 +736,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
       }
     }
     order = [...order.filter(isPage), ...tools];
-    paneTab = (savedTab === 'diff' || savedTab === 'terminal') && tools.includes(savedTab) ? savedTab : 'browser';
+    paneTab = (savedTab === 'diff' || savedTab === 'terminal' || savedTab === 'flow') && tools.includes(savedTab) ? savedTab : 'browser';
     if (pendingModTab && !tools.includes(pendingModTab)) pendingModTab = null;
     const w = Number(localStorage.getItem('browserWidth'));
     if (w > 0) width.setWidth(w);
@@ -734,6 +760,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
   return {
     changesPane,
     terminalPane,
+    flowPane,
     terminalSource,
     visible: () => paneVisible,
     tab: () => paneTab,

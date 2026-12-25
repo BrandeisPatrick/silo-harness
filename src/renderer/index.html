@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="pages.css">
   <link rel="stylesheet" href="session-messages.css">
   <link rel="stylesheet" href="auto-blocked.css">
+  <link rel="stylesheet" href="flows.css">
 </head>
 <body>
   <div id="mod-background" class="mod-background" aria-hidden="true" hidden></div>
@@ -135,6 +136,7 @@
           <div id="pane-tabs" class="pane-tabs" role="tablist" aria-label="Side pane tabs">
             <button type="button" id="pane-tab-diff" class="pane-tab strip-tab" role="tab" aria-label="Diff" aria-selected="false" aria-controls="diff-pane" data-tab="diff" data-tip="Diff" data-tip-kbd="⌘ ⇧ D" tabindex="-1" hidden><span class="tab-icon" data-icon="file-diff"></span><span class="tab-title">Diff</span><span id="pane-diff-count" class="count-badge" hidden>0</span><span class="tab-close" aria-hidden="true" data-tip="Close Diff" data-icon="x" data-icon-size="14"></span></button>
             <button type="button" id="pane-tab-terminal" class="pane-tab strip-tab" role="tab" aria-label="Terminal" aria-selected="false" aria-controls="terminal-pane" data-tab="terminal" data-tip="Terminal" data-tip-kbd="⌘ ⇧ T" tabindex="-1" hidden><span class="tab-icon" data-icon="terminal"></span><span class="tab-title">Terminal</span><span id="pane-terminal-busy" class="busy-dot" hidden></span><span class="tab-close" aria-hidden="true" data-tip="Close Terminal" data-icon="x" data-icon-size="14"></span></button>
+            <button type="button" id="pane-tab-flow" class="pane-tab strip-tab" role="tab" aria-label="Flow" aria-selected="false" aria-controls="flow-pane" data-tab="flow" data-tip="Flow" data-tip-kbd="⌘ ⇧ F" tabindex="-1" hidden><span class="tab-icon" data-icon="flow"></span><span class="tab-title">Flow</span><span class="busy-dot waits" hidden></span><span class="tab-close" aria-hidden="true" data-tip="Close Flow" data-icon="x" data-icon-size="14"></span></button>
           </div>
           <button type="button" id="browser-tab-new" class="icon-btn chrome-btn strip-new" aria-label="New tab" data-tip="New tab" data-tip-kbd="⌘ ⇧ N" data-icon="plus"></button>
         </div>
@@ -209,6 +211,9 @@
           <div id="terminal-host" class="term-host"></div>
           <div id="terminal-empty" class="term-empty" hidden></div>
         </section>
+
+        <!-- Agents at work together: a flow's run, a flow before it starts, or the sub-sessions (src/renderer/flows) -->
+        <section class="flow-pane" id="flow-pane" role="tabpanel" aria-label="Flow" hidden></section>
       </section>
 
       <!-- At the window's top-right corner, over the strip or the top bar: the ⋯ menu and the pane's one toggle -->

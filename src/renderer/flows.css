@@ -1,0 +1,179 @@
+/* The Flow tab (src/renderer/flows): agents at work together, as cards with lines between them. Grey and thin like its
+   neighbour, the Diff tab. The accent says what runs now, red what failed, and the ink line what waits for the user.
+   The drawing places every card itself (flow-graph.ts); here is only how things look. */
+
+.flow-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.flow-pane[hidden], .flow-pane [hidden] { display: none; }
+
+.flow-head { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px 0 16px; }
+.flow-home { margin-left: -8px; color: var(--text-400); }
+.flow-title { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 600; color: var(--text-100); }
+.flow-words { flex: none; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.flow-head .btn { flex: none; }
+.btn.flow-approve { background: var(--answer-fill); border-color: transparent; color: var(--answer-ink); }
+.btn.flow-approve:hover { background: color-mix(in srgb, var(--answer-fill) 88%, var(--answer-ink)); }
+.btn.flow-approve:active { background: color-mix(in srgb, var(--answer-fill) 80%, var(--answer-ink)); }
+
+/* Time and cost against their limits */
+.flow-meters { flex: none; display: grid; grid-template-columns: auto minmax(40px, 1fr) auto; align-items: center; gap: 4px 12px; padding: 0 16px 14px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.flow-value { font-variant-numeric: tabular-nums; }
+.flow-value.wide { grid-column: 2 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-bar { height: 3px; border-radius: 2px; background: var(--bg-300); overflow: hidden; }
+.flow-bar > i { display: block; height: 100%; min-width: 3px; border-radius: 2px; background: var(--text-200); }
+
+/* Why a run stands still, and what to do */
+.flow-notice { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border-top: 1px solid var(--border-subtle); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-100); }
+.flow-notice p { flex: 1 1 180px; margin: 0; overflow-wrap: anywhere; }
+.flow-notice.bad p { color: var(--danger); }
+.flow-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.flow-error { flex: none; margin: 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--danger); overflow-wrap: anywhere; }
+.flow-pane > .flow-error { padding: 0 16px 12px; }
+
+.flow-scroll { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--border-subtle); }
+
+/* ---------- The drawing ---------- */
+
+.flow-graph { position: relative; }
+.flow-lines { position: absolute; left: 0; top: 0; pointer-events: none; }
+.flow-steps { margin: 0; padding: 0; list-style: none; }
+
+.flow-down, .flow-loop { --line: color-mix(in srgb, var(--text-400) 42%, transparent); }
+.flow-down.reached, .flow-loop.used { --line: var(--text-400); }
+.flow-graph.live .flow-loop.used { --line: var(--accent); }
+.flow-lines path { fill: none; stroke: var(--line); stroke-width: 1.25; }
+.flow-lines .used path { stroke-width: 1.5; }
+.flow-lines .flow-tip { fill: var(--line); stroke: none; }
+.flow-lines text { fill: var(--text-400); font: 400 var(--fs-micro) var(--font); font-variant-numeric: tabular-nums; }
+.flow-graph.live .flow-loop.used text { fill: var(--accent); }
+
+.flow-group { position: absolute; box-sizing: border-box; border: 1px dashed var(--border); border-radius: var(--r-card-lg); }
+.flow-group-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 31px; padding: 0 12px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.flow-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.flow-card { position: absolute; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg-000); }
+.flow-card[data-state="running"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.flow-card[data-state="waiting"] { border-color: var(--text-100); box-shadow: 0 0 0 1px var(--text-100); }
+.flow-card[data-state="todo"], .flow-card[data-state="skipped"] { border-color: var(--border-subtle); }
+
+.flow-main {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; gap: 0 10px; width: 100%; padding: 8px 12px; border-radius: 7px; text-align: left;
+  grid-template-areas: "state name note" ". who time";
+  transition: background-color 0.1s;
+}
+.flow-main:hover { background: var(--surface-hover); }
+.flow-main:active { background: var(--hover); }
+.flow-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Its session is the one on screen: the grey of the sidebar's row */
+.flow-card:has(> .flow-main[aria-current]) { background: var(--bg-300); }
+.flow-main[aria-current]:hover { background: var(--pressed); }
+.flow-card[data-shape="under"] .flow-main { grid-template-areas: "state name name" ". who time" ". note note"; }
+/* A narrow card: one line under the other; the note and the time share one when they fit */
+.flow-card[data-shape="tight"] .flow-main { position: relative; display: flex; flex-wrap: wrap; padding: 8px 10px 8px 36px; }
+.flow-card[data-shape="tight"] .flow-state { position: absolute; left: 10px; top: 8px; }
+.flow-card[data-shape="tight"] :is(.flow-name, .flow-who) { flex: 1 0 100%; order: -1; }
+.flow-card[data-shape="tight"] .flow-note:empty { display: none; }
+
+.flow-state { grid-area: state; display: flex; align-items: center; height: var(--lh-ui); }
+.flow-name { grid-area: name; font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 600; color: var(--text-100); }
+.flow-who { grid-area: who; }
+.flow-note { grid-area: note; }
+.flow-time { grid-area: time; }
+.flow-who, .flow-note, .flow-time { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.flow-note { color: var(--text-200); }
+.flow-note.bad { color: var(--danger); }
+.flow-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.flow-time, .flow-card[data-shape="beside"] .flow-note { text-align: right; }
+/* It opens in its place: a list always says so, a step's own text when the card is looked at */
+/* (it takes no room in the line: a name is never broken or cut for it) */
+.flow-main:is([data-opens="text"], [data-opens="list"]) .flow-name::after { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 -13px 2px 7px; border: solid var(--text-400); border-width: 0 1.25px 1.25px 0; transform: rotate(-45deg); }
+.flow-main[aria-expanded="true"] .flow-name::after { margin-bottom: 4px; transform: rotate(45deg); }
+.flow-main[data-opens="text"][aria-expanded="false"]:not(:hover, :focus-visible) .flow-name::after { opacity: 0; }
+.flow-name, .flow-card[data-shape="tight"] .flow-who, .flow-card[data-shape="under"] .flow-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.flow-card[data-shape="tight"] .flow-name { -webkit-line-clamp: 3; }
+.flow-card:not([data-shape="tight"]) .flow-who, .flow-card:not([data-shape="under"]) .flow-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-card[data-shape="beside"] .flow-note { line-height: var(--lh-ui); }
+.flow-card[data-state="todo"] .flow-name { color: var(--text-400); }
+.flow-card[data-state="skipped"] { opacity: 0.6; }
+.flow-card[data-state="skipped"] .flow-name { font-weight: 500; color: var(--text-400); }
+
+.flow-mark { flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; color: var(--text-400); }
+.flow-mark.todo { color: color-mix(in srgb, var(--text-400) 55%, transparent); }
+.flow-mark.running { color: var(--accent); stroke-width: 1.75; transform: rotate(var(--flow-spin, 0deg)); }
+.flow-mark.running .flow-track { stroke: color-mix(in srgb, var(--accent) 22%, transparent); }
+.flow-mark.paused { color: var(--text-100); }
+.flow-mark.waiting { color: var(--text-100); stroke-width: 3; }
+.flow-mark.done { color: var(--text-100); }
+.flow-mark.failed { color: var(--danger); }
+.flow-mark .flow-solid { fill: currentColor; stroke: none; }
+.flow-mark .flow-cut { stroke: var(--bg-000); }
+
+/* What a card opens: under its lines, in line with its name */
+.flow-more:not(:empty) { padding: 0 12px 12px 38px; }
+.flow-card[data-shape="tight"] .flow-more:not(:empty) { padding: 0 10px 10px 12px; }
+.flow-entries { max-height: 252px; margin: 0 -8px; padding: 0; overflow-y: auto; list-style: none; }
+.flow-entries button { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border-radius: var(--r-control); font-size: var(--fs-small); line-height: var(--lh-small); text-align: left; }
+.flow-entries button:hover { background: var(--hover); }
+.flow-entries button:focus-visible { outline-offset: -2px; }
+.flow-entry-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-100); }
+.flow-entries [aria-current] { background: var(--bg-300); }
+.flow-entry-state { flex: none; color: var(--text-400); }
+.flow-text, .flow-sign { font-size: var(--fs-small); line-height: 19px; color: var(--text-200); }
+.flow-text > *, .flow-sign p { margin: 0; }
+.flow-text > * + * { margin-top: 8px; }
+.flow-facts { color: var(--text-400); }
+.flow-text pre { max-height: 200px; padding: 8px 10px; overflow: auto; border-radius: var(--r-control); background: var(--code-bg); font: var(--fs-micro)/18px var(--mono); color: var(--text-200); white-space: pre-wrap; overflow-wrap: anywhere; }
+.flow-pane .md h1, .flow-pane .md h2, .flow-pane .md h3, .flow-pane .md h4 { margin: 12px 0 4px; font-size: var(--fs-small); line-height: 19px; }
+.flow-pane .md > :first-child { margin-top: 0; }
+.flow-pane .md p, .flow-pane .md ul, .flow-pane .md ol, .flow-pane .md blockquote, .flow-pane .md .code-block, .flow-pane .md .table-wrap { margin-bottom: 8px; }
+.flow-pane .md > :last-child { margin-bottom: 0; }
+.flow-pane .md table { font-size: var(--fs-small); line-height: var(--lh-small); }
+
+/* A signature */
+.flow-sign { display: flex; flex-direction: column; gap: 12px; padding-top: 2px; }
+.flow-sign-body { display: flex; flex-direction: column; gap: 12px; }
+.flow-changed { color: var(--text-100); font-weight: 500; }
+.flow-result, .flow-files { padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+.flow-sign h4 { margin: 0 0 4px; font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 600; color: var(--text-100); }
+.flow-result.folded .md { max-height: 200px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 72%, transparent); mask-image: linear-gradient(#000 72%, transparent); }
+.flow-files ul { margin: 0; padding: 0; list-style: none; }
+.flow-files li { display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
+.flow-files .change-base { font-weight: 500; }
+.flow-rest { color: var(--text-400); }
+.flow-text-btn { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; border-radius: 3px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
+.flow-text-btn:hover { color: var(--text-100); text-decoration-color: currentColor; }
+.flow-back { gap: 8px; }
+.flow-back textarea { min-height: 68px; font-size: var(--fs-small); }
+
+/* ---------- Before a run: the list, and a flow's page ---------- */
+
+.flow-list { padding: 8px 8px 16px; }
+.flow-list h3 { margin: 0; padding: 8px 8px 4px; font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 400; color: var(--text-400); }
+.flow-part-session + .flow-part-flows:not(:empty) { margin-top: 8px; }
+.flow-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px; border-radius: var(--r-card); text-align: left; transition: background-color 0.1s; }
+.flow-row:hover { background: var(--hover); }
+.flow-row:active { background: var(--pressed); }
+.flow-row:focus-visible { outline-offset: -2px; }
+.flow-row > .icon, .flow-row > .flow-mark { margin-top: 2px; }
+.flow-row > .icon { color: var(--text-400); }
+.flow-row-text { flex: 1; min-width: 0; }
+.flow-row-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 500; color: var(--text-100); }
+.flow-row-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.flow-row-side { flex: none; font-size: var(--fs-small); line-height: var(--lh-ui); color: var(--text-400); }
+.flow-row-side.bad { color: var(--danger); }
+.flow-row > .flow-row-go { margin-top: 3px; }
+
+.flow-start { display: flex; flex-direction: column; gap: 14px; max-width: 672px; padding: 14px 16px 4px; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); }
+.flow-start p { margin: 0; }
+.flow-part-asks { display: flex; flex-direction: column; gap: 12px; }
+.flow-part-facts { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.flow-part-problems { font-size: var(--fs-small); line-height: var(--lh-small); }
+.flow-part-problems .bad { color: var(--danger); }
+.flow-part-problems ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.flow-part-problems li { display: grid; grid-template-columns: 56px minmax(0, 1fr); padding: 2px 0; }
+.flow-line-no { color: var(--text-400); font-variant-numeric: tabular-nums; }
+.flow-ask-hint { display: none; color: var(--danger); font-size: var(--fs-small); line-height: var(--lh-small); }
+.flow-start input[aria-invalid] { border-color: var(--danger-line); }
+.flow-start input[aria-invalid] + .flow-ask-hint { display: block; }
+
+/* Something waits for the user: the dot of the sidebar, on the tab */
+.busy-dot.waits { background: var(--attention); }

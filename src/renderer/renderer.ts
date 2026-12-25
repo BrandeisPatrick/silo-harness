@@ -1042,6 +1042,9 @@ document.addEventListener('keydown', (e) => {
   } else if (k === 'd' && e.shiftKey) {
     e.preventDefault();
     togglePane('diff');
+  } else if (k === 'f' && e.shiftKey) {
+    e.preventDefault();
+    togglePane('flow');
   } else if (k === 't' && e.shiftKey) {
     e.preventDefault();
     toggleTerminal();
@@ -1230,6 +1233,8 @@ const pane = createSidePane({
   confirm: confirmAction,
   sessionId: () => currentSessionId() ?? '',
   sendComments: sendPlain,
+  statusOf: (id) => statusOf(id),
+  openSession: (id) => void openFromPage(id),
 });
 const { changesPane, terminalPane, terminalSource, showPaneTab, togglePane, toggleTerminal, openNewTerminal, paneTabsChanged, paneLayoutChanged, syncBrowserView, setBrowserVisible, reportBounds, trackBounds, applyBrowserState } = pane;
 
@@ -1527,7 +1532,7 @@ sidebarView = createSidebar({
     if (shell.classList.contains('sidebar-collapsed')) toggleSidebar();
   },
 });
-Object.assign(window.__oc_debug!, { sidebar: sidebarView.debug });
+Object.assign(window.__oc_debug!, { sidebar: sidebarView.debug, flow: pane.flowPane.debug });
 
 // [feature:tasks]
 
