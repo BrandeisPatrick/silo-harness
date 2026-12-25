@@ -539,7 +539,9 @@ const trashed = () => (fs.existsSync(path.join(tmp, 'trash')) ? fs.readdirSync(p
   commit('acme/fmt', { 'skills/lint/SKILL.md': md({ name: 'lint', description: 'Lints' }, 'x') });
   write(path.join(config, 'plugins', 'fmt', 'hook.js'), '// mine');
   s = silo('update', 'fmt');
+  check('10: files you changed are named before the update, with your change', /You changed these files of it:\n {2}hook\.js {2}the new version leaves it as it was\n +your change:\n[^]*\+\/\/ mine/.test(s.out), s);
   s = silo('update', 'fmt', '--yes');
+  check('10: … and where they are, after it', /files you had changed in fmt are kept, in \S*plugins\/local\/fmt\./.test(s.out) && /Updated fmt\./.test(s.out) && [['fmt'], ['local', 'fmt']].every((at) => fs.readFileSync(path.join(config, 'plugins', ...at, 'hook.js'), 'utf8') === '// mine'), s);
   check('10: an update', /\/fmt:lint .*\[new\]/.test(s.out) && /Updated fmt/.test(s.out), s);
   commit('acme/market', { '.claude-plugin/marketplace.json': { name: 'acme-tools', plugins: [{ name: 'in', source: './plugins/in', description: 'In it' }, { name: 'bare', source: './plugins/bare' }] } });
   s = silo('install', 'acme/market');

@@ -66,9 +66,10 @@ Providers
 Plugins
   plugin list                        the installed ones
   plugin install <link>              show what a plugin holds, then install it: a Git link, owner/repo, or a folder
-  plugin update [<name>]             look for a newer version of one, or of all
+  plugin update [<name>]             look for a newer version of one, or of all (plugin rollback <name>: back again)
   plugin set <name> [<key>=<value>]  its settings, or change one
   plugin enable|disable|remove <name>
+  plugin new|check <folder>          write one of your own, and see what is wrong with it
 
 Settings
   config path                        where settings.json and config.json are
@@ -235,15 +236,19 @@ The names "ollama" and "portkey" belong to the built-in providers.`,
   config unset <key>
 
 Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provider".`,
-  plugin: `Usage: silo plugin <list|install|update|set|enable|disable|remove> ...
+  plugin: `Usage: silo plugin <list|install|update|rollback|agree|set|enable|disable|remove|new|check> ...
 
-  plugin list
-  plugin install <link> [--pick <name>] [--set <key>=<value>] [--yes]
-  plugin update [<name>] [--yes]
+  plugin list                                     what is installed: version, commit, and what of yours stands above it
+  plugin install <link> [--pick <name>] [--set <key>=<value>] [--agree <key>] [--yes]
+  plugin update [<name>] [--agree <key>] [--take <file>] [--yes]
+  plugin rollback <name>                          the version before the last update again
+  plugin agree <name> [<key> ...] [--undo]        what it would change of your settings, and your yes to it
   plugin set <name> [<key>=<value> ...] [--set-env <key>=<VAR>]
   plugin enable <name>
   plugin disable <name>
   plugin remove <name>
+  plugin new <folder> [--needs <git>]             write a plugin to start from, on top of another one
+  plugin check <folder>                           what is wrong with it, with file and line; exits 1 when it would not install or work as written
 
 <link> is a Git link (https://github.com/owner/repo, or one of its folders), owner/repo, or a folder. Plugins made for
 Claude Code and those of agent-plugins.org both work. install and update first show what the plugin holds, with the exact
@@ -252,6 +257,9 @@ commands its hooks and servers run, and then ask; with nobody to ask (a script) 
   --pick <name>   which plugin, when the link holds several (a marketplace)
   --set k=v       a value for a setting the plugin asks for (repeat it; an empty value puts back the default)
   --set-env k=VAR the same, taken from the environment variable VAR: the only way to give a secret
+  --agree <key>   your yes to a setting of the plugin's that loosens something or sends something somewhere (repeat it);
+                  without it such a setting is left out, also with --yes
+  --take <file>   in an update, the new version's in the place of a file you changed (repeat it); without it yours stays
   --yes           install without asking
 
 The app sees a change at once when it is open.`,
@@ -346,15 +354,15 @@ const AUDIT_FLAGS = new Set(['from', 'to', 'session', 'csv']);
 /** … and `silo usage` */
 const USAGE_FLAGS = new Set(['since', 'by', 'csv']);
 /** Flags that may be repeated: each value is kept */
-const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', 'since', 'by', ...RUN_VALUE_FLAGS]);
-const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'csv', ...RUN_BOOL_FLAGS]);
+const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer', 'agree', 'take']);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', 'since', 'by', ...RUN_VALUE_FLAGS]);
+const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'csv', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
 function parseArgs(argv) {
   const pos = [];
-  const flags = { header: [], allow: [], deny: [], set: [], 'set-env': [], 'add-dir': [], answer: [] };
+  const flags = { header: [], allow: [], deny: [], set: [], 'set-env': [], 'add-dir': [], answer: [], agree: [], take: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') {
@@ -1269,16 +1277,6 @@ async function acpCmd(words, flags) {
 
 // ---------- Plugins ----------
 
-const PART_WORDS = { hook: ['hook', 'hooks'], server: ['MCP server', 'MCP servers'], skill: ['skill', 'skills'], command: ['command', 'commands'], agent: ['agent', 'agents'], mod: ['mod', 'mods'] };
-
-function partsLine(parts) {
-  const words = Object.entries(PART_WORDS).flatMap(([kind, [one, many]]) => {
-    const n = parts.filter((p) => p.kind === kind).length;
-    return n ? [`${n} ${n === 1 ? one : many}`] : [];
-  });
-  return words.join(', ') || 'nothing this app uses';
-}
-
 /** The values --set and --set-env give (and `plugin set`'s own arguments), by key */
 function settingsFrom(flags, settings, pairs = []) {
   const values = {};
@@ -1300,58 +1298,59 @@ function settingsFrom(flags, settings, pairs = []) {
   return values;
 }
 
-/** A plugin's settings, a line each: the key, what it is set to, what it is */
-function settingLines(settings) {
-  const wide = Math.max(0, ...settings.map((s) => s.key.length));
-  const shown = (s) => (s.secret ? (s.set ? '(saved)' : '') : s.value === undefined ? '' : [s.value].flat().join(', ')) || (s.required ? '(needed)' : '(not set)');
-  const most = Math.min(30, Math.max(0, ...settings.map((s) => shown(s).length)));
-  return settings.map((s) => `  ${s.key.padEnd(wide)}  ${shown(s).padEnd(most)}  ${s.title}${s.choices ? `: ${s.choices.join(', ')}` : ''}${s.secret ? ' (a secret)' : ''}`);
-}
-
-/** What a fetched plugin holds, for the terminal: first what runs, in full, then the rest, a line each */
-function reviewText(r) {
-  return [...r.brings.map((b) => `${factsText(b)}\n\n--- needed by ${r.name}:\n`), factsText(r)].join('\n');
-}
-
-function factsText(r) {
-  const wide = Math.min(44, Math.max(0, ...r.parts.map((p) => p.name.length)));
-  const line = (p) => {
-    const text = p.kind === 'hook' || p.kind === 'server' ? p.detail : p.detail.length > 90 ? `${p.detail.slice(0, 89)}…` : p.detail;
-    return `  ${PART_WORDS[p.kind][0].padEnd(10)}  ${p.name.padEnd(wide)}  ${text.replace(/\n/g, `\n${' '.repeat(wide + 16)}`)}${p.reads?.length ? `  (reads ${p.reads.join(', ')})` : ''}${p.isNew ? '  [new]' : ''}`.trimEnd();
-  };
-  const runs = r.parts.filter((p) => p.kind === 'hook' || p.kind === 'server');
-  const rest = r.parts.filter((p) => !runs.includes(p));
-  return [
-    [r.title, r.version].filter(Boolean).join(' '),
-    [r.source, r.commit].filter(Boolean).join(' · '),
-    ...(r.description ? [r.description] : []),
-    ...(r.replaces ? [`Takes the place of ${[r.replaces.source, r.replaces.version, r.replaces.commit].filter(Boolean).join(' · ')}. What is new or changed is marked; a script behind the rest may have changed too.`] : []),
-    ...(r.edited ? ['', r.edited] : []),
-    ...(runs.length ? ['', 'Runs on this Mac as you, outside the sandbox:', ...runs.map(line)] : []),
-    ...(rest.length ? ['', 'Adds:', ...rest.map(line)] : []),
-    ...(r.parts.length ? [] : ['', r.needs.length ? `Brings together ${r.needs.map((n) => n.name).join(', ')}.` : 'Holds nothing this app uses.']),
-    ...(r.settings.length ? ['', 'Its settings:', ...settingLines(r.settings)] : []),
-    ...(r.gone?.length ? ['', `No longer in it: ${r.gone.join(', ')}`] : []),
-    ...(r.notes.length ? ['', `Not used here: ${r.notes.join('; ')}`] : []),
-    ...(r.problems.length ? ['', ...r.problems.map((p) => `Problem: ${p}`)] : []),
-  ].join('\n');
-}
-
-function askYesNo(question) {
+/** `usual`: the answer of an empty line */
+function askYesNo(question, usual = false) {
   const rl = require('node:readline').createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((resolve) => {
     rl.on('close', () => resolve(false));
-    rl.question(`${question} [y/N] `, (a) => {
-      resolve(/^y(es)?$/i.test(a.trim()));
+    rl.question(`${question} [${usual ? 'Y/n' : 'y/N'}] `, (a) => {
+      resolve(a.trim() ? /^y(es)?$/i.test(a.trim()) : usual);
       rl.close();
     });
   });
 }
 
+/**
+ * The answers to a review, by plugin: which of the settings that need one get a yes (--agree <key>), and which files of
+ * yours give way to the new version's (--take <file>).
+ */
+function answersFrom(flags, reviewed) {
+  const answers = { agree: {}, take: {} };
+  const give = (what, wanted, has, none) => {
+    for (const x of wanted) {
+      const of = reviewed.filter((r) => has(r, x));
+      if (!of.length) fail(`${none} "${x}" (see what it says above, or: silo plugin --help)`, 2);
+      for (const r of of) (answers[what][r.name] ??= []).push(x);
+    }
+  };
+  give('agree', flags.agree, (r, x) => r.sets.some((s) => s.key === x && s.asks), 'nothing in it needs a yes to');
+  give('take', flags.take, (r, x) => (r.mine ?? []).some((m) => m.file === x), 'you did not change a file');
+  return answers;
+}
+
+/** The questions a review leaves open, one at a time: each value that needs a yes, each file of yours it meets */
+async function askEach(reviewed, answers) {
+  const { editText, setText } = load('plugins/index.js');
+  for (const r of reviewed) {
+    for (const key of new Set(r.sets.filter((s) => s.asks && !s.agreed).map((s) => s.key))) {
+      if (answers.agree[r.name]?.includes(key)) continue;
+      const rows = r.sets.filter((s) => s.key === key && !s.agreed);
+      if (await askYesNo(`\n${rows.map((s) => setText(s)).join('\n')}\nUse this?`)) (answers.agree[r.name] ??= []).push(key);
+    }
+    for (const m of r.mine ?? []) {
+      if (answers.take[r.name]?.includes(m.file)) continue;
+      if (!(await askYesNo(`\n${editText(m)}\nKeep yours?`, true))) (answers.take[r.name] ??= []).push(m.file);
+    }
+  }
+}
+
 /** Shows a review, asks, installs. Without a terminal and without --yes it only shows it. */
 async function agreeAndInstall(svc, r, verb, flags) {
+  const { reviewText } = load('plugins/index.js');
   const values = settingsFrom(flags, r.settings);
+  const reviewed = [...r.brings, r];
   if (!JSON_OUT) process.stdout.write(`${reviewText(r)}\n\n`);
+  const answers = answersFrom(flags, reviewed);
   const canAsk = process.stdin.isTTY && process.stdout.isTTY && !JSON_OUT;
   if (!flags.yes && !(canAsk && (await askYesNo(`${verb} ${r.name}?`)))) {
     svc.cancel(r.token);
@@ -1361,20 +1360,30 @@ async function agreeAndInstall(svc, r, verb, flags) {
     }
     return null;
   }
-  const plugin = await svc.install(r.token, values);
-  if (!JSON_OUT) for (const x of [...r.brings, r]) {
-    const { kept } = (x.edited && svc.list().find((p) => p.name === x.name)) || {};
-    if (kept) process.stdout.write(`The files you had changed in ${x.name} are in ${kept}.\n`);
+  if (!flags.yes) await askEach(reviewed, answers);
+  const plugin = await svc.install(r.token, values, answers);
+  if (!JSON_OUT) for (const x of reviewed) {
+    const now = svc.list().find((p) => p.name === x.name);
+    const waits = [...new Set(now?.sets.filter((s) => s.asks && !s.agreed && !s.waits).map((s) => s.key) ?? [])];
+    if (now?.kept && (x.edited || answers.take[x.name])) process.stdout.write(`Your own files that ${x.name} no longer uses are in ${now.kept}.\n`);
+    if (x.mine?.some((m) => !answers.take[x.name]?.includes(m.file))) process.stdout.write(`The files you had changed in ${x.name} are kept, in ${now.local.dir}.\n`);
+    if (waits.length) process.stdout.write(`Not used until you say yes: ${waits.join(', ')} (silo plugin agree ${x.name}).\n`);
   }
   return plugin;
 }
 
+/** A folder may be given as a shell gives one: "./tools", "../tools" */
+const linkOf = (text) => (/^\.{1,2}(\/|$)/.test(text) || (!/^[\w.-]+\/[\w.-]+(?:#.*)?$|^[~/]|:/.test(text) && fs.statSync(text, { throwIfNoEntry: false })?.isDirectory()) ? path.resolve(text) : text);
+
 async function pluginCmd(sub, args, flags) {
-  if (!sub) fail('plugin needs a command: list, install, update, set, enable, disable or remove (see: silo plugin --help)', 2);
-  const { Plugins, REMOVED_DIR } = load('plugins/index.js');
+  if (!sub) fail('plugin needs a command: list, install, update, rollback, agree, set, enable, disable, remove, new or check (see: silo plugin --help)', 2);
+  const { checkPlugin, checkText, listText, needOf, newPlugin, Plugins, REMOVED_DIR, settingLines, setText } = load('plugins/index.js');
+  const { cfg, layer } = effective();
   // The Trash is the app's to use: what is removed here waits in a folder until the app moves it there
   let aside = '';
   const svc = new Plugins({
+    layer,
+    keychain: () => cfg.keychain !== false,
     trash: async (dir) => {
       const to = path.join(svc.dir, REMOVED_DIR);
       fs.mkdirSync(to, { recursive: true });
@@ -1390,13 +1399,25 @@ async function pluginCmd(sub, args, flags) {
     if (sub === 'list') {
       if (name) fail('plugin list takes no arguments', 2);
       const plugins = svc.list();
-      const wide = (key) => Math.max(0, ...plugins.map((p) => p[key].length));
-      return emit(plugins.length ? plugins.map((p) => `${p.name.padEnd(wide('name'))}  ${p.enabled ? 'on ' : 'off'}  ${p.version.padEnd(wide('version'))}  ${p.source.padEnd(wide('source'))}  ${partsLine(p.parts)}${p.problems.map((x) => `\n  Problem: ${x}`).join('')}`).join('\n') : 'No plugins. Add one: silo plugin install <link>', { plugins });
+      return emit(plugins.length ? listText(plugins) : 'No plugins. Add one: silo plugin install <link>', { plugins });
     }
-    if (sub === 'install') {
+    if (sub === 'new') {
+      only(1, 'one folder');
+      const dir = path.resolve(name);
+      const need = flags.needs ? await needOf(svc, linkOf(flags.needs)) : undefined;
+      const made = newPlugin(dir, need);
+      return emit(`${made.name} is in ${dir}:\n${made.files.map((f) => `  ${f}`).join('\n')}\n\nTry it:  silo plugin check ${name}\n         silo plugin install ${linkOf(name) === name ? dir : name}`, { name: made.name, dir, files: made.files, ...(need ? { needs: need } : {}) });
+    }
+    if (sub === 'check') {
+      only(1, 'one folder');
+      const found = await checkPlugin(svc, path.resolve(name));
+      const ok = !found.findings.some((f) => f.wrong);
+      if (!ok) process.exitCode = 1;
+      return emit(checkText(found), { ok, installs: !!found.facts, name: found.name, version: found.version, findings: found.findings });
+    }
+    if (sub === 'install' || sub === 'add') {
       only(1, 'one link');
-      // A folder may be given as a shell gives one: "./tools", "../tools"
-      const got = await svc.fetch(/^\.{1,2}(\/|$)/.test(name) ? path.resolve(name) : name);
+      const got = await svc.fetch(linkOf(name));
       let review = got.review;
       if (got.catalog) {
         const { catalog } = got;
@@ -1426,7 +1447,7 @@ async function pluginCmd(sub, args, flags) {
             continue;
           }
           const plugin = await agreeAndInstall(svc, review, 'Update', flags);
-          results.push(plugin ? { name: n, state: 'updated', version: plugin.version, commit: plugin.commit, ...(review.edited && plugin.kept ? { kept: plugin.kept } : {}) } : { name: n, state: 'available', review });
+          results.push(plugin ? { name: n, state: 'updated', version: plugin.version, commit: plugin.commit, ...(plugin.kept ? { kept: plugin.kept } : {}), ...(plugin.local ? { local: plugin.local } : {}) } : { name: n, state: 'available', review });
           if (plugin && !JSON_OUT) emit(`Updated ${n}.`);
         } catch (err) {
           if (names.length === 1) throw err;
@@ -1436,6 +1457,19 @@ async function pluginCmd(sub, args, flags) {
         }
       }
       return emit('', { updated: results });
+    }
+    if (sub === 'rollback') {
+      only(1, 'one name');
+      const plugin = await svc.rollback(name);
+      return emit(`${name} is at ${[plugin.version, plugin.commit].filter(Boolean).join(' · ') || 'the version before'} again.${plugin.local ? ` Your own files stand over it (${plugin.local.dir}).` : ''}`, { name, version: plugin.version, commit: plugin.commit });
+    }
+    if (sub === 'agree') {
+      if (!name) fail('plugin agree takes a name, then the settings you say yes to (see: silo plugin --help)', 2);
+      const find = () => svc.list().find((p) => p.name === name);
+      if (!find()) fail(`there is no plugin "${name}"`, 1);
+      for (const key of args.slice(1)) await svc.agree(name, key, !flags.undo);
+      const sets = find().sets.filter((s) => s.asks);
+      return emit(sets.length ? sets.map((s) => setText(s, Math.max(...sets.map((x) => x.key.length)))).join('\n') : `${name} asks for no yes.`, { name, sets });
     }
     if (sub === 'set') {
       if (!name) fail('plugin set takes a name, then <key>=<value> (see: silo plugin --help)', 2);
