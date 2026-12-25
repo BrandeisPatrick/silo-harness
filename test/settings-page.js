@@ -317,6 +317,11 @@ const { check, done } = require('./support/check.js');
     check('check choices: a chosen model that is listed is not added twice', M.checkChoices(groups, 'ollama:qwen3:8b').filter((c) => c.value === 'ollama:qwen3:8b').length === 1);
     // Settings → Agents: the model of an agent
     const lists = [{ name: 'gw', label: 'Gateway', models: ['anthropic/claude-haiku-5.5', 'openai/gpt-x'] }, { name: 'ollama', label: 'Ollama', models: ['qwen3:8b'] }];
+    const orgs = [{ name: 'acme', label: 'Acme', usable: true, models: ['ok-1', 'no-1'], refused: (id) => (id === 'no-1' ? 'Your organisation does not allow the model no-1.' : undefined) }];
+    cc = M.checkChoices(orgs, '');
+    check('check choices: a model an organisation does not allow stays there, with the reason', cc.length === 3 && !cc[1].refused && /organisation/.test(cc[2].refused), cc);
+    const oc = M.agentModelChoices('inherit', '', orgs).items;
+    check('agent model: … grey here too', oc.length === 3 && !oc[1].off && /organisation/.test(oc[2].off) && oc[2].note === 'Not allowed', oc);
     const ac = M.agentModelChoices('haiku', '', lists);
     check('agent model: what its file asks for first, marked as in use, then the session\'s, then every model', JSON.stringify(ac.items.map((c) => c.value)) === JSON.stringify(['', 'inherit', 'gw:anthropic/claude-haiku-5.5', 'gw:openai/gpt-x', 'ollama:qwen3:8b']) && ac.items[0].label === 'haiku' && ac.items[0].note === 'In use' && ac.more === 0, ac);
     check('agent model: a file that names none has one way to say so', JSON.stringify(M.agentModelChoices('inherit', '', lists).items.slice(0, 2).map((c) => c.value)) === JSON.stringify(['', 'gw:anthropic/claude-haiku-5.5']) && M.agentModelChoices('', '', []).items[0].label === 'Same as the session');

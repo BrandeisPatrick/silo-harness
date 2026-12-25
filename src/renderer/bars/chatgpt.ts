@@ -34,4 +34,4 @@ export const chatGptSignIn = {
 };
 
 /** No ChatGPT plan is in use or ready to be: the window offers one. */
-export const offersChatGpt = (config: AppConfig): boolean => !allProviders(config).some((p) => p.type === 'chatgpt' && p.key !== 'missing');
+export const offersChatGpt = (config: AppConfig): boolean => !config.providerView?.noChatGpt && !allProviders(config).some((p) => p.type === 'chatgpt' && p.key !== 'missing');

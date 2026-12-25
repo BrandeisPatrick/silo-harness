@@ -18,7 +18,8 @@ function modelFor(cfg: AppConfig, purpose: ModelPurpose): { cfg: AppConfig } | {
   const m = namedModel(cfg, spec);
   if (!m) return { problem: `"${spec}" is not "<provider>:<model>" of a provider that is set up; the session's model is used` };
   const on = withModel(cfg, m.provider, m.model);
-  const { error } = resolveProvider(on);
+  const { error, refused } = resolveProvider(on);
+  if (refused) return { problem: `${refused} The session's model is used.` };
   return error ? { problem: `${error} Until then the session's model is used` } : { cfg: on };
 }
 

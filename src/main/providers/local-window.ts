@@ -9,6 +9,7 @@
 
 import type { AppConfig } from '../../shared/types';
 import { isRecord } from '../platform';
+import { mustAllow } from './allowed';
 import { fetchFor } from './key-command';
 import { ollamaRoot } from './ollama';
 import { resolveProvider } from './providers';
@@ -59,6 +60,7 @@ export function knownWindow(r: Resolved): LocalWindow | null {
 }
 
 async function json(url: string, r: Resolved, signal: AbortSignal, body?: unknown): Promise<Record<string, unknown> | null> {
+  mustAllow(url);
   const headers: Record<string, string> = { ...(r.apiKey ? { authorization: `Bearer ${r.apiKey}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) };
   const res = await fetchFor(r)(url, { signal, headers, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) });
   if (!res.ok) return null;

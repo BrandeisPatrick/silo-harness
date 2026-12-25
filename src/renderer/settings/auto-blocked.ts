@@ -19,10 +19,13 @@ import { openMenu } from '../widgets/index.js';
 let messages: HTMLElement | null = null;
 /** Has the agent try again, unless a run goes on (which reads that it may) */
 let retry: () => void = () => undefined;
+/** Only an organisation's rules count: nobody saves a yes for good */
+let onlyTheirs: () => boolean = () => false;
 
-export function setupAutoBlocked(d: { messages: HTMLElement; retry(): void }): void {
+export function setupAutoBlocked(d: { messages: HTMLElement; retry(): void; onlyTheirs(): boolean }): void {
   messages = d.messages;
   retry = d.retry;
+  onlyTheirs = d.onlyTheirs;
   registerTranscriptItem('auto_blocked', (item) => {
     const b = (item as { block?: AutoBlock }).block;
     if (!b || typeof b.id !== 'string') return null;
@@ -122,7 +125,7 @@ function setEnd(el: HTMLElement, state: 'allow' | 'allowed' | null): void {
   end.append(once);
   // A command on one line can have a rule of its own: this very command, in this project
   const command = el.dataset.command;
-  if (!command) return;
+  if (!command || onlyTheirs()) return;
   const always = make('Always allow…');
   always.onclick = () =>
     openMenu(

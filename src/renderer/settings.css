@@ -66,6 +66,9 @@ dialog.dialog.settings-dialog {
 .sp-group:first-of-type > .sp-group-title { margin-top: 16px; }
 .sp-note { margin: 8px 0 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
 .sp-note.error { color: var(--danger); }
+.sp-off-note { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; color: var(--text-200); }
+.sp-off-note[hidden] { display: none; }
+.sp-managed-locks { margin: 2px 0 0; padding: 0; list-style: none; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; }
 .sp-group > .sp-note { margin: 0; padding: 14px 0; border-top: 1px solid var(--border-subtle); }
 .sp-title + .sp-group > .sp-note:first-child, .sp-toolbar + .sp-form + div > .sp-group > .sp-note:first-child { border-top: none; }
 
@@ -256,6 +259,8 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .sp-picker-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .sp-picker-item { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px; border-radius: var(--r-control); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-100); cursor: pointer; }
 .sp-picker-item.active { background: var(--hover); }
+.sp-picker-item[aria-disabled="true"] { cursor: default; }
+.sp-picker-item[aria-disabled="true"] .sp-picker-text { opacity: 0.45; }
 .sp-picker-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-picker-note { flex: none; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .sp-picker-empty, .sp-picker-foot { padding: 6px 10px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }

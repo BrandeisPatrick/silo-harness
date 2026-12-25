@@ -13,6 +13,8 @@ export interface LockdownOptions {
   windows: () => (BrowserWindow | null)[];
   /** Whether the mod on this origin label is on and holds the network permission */
   networkAllowed: (label: string) => boolean;
+  /** Whether the organisation allows the site a mod with that permission asks for (default: every site) */
+  siteAllowed?: (url: string) => boolean;
   /** Every refused navigation or request (for logs and tests) */
   onBlock?: (what: { kind: 'navigation' | 'request'; label: string; url: string }) => void;
 }
@@ -85,7 +87,7 @@ export function installModLockdown(opts: LockdownOptions): () => void {
       if (target) {
         // mod://: a mod page loads only its own files; a web page loads none. Frame navigations are will-frame-navigate's.
         if (!isNavigation) cancel = (!!label && label !== target) || (!label && web);
-      } else cancel = !!label && !opts.networkAllowed(label);
+      } else cancel = !!label && (!opts.networkAllowed(label) || opts.siteAllowed?.(details.url) === false);
       if (cancel) opts.onBlock?.({ kind: 'request', label: label || 'web page', url: details.url });
       callback({ cancel });
     });

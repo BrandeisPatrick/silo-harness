@@ -152,9 +152,10 @@ silo provider test
 | `space new\|list\|show\|remove`, `--space <name>` | A closed place per customer, and any command in it ([spaces.md](spaces.md)). |
 | `audit [--from <day>] [--to <day>] [--session <id>] [--csv]` | What was done and what allowed it, from the [audit log](records.md#the-audit-log). |
 | `usage [--since 30d] [--by project,model,day,purpose] [--csv]` | What the model calls of all sessions came to ([usage](records.md#usage)). |
-| `doctor [--reach]` | What the app would use right now (files, provider, base URL, model, proxy, whether the key is set) and what is wrong. It calls nobody; `--reach` [tries every connection](#check-the-connections). |
+| `doctor [--reach]` | What the app would use right now (files, provider, base URL, model, proxy, whether the key is set, what your organisation locked) and what is wrong. It calls nobody; `--reach` [tries every connection](#check-the-connections). |
+| `doctor --policy` | What your [organisation's settings](enterprise.md) hold here, with each lock tried. Exit code 0 when all of them hold. |
 
-Every command but `run` and `acp`, which have their own output, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, with a one-line reason.
+Every command but `run` and `acp`, which have their own output, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, 5 for what your organisation does not allow, with a one-line reason.
 
 A key is never taken from a command-line argument, which would stay in your shell history: `--key-env VAR` names the variable that holds it, and `--key-stdin` reads it from standard input (`pbpaste | silo provider add openrouter --type openrouter --key-stdin`, or type it at the prompt, where it is not shown) and stores it as `apiKey` in your settings.json.
 
@@ -196,9 +197,10 @@ git diff origin/main | silo run --no-secrets --timeout 10m --max-turns 40 --json
 | --- | --- |
 | `~/.silo-harness/settings.json` | Yours. Always applied. The command line writes here, and so does Settings → Models → Add provider. |
 | `<project>/.silo-harness/settings.json` | A project's. Applied only once you [trust it](#trusting-a-projects-file); an edit withdraws the approval. Wins over yours. |
+| `/Library/Application Support/Silo Harness/managed-settings.json` | Your organisation's, if there is one (`/etc/silo-harness/` on Linux). Over all the others, and nobody but an administrator can change it. See [For an organisation](enterprise.md). |
 | `~/Library/Application Support/Silo Harness/config.json` | What the window's Settings write. It also keeps the MCP servers' trust (`mcpTrusted`, `mcpTrustedEntries`) and the values typed for a project's servers (`mcpProjectValues`), which only Settings → MCP servers changes. |
 
-Precedence: defaults < config.json < your settings.json < the project's. A field a file sets is read-only in Settings (a lock on its control says so) and is never written into config.json. A value of the wrong type, or an unknown key, is skipped and reported (in Settings → Developer → Configuration files, in `silo doctor`); the rest of the file still applies. `${VAR}` and `${VAR:-default}` are expanded in every string. The schema, for editors and agents: [settings.schema.json](https://brandeispatrick.github.io/silo-harness/settings.schema.json) (put it in `"$schema"`).
+Precedence: defaults < config.json < your settings.json < the project's < your organisation's. A field a file sets is read-only in Settings (a lock on its control says so) and is never written into config.json. A value of the wrong type, or an unknown key, is skipped and reported (in Settings → Developer → Configuration files, in `silo doctor`); the rest of the file still applies. `${VAR}` and `${VAR:-default}` are expanded in every string. The schema, for editors and agents: [settings.schema.json](https://brandeispatrick.github.io/silo-harness/settings.schema.json) (put it in `"$schema"`).
 
 ### Trusting a project's file
 
@@ -365,7 +367,7 @@ Some companies hand out keys that last an hour. `keyCommand` names the command t
 - **What it prints:** the key alone, or JSON with `token` and `expiresAt` (a date, or seconds since 1970) or `expiresIn` (seconds). What `az account get-access-token` prints works as it is.
 - **When it runs:** when the first request needs a key, a minute before the key ends, and once more when the service refuses it (401). It has 60 seconds, so a sign-in page may open in your browser. Without an expiry the key is used until it is refused.
 - **Where the key is:** in memory only, never in a file, a log or the window. Settings → Models says "Key from a command".
-- **How it runs:** in `/bin/sh`, in your home folder, with the PATH of your login shell. Only your own files may name one: a project's `keyCommand` is ignored with a problem line, since it would run a command of the repository's choosing.
+- **How it runs:** in `/bin/sh`, in your home folder, with the PATH of your login shell. Only your own files may name one: a project's `keyCommand` is ignored with a problem line, since it would run a command of the repository's choosing. Your [organisation](enterprise.md) may turn these commands off.
 - `silo provider add work --type openai-compatible --base-url … --key-command "…"` writes the entry, and `silo provider test work` tries it.
 
 ### The network
@@ -397,7 +399,7 @@ For a company's network: a proxy, a certificate authority of its own, or no inte
 - **A proxy that wants a password:** `"http://name:${PROXY_PASSWORD}@proxy.example.com:8080"`, or the whole address through `silo config set network.proxy --stdin`. Write special characters as in a web address (`@` is `%40`). It is not shown in the window or in logs, but the programs Silo starts need it, so the agent's commands can read it.
 - **Changes apply at once**, without a restart.
 
-**Only your own settings.json may set `network`.** A project's file may not, nor may its `env` block set the variables above: a proxy or a certificate authority of a repository's choosing could read everything you send. Both are ignored there with a problem line.
+**Only your own settings.json and your [organisation's](enterprise.md) may set `network`.** A project's file may not, nor may its `env` block set the variables above: a proxy or a certificate authority of a repository's choosing could read everything you send. Both are ignored there with a problem line.
 
 #### Check the connections
 
@@ -530,7 +532,7 @@ What the agent is told about itself and its work is a list of named parts. For a
 | `skills`, `mentions`, `tasks` | what a skill and a file named with @ are, and the task list |
 | `images`, `agents`, `schedules`, `sessions`, `flows`, `mods` | what a feature needs the agent to know |
 
-**What always stays.** `place` (where it runs, and what an approval means there), `permissions` (what to do when an action is not permitted), the rules for text from `browser` and `web` pages and from MCP servers, and how a `--schema` `answer` is given. No setting, file or agent changes those. Instructions files, the list of skills and the MCP servers have switches of their own.
+**What always stays.** `place` (where it runs, and what an approval means there), `permissions` (what to do when an action is not permitted), the rules for text from `browser` and `web` pages and from MCP servers, and how a `--schema` `answer` is given. No setting, file or agent changes those; only an [organisation](enterprise.md) may. Instructions files, the list of skills and the MCP servers have switches of their own.
 
 A [custom agent](agents.md#its-place-in-the-prompt) can do the same in its file. A project's file may only `append`. The parts are read when a run starts, so a change counts from your next message. A part that cannot be used stays as it was, with a line in Settings → Developer → Configuration files and in `silo doctor`.
 

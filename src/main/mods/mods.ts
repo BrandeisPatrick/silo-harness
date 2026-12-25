@@ -9,6 +9,7 @@ import { dialog, shell } from 'electron';
 import type { App, ModsService } from '../app';
 import type { LookKind, ModCaller, ModInfo, ModLayout, ModLookTarget, ModPermission, ModSeat, ModsConfig } from '../../shared/mods';
 import type { AppConfig } from '../../shared/types';
+import { policy } from '../config';
 import { configDir, projectConfigDir, projectFolder } from '../platform';
 import { trashItem } from '../platform';
 import { type InstalledPlugin, installedPlugins, loadSkills, pluginsOn } from '../workspace';
@@ -114,7 +115,9 @@ function cloneMods(m: ModsConfig): ModsConfig {
 export function createMods(app: App, host: ModsHost = electronHost(app)): ModsController {
   const userRoot = () => path.join(configDir(), 'mods');
   const backgroundsDir = path.join(app.userData, 'backgrounds');
-  const mods = () => app.config().mods;
+  const off = () => policy.why('feature', 'mods');
+  // Turned off by the organisation: as in safe mode, the app's own alone are left
+  const mods = () => (off() ? { ...app.config().mods, safeMode: true } : app.config().mods);
 
   // Late-bound so the registry's first scan can run before the rest exists.
   let ctl: ModsController | null = null;
@@ -164,7 +167,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
    * and not a user or project mod in safe mode. Its files are served and its preview frames answered, with only
    * what it was granted (nothing, before its first Use).
    */
-  const previewable = (m: ModInfo): boolean => !!m.manifest && hasLookParts(m.manifest) && m.state !== 'invalid' && m.state !== 'paused' && !(app.config().mods.safeMode && m.scope !== 'bundled');
+  const previewable = (m: ModInfo): boolean => !!m.manifest && hasLookParts(m.manifest) && m.state !== 'invalid' && m.state !== 'paused' && !(mods().safeMode && m.scope !== 'bundled');
   const serve: ServeContext = {
     lookup: (label) => {
       const m = registry.byLabel(label);
@@ -184,6 +187,10 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
       return { ...cur, mods: next };
     });
 
+  const mustAllow = (): void => {
+    const no = off();
+    if (no) throw new Error(no);
+  };
   const must = (key: unknown): ModInfo => {
     const m = registry.get(String(key));
     if (!m) throw new Error(`No mod ${String(key)}.`);
@@ -212,6 +219,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
       } else if (JSON.stringify(next.mods) !== JSON.stringify(prev.mods)) registry.recompute();
       configChanged();
     }),
+    policy.onChange(() => registry.scan()),
     // The provider and model a mod reads are those of the session on screen
     app.runtime.onModel(() => configChanged()),
     app.runtime.onForeground(() => configChanged()),
@@ -225,6 +233,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     h('mods.permissions', () => ({ methods: { ...MOD_METHOD_PERMISSIONS }, events: { ...MOD_EVENT_PERMISSIONS } })),
     h('mods.setEnabled', (key, on) => {
       const m = must(key);
+      if (on && m.scope !== 'bundled') mustAllow();
       if (on && !m.manifest) throw new Error(`${m.id} has no valid mod.json, so it cannot be turned on. ${m.problems[0]?.message ?? ''}`.trim());
       change((c) => {
         if (m.manifest && !hasFeatureParts(m.manifest) && hasLookParts(m.manifest)) {
@@ -254,7 +263,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     h('mods.use', (patch, opts) => {
       if (!isRecord(patch)) throw new Error('mods.use needs the looks to use, e.g. { "conversation": "<mod key>/<look id>" } (null for Default).');
       const approve = isRecord(opts) && opts.approve === true;
-      const cfg = app.config().mods;
+      const cfg = mods();
       const next: [LookKind, string | null][] = [];
       const approving = new Map<string, ModInfo>();
       for (const [kind, ref] of Object.entries(patch)) {
@@ -275,6 +284,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
         const m = owner ? registry.get(owner) : undefined;
         if (!m || !m.manifest || !isPartOf(k, ref, m.key, m.manifest)) throw new Error(`${ref} is not a ${KIND_WORDS[k]} of an installed mod.`);
         if (!m.approved) {
+          if (m.scope !== 'bundled') mustAllow();
           if (m.scope !== 'bundled' && cfg.safeMode) throw new Error('Safe mode is on: the looks of your mods and of a project stay off until you leave it.');
           if (!approve) throw new Error(`${m.manifest.name} has not been approved yet: its first Use asks first (pass { approve: true } once the user agreed).`);
           approving.set(m.key, m);
@@ -324,6 +334,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
       }).mods.layout;
     }),
     h('mods.setSafeMode', (on) => {
+      if (!on) mustAllow();
       change((c) => {
         c.safeMode = !!on;
       });

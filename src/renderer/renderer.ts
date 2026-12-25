@@ -1530,7 +1530,7 @@ setupImageView({ messages: messagesEl, openLightbox, showError: showInlineError 
 
 // [feature:auto-blocked]
 import { setupAutoBlocked } from './settings/index.js';
-setupAutoBlocked({ messages: messagesEl, retry: () => void (running() || sendPlain('Try it again')) });
+setupAutoBlocked({ messages: messagesEl, retry: () => void (running() || sendPlain('Try it again')), onlyTheirs: () => !!config.managed?.rules });
 
 // [feature:next-step]
 import { setupNextStep } from './transcript/index.js';

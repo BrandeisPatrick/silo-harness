@@ -29,12 +29,16 @@ const PLACE = { window: 'in the window', phone: 'on the phone', editor: 'in the 
 const HOLDS = { once: '', session: 'for the session', project: 'for the project', skill: 'for the skill' };
 const BY: Record<string, string> = { mode: 'by the mode', sandbox: 'to run in the sandbox', 'earlier answer': 'by an earlier answer', check: "by Auto mode's check", flow: 'by the flow', settings: 'by the settings', nobody: 'since nobody was there to ask', stop: 'since it was stopped' };
 
+/** An organisation's ask rule, as a line has it (agent/tool-run.ts) */
+const THEIR_ASK = 'permissions.ask: ';
+
 function decided(l: AuditLine): string {
   if (!l.by) return l.decision ?? '';
   const by =
     l.by === 'rule' ? `by the rule ${l.rule}`
     : l.by === 'hook' ? `by the hook ${l.hook ?? ''}`.trimEnd()
-    : l.by === 'person' ? ['by a person', l.from && PLACE[l.from], l.scope && HOLDS[l.scope], l.rule && `(asked by the rule ${l.rule})`, l.hook && `(asked by the hook ${l.hook})`].filter(Boolean).join(' ')
+    : l.by === 'organisation' ? `by your organisation (${l.rule ?? `the hook ${l.hook ?? ''}`.trimEnd()})`
+    : l.by === 'person' ? ['by a person', l.from && PLACE[l.from], l.scope && HOLDS[l.scope], l.rule && (l.rule.startsWith(THEIR_ASK) ? `(asked by your organisation: ${l.rule})` : `(asked by the rule ${l.rule})`), l.hook && `(asked by the hook ${l.hook})`].filter(Boolean).join(' ')
     : `${BY[l.by] ?? `by ${l.by}`}${l.by === 'mode' && l.mode ? ` (${l.mode})` : ''}`;
   return `${l.decision} ${by}${l.decision === 'allowed' && l.ok === false ? ', and it failed' : ''}`;
 }

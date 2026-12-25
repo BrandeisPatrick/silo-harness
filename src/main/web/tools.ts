@@ -6,10 +6,12 @@
 
 import { MODEL_RESULT_CHARS } from '../sessions';
 import { siteDecision } from '../browser';
-import { BlockedError, checkUrl, fetchUrl, HttpError, StoppedError, TimeoutError, type NetHooks } from './fetch';
+import { policy } from '../config';
+import { BlockedError, checkSite, fetchUrl, HttpError, StoppedError, TimeoutError, type NetHooks } from './fetch';
 import { htmlToMarkdown } from './html';
 import { PROVIDER_LABELS, providerHost, runSearch, searchSettings, SearchError, type SearchOptions } from './search';
-import { formatBytes, type Tool, type ToolContext } from '../tools';
+import { refusalIn } from '../platform';
+import { formatBytes, type Tool, type ToolContext, type ToolResult } from '../tools';
 
 export const DEFAULT_MAX_CHARS = 20_000;
 /** Room for what goes around a part of the page: the header, the title, the fence, the note and the line on reading on. */
@@ -130,6 +132,8 @@ function errorLine(err: unknown): string {
   return `Error: ${err instanceof Error ? err.message : String(err)}`;
 }
 
+const failed = (err: unknown): ToolResult => ({ content: errorLine(err), notAllowed: refusalIn(err) });
+
 /** web_fetch, with test seams (`hooks` for the network, `cache`); the registered tool has none. */
 export function webFetchTool(opts: { hooks?: NetHooks; cache?: PageCache } = {}): Tool {
   const cache = opts.cache ?? new PageCache();
@@ -155,9 +159,9 @@ export function webFetchTool(opts: { hooks?: NetHooks; cache?: PageCache } = {})
       let target: URL;
       try {
         // Checked before the card: an address that will never be fetched does not ask.
-        target = checkUrl(raw, opts.hooks);
+        target = checkSite(raw, opts.hooks);
       } catch (err) {
-        return { content: errorLine(err) };
+        return failed(err);
       }
       target.hash = '';
       const denied = await siteCheck('web_fetch', target.href, `Fetch ${clipUrl(target.href)}`, ctx);
@@ -188,7 +192,7 @@ export function webFetchTool(opts: { hooks?: NetHooks; cache?: PageCache } = {})
           page = { at: Date.now(), title, url: out.url, text, note };
           cache.set([target.href, out.url], page);
         } catch (err) {
-          return { content: errorLine(err) };
+          return failed(err);
         }
       }
       return { content: formatPage(page, start, maxChars) };
@@ -254,7 +258,7 @@ export function webSearchTool(opts: { search?: SearchOptions } = {}): Tool {
       const host = providerHost(settings) || PROVIDER_LABELS[settings.provider];
       const detail = `Search ${host} for "${query}"${siteArg ? ` on ${siteArg}` : ''}`;
       const denied = await searchApproval(detail, settings.provider === 'searxng' ? settings.baseUrl : `https://${host}/`, ctx);
-      if (denied) return { content: denied };
+      if (denied) return denied;
       try {
         const results = await runSearch(settings, query, count, siteArg || undefined, { ...opts.search, signal: ctx.signal });
         const label = PROVIDER_LABELS[settings.provider];
@@ -263,7 +267,7 @@ export function webSearchTool(opts: { search?: SearchOptions } = {}): Tool {
         return { content: fence('web_search_results', { query, provider: label }, lines) };
       } catch (err) {
         if (err instanceof SearchError) return { content: `Error: ${err.message}` };
-        return { content: errorLine(err) };
+        return failed(err);
       }
     },
   };
@@ -274,10 +278,15 @@ export function webSearchTool(opts: { search?: SearchOptions } = {}): Tool {
  * mode refuses a custom card (agent/permissions.ts), so there the provider's site card asks instead, by the browser's
  * rule: the site allowed for the session or always counts.
  */
-async function searchApproval(detail: string, providerUrl: string, ctx: ToolContext): Promise<string | null> {
-  if (ctx.mode === 'plan') return siteCheck('web_search', providerUrl, detail, ctx);
+async function searchApproval(detail: string, providerUrl: string, ctx: ToolContext): Promise<ToolResult | null> {
+  const no = policy.why('web', providerUrl);
+  if (no) return { content: `Not searched: ${no}`, notAllowed: no };
+  if (ctx.mode === 'plan') {
+    const stop = await siteCheck('web_search', providerUrl, detail, ctx);
+    return stop ? { content: stop } : null;
+  }
   const r = await ctx.approve('web_search', detail, undefined, { custom: true, sessionKey: SEARCH_SESSION_KEY, sessionLabel: 'Allow web searches for this session' });
-  return r.ok ? null : r.message;
+  return r.ok ? null : { content: r.message };
 }
 
 export const webFetch = webFetchTool();

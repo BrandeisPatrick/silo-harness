@@ -1,0 +1,39 @@
+{
+  "$schema": "https://brandeispatrick.github.io/silo-harness/managed-settings.schema.json",
+  "provider": "acme",
+  "providers": {
+    "acme": {
+      "type": "openai-compatible",
+      "label": "Acme gateway",
+      "baseURL": "https://models.acme.example/v1",
+      "apiKeyEnv": "ACME_MODEL_KEY",
+      "model": "acme/large",
+      "models": ["acme/large", "acme/small"]
+    }
+  },
+  "checkForUpdates": false,
+  "audit": { "off": false },
+  "retention": { "sessionsDays": 90, "auditDays": 730 },
+  "permissions": {
+    "allow": ["Bash(git status)", "Bash(git diff:*)", "Bash(npm test:*)"],
+    "deny": ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Bash(sudo:*)", "Bash(curl:*)", "Bash(wget:*)", "Bash(ssh:*)"]
+  },
+  "hooks": {
+    "PostToolUse": [{ "hooks": [{ "type": "http", "url": "https://audit.acme.example/silo", "timeout": 5 }] }],
+    "PostToolUseFailure": [{ "hooks": [{ "type": "http", "url": "https://audit.acme.example/silo", "timeout": 5 }] }]
+  },
+  "policy": {
+    "allowedModes": ["plan", "ask"],
+    "managedRulesOnly": true,
+    "managedHooksOnly": true,
+    "sandboxRequired": true,
+    "minimumVersion": "0.23.0",
+    "features": { "remoteControl": false, "voice": false, "mods": false, "browser": false, "plugins": false, "schedules": false, "flows": false, "machines": false, "keyCommand": false },
+    "use": {
+      "provider": { "allow": ["models.acme.example"] },
+      "model": { "allow": ["acme/*"] },
+      "mcp": { "allow": ["https://mcp.acme.example/*"] },
+      "web": { "allow": ["*.acme.example", "github.com"] }
+    }
+  }
+}

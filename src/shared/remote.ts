@@ -20,6 +20,8 @@ export interface RemoteStatus {
   startedAt?: number;
   /** Why it could not start */
   error?: string;
+  /** The organisation that manages this copy turned it off: why, to show beside a switch that does nothing */
+  refused?: string;
 }
 
 export interface RemoteRpc {

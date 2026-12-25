@@ -5,8 +5,8 @@
 
 import path from 'node:path';
 import type { AppConfig, PermissionMode } from '../shared/types';
-import { normalizeConfig, readStoredConfig, SettingsLayer } from './config';
-import { Connection, EditorServer, KEEP_SESSIONS, type OpenedSession, type OpenSession } from './editors';
+import { normalizeConfig, policy, readStoredConfig, SettingsLayer } from './config';
+import { Connection, EditorServer, INTERNAL, KEEP_SESSIONS, RpcError, type OpenedSession, type OpenSession } from './editors';
 import { headlessApp, serverNotices } from './headless';
 import { errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
 import { mostRuns } from './records';
@@ -40,16 +40,20 @@ export async function serveEditor(o: AcpOptions): Promise<void> {
     if (o.model) cfg = withModel(cfg, cfg.provider, o.model);
     return { cfg, layer };
   };
-  const problem = (cfg: AppConfig): string | null => {
+  /** Throws what keeps a session from working */
+  const mustWork = (cfg: AppConfig): void => {
     const r = resolveProvider(cfg);
-    if (r.error) return `${r.error} Set it up in Silo (Settings → Models), then try again.`;
-    return r.model ? null : `No model is set for ${r.label}. Choose one in Silo (Settings → Models), then try again.`;
+    // (not as a sign-in that is missing, which an editor offers a button for)
+    const closed = policy.why('run') ?? r.refused;
+    if (closed) throw new RpcError(INTERNAL, closed);
+    if (r.error) throw new Error(`${r.error} Set it up in Silo (Settings → Models), then try again.`);
+    if (!r.model) throw new Error(`No model is set for ${r.label}. Choose one in Silo (Settings → Models), then try again.`);
   };
 
   const open = (s: OpenSession): OpenedSession => {
-    const { cfg, layer } = settings();
-    const why = problem(cfg);
-    if (why) throw new Error(why);
+    const { cfg: all, layer } = settings();
+    const cfg = layer.hold(all);
+    mustWork(cfg);
     // What the app was left in, except that nothing goes unasked in a new place unless it is said here
     const mode = o.mode ?? (cfg.permissionMode === 'bypass' ? 'ask' : cfg.permissionMode);
     const app = headlessApp({
@@ -80,7 +84,11 @@ export async function serveEditor(o: AcpOptions): Promise<void> {
     const servers = (app.mcp?.reload() ?? Promise.resolve()).then(
       () => serverNotices(app),
       (err: unknown) => [`MCP servers: ${errorMessage(err)}`],
-    );
+    ).then((notes) => {
+      // (--mode names one the organisation does not allow: the session has the nearest stricter one)
+      const other = policy.dropped(mode);
+      return other ? [other, ...notes] : notes;
+    });
     tidyRecords(app);
     return { app, servers };
   };
@@ -90,8 +98,8 @@ export async function serveEditor(o: AcpOptions): Promise<void> {
     version: o.version,
     open,
     check: () => {
-      const why = problem(settings().cfg);
-      if (why) throw new Error(why);
+      const { cfg, layer } = settings();
+      mustWork(layer.hold(cfg));
     },
     most: () => mostRuns(settings().cfg, KEEP_SESSIONS),
   });

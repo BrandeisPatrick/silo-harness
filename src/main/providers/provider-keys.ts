@@ -18,6 +18,7 @@
 // the last four characters of a long one), and a key never reaches a log or an error text (secrets.ts).
 
 import fs from 'node:fs';
+import type { SettingOwner } from '../../shared/settings-info';
 import type { AppConfig, NamedProviderConfig } from '../../shared/types';
 import { dropSecret, isRecord, keepSecret, keychainName, writeJsonAtomic } from '../platform';
 import { bundledProviders, type EnvOwner, PRESETS } from '../config';
@@ -29,8 +30,8 @@ export interface KeySpot {
 }
 
 export interface KeyPlace {
-  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, the Keychain, your shell, a project's settings.json, a command, or none */
-  from: 'app' | 'settings' | 'keychain' | 'shell' | 'project' | 'command' | null;
+  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, the Keychain, your shell, a project's settings.json, a command, an organisation's settings, or none */
+  from: 'app' | 'settings' | 'keychain' | 'shell' | 'project' | 'command' | 'managed' | null;
   /** Where a key typed in the window is saved; null: it cannot be (a key from your shell, a service that takes none) */
   save: KeySpot | null;
   /** Where the key in effect is kept, when the app can take it away (your own files only) */
@@ -44,19 +45,19 @@ const fromOf = (spot: KeySpot, key: string): 'app' | 'settings' | 'keychain' => 
  * Where `name`'s key is kept and where one would be saved. `owned`: the fields a settings file sets (SettingsLayer);
  * `envBy`: which file set a variable (none: a value comes from the shell); `bundled`: the bundle's named providers (config.ts).
  */
-export function keyPlace(cfg: AppConfig, name: string, owned: Record<string, 'user' | 'project'>, envBy: Record<string, EnvOwner>, env: NodeJS.ProcessEnv = process.env, bundled: Record<string, unknown> = bundledProviders()): KeyPlace {
+export function keyPlace(cfg: AppConfig, name: string, owned: Record<string, SettingOwner>, envBy: Record<string, EnvOwner>, env: NodeJS.ProcessEnv = process.env, bundled: Record<string, unknown> = bundledProviders()): KeyPlace {
   const envSpot = (v: string): KeySpot => ({ file: 'settings', path: ['env', v] });
   /** The key comes from variable `v` when it is set: your settings.json's env block (editable), a project's, or the shell */
   const fromVar = (v: string, newSpot: KeySpot | null): KeyPlace => {
     if (!env[v]) return { from: null, save: newSpot, remove: null };
     if (envBy[v] === 'user' || envBy[v] === 'keychain') return { from: envBy[v] === 'keychain' ? 'keychain' : 'settings', save: envSpot(v), remove: envSpot(v) };
-    return { from: envBy[v] === 'project' ? 'project' : 'shell', save: null, remove: null };
+    return { from: envBy[v] ?? 'shell', save: null, remove: null };
   };
 
   if (name === 'ollama') return NONE;
   if (name === 'portkey') {
     const owner = owned['portkey.apiKey'];
-    if (owner === 'project') return cfg.portkey?.apiKey ? { from: 'project', save: null, remove: null } : fromVar('PORTKEY_API_KEY', null);
+    if (owner === 'project' || owner === 'managed') return cfg.portkey?.apiKey ? { from: owner, save: null, remove: null } : fromVar('PORTKEY_API_KEY', null);
     const field: KeySpot = { file: owner === 'user' ? 'settings' : 'config', path: ['portkey', 'apiKey'] };
     if (cfg.portkey?.apiKey) return { from: fromOf(field, cfg.portkey.apiKey), save: field, remove: field };
     return fromVar('PORTKEY_API_KEY', field);
@@ -66,7 +67,7 @@ export function keyPlace(cfg: AppConfig, name: string, owned: Record<string, 'us
   if (!entry || typeof entry !== 'object' || !PRESETS[entry.type]) return NONE;
   const preset = PRESETS[entry.type];
   // (a key typed in the window would have no effect)
-  if (entry.keyCommand) return { ...NONE, from: 'command' };
+  if (entry.keyCommand) return { ...NONE, from: owned[`providers.${name}`] === 'managed' ? 'managed' : 'command' };
   // Ollama and LM Studio take no key; an OpenAI-compatible service or a Portkey entry may want one
   const takesKey = preset.keyRequired || Boolean(entry.apiKeyEnv) || entry.type === 'openai-compatible' || entry.type === 'portkey';
   if (!takesKey) return NONE;
@@ -80,6 +81,8 @@ export function keyPlace(cfg: AppConfig, name: string, owned: Record<string, 'us
     const place = fromVar(variable, variable === preset.keyEnv ? envSpot(variable) : null);
     return variable === preset.keyEnv ? place : { ...place, save: null };
   }
+  // An organisation's entry is not written to either; the variable it names is where a key of yours goes
+  if (owner === 'managed') return entry.apiKey ? { from: 'managed', save: null, remove: null } : variable ? fromVar(variable, envSpot(variable)) : NONE;
   const entrySpot: KeySpot = { file: owner === 'user' ? 'settings' : 'config', path: ['providers', name, 'apiKey'] };
   if (entry.apiKey) return { from: fromOf(entrySpot, entry.apiKey), save: entrySpot, remove: entrySpot };
   // The variable the entry names is where its key belongs; without one, the entry's own apiKey field. So is a variable

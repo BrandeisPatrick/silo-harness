@@ -1,12 +1,15 @@
 // Feature: a session works on another machine, over the Mac's own ssh (src/main/machines): the dialog's list of machines and
 // its Connect, and /ssh. The folder it moves to is one string (platform/machine-path.ts), switched to as any other folder.
 
+import { policy } from '../config';
 import { closeMachines, hostNames, openFolder, parsePlace } from '../machines';
 import { shownPath } from '../platform';
 import type { App } from './app';
 
 export function setupMachines(app: App): void {
   const go = async (sessionId: string, host: string, folder: string): Promise<string> => {
+    const no = policy.why('feature', 'machines');
+    if (no) throw new Error(no);
     if (app.runtime.isRunning(sessionId)) throw new Error('Wait for the run to finish, then change the folder.');
     const dir = await openFolder(host, folder);
     // The folder of the session on screen is the app's (app.ts): the connection took a moment, and another may be there now
@@ -18,6 +21,7 @@ export function setupMachines(app: App): void {
   };
 
   app.onQuit(() => closeMachines());
+  policy.onChange(() => policy.why('feature', 'machines') && closeMachines());
   app.rpc.handle('machines.hosts', () => hostNames());
   app.rpc.handle('machines.open', async (host, folder) => ({ dir: await go(app.runtime.foregroundId(), String(host ?? ''), String(folder ?? '')) }));
 

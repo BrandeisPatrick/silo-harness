@@ -83,6 +83,9 @@ export function modeOf(config: Pick<AppConfig, 'permissionMode' | 'sessionMode'>
   return isMode(mode) ? mode : 'ask';
 }
 
-export function nextMode(mode: PermissionMode): PermissionMode {
-  return MODE_CYCLE[(MODE_CYCLE.indexOf(mode) + 1) % MODE_CYCLE.length];
+/** `refused`: the modes an organisation does not allow; they are passed over */
+export function nextMode(mode: PermissionMode, refused: Partial<Record<PermissionMode, string>> = {}): PermissionMode {
+  const at = MODE_CYCLE.indexOf(mode);
+  const round = [...MODE_CYCLE.slice(at + 1), ...MODE_CYCLE.slice(0, at + 1)];
+  return round.find((m) => !refused[m]) ?? mode;
 }

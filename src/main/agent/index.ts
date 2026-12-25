@@ -16,6 +16,7 @@ export { completedHooks } from './hooks';
 export { LearnedStore } from './learned';
 export { SessionRuntime } from './runtime';
 export { agentPrompt, changesText, promptProblems, resolvePrompt } from './prompt-changes';
+export { insideOnly } from './sandbox-only';
 export { limitText, overLimit, unpricedNote } from './spending';
 export { skillKey } from './skill-use';
 export { builtInToolNames } from './tool-set';

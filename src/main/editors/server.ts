@@ -169,7 +169,7 @@ export class EditorServer {
       opened = this.opts.open({ dir, cwd, folders, servers: serversOf(p.mcpServers), can: this.can });
     } catch (err) {
       if (!fs.readdirSync(dir).length) fs.rmdirSync(dir);
-      throw new RpcError(SIGN_IN, err instanceof Error ? err.message : String(err));
+      throw err instanceof RpcError ? err : new RpcError(SIGN_IN, err instanceof Error ? err.message : String(err));
     }
     const link = this.link!;
     const s: EditorSession = new EditorSession(
@@ -223,7 +223,7 @@ export class EditorServer {
       this.opts.check();
       return {};
     } catch (err) {
-      throw new RpcError(SIGN_IN, err instanceof Error ? err.message : String(err));
+      throw err instanceof RpcError ? err : new RpcError(SIGN_IN, err instanceof Error ? err.message : String(err));
     }
   }
 

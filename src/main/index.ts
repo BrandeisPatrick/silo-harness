@@ -13,7 +13,7 @@ import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
 import { McpManager, PROJECT_FILE } from './mcp';
 import { FileTokenStore, myServers } from './mcp';
 import { ARTIFACT_SCHEME, ArtifactStore, serveArtifactRequest } from './outputs';
-import { loadConfig, saveConfig } from './config';
+import { loadConfig, policy, saveConfig } from './config';
 import { NO_TABS, SessionTabs } from './browser';
 import { BrowserController, browserSession, openChatLink, setupBrowser, zoomMenuItems } from './browser/setup';
 import { cleanSavedOutput, COMMAND_OUTPUT, savedOutputDir, TerminalManager } from './tools';
@@ -280,6 +280,7 @@ function buildApp(tokens: FileTokenStore): AppHost {
         env: (folder) => envOf(self.configIn(folder)),
         plugins: pluginServers,
         mine: myServers,
+        refuses: (server) => policy.why('mcp', server),
         version: app.getVersion(),
         // OAuth for remote servers: tokens in a 0600 file in the data folder.
         auth: { store: tokens, openExternal: (url) => shell.openExternal(url) },

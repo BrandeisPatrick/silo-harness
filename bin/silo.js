@@ -81,7 +81,8 @@ Records
 
   usage [--since 30d] [--by <what>]  what the model calls came to: tokens and cost by project, model, day or purpose
 
-  doctor [--reach]                   what the app would use right now, and what is wrong; --reach calls everything in use
+  doctor [--reach | --policy]        what the app would use right now, and what is wrong; --reach calls everything in use,
+                                     --policy tries each lock of your organisation's
 
 Spaces: one closed place per customer, with its own sessions, keys, sign-ins and settings (silo space --help)
   space new <name>                   make one
@@ -169,7 +170,8 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
                       later: silo flow record <run>
 
 Exit code: 0 done, 1 it failed, its goal was not met or no answer fits the schema, 2 wrong usage, 3 stopped early (a turn or time limit, a loop, a hook),
-4 a flow waits for a person or a run stopped at --max-usd or --max-tokens, 130 interrupted (Ctrl-C; 143 for a kill).`,
+4 a flow waits for a person or a run stopped at --max-usd or --max-tokens, 5 your organisation does not allow it
+(docs/enterprise.md), 130 interrupted (Ctrl-C; 143 for a kill).`,
   flow: `Usage: silo flow record <run> [<file>]
 
 The record of a run of a flow, to keep or to hand over: the flow file as it was, each step with its model, agent, time
@@ -309,15 +311,18 @@ What the model calls of all sessions came to, deleted ones too: the app's, silo 
 The cost is an estimate from the prices known when each call was made (docs/configure.md, Prices). Calls without a price
 are counted and named, and are not in the sum. A project's settings.json may give its calls a label, "costCode". See
 https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/records.md`,
-  doctor: `Usage: silo doctor [--reach]
+  doctor: `Usage: silo doctor [--reach | --policy]
 
-What the app would use right now (files, provider, model, key set or not, proxy) and what is wrong, if anything. It
-reads the settings and calls nobody. Exit code 0 when the provider in use can be used.
+What the app would use right now (files, provider, model, key set or not, proxy, what your organisation locked) and
+what is wrong, if anything. It reads the settings and calls nobody. Exit code 0 when the provider in use can be used.
 
   --reach   also call each thing in use, the way the app does: the model, its list of models, web search when a service
             is chosen, the MCP servers over HTTP, the update check and the Git hosts of installed plugins. One line each:
             it answered and how fast, or why not and what to do. The model is asked for one word and the search service
-            for one result, which costs a little. Exit code 1 when one of them failed.`,
+            for one result, which costs a little. Exit code 1 when one of them failed.
+  --policy  what your organisation's managed settings hold here: the files, their SHA-256, each setting and each lock,
+            and for each lock one thing that is allowed and one that is not, tried without a model or a connection.
+            Exit code 0 when every lock holds, and when there are no managed settings.`,
 };
 
 function helpFor(topic) {
@@ -348,7 +353,7 @@ const USAGE_FLAGS = new Set(['since', 'by', 'csv']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer']);
 const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', 'since', 'by', ...RUN_VALUE_FLAGS]);
-const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'csv', ...RUN_BOOL_FLAGS]);
+const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
@@ -503,6 +508,7 @@ async function readSecretFromStdin(what) {
 
 function ownerOf(info, name) {
   const o = info.owned[`providers.${name}`];
+  if (o === 'managed') return "your organisation's settings";
   if (o === 'user') return 'settings.json';
   if (o === 'project') return 'project settings.json';
   if (name === 'ollama' || name === 'portkey') return 'built in';
@@ -546,6 +552,15 @@ function keepKey(name, key) {
 }
 
 // ---------- Commands ----------
+
+/** Refuses to write a setting an organisation set: it would never count. (How long things are kept: at most as long as it says) */
+function notTheirs({ info, layer }, key, what, value) {
+  const most = load('config/index.js').mostDays(key);
+  if (most !== undefined && Number(value) <= most) return;
+  if (most !== undefined) fail(`your organisation keeps this ${most} days at most (${info.managed.path}); nothing was changed`, 5);
+  const owner = key.startsWith('env.') ? layer.envOwners()[key.slice(4)] : info.owned[key];
+  if (owner === 'managed') fail(`your organisation sets ${what} (${info.managed.path}); nothing was changed`, 5);
+}
 
 async function providerCmd(sub, pos, flags) {
   const { PROVIDER_TYPES, providerNameProblem, validateProviderEntry } = load('config/index.js');
@@ -604,6 +619,11 @@ async function providerCmd(sub, pos, flags) {
       // Checked before the key is asked for, so a typo does not cost a paste.
       const pre = validateProviderEntry(name, entry, { scope: 'user' });
       if (!pre.entry || pre.problems.length) fail(pre.problems.map((p) => `${p.key}: ${p.message}`).join('; '), 2);
+      const before = effective();
+      if (flags.use) notTheirs(before, 'provider', 'which provider is in use');
+      notTheirs(before, `providers.${name}`, `the provider "${name}"`);
+      const no = load('providers/index.js').notAllowed(String(pre.entry.baseURL ?? load('config/index.js').PRESETS[entry.type]?.baseURL ?? ''), entry.model, entry.keyCommand);
+      if (no) fail(no, 5);
       let typed = false;
       const { file, data } = readSettings();
       const existing = isRecord(data.providers) ? data.providers[name] : undefined;
@@ -637,7 +657,7 @@ async function providerCmd(sub, pos, flags) {
       const { file, data } = readSettings();
       if (!isRecord(data.providers) || !(name in data.providers)) {
         const { cfg, info } = effective();
-        const where = name === 'ollama' || name === 'portkey' ? 'is built in and cannot be removed' : cfg.providers && name in cfg.providers ? `is defined in ${ownerOf(info, name) === 'project settings.json' ? "the project's settings.json" : configJsonFile()}, not in your settings.json; remove it there` : 'does not exist';
+        const where = name === 'ollama' || name === 'portkey' ? 'is built in and cannot be removed' : cfg.providers && name in cfg.providers ? `is defined in ${ownerOf(info, name) === 'project settings.json' ? "the project's settings.json" : info.owned[`providers.${name}`] === 'managed' ? info.managed.path : configJsonFile()}, not in your settings.json; remove it there` : 'does not exist';
         fail(`the provider "${name}" ${where}`);
       }
       if (isRecord(data.providers[name])) load('platform/index.js').dropSecret(data.providers[name].apiKey);
@@ -654,9 +674,14 @@ async function providerCmd(sub, pos, flags) {
       const name = pos[0];
       if (!name) fail('provider use needs a name (see: silo provider list)', 2);
       const before = effective();
-      const { providerNames } = load('providers/index.js');
+      const { providerNames, resolveProvider, withModel } = load('providers/index.js');
       const names = providerNames(before.cfg);
       if (!names.includes(name)) fail(`there is no provider named "${name}". Known: ${names.join(', ')}`);
+      notTheirs(before, 'provider', 'which provider is in use');
+      const wanted = providerRows(before.cfg, before.info).find((r) => r.name === name);
+      const model = flags.model !== undefined ? String(flags.model).trim() : wanted.model;
+      const no = resolveProvider(withModel(before.cfg, name, model), name).refused;
+      if (no) fail(no, 5);
       const { file, data } = readSettings();
       data.provider = name;
       if (flags.model !== undefined) {
@@ -726,7 +751,7 @@ async function configCmd(sub, pos, flags) {
       const { cfg, info } = effective();
       const key = pos[0];
       const fields = [...settings.settableFields(), 'workingDirectory', 'providers'];
-      const sourceOf = (k) => info.owned[k] === 'user' ? 'settings.json' : info.owned[k] === 'project' ? 'project settings.json' : 'config.json or default';
+      const sourceOf = (k) => info.owned[k] === 'user' ? 'settings.json' : info.owned[k] === 'project' ? 'project settings.json' : info.owned[k] === 'managed' ? "your organisation's settings" : 'config.json or default';
       if (!key) {
         const all = {};
         for (const f of fields) all[f] = displayValue(f, getPath(cfg, f));
@@ -765,6 +790,7 @@ async function configCmd(sub, pos, flags) {
         value = pos[1];
         if (key === 'network.proxy' && load('platform/index.js').shownProxy(value).includes('…@') && !String(value).includes('${')) fail(`the address holds a password, which is never taken from the command line. Pipe it in: silo config set ${key} --stdin`, 2);
       }
+      notTheirs(effective(), key, key, value);
       const { file, data } = readSettings();
       if (/^env\./.test(key)) {
         const name = key.slice(4);
@@ -793,6 +819,8 @@ async function configCmd(sub, pos, flags) {
           }
         }
         if (msg) fail(`${key}: ${msg}`, 2);
+        const no = key === 'permissionMode' ? settings.policy.why('mode', v) : null;
+        if (no) fail(no, 5);
         if (secret) v = keepKey(key, v);
         const [a, b] = key.split('.');
         if (b === undefined) data[a] = v;
@@ -863,6 +891,58 @@ function reachLines(reach, status) {
   ];
 }
 
+/** What an organisation set here, for the end of doctor's list; nothing on a copy nobody manages */
+function managedLines(m) {
+  if (!m) return [];
+  return ['', `managed by      ${m.files.join('\n                ')}`, ...m.locks.map((l) => `                ${l.text}`), '                (silo doctor --policy tries each lock)'];
+}
+
+/** doctor --policy: what is in force from an organisation's managed settings, and each lock tried */
+async function doctorPolicy() {
+  const { cfg, info, layer } = effective();
+  const { policy } = load('config/index.js');
+  const r = await load('app/index.js').checkPolicy(cfg);
+  if (!r) {
+    const at = policy.place();
+    return emit(`This copy is not managed: there is no ${at || 'place for managed settings on this system'}.`, { managed: false, path: at });
+  }
+  const m = info.managed;
+  const settings = Object.fromEntries(Object.keys(info.owned).filter((k) => info.owned[k] === 'managed').map((k) => [k, displayValue(k, getPath(cfg, k)) ?? null]));
+  const added = m.lists || {};
+  const env = Object.entries(layer.envOwners()).filter(([, o]) => o === 'managed').map(([name]) => name);
+  const { replace = {}, off = [], append } = (cfg.prompt && cfg.prompt.managed) || {};
+  const prompt = { replaced: Object.keys(replace), leftOut: off, added: !!append };
+  const promptText = [prompt.replaced.length ? `replaces ${prompt.replaced.join(', ')}` : '', off.length ? `leaves out ${off.join(', ')}` : '', append ? 'adds a text at the end' : ''].filter(Boolean).join('; ');
+  const problems = m.problems.map((p) => `${p.file}: ${p.key}: ${p.message}`);
+  const failed = r.locks.filter((l) => !l.holds).map((l) => l.key);
+  const row = (name, text) => `${name.padEnd(14)}  ${text}`;
+  const tries = (t) => {
+    const right = t.is === t.should;
+    return `    ${right ? 'ok   ' : 'WRONG'}  ${t.is.padEnd(7)}  ${t.what}${right ? '' : ` (should be ${t.should})`}${t.said ? `\n${' '.repeat(20)}${t.said}` : ''}`;
+  };
+  const lines = [
+    row('managed by', m.files.join(`\n${' '.repeat(16)}`)),
+    ...(m.hash ? [row('sha256', m.hash)] : []),
+    ...(m.stop ? ['', m.stop] : []),
+    '',
+    'Settings',
+    ...Object.entries(settings).map(([k, v]) => (v === null ? `  ${k}: not set, and nobody else sets it` : `  ${k} = ${typeof v === 'string' ? v : JSON.stringify(v)}`)),
+    ...Object.entries(added).map(([k, v]) => `  ${k}: adds ${v.join(', ')}`),
+    ...env.map((name) => `  env.${name}`),
+    ...(promptText ? [`  prompt: ${promptText}`] : []),
+    `  rules: ${r.rules.allow} allow, ${r.rules.ask} ask, ${r.rules.deny} deny; hooks: ${r.hooks}`,
+    '',
+    r.locks.length ? 'Locks' : 'No locks: the files hold no "policy".',
+    ...r.locks.flatMap((l) => [`  ${l.key}: ${l.text}`, ...l.tries.map(tries), ...(l.note ? [`    ${l.note}`] : [])]),
+    ...(problems.length ? ['', 'Problems', ...problems.map((p) => `  - ${p}`)] : []),
+    ...(r.locks.length ? ['', failed.length ? `These locks do not hold: ${failed.join(', ')}.` : 'Every lock holds.'] : []),
+  ];
+  const data = { managed: true, path: m.path, files: m.files, sha256: m.hash ?? null, stop: m.stop ?? null, settings, added, env, ...(promptText ? { prompt } : {}), rules: r.rules, hooks: r.hooks, locks: r.locks, problems: m.problems };
+  if (JSON_OUT) process.stdout.write(JSON.stringify({ ok: r.ok, ...data, ...(r.ok ? {} : { error: m.stop ?? `These locks do not hold: ${failed.join(', ')}` }) }, null, 2) + '\n');
+  else process.stdout.write(lines.join('\n') + '\n');
+  if (!r.ok) process.exitCode = 1;
+}
+
 async function doctor(flags) {
   const { cfg, info, stored } = effective();
   const rows = providerRows(cfg, info);
@@ -874,6 +954,8 @@ async function doctor(flags) {
     if (f.scope === 'project' && f.exists && !f.applied) problems.push(`${label} (${f.path}) is not applied: ${f.changed ? 'it changed since you trusted it' : 'you have not trusted it'} (Settings → Developer → Configuration files).`);
     if (f.applied || f.scope === 'user') for (const i of f.invalid) problems.push(`${i.key.startsWith('prompts/') ? path.join(path.dirname(settingsFile()), i.key) : `${label}: ${i.key}`}: ${i.message}`);
   }
+  for (const p of info.managed?.problems ?? []) problems.push(`${p.file}: ${p.key}: ${p.message}`);
+  if (info.managed?.stop) problems.unshift(info.managed.stop);
   for (const r of rows) for (const p of r.problems || []) if (r.definedIn === 'config.json') problems.push(`config.json: ${p}`);
   if (active.error) problems.unshift(`The provider in use: ${active.error}`);
   const { changes: promptParts } = load('agent/index.js').resolvePrompt(cfg);
@@ -890,7 +972,7 @@ async function doctor(flags) {
   const named = [network.proxy && network.from, network.caFile && network.caFile.from].filter((n) => /^[A-Z_]+$/.test(n || '') && !info.files.some((f) => f.applied && f.keys.some((k) => k.toUpperCase() === `ENV.${n}`)));
   if (named.length) notes.push(`${named.join(' and ')} ${named.length > 1 ? 'are' : 'is'} set in this shell. The app started from the Dock or Finder does not see ${named.length > 1 ? 'them' : 'it'}; network.proxy and network.caFile in ${settingsFile()} count for both.`);
   if (flags.reach && process.platform === 'darwin' && !network.from) notes.push('The app also asks macOS for a proxy, which this command cannot. Settings → Developer → Check connections shows what the app reaches.');
-  const ownerOfProvider = info.owned.provider === 'user' ? 'settings.json' : info.owned.provider === 'project' ? "the project's settings.json" : 'config.json (the window)';
+  const ownerOfProvider = info.owned.provider === 'user' ? 'settings.json' : info.owned.provider === 'project' ? "the project's settings.json" : info.owned.provider === 'managed' ? "your organisation's settings" : 'config.json (the window)';
   const userFile = info.files.find((f) => f.scope === 'user');
   const projectFile = info.files.find((f) => f.scope === 'project');
   const space = load('platform/index.js').currentSpace();
@@ -907,11 +989,12 @@ async function doctor(flags) {
     `key             ${keyText(active)}`,
     ...(networkLine(network) ? [`network         ${networkLine(network)}`] : []),
     ...(promptParts.length ? [`system prompt   ${promptParts.map((p) => `${p.id} ${p.how === 'off' ? 'left out' : 'replaced'} (${p.from})`).join(', ')}; silo run --show-prompt prints it`] : []),
+    ...managedLines(info.managed),
     '',
     problems.length ? `Problems:\n${problems.map((p) => `  - ${p}`).join('\n')}` : `No problems found in the settings.${flags.reach ? '' : ' Nothing was called yet: silo doctor --reach tries the connections.'}`,
     ...(notes.length ? ['', ...notes] : []),
   ];
-  let ok = !active.error && !(userFile && userFile.error);
+  let ok = !active.error && !(userFile && userFile.error) && !info.managed?.stop;
   let reach;
   let failed = '';
   if (flags.reach) {
@@ -926,7 +1009,7 @@ async function doctor(flags) {
     lines.push(...reachLines(reach, network), '', failed ? `${failed}.` : `${tried === 1 ? 'The connection' : `All ${tried} connections`} answered.`);
     if (bad) ok = false;
   }
-  const data = { usable: ok, ...(space ? { space: space.name } : {}), files: { settings: settingsFile(), config: configJsonFile(), project: projectFile ? projectFile.path : null }, folder: cfg.workingDirectory, provider: active, chosenIn: ownerOfProvider, promptParts, problems, notes, network, ...(reach ? { reach } : {}), storedProvider: stored.provider };
+  const data = { usable: ok, ...(space ? { space: space.name } : {}), files: { settings: settingsFile(), config: configJsonFile(), project: projectFile ? projectFile.path : null }, folder: cfg.workingDirectory, provider: active, chosenIn: ownerOfProvider, promptParts, problems, notes, network, ...(info.managed ? { managed: { files: info.managed.files, sha256: info.managed.hash ?? null, locks: info.managed.locks } } : {}), ...(reach ? { reach } : {}), storedProvider: stored.provider };
   if (JSON_OUT) {
     process.stdout.write(JSON.stringify({ ok, ...data, ...(ok ? {} : { error: active.error || (userFile && userFile.error) ? problems[0] : failed }) }, null, 2) + '\n');
   } else process.stdout.write(lines.join('\n') + '\n');
@@ -1137,7 +1220,7 @@ function runHow(flags, mode) {
 
 /** silo run --show-prompt: the prompt goes to standard output as it is sent, what is said of it to standard error */
 async function showPrompt(runPrompt, how) {
-  const { prompt, note, changes } = await runPrompt(how).catch((err) => fail(err.message, err.usage ? 2 : 1));
+  const { prompt, note, changes } = await runPrompt(how).catch((err) => fail(err.message, err.policy ? 5 : err.usage ? 2 : 1));
   emit(prompt, { prompt, note, changes: changes ? changes.split('\n') : [] });
   if (!JSON_OUT) process.stderr.write(`\nsilo: ${prompt.length.toLocaleString('en-US')} characters. A note with the folder, the date and the mode goes with the first message.\n${changes ? `${changes}\n` : ''}`);
   await new Promise((resolve) => process.stdout.write('', resolve));
@@ -1203,7 +1286,7 @@ async function runCmd(words, flags) {
       ? await runFlow({ ...how, ...flowRun, mode: flags.mode }, tell, ctl.signal)
       : await runSilo({ ...how, folders, prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, check: flags.check, agent: flags.agent, schema, maxUsd, maxTokens }, tell, ctl.signal);
   } catch (err) {
-    fail(err.message, err.usage ? 2 : 1);
+    fail(err.message, err.policy ? 5 : err.usage ? 2 : 1);
   }
   if (flags.json) process.stdout.write(JSON.stringify(r, null, 2) + '\n');
   else if (!flags.stream && r.result.trim()) process.stdout.write(r.result.replace(/\n*$/, '\n'));
@@ -1487,7 +1570,7 @@ async function noted(command) {
 /** The options a command does not take, and a moment one of them names */
 function onlyFlags(cmd, words, flags, takes) {
   if (words.length) fail(`${cmd} takes no arguments (see: silo ${cmd} --help)`, 2);
-  const extra = Object.keys(flags).filter((f) => !takes.has(f) && f !== 'json' && !(Array.isArray(flags[f]) && !flags[f].length));
+  const extra = Object.keys(flags).filter((f) => !takes.has(f) && f !== 'json' && f !== 'space' && !(Array.isArray(flags[f]) && !flags[f].length));
   if (extra.length) fail(`${cmd} does not take --${extra[0]} (see: silo ${cmd} --help)`, 2);
 }
 function momentFlag(name, flags, end) {
@@ -1717,7 +1800,8 @@ async function main(argv) {
   if (cmd === 'usage') return usageCmd(pos.slice(1), flags);
   if (cmd === 'doctor') {
     if (sub) fail(`doctor takes no arguments`, 2);
-    return doctor(flags);
+    if (flags.policy && flags.reach) fail('--policy and --reach are two checks: give one of them', 2);
+    return flags.policy ? doctorPolicy() : doctor(flags);
   }
   fail(`unknown command "${cmd}" (see: silo --help)`, 2);
 }

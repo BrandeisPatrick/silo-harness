@@ -19,14 +19,14 @@ import type { AppConfig, McpScope, McpServerConfig, McpServerInfo, McpStatus, Mc
 import type { ToolResult } from '../tools';
 import type { PluginServer } from '../workspace';
 import { cleanSavedOutput, savedOutputDir } from '../tools';
-import { expandEnvRefs, forNode, loginPath, maskedConfig, scrub } from '../platform';
+import { asRefusal, expandEnvRefs, forNode, loginPath, maskedConfig, scrub } from '../platform';
 import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, moveRecord, NeedsSignInError, signIn as runSignIn, type TokenStore } from './mcp-auth';
 import { CHANGED_SINCE_TRUSTED, configVars, expandHome, NOT_TRUSTED_YET, PROJECT_FILE, targetOf, transportOf } from './config';
 import { addServers, enableServer, enableTool, removeServer } from './edit';
 import { pluginOptionVars, pluginVars } from './plugin-servers';
-import { type CallResult, connectErrorText, contentToResult, errorText, firstLine, formatMs, isAway, isConnectionLoss, isOldServerAnswer, isTimeout, spillResult, toolTitle } from './results';
+import { type CallResult, connectErrorText, contentToResult, errorText, firstLine, formatMs, isAway, isConnectionLoss, isOldServerAnswer, isTimeout, lastLines, spillResult, toolTitle } from './results';
 import { byScope, type Entry, McpView, modEntry, type ModServer } from './view';
-import { entryKey, keyOf, type Wanted, wantedServers } from './wanted';
+import { type AsRun, asRun, entryKey, keyOf, type Wanted, wantedServers } from './wanted';
 
 const CONNECT_TIMEOUT_MS = 60_000; // "npx -y …" may download the server on first use
 const CALL_TIMEOUT_MS = 120_000;
@@ -60,6 +60,8 @@ export interface McpManagerOptions {
   plugins?: () => PluginServer[];
   /** A check of the connections (app/reach.ts): no program is started, only remote servers are asked */
   remoteOnly?: boolean;
+  /** Why this server, as it would be started or called now, may not be used (config/policy.ts); null when it may */
+  refuses?: (server: AsRun) => string | null;
   version?: string;
   /** OAuth for remote servers: where tokens are kept, and how the authorization page is opened (shell.openExternal) */
   auth?: { store: TokenStore; openExternal: (url: string) => Promise<void>; signInTimeoutMs?: number };
@@ -75,6 +77,7 @@ export interface McpManagerOptions {
 
 const noTools = (e: Entry): void => void Object.assign(e, { tools: [], sdkTools: [], hiddenTools: [] });
 
+type Named = Pick<Entry, 'name' | 'folder' | 'plugin' | 'config'>;
 type ConnectMode = 'initial' | 'reconnect' | 'respawn';
 type ConnectOutcome = 'connected' | 'needs-auth' | 'failed' | 'stale';
 
@@ -252,7 +255,7 @@ export class McpManager extends EventEmitter {
     const { servers: desired, adopted } = wantedServers(cfg, this.folders(), this.opts.plugins?.() ?? [], this.opts.mine?.());
     if (adopted) this.opts.saveConfig({ mcpTrustedEntries: { ...(cfg.mcpTrustedEntries ?? {}), ...adopted } });
     // Another copy of a plugin is another server, even when its entry reads the same
-    const signatureOf = (w: Wanted) => JSON.stringify({ c: w.config, i: w.invalid ?? null, t: w.trust, ...(w.plugin ? { p: [w.plugin.root, w.plugin.portable, w.plugin.rev] } : {}) });
+    const signatureOf = (w: Wanted) => JSON.stringify({ c: w.config, i: w.invalid ?? null, t: w.trust, ...(w.plugin ? { p: [w.plugin.root, w.plugin.portable, w.plugin.rev] } : {}), ...(this.refusal(w) ? { r: 1 } : {}) });
     const pending: Promise<unknown>[] = [];
     const order = [...this.entries.keys()];
     // Drop entries that are gone or changed.
@@ -329,14 +332,14 @@ export class McpManager extends EventEmitter {
    * What a server's ${VAR} references expand from: the app's environment, and for a project server its project's
    * (settings.json env), with the values typed for it on this Mac first (they are its own, never another server's); for a plugin's, the plugin's folders and settings.
    */
-  private envFor(e: Entry): NodeJS.ProcessEnv {
+  private envFor(e: Named): NodeJS.ProcessEnv {
     if (e.plugin) return { ...process.env, ...this.pluginEnv(e.plugin), ...pluginOptionVars(e.plugin) };
     const base = this.baseEnv(e);
     const own = e.folder && this.opts.getConfig().mcpProjectValues?.[e.folder]?.[e.name];
     return own && typeof own === 'object' ? { ...base, ...own } : base;
   }
 
-  private baseEnv(e: Entry): NodeJS.ProcessEnv {
+  private baseEnv(e: Named): NodeJS.ProcessEnv {
     return (e.folder && this.opts.env?.(e.folder)) || process.env;
   }
 
@@ -345,8 +348,15 @@ export class McpManager extends EventEmitter {
   }
 
   /** A value of a server's config, its references filled in (a portable plugin's is used as it stands) */
-  private fill(e: Entry, value: string): string {
+  private fill(e: Named, value: string): string {
     return e.plugin?.portable ? value : expandEnvRefs(value, this.envFor(e));
+  }
+
+  private asRun = (e: Named) => asRun(e.config, (v) => this.fill(e, v), !e.plugin?.portable);
+  private refusal = (e: Named): string | null => this.opts.refuses?.(this.asRun(e)) ?? null;
+  private mustAllow(e: Named): void {
+    const no = this.refusal(e);
+    if (no) throw asRefusal(new Error(no), no);
   }
 
   /** OAuth applies to a remote server unless it sends its own Authorization header and has no "oauth" key. */
@@ -560,6 +570,7 @@ export class McpManager extends EventEmitter {
   }
 
   private makeTransport(e: Entry, kind: 'stdio' | 'http' | 'sse'): Promise<Transport> | Transport {
+    this.mustAllow(e);
     const c = e.config;
     if (kind === 'stdio') return this.makeStdio(e);
     const h = c as Extract<McpServerConfig, { url: string }>;
@@ -586,29 +597,13 @@ export class McpManager extends EventEmitter {
     const home = e.folder || this.opts.cwd();
     const cwd = s.cwd ? path.resolve(home, expandHome(this.fill(e, s.cwd))) : home;
     const t = new StdioClientTransport({
-      command: expandHome(this.fill(e, s.command)),
-      args: (s.args ?? []).map((a) => (e.plugin?.portable ? a : expandHome(this.fill(e, a)))),
+      ...(this.asRun(e) as { command: string; args: string[] }),
       env: { ...base, ...envExtra },
       cwd: fs.existsSync(cwd) ? cwd : os.homedir(),
       stderr: 'pipe',
     });
     // stderr exists once the process is spawned (inside connect → start); attach on the next tick.
-    setImmediate(() => {
-      const stream = t.stderr;
-      if (!stream) return;
-      let buf = '';
-      stream.on('data', (chunk: Buffer) => {
-        buf += chunk.toString();
-        const lines = buf.split('\n');
-        buf = lines.pop() ?? '';
-        for (const line of lines) {
-          const clean = line.replace(/\x1b\[[0-9;]*m/g, '').trim();
-          if (!clean) continue;
-          e.stderr.push(clean.slice(0, 300));
-          if (e.stderr.length > STDERR_LINES) e.stderr.shift();
-        }
-      });
-    });
+    setImmediate(() => void t.stderr?.on('data', lastLines(() => e.stderr, STDERR_LINES)));
     return t;
   }
 
@@ -695,6 +690,7 @@ export class McpManager extends EventEmitter {
 
   private async callTool(e: Entry, toolName: string, args: unknown, signal?: AbortSignal, sessionId?: string): Promise<ToolResult> {
     if (e.mod) return spillResult(contentToResult(await e.mod.call(toolName, args, signal, sessionId)), { dir: this.resultsDir, sessionId, server: e.name, tool: toolName });
+    this.mustAllow(e);
     // (one that is away is tried once more, and not waited for as long as one that was there a moment ago)
     const away = e.status === 'error' && !!e.loop;
     if (away) this.retry(e);
@@ -746,7 +742,7 @@ export class McpManager extends EventEmitter {
 
   /** Adds servers from what the user typed, persists them and connects. Returns the new list. */
   async add(name: string, spec: string, scope: McpScope, env?: Record<string, string>, headers?: Record<string, string>): Promise<McpServerInfo[]> {
-    addServers(this.opts, { name, spec, scope, env, headers });
+    addServers(this.opts, { name, spec, scope, env, headers }, (n, config, folder) => this.mustAllow({ name: n, folder, config }));
     await this.reload();
     return this.list();
   }
@@ -822,6 +818,7 @@ export class McpManager extends EventEmitter {
     const e = this.remoteEntry(name, scope);
     if (e.status === 'disabled' || e.status === 'blocked') throw new Error(`Turn "${name}" on first.`);
     if (e.signIn) return this.list();
+    this.mustAllow(e);
     const open = this.opts.auth?.openExternal;
     if (!open) throw new Error('Sign-in is not available in this build.');
     if (e.loop) e.loop.cancelled = true;

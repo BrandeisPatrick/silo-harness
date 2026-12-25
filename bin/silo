@@ -14,6 +14,14 @@ dir=$(cd "$(dirname "$self")" && pwd -P)
 
 app="$dir/../../MacOS/Silo Harness"
 if [ -x "$app" ] && [ -f "$dir/../app.asar" ]; then
+  # Where an organisation manages this Mac (docs/enterprise.md) no script is loaded before silo's own: it could change
+  # what silo reads there. The app does not take these options either.
+  org="/Library/Application Support/Silo Harness/managed-settings"
+  if [ -e "$org.json" ] || [ -e "$org.d" ]; then
+    case " $NODE_OPTIONS" in
+      *" -r"* | *" --require"* | *" --import"* | *loader* | *" --env-file"*) unset NODE_OPTIONS ;;
+    esac
+  fi
   ELECTRON_RUN_AS_NODE=1 exec "$app" "$dir/../app.asar/bin/silo.js" "$@"
 fi
 

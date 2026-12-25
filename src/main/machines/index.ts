@@ -3,5 +3,5 @@
 export { type Disk, diskOf, type Entry, filesThere, fileToOpen } from './disk';
 export { configEnv, git, GitError, type Look, lookAt, quiet } from './git';
 export { quieted, type Setting, startedBy } from './git-programs';
-export { closeMachines, Machine, machine, MachineError, type MachineFacts, type MachineRun, quoted } from './ssh';
+export { closeMachines, gateMachines, Machine, machine, MachineError, type MachineFacts, type MachineRun, quoted } from './ssh';
 export { hostNames, openFolder, parsePlace } from './open';

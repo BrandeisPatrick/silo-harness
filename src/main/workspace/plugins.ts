@@ -169,9 +169,23 @@ export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
   return out;
 }
 
+/** Why a plugin from this link or folder may not be used, or null (config/gates.ts says it) */
+let refuses: (source: string) => string | null = () => null;
+export const gatePlugins = (gate: typeof refuses): void => void (refuses = gate);
+
+/** Why the organisation does not allow it: its marketplace and the repository that one points to both count */
+export function pluginRefused(r: Pick<PluginRecord, 'source' | 'entry'>): string | null {
+  const at = isRecord(r.entry?.source) ? [r.entry.source.repo, r.entry.source.url] : [];
+  for (const from of [r.source, ...at]) {
+    const no = typeof from === 'string' && from ? refuses(from) : null;
+    if (no) return no;
+  }
+  return null;
+}
+
 /** The plugins that are on */
 export function pluginsOn(dir = pluginsDir()): InstalledPlugin[] {
-  return installedPlugins(dir).filter((p) => p.record.enabled);
+  return installedPlugins(dir).filter((p) => p.record.enabled && !pluginRefused(p.record));
 }
 
 /** An MCP server of a plugin that is on, for the MCP manager */

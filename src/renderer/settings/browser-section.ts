@@ -9,7 +9,7 @@ import type { AppConfig } from '../../shared/types';
 import type { BrowserBuiltIns, BrowserListField, SavedPermission } from '../../shared/browser';
 import { h } from '../dom.js';
 import { parseSitePattern, parseText, parseUrl } from './model.js';
-import { actions, advanced, button, card, disclosure, note, pathDesc, row, sectionTitle, type Choice, type Row } from './ui.js';
+import { actions, advanced, button, card, disclosure, note, offNote, pathDesc, row, sectionTitle, type Choice, type Row } from './ui.js';
 import { tilde } from '../home.js';
 import type { Ctx, Section } from './ctx.js';
 
@@ -128,7 +128,11 @@ export function browserSection(ctx: Ctx): Section {
 
     function render(cfg: AppConfig): void {
       const items = lists(cfg)[o.field];
-      const key = JSON.stringify(items);
+      // An organisation's own entries stay, and a list only it may fill is its
+      const theirs = ctx.managed()?.lists?.[`browser.${o.field}`] ?? [];
+      const whole = ctx.ownerOf(`browser.${o.field}`) === 'managed';
+      addRow.el.hidden = whole;
+      const key = JSON.stringify([items, theirs, whole]);
       if (key === shown) return;
       shown = key;
       rowsEl.replaceChildren();
@@ -136,7 +140,7 @@ export function browserSection(ctx: Ctx): Section {
         const folder = /^[/~]/.test(item) || item.startsWith('file:');
         const r = row(
           { id: `${o.id}-${i}-${slug(item)}`, title: folder ? tilde(item.replace(/^file:/, '')) : item, keywords: `${o.keywords} ${item}` },
-          button('Remove', () => void edit('remove', item, r), { aria: `Remove ${item}` }),
+          whole || theirs.includes(item) ? ctx.lock('managed') : button('Remove', () => void edit('remove', item, r), { aria: `Remove ${item}` }),
         );
         if (folder) r.el.title = item;
         rowsEl.append(r.el);
@@ -257,7 +261,9 @@ export function browserSection(ctx: Ctx): Section {
     ctx.refreshSearch();
   }
 
+  const off = offNote();
   el.append(
+    off,
     card(null, keepCookies, chatLinks, dirRow, searchRow, searchKey, searchBase, clearRow),
     advanced(
       'browser',
@@ -295,6 +301,7 @@ export function browserSection(ctx: Ctx): Section {
   }
 
   function sync(cfg: AppConfig): void {
+    off.show(ctx.managed()?.features.browser);
     renderDir(cfg);
     syncSearch(cfg);
     allowed.render(cfg);

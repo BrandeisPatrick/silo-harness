@@ -1,14 +1,15 @@
 import type { AgentEvent, AppConfig, PermissionMode, SandboxMark } from '../../shared/types';
 import { errorMessage, type ToolCall } from '../providers';
-import { localPart, projectFolder } from '../platform';
+import { localPart, projectFolder, refusalIn } from '../platform';
+import { policy } from '../config';
 import { approvalDetail, type McpTools } from '../mcp';
 import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Msg, type Session } from '../sessions';
 import { truncate, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
 import { askedByRule, blockedReason, compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
 import { claudeToolName, nativeToolInput } from '../hooks';
 import { allTools } from './tool-set';
-import { deniedWhole, toolOff } from './tools-off';
-import type { Decisions } from './decided';
+import { offBy, refusedByRule, toolOff } from './tools-off';
+import { byHook, type Decisions } from './decided';
 import type { ToolDecision } from '../../shared/records';
 import { argsProblem, readArgs, tidyArgs } from './tool-args';
 import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
@@ -149,8 +150,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     // (one the user turned off, or a deny rule covers whole: the model may know it from earlier in the session)
     const off = toolOff(host.sessionConfig(), name, host.mcp);
     const content = off ?? `Error: unknown tool "${name}". Available tools: ${tools.map((t) => t.name).join(', ')}`;
-    const rule = off && deniedWhole(host.sessionConfig(), name, host.mcp)?.rule;
-    unrun(content, off ? { ok: false, ...(rule ? { by: 'rule', rule } : { by: 'settings' }) } : undefined, off ? 'refused' : undefined);
+    unrun(content, off ? offBy(host.sessionConfig(), name, host.mcp) : undefined, off ? 'refused' : undefined);
     return end({ content }, off ? 'blocked' : 'failed');
   }
   // Arguments that do not fit the tool (tool-args.ts): nothing runs, no card and no hook; the model reads what to mend
@@ -182,7 +182,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   row({ type: 'tool_start', id: call.id, name, args: visible(args) });
   if (pre?.block || pre?.permission === 'deny') {
     const content = pre.block ?? `PreToolUse:${claudeName} hook denied this tool call${pre.permissionReason ? `: ${pre.permissionReason}` : '.'}`;
-    unrun(content, { ok: false, by: 'hook', hook: pre.by }, 'refused');
+    unrun(content, byHook(false, pre), 'refused');
     host.emit({ type: 'error', kind: 'notice', message: `A PreToolUse hook blocked ${name}: ${pre.block ? plainReason(content) : pre.permissionReason || 'denied'}` });
     return end({ content }, 'blocked');
   }
@@ -213,7 +213,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   const verdict = ruleVerdict(compileRules(scfg.allowRules?.[projectFolder(ctx.cwd)], scfg.permissions), name, args, localPart(ctx.cwd), name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
   if (verdict?.list === 'deny') {
     const content = deniedByRule(verdict.rule, verdict.file);
-    unrun(content, { ok: false, by: 'rule', rule: verdict.rule }, 'refused');
+    unrun(content, refusedByRule(verdict.rule, verdict.file), 'refused');
     await denied({ ok: false, message: content, by: 'rule' });
     return end({ content }, 'blocked');
   }
@@ -226,7 +226,9 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   const decided = (): ToolDecision => {
     const d = host.decisions.take(call.id);
     if (d.by !== 'hook' && d.by !== 'person') return d;
-    return { ...d, ...(byRule ? { rule: verdict!.rule } : pre?.permission && !d.hook ? { hook: pre.by } : {}) };
+    if (byRule) return { ...d, rule: policy.owns(verdict!.file) ? `permissions.ask: ${verdict!.rule}` : verdict!.rule };
+    if (!pre?.permission || d.hook) return d;
+    return d.by === 'hook' ? byHook(d.ok, pre) : { ...d, hook: pre.by };
   };
   if (asks) {
     // The card comes up whatever the mode says; once answered, the tool's own check asks no more. One card at a
@@ -293,8 +295,9 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
       result = ok && !ok.ok ? { content: ok.message } : await tool.run(args, timedCtx);
       result.content = truncate(result.content);
     } catch (err) {
-      result = { content: `Error: ${errorMessage(err)}` };
+      result = { content: `Error: ${errorMessage(err)}`, notAllowed: refusalIn(err) };
     }
+    if (result.notAllowed) host.decisions.note(call.id, { ok: false, by: 'organisation', rule: policy.key(result.notAllowed) });
     timing?.ran();
     const durationMs = elapsed();
     // The same rule the saved transcript applies when it is shown again (sessions.ts).
@@ -338,7 +341,8 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     }
     if (post?.context.length) extra.push(`${HOOK_NOTE_PREFIX}context: ${event}]\n${post.context.join('\n\n')}`);
     if (extra.length) result = { ...result, content: `${result.content}\n\n${extra.join('\n\n')}` };
-    row({ type: 'tool_end', id: call.id, name, result: result.content, ok, ...(said === 'no' || interrupted ? { halted: said !== 'no' ? ('stopped' as const) : interrupted ? ('skipped' as const) : ('refused' as const) } : {}), image: result.image, durationMs, ...(sandbox ? { sandbox } : {}), decided: decided() });
+    const no = said === 'no' || (!ok && result.notAllowed !== undefined);
+    row({ type: 'tool_end', id: call.id, name, result: result.content, ok, ...(no || interrupted ? { halted: !no ? ('stopped' as const) : interrupted ? ('skipped' as const) : ('refused' as const) } : {}), image: result.image, durationMs, ...(sandbox ? { sandbox } : {}), decided: decided() });
     timing?.done(outcome);
     // The skills that are for this file: for the model only, so after the row got its result
     const file = (args as { path?: unknown } | null)?.path;

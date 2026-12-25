@@ -88,6 +88,7 @@ Every mistake is named by its line, with the nearest name when one is misspelled
 - **It works in the mode you started it in.** A run takes the [permission mode](reference.md#permission-modes) of the session that starts it, and keeps it; what new sessions start in does not matter. An agent whose file names a tighter mode works in that one, never in a looser one. An agent written for Plan mode only looks, and hands over what it found. Change the mode of one step's session, and it holds for that session alone.
 - **What you allow "for this session"** on one step's card does not reach the next step.
 - **Steps wait for a free place** when many sessions run. A flow is never the reason that you cannot start one yourself.
+- **Your [organisation](enterprise.md) may close things**: flows as a whole, a mode, a model. Then a flow does not start or stands still, and says why.
 - **You can close the app.** The runs go on where they were when you open it. A step that was cut off goes on in its session. A command, and a step that may act outside, asks first, since nobody knows how far it got.
 
 `/flow` lists your flows and runs, `/flow stop` ends one. When an agent started the flow, it hears once: when the run is over, or when it needs you.

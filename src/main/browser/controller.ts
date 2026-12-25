@@ -1162,7 +1162,7 @@ export class BrowserController {
   certProceed(tabId: string): void {
     const tab = this.tabById(tabId);
     const e = tab.certError;
-    if (!e) return;
+    if (!e || e.refused) return;
     proceeded.add(e.host, e.fingerprint);
     tab.setCertError(null);
     tab.webContents.loadURL(e.url).catch(() => undefined);

@@ -23,7 +23,7 @@ silo audit --from 7d
 | Line | What it says |
 | --- | --- |
 | A run starts, ends | The folder, permission mode, model and its host; why it ended, how long it took, calls, tokens and cost. |
-| A tool call | The tool and what it was about: a path, a host or a command. Whether it was allowed, and by what: the mode, a rule (its text), a hook (its name), Auto mode's check, the sandbox, an earlier answer, or a person, in the window, on the phone or in an editor. |
+| A tool call | The tool and what it was about: a path, a host or a command. Whether it was allowed, and by what: the mode, a rule (its text), a hook (its name), Auto mode's check, the sandbox, an earlier answer, or a person, in the window, on the phone or in an editor. Where [your organisation](enterprise.md) said yes or no, or had you asked, it says so with the key and the entry of its file (`permissions.deny: Bash(curl:*)`). |
 | A changed mode, setting or rule | What it was and what it is now. |
 | Trust given to a project's file, MCP server or flow | The folder and what was trusted. |
 | A key added or removed | Its name, never the key. |
@@ -56,7 +56,7 @@ Each line also has the time, your account's name on this Mac, Silo's version, an
 
 **In a script:** `silo run` and `silo acp` write the same lines. `silo run --audit run.jsonl` also puts this run's into a file of its own, for a CI job to keep; the [GitHub Action](github-action.md) has it as the output `audit`.
 
-**Turn it off** in your own `settings.json`: `"audit": { "off": true }`. A project's file cannot.
+**Turn it off** in your own `settings.json`: `"audit": { "off": true }`. A project's file cannot, and you cannot where [your organisation](enterprise.md) keeps it on: then a full reset leaves it too.
 
 ## How long things are kept
 
@@ -75,7 +75,7 @@ Nothing goes by itself unless you say so, but for the trash, which keeps a delet
 
 A session stays, however old, while it runs or is on screen, while a scheduled task goes on in it, while a dream in it has proposals for you, and while a flow that waits for somebody needs it. A run of a flow that is not over stays too. The usage totals stay: they are numbers.
 
-It is done shortly after the app opens and once a day; `silo run` and `silo acp` do it as they start, for runs and the log only. The audit log gets one line with how much went. A project's file may not set any of it.
+It is done shortly after the app opens and once a day; `silo run` and `silo acp` do it as they start, for runs and the log only. The audit log gets one line with how much went. A project's file may not set any of it. [Your organisation's](enterprise.md#what-to-set) number is the most for sessions, trash and runs, and the only one for the audit log.
 
 ## Usage
 

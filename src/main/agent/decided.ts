@@ -2,11 +2,12 @@
 // call's end, for the audit log. A call may be asked about more than once (a page and then its site): the first no stands,
 // else the yes that weighs most, so a person's answer is not hidden by the rule that let the rest run.
 
+import type { HookSourceKind } from '../../shared/hooks';
 import type { DecidedBy, ToolDecision } from '../../shared/records';
-import type { StoredRules } from '../../shared/types';
+import type { FileRules, StoredRules } from '../../shared/types';
 import { storedLists } from '../permissions';
 
-const WEIGHT: DecidedBy[] = ['mode', 'sandbox', 'rule', 'earlier answer', 'hook', 'check', 'person'];
+const WEIGHT: DecidedBy[] = ['mode', 'sandbox', 'rule', 'organisation', 'earlier answer', 'hook', 'check', 'person'];
 
 export class Decisions {
   private readonly calls = new Map<string, ToolDecision>();
@@ -26,27 +27,38 @@ export class Decisions {
   }
 }
 
+/** A hook settled it: which, and that it is the organisation's when it is */
+export const byHook = (ok: boolean, h: { by?: string; from?: HookSourceKind }): ToolDecision => ({ ok, by: h.from === 'managed' ? 'organisation' : 'hook', hook: h.by });
+
 /** More rules than anybody saves: past them the line says only that saved rules did it */
 const MOST = 200;
 
 /**
- * The saved allow rules a call ran by: the fewest without which it would have asked; null when it runs without any (the
- * mode lets it). `runs` decides the call again with only the rules given.
+ * The allow rules a call ran by, an organisation's first: the fewest without which it would have asked; null when it runs
+ * without any (the mode lets it). `runs` decides the call again with only the rules given.
  */
-export function rulesBehind(saved: StoredRules | undefined, global: string[] | undefined, runs: (project: StoredRules, global: string[]) => boolean): string | null {
+export function rulesBehind(saved: StoredRules | undefined, files: FileRules | undefined, runs: (project: StoredRules, files: FileRules) => boolean): { by: DecidedBy; rule: string } | null {
   const own = storedLists(saved);
-  const all = [...own.allow.map((text) => ({ text, in: 'allow' as const })), ...own.reasons.map((text) => ({ text, in: 'reasons' as const })), ...(global ?? []).map((text) => ({ text, in: 'global' as const }))];
+  const theirs = files?.managed;
+  const all = [...(theirs?.files ?? []).flatMap((f) => f.allow).map((text) => ({ text, in: 'managed' as const })), ...own.allow.map((text) => ({ text, in: 'allow' as const })), ...own.reasons.map((text) => ({ text, in: 'reasons' as const })), ...(files?.allow ?? []).map((text) => ({ text, in: 'global' as const }))];
   type Item = (typeof all)[number];
   const of = (items: Item[], where: Item['in']) => items.filter((i) => i.in === where).map((i) => i.text);
-  const enough = (items: Item[]) => runs({ allow: of(items, 'allow'), reasons: of(items, 'reasons') }, of(items, 'global'));
-  const say = (items: Item[]) => items.map((i) => (i.in === 'reasons' ? `always allowed: ${i.text}` : i.text)).join(', ');
+  const enough = (items: Item[]) => runs(
+    { allow: of(items, 'allow'), reasons: of(items, 'reasons') },
+    { ...files, allow: of(items, 'global'), ...(theirs ? { managed: { ...theirs, files: theirs.files.map((f) => ({ ...f, allow: f.allow.filter((text) => of(items, 'managed').includes(text)) })) } } : {}) },
+  );
+  const say = (items: Item[]) => ({
+    by: items.every((i) => i.in === 'managed') ? ('organisation' as const) : ('rule' as const),
+    rule: items.map((i) => (i.in === 'reasons' ? `always allowed: ${i.text}` : i.in === 'managed' ? `permissions.allow: ${i.text}` : i.text)).join(', '),
+  });
+  const many = { by: 'rule', rule: 'saved rules' } as const;
   if (enough([])) return null;
-  if (all.length > MOST) return 'saved rules';
+  if (all.length > MOST) return many;
   const one = all.find((i) => enough([i]));
   if (one) return say([one]);
   // A line of several commands may need a rule for each
   let need = all;
-  if (!enough(need)) return 'saved rules';
+  if (!enough(need)) return many;
   for (const i of all) {
     const less = need.filter((x) => x !== i);
     if (enough(less)) need = less;

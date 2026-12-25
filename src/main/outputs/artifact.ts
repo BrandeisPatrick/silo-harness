@@ -1,6 +1,6 @@
 // create_artifact: a self-contained deliverable (page, diagram, document, code sample) that opens in the Browser pane.
 
-import { isOffline } from '../platform';
+import { isOffline, offlineWhy } from '../platform';
 import { kindLabel, outsideHosts } from './artifacts';
 import { formatBytes, type Tool } from '../tools';
 
@@ -31,7 +31,7 @@ export const createArtifact: Tool = {
     });
     const missing = isOffline() && kind === 'html' ? outsideHosts(String(args.content ?? '')) : [];
     return {
-      content: `Artifact "${info.title}" ${action} (${kindLabel(info)}, v${info.version}, ${formatBytes(info.bytes)}) and shown in the Browser pane. id: ${info.id} — pass it to create_artifact to update it.${missing.length ? ` Files from ${missing.join(', ')} are not loaded, because network.offline is on in settings.json: put what it needs into the page.` : ''}`,
+      content: `Artifact "${info.title}" ${action} (${kindLabel(info)}, v${info.version}, ${formatBytes(info.bytes)}) and shown in the Browser pane. id: ${info.id} — pass it to create_artifact to update it.${missing.length ? ` Files from ${missing.join(', ')} are not loaded, because ${offlineWhy()}: put what it needs into the page.` : ''}`,
     };
   },
 };

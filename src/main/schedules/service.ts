@@ -7,7 +7,8 @@ import type { App, Disposer } from '../app';
 import type { SchedulesService } from '../app';
 import type { Schedule, ScheduledFlow, ScheduleInput, SchedulePatch, ScheduleRun, ScheduleWhen } from '../../shared/schedules';
 import type { AgentEvent } from '../../shared/types';
-import { projectFolder } from '../platform';
+import { policy } from '../config';
+import { asRefusal, projectFolder } from '../platform';
 import { ScheduleError } from './errors';
 import { flowFrom, FlowRuns } from './flow-runs';
 import { ScheduleStore } from './store';
@@ -78,6 +79,12 @@ export function frameMessage(s: Pick<Schedule, 'name' | 'describe' | 'prompt'>):
   ].join('\n');
 }
 
+/** Throws why there are no schedules here */
+function mustAllow(): void {
+  const no = policy.why('feature', 'schedules');
+  if (no) throw asRefusal(new ScheduleError('not_allowed', no), no);
+}
+
 function checkText(name: string, prompt: string, flow?: ScheduledFlow): { name: string; prompt: string } {
   const n = String(name ?? '').replace(/\s+/g, ' ').trim();
   const p = String(prompt ?? '').trim();
@@ -118,8 +125,8 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
   /** The flow of an input or a patch; one that cannot run is not stored */
   const checkFlow = (raw: unknown, cwd: string): ScheduledFlow => {
     const flow = flowFrom(raw);
-    const { error } = flowRuns.look(flow, cwd);
-    if (error) throw new ScheduleError('flow', error);
+    const { error, closed } = flowRuns.look(flow, cwd);
+    if (error) throw new ScheduleError(closed ? 'not_allowed' : 'flow', error);
     return flow;
   };
   const find = (id: string): Schedule => {
@@ -175,7 +182,10 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
     }
     if (s.flow) {
       // By hand somebody is there to read why it cannot start; else the run says so. Its steps wait for a slot by themselves.
-      const { error, agree } = flowRuns.look(s.flow, s.cwd);
+      const { error, agree, closed } = flowRuns.look(s.flow, s.cwd);
+      // (as a prompt's does, it waits for what an organisation closed)
+      if (closed && !byHand) return error!;
+      if (closed) throw new ScheduleError('not_allowed', error!);
       if (byHand && (error || agree)) throw new ScheduleError('flow', error ?? agree!);
       const run: ScheduleRun = { at, sessionId: '', status: 'running', ...(s.target === 'session' ? { continued: true } : {}) };
       Object.assign(s, { lastRunAt: at, lastStatus: 'running', runs: s.runs + 1, history: [...(s.history ?? []), run].slice(-MAX_HISTORY) });
@@ -201,7 +211,7 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
     const res = app.runtime.send(sessionId, frameMessage(s), [], { origin: 'schedule', from: s.name });
     if (!res.ok) {
       inflight.delete(s.id);
-      if (res.reason === 'busy' || res.reason === 'full') {
+      if (res.reason === 'busy' || res.reason === 'full' || res.reason === 'managed') {
         Object.assign(s, before);
         return res.error ?? 'It cannot start now.';
       }
@@ -233,6 +243,8 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
   }
 
   function tick(): void {
+    // (they keep their times: what is due then is caught up on as after a night with the app closed)
+    if (policy.why('feature', 'schedules')) return;
     const t = now();
     let any = false;
     // The one that has waited longest first
@@ -262,6 +274,7 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
   }
 
   function build(input: ScheduleInput, by: 'user' | 'agent', createdInSession?: string): Schedule {
+    mustAllow();
     const t = now();
     if (list.length >= MAX_SCHEDULES) throw new ScheduleError('too_many', `there are already ${MAX_SCHEDULES} schedules; delete one first.`);
     // A schedule outlives a worktree: it works in the project
@@ -320,6 +333,7 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
     // Re-timing or re-enabling starts the rhythm from now; a one-shot whose time has passed cannot come back
     if (!next.enabled) next.nextRunAt = null;
     else if (whenChanged || !s.enabled || s.nextRunAt === null) {
+      mustAllow();
       if (!whenChanged) normalizeWhen(next.when, t);
       next.nextRunAt = firstRun(next.when, t);
     }
@@ -361,6 +375,7 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
       changed();
     },
     runNow(id) {
+      mustAllow();
       const s = find(id);
       const { runs } = s;
       const waits = s.lastStatus === 'waiting';

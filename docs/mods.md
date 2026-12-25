@@ -370,7 +370,7 @@ Events: `session.changed` (another session came on screen, or this one's title o
 
 ### remote
 
-`harness.remote.status()` → `{ enabled, running, urls, clients }`, `harness.remote.start()`, `harness.remote.stop()`; event `remote.changed`.
+`harness.remote.status()` → `{ enabled, running, urls, clients }` (and `refused`, a sentence, where an [organisation](enterprise.md) turned it off), `harness.remote.start()`, `harness.remote.stop()`; event `remote.changed`.
 
 ### network
 

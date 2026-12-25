@@ -13,7 +13,7 @@ import type { ApprovalResult } from '../tools';
 import { INTERRUPTED, plainReason } from './approval-keys';
 import type { Checker } from './checker';
 import type { ClassifiedAction } from './classifier';
-import type { Decisions } from './decided';
+import { byHook, type Decisions } from './decided';
 import { cleanReason } from './goal-check';
 import type { CommandVerdict } from './goal-command';
 
@@ -60,7 +60,7 @@ export async function permissionHooks(host: DecisionHost, call: { name: string; 
   if (signal?.aborted) return { ok: false, message: INTERRUPTED };
   if (out?.block || out?.permission === 'deny') {
     const why = whyNot(out);
-    host.decisions.note(call.id, { ok: false, by: 'hook', hook: out.by });
+    host.decisions.note(call.id, byHook(false, out));
     host.emit({ type: 'error', kind: 'notice', message: `A PermissionRequest hook denied ${call.name}${why ? `: ${why}` : ''}.` });
     return { ok: false, by: 'hook', message: `Not permitted: a hook denied this action${why ? `: ${why}` : ''}. Do not retry it or look for another way to the same end; continue with other work, or ask the user.` };
   }
@@ -70,7 +70,7 @@ export async function permissionHooks(host: DecisionHost, call: { name: string; 
     host.emit({ type: 'error', kind: 'notice', message: `A PermissionRequest hook allowed ${call.name} with other arguments, which only a PreToolUse hook can set, so it asks.` });
     return null;
   }
-  host.decisions.note(call.id, { ok: true, by: 'hook', hook: out.by });
+  host.decisions.note(call.id, byHook(true, out));
   return { ok: true };
 }
 

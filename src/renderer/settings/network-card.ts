@@ -36,6 +36,11 @@ export function networkCard(ctx: Ctx): { card: CardEl; load(): Promise<void> } {
     client.setDesc(s.clientCert ? `${s.clientCert.path}, for a server that asks for one` : '');
     client.problem(s.clientCert?.problem ? `network.clientCert cannot be used: ${s.clientCert.problem}.` : null);
     offline.el.hidden = !s.offline;
+    // Whose they are, when an organisation set them
+    for (const [r, field] of [[proxy, 'proxy'], [authorities, 'caFile'], [client, 'clientCert'], [offline, 'offline']] as const) {
+      r.control.querySelector('.sp-lock')?.remove();
+      if (ctx.ownerOf(`network.${field}`) === 'managed') r.control.querySelector('.sp-saved')!.after(ctx.lock('managed'));
+    }
     ctx.refreshSearch();
   }
 

@@ -130,6 +130,8 @@ export interface ProjectRules {
   reasons: string[];
   /** From the project's own settings.json, when it has any: read-only here too */
   file?: { file: string; ask: RuleEntry[]; deny: RuleEntry[] };
+  /** An organisation's, when it has any; `only`: why no other allow rule counts */
+  managed?: { files: { file: string; allow: RuleEntry[]; ask: RuleEntry[]; deny: RuleEntry[] }[]; only?: string };
   /** From the user's settings.json: read-only here (edit the file) */
   global: { file: string; allow: RuleEntry[]; ask: RuleEntry[]; deny: RuleEntry[] };
 }

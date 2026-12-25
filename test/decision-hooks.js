@@ -8,6 +8,7 @@ const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done, eventually, same } = require('./support/check.js');
 const { classifierReply, isClassifierRequest } = require('./support/mock-model.js');
+const managed = require('./support/managed.js');
 const { runApp } = require('./support/run-app.js');
 // (a safety check that fails is logged; this suite makes some fail on purpose)
 const warn = console.warn;
@@ -112,8 +113,10 @@ console.warn = (...a) => (/^\[(auto|hooks)\]/.test(String(a[0])) ? undefined : w
   config({ permissions: { allow: [], ask: ['Bash(touch:*)'], deny: [] } });
   r = await one(...touch('five.txt'), { answer: false });
   check("2: (your own ask rule it may answer: the hook is yours too)", made('five.txt') && !r.cards.length, r);
-  const file = '/Library/managed.json';
-  config({ permissions: { allow: [], ask: ['Bash(touch:*)'], deny: [], managed: { files: [{ file, allow: [], ask: ['Bash(touch six.txt)'], deny: [] }] } } });
+  const org = managed.place(projectDir);
+  const manage = (data) => (data ? org.write(data) : org.clear(), app.app.updateConfig(app.app.settings.recompute(app.app.config())));
+  config({ permissions: { allow: [], ask: ['Bash(touch:*)'], deny: [] } });
+  manage({ permissions: { ask: ['Bash(touch six.txt)'] } });
   r = await one(...touch('six.txt'), { answer: false });
   check("2: an organisation's ask rule, also where one of yours is found first", !made('six.txt') && r.cards.length === 1, r);
   r = await one(...touch('seven.txt'), { answer: false });
@@ -121,6 +124,7 @@ console.warn = (...a) => (/^\[(auto|hooks)\]/.test(String(a[0])) ? undefined : w
   hooks({ user: { PreToolUse: says({ hookSpecificOutput: { permissionDecision: 'allow' } }) } });
   r = await one(...touch('six.txt'), { answer: false });
   check("2: … nor does a PreToolUse hook's allow", !made('six.txt') && r.cards.length === 1, r);
+  manage(null);
   config();
   hooks({ managed: { PreToolUse: says({ hookSpecificOutput: { permissionDecision: 'ask', permissionDecisionReason: 'policy 7' } }) }, user: { PermissionRequest: allow() } });
   r = await one(...touch('eight.txt'), { answer: false });

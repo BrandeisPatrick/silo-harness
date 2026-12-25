@@ -4,8 +4,9 @@
 // file never moves work to another provider: that would send the conversation to a service the user did not choose.
 
 import type { AppConfig, SessionModel } from '../../shared/types';
+import { notAllowed } from './allowed';
 import { isEffortLevel } from './effort';
-import { listModels, resolveProvider } from './providers';
+import { listModels, resolveProvider, withModel } from './providers';
 import { namedModel } from '../config';
 
 export interface AgentModelWish {
@@ -67,6 +68,17 @@ export interface AgentModelFound {
  * one, the starting session's effort goes with its model only.
  */
 export async function agentModel(cfg: AppConfig, base: SessionModel, wish: AgentModelWish): Promise<AgentModelFound> {
+  const found = await wished(cfg, base, wish);
+  const { provider, model } = found.model;
+  if ((provider === base.provider && model === base.model) || !resolveProvider(withModel(cfg, provider, model), provider).refused) return found;
+  return {
+    ...(await wished(cfg, base, { picked: 'inherit', effort: wish.effort })),
+    note: `your organisation does not allow ${provider}:${model}, which it would run on`,
+    missing: `${model} not allowed`,
+  };
+}
+
+async function wished(cfg: AppConfig, base: SessionModel, wish: AgentModelWish): Promise<AgentModelFound> {
   const effort = isEffortLevel(wish.effort) ? wish.effort : undefined;
   const on = (provider: string, model: string): SessionModel => {
     const level = effort ?? (provider === base.provider && model === base.model ? base.effort : undefined);
@@ -91,7 +103,7 @@ export async function agentModel(cfg: AppConfig, base: SessionModel, wish: Agent
   const label = resolveProvider(cfg, base.provider).label;
   let ids: string[];
   try {
-    ids = await modelsOf(cfg, base.provider);
+    ids = (await modelsOf(cfg, base.provider)).filter((id) => !notAllowed('', id));
   } catch {
     return inherit(`${spec} not found`, `its file asks for ${spec}, and ${label} could not say which models it has`);
   }

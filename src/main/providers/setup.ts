@@ -5,9 +5,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { SettingOwner } from '../../shared/settings-info';
 import type { CliStatus } from '../../shared/providers';
 import type { App, Disposer } from '../app';
 import type { EffortLevel } from '../../shared/types';
+import { mustAllow } from './allowed';
 import { isEffortLevel } from './effort';
 import { activeModel, effortOf, listModels, providerCatalog, providerNames, providerView, resolveProvider, testProvider, withModel } from './providers';
 import { modelProblems } from './purpose';
@@ -24,7 +26,7 @@ import { bundledProviders } from '../config';
 import { projectSets, whose } from '../parts';
 import { costNote } from './cost';
 import { listChatGptModels } from './responses';
-import { chatGptAccounts, chatGptProblem, signInWithChatGpt, signOutOfChatGpt, takeChatGptWelcome, useChatGptAccount } from './chatgpt';
+import { CHATGPT_API, chatGptAccounts, chatGptProblem, signInWithChatGpt, signOutOfChatGpt, takeChatGptWelcome, useChatGptAccount } from './chatgpt';
 
 /** The command's name (it was open-harness before the rename) */
 export const CLI_NAME = 'silo';
@@ -101,12 +103,14 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     app.rpc.handle('providers.use', async (name) => {
       const n = String(name ?? '');
       if (!providerNames(app.config()).includes(n)) throw new Error(`There is no provider named "${n}".`);
+      mustAllow(resolveProvider(app.config(), n).baseURL);
       if (app.config().provider !== n) await writeField(['provider'], n);
     }),
     app.rpc.handle('sessions.setModel', async (id, provider, model) => {
       const cfg = app.config();
       const n = String(provider ?? '');
       if (!providerNames(cfg).includes(n)) throw new Error(`There is no provider named "${n}".`);
+      mustAllow(resolveProvider(cfg, n).baseURL, String(model ?? '').trim());
       const now = modelOf(app.configFor(String(id)));
       // Another provider starts on its own effort and, with no model named, on its own model
       const effort = now.provider === n ? now.effort : effortOf(cfg, n);
@@ -197,7 +201,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
   const userFile = () => settingsLayer.userFile();
   const owned = () => settingsLayer.info().owned;
   /** The file that sets `keys` (or a field above it), if one does */
-  const ownerOf = (keys: string[]): 'user' | 'project' | undefined => {
+  const ownerOf = (keys: string[]): SettingOwner | undefined => {
     const o = owned();
     for (let i = keys.length; i > 0; i--) {
       const hit = o[keys.slice(0, i).join('.')];
@@ -230,7 +234,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
   /** Moves every key your own files hold to the Keychain, and says how many went. A field that names a variable stays. */
   async function moveKeys(): Promise<{ moved: number }> {
     const spots = providerNames(app.config()).map((n) => placeOf(n)).flatMap((p) => (p.remove && p.from !== 'keychain' ? [p.remove] : []));
-    for (const path of TYPED_KEYS) if (ownerOf(path) !== 'project') spots.push({ file: ownerOf(path) === 'user' ? 'settings' : 'config', path });
+    for (const path of TYPED_KEYS) if (ownerOf(path) !== 'project' && ownerOf(path) !== 'managed') spots.push({ file: ownerOf(path) === 'user' ? 'settings' : 'config', path });
     let moved = 0;
     for (const spot of spots) {
       const key = fieldAt(spot);
@@ -250,6 +254,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
   async function writeField(keys: string[], value: string): Promise<void> {
     const owner = ownerOf(keys);
     if (owner === 'project') throw new Error("This project's settings.json sets this. Change it there.");
+    if (owner === 'managed') throw new Error('Your organisation sets this.');
     if (owner === 'user') await writeSpot({ file: 'settings', path: keys }, value);
     else await writeSpot({ file: 'config', path: keys }, value);
   }
@@ -265,6 +270,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     if (from === 'shell') return `This key comes from your shell (${r.keySource}). Change it there.`;
     if (from === 'project') return `This key comes from this project's settings.json (${r.keySource}). Change it there.`;
     if (from === 'command') return `This key comes from a command (keyCommand in your settings.json). Change it there.`;
+    if (from === 'managed') return 'Your organisation sets this key.';
     return `${r.label} takes no key.`;
   }
 
@@ -295,6 +301,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
   /** Signs in, adds the plan as a provider when there is none yet (on the first model OpenAI lists) and puts it in use. */
   async function signInChatGpt(another: boolean): Promise<{ welcome: boolean }> {
     if (!opts.openExternal) throw new Error('Sign in from the app.');
+    mustAllow(CHATGPT_API);
     signingIn?.abort();
     const mine = (signingIn = new AbortController());
     try {
@@ -328,6 +335,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
   /** Puts `n` in use when the provider is not chosen by a project's file; says why not otherwise. */
   async function select(n: string): Promise<AddProviderResult> {
     if (ownerOf(['provider']) === 'project') return { name: n, selected: false, note: "This project's settings.json chooses the provider." };
+    if (ownerOf(['provider']) === 'managed') return { name: n, selected: false, note: 'Your organisation chooses the provider.' };
     if (app.config().provider !== n) await writeField(['provider'], n);
     return { name: n, selected: true };
   }
@@ -360,6 +368,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
       if (!url) throw new Error('Enter the base URL.');
       entry.baseURL = url;
     }
+    mustAllow(String(entry.baseURL ?? preset.baseURL));
     if (key) entry.apiKey = key;
     else if (preset.keyRequired && !(preset.keyEnv && process.env[preset.keyEnv])) throw new Error('Paste the key.');
     const { entry: valid, problems } = validateProviderEntry(name, entry, { scope: 'user' });
@@ -382,13 +391,14 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     if (!cfg.providers?.[n]) throw new Error(`There is no provider named "${n}".`);
     const owner = owned()[`providers.${n}`];
     if (owner === 'project') throw new Error("This provider comes from this project's settings.json. Remove it there.");
+    if (owner === 'managed') throw new Error('Your organisation provides this one, so it stays.');
     // It would come back at the next launch
     if (owner !== 'user' && n in bundledProviders()) throw new Error(`"${n}" comes with this copy of the app and cannot be removed.`);
     if (cfg.providers[n].type === 'chatgpt') await signOutEverywhere();
     // The one in use goes: the first other provider that is ready takes its place (else Ollama)
     if ((cfg.provider || 'ollama') === n) {
       const next = providerNames(cfg).find((x) => x !== n && !resolveProvider(cfg, x).error) ?? 'ollama';
-      if (ownerOf(['provider']) !== 'project') await writeField(['provider'], next);
+      if (ownerOf(['provider']) !== 'project' && ownerOf(['provider']) !== 'managed') await writeField(['provider'], next);
     }
     if (owner === 'user') {
       editUserSettings(userFile(), (d) => {
@@ -407,6 +417,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
   /** Stores the model new sessions with provider `n` start on. */
   async function setDefaultModel(n: string, model: string): Promise<void> {
     if (!model) throw new Error('Choose a model.');
+    mustAllow('', model);
     if (!providerNames(app.config()).includes(n)) throw new Error(`There is no provider named "${n}".`);
     await writeField(n === 'ollama' ? ['ollama', 'model'] : n === 'portkey' ? ['portkey', 'model'] : ['providers', n, 'model'], model);
   }
@@ -417,6 +428,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     const other = app.config().provider !== own.provider;
     // Asked first, so a project that fixes the provider does not leave half of the change behind
     if (other && ownerOf(['provider']) === 'project') throw new Error("This project's settings.json chooses the provider. Change it there.");
+    if (other && ownerOf(['provider']) === 'managed') throw new Error('Your organisation chooses the provider.');
     await setDefaultModel(own.provider, own.model);
     if (app.config().providers?.[own.provider]) setEffort(own.provider, own.effort ?? null);
     if (other) await writeField(['provider'], own.provider);

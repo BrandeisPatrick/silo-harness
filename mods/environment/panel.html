@@ -149,8 +149,9 @@
 
     const r = remote;
     const sw = $('remote-switch');
-    sw.checked = !!(r && r.enabled);
-    sw.disabled = remoteBusy || !r;
+    sw.checked = !!(r && r.enabled && !r.refused);
+    sw.disabled = remoteBusy || !r || Boolean(r.refused);
+    $('remote-row').title = (r && r.refused) || '';
     const url = r && r.running && Array.isArray(r.urls) && r.urls[0];
     $('remote').hidden = !(r && (r.enabled || remoteError));
     $('link').hidden = !url;

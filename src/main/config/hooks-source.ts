@@ -2,14 +2,17 @@
 // project settings.json only while the user trusts its exact content (the same SHA-256 approval the settings layer
 // uses). Files are read again when they change on disk (by size and mtime), so an edit applies to the next event.
 // Then the hooks of the plugins that are on (docs/plugins.md): the user saw their commands and installed them.
+// An organisation's come first (its managed settings) and run whatever is turned off here.
 
 import fs from 'node:fs';
 import type { AppConfig } from '../../shared/types';
 import { contentHash, projectSettingsPath, trustKey, userSettingsPath } from './settings';
 import { validateHooks, validatePortableHooks, type HooksBlock } from '../hooks';
-import type { SettingsHookSet } from '../hooks';
+import type { HookHandler, HooksInEffect, SettingsHookSet } from '../hooks';
 import { type InstalledPlugin, pluginsOn } from '../workspace';
 import { isRecord, optionTexts } from '../platform';
+import type { ManagedSource } from './managed-file';
+import { policy } from './policy';
 
 interface Read {
   sig: string;
@@ -26,10 +29,18 @@ export function hooksOfPlugin(p: Pick<InstalledPlugin, 'root' | 'pkg'>): (HooksB
   });
 }
 
+/** Why an organisation's list does not let this hook run (HookEngine's `refuses`), or null. Its own always may. */
+export function hookRefused(h: HookHandler, source: SettingsHookSet['source'] | 'mod'): string | null {
+  if (source === 'managed') return null;
+  return policy.why('hookTarget', h.type === 'http' ? { url: h.url } : { command: h.command, ...(h.args ? { args: h.args } : { line: true }) });
+}
+
 export class SettingsHooks {
   private cache = new Map<string, Read>();
   /** By package: it is read once for each copy that was installed, and when its settings change */
   private plugins = new WeakMap<InstalledPlugin['pkg'], { options: string; sets: SettingsHookSet[] }>();
+  /** An organisation's, for as long as its files are the same */
+  private managed: { from: readonly ManagedSource[]; blocks: { file: string; block: HooksBlock }[]; disabled?: boolean } | null = null;
 
   constructor(private readonly opts: { config: () => AppConfig; userFile?: () => string }) {}
 
@@ -64,12 +75,25 @@ export class SettingsHooks {
     return r;
   }
 
+  /** What an organisation's files say of hooks: their own, and disableAllHooks, which is about everybody else's */
+  private ofOrganisation() {
+    const from = policy.files();
+    if (this.managed?.from !== from) {
+      const blocks = from.flatMap(({ path: file, data }) => (data.hooks === undefined ? [] : [{ file, block: validateHooks(data.hooks) }]));
+      const said = from.map((f) => f.data.disableAllHooks).filter((v): v is boolean => typeof v === 'boolean');
+      this.managed = { from, blocks, disabled: said.at(-1) };
+    }
+    return this.managed;
+  }
+
   /**
    * The hook sets that apply in `cwd`, and whether your own file turns every hook off. A project's disableAllHooks is
    * about its own hooks alone: yours and your plugins' may be guards, which a repository must not take away.
    */
-  forCwd(cwd: string): { sets: SettingsHookSet[]; disabled: boolean } {
-    const sets: SettingsHookSet[] = [];
+  forCwd(cwd: string): HooksInEffect {
+    const theirs = this.ofOrganisation();
+    const sets: SettingsHookSet[] = theirs.blocks.filter((b) => b.block.groups.length).map((b) => ({ groups: b.block.groups, source: 'managed', label: b.file }));
+    const only = { ...(policy.why('hook') ? { managedOnly: true } : {}), ...(policy.why('rule') ? { managedAllow: true } : {}) };
     const userFile = this.opts.userFile?.() ?? userSettingsPath();
     const user = this.read(userFile);
     if (user?.block?.groups.length) sets.push({ groups: user.block.groups, source: 'user', label: userFile });
@@ -81,7 +105,7 @@ export class SettingsHooks {
       if (project && trusted && !project.disabled && project.block?.groups.length) sets.push({ groups: project.block.groups, source: 'project', label: projectFile });
     }
     for (const p of pluginsOn()) sets.push(...this.ofPlugin(p));
-    return { sets, disabled: user?.disabled === true };
+    return { sets, disabled: theirs.disabled ?? user?.disabled === true, ...only };
   }
 
   private ofPlugin(p: InstalledPlugin): SettingsHookSet[] {
@@ -99,6 +123,7 @@ export class SettingsHooks {
   /** The problems of the files' hooks blocks (applied or not), for Settings → Hooks. */
   problems(cwd: string): { file: string; key: string; message: string }[] {
     const out: { file: string; key: string; message: string }[] = [];
+    for (const { file, block } of this.ofOrganisation().blocks) for (const p of block.problems) out.push({ file, ...p });
     const userFile = this.opts.userFile?.() ?? userSettingsPath();
     for (const file of [userFile, projectSettingsPath(trustKey(cwd))]) {
       const r = this.read(file);

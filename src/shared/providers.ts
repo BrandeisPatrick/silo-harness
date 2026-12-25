@@ -1,6 +1,8 @@
 // The providers feature's contract with the window (src/main/providers/setup.ts): the models a provider offers,
 // choosing one, its effort, a quick test, and the command-line tool's row in Settings → General. Types only.
 
+import type { SettingOwner } from './settings-info';
+
 export interface ProviderTestInfo {
   ok: boolean;
   name: string;
@@ -29,6 +31,8 @@ export interface ProviderCatalog {
   unreachable?: boolean;
   /** Why it could not list, in plain words, never with the key */
   error?: string;
+  /** Models of the list the organisation that manages this copy does not allow, each with the sentence that says so */
+  refused?: Record<string, string>;
 }
 
 /** The `silo` command and its link on the PATH. */
@@ -221,11 +225,11 @@ export interface ProviderView {
   /** Names of the extra headers (never their values) */
   headers: string[];
   /** The settings file that defines it, when one does (its fields are read-only in Settings) */
-  owner?: 'user' | 'project';
+  owner?: SettingOwner;
   /** The last four characters of a key that is set and long enough to keep them hidden (12 or more); never more */
   keyTail?: string;
-  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, the macOS Keychain, your shell, a project's settings.json, a command (keyCommand) */
-  keyFrom?: 'app' | 'settings' | 'keychain' | 'shell' | 'project' | 'command';
+  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, the macOS Keychain, your shell, a project's settings.json, a command (keyCommand), an organisation's settings */
+  keyFrom?: 'app' | 'settings' | 'keychain' | 'shell' | 'project' | 'command' | 'managed';
   /** A key typed in Settings → Models can be saved for it (in your own files) */
   keyEditable?: boolean;
   /** The key in effect is kept in your own files, so Settings → Models can remove it */
@@ -234,6 +238,10 @@ export interface ProviderView {
   removable?: boolean;
   /** Why it cannot be used as it is (no key, no model, no base URL), in plain words */
   error?: string;
+  /** Why the organisation that manages this copy does not allow this service */
+  refused?: string;
+  /** … or some of its own models, by id */
+  refusedModels?: Record<string, string>;
   /** The effort pill; absent where the model or the service takes no effort setting */
   effort?: EffortInfo;
   /** True when its requests go to Anthropic's own Messages API, where the thinking setting applies */
@@ -253,6 +261,8 @@ export interface ProvidersView {
   session?: ProviderView;
   /** Keys can be kept in the macOS Keychain, so one in a file can be moved there */
   keychain?: boolean;
+  /** The organisation that manages this copy does not allow OpenAI's service for ChatGPT plans: it is not offered */
+  noChatGpt?: boolean;
 }
 
 export interface OllamaConfig {

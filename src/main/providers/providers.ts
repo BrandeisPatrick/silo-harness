@@ -10,6 +10,7 @@
 // Keys: read from the entry (apiKey) or the environment (apiKeyEnv, else the preset's variable). A key never leaves
 // this module except as a request header: the window gets providerView (set / not set), errors are scrubbed.
 
+import type { SettingOwner } from '../../shared/settings-info';
 import type Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { refusedHere } from './retry';
@@ -17,6 +18,7 @@ import type { AppConfig, EffortInfo, EffortLevel, ErrorHelp, ModelCapabilities, 
 import { envOf, expandEnvRefs, keychainName, keychainOn, keychainProblem, secretValue } from '../platform';
 import { maskedConfig } from '../platform';
 import { netFetch, networkCause, networkMessage, remember, scrub, shownProxy } from '../platform';
+import { modelsRefused, mustAllow, notAllowed } from './allowed';
 import { fetchFor, KEY_FROM_COMMAND, keyCommandWords } from './key-command';
 import { anthropicClient, isNativeAnthropic } from './anthropic';
 import { effortInfo } from './effort';
@@ -77,6 +79,8 @@ export interface ResolvedProvider {
   effort?: EffortLevel;
   /** Why it cannot be used as it is; makeClient throws it */
   error?: string;
+  /** The same, when it is that an organisation does not allow the service, the model or where the key is from (allowed.ts) */
+  refused?: string;
   /** Problems with the entry's fields (skipped ones), for doctor */
   problems: string[];
 }
@@ -267,9 +271,9 @@ function resolveChatGpt(e: NamedProviderConfig, name: string, label: string): Re
 
 /** One provider (default: the one in use), resolved over its preset, the config's blocks and the environment. */
 export function resolveProvider(cfg: AppConfig, name: string = cfg.provider || 'ollama', env: NodeJS.ProcessEnv = envOf(cfg)): ResolvedProvider {
-  if (name === 'ollama') return resolveOllamaBlock(cfg);
-  if (name === 'portkey') return resolvePortkeyBlock(cfg, env);
-  return resolveNamed(cfg, name, env);
+  const r = name === 'ollama' ? resolveOllamaBlock(cfg) : name === 'portkey' ? resolvePortkeyBlock(cfg, env) : resolveNamed(cfg, name, env);
+  const no = notAllowed(r.baseURL, r.model, r.keyCommand);
+  return no ? { ...r, error: no, refused: no } : r;
 }
 
 /** Every provider, resolved. */
@@ -282,6 +286,7 @@ export function listProviders(cfg: AppConfig, env: NodeJS.ProcessEnv = envOf(cfg
  * (retry.ts), and the other calls (summary, titles, Auto mode's check, …) pass their own.
  */
 export function clientFor(r: ResolvedProvider): OpenAI {
+  mustAllow(r.baseURL);
   return new OpenAI({ baseURL: r.baseURL, apiKey: r.bearer || 'none', defaultHeaders: r.headers, maxRetries: 0, fetch: r.type === 'chatgpt' ? responsesFetch : fetchFor(r) });
 }
 
@@ -334,9 +339,10 @@ export function keyTail(key: string): string {
  * A resolved provider with the key reduced to set / not set (and the last four characters of a long one), where it
  * comes from and whether the window may save or remove one (`place`, provider-keys.ts).
  */
-export function providerView(r: ResolvedProvider, owner?: 'user' | 'project', place?: KeyPlace): ProviderView {
+export function providerView(r: ResolvedProvider, owner?: SettingOwner, place?: KeyPlace): ProviderView {
   const tail = r.keyCommand ? '' : keyTail(r.apiKey);
   const chatgpt = r.type === 'chatgpt' ? chatGptAccounts() : undefined;
+  const [refused, refusedModels] = [notAllowed(r.baseURL, undefined, r.keyCommand), modelsRefused([r.model, ...r.models])];
   return {
     name: r.name,
     type: r.type,
@@ -356,8 +362,10 @@ export function providerView(r: ResolvedProvider, owner?: 'user' | 'project', pl
     ...(place?.from ? { keyFrom: place.from } : {}),
     ...(place ? { keyEditable: Boolean(place.save), keyRemovable: Boolean(place.remove) } : {}),
     // An entry of your own (config.json or your settings.json); never a built-in block, a project's entry or one the app ships with
-    ...(!r.builtIn && owner !== 'project' && !(owner !== 'user' && r.name in bundledProviders()) && !r.error?.startsWith('There is no provider') ? { removable: true } : {}),
+    ...(!r.builtIn && owner !== 'project' && owner !== 'managed' && !(owner !== 'user' && r.name in bundledProviders()) && !r.error?.startsWith('There is no provider') ? { removable: true } : {}),
     ...(r.error ? { error: scrub(r.error) } : {}),
+    ...(refused ? { refused } : {}),
+    ...(refusedModels ? { refusedModels } : {}),
     ...withEffort(r),
     ...(isNativeAnthropic(r) ? { native: true } : {}),
   };
@@ -376,11 +384,11 @@ export function effortOf(cfg: AppConfig, name: string): EffortLevel | undefined 
 }
 
 /** Every provider as the window sees it. `envBy`: which settings file set each variable (SettingsLayer.envOwners). */
-export function providersView(cfg: AppConfig, owned: Record<string, 'user' | 'project'> = {}, env: NodeJS.ProcessEnv = process.env, envBy: Record<string, EnvOwner> = {}): ProvidersView {
+export function providersView(cfg: AppConfig, owned: Record<string, SettingOwner> = {}, env: NodeJS.ProcessEnv = process.env, envBy: Record<string, EnvOwner> = {}): ProvidersView {
   const all = providerNames(cfg).map((n) => providerView(resolveProvider(cfg, n, env), owned[`providers.${n}`], keyPlace(cfg, n, owned, envBy, env)));
   const name = cfg.provider || 'ollama';
   const active = all.find((p) => p.name === name) ?? providerView(resolveProvider(cfg, name, env));
-  return { active, all, ...(cfg.keychain !== false && keychainOn() ? { keychain: true } : {}) };
+  return { active, all, ...(cfg.keychain !== false && keychainOn() ? { keychain: true } : {}), ...(notAllowed(CHATGPT_API) ? { noChatGpt: true } : {}) };
 }
 
 /**
@@ -388,7 +396,7 @@ export function providersView(cfg: AppConfig, owned: Record<string, 'user' | 'pr
  * providers resolved in providerView. acceptFromWindow undoes the masks on the way back. `session`: the config of the
  * session on screen, when it has a model of its own.
  */
-export function windowConfig(cfg: AppConfig, owned: Record<string, 'user' | 'project'> = {}, envBy: Record<string, EnvOwner> = {}, session?: AppConfig): AppConfig {
+export function windowConfig(cfg: AppConfig, owned: Record<string, SettingOwner> = {}, envBy: Record<string, EnvOwner> = {}, session?: AppConfig): AppConfig {
   const mask = (v: string | undefined) => (v ? KEY_MASK : '');
   const providers: AppConfig['providers'] = {};
   for (const [name, e] of Object.entries(cfg.providers ?? {})) {
@@ -423,6 +431,7 @@ export function acceptFromWindow<T extends Partial<AppConfig>>(current: AppConfi
   delete out.providerView;
   delete (out as Partial<AppConfig>).folders;
   delete (out as Partial<AppConfig>).sessionMode;
+  delete (out as Partial<AppConfig>).managed;
   delete (out as Partial<AppConfig>).providers;
   if (next.portkey) {
     const pk = { ...next.portkey };
@@ -442,6 +451,7 @@ export async function modelCapabilities(cfg: AppConfig): Promise<ModelCapabiliti
   if (r.type !== 'ollama') return { provider: r.name, model: r.model, vision: null, tools: null };
   const model = r.model;
   try {
+    mustAllow(r.baseURL);
     const res = await netFetch(`${ollamaRoot(r.baseURL)}/api/show`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -458,6 +468,7 @@ export async function modelCapabilities(cfg: AppConfig): Promise<ModelCapabiliti
 
 /** Lists locally available Ollama models via the native /api/tags endpoint. */
 export async function listOllamaModels(baseURL: string, signal?: AbortSignal): Promise<string[]> {
+  mustAllow(baseURL);
   const res = await netFetch(`${ollamaRoot(baseURL)}/api/tags`, signal ? { signal } : undefined);
   if (!res.ok) throw new Error(`Ollama returned HTTP ${res.status}`);
   const data = (await res.json()) as { models?: { name: string }[] };
@@ -473,6 +484,7 @@ const ANTHROPIC_LIST_PAGES = 10;
  * Messages API. The list comes in pages (has_more, after_id); this follows them, ANTHROPIC_LIST_PAGES at most.
  */
 async function listAnthropicModels(r: ResolvedProvider, signal: AbortSignal): Promise<string[]> {
+  mustAllow(r.baseURL);
   let page = await anthropicClient(r).models.list({}, { signal, maxRetries: 0 });
   const ids = page.data.map((m) => m.id);
   for (let n = 1; n < ANTHROPIC_LIST_PAGES && page.hasNextPage(); n++) {
@@ -500,6 +512,7 @@ const keyMissing = (r: ResolvedProvider): boolean => (r.type === 'chatgpt' ? Boo
 export async function listModels(r: ResolvedProvider, timeoutMs = 8000): Promise<string[]> {
   const own = [...r.models];
   let asked: string[] = [];
+  mustAllow(r.baseURL);
   try {
     if (r.type === 'ollama') asked = await listOllamaModels(r.baseURL);
     else {
@@ -520,11 +533,15 @@ export async function listModels(r: ResolvedProvider, timeoutMs = 8000): Promise
 export async function providerCatalog(r: ResolvedProvider, timeoutMs = 8000): Promise<ProviderCatalog> {
   const own = [...new Set([r.model, ...r.models].map((m) => String(m ?? '').trim()).filter(Boolean))];
   const base = { name: r.name, own };
+  const no = notAllowed(r.baseURL, undefined, r.keyCommand);
+  if (no) return { ...base, models: own, listed: false, error: no };
   if (keyMissing(r)) return { ...base, models: own, listed: false, noKey: true, error: scrub(r.error ?? `${r.label} needs a key.`) };
   try {
     const signal = AbortSignal.timeout(timeoutMs);
     const asked = r.type === 'ollama' ? await listOllamaModels(r.baseURL, signal) : await askModels(r, signal);
-    return { ...base, models: [...new Set([...own, ...asked])], listed: true };
+    const models = [...new Set([...own, ...asked])];
+    const refused = modelsRefused(models);
+    return { ...base, models, listed: true, ...(refused ? { refused } : {}) };
   } catch (err) {
     if (!isUnreachable(err)) {
       // A 404 here is the list itself missing, not a model: plainError would point at the model id

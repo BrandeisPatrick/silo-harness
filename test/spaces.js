@@ -262,6 +262,9 @@ const silo = (args, { env = {}, input } = {}) => {
   const doc = JSON.parse(silo(['doctor', '--json'], { env: { SILO_SPACE: 'ACME' } }).out);
   check('--space and SILO_SPACE put every command in the space', JSON.stringify(paths).includes(inBox('settings.json')) && doc.space === 'acme' && doc.files.settings === inBox('settings.json') && doc.files.config === inBox('data/config.json') && JSON.parse(silo(['doctor', '--json']).out).space === undefined, [paths, doc.files]);
 
+  const records = ['audit', 'usage'].map((c) => silo(['--space', 'acme', c, '--json']));
+  check('… silo audit and silo usage among them', records.every((r) => r.code === 0 && JSON.parse(r.out).ok), records);
+
   const mock = await startMock();
   write(inBox('settings.json'), { provider: 'm', providers: { m: { type: 'openai-compatible', baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock-model' } } });
   const running = spawn(process.execPath, [path.join(projectDir, 'bin/silo.js'), '--space', 'acme', 'run', 'Say hello'], { cwd: project, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });

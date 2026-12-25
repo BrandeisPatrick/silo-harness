@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AppConfig, PromptChanges, SessionAgent } from '../../shared/types';
+import { managedText } from '../config';
 import { configDir, tilde } from '../platform';
 import { namesFile, partProblem, PROMPT_PARTS } from '../workspace';
 import type { PromptEdits } from './prompt-parts';
@@ -17,6 +18,8 @@ export interface PromptProblem {
   /** The setting ("prompt.replace"), or the file under ~/.silo-harness */
   key: string;
   message: string;
+  /** It is an organisation's */
+  managed?: true;
 }
 
 /** A changed part, for `silo doctor` and /prompt: `from` names the file or the setting */
@@ -29,6 +32,8 @@ export interface PartChange {
 export interface ResolvedPrompt {
   edits: PromptEdits;
   changes: PartChange[];
+  /** Whose texts are added at the end, in words */
+  ends: string[];
   problems: PromptProblem[];
 }
 
@@ -37,16 +42,19 @@ const promptsDir = (): string => path.join(configDir(), 'prompts');
 /** A value that is only a file's name, which its writer took for the file */
 const FILE_NAME = /^\S+\.(?:md|markdown|txt)$/i;
 
-/** The text a value stands for: itself, or the file it names (`dir`: what ./ is beside). */
-export function partText(id: string, value: string, dir: string): { text: string } | { problem: string } {
+const readText = (file: string): string => fs.readFileSync(file, 'utf8');
+
+/** The text a value stands for: itself, or the file it names (`dir`: what ./ is beside; `read`: how such a file is read). */
+export function partText(id: string, value: string, dir: string, read = readText): { text: string } | { problem: string } {
   let text = value.trim();
   if (!namesFile(text) && FILE_NAME.test(text)) return { problem: `${id}: "${text}" is taken as the text itself; for the file, write "./${text}"` };
   if (namesFile(text)) {
     const file = path.resolve(dir, text.replace(/^~(?=\/)/, os.homedir()));
     try {
-      text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
+      text = read(file).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
+      if (!code) return { problem: `${id}: ${tilde(file)} ${(err as Error).message}` };
       return { problem: `${id}: ${code === 'ENOENT' || code === 'ENOTDIR' ? 'there is no file' : 'could not read'} ${tilde(file)}` };
     }
     if (!text) return { problem: `${id}: ${tilde(file)} is empty; to leave the part out, name it in "off"` };
@@ -98,18 +106,20 @@ export function resolvePrompt(cfg: Pick<AppConfig, 'prompt'>, agent?: SessionAge
     { changes: files.changes, dir: promptsDir(), from: (id) => `prompts/${id}.md`, key: (id) => `prompts/${id}.md` },
     { changes: yours, dir: configDir(), from: () => 'settings.json', key: (_id, field) => `prompt.${field}` },
     ...(agent ? [agentChanges(agent), agent.promptChanges].map((changes) => ({ changes, from: agentFile })) : []),
-    { changes: managed, dir: configDir(), from: () => 'your organisation', managed: true },
+    { changes: managed, dir: configDir(), from: () => 'your organisation', key: (id, field) => (field === 'replace' ? `prompt.replace.${id}` : 'prompt.off'), managed: true },
   ];
   const replace = new Map<string, string>();
   const off = new Set<string>();
   const from = new Map<string, string>();
   const append: string[] = [];
+  const ends = new Set<string>();
   const problems = [...files.problems];
   for (const l of layers) {
-    const bad = (id: string, field: 'replace' | 'off', message: string) => l.key && problems.push({ key: l.key(id, field), message });
+    const mine = l.managed ? { managed: true as const } : {};
+    const bad = (id: string, field: 'replace' | 'off', message: string) => l.key && problems.push({ key: l.key(id, field), message: l.managed ? message.replace(`${id}: `, '') : message, ...mine });
     for (const [id, value] of Object.entries(l.changes?.replace ?? {})) {
       const why = partProblem(id, l.managed);
-      const got = why ? { problem: why } : l.dir === undefined ? { text: value } : partText(id, value, l.dir);
+      const got = why ? { problem: why } : l.dir === undefined ? { text: value } : partText(id, value, l.dir, l.managed ? managedText : undefined);
       if ('problem' in got) {
         bad(id, 'replace', got.problem);
         continue;
@@ -131,14 +141,17 @@ export function resolvePrompt(cfg: Pick<AppConfig, 'prompt'>, agent?: SessionAge
     const more = l.changes?.append?.trim();
     const ofFile = l.changes === files.changes;
     const got = more ? (ofFile ? partText('append', more, promptsDir()) : FILE_NAME.test(more) ? { problem: `append takes the text itself, not the name of a file; a file's place is ${tilde(path.join(promptsDir(), 'append.md'))}` } : { text: more }) : null;
-    if (got && 'problem' in got) problems.push({ key: ofFile ? 'prompts/append.md' : 'prompt.append', message: got.problem });
-    else if (got) append.push(got.text);
+    if (got && 'problem' in got) problems.push({ key: ofFile ? 'prompts/append.md' : 'prompt.append', message: got.problem, ...mine });
+    else if (got) {
+      append.push(got.text);
+      ends.add(l.managed ? "a text of your organisation's" : 'a text of yours');
+    }
   }
   const changes = Object.keys(PROMPT_PARTS).filter((id) => from.has(id)).map((id): PartChange => ({ id, how: off.has(id) ? 'off' : 'replaced', from: from.get(id)! }));
-  return { edits: { replace, off, append: append.join('\n\n') }, changes, problems };
+  return { edits: { replace, off, append: append.join('\n\n') }, changes, ends: [...ends], problems };
 }
 
-/** The lines Settings and `silo doctor` show about your `prompt` setting and your files in ~/.silo-harness/prompts */
+/** The lines Settings and `silo doctor` show about the `prompt` setting, yours and an organisation's, and your files in ~/.silo-harness/prompts */
 export function promptProblems(cfg: AppConfig): (PromptProblem & { beside?: true })[] {
   return resolvePrompt(cfg).problems.map((p) => (p.key.startsWith('prompts/') ? { ...p, beside: true as const } : p));
 }
@@ -147,7 +160,7 @@ export function promptProblems(cfg: AppConfig): (PromptProblem & { beside?: true
 export function changesText(r: ResolvedPrompt): string {
   return [
     ...(r.changes.length ? [`Changed: ${r.changes.map((c) => `${c.id} (${c.how === 'off' ? 'left out' : 'replaced'}, ${c.from})`).join(', ')}`] : []),
-    ...(r.edits.append ? ['Added at the end: a text of yours'] : []),
+    ...(r.ends.length ? [`Added at the end: ${r.ends.join(', ')}`] : []),
     ...r.problems.map((p) => `Not used: ${p.key}: ${p.message}`),
   ].join('\n');
 }

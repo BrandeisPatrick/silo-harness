@@ -3,7 +3,9 @@
 //   <configDir>/settings.json                     user scope, always applied
 //   <workingDirectory>/.silo-harness/settings.json   project scope (.open-harness/ when only that one is there), wins over user, applied only once trusted
 //
-// Precedence: defaults < config.json < user settings.json < project settings.json.
+//   <system folder>/managed-settings.json   an organisation's, which only an administrator writes (managed-file.ts), over all
+//
+// Precedence: defaults < config.json < user settings.json < project settings.json < managed settings.
 //
 // A project file comes with whatever repository was cloned, so it is not applied until the user approves its exact
 // content (config.settingsTrusted[cwd] holds the SHA-256 of what was approved); an edit withdraws the approval, the
@@ -23,9 +25,11 @@
 // app runs lives in memory until the next recompute applies the file again.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppConfig, FileRules } from '../../shared/types';
+import type { AppConfig, FileRules, PermissionMode } from '../../shared/types';
 import type { ProjectChanges, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
 import { expandEnvRefs, isRecord, keychainName, keychainProblem, networkEnv, secretValue, useNetwork, withEnv } from '../platform';
+import { letShorter, type Managed, readManagedSettings, withManaged, withoutManaged } from './managed';
+import { policy } from './policy';
 import { projectChanges } from './project-changes';
 import { analyse, contentHash, getPath, projectSettingsPath, type Scope, setPath, stampOf, trustKey, userSettingsPath } from './settings-file';
 
@@ -50,8 +54,8 @@ function withProjectRules(cfg: AppConfig, project?: FileRules['project']): AppCo
   return { ...cfg, permissions: project ? { ...lists, project } : Object.keys(lists).length ? lists : undefined };
 }
 
-/** A check of your settings beside the whole config; `beside`: the line is of a file of yours next to settings.json */
-type LayerCheck = (cfg: AppConfig) => { key: string; message: string; beside?: true }[];
+/** A check of the settings beside the whole config; `beside`: the line is of a file of yours next to settings.json; `managed`: of an organisation's */
+type LayerCheck = (cfg: AppConfig) => { key: string; message: string; beside?: true; managed?: true }[];
 
 /** The longest file kept as it was approved, to compare the next one with */
 const APPROVED_TEXT = 64 * 1024;
@@ -82,8 +86,12 @@ export class SettingsLayer {
   private readonly left = new Map<string, { hash: string; values: Map<string, unknown> }>();
   /** configIn's last answer per folder, good while the config and the file are the same */
   private readonly others = new Map<string, { from: AppConfig; stamp: string; cfg: AppConfig }>();
+  /** What an organisation's files set, as of the last recompute (which fields are theirs is known then too) */
+  private managed: Managed | null = null;
+  /** The last mode that was asked for and is not one they allow: a session that may have worked in it is told */
+  private dropped: PermissionMode | null = null;
 
-  /** Checks your file's values beside the whole config (addCheck) */
+  /** Checks your file's values, and an organisation's, beside the whole config (addCheck) */
   private readonly checks: LayerCheck[] = [];
 
   constructor(private readonly opts: LayerOptions = {}) {}
@@ -163,16 +171,35 @@ export class SettingsLayer {
     const trustedHash = current.settingsTrusted?.[key];
     const project = path.resolve(file) !== path.resolve(this.userFile()) ? analyse(file, { own, trustedHash, addresses: addressesFor(current, key), env, applyEnv, willApply: (hash) => hash === trustedHash }) : null;
     const applied = project?.info.applied ? project.values : [];
-    for (const { path: p, value } of applied) values.set(p, value);
+    // (what an organisation sets is not the project's to set)
+    for (const { path: p, value } of applied) if (!this.managed?.values.has(p)) values.set(p, value);
     const left = this.left.get(key);
     if (left?.hash === (project?.info.applied ? trustedHash : '')) for (const [p, value] of left.values) if (values.has(p)) values.set(p, value);
 
     let cfg = withProjectRules(current, project?.rules);
     for (const [p, value] of values) cfg = setPath(cfg, p, value);
+    if (ownEnv) for (const [name] of this.managed?.env ?? []) env[name] = process.env[name];
+    cfg = this.hold(cfg);
     if (cfg !== current) cfg = finish(cfg);
     if (ownEnv) cfg = withEnv(cfg, env);
     this.others.set(key, { from: current, stamp, cfg });
     return cfg;
+  }
+
+  /** `cfg` with what an organisation holds put back, whatever changed it: every config the app or a session gets went through here */
+  hold(cfg: AppConfig): AppConfig {
+    const out = withManaged(cfg, (this.managed ??= readManagedSettings()));
+    if (out.permissionMode !== cfg.permissionMode) this.dropped = cfg.permissionMode;
+    return out;
+  }
+
+  /** The app is in this mode now: when it is not the one that came instead, somebody chose it, and there is nothing to tell */
+  chose(mode: PermissionMode): void {
+    if (this.dropped && mode !== policy.mode(this.dropped)) this.dropped = null;
+  }
+
+  droppedMode(): PermissionMode | null {
+    return this.dropped;
   }
 
   /** What holds without the project on screen, for each field it sets */
@@ -217,7 +244,7 @@ export class SettingsLayer {
     const applyEnvOf = (scope: Scope) => (entries: [string, string][]) => {
       for (const [name, v] of entries) {
         // Only your own file may name a key of the Keychain: a project's would get it into its commands
-        const kept = scope === 'user' && keychainName(v) !== null;
+        const kept = scope !== 'project' && keychainName(v) !== null;
         const problem = kept ? keychainProblem(v) : null;
         if (problem) {
           notGiven.push({ key: `env.${name}`, message: problem });
@@ -232,14 +259,15 @@ export class SettingsLayer {
 
     const userFile = this.userFile();
     const user = analyse(userFile, { applyEnv: applyEnvOf('user'), willApply: () => true });
-    user.info.invalid.push(...notGiven);
+    user.info.invalid.push(...notGiven.splice(0));
     let cfg: AppConfig = base;
     this.userValues = new Map(user.values.map((v) => [v.path, v.value]));
     for (const { path: p, value } of user.values) {
       cfg = setPath(cfg, p, value);
       this.ownedBy[p] = 'user';
     }
-    if (launch && user.workingDirectory) cfg = { ...cfg, workingDirectory: user.workingDirectory };
+    const opens = launch && (readManagedSettings().workingDirectory ?? user.workingDirectory);
+    if (opens) cfg = { ...cfg, workingDirectory: opens };
 
     this.cwd = trustKey(cfg.workingDirectory);
     if (from.cwd && from.cwd !== this.cwd) this.left.set(from.cwd, { hash: from.hash, values: from.values });
@@ -261,6 +289,12 @@ export class SettingsLayer {
       cfg = withProjectRules(cfg, project.rules);
       files.push(project.info);
     }
+    // Last, so that nothing said before it counts
+    const managed = (this.managed = letShorter(readManagedSettings(applyEnvOf('managed')), this.userValues));
+    if (policy.why('mode', cfg.permissionMode)) this.dropped = cfg.permissionMode;
+    cfg = withManaged(cfg, managed, true);
+    for (const p of managed.values.keys()) this.ownedBy[p] = 'managed';
+    managed.problems.push(...notGiven.splice(0).map((n) => ({ file: managed.from.at(-1)!.path, ...n })));
     this.fileInfo = files;
     this.baseline = base;
     // `network` wins over the variables, and every program the app starts gets it as those. (A project sets neither.)
@@ -269,7 +303,7 @@ export class SettingsLayer {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
-    useNetwork(cfg.network);
+    useNetwork(cfg.network, this.ownedBy['network.offline'] === 'managed' ? "your organisation's settings" : undefined);
     return cfg;
   }
 
@@ -289,7 +323,7 @@ export class SettingsLayer {
   withoutSettings(current: AppConfig): AppConfig {
     const baseline = this.baseline;
     const paths = Object.keys(this.ownedBy);
-    let out = withProjectRules(current);
+    let out = withoutManaged(withProjectRules(current), this.managed, (p) => baseline && getPath(baseline, p));
     if (!baseline || !paths.length) return out;
     for (const p of paths) out = setPath(out, p, getPath(baseline, p));
     return out;
@@ -333,8 +367,18 @@ export class SettingsLayer {
 
   /** The files and the fields they own. Keys only, never a value. `now`: the config the values stand in, for the checks that need all of it. */
   info(now?: AppConfig): SettingsInfo {
-    const more = now ? this.checks.flatMap((check) => check(now)).filter((p) => p.beside || this.ownedBy[p.key] === 'user').map(({ key, message }) => ({ key, message })) : [];
-    return { files: this.fileInfo.map((f) => ({ ...f, ...(f.addresses ? { addresses: f.addresses.map((a) => ({ ...a })) } : {}), keys: [...f.keys], invalid: [...f.invalid, ...(f.scope === 'user' ? more : [])].map((i) => ({ ...i })) })), owned: { ...this.ownedBy } };
+    const found = (now ? this.checks.flatMap((check) => check(now)) : []).map(({ key, message, beside, managed }) => ({ of: managed ? 'managed' : beside ? 'user' : this.ownedBy[key], line: { key, message } }));
+    const of = (owner: Scope) => found.filter((f) => f.of === owner).map((f) => f.line);
+    const more = of('user');
+    return { files: this.fileInfo.map((f) => ({ ...f, ...(f.addresses ? { addresses: f.addresses.map((a) => ({ ...a })) } : {}), keys: [...f.keys], invalid: [...f.invalid, ...(f.scope === 'user' ? more : [])].map((i) => ({ ...i })) })), owned: { ...this.ownedBy }, ...this.managedInfo(of('managed')) };
+  }
+
+  private managedInfo(more: { key: string; message: string }[]): Pick<SettingsInfo, 'managed'> {
+    const info = policy.info();
+    if (!info) return {};
+    const { lists, problems, from } = this.managed ?? { lists: new Map(), problems: [], from: [] };
+    const fileOf = (key: string) => [...from].reverse().find((f) => getPath(f.data as unknown as AppConfig, key) !== undefined)?.path ?? info.path;
+    return { managed: { ...info, problems: [...info.problems, ...problems, ...more.map((p) => ({ file: fileOf(p.key), ...p }))], ...(lists.size ? { lists: Object.fromEntries(lists) } : {}) } };
   }
 
   /** Which file set each variable of an env block now (names only, never a value). */

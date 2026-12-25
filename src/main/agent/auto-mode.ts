@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent, AppConfig, CheckVerdictWord } from '../../shared/types';
 import type { AutoBlock } from '../../shared/auto-mode';
+import { policy } from '../config';
 import { onMachine, sitesOf } from '../platform';
 import { errorMessage, isConnectionError } from '../providers';
 import type { Session, SessionStore } from '../sessions';
@@ -146,7 +147,9 @@ export function learnAnswer(host: AutoModeHost, learn: { tool: string; key: stri
 export function learnedLines(host: AutoModeHost, cfg: AppConfig): string[] {
   if (cfg.autoMode?.learn === false) return [];
   try {
-    return forCheck(host.learnedStore()?.all() ?? []).map(answerText);
+    // (where only an organisation's allow rules count, an earlier yes is none)
+    const all = host.learnedStore()?.all() ?? [];
+    return forCheck(policy.why('rule') ? all.filter((a) => a.decision === 'deny') : all).map(answerText);
   } catch {
     return [];
   }

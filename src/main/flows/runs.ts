@@ -6,10 +6,10 @@ import path from 'node:path';
 import type { FlowAsk, FlowConsent, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
-import { subagentLimits } from '../config';
+import { policy, subagentLimits } from '../config';
 import { narrower } from '../permissions';
 import { onMachine } from '../platform';
-import { providerNames } from '../providers';
+import { providerNames, resolveProvider, withModel } from '../providers';
 import { markProject, whyNoWorktree } from '../workspace';
 import { Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
 import { removeOver } from './kept';
@@ -58,6 +58,8 @@ export interface RunsOptions {
 
 const no = (error: string) => ({ ok: false as const, error });
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+/** Why no flow starts or goes on now, where an organisation says so */
+const notNow = (): string | null => policy.why('run') ?? policy.why('feature', 'flows');
 
 /** The answers a run starts with, defaults filled in; or what is missing */
 export function answersFor(flow: FlowInfo, given: Record<string, unknown> = {}): { answers: Record<string, string> } | { error: string; missing?: FlowAsk[] } {
@@ -250,6 +252,28 @@ export class Runs {
 
   // ---------- Start ----------
 
+  /**
+   * What an organisation does not allow of this flow here, as a sentence; null: nothing. Asked when it starts, and when a
+   * schedule is given it.
+   */
+  notAllowed(flow: FlowInfo, cwd: string, sessionId?: string): string | null {
+    const closed = notNow();
+    if (closed) return closed;
+    const session = sessionId !== undefined && this.app.store.get(sessionId) ? this.app.configFor(sessionId) : undefined;
+    const cfg = this.app.configIn(cwd);
+    const providers = providerNames(cfg);
+    for (const s of allSteps(flow.steps)) {
+      // (an agent with a model of its own is looked up when it starts, and gets another where that is not allowed)
+      const spec = s.kind === 'agent' ? (s.model ?? flow.model) : undefined;
+      if (s.kind !== 'agent' || (!spec && s.agent)) continue;
+      const own = spec && modelOfSpec(spec);
+      if (own && !providers.includes(own.provider)) continue;
+      const { refused } = own ? resolveProvider(withModel(cfg, own.provider, own.model), own.provider) : resolveProvider(session ?? cfg);
+      if (refused) return `"${s.name}" cannot start. ${refused}`;
+    }
+    return null;
+  }
+
   /** The permission mode of a run that starts now */
   modeFor(sessionId: string | undefined, cwd: string): PermissionMode {
     return (sessionId && this.app.store.get(sessionId) ? this.app.configFor(sessionId) : this.app.configIn(cwd)).permissionMode;
@@ -257,7 +281,7 @@ export class Runs {
 
   /** Why the flow cannot start here; with the notes of its agents (one that gets another model than its file asks for) */
   private async whyNot(flow: FlowInfo, cwd: string, mode: PermissionMode, sessionId?: string): Promise<{ error: string } | { notes: string[] }> {
-    const wrong = mistakesOf(flow);
+    const wrong = notNow() ?? mistakesOf(flow);
     if (wrong) return { error: wrong };
     if (!onMachine(cwd) && !fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return { error: `The folder ${cwd} is not there.` };
     const cfg = this.app.configIn(cwd);
@@ -266,8 +290,12 @@ export class Runs {
     const providers = providerNames(cfg);
     for (const s of steps) {
       const spec = s.kind === 'agent' ? (s.model ?? flow.model) : undefined;
-      if (spec && !providers.includes(modelOfSpec(spec).provider)) return { error: `"${s.name}" is to run on ${spec}, and there is no provider "${modelOfSpec(spec).provider}" here. They are: ${providers.join(', ')}.` };
+      if (!spec) continue;
+      const { provider } = modelOfSpec(spec);
+      if (!providers.includes(provider)) return { error: `"${s.name}" is to run on ${spec}, and there is no provider "${provider}" here. They are: ${providers.join(', ')}.` };
     }
+    const no = this.notAllowed(flow, cwd, sessionId);
+    if (no) return { error: no };
     if (flow.copy) {
       const why = await whyNoWorktree(cwd);
       if (why) return { error: `"${flow.name}" works in a copy of the project (copy: yes). ${why}` };
@@ -297,7 +325,7 @@ export class Runs {
     this.awake();
     const { flow, cwd, sessionId } = input;
     // (as it is when they start it: what they switch to while it is looked at is for the next one)
-    const mode = input.mode ?? this.modeFor(sessionId, cwd);
+    const mode = policy.mode(input.mode ?? this.modeFor(sessionId, cwd));
     const looked = await this.whyNot(flow, cwd, mode, sessionId);
     if ('error' in looked) return no(looked.error);
     const said = answersFor(flow, input.answers);
@@ -338,7 +366,8 @@ export class Runs {
   }
 
   resume(id: string, limits?: FlowLimits): Answer {
-    return this.find(id)?.resume(limits) ?? this.gone(id);
+    const closed = notNow();
+    return closed ? no(closed) : (this.find(id)?.resume(limits) ?? this.gone(id));
   }
 
   /**
@@ -360,6 +389,7 @@ export class Runs {
   }
 
   async sign(id: string, answer: Signature): Promise<Answer> {
-    return (await this.find(id)?.sign(answer)) ?? this.gone(id);
+    const closed = notNow();
+    return closed ? no(closed) : ((await this.find(id)?.sign(answer)) ?? this.gone(id));
   }
 }

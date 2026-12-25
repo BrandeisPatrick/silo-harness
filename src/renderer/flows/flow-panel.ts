@@ -61,6 +61,8 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   let consent: FlowConsent | null = null;
   let busy = false;
   let error = '';
+  /** Why an organisation has them off: nothing starts then or goes on */
+  let off = '';
   let token = 0;
 
   // ---------- The pane's elements: they stay, only their contents change ----------
@@ -413,17 +415,19 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     text(words, shown ? RUN_WORDS[shown.state] : working ? `${working} running` : '');
     openFile.hidden = !flow;
     newFlow.hidden = at !== 'list' || !flows || nothing;
+    newFlow.disabled = emptyNew.disabled = !!off;
     // It stands still and has nothing to sign: what it goes on with is under its name
     const still = !!shown && !shown.signoff && needsYou(shown.state) && shown.state !== 'waiting';
     stop.hidden = !shown || over || still;
     again.hidden = !over;
     startBtn.hidden = !flow || !!consent;
-    startBtn.disabled = busy || !flow || mistakesOf(flow) > 0;
-    stop.disabled = pausedStop.disabled = resume.disabled = busy;
+    startBtn.disabled = busy || !!off || !flow || mistakesOf(flow) > 0;
+    stop.disabled = pausedStop.disabled = busy;
+    resume.disabled = busy || !!off;
 
     drawMeters(shown, now);
     // (what is to be signed says it itself)
-    const reason = !shown || shown.state === 'running' || shown.state === 'waiting' || shown.signoff ? '' : (shown.reason ?? (still ? 'It waits for you to go on.' : ''));
+    const reason = !shown ? (at === 'tree' ? '' : off) : shown.state === 'running' || shown.state === 'waiting' || shown.signoff ? '' : (shown.reason ?? (still ? 'It waits for you to go on.' : ''));
     notice.hidden = !reason;
     text(noticeText, reason);
     notice.classList.toggle('bad', shown?.state === 'failed' || shown?.state === 'stuck');
@@ -532,6 +536,12 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     });
   }
   follow(appFlows);
+  bus.on('config', (cfg) => {
+    const now = cfg.managed?.features.flows ?? '';
+    if (now === off) return;
+    off = now;
+    draw();
+  });
   bus.on('session-shown', showSession);
   bus.on('sessions', onSessions);
   bus.on('agent-event', (ev, id) => {

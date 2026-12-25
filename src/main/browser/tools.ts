@@ -13,6 +13,7 @@ import {
   signInPageKey,
   siteDecision,
   siteOf,
+  siteRefused,
   typeRule,
   typesACharacter,
   type BrowserCard,
@@ -116,7 +117,7 @@ async function credentialCheck(name: string, args: Record<string, unknown>, ctx:
  * run, refuse, or a card (the site's first approval, an act on a sensitive or sign-in page, a browser_eval). null:
  * go on; otherwise the message the model reads.
  */
-async function siteCheck(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<string | null> {
+async function siteCheck(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<string | ToolResult | null> {
   // Listing, switching and closing tabs read nothing of a page: the next call on the tab in front is checked as usual.
   if (name === 'browser_tabs' && args.action !== 'new') return null;
   const action = actionOf(name, args);
@@ -133,6 +134,8 @@ async function siteCheck(name: string, args: Record<string, unknown>, ctx: ToolC
     url = dest;
     if (nav.kind === 'ask') line = opensTab ? `${nav.detail}, in a new tab` : nav.detail;
   }
+  const no = siteRefused(url);
+  if (no) return { content: `Not permitted: ${no}`, notAllowed: no };
   // The app's own remote-control and debugging servers are never the agent's, whatever the mode or the exemption
   const own = ownServerRule(url, ownPorts(), localAddresses());
   if (own.kind === 'refuse') return own.message;
@@ -225,7 +228,7 @@ function guarded(tool: Tool): Tool {
       // The page the check is about: the call acts on that one, and reads from it, or not at all
       const checked = pageNow(ctx);
       const stop = (await credentialCheck(tool.name, a, ctx)) ?? (await siteCheck(tool.name, a, ctx));
-      if (stop) return { content: stop };
+      if (stop) return typeof stop === 'string' ? { content: stop } : stop;
       const tabsOnly = tool.name === 'browser_tabs' && a.action !== 'new';
       const opens = tool.name === 'browser_navigate' || tool.name === 'browser_tabs';
       const moved = tabsOnly ? null : pageChanged(checked, pageNow(ctx), !opens);

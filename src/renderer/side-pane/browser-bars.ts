@@ -175,6 +175,8 @@ export function createBrowserBars(o: BrowserBarsDeps) {
   // ---------- The interstitial ----------
 
   const ix = {
+    title: h('h2', { class: 'ix-title' }),
+    text: h('p', { class: 'ix-text' }),
     host: h('strong', {}),
     reason: h('span', {}),
     code: h('p', { class: 'ix-code' }),
@@ -186,8 +188,8 @@ export function createBrowserBars(o: BrowserBarsDeps) {
       'div',
       { class: 'ix-body' },
       h('span', { class: 'ix-icon', 'aria-hidden': 'true', html: icon('triangle-alert', 32) }),
-      h('h2', { class: 'ix-title' }, 'This connection is not private'),
-      h('p', { class: 'ix-text' }, ix.host, ' may not be the site it says it is. ', ix.reason),
+      ix.title,
+      ix.text,
       ix.code,
       h('div', { class: 'ix-actions' }, ix.back),
       ix.proceed,
@@ -209,8 +211,11 @@ export function createBrowserBars(o: BrowserBarsDeps) {
     const e = activeTab()?.certError ?? null;
     o.interstitial.hidden = !e;
     if (!e) return;
+    ix.title.textContent = e.refused ? 'This page is not opened' : 'This connection is not private';
     ix.host.textContent = e.host || 'This site';
-    ix.reason.textContent = `${e.reason}.`;
+    ix.reason.textContent = e.refused ? e.reason : `${e.reason}.`;
+    ix.text.replaceChildren(...(e.refused ? [ix.reason] : [ix.host, ' may not be the site it says it is. ', ix.reason]));
+    ix.proceed.hidden = !!e.refused;
     ix.code.textContent = e.reason === e.code ? '' : e.code;
     ix.code.hidden = !ix.code.textContent;
   }

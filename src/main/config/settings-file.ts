@@ -5,8 +5,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AppConfig, FileRules, ModelPrice } from '../../shared/types';
-import type { ProjectChange, SettingsFileInfo } from '../../shared/settings-info';
+import type { AppConfig, FileRules, ManagedRules, ModelPrice } from '../../shared/types';
+import type { ProjectChange, SettingOwner, SettingsFileInfo } from '../../shared/settings-info';
 import { ENV_NAME, expandEnvRefs } from '../platform';
 import { isRecord, parseSite } from '../platform';
 import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positive, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
@@ -17,9 +17,10 @@ import { SUBAGENT_LIMITS } from './subagent-limits';
 import { handlerLabel, hooksSchema, validateHooks } from '../hooks';
 import { fileRules, parseRule } from '../permissions';
 import { namesFile, PROMPT_PARTS, readTools } from '../workspace';
-import { addressOf, keyReadProblem, newAddress, projectEnvProblem, projectValue, projectValueProblem, yoursAlone } from './project-scope';
+import { addressOf, keyReadProblem, managedEnvProblem, newAddress, projectEnvProblem, projectValue, projectValueProblem, yoursAlone } from './project-scope';
 
-export type Scope = 'user' | 'project';
+/** managed: an organisation's files, over the other two (managed.ts) */
+export type Scope = SettingOwner;
 
 /** The user's settings.json (read on every call, so SILO_HARNESS_CONFIG_DIR may be set late). */
 export function userSettingsPath(): string {
@@ -467,7 +468,9 @@ export interface Analysis {
   posts: { key: string; url: string; vars: string[] }[];
   /** project scope: the ask and deny rules, which hold whether or not the file is trusted (they only tighten) */
   rules?: NonNullable<FileRules['project']>;
-  /** user scope: the folder to open at launch */
+  /** managed scope: its rules, which join yours */
+  managedRules?: ManagedRules;
+  /** user and managed scope: the folder to open at launch */
   workingDirectory?: string;
 }
 
@@ -478,15 +481,16 @@ export interface Analysis {
  * `addresses`: those you said yes to for the project's providers, by content (undefined: all; project-scope.ts
  * newAddress). `preview`:
  * only to say what the file comes to: its variables go to applyEnv though nothing applies; `text` is read in its place.
+ * `managed`: what an organisation's file holds, read and believed already (managed-file.ts).
  */
-export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: string; addresses?: (hash: string) => readonly string[] | undefined; preview?: { text?: string }; env?: NodeJS.ProcessEnv; applyEnv: (entries: [string, string][]) => void; willApply: (hash: string) => boolean }): Analysis {
-  const { own } = opts;
-  const scope: Scope = own ? 'project' : 'user';
+export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: string; addresses?: (hash: string) => readonly string[] | undefined; preview?: { text?: string }; managed?: Record<string, unknown>; env?: NodeJS.ProcessEnv; applyEnv: (entries: [string, string][]) => void; willApply: (hash: string) => boolean }): Analysis {
+  const { own, managed } = opts;
+  const scope = own ? 'project' : 'user';
   const info: SettingsFileInfo = { scope, path: file, exists: false, applied: false, trusted: scope === 'user', keys: [], invalid: [] };
   const out: Analysis = { info, values: [], env: [], runs: [], posts: [] };
-  let raw: string;
+  let raw = '';
   try {
-    raw = opts.preview?.text ?? fs.readFileSync(file, 'utf8');
+    raw = managed ? '' : (opts.preview?.text ?? fs.readFileSync(file, 'utf8'));
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === 'ENOENT' || code === 'ENOTDIR') return out; // absent is the normal case
@@ -495,7 +499,7 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
     return out;
   }
   info.exists = true;
-  if (opts.preview?.text === undefined && fs.lstatSync(file).isSymbolicLink()) info.link = true;
+  if (!managed && opts.preview?.text === undefined && fs.lstatSync(file).isSymbolicLink()) info.link = true;
   const hash = contentHash(raw);
   if (scope === 'project') {
     info.hash = hash;
@@ -504,7 +508,7 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = managed ?? JSON.parse(raw);
   } catch (e) {
     info.error = `is not valid JSON: ${e instanceof Error ? e.message : String(e)}`;
     return out;
@@ -522,7 +526,7 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
     else {
       const entries: [string, string][] = [];
       for (const [name, v] of Object.entries(parsed.env)) {
-        const refused = own && projectEnvProblem(name, v);
+        const refused = own ? projectEnvProblem(name, v) : managed && managedEnvProblem(name);
         if (!ENV_NAME.test(name)) bad(`env.${name}`, 'not a valid variable name (letters, digits and _, not starting with a digit)');
         else if (refused) bad(`env.${name}`, refused);
         else if (typeof v !== 'string') bad(`env.${name}`, `expected a string, got ${kind(v)}`);
@@ -572,6 +576,11 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
   for (const [key, rawValue] of Object.entries(parsed)) {
     let value = rawValue;
     if (key === 'env' || IGNORED.has(key)) continue;
+    if (key === 'policy') {
+      // (theirs is read by policy.ts)
+      if (!managed) bad(key, 'only an organisation sets it, in its managed settings (docs/enterprise.md)');
+      continue;
+    }
     const refused = own && yoursAlone(key);
     if (refused) {
       bad(key, refused);
@@ -641,7 +650,7 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
           const r = parseRule(rule, list);
           // Kept even when it does not parse: Settings lists it with the reason, and it is ignored where rules apply
           if ('error' in r) bad(`permissions.${list}[${i}]`, r.error);
-          if (typeof rule === 'string') lists[list].push(rule);
+          if (typeof rule === 'string' && !(managed && 'error' in r)) lists[list].push(rule);
         });
       }
       if (own) {
@@ -653,7 +662,8 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
         }
         continue;
       }
-      out.values.push({ path: 'permissions', value: lists, given: value });
+      if (managed) out.managedRules = { file, allow: lists.allow ?? [], ask: lists.ask ?? [], deny: lists.deny ?? [] };
+      else out.values.push({ path: 'permissions', value: lists, given: value });
       info.keys.push(key);
       continue;
     }

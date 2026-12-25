@@ -7,7 +7,7 @@ import { tilde } from '../home.js';
 import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
 import { settingRows } from './plugin-fields.js';
-import { actions, busy, button, card, chip, iconButton, labelControls, note, row, sectionTitle, switchControl, textControl, type Row } from './ui.js';
+import { actions, busy, button, card, chip, iconButton, labelControls, note, offNote, row, sectionTitle, switchControl, textControl, type Row } from './ui.js';
 
 /** What runs comes first: that is what the user agrees to */
 const KINDS: { kind: PluginPartKind; one: string; many: string }[] = [
@@ -110,7 +110,14 @@ export function pluginsSection(ctx: Ctx): Section {
     e.preventDefault();
     void fetchLink();
   });
-  el.append(form, reviewEl, listEl);
+  const off = offNote();
+  el.append(off, form, reviewEl, listEl);
+  /** Turned off by the organisation: nothing can be added, and what is there says it is not used */
+  function showOff(): void {
+    const why = ctx.managed()?.features.plugins;
+    off.show(why);
+    look.disabled = input.input.disabled = Boolean(why);
+  }
 
   /** The one thing being looked at; a newer look drops it */
   let token = '';
@@ -321,6 +328,7 @@ export function pluginsSection(ctx: Ctx): Section {
     );
     r.el.append(detail);
     if (p.problems.length) r.problem(p.problems.join('\n'));
+    if (p.refused) ctx.refuse(r, p.refused);
     r.el.classList.add('sp-expandable');
     r.el.querySelector('.sp-row-text')!.addEventListener('click', () => {
       if (!open.delete(p.name)) open.add(p.name);
@@ -352,7 +360,9 @@ export function pluginsSection(ctx: Ctx): Section {
   return {
     id: 'plugins',
     el,
+    sync: showOff,
     async load() {
+      showOff();
       try {
         render(await ctx.call('plugins.list'));
       } catch (err) {

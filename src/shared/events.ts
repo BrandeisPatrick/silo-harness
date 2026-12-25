@@ -41,9 +41,10 @@ export type AgentEvent =
    * A browser tool's card names its kind and the site in `browser`, and may carry `note`, the amber line ("This looks
    * like a sign-in site"); its detail is the action ("Click "Pay now" on shop.example"), then on a second line the
    * model's reason when it gave one, then for browser_eval a blank line and the code. `skill`: a skill in use whose
-   * `allowed-tools` cover the action; the card can agree to all of them (scope 'skill').
+   * `allowed-tools` cover the action; the card can agree to all of them (scope 'skill'). `once`: why the card has no
+   * lasting answer, where an organisation lets only its own rules count.
    */
-  | { type: 'approval_request'; id: string; name: string; detail: string; mode: PermissionMode; reason?: string; alwaysLabel: string; projectLabel: string; note?: string; browser?: BrowserCardInfo; mcp?: McpCallNames; callId?: string; sandboxLine?: string; skill?: { name: string; tools: string[] } }
+  | { type: 'approval_request'; id: string; name: string; detail: string; mode: PermissionMode; reason?: string; alwaysLabel: string; projectLabel: string; note?: string; browser?: BrowserCardInfo; mcp?: McpCallNames; callId?: string; sandboxLine?: string; skill?: { name: string; tools: string[] }; once?: string }
   /** The model submitted a plan (plan mode). The run ends right after this with reason 'plan'. */
   | { type: 'plan_proposed'; plan: PlanInfo }
   /** Files changed in this session (snapshot or git) may have changed; `count` is the current number of changed files. */

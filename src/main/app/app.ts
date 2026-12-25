@@ -10,7 +10,7 @@ import type { PartInfo } from '../../shared/parts';
 import type { RpcEvents, RpcMethods } from '../../shared/rpc';
 import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
-import { normalizeConfig, withRecentDir } from '../config';
+import { normalizeConfig, policy, withRecentDir } from '../config';
 import { defaultWorkDir, onMachine, projectFolder } from '../platform';
 import { windowConfig } from '../providers';
 import { settingsLayer, type SettingsLayer } from '../config';
@@ -196,9 +196,9 @@ export class AppHost implements App {
     this.unattended = !!opts.unattended;
     this.userData = opts.userData;
     this.appRoot = opts.appRoot;
-    this.cfg = normalizeConfig(opts.loadConfig());
     this.saveFn = opts.saveConfig;
     this.settings = opts.settings ?? settingsLayer;
+    this.cfg = this.settled(opts.loadConfig());
     this.terminal = opts.terminal;
     this.artifacts = opts.artifacts;
     const sessionsDir = opts.sessionsDir ?? path.join(opts.userData, 'sessions');
@@ -281,6 +281,7 @@ export class AppHost implements App {
       tools: () => this.tools.list(),
       prompt: (info) => this.promptFor(info),
       updateConfig: (fn) => this.updateConfig(fn),
+      droppedMode: () => this.settings.droppedMode(),
       unattended: opts.unattended,
       editor: opts.editor,
     });
@@ -375,7 +376,10 @@ export class AppHost implements App {
   windowConfig(): AppConfig {
     const id = this.runtime.foregroundId();
     const s = this.store.get(id);
-    return { ...windowConfig(this.cfg, this.settings.info().owned, this.settings.envOwners(), s?.model && this.configFor(id)), folders: s?.folders, sessionMode: s?.mode };
+    const { owned, managed } = this.settings.info();
+    // (a mode the organisation does not allow is not the one the session runs in)
+    const sessionMode = s?.mode && policy.mode(s.mode);
+    return { ...windowConfig(this.cfg, owned, this.settings.envOwners(), s?.model && this.configFor(id)), folders: s?.folders, sessionMode, ...(managed ? { managed } : {}) };
   }
 
   private pushConfig(): void {
@@ -384,13 +388,19 @@ export class AppHost implements App {
     this.push('config:changed', this.windowConfig());
   }
 
+  /** A config as it may stand: checked, and with what an organisation holds in it, whoever changed it */
+  private settled(cfg: AppConfig): AppConfig {
+    return normalizeConfig(this.settings.hold(cfg));
+  }
+
   updateConfig(change: Partial<AppConfig> | ((current: AppConfig) => AppConfig)): AppConfig {
     const prev = this.cfg;
-    let next = normalizeConfig(typeof change === 'function' ? change(prev) : { ...prev, ...change });
+    let next = this.settled(typeof change === 'function' ? change(prev) : { ...prev, ...change });
     // Every folder change puts the new folder first in the recent list (and drops folders that are gone).
     if (next.workingDirectory !== prev.workingDirectory && next.recentDirs === prev.recentDirs) {
       next = { ...next, recentDirs: withRecentDir(prev.recentDirs, next.workingDirectory, prev.workingDirectory) };
     }
+    if (next.permissionMode !== prev.permissionMode) this.settings.chose(next.permissionMode);
     this.cfg = next;
     this.saveFn(next);
     for (const cb of [...this.configListeners]) {

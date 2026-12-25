@@ -196,8 +196,11 @@ export interface ImageAttachment {
 export interface SendResult {
   ok: boolean;
   error?: string;
-  /** Why not. busy (the session is compacted or rewound) and full (too many sessions run) pass by themselves */
-  reason?: 'empty' | 'gone' | 'busy' | 'full';
+  /**
+   * Why not. busy (the session is compacted or rewound) and full (too many sessions run) pass by themselves; managed:
+   * the settings of the organisation that manages this copy let no run start
+   */
+  reason?: 'empty' | 'gone' | 'busy' | 'full' | 'managed';
   /** A run was in progress, so the message was queued; it reaches the model after the current step (see queue_delivered) */
   queued?: boolean;
   /** The message's id: queue_delivered and queue_dropped name it */

@@ -366,13 +366,13 @@ export const HOOK_EVENTS: { event: HookEvent; when: string; only?: string }[] = 
 
 /** "PreToolUse · for Bash · if Bash(rm *) · 60 s · ~/.silo-harness/settings.json": what is as usual is not said */
 export function hookEntryLine(e: HookEntryInfo, tilde: (p: string) => string = (p) => p): string {
-  const parts: string[] = [e.event];
+  const parts: string[] = [...(e.refused ? [e.refused] : []), e.event];
   if (e.matcher && e.matcher !== '*') parts.push(`for ${e.matcher}`);
   if (e.if) parts.push(`if ${e.if}`);
   if (e.async) parts.push('in the background');
   if (e.onFailure === 'block') parts.push('blocks when it fails');
   if (e.type !== 'mod' && e.timeout !== (e.event === 'UserPromptSubmit' ? 30 : e.event === 'SafetyCheck' ? 60 : 600)) parts.push(`${e.timeout} s`);
-  parts.push(e.source === 'mod' ? `the mod ${e.sourceLabel}` : e.source === 'plugin' ? `the plugin ${e.sourceLabel}` : tilde(e.sourceLabel));
+  parts.push(e.source === 'managed' ? 'your organisation' : e.source === 'mod' ? `the mod ${e.sourceLabel}` : e.source === 'plugin' ? `the plugin ${e.sourceLabel}` : tilde(e.sourceLabel));
   return parts.join(' · ');
 }
 

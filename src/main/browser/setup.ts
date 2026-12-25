@@ -13,14 +13,14 @@ import os from 'node:os';
 import path from 'node:path';
 import type { BrowserConfig, BrowserListField, DownloadAction, DownloadState, PermissionAnswer } from '../../shared/browser';
 import type { App } from '../app';
-import { settingsLayer } from '../config';
-import { installCertificateHandler } from './certificates';
+import { policy, settingsLayer } from '../config';
+import { hostOf, installCertificateHandler } from './certificates';
 import { installChooserHandlers } from './choosers';
 import { tabEvents, type BrowserController } from './controller';
 import { DownloadManager, type ActingStamps } from './downloads';
 import { configurePermissions, fileStore, permissionsFile } from './permissions';
 import { remoteServerPorts, setRemotePorts } from './own-ports';
-import { BUILT_IN_EXEMPT, SENSITIVE_PATTERNS } from './policy';
+import { BUILT_IN_EXEMPT, SENSITIVE_PATTERNS, siteRefused } from './policy';
 import { browserSession, clearBrowsingData, clearPrivateData, dismissProfileNote, prepareBrowserSession, profileNoteDue } from './session';
 import type { SessionTabs } from './session-tabs';
 
@@ -57,7 +57,7 @@ export function chatLinkTarget(url: string, browser: Pick<BrowserConfig, 'openCh
  * says so and the pane has room; otherwise the default browser, as before.
  */
 export function openChatLink(app: App, controller: () => BrowserController | null, url: string): void {
-  if (chatLinkTarget(url, app.config().browser) === 'pane' && controller()?.openLink(url)) {
+  if (!policy.why('feature', 'browser') && chatLinkTarget(url, app.config().browser) === 'pane' && controller()?.openLink(url)) {
     app.push('browser:show', null);
     return;
   }
@@ -126,6 +126,21 @@ export function setupBrowser(app: App, browsers: Browsers): void {
     isBrowser: (wc) => wc.session === ses,
     onError: (wc, error) => all().some((c) => c.certificateError(wc, error)),
   });
+
+  // What an organisation does not allow never leaves this Mac, a page's own requests included; the tab says why. Without
+  // an organisation nothing listens.
+  const watchSites = () =>
+    ses.webRequest.onBeforeRequest(
+      policy.info()
+        ? ({ url, resourceType, webContents }, done) => {
+            const reason = siteRefused(url);
+            if (reason && resourceType === 'mainFrame' && webContents) all().some((c) => c.certificateError(webContents, { host: hostOf(url), url, reason, code: '', fingerprint: '', refused: true }));
+            done({ cancel: reason !== null });
+          }
+        : null,
+    );
+  watchSites();
+  policy.onChange(watchSites);
 
   // No client certificate, Bluetooth device or HTTP sign-in is ever chosen for a page in the pane (choosers.ts)
   installChooserHandlers(electronApp as unknown as Parameters<typeof installChooserHandlers>[0], (wc) => (wc as { session?: unknown }).session === ses);
@@ -209,7 +224,7 @@ export function setupBrowser(app: App, browsers: Browsers): void {
     const v = typeof value === 'string' ? value.trim() : '';
     if (!v || v.length > 300 || /[\r\n]/.test(v)) throw new Error('Not a site.');
     const owner = settingsLayer.info().owned[`browser.${field}`];
-    if (owner) throw new Error(`Set in ${owner === 'project' ? "the project's" : 'your'} settings.json; change it there.`);
+    if (owner) throw new Error(owner === 'managed' ? 'Set by your organisation.' : `Set in ${owner === 'project' ? "the project's" : 'your'} settings.json; change it there.`);
     const next = app.updateConfig((c) => ({ ...c, browser: { ...c.browser, [field]: editedList(c.browser?.[field] ?? [], op, v) } }));
     return [...next.browser[field]];
   });

@@ -4,6 +4,6 @@
 // needs Electron for the entry (the controller, the browser's own session, the zoom menu): nothing here may load it, so
 // that the agent runs without the window (src/main/run.ts).
 export { type BrowserController } from './controller';
-export { type BrowserCard, READ_ONLY_BROWSER_TOOLS, type Site, siteCardLabels, siteDecision } from './policy';
+export { type BrowserCard, gateSites, READ_ONLY_BROWSER_TOOLS, type Site, siteCardLabels, siteDecision, siteRefused } from './policy';
 export { NO_TABS, SessionTabs } from './session-tabs';
 export { browserTools } from './tools';

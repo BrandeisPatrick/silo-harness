@@ -10,7 +10,7 @@ import type { ArtifactInfo, ArtifactKind } from '../../shared/types';
 import { documentFile, documentTitle, documentKind } from './chat-cards/documents';
 import { localImageFile } from './images/local';
 import { servableImage } from './images/sniff';
-import { isOffline } from '../platform';
+import { isOffline, offlineWhy } from '../platform';
 import type { Session } from '../sessions';
 import { formatBytes } from '../tools';
 
@@ -107,7 +107,7 @@ export function outsideHosts(html: string): string[] {
 function withOfflineNote(html: string): string {
   const hosts = outsideHosts(html);
   if (!hosts.length) return html;
-  const line = `<p style="all:initial;display:block;box-sizing:border-box;padding:6px 12px;font:12px/18px system-ui,sans-serif;color:#73726c;background:#f5f4ed;border-bottom:1px solid #1f1e1d26">Files from ${escapeHtml(hosts.join(', '))} are not loaded, because network.offline is on in settings.json.</p>`;
+  const line = `<p style="all:initial;display:block;box-sizing:border-box;padding:6px 12px;font:12px/18px system-ui,sans-serif;color:#73726c;background:#f5f4ed;border-bottom:1px solid #1f1e1d26">Files from ${escapeHtml(hosts.join(', '))} are not loaded, because ${escapeHtml(offlineWhy())}.</p>`;
   const body = /<body\b[^>]*>/i.exec(html);
   if (body) return html.slice(0, body.index + body[0].length) + line + html.slice(body.index + body[0].length);
   // (before a doctype the page would fall back to old layout rules)

@@ -6,7 +6,7 @@
 
 import type { AppConfig } from '../../shared/types';
 import type { RpcMethods } from '../../shared/rpc';
-import type { AppInfo, ProjectChanges, SettingsInfo } from '../../shared/settings-info';
+import type { AppInfo, ManagedFeature, ProjectChanges, SettingOwner, SettingsInfo } from '../../shared/settings-info';
 import type { HistoryStats, TrashEntry } from '../../shared/history';
 import type { ConfirmOptions } from '../side-pane/index.js';
 import type { McpPanel } from '../mcp/index.js';
@@ -16,7 +16,7 @@ import { icon } from '../icons.js';
 import { onPush, rpc } from '../rpc.js';
 import { bus } from '../bus.js';
 import { getPath, landingFor, matchesQuery, movedRow, type PageTarget, patchFor, SECTIONS, type SectionId } from './model.js';
-import { lockButton, row, segmented, selectControl, switchControl, textControl, uncoverDisclosures, type Row } from './ui.js';
+import { lockButton, ownerWords, row, segmented, selectControl, switchControl, textControl, uncoverDisclosures, type Row } from './ui.js';
 import type { Call, Ctx, Section } from './ctx.js';
 import { generalSection, permissionsSection } from './config-sections.js';
 import { modelSection } from './models-section.js';
@@ -108,9 +108,17 @@ interface Binding {
   field: string;
   row: Row;
   set(value: unknown): void;
-  /** The controls a settings.json file can lock */
+  /** The controls a settings file can lock */
   controls(): (HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement)[];
+  /** Called after they are locked or not: some choices stay out of reach */
+  after?(): void;
 }
+
+/** The fields of a feature an organisation can turn off */
+const FEATURE_FIELDS: readonly [string, ManagedFeature][] = [
+  ['voice.', 'voice'],
+  ['browser.', 'browser'],
+];
 
 export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
   const { dialog } = deps;
@@ -244,8 +252,8 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
 
   // ---------- Bound fields ----------
 
-  function bind(field: string, r: Row, set: (v: unknown) => void): void {
-    bindings.push({ field, row: r, set, controls: () => [...r.control.querySelectorAll<HTMLInputElement>('input, select, textarea, button')] });
+  function bind(field: string, r: Row, set: (v: unknown) => void, after?: () => void): void {
+    bindings.push({ field, row: r, set, controls: () => [...r.control.querySelectorAll<HTMLInputElement>('input, select, textarea, button:not(.sp-lock)')], after });
   }
 
   const ctx: Ctx = {
@@ -259,6 +267,18 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     adopt,
     isOwned: (field) => isOwned(field),
     ownerOf: (field) => ownerOf(field),
+    lock: (owner) => lockButton(ownerWords(owner), ownedFiles[owner] ?? '', () => ctx.show('developer', { row: `file-${owner}` })),
+    managed: () => deps.config()?.managed ?? null,
+    refuse(r, why) {
+      if (!why && !r.el.classList.contains('refused')) return;
+      if (why && !r.el.classList.contains('refused')) r.el.dataset.desc = r.descEl.textContent ?? '';
+      r.el.classList.toggle('refused', Boolean(why));
+      r.el.classList.toggle('owned', Boolean(why));
+      for (const c of r.control.querySelectorAll<HTMLInputElement>('input, select, textarea, button:not(.sp-lock)')) c.disabled = Boolean(why);
+      r.control.querySelector(':scope > .sp-lock')?.remove();
+      if (why) r.control.querySelector('.sp-saved')!.after(lockButton(why, '', () => ctx.show('developer', { row: 'file-managed' })));
+      r.setDesc(why || (r.el.dataset.desc ?? ''));
+    },
     switchField(o) {
       // Two named values: off only when the field holds the `off` one (absent reads as on, the default)
       const isOn = (v: unknown) => (o.values ? v !== o.values.off : Boolean(v ?? o.unset)) !== Boolean(o.invert);
@@ -310,7 +330,9 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
       }, o.width);
       if (o.inputId) ctl.select.id = o.inputId;
       const r = row(o, ctl);
-      bind(o.field, r, (v) => ctl.set(read(v)));
+      const refuse = () => ctl.refuse(o.refused?.() ?? {});
+      refuse();
+      bind(o.field, r, (v) => ctl.set(read(v)), refuse);
       return r;
     },
     segField(o) {
@@ -322,7 +344,9 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
         });
       });
       const r = row(o, ctl);
-      bind(o.field, r, (v) => ctl.set(read(v)));
+      const refuse = () => ctl.refuse(o.refused?.() ?? {});
+      refuse();
+      bind(o.field, r, (v) => ctl.set(read(v)), refuse);
       return r;
     },
     show: (id, opts) => {
@@ -626,7 +650,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     return ownerOf(field) !== null;
   }
 
-  function ownerOf(field: string): 'user' | 'project' | null {
+  function ownerOf(field: string): SettingOwner | null {
     const parts = field.split('.');
     for (let i = parts.length; i > 0; i--) {
       const o = owned[parts.slice(0, i).join('.')];
@@ -639,21 +663,21 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     owned = info?.owned ?? {};
     ownedFiles = {};
     for (const f of info?.files ?? []) ownedFiles[f.scope] = f.path;
+    if (info?.managed) ownedFiles.managed = info.managed.path;
     for (const b of bindings) {
-      const owner = ownerOf(b.field);
+      const feature = FEATURE_FIELDS.find(([start]) => b.field.startsWith(start))?.[1];
+      const why = feature && info?.managed?.features[feature];
+      const owner = why ? 'managed' : ownerOf(b.field);
       for (const c of b.controls()) c.disabled = Boolean(owner);
+      b.after?.();
       b.row.el.classList.toggle('owned', Boolean(owner));
-      let lock = b.row.control.querySelector<HTMLButtonElement>(':scope > .sp-lock');
+      // A small lock on the control; its tooltip says why, a click opens the file's row in Developer
+      b.row.control.querySelector(':scope > .sp-lock')?.remove();
       if (owner) {
-        const path = ownedFiles[owner] ?? '';
-        // A small lock on the control; its tooltip says why, a click opens the file's row in Developer
-        if (!lock) {
-          lock = lockButton(path, () => ctx.show('developer', { row: (lock?.dataset.owner ?? 'user') === 'project' ? 'file-project' : 'file-user' }));
-          b.row.control.querySelector('.sp-saved')!.after(lock);
-        }
+        const lock = why ? lockButton(why, '', () => ctx.show('developer', { row: 'file-managed' })) : ctx.lock(owner);
         lock.dataset.owner = owner;
-        lock.setAttribute('aria-label', `Set in settings.json${path ? ` (${path})` : ''}`);
-      } else lock?.remove();
+        b.row.control.querySelector('.sp-saved')!.after(lock);
+      }
     }
     // Rows a section builds itself (Models) lock from the same facts
     const cfg = deps.config();

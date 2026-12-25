@@ -1,6 +1,7 @@
 // What every section of the settings page gets from the page: the config and how to change it, the bridge (with
 // the debug mock in front of it), the bound-field helpers and a few things that belong to the rest of the window.
 
+import type { ManagedInfo, SettingOwner } from '../../shared/settings-info';
 import type { AppConfig } from '../../shared/types';
 import type { RpcMethods } from '../../shared/rpc';
 import type { ConfirmOptions } from '../side-pane/index.js';
@@ -46,13 +47,19 @@ export interface Ctx {
   /** A settings.json file sets this field (its row is read-only here) */
   isOwned(field: string): boolean;
   /** Which settings.json sets this field (or one above it), or null */
-  ownerOf(field: string): 'user' | 'project' | null;
+  ownerOf(field: string): SettingOwner | null;
+  /** The lock beside a control that `owner`'s file sets; a click shows that file */
+  lock(owner: SettingOwner): HTMLButtonElement;
+  /** What an organisation's managed settings hold on this copy; null where there are none */
+  managed(): ManagedInfo | null;
+  /** Greys a row's controls and says why, while the organisation does not allow what they do; null: as before */
+  refuse(row: Row, why: string | null | undefined): void;
 
   /** A switch for a boolean field, or for a field of two values: `values` names the one stored when on and when off (only the off one reads as off); `unset`: what an absent field means, off unless said */
   switchField(opts: FieldOptions & { invert?: boolean; unset?: boolean; values?: { on: string; off: string } }): Row;
   textField(opts: FieldOptions & { parse: (text: string) => Parsed<unknown>; format?: (v: unknown) => string; placeholder?: string; type?: 'text' | 'password' | 'number'; width?: number; mono?: boolean; inputId?: string; multiline?: boolean }): Row;
-  selectField<T extends string | number>(opts: FieldOptions & { choices: Choice<T>[]; width?: number; read?: (v: unknown) => T; inputId?: string; onSaved?: (v: T) => void }): Row;
-  segField<T extends string | number>(opts: FieldOptions & { choices: Choice<T>[]; read?: (v: unknown) => T; onSaved?: (v: T) => void }): Row;
+  selectField<T extends string | number>(opts: FieldOptions & { choices: Choice<T>[]; width?: number; read?: (v: unknown) => T; inputId?: string; onSaved?: (v: T) => void; refused?: () => Partial<Record<string, string>> }): Row;
+  segField<T extends string | number>(opts: FieldOptions & { choices: Choice<T>[]; read?: (v: unknown) => T; onSaved?: (v: T) => void; refused?: () => Partial<Record<string, string>> }): Row;
 
   /** Brings a section on screen (clears the search), at one of its tabs, or at a row */
   show(id: SectionId, opts?: { row?: string; tab?: string }): void;

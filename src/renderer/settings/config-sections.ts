@@ -29,7 +29,7 @@ export function generalSection(ctx: Ctx): Section {
   const updatesRow = row({ id: 'checkForUpdates', title: 'Check for updates', desc: '', keywords: 'update updates new version release download github once a day silo harness about macos', field: 'checkForUpdates' }, updatesSwitch);
   updatesRow.el.classList.add('clickable');
   let version = '';
-  const showUpdates = (cfg: AppConfig) => updatesRow.setDesc([version, cfg.network?.offline ? 'not checked, because network.offline is on in settings.json' : ''].filter(Boolean).join(' · '));
+  const showUpdates = (cfg: AppConfig) => updatesRow.setDesc([version, cfg.network?.offline ? `not checked, because network.offline is on in ${ctx.ownerOf('network.offline') === 'managed' ? "your organisation's settings" : 'settings.json'}` : ''].filter(Boolean).join(' · '));
   const keys = row({ id: 'about-shortcuts', title: 'Keyboard shortcuts', keywords: 'keys hotkeys sheet about' }, button('Show', () => ctx.openShortcuts(), { icon: 'keyboard' }));
 
   // Voice input: the services that can write speech down are known once the page opened (load)
@@ -60,7 +60,7 @@ export function generalSection(ctx: Ctx): Section {
     if (voiceSelect.options.length !== services.length) voiceSelect.replaceChildren(...services.map((s) => h('option', { value: s.value }, s.label)));
     voiceSelect.value = on;
     const label = services.find((s) => s.value === on)?.label ?? on;
-    voice.setDesc(on ? `What you say is sent to ${label} to become text.` : services.length > 1 ? 'A microphone in the chat bar.' : 'Needs OpenAI, Groq, Together AI, OpenRouter or a server of your own in Models.');
+    voice.setDesc(ctx.managed()?.features.voice ? ctx.managed()!.features.voice! : on ? `What you say is sent to ${label} to become text.` : services.length > 1 ? 'A microphone in the chat bar.' : 'Needs OpenAI, Groq, Together AI, OpenRouter or a server of your own in Models.');
     voiceModel.el.hidden = !on;
     voiceModel.el.querySelector('input')!.placeholder = usual[on] ?? '';
   }
@@ -151,8 +151,16 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
   const order: PermissionMode[] = ['ask', 'acceptEdits', 'auto', 'plan', 'bypass'];
   const SHORT: Record<PermissionMode, string> = { ask: 'Ask', acceptEdits: 'Accept edits', auto: 'Auto', plan: 'Plan', bypass: 'Bypass' };
   const modeOf = (v: unknown): PermissionMode => (order.includes(v as PermissionMode) ? (v as PermissionMode) : 'ask');
-  // The mode is a segmented control; the row says what the chosen one does, and that a session with its own keeps it
-  const modeDesc = (cfg: AppConfig) => `${MODES[modeOf(cfg.permissionMode)].desc}.${cfg.sessionMode ? ' This session keeps its own mode.' : ''}`;
+  // The mode is a segmented control; the row says what the chosen one does, and that a session with its own keeps it.
+  // Which are not allowed comes first and short: a description is one line
+  const modeDesc = (cfg: AppConfig) => {
+    const no = ctx.managed()?.modes ?? {};
+    const names = (refused: boolean) => order.filter((m) => !!no[m] === refused).map((m) => SHORT[m]);
+    const [gone, left] = [names(true), names(false)];
+    const list = (items: string[], word: string) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} ${word} ` : '') + items.at(-1);
+    const theirs = !gone.length ? '' : `Your organisation allows ${left.length < gone.length ? `only ${list(left, 'and')}` : `no ${list(gone, 'or')}`}. `;
+    return `${theirs}${MODES[modeOf(cfg.permissionMode)].desc}.${cfg.sessionMode ? ' This session keeps its own mode.' : ''}`;
+  };
   const mode = ctx.segField({
     id: 'permissionMode',
     title: 'Default mode',
@@ -162,6 +170,7 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
     choices: order.map((m) => ({ value: m, label: SHORT[m] })),
     read: modeOf,
     onSaved: () => mode.setDesc(modeDesc(ctx.config())),
+    refused: () => ctx.managed()?.modes ?? {},
   });
   mode.control.querySelector('[role=radiogroup]')!.id = 'permissionMode';
 

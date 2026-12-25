@@ -14,14 +14,15 @@ const ofPlugin = (what: string) => new Error(`${what} belongs to a plugin: turn 
 
 const plain = <T extends object>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 
-/** Adds the servers of what the user typed. */
-export function addServers(at: Place, o: { name: string; spec: string; scope: McpScope; env?: Record<string, string>; headers?: Record<string, string> }): void {
+/** Adds the servers of what the user typed. `mustAllow` throws for one that may not be used (config/policy.ts): nothing is written then. */
+export function addServers(at: Place, o: { name: string; spec: string; scope: McpScope; env?: Record<string, string>; headers?: Record<string, string> }, mustAllow: (name: string, config: McpServerConfig, folder: string) => void): void {
   const cfg = at.getConfig();
   const cwd = at.cwd();
   // For the project, what was typed under Environment or Headers stays on this Mac: the file gets ${KEY} references
   const project = o.scope === 'project' ? projectValues(o.name, o.spec, o.env, o.headers) : null;
   const configs = project ? project.configs : parseServerSpec(o.name, o.spec, o.env, o.headers);
   if (o.scope === 'project' && /^\s*\{/.test(o.spec)) refuseSecrets(configs);
+  for (const [n, c] of Object.entries(configs)) mustAllow(n, c, o.scope === 'project' ? cwd : '');
   const existing = o.scope === 'user' ? Object.keys(cfg.mcpServers ?? {}) : projectKeys(cwd);
   for (const n of Object.keys(configs)) if (existing.includes(n)) throw new Error(`There is already a ${o.scope === 'user' ? 'server' : 'project server'} named ${n}.`);
   if (o.scope === 'user') {

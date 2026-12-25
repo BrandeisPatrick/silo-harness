@@ -2,15 +2,16 @@
 // thing in use, the way the app itself would, and says for each whether it answered, how fast, through which proxy, and
 // when it did not, why and what to do. The model is asked for one word, so a check costs a fraction of a cent. No
 // Electron here, and nothing is changed: a server on this machine is not started, a server that wants a sign-in is
-// told as such.
+// told as such, and what an organisation does not allow (config/policy.ts) is not called.
 
 import type { AppConfig } from '../../shared/types';
 import type { ReachKind, ReachResult } from '../../shared/network';
 import { type FileTokenStore, McpManager, myServers } from '../mcp';
 import { envOf, isGitUrl, isOffline, offlineWords, projectFolder, safeGit, scrub, seeHost, tilde, waysTo } from '../platform';
+import { policy } from '../config';
 import { providerCatalog, resolveProvider, testProvider } from '../providers';
 import { providerHost, runSearch, searchLabel, searchSettings } from '../web';
-import { installedPlugins, pluginServers } from '../workspace';
+import { installedPlugins, pluginRefused, pluginServers } from '../workspace';
 import { githubJson, RELEASES_API } from './updates';
 
 export interface ReachDeps {
@@ -72,12 +73,15 @@ function modelLooks(cfg: AppConfig): Look[] {
 function searchLook(cfg: AppConfig): Look[] {
   if (!cfg.webSearch?.provider) return [];
   const s = searchSettings(cfg);
+  const url = providerHost(s) ? (s.provider === 'searxng' ? s.baseUrl : `https://${providerHost(s)}/`) : '';
   return [
     {
       kind: 'search',
       name: `Web search · ${searchLabel(s)}`,
-      url: providerHost(s) ? (s.provider === 'searxng' ? s.baseUrl : `https://${providerHost(s)}/`) : '',
+      url,
       try: async () => {
+        const no = url ? policy.why('web', url) : null;
+        if (no) return { skipped: no };
         if (isOffline() && s.provider !== 'searxng') return { skipped: offlineWords('not tried,') };
         await runSearch(s, 'weather', 1, undefined, { signal: AbortSignal.timeout(LIMIT_MS) });
         return {};
@@ -104,7 +108,7 @@ function updateLook(cfg: AppConfig): Look {
 function gitLooks(): Look[] {
   const hosts = new Map<string, { source: string; plugins: string[] }>();
   for (const p of installedPlugins()) {
-    if (!isGitUrl(p.record.source)) continue;
+    if (!isGitUrl(p.record.source) || pluginRefused(p.record)) continue;
     const host = hostOf(p.record.source);
     const known = hosts.get(host);
     if (known) known.plugins.push(p.name);
@@ -124,6 +128,8 @@ function gitLooks(): Look[] {
 /** The servers over HTTP, asked by a manager of their own: the sessions' connections stay as they are */
 async function mcpLooks(cfg: AppConfig, deps: ReachDeps): Promise<{ looks: Look[]; close: () => Promise<void> }> {
   const folder = projectFolder(cfg.workingDirectory);
+  /** Why an organisation does not allow a server: said in place of a failure */
+  const refusals = new Set<string>();
   const m = new McpManager({
     getConfig: () => cfg,
     saveConfig: () => {},
@@ -132,6 +138,11 @@ async function mcpLooks(cfg: AppConfig, deps: ReachDeps): Promise<{ looks: Look[
     plugins: pluginServers,
     mine: myServers,
     remoteOnly: true,
+    refuses: (server) => {
+      const no = policy.why('mcp', server);
+      if (no) refusals.add(no);
+      return no;
+    },
     version: deps.version,
     auth: { store: deps.tokens, openExternal: () => Promise.reject(new Error('a check signs in nowhere')) },
     connectTimeoutMs: LIMIT_MS,
@@ -163,6 +174,7 @@ async function mcpLooks(cfg: AppConfig, deps: ReachDeps): Promise<{ looks: Look[
           case 'needs-auth':
             return { ms, error: 'It answers and wants you to sign in: Settings → MCP servers → Sign in.' };
           default:
+            if (now?.error && refusals.has(now.error)) return { skipped: now.error };
             return { ms, error: now?.error ?? now?.status ?? 'it is gone' };
         }
       },

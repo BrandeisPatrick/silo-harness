@@ -143,6 +143,15 @@ export function projectEnvProblem(name: string, value: unknown): string | null {
   return keyReadProblem(value);
 }
 
+/** What the `network` block sets in place of a variable */
+const NETWORK_SETTING: Record<string, string> = { HTTPS_PROXY: 'proxy', HTTP_PROXY: 'proxy', ALL_PROXY: 'proxy', NO_PROXY: 'noProxy', NODE_EXTRA_CA_CERTS: 'caFile' };
+
+/** Why an organisation's `env` block does not set a variable: anybody's `network` setting would win over it */
+export function managedEnvProblem(name: string): string | null {
+  const setting = NETWORK_SETTING[name.toUpperCase()];
+  return setting ? `a network setting of the user's would win over it; use network.${setting}` : null;
+}
+
 /** A key a string would copy out of your environment (`${OPENAI_API_KEY}`), to wherever the string goes. */
 export function keyReadProblem(value: unknown): string | null {
   if (typeof value !== 'string') return null;

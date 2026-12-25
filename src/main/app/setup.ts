@@ -17,7 +17,7 @@ import { indexThere, searchFiles } from '../workspace';
 import { fileToOpen } from '../machines';
 import { appendInstruction } from '../workspace';
 import { acceptFromWindow, activeModel, keepTypedKeys, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from '../providers';
-import { settingsLayer } from '../config';
+import { policy, settingsLayer } from '../config';
 import { contextLimit } from '../providers';
 import { changedSince, rewindSession, type Session, toMeta, toTranscript, undoneNote, undoTurn } from '../sessions';
 import { skillKey } from '../agent';
@@ -82,6 +82,8 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   };
   const cfg = () => app.config();
   const reloadMcp = () => void app.mcp?.reload().catch((err: unknown) => console.warn('[mcp] reload failed:', err));
+  // (a server the organisation no longer allows ends, one it allows again starts)
+  policy.onChange(reloadMcp);
 
   // The generic channel: features register their methods with app.rpc.handle (see src/shared/rpc.ts).
   ipcMain.handle('rpc', (_e, method: string, ...args: unknown[]) => app.invokeRpc(String(method), args));
@@ -331,6 +333,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
       deny: entries('deny', l.deny),
       reasons: l.reasons,
       ...(own ? { file: { file: own.file, ask: entries('ask', own.ask), deny: entries('deny', own.deny) } } : {}),
+      ...(global.managed ? { managed: { files: global.managed.files.map((m) => ({ file: m.file, allow: entries('allow', m.allow), ask: entries('ask', m.ask), deny: entries('deny', m.deny) })), ...(global.managed.only ? { only: "Only your organisation's allow rules count here." } : {}) } } : {}),
       global: { file: settingsLayer.userFile(), allow: entries('allow', global.allow ?? []), ask: entries('ask', global.ask ?? []), deny: entries('deny', global.deny ?? []) },
     };
   };
@@ -349,12 +352,14 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   ipcMain.handle('rules:check', (_e, list: unknown, text: unknown) => {
     if (!isList(list)) return 'choose allow, ask or deny';
     const r = parseRule(String(text ?? ''), list);
-    return 'error' in r ? r.error : null;
+    return 'error' in r ? r.error : list === 'allow' ? policy.why('rule') : null;
   });
   ipcMain.handle('rules:add', (_e, list: unknown, text: unknown) => {
     if (!isList(list)) throw new Error('choose allow, ask or deny');
     const r = parseRule(String(text ?? ''), list);
     if ('error' in r) throw new Error(r.error);
+    const no = list === 'allow' ? policy.why('rule') : null;
+    if (no) throw new Error(no);
     changeRules((st) => ({ ...st, [list]: [...new Set([...(st[list] ?? []), r.rule.text])] }));
     return projectRules();
   });
