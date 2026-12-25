@@ -31,6 +31,7 @@ The frontmatter is YAML between two `---` lines at the very top; the Markdown af
 | `isolation` | no | `worktree`: it works in a [git worktree](reference.md#git-worktrees) of its own. |
 | `mode` | no | The [permission mode](#permission-mode) it works in: `plan`, `ask`, `acceptEdits`, `auto` or `bypass`. Claude Code's `permissionMode` is read too, with its names (`default`, `bypassPermissions`). Missing: the mode of the session that starts it. |
 | `maxTurns` | no | How many model calls one request may take, when that is less than the app's `maxTurns`. |
+| `prompt` | no | `replace`: its instructions stand in place of what says that it is a coding agent. See [Its place in the prompt](#its-place-in-the-prompt). |
 | `omitClaudeMd` | no | `true`: the `AGENTS.md`, `CLAUDE.md` and other instructions files stay out of its prompt. |
 
 `hooks`, `mcpServers` and `memory` are not used; where that matters, Settings → Agents says so. Any other key is ignored.
@@ -99,6 +100,32 @@ A sub-session, custom agent or not, has a [permission mode](reference.md#permiss
 - **In Plan mode** the agent may offer a sub-session, and that always asks. It plans too, whatever you set for sub-sessions, unless the card names another mode.
 - It stays that sub-session's own: what you change in the session above does not reach it. Change it under its own chat bar.
 
+## Its place in the prompt
+
+An agent's instructions go after the app's own [system prompt](configure.md#the-system-prompt), which says that it is a coding agent and how one works. For another kind of work, leave that out:
+
+```markdown
+---
+name: support
+description: Answers a customer's question from the order system. Use it for a support ticket.
+tools: mcp__orders, Read
+prompt: replace
+---
+You answer customers of Acme. Look the order up first; never guess a date.
+```
+
+`prompt: replace` puts these instructions in place of the parts `identity`, `work`, `finish`, `progress` and `tasks`. To change single parts, name them, with their text or a file beside the agent's, which is read as the agent starts:
+
+```yaml
+prompt:
+  identity: You are Acme's night desk.
+  work: ./night-desk.txt
+  off: [tasks]
+  append: Sign as the night desk.
+```
+
+What the prompt says of permissions and of text from outside stays, whatever the file says, and the instructions grant none. An agent of a project only adds (`append`); a plugin's has its text in the file itself.
+
 ## Settings → Agents
 
 Every agent of the project on screen and your own, with the model it runs on, a switch, and what is wrong with its file. Click one for its whole description and its tools.
@@ -120,4 +147,5 @@ Both can be set in your `settings.json`; a project's may set `agentsOff` only.
 | `none of its tools exist here, so it cannot start` | Correct `tools`, or remove it to give all of them. |
 | `tools: Bash(…) gives all of Bash; …` | Said, so you know. |
 | `mode: no such mode here: X` | The agent works in the mode of the session that starts it. `dontAsk` is one of these. |
+| `prompt: …` | That part of the prompt stays as it was. |
 | `… is not used`, `hooks in an agent file do not run here` | The field has no effect. |

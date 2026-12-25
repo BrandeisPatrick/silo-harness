@@ -37,7 +37,7 @@ import { useChatGptFile } from './providers';
 import { setupPlugins } from './plugins/setup';
 import { setupProviders } from './providers/setup';
 import { setupCommit, setupFolders, setupMachines, setupNetwork, setupUpdates, setupVoice, setupWorktrees, windowNetwork } from './app';
-import { setupGoal, setupTiming } from './agent/setup';
+import { setupGoal, setupPrompt, setupTiming } from './agent/setup';
 import { setupCost } from './providers/setup';
 import { setupReport } from './history/setup';
 import { finishReset, resetNotices, setupReset } from './config';
@@ -368,6 +368,7 @@ app.whenReady().then(() => {
   setupNetwork(a, network, tokens);
   setupGoal(a);
   setupTiming(a);
+  setupPrompt(a);
   setupCost(a);
   setupReport(a);
   setupReset(a);

@@ -39,7 +39,7 @@ hooks/         user hooks: the `hooks` block and its checks (config.ts), matcher
                wires the engine into the app
 workspace/     what the app reads in the project: instruction files (instructions.ts), skills and slash commands (skills.ts),
                the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
-               agents' files (agents.ts) and the tools they allow (agent-tools.ts), installed plugins and what their folders hold (plugins.ts), the file index
+               agents' files (agents.ts) and the tools they allow (agent-tools.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the file index
                for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what Settings changes of them
                (edit.ts), the servers there should be (wanted.ts), a plugin's (plugin-servers.ts), what a project folder has
@@ -75,7 +75,10 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                approval-keys.ts (what an approval answer concerned, the cards only the user answers, the
                words of an interrupted call and a hook's block),
                runtime.ts (SessionRuntime: one Agent per session, concurrent runs, foreground, LiveState, SessionStatus),
-               tool-set.ts (every built-in tool), tools-off.ts (those the settings take away), prompt.ts (the system prompt and its parts),
+               tool-set.ts (every built-in tool), tools-off.ts (those the settings take away), prompt.ts (the system prompt: the
+               app's text, the sections, skills, servers and instructions files; the context note), prompt-parts.ts (that text
+               as named parts), prompt-changes.ts (what the user, an agent's file or an organisation changed of them, once per
+               run), session-prompt.ts (SessionPrompt: both for one session's agent),
                permissions.ts (the permission rules as a pure decision, and the card's labels),
                classifier.ts (Auto mode's safety check: its instructions, what it reads, its model, its answer),
                check-test.ts and check-eval-actions.ts (Test as safety check and the eval's actions),
@@ -96,7 +99,7 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                setup.ts: setupAutoBlocks (the blocks of this app session: Allow, Settings → Permissions → Advanced →
                Recently blocked, the auto.* RPCs; the learned answers' store (auto-learned.json) and Settings → Permissions →
                Advanced → What it learned), setupContext (the context breakdown) and setupTiming (/timing, the last run's
-               breakdown as a local note), setupGoal (/goal, the goal.* RPCs and its part of the context note)
+               breakdown as a local note), setupPrompt (/prompt, the system prompt in a file), setupGoal (/goal, the goal.* RPCs and its part of the context note)
 remote/        the phone page: its server, API, event stream, guard, the limits on connections, store and the certificate for HTTPS; setup.ts: setupRemote
 mods/          the main process's side of mods: discovery, manifests, permissions, storage, the bridge's methods (mods.ts and
                the files beside it), tools.ts (the tools mods give the agent, which McpManager.setMods puts among a folder's servers); setup.ts: setupMods and the mod:// scheme

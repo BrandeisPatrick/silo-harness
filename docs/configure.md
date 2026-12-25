@@ -217,7 +217,7 @@ The file comes with the repository, so it is someone else's text: it may tighten
 | --- | --- |
 | `permissionMode` | `ask`, `acceptEdits` or `plan`. `auto` and `bypass` run without asking you, so only you set those |
 | `maxTurns`, `goalMaxChecks` | lower than yours only: they limit what a run may spend. `compactBeforePriceStep` may not be turned off |
-| `systemPromptExtra`, `skillsOff`, `agentsOff`, `tools.off`, `browser.sensitive` | added to yours, never instead of them |
+| `systemPromptExtra`, `prompt.append`, `skillsOff`, `agentsOff`, `tools.off`, `browser.sensitive` | added to yours, never instead of them |
 | `providers` | providers of its own, and `provider` to choose one. An entry with the name of one of yours is skipped, and no entry carries, chooses or moves a key ([keys](#keys)) |
 | `portkey` | `model`, `virtualKey`, `contextWindow`, `configId` (an id, not a config written out) and `provider` (not when you set a `providerApiKey`) |
 | `env` | any variable but keys, those Silo and your providers go by (`HOME`, `SHELL`, `TMPDIR`, `SILO_…`, proxies, certificates, `ANTHROPIC_BASE_URL` and the like), and a copy of one of your keys |
@@ -225,7 +225,7 @@ The file comes with the repository, so it is someone else's text: it may tighten
 | `browser` | `sensitive` and `openChatLinksInPane` |
 | `permissions` | `ask` and `deny`, added to yours at once, trusted or not ([rules](#permission-rules)). Never `allow` |
 | `ollama`, `theme`, `sendScreenshotsToModel`, `autoTitles`, `autoCompact`, `compactThreshold`, `pruneToolResults`, `toolSet`, `toolActivity`, `toolConcurrency`, `thinking`, `notifications`, `keepAwake`, `timingLog` | as in yours |
-| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prices`, `historyTrashDays`, `checkForUpdates` |
+| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prompt.replace`, `prompt.off`, `prices`, `historyTrashDays`, `checkForUpdates` |
 
 A `${VAR}` in its strings may not name a key (`…KEY`, `…TOKEN`, `…SECRET`, `…PASSWORD`), and a provider entry may not have one at all.
 
@@ -497,6 +497,41 @@ The `permissions` block of your own settings.json holds rules for every project,
 **A project's file may ask and deny, never allow.** `permissions.ask` and `permissions.deny` in `<project>/.silo-harness/settings.json` are added to yours. They only tighten, so they hold at once, before you trust the file; Settings → Permissions lists them under the project, read-only, and a refusal or a card names the file. `allow` is ignored there with a problem line: a repository must not grant itself permissions. A list holds up to 500 rules of up to 300 characters, a path up to four wildcards.
 
 A rule that does not parse is ignored and listed with the reason.
+
+### The system prompt
+
+What the agent is told about itself and its work is a list of named parts. For an agent that answers customers or reads reports, put your own words in place of those that make it a coding agent, in your own `settings.json`:
+
+```json
+{
+  "prompt": {
+    "replace": {
+      "identity": "You answer questions from customers of Acme, from the order system only.",
+      "work": "~/.silo-harness/support-work.md"
+    },
+    "off": ["tasks", "progress"],
+    "append": "Sign every answer with the ticket's number."
+  }
+}
+```
+
+- **`replace`** gives a part your text, or the file that holds it: one line that starts with `~/`, `/`, or `./` for beside settings.json. A file `~/.silo-harness/prompts/<part>.md` does the same without a setting; the setting wins over it.
+- **`off`** leaves parts out. **`append`** adds text at the end, after `systemPromptExtra`; so does the file `~/.silo-harness/prompts/append.md`.
+
+| Part | What it says |
+| --- | --- |
+| `identity` | who the agent is |
+| `tools`, `groups` | the tools it starts with, and those it can load |
+| `work` | how it searches, reads, runs commands and reports what it found |
+| `finish`, `progress` | when it is done and how it closes; what it says on the way |
+| `skills`, `mentions`, `tasks` | what a skill and a file named with @ are, and the task list |
+| `images`, `agents`, `schedules`, `sessions`, `flows`, `mods` | what a feature needs the agent to know |
+
+**What always stays.** `place` (where it runs, and what an approval means there), `permissions` (what to do when an action is not permitted), the rules for text from `browser` and `web` pages and from MCP servers, and how a `--schema` `answer` is given. No setting, file or agent changes those. Instructions files, the list of skills and the MCP servers have switches of their own.
+
+A [custom agent](agents.md#its-place-in-the-prompt) can do the same in its file. A project's file may only `append`. The parts are read when a run starts, so a change counts from your next message. A part that cannot be used stays as it was, with a line in Settings → Developer → Configuration files and in `silo doctor`.
+
+To see the text as it is sent, type `/prompt` in a session, or run `silo run --show-prompt`, which asks no model.
 
 ### Prices
 

@@ -5,15 +5,16 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AgentInfo, PermissionMode } from '../../shared/types';
+import type { AgentInfo, PermissionMode, PromptChanges, SessionAgent } from '../../shared/types';
 import { configDir, configDirOverride, parseFrontmatter, type FmValue } from '../platform';
 import { modeNamed } from '../permissions';
 import { readTools, type ToolLimits } from './agent-tools';
 import { projectFolders } from './instructions';
+import { namesFile, partProblem } from './prompt-names';
 import { fillPluginText, type PluginParts, pluginsOn, pluginText } from './plugins';
 import { onlyPluginOne, readOwn } from './skills';
 
-export interface AgentFile extends AgentInfo, ToolLimits {
+export interface AgentFile extends AgentInfo, ToolLimits, Pick<SessionAgent, 'promptReplaced' | 'promptChanges'> {
   /** The instructions after the frontmatter, trimmed */
   body: string;
   /** Skills whose text goes with the instructions */
@@ -102,6 +103,39 @@ function readMode(d: Record<string, FmValue>, problems: string[]): PermissionMod
   return mode;
 }
 
+/**
+ * What a file changes of the system prompt: `prompt: replace` puts its instructions in place of what the prompt says of
+ * who the agent is and how it works; else parts by name, as in the `prompt` setting. A project's agent only adds to it.
+ */
+function readPrompt(v: FmValue | undefined, source: AgentInfo['source'], problems: string[]): Pick<AgentFile, 'promptReplaced' | 'promptChanges'> {
+  if (v === undefined || v === null) return {};
+  const parts = typeof v === 'object' && !Array.isArray(v) ? v : null;
+  if (!parts && v !== 'replace') {
+    problems.push('prompt: expected replace, or parts by name (see docs/agents.md)');
+    return {};
+  }
+  if (source === 'project' && (!parts || Object.keys(parts).some((k) => k !== 'append'))) problems.push("prompt: a project's agent only adds to the prompt (append); an agent of your own may replace parts of it");
+  if (!parts) return source === 'project' ? {} : { promptReplaced: true };
+  const replace: Record<string, string> = {};
+  const off: string[] = [];
+  const append = text(parts.append);
+  for (const [id, value] of source === 'project' ? [] : Object.entries(parts)) {
+    // (`replace:` with the parts under it reads as the parts themselves)
+    if (id === 'append' || (id === 'replace' && value === null)) continue;
+    const names = id === 'off' ? (Array.isArray(value) ? value.map(text) : text(value).split(',').map((x) => x.trim())).filter(Boolean) : [id];
+    for (const name of names) {
+      const why = partProblem(name);
+      if (why) problems.push(`prompt: ${why}`);
+      else if (id === 'off') off.push(name);
+      else if (!text(value)) problems.push(`prompt: ${name} has no text; to leave it out, name it in off`);
+      else if (source === 'plugin' && namesFile(text(value))) problems.push(`prompt: ${name}: a plugin's agent has the text itself, not a file`);
+      else replace[name] = text(value);
+    }
+  }
+  const promptChanges: PromptChanges = { ...(Object.keys(replace).length ? { replace } : {}), ...(off.length ? { off } : {}), ...(append ? { append } : {}) };
+  return Object.keys(promptChanges).length ? { promptChanges } : {};
+}
+
 /** Reads one agent file; null when it names no agent (a README beside them). Never throws; what is wrong goes into `problems`. */
 export function parseAgent(raw: string, file: string, source: AgentInfo['source'], fallback = ''): AgentFile | null {
   const fm = parseFrontmatter(raw);
@@ -137,6 +171,7 @@ export function parseAgent(raw: string, file: string, source: AgentInfo['source'
     ...(tools ? { tools } : {}),
     ...(disallowedTools?.length ? { disallowedTools } : {}),
     ...(Number.isInteger(turns) && turns > 0 ? { maxTurns: turns } : {}),
+    ...readPrompt(d.prompt, source, problems),
     problems,
   };
 }

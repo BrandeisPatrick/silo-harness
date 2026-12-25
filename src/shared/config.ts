@@ -39,6 +39,16 @@ export interface GuardLimits {
 /** What a call beside a session's own replies is for: a summary of the conversation, a title, a goal's check, a commit message, a merge report */
 export type ModelPurpose = 'compaction' | 'title' | 'goal' | 'commit' | 'report';
 
+/** What is changed of the system prompt's parts (workspace/prompt-names.ts lists them) */
+export interface PromptChanges {
+  /** A part's id → its text, or a file that holds it (one line that starts with /, ~/, ./ or ../) */
+  replace?: Record<string, string>;
+  /** Parts left out */
+  off?: string[];
+  /** Text for the end of the prompt */
+  append?: string;
+}
+
 export interface AppConfig {
   /** The provider in use: 'ollama', 'portkey' or a name in `providers` */
   provider: ProviderKind;
@@ -173,6 +183,11 @@ export interface AppConfig {
   agentModels?: Record<string, string>;
   /** The model of the calls the app makes beside a session's own replies: "<provider>:<model>"; absent: the session's (providers/purpose.ts) */
   models?: Partial<Record<ModelPurpose, string>>;
+  /**
+   * What the user changed of the system prompt's parts, settings.json only (agent/prompt-changes.ts). `managed`: what an
+   * organisation changed of them, over all else and also the fixed ones; written by the managed layer alone.
+   */
+  prompt?: PromptChanges & { managed?: PromptChanges };
   /**
    * The rules of a skill's `allowed-tools` the user agreed to on a card, by the skill's file: they hold while the skill
    * is in use. Written by the app alone, never read from a settings.json or a bundle.

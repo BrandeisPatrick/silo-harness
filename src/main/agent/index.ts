@@ -1,5 +1,5 @@
 // The run loop (agent.ts: Agent, one per session) and the runtime that runs sessions side by side (runtime.ts), with
-// what they use: the system prompt (prompt.ts), the permission rules' decision (permissions.ts), Auto mode's check
+// what they use: the system prompt (prompt.ts; its parts and what is changed of them: prompt-parts.ts, prompt-changes.ts; a session's: session-prompt.ts), the permission rules' decision (permissions.ts), Auto mode's check
 // (classifier.ts, learned.ts, check-test.ts, check-eval-actions.ts), the tool set (tool-set.ts), the order a reply's
 // calls run in (schedule.ts), what a run nobody watches does with an action that asks (unattended.ts), what the model is told when a reply went wrong (turn-guards.ts), what a session works toward and the check of it (goal.ts, goal-check.ts, goal-command.ts), what it is told by others than its user (handover.ts, command-ends.ts),
 // the context window's figures, pruning and compaction (context.ts), where a run's time goes
@@ -12,6 +12,7 @@ export { checkedBy } from './goal-command';
 export { type Delivery, type Handover, handoverOf, type HandoverResult } from './handover';
 export { LearnedStore } from './learned';
 export { SessionRuntime } from './runtime';
+export { agentPrompt, changesText, promptProblems, resolvePrompt } from './prompt-changes';
 export { limitText, unpricedNote } from './spending';
 export { skillKey } from './skill-use';
 export { builtInToolNames } from './tool-set';

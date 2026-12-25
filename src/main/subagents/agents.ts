@@ -1,7 +1,9 @@
 // Custom agents (docs/agents.md) as sub-sessions: which ones a session can start, and what one starts with. Its file is
 // read once, here: the session keeps a copy of the instructions and tool limits, and has a model of its own.
 
+import path from 'node:path';
 import type { PermissionMode, SessionAgent, SessionModel } from '../../shared/types';
+import { agentPrompt } from '../agent';
 import type { App } from '../app';
 import { agentModel, modelOf } from '../providers';
 import { type AgentFile, agentsOn, allowsTool, findAgent, loadAgents, loadSkills, skillsOn, skillText, whyNoWorktree } from '../workspace';
@@ -68,6 +70,8 @@ export async function prepareAgent(app: App, parentId: string, cwd: string, name
     if (s) texts.push(skillText(s));
     else notes.push(`the skill ${n} it names is not available`);
   }
+  const prompt = a.promptChanges ? agentPrompt(a.promptChanges, path.dirname(a.path)) : null;
+  if (prompt) notes.push(...prompt.notes);
   return {
     agent: {
       name: a.name,
@@ -76,6 +80,8 @@ export async function prepareAgent(app: App, parentId: string, cwd: string, name
       ...(a.disallowedTools ? { disallowedTools: a.disallowedTools } : {}),
       ...(a.omitInstructions ? { omitInstructions: true } : {}),
       ...(a.maxTurns ? { maxTurns: a.maxTurns } : {}),
+      ...(a.promptReplaced ? { promptReplaced: true } : {}),
+      ...(prompt ? { promptChanges: prompt.changes } : {}),
     },
     model,
     ...(a.mode ? { mode: { mode: a.mode, source: a.source } } : {}),

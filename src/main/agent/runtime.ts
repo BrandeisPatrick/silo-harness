@@ -45,7 +45,7 @@ export interface RuntimeOptions {
   /** The sessions are in an editor's panel (AgentOptions.editor) */
   editor?: { questions: boolean };
   /** Registered prompt sections (app.prompt), joined */
-  prompt?: (info: { cwd: string; mode: PermissionMode; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string }) => string;
+  prompt?: (info: { cwd: string; mode: PermissionMode; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string; edit?: (id: string, text: string) => string }) => string;
 }
 
 /**

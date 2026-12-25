@@ -5,10 +5,11 @@
 // A run keeps its own conversation in <dataDir>/runs/<run>, for --resume.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SessionGoal, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from '../shared/types';
-import { checkedBy, limitText, MAX_GOAL_CHARS, newGoal, unpricedNote } from './agent';
+import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, unpricedNote } from './agent';
 import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
 import { commandRuns, drive, findCommandRun, FlowError, flowNamed, lockRun, newCommandRun, nextStep, toAgree } from './flows';
 import { setupFlows } from './flows/setup';
@@ -153,6 +154,17 @@ const ENDED: Partial<Record<SiloRunResult['reason'], (cfg: AppConfig, o: SiloRun
   no_answer: () => 'The agent gave no answer that fits the schema.',
 };
 
+/** The folders of --add-dir, beside the one it works in */
+function otherFolders(given: string[] = [], cwd: string): string[] {
+  let folders: string[] = [];
+  for (const f of given) {
+    const next = withFolder(f, cwd, folders);
+    if ('error' in next) throw new SiloRunError(`--add-dir: ${next.error}`, true);
+    folders = next.folders;
+  }
+  return folders;
+}
+
 /**
  * One run. Resolves with what came of it, also when it failed on the way (`ok`, `error`); throws SiloRunError when it
  * could not start. `signal` stops it: the agent and what it started end, and the result says `stopped`.
@@ -164,12 +176,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   const onEvent = (ev: SiloRunEvent) => tell(shown(ev));
   if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
   const cwd = fs.realpathSync(o.cwd);
-  let folders: string[] = [];
-  for (const f of o.folders ?? []) {
-    const next = withFolder(f, cwd, folders);
-    if ('error' in next) throw new SiloRunError(`--add-dir: ${next.error}`, true);
-    folders = next.folders;
-  }
+  const folders = otherFolders(o.folders, cwd);
   o = { ...o, cwd };
   if (o.check !== undefined) {
     if (!o.check.trim()) throw new SiloRunError('--check: give the command that says whether the goal holds, e.g. --check "npm test".', true);
@@ -343,6 +350,32 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   });
   onEvent({ type: 'end', ...result });
   return result;
+}
+
+/**
+ * The system prompt a run with these options sends, and the note that goes with its first message; no model is asked.
+ * `changes`: what is changed of it and what could not be, a line each.
+ */
+export async function runPrompt(o: Omit<SiloRunOptions, 'prompt'>): Promise<{ prompt: string; note: string; changes: string }> {
+  if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
+  const cwd = fs.realpathSync(o.cwd);
+  const folders = otherFolders(o.folders, cwd);
+  const config = await readyConfig({ ...o, cwd });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'silo-prompt-'));
+  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir: dir, config, mcp: o.mcp, unattended: () => {} });
+  try {
+    if (o.schema !== undefined) app.prompt.add('answer', () => ANSWER_NOTE);
+    if (o.mcp !== false) await app.mcp?.reload().catch(() => undefined);
+    const id = app.runtime.foregroundId();
+    if (folders.length) app.store.get(id)!.folders = folders;
+    const { prompt } = app.runtime.agentFor(id);
+    const cfg = app.configFor(id);
+    return shown({ prompt: prompt.text(cfg), note: prompt.contextState(cfg), changes: changesText(prompt.resolved(cfg)) });
+  } finally {
+    await app.runQuit();
+    await Promise.race([app.mcp?.close().catch(() => undefined), new Promise((r) => setTimeout(r, 3000).unref())]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 function endReason(end: { reason: RunEndReason; hook?: string } | null, ended: 'stopped' | 'timeout' | null, accepted: boolean): SiloRunResult['reason'] {

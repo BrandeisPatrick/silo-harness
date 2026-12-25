@@ -377,6 +377,32 @@
         }
       }
     },
+    "prompt": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replace": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Parts of the system prompt in your own words, by their names (identity, tools, groups, work, finish, progress, skills, mentions, tasks, images, agents, schedules, sessions, flows, mods): the text, or a file on one line that starts with ~/, / or ./ (beside settings.json). A file ~/.silo-harness/prompts/<part>.md does the same. Your own settings.json only."
+        },
+        "off": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Parts of the system prompt that are left out, by the same names. What it says of permissions and of text from outside always stays. Your own settings.json only."
+        },
+        "append": {
+          "type": "string",
+          "description": "Text for the end of the system prompt. A project file's comes after yours."
+        }
+      }
+    },
     "sandbox": {
       "type": "object",
       "additionalProperties": false,

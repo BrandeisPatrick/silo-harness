@@ -9,6 +9,7 @@ import { accessOf, offeredIn } from './flow-wall';
 import { allTools, windowlessTools } from './tool-set';
 import { toolOff } from './tools-off';
 import type { AgentOptions } from './agent';
+import type { SessionPrompt } from './session-prompt';
 
 export interface ToolPoolHost {
   session: Session;
@@ -24,6 +25,7 @@ export interface ToolPoolHost {
   groupLoadText(cfg: AppConfig, group: GroupId, pool: Tool[]): string;
   loadToolsResult(cfg: AppConfig, pool: Tool[], asked: string[]): string;
   sandboxOffered(cfg: AppConfig): boolean | 'sites' | 'there';
+  readonly prompt: Pick<SessionPrompt, 'edit'>;
 }
 
 /**
@@ -180,10 +182,11 @@ export function groupLoadText(host: ToolPoolHost, cfg: AppConfig, group: GroupId
   const parts = [`Loaded ${group}: ${names.join(', ')}.`];
   // An MCP server's load says nothing of its own: its tools' descriptions are the server's text, in their definitions
   if (isMcpGroup(group)) return parts[0];
-  if (GROUP_GUIDANCE[group]) parts.push(GROUP_GUIDANCE[group]!);
+  const guidance = GROUP_GUIDANCE[group] && host.prompt.edit(cfg, group, GROUP_GUIDANCE[group]!);
+  if (guidance) parts.push(guidance);
   if (host.opts.prompt) {
     try {
-      const own = host.opts.prompt({ cwd: cfg.workingDirectory, mode: cfg.permissionMode, sessionId: host.session.id, essential: essentialToolsOnly(cfg), onlyGroup: group });
+      const own = host.opts.prompt({ cwd: cfg.workingDirectory, mode: cfg.permissionMode, sessionId: host.session.id, essential: essentialToolsOnly(cfg), onlyGroup: group, edit: (id, text) => host.prompt.edit(cfg, id, text) });
       if (own.trim()) parts.push(own.trim());
     } catch (err) {
       console.warn('[agent] a prompt section failed:', errorMessage(err));

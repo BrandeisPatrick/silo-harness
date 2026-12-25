@@ -4,6 +4,7 @@ import type { NextStep } from './next-step';
 import type { AutoBlock } from './auto-mode';
 import type { ArtifactInfo } from './workspace';
 import type { EffortLevel } from './providers';
+import type { PromptChanges } from './config';
 
 /** Where the conversation stands against the model's context window. */
 export interface ContextInfo {
@@ -43,6 +44,10 @@ export interface SessionAgent {
   omitInstructions?: boolean;
   /** Model calls one request may make, when that is less than the app's limit */
   maxTurns?: number;
+  /** Its instructions stand in place of what the prompt says of who the agent is and how it works */
+  promptReplaced?: boolean;
+  /** …and what else its file changes of the prompt, the files it names read */
+  promptChanges?: PromptChanges;
 }
 
 /** One compaction: the earlier messages were replaced by a summary (shown as a divider in the transcript). */

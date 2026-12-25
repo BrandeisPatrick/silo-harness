@@ -138,6 +138,7 @@ which rule would allow it.
   --json              one JSON object at the end: result, refused, changed, tokens, usd, ...
   --stream            a JSON object per line for everything that happens, the result last
   --quiet             only the answer, and errors
+  --show-prompt       print the system prompt such a run sends, and ask no model (docs/configure.md says how to change it)
 
 A flow (several agents working after a file, docs/flows.md) runs to its end, or to where a person has to sign:
 
@@ -245,11 +246,11 @@ function helpFor(topic) {
 
 /** What only `silo run` takes, and what it takes of the others */
 const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'limits'];
-const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve'];
+const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve', 'show-prompt'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes']);
 /** Those only a flow takes, and those it does not */
 const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'limits', 'yes'];
-const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens'];
+const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens', 'show-prompt'];
 /** What `silo acp` takes */
 const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
 /** Flags that may be repeated: each value is kept */
@@ -377,6 +378,7 @@ function effective() {
   load('providers/index.js').useChatGptFile(path.join(path.dirname(configJsonFile()), 'chatgpt.json'));
   const cfg = normalizeConfig(layer.load(stored));
   layer.addCheck(load('providers/index.js').modelProblems);
+  layer.addCheck(load('agent/index.js').promptProblems);
   return { cfg, stored, layer, info: layer.info(cfg) };
 }
 
@@ -791,10 +793,11 @@ async function doctor(flags) {
     const label = f.scope === 'user' ? 'settings.json' : "the project's settings.json";
     if (f.error) problems.push(`${label} ${f.error}`);
     if (f.scope === 'project' && f.exists && !f.applied) problems.push(`${label} (${f.path}) is not applied: ${f.changed ? 'it changed since you trusted it' : 'you have not trusted it'} (Settings → Developer → Configuration files).`);
-    if (f.applied || f.scope === 'user') for (const i of f.invalid) problems.push(`${label}: ${i.key}: ${i.message}`);
+    if (f.applied || f.scope === 'user') for (const i of f.invalid) problems.push(`${i.key.startsWith('prompts/') ? path.join(path.dirname(settingsFile()), i.key) : `${label}: ${i.key}`}: ${i.message}`);
   }
   for (const r of rows) for (const p of r.problems || []) if (r.definedIn === 'config.json') problems.push(`config.json: ${p}`);
   if (active.error) problems.unshift(`The provider in use: ${active.error}`);
+  const { changes: promptParts } = load('agent/index.js').resolvePrompt(cfg);
   // The app opened from the Dock or Finder does not see what a shell profile exports.
   const notes = [];
   if (active.key === 'set' && active.keySource && /^[A-Z_][A-Z0-9_]*$/.test(active.keySource)) {
@@ -822,6 +825,7 @@ async function doctor(flags) {
     `model           ${active.model || '-'}`,
     `key             ${keyText(active)}`,
     ...(networkLine(network) ? [`network         ${networkLine(network)}`] : []),
+    ...(promptParts.length ? [`system prompt   ${promptParts.map((p) => `${p.id} ${p.how === 'off' ? 'left out' : 'replaced'} (${p.from})`).join(', ')}; silo run --show-prompt prints it`] : []),
     '',
     problems.length ? `Problems:\n${problems.map((p) => `  - ${p}`).join('\n')}` : `No problems found in the settings.${flags.reach ? '' : ' Nothing was called yet: silo doctor --reach tries the connections.'}`,
     ...(notes.length ? ['', ...notes] : []),
@@ -841,7 +845,7 @@ async function doctor(flags) {
     lines.push(...reachLines(reach, network), '', failed ? `${failed}.` : `${tried === 1 ? 'The connection' : `All ${tried} connections`} answered.`);
     if (bad) ok = false;
   }
-  const data = { usable: ok, files: { settings: settingsFile(), config: configJsonFile(), project: projectFile ? projectFile.path : null }, folder: cfg.workingDirectory, provider: active, chosenIn: ownerOfProvider, problems, notes, network, ...(reach ? { reach } : {}), storedProvider: stored.provider };
+  const data = { usable: ok, files: { settings: settingsFile(), config: configJsonFile(), project: projectFile ? projectFile.path : null }, folder: cfg.workingDirectory, provider: active, chosenIn: ownerOfProvider, promptParts, problems, notes, network, ...(reach ? { reach } : {}), storedProvider: stored.provider };
   if (JSON_OUT) {
     process.stdout.write(JSON.stringify({ ok, ...data, ...(ok ? {} : { error: active.error || (userFile && userFile.error) ? problems[0] : failed }) }, null, 2) + '\n');
   } else process.stdout.write(lines.join('\n') + '\n');
@@ -993,11 +997,39 @@ function schemaFlag(v) {
   }
 }
 
+/** What a run is started with, whatever it does */
+function runHow(flags, mode) {
+  return {
+    dataDir: path.dirname(configJsonFile()),
+    appRoot: path.join(__dirname, '..'),
+    version: appVersion(),
+    cwd: path.resolve(flags.cwd ?? '.'),
+    folders: flags['add-dir'].map((f) => path.resolve(f)),
+    mode,
+    provider: flags.provider,
+    model: flags.model,
+    allow: flags.allow,
+    deny: flags.deny,
+    sandbox: flags.sandbox,
+    mcp: !flags['no-mcp'],
+    secrets: !flags['no-secrets'],
+  };
+}
+
+/** silo run --show-prompt: the prompt goes to standard output as it is sent, what is said of it to standard error */
+async function showPrompt(runPrompt, how) {
+  const { prompt, note, changes } = await runPrompt(how).catch((err) => fail(err.message, err.usage ? 2 : 1));
+  emit(prompt, { prompt, note, changes: changes ? changes.split('\n') : [] });
+  if (!JSON_OUT) process.stderr.write(`\nsilo: ${prompt.length.toLocaleString('en-US')} characters. A note with the folder, the date and the mode goes with the first message.\n${changes ? `${changes}\n` : ''}`);
+  await new Promise((resolve) => process.stdout.write('', resolve));
+  process.exit(0);
+}
+
 async function runCmd(words, flags) {
   const extra = Object.keys(flags).filter((f) => !RUN_FLAGS.has(f) && !(Array.isArray(flags[f]) && !flags[f].length));
   if (extra.length) fail(`run does not take --${extra[0]} (see: silo run --help)`, 2);
   if (flags.json && flags.stream) fail('--json and --stream do not go together', 2);
-  const { RUN_MODES, isFlowRun, runFlow, runSilo } = load('run.js');
+  const { RUN_MODES, isFlowRun, runFlow, runPrompt, runSilo } = load('run.js');
   const mode = flags.mode ?? 'ask';
   if (!RUN_MODES.includes(mode)) fail(`--mode: expected ${RUN_MODES.join(', ')}, got "${mode}"`, 2);
   const given = (f) => (Array.isArray(flags[f]) ? flags[f].length > 0 : flags[f] !== undefined);
@@ -1011,6 +1043,7 @@ async function runCmd(words, flags) {
   const schema = schemaFlag(flags.schema);
   // Standard output is the answer's alone: what the app's code logs goes to standard error
   console.log = console.info = console.error;
+  if (flags['show-prompt'] && !flow) return showPrompt(runPrompt, { ...runHow(flags, mode), schema });
   const quiet = flags.quiet || flags.json || flags.stream;
   const dim = process.stderr.isTTY && !process.env.NO_COLOR ? (s) => `\x1b[2m${s}\x1b[22m` : (s) => s;
   const say = (text) => void (flags.quiet || process.stderr.write(`silo: ${text}\n`));
@@ -1034,28 +1067,12 @@ async function runCmd(words, flags) {
   const follow = quiet ? (ev) => ev.warn && say(ev.text) : (flow ? flowProgress : runProgress)(say, note);
   const line = (ev) => process.stdout.write(JSON.stringify(ev) + '\n');
   let r;
-  const how = {
-    dataDir: path.dirname(configJsonFile()),
-    appRoot: path.join(__dirname, '..'),
-    version: appVersion(),
-    cwd: path.resolve(flags.cwd ?? '.'),
-    mode,
-    provider: flags.provider,
-    model: flags.model,
-    maxTurns,
-    timeoutMs,
-    allow: flags.allow,
-    deny: flags.deny,
-    sandbox: flags.sandbox,
-    mcp: !flags['no-mcp'],
-    secrets: !flags['no-secrets'],
-    resume: flags.resume,
-  };
+  const { folders, ...how } = { ...runHow(flags, mode), maxTurns, timeoutMs, resume: flags.resume };
   const tell = flags.stream ? line : follow;
   try {
     r = flow
       ? await runFlow({ ...how, ...flowRun }, tell, ctl.signal)
-      : await runSilo({ ...how, folders: flags['add-dir'].map((f) => path.resolve(f)), prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, check: flags.check, schema, maxUsd, maxTokens }, tell, ctl.signal);
+      : await runSilo({ ...how, folders, prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, check: flags.check, schema, maxUsd, maxTokens }, tell, ctl.signal);
   } catch (err) {
     fail(err.message, err.usage ? 2 : 1);
   }

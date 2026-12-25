@@ -34,6 +34,7 @@
 - **Tools you turn off.** `tools.off` in your settings names tools the agent goes without, such as `browser_*`; the model is not even told of them ([details](docs/configure.md#the-other-settings)).
 - **A smaller model for small jobs.** `models` in your settings gives summaries, titles, goal checks, commit messages and merge reports a model of their own, with the session's behind it ([details](docs/configure.md#the-other-settings)).
 - **A goal a command checks.** `/goal --check "npm test" the tests pass` goes by the command's exit code instead of a model's reading, and so does `silo run --check` ([details](docs/reference.md#goals)).
+- **A system prompt of your own.** Replace the parts that make it a coding agent, for support or analysis, in your settings, in files or in an agent's file; `/prompt` shows the result ([details](docs/configure.md#the-system-prompt)).
 
 ### Improved
 

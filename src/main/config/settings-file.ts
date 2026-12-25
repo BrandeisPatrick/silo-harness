@@ -16,7 +16,7 @@ import { fileCheck, noProxyCheck, proxyCheck } from '../platform';
 import { SUBAGENT_LIMITS } from './subagent-limits';
 import { handlerLabel, hooksSchema, validateHooks } from '../hooks';
 import { fileRules, parseRule } from '../permissions';
-import { readTools } from '../workspace';
+import { namesFile, PROMPT_PARTS, readTools } from '../workspace';
 import { addressOf, keyReadProblem, newAddress, projectEnvProblem, projectValue, projectValueProblem, yoursAlone } from './project-scope';
 
 export type Scope = 'user' | 'project';
@@ -106,6 +106,12 @@ const modelRef = (what: string): Check =>
     `The model that ${what}: "<provider>:<model>". Without it, or when it cannot be used, the session's model. Your own settings.json only.`,
   );
 
+/** The parts of the system prompt anyone may change of their own (workspace/prompt-names.ts) */
+const CHANGEABLE = Object.keys(PROMPT_PARTS).filter((id) => !PROMPT_PARTS[id].fixed).join(', ');
+
+/** prompt.append: words, not the name of a file: what a repository adds is what its settings.json says */
+const addedText: Check = Object.assign((v: unknown): string | null => str(v) ?? (namesFile(v as string) ? 'expected the text itself; a file of yours goes in ~/.silo-harness/prompts/append.md' : null), { schema: str.schema });
+
 /** One of the limits on sub-sessions (subagent-limits.ts) */
 const limit = (key: keyof typeof SUBAGENT_LIMITS, what: string): Check => describe(intBetween(1, SUBAGENT_LIMITS[key].most), `${what} Default ${SUBAGENT_LIMITS[key].usual}. Your own settings.json only.`);
 
@@ -140,7 +146,7 @@ const flowLimits: Check = Object.assign((v: unknown): string | null => {
 }, { schema: { type: 'object', additionalProperties: false, properties: Object.fromEntries(['usd', 'minutes', 'tokens'].map((k) => [k, { type: 'number', exclusiveMinimum: 0 }])) } });
 
 /** Sections a settings file may set field by field. */
-const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'models' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'limits' | 'worktrees' | 'tools' | 'flows' | 'network', Record<string, Check>> = {
+const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'models' | 'prompt' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'limits' | 'worktrees' | 'tools' | 'flows' | 'network', Record<string, Check>> = {
   ollama: {
     baseURL: describe(str, "The Ollama server's OpenAI-compatible endpoint, e.g. http://localhost:11434/v1."),
     model: describe(str, 'The Ollama model tag, e.g. qwen3:8b.'),
@@ -185,6 +191,11 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
     goal: modelRef('checks whether a goal (/goal) is met'),
     commit: modelRef('suggests a commit message in the Diff pane'),
     report: modelRef('writes the report when a sub-session or fork is merged'),
+  },
+  prompt: {
+    replace: describe(stringMap, `Parts of the system prompt in your own words, by their names (${CHANGEABLE}): the text, or a file on one line that starts with ~/, / or ./ (beside settings.json). A file ~/.silo-harness/prompts/<part>.md does the same. Your own settings.json only.`),
+    off: describe(stringList, 'Parts of the system prompt that are left out, by the same names. What it says of permissions and of text from outside always stays. Your own settings.json only.'),
+    append: describe(addedText, "Text for the end of the system prompt. A project file's comes after yours."),
   },
   sandbox: {
     enabled: describe(bool, "Run Auto mode's commands in a macOS sandbox that writes only in the project and temp folders, with no network and no secrets, instead of the safety check; Plan mode's reads run read-only (default false). Your own settings.json only."),

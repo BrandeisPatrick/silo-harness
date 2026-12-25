@@ -473,8 +473,9 @@ export class AppHost implements App {
   /**
    * `groups`: the tool groups whose sections go in (a section of another group is left out); unset: all of them.
    * `onlyGroup`: only the sections of that group, both parts (what the group's load tells the model).
+   * `edit`: what was changed of a shared section, by its id (agent/prompt-changes.ts); '' leaves it out.
    */
-  promptFor(info: { cwd: string; mode: PermissionMode; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string }): string {
+  promptFor(info: { cwd: string; mode: PermissionMode; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string; edit?: (id: string, text: string) => string }): string {
     if (!info.part) return [this.promptFor({ ...info, part: 'shared' }), this.promptFor({ ...info, part: 'session' })].filter(Boolean).join('\n\n');
     const out: string[] = [];
     for (const [id, fn] of this.sections) {
@@ -484,8 +485,10 @@ export class AppHost implements App {
       if (info.onlyGroup !== undefined ? group !== info.onlyGroup : group && info.groups && !info.groups.includes(group)) continue;
       if (this.perSessionSections.has(id) !== (info.part === 'session')) continue;
       try {
-        const text = fn(info);
-        if (typeof text === 'string' && text.trim()) out.push(text.trim());
+        const said = fn(info);
+        const usual = typeof said === 'string' ? said.trim() : '';
+        const text = usual && info.edit && !this.perSessionSections.has(id) ? info.edit(id, usual) : usual;
+        if (text) out.push(text);
       } catch (err) {
         console.warn(`[app] prompt section ${id} failed:`, err);
       }

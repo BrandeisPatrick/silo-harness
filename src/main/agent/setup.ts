@@ -17,6 +17,9 @@ import type { ContextService } from '../app';
 import { formatRun } from './perf';
 import { goalChanged, goalOver, goalPrompt, MAX_GOAL_CHARS, newGoal, resumeMessage } from './goal';
 import { readGoal } from './goal-command';
+import { settingsLayer } from '../config';
+import { cleanSavedOutput, savedOutputDir, saveOutput } from '../tools';
+import { changesText, promptProblems } from './prompt-changes';
 
 /** How many blocks "Recently blocked" lists. */
 export const RECENT_BLOCKS = 20;
@@ -132,6 +135,27 @@ export function setupTiming(app: App): void {
       return { notice: record ? formatRun(record) : NO_TIMING };
     },
   });
+}
+
+// /prompt: the system prompt as the model gets it, in a file, with what is changed of its parts (agent/prompt-changes.ts).
+export function setupPrompt(app: App): () => void {
+  const forget = settingsLayer.addCheck(promptProblems);
+  const dir = savedOutputDir('prompt');
+  void cleanSavedOutput(dir).catch(() => undefined);
+  app.commands.register({
+    name: 'prompt',
+    description: 'The system prompt as the model gets it, and what you changed of it',
+    source: 'app',
+    run: (_args, { sessionId }) => {
+      if (!sessionId || !app.runtime.get(sessionId)) return { error: 'There is no session here yet.' };
+      const { prompt } = app.runtime.agentFor(sessionId);
+      const cfg = app.configFor(sessionId);
+      const text = prompt.text(cfg);
+      const file = saveOutput(text, { dir, sessionId, name: 'prompt' });
+      return { notice: [`The system prompt of this session, ${text.length.toLocaleString('en-US')} characters: ${file}`, changesText(prompt.resolved(cfg))].filter(Boolean).join('\n') };
+    },
+  });
+  return forget;
 }
 
 // /goal: what a session works toward (agent/goal.ts), set, shown and cleared by the user; the strip over the chat bar

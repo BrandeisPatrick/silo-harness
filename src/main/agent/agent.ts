@@ -25,7 +25,8 @@ import { listChanges, readInstructionsThere } from '../workspace';
 import type { App } from '../app';
 import type { HookEvent } from '../../shared/hooks';
 import type { FireContext, HookEngine, HookOutcome } from '../hooks';
-import { contextNote, ESSENTIAL_NOTE, placeOf, sessionContext, systemPrompt, systemPromptParts, userMessage, type PromptExtra, type PromptParts } from './prompt';
+import { userMessage, type PromptParts } from './prompt';
+import { SessionPrompt } from './session-prompt';
 import { errorMessage, providerErrorMessage } from '../providers';
 import { complete, noToolsNotice, uniqueCallIds, type CompletionHost, type Reply } from '../providers';
 import { callSource, chargeSession, runCost, startRequest, startRunTally, takeRunTally, type CallInfo, type CallSource } from '../providers';
@@ -146,7 +147,7 @@ export interface AgentOptions {
   /** Tools made for this session alone (SessionRuntime.handTool) */
   handed?: () => Tool[];
   /** Extra system-prompt text (app.prompt sections, already joined): those every session shares, or (part 'session') this session's own */
-  prompt?: (info: { cwd: string; mode: PermissionMode; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string }) => string;
+  prompt?: (info: { cwd: string; mode: PermissionMode; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string; edit?: (id: string, text: string) => string }) => string;
   /** The hook engine (default: the app's 'hooks' service; none in bare tests) */
   hooks?: HookEngine | null;
   /** The clock for the cache bookkeeping (default Date.now; tests pass their own) */
@@ -170,6 +171,8 @@ export class Agent {
   readonly goal = new GoalKeeper(this);
   /** The session's context window: its figures, pruning and compaction */
   private readonly context = new ContextKeeper(this);
+  /** The system prompt and the context note this session's requests carry */
+  readonly prompt = new SessionPrompt(this);
   /** The model's thinking of the call in flight, kept with its reply */
   private readonly thoughts = new Thoughts(() => this.now());
   /** ask_user cards waiting for the user's answers */
@@ -245,7 +248,7 @@ export class Agent {
     readonly getConfig: () => AppConfig,
     private readonly browser: BrowserController,
     readonly store: SessionStore,
-    private readonly getSkills: (cwd: string) => Skill[],
+    readonly getSkills: (cwd: string) => Skill[],
     readonly emit: (ev: AgentEvent) => void,
     terminal?: TerminalManager,
     artifacts?: ArtifactStore,
@@ -299,63 +302,13 @@ export class Agent {
     return Array.isArray(own) ? own.filter((n) => typeof n === 'string') : undefined;
   }
 
-  /**
-   * The app's prompt sections: those every session shares, and this session's own (its name, its parent), which go at
-   * the end of the prompt so that its start stays the same from session to session.
-   */
-  private promptExtra(cfg: AppConfig): PromptExtra {
-    if (!this.opts.prompt) return { shared: '', session: '' };
-    try {
-      const base = { cwd: cfg.workingDirectory, mode: cfg.permissionMode, sessionId: this.session.id };
-      const restricted = Boolean(this.ownTools());
-      const essential = !restricted && essentialToolsOnly(cfg);
-      // A tool group's sections come with its load, not in the system prompt (unless every group is offered up front)
-      const groups = allGroupsUpFront(cfg) ? {} : { groups: [] };
-      const info = restricted ? { ...base, restricted } : { ...base, essential, ...groups };
-      const text = this.opts.prompt({ ...info, part: 'shared' });
-      const session = this.opts.prompt({ ...info, part: 'session' });
-      const shared = essential ? `${text}${text ? '\n\n' : ''}${ESSENTIAL_NOTE}` : text;
-      // A prompt function that does not know parts returns everything both times: keep it once
-      return { shared, session: session === text ? '' : session };
-    } catch (err) {
-      console.warn('[agent] a prompt section failed:', errorMessage(err));
-      return { shared: '', session: '' };
-    }
-  }
-
-  private prompt(cfg: AppConfig, skills: Skill[]): string {
-    return systemPrompt(cfg, skills, this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), placeOf(this.opts), this.session.agent);
-  }
-
   /** The system prompt in its parts, for the context figures. */
   promptParts(cfg: AppConfig): PromptParts {
-    return systemPromptParts(cfg, this.getSkills(cfg.workingDirectory), this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg), placeOf(this.opts), this.session.agent);
+    return this.prompt.parts(cfg);
   }
 
-  /** What this session's context note says now (agent/prompt.ts sessionContext). */
   contextState(cfg: AppConfig): string {
-    return sessionContext(cfg, this.promptExtra(cfg), Boolean(this.ownTools()));
-  }
-
-  /**
-   * Before a model call: appends a context note when what it says (the mode, folder, date, the session's name and
-   * parent) differs from the newest one in the conversation, which is the case on the first call, after a change, and
-   * after a compaction or a rewind took the last one away. Earlier notes stay as they are, so the prefix does too.
-   */
-  private addContextNote(cfg: AppConfig): void {
-    const note = contextNote(this.contextState(cfg), lastContextNote(this.session.messages));
-    if (note) this.store.append(this.session, { role: 'user', content: note });
-  }
-
-  /** The groups the prompt names as loadable (undefined: every group is offered up front, or none is a group here). */
-  private promptGroups(cfg: AppConfig): GroupId[] | undefined {
-    if (this.ownTools() || allGroupsUpFront(cfg)) return undefined;
-    return this.loadableGroups(cfg);
-  }
-
-  /** The names of the tools a session with a tool set of its own really has (those it names that exist). */
-  private ownToolNames(cfg: AppConfig): string[] | undefined {
-    return this.ownTools() ? this.toolsFor(cfg).map((t) => t.name) : undefined;
+    return this.prompt.contextState(cfg);
   }
 
   toolPool(cfg: AppConfig): Tool[] {
@@ -378,7 +331,7 @@ export class Agent {
     return loadableGroups(this, cfg, pool);
   }
 
-  private toolsFor(cfg: AppConfig): Tool[] {
+  toolsFor(cfg: AppConfig): Tool[] {
     return toolsFor(this, cfg);
   }
 
@@ -619,6 +572,7 @@ export class Agent {
       cfg = withEnvKept(this.sessionConfig());
       // The thinking setting holds for the whole run, so one tool loop never switches between thinking and not
       this.runThinking = thinkingModeOf(cfg);
+      this.prompt.runStarted(cfg);
       // How many read-only calls of one reply may run together (AppConfig.toolConcurrency; 1: one at a time)
       const limit = concurrencyLimit(cfg.toolConcurrency);
       timer = new RunTimer({ session: this.timingId, mode: cfg.permissionMode, limit });
@@ -685,7 +639,7 @@ export class Agent {
       const needed = this.ownTools() ? [] : this.loadGroups(cfg, wanted);
       if (needed.length) {
         // The note first, so it sits with the message (the model gets it before the message) and not after the load
-        this.addContextNote(cfg);
+        this.prompt.addContextNote(cfg);
         const load = this.syntheticLoad(needed);
         const pool = this.toolPool(cfg);
         this.store.append(this.session, { role: 'assistant', content: '', tool_calls: [load] });
@@ -790,10 +744,10 @@ export class Agent {
         }
         // (a folder the user added meanwhile: the note and the instructions say so from here on)
         if (cfg.folders !== this.session.folders) cfg = { ...cfg, folders: this.session.folders };
-        this.addContextNote(cfg);
+        this.prompt.addContextNote(cfg);
         tt.step('context_note');
         this.skillUse.nextTurn();
-        const history: Msg[] = [{ role: 'system', content: this.prompt(cfg, skills) }, ...this.modelView()];
+        const history: Msg[] = [{ role: 'system', content: this.prompt.text(cfg, skills) }, ...this.modelView()];
         const activeSpecs = toolless ? [] : specs;
         this.context.requestSent();
         tt.step('build');
@@ -812,8 +766,8 @@ export class Agent {
               break;
             }
             this.context.requestSent();
-            this.addContextNote(cfg);
-            reply = await complete(this.completionHost(), cfg, client, model, [{ role: 'system', content: this.prompt(cfg, skills) }, ...this.modelView()], activeSpecs, signal, turn, native);
+            this.prompt.addContextNote(cfg);
+            reply = await complete(this.completionHost(), cfg, client, model, [{ role: 'system', content: this.prompt.text(cfg, skills) }, ...this.modelView()], activeSpecs, signal, turn, native);
           }
         } catch (err) {
           tt.end(signal.aborted ? 'aborted' : 'error');

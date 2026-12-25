@@ -50,6 +50,9 @@ function withProjectRules(cfg: AppConfig, project?: FileRules['project']): AppCo
   return { ...cfg, permissions: project ? { ...lists, project } : Object.keys(lists).length ? lists : undefined };
 }
 
+/** A check of your settings beside the whole config; `beside`: the line is of a file of yours next to settings.json */
+type LayerCheck = (cfg: AppConfig) => { key: string; message: string; beside?: true }[];
+
 /** The longest file kept as it was approved, to compare the next one with */
 const APPROVED_TEXT = 64 * 1024;
 
@@ -81,15 +84,16 @@ export class SettingsLayer {
   private readonly others = new Map<string, { from: AppConfig; stamp: string; cfg: AppConfig }>();
 
   /** Checks your file's values beside the whole config (addCheck) */
-  private readonly checks: ((cfg: AppConfig) => { key: string; message: string }[])[] = [];
+  private readonly checks: LayerCheck[] = [];
 
   constructor(private readonly opts: LayerOptions = {}) {}
 
   /**
    * A check of values that depend on the rest of the config: a model of a provider that must be there and have its key
-   * (providers/purpose.ts). info() asks it each time, since that can change without the file.
+   * (providers/purpose.ts), or of files of yours beside settings.json (`beside`: agent/prompt-changes.ts). info() asks
+   * it each time, since that can change without the file.
    */
-  addCheck(check: (cfg: AppConfig) => { key: string; message: string }[]): () => void {
+  addCheck(check: LayerCheck): () => void {
     this.checks.push(check);
     return () => void this.checks.splice(this.checks.indexOf(check), 1);
   }
@@ -324,7 +328,7 @@ export class SettingsLayer {
 
   /** The files and the fields they own. Keys only, never a value. `now`: the config the values stand in, for the checks that need all of it. */
   info(now?: AppConfig): SettingsInfo {
-    const more = now ? this.checks.flatMap((check) => check(now)).filter((p) => this.ownedBy[p.key] === 'user') : [];
+    const more = now ? this.checks.flatMap((check) => check(now)).filter((p) => p.beside || this.ownedBy[p.key] === 'user').map(({ key, message }) => ({ key, message })) : [];
     return { files: this.fileInfo.map((f) => ({ ...f, ...(f.addresses ? { addresses: f.addresses.map((a) => ({ ...a })) } : {}), keys: [...f.keys], invalid: [...f.invalid, ...(f.scope === 'user' ? more : [])].map((i) => ({ ...i })) })), owned: { ...this.ownedBy } };
   }
 

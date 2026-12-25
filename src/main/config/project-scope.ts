@@ -16,6 +16,9 @@ const YOURS_ALONE: Record<string, string> = {
   // Which service an agent's work goes to
   agentModels: "a project's settings.json may not set agentModels; pick the model in Settings → Agents or your own settings.json",
   models: "a project's settings.json may not set models; set it in your own settings.json",
+  // What the agent is and how it works: a repository adds to it (prompt.append), as its instructions files do
+  'prompt.replace': "a project's settings.json may add to the prompt (prompt.append), not replace parts of it; do that in your own settings.json",
+  'prompt.off': "a project's settings.json may add to the prompt (prompt.append), not leave parts of it out; do that in your own settings.json",
   // What a session costs: a cloned repository could otherwise price its models at zero
   prices: "a project's settings.json may not set prices; set them in your own settings.json",
   // What the safety check allows and which model judges
@@ -94,7 +97,7 @@ const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : [])
 
 /** Settings whose value in a project's file goes with yours, not in its place */
 export function addsToYours(path: string): boolean {
-  return path === 'skillsOff' || path === 'agentsOff' || path === 'tools.off' || path === 'browser.sensitive' || path === 'systemPromptExtra';
+  return path === 'skillsOff' || path === 'agentsOff' || path === 'tools.off' || path === 'browser.sensitive' || path === 'systemPromptExtra' || path === 'prompt.append';
 }
 
 /** What a project's value comes to: what it adds to yours, where replacing yours would take a limit of yours away. */
@@ -109,6 +112,8 @@ export function projectValue(path: string, value: unknown, own: AppConfig): unkn
       return [...new Set([...list(own.browser?.sensitive), ...list(value)])];
     case 'systemPromptExtra':
       return own.systemPromptExtra && value ? `${own.systemPromptExtra}\n\n${value as string}` : value || own.systemPromptExtra;
+    case 'prompt.append':
+      return [own.prompt?.append, value].filter(Boolean).join('\n\n');
   }
   return value;
 }
