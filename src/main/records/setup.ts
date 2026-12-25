@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AnsweredFrom, AuditSource } from '../../shared/records';
+import type { AnsweredFrom, AuditNote, AuditSource } from '../../shared/records';
 import type { App, AuditService } from '../app';
 import { follow } from './audit';
 import { auditDir } from './audit-file';
@@ -24,7 +24,7 @@ export interface AuditOptions {
   source: AuditSource;
   /** The run's name, for one that has one (`silo run`) */
   run?: string;
-  /** The project whose copy it works in: the usage counts for it */
+  /** The project whose copy it works in: the usage counts for it, and the log names it */
   project?: string;
   /** A file that gets this app's lines too (`silo run --audit <file>`) */
   copy?: string;
@@ -54,7 +54,9 @@ export function setupAudit(app: App, o: AuditOptions): AuditService {
   });
   const service: AuditService = { note: (n) => log.note(n.event === 'flow.sign' ? { ...n, from: n.from ?? SIGNS[o.source] } : n), noteNow: (n) => log.noteNow(n) };
   app.provide('audit', service);
-  const off = follow(app, (n, always) => log.note(n, always), o.run);
+  // (a copy is gone when somebody reads this; the source says that it was one)
+  const placed = (n: AuditNote): AuditNote => (o.project && n.folder ? { ...n, folder: o.project } : n);
+  const off = follow(app, (n, always) => log.note(placed(n), always), o.run);
   app.onQuit(() => {
     off();
     log.close();

@@ -77,6 +77,8 @@ const toolText = (messages) => messages.filter((m) => m.role === 'tool').map((m)
   check('list shows how each did last', r.code === 0 && /^works +passed, just now\n$/.test(r.out), r);
   const usage = fs.readdirSync(path.join(a.data, 'usage')).map((n) => fs.readFileSync(path.join(a.data, 'usage', n), 'utf8')).join('');
   check('what it cost counts for the project, not for a copy', usage.includes(JSON.stringify(a.cwd)) && !usage.includes(a.env.TMPDIR), usage.slice(0, 600));
+  const log = JSON.parse((await a.silo('audit', '--json')).out).lines ?? [];
+  check('the audit log names the project too, and not a copy that is gone', log.some((l) => l.source === 'silo cases') && log.filter((l) => l.source === 'silo cases' && l.folder).every((l) => l.folder === a.cwd), log.filter((l) => l.folder !== a.cwd).slice(0, 4));
 
   // ---------- What a good answer has ----------
   a.noCases();
