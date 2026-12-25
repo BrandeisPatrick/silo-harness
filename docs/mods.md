@@ -366,7 +366,7 @@ Events: `session.changed` (another session came on screen, or this one's title o
 
 ### schedules
 
-`harness.schedules.list()`, `.create(input)`, `.update(id, patch)`, `.remove(id)`, `.runNow(id)`; event `schedules.changed`. A schedule with `target: 'session'` and no `sessionId` runs in the session on screen when it is created.
+`harness.schedules.list()`, `.create(input)`, `.update(id, patch)`, `.remove(id)`, `.runNow(id)`; event `schedules.changed`. A schedule has a `prompt`, or a `flow` (`{ name, answers }`) that it starts instead. A schedule with `target: 'session'` and no `sessionId` runs in the session on screen when it is created.
 
 ### remote
 

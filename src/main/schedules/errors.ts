@@ -10,6 +10,8 @@ export type ScheduleErrorCode =
   | 'not_found'
   /** Run now, while no run can start */
   | 'busy'
+  /** The flow it starts: it is not there, has mistakes, or nobody agreed to what it runs */
+  | 'flow'
   | 'too_long'
   /** A required argument is missing or of the wrong kind (an empty prompt, an unknown target) */
   | 'bad_input';

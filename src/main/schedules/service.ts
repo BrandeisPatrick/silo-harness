@@ -5,10 +5,11 @@
 import { randomBytes } from 'node:crypto';
 import type { App, Disposer } from '../app';
 import type { SchedulesService } from '../app';
-import type { Schedule, ScheduleInput, SchedulePatch, ScheduleRun, ScheduleWhen } from '../../shared/schedules';
+import type { Schedule, ScheduledFlow, ScheduleInput, SchedulePatch, ScheduleRun, ScheduleWhen } from '../../shared/schedules';
 import type { AgentEvent } from '../../shared/types';
 import { projectFolder } from '../platform';
 import { ScheduleError } from './errors';
+import { flowFrom, FlowRuns } from './flow-runs';
 import { ScheduleStore } from './store';
 import { describeWhen, firstRun, isRecurring, nextAfter, normalizeWhen, occursBetween } from './when';
 
@@ -44,6 +45,8 @@ export interface Scheduler extends SchedulesService {
   updateWith(id: string, patch: InternalPatch): Schedule;
   /** A rhythm validated and described, without storing anything (for the approval card) */
   preview(when: ScheduleWhen): { when: ScheduleWhen; describe: string; nextRunAt: number | null };
+  /** What a flow would run in this folder, and what stands in its way */
+  lookAt(flow: ScheduledFlow, cwd: string): ReturnType<FlowRuns['look']>;
   /** The schedule an input or a patch would produce; throws what createWith / updateWith would, stores nothing */
   checkCreate(input: ScheduleInput, by: 'user' | 'agent'): Schedule;
   checkUpdate(id: string, patch: InternalPatch): Schedule;
@@ -75,14 +78,15 @@ export function frameMessage(s: Pick<Schedule, 'name' | 'describe' | 'prompt'>):
   ].join('\n');
 }
 
-function checkText(name: string, prompt: string): { name: string; prompt: string } {
+function checkText(name: string, prompt: string, flow?: ScheduledFlow): { name: string; prompt: string } {
   const n = String(name ?? '').replace(/\s+/g, ' ').trim();
   const p = String(prompt ?? '').trim();
-  if (!p) throw new ScheduleError('bad_input', 'prompt is empty: say what the run should do.');
+  if (flow && p) throw new ScheduleError('bad_input', 'give a prompt or a flow, not both.');
+  if (!p && !flow) throw new ScheduleError('bad_input', 'prompt is empty: say what the run should do.');
   if (p.length > MAX_PROMPT) throw new ScheduleError('too_long', `the prompt is ${p.length} characters; the limit is ${MAX_PROMPT}.`);
   if (n.length > MAX_NAME) throw new ScheduleError('too_long', `the name is ${n.length} characters; the limit is ${MAX_NAME}.`);
   // A schedule without a name is named after the start of its prompt
-  return { name: n || p.replace(/\s+/g, ' ').slice(0, 40), prompt: p };
+  return { name: n || flow?.name.slice(0, MAX_NAME) || p.replace(/\s+/g, ' ').slice(0, 40), prompt: p };
 }
 
 export function createScheduler(app: App, opts: SchedulerOptions = {}): Scheduler {
@@ -95,11 +99,12 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
 
   // The app quit (or crashed) during these runs; their outcome is unknown
   for (const s of list) {
-    if (s.lastStatus === 'running') s.lastStatus = 'stopped';
-    for (const r of s.history ?? []) if (r.status === 'running') r.status = 'stopped';
+    // (a flow's run is on the disk and goes on by itself: FlowRuns.follow)
+    if (s.lastStatus === 'running' && !s.history?.at(-1)?.runId) s.lastStatus = 'stopped';
+    for (const r of s.history ?? []) if (r.status === 'running' && !r.runId) r.status = 'stopped';
   }
 
-  const copy = (s: Schedule): Schedule => ({ ...s, when: { ...s.when }, ...(s.history ? { history: s.history.map((r) => ({ ...r })) } : {}) });
+  const copy = (s: Schedule): Schedule => ({ ...s, when: { ...s.when }, ...(s.flow ? { flow: { ...s.flow, ...(s.flow.answers ? { answers: { ...s.flow.answers } } : {}) } } : {}), ...(s.history ? { history: s.history.map((r) => ({ ...r })) } : {}) });
   const snapshot = () => list.map(copy);
   const changed = () => {
     try {
@@ -108,6 +113,14 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
       console.warn('[schedules] could not save:', err);
     }
     app.push('schedules:changed', snapshot());
+  };
+  const flowRuns = new FlowRuns({ app, list: () => list, changed });
+  /** The flow of an input or a patch; one that cannot run is not stored */
+  const checkFlow = (raw: unknown, cwd: string): ScheduledFlow => {
+    const flow = flowFrom(raw);
+    const { error } = flowRuns.look(flow, cwd);
+    if (error) throw new ScheduleError('flow', error);
+    return flow;
   };
   const find = (id: string): Schedule => {
     const s = list.find((x) => x.id === id);
@@ -122,6 +135,7 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
   };
 
   const going = (s: Schedule): boolean => {
+    if (flowRuns.going(s)) return true;
     const sid = inflight.get(s.id);
     if (!sid) return false;
     // A run whose end we never heard of (the session was deleted mid-run) must not block the schedule forever
@@ -152,16 +166,23 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
       s.lastStatus = 'skipped';
       return null;
     }
-    let sessionId: string;
-    if (s.target === 'session') {
-      if (!s.sessionId || !app.store.get(s.sessionId)) {
-        s.enabled = false;
-        s.nextRunAt = null;
-        s.lastStatus = 'error';
-        return null;
-      }
-      sessionId = s.sessionId;
-    } else {
+    if (s.target === 'session' && (!s.sessionId || !app.store.get(s.sessionId))) {
+      s.enabled = false;
+      s.nextRunAt = null;
+      s.lastStatus = 'error';
+      return null;
+    }
+    if (s.flow) {
+      // By hand somebody is there to read why it cannot start; else the run says so. Its steps wait for a slot by themselves.
+      const { error, agree } = flowRuns.look(s.flow, s.cwd);
+      if (byHand && (error || agree)) throw new ScheduleError('flow', error ?? agree!);
+      const run: ScheduleRun = { at, sessionId: '', status: 'running', ...(s.target === 'session' ? { continued: true } : {}) };
+      Object.assign(s, { lastRunAt: at, lastStatus: 'running', runs: s.runs + 1, history: [...(s.history ?? []), run].slice(-MAX_HISTORY) });
+      flowRuns.start(s, run);
+      return null;
+    }
+    let sessionId = s.sessionId ?? '';
+    if (s.target === 'new') {
       // (asked before a session is made for it)
       const full = app.runtime.full();
       if (full) return full;
@@ -242,7 +263,10 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
   function build(input: ScheduleInput, by: 'user' | 'agent', createdInSession?: string): Schedule {
     const t = now();
     if (list.length >= MAX_SCHEDULES) throw new ScheduleError('too_many', `there are already ${MAX_SCHEDULES} schedules; delete one first.`);
-    const { name, prompt } = checkText(input.name, input.prompt);
+    // A schedule outlives a worktree: it works in the project
+    const cwd = projectFolder(input.cwd || app.config().workingDirectory);
+    const flow = input.flow === undefined ? undefined : checkFlow(input.flow, cwd);
+    const { name, prompt } = checkText(input.name, input.prompt ?? '', flow);
     const when = normalizeWhen(input.when, t);
     const target = input.target ?? (isRecurring(when) ? 'new' : 'session');
     if (target !== 'new' && target !== 'session') throw new ScheduleError('bad_input', `target must be "new" or "session", not "${target}".`);
@@ -254,11 +278,11 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
       id: newId(),
       name,
       prompt,
+      ...(flow ? { flow } : {}),
       when,
       target,
       ...(target === 'session' ? { sessionId } : {}),
-      // A schedule outlives a worktree: it works in the project
-      cwd: projectFolder(input.cwd || app.config().workingDirectory),
+      cwd,
       enabled,
       createdAt: t,
       createdBy: by,
@@ -273,8 +297,11 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
   function patched(s: Schedule, patch: InternalPatch): Schedule {
     const t = now();
     const next: Schedule = { ...s, when: { ...s.when } };
-    if (patch.name !== undefined || patch.prompt !== undefined) {
-      const text = checkText(patch.name ?? s.name, patch.prompt ?? s.prompt);
+    if (patch.name !== undefined || patch.prompt !== undefined || patch.flow !== undefined) {
+      // (one takes the place of the other)
+      if (patch.flow !== undefined) next.flow = checkFlow(patch.flow, s.cwd);
+      else if (patch.prompt?.trim()) delete next.flow;
+      const text = checkText(patch.name ?? s.name, patch.prompt ?? (next.flow ? '' : s.prompt), next.flow);
       next.name = text.name;
       next.prompt = text.prompt;
     }
@@ -347,10 +374,15 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
       const w = normalizeWhen(when, t);
       return { when: w, describe: describeWhen(w, t), nextRunAt: firstRun(w, t) };
     },
-    start: tick,
+    lookAt: (flow, cwd) => flowRuns.look(flow, projectFolder(cwd)),
+    start() {
+      flowRuns.follow();
+      tick();
+    },
     tick,
     dispose() {
       for (const d of disposers.splice(0)) d();
+      flowRuns.dispose();
     },
   };
 

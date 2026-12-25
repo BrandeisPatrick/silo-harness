@@ -1,4 +1,6 @@
-// Scheduled tasks: prompts that run later or on a rhythm, created by the user or by the agent. Types only.
+// Scheduled tasks: prompts and flows that run later or on a rhythm, created by the user or by the agent. Types only.
+
+import type { FlowAsk } from './flows';
 
 /**
  * at: once, at an ISO date-time with an offset ("2026-11-06T09:00:00-05:00").
@@ -7,13 +9,33 @@
  */
 export type ScheduleWhen = { kind: 'at'; at: string } | { kind: 'every'; minutes: number } | { kind: 'cron'; expr: string };
 
+/** The flow a schedule starts in place of sending a prompt (docs/flows.md) */
+export interface ScheduledFlow {
+  name: string;
+  /** To what the flow asks for before it starts; what is left out has a default in its file */
+  answers?: Record<string, string>;
+  /** A run of before that still waits for a person is stopped when the next one starts. Else both wait. */
+  overtakes?: true;
+}
+
+/**
+ * How a run went. running; ok (it ended with an answer, or the flow is done); error (it failed, gave no answer, or could
+ * not start); stopped (by the user or a hook, or the app closed during it).
+ * A flow's run is followed for as long as it goes on, so that a signature days later still moves it. needs_you: it waits
+ * for a person to sign, or to answer a card; not_approved: a check still says no after its last round; stuck: a step
+ * cannot go on; limit: it reached one of its limits; paused: for another reason; overtaken: the next run took its place.
+ */
+export type ScheduleRunStatus = 'running' | 'ok' | 'error' | 'stopped' | 'needs_you' | 'not_approved' | 'stuck' | 'limit' | 'paused' | 'overtaken';
+
 /** One run of a schedule: the session it created or continued, and how it went. */
 export interface ScheduleRun {
   /** Unix ms when it fired */
   at: number;
+  /** A flow's steps are the sessions under it. '': it could not start, and got none. */
   sessionId: string;
-  /** running; ok (it ended with an answer); error (it failed, gave none, or could not start); stopped (by the user or a hook, or the app closed during it) */
-  status: 'running' | 'ok' | 'error' | 'stopped';
+  status: ScheduleRunStatus;
+  /** The run of the flow it started (flows.run) */
+  runId?: string;
   /** It went into a session that existed already (target 'session') instead of a new one */
   continued?: boolean;
   /** Why it could not start */
@@ -25,10 +47,12 @@ export interface ScheduleRun {
 export interface Schedule {
   id: string;
   name: string;
-  /** What is sent when it fires */
+  /** What is sent when it fires; '' with `flow` */
   prompt: string;
+  /** What it starts instead */
+  flow?: ScheduledFlow;
   when: ScheduleWhen;
-  /** new: every run gets a session of its own. session: it is delivered into `sessionId`, as a follow-up there. */
+  /** new: every run gets a session of its own. session: it is delivered into `sessionId`, as a follow-up there (a flow's steps hang under it). */
   target: 'new' | 'session';
   sessionId?: string;
   /** The folder runs work in */
@@ -42,7 +66,7 @@ export interface Schedule {
   nextRunAt: number | null;
   lastRunAt?: number;
   /** waiting: due, and tried again until a run can start. skipped: the previous run was still going. missed: it could not run within a day of its time. */
-  lastStatus?: 'running' | 'ok' | 'error' | 'stopped' | 'waiting' | 'skipped' | 'missed';
+  lastStatus?: ScheduleRunStatus | 'waiting' | 'skipped' | 'missed';
   /** The session of the last run */
   lastSessionId?: string;
   runs: number;
@@ -54,7 +78,9 @@ export interface Schedule {
 
 export interface ScheduleInput {
   name: string;
-  prompt: string;
+  /** This or `flow` */
+  prompt?: string;
+  flow?: ScheduledFlow;
   when: ScheduleWhen;
   target?: 'new' | 'session';
   /** With target 'session' and no id: the session on screen */
@@ -63,7 +89,19 @@ export interface ScheduleInput {
   enabled?: boolean;
 }
 
-export type SchedulePatch = Partial<Pick<Schedule, 'name' | 'prompt' | 'when' | 'enabled' | 'target' | 'sessionId'>>;
+/** A prompt takes the place of a flow, and a flow that of a prompt */
+export type SchedulePatch = Partial<Pick<Schedule, 'name' | 'prompt' | 'flow' | 'when' | 'enabled' | 'target' | 'sessionId'>>;
+
+/** A flow the New task form can offer for a folder */
+export interface ScheduleFlowChoice {
+  name: string;
+  description: string;
+  asks: FlowAsk[];
+  /** Why it cannot run: it has mistakes */
+  problem?: string;
+  /** Nobody has agreed yet to what it runs, or it changed since: until then a schedule does not start it. How to agree. */
+  agree?: string;
+}
 
 export interface SchedulesRpc {
   'schedules.list': () => Schedule[];
@@ -75,6 +113,8 @@ export interface SchedulesRpc {
   'schedules.runNow': (id: string) => Schedule;
   /** A rhythm checked and described, and its first run from now; nothing is stored (the New task form's preview) */
   'schedules.preview': (when: ScheduleWhen) => { when: ScheduleWhen; describe: string; nextRunAt: number | null };
+  /** The flows a task in this folder can start */
+  'schedules.flows': (cwd: string) => ScheduleFlowChoice[];
   /** The folder picker for a task's folder; null when cancelled. Unlike the top bar's, it leaves the working directory alone. */
   'schedules.chooseFolder': (defaultPath?: string) => string | null;
 }

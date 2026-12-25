@@ -127,6 +127,14 @@ export function agreed(app: App, cwd: string, f: FlowFile): boolean {
   return f.info.source === 'user' || app.config().flowsTrusted?.[keyOf(cwd, f)]?.[f.info.name] === f.hash;
 }
 
+/** For those who start flows while nobody looks: why this one does not start, and how to agree to it. '': it may. */
+export function toAgreeTo(app: App, cwd: string, f: FlowFile): string {
+  if (agreed(app, cwd, f)) return '';
+  const { name } = f.info;
+  const before = app.config().flowsTrusted?.[keyOf(cwd, f)]?.[name];
+  return `"${name}" came with ${cameWith(f)}, and ${before ? 'it changed since you agreed to what it runs' : 'you have not agreed yet to what it runs'}. Start it once yourself in this project: /flow ${name} shows what it runs, and asks.`;
+}
+
 export function agree(app: App, cwd: string, f: FlowFile): void {
   if (agreed(app, cwd, f)) return;
   const key = keyOf(cwd, f);

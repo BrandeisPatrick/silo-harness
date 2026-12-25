@@ -59,6 +59,8 @@ export interface SubagentsService {
   related(id: string): RelatedSessions;
   /** The custom agent `name` made ready for a session in `cwd` that `parentId` starts ('': no session does); throws an Error that says why it cannot */
   prepare(parentId: string, cwd: string, name: string): Promise<{ agent: SessionAgent; model: SessionModel; notes: string[] }>;
+  /** Adds a line of the app's own ("[…]") to a session, shown as a quiet notice. No run starts. */
+  notice(sessionId: string, text: string): void;
 }
 
 /** app.service<FlowsService>('flows'): several agents working after a file (docs/flows.md) */
@@ -70,7 +72,15 @@ export interface FlowsService {
    * the user has not agreed to yet is refused (it is started by hand once), as is one with an open question.
    */
   start(input: { name: string; cwd: string; answers?: Record<string, unknown>; sessionId?: string }): Promise<{ ok: true; runId: string } | { ok: false; error: string }>;
+  /**
+   * What it runs, a line each, for those who ask the user before. `error`: why it cannot start with these answers;
+   * `agree`: the user has not agreed to a file that came with the project, and how they do.
+   */
+  look(input: { name: string; cwd: string; answers?: Record<string, unknown> }): { runs: string[]; error?: string; agree?: string };
   run(id: string): FlowRun | null;
+  stop(id: string): { ok: boolean; error?: string };
+  /** A run stands otherwise than before: at work, waiting, paused, over … */
+  onState(cb: (run: FlowRun) => void): () => void;
   /** A run no longer goes on by itself: it is over, paused, failed, or a person has to sign or decide */
   onRest(cb: (run: FlowRun) => void): () => void;
 }

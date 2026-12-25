@@ -1,8 +1,9 @@
-// Scheduled tasks: prompts sent later, once or on a rhythm, by the user (from the window) or by the agent (through
+// Scheduled tasks: prompts sent and flows started later, once or on a rhythm, by the user (from the window) or by the agent (through
 // its tools, each one approved). Wires the scheduler into the app: service, RPC, tools, prompt section, /schedules.
 
-import type { App } from '../app';
+import type { App, FlowsService } from '../app';
 import type { PowerStatus } from '../../shared/schedules';
+import { projectFolder } from '../platform';
 import { createScheduler, type Scheduler, type SchedulerOptions } from './service';
 import { scheduleLine, scheduleTools } from './tools';
 
@@ -10,7 +11,7 @@ export type { Scheduler, SchedulerOptions } from './service';
 
 const PROMPT_SECTION = [
   '## Schedules',
-  'schedule_create runs a prompt later or regularly while the app is open; the user approves every schedule. Runs work in the folder the schedule was made in, under the usual permission mode and rules.',
+  'schedule_create runs a prompt, or starts a flow, later or regularly while the app is open; the user approves every schedule. Runs work in the folder the schedule was made in, under the usual permission mode and rules.',
 ].join('\n');
 
 /** `opts` is for tests: an injected clock, timer and store. Returns the scheduler (also provided as 'schedules'). */
@@ -29,6 +30,14 @@ export function setupSchedules(app: App, opts: SchedulerOptions = {}): Scheduler
   });
   app.rpc.handle('schedules.runNow', (id) => svc.runNow(id));
   app.rpc.handle('schedules.preview', (when) => svc.preview(when));
+  app.rpc.handle('schedules.flows', (cwd) => {
+    const dir = projectFolder(typeof cwd === 'string' && cwd ? cwd : app.config().workingDirectory);
+    return (app.service<FlowsService>('flows')?.list(dir) ?? []).map((f) => {
+      const { agree } = svc.lookAt({ name: f.name }, dir);
+      const wrong = f.problems.find((p) => !p.warning);
+      return { name: f.name, description: f.description, asks: f.asks, ...(wrong ? { problem: `Line ${wrong.line}: ${wrong.text}` } : {}), ...(agree ? { agree } : {}) };
+    });
+  });
   app.rpc.handle('schedules.chooseFolder', async (defaultPath) => {
     const win = app.window();
     if (!win) return null;

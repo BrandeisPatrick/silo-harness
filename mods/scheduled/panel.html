@@ -146,6 +146,13 @@
     waiting: { label: 'Due', cls: '', icon: ICON.clock, tip: 'Starts as soon as a run can' },
     skipped: { label: 'Skipped', cls: '', icon: ICON.skip, tip: 'The previous run was going' },
     missed: { label: 'Missed', cls: 'warn', icon: ICON.moon, tip: 'It could not run within a day of its time' },
+    // How the run of a flow stands
+    needs_you: { label: 'Waits for you', cls: 'warn', icon: ICON.clock, tip: 'The run waits for your signature or answer' },
+    not_approved: { label: 'Not approved', cls: 'warn', icon: ICON.x, tip: 'A check still says no: you decide' },
+    stuck: { label: 'Stuck', cls: 'warn', icon: ICON.x, tip: 'A step cannot go on: you decide' },
+    limit: { label: 'At its limit', cls: 'warn', icon: ICON.clock, tip: 'The run reached one of its limits' },
+    paused: { label: 'Paused', cls: 'warn', icon: ICON.clock, tip: 'The run waits until you let it go on' },
+    overtaken: { label: 'Overtaken', cls: '', icon: ICON.skip, tip: 'The next run took its place' },
   };
   const DAY = 86400000;
 
@@ -251,7 +258,8 @@
       add(b);
     } else add(el('span', '', 'new session each run'));
     main.appendChild(meta);
-    if (s.prompt) { const p = el('div', 'prompt', s.prompt); p.title = s.prompt; main.appendChild(p); }
+    const does = s.flow ? `Starts the flow “${s.flow.name}”` : s.prompt;
+    if (does) { const p = el('div', 'prompt', does); p.title = does; main.appendChild(p); }
     top.appendChild(main);
 
     if (!finished(s)) {
@@ -277,7 +285,7 @@
       chip.innerHTML = st.icon;
       chip.appendChild(document.createTextNode(st.label));
       const run = (s.history || [])[(s.history || []).length - 1];
-      const why = ['ok', 'error', 'stopped'].includes(s.lastStatus) && run && (run.note || run.error);
+      const why = !['running', 'waiting', 'skipped', 'missed'].includes(s.lastStatus) && run && (run.note || run.error);
       chip.title = (why || st.tip) + (s.lastRunAt ? ` · ${exact(s.lastRunAt)}` : '') + (canOpen ? ' · open its session' : '');
       last.appendChild(chip);
       if (s.lastRunAt && s.lastStatus !== 'running') { const w = el('span', 'h-muted when', rel(s.lastRunAt)); w.title = exact(s.lastRunAt); last.appendChild(w); }
@@ -424,6 +432,7 @@
     const v = defaults();
     v.name = s.name || '';
     v.prompt = s.prompt || '';
+    v.flow = s.flow && s.flow.name;
     v.target = s.target === 'session' ? 'session' : 'new';
     const w = s.when || {};
     if (w.kind === 'at') {
@@ -486,7 +495,7 @@
 
   function validate() {
     const errors = {};
-    if (!form.prompt.trim()) errors.prompt = 'Write the prompt it should send.';
+    if (!form.prompt.trim() && !form.flow) errors.prompt = 'Write the prompt it should send.';
     if (form.name.length > 120) errors.name = 'Keep the name under 120 characters.';
     const w = readWhen();
     if (w.error) Object.assign(errors, w.error);
@@ -537,7 +546,7 @@
     const pi = el('textarea', 'h-input');
     pi.id = 'f-prompt';
     pi.rows = 4;
-    pi.placeholder = 'Summarise what changed in the repo since yesterday.';
+    pi.placeholder = form.flow ? `It starts the flow “${form.flow}”. A prompt here takes its place.` : 'Summarise what changed in the repo since yesterday.';
     pi.value = form.prompt;
     pi.oninput = () => { form.prompt = pi.value; clearError('prompt'); };
     pr.wrap.appendChild(pi);
@@ -693,7 +702,7 @@
       if (i) i.focus();
       return;
     }
-    const name = form.name.trim() || form.prompt.trim().split('\n')[0].slice(0, 60);
+    const name = form.name.trim() || form.prompt.trim().split('\n')[0].slice(0, 60) || form.flow;
     saving = true;
     showErrors();
     try {

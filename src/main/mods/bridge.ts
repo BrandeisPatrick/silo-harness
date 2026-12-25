@@ -357,7 +357,7 @@ export class ModBridgeHandler {
       case 'schedules.create': {
         const input = obj(p, 'input');
         str(input, 'name', { max: 200 });
-        str(input, 'prompt', { max: 100_000 });
+        str(input, 'prompt', { max: 100_000, optional: input.flow !== undefined });
         const when = obj(input, 'when');
         if (!['at', 'every', 'cron'].includes(String(when.kind))) throw badParams('input.when.kind: must be "at", "every" or "cron"');
         // The user granted this mod the schedules permission, so it creates as the user would (no approval card).

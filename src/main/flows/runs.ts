@@ -65,6 +65,13 @@ export function answersFor(flow: FlowInfo, given: Record<string, unknown> = {}):
   return missing.length ? { error: `"${flow.name}" needs an answer to: ${missing.map((a) => `${a.question} (${a.name})`).join('; ')}.`, missing } : { answers };
 }
 
+/** What is wrong with the file itself, its first mistake; '': it can start */
+export function mistakesOf(flow: FlowInfo): string {
+  if (mayStart(flow)) return '';
+  const p = flow.problems.filter((x) => !x.warning);
+  return `"${flow.name}" cannot start. Line ${p[0].line}: ${p[0].text}${p.length > 1 ? ` (${p.length - 1} more)` : ''}`;
+}
+
 export class Runs {
   private readonly root: string;
   private readonly going = new Map<string, Runner>();
@@ -203,6 +210,11 @@ export class Runs {
 
   run(id: string): FlowRun | null {
     this.awake();
+    return this.peek(id);
+  }
+
+  /** The same without opening the runs: what the journal says of one that sleeps still */
+  peek(id: string): FlowRun | null {
     const going = this.going.get(id);
     if (going) return going.run();
     if (!runIds(this.root).includes(id)) return null;
@@ -212,12 +224,10 @@ export class Runs {
 
   // ---------- Start ----------
 
-  /** Why the flow cannot start here, or null; with the notes of its agents (one that gets another model than its file asks for) */
+  /** Why the flow cannot start here; with the notes of its agents (one that gets another model than its file asks for) */
   private async whyNot(flow: FlowInfo, cwd: string, sessionId?: string): Promise<{ error: string } | { notes: string[] }> {
-    if (!mayStart(flow)) {
-      const p = flow.problems.filter((x) => !x.warning);
-      return { error: `"${flow.name}" cannot start. Line ${p[0].line}: ${p[0].text}${p.length > 1 ? ` (${p.length - 1} more)` : ''}` };
-    }
+    const wrong = mistakesOf(flow);
+    if (wrong) return { error: wrong };
     if (!onMachine(cwd) && !fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return { error: `The folder ${cwd} is not there.` };
     const cfg = this.app.configIn(cwd);
     if (cfg.permissionMode === 'plan') return { error: 'Plan mode is on, and nothing is done in it. Switch to another mode, then start the flow.' };

@@ -4,10 +4,10 @@
 import type { FlowConsent, FlowInfo, FlowRun } from '../../shared/flows';
 import type { App, FlowsService } from '../app';
 import { whatItRuns } from './describe';
-import { agree, agreed, cameWith, type FlowFile, findFlow, loadFlows } from './files';
+import { agree, agreed, cameWith, type FlowFile, findFlow, loadFlows, toAgreeTo } from './files';
 import { limitsFor } from './limits';
 import { didYouMean, mayStart } from './parse';
-import { type Runs, type Started } from './runs';
+import { answersFor, mistakesOf, type Runs, type Started } from './runs';
 
 export interface FlowStart {
   name: string;
@@ -59,6 +59,15 @@ export class Flows implements FlowsService {
     return whatItRuns(flow, limitsFor(flow.limits, this.app.configIn(cwd).flows?.limits));
   }
 
+  look({ name, cwd, answers }: { name: string; cwd: string; answers?: Record<string, unknown> }): { runs: string[]; error?: string; agree?: string } {
+    const f = this.find(cwd, name);
+    if (!f) return { runs: [], error: this.unknown(cwd, name) };
+    const said = answersFor(f.info, answers);
+    const error = mistakesOf(f.info) || ('error' in said ? said.error : '');
+    const agree = toAgreeTo(this.app, cwd, f);
+    return { runs: this.runsOf(cwd, f.info), ...(error ? { error } : {}), ...(agree ? { agree } : {}) };
+  }
+
   async start(input: FlowStart): Promise<Started> {
     const { cwd, name } = input;
     const f = this.find(cwd, name);
@@ -87,7 +96,23 @@ export class Flows implements FlowsService {
   }
 
   run(id: string): FlowRun | null {
-    return this.runs.run(id);
+    return this.runs.peek(id);
+  }
+
+  stop(id: string): { ok: boolean; error?: string } {
+    return this.runs.stop(id);
+  }
+
+  onState(cb: (run: FlowRun) => void): () => void {
+    const last = new Map<string, string>();
+    return this.runs.onChange((r) => {
+      const run = r.run();
+      const now = JSON.stringify([run.state, run.reason, run.signoff?.hash]);
+      if (last.get(run.id) === now) return;
+      if (r.over) last.delete(run.id);
+      else last.set(run.id, now);
+      cb(run);
+    });
   }
 
   onRest(cb: (run: FlowRun) => void): () => void {

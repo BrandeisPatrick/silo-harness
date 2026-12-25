@@ -38,6 +38,7 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
     merge: (intoId, fromId) => svc.merge(intoId, fromId),
     related: (id) => svc.directory.related(id),
     prepare: (parentId, cwd, name) => prepareAgent(app, parentId, cwd, name),
+    notice: (sessionId, text) => svc.messages.notice(sessionId, text),
   };
   app.provide('subagents', service);
 
