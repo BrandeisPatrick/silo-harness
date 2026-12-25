@@ -48,6 +48,8 @@ export function readManagedSettings(applyEnv: (entries: [string, string][]) => v
   }
   const only = policy.current()?.flags.managedRulesOnly === true;
   if (rules.length || only) out.rules = { files: rules, ...(only ? { only } : {}) };
+  // What else lets things run without a question, when only theirs count: sites, and the check's rules in words
+  if (only) for (const p of ['browser.alwaysAllowed', 'browser.exempt', 'autoMode.allow']) if (!out.values.has(p)) out.values.set(p, []);
   // A command of Auto mode runs in the sandbox or not at all: so it is on, whatever anybody set
   if (policy.current()?.flags.sandboxRequired) out.values.set('sandbox.enabled', true);
   return out;
