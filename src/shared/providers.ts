@@ -160,6 +160,8 @@ export interface NamedProviderConfig {
   apiKey?: string;
   /** The environment variable that holds the key (default: the preset's, e.g. OPENROUTER_API_KEY) */
   apiKeyEnv?: string;
+  /** A shell command that prints the key, or JSON with the key and when it ends (the user's own files only) */
+  keyCommand?: string;
   /** The model to run */
   model?: string;
   /** Models to offer in the picker */
@@ -222,8 +224,8 @@ export interface ProviderView {
   owner?: 'user' | 'project';
   /** The last four characters of a key that is set and long enough to keep them hidden (12 or more); never more */
   keyTail?: string;
-  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, the macOS Keychain, your shell, a project's settings.json */
-  keyFrom?: 'app' | 'settings' | 'keychain' | 'shell' | 'project';
+  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, the macOS Keychain, your shell, a project's settings.json, a command (keyCommand) */
+  keyFrom?: 'app' | 'settings' | 'keychain' | 'shell' | 'project' | 'command';
   /** A key typed in Settings → Models can be saved for it (in your own files) */
   keyEditable?: boolean;
   /** The key in effect is kept in your own files, so Settings → Models can remove it */

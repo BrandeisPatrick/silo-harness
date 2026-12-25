@@ -1,5 +1,5 @@
 // Which model service and how one call to it goes: the providers and the window's copy of the config (providers.ts),
-// where keys are saved (provider-keys.ts), Ollama's native API (ollama.ts), the context window (context-window.ts) and
+// where keys are saved (provider-keys.ts) or which command prints one (key-command.ts), Ollama's native API (ollama.ts), the context window (context-window.ts) and
 // what a local server says it is (local-window.ts), one model call with its fallbacks (complete.ts; Anthropic's native API in anthropic.ts, effort.ts, gateway-cache.ts), a
 // ChatGPT plan's sign-in (chatgpt.ts) and transport (responses.ts), retries (retry.ts), error words (errors.ts),
 // streaming progress (progress.ts), one-shot questions (ask.ts), speech to text (voice.ts) and what calls

@@ -16,6 +16,7 @@ import type { AppConfig, EffortInfo, EffortLevel, ModelCapabilities, NamedProvid
 import { envOf, expandEnvRefs, keychainName, keychainOn, keychainProblem, secretValue } from '../platform';
 import { maskedConfig } from '../platform';
 import { netFetch, networkMessage, remember, scrub, shownProxy } from '../platform';
+import { fetchFor, KEY_FROM_COMMAND, keyCommandWords } from './key-command';
 import { anthropicClient, isNativeAnthropic } from './anthropic';
 import { effortInfo } from './effort';
 import { contextSize, ollamaRoot } from './ollama';
@@ -52,8 +53,10 @@ export interface ResolvedProvider {
   builtIn: boolean;
   /** No trailing slash */
   baseURL: string;
-  /** '' when none */
+  /** '' when none; KEY_FROM_COMMAND when a command prints it */
   apiKey: string;
+  /** The command that prints the key (key-command.ts); requests go through fetchFor */
+  keyCommand?: string;
   /** A variable name or a field name ("apiKey", "portkey.apiKey"), for messages */
   keySource: string;
   keyRequired: boolean;
@@ -193,8 +196,8 @@ function resolveNamed(cfg: AppConfig, name: string, env: NodeJS.ProcessEnv): Res
   const twin = Object.entries(cfg.providers ?? {}).some(([n, x]) => n !== name && x && typeof x === 'object' && (x as NamedProviderConfig).type === e.type && !(x as NamedProviderConfig).label);
   const label = e.label || (twin ? `${preset.label} (${name})` : preset.label);
   const keyVar = e.apiKeyEnv || preset.keyEnv || '';
-  const apiKey = e.apiKey ? secretValue(e.apiKey) : keyVar ? env[keyVar] || '' : '';
-  remember(apiKey);
+  const apiKey = e.keyCommand ? KEY_FROM_COMMAND : e.apiKey ? secretValue(e.apiKey) : keyVar ? env[keyVar] || '' : '';
+  if (!e.keyCommand) remember(apiKey);
   const keyRequired = preset.keyRequired || Boolean(e.apiKeyEnv);
   const headers: Record<string, string> = { ...(preset.headers ?? {}) };
   if (e.type === 'portkey') {
@@ -207,7 +210,7 @@ function resolveNamed(cfg: AppConfig, name: string, env: NodeJS.ProcessEnv): Res
   for (const v of Object.values(e.headers ?? {})) remember(v.replace(/^Bearer\s+/i, ''));
   const numCtx = contextSize(e.numCtx);
   if (e.type === 'chatgpt') return { ...resolveChatGpt(e, name, label), problems: problemLines };
-  const where = keyField(e.apiKey, `providers.${name}.apiKey`) || keyVar;
+  const where = e.keyCommand ? `providers.${name}.keyCommand` : keyField(e.apiKey, `providers.${name}.apiKey`) || keyVar;
   let error: string | undefined;
   if (e.apiKey && !apiKey) {
     error = notGiven(label, e.apiKey);
@@ -223,6 +226,7 @@ function resolveNamed(cfg: AppConfig, name: string, env: NodeJS.ProcessEnv): Res
     builtIn: false,
     baseURL: trimUrl(e.baseURL || preset.baseURL),
     apiKey,
+    ...(e.keyCommand ? { keyCommand: e.keyCommand } : {}),
     keySource: where,
     keyRequired,
     bearer: apiKey || (e.type === 'ollama' ? 'ollama' : 'none'),
@@ -280,7 +284,7 @@ export function listProviders(cfg: AppConfig, env: NodeJS.ProcessEnv = envOf(cfg
  * (retry.ts), and the other calls (summary, titles, Auto mode's check, …) pass their own.
  */
 export function clientFor(r: ResolvedProvider): OpenAI {
-  return new OpenAI({ baseURL: r.baseURL, apiKey: r.bearer || 'none', defaultHeaders: r.headers, maxRetries: 0, fetch: r.type === 'chatgpt' ? responsesFetch : netFetch });
+  return new OpenAI({ baseURL: r.baseURL, apiKey: r.bearer || 'none', defaultHeaders: r.headers, maxRetries: 0, fetch: r.type === 'chatgpt' ? responsesFetch : fetchFor(r) });
 }
 
 /**
@@ -333,7 +337,7 @@ export function keyTail(key: string): string {
  * comes from and whether the window may save or remove one (`place`, provider-keys.ts).
  */
 export function providerView(r: ResolvedProvider, owner?: 'user' | 'project', place?: KeyPlace): ProviderView {
-  const tail = keyTail(r.apiKey);
+  const tail = r.keyCommand ? '' : keyTail(r.apiKey);
   const chatgpt = r.type === 'chatgpt' ? chatGptAccounts() : undefined;
   return {
     name: r.name,
@@ -393,6 +397,7 @@ export function windowConfig(cfg: AppConfig, owned: Record<string, 'user' | 'pro
     if (!e || typeof e !== 'object') continue;
     const copy: NamedProviderConfig = { ...e };
     if (copy.apiKey !== undefined) copy.apiKey = mask(copy.apiKey);
+    if (copy.keyCommand !== undefined) copy.keyCommand = mask(copy.keyCommand);
     if (copy.headers && typeof copy.headers === 'object') copy.headers = Object.fromEntries(Object.keys(copy.headers).map((k) => [k, KEY_MASK]));
     providers[name] = copy;
   }
@@ -555,7 +560,7 @@ function isUnreachable(err: unknown): boolean {
 /** A service's error in plain words, without the key. */
 export function plainError(err: unknown, r: ResolvedProvider): string {
   const e = err as { status?: number; message?: string; name?: string; error?: { message?: string }; cause?: { code?: string; message?: string } };
-  const words = r.type === 'chatgpt' ? chatGptWords(err) : undefined;
+  const words = r.type === 'chatgpt' ? chatGptWords(err) : keyCommandWords(err);
   if (words) return words;
   const detail = String(e?.error?.message || e?.message || err || 'unknown error').replace(/^\d{3}\s+/, '').trim();
   let msg: string;

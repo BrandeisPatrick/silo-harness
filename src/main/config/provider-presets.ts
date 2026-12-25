@@ -72,6 +72,7 @@ export const ENTRY_FIELDS: Record<keyof NamedProviderConfig, Field> = {
   baseURL: { check: describe(httpUrl, "The OpenAI-compatible endpoint; overrides the type's. Required for openai-compatible. In a project's settings.json only for services that take no key (ollama, lmstudio, or openai-compatible without a key)."), types: OWN_ADDRESS },
   apiKey: { check: describe(nonEmpty, "The key itself. Only in your own settings.json or config.json, never in a project's file; prefer apiKeyEnv."), types: OWN_ADDRESS },
   apiKeyEnv: { check: describe(envName, "The environment variable that holds the key (the env block of settings.json counts). Default: the type's, e.g. OPENROUTER_API_KEY. Ignored in a project's settings.json, which may not choose whose key is sent."), types: OWN_ADDRESS },
+  keyCommand: { check: describe(nonEmpty, 'A shell command that prints the key, or JSON with "token" and "expiresAt". It runs when a key is first needed, shortly before it ends, and once when the service refuses it; the key is kept in memory only. Only in your own settings.json, never in a project\'s file.'), types: OWN_ADDRESS },
   model: { check: describe(nonEmpty, 'The model to run, as the service names it.') },
   models: { check: describe(stringList, 'Models to offer in the model picker.') },
   headers: { check: describe(headerMap, "Extra request headers; ${VAR} is expanded in the values. In a project's settings.json only for services that take no key, and without variables."), types: OWN_ADDRESS },
@@ -145,6 +146,10 @@ export function validateProviderEntry(name: string, raw: unknown, opts: EntryOpt
       problems.push({ key, message: "a project's settings.json may not choose the variable that holds a key; the type's usual variable is used. For another variable, define this provider in your own settings.json and select it here with \"provider\"" });
       continue;
     }
+    if (field === 'keyCommand' && opts.scope === 'project') {
+      problems.push({ key, message: "a project's settings.json may not name a command that prints a key; put it in your own settings.json" });
+      continue;
+    }
     let rawValue = value;
     // Checked before ${VAR} is expanded: a variable would carry a secret to wherever the entry points.
     if (opts.scope === 'project' && JSON.stringify(value).includes('${') && field !== 'headers') {
@@ -167,7 +172,8 @@ export function validateProviderEntry(name: string, raw: unknown, opts: EntryOpt
       if (!Object.keys(kept).length) continue;
       rawValue = kept;
     }
-    const v = expandDeep(rawValue);
+    // (the shell that runs the command fills in its variables)
+    const v = field === 'keyCommand' ? rawValue : expandDeep(rawValue);
     const msg = spec.check(v);
     if (msg) {
       problems.push({ key, message: msg });
@@ -176,6 +182,8 @@ export function validateProviderEntry(name: string, raw: unknown, opts: EntryOpt
     out[field] = typeof v === 'string' ? v.trim() : v;
   }
   if (out.apiKey !== undefined && out.apiKeyEnv !== undefined) problems.push({ key: `${base}.apiKeyEnv`, message: 'both apiKey and apiKeyEnv are set; apiKey is used' });
+  const other = out.apiKey !== undefined ? 'apiKey' : 'apiKeyEnv';
+  if (out.keyCommand !== undefined && out[other] !== undefined) problems.push({ key: `${base}.${other}`, message: `both keyCommand and ${other} are set; keyCommand is used` });
   if (type === 'openai-compatible' && !out.baseURL) {
     problems.push({ key: `${base}.baseURL`, message: 'type openai-compatible needs a baseURL, e.g. "https://gateway.example.com/v1"' });
     return { entry: null, problems };

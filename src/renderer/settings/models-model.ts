@@ -73,6 +73,8 @@ export function keyFromWords(p: Pick<ProviderView, 'key' | 'keyFrom'>): string {
       return 'From your shell';
     case 'project':
       return "From this project's settings.json";
+    case 'command':
+      return 'Key from a command';
     default:
       return '';
   }

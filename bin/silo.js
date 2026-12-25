@@ -155,8 +155,8 @@ Exit code: 0 done, 1 it failed, its goal was not met or no answer fits the schem
   provider: `Usage: silo provider <list|add|remove|use|test> ...
 
   provider list
-  provider add <name> --type <type> [--base-url <url>] [--key-env <VAR> | --key-stdin] [--model <id>]
-               [--models <id,id,...>] [--header Name=Value]... [--label <text>] [--context-window <tokens>]
+  provider add <name> --type <type> [--base-url <url>] [--key-env <VAR> | --key-stdin | --key-command <cmd>]
+               [--model <id>] [--models <id,id,...>] [--header Name=Value]... [--label <text>] [--context-window <tokens>]
                [--max-output <tokens>] [--virtual-key <vk>] [--portkey-config <id>] [--portkey-provider <slug>]
                [--num-ctx <tokens>] [--think auto|on|off] [--use] [--replace]
   provider remove <name>
@@ -172,6 +172,8 @@ Adds a named provider to your settings.json ("providers": { "<name>": { ... } })
   --base-url <url>         the OpenAI-compatible endpoint (required for openai-compatible; others have one)
   --key-env <VAR>          the environment variable that holds the key (default: the type's, e.g. OPENROUTER_API_KEY)
   --key-stdin              read the key from standard input; it is kept in the macOS Keychain, elsewhere in your settings.json
+  --key-command <cmd>      a command that prints the key, or JSON with "token" and "expiresAt"; it runs when a key is
+                           needed, shortly before it ends, and once when the service refuses it
   --model <id>             the model to run
   --models <id,id,...>     models to offer in the window's picker
   --header Name=Value      an extra request header (repeat it; \${VAR} in the value is expanded by the app)
@@ -242,7 +244,7 @@ const NOT_A_FLOW = ['goal', 'schema', 'add-dir', 'max-usd', 'max-tokens'];
 const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', ...RUN_VALUE_FLAGS]);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', ...RUN_VALUE_FLAGS]);
 const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
@@ -418,6 +420,7 @@ function ownerOf(info, name) {
 function keyText(v) {
   if (v.type === 'chatgpt') return v.key === 'none' ? 'signed in' : 'signed out';
   if (v.key === 'none') return 'not needed';
+  if (/\.keyCommand$/.test(v.keySource)) return 'from a command';
   return `${v.key === 'set' ? 'set' : 'not set'}${v.keySource ? ` (${v.keySource})` : ''}`;
 }
 
@@ -440,6 +443,7 @@ function redactEntry(e) {
   if (!isRecord(e)) return e;
   const out = { ...e };
   if (out.apiKey !== undefined) out.apiKey = out.apiKey ? 'set' : 'not set';
+  if (out.keyCommand !== undefined) out.keyCommand = load('platform/index.js').scrub(String(out.keyCommand));
   if (isRecord(out.headers)) out.headers = Object.fromEntries(Object.keys(out.headers).map((k) => [k, 'set']));
   return out;
 }
@@ -479,11 +483,12 @@ async function providerCmd(sub, pos, flags) {
       if (np) fail(np, 2);
       if (!flags.type) fail(`--type is required: one of ${PROVIDER_TYPES.join(', ')}`, 2);
       if (flags.type === 'chatgpt') fail('sign in from the app: Settings → Models → Continue with ChatGPT', 2);
-      if (flags['key-env'] && flags['key-stdin']) fail('use --key-env or --key-stdin, not both', 2);
+      if ([flags['key-env'], flags['key-stdin'], flags['key-command']].filter(Boolean).length > 1) fail('use one of --key-env, --key-stdin and --key-command', 2);
       const entry = { type: flags.type };
       if (flags.label !== undefined) entry.label = flags.label;
       if (flags['base-url'] !== undefined) entry.baseURL = flags['base-url'];
       if (flags['key-env'] !== undefined) entry.apiKeyEnv = flags['key-env'];
+      if (flags['key-command'] !== undefined) entry.keyCommand = flags['key-command'];
       if (flags.model !== undefined) entry.model = flags.model;
       if (flags.models !== undefined) entry.models = flags.models.split(',').map((s) => s.trim()).filter(Boolean);
       if (flags.header.length) {

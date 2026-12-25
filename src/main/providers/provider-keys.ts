@@ -8,6 +8,7 @@
 //                               block of your settings.json; else (no apiKeyEnv) its apiKey field, in the file that
 //                               defines it (a project's file may hold no key: the type's own variable, in your file)
 //   Ollama, LM Studio           take no key
+//   an entry with a keyCommand  the command prints it (key-command.ts); none is saved
 //
 // A key that comes from the real process environment (your shell) is read-only here: the window says so.
 //
@@ -28,8 +29,8 @@ export interface KeySpot {
 }
 
 export interface KeyPlace {
-  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, the Keychain, your shell, a project's settings.json, or none */
-  from: 'app' | 'settings' | 'keychain' | 'shell' | 'project' | null;
+  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, the Keychain, your shell, a project's settings.json, a command, or none */
+  from: 'app' | 'settings' | 'keychain' | 'shell' | 'project' | 'command' | null;
   /** Where a key typed in the window is saved; null: it cannot be (a key from your shell, a service that takes none) */
   save: KeySpot | null;
   /** Where the key in effect is kept, when the app can take it away (your own files only) */
@@ -64,6 +65,8 @@ export function keyPlace(cfg: AppConfig, name: string, owned: Record<string, 'us
   const entry = cfg.providers?.[name] as NamedProviderConfig | undefined;
   if (!entry || typeof entry !== 'object' || !PRESETS[entry.type]) return NONE;
   const preset = PRESETS[entry.type];
+  // (a key typed in the window would have no effect)
+  if (entry.keyCommand) return { ...NONE, from: 'command' };
   // Ollama and LM Studio take no key; an OpenAI-compatible service or a Portkey entry may want one
   const takesKey = preset.keyRequired || Boolean(entry.apiKeyEnv) || entry.type === 'openai-compatible' || entry.type === 'portkey';
   if (!takesKey) return NONE;

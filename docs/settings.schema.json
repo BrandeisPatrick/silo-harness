@@ -602,6 +602,11 @@
             "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
             "description": "The environment variable that holds the key (the env block of settings.json counts). Default: the type's, e.g. OPENROUTER_API_KEY. Ignored in a project's settings.json, which may not choose whose key is sent."
           },
+          "keyCommand": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A shell command that prints the key, or JSON with \"token\" and \"expiresAt\". It runs when a key is first needed, shortly before it ends, and once when the service refuses it; the key is kept in memory only. Only in your own settings.json, never in a project's file."
+          },
           "model": {
             "type": "string",
             "minLength": 1,
@@ -746,6 +751,31 @@
             "if": {
               "required": [
                 "apiKeyEnv"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "openrouter",
+                    "portkey",
+                    "openai",
+                    "anthropic",
+                    "groq",
+                    "deepseek",
+                    "together",
+                    "ollama",
+                    "lmstudio",
+                    "openai-compatible"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "keyCommand"
               ]
             },
             "then": {

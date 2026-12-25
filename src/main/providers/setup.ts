@@ -261,6 +261,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
     const r = resolveProvider(app.config(), n);
     if (from === 'shell') return `This key comes from your shell (${r.keySource}). Change it there.`;
     if (from === 'project') return `This key comes from this project's settings.json (${r.keySource}). Change it there.`;
+    if (from === 'command') return `This key comes from a command (keyCommand in your settings.json). Change it there.`;
     return `${r.label} takes no key.`;
   }
 

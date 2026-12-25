@@ -342,12 +342,12 @@ export function modelSection(ctx: Ctx): Section {
     keyText.textContent = keyShown(p);
     keyBox.classList.toggle('none', p.key !== 'set');
     keyBox.title = p.key === 'set' ? (p.keyFrom === 'shell' || p.keyFrom === 'project' ? `${keyFromWords(p)} (${p.keySource})` : keyFromWords(p)) : '';
-    // A key from your shell or a project's settings.json is read-only here: the lock says where it comes from
-    const readOnly = p.key === 'set' && !p.keyEditable && (p.keyFrom === 'shell' || p.keyFrom === 'project');
+    // A key from your shell, a project's settings.json or a command is read-only here: the lock says where it comes from
+    const readOnly = p.key === 'set' && !p.keyEditable && (p.keyFrom === 'shell' || p.keyFrom === 'project' || p.keyFrom === 'command');
     keyBox.classList.toggle('locked', readOnly);
     keyBox.querySelector('.sp-lock')?.remove();
     if (readOnly) {
-      const where = p.keyFrom === 'shell' ? `Set in your shell${p.keySource ? ` (${p.keySource})` : ''}` : `Set in this project's settings.json${p.keySource ? ` (${p.keySource})` : ''}`;
+      const where = p.keyFrom === 'command' ? `Set in your settings.json (${p.keySource})` : p.keyFrom === 'shell' ? `Set in your shell${p.keySource ? ` (${p.keySource})` : ''}` : `Set in this project's settings.json${p.keySource ? ` (${p.keySource})` : ''}`;
       const lock: HTMLElement =
         p.keyFrom === 'project' ? lockButton('', () => ctx.show('developer', { row: 'file-project' })) : h('span', { class: 'sp-lock', role: 'img', html: icon('lock', 13) });
       lock.title = where;
