@@ -104,7 +104,8 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                Recently blocked, the auto.* RPCs; the learned answers' store (auto-learned.json) and Settings → Permissions →
                Advanced → What it learned), setupContext (the context breakdown) and setupTiming (/timing, the last run's
                breakdown as a local note), setupPrompt (/prompt, the system prompt in a file), setupGoal (/goal, the goal.* RPCs and its part of the context note)
-remote/        the phone page: its server, API, event stream, guard, the limits on connections, store and the certificate for HTTPS; setup.ts: setupRemote
+remote/        the phone page: its server, API, event stream, guard, the limits on connections, store and the certificate for HTTPS; setup.ts: setupRemote.
+               What a flow waits with is signed there through the flows service (`waiting`, `sign`), with the hash of what the page showed
 mods/          the main process's side of mods: discovery, manifests, permissions, storage, the bridge's methods (mods.ts and
                the files beside it), tools.ts (the tools mods give the agent, which McpManager.setMods puts among a folder's servers); setup.ts: setupMods and the mod:// scheme
 app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),

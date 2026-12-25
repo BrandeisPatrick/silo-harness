@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { App } from '../app';
-import type { RemoteService } from '../app';
+import type { FlowsService, RemoteService } from '../app';
 import type { RemoteStatus } from '../../shared/remote';
 import { loadState, newToken, saveState, type RemoteState } from './store';
 import { localName, makeCertificate, validUntil } from './certificate';
@@ -196,6 +196,8 @@ export function createRemote(app: App, opts: RemoteOptions = {}): RemoteControll
 
   // Every session's events feed the open streams.
   app.events.on((sessionId, ev) => server.stream.publish(sessionId, ev));
+  // (flows are set up before the remote)
+  app.service<FlowsService>('flows')?.onState(() => server.stream.flowsChanged());
 
   return {
     status,

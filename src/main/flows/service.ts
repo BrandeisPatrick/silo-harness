@@ -8,6 +8,7 @@ import { whatItRuns } from './describe';
 import { agree, agreed, cameWith, type FlowFile, findFlow, loadFlows, toAgreeTo } from './files';
 import { limitsFor } from './limits';
 import { didYouMean, mayStart } from './parse';
+import type { Signature } from './runner';
 import { answersFor, mistakesOf, type Runs, type Started } from './runs';
 
 export interface FlowStart {
@@ -112,6 +113,15 @@ export class Flows implements FlowsService {
 
   stop(id: string): { ok: boolean; error?: string } {
     return this.runs.stop(id);
+  }
+
+  waiting(): FlowRun[] {
+    const at = this.runs.list().filter((r) => r.state === 'waiting' || r.state === 'stuck');
+    return at.map((r) => this.runs.run(r.id)).filter((r): r is FlowRun => !!r?.signoff);
+  }
+
+  sign(id: string, answer: Signature): Promise<{ ok: boolean; error?: string }> {
+    return this.runs.sign(id, answer);
   }
 
   onState(cb: (run: FlowRun) => void): () => void {

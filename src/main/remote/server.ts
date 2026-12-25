@@ -64,7 +64,7 @@ export class RemoteServer {
     private readonly limits?: Limits,
   ) {
     this.digest = tokenDigest(token);
-    this.stream = new EventStream(() => app.runtime.list(), onClients);
+    this.stream = new EventStream(() => app.runtime.list(), () => this.api.waiting(), onClients);
     this.api = new Api(app, { sessionsMoved: () => this.stream.sessionsChanged(), mark: (id) => this.stream.mark(id) });
   }
 

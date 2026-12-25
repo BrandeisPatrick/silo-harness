@@ -1,11 +1,11 @@
 // The live feed of the remote page: Server-Sent Events carrying every agent event of every session, plus the session
-// list whenever a session's state moves. Text and thinking deltas arrive per token; a phone on Wi-Fi does not need
+// list whenever a session's state moves, and the flows that wait for a person whenever one does or no longer does. Text and thinking deltas arrive per token; a phone on Wi-Fi does not need
 // fifty messages a second, so runs of them are joined into about one message per 100 ms per session.
 
 import type { ServerResponse } from 'node:http';
 import type { AgentEvent, SessionMeta } from '../../shared/types';
 import { BASE_HEADERS } from './guard';
-import { remoteEvent } from './sanitize';
+import { remoteEvent, type RemoteWait } from './sanitize';
 
 export const MAX_STREAMS = 8;
 
@@ -26,9 +26,12 @@ export class EventStream {
   private seq = 0;
   private heartbeat: NodeJS.Timeout | null = null;
   private sessionsQueued = false;
+  private flowsQueued = false;
 
   constructor(
     private readonly sessions: () => SessionMeta[],
+    /** The runs of flows that wait for a person */
+    private readonly waiting: () => RemoteWait[],
     private readonly onCount: (n: number) => void,
     private readonly opts = { coalesceMs: 100, heartbeatMs: 20_000, max: MAX_STREAMS },
   ) {}
@@ -53,6 +56,7 @@ export class EventStream {
       if (this.clients.delete(res)) this.changed();
     });
     this.send(res, 'sessions', this.sessions());
+    this.send(res, 'flows', this.waiting());
     if (!this.heartbeat) {
       // A comment line keeps proxies and the phone's network stack from dropping an idle connection.
       this.heartbeat = setInterval(() => this.broadcastRaw(': ping\n\n'), this.opts.heartbeatMs);
@@ -90,6 +94,16 @@ export class EventStream {
     setImmediate(() => {
       this.sessionsQueued = false;
       if (this.clients.size) this.broadcast('sessions', this.sessions());
+    });
+  }
+
+  /** The same for the runs of flows that wait for a person */
+  flowsChanged(): void {
+    if (this.flowsQueued) return;
+    this.flowsQueued = true;
+    setImmediate(() => {
+      this.flowsQueued = false;
+      if (this.clients.size) this.broadcast('flows', this.waiting());
     });
   }
 

@@ -1,0 +1,125 @@
+// Signing what a flow waits with from the phone page: the real server of the remote over a real run. What the page is
+// sent, that an old page cannot approve a newer text, and what the run and its record say of it.
+// Run: npm run build && node test/flows-phone.js
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const { flowApp, gives, refuses, stuck, dist } = require('./support/flow-app.js');
+const { check, done, same, eventually } = require('./support/check.js');
+const { setupRemote } = dist('remote/setup.js');
+const { MAX_SIGN } = dist('remote/sanitize.js');
+const { readRecord } = dist('flows/record-file.js');
+
+/** The page's event stream: each list of waiting flows it was sent */
+function lists(base) {
+  const got = [];
+  const req = http.get(`${base}api/events`, (res) => {
+    let buf = '';
+    res.setEncoding('utf8');
+    res.on('data', (c) => {
+      buf += c;
+      for (let i; (i = buf.indexOf('\n\n')) >= 0; buf = buf.slice(i + 2)) {
+        const m = /^event: flows\ndata: (.*)$/.exec(buf.slice(0, i));
+        if (m) got.push(JSON.parse(m[1]));
+      }
+    });
+  });
+  return { got, close: () => req.destroy() };
+}
+
+(async () => {
+  const t = await flowApp('flows-phone');
+  t.open();
+  setupRemote(t.app);
+  const { urls } = await t.rpc('remote.start');
+  const base = urls[0];
+  const get = async (route) => {
+    const r = await fetch(`${base}api/${route}`);
+    return { status: r.status, ...(await r.json().catch(() => ({}))) };
+  };
+  const post = async (body) => {
+    const r = await fetch(`${base}api/sign`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-silo-harness-remote': '1' }, body: JSON.stringify(body) });
+    return { status: r.status, ...(await r.json().catch(() => ({}))) };
+  };
+  const phone = lists(base);
+  check('the page is told at once that nothing waits', await eventually(() => same(phone.got, [[]])), phone.got);
+
+  // ---------- To sign, and an old page ----------
+  t.script.Write = ({ n }) => gives(n === 1 ? '# Week 52\n\nThree letters sent.' : '# Week 52\n\nFour letters sent.');
+  t.script.Send = gives('Sent.');
+  const text = '## Write\nWrite.\n\n## Sign-off\n- person: Ada\n- gets: Write\n- if not approved: back to Write\nMay this go out?\n\n## Send\n- gets: Write\nSend it.';
+  const run = await t.start('letters', text);
+  const at = await t.until(run, 'waiting');
+  check('it is in the list of the page, without the text', await eventually(() => same(phone.got.at(-1), [{ run, flow: 'letters', step: 'Sign-off', hash: at.signoff.hash }])), phone.got);
+  const first = await get(`signoff?run=${run}`);
+  check('the page gets what is to be signed, whole', first.status === 200 && first.person === 'Ada' && first.text === 'May this go out?' && same(first.shows, at.signoff.shows) && first.hash === at.signoff.hash && first.cut === undefined, first);
+  check('and nothing of where it is on the Mac', !JSON.stringify([first, phone.got]).includes(t.tmp), first);
+
+  const answer = { run, step: 'Sign-off', hash: first.hash };
+  check('to send back takes a note', (await post({ ...answer, approve: false, note: ' ' })).status === 400);
+  check('an answer has to say which', (await post(answer)).status === 400 && (await post({ ...answer, approve: 'yes' })).status === 400);
+  check('sent back from the phone', (await post({ ...answer, approve: false, note: 'It was four.' })).ok === true);
+  check('the list is empty while it is done again', await eventually(() => phone.got.at(-1).length === 0), phone.got);
+  const again = await t.until(run, 'waiting');
+  check('the step got the note', t.requestsOf('Write').at(-1).payload.messages.some((m) => JSON.stringify(m.content).includes('It was four.')));
+  const old = await post({ ...answer, approve: true });
+  check('a page that still shows the old text cannot approve the new one', old.status === 409 && /Look at it again/.test(old.error) && t.run(run).state === 'waiting' && again.signoff.hash !== first.hash, old);
+  const second = await get(`signoff?run=${run}`);
+  check('approved with what is shown now', second.shows[0].markdown.includes('Four') && (await post({ ...answer, hash: second.hash, approve: true })).ok === true);
+  await t.until(run, 'done');
+  const late = await post({ ...answer, hash: second.hash, approve: true });
+  check('a second answer comes too late, in words', late.status === 404 && /Nothing waits for you here/.test(late.error) && (await get(`signoff?run=${run}`)).status === 404, late);
+  const { signatures } = readRecord(path.join(t.tmp, 'data', 'flows', run));
+  check('the record says that it came from the phone', signatures.length === 2 && signatures.every((s) => /phone/.test(JSON.stringify(s))), signatures);
+
+  // A file changes while the page shows it: what was seen is not what would be signed
+  const edited = path.join(t.project, 'page.html');
+  t.script.Make = ({ n }) => (n === 1 ? { content: '', toolCalls: [{ id: 'w1', name: 'write_file', args: { path: 'page.html', content: 'one' } }] } : gives('Made.'));
+  const made = await t.start('page', '## Make\n- may: change files\nMake it.\n\n## Look\n- person: you\nGood?');
+  await t.until(made, 'waiting');
+  const page = await get(`signoff?run=${made}`);
+  check('the changed files are named from the project', same(page.files, ['page.html']), page.files);
+  fs.writeFileSync(edited, 'two');
+  const moved = await post({ run: made, step: 'Look', hash: page.hash, approve: true });
+  const fresh = await get(`signoff?run=${made}`);
+  check('a file that changed since is asked about again', moved.status === 409 && /A file changed/.test(moved.error) && fresh.hash !== page.hash, moved);
+  check('and the page is told of the new one', await eventually(() => phone.got.at(-1)?.[0]?.hash === fresh.hash), phone.got.at(-1));
+  check('which can be signed', (await post({ run: made, step: 'Look', hash: fresh.hash, approve: true })).ok === true);
+  await t.until(made, 'done');
+
+  // ---------- Not a signature: a loop that ran out, a step that is stuck ----------
+  t.script.Check = refuses('Too short.');
+  const loop = await t.start('loop', '## Write\nWrite.\n\n## Check\n- if not approved: back to Write, at most 1 time\nGood?');
+  await t.until(loop, 'stuck');
+  const open = await get(`signoff?run=${loop}`);
+  check('a loop that ran out can be decided from the phone too', open.why === 'loop' && open.shows[0].markdown.includes('Too short.') && (await post({ run: loop, step: 'Check', hash: open.hash, approve: true })).ok === true, open);
+  await t.until(loop, 'done');
+  t.script.Ask = ({ n }) => (n === 1 ? stuck('Which year?') : gives('2026.'));
+  const ask = await t.start('ask', '## Ask\nFind out.');
+  await t.until(ask, 'stuck');
+  const which = await get(`signoff?run=${ask}`);
+  check('and a step that is stuck gets its answer', which.why === 'stuck' && (await post({ run: ask, step: 'Ask', hash: which.hash, approve: false, note: 'This one.' })).ok === true, which);
+  await t.until(ask, 'done');
+
+  // ---------- Too long to read on a phone ----------
+  const third = Math.ceil(MAX_SIGN / 3) + 5;
+  for (const name of ['One', 'Two', 'Three']) t.script[name] = gives(name[0].repeat(third));
+  const long = await t.start('long', '## One\nWrite.\n\n## Two\nWrite.\n\n## Three\nWrite.\n\n## Look\n- person: you\n- gets: One, Two, Three\nGood?');
+  await t.until(long, 'waiting');
+  const part = await get(`signoff?run=${long}`);
+  const refused = await post({ run: long, step: 'Look', hash: part.hash, approve: true });
+  check('what cannot all be shown is approved on the Mac only', part.cut === true && part.shows[0].markdown.length === third && /more characters on the Mac/.test(part.shows[2].markdown) && refused.status === 409 && /on your Mac/.test(refused.error) && t.run(long).state === 'waiting', refused);
+  check('there it can be', (await t.sign(long, true)).ok === true);
+  await t.until(long, 'done');
+
+  check('a run there is not', (await get('signoff?run=../../x')).status === 404 && (await post({ run: 'none', step: 'x', hash: 'x', approve: true })).status === 404);
+  const before = await fetch(`${base.replace(/[0-9a-f]{8}\/$/, '00000000/')}api/signoff?run=${run}`);
+  check('without the link there is nothing', before.status === 404 && (await before.text()) === '');
+  phone.close();
+  await t.rpc('remote.stop');
+  await t.end();
+  done();
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

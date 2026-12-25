@@ -162,6 +162,72 @@ async function waitFor(win, code, ms = 4000) {
   return false;
 }
 
+/** 6e. Flows that wait for a person: a line over the message box, the text to sign in a sheet, Approve, Send back */
+async function waitingFlows(win, flows) {
+  const waitsFor = (id, name, step, signoff) => ({ id, flow: { name }, state: signoff.why ? 'stuck' : 'waiting', signoff: { step, person: 'you', text: '', shows: [], ...signoff } });
+  const report = '# Week 52\n\nSales were **4,210**, up 6% on the week before. Two orders are late:\n\n- 1187, waiting for the carrier\n- 1192, address to be checked\n\n## What to decide\nWhether the late ones get a discount. Last time it was 10%, and [the policy](https://example.com/policy) allows 15%.\n\n| Shop | Orders |\n| --- | --- |\n| North | 312 |\n| South | 288 |';
+  const letters = waitsFor('r1', 'weekly-report', 'Sign-off', { hash: 'h1', person: 'Ada', text: 'May this go to the whole team?', shows: [{ title: 'Write', markdown: report }, { title: 'Look up <b>', markdown: 'Every figure was found in `sales.csv`.' }], files: ['reports/2026-52.md', 'reports/figures.csv'] });
+  const shown = () => js(win, `(() => { const s = document.getElementById('sign'); const v = (id) => { const e = document.getElementById(id); return e.hidden ? null : e.disabled ? '(' + e.textContent.trim() + ')' : e.textContent.trim(); }; return { open: !s.hidden, title: v('sign-title'), step: v('sign-step'), body: document.getElementById('sign-body').innerText, news: v('sign-news'), buttons: ['sign-back', 'sign-approve', 'sign-cancel', 'sign-send'].map(v).filter(Boolean) }; })()`);
+  const line = () => js(win, `(() => { const w = document.getElementById('waits'); return w.hidden ? null : w.innerText.replace(/\\s+/g, ' ').trim(); })()`);
+  check('flows: no line while nothing waits', (await line()) === null, await line());
+  flows.runs = [letters];
+  flows.tell(letters);
+  check('flows: the line says which one waits', await waitFor(win, `!document.getElementById('waits').hidden`) && (await line()) === 'weekly-report waits for your signature', await line());
+  await shot(win, '6e-flow-line');
+  await tap(win, '#waits button');
+  check('flows: a tap opens the text to sign', await waitFor(win, `document.querySelectorAll('#sign-body .sign-result').length === 3`));
+  let sheet = await shown();
+  check('flows: whose it is, the question, every result and the files', sheet.title === 'weekly-report' && sheet.step === 'Sign-off · for Ada to sign' && ['May this go to the whole team?', 'Sales were 4,210', 'Look up <b>', 'Every figure was found', '2 changed files', 'reports/2026-52.md'].every((w) => sheet.body.includes(w)) && JSON.stringify(sheet.buttons) === JSON.stringify(['Send back…', 'Approve']), sheet);
+  check('flows: the buttons are on the screen, and nothing is wider than it', await waitFor(win, `(() => { const b = document.getElementById('sign-approve').getBoundingClientRect(); const e = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return b.bottom <= innerHeight && e && e.id === 'sign-approve' && document.getElementById('sign-body').scrollWidth <= document.getElementById('sign-body').clientWidth; })()`));
+  await shot(win, '6e-flow-sign');
+
+  await tap(win, '#sign-back');
+  sheet = await shown();
+  check('flows: to send it back takes a note', JSON.stringify(sheet.buttons) === JSON.stringify(['Cancel', '(Send back)']) && (await js(win, `document.activeElement.id`)) === 'sign-note', sheet.buttons);
+  win.webContents.insertText('Name the carrier.');
+  check('flows: with one it can go', await waitFor(win, `!document.getElementById('sign-send').disabled`));
+  await shot(win, '6e-flow-back');
+  // The text changes on the Mac while the note is written
+  letters.signoff = { ...letters.signoff, hash: 'h2', shows: [{ title: 'Write', markdown: report.replace('Two orders are', 'One order is') }] };
+  flows.tell(letters);
+  check('flows: what changed meanwhile is shown, and said', await waitFor(win, `document.getElementById('sign-body').innerText.includes('One order is') && document.getElementById('sign-news').textContent.startsWith('Something changed since you looked')`));
+  check('flows: the note that was begun is still there', (await js(win, `document.getElementById('sign-note').value`)) === 'Name the carrier.');
+  await js(win, `document.getElementById('sign-send').click()`);
+  await sleep(200);
+  check('flows: a tap right after the change is not taken', flows.signed.length === 0);
+  await sleep(800);
+  await tap(win, '#sign-send');
+  check('flows: sent back with the note and the hash of what is shown', await waitFor(win, `document.getElementById('sign').hidden && document.getElementById('waits').hidden`) && JSON.stringify(flows.signed) === JSON.stringify([['r1', { step: 'Sign-off', hash: 'h2', approve: false, note: 'Name the carrier.', via: 'phone' }]]), flows.signed);
+
+  // Two of them: the line opens the list. One is a decision, and it changes before the page hears of it
+  const loop = waitsFor('r2', 'release', 'Check', { why: 'loop', hash: 'k1', text: '"Check" still does not approve after 3 tries.', shows: [{ title: 'Still open', markdown: '1. No test for the empty list.' }] });
+  const long = waitsFor('r3', 'contracts', 'Look', { hash: 'l1', text: 'Good?', shows: [{ title: 'Write', markdown: 'Long. '.repeat(40_000) }] });
+  flows.runs = [loop, long];
+  flows.tell(loop);
+  check('flows: several are counted', await waitFor(win, `document.getElementById('waits').innerText.includes('2 flows')`), await line());
+  await tap(win, '#waits button');
+  const rows = await js(win, `[...document.querySelectorAll('#session-list li')].slice(0, 2).map((l) => l.innerText.replace(/\\s+/g, ' ').trim())`);
+  check('flows: and come first in the list', JSON.stringify(rows) === JSON.stringify(['release Needs a decision Check Flow', 'contracts Waits for your signature Look Flow']), rows);
+  await shot(win, '6e-flow-list');
+  await tap(win, '#session-list li:nth-child(2) button');
+  check('flows: one that is too long is approved on the Mac', await waitFor(win, `document.getElementById('sign-news').textContent.includes('Approve it on your Mac')`) && JSON.stringify((await shown()).buttons) === JSON.stringify(['Send back…']), (await shown()).buttons);
+  await js(win, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+  await tap(win, '#open-sessions');
+  await tap(win, '#session-list li:nth-child(1) button');
+  await waitFor(win, `document.querySelectorAll('#sign-body .sign-result').length === 1`);
+  loop.signoff = { ...loop.signoff, hash: 'k2', shows: [{ title: 'Still open', markdown: '1. No test for a full list.' }] };
+  await tap(win, '#sign-approve');
+  check('flows: an answer to what is no longer shown signs nothing and shows the new text', await waitFor(win, `document.getElementById('sign-body').innerText.includes('a full list') && document.getElementById('sign-news').textContent.startsWith('Something changed')`) && flows.runs.length === 2, await shown());
+  // Answered on the Mac while it is open here
+  flows.runs = [long];
+  flows.tell(loop);
+  check('flows: answered on the Mac: it says so, and has no buttons', await waitFor(win, `document.getElementById('sign-news').textContent === 'This was answered on your Mac.'`) && (await shown()).buttons.length === 0, await shown());
+  await tap(win, '#sign .sheet-head .icon-btn');
+  flows.runs = [];
+  flows.tell(long);
+  check('flows: closed, and the line is gone', (await waitFor(win, `document.getElementById('waits').hidden`)) && !(await shown()).open);
+}
+
 async function main() {
   // The desktop's words for the cards (tool-labels.ts, pinned in test/browser-approvals.js and test/tool-labels.js): the
   // page must word a card as the desktop does. The module imports types only, so its source loads as a data: module.
@@ -191,6 +257,20 @@ async function main() {
   f.setForeground(sessions.a.id);
   f.status.set(sessions.b.id, { running: false, attention: 'plan' });
   f.live.set(sessions.a.id, live);
+  // Flows that wait for a person: what the service of the flows would say (test/flows-phone.js has the real one)
+  const flows = { runs: [], signed: [], tell: () => {} };
+  f.app.provide('flows', {
+    waiting: () => flows.runs,
+    onState: (cb) => ((flows.tell = cb), () => {}),
+    sign: async (id, answer) => {
+      flows.signed.push([id, answer]);
+      const run = flows.runs.find((r) => r.id === id);
+      if (run.signoff.hash !== answer.hash) return { ok: false, error: 'This is not what waits for a signature now. Look at it again.' };
+      flows.runs = flows.runs.filter((r) => r !== run);
+      setTimeout(() => flows.tell(run), 0);
+      return { ok: true };
+    },
+  });
   setupRemote(f.app);
   const st = await f.handlers['remote.start']();
   const url = st.urls[0];
@@ -513,6 +593,8 @@ async function main() {
   f.status.set(A, { running: false });
   f.emit(A, { type: 'run_end', reason: 'done' });
   await waitFor(win, `document.getElementById('stop').hidden`);
+
+  await waitingFlows(win, flows);
 
   // 7. Desktop width.
   win.setSize(1100, 800);

@@ -26,6 +26,8 @@
     toast: $('toast'),
     sheet: $('sheet'),
     list: $('session-list'),
+    waits: $('waits'),
+    sign: $('sign'),
   };
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -46,6 +48,8 @@
     buffered: [],
     loadId: 0,
     queue: [],
+    /** Runs of flows that wait for a person: { run, flow, step, why, hash } */
+    flows: [],
     dead: false,
   };
 
@@ -81,6 +85,7 @@
     shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
     globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
     plan: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+    flow: '<rect x="3" y="3" width="9" height="7" rx="2"/><rect x="12" y="14" width="9" height="7" rx="2"/><path d="M7.5 10v4.5a3 3 0 0 0 3 3H12"/>',
     list: '<path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/>',
     think: '<path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"/><path d="M17.6 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.6 1.5"/><path d="M18 18a4 4 0 0 0 2-7.46"/><path d="M6 18a4 4 0 0 1-2-7.46"/><path d="M6 18a4 4 0 0 0 6 2 4 4 0 0 0 6-2"/>',
   };
@@ -315,7 +320,7 @@
   // Transcript pieces
   // ---------------------------------------------------------------------------------------------------------------
 
-  const ORIGIN_LABEL = { remote: 'Sent from this device', schedule: 'From a schedule', session: 'From another session', mod: 'From a mod', command: 'From a command', dream: 'From dreaming', checks: 'Keep fixing until green', goal: 'Goal' };
+  const ORIGIN_LABEL = { remote: 'Sent from this device', schedule: 'From a schedule', session: 'From another session', mod: 'From a mod', command: 'From a command', dream: 'From dreaming', checks: 'Keep fixing until green', goal: 'Goal', flow: 'From a flow' };
 
   // A sub-session's report, a message from another session, a merged summary, a scheduled prompt and a dream's digest
   // reach the conversation inside a frame written for the model (the sender's id, which tools to use next). The page
@@ -1504,6 +1509,19 @@
     const list = [...S.sessions];
     if (S.localMeta && !list.some((s) => s.id === S.localMeta.id)) list.unshift(S.localMeta);
     if (!list.length) el.list.append(h('li', 'session-empty', 'No sessions yet.'));
+    // What waits for the reader comes first
+    for (const w of S.flows) {
+      const li = h('li');
+      const b = h('button');
+      b.type = 'button';
+      b.append(markEl('waiting'), h('span', 's-main', `<span class="s-title">${esc(w.flow)}</span><span class="s-sub"><span class="waiting">${waitWords(w)}</span>${esc(w.step)}</span>`), h('span', 'badge', 'Flow'));
+      b.addEventListener('click', () => {
+        closeSheet();
+        openSign(w);
+      });
+      li.append(b);
+      el.list.append(li);
+    }
     for (const s of list) {
       const li = h('li');
       const b = h('button');
@@ -1537,6 +1555,138 @@
   function closeSheet() {
     el.sheet.hidden = true;
     if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Flows that wait for a person: a line over the message box, and a sheet with the whole text to sign. The answer
+  // names what was shown (its hash); when that changed meanwhile, the new text is shown and nothing was signed.
+  // ---------------------------------------------------------------------------------------------------------------
+
+  const waitWords = (w) => (w.why ? 'Needs a decision' : 'Waits for your signature');
+  /** After the text changed under the finger, a tap meant for what stood there before is not taken */
+  const SETTLE_MS = 700;
+
+  /** The open sheet: the run, what is shown (null while it loads), whether an answer is on its way */
+  let sign = null;
+
+  function onFlows(list) {
+    S.flows = list;
+    renderWaits();
+    if (!el.sheet.hidden) renderSheet();
+    if (!sign || sign.busy) return;
+    const now = list.find((w) => w.run === sign.run);
+    if (!now) signOver('This was answered on your Mac.');
+    else if (sign.shown && now.hash !== sign.shown.hash) loadSign();
+  }
+
+  function renderWaits() {
+    const [first, ...more] = S.flows;
+    el.waits.hidden = !first;
+    el.waits.textContent = '';
+    if (!first) return;
+    const b = h('button', '', `${icon('flow', 15)}<b>${esc(more.length ? `${more.length + 1} flows` : first.flow)}</b><span class="what">${more.length ? 'wait for you' : waitWords(first).toLowerCase()}</span><span class="chev">${icon('chevron', 14)}</span>`);
+    b.type = 'button';
+    b.addEventListener('click', () => (more.length ? openSheet() : openSign(first)));
+    el.waits.append(b);
+  }
+
+  function openSign(w) {
+    lastFocus = document.activeElement;
+    sign = { run: w.run, shown: null, busy: false, over: false, at: 0 };
+    $('sign-title').textContent = w.flow;
+    $('sign-step').textContent = `${w.step} · ${waitWords(w).toLowerCase()}`;
+    $('sign-body').innerHTML = '<span class="spinner sm"></span>';
+    $('sign-note').value = '';
+    signNews('');
+    sendingBack(false);
+    el.sign.hidden = false;
+    el.sign.querySelector('.sheet-head .icon-btn').focus({ preventScroll: true });
+    loadSign();
+  }
+
+  function closeSign() {
+    if (!sign) return;
+    sign = null;
+    el.sign.hidden = true;
+    if (lastFocus && lastFocus.isConnected) lastFocus.focus({ preventScroll: true });
+  }
+
+  function signNews(text, wrong) {
+    const n = $('sign-news');
+    n.textContent = text;
+    n.hidden = !text;
+    n.classList.toggle('wrong', !!wrong);
+  }
+
+  /** Nothing waits here any more: the text stays to be read, without its buttons */
+  function signOver(text) {
+    sign.over = true;
+    signNews(text);
+    sendingBack(false);
+  }
+
+  async function loadSign() {
+    const mine = sign;
+    let s;
+    try {
+      s = await api('signoff?run=' + encodeURIComponent(mine.run));
+    } catch (err) {
+      if (sign !== mine) return;
+      if (err.status === 404) return signOver(err.message);
+      if (!mine.shown) $('sign-body').textContent = '';
+      return signNews(err.message, true);
+    }
+    if (sign !== mine || (mine.shown && mine.shown.hash === s.hash)) return;
+    const again = !!mine.shown;
+    mine.shown = s;
+    mine.over = false;
+    mine.at = again ? performance.now() : 0;
+    $('sign-step').textContent = `${s.step} · ${s.why || s.person === 'you' ? waitWords(s).toLowerCase() : `for ${s.person} to sign`}`;
+    const body = $('sign-body');
+    body.textContent = '';
+    if (s.text.trim()) body.append(h('div', 'md', markdown(s.text)));
+    for (const x of s.shows) body.append(h('section', 'sign-result', `<h3>${esc(x.title)}</h3><div class="md">${markdown(x.markdown)}</div>`));
+    if (s.files) body.append(h('section', 'sign-result', `<h3>${s.files.length === 1 ? '1 changed file' : `${s.files.length} changed files`}</h3><ul class="sign-files">${s.files.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`));
+    body.scrollTop = 0;
+    signNews(again ? 'Something changed since you looked, so this is new. Read it before you sign.' : s.cut ? 'This is too long to show all of it here. Approve it on your Mac.' : '');
+    // (a note that was begun stays)
+    sendingBack(!$('sign-note').hidden);
+  }
+
+  /** The two buttons, or the note with its own two */
+  function sendingBack(on) {
+    const back = on && !sign.over;
+    const live = !!sign.shown && !sign.over;
+    $('sign-note').hidden = $('sign-cancel').hidden = $('sign-send').hidden = !back;
+    $('sign-back').hidden = back || !live;
+    $('sign-approve').hidden = back || !live || !!sign.shown.cut;
+    signSync();
+  }
+
+  function signSync() {
+    for (const id of ['sign-back', 'sign-approve', 'sign-cancel']) $(id).disabled = sign.busy;
+    $('sign-send').disabled = sign.busy || !$('sign-note').value.trim();
+    $('sign-note').readOnly = sign.busy;
+  }
+
+  async function giveSign(approve) {
+    const mine = sign;
+    if (!mine || !mine.shown || mine.busy || mine.over || performance.now() - mine.at < SETTLE_MS) return;
+    const { step, hash } = mine.shown;
+    mine.busy = true;
+    signNews('');
+    signSync();
+    try {
+      await api('sign', { run: mine.run, step, hash, approve, ...(approve ? {} : { note: $('sign-note').value.trim() }) });
+      if (sign === mine) closeSign();
+    } catch (err) {
+      if (sign !== mine) return;
+      mine.busy = false;
+      signSync();
+      if (err.status === 404) return signOver(err.message);
+      signNews(err.message, true);
+      if (err.status === 409) loadSign();
+    }
   }
 
   function switchTo(id) {
@@ -1695,6 +1845,7 @@
     });
     es.addEventListener('agent', (e) => onAgent(JSON.parse(e.data)));
     es.addEventListener('sessions', (e) => onSessions(JSON.parse(e.data)));
+    es.addEventListener('flows', (e) => onFlows(JSON.parse(e.data)));
     es.addEventListener('error', () => {
       es.close();
       es = null;
@@ -1738,6 +1889,7 @@
     el.model.hidden = true;
     $('open-sessions').hidden = true;
     closeSheet();
+    closeSign();
     document.querySelector('.composer-wrap').hidden = true;
     updateSend();
   }
@@ -1749,7 +1901,23 @@
   $('open-sessions').addEventListener('click', openSheet);
   $('new-session').addEventListener('click', newSession);
   el.sheet.addEventListener('click', (e) => e.target.closest('[data-close]') && closeSheet());
-  document.addEventListener('keydown', (e) => e.key === 'Escape' && !el.sheet.hidden && closeSheet());
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.isComposing) return;
+    if (!el.sheet.hidden) closeSheet();
+    else closeSign();
+  });
+  el.sign.addEventListener('click', (e) => e.target.closest('[data-close]') && closeSign());
+  $('sign-approve').addEventListener('click', () => giveSign(true));
+  $('sign-back').addEventListener('click', () => {
+    sendingBack(true);
+    $('sign-note').focus();
+  });
+  $('sign-cancel').addEventListener('click', () => sendingBack(false));
+  $('sign-note').addEventListener('input', signSync);
+  $('sign-foot').addEventListener('submit', (e) => {
+    e.preventDefault();
+    giveSign(false);
+  });
   el.send.addEventListener('click', send);
   el.stop.addEventListener('click', () => S.current && api('stop', { session: S.current }).catch((err) => toast(err.message)));
   el.input.addEventListener('input', () => {

@@ -1,11 +1,15 @@
 // What of a session the remote page gets to see. Images stay on the Mac (a phone on a shared network should not pull
 // screenshots and pasted pictures), long tool results are cut, and stored-file paths are left out.
 
+import type { FlowRun, FlowSignoff } from '../../shared/flows';
 import type { AgentEvent, ArtifactInfo, LiveState, MessageOrigin, TranscriptItem } from '../../shared/types';
 import type { ImageInfo } from '../../shared/images';
 import type { AutoBlock } from '../../shared/auto-mode';
+import { tilde } from '../platform';
 
 export const MAX_RESULT = 20_000;
+/** The longest text to sign, all its results together: nobody reads more than that on a phone */
+export const MAX_SIGN = 200_000;
 
 /** A transcript item as the remote page receives it: a user item has an image count instead of data URLs. */
 export type RemoteItem =
@@ -93,4 +97,40 @@ export function remoteEvent(ev: AgentEvent): unknown | null {
     default:
       return ev;
   }
+}
+
+/** A flow's run that waits for a person, as the page lists it. `hash`: of what there is to sign now. */
+export interface RemoteWait {
+  run: string;
+  flow: string;
+  step: string;
+  why?: FlowSignoff['why'];
+  hash: string;
+}
+
+/** The text to sign. `cut`: it is too long to show all of it, so it is approved on the Mac: nobody signs what they could not see. */
+export interface RemoteSignoff extends RemoteWait {
+  person: string;
+  text: string;
+  shows: FlowSignoff['shows'];
+  files?: string[];
+  cut?: true;
+}
+
+export function remoteWait(run: FlowRun, { step, why, hash }: FlowSignoff): RemoteWait {
+  return { run: run.id, flow: run.flow.name, step, ...(why ? { why } : {}), hash };
+}
+
+export function remoteSignoff(run: FlowRun, s: FlowSignoff): RemoteSignoff {
+  let left = MAX_SIGN;
+  let short = false;
+  const fit = (text: string): string => {
+    const out = cut(text, Math.max(0, left));
+    if (out !== text) short = true;
+    left -= text.length;
+    return out;
+  };
+  const text = fit(s.text);
+  const shows = s.shows.map((x) => ({ title: x.title, markdown: fit(x.markdown) }));
+  return { ...remoteWait(run, s), person: s.person, text, shows, ...(s.files?.length ? { files: s.files.map((f) => tilde(f)) } : {}), ...(short ? { cut: true } : {}) };
 }
