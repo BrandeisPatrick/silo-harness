@@ -159,6 +159,8 @@ interface GitFile {
   abs: string;
   status: ChangeEntry['status'];
   untracked: boolean;
+  /** Added to git's index (or in a conflict): the last commit may not have it */
+  staged?: true;
 }
 
 export async function gitChangedFiles(top: string): Promise<GitFile[]> {
@@ -171,8 +173,8 @@ export async function gitChangedFiles(top: string): Promise<GitFile[]> {
     if (!rel || rel.endsWith('/')) continue;
     const abs = path.join(top, rel);
     if (xy === '??') files.push({ abs, status: 'added', untracked: true });
-    else if (xy.includes('D')) files.push({ abs, status: 'deleted', untracked: false });
-    else if (xy.includes('A')) files.push({ abs, status: 'added', untracked: false });
+    else if (xy.includes('D')) files.push({ abs, status: 'deleted', untracked: false, ...(/[AU]/.test(xy) ? { staged: true } : {}) });
+    else if (/[AU]/.test(xy)) files.push({ abs, status: xy.includes('A') ? 'added' : 'modified', untracked: false, staged: true });
     else if (xy === '!!') continue;
     else files.push({ abs, status: 'modified', untracked: false });
   }
@@ -356,7 +358,11 @@ export async function revertChange(session: TrackedSession, rawCwd: string, absP
   const f = files.find((x) => x.abs === abs);
   if (!f) throw new Error(`${name} has no git changes to revert.`);
   if (f.untracked) await putBack(null);
-  else {
+  else if (f.staged && !(await git(['cat-file', '-e', `HEAD:${rel.split(path.sep).join('/')}`], top).then(() => true, () => false))) {
+    // A new file that is staged: the last commit has none to check out
+    await putBack(null);
+    await git(['--literal-pathspecs', 'rm', '--cached', '--quiet', '--force', '--', rel], top);
+  } else {
     const now = await readNow(abs);
     if (now) await trashCopy(path.basename(diskOf(abs).at), now);
     await git(['--literal-pathspecs', 'checkout', 'HEAD', '--', rel], top);
