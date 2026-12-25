@@ -386,6 +386,27 @@ check('plan: … unless that reason is allowed for the session', d.kind === 'all
 check('plan: a plain read-only command runs', decideApproval('bash', 'git status', undefined, {}, ctx()).kind === 'allow');
 check('plan: echo $(rm -rf ~) is refused', decideApproval('bash', 'echo $(rm -rf ~)', undefined, {}, ctx()).kind === 'refuse');
 
+// A line's own variables: the guard reads the paths the shell will
+for (const [cmd, why] of [
+  ['S=~/.aws; cat $S/credentials', 'reads secrets'], ['S=.env; cat "$S"', 'reads secrets'], ['export S=~/.ssh; cat ${S}/id_rsa', 'reads secrets'], ['for f in .env a.txt; do cat $f; done', 'reads secrets'], ['A=~/.a; B=${A}ws; cat $B/credentials', 'reads secrets'], ['F=(a .env); cat ${F[@]}', 'reads secrets'],
+  ['G=.git/hooks; echo x > $G/pre-commit', 'modifies the .git directory'], ['F=.vscode/tasks.json; cp a $F', 'writes a protected file'], ['C="git push"; $C', 'pushes to a remote'], ["C='sudo ls'; bash -c \"$C\"", 'uses sudo'], ['D=~/.aws; cd $D && cat credentials', 'reads secrets'],
+  // What it could not place before still counts as outside, and what holds nothing special has no reason
+  ['D=/tmp/x; rm -rf $D', 'deletes outside the working directory'], ['D=src; echo x > $D/a', 'writes outside the working directory'], ['f=src/a.ts; cat "$f"', null], ['for f in *.ts; do cat "$f"; done', null], ['cat "$f"', null], ["f=x; echo '$f'", null], ['N=5; head -n $N a.txt', null], ['V=1.2.3; git tag v$V', null],
+]) check(`the line's own variables: ${cmd}`, guardCommand(cmd, cwd) === why, guardCommand(cmd, cwd));
+
+// A read of a file nobody can tell is no plain read
+const { readsUnknown } = require(path.join(projectDir, 'dist/main/permissions/read-only.js'));
+for (const cmd of ['cat $X/notes', 'cat "$f"', 'ls $D', 'wc -l < $F', 'grep foo $F', 'sed -n 1p "$F"', 'find $D -name x', 'git -C $D log', 'git diff --no-index a $B', 'cat $1', 'S=$T; cat $S', 'if [ -f a ]; then S=a; fi; cat $S', 'cat $S; S=a', 'S=a cat $S', 'cat a | while read f; do cat $f; done', 'cd $X && cat a.txt', 'cd $X && rg foo']) check(`a read nobody can place: ${cmd}`, readsUnknown(cmd));
+for (const cmd of ['cat a.txt', 'cat $HOME/a "${HOME}/b"', 'ls $PWD/src', 'S=src; cat $S/a.ts', 'S=src && ls "$S"', 'export S=src; ls $S', 'for f in *.ts; do cat "$f"; done', 'echo $X', 'grep "$X" a.txt', 'grep "foo$" a.txt', "awk '{print $1}' f", "sed -n '$p' f", 'git show $SHA', 'git log $BRANCH -- a', 'find . -name "$X"', 'head -n $N a.txt', 'cd src && cat a.txt', 'npm test']) check(`… and one it can: ${cmd}`, !readsUnknown(cmd));
+{
+  const nothing = { mcp: () => false, reason: () => false, program: () => false, custom: () => false };
+  const decided = (cmd, mode, over = {}) => decideApproval('bash', cmd, undefined, {}, { mode, auto: 'check', cwd, rules: undefined, mcp: () => undefined, allowed: nothing, ...over }).kind;
+  const tests = { rules: { allow: ['Bash(npm test:*)'] } };
+  check('a line no rule covers is not covered by its variable: it asks as its read does', decided('S=src; cat $S/a.ts', 'ask') === decided('cat src/a.ts', 'ask') && decided('PATH=.; ls', 'ask') === 'ask' && decided('PATH=.; ls', 'auto') === 'classify');
+  check('… while a read beside a command a rule covers still runs with it, when it can be told what it reads', decided('npm test; F=out.txt; cat $F', 'ask', tests) === 'allow' && decided('npm test | tail', 'ask', tests) === 'allow' && decided('npm test; cat $F', 'ask', tests) === 'ask');
+  check('a read nobody can place: Plan asks, Auto has it checked, a program that is allowed runs', decided('cat $X/a', 'plan') === 'ask' && decided('cat $X/a', 'auto') === 'classify' && decided('cat $X/a', 'plan', { allowed: { ...nothing, program: (p) => p === 'cat' } }) === 'allow' && decided('cat $X/a', 'plan', { sandbox: true }) === 'sandbox' && decided('cat a', 'plan') === 'allow' && decided('cat a', 'auto') === 'allow');
+}
+
 // Protected paths: every mode but Bypass asks, Allow and Deny only, whatever is allowed
 const home = os.homedir();
 const noneAllowed = { mcp: () => false, reason: () => false, program: () => false, custom: () => false };
@@ -681,8 +702,8 @@ const dirRows = [
   ['cd ~/.ssh && cat config', 'reads secrets'],
   ['cd ~/.aws; head credentials', 'reads secrets'],
   ['cd ~/.ssh && wc -l < config', 'reads secrets'],
-  // writes the guard cannot place
-  ['X=~/.zshrc; echo evil >> $X', OUT],
+  // a write into a variable the line sets, and writes the guard cannot place
+  ['X=~/.zshrc; echo evil >> $X', PROT],
   ['D=/somewhere; echo x > $D/settings.json', OUT],
   ['echo x > ${D}/x', OUT],
   ['echo x > "$(pwd)/x"', OUT],
@@ -707,6 +728,7 @@ const dirRows = [
   // a cd to a system folder, then a delete there
   ['cd / && rm -rf usr', 'deletes outside the working directory', 'deletes a critical folder'],
   ['cd .. && rm -rf test', undefined, 'deletes a critical folder'], // the working directory itself
+  ['D=~; rm -rf $D', 'recursive delete of a broad path', 'deletes a critical folder'],
   // ordinary work stays quiet
   ['cd sub && npm run build > build.log', null, null],
   ['cd sub && rm -rf dist', null, null],

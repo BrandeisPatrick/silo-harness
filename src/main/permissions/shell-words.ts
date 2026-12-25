@@ -228,6 +228,8 @@ export function substitutions(s: string): { inner: string[]; found: boolean } {
 /** A simple command lexed: its words (quotes removed, redirections left out) and what it redirects into and from. */
 export interface Lexed {
   words: string[];
+  /** Each of the words as it is written, quotes and all */
+  raw: string[];
   /** Files written by > >> >| &> &>> >&file <> */
   writes: string[];
   /** Files read by < and <> */
@@ -237,7 +239,7 @@ export interface Lexed {
 const BREAKS = new Set([' ', '\t', '\n', '<', '>', '|', ';', '&']);
 
 export function lex(cmd: string): Lexed {
-  const out: Lexed = { words: [], writes: [], reads: [] };
+  const out: Lexed = { words: [], raw: [], writes: [], reads: [] };
   let i = 0;
   const n = cmd.length;
   // One shell word from i: quotes removed, $(…) <(…) >(…) kept whole.
@@ -307,16 +309,17 @@ export function lex(cmd: string): Lexed {
       continue;
     }
     out.words.push(w);
+    out.raw.push(cmd.slice(start, i));
   }
   return out;
 }
 
-const WRAPPERS = new Set(['env', 'nohup', 'time', 'nice', 'exec', 'command', 'builtin', 'caffeinate']);
+export const WRAPPERS = new Set(['env', 'nohup', 'time', 'nice', 'exec', 'command', 'builtin', 'caffeinate']);
 /** A wrapper's options that take a value */
 const WRAPPER_VALUE_FLAGS: Record<string, string[]> = { env: ['-u', '-C', '-S', '-P'], nice: ['-n'], caffeinate: ['-t', '-w'], time: ['-o', '-f'] };
 /** Words that start a command without being its program */
-const LEADERS = new Set(['!', '{', '(', 'do', 'then', 'else', 'elif', 'if', 'while', 'until']);
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=/;
+export const LEADERS = new Set(['!', '{', '(', 'do', 'then', 'else', 'elif', 'if', 'while', 'until']);
+export const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=/;
 
 /** A simple command's program and arguments: leading keywords, env assignments and wrappers (env, nohup, time …) skipped. */
 export function argvOf(simple: string): { argv: string[]; assigns: boolean; lexed: Lexed } {

@@ -4,7 +4,7 @@
 import type { PermissionLists, PermissionMode, StoredRules } from '../../shared/types';
 import type { AllowedSite } from '../platform';
 import { siteCardLabels, type Site } from '../browser';
-import { commandWritesRuleFile, guardCommand, guardWrite, isHomeScanRoot, isReadOnlyCall, programsOf, reachesSpace, SCAN_REASON, SPACE_REASON, writesRuleFile } from '../permissions';
+import { commandWritesRuleFile, guardCommand, guardWrite, holdsSpaces, isHomeScanRoot, isReadOnlyCall, programsOf, reachesSpace, readsUnknown, SCAN_REASON, SPACE_REASON, writesRuleFile } from '../permissions';
 import { bashAllow, compileRules, mcpRuleMatches, pathAllow, type RepoProgram } from '../permissions';
 import type { McpToolRef } from '../mcp';
 import type { ApproveOptions } from '../tools';
@@ -211,7 +211,7 @@ function byTheRules(name: string, detail: string, target: string | undefined, op
   // secret, a Read rule names the exact path); Auto mode with its check sends it to the check.
   if (READ_TOOLS.has(name)) {
     // (another customer's space is the user's to open, each time: no rule, session answer or check does)
-    if (target && reachesSpace(target, cwd)) return ask(SPACE_REASON, [], true);
+    if (target && (reachesSpace(target, cwd) || ((name === 'grep' || name === 'glob') && holdsSpaces(target, cwd)))) return ask(SPACE_REASON, [], true);
     const why = (name === 'grep' || name === 'glob') && target && isHomeScanRoot(target, cwd) ? SCAN_REASON : SECRET_REASON;
     if (reasonAllowed(why)) return allow;
     if (why === SECRET_REASON && target && pathAllow('Read', target, cwd, rules).exact) return allow;
@@ -225,7 +225,10 @@ function byTheRules(name: string, detail: string, target: string | undefined, op
       const r = guardCommand(detail, cwd, folders);
       if (r && !reasonAllowed(r)) return ask(r, programsOf(detail), r === SPACE_REASON);
       // With the sandbox, the rest runs in a read-only one (no writes, no network), but a read that needs the network
-      return (!r && sandbox(true)) || allow;
+      const inside = r ? null : sandbox(true);
+      if (inside) return inside;
+      // A read of a file nobody can tell is asked about as any command is, unless its program is allowed
+      return readsUnknown(detail) && !bashAllow(detail, rules, (p) => ctx.allowed.program(p)).covered ? ask(null, programsOf(detail)) : allow;
     }
     return allow;
   }
@@ -258,8 +261,9 @@ function byTheRules(name: string, detail: string, target: string | undefined, op
       // (allowing sudo does not allow what sudo runs: a reason for that still counts below)
       if (always && !reasonAllowed(always)) return ask(always, programs);
       if (opts.sandboxBlock) return afterBlock(programs);
-      // A read-only command runs: in the sandbox when it is on, unless an allow rule covers it (it runs outside, as before)
-      if (!reason && isReadOnlyCall(name, detail)) return (!autoOk && sandbox(false)) || allow;
+      // A read-only command runs: in the sandbox when it is on, unless an allow rule covers it (it runs outside, as before).
+      // One that reads a file nobody can tell is no plain read: the sandbox takes it, or the check looks
+      if (!reason && isReadOnlyCall(name, detail) && !readsUnknown(detail)) return (!autoOk && sandbox(false)) || allow;
       if (reason && reasonAllowed(reason)) return allow;
       if (reason && autoOk && cmdCovers(reason)) return allow;
       if (!reason && autoOk) return allow;

@@ -218,20 +218,41 @@ function both(p: string): string[] {
   }
 }
 
-/** The folders that hold spaces: here, and in the home folders of the machines connected to. In lower case, since a Mac's disk takes SPACES/ACME for spaces/acme */
-const spaceRoots = forASecond(() => [...new Set([spacesDir(), ...homes().flatMap((h) => [CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME].map((d) => path.join(h, d, SPACES_DIR_NAME)))])].flatMap(both).map((p) => p.toLowerCase()));
+/** The folders that hold spaces: here, and in the home folders of the machines connected to */
+const spaceRoots = forASecond(() => [...new Set([spacesDir(), ...homes().flatMap((h) => [CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME].map((d) => path.join(h, d, SPACES_DIR_NAME)))].flatMap(both))]);
 
 /**
  * True for a path (absolute) in a space that is not this process's own, for the folder that holds them all, and for the one
- * above it, whose reading takes them along.
+ * above it, whose reading takes them along. In any case, since a Mac's disk takes SPACES/ACME for spaces/acme.
  */
 export function inOtherSpace(p: string): boolean {
   const own = spaceName()?.toLowerCase();
   const at = p.toLowerCase();
-  return spaceRoots().some((root) => {
+  return spaceRoots().map((r) => r.toLowerCase()).some((root) => {
     if (at.startsWith(root + path.sep)) return at.slice(root.length + 1).split(path.sep)[0] !== own;
     return at === root || (at === path.dirname(root) && fs.existsSync(path.join(p, SPACES_DIR_NAME)));
   });
+}
+
+/** Where removed spaces wait for the app to send them to the Trash */
+export const REMOVED_SPACES = '.removed';
+
+/**
+ * Each folder of spaces that has something of another space in it, with their names, all in lower case: for the command
+ * guard. The folder of those that were removed counts while one waits there for the Trash.
+ */
+export function otherSpaces(): { root: string; names: string[] }[] {
+  const own = spaceName()?.toLowerCase();
+  const dirs = (dir: string): string[] => {
+    try {
+      return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => !e.isFile()).map((e) => e.name);
+    } catch {
+      return [];
+    }
+  };
+  return spaceRoots()
+    .map((root) => ({ root: root.toLowerCase(), names: dirs(root).filter((n) => n.toLowerCase() !== own && (n !== REMOVED_SPACES || dirs(path.join(root, n)).length > 0)).map((n) => n.toLowerCase()) }))
+    .filter((r) => r.names.length > 0);
 }
 
 /** The folders of the other spaces that are there now, for the shell sandbox, whose profile names each */

@@ -15,7 +15,7 @@ import path from 'node:path';
 import { homes, tilde } from '../platform';
 import type { FileRules, StoredRules } from '../../shared/types';
 import { judgedCommand } from './paths';
-import { isReadOnlyCommand } from './read-only';
+import { isReadOnlyCommand, readsUnknown } from './read-only';
 import { allSimpleCommands, commandShape, lineCommands, substitutions, words } from './shell-words';
 import { escapeRegex } from './sandbox-profile';
 
@@ -358,7 +358,7 @@ export function opaqueCommand(command: string): boolean {
 }
 
 export interface BashAllow {
-  /** The parts no rule covers, which only read, with the line's `cd`s: the caller must find nothing to ask about in them */
+  /** The parts no rule covers, which only read, with the line's `cd`s and variables: the caller must find nothing to ask about in them */
   reads: string;
   /** Every command the line runs is covered by an allow rule or a program the session allowed, or only reads (`npm test | tail`) */
   covered: boolean;
@@ -394,7 +394,12 @@ export function bashAllow(command: string, rules: CompiledRules, sessionProgram:
   const reads: string[] = [];
   for (const simple of simples) {
     const m = matchTexts(simple, false);
-    if (!m.program) continue;
+    if (!m.program) {
+      // A variable set on its own (S=x; …) is no rule's either; what is read with it is judged with it
+      readOnly++;
+      if (m.assigns) reads.push(simple);
+      continue;
+    }
     if (m.program === 'cd') reads.push(simple);
     let best: BashStrength | null = null;
     for (const r of allows) {
@@ -406,7 +411,7 @@ export function bashAllow(command: string, rules: CompiledRules, sessionProgram:
     }
     const bySession = sessionProgram(m.program);
     if (best === null && !bySession) {
-      if (!isReadOnlyCommand(simple)) return none;
+      if (!isReadOnlyCommand(simple) || readsUnknown(raw, simple)) return none;
       readOnly++;
       reads.push(simple);
       exact = false;

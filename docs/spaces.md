@@ -45,7 +45,13 @@ Its keys are in the Keychain under its own name, "Silo Harness (acme)". A key, a
 - **`git`**: whose name commits made in the space carry, yours from the Diff pane and the agent's, on another machine too. No repository's config is changed. Without it, what git is set to.
 - **`useMine`**: which of your own the space also reads from outside it: `skills`, `agents`, `instructions` and `mcp` (your MCP servers; you sign in to each again here). None by default, so your own `~/.claude` and `~/.agents` are not read either. The box in **New space…** sets the first three. Your changes to the [system prompt](configure.md#the-system-prompt) are never read here.
 
-The agent does not reach from one space into another: a command or a file tool that names another space's folder asks you each time, in every mode but Bypass, with Allow and Deny only: no rule, hook or earlier answer opens it.
+The agent does not reach from one space into another. What would do so asks you each time, in every mode but Bypass, with Allow and Deny only: no rule, hook or earlier answer opens it. `silo run` refuses it. That is:
+
+- a file tool or a command that names another space's folder, also through a variable the command sets, or one nobody can tell below `~/.silo-harness`;
+- a command that takes a folder above them whole: `tar`, `cp -r`, `grep -r` or `find` on `~/.silo-harness` or your home folder. `ls ~/.silo-harness` does not ask;
+- the `silo` command told to work in another space, or in none from inside one: `--space`, `SILO_SPACE`, `silo space show`, `open` and `remove`.
+
+What runs outside every space is held the same way from all of them.
 
 ## What is not apart
 

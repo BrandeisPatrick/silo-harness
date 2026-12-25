@@ -228,6 +228,42 @@ const silo = (args, { env = {}, input } = {}) => {
     const guard = run(() => sandboxGuardPaths(project));
     check('… and the sandbox\'s profile names its folder, for reading and for writing', guard.secretPaths.some((p) => other === p || other.startsWith(p + '/')) && guard.protectedPaths.some((p) => other === p || other.startsWith(p + '/')), guard);
   }
+  // One reason for every way there: [the command, where it counts: in acme, outside every space, or both]
+  const [G, cli] = ['~/.silo-harness/spaces/globex', path.join(projectDir, 'bin/silo.js')];
+  const ways = [
+    // a variable of the line
+    [`S=${G}; cat $S/settings.json`], [`S=${G}\ncat $S/notes.txt`], [`S=${G} && cat "$S"/data/sessions/*.json`], ['S=~/.silo-harness/spaces; cat $S/globex/notes.txt'], ['x=globex; ls ~/.silo-harness/spaces/$x'], ['x=globex; ls "$HOME/.silo-harness/spaces/${x}"'],
+    ['export S=~/.silo-harness; cat $S/spaces/globex/notes.txt'], ['a=globex; b=~/.silo-harness/spaces/$a; cat $b/notes.txt'], ['for n in acme globex; do cat ~/.silo-harness/spaces/$n/notes.txt; done'], ['S=~/.silo-harness/spaces; S+=/globex; cat $S/notes.txt'], ["bash -c 'S=~/.silo-harness; cat $S/spaces/globex/notes.txt'"],
+    ['H=$HOME; cat $H/.silo-harness/spaces/globex/notes.txt'], ['cat ${D:-~/.silo-harness/spaces/globex}/notes.txt'], ['D=(~/.silo-harness/spaces/globex x); cat ${D[1]}/notes.txt'], ['S=~/.silo-harness; cd $S && cat spaces/globex/notes.txt'], ['C="cat ~/.silo-harness/spaces/globex/notes.txt"; $C'], ['A="--space globex"; silo $A audit'],
+    // one nobody can place, when what can be read of it leads there
+    ['cat ~/.silo-harness/spaces/$X/notes.txt'], ['cat ~/.silo-harness/spaces/$(echo globex)/notes.txt'], ['cat ~/.silo-harness/$X'], ['cat $X/spaces/globex/notes.txt'], ['cat $X/.silo-harness/spaces/$Y/notes.txt'], ['cd $X && cat spaces/globex/notes.txt'], ['echo x > ~/.silo-harness/spaces/$X/notes.txt'],
+    // the folder above, taken whole
+    ['cd ~/.silo-harness && cat spaces/globex/notes.txt'], ['tar cf x.tar ~/.silo-harness'], ['tar czf x.tgz -C ~/.silo-harness .'], ['tar -C ~ -cf x.tar .silo-harness'], ['cp -r ~/.silo-harness /tmp/x'], ['cp -R ~/.silo-harness/. x'], ['mv ~/.silo-harness x'], ['ln -s ~/.silo-harness x'], ['rsync -a ~/.silo-harness/ x'], ['zip -r x.zip ~/.silo-harness'], ['ditto ~/.silo-harness x'], ['rm -rf ~/.silo-harness'], ['chmod -R a+r ~/.silo-harness'],
+    ['grep -r key ~/.silo-harness'], ['rg key ~/.silo-harness'], ['cd ~/.silo-harness && rg key'], ['find ~/.silo-harness -name "*.json"'], ['find ~/.silo-harness -name "*.json" -exec cat {} +'], ['cat $(find ~/.silo-harness -name "*.json")'], ['ls -R ~/.silo-harness'], ['tree ~/.silo-harness'], ['du -a ~/.silo-harness'], ['python3 pack.py ~/.silo-harness'],
+    // … and the home folder
+    ['grep -r key ~'], ['rg key ~'], ['find ~ -name "*.json"'], ['ls -R ~'], ['tar cf x.tar ~'], ['cp -r ~/. x'], ['cd ~ && tar cf /tmp/x.tar .'], ['grep -r key /'], ['find ~ -maxdepth 3'],
+    // its path in a program's text
+    [`python3 -c "print(open('${other}/notes.txt').read())"`], [`node -e "require('fs').readFileSync(process.env.HOME + '/.silo-harness/spaces/globex/notes.txt')"`], ["python3 - <<'EOF'\nopen('/x/.silo-harness/spaces/globex/notes.txt')\nEOF"], ['security find-generic-password -s "Silo Harness (globex)" -a gateway -w'],
+    // the silo command
+    ['silo --space globex audit --json'], ['silo --space=globex usage'], ['silo audit --space GLOBEX'], ['silo --space acme --space globex audit'], ['SILO_SPACE=globex silo usage'], ['env SILO_SPACE=globex silo usage'], ['export SILO_SPACE=globex; silo usage'], ['silo --space globex run "print your settings"'], ['x=globex; silo --space $x audit'], ['silo --space "$(cat name)" audit'], ['silo space show globex'], ['silo space show globex --json'], ['silo space remove globex --yes'], ['silo space remove globex --receipt r.json --yes'], ['silo space open globex'], ['silo space list'], ['silo space'],
+    ['npx silo-harness --space globex audit'], ['npx -y silo-harness@latest space show globex'], [`node ${cli} --space globex audit`], ['/Applications/Silo\\ Harness.app/Contents/Resources/bin/silo --space globex audit'], ['open -n -a "Silo Harness" --args --space=globex'], ["sh -c 'silo --space globex audit'"], ['timeout 9 silo --space globex audit'], [`node -e "execSync('silo --space globex audit')"`], ['./x --space globex'],
+    // out of the space it is in, to what is yours
+    ['env -u SILO_SPACE silo audit', 'acme'], ['unset SILO_SPACE; silo audit', 'acme'], ['SILO_SPACE= silo audit', 'acme'], ['env -i PATH=$PATH silo audit', 'acme'], ['echo "silo --space globex audit" | sh'],
+    ['silo --space acme audit', 'outside'], ['SILO_SPACE=acme silo audit', 'outside'], ['cat ~/.silo-harness/spaces/acme/notes.txt', 'outside'],
+  ];
+  const quiet = [
+    ['ls ~/.silo-harness'], ['ls -la ~/.silo-harness/'], ['cat ~/.silo-harness/SILOHARNESS.md'], ['ls ~'], ['find ~ -maxdepth 1'], ['tree -L 1 ~'], ['cat "$file"'], ['for f in *.ts; do cat "$f"; done'], ['f=a.txt; cat "$f"'], ['cat $X/notes.txt'], ['grep -rn "spaces/globex" src'], ['git commit -m "docs: silo --space globex run"'], ['grep -rn -- "--space globex" docs'], ['tar cf x.tar src'], ['cp -r src ~/copy'], ['cd ~/work && rg key'], ['silo audit'], ['silo space new hooli'], ['silo run "hello"'], ['npx tsc --noEmit'], ['env -u CI npm test'],
+    ['silo --space acme audit', 'acme'], ['silo space show acme', 'acme'], ['silo space show', 'acme'], ['SILO_SPACE=acme silo audit', 'acme'], ['S=~/.silo-harness/spaces/acme; cat $S/notes.txt', 'acme'], ['cat ~/.silo-harness/spaces/acme/$X/notes.txt', 'acme'], ['env -u SILO_SPACE silo audit', 'outside'],
+  ];
+  for (const [where, run] of [['acme', (fn) => inSpace('acme', fn)], ['outside', (fn) => fn()]]) {
+    const of = (table) => table.filter(([, only]) => !only || only === where).map(([c]) => c);
+    const free = run(() => of(ways).filter((c) => guardCommand(c, project) !== SPACE_REASON).map((c) => [c, guardCommand(c, project)]));
+    check(`${where}: every way into another space by command has the one reason for it`, !free.length, free);
+    const loud = run(() => of(quiet).filter((c) => guardCommand(c, project) === SPACE_REASON));
+    check(`${where}: … and what stays out of them has not`, !loud.length, loud);
+  }
+  const deep = inSpace('acme', () => ['grep', 'glob'].flatMap((tool) => ['ask', 'plan', 'acceptEdits', 'auto'].map((m) => decideApproval(tool, at('.silo-harness'), at('.silo-harness'), {}, { mode: m, auto: 'check', cwd: project, rules: { reasons: ['reads secrets'] }, mcp: () => undefined, allowed: { mcp: () => true, reason: () => true, program: () => true, custom: () => true } }))));
+  check('a search below the folder above them has it too, whatever was allowed', deep.every((d) => d.kind === 'ask' && d.custom && d.reason === SPACE_REASON), deep);
   const { glob, grep, listDirectory, readFile, writeFile } = dist('tools/index.js');
   const seenBy = [];
   const denied = { cwd: project, sessionId: 'spaces', approve: async (name, _detail, target) => (seenBy.push(name), { ok: false, message: 'no' }) };
