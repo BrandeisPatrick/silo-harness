@@ -27,9 +27,13 @@ export function toolOff(cfg: AppConfig, name: string, mcp?: Pick<McpTools, 'look
   // (submit_plan ends Plan mode: it stays, whatever a list or a rule says)
   if (name === 'submit_plan') return null;
   if (turnedOff(cfg, name)) return `Not available: ${name} is turned off in the settings (tools.off). Do without it, or ask the user.`;
-  const rule = refusesWhole(compileRules(cfg.allowRules?.[projectFolder(cfg.workingDirectory)], cfg.permissions), name, name.startsWith('mcp__') ? mcp?.lookup(name)?.server : undefined);
+  const rule = deniedWhole(cfg, name, mcp);
   return rule && deniedByRule(rule.rule, rule.file);
 }
+
+/** The deny rule that takes the whole tool */
+export const deniedWhole = (cfg: AppConfig, name: string, mcp?: Pick<McpTools, 'lookup'> | null): ReturnType<typeof refusesWhole> =>
+  refusesWhole(compileRules(cfg.allowRules?.[projectFolder(cfg.workingDirectory)], cfg.permissions), name, name.startsWith('mcp__') ? mcp?.lookup(name)?.server : undefined);
 
 /** What the system prompt says of them, since the rest of it speaks of the usual tools; '' when none is off. */
 export function toolsOffNote(cfg: AppConfig): string {

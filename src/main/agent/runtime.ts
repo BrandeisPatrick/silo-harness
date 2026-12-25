@@ -7,6 +7,7 @@ import { subagentLimits } from '../config';
 import { cardRules, isPermissionMode, normalizeStoredRules } from '../permissions';
 import { projectFolder } from '../platform';
 import { modelOf, sessionConfig } from '../providers';
+import type { AnsweredFrom } from '../../shared/records';
 import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PermissionMode, PlanInfo, RefusedAction, SendResult, SessionMeta, SessionAgent, SessionModel, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
 import type { App, Disposer } from '../app';
@@ -477,14 +478,14 @@ export class SessionRuntime {
 
   /**
    * Answers an approval card, whichever session holds it, with everything the answer implies (a mode switch, a saved
-   * project rule, a browser site always allowed). False when no session has that card any more.
+   * project rule, a browser site always allowed). False when no session has that card any more. `from`: where the person was.
    */
-  respondApproval(id: string, ok: boolean, always = false, scope: ApprovalScope = 'session'): boolean {
+  respondApproval(id: string, ok: boolean, always = false, scope: ApprovalScope = 'session', from?: AnsweredFrom): boolean {
     const agent = this.findApproval(id);
     if (!agent) return false;
     // The rule belongs to the project of the session that asked, which need not be the one on screen.
     const project = projectFolder(agent.cwd());
-    const outcome = agent.resolveApproval(id, ok, always, scope === 'project' || scope === 'skill' ? scope : 'session');
+    const outcome = agent.resolveApproval(id, ok, always, scope === 'project' || scope === 'skill' ? scope : 'session', from);
     if (outcome.folder) {
       const s = agent.session;
       const next = withFolder(outcome.folder, agent.cwd(), s.folders);

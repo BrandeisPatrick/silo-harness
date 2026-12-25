@@ -416,7 +416,7 @@ async function main() {
   await waitFor(win, `!!document.querySelector('.card.approval:not(.decided)')`);
   f.calls.length = 0;
   await tap(win, '.card.approval:not(.decided) button.primary');
-  check('tapping Allow reached the runtime: allow once, session scope', await waitFor(win, `document.querySelector('.card.approval')?.classList.contains('decided')`) && JSON.stringify(f.calls.find((c) => c[0] === 'respondApproval')) === JSON.stringify(['respondApproval', 'ap-1', true, false, 'session']), f.calls);
+  check('tapping Allow reached the runtime: allow once, session scope', await waitFor(win, `document.querySelector('.card.approval')?.classList.contains('decided')`) && JSON.stringify(f.calls.find((c) => c[0] === 'respondApproval')) === JSON.stringify(['respondApproval', 'ap-1', true, false, 'session', 'phone']), f.calls);
   f.status.set(A, { running: true });
   live.approvals = [];
   live.tools = [];
@@ -476,7 +476,7 @@ async function main() {
   await tap(win, `.card.approval:not(.decided) button[data-a="session"]`);
   await waitFor(win, `${lastCard}.classList.contains('decided')`);
   bc = await cardInfo();
-  check('… "for this session" reaches the runtime and the card says so, as the desktop does', JSON.stringify(f.calls.find((c) => c[0] === 'respondApproval')) === JSON.stringify(['respondApproval', 'ap-b1', true, true, 'session']) && bc.decision === desktop.browserDecision(siteCard.browser, true, 'session'), { calls: f.calls, bc });
+  check('… "for this session" reaches the runtime and the card says so, as the desktop does', JSON.stringify(f.calls.find((c) => c[0] === 'respondApproval')) === JSON.stringify(['respondApproval', 'ap-b1', true, true, 'session', 'phone']) && bc.decision === desktop.browserDecision(siteCard.browser, true, 'session'), { calls: f.calls, bc });
   const buyCard = { type: 'approval_request', id: 'ap-b2', name: 'browser_click', detail: 'Click "Pay now" on shop.example\nTo finish the order the user asked for', mode: 'bypass', reason: '"Pay now" looks like a purchase', alwaysLabel: '', projectLabel: '', note: 'This looks like a payment page', browser: { card: 'purchase', site: 'shop.example' } };
   live.approvals = [buyCard];
   f.status.set(A, { running: true, attention: 'approval' });
@@ -490,7 +490,7 @@ async function main() {
   await tap(win, `.card.approval:not(.decided) button[data-a="deny"]`);
   await waitFor(win, `${lastCard}.classList.contains('decided')`);
   bc = await cardInfo();
-  check('… Deny reaches the runtime and the card says it was denied there, as the desktop does', JSON.stringify(f.calls.find((c) => c[0] === 'respondApproval')) === JSON.stringify(['respondApproval', 'ap-b2', false, false, 'session']) && bc.decision === desktop.browserDecision(buyCard.browser, false, 'once'), { calls: f.calls, bc });
+  check('… Deny reaches the runtime and the card says it was denied there, as the desktop does', JSON.stringify(f.calls.find((c) => c[0] === 'respondApproval')) === JSON.stringify(['respondApproval', 'ap-b2', false, false, 'session', 'phone']) && bc.decision === desktop.browserDecision(buyCard.browser, false, 'once'), { calls: f.calls, bc });
   // A message to an unrelated session: Deny, "Allow messages to … for this session" and Allow, as on the Mac
   const sendCard = { type: 'approval_request', id: 'ap-s1', name: 'session_send', detail: `Send to session "${sessions.b.title}" (${sessions.b.id}):\n\nThe API client is split; rebase on it.`, mode: 'ask', alwaysLabel: `Allow messages to "${sessions.b.title}" for this session`, projectLabel: '' };
   live.approvals = [sendCard];
@@ -503,7 +503,7 @@ async function main() {
   await tap(win, `.card.approval:not(.decided) button[data-a="session"]`);
   await waitFor(win, `${lastCard}.classList.contains('decided')`);
   bc = await cardInfo();
-  check('… "for this session" reaches the runtime', JSON.stringify(f.calls.find((c) => c[0] === 'respondApproval')) === JSON.stringify(['respondApproval', 'ap-s1', true, true, 'session']) && bc.decision === 'Allowed for this session', { calls: f.calls, bc });
+  check('… "for this session" reaches the runtime', JSON.stringify(f.calls.find((c) => c[0] === 'respondApproval')) === JSON.stringify(['respondApproval', 'ap-s1', true, true, 'session', 'phone']) && bc.decision === 'Allowed for this session', { calls: f.calls, bc });
   f.status.set(A, { running: true });
   live.approvals = [];
 

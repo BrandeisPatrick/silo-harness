@@ -5,6 +5,7 @@ import type { AutoBlock } from './auto-mode';
 import type { ArtifactInfo } from './workspace';
 import type { CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PlanInfo, QuestionAnswer, QueuedMessage, SessionMeta, TaskItem, UserQuestion } from './session';
 import type { CallRecord, RunInfo, RunResult } from './history';
+import type { ToolDecision } from './records';
 
 export type AgentEvent =
   /**
@@ -18,7 +19,8 @@ export type AgentEvent =
   | { type: 'thinking_done' }
   | { type: 'tool_start'; id: string; name: string; args: unknown; mcp?: McpCallNames }
   /** `halted`, when it was not its own doing that it did not go through. refused: the user, a rule, a hook, Auto mode's check or a flow's `may` said no. stopped: a stop ended it on its way. skipped: a stop came before it ran */
-  | { type: 'tool_end'; id: string; name: string; result: string; ok: boolean; halted?: 'refused' | 'stopped' | 'skipped'; image?: string; durationMs?: number; sandbox?: SandboxMark }
+  /** `decided`: what let it run or kept it from running; none when it never came to that (bad arguments, an unknown tool) */
+  | { type: 'tool_end'; id: string; name: string; result: string; ok: boolean; halted?: 'refused' | 'stopped' | 'skipped'; image?: string; durationMs?: number; sandbox?: SandboxMark; decided?: ToolDecision }
   /**
    * Token usage of one model call (prompt = input incl. history and cached tokens, completion = generated). Emitted
    * after each call. The cache counts, of the prompt, only when the provider reports them.

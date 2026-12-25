@@ -45,7 +45,8 @@ export const SANDBOX_REASON = 'reaches outside the sandbox';
  */
 export type ApprovalDecision =
   | { kind: 'allow' }
-  | { kind: 'refuse'; message: string }
+  /** `by`: the flow whose step it is refuses it; else the mode does */
+  | { kind: 'refuse'; message: string; by?: 'flow' }
   | { kind: 'ask'; reason: string | null; programs: string[]; custom: boolean; firm?: boolean; /** Its reason names programs of the repository's: who said yes before did not know of them */ names?: boolean }
   | { kind: 'classify'; reason: string | null; programs: string[]; /** It runs programs of the repository's own too (ApproveOptions.starts) */ starts?: boolean }
   | { kind: 'sandbox'; readOnly: boolean };
@@ -170,7 +171,7 @@ function byTheRules(name: string, detail: string, target: string | undefined, op
   const check = (reason: string | null, programs: string[]): ApprovalDecision => (ctx.auto === 'paused' ? ask(reason, programs, !!reason && PROTECTED_REASONS.has(reason)) : { kind: 'classify', reason, programs });
   // A step of a flow does no more than its file says, whatever the mode or the rules allow
   const walled = ctx.may && flowRefuses(ctx.may, name, detail, opts, ctx.mcp);
-  if (walled) return refuse(walled);
+  if (walled) return { kind: 'refuse', message: walled, by: 'flow' };
   // Only the site card has the wider answers; the rest (a sensitive site's act, a browser_eval, a purchase, an account) are Allow and Deny.
   // In Auto mode with its check running, a site, sensitive or eval card goes to the check (which may still ask);
   // purchase and account cards are the user's in every mode, and a paused or unavailable check shows the card.

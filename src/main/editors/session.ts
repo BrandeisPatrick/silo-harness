@@ -343,7 +343,7 @@ export class EditorSession {
     ]);
     const ok = id === 'once' || id === 'session';
     if (ok && call) this.link.update({ sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress' });
-    this.app.runtime.respondApproval(ev.id, ok, id === 'session');
+    this.app.runtime.respondApproval(ev.id, ok, id === 'session', 'session', 'editor');
   }
 
   private async question(ev: Of<'question_request'>): Promise<void> {

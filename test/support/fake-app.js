@@ -55,8 +55,8 @@ function fakeApp(projectDir, opts = {}) {
     status: (id) => status.get(id) || { running: false },
     live: (id) => live.get(id) || emptyLive(),
     list: () => store.list().map((m) => ({ ...m, status: status.get(m.id) || { running: false } })),
-    respondApproval: (id, ok, always, scope) => {
-      calls.push(['respondApproval', id, ok, always, scope]);
+    respondApproval: (id, ok, always, scope, from) => {
+      calls.push(['respondApproval', id, ok, always, scope, from]);
       return opts.onApproval ? opts.onApproval(id, ok, always, scope) : id !== 'gone';
     },
     allowBlocked: (sessionId, id) => {

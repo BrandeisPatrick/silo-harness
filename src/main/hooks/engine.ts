@@ -101,6 +101,8 @@ export interface HookOutcome {
   permissionReason?: string;
   /** Where the hook is from whose word that is */
   permissionBy?: HookSourceKind;
+  /** The hook that blocked it or decided the permission, as Settings → Hooks lists it */
+  by?: string;
   updatedInput?: Record<string, unknown>;
   /** additionalContext and plain-stdout context, in the order the hooks are listed */
   context: string[];
@@ -353,6 +355,7 @@ export class HookEngine {
       if (v.failure) out.failed = true;
       if (v.failure && !v.block) out.notices.push(`${label} hook error: [${cmd}]: ${v.failure}`);
       if (v.block) {
+        if (!blocks.length) out.by = cmd;
         const viaExit = v.exitCode === 2 || !!v.failure;
         // Claude Code's wording; on these events it is feedback for the model, not an error.
         const word = event === 'Stop' || event === 'SubagentStop' || event === 'TaskCompleted' ? 'feedback' : 'error';
@@ -363,6 +366,7 @@ export class HookEngine {
       if (v.permission && (!out.permission || rank[v.permission] > rank[out.permission])) {
         out.permission = v.permission;
         out.permissionBy = c.source;
+        if (!blocks.length) out.by = cmd;
         out.permissionReason = v.permissionReason;
         out.updatedInput = v.permission === 'allow' || v.permission === 'ask' ? v.updatedInput : undefined;
       } else if (v.permission && v.permission === out.permission && !out.updatedInput && v.updatedInput) {

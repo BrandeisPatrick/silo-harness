@@ -82,7 +82,7 @@ export class Api {
         const ok = bool(body, 'ok');
         const always = bool(body, 'always', false);
         // Scope is fixed: the remote can allow once or for the session, never save a rule for the project.
-        const found = rt.respondApproval(id, ok, ok && always, 'session');
+        const found = rt.respondApproval(id, ok, ok && always, 'session', 'phone');
         json(res, found ? 200 : 404, found ? { ok: true } : { ok: false, error: 'That request was already answered.' });
         break;
       }

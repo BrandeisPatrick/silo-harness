@@ -31,6 +31,7 @@ import { complete, noToolsNotice, uniqueCallIds, type CompletionHost, type Reply
 import { callSource, chargeSession, runCost, startRequest, startRunTally, takeRunTally, type CallInfo, type CallSource } from '../providers';
 import { logModelId } from '../providers';
 import type { RunInfo, RunResult } from '../../shared/history';
+import type { AnsweredFrom } from '../../shared/records';
 import { isNativeAnthropic, thinkingModeOf, type ThinkingMode } from '../providers';
 import { CUT_CALL_TEXT, cutWhileWriting, REFUSAL_NOTICE, TurnGuards } from './turn-guards';
 import { LearnedStore } from './learned';
@@ -40,6 +41,7 @@ import type { ClassifiedAction } from './classifier';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
 import { madeCall } from './flow-wall';
 import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan, type Allowed, type ApprovalOutcome, type PendingApproval } from './approvals';
+import { Decisions } from './decided';
 import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
 import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, messageFor, queue, sendNow, startTurn, stopTurnClock, takeBack, takeSendingNow, unqueue } from './queue';
@@ -217,6 +219,8 @@ export class Agent {
   refusedLast: { callId?: string; action: RefusedAction } | null = null;
   /** What the run's tool calls work with */
   private callContext: ToolContext | null = null;
+  /** What let each call run or not, until it ends */
+  readonly decisions = new Decisions();
   /** The model and API of the run's own calls, which their usage is charged to (cost.ts) */
   private costSource: CallSource | null = null;
   /** The checkpoint that file changes are recorded on during a run (the latest user message) */
@@ -392,8 +396,8 @@ export class Agent {
     stop(this);
   }
 
-  resolveApproval(id: string, ok: boolean, always = false, scope: ApprovalScope = 'session'): ApprovalOutcome {
-    return resolveApproval(this, id, ok, always, scope);
+  resolveApproval(id: string, ok: boolean, always = false, scope: ApprovalScope = 'session', from?: AnsweredFrom): ApprovalOutcome {
+    return resolveApproval(this, id, ok, always, scope, from);
   }
 
   hasQuestion(id: string): boolean {
