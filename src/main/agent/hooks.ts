@@ -52,6 +52,9 @@ export function hasHooks(host: HooksHost, event: HookEvent): boolean {
   }
 }
 
+/** A session that does a step of a flow says so in every hook's input: a check can be for one step alone */
+const ofFlow = ({ flow, agent }: Session): Record<string, unknown> => (flow ? { ...(flow.name ? { flow: flow.name } : {}), step: flow.step, ...(flow.round ? { round: flow.round } : {}), ...(agent ? { agent_type: agent.name } : {}) } : {});
+
 /**
  * Runs the hooks of one event for this session, when there are any. Their messages and non-blocking errors become
  * quiet notices; a handler's statusMessage shows in the status line while it runs.
@@ -71,7 +74,7 @@ export async function fireHook(host: HooksHost, event: HookEvent, fields: Record
       transcriptPath: transcriptPath ?? host.store.file(host.session.id),
       permissionMode: host.getConfig().permissionMode,
       sub: !!host.session.parentId,
-      fields,
+      fields: { ...ofFlow(host.session), ...fields },
       ...rest,
       status: (text) => host.emit({ type: 'hook_status', text }),
     });
@@ -102,9 +105,11 @@ export async function stopHooks(host: HooksHost, last: string, continues: number
   const active = continues > 0;
   const signal = host.abortController?.signal;
   const parent = host.session.parentId;
+  // (a matcher written before agents had names here goes on matching all of them)
+  const agent = host.session.agent?.name ?? SUB_SESSION;
   const fields: Record<string, unknown> = { stop_hook_active: active, last_assistant_message: last };
   const out = parent
-    ? await host.fireHook('SubagentStop', { ...fields, agent_id: host.session.id, agent_type: SUB_SESSION, agent_transcript_path: host.store.file(host.session.id) }, { match: [SUB_SESSION], sessionId: parent, transcriptPath: host.store.file(parent), signal })
+    ? await host.fireHook('SubagentStop', { ...fields, agent_id: host.session.id, agent_type: agent, agent_transcript_path: host.store.file(host.session.id) }, { match: [...new Set([agent, SUB_SESSION])], sessionId: parent, transcriptPath: host.store.file(parent), signal })
     : await host.fireHook('Stop', fields, { signal });
   if (!out?.block) return null;
   const event = parent ? 'SubagentStop' : 'Stop';
@@ -115,6 +120,19 @@ export async function stopHooks(host: HooksHost, last: string, continues: number
   if (active && !out.jsonBlock) return null;
   host.emit({ type: 'error', kind: 'notice', message: `A ${event} hook sent the model back to work: ${plainReason(out.block)}` });
   return out.block;
+}
+
+/**
+ * TaskCompleted: the session hands over what it was given to do (a step of a flow), before that counts. `block`: what a
+ * hook found wrong with it, for the model to put right; `broke`: a hook with failClosed did not work, which the model
+ * cannot put right; `stop`: a hook ended the work.
+ */
+export async function completedHooks(host: HooksHost, fields: Record<string, unknown>, signal?: AbortSignal): Promise<{ block?: string; broke?: boolean; stop?: string }> {
+  const out = await host.fireHook('TaskCompleted', fields, { signal });
+  if (out?.stop) return { stop: host.hookStop ?? '' };
+  if (!out?.block) return {};
+  host.emit({ type: 'error', kind: 'notice', message: `A TaskCompleted hook did not let it pass: ${plainReason(out.block)}` });
+  return { block: plainReason(out.block), ...(out.broke ? { broke: true } : {}) };
 }
 
 /** A Notification hook, not waited for: permission_prompt when an approval card waits, idle_prompt when a run ends unseen (never in a run nobody watches). */

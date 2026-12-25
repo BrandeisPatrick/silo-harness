@@ -115,8 +115,11 @@ export interface Session {
   toolGroups?: string[];
   /** Set on a dream's session: the dream, and how many of its proposals wait for the user (see dreaming/) */
   dream?: { id: string; waiting?: number };
-  /** Set on a session that does a step of a flow: the run, the step, and what it may do at most (agent/flow-wall.ts); not copied to a fork */
-  flow?: { run: string; step: string; may: FlowAccess };
+  /**
+   * Set on a session that does a step of a flow: the run, the step, and what it may do at most (agent/flow-wall.ts); not
+   * copied to a fork. For hooks also the flow's name, and the round the step is in.
+   */
+  flow?: { run: string; step: string; may: FlowAccess; name?: string; round?: number };
   /**
    * How long each turn worked, in ms, for the "Worked for 53s" line over its process (the window only; nothing of it
    * reaches a model). Keyed by the place of the turn's user message among the messages the transcript shows as user

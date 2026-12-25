@@ -374,8 +374,8 @@ export function readResult(event: HookEvent, h: { onFailure?: 'continue' | 'bloc
   const stderr = firstLine(r.stderr);
   const base: Partial<Verdict> = { exitCode: r.code, ...(stderr ? { stderr } : {}) };
   if (r.code === 2) {
-    // Stop and SubagentStop: a missing script is not a reason to keep the model working.
-    if ((event === 'Stop' || event === 'SubagentStop') && !r.stdout.trim() && /No such file or directory|not found/i.test(r.stderr)) {
+    // A missing script is not a reason to keep the model working.
+    if ((event === 'Stop' || event === 'SubagentStop' || event === 'TaskCompleted') && !r.stdout.trim() && /No such file or directory|not found/i.test(r.stderr)) {
       return { ...base, failure: `Failed with non-blocking status code: ${stderr}`, label: 'error' };
     }
     const v: Verdict = 'json' in parsed ? verdictFromOutput(event, parsed.json, base) : { label: '', ...base };

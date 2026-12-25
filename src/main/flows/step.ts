@@ -4,7 +4,7 @@
 
 import type { FlowAccess, FlowStep } from '../../shared/flows';
 import type { AgentEvent, PermissionMode, SessionAgent, SessionModel } from '../../shared/types';
-import { accessOf, actsOutside, overLimit } from '../agent';
+import { accessOf, actsOutside, completedHooks, overLimit } from '../agent';
 import type { App, Disposer, SubagentsService } from '../app';
 import type { McpManager } from '../mcp';
 import { actionDetails, actionLine, BASH_TOOLS, narrower } from '../permissions';
@@ -14,10 +14,12 @@ import { firstMessage, type Message, nextMessage, reminder } from './brief';
 import { FINISH, finishTool } from './finish';
 import type { Did, DoneBy, Out } from './journal';
 import { clip } from './material';
-import type { RunState, StepState, Unit } from './state';
+import { briefOf, type RunState, type StepState, type Unit } from './state';
 
 /** A turn that ends without a result is reminded this often */
 const REMINDERS = 2;
+/** The user's hooks may send a result back this often; then a person decides */
+const SENT_BACK = 8;
 /** The longest the shell tool lets a command run */
 const COMMAND_MS = 600_000;
 
@@ -37,7 +39,7 @@ export interface StepHost {
 }
 
 /** For the record of the run */
-export type Noted = (Did & { t: 'refused'; why: string }) | (Did & { t: 'acted'; how: 'ok' | 'failed' | 'cut' });
+export type Noted = { t: 'held'; why: string } | (Did & { t: 'refused'; why: string }) | (Did & { t: 'acted'; how: 'ok' | 'failed' | 'cut' });
 
 /** What a session for a step is made with, worked out before it is made (an agent's model is looked up) */
 export interface Made {
@@ -125,6 +127,7 @@ export class StepAtWork {
   private error = '';
   private dropped = false;
   private takeBack: Disposer | null = null;
+  private sentBack = 0;
   private readonly forgotten: { tokens: number; usd: number };
   /** Its calls that have not ended; asks: a card is up for it, so it has not run */
   private readonly calls = new Map<string, { name: string; args: unknown; asks?: string }>();
@@ -164,6 +167,8 @@ export class StepAtWork {
   /** Sends it to work. An error: it did not start. */
   start(): string | null {
     const { step } = this.step;
+    const session = this.app.store.get(this.session);
+    if (session?.flow) Object.assign(session.flow, { name: this.state.flow.name, round: this.step.round });
     if (step.kind === 'command') {
       return this.say({ text: `[Flow "${this.state.flow.name}", step "${step.name}"]\n\nRuns \`${step.command}\`` }, { call: { name: 'bash', args: { command: step.command, description: clip(`${this.state.flow.name}: ${step.name}`, 80), timeout_ms: COMMAND_MS } } });
     }
@@ -172,8 +177,32 @@ export class StepAtWork {
       if (this.dropped) throw new Error('The run was stopped.');
       this.host.hand(out);
       this.handed = true;
-    }));
+    }, (out, signal) => this.seen(out, signal)));
     return this.say(this.goesOn ? nextMessage(this.state, this.step, this.unit, check) : firstMessage(this.state, this.step, this.unit, check));
+  }
+
+  /** The user's TaskCompleted hooks look at a result before it counts */
+  private async seen(out: Out, signal?: AbortSignal): Promise<{ wrong: string } | Out> {
+    const { step } = this.step;
+    const entry = this.unit.entry === undefined ? '' : `/${this.unit.entry + 1}`;
+    const { block, broke, stop } = await completedHooks(
+      this.app.runtime.agentFor(this.session),
+      {
+        task_id: `${this.state.id}/${step.name}${entry}`,
+        task_subject: step.name,
+        task_description: briefOf(this.state, step),
+        silo_result: out.text,
+        ...(out.approved === undefined ? {} : { silo_approved: out.approved, silo_problems: out.problems ?? [] }),
+      },
+      signal,
+    );
+    if (this.dropped || signal?.aborted) throw new Error('The run was stopped.');
+    if (stop !== undefined) return { text: `A hook stopped it: ${stop}`, stuck: true };
+    if (block === undefined) return out;
+    this.host.did({ t: 'held', why: scrub(block) });
+    if (!broke && ++this.sentBack <= SENT_BACK) return { wrong: block };
+    const why = broke ? `A hook that has to look at its result did not work: ${block}` : `A hook did not let its result pass, ${this.sentBack} times. The last time: ${block}`;
+    return { text: `${why}\n\nThe result:\n${out.text}`, stuck: true };
   }
 
   /** `goesOn`: it is part of the request before it, and what that cost counts (agent/spending.ts) */
@@ -205,10 +234,12 @@ export class StepAtWork {
     if (ev.reason === 'error') return this.over({ why: this.error || 'It gave no reason.' });
     // (a reminder would be stopped at once, and a new request would have as much again: that is for the user to say)
     if (ev.reason === 'max_spend') return this.host.dear(overLimit(this.app.store.get(this.session)!, this.app.configIn(this.state.cwd)) ?? '');
+    // (nor does a reminder go around a hook of the user's)
+    if (ev.hook) return this.giveUp(`A hook stopped it: ${ev.hook}`);
     if (!this.host.mayGoOn()) return;
     if (this.reminded >= REMINDERS) {
       const last = clip(ev.text ?? '', 400);
-      return this.giveUp(`It ended its turn ${REMINDERS + 1} times without handing over a result.${ev.hook ? ` A hook stopped it: ${ev.hook}.` : ''}${last ? ` Its last words: ${last}` : ''}`);
+      return this.giveUp(`It ended its turn ${REMINDERS + 1} times without handing over a result.${last ? ` Its last words: ${last}` : ''}`);
     }
     this.reminded++;
     // (after everybody has heard that the run is over)

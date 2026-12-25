@@ -226,6 +226,9 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
       case 'acted':
         outside.push({ ...action(e), how: e.how });
         break;
+      case 'held':
+        happened(e, `A hook did not let the result of "${e.step}"${e.entry === undefined ? '' : `, entry ${e.entry + 1},`} pass: ${e.why}`);
+        break;
       case 'pause':
         happened(e, `It paused. ${e.reason}`);
         break;

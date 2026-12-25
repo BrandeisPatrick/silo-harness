@@ -99,8 +99,11 @@ function read(step: FlowStep, check: boolean, args: Args): Out {
   return { ...out, text: out.text || (approved ? 'Approved.' : 'Not approved.'), approved, ...(problems.length ? { problems } : {}) };
 }
 
-/** The tool for one step. `check`: it judges another step's work. `hand` writes the result down, and throws when it cannot. */
-export function finishTool(step: FlowStep, check: boolean, hand: (out: Out) => void): Tool {
+/**
+ * The tool for one step. `check`: it judges another step's work. `hand` writes the result down, and throws when it
+ * cannot; `look` comes before it: what the user's hooks find wrong with the result, or what is handed over in its place.
+ */
+export function finishTool(step: FlowStep, check: boolean, hand: (out: Out) => void, look: (out: Out, signal?: AbortSignal) => Promise<{ wrong: string } | Out>): Tool {
   let over = false;
   return {
     name: FINISH,
@@ -108,7 +111,7 @@ export function finishTool(step: FlowStep, check: boolean, hand: (out: Out) => v
     parameters: parameters(step, check),
     readOnly: true,
     checksArgs: true,
-    async run(args: Args) {
+    async run(args: Args, ctx) {
       if (over) return { content: 'The step was handed over already. End your turn.', last: true };
       let out: Out;
       try {
@@ -116,6 +119,11 @@ export function finishTool(step: FlowStep, check: boolean, hand: (out: Out) => v
       } catch (err) {
         if (err instanceof Misfit) return { content: `Error: ${err.message}` };
         throw err;
+      }
+      if (!out.stuck) {
+        const seen = await look(out, ctx.signal);
+        if ('wrong' in seen) return { content: `Error: This was not handed over yet. A check of the user's found:\n${numbered([seen.wrong])}\n\nPut it right, then call ${FINISH} again with the whole result, not only what changed.` };
+        out = seen;
       }
       hand(out);
       over = true;

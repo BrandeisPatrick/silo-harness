@@ -159,7 +159,7 @@ const notices = (app) => app.evaluate(`[...document.querySelectorAll('#messages 
       const sec = document.querySelector('#sp-sec-developer');
       return { events: [...sec.querySelectorAll('.sp-hook .sp-row-desc')].map((e) => e.textContent.split(' · ')[0]), hooks: [...sec.querySelectorAll('.sp-hook')].map((e) => e.innerText.replace(/\\s+/g, ' ')), runs: [...sec.querySelectorAll('.sp-hook-run')].map((e) => e.innerText.replace(/\\s+/g, ' ')) };
     })()`);
-    const ORDER = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'SubagentStop', 'PreCompact', 'PostCompact', 'SessionEnd'];
+    const ORDER = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PermissionDenied', 'SafetyCheck', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'SubagentStart', 'SubagentStop', 'TaskCompleted', 'GoalCheck', 'PreCompact', 'Compact', 'PostCompact', 'SessionEnd'];
     check('Settings → Developer → Hooks lists the hooks in event order, each naming its event', ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'].every((g) => page.events.includes(g)) && page.events.every((e, i) => i === 0 || ORDER.indexOf(page.events[i - 1]) <= ORDER.indexOf(e)), page.events);
     check('… each with its matcher, type and file', page.hooks.some((t) => /block-rm\.sh/.test(t) && /matcher Bash/.test(t) && /if Bash\(rm \*\)/.test(t) && /settings\.json/.test(t)), page.hooks);
     check('… and the mod\'s hooks with the mod\'s name as the source', page.hooks.some((t) => /Hooks fixture/.test(t) && /Mod/.test(t)), page.hooks);

@@ -606,7 +606,15 @@ const script = (dir, name, body) => {
     state.replies.push({ content: 'sub done' });
     await sub.run('do a part');
     const subIn = JSON.parse(fs.readFileSync(subFile, 'utf8'));
-    check('G: SubagentStop for a sub-session, from the parent\'s point of view', subIn.hook_event_name === 'SubagentStop' && subIn.session_id === parent.id && subIn.agent_id === child.id && subIn.last_assistant_message === 'sub done' && !fs.existsSync(`${subFile}.stop`), subIn);
+    check('G: SubagentStop for a sub-session, from the parent\'s point of view', subIn.hook_event_name === 'SubagentStop' && subIn.session_id === parent.id && subIn.agent_id === child.id && subIn.last_assistant_message === 'sub done' && subIn.agent_type === 'sub-session' && !fs.existsSync(`${subFile}.stop`), subIn);
+    // One of the user's agents goes by its name; a matcher for all sub-sessions still finds it
+    agentGroups = [{ event: 'SubagentStop', matcher: 'sub-session', handlers: [cmd(`cat > ${subFile}`)] }, { event: 'SubagentStop', matcher: 'reviewer', handlers: [cmd(`echo ran > ${subFile}.named`)] }, { event: 'SubagentStop', matcher: 'writer', handlers: [cmd(`echo ran > ${subFile}.other`)] }];
+    const asAgent = store.create({ cwd: work, parentId: parent.id, origin: 'spawn' });
+    asAgent.agent = { name: 'reviewer', prompt: 'You review.' };
+    reset();
+    state.replies.push({ content: 'reviewed' });
+    await new Agent(() => config, { navigate: async (u) => u }, store, () => [], () => {}, undefined, artifacts, undefined, { hooks: hooksEngine, session: asAgent }).run('review it');
+    check("G: agent_type is the agent's own name, for a matcher too", JSON.parse(fs.readFileSync(subFile, 'utf8')).agent_type === 'reviewer' && fs.existsSync(`${subFile}.named`) && !fs.existsSync(`${subFile}.other`));
     mock.close();
   }
 

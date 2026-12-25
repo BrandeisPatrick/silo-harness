@@ -64,6 +64,8 @@ export type Fact =
   /** Something a step was not allowed to do, and something it did outside this computer: for the record (record.ts) */
   | ({ t: 'refused'; session: string; why: string } & Did & UnitId)
   | ({ t: 'acted'; session: string; how: 'ok' | 'failed' | 'cut' } & Did & UnitId)
+  /** A hook of the user's did not let a result pass, and its step had to put that right first */
+  | ({ t: 'held'; session: string; why: string } & UnitId)
   /** Nothing runs any more until the user says so */
   | { t: 'pause'; reason: string; reached?: keyof FlowLimits }
   | { t: 'resume'; limits?: FlowLimits; by?: string }
@@ -105,7 +107,7 @@ export interface GoBack {
 export type Entry = Fact & { at: number; ms: number };
 
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
-const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'pause', 'resume', 'mode', 'told', 'stop', 'end'] satisfies Fact['t'][]);
+const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'held', 'pause', 'resume', 'mode', 'told', 'stop', 'end'] satisfies Fact['t'][]);
 /** Written often, and nothing is lost with the last one of them: they do not wait for the disk */
 const LIGHT = new Set<Fact['t']>(['spent', 'wait']);
 

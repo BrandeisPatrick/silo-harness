@@ -14,7 +14,7 @@
   var HOOK_EVENTS = [
     'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PermissionDenied', 'SafetyCheck',
     'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'SubagentStart', 'SubagentStop',
-    'GoalCheck', 'PreCompact', 'Compact', 'PostCompact', 'SessionEnd',
+    'TaskCompleted', 'GoalCheck', 'PreCompact', 'Compact', 'PostCompact', 'SessionEnd',
   ];
   var RESERVED_SEATS = ['transcript', 'status', 'sidebar'];
   var LOOK_TARGETS = ['conversation', 'composer'];

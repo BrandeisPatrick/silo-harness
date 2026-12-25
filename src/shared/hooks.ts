@@ -15,6 +15,7 @@ export type HookEvent =
   | 'Stop'
   | 'SubagentStart'
   | 'SubagentStop'
+  | 'TaskCompleted'
   | 'GoalCheck'
   | 'PreCompact'
   | 'Compact'

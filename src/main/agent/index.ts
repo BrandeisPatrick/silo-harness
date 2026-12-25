@@ -12,6 +12,7 @@ export { MAX_GOAL_CHARS, newGoal, pauseGoal } from './goal';
 export { checkedBy } from './goal-command';
 export { SUB_SESSION, subagentHooks } from './decision-hooks';
 export { type Delivery, type Handover, handoverOf, type HandoverResult } from './handover';
+export { completedHooks } from './hooks';
 export { LearnedStore } from './learned';
 export { SessionRuntime } from './runtime';
 export { agentPrompt, changesText, promptProblems, resolvePrompt } from './prompt-changes';

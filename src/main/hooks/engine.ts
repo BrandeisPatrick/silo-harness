@@ -93,6 +93,8 @@ export interface HookOutcome {
   failed?: boolean;
   /** Set when the action is blocked: what the model (or the user) is told */
   block?: string;
+  /** … and one of those that blocked only did not work (failClosed) */
+  broke?: true;
   /** A hook blocked with a JSON decision (not exit code 2 or a failure) */
   jsonBlock?: boolean;
   permission?: 'allow' | 'deny' | 'ask';
@@ -352,10 +354,11 @@ export class HookEngine {
       if (v.failure && !v.block) out.notices.push(`${label} hook error: [${cmd}]: ${v.failure}`);
       if (v.block) {
         const viaExit = v.exitCode === 2 || !!v.failure;
-        // Claude Code's wording; on Stop and SubagentStop it is feedback for the model, not an error.
-        const word = event === 'Stop' || event === 'SubagentStop' ? 'feedback' : 'error';
+        // Claude Code's wording; on these events it is feedback for the model, not an error.
+        const word = event === 'Stop' || event === 'SubagentStop' || event === 'TaskCompleted' ? 'feedback' : 'error';
         blocks.push(viaExit ? `${label} hook ${word}: [${cmd}]: ${v.block}` : v.block);
         if (!viaExit) out.jsonBlock = true;
+        if (v.failure) out.broke = true;
       }
       if (v.permission && (!out.permission || rank[v.permission] > rank[out.permission])) {
         out.permission = v.permission;
