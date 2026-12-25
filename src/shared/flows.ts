@@ -123,7 +123,7 @@ export interface FlowStepRun {
   usd?: number;
   /** each: entries done, and how many there are */
   progress?: { done: number; of: number };
-  /** Newest last; none for a person and a command */
+  /** Newest last; none for a person */
   sessions: FlowSession[];
   /** state waiting: for a signature, for an answer to a card, or for an answer to a question (in the step's last session) */
   waits?: 'signature' | 'approval' | 'question';
@@ -169,7 +169,7 @@ export interface FlowRun {
   /** `usd` is not there when the price of a model is unknown: then only tokens and time count */
   spent: { usd?: number; tokens: number; minutes: number };
   limits: FlowLimits;
-  /** state waiting for a signature */
+  /** state waiting for a signature, or stuck: approve (go on as it is) or send back (try again, with a note) */
   signoff?: FlowSignoff;
   /** state paused at a limit: which one */
   reached?: keyof FlowLimits;
@@ -188,19 +188,33 @@ export interface FlowRunSummary {
   at?: string;
 }
 
+/** What a project's flow file runs, for the user to agree to: before its first start, and after each change of it */
+export interface FlowConsent {
+  /** Sent back with the start when they agree; it stands for exactly what `runs` shows */
+  hash: string;
+  /** Steps, commands, agents, models, limits and what acts outside: a line each */
+  runs: string[];
+}
+
 export interface FlowsRpc {
   /** The flows a session can start: its project's, the user's, and plugins' (those with mistakes included) */
   'flows.list': (sessionId: string) => FlowInfo[];
   /** Runs that belong to a session, newest first; without an id, every run */
   'flows.runs': (sessionId?: string) => FlowRunSummary[];
   'flows.run': (runId: string) => FlowRun | null;
-  /** Starts one: `answers` are for its `asks` */
-  'flows.start': (sessionId: string, name: string, answers: Record<string, string>) => { ok: true; runId: string } | { ok: false; error: string };
+  /**
+   * Starts one: `answers` are for its `asks`. With `consent` it did not start: the file came with the project, so the
+   * user sees what it runs first, and the same call with that hash as `agreed` starts it.
+   */
+  'flows.start': (sessionId: string, name: string, answers: Record<string, string>, agreed?: string) => { ok: true; runId: string } | { ok: false; error: string; consent?: FlowConsent };
   'flows.stop': (runId: string) => { ok: boolean; error?: string };
   /** Goes on after a pause; `limits` raises the ones named */
   'flows.resume': (runId: string, limits?: FlowLimits) => { ok: boolean; error?: string };
-  /** Signs, or sends back with a note. `hash` is the one that was shown: refused when something changed since. */
-  'flows.sign': (runId: string, answer: { step: string; hash: string; approve: boolean; note?: string }) => { ok: boolean; error?: string };
+  /**
+   * Signs, or sends back with a note. `hash` is the one that was shown: refused when something changed since. `entries`:
+   * sent back to an `each` step, only these of its entries go back (from 0); without it, all.
+   */
+  'flows.sign': (runId: string, answer: { step: string; hash: string; approve: boolean; note?: string; entries?: number[] }) => { ok: boolean; error?: string };
   /** Reveals the flow's file, or makes a first one in the project */
   'flows.open': (sessionId: string, name?: string) => { ok: boolean; error?: string };
 }
