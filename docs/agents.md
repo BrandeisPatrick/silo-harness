@@ -50,7 +50,7 @@ A file is read when its agent starts. The sub-session keeps what it read: editin
 - **Ask for it:** "have the code-reviewer agent look at this", or `@agent-code-reviewer`. The model knows each agent's name and description, and starts one with `session_spawn` and `agent` when the task fits. The card names the agent, its model and its tools.
 - **Yourself:** `/agent code-reviewer Check the parser`. `/agent` alone lists them.
 
-It is a sub-session like any other: it runs in the background, sits under its parent in the sidebar, reports back when it finishes, and counts toward the same limits. It knows nothing of the conversation but its brief. The Environment card names the agent of the session on screen.
+It is a sub-session like any other: it runs in the background, sits under its parent in the sidebar, reports back when it finishes, and counts toward the same limits, which you can change under Advanced in Settings → Agents. It knows nothing of the conversation but its brief. The Environment card names the agent of the session on screen.
 
 `silo run` starts no sub-sessions, so no agents.
 

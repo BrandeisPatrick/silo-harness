@@ -334,7 +334,7 @@ get(id): Session | undefined;                agentFor(id): Agent;          // ma
 create(opts?: { cwd?; parentId?; origin?: SessionOrigin; title?; foreground? }): SessionMeta;
 send(id, text, attachments?, opts?: { origin?: MessageOrigin; from?: string }): SendResult; // run, or queue when running
 stop(id): void;  stopAll(): void;  shutDown(): void;  // the app quits: every run stops and no other starts
-isRunning(id): boolean;  running(): string[];   // MAX_RUNNING = 6
+isRunning(id): boolean;  running(): string[];   // at most subagents.maxTotal (6)
 status(id): SessionStatus;  live(id): LiveState;  meta(id): SessionMeta;  list(): SessionMeta[];  // metas carry status
 respondApproval(id, ok, always?, scope?): boolean;   // finds the agent holding the card; mode switch / project rule for that session's folder
 respondPlan(sessionId, planId, decision): void;       // marks the plan; build decisions switch the mode and start the build (unless a claimPlans handler takes it)

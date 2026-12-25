@@ -8,7 +8,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { SettingsLayer, contentHash, trustKey } = require(path.join(projectDir, 'dist/main/config/settings.js'));
 const { setupSettings } = require(path.join(projectDir, 'dist/main/config/setup.js'));
 const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
-const { check, done, sleep, eventually } = require('./support/check.js');
+const { check, done, same, sleep, eventually } = require('./support/check.js');
 
 // The service logs each problem once; keep it out of the suite's output and check it instead.
 const warnings = [];
@@ -237,6 +237,22 @@ const fileOf = (layer, scope) => layer.info().files.find((f) => f.scope === scop
     check('valid env entries listed as env.NAME', u.keys.includes('env.OA_T_OK') && !u.keys.includes('env.OA_T_NUM'));
     layer.restoreEnv();
     check('restoreEnv removes a variable that did not exist', process.env.OA_T_OK === undefined);
+  }
+
+  // --- subagents: the limits on sub-sessions, the user's alone -----------------------
+  {
+    const dir = tmp();
+    writeProject(dir, { subagents: { maxTotal: 12 }, maxTurns: 9 });
+    const layer = new SettingsLayer({ userFile: write(tmp(), 'settings.json', { subagents: { maxDepth: 3, maxRunning: 13, maxChildren: 0, maxTotal: 8, maxFun: 1 } }) });
+    const out = layer.load({ ...base(dir), settingsTrusted: trustedFor(dir) });
+    const why = (scope) => fileOf(layer, scope).invalid.map((i) => `${i.key}: ${i.message}`);
+    check('subagents: your own file sets them, within bounds', out.subagents.maxDepth === 3 && out.subagents.maxTotal === 8 && out.subagents.maxRunning === undefined && out.subagents.maxChildren === undefined, out.subagents);
+    check('subagents: … what is out of bounds is said', same(why('user'), ['subagents.maxRunning: expected a whole number from 1 to 12', 'subagents.maxChildren: expected a whole number from 1 to 100', 'subagents.maxFun: not a subagents setting (known: maxDepth, maxRunning, maxChildren, maxTotal)']), why('user'));
+    check("subagents: a project's trusted file may not", out.maxTurns === 9 && same(why('project'), ["subagents: a project's settings.json may not set subagents; set it in Settings → Agents or your own settings.json"]), why('project'));
+    const { normalizeConfig } = require(path.join(projectDir, 'dist/main/config/index.js'));
+    const usual = { maxDepth: 2, maxRunning: 4, maxChildren: 12, maxTotal: 6 };
+    check('subagents: the usual numbers when nothing is set', same(normalizeConfig(base(dir)).subagents, usual), normalizeConfig(base(dir)).subagents);
+    check('subagents: a hand-edited config.json: nonsense is the usual number, too much the most', same(normalizeConfig({ ...base(dir), subagents: { maxDepth: 'deep', maxRunning: 0, maxChildren: 1000, maxTotal: 2.5 } }).subagents, { ...usual, maxChildren: 100 }));
   }
 
   // --- workingDirectory -----------------------------------------------------------

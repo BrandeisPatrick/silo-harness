@@ -6,7 +6,7 @@ export type { McpApi, McpCallNames, McpOAuthConfig, McpScope, McpServerConfig, M
 export type { AgentInfo, ArtifactInfo, ArtifactKind, ArtifactsApi, ChangeDiff, ChangeEntry, ChangePart, ChangesApi, CommandInfo, CommandResult, FileHit, FilesApi, InstructionsApi, SkillInfo, SkillsApi, TerminalApi, TerminalTabInfo } from './workspace';
 export type { CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PlanApi, PlanInfo, QuestionAnswer, QueuedMessage, RewindResult, SessionGoal, SendResult, SessionAgent, SessionMeta, SessionModel, SessionOrigin, SessionsApi, SessionStatus, TaskItem, TranscriptItem, UserQuestion } from './session';
 export type { AgentEvent, CheckVerdictWord, FailKindWord, LiveState, RetryInfo, RunEndReason } from './events';
-export type { AppConfig } from './config';
+export type { AppConfig, SubagentLimits } from './config';
 export type { RefusedAction, SiloRunEvent, SiloRunOptions, SiloRunResult } from './run';
 export type { SiloHarnessApi } from './window-api';
 // The Browser pane's state shapes live in browser.ts (tabs, popups, the config section); kept here for the imports.

@@ -31,8 +31,8 @@ const { check, done } = require('./support/check.js');
       if (d.isDirectory()) {
         if (d.name !== 'remote') walk(p);
       } else if (p.endsWith('.ts')) {
-        // A tool definition: `name: 'x'`, a description, then its parameters (slash commands and features have none)
-        for (const m of fs.readFileSync(p, 'utf8').matchAll(/name: '([a-z_]+)',\s*\n\s*description:(?:(?!\bname: ')[\s\S]){0,2000}?\bparameters:/g)) registered.add(m[1]);
+        // A tool definition: `name: 'x'`, a description (or a getter for one), then its parameters (slash commands and features have none)
+        for (const m of fs.readFileSync(p, 'utf8').matchAll(/name: '([a-z_]+)',\s*\n(?:\s*\/\/[^\n]*\n)?\s*(?:description:|get description\(\))(?:(?!\bname: ')[\s\S]){0,2000}?\bparameters:/g)) registered.add(m[1]);
       }
     }
   };

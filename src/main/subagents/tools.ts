@@ -7,7 +7,7 @@ import { worktreeInfo } from '../workspace';
 import { cardLines, modelWords, notesText, prepareAgent, whyNoAgentWorktree } from './agents';
 import { SubagentError } from './directory';
 import { PEER_CAP } from './messages';
-import type { Subagents } from './service';
+import { limitsText, type Subagents } from './service';
 
 async function guarded(fn: () => Promise<ToolResult> | ToolResult): Promise<ToolResult> {
   try {
@@ -34,16 +34,22 @@ async function branchNote(here: string, there: string): Promise<string> {
   return `\n\nIts files are not in this folder: it worked in the git worktree ${w.root}${w.branch ? `, on the branch ${w.branch}` : ''} (${worktreeState(w)}).${commit}${merge}`;
 }
 
+/** What session_spawn is for; the limits in force come after it */
+const SPAWN_TEXT =
+  'Start a sub-session: a separate agent session in the same folder that works on a piece of the job in the background, side by side with this one. Returns at once; the sub-session reports here by itself each time it finishes a turn, so do not wait or poll. ' +
+  'The sub-session knows nothing of this conversation: `prompt` is its whole brief. Make it self-contained: the goal, the files or area to work on, what done looks like, and what to report back. ' +
+  'Use it for independent pieces of work that can run in parallel, or a side investigation that should not fill this conversation. ' +
+  'When pieces that run side by side change the same files, give each `worktree`: true. ';
+
 export function subagentTools(app: App, svc: Subagents): Tool[] {
   const dir = svc.directory;
   const named = (ref: unknown, ctx: ToolContext) => dir.resolve(String(ref ?? ''), { from: ctx.sessionId, byModel: true });
   const spawn: Tool = {
     name: 'session_spawn',
-    description:
-      'Start a sub-session: a separate agent session in the same folder that works on a piece of the job in the background, side by side with this one. Returns at once; the sub-session reports here by itself each time it finishes a turn, so do not wait or poll. ' +
-      'The sub-session knows nothing of this conversation: `prompt` is its whole brief. Make it self-contained: the goal, the files or area to work on, what done looks like, and what to report back. ' +
-      'Use it for independent pieces of work that can run in parallel, or a side investigation that should not fill this conversation. ' +
-      'When pieces that run side by side change the same files, give each `worktree`: true. Limits: at most 4 running and 12 in all per session; a sub-session of a sub-session cannot start more.',
+    // Read for each request: the user can change the limits it names while the app runs
+    get description() {
+      return SPAWN_TEXT + limitsText(svc.limits());
+    },
     parameters: {
       type: 'object',
       properties: {

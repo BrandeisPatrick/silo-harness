@@ -170,6 +170,17 @@ export function parseInteger(text: string, min: number, max: number): Parsed<num
   return { ok: true, value: n };
 }
 
+/**
+ * The limits on sub-sessions, as Settings → Agents lists them. `most` is the main process's (config/subagent-limits.ts);
+ * test/settings-page.js checks that the two agree.
+ */
+export const SUB_SESSION_LIMITS = [
+  { key: 'maxRunning', title: 'Running per session', desc: 'Sub-sessions one session has at work at once.', most: 12 },
+  { key: 'maxChildren', title: 'Started per session', desc: 'Sub-sessions one session may start in all.', most: 100 },
+  { key: 'maxDepth', title: 'Levels', desc: '1: a sub-session starts none of its own.', most: 4 },
+  { key: 'maxTotal', title: 'Running in all', desc: 'Every session at work at once, yours included.', most: 12 },
+] as const;
+
 const fmt = (n: number) => n.toLocaleString('en-US');
 
 /** An http(s) URL; the trailing slash is dropped. */

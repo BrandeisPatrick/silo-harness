@@ -143,8 +143,7 @@ export class SessionMessages {
         return;
       }
       if (origin === 'session') this.report(sessionId, ev);
-      // A run slot is free now
-      for (const s of this.app.store.all()) if (this.wantsRoom(s.id)) this.handOverSoon(s.id);
+      this.roomAgain();
     } else if (ev.type === 'session_changed') {
       // The end of a compaction says so (and little else does while messages wait)
       if (this.wantsRoom(sessionId)) this.handOverSoon(sessionId);
@@ -284,6 +283,11 @@ export class SessionMessages {
     const list = this.afterRun.get(sessionId) ?? [];
     list.push(text);
     this.afterRun.set(sessionId, list);
+  }
+
+  /** A run slot is free: what waited for room is tried again. */
+  roomAgain(): void {
+    for (const s of this.app.store.all()) if (this.wantsRoom(s.id)) this.handOverSoon(s.id);
   }
 
   /** Wired to runtime.onStatus: a receiver whose plan was decided (or that runs again) gets its held messages. */

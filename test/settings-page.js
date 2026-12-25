@@ -48,6 +48,8 @@ const { check, done } = require('./support/check.js');
   check('"abc" is not a number', !p.ok && /whole number/.test(p.error), p);
   p = m.parseInteger('16,384', 2048, 1048576);
   check('thousands separators are allowed', p.ok && p.value === 16384, p);
+  const { SUBAGENT_LIMITS } = require(path.join(projectDir, 'dist/main/config/index.js'));
+  check("the page's limits on sub-sessions are the main process's", JSON.stringify(m.SUB_SESSION_LIMITS.map((l) => [l.key, l.most]).sort()) === JSON.stringify(Object.entries(SUBAGENT_LIMITS).map(([k, l]) => [k, l.most]).sort()), m.SUB_SESSION_LIMITS.map((l) => [l.key, l.most]));
   check('decimals are refused for whole numbers', !m.parseInteger('12.5', 1, 100).ok);
   check('an empty number is refused', !m.parseInteger(' ', 1, 100).ok);
   p = m.parseUrl('http://localhost:11434/v1/');

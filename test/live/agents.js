@@ -102,6 +102,24 @@ const js = (v) => JSON.stringify(v);
     await ev(`document.querySelector('.sp-picker-item').click()`);
     await app.waitFor(`oc.getConfig().then((c) => !Object.keys(c.agentModels ?? {}).length)`, 5000, 'the way back');
     check('its file again: nothing stored', (await model('code-reviewer')) === 'haiku');
+
+    // The limits on sub-sessions, under Advanced
+    await ev(`document.querySelector('#sp-sec-agents .sp-page-advanced .sp-disclosure').click()`);
+    await app.waitFor(`document.querySelector('#subagents-maxRunning')?.offsetHeight > 0`, 5000, 'the limits');
+    const limit = (key) => ev(`document.querySelector('#subagents-${key}').value`);
+    const keys = ['maxRunning', 'maxChildren', 'maxDepth', 'maxTotal'];
+    check('the limits on sub-sessions show the usual numbers', js(await Promise.all(keys.map(limit))) === js(['4', '12', '2', '6']), await Promise.all(keys.map(limit)));
+    const type = (key, value) => ev(`(() => { const i = document.querySelector('#subagents-${key}'); i.value = '${value}'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+    await type('maxRunning', '8');
+    await app.waitFor(`oc.getConfig().then((c) => c.subagents.maxRunning === 8)`, 5000, 'the limit to be saved');
+    check('a changed one is saved, the others stay', js(await ev(`oc.getConfig().then((c) => c.subagents)`)) === js({ maxDepth: 2, maxRunning: 8, maxChildren: 12, maxTotal: 6 }));
+    await type('maxDepth', '9');
+    await app.waitFor(`/Must be from 1 to 4/.test(document.querySelector('#sp-row-subagents-maxDepth').innerText)`, 5000, 'the refusal');
+    check('one out of bounds is refused, and says why', (await ev(`oc.getConfig().then((c) => c.subagents.maxDepth)`)) === 2);
+    await type('maxDepth', '1');
+    await app.waitFor(`oc.getConfig().then((c) => c.subagents.maxDepth === 1)`, 5000, 'the corrected one');
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'agents-limits'));
     await ev(`document.querySelector('#settings-close').click()`);
     await sleep(200);
 

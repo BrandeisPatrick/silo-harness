@@ -6,6 +6,17 @@ import type { DreamingConfig } from './dreaming';
 import type { ModsConfig } from './mods';
 import type { VoiceConfig } from './voice';
 
+export interface SubagentLimits {
+  /** How deep sub-sessions nest: 1, and a sub-session starts none of its own */
+  maxDepth: number;
+  /** Sub-sessions of one session that run at the same time */
+  maxRunning: number;
+  /** Sub-sessions one session may start in all */
+  maxChildren: number;
+  /** Sessions that run at the same time in the whole app, the user's own included */
+  maxTotal: number;
+}
+
 export interface AppConfig {
   /** The provider in use: 'ollama', 'portkey' or a name in `providers` */
   provider: ProviderKind;
@@ -106,6 +117,8 @@ export interface AppConfig {
   toolConcurrency?: number;
   /** How many times a goal's check may send the agent back to work before the user's next message (absent: 25) */
   goalMaxChecks?: number;
+  /** How deep sub-sessions nest and how many there are, and how many sessions run at once (config/subagent-limits.ts has the defaults) */
+  subagents?: SubagentLimits;
   /** `/worktree setup`: the command that runs in a new git worktree, by project folder; '' for none though a settings.json names one */
   worktreeSetup?: Record<string, string>;
   /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */

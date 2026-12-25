@@ -107,6 +107,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         voice: { ...current.voice, ...next.voice },
         autoMode: { ...current.autoMode, ...next.autoMode } as AppConfig['autoMode'],
         sandbox: { ...current.sandbox, ...next.sandbox },
+        subagents: { ...current.subagents, ...next.subagents } as AppConfig['subagents'],
         // Named providers change through the files, the command line and providers.setModel only.
         providers: current.providers,
         mcpServers: current.mcpServers,

@@ -12,6 +12,7 @@ import { isRecord, parseSite } from '../platform';
 import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
 import { configDir, onMachine, projectConfigDir, projectFolder } from '../platform';
+import { SUBAGENT_LIMITS } from './subagent-limits';
 import { hooksSchema, validateHooks } from '../hooks';
 import { parseRule } from '../permissions';
 
@@ -95,8 +96,11 @@ const folderList: Check = Object.assign((v: unknown): string | null => {
   return null;
 }, { schema: stringList.schema });
 
+/** One of the limits on sub-sessions (subagent-limits.ts) */
+const limit = (key: keyof typeof SUBAGENT_LIMITS, what: string): Check => describe(intBetween(1, SUBAGENT_LIMITS[key].most), `${what} Default ${SUBAGENT_LIMITS[key].usual}. Your own settings.json only.`);
+
 /** Sections a settings file may set field by field. */
-const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'voice' | 'worktrees', Record<string, Check>> = {
+const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'worktrees', Record<string, Check>> = {
   ollama: {
     baseURL: describe(str, "The Ollama server's OpenAI-compatible endpoint, e.g. http://localhost:11434/v1."),
     model: describe(str, 'The Ollama model tag, e.g. qwen3:8b.'),
@@ -149,6 +153,12 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
   voice: {
     provider: describe(str, 'The provider that writes down what you say in the chat bar, by name, e.g. openai or groq. Empty: voice input is off. Your own settings.json only.'),
     model: describe(str, "Its speech-to-text model; empty: the service's usual one, e.g. gpt-transcribe for OpenAI. Your own settings.json only."),
+  },
+  subagents: {
+    maxDepth: limit('maxDepth', 'How deep sub-sessions nest: 1, and a sub-session starts none of its own.'),
+    maxRunning: limit('maxRunning', 'How many sub-sessions of one session run at the same time.'),
+    maxChildren: limit('maxChildren', 'How many sub-sessions one session may start in all.'),
+    maxTotal: limit('maxTotal', 'How many sessions run at the same time in the whole app, your own included.'),
   },
   worktrees: {
     setup: describe(str, 'A command that runs in each new git worktree before the session starts there, e.g. "npm ci".'),
@@ -559,6 +569,11 @@ export function analyse(file: string, scope: Scope, opts: { trustedHash?: string
       bad(key, "a project's settings.json may not set voice; set it in Settings → General or your own settings.json");
       continue;
     }
+    if (key === 'subagents' && scope === 'project') {
+      // How much runs at once, and so what it costs, is the user's alone
+      bad(key, "a project's settings.json may not set subagents; set it in Settings → Agents or your own settings.json");
+      continue;
+    }
     if (key === 'worktrees' && isRecord(value) && typeof value.setup === 'string') {
       // Read per project folder where a worktree is made (worktree-setup.ts); a command keeps its ${…} for the shell
       if (value.setup.trim()) info.hookCommands = [...(info.hookCommands ?? []), value.setup.trim()];
@@ -567,7 +582,7 @@ export function analyse(file: string, scope: Scope, opts: { trustedHash?: string
       if (!Object.keys(others).length) continue;
       value = others;
     }
-    if (key === 'worktrees' || key === 'ollama' || key === 'portkey' || key === 'dreaming' || key === 'browser' || key === 'autoMode' || key === 'sandbox' || key === 'webSearch' || key === 'voice') {
+    if (key === 'worktrees' || key === 'ollama' || key === 'portkey' || key === 'dreaming' || key === 'browser' || key === 'autoMode' || key === 'sandbox' || key === 'webSearch' || key === 'voice' || key === 'subagents') {
       if (!isRecord(value)) {
         bad(key, `expected an object of ${key} fields, got ${kind(value)}`);
         continue;

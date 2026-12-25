@@ -9,6 +9,7 @@ import { applySettings, withoutSettings } from './settings';
 import { isRecord } from '../platform';
 import { writeJsonAtomic } from '../platform';
 import { SECRET_FIELDS, settableFields } from './settings';
+import { subagentLimits } from './subagent-limits';
 import { bundledDefaultsPath, defaultWorkDir, onMachine, projectFolder } from '../platform';
 
 /** Bumped when stored values change meaning: v2 renamed the old "auto" (run everything) to "bypass" and "readonly" to "plan". */
@@ -71,6 +72,7 @@ export function defaultConfig(): AppConfig {
     providers: {},
     browser: { keepCookies: true, downloadsDir: '', openChatLinksInPane: false, alwaysAllowed: [], sensitive: [], exempt: [] },
     autoMode: { environment: '', allow: [], model: '', learn: true },
+    subagents: subagentLimits(),
   };
 }
 
@@ -202,6 +204,7 @@ export function baseConfig(): AppConfig {
     providers: sec(b.providers) as AppConfig['providers'],
     browser: normalizeBrowser({ ...d.browser, ...sec(b.browser) }),
     autoMode: normalizeAutoMode({ ...d.autoMode, ...sec(b.autoMode) }),
+    subagents: { ...d.subagents, ...sec(b.subagents) } as AppConfig['subagents'],
   });
 }
 
@@ -345,6 +348,7 @@ export function readStoredConfig(file: string): AppConfig {
       providers: mergeProviders(d.providers, raw.providers),
       browser: normalizeBrowser({ ...d.browser, ...(isRecord(raw.browser) ? raw.browser : {}) }),
       autoMode: normalizeAutoMode({ ...d.autoMode, ...(isRecord(raw.autoMode) ? raw.autoMode : {}) }),
+      subagents: { ...d.subagents, ...(isRecord(raw.subagents) ? raw.subagents : {}) } as AppConfig['subagents'],
     });
   } catch {
     return d;
@@ -450,7 +454,7 @@ export function normalizeAllowRules(raw: unknown): Record<string, StoredRules> {
 /** A known permissionMode (else ask), and autoTitles a boolean (default on). */
 export function normalizeConfig(cfg: AppConfig): AppConfig {
   const mode: PermissionMode = (MODES as string[]).includes(cfg.permissionMode) ? cfg.permissionMode : 'ask';
-  return { ...cfg, permissionMode: mode, autoTitles: cfg.autoTitles !== false, toolActivity: cfg.toolActivity === 'all' ? 'all' : 'summary', thinking: cfg.thinking === 'off' ? 'off' : 'auto', dreaming: normalizeDreaming(cfg.dreaming), providers: isRecord(cfg.providers) ? cfg.providers : {}, browser: normalizeBrowser(cfg.browser), autoMode: normalizeAutoMode(cfg.autoMode) };
+  return { ...cfg, permissionMode: mode, autoTitles: cfg.autoTitles !== false, toolActivity: cfg.toolActivity === 'all' ? 'all' : 'summary', thinking: cfg.thinking === 'off' ? 'off' : 'auto', dreaming: normalizeDreaming(cfg.dreaming), providers: isRecord(cfg.providers) ? cfg.providers : {}, browser: normalizeBrowser(cfg.browser), autoMode: normalizeAutoMode(cfg.autoMode), subagents: subagentLimits(cfg) };
 }
 
 export function saveConfig(cfg: AppConfig): void {

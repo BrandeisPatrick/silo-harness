@@ -10,7 +10,7 @@ const { setupSubagents } = require(path.join(projectDir, 'dist/main/subagents/se
 const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const { titleFromTask } = require(path.join(projectDir, 'dist/main/subagents/commands.js'));
 const { NOTE_CAP } = require(path.join(projectDir, 'dist/main/subagents/service.js'));
-const { MAX_RUNNING } = require(path.join(projectDir, 'dist/main/agent/runtime.js'));
+const MAX_RUNNING = require(path.join(projectDir, 'dist/main/config/index.js')).subagentLimits().maxTotal;
 const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
 const { check, done, same, sleep, waitFor } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
@@ -138,6 +138,45 @@ const { testConfig } = require('./support/config.js');
   r = await tool('session_spawn').run({ title: 'Denied', prompt: 'no' }, dc.ctx);
   check('2: a denied spawn starts nothing', /^Not started/.test(r.content) && svc.children(P).length === before, r.content);
   await allIdle();
+
+  // ---- 2b: the limits are the user's settings (subagents), read for every spawn, every send and the tool's text ----
+  {
+    const limited = (subagents) => app.updateConfig({ subagents: { ...app.config().subagents, ...subagents } });
+    const refused = async (id) => (await tool('session_spawn').run({ title: 'x', prompt: 'y [none]' }, ctxFor(id).ctx)).content;
+    check('2b: the usual limits, in the words of the tool', / Limits: at most 4 running and 12 in all per session; a sub-session of a sub-session cannot start more\.$/.test(tool('session_spawn').description), tool('session_spawn').description.slice(-140));
+    limited({ maxDepth: 3, maxRunning: 1, maxChildren: 2, maxTotal: 2 });
+    check('2b: new ones are in the text at once', / Limits: at most 1 running and 2 in all per session; one that is 3 levels deep cannot start more\.$/.test(tool('session_spawn').description), tool('session_spawn').description.slice(-140));
+    const deep = [rt.create({ cwd: dir, foreground: false }).id];
+    for (let i = 0; i < 3; i++) {
+      reply(`[D${i}]`, { content: 'deep' });
+      deep.push(svc.spawn(deep.at(-1), { title: `Level ${i + 1}`, prompt: `work [D${i}]` }).id);
+      await allIdle();
+    }
+    check('2b: maxDepth 3: three levels, no fourth', /^Error: .*nested as deep as allowed \(3\); it cannot start sub-sessions/.test(await refused(deep[3])), await refused(deep[3]));
+    const agentsSection = (id) => app.promptFor({ cwd: dir, mode: 'bypass', sessionId: id });
+    check('2b: … and only the last is told it is nested as deep as allowed', /nested as deep as allowed/.test(agentsSection(deep[3])) && !/nested as deep as allowed/.test(agentsSection(deep[2])));
+    const top = deep[0];
+    reply('[L1]', { content: 'l1', delayMs: 300 });
+    svc.spawn(top, { title: 'second', prompt: 'work [L1]' });
+    check('2b: maxChildren 2', /^Error: This session has already started 2 sub-sessions, the limit/.test(await refused(top)), await refused(top));
+    limited({ maxChildren: 5 });
+    check('2b: maxRunning 1', /^Error: 1 sub-session of this session is running, the limit/.test(await refused(top)), await refused(top));
+    // maxTotal counts every session, and a report that waited for a slot goes when the user allows more
+    const others = [0, 1].map(() => rt.create({ cwd: dir, foreground: false }).id);
+    others.forEach((id, i) => reply(`[T${i}]`, { content: 't', delayMs: 1500 }));
+    check('2b: maxTotal 2: the second session starts', rt.send(others[0], 'hold [T0]').ok);
+    check('2b: … a third does not', /^2 sessions are already running/.test(rt.send(others[1], 'hold [T1]').error));
+    const parentNotes = notesTo(top).length;
+    const off = app.events.on((sid, ev) => sid !== others[0] && ev.type === 'session_changed' && !rt.isRunning(sid) && rt.send(others[1], 'hold [T1]'));
+    await waitFor(() => svc.heldFor(top) === 1, 5000, 'the report to be held');
+    off();
+    limited({ maxTotal: 3 });
+    await waitFor(() => notesTo(top).length === parentNotes + 1, 1000, 'the report');
+    check('2b: … one more slot: the report that waited is delivered', rt.running().length === 3 && svc.heldFor(top) === 0, rt.running().length);
+    await allIdle();
+    app.updateConfig({ subagents: undefined });
+    check('2b: a config without them has the usual ones', same(svc.limits(), { maxDepth: 2, maxRunning: 4, maxChildren: 12, maxTotal: 6 }), svc.limits());
+  }
 
   // ---- 3: session_send and its approval rule ----
   const U = rt.create({ cwd: other }).id;

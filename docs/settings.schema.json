@@ -415,6 +415,36 @@
         }
       }
     },
+    "subagents": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxDepth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "description": "How deep sub-sessions nest: 1, and a sub-session starts none of its own. Default 2. Your own settings.json only."
+        },
+        "maxRunning": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "How many sub-sessions of one session run at the same time. Default 4. Your own settings.json only."
+        },
+        "maxChildren": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "How many sub-sessions one session may start in all. Default 12. Your own settings.json only."
+        },
+        "maxTotal": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "How many sessions run at the same time in the whole app, your own included. Default 6. Your own settings.json only."
+        }
+      }
+    },
     "worktrees": {
       "type": "object",
       "additionalProperties": false,

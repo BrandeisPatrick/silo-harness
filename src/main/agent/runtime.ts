@@ -1,8 +1,9 @@
-// The session runtime: one Agent per session, any number of sessions running at once (up to MAX_RUNNING), and the
+// The session runtime: one Agent per session, any number of sessions running at once (up to subagents.maxTotal), and the
 // one on screen (the foreground) tracked separately from the ones that run. Every agent event passes through here,
 // tagged with its session, so the runtime always knows what is in flight in each session (LiveState) and whether it
 // needs the user (SessionStatus). No Electron here: the headless tests drive it directly.
 
+import { subagentLimits } from '../config';
 import { cardRules, normalizeStoredRules } from '../permissions';
 import { projectFolder } from '../platform';
 import { modelOf, sessionConfig } from '../providers';
@@ -17,9 +18,6 @@ import { toMeta, type Session, type SessionStore } from '../sessions';
 import { type Skill, withFolder } from '../workspace';
 import type { TerminalManager } from '../tools';
 import type { Tool } from '../tools';
-
-/** How many sessions may run at once. */
-export const MAX_RUNNING = 6;
 
 export interface RuntimeOptions {
   store: SessionStore;
@@ -268,7 +266,8 @@ export class SessionRuntime {
 
   /**
    * Starts a run in the session, or queues the message when the session is running (it reaches the model after the
-   * current step). Refused while the session compacts, when MAX_RUNNING sessions already run, and once the app quits.
+   * current step). Refused while the session compacts, when as many sessions run as the settings allow
+   * (subagents.maxTotal), and once the app quits.
    */
   send(id: string, text: string, attachments: ImageAttachment[] = [], opts: SendOptions = {}): SendResult {
     if (!text.trim() && !attachments.length) return { ok: false, error: 'Nothing to send.' };
@@ -284,7 +283,8 @@ export class SessionRuntime {
       const queued = agent.enqueue(text, attachments, { ...opts, origin: opts.origin ?? 'queue' });
       return { ok: true, queued: true, id: queued.id };
     }
-    if (this.running().length >= MAX_RUNNING) return { ok: false, error: `${MAX_RUNNING} sessions are already running. Stop or wait for one, then send again.` };
+    const { maxTotal } = subagentLimits(this.opts.config());
+    if (this.running().length >= maxTotal) return { ok: false, error: `${maxTotal === 1 ? 'A session is' : `${maxTotal} sessions are`} already running. Stop or wait for one, then send again.` };
     agent.run(text, attachments, opts).catch((err: unknown) => console.error('[agent] run failed', err));
     return { ok: true };
   }

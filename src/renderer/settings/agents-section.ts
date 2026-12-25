@@ -7,9 +7,10 @@ import { allProviders } from '../bars/index.js';
 import { dirname, h } from '../dom.js';
 import type { Ctx, Section } from './ctx.js';
 import { firstSentence } from './feature-sections.js';
+import { parseInteger, SUB_SESSION_LIMITS } from './model.js';
 import { type AgentModelGroup, agentModelChoices, agentModelWords, cutId, modelIds } from './models-model.js';
 import { picker, type Picker } from './picker.js';
-import { button, card, iconButton, labelControls, lockButton, note, row, sectionTitle, switchControl, type Row } from './ui.js';
+import { advanced, button, card, iconButton, labelControls, lockButton, note, row, sectionTitle, switchControl, type Row } from './ui.js';
 
 /** The providers' lists are asked for again when a picker opens this long after the last time */
 const FRESH_MS = 2 * 60_000;
@@ -32,7 +33,10 @@ export function agentsSection(ctx: Ctx): Section {
   const folderRow = row({ id: 'agents-folder', title: 'Your agents folder', keywords: 'custom agents subagents folder path where .claude/agents open reveal', bare: true }, folderBtn);
   folderRow.el.classList.add('sp-toolbar-row');
   const listEl = h('div', {});
-  el.append(folderRow.el, listEl);
+  const limits = SUB_SESSION_LIMITS.map(({ key, title, desc, most }) =>
+    ctx.textField({ id: `subagents-${key}`, inputId: `subagents-${key}`, title, desc, keywords: 'sub-session subagent limit parallel concurrent nested depth', field: `subagents.${key}`, type: 'number', width: 72, parse: (t) => parseInteger(t, 1, most) }),
+  );
+  el.append(folderRow.el, listEl, advanced('agents', card('Sub-sessions', ...limits)));
 
   const open = new Set<string>();
   let rows: AgentRow[] = [];

@@ -9,5 +9,5 @@ export { setupCommandEnds } from './command-ends';
 export { commitPrompt, writeCommitMessage } from './commit-message';
 export { MAX_GOAL_CHARS, newGoal } from './goal';
 export { LearnedStore } from './learned';
-export { MAX_RUNNING, SessionRuntime } from './runtime';
+export { SessionRuntime } from './runtime';
 export { skillKey } from './skill-use';

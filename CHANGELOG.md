@@ -17,6 +17,7 @@
 - **Plugin settings.** A plugin's token, address or choices are filled in on its card; secrets never reach a model ([details](docs/plugins.md#settings-a-plugin-asks-for)).
 - **Plugins that need others.** What a plugin needs from its marketplace comes with it, each shown in full first.
 - **Sub-sessions in Auto mode.** They start without a card; Auto mode's check now also reads what you wrote in the session above ([details](docs/reference.md#auto-mode)).
+- **More sub-sessions.** Set how many run at once, how many a session may start and how deep they nest, in Settings → Agents ([details](docs/configure.md#the-other-settings)).
 - **Thinking is kept.** "Thought for 12s" is still there when you open a session again.
 - **PDFs and notebooks.** The agent reads a PDF as the text of its pages and a Jupyter notebook as its cells, which it can also edit ([details](docs/reference.md#tools)).
 - **Worktrees that are ready to run.** A new worktree gets copies of the ignored files you name, such as `.env`, and runs your setup command first ([details](docs/reference.md#git-worktrees)).
@@ -33,7 +34,7 @@
 - **Keys with special characters.** A key with an accent, a space at its end or a line break is kept in the Keychain too, and one macOS does not give back leaves no copy there.
 - **Two projects at once.** A session keeps its own project's settings, variables, hooks and MCP servers when another project is on screen ([details](docs/reference.md#sessions)).
 - **Session names.** A session whose start hook adds context is named after your message again, not after the hook's note.
-- **Reports from sub-sessions.** None is lost when the parent is busy compacting or six sessions already run, and a goal that waits for it goes on ([details](docs/reference.md#sessions)).
+- **Reports from sub-sessions.** None is lost when the parent is busy compacting or as many sessions run as may, and a goal that waits for it goes on ([details](docs/reference.md#sessions)).
 - **Quitting.** Closing the app while a sub-session waits for you no longer starts a run in its parent; the report is there with your next message.
 
 ### Security

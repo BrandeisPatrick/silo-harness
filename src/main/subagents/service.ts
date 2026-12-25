@@ -3,9 +3,9 @@
 // transcript and the queue treat them like any other. Who is who is the directory's (directory.ts), what sessions say
 // to each other and what a sub-session reports is the messages' (messages.ts); this class holds both.
 
-import type { AgentEvent, SessionMeta } from '../../shared/types';
+import type { AgentEvent, SessionMeta, SubagentLimits } from '../../shared/types';
 import { dropUntouched, makeWorktree, type App } from '../app';
-import { MAX_RUNNING } from '../agent';
+import { subagentLimits } from '../config';
 import { clip, toMeta, type Msg, type Session } from '../sessions';
 import { writeMergeReport } from './summary';
 import { callSource, chargeSession, type Usage } from '../providers';
@@ -17,10 +17,13 @@ import { reportText, SessionMessages, type MessageOutcome } from './messages';
 export { SubagentError } from './directory';
 export { messageHead, NOTE_CAP, NOTE_REPLY_CHARS, pauseNotice, PEER_CAP } from './messages';
 
-/** A sub-session of a sub-session may not spawn: depth counts the parent links above a session. */
-export const MAX_DEPTH = 2;
-export const MAX_RUNNING_CHILDREN = 4;
-export const MAX_CHILDREN = 12;
+const many = (n: number): string => `${n} sub-session${n === 1 ? '' : 's'}`;
+
+/** What session_spawn's description says of the limits */
+export function limitsText({ maxDepth, maxRunning, maxChildren }: SubagentLimits): string {
+  const depth = maxDepth === 1 ? 'a sub-session cannot start more' : maxDepth === 2 ? 'a sub-session of a sub-session cannot start more' : `one that is ${maxDepth} levels deep cannot start more`;
+  return `Limits: at most ${maxRunning} running and ${maxChildren} in all per session; ${depth}.`;
+}
 
 /** What a merge adds to the target session: where it came from, then the summary */
 export function mergedText(title: string, report: string): string {
@@ -54,6 +57,16 @@ export class Subagents {
     this.summarize = opts.summarize ?? ((title, kind, messages, onUsage, into) => writeMergeReport(app.configFor(into), title, kind, messages, onUsage));
     this.directory = new SessionDirectory(app);
     this.messages = new SessionMessages(app, this.directory);
+  }
+
+  /** The limits in the user's settings now */
+  limits(): SubagentLimits {
+    return subagentLimits(this.app.config());
+  }
+
+  /** The session is nested as deep as sub-sessions may be: it starts none. Depth counts the parent links above it. */
+  atDepth(id: string): boolean {
+    return this.directory.depth(id) >= this.limits().maxDepth;
   }
 
   // ---------- The directory and the messages, for a caller that has only the service ----------
@@ -99,12 +112,13 @@ export class Subagents {
   /** Throws a SubagentError when `parentId` may not start another sub-session now. */
   checkSpawn(parentId: string): Session {
     const parent = this.directory.session(parentId);
-    if (this.directory.depth(parent.id) >= MAX_DEPTH) throw new SubagentError(`This session is already a sub-session of a sub-session (depth ${MAX_DEPTH}); it cannot start sub-sessions of its own. Do the work here, or report back and let the parent start one.`);
+    const { maxDepth, maxRunning, maxChildren, maxTotal } = this.limits();
+    if (this.atDepth(parent.id)) throw new SubagentError(`This session is itself a sub-session, nested as deep as allowed (${maxDepth}); it cannot start sub-sessions of its own. Do the work here, or report back and let the parent start one.`);
     const kids = this.directory.children(parent.id);
-    if (kids.length >= MAX_CHILDREN) throw new SubagentError(`This session has already started ${MAX_CHILDREN} sub-sessions, the limit. Reuse one with session_send, or do the work here.`);
+    if (kids.length >= maxChildren) throw new SubagentError(`This session has already started ${many(maxChildren)}, the limit. Reuse one with session_send, or do the work here.`);
     const running = kids.filter((k) => this.app.runtime.isRunning(k.id)).length;
-    if (running >= MAX_RUNNING_CHILDREN) throw new SubagentError(`${MAX_RUNNING_CHILDREN} sub-sessions of this session are running, the limit. Wait for one to report, then start the next.`);
-    if (this.app.runtime.running().length >= MAX_RUNNING) throw new SubagentError(`${MAX_RUNNING} sessions are running in the app, the limit. Wait for one to finish, then start the sub-session.`);
+    if (running >= maxRunning) throw new SubagentError(`${many(maxRunning)} of this session ${maxRunning === 1 ? 'is' : 'are'} running, the limit. Wait for one to report, then start the next.`);
+    if (this.app.runtime.running().length >= maxTotal) throw new SubagentError(`${maxTotal === 1 ? 'A session is' : `${maxTotal} sessions are`} running in the app, the limit. Wait for one to finish, then start the sub-session.`);
     return parent;
   }
 
