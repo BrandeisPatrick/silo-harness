@@ -319,8 +319,9 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
     if (decision.kind === 'refuse' || decision.kind === 'allow') return settle(decision);
     // A firm card (a write to the file that holds the permission rules) is the user's alone: no hook, no earlier Allow
     if (decision.kind === 'ask' && decision.firm) return null;
-    // (an Allow on an ask rule's card does not answer a browser card: site approvals stay the browser's)
-    if (hookAllowed && (hookAllowed === true ? mayHookAllow(decision, opts) : !(hookAllowed === 'rule' && opts.browser) && !USER_ONLY_CARDS.has(opts.browser?.card ?? ''))) return Promise.resolve(done('hook', { ok: true }));
+    // (an Allow on an ask rule's card does not answer a browser card: site approvals stay the browser's; nor does any yes
+    // given before the repository's programs were named answer for them)
+    if (hookAllowed && !(decision.kind === 'ask' && decision.names) && (hookAllowed === true ? mayHookAllow(decision, opts) : !(hookAllowed === 'rule' && opts.browser) && !USER_ONLY_CARDS.has(opts.browser?.card ?? ''))) return Promise.resolve(done('hook', { ok: true }));
     // An action Auto mode blocked and the user then allowed runs once, without the check or a card (a browser action
     // by its card, site and first line, a page script also by its code: the model's reason under it may differ on the retry)
     if (onceKey && host.sessionSet(host.autoAllowed).delete(onceKey)) return Promise.resolve(done('allowed_before', { ok: true }));

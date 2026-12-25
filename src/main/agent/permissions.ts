@@ -46,7 +46,7 @@ export const SANDBOX_REASON = 'reaches outside the sandbox';
 export type ApprovalDecision =
   | { kind: 'allow' }
   | { kind: 'refuse'; message: string }
-  | { kind: 'ask'; reason: string | null; programs: string[]; custom: boolean; firm?: boolean }
+  | { kind: 'ask'; reason: string | null; programs: string[]; custom: boolean; firm?: boolean; /** Its reason names programs of the repository's: who said yes before did not know of them */ names?: boolean }
   | { kind: 'classify'; reason: string | null; programs: string[]; /** It runs programs of the repository's own too (ApproveOptions.starts) */ starts?: boolean }
   | { kind: 'sandbox'; readOnly: boolean };
 
@@ -143,8 +143,10 @@ function withPrograms(d: ApprovalDecision, starts: RepoProgram[], name: string, 
   if (ctx.mode === 'auto' && ctx.auto === 'check' && d.kind !== 'ask' && left.every((s) => s.usual)) return { kind: 'classify', reason: d.kind === 'classify' ? d.reason : listed(texts), programs, starts: true };
   const why = d.kind === 'allow' ? null : d.reason;
   const reason = listed(why ? [why, ...texts] : texts);
-  if (allowed(reason)) return d.kind === 'classify' ? d : { kind: 'allow' };
-  return d.kind === 'ask' ? { ...d, reason } : { kind: 'ask', reason, programs, custom: !!opts.sandboxBlock };
+  // (a protected path stays one with a program named beside it: no answer is kept, and no hook says yes)
+  const firm = !!why && PROTECTED_REASONS.has(why);
+  if (!firm && allowed(reason)) return d.kind === 'classify' ? d : { kind: 'allow' };
+  return { ...(d.kind === 'ask' ? d : { kind: 'ask', programs, custom: !!opts.sandboxBlock }), reason, names: true, ...(firm ? { firm } : {}) };
 }
 
 /** "runs a, runs b and runs c" */

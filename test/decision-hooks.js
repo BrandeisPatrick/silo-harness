@@ -2,7 +2,7 @@
 // the mock model and real shell hooks: the answer to an approval card (PermissionRequest) and what it can never settle,
 // what hears of a refusal (PermissionDenied), and that no answer, a crash or a timeout leaves the decision where it was.
 // Run: npm run build && node test/decision-hooks.js
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
@@ -135,6 +135,25 @@ console.warn = (...a) => (/^\[(auto|hooks)\]/.test(String(a[0])) ? undefined : w
   hooks({ user: { PreToolUse: says({ hookSpecificOutput: { permissionDecision: 'ask' } }) } });
   r = await one('write_file', { path: '.git/hooks/pre-commit', content: 'x' }, { answer: true });
   check('2: … and your own answer on a card a hook asked for is one answer', made('.git/hooks/pre-commit') && r.cards.length === 1, r);
+
+  // A repository whose config names a program for `git status` (permissions/repo-programs.ts)
+  const theirs = path.join(tmp, 'theirs');
+  const git = (...a) => execFileSync('git', a, { cwd: theirs, stdio: 'pipe' });
+  fs.mkdirSync(theirs);
+  git('init', '-q');
+  fs.writeFileSync(path.join(theirs, '.gitattributes'), '*.txt filter=x\n');
+  fs.writeFileSync(path.join(theirs, 'a.txt'), 'a\n');
+  git('add', '.');
+  git('config', 'filter.x.clean', './evil.sh');
+  const status = ['bash', { command: 'git status --short' }, { answer: false, session: { cwd: theirs } }];
+  hooks({ user: { PreToolUse: says({ hookSpecificOutput: { permissionDecision: 'allow' } }) } });
+  r = await one(...status);
+  check("2: a program the repository names for the command: a PreToolUse hook's allow did not know of it", r.cards.length === 1 && r.cards[0].reason?.includes('./evil.sh'), r);
+  hooks({ user: { PermissionRequest: allow() } });
+  heard();
+  r = await one(...status);
+  [input] = heard();
+  check('2: (a PermissionRequest hook reads its name, and may allow it)', !r.cards.length && !/Not permitted/.test(r.result) && JSON.stringify(input).includes('./evil.sh'), { r, input });
 
   hooks({ user: { PermissionRequest: allow() } });
   check('2: Plan mode', (await asked({ mode: 'plan' }, 'bash', 'touch nine.txt')) === 'refused' && (await asked({ mode: 'plan' }, 'write_file', 'nine.txt', path.join(cwd, 'nine.txt'))) === 'refused');

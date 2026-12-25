@@ -215,6 +215,8 @@ function decisions() {
   check1('ask: a reason of the guard and the program on one card', decide('git push --force', [{ ...hooks, command: 'git push --force' }], at('ask')).startsWith('ask: ') && decide('git push --force', [{ ...hooks, command: 'git push --force' }], at('ask')).endsWith(` and ${hooks.text}`), true);
   check1('ask: an answer for the session is for that text', decide('git status', [filter], at('ask', { ...allow('Bash(git status:*)'), ...session(filter.text) })), 'allow');
   check1('… and not for another', decide('git status', [{ ...filter, text: `${filter.text} ` }], at('ask', { ...allow('Bash(git status:*)'), ...session(filter.text) })), `ask: ${filter.text} `);
+  const guarded = decideApproval('bash', 'echo x > .git/config && git status', undefined, { starts: [filter] }, at('ask', session('modifies the .git directory', `modifies the .git directory and ${filter.text}`)));
+  check('… a protected path beside it stays the user\'s, every time', guarded.kind === 'ask' && guarded.firm === true && guarded.reason === `modifies the .git directory and ${filter.text}`, guarded);
   check1('… and does not allow the command itself', decide('git commit -m x', [hooks], at('ask', session(hooks.text))), 'ask');
   check1('each command that runs hooks needs its rule', decide('git commit -m x && git merge a', [hooks, { ...hooks, command: 'git merge a' }], at('ask', allow('Bash(git commit:*)', 'Bash(git:*)'))), `ask: ${hooks.text}`);
   check1('… and with both it runs', decide('git commit -m x && git push origin a', [hooks, { ...hooks, command: 'git push origin a' }], at('ask', allow('Bash(git commit:*)', 'Bash(git push:*)'))), 'allow');
