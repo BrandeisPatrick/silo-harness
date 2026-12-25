@@ -277,6 +277,12 @@ const { testConfig } = require('./support/config.js');
     rt.send(U, 'read one');
     card = await waitFor(() => of(U, 'approval_request')[0], 5000, 'the card to read');
     check('3b: another session: a card that names it and its folder', card.name === 'session_read' && card.detail === `Read session "Payroll import" (${FAR})\nFolder: ${elsewhere}`, card);
+    const sends = async (to) => {
+      const { ctx, asked } = ctxFor(U, { ok: false, message: 'no' });
+      await app.tools.list().find((t) => t.name === 'session_send').run({ to, message: 'hi' }, ctx);
+      return asked[0][1];
+    };
+    check('3b: session_send: the card names the folder too, when it is another one', (await sends(FAR)) === `Send to session "Payroll import" (${FAR}):\nFolder: ${elsewhere}\n\nhi` && (await sends(NEAR)) === `Send to session "${rt.get(NEAR).title}" (${NEAR}):\n\nhi`, [await sends(FAR), await sends(NEAR)]);
     check('3b: … with "Allow reading … for this session", no project answer', card.alwaysLabel === 'Allow reading "Payroll import" for this session' && card.projectLabel === '', card);
     rt.respondApproval(card.id, false);
     await allIdle();

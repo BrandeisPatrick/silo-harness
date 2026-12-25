@@ -111,7 +111,9 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
         if (rule.kind === 'refuse') return { content: `Not sent: ${rule.message}` };
         if (rule.kind === 'ask') {
           // Words put into a conversation this model was never part of: the user decides, once or for this target
-          const ok = await ctx.approve('session_send', `Send to session "${target.title}" (${target.id}):\n\n${message}`, undefined, {
+          // (two sessions of one name are told apart by their folders)
+          const where = dir.cwdOf(target) === dir.cwdOf(ctx.sessionId) ? '' : `\nFolder: ${dir.folder(target)}`;
+          const ok = await ctx.approve('session_send', `Send to session "${target.title}" (${target.id}):${where}\n\n${message}`, undefined, {
             custom: true,
             sessionKey: `session_send:${target.id}`,
             sessionLabel: `Allow messages to "${target.title}" for this session`,
