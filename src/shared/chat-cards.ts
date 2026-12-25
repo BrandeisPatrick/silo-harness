@@ -89,10 +89,11 @@ export interface ChatCardsRpc {
   /** Switches "Keep fixing until green" for a pull request in the session on screen; what the card shows then. */
   'cards.keepFixing': (url: string, on: boolean) => PullRequestInfo;
   /**
-   * Opens a document file the agent wrote: Markdown, plain text and HTML in the Browser pane's viewer (unless
-   * `external`), anything else (a PDF) with the Mac's default app. Rejects when the file is gone.
+   * Opens a document file the agent wrote: Markdown, plain text, HTML and what is in a Word, Excel, PowerPoint or CSV file
+   * in the Browser pane's viewer, anything else (a PDF) with the Mac's default app. `external`: true opens it there in any
+   * case, false in none (null: the pane cannot show it). Rejects when the file is gone.
    */
-  'cards.openDocument': (path: string, opts?: { external?: boolean }) => DocumentOpened;
+  'cards.openDocument': (path: string, opts?: { external?: boolean }) => DocumentOpened | null;
   /** Shows the document in Finder. */
   'cards.revealDocument': (path: string) => void;
 }

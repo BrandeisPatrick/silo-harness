@@ -84,7 +84,7 @@ export function absolutePath(p: string, base = cwd): string {
 }
 
 /** Rows whose argument is a file or folder: the path in the row opens it */
-export const PATH_TOOLS = new Set(['read_file', 'write_file', 'edit_file', 'list_directory']);
+export const PATH_TOOLS = new Set(['read_file', 'write_file', 'edit_file', 'write_document', 'edit_document', 'list_directory']);
 
 /**
  * Makes a path shown in a tool row or an approval card a link-like button (.path-link) that opens it with the

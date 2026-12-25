@@ -2,7 +2,7 @@
 // what it shows and the formula it comes from. A sheet is gone over once and never held whole: it can have a million rows.
 
 import { address, BUILT_IN, cellAt, columnName, moveFormula, type Range, rangeOf, rangeText, showNumber } from './cells';
-import { dayOf, drawnText, macroLine, oneLine, Pictures, plural, properties, type Rel, relsOf, tableText, tree } from './parts';
+import { dayOf, drawnText, macroLine, oneLine, Pictures, plural, properties, type Rel, relsOf, tree } from './parts';
 import { attr, attrIn, below, els, first, scan, textIn } from './xml';
 import { OfficeError, type Zip } from './zip';
 
@@ -339,42 +339,6 @@ function sizeOf(book: Workbook, s: Sheet): string {
     },
   });
   return ref ? ` ${ref}` : '';
-}
-
-/** Every sheet as the user sees it, for the preview: a table with the letters and numbers around it */
-export function previewXlsx(zip: Zip, main: string, most: { rows: number; columns: number }): string[] {
-  const book = new Workbook(zip, main);
-  const out: string[] = [];
-  for (const s of book.sheets) {
-    if (s.other || s.hidden) continue;
-    const rows = new Map<number, string[]>();
-    let last = 0;
-    let wide = 0;
-    let more = false;
-    book.cells(s, (cell) => {
-      if (cell.r > most.rows) {
-        more = true;
-        return false;
-      }
-      if (cell.c > most.columns) {
-        more = true;
-        return;
-      }
-      const row = rows.get(cell.r) ?? [];
-      rows.set(cell.r, row);
-      row[cell.c - 1] = oneLine(cell.open ? (cell.formula ?? '') : cell.text).slice(0, 300);
-      last = Math.max(last, cell.r);
-      wide = Math.max(wide, cell.c);
-    });
-    out.push(`## ${s.name}`, '');
-    if (!last) out.push('(empty)', '');
-    else {
-      const table = [['', ...Array.from({ length: wide }, (_, i) => columnName(i + 1))]];
-      for (let r = 1; r <= last; r++) table.push([String(r), ...Array.from({ length: wide }, (_, i) => rows.get(r)?.[i] ?? '')]);
-      out.push(...tableText(table), '', ...(more ? [`Only the first ${most.rows} rows and ${most.columns} columns are shown here.`, ''] : []));
-    }
-  }
-  return out;
 }
 
 /** Every cell on a line of its own, so that two versions of a workbook can be compared; of a formula not what it comes to, which changes with others */

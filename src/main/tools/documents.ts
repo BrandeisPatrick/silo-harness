@@ -99,7 +99,7 @@ export const writeDocument: Tool = {
           properties: {
             name: { type: 'string' },
             rows: { type: 'array', items: { type: 'array' }, description: `Rows of values: ${CELL}` },
-            columns: { type: 'array', items: { type: 'object', properties: { width: { type: 'number' }, format: { type: 'string', description: 'As in Excel: "#,##0.00", "0.0%"' } } }, description: 'Of each column, from the first on' },
+            columns: { type: 'array', items: { type: 'object', properties: { width: { type: 'number' }, format: { type: 'string', description: 'As in Excel: "#,##0.00", "0.0%"' } } }, description: 'Of each column, from the first on; {} for one that needs nothing' },
             header: { type: 'boolean', description: 'The first row is the head: bold, stays in view (default true)' },
           },
           required: ['rows'],

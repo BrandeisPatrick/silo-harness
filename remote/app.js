@@ -467,7 +467,7 @@
   const PR_RE = /https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100})\/pull\/(\d{1,9})(?!\d)/gi;
   const MAX_PR_CARDS = 3;
   const GH_PR = /(?:^|[\s;&|(])(?:[\w./~-]*\/)?gh\s+pr\s+(?:create|view|new|ready|merge|reopen|edit|status)\b/;
-  const DOC_LABELS = { md: 'MD', markdown: 'MD', mdx: 'MD', html: 'HTML', htm: 'HTML', pdf: 'PDF', txt: 'TXT', text: 'TXT' };
+  const DOC_LABELS = { md: 'MD', markdown: 'MD', mdx: 'MD', html: 'HTML', htm: 'HTML', pdf: 'PDF', txt: 'TXT', text: 'TXT', docx: 'DOCX', xlsx: 'XLSX', csv: 'CSV', tsv: 'TSV' };
   const NOT_DOCS = /^(requirements[\w.-]*|constraints|robots|cmakelists|llms)\.txt$/i;
   // A project's own files (README.md, CHANGELOG.md, CLAUDE.md, …) get no card: the agent keeps them as part of the work
   const PROJECT_FILES = new Set(['readme', 'changelog', 'changes', 'history', 'news', 'contributing', 'license', 'licence', 'notice', 'copying', 'authors', 'contributors', 'code_of_conduct', 'security', 'support', 'third_party_notices', 'claude', 'agents', 'gemini', 'copilot-instructions', 'pull_request_template']);
@@ -509,9 +509,9 @@
     return [];
   }
 
-  /** The document a write_file made: { name, title, label }, or null */
+  /** The document a write_file or write_document made, or an edit_document changed: { name, title, label }, or null */
   function toolDoc(name, args, result, ok) {
-    if (name !== 'write_file' || !ok || /^\s*Error\b/.test(String(result || ''))) return null;
+    if (!['write_file', 'write_document', 'edit_document'].includes(name) || !ok || /^\s*Error\b/.test(String(result || ''))) return null;
     const p = String(parseArgs(args).path || '').trim();
     const file = p.split(/[\\/]/).pop() || '';
     const dot = file.lastIndexOf('.');
@@ -585,7 +585,9 @@
     const line = (k) => s(k).split('\n')[0];
     switch (name) {
       case 'read_file': return ['Read', s('path'), true];
+      case 'write_document':
       case 'write_file': return ['Write', s('path'), true];
+      case 'edit_document':
       case 'edit_file': return ['Edit', s('path'), true];
       case 'list_directory': return ['List', s('path') || '.', true];
       case 'glob': return ['Glob', s('pattern'), true];
@@ -702,7 +704,7 @@
     body.textContent = '';
     const cmd = typeof t.args.command === 'string' ? t.args.command : '';
     if (cmd) body.append(h('pre', 'out', `<span class="label">Command</span>${esc(cmd)}`));
-    else if (t.name === 'edit_file' || t.name === 'write_file' || !Object.keys(t.args).length) {
+    else if (/^(edit|write)_(file|document)$/.test(t.name) || !Object.keys(t.args).length) {
       /* the path is in the row; the result says what happened */
     } else body.append(h('pre', 'out', `<span class="label">Input</span>${esc(JSON.stringify(t.args, null, 2))}`));
     if (t.ok === undefined) body.append(h('pre', 'out', '<span class="label">Running…</span>'));
@@ -733,8 +735,8 @@
       const to = /^Send to session "(.*)" \([^()\n]+\):/.exec(detail || '');
       return to ? `Send a message to “${to[1]}”?` : 'Send a message to another session?';
     }
-    if (name === 'write_file') return 'Write this file?';
-    if (name === 'edit_file') return 'Make this edit?';
+    if (name === 'write_file' || name === 'write_document') return 'Write this file?';
+    if (name === 'edit_file' || name === 'edit_document') return 'Make this edit?';
     const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
     if (mcp) return `Use ${mcp[2]} from ${mcp[1]}?`;
     return `Allow ${name}?`;

@@ -4,7 +4,6 @@
 
 import { decodeText } from '../platform';
 import { address, columnName, rangeOf } from './cells';
-import { tableText } from './parts';
 import { OfficeError } from './zip';
 
 export function csvText(b: Buffer): string {
@@ -65,10 +64,4 @@ export function readCsv(bytes: Buffer, ext: string, range: string | undefined, r
     used += line.length + 1;
   }
   return out.join('\n');
-}
-
-/** As a table, for the preview */
-export function linesOfCsv(bytes: Buffer, ext: string): string {
-  const rows = csvRows(csvText(bytes), ext, 501);
-  return rows.length ? [...tableText(rows.slice(0, 500).map((r) => r.slice(0, 50))), ...(rows.length > 500 ? ['', 'Only the first 500 rows are shown here.'] : [])].join('\n') : '';
 }

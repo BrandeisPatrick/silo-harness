@@ -2,7 +2,7 @@
 // the answer goes out on standard output. Such a file is a stranger's data, so it is taken apart here, away from the
 // app: with a memory limit, a time limit, none of the app's environment and no word of where the file is.
 
-import { linesOfCsv, readCsv } from './csv';
+import { readCsv } from './csv';
 import { editText, nextId, type TextEdit } from './docx-edit';
 import { readDocx } from './docx-read';
 import { fromTemplate, newDocx } from './docx-write';
@@ -11,8 +11,9 @@ import { blocksOf, imagesOf } from './markdown';
 import { type Given, Package } from './package';
 import { openOffice, pictureType, plural } from './parts';
 import { readPptx } from './pptx-read';
+import { previewCsv, previewDocx, previewPptx, previewXlsx } from './preview';
 import { attr, first, write } from './xml';
-import { linesOfXlsx, previewXlsx, readXlsx } from './xlsx-read';
+import { linesOfXlsx, readXlsx } from './xlsx-read';
 import { type CellEdit, cellsBefore, changesOf, editXlsx, type NewSheet, newXlsx, type Value } from './xlsx-write';
 import { DAMAGED, OfficeError, Zip } from './zip';
 
@@ -21,8 +22,8 @@ export type OfficeAsk =
   | { do: 'read'; ext: string; room: number; offset?: number; sheet?: string; range?: string; pages?: string }
   /** All of its text, to compare two versions of it */
   | { do: 'text'; ext: string; room: number }
-  /** The same as Markdown, for the user to look at */
-  | { do: 'preview'; ext: string; room: number }
+  /** As HTML, for the user to look at (preview.ts) */
+  | { do: 'preview'; ext: string }
   /** One of its pictures */
   | { do: 'image'; ext: string; image: number }
   /** The pictures a Markdown text names, a JSON list in `text` */
@@ -126,19 +127,20 @@ function read(ask: Extract<OfficeAsk, { do: 'read' }>, bytes: Buffer): string {
 }
 
 /** Everything in it, a line each */
-function whole(ask: Extract<OfficeAsk, { do: 'text' | 'preview' }>, bytes: Buffer): string {
-  if (ask.ext === 'csv' || ask.ext === 'tsv') return linesOfCsv(bytes, ask.ext);
+function whole(ask: Extract<OfficeAsk, { do: 'text' }>, bytes: Buffer): string {
   const zip = open(bytes, ask.ext);
   const { kind, main } = openOffice(zip, ask.ext);
-  const preview = ask.do === 'preview';
-  if (kind === 'xlsx') return (preview ? previewXlsx(zip, main, { rows: 200, columns: 30 }) : linesOfXlsx(zip, main, ask.room)).join('\n');
-  if (kind === 'pptx') return readPptx(zip, main).slides.map((s, i) => (preview ? `## Slide ${i + 1}\n\n${s.replace(/^# (.*)$/m, '**$1**\n')}\n` : `--- slide ${i + 1} ---\n${s}`)).join('\n').slice(0, ask.room);
+  if (kind === 'xlsx') return linesOfXlsx(zip, main, ask.room).join('\n');
+  if (kind === 'pptx') return readPptx(zip, main).slides.map((s, i) => `--- slide ${i + 1} ---\n${s}`).join('\n').slice(0, ask.room);
   const d = readDocx(zip, main);
-  const edges = d.head.filter((l) => /^(Header|Footer): /.test(l)).map((l) => `[${l}]`);
-  if (!preview) return [...edges, ...d.lines].join('\n').slice(0, ask.room);
-  // In Markdown a paragraph ends with a blank line, but for the lines of one list or one table
-  const same = (l: string) => (/^\s*(- |\d+[.)] )/.test(l) ? 'list' : l.startsWith('|') ? 'table' : '');
-  return d.lines.map((l, i) => (i && !(same(l) && same(l) === same(d.lines[i - 1])) ? `\n${l}` : l)).join('\n').slice(0, ask.room);
+  return [...d.head.filter((l) => /^(Header|Footer): /.test(l)).map((l) => `[${l}]`), ...d.lines].join('\n').slice(0, ask.room);
+}
+
+function preview(ext: string, bytes: Buffer): string {
+  if (ext === 'csv' || ext === 'tsv') return previewCsv(bytes, ext);
+  const zip = open(bytes, ext);
+  const { kind, main } = openOffice(zip, ext);
+  return (kind === 'xlsx' ? previewXlsx : kind === 'pptx' ? previewPptx : previewDocx)(zip, main);
 }
 
 function image(ask: Extract<OfficeAsk, { do: 'image' }>, bytes: Buffer): OfficeAnswer {
@@ -242,6 +244,7 @@ export function work(ask: OfficeAsk, files: Buffer[]): OfficeAnswer {
     if (ask.do === 'edit') return edit(ask, files[0]);
     if (ask.do === 'read') return { text: read(ask, files[0]) };
     if (ask.do === 'image') return image(ask, files[0]);
+    if (ask.do === 'preview') return { text: preview(ask.ext, files[0]) };
     return { text: whole(ask, files[0]) };
   } catch (err) {
     return { error: err instanceof OfficeError ? err.message : DAMAGED };

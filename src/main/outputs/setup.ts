@@ -13,7 +13,7 @@ import { showImageTool } from './image';
 import type { BrowserController } from '../browser';
 import type { DocumentOpened, PullRequestInfo } from '../../shared/chat-cards';
 import { ARTIFACT_SCHEME } from './artifacts';
-import { documentKind, documentViewerPath, MAX_VIEWER_BYTES } from './chat-cards/documents';
+import { documentKind, documentViewerPath, inViewer, officePreview } from './chat-cards/documents';
 import { fixMessage, gatherFailedChecks, keepFixingMessage } from './chat-cards/failed-checks';
 import { KeepFixingService } from './chat-cards/keep-fixing';
 import { ghExec } from './chat-cards/gh';
@@ -167,14 +167,15 @@ export function setupChatCards(app: App, browser: () => BrowserController | null
     return state ? { ...info, keepFixing: state } : info;
   }
 
-  /** Markdown and text in the viewer, HTML as itself, in the Browser pane; false when the pane cannot take it. */
+  /** Markdown, text and what is in an office file in the viewer, HTML as itself, in the Browser pane; false when the pane cannot take it. */
   async function showInPane(file: string): Promise<boolean> {
     const controller = browser();
     if (!controller) return false;
     const kind = documentKind(file);
     let url: string;
     if (kind === 'html') url = `file://${encodeURI(file)}`;
-    else if ((kind === 'markdown' || kind === 'text') && fs.statSync(file).size <= MAX_VIEWER_BYTES) url = `${ARTIFACT_SCHEME}://view/${documentViewerPath(file)}`;
+    // (one that cannot be read here, an old or a locked one, opens in its own app)
+    else if (inViewer(file) && (kind !== 'office' || (await officePreview(file).then(() => true, () => false)))) url = `${ARTIFACT_SCHEME}://view/${documentViewerPath(file)}`;
     else return false;
     // The user's own navigation, like the URL bar: no agent stamp
     await controller.userNavigate(url);
@@ -205,9 +206,10 @@ export function setupChatCards(app: App, browser: () => BrowserController | null
     app.events.on((sessionId, ev) => keepFixing.onEvent(sessionId, ev)),
     app.runtime.onForget((sessionId) => keepFixing.forget(sessionId)),
     () => keepFixing.dispose(),
-    app.rpc.handle('cards.openDocument', async (p, o): Promise<DocumentOpened> => {
+    app.rpc.handle('cards.openDocument', async (p, o): Promise<DocumentOpened | null> => {
       const file = existingFile(await fileToOpen(p, folder()));
       if (o?.external !== true && (await showInPane(file))) return 'pane';
+      if (o?.external === false) return null;
       const err = await shell.openPath(file);
       if (err) throw new Error(err);
       return 'external';

@@ -13,7 +13,7 @@ import { closeMenu, isMenuOpen, menuAnchoredTo, openMenu } from '../widgets/inde
 import { createQuestionCard } from './questions.js';
 import { agentApproval, browserApproval, browserDecision } from './tool-labels.js';
 import { argsListHtml, argsObject } from '../mcp/index.js';
-import { mcpParts } from './labels.js';
+import { documentLines, isEdit, isWrite, mcpParts } from './labels.js';
 import { displayPath, linkPath } from './paths.js';
 import { approvalTitle, editStartLine, fileLines, type ToolCard } from './tool-card.js';
 
@@ -151,7 +151,7 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
     } else if (ev.name === 'bash' || ev.name === 'terminal_run') {
       subject = ev.detail.split('\n')[0];
       body.insertAdjacentHTML('beforeend', `<div class="cmd"><span class="cmd-prompt">$</span><code>${highlight(ev.detail, 'sh')}</code></div>`);
-    } else if (ev.name === 'edit_file' && parseEditPreview(ev.detail)) {
+    } else if (isEdit(ev.name) && parseEditPreview(ev.detail)) {
       const p = parseEditPreview(ev.detail)!;
       subject = basename(p.path);
       let rows = lineDiff(p.oldText, p.newText);
@@ -161,6 +161,16 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
       // The file's path opens it in the editor, as in the tool rows
       linkPath(diff.querySelector<HTMLElement>('.diff-head .path'), p.path);
       body.appendChild(diff);
+      // Of a Word document (of a workbook the card shows cells)
+      if (ev.name === 'edit_document' && Array.isArray(card?.args.edits)) body.insertAdjacentHTML('beforeend', `<p class="prompt-text prompt-note">${card.args.track === false ? 'Changed at once, not as tracked changes.' : 'As tracked changes in your name, to accept or reject in Word.'}</p>`);
+    } else if (ev.name === 'write_document' && card) {
+      const [file, what] = ev.detail.split('\n');
+      subject = basename(file);
+      const diff = renderDiff(displayPath(file), documentLines(card.args).map((t) => ({ kind: 'add' as const, text: t })));
+      linkPath(diff.querySelector<HTMLElement>('.diff-head .path'), file);
+      body.appendChild(diff);
+      // "Word document, 12 KB, from ~/letters/template.docx"
+      if (what) body.insertAdjacentHTML('beforeend', `<p class="prompt-text prompt-note">${escapeHtml(what.replace(/^\(|\)$/g, '').replace(/(, from )(.+)$/, (_, from, p) => from + displayPath(p)))}</p>`);
     } else if (ev.name === 'write_file' && card && typeof card.args.content === 'string') {
       const path = typeof card.args.path === 'string' ? card.args.path : ev.detail.split('\n')[0];
       subject = basename(path);
@@ -169,10 +179,10 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
       linkPath(diff.querySelector<HTMLElement>('.diff-head .path'), file);
       body.appendChild(diff);
     } else {
-      if (ev.name === 'write_file') subject = basename(ev.detail.split('\n')[0]);
+      if (isWrite(ev.name)) subject = basename(ev.detail.split('\n')[0]);
       const pre = document.createElement('pre');
       pre.className = 'args';
-      pre.textContent = ev.name === 'write_file' || ev.name === 'edit_file' ? ev.detail.replace(/^[^\n]+/, (line) => displayPath(line)) : ev.detail;
+      pre.textContent = isWrite(ev.name) || isEdit(ev.name) ? ev.detail.replace(/^[^\n]+/, (line) => displayPath(line)) : ev.detail;
       body.appendChild(pre);
     }
     if (sandboxLine) body.insertAdjacentHTML('beforeend', `<p class="prompt-text prompt-note">It ran once in the sandbox and was blocked: <code class="prompt-line">${escapeHtml(sandboxLine)}</code> Allowed, it runs again outside.</p>`);
