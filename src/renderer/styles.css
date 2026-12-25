@@ -605,6 +605,13 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .run-error-help { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; flex: 0 0 100%; min-width: 0; padding-left: 24px; }
 .run-error-buttons { display: flex; flex-wrap: wrap; gap: 8px; color: var(--text-100); }
 .msg.system.run-error:has(~ .msg.user) .run-error-buttons { display: none; }
+/* Its model is not in use any more: what it said goes, the message can be sent again */
+.msg.system.run-error [data-again="later"] { display: none; }
+.msg.system.run-error.over { align-items: center; color: var(--text-400); }
+.msg.system.run-error.over > :not(.run-error-now, .run-error-help), .run-error.over .run-error-details, .run-error.over .run-error-buttons > :not([data-again]) { display: none; }
+.msg.system.run-error.over [data-again] { display: inline-flex; }
+.msg.system.run-error.over > .run-error-now { flex: none; }
+.msg.system.run-error.over > .run-error-help { flex: none; padding-left: 0; }
 .run-error-details { min-width: 0; color: var(--text-400); font-size: var(--fs-small); line-height: var(--lh-small); }
 .run-error-details[open] { flex: 0 0 100%; }
 .run-error-details > summary { display: flex; align-items: center; gap: 4px; width: fit-content; cursor: pointer; }

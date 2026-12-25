@@ -1,6 +1,6 @@
 import type { ContextBreakdown } from '../../shared/context';
 import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, RefusedAction, RunEndReason, SessionGoal, TaskItem, UserQuestion } from '../../shared/types';
-import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolveProvider } from '../providers';
+import { effortOf, isOllama, makeClient, modelCapabilities, ollamaModel, ollamaOf, resolveProvider } from '../providers';
 import type { ToolCall, Usage } from '../providers';
 import { allGroupsUpFront, essentialToolsOnly } from '../providers';
 import type { McpTools } from '../mcp';
@@ -626,7 +626,7 @@ export class Agent {
 
       // On another machine: connected first (one that cannot be reached ends the run here), with the instructions kept there
       if (onMachine(cfg.workingDirectory)) await readInstructionsThere(cfg.workingDirectory);
-      const { client, model, maxOutput, native } = opts.call ? { client: null, model: 'none', maxOutput: undefined, native: undefined } : isOllama(cfg) ? { client: null, model: ollamaOf(cfg).model, maxOutput: undefined, native: undefined } : makeClient(cfg);
+      const { client, model, maxOutput, native } = opts.call ? { client: null, model: 'none', maxOutput: undefined, native: undefined } : isOllama(cfg) ? { client: null, model: ollamaModel(cfg), maxOutput: undefined, native: undefined } : makeClient(cfg);
       this.maxOutput = maxOutput;
       if (!model) throw new Error('No model selected. Open Settings and pick one.');
       this.costSource = callSource(cfg, model);

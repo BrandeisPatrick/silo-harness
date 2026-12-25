@@ -566,6 +566,8 @@ export function modelSection(ctx: Ctx): Section {
       addRow.saved();
       providerRow.problem(res.note ?? null);
       void catalog(res.name, true);
+      // What is left to do: its model
+      if (res.selected && !viewOf(res.name)?.model) modelPicker.button.focus();
     } catch (err) {
       addError.innerHTML = `${icon('circle-alert', 14)}<span>${escapeHtml(ctx.cleanError(err))}</span>`;
       addError.hidden = false;

@@ -99,13 +99,48 @@ const js = (v) => JSON.stringify(v);
     check('4: the error of a run offers "Get Ollama", not one that cannot work', (await errorButtons()).join('|') === 'Get Ollama|Try again|Use another model' && /Ollama is not running\./.test(await errorText()), [await errorButtons(), await errorText()]);
     await app.screenshotThemes(path.join(shots, '4-error'));
 
-    // ---------- 5. Ollama installed meanwhile ----------
+    // ---------- 5. A provider without a model ----------
+    state.models = ['big-model', 'small-model'];
+    await ev(`(() => { document.querySelector('#model-btn').click(); return 1; })()`);
+    await pick('Add a provider…');
+    await formHasFocus('the form');
+    await ev(`(() => { const s = document.querySelector('#provider-add-type'); s.value = 'openai-compatible'; s.dispatchEvent(new Event('change')); })()`);
+    await app.fill('#provider-add-name', 'work');
+    await app.fill('#provider-add-url', `http://127.0.0.1:${app.mock.port}/v1`);
+    await app.fill('#provider-add-key', 'sk-test-0123456789');
+    await app.click('#provider-add-form .btn.primary');
+    await app.waitFor(`document.querySelector('#provider-add-form').hidden && /work/.test(document.querySelector('#sp-row-provider .sp-pair').innerText)`, 10_000, 'the provider');
+    await app.waitFor(`!/Checking/.test(document.querySelector('#sp-row-provider .sp-status').innerText)`, 10_000, 'its list');
+    const status = () => ev(`(() => { const s = document.querySelector('#sp-row-provider .sp-status'); return { word: s.innerText.trim(), dot: s.querySelector('.sp-dot')?.getAttribute('class') ?? '' }; })()`);
+    check('5: without a model it is not "Ready": it says what is missing', (await status()).word === 'Choose a model' && !/ok/.test((await status()).dot), await status());
+    check('5: …with the focus on the model', await ev(`document.querySelector('#sp-row-provider-model').contains(document.activeElement)`), await focused());
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, '5-added'));
+    await closeSettings();
+    check('5: the old error stays while no model that works is chosen', /Ollama is not running\./.test(await errorText()), await errorText());
+    await app.send('Hello again');
+    await app.waitFor(`/No model set/.test(document.querySelector('#messages').innerText)`, 15_000, 'the second error');
+    await app.settle();
+    check('5: the error of a run without a model has the button, and no terminal command', !/silo provider/.test(await errorText()) && (await errorButtons())[0] === 'Choose a model' && (await errorButtons()).join('|') === 'Choose a model', [await errorText(), await errorButtons()]);
+    await app.screenshotThemes(path.join(shots, '5-no-model'));
+    await ev(`[...document.querySelectorAll('#messages .run-error button')].filter((b) => b.checkVisibility()).find((b) => b.textContent === 'Choose a model').click()`);
+    await app.waitFor(`(() => { const m = document.querySelector('.popover'); return m && /big-model/.test(m.textContent); })()`, 10_000, 'the models');
+    await pick('big-model');
+    await app.waitFor(`document.querySelector('#model-btn').innerText.includes('big-model')`, 5000, 'the model');
+    await app.settle();
+    check('5: once a model that works is chosen the old error goes, and the message can be sent again', /^big-model is chosen\./.test(await errorText()) && !/No model set/.test(await ev(`document.querySelector('#messages').innerText`)) && (await errorButtons()).join('|') === 'Try again', [await errorText(), await errorButtons()]);
+    await app.screenshotThemes(path.join(shots, '5-chosen'));
+    state.replies.push({ content: 'Hello from the big model.' });
+    await ev(`[...document.querySelectorAll('#messages .run-error button')].filter((b) => b.checkVisibility()).find((b) => b.textContent === 'Try again').click()`);
+    await app.waitFor(`document.querySelector('#messages').innerText.includes('Hello from the big model.')`, 20_000, 'the reply');
+
+    // ---------- 6. Ollama installed meanwhile ----------
     fs.writeFileSync(path.join(bin, 'ollama'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     await ev(`window.oc.rpc('providers.use', 'ollama')`);
     await app.click('#new-session-btn');
     await app.waitFor(`/Start Ollama/.test(document.querySelector('#setup-strip').innerText)`, 15_000, 'the strip');
-    check('5: with Ollama installed it comes first, and can be started', (await strip()).join(' | ') === "ollama: Ollama isn't running: Start Ollama | chatgpt: ChatGPT plan: Sign in | key: Use an API key: Add a key", await strip());
-    await app.screenshot(path.join(shots, '5-installed.png'));
+    check('6: with Ollama installed it comes first, and can be started', (await strip()).join(' | ') === "ollama: Ollama isn't running: Start Ollama | chatgpt: ChatGPT plan: Sign in | key: Use an API key: Add a key", await strip());
+    await app.screenshot(path.join(shots, '6-installed.png'));
     check('no page errors', app.errors().length === 0, app.errors());
   } catch (err) {
     check(`crashed: ${err.stack ?? err}`, false);

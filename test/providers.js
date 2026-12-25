@@ -73,7 +73,23 @@ const headersOf = (client) => {
     const missing = P.resolveProvider(cfgWith({ provider: 'g', providers: { g: { type: 'groq', model: 'llama' } } }), undefined, {});
     check('a missing key is an error that names the variable to set', /GROQ_API_KEY/.test(missing.error || '') && /needs a key/.test(missing.error), missing.error);
     const noModel = P.resolveProvider(cfgWith({ provider: 'g', providers: { g: { type: 'groq' } } }), undefined, { GROQ_API_KEY: 'gsk-0123456789' });
-    check('no model is an error that says how to set one', /No model set for Groq/.test(noModel.error || '') && /provider use g --model/.test(noModel.error), noModel.error);
+    check('no model is an error that says where to choose one, and in a terminal how', noModel.error === 'No model set for Groq. Choose one in Settings → Models.' && P.inTerminal(noModel) === `${noModel.error} Or run: silo provider use g --model <id>`, [noModel.error, P.inTerminal?.(noModel)]);
+    check('… any other error is the same in both', P.inTerminal(missing) === missing.error);
+    {
+      const { providerError } = dist('providers/errors.js');
+      const noModelCfg = (name) => cfgWith({ provider: name, ollama: { ...defaultConfig().ollama, model: '' }, portkey: { ...defaultConfig().portkey, apiKey: 'pk-0123456789', model: '' }, providers: { g: { type: 'groq', apiKey: 'gsk-0123456789' } } });
+      const helps = ['g', 'ollama', 'portkey'].map((name) => {
+        try {
+          P.makeClient(noModelCfg(name));
+          return 'made';
+        } catch (err) {
+          return providerError(err, noModelCfg(name));
+        }
+      });
+      check('the error of a run without a model has "Choose a model" to put it right, whatever the provider', helps.every((h) => h.fix === 'model' && /^No model set for \w+\. Choose one in Settings → Models\.$/.test(h.message)), helps);
+      const other = providerError(new Error('The disk is full'), noModelCfg('g'));
+      check('… and no other error does', other.fix === undefined && other.message === 'The disk is full', other);
+    }
     const unknown = P.resolveProvider(cfgWith({ provider: 'nope' }), undefined, {});
     check('an unknown provider name is an error that lists the known ones', /no provider named "nope"/.test(unknown.error) && /ollama, portkey/.test(unknown.error), unknown.error);
     let threw = '';

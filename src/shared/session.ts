@@ -268,8 +268,8 @@ export interface SessionMeta {
 export interface ErrorHelp {
   /** What only a support request needs: the HTTP code, the address, the model */
   details?: string;
-  /** What puts it right, for its button: the key, Ollama started on this machine, the provider's address, the way to the network */
-  fix?: 'key' | 'ollama' | 'address' | 'network';
+  /** What puts it right, for its button: the key, Ollama started on this machine, the provider's address, the way to the network, a model chosen */
+  fix?: 'key' | 'ollama' | 'address' | 'network' | 'model';
 }
 
 /** A line of the window's own about a turn (an error, why the run stopped, what a hook did); no model is sent it */

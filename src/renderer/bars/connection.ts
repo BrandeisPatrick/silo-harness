@@ -8,7 +8,7 @@ import { shortPath, tilde } from '../home.js';
 import type { ConfirmOptions } from '../side-pane/index.js';
 import { chatGptSignIn, offersChatGpt } from './chatgpt.js';
 import { activeProvider, sessionProvider, usesOllama } from './provider-view.js';
-import { addErrorHelp, endsWithRunError, syncStart } from './run-error.js';
+import { addErrorHelp, endsWithRunError, settleRunError, syncStart } from './run-error.js';
 import { closeMenu, createFolderRow, dirName, folderChoices, menuAnchoredTo, openMachineDialog, openMenu } from '../widgets/index.js';
 import { bus } from '../bus.js';
 import { rpc } from '../rpc.js';
@@ -219,9 +219,13 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   }
 
   const messages = emptyState.parentElement!;
-  /** The buttons of the errors that ended a run follow what Ollama does */
+  /** The buttons of the errors that ended a run follow what Ollama does and which model is chosen */
   function syncErrors(): void {
     syncStart(messages, { starting: ollamaStartedAt > 0, answers: ollamaHealth?.reachable === true, missing: noOllama() });
+    const active = sessionProvider(config());
+    const checks = setupChecks();
+    const works = !active.error && active.model !== '' && (active.type !== 'ollama' || (ollamaHealth !== null && checks.ollama && checks.model));
+    settleRunError(messages, works ? { baseURL: active.baseURL, model: active.model, name: active.modelNames?.[active.model] ?? active.model } : null);
   }
   /** One message in one place: the welcome screen's strip and the error that ended a run say it with a fix at hand. (While a run goes on, the status line does: styles.css.) */
   function syncBanner(): void {
@@ -231,6 +235,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     connBanner.hidden = !stop && (!connProblem || covered);
     byId('conn-retry').hidden = !!stop;
   }
+  // (after a transcript is drawn whole: only the error it ends with follows what is chosen now)
   new MutationObserver(() => {
     syncBanner();
     if (config()) syncErrors();

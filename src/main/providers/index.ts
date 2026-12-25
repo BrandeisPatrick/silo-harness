@@ -17,7 +17,7 @@ export { errorLine, errorMessage, providerError, providerErrorMessage } from './
 export { cacheShape, checkCacheFields, isFieldRefusal, refusedCacheFields } from './gateway-cache';
 export { learnWindow, servesLocally } from './local-window';
 export { contextSize, ollamaChat, ollamaComplete, type ToolCall, type Usage } from './ollama';
-export { acceptFromWindow, activeModel, effortOf, isOllama, listModels, listOllamaModels, listProviders, makeClient, modelCapabilities, ollamaOf, providerCatalog, providerNames, providerView, resolveProvider, testProvider, windowConfig, withModel } from './providers';
+export { acceptFromWindow, activeModel, effortOf, inTerminal, isOllama, listModels, listOllamaModels, listProviders, makeClient, modelCapabilities, ollamaModel, ollamaOf, providerCatalog, providerNames, providerView, resolveProvider, testProvider, windowConfig, withModel } from './providers';
 export { editUserSettings, keepTypedKeys, setIn } from './provider-keys';
 export { askFor, modelProblems, purposeConfig } from './purpose';
 export { isConnectionError, MAX_ATTEMPTS, retryTiming } from './retry';
