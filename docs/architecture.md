@@ -100,6 +100,13 @@ history/       the history log, search, the trash, export, report.ts (/report: n
 subagents/     sub-sessions (service.ts: starting, limits, merge), who the sessions are to each other (directory.ts), messages between
                sessions and reports (messages.ts, below), started as a custom agent (agents.ts); setup.ts: setupSubagents
 dreaming/      dreams (below); setup.ts: setupDreaming
+flows/         several agents working together after a file (docs/flows.md): the reader (parse.ts, pure), the journal of a run
+               (journal.ts) and what is worked out from it (state.ts, and next.ts: what comes next; both pure), one run (runner.ts),
+               all of them (runs.ts), one step's session (step.ts) with what it is told (brief.ts, material.ts) and the tool it hands
+               over with (finish.ts), signatures (signature.ts), limits.ts and clock.ts, the files and consent to them (files.ts),
+               the way to start one for everybody (service.ts), /flow (commands.ts), flow_write and flow_start (tools.ts), the one
+               message to the agent that started it (tell.ts), a run for `silo run --flow` (unattended.ts); setup.ts: setupFlows.
+               What a step may do is decided lower down: agent/flow-wall.ts, from the session's `flow` field
 schedules/     scheduled tasks; setup.ts: setupSchedules, and setupPower (keep the Mac awake)
 plugins/       installing them (docs/plugins.md): what a link means (source.ts), fetching (fetch.ts), marketplaces (market.ts),
                what is shown before installing (review.ts), the plugins one needs (needs.ts), the files the user changed in an
@@ -178,7 +185,7 @@ certificate interstitial, the lock in the URL pill, the downloads tray), `browse
 answers are RPC methods only the window calls.
 
 Feature setups, in this order, before the window opens: `setupSettings` (config/setup.ts), `setupHistory` (history/setup.ts, with `setupReport`),
-`setupContext` (agent/setup.ts), `setupImages`, `setupMods`, `setupSchedules` (schedules/setup.ts, with `setupPower`), `setupSubagents`, `setupRemote`,
+`setupContext` (agent/setup.ts), `setupImages`, `setupMods`, `setupSchedules` (schedules/setup.ts, with `setupPower`), `setupSubagents`, `setupFlows` (flows/setup.ts), `setupRemote`,
 `setupPower`, `setupDreaming`, `setupProviders` (providers/setup.ts, with `setupCost`), `setupBrowser` (browser/setup.ts), `setupChatCards`
 (outputs/setup.ts, with `setupImages`); the others each in its own file.
 

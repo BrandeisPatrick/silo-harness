@@ -74,7 +74,7 @@ Auto mode works like Claude Code's: rules settle most actions, and a safety chec
 
 ### Protected paths
 
-In the project, at any depth (`sub/.git`, `pkg/.vscode/tasks.json`): `.git`, `.silo-harness`, `.open-harness`, `.claude`, `.vscode`, `.idea`, `.husky`, `.github`, `.envrc`, `.gitmodules` and `.mcp.json`, but not the `skills`, `commands`, `agents` and `worktrees` folders in `.claude` nor `skills` in `.silo-harness`. Anywhere: shell start-up files, `~/.gitconfig`, `~/.config/git`, `~/.ripgreprc`, `~/.ssh`, `~/.aws`, launch agents, the app's own data and `~/.silo-harness` (but its skills and `SILOHARNESS.md`). A write to one, by `write_file`, `edit_file` or a command (a redirection, `cp`, `mv`, `tee`, `ln` to or from it, `rsync`, `install`, `sed -i`, `rm`, `dd of=`, `tar -C`, `unzip -d`), asks in every mode but Bypass, with Allow and Deny only: no saved rule or "for this session" answer covers it. Your settings.json and the app's `config.json`, which hold the permission rules, ask in Bypass too. In Auto mode with the check it goes to the check. The command side reads the command's text, a heuristic, not a sandbox: a path is checked at every folder a `cd` in the line may have moved to, and a write it cannot place (`> $X`, a file after `cd "$D"`) counts as outside the working directory.
+In the project, at any depth (`sub/.git`, `pkg/.vscode/tasks.json`): `.git`, `.silo-harness`, `.open-harness`, `.claude`, `.vscode`, `.idea`, `.husky`, `.github`, `.envrc`, `.gitmodules` and `.mcp.json`, but not the `skills`, `commands`, `agents` and `worktrees` folders in `.claude` nor `skills`, `agents` and `flows` in `.silo-harness`. Anywhere: shell start-up files, `~/.gitconfig`, `~/.config/git`, `~/.ripgreprc`, `~/.ssh`, `~/.aws`, launch agents, the app's own data and `~/.silo-harness` (but its skills and `SILOHARNESS.md`). A write to one, by `write_file`, `edit_file` or a command (a redirection, `cp`, `mv`, `tee`, `ln` to or from it, `rsync`, `install`, `sed -i`, `rm`, `dd of=`, `tar -C`, `unzip -d`), asks in every mode but Bypass, with Allow and Deny only: no saved rule or "for this session" answer covers it. Your settings.json and the app's `config.json`, which hold the permission rules, ask in Bypass too. In Auto mode with the check it goes to the check. The command side reads the command's text, a heuristic, not a sandbox: a path is checked at every folder a `cd` in the line may have moved to, and a write it cannot place (`> $X`, a file after `cd "$D"`) counts as outside the working directory.
 
 ### Programs a repository names
 
@@ -147,6 +147,7 @@ macOS has dictation of its own, which needs no service: System Settings → Keyb
 | `/sessions [name]` | This session's parent, sub-sessions and forks; with a name, every session that matches it |
 | `/send <name or id>: <message>` | Send a message to another session |
 | `/rename [new name]` | Rename this session; alone, it makes the title in the top bar editable |
+| `/flow [name]` | Start a [flow](flows.md), with its answers as `week="week 51"`; alone, list the flows and their runs; `/flow stop [run]` ends one |
 | `/schedules` | The scheduled tasks and their next run |
 | `/dream` | Dream now about this session's project (see Dreaming) |
 | `/timing` | Where the last run spent its time: model, tools, safety checks, your approvals ([latency.md](latency.md)) |
@@ -173,8 +174,9 @@ A message starting with `#` is added to the project's instructions file after a 
 | `next_step` | End a turn that leaves you a decision or a step with a card under the reply (see Next step); top-level sessions only |
 | `skill` | Load a skill |
 | `submit_plan` | Plan mode: hand the plan to you |
-| `load_tools` | Load tool groups (`browser`, `terminal`, `sessions`, `schedules`, `mods`, `web`, and `mcp:<server>` for an MCP server) for the rest of the session; no row in the conversation |
+| `load_tools` | Load tool groups (`browser`, `terminal`, `sessions`, `schedules`, `mods`, `web`, `flows`, and `mcp:<server>` for an MCP server) for the rest of the session; no row in the conversation |
 | `schedule_create` `schedule_list` `schedule_update` `schedule_delete` | Scheduled tasks |
+| `flow_write` `flow_start` | Write a [flow](flows.md) into the project, and start one; each shows a card with its steps, limits and what acts outside |
 | `session_spawn` `session_send` `session_list` `session_read` `session_merge` | Sub-sessions and messages between sessions; `session_spawn` with `agent` starts a [custom agent](agents.md); `session_list` lists the session's family (its parent, sub-sessions, the parent's other sub-sessions, forks) and the other sessions of the same project folder, with a `query` those that fit a name, and says which take messages without your approval. `session_read` reads the family without asking; any other session is a card that names it and its folder (Allow once, or "Allow reading … for this session"; no card in Bypass, and refused in a session a schedule or a dream started, where nobody would see it). `session_send` to the session's parent or its own sub-sessions goes straight through; to any other session it asks you (Allow once, or "Allow messages to … for this session"; no card in Bypass, refused in Plan); from a session a schedule or a dream started (or one below it) it reaches only its parent and sub-sessions, anything else is refused |
 | `session_rename` | Rename this session when you ask (no approval; the title is locked like a manual rename) |
 | `mod_check` | What is wrong with a mod the agent is writing |
@@ -336,6 +338,10 @@ The Browser pane is a browser of its own beside the chat, which you and the agen
 
 Settings → Browser has it all in one place: Keep cookies after quitting, Open chat links here, the downloads folder, web search and Clear browsing data; under Advanced, Sites the agent may always use, Sites that always ask (beside the built-in list), Exempt hosts (beside the built-in ones), and the saved permission answers with Reset and Reset all (shown only when there are any).
 
+## Flows
+
+Several agents that work together after a file you can read and change: steps in a row or side by side, checks that send work back, limits, and people who sign. `/flow` starts one, `silo run --flow` does it without the window. All of it, with the smallest one and five examples: [flows.md](flows.md).
+
 ## Scheduled tasks
 
 A prompt that runs once at a time, every N minutes (five at least), or on a five-field cron rhythm in local time. Each run gets a session of its own, or is delivered into an existing session as a follow-up. You can also ask the agent: every schedule it creates or re-times shows you an approval card first.
@@ -452,6 +458,7 @@ git diff main | silo run --schema review.json "review this change" | jq .verdict
 - **What is piped in** goes to the agent beside the prompt, as data: Auto mode's check does not take it for your words. With no prompt on the command line it is the prompt. Over 40,000 characters it is cut, with all of it in a file the agent can read.
 - **`--no-secrets`** keeps every variable whose name ends in `_KEY`, `_TOKEN`, `_SECRET` or `_PASSWORD` from the agent's commands. With or without it, a key the run used is taken out of what it prints.
 - **`--add-dir <folder>`** lets it work in another folder too, and may be repeated ([more than one folder](#more-than-one-folder)).
+- **`--flow <name or file>`** runs a [flow](flows.md#without-the-window) in place of a prompt, with its answers as `--answer name=value`. Where a person has to sign it ends with exit code 4, and `--resume <run> --approve` or `--send-back "<note>"` goes on.
 - **What it cannot do.** No browser, Terminal pane, artifacts, questions, sub-sessions, schedules or mods. Web search and sites you have not always allowed in Settings → Browser are refused, since they ask. A project's MCP servers and its `settings.json` count only once you trusted them in the app.
 - **What it leaves behind.** Nothing in the app: not in its sessions, its settings or what Auto mode learned. The newest 50 runs keep their conversation in `runs/` in the data folder, so `--resume last` (this folder's newest) or `--resume <run>` goes on with one.
 
@@ -485,7 +492,7 @@ Settings is the place for all of it: thirteen pages in three groups (General, Mo
 
 On disk:
 
-- Data folder `~/Library/Application Support/Silo Harness/`: `config.json`, `sessions/`, `history/`, `trash/`, `runs/` (the newest 50 [silo runs](#silo-run)), `editor/` (the newest 200 conversations of [your editor's panel](editors.md)), `artifacts/` (with each session's images), `timing/` (the timing log, numbers only, [latency.md](latency.md#the-timing-log)), `schedules.json`, `dreaming.json` (the dreams, their proposals, what applying replaced, the per-project cursors), mod storage, and the Browser pane's: `Partitions/browser/` (its profile: cookies, site data, cache) and `browser/` (`permissions.json`, the saved permission answers; `zoom.json`, the zoom per site; `downloads.json`, the downloads list without their contents; `profile.json`, the one-time profile note).
+- Data folder `~/Library/Application Support/Silo Harness/`: `config.json`, `sessions/`, `history/`, `trash/`, `runs/` (the newest 50 [silo runs](#silo-run)), `flows/` (the runs of [flows](flows.md#where-the-files-are): what happened and each step's result), `editor/` (the newest 200 conversations of [your editor's panel](editors.md)), `artifacts/` (with each session's images), `timing/` (the timing log, numbers only, [latency.md](latency.md#the-timing-log)), `schedules.json`, `dreaming.json` (the dreams, their proposals, what applying replaced, the per-project cursors), mod storage, and the Browser pane's: `Partitions/browser/` (its profile: cookies, site data, cache) and `browser/` (`permissions.json`, the saved permission answers; `zoom.json`, the zoom per site; `downloads.json`, the downloads list without their contents; `profile.json`, the one-time profile note).
 - Config folder `~/.silo-harness/` (or `SILO_HARNESS_CONFIG_DIR`): `settings.json`, `skills/`, `mods/`, `SILOHARNESS.md`.
 - Before the app was renamed these were `~/Library/Application Support/Open Harness/`, `~/.open-harness/` (with `OPEN_HARNESS_CONFIG_DIR` and `OPENHARNESS.md`) and a project's `.open-harness/`. The first launch moves the two folders in your home and leaves a link at `~/.open-harness`; the old names in a project, the old file names and the old variables are still read when the new ones are absent.
 - In a project: `.silo-harness/settings.json`, `.silo-harness/skills/`, `.silo-harness/mods/`, `.mcp.json`, and an instructions file (`SILOHARNESS.md`, `AGENTS.md` or `CLAUDE.md`).

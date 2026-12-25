@@ -74,6 +74,7 @@ Put any of these in a repository. No manifest is needed; without one the plugin 
 skills/tidy/SKILL.md           skills
 commands/explain.md            commands
 agents/checker.md              custom agents
+flows/weekly.md                flows (this app only; each shows what it runs before its first start)
 hooks/hooks.json               hooks: { "hooks": { "PostToolUse": [ … ] } }
 .mcp.json                      MCP servers: { "mcpServers": { … } }
 mods/count/mod.json            mods (this app only)

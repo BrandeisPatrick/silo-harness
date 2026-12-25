@@ -488,6 +488,8 @@ What a project's file may set of these: [above](#what-a-projects-file-may-set).
 
 `voice` (in your own file only): `provider`, the name of the provider that writes down what you say in the chat bar (default `""`: off), and `model`, its speech-to-text model (default: the service's usual one), as `"voice": { "provider": "openai" }`. See [Voice input](reference.md#voice-input).
 
+`flows.limits` (in your own file only; default `{ "usd": 5, "minutes": 60 }`): where a run of a [flow](flows.md#limits) stops and asks, for what its file leaves out; `tokens` too, if you want.
+
 `worktrees.setup` (a command, default none): runs in each new git worktree before the session's first message there, as `"worktrees": { "setup": "npm ci" }`. In a project's file it counts once you trust the file, which names it; `/worktree setup` wins over both files ([worktrees](reference.md#git-worktrees)).
 
 `timingLog` (on unless set to `false`; `SILO_TIMING=1` in the environment forces it on) appends each run's timing, numbers only, to `timing/timing.jsonl` in the app's data folder; `/timing` shows the last run's without it, and `/report` the whole session's from its history log. See [latency.md](latency.md).
