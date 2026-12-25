@@ -33,7 +33,7 @@ export interface ModHookSet {
 export type ModHookReply = { result?: unknown; error?: string; skipped?: string };
 
 export interface EngineOptions {
-  /** The settings files' and the plugins' hooks that apply to a session in `cwd`, and whether disableAllHooks is set */
+  /** The settings files' and the plugins' hooks that apply to a session in `cwd`, and whether your disableAllHooks is set */
   settings: (cwd: string) => { sets: SettingsHookSet[]; disabled: boolean };
   /** The mods that handle hooks now */
   mods?: () => ModHookSet[];

@@ -23,7 +23,7 @@ Settings → Developer → Hooks lists the hooks in effect, grouped by event (wi
 | an installed [plugin](plugins.md) | while the plugin is on |
 | a mod with the `hooks` permission | while the mod is on (see [mods.md](mods.md#hooks)) |
 
-Hooks from several places all run; the same handler defined in both files runs once. `"disableAllHooks": true` in a file turns off every hook from the settings files and from plugins (a mod's still run; turn the mod off for that). Hooks of a project are those of the session's own folder.
+Hooks from several places all run; the same handler defined in both files runs once. `"disableAllHooks": true` in your own file turns off every hook from the settings files and from plugins (a mod's still run; turn the mod off for that). In a project's file it turns off that file's hooks only: yours and your plugins' go on. Hooks of a project are those of the session's own folder.
 
 ## Events
 

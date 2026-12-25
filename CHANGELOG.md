@@ -59,6 +59,7 @@
 - **Keys in the Keychain.** API keys you enter are kept in the macOS Keychain, and one click moves those in your settings files ([details](docs/configure.md#keys-in-the-keychain)).
 - **Printed keys.** A command that shows a key, such as `echo $OPENAI_API_KEY`, now asks first in Plan and Auto mode too.
 - **Keys in scripts.** `silo run --no-secrets` keeps keys and tokens from the agent's commands, and no answer shows the key a run used.
+- **Your hooks stay on.** `disableAllHooks` in a project's settings file turns off that project's hooks only, never yours or a plugin's ([details](docs/hooks.md#where-hooks-come-from)).
 
 ## 0.23.0 — 2026-12-23
 

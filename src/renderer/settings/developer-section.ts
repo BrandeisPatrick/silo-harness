@@ -211,7 +211,7 @@ function hooksCard(ctx: Ctx): { card: HTMLElement; load(): Promise<void> } {
 
   function render(info: HooksInfo): void {
     c.body.replaceChildren();
-    if (info.disabled) c.body.append(note('disableAllHooks is set, so only mod hooks run.', 'error'));
+    if (info.disabled) c.body.append(note('disableAllHooks is set in your settings.json, so only mod hooks run.', 'error'));
     for (const event of HOOK_EVENT_ORDER) info.hooks.filter((e) => e.event === event).forEach((e, i) => c.body.append(hookRow(e, i)));
     if (info.problems.length) {
       const p = row({ id: 'hooks-problems', title: 'Skipped', desc: '', keywords: 'invalid error skipped problem' });

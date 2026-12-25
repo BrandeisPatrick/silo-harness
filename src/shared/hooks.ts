@@ -62,7 +62,7 @@ export interface HookRunInfo {
 export interface HooksInfo {
   hooks: HookEntryInfo[];
   runs: HookRunInfo[];
-  /** disableAllHooks is set in a settings file */
+  /** disableAllHooks is set in your own settings.json */
   disabled: boolean;
   /** Problems in the files' hooks blocks, as "file: key: message" */
   problems: { file: string; key: string; message: string }[];

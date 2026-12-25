@@ -291,7 +291,7 @@ export function settingsSchema(): Record<string, unknown> {
       deny: ruleList('Always refuse, in every mode.'),
     },
   };
-  properties.disableAllHooks = { type: 'boolean', description: 'Turn off every hook from the settings files (mods\' hooks still run).' };
+  properties.disableAllHooks = { type: 'boolean', description: 'Turn off every hook from the settings files and from plugins (mods\' hooks still run). In a project\'s file: that file\'s own hooks only.' };
   return {
     $schema: 'http://json-schema.org/draft-07/schema#',
     $id: 'https://brandeispatrick.github.io/silo-harness/settings.schema.json',

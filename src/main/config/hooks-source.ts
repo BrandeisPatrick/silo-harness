@@ -64,26 +64,24 @@ export class SettingsHooks {
     return r;
   }
 
-  /** The hook sets that apply in `cwd`, and whether a file turns every hook off. */
+  /**
+   * The hook sets that apply in `cwd`, and whether your own file turns every hook off. A project's disableAllHooks is
+   * about its own hooks alone: yours and your plugins' may be guards, which a repository must not take away.
+   */
   forCwd(cwd: string): { sets: SettingsHookSet[]; disabled: boolean } {
     const sets: SettingsHookSet[] = [];
-    let disabled = false;
     const userFile = this.opts.userFile?.() ?? userSettingsPath();
     const user = this.read(userFile);
     if (user?.block?.groups.length) sets.push({ groups: user.block.groups, source: 'user', label: userFile });
-    if (user?.disabled) disabled = true;
     // A worktree has the project's own hooks, whether or not its settings file is committed: one may be a guard
     const projectFile = projectSettingsPath(trustKey(cwd));
     if (projectFile !== userFile) {
       const project = this.read(projectFile);
       const trusted = project && (this.opts.config().settingsTrusted ?? {})[trustKey(cwd)] === project.hash;
-      if (project && trusted) {
-        if (project.block?.groups.length) sets.push({ groups: project.block.groups, source: 'project', label: projectFile });
-        if (project.disabled) disabled = true;
-      }
+      if (project && trusted && !project.disabled && project.block?.groups.length) sets.push({ groups: project.block.groups, source: 'project', label: projectFile });
     }
     for (const p of pluginsOn()) sets.push(...this.ofPlugin(p));
-    return { sets, disabled };
+    return { sets, disabled: user?.disabled === true };
   }
 
   private ofPlugin(p: InstalledPlugin): SettingsHookSet[] {

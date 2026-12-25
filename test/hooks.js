@@ -101,6 +101,19 @@ const script = (dir, name, body) => {
     fs.writeFileSync(userFile, JSON.stringify({ disableAllHooks: true, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'x' }] }] } }));
     check('B: disableAllHooks is read', sh.forCwd(cwd).disabled === true);
     check('B: problems are listed per file', sh.problems(cwd).length === 0);
+    // Whose hooks a file's disableAllHooks turns off: the project's its own, yours all of them
+    const hookFile = (command, off) => JSON.stringify({ ...(off === undefined ? {} : { disableAllHooks: off }), hooks: { PreToolUse: [{ hooks: [{ type: 'command', command }] }] } });
+    const inForce = (userOff, projectOff, trust = true) => {
+      const theirs = hookFile('theirs', projectOff);
+      fs.writeFileSync(userFile, hookFile('guard', userOff));
+      fs.writeFileSync(projectFile, theirs);
+      const hooks = new SettingsHooks({ config: () => ({ workingDirectory: cwd, settingsTrusted: trust ? { [path.resolve(cwd)]: contentHash(theirs) } : {} }), userFile: () => userFile });
+      return new HookEngine({ settings: (c) => hooks.forCwd(c) }).entries(cwd).map((e) => e.command).join();
+    };
+    check('B: neither file turns hooks off: both run', inForce(undefined, undefined) === 'guard,theirs', inForce(undefined, undefined));
+    check("B: a trusted project's disableAllHooks turns off its own hooks and leaves yours", inForce(undefined, true) === 'guard' && inForce(false, true) === 'guard', inForce(undefined, true));
+    check('B: yours turns off both, whatever the project says', inForce(true, undefined) === '' && inForce(true, false) === '' && inForce(true, true) === '', inForce(true, false));
+    check('B: a project that is not trusted turns off nothing', inForce(undefined, true, false) === 'guard', inForce(undefined, true, false));
     fs.rmSync(userFile);
   }
 
