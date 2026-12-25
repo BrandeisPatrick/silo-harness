@@ -22,6 +22,7 @@ export const bool = mk({ type: 'boolean' }, (v) => (typeof v === 'boolean' ? nul
 export const oneOf = (...values: string[]): Check =>
   mk({ type: 'string', enum: values }, (v) => (typeof v === 'string' && values.includes(v) ? null : `expected one of ${values.map((x) => `"${x}"`).join(', ')}${typeof v === 'string' ? '' : `, got ${kind(v)}`}`));
 export const positiveInt = mk({ type: 'integer', minimum: 1 }, (v) => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? null : `expected a whole number above 0${typeof v === 'number' ? '' : `, got ${kind(v)}`}`));
+export const positive = mk({ type: 'number', exclusiveMinimum: 0 }, (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? null : `expected a number above 0${typeof v === 'number' ? '' : `, got ${kind(v)}`}`));
 export const nonNegative = mk({ type: 'number', minimum: 0 }, (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? null : `expected a number of 0 or more${typeof v === 'number' ? '' : `, got ${kind(v)}`}`));
 export const between = (lo: number, hi: number): Check =>
   mk({ type: 'number', minimum: lo, maximum: hi }, (v) => (typeof v === 'number' && v >= lo && v <= hi ? null : `expected a number from ${lo} to ${hi}${typeof v === 'number' ? '' : `, got ${kind(v)}`}`));

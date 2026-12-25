@@ -37,6 +37,9 @@ export interface SiloRunOptions {
   provider?: string;
   model?: string;
   maxTurns?: number;
+  /** What the run may cost, in dollars, and how many tokens it may use (AppConfig.limits) */
+  maxUsd?: number;
+  maxTokens?: number;
   timeoutMs?: number;
   allow?: string[];
   deny?: string[];
@@ -58,7 +61,8 @@ export type SiloRunEvent =
   | { type: 'tool_end'; id: string; name: string; ok: boolean; ms: number; output: string }
   /** Before the tool_end of the call `id` */
   | ({ type: 'refused'; id?: string } & RefusedAction)
-  | { type: 'notice'; text: string }
+  /** `warn`: a limit that was asked for does not hold (said with --json too) */
+  | { type: 'notice'; text: string; warn?: true }
   | ({ type: 'end' } & SiloRunResult);
 
 export interface SiloRunResult {

@@ -124,6 +124,8 @@ which rule would allow it.
   --cwd <folder>      work in this folder instead
   --add-dir <folder>  work in this folder too (may be repeated)
   --max-turns <n>     stop after this many turns
+  --max-usd <n>       stop once the run has cost this many dollars, e.g. 0.50 (for models whose price is known)
+  --max-tokens <n>    stop once it has used this many tokens, those from the prompt cache included
   --goal "<what>"     keep working until this holds, checked each time the agent stops (with no prompt it is the prompt)
   --schema <file>     the answer is JSON that fits this JSON schema, for a program to read (a file, or the schema itself)
   --timeout <time>    stop after this long: 90 (seconds), 10m, 1h
@@ -141,14 +143,15 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
   silo run --resume <run> --approve
   silo run --resume <run> --send-back "The second table is last month's."
 
-  --flow <name|file>  start this flow; the options above but --goal, --schema and --add-dir hold for each of its steps
+  --flow <name|file>  start this flow; the options above but --goal, --schema, --add-dir, --max-usd and
+                      --max-tokens hold for each of its steps
   --answer <a>=<text> what the flow asks for (repeat it)
   --yes               agree to what the flow of a project or a plugin runs; without it, that is shown and nothing starts
   --resume <run>      go on with the run of a flow; with --approve, or --send-back "<note>", when it waits for a person
   --limits "<what>"   with --resume, for a run that reached a limit: "$10, 2 h"
 
 Exit code: 0 done, 1 it failed, its goal was not met or no answer fits the schema, 2 wrong usage, 3 stopped early (a turn or time limit, a loop, a hook),
-4 a flow waits for a person, 130 interrupted (Ctrl-C; 143 for a kill).`,
+4 a flow waits for a person or a run stopped at --max-usd or --max-tokens, 130 interrupted (Ctrl-C; 143 for a kill).`,
   provider: `Usage: silo provider <list|add|remove|use|test> ...
 
   provider list
@@ -229,12 +232,12 @@ function helpFor(topic) {
 // ---------- Arguments ----------
 
 /** What only `silo run` takes, and what it takes of the others */
-const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'timeout', 'resume', 'goal', 'schema', 'flow', 'answer', 'send-back', 'limits'];
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'schema', 'flow', 'answer', 'send-back', 'limits'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes']);
 /** Those only a flow takes, and those it does not */
 const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'limits', 'yes'];
-const NOT_A_FLOW = ['goal', 'schema', 'add-dir'];
+const NOT_A_FLOW = ['goal', 'schema', 'add-dir', 'max-usd', 'max-tokens'];
 /** What `silo acp` takes */
 const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
 /** Flags that may be repeated: each value is kept */
@@ -823,7 +826,7 @@ async function readPiped(needed, say) {
   return buf.toString('utf8');
 }
 
-const RUN_EXIT = { max_turns: 3, loop: 3, timeout: 3, hook: 3 };
+const RUN_EXIT = { max_turns: 3, loop: 3, timeout: 3, hook: 3, max_spend: 4 };
 const seconds = (n) => (n < 60 ? `${n} s` : `${Math.floor(n / 60)} min ${Math.round(n % 60)} s`);
 const some = (n, one, more = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : more}`;
 
@@ -869,7 +872,7 @@ const FLOW_STATES = { running: 'begins', waiting: 'waits', done: 'done', refused
 /** What --flow and --resume of a flow's run take */
 function flowOptions(words, flags, given) {
   const not = NOT_A_FLOW.find(given);
-  if (not) fail(`--${not} does not go with a flow: its file says what is done`, 2);
+  if (not) fail(`--${not} does not go with a flow: its file says ${not.startsWith('max-') ? 'where it stops (limits:)' : 'what is done'}`, 2);
   if (words.length) fail(`a flow takes no prompt ("${words.join(' ')}"): what it asks for goes in --answer name="…"`, 2);
   if (given('flow') === given('resume')) fail(given('flow') ? '--flow starts a new run and --resume goes on with one: give one of them' : '--approve, --send-back, --answer, --limits and --yes are for a flow: silo run --flow <name>, or --resume <run>', 2);
   const sign = given('approve') || given('send-back');
@@ -935,6 +938,9 @@ async function runCmd(words, flags) {
   const flowRun = flow && flowOptions(words, flags, given);
   const timeoutMs = duration(flags.timeout);
   const maxTurns = int('max-turns', flags['max-turns']);
+  const maxTokens = int('max-tokens', flags['max-tokens']);
+  const maxUsd = flags['max-usd'] === undefined ? undefined : Number(flags['max-usd']);
+  if (maxUsd !== undefined && !(maxUsd > 0 && Number.isFinite(maxUsd))) fail(`--max-usd: expected dollars above 0, such as 0.50, got "${flags['max-usd']}"`, 2);
   const schema = schemaFlag(flags.schema);
   // Standard output is the answer's alone: what the app's code logs goes to standard error
   console.log = console.info = console.error;
@@ -958,7 +964,7 @@ async function runCmd(words, flags) {
   }
   // The reader went away (silo run ... | head -1): nobody is left to answer
   process.stdout.on('error', () => process.exit(1));
-  const follow = quiet ? () => {} : (flow ? flowProgress : runProgress)(say, note);
+  const follow = quiet ? (ev) => ev.warn && say(ev.text) : (flow ? flowProgress : runProgress)(say, note);
   const line = (ev) => process.stdout.write(JSON.stringify(ev) + '\n');
   let r;
   const how = {
@@ -982,7 +988,7 @@ async function runCmd(words, flags) {
   try {
     r = flow
       ? await runFlow({ ...how, ...flowRun }, tell, ctl.signal)
-      : await runSilo({ ...how, folders: flags['add-dir'].map((f) => path.resolve(f)), prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, schema }, tell, ctl.signal);
+      : await runSilo({ ...how, folders: flags['add-dir'].map((f) => path.resolve(f)), prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, schema, maxUsd, maxTokens }, tell, ctl.signal);
   } catch (err) {
     fail(err.message, err.usage ? 2 : 1);
   }

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SessionGoal, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from '../shared/types';
-import { MAX_GOAL_CHARS, newGoal } from './agent';
+import { limitText, MAX_GOAL_CHARS, newGoal, unpricedNote } from './agent';
 import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
 import { commandRuns, drive, findCommandRun, FlowError, flowNamed, lockRun, newCommandRun, nextStep, toAgree } from './flows';
 import { setupFlows } from './flows/setup';
@@ -16,7 +16,7 @@ import { headlessApp, serverNotices } from './headless';
 import { actionLine, parseRule, probeSandbox, sandboxSettings } from './permissions';
 import { hideKnown, scrub, tilde } from './platform';
 import { withFolder } from './workspace';
-import { errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
+import { callSource, errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { setupSubagents } from './subagents/setup';
 import { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, keepSecretsFromCommands, savedOutputDir, saveOutput } from './tools';
@@ -71,6 +71,7 @@ function runConfig(o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
     // (the timing log is the app's file)
     timingLog: false,
     ...(o.maxTurns ? { maxTurns: o.maxTurns } : {}),
+    limits: { ...cfg.limits, ...(o.maxUsd ? { usd: o.maxUsd } : {}), ...(o.maxTokens ? { tokens: o.maxTokens } : {}) },
     ...(o.sandbox ? { sandbox: { ...cfg.sandbox, enabled: true } } : {}),
     ...(o.mcp === false ? { mcpServers: {} } : {}),
     permissions: { ...rules, allow: [...(rules.allow ?? []), ...allow], deny: [...(rules.deny ?? []), ...deny] },
@@ -145,6 +146,7 @@ function callLine(name: string, args: unknown): string {
 
 const ENDED: Partial<Record<SiloRunResult['reason'], (cfg: AppConfig, o: SiloRunOptions) => string>> = {
   max_turns: (cfg) => `Stopped at the turn limit (${cfg.maxTurns}); raise it with --max-turns.`,
+  max_spend: (cfg) => `Stopped at the spending limit (${limitText(cfg.limits)}); raise it with --max-usd or --max-tokens.`,
   loop: () => 'Stopped: the model made the same call again and again with the same result.',
   timeout: (_cfg, o) => `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).`,
   stopped: () => 'Stopped before it was done.',
@@ -218,6 +220,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   const turns: Turn[] = [];
   let plan = '';
   let lastError = '';
+  const unpriced = unpricedNote(cfg, callSource(cfg));
   // A stop ends the wait for MCP servers at once, and the run itself, which gets a moment to end cleanly
   let grace: NodeJS.Timeout | undefined;
   let halted = () => {};
@@ -262,7 +265,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
         break;
       case 'error':
         lastError = ev.message;
-        if (ev.kind === 'notice') onEvent({ type: 'notice', text: ev.message });
+        if (ev.kind === 'notice') onEvent({ type: 'notice', text: ev.message, ...(ev.message === unpriced ? { warn: true as const } : {}) });
         break;
       case 'run_end':
         if (ev.continued) break;
@@ -297,7 +300,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
       goal = session.goal;
       for (let i = 0; i < ASK_AGAIN && answer && !answer.given() && !ended && end?.reason === 'done' && !end.hook && accepted && (!goal || goal.state === 'met'); i++) {
         onEvent({ type: 'notice', text: 'The agent ended without the answer; asking for it.' });
-        end = await part(ANSWER_MISSING, { origin: 'command' });
+        end = await part(ANSWER_MISSING, { origin: 'command', goesOn: true });
       }
     }
   } finally {

@@ -282,6 +282,41 @@ export function takeRunTally(s: object): SessionCost {
   return t ?? { since: Date.now(), buckets: [] };
 }
 
+/**
+ * The calls of each request (agent/spending.ts): one tally, held by every session that works on it, a sub-session
+ * beside the one that started it. Like the run's it is kept beside the session, never saved with it.
+ */
+const requestTallies = new WeakMap<object, SessionCost>();
+
+/** A new request, which these sessions work on. */
+export function startRequest(...sessions: object[]): void {
+  const tally: SessionCost = { since: Date.now(), buckets: [] };
+  for (const s of sessions) requestTallies.set(s, tally);
+}
+
+/** The session's calls count toward the request `of` works on (its own: it goes on with that), or a new one of both. */
+export function joinRequest(s: object, of: object): void {
+  const tally = requestTallies.get(of);
+  if (tally) requestTallies.set(s, tally);
+  else startRequest(s, of);
+}
+
+/** What the session's request has cost so far: all its tokens, those read from the cache too, and the dollars of the calls whose price is known. */
+export function requestCost(s: object, prices: AppConfig['prices']): { usd: number; tokens: number } {
+  const out = { usd: 0, tokens: 0 };
+  for (const b of requestTallies.get(s)?.buckets ?? []) {
+    out.tokens += b.input + b.cacheRead + b.cacheWrite + b.cacheWrite1h + b.output;
+    const p = ratesFor(b, prices);
+    if (p) out.usd += dollars(b, p);
+  }
+  return out;
+}
+
+/** Whether a call from there has a price: the user's, or the table's. */
+export function priced(src: CallSource, prices: AppConfig['prices']): boolean {
+  return ratesFor({ model: src.model, plan: src.plan, ...(src.anthropic ? { anthropic: true as const } : {}) }, prices) !== null;
+}
+
 /** One call as the history log's usage record keeps it. */
 export function callRecord(src: CallSource, u: Usage, info: CallInfo, prices?: AppConfig['prices']): CallRecord {
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
@@ -299,8 +334,8 @@ export function callRecord(src: CallSource, u: Usage, info: CallInfo, prices?: A
 }
 
 /**
- * Counts one call for a session: adds it to the totals (and to its open run's tally) and returns the `cost` event to
- * put on its stream, which carries the call's record when `info` says what it was (the history log writes it as a
+ * Counts one call for a session: adds it to the totals (and to the tallies of its open run and its request) and returns
+ * the `cost` event to put on its stream, which carries the call's record when `info` says what it was (the history log writes it as a
  * usage record). The totals are written with the session's next save (each run, compaction, title and merge ends
  * with one), not here: a save of its own would add a snapshot to the history log for every call. A session older
  * than this feature, which made calls before, is marked partial.
@@ -308,8 +343,7 @@ export function callRecord(src: CallSource, u: Usage, info: CallInfo, prices?: A
 export function chargeSession(s: Costed, src: CallSource, u: Usage, cfg: Pick<AppConfig, 'prices'>, info?: CallInfo): CostEvent {
   const before = !s.cost && s.messages.slice(s.seedLength ?? 0).some((m) => m.role === 'assistant');
   s.cost = addCall(s.cost, src, u, { before, prices: cfg.prices });
-  const tally = runTallies.get(s);
-  if (tally) addCall(tally, src, u, { prices: cfg.prices });
+  for (const tally of [runTallies.get(s), requestTallies.get(s)]) if (tally) addCall(tally, src, u, { prices: cfg.prices });
   const ev: CostEvent = costEvent(s.cost, cfg.prices);
   if (info) ev.call = callRecord(src, u, info, cfg.prices);
   return ev;

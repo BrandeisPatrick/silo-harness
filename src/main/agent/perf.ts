@@ -43,7 +43,7 @@ export const CHECK_VERDICTS: ReadonlySet<CheckVerdict> = new Set<CheckVerdict>([
 
 const PROVIDERS = new Set(['openrouter', 'portkey', 'openai', 'anthropic', 'groq', 'deepseek', 'together', 'ollama', 'lmstudio', 'chatgpt', 'openai-compatible']);
 const MODES = new Set(['ask', 'acceptEdits', 'auto', 'plan', 'bypass']);
-const RUN_ENDS = new Set(['done', 'aborted', 'max_turns', 'error', 'plan', 'loop']);
+const RUN_ENDS = new Set(['done', 'aborted', 'max_turns', 'error', 'plan', 'loop', 'max_spend']);
 const OUTCOMES = new Set<Outcome>(['ok', 'failed', 'denied', 'blocked', 'stopped', 'timed_out']);
 const PATHS = new Set<PermissionPath>(['rule', 'read_only', 'allowed_before', 'card', 'check', 'refused', 'hook', 'question', 'sandbox']);
 const FALLBACKS = new Set<Fallback>(['no_stream_usage', 'no_cache_fields', 'no_effort', 'non_streaming', 'plain_chat', 'deferred_tools', 'thinking_stripped', 'compacted', 'recap_reply']);

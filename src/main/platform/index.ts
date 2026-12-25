@@ -1,6 +1,6 @@
 // Where the app's data lives, environment overrides, JSON files, a file's bytes as text and back, secret masking and scrubbing, a sign-in's way back from
 // the browser, git for what a link points at, and the field checks settings are validated with. A leaf: it imports nothing else in src/main, and loads electron only when trashItem runs.
-export { between, bool, type Check, describe, envName, headerMap, httpUrl, intBetween, type JsonSchema, kind, nonEmpty, nonNegative, oneOf, positiveInt, str, stringList, stringMap, timeOfDay } from './checks';
+export { between, bool, type Check, describe, envName, headerMap, httpUrl, intBetween, type JsonSchema, kind, nonEmpty, nonNegative, oneOf, positive, positiveInt, str, stringList, stringMap, timeOfDay } from './checks';
 export { ENV_NAME, envOf, expandEnvRefs, SECRET_ENV_NAME, withEnv, withEnvKept } from './env';
 export { type FmValue, parseFrontmatter } from './frontmatter';
 export { isRecord, num, parseArgs } from './json';

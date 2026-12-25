@@ -23,6 +23,7 @@
 - **PDFs and notebooks.** The agent reads a PDF as the text of its pages and a Jupyter notebook as its cells, which it can also edit ([details](docs/reference.md#tools)).
 - **Worktrees that are ready to run.** A new worktree gets copies of the ignored files you name, such as `.env`, and runs your setup command first ([details](docs/reference.md#git-worktrees)).
 - **Long commands report back.** When a build or test the agent left in the Terminal pane ends, the agent is told and goes on.
+- **A spending limit.** Say what one request may cost, in dollars or tokens, sub-sessions included; `silo run` takes `--max-usd` and `--max-tokens` ([details](docs/reference.md#a-spending-limit)).
 - **Undo one change.** In the Diff pane, Undo on a changed line takes back that change and leaves the rest of the file ([details](docs/reference.md#undoing-changes)).
 - **Tools you turn off.** `tools.off` in your settings names tools the agent goes without, such as `browser_*`; the model is not even told of them ([details](docs/configure.md#the-other-settings)).
 

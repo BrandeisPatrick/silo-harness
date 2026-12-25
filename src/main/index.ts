@@ -216,7 +216,7 @@ function notify(a: AppHost, sessionId: string, ev: AgentEvent): void {
     const goal = a.store.get(sessionId)?.goal;
     if (goal?.waiting === 'sessions') return;
     const settled = goal?.endedAt && Date.now() - goal.endedAt < 10_000;
-    title = ev.reason === 'error' ? `${APP_NAME} hit an error` : ev.reason === 'plan' ? `${APP_NAME} has a plan for you` : ev.reason === 'max_turns' ? `${APP_NAME} stopped at the turn limit` : ev.reason === 'loop' ? `${APP_NAME} stopped a repeating call` : settled && goal.state === 'met' ? `${APP_NAME} met its goal` : goal?.state === 'paused' ? `${APP_NAME} paused its goal` : `${APP_NAME} finished`;
+    title = ev.reason === 'error' ? `${APP_NAME} hit an error` : ev.reason === 'plan' ? `${APP_NAME} has a plan for you` : ev.reason === 'max_turns' ? `${APP_NAME} stopped at the turn limit` : ev.reason === 'loop' ? `${APP_NAME} stopped a repeating call` : ev.reason === 'max_spend' ? `${APP_NAME} stopped at the spending limit` : settled && goal.state === 'met' ? `${APP_NAME} met its goal` : goal?.state === 'paused' ? `${APP_NAME} paused its goal` : `${APP_NAME} finished`;
     body = name;
   } else if (ev.type === 'approval_request') {
     title = `${APP_NAME} needs your approval`;

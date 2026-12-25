@@ -9,7 +9,7 @@ import type { AppConfig, FileRules, ModelPrice } from '../../shared/types';
 import type { ProjectChange, SettingsFileInfo } from '../../shared/settings-info';
 import { ENV_NAME, expandEnvRefs } from '../platform';
 import { isRecord, parseSite } from '../platform';
-import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
+import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positive, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
 import { configDir, onMachine, projectConfigDir, projectFolder } from '../platform';
 import { SUBAGENT_LIMITS } from './subagent-limits';
@@ -132,7 +132,7 @@ const flowLimits: Check = Object.assign((v: unknown): string | null => {
 }, { schema: { type: 'object', additionalProperties: false, properties: Object.fromEntries(['usd', 'minutes', 'tokens'].map((k) => [k, { type: 'number', exclusiveMinimum: 0 }])) } });
 
 /** Sections a settings file may set field by field. */
-const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'worktrees' | 'tools' | 'flows', Record<string, Check>> = {
+const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'limits' | 'worktrees' | 'tools' | 'flows', Record<string, Check>> = {
   ollama: {
     baseURL: describe(str, "The Ollama server's OpenAI-compatible endpoint, e.g. http://localhost:11434/v1."),
     model: describe(str, 'The Ollama model tag, e.g. qwen3:8b.'),
@@ -196,6 +196,10 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
     continuations: describe(intBetween(0, 20), 'How many times a reply that was cut at the output limit is continued, per message. Default 2. Your own settings.json only.'),
     repeatWarn: describe(intBetween(2, 50), 'After this many identical tool calls in a row with the same result, the agent is told to try something else. Default 3. Your own settings.json only.'),
     repeatStop: describe(intBetween(3, 50), 'After this many the run ends. Default 5. Your own settings.json only.'),
+  },
+  limits: {
+    usd: describe(positive, "What one request may cost, in dollars, its sub-sessions included, before it stops and asks you to go on. It counts the models whose price is known (see prices). Off unless set. Your own settings.json only."),
+    tokens: describe(positiveInt, 'How many tokens one request may use, read and written, those from the prompt cache and its sub-sessions included, before it stops and asks you to go on. Off unless set. Your own settings.json only.'),
   },
   worktrees: {
     setup: describe(str, 'A command that runs in each new git worktree before the session starts there, e.g. "npm ci".'),

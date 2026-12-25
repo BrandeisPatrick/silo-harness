@@ -161,6 +161,8 @@ const json = (r) => {
     [['--allow', 'Bash(', 'x'], '--allow "Bash("'],
     [['--timeout', 'soon', 'x'], '--timeout: expected'],
     [['--max-turns', '0', 'x'], '--max-turns'],
+    [['--max-usd', 'five', 'x'], '--max-usd'],
+    [['--max-tokens', '1.5', 'x'], '--max-tokens'],
     [['--cwd', 'nowhere', 'x'], 'There is no folder'],
     [['--use', 'x'], 'run does not take --use'],
     [['--json', '--stream', 'x'], 'do not go together'],
@@ -198,6 +200,29 @@ const json = (r) => {
   requests();
   state.replies.length = 0;
   check('exit 3 at the turn limit', r.code === 3 && r.err.includes('turn limit (2)') && r.err.includes('--max-turns'), r.err);
+  // What it may cost: a limit in dollars and one in tokens, with an exit code of their own
+  const costly = () => ({ ...calls(call('read_file', { path: 'sum.js' })), usage: { prompt_tokens: 40_000, completion_tokens: 0 } });
+  const priced = () => write(path.join(config, 'settings.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(config, 'settings.json'), 'utf8')), prices: { 'mock-model': { input: 10, output: 10 } }, limits: { usd: 90 } }));
+  priced();
+  reply(costly(), costly(), costly());
+  r = await run(['--max-usd', '0.75', 'x']);
+  let made = requests().length;
+  state.replies.length = 0;
+  check('exit 4 at --max-usd, which goes before settings.json', r.code === 4 && made === 2 && r.err.includes('Stopped at the spending limit ($0.75); raise it with --max-usd or --max-tokens.') && !r.err.includes('settings.json'), [r.code, made, r.err]);
+  settings();
+  reply(costly(), costly(), costly());
+  r = await run(['--max-usd', '5', '--max-tokens', '60000', '--json', 'x']);
+  made = requests().length;
+  state.replies.length = 0;
+  j = json(r);
+  check('… and at --max-tokens, whatever the price', r.code === 4 && made === 2 && j.ok === false && j.reason === 'max_spend' && j.tokens.input === 80_000 && /\(\$5\.00 or 60,000 tokens\)/.test(j.error), [r.code, made, j]);
+  check('… and says before the run that no price is known, with --json too', /^silo: The price of mock-model is not known, so only the limit of 60,000 tokens holds\.[^\n]*\n$/.test(r.err), r.err);
+  const spoke = { content: 'No JSON from me.', usage: { prompt_tokens: 40_000, completion_tokens: 0 } };
+  reply(spoke, spoke, spoke);
+  r = await run(['--max-tokens', '60000', '--schema', '{"type":"object","properties":{"n":{"type":"number"}},"required":["n"]}', '--json', 'x']);
+  made = requests().length;
+  state.replies.length = 0;
+  check('… asking again for the answer is part of the run', r.code === 4 && made === 2 && json(r).reason === 'max_spend', [r.code, made, json(r)]);
   const alive = (mark) => fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p)).some((p) => { try { return fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').includes(mark); } catch { return false; } });
   const canSee = exists('/proc');
   reply(calls(call('bash', { command: 'sleep 61.25' })));

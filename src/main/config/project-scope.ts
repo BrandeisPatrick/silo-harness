@@ -23,7 +23,8 @@ const YOURS_ALONE: Record<string, string> = {
   sandbox: "a project's settings.json may not set sandbox; set it in your own settings.json",
   // How much runs at once, and so what it costs
   subagents: "a project's settings.json may not set subagents; set it in Settings → Agents or your own settings.json",
-  // How long an agent that goes round in circles may go on is paid by you
+  // What a request may cost, and how long an agent that goes round in circles may go on, is paid by you
+  limits: "a project's settings.json may not set limits; set it in your own settings.json",
   guards: "a project's settings.json may not set guards; set it in your own settings.json",
   // What a run may cost; a flow file of the project names limits of its own, which are shown before it starts
   flows: "a project's settings.json may not set flows; write limits in the flow file, or set them in your own settings.json",

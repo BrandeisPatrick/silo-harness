@@ -11,7 +11,7 @@ export { CALL_PURPOSES, formatUsd, logModelId } from './calls';
 export { useChatGptFile } from './chatgpt';
 export { complete, type CompletionHost, mergeUsage, noToolsNotice, type RawUsage, type Reply, uniqueCallIds, usageOf } from './complete';
 export { allGroupsUpFront, type CompactPoint, compactPoint, contextLimit, essentialToolsOnly, windowPoint } from './context-window';
-export { type CallInfo, callSource, type CallSource, chargeSession, runCost, type SessionCost, startRunTally, summarize, takeRunTally } from './cost';
+export { type CallInfo, callSource, type CallSource, chargeSession, joinRequest, priced, requestCost, runCost, type SessionCost, startRequest, startRunTally, summarize, takeRunTally } from './cost';
 export { errorMessage, providerErrorMessage } from './errors';
 export { cacheShape, checkCacheFields, isFieldRefusal, refusedCacheFields } from './gateway-cache';
 export { learnWindow, servesLocally } from './local-window';

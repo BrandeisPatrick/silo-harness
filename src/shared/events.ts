@@ -132,7 +132,7 @@ export interface RetryInfo {
 }
 
 /** Why a run ended */
-export type RunEndReason = 'done' | 'aborted' | 'max_turns' | 'error' | 'plan' | 'loop';
+export type RunEndReason = 'done' | 'aborted' | 'max_turns' | 'error' | 'plan' | 'loop' | 'max_spend';
 
 /** What is in flight in a running session, so a window that switches to it can show what one that watched from the start would. */
 export interface LiveState {

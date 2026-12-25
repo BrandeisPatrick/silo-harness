@@ -122,6 +122,7 @@ const REASONS: Record<string, string> = {
   error: 'error',
   plan: 'plan',
   loop: 'repeated call',
+  max_spend: 'spending limit',
   interrupted: 'app closed',
 };
 const VERDICTS: string[] = [...CHECK_VERDICTS];

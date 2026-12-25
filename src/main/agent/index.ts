@@ -10,5 +10,6 @@ export { commitPrompt, writeCommitMessage } from './commit-message';
 export { MAX_GOAL_CHARS, newGoal } from './goal';
 export { LearnedStore } from './learned';
 export { SessionRuntime } from './runtime';
+export { limitText, unpricedNote } from './spending';
 export { skillKey } from './skill-use';
 export { builtInToolNames } from './tool-set';

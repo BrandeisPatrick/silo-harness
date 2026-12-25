@@ -18,6 +18,14 @@ export interface SubagentLimits {
   maxTotal: number;
 }
 
+/** What one request may cost, what its sub-sessions cost included (agent/spending.ts) */
+export interface SpendingLimits {
+  /** Dollars: they count only where the model's price is known */
+  usd?: number;
+  /** Every token read and written, those from the prompt cache too */
+  tokens?: number;
+}
+
 export interface GuardLimits {
   /** How often a reply cut at the output limit is continued, per message */
   continuations?: number;
@@ -136,6 +144,8 @@ export interface AppConfig {
   subagents?: SubagentLimits;
   /** When the agent is told that a reply went wrong, and when the run ends for it (agent/turn-guards.ts); absent: 2, 3 and 5 */
   guards?: GuardLimits;
+  /** What a request may cost before it stops and asks the user to go on; absent: no limit */
+  limits?: SpendingLimits;
   /** `/worktree setup`: the command that runs in a new git worktree, by project folder; '' for none though a settings.json names one */
   worktreeSetup?: Record<string, string>;
   /** Flows (docs/flows.md): the limits of a run where its file names none */

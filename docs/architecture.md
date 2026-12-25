@@ -81,7 +81,9 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                skill-use.ts (the skills a run is using: the tools they ask for that the user agreed to, the notes that offer
                a skill with a file it is for),
                schedule.ts (which calls of one reply run together: read-only ones, the rest alone, results in call order),
-               turn-guards.ts (what the model is told when a reply went wrong in a way it can mend), titles.ts (session titles),
+               turn-guards.ts (what the model is told when a reply went wrong in a way it can mend, and how often), titles.ts (session titles),
+               spending.ts (what a request may cost: which runs belong to one request, and when it reached the limit; its
+               calls are summed in providers/cost.ts),
                goal.ts (/goal: what a turn's end means for the session's goal, its pauses and limits) and goal-check.ts (the model
                call that reads the transcript and says whether the goal holds),
                perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log);

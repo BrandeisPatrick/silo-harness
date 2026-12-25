@@ -189,6 +189,7 @@ export class GoalKeeper {
       aborted: 'Stopped.',
       error: 'The run ended with an error.',
       loop: 'The agent made the same call again and again.',
+      max_spend: 'The spending limit was reached.',
     };
     this.pause(goal, why[reason] ?? (this.host.hookStop ? 'A hook stopped the run.' : 'The run ended.'));
   }

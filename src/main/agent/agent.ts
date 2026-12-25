@@ -28,7 +28,7 @@ import type { FireContext, HookEngine, HookOutcome } from '../hooks';
 import { contextNote, ESSENTIAL_NOTE, placeOf, sessionContext, systemPrompt, systemPromptParts, userMessage, type PromptExtra, type PromptParts } from './prompt';
 import { errorMessage, providerErrorMessage } from '../providers';
 import { complete, noToolsNotice, uniqueCallIds, type CompletionHost, type Reply } from '../providers';
-import { callSource, chargeSession, runCost, startRunTally, takeRunTally, type CallInfo, type CallSource } from '../providers';
+import { callSource, chargeSession, runCost, startRequest, startRunTally, takeRunTally, type CallInfo, type CallSource } from '../providers';
 import { logModelId } from '../providers';
 import type { RunInfo, RunResult } from '../../shared/history';
 import { isNativeAnthropic, thinkingModeOf, type ThinkingMode } from '../providers';
@@ -43,6 +43,7 @@ import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNot
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
 import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, messageFor, queue, sendNow, startTurn, stopTurnClock, takeBack, takeSendingNow, unqueue } from './queue';
 import { SkillUse, type SkillOffer } from './skill-use';
+import { openRequest, overLimit, unpricedNote } from './spending';
 import { tidyCall } from './tool-args';
 import { inLane, outcomeOf, prepareTool, shareable, storedCalls } from './tool-run';
 import { actionKey } from '../permissions';
@@ -129,6 +130,8 @@ export interface SendOptions {
   blocks?: string;
   /** A call to make in place of the model (a flow's `run:` step): the hooks, rules, sandbox and card are those of any call, and the run ends after it */
   call?: { name: string; args: Record<string, unknown> };
+  /** Part of the request before it, for what it may cost (spending.ts); else a message is a new one */
+  goesOn?: true;
 }
 
 /** The final, optional constructor argument; the runtime passes all of it, bare tests none. */
@@ -218,6 +221,8 @@ export class Agent {
   compacting = false;
   /** SessionStart fired for this session in this app session (SessionEnd fires only then) */
   sessionStarted = false;
+  /** The models without a price the user was told of, once each (spending.ts) */
+  private readonly toldUnpriced = new Set<string>();
   /** A hook said continue: false; the run stops after the current step */
   hookStop: string | null = null;
   /** Calls whose arguments hold a secret, by call id: the arguments as stored and shown (see Tool.shownArgs) */
@@ -617,6 +622,7 @@ export class Agent {
       this.turnTimer = null;
       // Every counted call of the run, checks included, for run.end's result (cost.ts)
       startRunTally(runSession);
+      openRequest(runSession, opts, this.store, (id) => this.opts.app?.runtime.isRunning(id) === true);
       const info = this.runInfo(cfg);
 
       const skills = this.getSkills(cfg.workingDirectory);
@@ -658,6 +664,11 @@ export class Agent {
       this.maxOutput = maxOutput;
       if (!model) throw new Error('No model selected. Open Settings and pick one.');
       this.costSource = callSource(cfg, model);
+      const unpriced = this.toldUnpriced.has(model) ? null : unpricedNote(cfg, this.costSource);
+      if (unpriced) {
+        this.toldUnpriced.add(model);
+        this.emit({ type: 'error', kind: 'notice', message: unpriced });
+      }
       timer.setModel(this.providerType(cfg), model);
       const starting = opts.call ? undefined : this.mcp?.ready?.(signal); // without one, the first request goes out as send() returns
       if (starting) await starting;
@@ -727,6 +738,18 @@ export class Agent {
       let stopContinues = 0;
       let lastTurn = cfg.maxTurns;
       for (let turn = 0; ; turn++) {
+        const over = overLimit(this.session, cfg);
+        if (over) {
+          // A message of the user's that waits is a request of its own; any other is there for the next one
+          if ((await this.deliver(signal, skills)) !== 'request') {
+            reason = signal.aborted ? 'aborted' : 'max_spend';
+            if (!signal.aborted) this.emit({ type: 'error', kind: 'notice', message: this.opts.unattended ? over : `${over} Write again to go on, or raise "limits" in settings.json.` });
+            break;
+          }
+          guards.newMessage();
+          stopContinues = 0;
+          lastTurn = turn + cfg.maxTurns;
+        }
         if (turn >= lastTurn) {
           // A goal that does not hold yet gets as many turns again, and so does a message that waits
           const next = await this.afterTurn(signal, skills);
@@ -978,8 +1001,7 @@ export class Agent {
    */
   private async afterTurn(signal: AbortSignal, skills: Skill[], said?: { last: string; continues: number }): Promise<'message' | 'hook' | 'goal' | 'met' | 'end'> {
     const stopped = () => signal.aborted || !!this.hookStop;
-    const waiting = async () => !stopped() && this.queued.length > 0 && (await this.drainQueue(skills));
-    if (await waiting()) return 'message';
+    if (await this.deliver(signal, skills)) return 'message';
     if (said && !stopped()) {
       const more = await this.stopHooks(said.last, said.continues);
       if (more && !stopped()) {
@@ -989,7 +1011,17 @@ export class Agent {
     }
     const goal = stopped() ? 'end' : await this.goal.turnEnded(signal, skills);
     if (goal === 'go') return 'goal';
-    return (await waiting()) ? 'message' : goal;
+    return (await this.deliver(signal, skills)) ? 'message' : goal;
+  }
+
+  /** Delivers what waits in the queue where the run would end. `request`: the user wrote some of it, which is a new request (spending.ts). */
+  private async deliver(signal: AbortSignal, skills: Skill[]): Promise<'request' | 'more' | null> {
+    if (signal.aborted || this.hookStop || !this.queued.length) return null;
+    const asked = this.queued.some((m) => m.origin !== 'session' && m.origin !== 'goal');
+    if (!(await this.drainQueue(skills))) return null;
+    if (!asked) return 'more';
+    startRequest(this.session);
+    return 'request';
   }
 
   /** The run is over: the session is free again, or goes straight on with the message of "Send now". */
@@ -1011,7 +1043,7 @@ export class Agent {
     if (next) return this.continueWith(next);
     if (!entered) return;
     if (reason !== 'aborted' && !this.windowFocused()) this.notifyHook('idle_prompt', 'Silo Harness is waiting for your input');
-    if (reason === 'done' || reason === 'max_turns' || reason === 'plan' || reason === 'loop') {
+    if (reason === 'done' || reason === 'max_turns' || reason === 'plan' || reason === 'loop' || reason === 'max_spend') {
       this.generateSessionTitle(this.session).catch((err: unknown) => console.warn('[agent] title generation failed:', errorMessage(err)));
     }
   }
