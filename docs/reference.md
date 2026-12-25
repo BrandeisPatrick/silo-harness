@@ -430,6 +430,8 @@ Settings → Remote control turns on a small web page, served by the app, for fo
 - To take it back, remove the profile (iPhone: Settings → General → VPN & Device Management) or the certificate (Android) from the phone.
 - Over Tailscale or another VPN the connection is encrypted already, and the plain link to that address will do.
 
+A device on the network that opens connections and asks for nothing gets nowhere, with HTTPS or without: one that has sent no whole request after 30 seconds is closed, one address may have 32 at a time, and all together 128, where those without the link go first.
+
 ## silo run
 
 `silo run "<what to do>"` runs the agent once in the current folder, without the window: for a script, a git hook or a CI job. The app need not be running. It uses the same settings, providers, tools, skills, MCP servers, hooks and permission rules; `silo run --help` lists the options.

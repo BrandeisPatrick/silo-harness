@@ -19,6 +19,7 @@ import path from 'node:path';
 import type { App } from '../app';
 import { Api } from './api';
 import type { Certificate } from './certificate';
+import { Connections, type Limits } from './connections';
 import { bare, BASE_HEADERS, HttpError, json, PAGE_CSP, peerAddress, splitPath, Throttle, tokenDigest, tokenMatches } from './guard';
 import { EventStream } from './stream';
 
@@ -47,7 +48,7 @@ export function listenAddresses(bind: Bind): string[] {
 }
 
 export class RemoteServer {
-  private server: { listener: net.Server; web: http.Server; secure: https.Server | null; sockets: Set<net.Socket> } | null = null;
+  private server: { listener: net.Server; web: http.Server; secure: https.Server | null; connections: Connections } | null = null;
   private names: string[] = [];
   private digest: Buffer;
   readonly throttle = new Throttle();
@@ -60,6 +61,7 @@ export class RemoteServer {
     private readonly app: App,
     private token: string,
     onClients: (n: number) => void,
+    private readonly limits?: Limits,
   ) {
     this.digest = tokenDigest(token);
     this.stream = new EventStream(() => app.runtime.list(), onClients);
@@ -91,14 +93,15 @@ export class RemoteServer {
     this.token = token;
     this.digest = tokenDigest(token);
     this.stream.closeAll();
-    this.server?.web.closeIdleConnections();
-    this.server?.secure?.closeIdleConnections();
+    this.server?.connections.close('idle');
   }
 
   /** Listens on 127.0.0.1 (localhost) or every IPv4 interface (lan); with a certificate, over HTTPS. Rejects with a readable message. */
   listen(bind: Bind, port: number, certificate: Certificate | null = null): Promise<number> {
     return new Promise((resolve, reject) => {
+      const connections = new Connections(this.limits);
       const onRequest = (req: http.IncomingMessage, res: http.ServerResponse) => {
+        connections.request(req, res);
         this.handle(req, res).catch((err) => {
           if (res.headersSent) return void res.destroy();
           if (err instanceof HttpError) json(res, err.status, { error: err.message });
@@ -111,17 +114,11 @@ export class RemoteServer {
       const web = http.createServer(onRequest);
       const secure = certificate ? https.createServer({ cert: certificate.cert, key: certificate.key, minVersion: 'TLSv1.2' }, onRequest) : null;
       for (const s of secure ? [web, secure] : [web]) {
-        // Slow or idle clients must not hold sockets forever; SSE streams send a heartbeat well inside this.
-        s.headersTimeout = 10_000;
-        s.requestTimeout = 30_000;
+        // (what holds for one that is slow to ask is in connections.ts)
         s.keepAliveTimeout = 5_000;
       }
-      const sockets = new Set<net.Socket>();
       const listener = secure ? net.createServer((socket) => this.sort(socket, web, secure)) : web;
-      listener.on('connection', (socket: net.Socket) => {
-        sockets.add(socket);
-        socket.once('close', () => sockets.delete(socket));
-      });
+      listener.on('connection', (socket: net.Socket) => connections.add(socket));
       listener.on('error', (err: NodeJS.ErrnoException) => {
         listener.close();
         if (err.code === 'EADDRINUSE') reject(new Error(`Port ${port} is already in use.`));
@@ -132,7 +129,7 @@ export class RemoteServer {
       listener.listen({ host: bind === 'lan' ? '0.0.0.0' : '127.0.0.1', port }, () => {
         listener.removeAllListeners('error');
         listener.on('error', (err) => console.warn('[remote] server error:', err));
-        this.server = { listener, web, secure, sockets };
+        this.server = { listener, web, secure, connections };
         this.names = certificate?.names ?? [];
         this.bind = bind;
         this.port = (listener.address() as net.AddressInfo).port;
@@ -164,7 +161,7 @@ export class RemoteServer {
     if (!server) return;
     await new Promise<void>((resolve) => {
       server.listener.close(() => resolve());
-      for (const s of server.sockets) s.destroy();
+      server.connections.close('all');
     });
   }
 
@@ -200,6 +197,7 @@ export class RemoteServer {
       return bare(res, 404);
     }
 
+    this.server?.connections.know(req);
     const origin = req.headers.origin;
     if (origin !== undefined && origin !== `${secure ? 'https' : 'http'}://${req.headers.host!.toLowerCase()}`) return bare(res, 403);
 
