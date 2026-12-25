@@ -4,14 +4,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { App } from '../app';
-import { onMachine } from '../platform';
+import { configDir, onMachine, tilde } from '../platform';
 import type { Tool, ToolContext, ToolResult } from '../tools';
 import { problemLines } from './describe';
 import { agree, agreed, cameWith, placeFor, projectFlows, readFlow } from './files';
 import { mayStart } from './parse';
 import type { Flows } from './service';
 
-export const ELSEWHERE = 'This project is on another machine, and flows are read on this one only. Put the file in ~/.silo-harness/flows.';
+/** (in a space its own folder) */
+export const elsewhere = (): string => `This project is on another machine, and flows are read on this one only. Put the file in ${tilde(path.join(configDir(), 'flows'))}.`;
 
 export const PROMPT_SECTION = [
   '## Flows',
@@ -38,7 +39,7 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       const text = typeof args?.text === 'string' ? `${args.text.trim()}\n` : '';
       if (!text.trim()) return says('Error: `text` is the whole file of the flow.');
       const cwd = flows.cwdOf(ctx.sessionId);
-      if (onMachine(cwd)) return says(`Not written: ${ELSEWHERE}`);
+      if (onMachine(cwd)) return says(`Not written: ${elsewhere()}`);
       const { info } = readFlow(app, cwd, text, path.join(projectFlows(cwd), 'new.md'), 'project');
       if (!mayStart(info)) return says(`Not written: the file has mistakes.\n${problemLines(info).map((l) => `- ${l}`).join('\n')}\nPut them right and call flow_write again with the whole file.`);
       let place: ReturnType<typeof placeFor>;

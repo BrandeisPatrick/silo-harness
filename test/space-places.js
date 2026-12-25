@@ -58,6 +58,8 @@ const PLACES = {
   'dreaming/apply.ts': ['tmp', GONE],
   'dreaming/service.ts': ['config home', 'a space dreams over its own sessions, and into its own folders'],
   'flows/files.ts': ['config silo', 'the space\'s own flows, and the project\'s'],
+  'flows/setup.ts': ['downloads', 'where a save dialog opens: the Mac\'s, and the user chooses'],
+  'flows/tools.ts': ['config', 'the folder of the space\'s own flows, named in a sentence'],
   'history/service.ts': ['downloads', 'where a save dialog opens: the Mac\'s, and the user chooses'],
   'hooks/engine.ts': ['home', 'where a hook starts for a folder on another machine: nothing is read there'],
   'hooks/match.ts': ['home', TILDE],

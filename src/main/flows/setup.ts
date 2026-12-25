@@ -15,7 +15,7 @@ import type { Runner } from './runner';
 import { Runs, type RunsOptions } from './runs';
 import { Flows } from './service';
 import { tellStarter } from './tell';
-import { ELSEWHERE, flowTools, PROMPT_SECTION } from './tools';
+import { elsewhere, flowTools, PROMPT_SECTION } from './tools';
 
 export interface FlowsOptions extends RunsOptions {
   /** How long after the start the runs of before go on (ms); the window and the MCP servers come first */
@@ -90,7 +90,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     let file = name === undefined ? undefined : flows.find(cwd, id(name))?.info.file;
     if (name !== undefined && !file) return { ok: false, error: flows.unknown(cwd, id(name)) };
     if (!file) {
-      if (onMachine(cwd)) return { ok: false, error: ELSEWHERE };
+      if (onMachine(cwd)) return { ok: false, error: elsewhere() };
       try {
         file = placeFor(cwd, 'first-flow', []).file;
         fs.mkdirSync(path.dirname(file), { recursive: true });
