@@ -41,7 +41,7 @@ export function setupRecords(app: App, o: AuditOptions): void {
 export const tidyRecords = (app: App): void => void applyRetention(app);
 
 /** Where a person sits who signs a flow in this process, when it is not somewhere else that the signature names */
-const SIGNS: Record<AuditSource, AnsweredFrom> = { app: 'window', 'silo run': 'command line', silo: 'command line', 'silo acp': 'editor' };
+const SIGNS: Record<AuditSource, AnsweredFrom> = { app: 'window', 'silo run': 'command line', 'silo cases': 'command line', silo: 'command line', 'silo acp': 'editor' };
 
 export function setupAudit(app: App, o: AuditOptions): AuditService {
   const log = new AuditLog({
