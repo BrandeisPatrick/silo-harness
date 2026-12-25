@@ -6,6 +6,7 @@ import type { DreamingConfig } from './dreaming';
 import type { FlowLimits } from './flows';
 import type { ModsConfig } from './mods';
 import type { VoiceConfig } from './voice';
+import type { NetworkConfig } from './network';
 
 export interface SubagentLimits {
   /** How deep sub-sessions nest: 1, and a sub-session starts none of its own */
@@ -134,6 +135,8 @@ export interface AppConfig {
   webSearch?: WebSearchConfig;
   /** Voice input in the chat bar (app/voice.ts); absent or without a provider: off */
   voice?: VoiceConfig;
+  /** The proxy, certificate files and `offline` (platform/network.ts), from the user's own settings.json; absent: the environment's, else the system's */
+  network?: NetworkConfig;
   /** Look for a newer release on GitHub once a day (absent: on) */
   checkForUpdates?: boolean;
   /** Append each run's timing (numbers only, docs/latency.md) to <profile>/timing/timing.jsonl: on unless false; SILO_TIMING=1 forces it on */

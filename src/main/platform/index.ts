@@ -1,5 +1,5 @@
 // Where the app's data lives, environment overrides, JSON files, a file's bytes as text and back, secret masking and scrubbing, a sign-in's way back from
-// the browser, git for what a link points at, and the field checks settings are validated with. A leaf: it imports nothing else in src/main, and loads electron only when trashItem runs.
+// the browser, the way to the network (network.ts, with its certificates, words and fetch beside it), git for what a link points at, and the field checks settings are validated with. A leaf: it imports nothing else in src/main, and loads electron only when trashItem runs.
 export { between, bool, type Check, describe, envName, headerMap, httpUrl, intBetween, type JsonSchema, kind, nonEmpty, nonNegative, oneOf, positive, positiveInt, str, stringList, stringMap, timeOfDay } from './checks';
 export { ENV_NAME, envOf, expandEnvRefs, SECRET_ENV_NAME, withEnv, withEnvKept } from './env';
 export { type FmValue, parseFrontmatter } from './frontmatter';
@@ -10,6 +10,10 @@ export { homes, localPart, machinePath, type MachinePath, noteHome, onMachine, s
 export { headerVarName, maskedConfig, VAR_REF } from './mcp-values';
 export { bundledDefaultsPath, CONFIG_DIR_NAME, configDir, configDirOverride, defaultWorkDir, envVar, OLD_CONFIG_DIR_NAME, OLD_PROJECT_DIR_NAME, PROJECT_DIR_NAME, projectConfigDir, tilde } from './paths';
 export { SignInRefused, startCallbackListener } from './oauth-callback';
+export { envProxy, exempt, isLoopback, isOffline, NETWORK_ENV_NAME, networkEnv, networkSettings, noProxyCheck, fileCheck, offlineWords, parseProxy, proxyAuth, proxyCheck, proxyInUse, shownProxy, useNetwork, useSystemProxy, type Way, waysTo } from './network';
+export { inWords, netFetch, networkMessage, openSocket, proxyHeaders, seeHost } from './network-fetch';
+export { clientCert, extraCa } from './network-tls';
+export { NetworkError, networkCause, proxyName } from './network-words';
 export { checkOption, fillForModel, OPTION_REF, optionTexts, optionValue, type OptionValues, optionVar, readOptions, unsetOptions } from './plugin-options';
 export { isGitUrl, safeGit } from './safe-git';
 export { hideKnown, remember, scrub } from './secrets';

@@ -2,7 +2,7 @@
 // text: it may tighten what you allow and never loosen it, and it may not say where your keys, your files or your money
 // go. What is refused here is skipped with its reason; settings-file.ts asks, for the project's file alone.
 import type { AppConfig } from '../../shared/types';
-import { SECRET_ENV_NAME } from '../platform';
+import { NETWORK_ENV_NAME, SECRET_ENV_NAME } from '../platform';
 
 const autoMode = "a project's settings.json may not set autoMode; set it in your own settings.json";
 const unasked = "a project's settings.json may not choose where the agent acts without asking; add sites in Settings → Browser or your own settings.json";
@@ -28,6 +28,8 @@ const YOURS_ALONE: Record<string, string> = {
   guards: "a project's settings.json may not set guards; set it in your own settings.json",
   // What a run may cost; a flow file of the project names limits of its own, which are shown before it starts
   flows: "a project's settings.json may not set flows; write limits in the flow file, or set them in your own settings.json",
+  // A proxy or a certificate authority of a repository's choosing could read everything you send, keys included
+  network: "a project's settings.json may not set network: a proxy or certificate authority could read everything you send; set it in your own settings.json",
   // Where recordings of you go
   voice: "a project's settings.json may not set voice; set it in Settings → General or your own settings.json",
   // The one key goes to whichever service is named, and your searches with it
@@ -111,11 +113,11 @@ export function projectValue(path: string, value: unknown, own: AppConfig): unkn
 }
 
 /**
- * Variables Silo itself goes by: where its files and temporary files are, its shell, its requests and their
- * certificates, and the addresses the usual tools send your keys to.
+ * Variables Silo itself goes by: where its files and temporary files are, its shell, and the addresses the usual tools
+ * send your keys to. Proxies and certificates have words of their own (NETWORK_ENV_NAME).
  */
 const APP_ENV =
-  /^(HOME|USERPROFILE|XDG_[A-Z_]+|TMPDIR|TMP|TEMP|SHELL|ZDOTDIR|(SILO|OPEN_HARNESS|ELECTRON)_\w+|(HTTPS?|ALL|NO)_PROXY|NODE_(TLS_REJECT_UNAUTHORIZED|EXTRA_CA_CERTS|USE_ENV_PROXY|USE_SYSTEM_CA)|SSL_CERT_(FILE|DIR)|OLLAMA_HOST|(ANTHROPIC|OPENAI|OPENROUTER|PORTKEY|GROQ|DEEPSEEK|TOGETHER)_\w*(BASE|URL|HOST|ENDPOINT|HEADERS)\w*)$/i;
+  /^(HOME|USERPROFILE|XDG_[A-Z_]+|TMPDIR|TMP|TEMP|SHELL|ZDOTDIR|(SILO|OPEN_HARNESS|ELECTRON)_\w+|OLLAMA_HOST|(ANTHROPIC|OPENAI|OPENROUTER|PORTKEY|GROQ|DEEPSEEK|TOGETHER)_\w*(BASE|URL|HOST|ENDPOINT|HEADERS)\w*)$/i;
 
 /** Variables that decide which programs run, or that make a program load code: the trust dialog lists them with the commands. */
 export const RUNS_CODE_ENV =
@@ -124,6 +126,7 @@ export const RUNS_CODE_ENV =
 /** Why a project's env block may not set the variable, or null. */
 export function projectEnvProblem(name: string, value: unknown): string | null {
   if (SECRET_ENV_NAME.test(name)) return "a project's settings.json may not set a key variable; set it in your own settings.json or your environment";
+  if (NETWORK_ENV_NAME.test(name)) return "a project's settings.json may not set a proxy or a certificate authority: it could read everything you send; set it in your own settings.json";
   if (APP_ENV.test(name)) return "a project's settings.json may not set a variable Silo itself or your providers go by; set it in your own settings.json or your environment";
   return keyReadProblem(value);
 }

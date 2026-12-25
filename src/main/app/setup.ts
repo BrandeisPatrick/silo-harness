@@ -121,6 +121,8 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         skillTools: current.skillTools,
         // These come from the settings.json files alone
         permissions: current.permissions,
+        // The proxy's password is not in the window's copy, and the way to the network is the settings file's alone
+        network: current.network,
         recentDirs: current.recentDirs,
         worktreeSetup: current.worktreeSetup,
         flowsTrusted: current.flowsTrusted,

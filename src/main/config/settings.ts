@@ -12,7 +12,8 @@
 //
 // Every value is validated against its field; a bad one is skipped and reported, the rest of the file still applies.
 // `env` is applied to process.env before the file's strings are expanded (`${VAR}`, `${VAR:-default}`), and every
-// recompute first restores the variables an earlier recompute set, so one project's variables never outlive it.
+// recompute first restores the variables an earlier recompute set, so one project's variables never outlive it. The
+// `network` block goes to platform/network.ts and into the same variables (HTTPS_PROXY, …), last, so that it wins.
 //
 // The app has one config, for the project on screen. A session that works in another project gets its own from configIn():
 // the same, without what the project on screen sets and with what its own project sets, variables included.
@@ -24,7 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AppConfig, FileRules } from '../../shared/types';
 import type { ProjectChanges, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
-import { expandEnvRefs, isRecord, keychainName, keychainProblem, secretValue, withEnv } from '../platform';
+import { expandEnvRefs, isRecord, keychainName, keychainProblem, networkEnv, secretValue, useNetwork, withEnv } from '../platform';
 import { projectChanges } from './project-changes';
 import { analyse, contentHash, getPath, projectSettingsPath, type Scope, setPath, stampOf, trustKey, userSettingsPath } from './settings-file';
 
@@ -241,6 +242,13 @@ export class SettingsLayer {
     }
     this.fileInfo = files;
     this.baseline = base;
+    // `network` wins over the variables, and every program the app starts gets it as those. (A project sets neither.)
+    for (const [name, value] of Object.entries(networkEnv(cfg.network))) {
+      if (!this.envSaved.has(name)) this.envSaved.set(name, process.env[name]);
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    useNetwork(cfg.network);
     return cfg;
   }
 

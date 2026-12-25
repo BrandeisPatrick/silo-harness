@@ -6,7 +6,7 @@ import { normalizeStoredRules } from '../permissions';
 import type { DreamingConfig } from '../../shared/dreaming';
 import type { BrowserConfig } from '../../shared/browser';
 import { applySettings, withoutSettings } from './settings';
-import { isRecord } from '../platform';
+import { isRecord, shownProxy } from '../platform';
 import { writeJsonAtomic } from '../platform';
 import { SECRET_FIELDS, settableFields } from './settings';
 import { subagentLimits, subagentMode } from './subagent-limits';
@@ -158,6 +158,10 @@ export function readBundledDefaults(file: string | null = bundledDefaultsPath())
       delete sec[b];
       stripped = true;
     }
+  }
+  if (isRecord(out.network) && shownProxy(out.network.proxy).includes('…@')) {
+    delete out.network.proxy;
+    stripped = true;
   }
   if (isRecord(out.providers)) {
     for (const entry of Object.values(out.providers)) {

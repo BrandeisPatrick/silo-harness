@@ -12,6 +12,7 @@ import { isRecord, parseSite } from '../platform';
 import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positive, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
 import { configDir, onMachine, projectConfigDir, projectFolder } from '../platform';
+import { fileCheck, noProxyCheck, proxyCheck } from '../platform';
 import { SUBAGENT_LIMITS } from './subagent-limits';
 import { handlerLabel, hooksSchema, validateHooks } from '../hooks';
 import { fileRules, parseRule } from '../permissions';
@@ -132,7 +133,7 @@ const flowLimits: Check = Object.assign((v: unknown): string | null => {
 }, { schema: { type: 'object', additionalProperties: false, properties: Object.fromEntries(['usd', 'minutes', 'tokens'].map((k) => [k, { type: 'number', exclusiveMinimum: 0 }])) } });
 
 /** Sections a settings file may set field by field. */
-const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'limits' | 'worktrees' | 'tools' | 'flows', Record<string, Check>> = {
+const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'limits' | 'worktrees' | 'tools' | 'flows' | 'network', Record<string, Check>> = {
   ollama: {
     baseURL: describe(str, "The Ollama server's OpenAI-compatible endpoint, e.g. http://localhost:11434/v1."),
     model: describe(str, 'The Ollama model tag, e.g. qwen3:8b.'),
@@ -210,6 +211,14 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
   },
   flows: {
     limits: describe(flowLimits, 'Where a run of a flow stops and asks, for what its file leaves out: usd (default 5), minutes of work (default 60) and tokens (default none). Your own settings.json only.'),
+  },
+  network: {
+    proxy: describe(proxyCheck, 'The HTTP proxy for everything the app asks of the network, e.g. "http://proxy.example.com:8080" (with name:password@ when it wants them), or "none" for no proxy at all. Without it: HTTPS_PROXY and HTTP_PROXY, else the one macOS uses. Your own settings.json only.'),
+    noProxy: describe(noProxyCheck, 'Hosts reached without the proxy: ["example.com", "10.0.0.0/8"], or one string as in NO_PROXY. This Mac itself is always among them. Your own settings.json only.'),
+    caFile: describe(fileCheck, "A PEM file with your company's certificate authority, trusted beside the public ones and those of macOS. Without it: NODE_EXTRA_CA_CERTS. Your own settings.json only."),
+    clientCert: describe(fileCheck, 'A client certificate (PEM file) for servers that ask for one. Your own settings.json only.'),
+    clientKey: describe(fileCheck, 'Its private key (PEM file, without a password); not needed when the key is in the same file. Your own settings.json only.'),
+    offline: describe(bool, "The app asks nothing of the public internet by itself: no update check, no web search or fetch, no CDN in artifacts (default false). Your model, MCP servers and commands still go where you point them. Your own settings.json only."),
   },
 };
 const isSection = (key: string): key is keyof typeof SECTIONS => Object.hasOwn(SECTIONS, key);
