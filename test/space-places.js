@@ -46,6 +46,7 @@ const PLACES = {
   'browser/policy.ts': ['home', TILDE],
   'browser/setup.ts': ['downloads home', 'the Downloads folder, unless the space\'s settings name another'],
   'browser/zoom.ts': ['data', MOVES],
+  'cases/files.ts': ['config silo', 'the space\'s own cases, and the project\'s'],
   'config/carry-over.ts': ['data home outer', 'the move from the app\'s old name: not in a space'],
   'config/config.ts': ['data home work', 'config.json is the space\'s; the home folder is only never a project'],
   'config/hooks-source.ts': ['config', MOVES],

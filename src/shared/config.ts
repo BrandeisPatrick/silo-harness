@@ -185,6 +185,8 @@ export interface AppConfig {
   flows?: { limits?: FlowLimits };
   /** A project's flows the user agreed to run, by project folder and name: the hash of what was shown (flows/files.ts) */
   flowsTrusted?: Record<string, Record<string, string>>;
+  /** The same for the scripts of a project's or a plugin's cases (cases/files.ts) */
+  casesTrusted?: Record<string, Record<string, string>>;
   /** Settings you changed though a plugin sets them, by path: yours is used (config/plugin-settings.ts) */
   overPlugins?: string[];
   /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */

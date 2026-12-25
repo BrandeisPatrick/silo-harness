@@ -140,6 +140,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         worktreeSetup: current.worktreeSetup,
         flowsTrusted: current.flowsTrusted,
         overPlugins: current.overPlugins,
+        casesTrusted: current.casesTrusted,
         settingsTrusted: current.settingsTrusted,
         settingsApproved: current.settingsApproved,
         mods: current.mods,
