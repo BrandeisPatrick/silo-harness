@@ -17,6 +17,8 @@ const { check, done, same } = require('./support/check.js');
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'silo-git-guard-')));
 process.env.GIT_CONFIG_GLOBAL = path.join(tmp, 'gitconfig');
 process.env.GIT_CONFIG_NOSYSTEM = '1';
+// Revert moves what it replaces there
+process.env.SILO_HARNESS_TRASH_DIR = path.join(tmp, 'trash');
 const USER = '[user]\n name = Test\n email = test@example.com\n[init]\n defaultBranch = main\n[commit]\n gpgsign = false\n';
 fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, USER);
 const write = (f, text) => (fs.mkdirSync(path.dirname(f), { recursive: true }), fs.writeFileSync(f, text));

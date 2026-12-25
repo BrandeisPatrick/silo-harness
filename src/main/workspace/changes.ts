@@ -19,7 +19,6 @@ export interface TrackedSession {
   turns?: { others?: string[] }[];
 }
 
-
 /** A file's text now: undefined when it is missing, null when it is binary or too large */
 type Text = { text: string; encoding: TextEncoding } | null | undefined;
 

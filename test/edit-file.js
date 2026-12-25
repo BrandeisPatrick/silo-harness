@@ -5,7 +5,8 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { readFile, writeFile, editFile, fuzzyFind, fuzzyMatch } = require(path.join(projectDir, 'dist/main/tools/fs.js'));
+const { readFile, writeFile, editFile } = require(path.join(projectDir, 'dist/main/tools/fs.js'));
+const { fuzzyFind, fuzzyMatch } = require(path.join(projectDir, 'dist/main/tools/find-text.js'));
 const { check, done, sleep } = require('./support/check.js');
 
 (async () => {
