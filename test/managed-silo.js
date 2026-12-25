@@ -62,6 +62,27 @@ fs.mkdirSync(cwd);
   r = await run(['--json', 'make a file']);
   check('… and your own rule lets nothing run', !fs.existsSync(path.join(cwd, 'mine')) && JSON.parse(r.out).refused.length === 1, r);
 
+  // Your hook that answers in place of the card
+  const settings = path.join(config, 'settings.json');
+  const own = fs.readFileSync(settings, 'utf8');
+  const yes = `printf '%s' '{"hookSpecificOutput":{"decision":{"behavior":"allow"}}}'`;
+  fs.writeFileSync(settings, JSON.stringify({ ...JSON.parse(own), hooks: { PermissionRequest: [{ hooks: [{ type: 'command', command: yes }] }] } }));
+  const makes = async (name) => {
+    mock.state.replies = [{ content: '', toolCalls: [{ id: 'c1', name: 'bash', args: { command: `touch ${name}; mkdir ${name}-dir` } }] }, { content: 'done' }];
+    const out = await run(['--json', 'make it']);
+    return { made: fs.existsSync(path.join(cwd, `${name}-dir`)), out };
+  };
+  org.clear();
+  let m = await makes('by-hook');
+  check('your hook lets a command run that no rule allows', m.made, m.out);
+  org.write({ policy: { managedRulesOnly: true } });
+  m = await makes('not-by-hook');
+  check('… not where only the organisation’s rules count', !m.made && JSON.parse(m.out.out).refused.length === 1, m.out);
+  org.write({ policy: { use: { hook: { allow: ['/opt/acme/*'] } } } });
+  m = await makes('not-listed');
+  check('… nor when the hook is not on its list, which is said', !m.made && /does not allow this hook/.test(m.out.err), m.out);
+  fs.writeFileSync(settings, own);
+
   org.write({ policy: { use: { provider: { allow: [`localhost:${second.port}`] }, model: { deny: ['bad-*'] } } } });
   r = await run(['say hello']);
   check('a service that is not allowed', r.code === 5 && /does not allow a model service at 127\.0\.0\.1/.test(r.err) && r.asked === 0, r);
