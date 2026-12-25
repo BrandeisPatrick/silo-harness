@@ -12,7 +12,7 @@ import type { App, Disposer } from '../app';
 import type { HistoryService } from '../app';
 import { isRecord, projectFolder } from '../platform';
 import type { Msg, Session, SessionMutation } from '../sessions';
-import { pruneTurnTimes } from '../sessions';
+import { pruneTurnTimes, readNotes } from '../sessions';
 import { HistoryLog, safeId } from './log';
 import { activeModel } from '../providers';
 import { CONVERSATION_TYPES, hasOpenRun, lastSnapshot, missingToolResults, replayConversation } from './replay';
@@ -440,6 +440,8 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     if (!records.length) return false;
     let s = store.get(id);
     let changed = false;
+    // The interrupted run's file changes, which its session never got to save: the Diff pane and Rewind have them again
+    let noted = false;
     let next: Msg[];
     if (!s) {
       // No session file (never saved, or torn): rebuild it from the log, unless the log ends in a delete.
@@ -447,9 +449,12 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
       if (life?.type === 'session.deleted') return false;
       next = replayConversation(records).messages;
       if (!next.length) return false;
-      s = store.adopt(rebuildSession(id, records));
+      const rebuilt = rebuildSession(id, records);
+      noted = readNotes(rebuilt, store);
+      s = store.adopt(rebuilt);
       changed = true;
     } else {
+      noted = readNotes(s, store);
       // The session file matches the last snapshot; what came after it is replayed onto it.
       const after = records.slice(lastSnapshot(records) + 1).filter((r) => CONVERSATION_TYPES.has(r.type));
       const onFile = replayConversation(after, s.messages);
@@ -469,9 +474,9 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     for (const m of missing) store.append(s, m);
     const open = hasOpenRun(records);
     if (open) write(id, 'run.end', { reason: 'interrupted' });
-    if (!changed && !missing.length && !open) return false;
+    if (!changed && !missing.length && !open && !noted) return false;
     if (s.lastPrompt && s.lastPrompt.at > s.messages.length) delete s.lastPrompt;
-    if (s.turns) s.turns = s.turns.filter((t) => t.at < s!.messages.length);
+    if (s.turns) s.turns = s.turns.filter((t) => s!.messages[t.at]?.role === 'user');
     pruneTurnTimes(s);
     store.save(s, false);
     return true;
@@ -486,6 +491,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
         console.warn(`[history] could not recover ${id}:`, err);
       }
     }
+    store.dropLostNotes();
     for (const id of out) recoveredIds.add(id);
     if (out.length) saveRecovered();
     return out;
