@@ -10,7 +10,7 @@ import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
 import { formField, formPanel } from './form.js';
 import { HOOK_EVENTS, hookEntryLine, hookResult, hookRunLine } from './model.js';
-import { button, card, cardAction, chip, iconButton, labelControls, lockButton, note, row, sectionTitle, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
+import { button, card, cardAction, chip, iconButton, labelControls, lockButton, note, redraw, row, sectionTitle, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
 
 const WHOSE: Record<string, string> = { mod: 'Mod', plugin: 'Plugin', project: 'This project', user: 'Yours' };
 
@@ -162,7 +162,7 @@ export function hooksSection(ctx: Ctx): Section {
       p.problem(info.problems.map((x) => `${x.key}: ${x.message}`).join('; '));
       out.push(p.el);
     }
-    listEl.replaceChildren(out.length ? card(null, ...out) : note('No hooks yet.'));
+    redraw(listEl, () => listEl.replaceChildren(out.length ? card(null, ...out) : note('No hooks yet.')));
     // Recent runs: only when there are any
     const runs = [...info.runs].reverse().slice(0, 50);
     runsCard.body.replaceChildren(...runs.map(runRow));

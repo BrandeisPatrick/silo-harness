@@ -7,7 +7,7 @@ import { h } from '../dom.js';
 import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
 import { PART_SOURCES } from './model.js';
-import { card, disclosure, labelControls, lockButton, note, row, sectionTitle, switchControl, type Disclosure } from './ui.js';
+import { card, disclosure, labelControls, lockButton, note, redraw, row, sectionTitle, switchControl, type Disclosure } from './ui.js';
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
@@ -77,12 +77,8 @@ export function toolsSection(ctx: Ctx): Section {
   const problem = (fold: HTMLElement, message: string) => fold.querySelector('.sp-disclosure-row')?.after(note(message, 'error'));
 
   function render(tools: ToolInfo[]): void {
-    // (a switch that was just used keeps the focus, though its row is made anew)
-    const at = document.activeElement;
-    const kept = at instanceof HTMLInputElement && listEl.contains(at) ? (at.closest<HTMLElement>('.sp-row')?.id ?? at.getAttribute('aria-label')) : null;
     const names = [...new Set(tools.map((t) => t.group))];
-    listEl.replaceChildren(card(null, ...names.map((g) => group(g, tools.filter((t) => t.group === g)))));
-    if (kept) ([...listEl.querySelectorAll<HTMLInputElement>('input.switch')].find((i) => i.closest('.sp-row')?.id === kept || i.getAttribute('aria-label') === kept))?.focus({ preventScroll: true });
+    redraw(listEl, () => listEl.replaceChildren(card(null, ...names.map((g) => group(g, tools.filter((t) => t.group === g))))));
     ctx.refreshSearch();
   }
 

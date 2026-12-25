@@ -13,7 +13,7 @@ import { firstSentence } from './feature-sections.js';
 import { parseInteger, SUB_SESSION_LIMITS } from './model.js';
 import { agentModelChoices, agentModelWords, cutId } from './models-model.js';
 import { picker, type Picker } from './picker.js';
-import { advanced, button, card, iconButton, labelControls, lockButton, note, row, sectionTitle, switchControl, type Row } from './ui.js';
+import { advanced, button, card, iconButton, labelControls, lockButton, note, redraw, row, sectionTitle, switchControl, type Row } from './ui.js';
 
 const GROUPS: { source: AgentInfo['source']; title: string }[] = [
   { source: 'project', title: 'This project' },
@@ -258,21 +258,21 @@ export function agentsSection(ctx: Ctx): Section {
   }
 
   function render(agents: AgentInfo[]): void {
-    const focused = document.activeElement;
     for (const r of rows) r.model.close();
     rows = agents.map(agentRow);
-    listEl.replaceChildren(
-      ...GROUPS.flatMap((g) => {
-        const its = rows.filter((r) => r.agent.source === g.source);
-        return its.length ? [card(g.title, ...its.map((r) => r.row))] : [];
-      }),
-    );
-    place();
+    redraw(listEl, () => {
+      listEl.replaceChildren(
+        ...GROUPS.flatMap((g) => {
+          const its = rows.filter((r) => r.agent.source === g.source);
+          return its.length ? [card(g.title, ...its.map((r) => r.row))] : [];
+        }),
+      );
+      // (an open form goes back in as it was)
+      place();
+    });
     mark();
     showMissing();
     sync();
-    // (an open form went back in as it was, and lost the focus on the way)
-    if (focused instanceof HTMLElement && form?.el.contains(focused)) focused.focus({ preventScroll: true });
     ctx.refreshSearch();
   }
 

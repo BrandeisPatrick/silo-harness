@@ -84,6 +84,18 @@ export function row(opts: RowOptions, control?: HTMLElement | null): Row {
   };
 }
 
+/** Draws a list anew. The focus stays where it was: on what went back in, or on the same control of the row made anew. */
+export function redraw(list: HTMLElement, draw: () => void): void {
+  const at = document.activeElement;
+  if (!(at instanceof HTMLElement) || !list.contains(at)) return draw();
+  const controls = (r: Element): HTMLElement[] => [...r.querySelectorAll<HTMLElement>('button, input, select, textarea')];
+  const inRow = at.closest<HTMLElement>('[data-row]');
+  const nth = controls(inRow ?? list).indexOf(at);
+  draw();
+  const now = list.contains(at) ? at : controls((inRow && list.querySelector(`[data-row="${CSS.escape(inRow.dataset.row!)}"]`)) ?? list)[nth];
+  if (now && now !== document.activeElement) now.focus({ preventScroll: true });
+}
+
 /** Gives every control in `root` the row's title as its name and the description as its description. */
 export function labelControls(root: HTMLElement, titleId: string, descId: string): void {
   const controls = root.matches('input, select, textarea, button, [role=radiogroup]') ? [root] : [...root.querySelectorAll<HTMLElement>('input, select, textarea, [role=radiogroup]')];

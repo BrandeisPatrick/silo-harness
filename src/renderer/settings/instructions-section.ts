@@ -7,7 +7,7 @@ import { formatBytes, h } from '../dom.js';
 import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
 import { formPanel } from './form.js';
-import { button, card, chip, note, row, sectionTitle, type Row } from './ui.js';
+import { button, card, chip, note, redraw, row, sectionTitle, type Row } from './ui.js';
 
 const KEYWORDS = 'instructions memory prompt rules CLAUDE.md AGENTS.md SILOHARNESS.md file';
 
@@ -91,14 +91,11 @@ export function instructionsSection(ctx: Ctx): Section {
   }
 
   function render(info: InstructionsInfo): void {
-    const focused = document.activeElement;
     const all = info.files.reduce((n, f) => n + f.size, 0);
     intro.textContent = `Read at the start of every session, from the top. The last has the last word.${all > info.budget ? ` Together they are ${formatBytes(all)}, and ${formatBytes(info.budget)} are sent: shorten one.` : ''}`;
     // In the order they are read: yours before the project's, also the one that is not there yet
     const missing = (scope: string) => info.open.filter((f) => f.scope === scope);
-    listEl.replaceChildren(card(null, ...[...missing('user'), ...info.files, ...missing('project')].flatMap(fileRows)));
-    // (an open editor went back in as it was, and lost the focus on the way)
-    if (focused instanceof HTMLElement && listEl.contains(focused)) focused.focus({ preventScroll: true });
+    redraw(listEl, () => listEl.replaceChildren(card(null, ...[...missing('user'), ...info.files, ...missing('project')].flatMap(fileRows))));
     ctx.refreshSearch();
   }
 
