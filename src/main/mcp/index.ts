@@ -5,5 +5,6 @@ export { configVars, loginPath, PROJECT_FILE, targetOf } from './config';
 export { McpManager } from './manager';
 export { FileTokenStore } from './mcp-auth';
 export { withMcpNames } from './mcp-names';
+export { approvalDetail } from './results';
 export { type McpToolRef, type McpTools, type ModServer, sessionServers } from './view';
 export { pluginOptionVars, pluginServerConfig, pluginServerName, pluginVars } from './plugin-servers';

@@ -14,11 +14,11 @@ import { defaultWorkDir, onMachine, projectFolder } from '../platform';
 import { windowConfig } from '../providers';
 import { settingsLayer, type SettingsLayer } from '../config';
 import type { McpManager } from '../mcp';
-import { SessionRuntime } from '../agent';
+import { builtInToolNames, SessionRuntime } from '../agent';
 import { SessionStore, toTranscript } from '../sessions';
 import { loadSkills, skillsOn } from '../workspace';
 import type { TerminalManager } from '../tools';
-import type { Tool } from '../tools';
+import { LOAD_TOOLS, type Tool } from '../tools';
 import type { ToolGroup } from '../tools';
 
 export type Disposer = () => void;
@@ -52,7 +52,11 @@ export interface App {
   /** Every agent event of every session, in order */
   readonly events: { on(cb: (sessionId: string, ev: AgentEvent) => void): Disposer };
   /** Extra tools offered to the model next to the built-in and MCP ones */
-  readonly tools: { register(tool: Tool): Disposer; list(): Tool[] };
+  /**
+   * Tools the agent is offered besides the built-in ones. One that is neither read-only nor marked asksItself shows a
+   * card before each run. A built-in tool's name is taken, unless `replace` puts the tool in its place.
+   */
+  readonly tools: { register(tool: Tool, opts?: { replace?: boolean }): Disposer; list(): Tool[] };
   /** Extra system-prompt sections; an empty string adds nothing */
   /** `optional` sections belong to optional tools and are left out with them (see AppConfig.toolSet). A session with a */
   /** tool set of its own (Session.tools) gets only the sections added with `restricted` (they say what it can do). */
@@ -190,8 +194,11 @@ export class AppHost implements App {
 
     this.events = { on: (cb) => this.runtime.onEvent(cb) };
     this.tools = {
-      register: (tool) => {
+      register: (tool, opts) => {
         if (!tool || !tool.name) throw new Error('A tool needs a name.');
+        // The names of MCP tools, whose server is read from the name, and the tool the agent itself answers
+        if (tool.name.startsWith('mcp__') || tool.name === LOAD_TOOLS) throw new Error(`A tool cannot be named ${tool.name}: the app uses that name itself.`);
+        if (!opts?.replace && builtInToolNames().includes(tool.name)) throw new Error(`${tool.name} is a built-in tool. Choose another name, or register it with { replace: true } to put it in its place.`);
         if (this.toolList.some((t) => t.name === tool.name)) throw new Error(`A tool named ${tool.name} is already registered.`);
         this.toolList.push(tool);
         return () => {

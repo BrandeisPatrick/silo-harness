@@ -259,7 +259,7 @@ const { testConfig } = require('./support/config.js');
   events = [];
   let ctxSeen = null;
   const offTool = app.tools.register({
-    name: 'probe', description: 'A test tool', parameters: { type: 'object', properties: {} },
+    name: 'probe', description: 'A test tool', parameters: { type: 'object', properties: {} }, asksItself: true,
     async run(_args, ctx) {
       ctxSeen = { sessionId: ctx.sessionId, fg: ctx.foreground(), hasApp: ctx.app === app };
       const ok = await ctx.approve('probe', 'Run the probe?', undefined, { custom: true });

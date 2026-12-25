@@ -273,7 +273,10 @@ export interface App {
   `app.configIn(cwd)`: the same without what the project on screen sets, with what that folder's own trusted
   settings.json sets, and its variables (`envOf(cfg)` in platform/env.ts, for child processes and keys). An agent has
   the MCP servers of its folder (mcp/view.ts), never another project's.
-- Registered tools: `Tool.readOnly` decides whether plan mode offers them. Prompt sections are appended after the
+- Registered tools: `Tool.readOnly` decides whether plan mode offers them. One that is not read-only shows an approval card
+  before each run (Allow once, or for the session), unless it carries `asksItself: true`: then its `run` calls
+  `ctx.approve` for whatever needs a yes. A built-in tool's name is refused; `register(tool, { replace: true })` puts the
+  tool in the built-in one's place, in every mode, until its disposer runs. Prompt sections are appended after the
   project instructions; an empty string adds nothing.
 - A tool that is not needed for plain coding work is registered with `optional: true`, and the prompt section that
   explains it with `{ optional: true }`. Both are left out altogether when the user chose the essential tools

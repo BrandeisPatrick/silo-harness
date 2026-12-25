@@ -147,8 +147,13 @@ export interface Tool {
   description: string;
   /** JSON Schema for the arguments object */
   parameters: Record<string, unknown>;
-  /** A tool registered through app.tools is offered in plan mode only when it is read-only */
+  /** A tool registered through app.tools is offered in plan mode only when it is read-only, and runs without a card then */
   readOnly?: boolean;
+  /**
+   * For a registered tool that is not read-only: its run asks (ToolContext.approve) for whatever needs a yes. Without
+   * this mark the app shows a card before each run (agent/tool-run.ts), so a tool that forgets to ask cannot act unseen.
+   */
+  asksItself?: boolean;
   /** Not essential: left out when the tool set is trimmed for a small context window (see AppConfig.toolSet) */
   optional?: boolean;
   /** Offered only once the session loaded this group (tools/groups.ts), or from the start with AppConfig.toolSet 'all'; an MCP tool's is its server's (mcp:<server>) */

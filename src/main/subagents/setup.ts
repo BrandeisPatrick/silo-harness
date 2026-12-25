@@ -59,7 +59,7 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
   app.rpc.handle('sessions.related', (id) => svc.directory.related(String(id)));
   app.rpc.handle('agents.list', () => loadAgents(app.config().workingDirectory).map(agentInfo));
 
-  for (const tool of subagentTools(app, svc)) app.tools.register(Object.assign(tool, { optional: true, group: 'sessions' as const }));
+  for (const tool of subagentTools(app, svc)) app.tools.register(Object.assign(tool, { optional: true, group: 'sessions' as const, asksItself: true }));
   // How to use the session tools: comes with them (once the session loads the group, and not on a trimmed tool set).
   app.prompt.add('sessions', () => PROMPT_SECTION, { optional: true, group: 'sessions' });
   // The custom agents it can start, as the skills are listed: always there, so the model knows of them before it loads the group

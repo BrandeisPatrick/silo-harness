@@ -11,3 +11,4 @@ export { MAX_GOAL_CHARS, newGoal } from './goal';
 export { LearnedStore } from './learned';
 export { SessionRuntime } from './runtime';
 export { skillKey } from './skill-use';
+export { builtInToolNames } from './tool-set';

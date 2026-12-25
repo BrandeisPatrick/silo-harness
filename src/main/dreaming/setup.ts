@@ -79,8 +79,9 @@ export function setupDreaming(app: App, opts: DreamingOptions = {}): Dreaming {
   app.rpc.handle('dreaming.applyAll', (id) => guard(() => svc.applyAll(String(id))));
   app.rpc.handle('dreaming.revert', (id) => guard(() => svc.revert(String(id))));
 
-  // Offered only to dream sessions (scoped), and only those their tool set names
-  for (const tool of dreamTools(app, svc)) app.tools.register(tool);
+  // Offered only to dream sessions (scoped), and only those their tool set names. They need no card: what they propose
+  // waits for the user, or is applied as the dream's mode says
+  for (const tool of dreamTools(app, svc)) app.tools.register({ ...tool, asksItself: true });
   app.prompt.add(
     'dreaming',
     ({ sessionId }) => {

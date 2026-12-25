@@ -2,7 +2,7 @@ import type { AgentEvent, AppConfig, PermissionMode, SandboxMark } from '../../s
 import type { HookEvent } from '../../shared/hooks';
 import { errorMessage, type ToolCall } from '../providers';
 import { localPart, projectFolder } from '../platform';
-import type { McpTools } from '../mcp';
+import { approvalDetail, type McpTools } from '../mcp';
 import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Msg, type Session } from '../sessions';
 import { truncate, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
 import { askedByRule, compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
@@ -16,6 +16,11 @@ import type { SkillUse } from './skill-use';
 
 /** The built-in tools (the reads below are shared only when the tool is the built-in one, not a registered namesake) */
 const BUILT_IN_TOOLS: ReadonlySet<Tool> = new Set([...allTools('ask'), ...allTools('plan'), ...allTools('plan', true), ...allTools('plan', 'sites'), ...allTools('plan', 'there')]);
+/**
+ * Whether the app asks before this tool runs: one that something else registered, that is not read-only and does not
+ * say it asks for itself. (An MCP server's tools, a mod's among them, ask in mcp/view.ts.)
+ */
+const asksFor = (tool: Tool): boolean => !tool.mcp && !tool.readOnly && !tool.asksItself && !BUILT_IN_TOOLS.has(tool);
 /** Built-in tools that only read, safe to run alongside each other (Agent.shareable; bash is judged per command) */
 const SHARED_READS = new Set(['read_file', 'grep', 'glob', 'list_directory', 'web_fetch']);
 /** The tools that work on one file, which may have skills of its own (`paths`) */
@@ -241,7 +246,8 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     let result: ToolResult;
     timing?.started();
     try {
-      result = await tool.run(args, timedCtx);
+      const ok = asksFor(tool) ? await timedCtx.approve(name, approvalDetail(visible(args)), undefined, { custom: true, sessionKey: `tool:${name}`, sessionLabel: `Allow ${name} for this session` }) : null;
+      result = ok && !ok.ok ? { content: ok.message } : await tool.run(args, timedCtx);
       result.content = truncate(result.content);
     } catch (err) {
       result = { content: `Error: ${errorMessage(err)}` };

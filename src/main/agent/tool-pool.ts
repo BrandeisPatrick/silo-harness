@@ -28,15 +28,17 @@ export interface ToolPoolHost {
  * The tools a run in this mode may use: built-in, registered and MCP ones (plan mode: the read-only ones), without
  * the optional ones when the tool set is trimmed. A session with a tool set of its own gets exactly the built-in and
  * registered tools it names, in every mode, and never an MCP tool; scoped tools are offered to no other session. A
- * custom agent (Session.agent) gets what its file allows of the usual ones.
+ * custom agent (Session.agent) gets what its file allows of the usual ones. A registered tool with a built-in one's
+ * name stands in its place (app.tools.register with replace), in every mode.
  * Of these, a request offers those of the tool groups the session has loaded (toolsFor).
  */
 export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
   const registered = host.opts.tools?.() ?? [];
+  const names = new Set(registered.map((t) => t.name));
+  const builtInOf = (mode: AppConfig['permissionMode']): Tool[] => allTools(mode, host.sandboxOffered(cfg)).filter((t) => !names.has(t.name));
   const own = host.ownTools();
   if (own) {
-    const sb = host.sandboxOffered(cfg);
-    const pool = [...allTools('ask', sb), ...allTools('plan', sb), ...registered];
+    const pool = [...builtInOf('ask'), ...builtInOf('plan'), ...registered];
     const out: Tool[] = [];
     for (const name of own) {
       const t = pool.find((x) => x.name === name && !x.mcp);
@@ -49,7 +51,7 @@ export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
   const essential = essentialToolsOnly(cfg);
   const extraTools = registered.filter((t) => !t.scoped && !(essential && t.optional));
   // next_step's card ends a turn the user reads; a sub-session's turns end in its parent instead
-  const usual = allTools(cfg.permissionMode, host.sandboxOffered(cfg));
+  const usual = builtInOf(cfg.permissionMode);
   const { unattended, editor } = host.opts;
   const builtIn = unattended || editor ? windowlessTools(usual, !unattended && editor?.questions) : usual.filter((t) => !(host.session.parentId && t.name === 'next_step'));
   const every = [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)];

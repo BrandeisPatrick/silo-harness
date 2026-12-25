@@ -72,6 +72,68 @@ const { testConfig } = require('./support/config.js');
   check('"essential" drops them on a large window', !trimmed.names.includes('only_when_room') && trimmed.names.includes('always_there') && !trimmed.system.includes('SECTION-OPTIONAL'), trimmed.names);
   check('…and says what is off', /turned off/.test(trimmed.system) && /Settings/.test(trimmed.system) && trimmed.names.includes('read_file') && trimmed.names.includes('bash'));
 
+  // ---- Registered tools: the app asks for those that do not, and a built-in tool's name is taken ----
+  const ran = [];
+  const counted = (name, extra) => tool(name, { parameters: { type: 'object', properties: { what: { type: 'string' } } }, run: async (a) => (ran.push([name, a]), { content: `${name} ran` }), ...extra });
+  app.tools.register(counted('writes_things', {}));
+  app.tools.register(counted('only_reads', { readOnly: true }));
+  app.tools.register(counted('asks_alone', { asksItself: true }));
+  const events = [];
+  let answer = () => ({ approved: true });
+  app.events.on((_id, ev) => {
+    events.push(ev);
+    if (ev.type === 'approval_request') setTimeout(() => { const a = answer(); app.runtime.respondApproval(ev.id, a.approved, !!a.always); }, 5);
+  });
+  /** One call of `name` in a session: its cards, its result and the tools of the request. */
+  async function call(mode, name, args, session) {
+    app.updateConfig({ permissionMode: mode, toolSet: 'auto' });
+    const from = events.length;
+    const at = ran.length;
+    const before = state.requests.length;
+    state.replies.push({ toolCalls: [{ id: `c${from}`, name, args }] }, { content: 'done' });
+    const id = session ?? app.runtime.create({ foreground: false }).id;
+    app.runtime.send(id, `use ${name}`);
+    const until = Date.now() + 5000;
+    while (app.runtime.isRunning(id) && Date.now() < until) await sleep(15);
+    const seen = events.slice(from);
+    const names = (state.requests.slice(before).find((r) => r.payload.stream)?.payload.tools ?? []).map((t) => t.function.name);
+    return { id, names, cards: seen.filter((e) => e.type === 'approval_request'), result: seen.find((e) => e.type === 'tool_end')?.result, ran: ran.slice(at) };
+  }
+
+  let r = await call('ask', 'writes_things', { what: 'a file' });
+  check('a registered tool that is not read-only and does not ask gets a card', r.cards.length === 1 && r.cards[0].name === 'writes_things' && r.cards[0].detail.includes('"a file"') && r.result === 'writes_things ran', r);
+  check('… which can cover the session, and saves nothing for the project', r.cards[0]?.alwaysLabel === 'Allow writes_things for this session' && r.cards[0]?.projectLabel === '', r.cards[0]);
+  answer = () => ({ approved: false });
+  r = await call('ask', 'writes_things', { what: 'x' });
+  check('… a no keeps it from running', r.cards.length === 1 && r.ran.length === 0 && /denied/.test(r.result), r);
+  r = await call('acceptEdits', 'writes_things', {});
+  check('… Accept edits asks too', r.cards.length === 1 && r.ran.length === 0, r);
+  answer = () => ({ approved: true, always: true });
+  r = await call('ask', 'writes_things', {});
+  r = await call('ask', 'writes_things', {}, r.id);
+  check('… after "for this session" it asks no more there', r.cards.length === 0 && r.ran.length === 1, r);
+  r = await call('bypass', 'writes_things', {});
+  check('… and Bypass runs it as it runs everything', r.cards.length === 0 && r.ran.length === 1, r);
+  r = await call('ask', 'only_reads', {});
+  check('a read-only one runs without a card', r.cards.length === 0 && r.ran.length === 1, r);
+  r = await call('ask', 'asks_alone', {});
+  check('one that says it asks for itself gets none from the app', r.cards.length === 0 && r.ran.length === 1, r);
+
+  const refused = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
+  check("a built-in tool's name is refused", /built-in/.test(refused(() => app.tools.register(counted('read_file', { readOnly: true })))));
+  check('… and load_tools stays the app\'s own whatever is asked', /load_tools/.test(refused(() => app.tools.register(counted('load_tools', {}), { replace: true }))));
+  check('… so is the prefix MCP tools have', /mcp__/.test(refused(() => app.tools.register(counted('mcp__github__get', {})))));
+  const back = app.tools.register(counted('list_directory', { readOnly: true }), { replace: true });
+  r = await call('ask', 'list_directory', { what: 'mine' });
+  check('with replace the model has one tool of that name, the new one', r.names.filter((n) => n === 'list_directory').length === 1 && r.ran.length === 1 && r.result === 'list_directory ran', r);
+  back();
+  r = await call('ask', 'list_directory', { path: project });
+  check('… and the built-in again once it is taken back', r.names.filter((n) => n === 'list_directory').length === 1 && r.ran.length === 0, r);
+  const mine = app.tools.register(counted('bash', {}), { replace: true });
+  r = await call('ask', 'bash', { what: 'ls' });
+  check('a replaced tool that is not read-only asks, though the built-in would not have', r.cards.length === 1 && r.ran.length === 1, r);
+  mine();
+
   await app.runQuit?.();
   mock.close();
   fs.rmSync(tmp, { recursive: true, force: true });
