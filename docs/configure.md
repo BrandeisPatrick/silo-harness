@@ -532,7 +532,7 @@ What the agent is told about itself and its work is a list of named parts. For a
 | `skills`, `mentions`, `tasks` | what a skill and a file named with @ are, and the task list |
 | `images`, `agents`, `schedules`, `sessions`, `flows`, `mods` | what a feature needs the agent to know |
 
-**What always stays.** `place` (where it runs, and what an approval means there), `permissions` (what to do when an action is not permitted), the rules for text from `browser` and `web` pages and from MCP servers, and how a `--schema` `answer` is given. No setting, file or agent changes those. Instructions files, the list of skills and the MCP servers have switches of their own.
+**What always stays.** `place` (where it runs, and what an approval means there), `permissions` (what to do when an action is not permitted), the rules for text from `browser` and `web` pages and from MCP servers, and how a `--schema` `answer` is given. No setting, file or agent changes those; only an [organisation](enterprise.md) may. Instructions files, the list of skills and the MCP servers have switches of their own.
 
 A [custom agent](agents.md#its-place-in-the-prompt) can do the same in its file. A project's file may only `append`. The parts are read when a run starts, so a change counts from your next message. A part that cannot be used stays as it was, with a line in Settings → Developer → Configuration files and in `silo doctor`.
 

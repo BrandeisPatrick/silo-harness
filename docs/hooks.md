@@ -22,11 +22,11 @@ A hook you switch off stays in its file. Its name goes into `hooksOff` in your s
 | --- | --- |
 | `~/.silo-harness/settings.json` | always |
 | `<project>/.silo-harness/settings.json` | only once you trust the file in Settings → Developer → Configuration files (the review lists every command, and where a hook posts to); an edit withdraws the trust |
-| an organisation's [managed settings](enterprise.md) | always, also under `disableAllHooks`; with `policy.managedHooksOnly` no other hook runs |
+| an organisation's [managed settings](enterprise.md) | always, also under `disableAllHooks`; with `policy.managedHooksOnly` no other hook runs, and with `policy.use.hook` only those on its list |
 | an installed [plugin](plugins.md) | while the plugin is on |
 | a mod with the `hooks` permission | while the mod is on (see [mods.md](mods.md#hooks)) |
 
-**A project's hooks may tighten, never loosen.** They can refuse a call, ask for the card, rewrite the input and add context, but an `allow` of theirs counts as no opinion: your own hooks, plugins and mods can allow, a repository cannot allow itself.
+**A project's hooks may tighten, never loosen.** They can refuse a call, ask for the card, rewrite the input and add context, but an `allow` of theirs counts as no opinion: your own hooks, plugins and mods can allow, a repository cannot allow itself. Where an organisation sets `policy.managedRulesOnly`, that goes for every hook but its own.
 
 Hooks from several places all run; the same handler defined in both files runs once. `"disableAllHooks": true` in your own file turns off every hook from the settings files and from plugins (a mod's still run; turn the mod off for that). In a project's file it turns off that file's hooks only: yours and your plugins' go on. Hooks of a project are those of the session's own folder.
 
@@ -247,9 +247,9 @@ npm test >/dev/null 2>&1 || { echo 'The tests fail; fix them before you stop.' >
 - `PermissionRequest` runs before the card, not beside it; it has no `permission_suggestions`, and its `updatedInput` and `updatedPermissions` are not applied. `PermissionDenied` hears of every refusal, not only of Auto mode's check.
 - `SubagentStart` runs before the sub-session is there, so it has no `agent_id`, and it may refuse. The steps of a [flow](flows.md) are not sub-sessions and do not fire it.
 - `tool_response` is the tool's result text, not a structured object, and so is `updatedToolOutput` (an object is read as `{ stdout, stderr }`, as text parts or as JSON).
-- Settings → Hooks in place of the `/hooks` menu; no `allowedHttpHookUrls`; hooks in skills and agent files are not read; `terminalSequence`, `asyncRewake`'s wake-up and `once` are not supported; an async hook's output is recorded but not delivered to the model.
+- Settings → Hooks in place of the `/hooks` menu; in place of `allowedHttpHookUrls` there is an organisation's `policy.use.hook`; hooks in skills and agent files are not read; `terminalSequence`, `asyncRewake`'s wake-up and `once` are not supported; an async hook's output is recorded but not delivered to the model.
 - Shell-form commands run with `/bin/sh -c`; there is no PowerShell.
 - A Stop hook's exit code 2 sends a run back once per run (see Stop above).
 - `TaskCompleted` is for the steps of a flow; there are no teammates, so `teammate_name` and `team_name` are not there.
 - Additions: the events `SafetyCheck`, `GoalCheck` and `Compact`, the `flow`, `step` and `round` fields, `silo_result`, `silo_approved` and `silo_problems`, `silo_tool_name`, `silo_tool_input`, `silo_mcp_tool` (an MCP call's real tool name) and `silo_reason` fields, `SILO_PROJECT_DIR`, `failClosed`, and mods as a hook source.
-- A project's hook cannot allow a call, call a goal met or write a summary.
+- A project's hook cannot allow a call, call a goal met or write a summary; nor, under `policy.managedRulesOnly`, can any but the organisation's.

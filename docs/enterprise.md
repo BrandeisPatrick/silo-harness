@@ -8,12 +8,13 @@ An administrator puts one file on the Mac. What it sets is over every other sett
 
 | To | When | What |
 | --- | --- | --- |
-| The model service you chose | Every request of a session, its title, its summary and Auto mode's check | The conversation: your messages, the files and command output the agent read, screenshots when that is on |
+| The model service you chose | Every request of a session, its title, its summary, a goal's check and Auto mode's; some of these on [another model](configure.md#the-other-settings) if someone sets one | The conversation: your messages, the files and command output the agent read, screenshots when that is on |
 | A speech service | [Voice input](reference.md#voice-input), off until someone chooses one | The recording |
 | A search service | The agent searches the web, behind a card | The search words |
 | Websites | The agent reads a page, or someone browses in the Browser pane | An ordinary web request. A page the agent wrote may load scripts and fonts from five public hosts, and nothing else |
 | MCP servers | The ones that are added | What the agent passes to a tool |
 | A plugin's repository | Someone looks inside a link, installs or updates | A Git request |
+| The address of a [hook](hooks.md) | The ones with `http`, at the events they name | What happened: a tool call and its result, a message |
 | Hosts a mod names | A mod that asked for the network and got it | What the mod sends |
 | GitHub | Pull requests, through the person's own `git` and `gh` | What a pull request holds |
 | `api.github.com` | Once a day in the packaged app | A question for the newest version |
@@ -48,6 +49,7 @@ Files in a `managed-settings.d` folder beside it count too (`managed-settings.d/
 
 - **It has the keys of [settings.json](configure.md#reference)**, and a `policy` block that only this file may have. For an editor: [managed-settings.schema.json](https://brandeispatrick.github.io/silo-harness/managed-settings.schema.json).
 - **One value wins** over the person's and the project's. **What restricts is added** to theirs: `permissions` (`deny`, `ask`), `tools.off`, `skillsOff`, `agentsOff`, `browser.sensitive`, and `hooks`. Its rules and hooks hold under `disableAllHooks` too.
+- **`prompt` goes over everybody's**, part by part: your words in place of [a part of the system prompt](configure.md#the-system-prompt), the fixed ones too, or a text at the end. A text in a file of its own stands beside this one (`"./permissions.md"`) and is read with the same care; anywhere else it is not used.
 - **`permissionMode` is where a session starts.** Which modes there are at all is `policy.allowedModes`.
 - **Root must own it, and root alone may write it**: the file, its folder and `managed-settings.d`. A link does not count.
 - **A file that is there and cannot be trusted stops everything.** If it fails that check, cannot be read or is not JSON, no run starts anywhere, and the reason is shown.
@@ -63,16 +65,18 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | Goal | Key | How to check |
 | --- | --- | --- |
 | Code goes to our gateway only | `policy.use.provider`: hosts, `localhost` for models on the Mac | Settings → Models: another service is grey, with the reason |
-| Only models we approved | `policy.use.model`: ids, `*` for any part | The model menu greys the others. Also counts for voice input and Auto mode's check |
+| Only models we approved | `policy.use.model`: ids, `*` for any part | The model menu greys the others. Also counts for agents, voice input, Auto mode's check and the [small jobs](configure.md#the-other-settings) (`models`): one that is not allowed is done by the session's model |
 | Everything goes through our proxy | `network.proxy`, with `network.noProxy` for the hosts that need none and `network.caFile` for our certificate authority ([the network](configure.md#the-network)) | Settings → Developer → Network |
 | Nothing from the public internet | `"network": { "offline": true }` ([what that is](configure.md#offline)) | Settings → Developer → Network |
 | Keys are typed in, never fetched by a command | `policy.features`: `keyCommand` `false`. The [command](configure.md#a-key-from-a-command) of a service in this file still runs | Settings → Models: a service with one is grey |
 | Nobody runs without questions | `policy.allowedModes`: `plan`, `ask`, `acceptEdits`, `auto`, `bypass` | `silo run --mode bypass "hi"` ends with exit code 5 |
 | Auto mode's commands stay in a sandbox | `policy.sandboxRequired` | `silo doctor --policy` |
-| Nobody loosens the rules | `policy.managedRulesOnly`: only this file's `allow` rules count, and no card offers a lasting yes | Settings → Permissions |
+| Nobody loosens the rules | `policy.managedRulesOnly`: only this file's `allow` rules count, no card offers a lasting yes, and no hook but yours says yes for anyone (to a call, in Auto mode's check, to a goal) | Settings → Permissions |
 | Some files and commands are never touched | `permissions.deny`, [the format](reference.md#permission-rules) | Ask the agent to read one |
 | Every action is logged centrally | `hooks` with an `http` or `command` handler on `PostToolUse` and `PostToolUseFailure` ([hooks](hooks.md)) | Your log |
 | Only our hooks run | `policy.managedHooksOnly` | Settings → Developer → Hooks |
+| Other hooks run only what we know, and post only to our hosts | `policy.use.hook`: an address or a command, as for MCP servers. A command that uses the shell (`;`, `\|`, `$`) is allowed by its whole text only. This file's own hooks need no entry | Settings → Developer → Hooks |
+| The agent is told our rules | `prompt`: `replace`, `off`, `append` | `/prompt` in a session |
 | Only MCP servers we know | `policy.use.mcp`: an address (`https://mcp.acme.example/*`) or a command (`npx -y @acme/server *`; a `*` at the end takes any more arguments) | Settings → MCP servers |
 | Only plugins from our repositories | `policy.use.plugin`: `github.com/acme/*`, or a folder | Settings → Plugins → a link from elsewhere |
 | Only some websites, or all but some | `policy.use.web`: hosts, for the Browser pane, pages the agent reads, the search service, mods and commands in the sandbox | Open one that is not allowed |
@@ -170,6 +174,9 @@ To take it back, remove the file. What people had set themselves is still there.
 - **A shell command that goes round a `Read` rule.** `Read` and `Edit` rules hold for the agent's file tools. `cat ~/.aws/config` is a command: it needs a `Bash` rule, and a script that opens the file gets past that one too, since a rule reads the command's text. In the sandbox no command reads the [usual secrets](reference.md#the-shell-sandbox) (`~/.ssh`, `~/.aws`, `.env`, keys); other files your `Read` rules name are not in that list.
 - **What a command reaches.** Provider and website lists do not hold for `curl`, `git` or `npm` outside the sandbox. Ask and Accept edits put a card before them, a `deny` rule refuses by name; Bypass runs them, so leave it out of `allowedModes`.
 - **Hooks and MCP servers run outside the sandbox**, with the rights of the person. The MCP list says which may start, not what they do then or which hosts they go on to. Name a command by its full path (`/opt/acme/bin/server`): `npx` runs whatever the person's PATH finds.
+- **Where an allowed host sends a request on.** A gateway, a proxy on `localhost` or a redirect takes it further, and the lists see the first address only.
+- **What a command is called.** A `deny` entry for an MCP server or a hook knows the command as it is written; a copy under another name gets past it. Use `allow`.
+- **What the agent is told.** People and projects may still change the parts of the prompt that you do not, and add to it. The prompt guides the agent; rules, modes and lists are what hold.
 - **What a person does themselves** in the Terminal pane, or in another app.
 - **The plugin list goes by where a plugin was installed from**, which is written in the person's own folder.
-- **No report comes to you by itself.** Each session's full log is on the Mac ([History](reference.md#history)), where the person can delete it. For a copy of your own use a hook, as in `strict.json`. It logs, it does not guard: when its server does not answer within `timeout` seconds, the work goes on.
+- **No report comes to you by itself.** Each session's full log is on the Mac ([History](reference.md#history)), where the person can delete it. For a copy of your own use a hook, as in `strict.json`. It logs, it does not guard: when its server does not answer within `timeout` seconds, the work goes on. A hook that must not be passed needs `"failClosed": true`.

@@ -298,7 +298,8 @@ them again when they change and says whether they may be believed, managed.ts pu
 policy.ts answers the one question, `policy.why(action, about)`: null, or the sentence to show. Ask it where a thing is added
 and again where it is used, never keep the answer: the file may change while the app is open (`policy.onChange` for what is
 running). The modules below config are given their question by gates.ts. A new way to reach a model goes through `mustAllow`
-(providers/allowed.ts), to a website through `checkSite` (web/fetch.ts); a new lock gets a try in app/policy-check.ts. No
+(providers/allowed.ts), to a website through `checkSite` (web/fetch.ts); a hook's yes counts where `mayAllow` (hooks/engine.ts)
+says so. What is wrong in their files beside the whole config comes through `SettingsLayer.addCheck`, like yours. A new lock gets a try in app/policy-check.ts. No
 test may write the real place: test/support/managed.js gives a folder of its own, by a function that throws where that file
 is not, as in every copy that is given out.
 
