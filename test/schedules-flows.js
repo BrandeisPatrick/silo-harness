@@ -3,7 +3,7 @@
 // project's flow nobody agreed to is not started. Run: npm run build && node test/schedules-flows.js
 const fs = require('node:fs');
 const path = require('node:path');
-const { flowApp, gives, refuses, stuck, textOf, dist } = require('./support/flow-app.js');
+const { flowApp, call, gives, refuses, stuck, textOf, dist } = require('./support/flow-app.js');
 const { check, done, same, sleep, waitFor } = require('./support/check.js');
 const { setupSchedules } = dist('schedules/setup.js');
 
@@ -135,7 +135,19 @@ const code = (fn) => {
   go();
   await stands(slow, 'ok');
   check('and its end is noted', svc.get(slow.id).lastStatus === 'ok');
-  for (const x of [loop, hard, dear, slow]) svc.remove(x.id);
+  // One that stands at a card keeps its place too (its session is open), and the task goes on saying whom it waits for
+  t.app.updateConfig({ permissionMode: 'ask' });
+  t.flow('asks', flow('asks', '## Asks\n- may: run commands\nDo it.'));
+  script.Asks = ({ n }) => (n === 1 ? call('bash', { command: 'touch asked.txt', description: 'x' }) : gives('did it'));
+  const asks = make('Asks', { name: 'asks' });
+  svc.runNow(asks.id);
+  await stands(asks, 'needs_you');
+  later(WEEK);
+  check('one that waits at a card says so, also when its next time has come', svc.get(asks.id).history.length === 1 && svc.get(asks.id).lastStatus === 'needs_you' && svc.get(asks.id).nextRunAt > clock.t, svc.get(asks.id));
+  t.app.runtime.respondApproval(t.events.findLast((e) => e.type === 'approval_request').id, true);
+  await stands(asks, 'ok');
+  t.app.updateConfig({ permissionMode: 'bypass' });
+  for (const x of [loop, hard, dear, slow, asks]) svc.remove(x.id);
 
   // ---------- A project's flow ----------
   t.flow('theirs', flow('theirs', '## Do\nDo it.'), inProject);

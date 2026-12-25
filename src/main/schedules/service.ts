@@ -163,7 +163,8 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
     if (going(s)) {
       // A one-time task has no next time to leave it to
       if (!isRecurring(s.when) && !byHand) return 'Its last run is still going.';
-      s.lastStatus = 'skipped';
+      // (a flow's run that stands at a card says so still: that is what the user can do something about)
+      s.lastStatus = s.flow && s.history?.at(-1)?.status === 'needs_you' ? 'needs_you' : 'skipped';
       return null;
     }
     if (s.target === 'session' && (!s.sessionId || !app.store.get(s.sessionId))) {
@@ -361,11 +362,12 @@ export function createScheduler(app: App, opts: SchedulerOptions = {}): Schedule
     },
     runNow(id) {
       const s = find(id);
+      const { runs } = s;
       const waits = s.lastStatus === 'waiting';
       const why = fire(s, now(), true);
       if (why) throw new ScheduleError('busy', why);
       // Out of rhythm: the next scheduled time stays as it was, unless this is the run it was waiting for
-      if (waits && s.lastStatus !== 'skipped') moveOn(s, now());
+      if (waits && s.runs > runs) moveOn(s, now());
       changed();
       return copy(s);
     },
