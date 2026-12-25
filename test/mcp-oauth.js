@@ -122,7 +122,45 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   await sleep(200);
   check('…and no reconnect loop', st().status === 'needs-auth');
 
+  // Only the sign-in server cannot be reached (a VPN that is off, a restart): the sign-in itself is still good
+  await m.signIn('remote', 'user');
+  for (const [how, says] of [['cut', /^Not reachable: The sign-in server 127\.0\.0\.1:\d+ does not answer \(fetch failed.*\)\. Silo keeps trying\.$/], [503, /^Not reachable: The sign-in server 127\.0\.0\.1:\d+ answers HTTP 503\. Silo keeps trying\.$/]]) {
+    const mw = make(opener.open);
+    mw.opts.reconnect = { tries: 1, baseMs: 5, slowMs: 30 };
+    await mw.reload();
+    const [had, opened] = [mw.tools().length, opener.opened.length];
+    mock.expireAccess();
+    mock.state.tokenDown = how;
+    const said = await caught(mw.call('mcp__remote__whoami', {}));
+    const row = await eventually(() => says.test(st(mw).error ?? ''));
+    check(`sign-in server ${how}: away and tried again, not "needs sign-in"`, row && st(mw).status !== 'needs-auth' && st(mw).signedIn && !/needs sign-in/.test(said) && mw.tools().length === had && had === 2, [said, st(mw)]);
+    mock.state.tokenDown = null;
+    const back = await eventually(() => st(mw).status === 'connected');
+    check('… and back by itself, without a browser', back && (await mw.call('mcp__remote__whoami', {})).content === 'hello from remote' && opener.opened.length === opened, st(mw));
+    await mw.close();
+    mock.expireAccess();
+    mock.state.tokenDown = how;
+    const first = make(opener.open);
+    first.opts.reconnect = { slowMs: 30 };
+    await first.reload();
+    const at = st(first);
+    mock.state.tokenDown = null;
+    check('… the same when Silo is opened meanwhile', says.test(at.error ?? '') && at.signedIn && (await eventually(() => st(first).status === 'connected')) && opener.opened.length === opened, [at, st(first)]);
+    await first.close();
+  }
+  mock.expireAccess();
+  mock.state.tokenDown = 500;
+  const refusing = make(opener.open);
+  await refusing.reload();
+  check('a 500 is no reason to wait: needs sign-in', st(refusing).status === 'needs-auth', st(refusing));
+  await refusing.close();
+  mock.state.tokenDown = { error: 'token_revoked' };
+  check('a sign-in server that says no in words of its own: needs sign-in', /needs sign-in/.test(await caught(m.call('mcp__remote__whoami', {}))) && st().status === 'needs-auth', st());
+  mock.state.tokenDown = null;
+  mock.revokeRefresh();
+
   // sign in again, then sign out
+  opener.opened.length = 1;
   await m.signIn('remote', 'user');
   check('sign in again', st().status === 'connected' && opener.opened.length === 2);
   await m.signOut('remote', 'user');
@@ -149,7 +187,7 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   await m4.reload();
   await m4.signIn('remote', 'user');
   check('wrong state rejected: needs-auth with the reason, no token', st(m4).status === 'needs-auth' && /unexpected state/.test(st(m4).error) && !st(m4).signedIn, st(m4));
-  check('…token endpoint not asked for a code', mock.state.tokenRequests.filter((g) => g === 'authorization_code').length === 2);
+  check('…token endpoint not asked for a code', mock.state.tokenRequests.filter((g) => g === 'authorization_code').length === 3);
   errors.push(st(m4).error);
   await m4.close();
 

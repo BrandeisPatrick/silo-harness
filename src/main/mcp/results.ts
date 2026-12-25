@@ -1,6 +1,7 @@
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { formatBytes, safeSegment, saveOutput, type ToolResult } from '../tools';
 import { networkCause, reachMessage, scrub } from '../platform';
+import { SignInAwayError } from './mcp-auth';
 
 const MAX_DETAIL = 2000;
 /** A text result longer than this is written to a file; the model gets its start and end and the path */
@@ -107,6 +108,7 @@ export const firstLine = (s: string): string => s.trim().split('\n')[0] ?? '';
 /** A network failure or a lost session: what reconnecting can fix. */
 export function isConnectionLoss(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
+  if (err instanceof SignInAwayError) return true;
   const e = err as { message?: unknown; code?: unknown; cause?: { code?: unknown; message?: unknown } };
   // (a certificate nobody here knows, a proxy that says no: the next try ends the same)
   if (networkCause(err).own?.final) return false;

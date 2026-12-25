@@ -569,7 +569,7 @@ export class McpManager extends EventEmitter {
     const authProvider = this.usesOAuth(e)
       ? new McpOAuthProvider({ key: this.authKey(e), serverUrl: this.urlOf(e), store: this.store, oauth: h.oauth, onChange: () => void this.refreshSignedIn(e) })
       : undefined;
-    const fetchFn = guardedFetch(url);
+    const fetchFn = authProvider ? authProvider.noting(guardedFetch(url)) : guardedFetch(url);
     if (kind === 'sse') return new SSEClientTransport(url, { requestInit: { headers }, authProvider, fetch: fetchFn });
     return new StreamableHTTPClientTransport(url, { requestInit: { headers }, authProvider, fetch: fetchFn });
   }

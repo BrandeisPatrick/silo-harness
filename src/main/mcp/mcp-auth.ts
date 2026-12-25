@@ -37,6 +37,14 @@ export class NeedsSignInError extends Error {
   }
 }
 
+/** The stored sign-in could not be renewed because its own server cannot be reached just now: nothing the user could do by signing in again. */
+export class SignInAwayError extends Error {
+  constructor(server: string, why: string) {
+    super(`The sign-in server ${server} ${why}`);
+    this.name = 'SignInAwayError';
+  }
+}
+
 /** An URL's origin and path, without query or fragment (they can carry a code or state). */
 function safeUrl(url: string): string {
   try {
@@ -46,6 +54,11 @@ function safeUrl(url: string): string {
     return '(invalid URL)';
   }
 }
+
+const networkText = (err: unknown): string => {
+  const e = err as { message?: unknown; cause?: { code?: unknown } } | null;
+  return [e?.message ?? err, e?.cause?.code].filter(Boolean).map(String).join(', ');
+};
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
@@ -205,8 +218,29 @@ export class McpOAuthProvider implements OAuthClientProvider {
   private verifier: string | undefined;
   /** Set when the SDK wanted to send the user to the authorization page while passive */
   redirectWanted = false;
+  private away: SignInAwayError | null = null;
 
   constructor(private readonly opts: ProviderOptions) {}
+
+  /**
+   * The fetch for this provider's transport. When renewing a token fails, the SDK goes on to the authorization page and does
+   * not say why: this remembers that the sign-in server did not answer, or only its gateway did.
+   */
+  noting(base: FetchLike): FetchLike {
+    return async (input, init) => {
+      if (!(init?.body instanceof URLSearchParams) || init.body.get('grant_type') !== 'refresh_token') return base(input, init);
+      const host = new URL(typeof input === 'string' ? input : input.href).host;
+      try {
+        const res = await base(input, init);
+        // (a 500 can be its way to say no to an old token)
+        this.away = res.status >= 502 && res.status <= 504 ? new SignInAwayError(host, `answers HTTP ${res.status}`) : null;
+        return res;
+      } catch (err) {
+        if (!(err instanceof InsecureEndpointError)) this.away = new SignInAwayError(host, `does not answer (${networkText(err)})`);
+        throw err;
+      }
+    };
+  }
 
   private async record(): Promise<AuthRecord> {
     const r = await this.opts.store.get(this.opts.key);
@@ -282,6 +316,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
 
   async redirectToAuthorization(url: URL): Promise<void> {
     if (!this.opts.interactive) {
+      if (this.away) throw this.away;
       this.redirectWanted = true; // never a browser the user did not ask for
       return;
     }

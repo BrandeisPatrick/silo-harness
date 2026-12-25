@@ -58,7 +58,7 @@ Each row has one action before its switch; the rest (Reconnect, Sign out, Show l
 | `reconnecting` | Reconnecting… | | A remote server's connection dropped. The app tries 5 times, waiting 1 s, 2 s, 4 s, 8 s, 16 s (doubling, at most 30 s). A tool call made meanwhile waits up to 60 s, then fails with one line. Then `error`, where it goes on trying while the server cannot be reached. |
 | `needs-auth` | Needs sign-in | Sign in | The server answered 401. Nothing more happens until you click Sign in. |
 | `authorizing` | Signing in… | Cancel | Sign-in is open in your browser. |
-| `error` | Failed | Retry | One line says why: for a local server, the last line it printed (Show log has the rest). A stdio server that exited after it was connected starts again on its next tool call, once; if that fails it stays here. A remote server that cannot be reached (no network, a VPN that is off, HTTP 502 to 504), "Not reachable: … Silo keeps trying.", is tried every minute, and at once by Retry, a tool call, a run that starts, or your Mac waking up. The model keeps its tools meanwhile, and a call says that it is not connected. Any other answer, such as 403 or 404, ends the tries. |
+| `error` | Failed | Retry | One line says why: for a local server, the last line it printed (Show log has the rest). A stdio server that exited after it was connected starts again on its next tool call, once; if that fails it stays here. A remote server that cannot be reached (no network, a VPN that is off, HTTP 502 to 504, or the same with the sign-in server that renews its token), "Not reachable: … Silo keeps trying.", is tried every minute, and at once by Retry, a tool call, a run that starts, or your Mac waking up. The model keeps its tools meanwhile, and a call says that it is not connected. Any other answer, such as 403 or 404, ends the tries. |
 | `disabled` | Off | | |
 | `blocked` | Not trusted | Trust | A project server nobody trusted yet, or one whose entry changed since. Trust first shows what will run, that its read-only tools run without asking, and which `${VAR}`s it reads and where it sends them. |
 
@@ -77,7 +77,7 @@ For remote servers without their own `Authorization` header. It uses the MCP SDK
 3. The browser comes back to the callback. One request with the right path and `state` is accepted; the page says "Signed in. You can close this tab." and the listener closes. A wrong `state` or an error ends the sign-in. The listener also closes after 5 minutes or on Cancel.
 4. The code is exchanged for tokens, the tokens are stored and the server connects.
 
-When the access token expires the SDK uses the refresh token. If that fails the server goes back to `needs-auth`: the app never opens a browser by itself. **Sign out** deletes the server's tokens and client registration; removing the server does too.
+When the access token expires the SDK uses the refresh token. If the sign-in server refuses it, the server goes back to `needs-auth`: the app never opens a browser by itself. **Sign out** deletes the server's tokens and client registration; removing the server does too.
 
 Safety: authorization, token and registration endpoints must be `https:` (or `http:` to `localhost`, `127.0.0.1`, `[::1]`); others are refused before any request. Only such URLs are opened in the browser. Tokens, codes and verifiers are never logged, are cut from error text, and never reach the model. The PKCE verifier stays in memory.
 
