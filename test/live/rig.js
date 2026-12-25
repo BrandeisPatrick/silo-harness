@@ -139,7 +139,8 @@ async function launch(opts = {}) {
   delete env.ELECTRON_RUN_AS_NODE;
   // A packaged app is its own executable; in development Electron is given the repository to run.
   const binary = opts.binary || process.env.SILO_HARNESS_LIVE_APP;
-  const flags = [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, ...(opts.args || [])];
+  // (SILO_LIVE_ARGS: as root on Linux --no-sandbox)
+  const flags = [...new Set([`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, ...(opts.args || []), ...(process.env.SILO_LIVE_ARGS || '').split(' ').filter(Boolean)])];
   const child = binary ? spawn(binary, flags, { env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(electron, [root, ...flags], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const logs = [];
   const keep = (chunk) => {

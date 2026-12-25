@@ -374,6 +374,10 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     } else showPaneTab(tab);
   }
 
+  function hidePane(): void {
+    if (paneVisible) paneToggle.click();
+  }
+
   /** Shows the pane on a tab; a tool's tab joins the strip first if it is not there. */
   function showPaneTab(tab: PaneTab): void {
     pendingModTab = null;
@@ -766,6 +770,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     tab: () => paneTab,
     showPaneTab,
     togglePane,
+    hidePane,
     /** Closes a tab of the strip, as its × does: 'page:<id>', or a tool's tab */
     closeTab: (entry: string) => closeEntry(entry),
     toggleTerminal,

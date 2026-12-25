@@ -20,6 +20,7 @@ import {
   ERR,
   HELLO_TIMEOUT_MS,
   RAIL_DEFAULT,
+  railFits,
   activeBackground,
   askLines,
   backgroundRef,
@@ -76,6 +77,8 @@ export interface ModsHostDeps {
   paneTabsChanged(): void;
   /** The rail opened, closed or changed width: keep the side pane and the native browser view where they belong */
   paneLayoutChanged(): void;
+  /** The rail is asked for where it has no room beside the side pane: the pane goes */
+  hidePane(): void;
   /** Shows or hides the native browser view as the pane and the dialogs say */
   syncBrowserView(): void;
   /** For __oc_debug.mods.browser(): what was last sent to the native browser view */
@@ -188,6 +191,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
   const railSections = $('mod-rail-sections');
   const railEdge = $('mod-rail-edge');
   const railToggle = $<HTMLButtonElement>('rail-toggle');
+  const mainEl = document.querySelector<HTMLElement>('.main');
   const moreBtn = $<HTMLButtonElement>('mods-more');
   const strip = $('mod-strip');
   const bgLayer = $('mod-background');
@@ -825,9 +829,17 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
 
   let paneActive: string | null = null;
   let paneVisible = false;
+  let railHasRoom = true;
 
   function railShown(): boolean {
-    return layout.railOpen && viewsFor(mods, 'rail').length > 0;
+    return layout.railOpen && railHasRoom && viewsFor(mods, 'rail').length > 0;
+  }
+
+  /** In a narrow window the rail steps aside while the pane is open, and is back with the room. Whether that changed. */
+  function measureRail(): boolean {
+    const had = railHasRoom;
+    railHasRoom = !mainEl?.clientWidth || railFits(mainEl.clientWidth, paneVisible);
+    return railHasRoom !== had;
   }
 
   function slotVisible(s: Slot): boolean {
@@ -935,19 +947,27 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     shellEl?.style.setProperty('--rail-w', `${clampRailWidth(layout.railWidth)}px`);
     shellEl?.classList.toggle('rail-open', shown);
     if (railToggle) {
-      // Always in the top bar, first of its icons; pressed is the choice (a rail with no section in it shows nothing)
-      railToggle.setAttribute('aria-pressed', String(layout.railOpen));
-      railToggle.classList.toggle('active', layout.railOpen);
+      // Always in the top bar, first of its icons; pressed is the choice where there is room (a rail with no section in it shows nothing)
+      const pressed = layout.railOpen && railHasRoom;
+      railToggle.setAttribute('aria-pressed', String(pressed));
+      railToggle.classList.toggle('active', pressed);
     }
     for (const s of slots.values()) applyCollapsed(s);
     syncVisibility();
     deps.paneLayoutChanged();
   }
 
-  function toggleRail(open = !layout.railOpen): void {
-    if (open === layout.railOpen) return;
-    saveLayout({ railOpen: open });
+  /** Asked for where the pane leaves it no room, it takes the pane's place */
+  function toggleRail(open = !(layout.railOpen && railHasRoom)): void {
+    if (open !== layout.railOpen) saveLayout({ railOpen: open });
+    if (open && !railHasRoom) deps.hidePane();
     applyRail();
+  }
+
+  if (mainEl) {
+    new ResizeObserver(() => {
+      if (measureRail()) applyRail();
+    }).observe(mainEl);
   }
 
   railToggle?.addEventListener('click', () => toggleRail());
@@ -1041,6 +1061,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     apply(active, visible) {
       paneActive = active;
       paneVisible = visible;
+      if (measureRail()) applyRail();
       for (const s of slots.values()) {
         if (s.seat !== 'tab' || !s.tabBtn) continue;
         const on = s.ref.key === active;
@@ -1278,7 +1299,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     const s = slots.get(key);
     if (!s) return;
     if (s.seat === 'rail') {
-      if (!layout.railOpen) toggleRail(true);
+      if (!layout.railOpen || !railHasRoom) toggleRail(true);
       if (layout.collapsed.includes(key)) {
         saveLayout({ collapsed: setCollapsed(layout.collapsed, key, false) });
         applyCollapsed(s);
@@ -1646,7 +1667,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     clearLog: () => void log.splice(0),
     layout: () => ({ ...layout, collapsed: [...layout.collapsed] }),
     setRailWidth,
-    toggleRail: (open?: boolean) => toggleRail(open ?? !layout.railOpen),
+    toggleRail: (open?: boolean) => toggleRail(open),
     offers: () => [...offers.values()].map((o) => ({ key: o.info.key, decided: o.decided, shown: o.el.isConnected })),
     theme: () => currentTheme(),
     looks: () => looks.map((l) => ({ target: l.target, ref: l.ref, mod: l.mod, bytes: l.css.length })),

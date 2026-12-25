@@ -445,7 +445,7 @@ kbd {
 /* The chrome's icon buttons (the strip, the toolbar, the top bar) rest a step softer than text, full on hover or pressed */
 .chrome-btn, .topbar .icon-btn, .sidebar-toggle { color: var(--text-400); border-radius: var(--r-card); }
 .chrome-btn:hover, .topbar .icon-btn:hover, .sidebar-toggle:hover, .chrome-btn[aria-pressed="true"], .topbar .icon-btn[aria-pressed="true"], .chrome-btn[aria-expanded="true"] { color: var(--text-100); }
-.transcript-wrap { flex: 1; min-width: 360px; display: flex; flex-direction: column; position: relative; }
+.transcript-wrap { flex: 1; min-width: 320px; display: flex; flex-direction: column; position: relative; }
 .pane-resizer { width: 6px; flex: none; cursor: col-resize; position: relative; z-index: 5; }
 .pane-resizer::before { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 1px; background: var(--border-subtle); }
 .pane-resizer::after { content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background: transparent; transition: background-color 0.12s; }

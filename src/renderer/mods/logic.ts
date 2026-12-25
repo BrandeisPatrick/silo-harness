@@ -9,6 +9,9 @@ export const PROTOCOL = 1;
 export const RAIL_MIN = 240;
 export const RAIL_MAX = 480;
 export const RAIL_DEFAULT = 300;
+/** The narrowest the chat and the side pane with its edge get beside it (styles.css, side-pane/pane-resizer.ts) */
+export const CHAT_MIN = 320;
+export const PANE_MIN = 366;
 export const RAIL_MAX_HEIGHT_DEFAULT = 360;
 export const COMPOSER_MAX_HEIGHT = 120;
 export const ORDER_DEFAULT = 100;
@@ -106,6 +109,9 @@ export function clampRailWidth(w: unknown): number {
   if (!Number.isFinite(n)) return RAIL_DEFAULT;
   return Math.round(Math.min(RAIL_MAX, Math.max(RAIL_MIN, n)));
 }
+
+/** Whether the rail has room between the chat and the open side pane in a main column this wide; else it steps aside */
+export const railFits = (main: number, paneOpen: boolean): boolean => !paneOpen || main >= CHAT_MIN + RAIL_MIN + PANE_MIN;
 
 /** The height a frame gets for a reported content height: rail views up to maxHeight, composer views up to 120. */
 export function frameHeight(seat: ModSeat, reported: unknown, maxHeight?: number): number {

@@ -1358,6 +1358,7 @@ const modsHost = createModsHost({
   closePane: (tab) => pane.closeTab(tab),
   paneTabsChanged,
   paneLayoutChanged,
+  hidePane: pane.hidePane,
   syncBrowserView,
   browserDebug: pane.browserDebug,
 });
