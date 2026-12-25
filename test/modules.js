@@ -45,7 +45,6 @@ const BUDGETS = {
   'renderer/side-pane/terminal.ts': 1350,
   'main/browser/controller.ts': 1200,
   'main/mcp/manager.ts': 1000,
-  'main/subagents/service.ts': 900,
   'renderer/mcp/mcp.ts': 900,
   'main/agent/perf.ts': 850,
   'renderer/side-pane/side-pane.ts': 850,

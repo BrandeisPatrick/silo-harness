@@ -1,7 +1,7 @@
 // Messages that were not typed here (a sub-session's report, a message from another session, a merged summary, a
 // scheduled task, a pull request's failed checks, the check of the session's goal) reach the conversation inside a frame written for the model: who sent it, its id, what to do next.
 // The transcript shows what was said; the frame's news about the sender goes into the label above the bubble.
-// The frames are written in src/main/subagents/service.ts, src/main/schedules/service.ts, src/main/dreaming/digest.ts and
+// The frames are written in src/main/subagents/messages.ts, src/main/schedules/service.ts, src/main/dreaming/digest.ts and
 // src/main/outputs/chat-cards/failed-checks.ts, src/main/agent/goal.ts; test/origin.js runs
 // their real output through this, so a change of wording there shows up as a failing test rather than as a raw frame
 // in the chat. A text that does not match is shown as it is.
@@ -17,7 +17,7 @@ export interface Unframed {
 }
 
 const REPORT = /^\[Sub-session "([\s\S]*?)" \([\w-]+\) finished a turn: ([^\]\n]+)\]\n([\s\S]*?)\n\nNext: read more with session_read[^\n]*$/;
-/** The head line (src/main/subagents/service.ts messageHead): the sender, then a one-line note without "]" */
+/** The head line (src/main/subagents/messages.ts messageHead): the sender, then a one-line note without "]" */
 const MESSAGE = /^\[Message from (?:another session|session "([\s\S]*?)" \([\w-]+\))[^\]\n]*\]\n([\s\S]*)$/;
 const MERGED = /^\[Merged from "[\s\S]*?"\]\n\n([\s\S]*)$/;
 const SCHEDULED = /^\[Scheduled task "[\s\S]*?" \([^\n]*\)\. This message was sent automatically[^\n]*\]\n[^\n]*\n\n([\s\S]*)$/;
@@ -32,7 +32,7 @@ const GOAL = /^\[Goal (?:(check \d+)|resumed)\.[^\]\n]*\]\n([\s\S]*?)\n\nKeep wo
 const COMMAND_END = /^\[(Terminal [\w-]+: "[^\n]*" ended with exit code [^\n]*)\]\n/;
 
 /**
- * A line the app itself added to the conversation about other sessions (src/main/subagents/service.ts notice(): reports
+ * A line the app itself added to the conversation about other sessions (src/main/subagents/messages.ts notice(): reports
  * paused, an exchange paused), "[…]" with origin 'command' from 'sessions': the line without its brackets, shown as a
  * quiet notice. So is a command of this session's that ended (src/main/agent/command-ends.ts), by its first line. null for
  * anything else.

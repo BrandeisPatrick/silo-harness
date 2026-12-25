@@ -5,7 +5,9 @@ import { type App, worktreeState } from '../app';
 import type { Tool, ToolContext, ToolResult } from '../tools';
 import { worktreeInfo } from '../workspace';
 import { cardLines, modelWords, notesText, prepareAgent, whyNoAgentWorktree } from './agents';
-import { PEER_CAP, SubagentError, type Subagents } from './service';
+import { SubagentError } from './directory';
+import { PEER_CAP } from './messages';
+import type { Subagents } from './service';
 
 async function guarded(fn: () => Promise<ToolResult> | ToolResult): Promise<ToolResult> {
   try {
@@ -33,6 +35,7 @@ async function branchNote(here: string, there: string): Promise<string> {
 }
 
 export function subagentTools(app: App, svc: Subagents): Tool[] {
+  const dir = svc.directory;
   const spawn: Tool = {
     name: 'session_spawn',
     description:
@@ -59,7 +62,7 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
         // Check the limits first, so the user is never asked about a sub-session that cannot start
         svc.checkSpawn(ctx.sessionId);
         const name = String(args?.agent ?? '').trim();
-        const cwd = svc.cwdOf(ctx.sessionId);
+        const cwd = dir.cwdOf(ctx.sessionId);
         const as = name ? await prepareAgent(app, ctx.sessionId, cwd, name).catch(refuse) : undefined;
         // The call decides when it says so; else the agent's file does
         const worktree = typeof args?.worktree === 'boolean' ? args.worktree : !!as?.worktree;
@@ -93,11 +96,11 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
     },
     run: (args: { to?: unknown; message?: unknown }, ctx: ToolContext) =>
       guarded(async () => {
-        const target = svc.resolve(String(args?.to ?? ''), { from: ctx.sessionId });
+        const target = dir.resolve(String(args?.to ?? ''), { from: ctx.sessionId });
         const message = String(args?.message ?? '').trim();
         if (!message) throw new SubagentError('the message is empty.');
         if (target.id === ctx.sessionId) throw new SubagentError('that is this session.');
-        const rule = svc.messageRule(ctx.sessionId, target);
+        const rule = dir.messageRule(ctx.sessionId, target);
         if (rule.kind === 'refuse') return { content: `Not sent: ${rule.message}` };
         if (rule.kind === 'ask') {
           // Words put into a conversation this model was never part of: the user decides, once or for this target
@@ -108,7 +111,7 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
           });
           if (!ok.ok) return { content: `Not sent: ${ok.message}` };
         }
-        const r = svc.message(ctx.sessionId, target.id, message);
+        const r = svc.messages.message(ctx.sessionId, target.id, message);
         if (!r.ok) return { content: `Error: ${r.error ?? 'the message could not be delivered.'}` };
         if (r.paused) {
           return {
@@ -123,9 +126,9 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
           : r.queued
             ? 'it is busy, so the message waits behind its current step'
             : 'it started a run on it';
-        const reply = svc.isChild(ctx.sessionId, target)
+        const reply = dir.isChild(ctx.sessionId, target)
           ? 'It is your sub-session, so its report comes back here by itself when it finishes the turn.'
-          : svc.relation(ctx.sessionId, target) === 'parent'
+          : dir.relation(ctx.sessionId, target) === 'parent'
             ? 'It is your parent: it answers a question with a message back. If you cannot go on without the answer, end your turn.'
             : `It answers in its own reply, which does not come back here: read it with session_read ${target.id} when you need it. It messages you back only if you asked it to; such a message needs no answer unless it asks something.`;
         return { content: `Delivered to "${target.title}" (${target.id}): ${how}. ${reply}` };
@@ -142,7 +145,7 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
     run: (args: { query?: unknown }, ctx: ToolContext) =>
       guarded(() => {
         const query = typeof args?.query === 'string' ? args.query.trim() : '';
-        return { content: query ? svc.searchText(ctx.sessionId, query) : svc.listText(ctx.sessionId) };
+        return { content: query ? dir.searchText(ctx.sessionId, query) : dir.listText(ctx.sessionId) };
       }),
   };
 
@@ -159,7 +162,7 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
     },
     readOnly: true,
     run: (args: { id?: unknown; last?: unknown }, ctx: ToolContext) =>
-      guarded(() => ({ content: svc.readText(svc.resolve(String(args?.id ?? ''), { from: ctx.sessionId }).id, args?.last === undefined ? 6 : Number(args.last)) })),
+      guarded(() => ({ content: dir.readText(dir.resolve(String(args?.id ?? ''), { from: ctx.sessionId }).id, args?.last === undefined ? 6 : Number(args.last)) })),
   };
 
   const merge: Tool = {
@@ -171,16 +174,16 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
     run: (args: { id?: unknown }, ctx: ToolContext) =>
       guarded(async () => {
         const ref = String(args?.id ?? '');
-        const related = [...svc.children(ctx.sessionId), ...svc.forks(ctx.sessionId)];
+        const related = [...dir.children(ctx.sessionId), ...dir.forks(ctx.sessionId)];
         let id: string;
         try {
-          id = svc.resolve(ref, { among: related, from: ctx.sessionId }).id;
+          id = dir.resolve(ref, { among: related, from: ctx.sessionId }).id;
         } catch {
-          id = svc.resolve(ref, { from: ctx.sessionId }).id; // not related: let the merge say why it is refused
+          id = dir.resolve(ref, { from: ctx.sessionId }).id; // not related: let the merge say why it is refused
         }
         const r = await svc.mergeFull(ctx.sessionId, id, { viaTool: true });
         if (!r.ok) return { content: `Error: ${r.error}` };
-        return { content: `${r.text ?? ''}${await branchNote(svc.cwdOf(ctx.sessionId), svc.cwdOf(id))}` };
+        return { content: `${r.text ?? ''}${await branchNote(dir.cwdOf(ctx.sessionId), dir.cwdOf(id))}` };
       }),
   };
 
@@ -193,8 +196,8 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
     readOnly: true,
     run: (args: { name?: unknown }, ctx: ToolContext) =>
       guarded(() => {
-        const { session, namesakes } = svc.rename(ctx.sessionId, String(args?.name ?? ''));
-        const warn = svc.namesakeWarning(namesakes);
+        const { session, namesakes } = dir.rename(ctx.sessionId, String(args?.name ?? ''));
+        const warn = dir.namesakeWarning(namesakes);
         return { content: `Renamed this session to "${session.title}" (id ${session.id}).${warn ? ` ${warn}` : ' Other sessions can find it by that name.'}` };
       }),
   };

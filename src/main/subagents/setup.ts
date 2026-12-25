@@ -36,28 +36,28 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
   const service: SubagentsService = {
     spawn: (parentId, input) => svc.spawn(parentId, input),
     merge: (intoId, fromId) => svc.merge(intoId, fromId),
-    related: (id) => svc.related(id),
+    related: (id) => svc.directory.related(id),
   };
   app.provide('subagents', service);
 
-  app.events.on((sessionId, ev) => svc.onEvent(sessionId, ev));
+  app.events.on((sessionId, ev) => svc.messages.onEvent(sessionId, ev));
   // Messages held while a plan waits are handed over once it is decided; a deleted session's go with it
-  app.runtime.onStatus((sessionId, status) => svc.onStatus(sessionId, status));
+  app.runtime.onStatus((sessionId, status) => svc.messages.onStatus(sessionId, status));
   app.store.onMutation((s, op) => {
-    if (op.kind === 'delete') svc.forgetHeld(s.id);
+    if (op.kind === 'delete') svc.messages.forget(s.id);
   });
 
   // From the window: the user is the one asking, so no approval card
   app.rpc.handle('sessions.spawn', (parentId, input) => svc.spawn(String(parentId), input));
   app.rpc.handle('sessions.merge', (intoId, fromId) => svc.merge(String(intoId), String(fromId)));
-  app.rpc.handle('sessions.related', (id) => svc.related(String(id)));
+  app.rpc.handle('sessions.related', (id) => svc.directory.related(String(id)));
   app.rpc.handle('agents.list', () => loadAgents(app.config().workingDirectory).map(agentInfo));
 
   for (const tool of subagentTools(app, svc)) app.tools.register({ ...tool, optional: true, group: 'sessions' });
   // How to use the session tools: comes with them (once the session loads the group, and not on a trimmed tool set).
   app.prompt.add('sessions', () => PROMPT_SECTION, { optional: true, group: 'sessions' });
   // The custom agents it can start, as the skills are listed: always there, so the model knows of them before it loads the group
-  app.prompt.add('agents', ({ cwd, sessionId }) => (svc.depth(sessionId) < MAX_DEPTH && maySpawn(app.store.get(sessionId)?.agent) ? agentsPrompt(agentsIn(app, cwd)) : ''), { optional: true });
+  app.prompt.add('agents', ({ cwd, sessionId }) => (svc.directory.depth(sessionId) < MAX_DEPTH && maySpawn(app.store.get(sessionId)?.agent) ? agentsPrompt(agentsIn(app, cwd)) : ''), { optional: true });
   // This session's name changes when it gets a title: at the end of the prompt, after what every session shares; it is
   // for the session tools, so it comes with them
   app.prompt.add(
@@ -76,7 +76,7 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
     const lines = [
       `This session is itself a sub-session of "${parent.title}" (${parent.id}). The last reply of each of your turns is reported to it automatically, so end every turn with a clear, self-contained report: what you did, what you found or answered (with the numbers and names), and the files you changed. Use session_send to it only for a question you cannot go on without.`,
     ];
-    if (svc.depth(me.id) >= MAX_DEPTH) lines.push('It is nested as deep as allowed, so it cannot start sub-sessions of its own.');
+    if (svc.directory.depth(me.id) >= MAX_DEPTH) lines.push('It is nested as deep as allowed, so it cannot start sub-sessions of its own.');
     return lines.join('\n');
   }, { perSession: true });
   // The rules for messages from other sessions, once this session has one in its conversation (or reports to a parent)

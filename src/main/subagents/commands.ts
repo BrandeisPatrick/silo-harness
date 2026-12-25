@@ -3,7 +3,8 @@
 import type { App, Command } from '../app';
 import type { CommandResult } from '../../shared/types';
 import { agentsIn, modelWords, notesText, prepareAgent, whyNoAgentWorktree } from './agents';
-import { SubagentError, type Relation, type Subagents } from './service';
+import { SubagentError, type Relation } from './directory';
+import type { Subagents } from './service';
 import { TIERS, type Tier } from './names';
 import type { Session } from '../sessions';
 
@@ -36,6 +37,7 @@ export function splitAgentArgs(args: string, names: string[]): { name: string; t
 }
 
 export function subagentCommands(app: App, svc: Subagents): Command[] {
+  const dir = svc.directory;
   return [
     {
       name: 'spawn',
@@ -59,7 +61,7 @@ export function subagentCommands(app: App, svc: Subagents): Command[] {
       source: 'app',
       argsHint: '[name] [task]',
       run: async (args, { sessionId }) => {
-        const cwd = svc.cwdOf(sessionId);
+        const cwd = dir.cwdOf(sessionId);
         const agents = agentsIn(app, cwd);
         if (!args.trim()) {
           if (!agents.length) return { notice: 'No custom agents here. One is a Markdown file in .claude/agents (Settings → Agents).' };
@@ -89,14 +91,14 @@ export function subagentCommands(app: App, svc: Subagents): Command[] {
         try {
           const ref = args.trim();
           let src: Session;
-          if (ref) src = svc.resolve(ref, { among: [...svc.children(sessionId), ...svc.forks(sessionId)], from: sessionId, what: 'sub-session or fork of this session' });
+          if (ref) src = dir.resolve(ref, { among: [...dir.children(sessionId), ...dir.forks(sessionId)], from: sessionId, what: 'sub-session or fork of this session' });
           else {
             const ready = svc.mergeable(sessionId);
             if (!ready.length) {
-              const running = [...svc.children(sessionId), ...svc.forks(sessionId)].filter((s) => !s.mergedInto).length;
+              const running = [...dir.children(sessionId), ...dir.forks(sessionId)].filter((s) => !s.mergedInto).length;
               return { notice: running ? 'Nothing to merge yet: its sub-sessions and forks are still running.' : 'Nothing to merge.' };
             }
-            if (ready.length > 1) return { notice: `${ready.length} sessions can be merged; name one with /merge <title or id>:\n${ready.map((s) => `${s.id}  "${s.title}"  ${svc.relation(sessionId, s)}`).join('\n')}` };
+            if (ready.length > 1) return { notice: `${ready.length} sessions can be merged; name one with /merge <title or id>:\n${ready.map((s) => `${s.id}  "${s.title}"  ${dir.relation(sessionId, s)}`).join('\n')}` };
             src = ready[0];
           }
           const r = await svc.mergeFull(sessionId, src.id);
@@ -114,12 +116,12 @@ export function subagentCommands(app: App, svc: Subagents): Command[] {
       argsHint: '[name]',
       run: (args, { sessionId }) => {
         try {
-          if (args.trim()) return { notice: svc.searchText(sessionId, args) };
-          const rel = svc.related(sessionId);
+          if (args.trim()) return { notice: dir.searchText(sessionId, args) };
+          const rel = dir.related(sessionId);
           const rows: string[] = [];
           const add = (id: string, r: Relation) => {
-            const s = svc.resolve(id);
-            rows.push(svc.line(sessionId, s, r));
+            const s = dir.resolve(id);
+            rows.push(dir.line(sessionId, s, r));
           };
           if (rel.parent) add(rel.parent.id, 'parent');
           for (const c of rel.children) add(c.id, 'sub-session');
@@ -148,7 +150,7 @@ export function subagentCommands(app: App, svc: Subagents): Command[] {
           const ref = text.slice(0, i).trim();
           if (!ref) continue;
           try {
-            const { session, tier } = svc.find(ref, { from: sessionId });
+            const { session, tier } = dir.find(ref, { from: sessionId });
             if (!best || TIERS.indexOf(tier) <= TIERS.indexOf(best.tier)) best = { target: session, tier, message: text.slice(i + 1).trim() };
           } catch (err) {
             firstErr ??= err;
@@ -158,7 +160,7 @@ export function subagentCommands(app: App, svc: Subagents): Command[] {
         const { target, message } = best;
         if (!message) return usage;
         if (target.id === sessionId) return { error: 'That is this session.' };
-        const r = svc.message(sessionId, target.id, message, { byUser: true });
+        const r = svc.messages.message(sessionId, target.id, message, { byUser: true });
         if (!r.ok) return { error: r.error ?? 'The message could not be delivered.' };
         return { notice: `Sent to "${target.title}"${r.held ? ', held until its plan is decided' : r.queued ? ', queued after its current run' : ''}.` };
       },
@@ -172,8 +174,8 @@ export function subagentCommands(app: App, svc: Subagents): Command[] {
         // Without a name: the title in the top bar becomes editable, as a click on it does
         if (!args.trim()) return { editTitle: true };
         try {
-          const { session, namesakes } = svc.rename(sessionId, args);
-          const warn = svc.namesakeWarning(namesakes);
+          const { session, namesakes } = dir.rename(sessionId, args);
+          const warn = dir.namesakeWarning(namesakes);
           return { notice: `Renamed this session to "${session.title}".${warn ? ` ${warn}` : ''}` };
         } catch (err) {
           return refused(err);

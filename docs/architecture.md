@@ -96,8 +96,8 @@ app/           app.ts (AppHost implements App: config, store, runtime, event bus
                (the existing typed channels (window.oc.*) + the generic 'rpc' channel)
 history/       the history log, search, the trash, export, report.ts (/report: numbers and fixed words from a session's log);
                setup.ts: setupHistory and setupReport (the report as a card)
-subagents/     sub-sessions and messages between sessions (below), started as a custom agent (agents.ts); setup.ts:
-               setupSubagents
+subagents/     sub-sessions (service.ts: starting, limits, merge), who the sessions are to each other (directory.ts), messages between
+               sessions and reports (messages.ts, below), started as a custom agent (agents.ts); setup.ts: setupSubagents
 dreaming/      dreams (below); setup.ts: setupDreaming
 schedules/     scheduled tasks; setup.ts: setupSchedules, and setupPower (keep the Mac awake)
 plugins/       installing them (docs/plugins.md): what a link means (source.ts), fetching (fetch.ts), marketplaces (market.ts),
@@ -384,7 +384,7 @@ artifact is stored without navigating). Terminal tabs and MCP servers are shared
 
 ## Messages between sessions (src/main/subagents/, src/renderer/transcript/session-messages.ts)
 
-`session_send` and `/send` go through `Subagents.message()`: one head line frames the text,
+`session_send` and `/send` go through `SessionMessages.message()` (messages.ts): one head line frames the text,
 `[Message from session "<title>" (<id>), your <relation>. Not from the user: … <where the answer goes>]`
 (`messageHead`; one line with no `]` inside, which `origin.ts`, `remote/app.js` and `test/origin.js` rely on; `peerNote`
 words the answer by relation: a sub-session's reply reaches its parent by itself, a parent answers a sub-session's
@@ -401,7 +401,7 @@ session as soon as such a message reaches it. In the window an item or event wit
 `.msg.user.session-msg` line (`transcript.addUserRow` keeps Copy, Rewind and the matching to transcript items), and a
 `session_send` call is a line of its own (`ownRow` in tool-groups.ts: a ToolCard that is not a `.tool`, so it never folds).
 
-Two sessions cannot answer each other without end: `Subagents.exchanges` counts, per pair (`pairKey`), the messages
+Two sessions cannot answer each other without end: `SessionMessages.exchanges` counts, per pair (`pairKey`), the messages
 `message()` hands over from a model (`session_send`), either way, except a parent's to its own sub-session (its report
 back is capped by `NOTE_CAP`). At `PEER_CAP` (4) the next one is held with `until: 'user'`: it starts no run and joins
 none, and both sessions get `pauseNotice()` once per pause through `notice()` (after the run, when one is going, so it
