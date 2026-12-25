@@ -47,7 +47,8 @@
 - **Merging a fork that compacted.** The merge reads everything the fork did since it split off, also what was compacted away or came after a rewind.
 - **Session names.** A session whose start hook adds context is named after your message again, not after the hook's note.
 - **Reports from sub-sessions.** None is lost when the parent is busy compacting or as many sessions run as may, and a goal that waits for it goes on ([details](docs/reference.md#sessions)).
-- **Quitting.** Closing the app while a sub-session waits for you no longer starts a run in its parent; the report is there with your next message.
+- **Quitting.** Closing the app while a sub-session waits for you, or right after "Send now", no longer starts a run; a report is there with your next message.
+- **Long commands.** The news that a command ended is no longer lost when every session slot is busy for long, or when you quit.
 - **Rewind and Revert keep your work.** A file that you or another session changed after the agent stays unless you say so, and what is replaced then goes to the Trash ([details](docs/reference.md#undoing-changes)).
 - **Rewind after a crash.** The file changes of a run that a crash cut short are in the Diff pane and can be undone.
 - **Revert of a staged new file.** It moves the file to the Trash and takes it out of git's index, instead of failing.
@@ -62,7 +63,7 @@
 
 ### Security
 
-- **Reading other sessions.** The agent lists only sessions of its own project, and asks before it reads one that is not its parent, a sub-session or a fork ([details](docs/reference.md#tools)).
+- **Reading other sessions.** The agent lists only sessions of its own project, and asks before it reads one that is not its parent, a sub-session or a fork ([details](docs/reference.md#tools)). A card for a message to a session elsewhere names its folder.
 - **Repositories from strangers.** Opening a folder no longer starts programs its git config names, such as a file monitor or a content filter ([details](docs/reference.md#programs-a-repository-names)).
 - **Links to keys.** A link in a project that leads to a key or credentials now asks as the file itself does, and an `AGENTS.md` that is one is not read.
 - **The plugin you looked at.** When two plugins of a marketplace were opened one after the other, Install could put in the other one. It installs the one on screen, or says so.

@@ -86,6 +86,8 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                calls are summed in providers/cost.ts),
                goal.ts (/goal: what a turn's end means for the session's goal, its pauses and limits) and goal-check.ts (the model
                call that reads the transcript and says whether the goal holds),
+               handover.ts (what a session is told by something other than its user: when it goes, and where it is held) and
+               command-ends.ts (the end of a command it left running),
                perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log);
                setup.ts: setupAutoBlocks (the blocks of this app session: Allow, Settings → Permissions → Advanced →
                Recently blocked, the auto.* RPCs; the learned answers' store (auto-learned.json) and Settings → Permissions →
@@ -425,7 +427,9 @@ again rather than dropped; a deleted session's go with it. A report the parent r
 is busy) is held with `until: 'room'` and goes when the compaction or any run ends, or with the parent's next run. What
 is held is in the session's file (`Session.held`), so it outlasts the app: `shutDown()` lets no report start a run, the
 quit waits for the stopped sub-sessions to end (`reportsKept`), and after the next start all of it joins the receiver's
-next run. The prompt section `session-messages` (not optional) is
+next run. All of that is agent/handover.ts (`handoverOf(app)`, one per app), which command-ends.ts uses too: the end of a
+command left running is origin 'terminal', and its rules (`setRules`) let it start no run after a Stop, while a plan
+waits or past `MAX_WAKES`. The prompt section `session-messages` (not optional) is
 there once the session has a turn with origin 'session' or is a sub-session. The runtime sets `unread` on an off-screen
 session as soon as such a message reaches it. In the window an item or event with origin 'session' is a
 `.msg.user.session-msg` line (`transcript.addUserRow` keeps Copy, Rewind and the matching to transcript items), and a

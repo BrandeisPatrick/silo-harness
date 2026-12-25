@@ -25,7 +25,7 @@ const { testConfig } = require('./support/config.js');
   const terminal = new TerminalManager({ dataDir: path.join(tmp, 'term'), cwd: () => tmp, shell: '/bin/zsh' });
   const app = createApp({ userData: path.join(tmp, 'data'), appRoot: projectDir, loadConfig: () => cfg, saveConfig: (c) => (cfg = c), terminal });
   setupSubagents(app);
-  const ends = setupCommandEnds(app, 20);
+  const ends = setupCommandEnds(app);
   const rt = app.runtime;
   const events = [];
   app.events.on((id, ev) => events.push({ ...ev, id }));
@@ -137,6 +137,59 @@ const { testConfig } = require('./support/config.js');
   ends.follow(f, 'tab-9', Promise.resolve(ended));
   await new Promise((r) => setTimeout(r, 50));
   check('8: a deleted session is told nothing', !app.store.get(f) && !rt.isRunning(f));
+
+  // 9. No room: every run slot busy. Held with the session, and it goes when there is room
+  app.updateConfig({ subagents: { ...app.config().subagents, maxTotal: 1 } });
+  const news = (id, name) => ends.follow(id, 'tab-9', Promise.resolve({ ...ended, command: name }));
+  const tick = () => new Promise((r) => setTimeout(r, 30));
+  const busy = async () => {
+    let free;
+    const id = session();
+    state.replies.push({ content: 'ok', when: (p) => JSON.stringify(p.messages).includes('KEEP-BUSY') && !JSON.stringify(p.messages).includes('[Terminal'), held: new Promise((r) => (free = r)) });
+    rt.send(id, 'KEEP-BUSY');
+    await waitFor(() => rt.isRunning(id), 4000, 'the busy session');
+    return free;
+  };
+  const g = session();
+  rt.send(g, 'hello');
+  await idle();
+  let free = await busy();
+  news(g, 'first');
+  news(g, 'second');
+  await tick();
+  const onDisk = () => JSON.parse(fs.readFileSync(app.store.file(g), 'utf8')).held ?? [];
+  check('9: no run slot: both are kept, on disk', told(g).length === 0 && onDisk().length === 2 && onDisk().every((h) => h.origin === 'terminal' && h.from === 'tab-9'), onDisk());
+  free();
+  await waitFor(() => told(g).length === 2, 4000, 'the news');
+  await idle();
+  check('9: … and go in order once there is one, in one run', /"first"/.test(told(g)[0]) && /"second"/.test(told(g)[1]) && !onDisk().length && events.filter((x) => x.id === g && x.type === 'run_start').length === 2, told(g));
+  check('9: … as what they are', app.store.get(g).turns.slice(-2).every((t) => t.origin === 'terminal' && t.from === 'tab-9'));
+
+  // The user stops the session while the news waits for room: it starts nothing any more
+  free = await busy();
+  news(g, 'third');
+  await tick();
+  app.runtime.emit(g, { type: 'run_end', reason: 'aborted' });
+  free();
+  await idle();
+  await tick();
+  check('9: stopped meanwhile: it starts nothing', told(g).length === 2 && onDisk().length === 1 && !rt.isRunning(g), told(g).length);
+
+  // 10. Through a quit
+  rt.shutDown();
+  news(g, 'fourth');
+  await tick();
+  check('10: a command that ends as the app closes is kept too', onDisk().length === 2);
+  await app.runQuit();
+  const next = createApp({ userData: path.join(tmp, 'data'), appRoot: projectDir, loadConfig: () => cfg, saveConfig: (c) => (cfg = c), terminal });
+  setupCommandEnds(next);
+  setupSubagents(next);
+  await tick();
+  check('10: the next start runs nothing by itself', next.runtime.running().length === 0);
+  next.runtime.send(g, 'I am back');
+  await waitFor(() => next.runtime.running().length === 0 && !next.store.get(g).held, 8000, 'the run');
+  const said = next.store.get(g).messages.filter((m) => m.role === 'user').map((m) => String(m.content));
+  check('10: … and the news goes along with the next message', said.findIndex((t) => t === 'I am back') < said.findIndex((t) => /"third"/.test(t)) && said.some((t) => /"fourth"/.test(t)), said.slice(-4));
 
   terminal.closeAll();
   await mock.close?.();

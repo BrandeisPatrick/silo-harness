@@ -3,12 +3,14 @@
 // step. So the agent can end its turn, or do other work, in place of looking at the tab over and over.
 //
 // It starts nothing the user stopped: after Stop, or while a plan waits for an answer, the news is kept and goes along
-// with the next run. Nor does it go on for ever: after MAX_WAKES in a row it waits for a message from the user.
+// with the next run. Nor does it go on for ever: after MAX_WAKES in a row it waits for a message from the user. What
+// keeps it, and hands it over when there is room, is handover.ts, as for messages from other sessions.
 
 import type { AgentEvent } from '../../shared/types';
 import type { App } from '../app';
 import type { CommandEnd } from '../tools';
 import { truncateMiddle } from '../tools';
+import { type Handover, handoverOf } from './handover';
 
 /** Turns a session may start this way with no message from the user in between */
 export const MAX_WAKES = 25;
@@ -27,80 +29,52 @@ export function commandEndText(tab: string, end: CommandEnd): string {
 }
 
 export class CommandEnds {
-  /** News kept for a session's next run */
-  private readonly held = new Map<string, { text: string; tab: string }[]>();
-  /** In a running session's queue, by the queued message's id */
-  private readonly queued = new Map<string, { to: string; text: string; tab: string }>();
   /** Sessions whose last run the user stopped */
   private readonly stopped = new Set<string>();
+  /** Runs in a row that such news started */
   private readonly wakes = new Map<string, number>();
+  /** Sessions whose run has begun and has no message yet: the first one says what started it */
+  private readonly fresh = new Set<string>();
+  private readonly handover: Handover;
 
-  constructor(
-    private readonly app: App,
-    private readonly retryMs = 15_000,
-  ) {}
+  constructor(private readonly app: App) {
+    this.handover = handoverOf(app);
+    this.handover.setRules('terminal', {
+      mayStart: (id) => !this.stopped.has(id) && app.runtime.status(id).attention !== 'plan' && (this.wakes.get(id) ?? 0) < MAX_WAKES,
+      // The run ended before its next step: the news is as good as new
+      leftOver: () => 'room',
+    });
+  }
 
   /** Follows a command a session left running. `ended` gives null when nobody needs to be told: it was interrupted, or its tab closed. */
   follow(sessionId: string, tab: string, ended: Promise<CommandEnd | null>): void {
-    void ended.then((end) => end && this.deliver(sessionId, tab, commandEndText(tab, end)));
-  }
-
-  private hold(to: string, tab: string, text: string): void {
-    if (this.app.store.get(to)) this.held.set(to, [...(this.held.get(to) ?? []), { text, tab }]);
-  }
-
-  private deliver(to: string, tab: string, text: string, attempt = 0): void {
-    const { runtime, store } = this.app;
-    if (!store.get(to)) return;
-    const running = runtime.isRunning(to);
-    if (!running) {
-      const wakes = this.wakes.get(to) ?? 0;
-      if (this.stopped.has(to) || runtime.status(to).attention === 'plan' || wakes >= MAX_WAKES) return this.hold(to, tab, text);
-      this.wakes.set(to, wakes + 1);
-    }
-    const r = runtime.send(to, text, [], { origin: 'terminal', from: tab });
-    if (r.ok) {
-      if (r.queued && r.id) this.queued.set(r.id, { to, text, tab });
-      return;
-    }
-    // Every run slot is busy, or the context is being compacted: again in a moment
-    if (!running) this.wakes.set(to, (this.wakes.get(to) ?? 1) - 1);
-    if (attempt >= 20) return this.hold(to, tab, text);
-    setTimeout(() => this.deliver(to, tab, text, attempt + 1), this.retryMs).unref?.();
+    void ended.then((end) => end && this.app.store.get(sessionId) && this.handover.deliver(sessionId, { text: commandEndText(tab, end), from: tab, origin: 'terminal' }));
   }
 
   onEvent(sessionId: string, ev: AgentEvent): void {
-    if (ev.type === 'run_start') {
-      const kept = this.held.get(sessionId) ?? [];
-      this.held.delete(sessionId);
-      // (the run has begun: these wait in its queue)
-      for (const k of kept) this.deliver(sessionId, k.tab, k.text);
-    } else if (ev.type === 'user_message') {
+    if (ev.type === 'run_start') this.fresh.add(sessionId);
+    else if (ev.type === 'user_message') {
+      const first = this.fresh.delete(sessionId);
       if (ev.origin === 'user' || ev.origin === 'queue' || ev.origin === 'remote') {
         this.stopped.delete(sessionId);
         this.wakes.delete(sessionId);
-      }
+      } else if (first && ev.origin === 'terminal') this.wakes.set(sessionId, (this.wakes.get(sessionId) ?? 0) + 1);
     } else if (ev.type === 'run_end') {
+      this.fresh.delete(sessionId);
       if (ev.reason === 'aborted' && !ev.continued) this.stopped.add(sessionId);
-    } else if (ev.type === 'queue_delivered') this.queued.delete(ev.id);
-    else if (ev.type === 'queue_dropped') {
-      const m = this.queued.get(ev.id);
-      this.queued.delete(ev.id);
-      // The run ended before its next step
-      if (m) setImmediate(() => this.deliver(m.to, m.tab, m.text));
     }
   }
 
   forget(sessionId: string): void {
-    this.held.delete(sessionId);
     this.stopped.delete(sessionId);
     this.wakes.delete(sessionId);
+    this.fresh.delete(sessionId);
   }
 }
 
 /** app.service<CommandEnds>('command-ends') */
-export function setupCommandEnds(app: App, retryMs?: number): CommandEnds {
-  const ends = new CommandEnds(app, retryMs);
+export function setupCommandEnds(app: App): CommandEnds {
+  const ends = new CommandEnds(app);
   app.events.on((id, ev) => ends.onEvent(id, ev));
   app.store.onMutation((s, op) => {
     if (op.kind === 'delete') ends.forget(s.id);

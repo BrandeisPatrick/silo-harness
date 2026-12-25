@@ -1,10 +1,11 @@
-// Messages between sessions and the reports of sub-sessions to their parents: how each is framed, when it is handed
-// over (at once, behind the step in progress, or held), and what keeps two sessions from answering each other without
-// end. The session's own events (onEvent, onStatus) drive it; the directory says who is who.
+// Messages between sessions and the reports of sub-sessions to their parents: how each is framed, which run is told of
+// at all, and what keeps two sessions from answering each other without end. The sessions' own events (onEvent) drive
+// it; the directory says who is who, and agent/handover.ts hands over what is sent, or holds it until it may go.
 
-import type { AgentEvent, MessageOrigin, SendResult } from '../../shared/types';
+import type { AgentEvent, MessageOrigin } from '../../shared/types';
+import { type Handover, handoverOf, type HandoverResult } from '../agent';
 import type { App } from '../app';
-import { clip, type HeldMessage, toMeta, type Session, type Turn } from '../sessions';
+import { clip, toMeta, type Session, type Turn } from '../sessions';
 import type { SessionDirectory } from './directory';
 
 /** Reports a parent takes without a message from the user in between before they stop */
@@ -61,8 +62,7 @@ const pairKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|$
  * What message() did: a run there, queued behind its current step, held until the user decides its plan, or (paused)
  * held until the user writes, because the two sessions reached PEER_CAP.
  */
-export interface MessageOutcome extends SendResult {
-  held?: boolean;
+export interface MessageOutcome extends HandoverResult {
   paused?: boolean;
 }
 
@@ -96,17 +96,13 @@ export class SessionMessages {
   private readonly pauseNoticed = new Set<string>();
   /** Notices for a session that was running: added when its run ends, so they give it no extra turn */
   private readonly afterRun = new Map<string, string[]>();
-  /** Receivers whose held messages are about to be handed over (on the next tick) */
-  private readonly flushing = new Set<string>();
-  /** Messages from other sessions waiting in a receiver's queue, by queue id: put back on hold if the run ends first */
-  private readonly inQueue = new Map<string, { to: string; text: string; from?: string }>();
+  private readonly handover: Handover;
 
   constructor(
     private readonly app: App,
     private readonly directory: SessionDirectory,
   ) {
-    // What was held when the app closed joins the receiver's next run: opening the app starts none by itself
-    for (const s of app.store.all()) for (const h of s.held ?? []) h.until = 'run';
+    this.handover = handoverOf(app);
   }
 
   // ---------- Events: who started each run, reports, the cap ----------
@@ -142,65 +138,15 @@ export class SessionMessages {
         if (origin === 'session') this.carried.add(sessionId);
         return;
       }
-      if (origin === 'session') this.report(sessionId, ev);
-      this.roomAgain();
-    } else if (ev.type === 'session_changed') {
-      // The end of a compaction says so (and little else does while messages wait)
-      if (this.wantsRoom(sessionId)) this.handOverSoon(sessionId);
-    } else if (ev.type === 'queue_delivered') this.inQueue.delete(ev.id);
-    else if (ev.type === 'queue_dropped') {
-      const m = this.inQueue.get(ev.id);
-      this.inQueue.delete(ev.id);
-      // Refused by a UserPromptSubmit hook mid-run: gone, as the hook wanted. Left over when the run ended (a plan, a
-      // stop, the turn limit): held, so the sender's "delivered" stays true.
-      if (m && !this.app.runtime.isRunning(sessionId)) this.hold(m.to, m.text, m.from, this.planWaits(m.to) ? 'plan' : 'run');
+      this.reportEnd(sessionId, ev, origin === 'session');
     }
   }
 
   // ---------- Held messages ----------
 
-  /** The session's plan waits for the user's decision (and nothing runs there). */
-  private planWaits(id: string): boolean {
-    return this.app.runtime.status(id).attention === 'plan';
-  }
-
-  private held(id: string): HeldMessage[] {
-    return this.app.store.get(id)?.held ?? [];
-  }
-
-  /** On disk at once: the app may be closing */
-  private setHeld(s: Session, list: HeldMessage[]): void {
-    if (list.length) s.held = list;
-    else delete s.held;
-    this.app.store.save(s, false);
-  }
-
-  private hold(to: string, text: string, from: string | undefined, until: HeldMessage['until']): void {
-    // A deleted session's stopped run drops its queue after the session is gone: nothing to hold it for
-    const s = this.app.store.get(to);
-    if (s) this.setHeld(s, [...(s.held ?? []), { text, from, until }]);
-  }
-
   /** Messages held for a session (for tests and the status of a send). */
   heldFor(id: string): number {
-    return this.held(id).length;
-  }
-
-  /** Something waits only until the session is free or a run slot is */
-  private wantsRoom(id: string): boolean {
-    return this.held(id).some((h) => h.until === 'room');
-  }
-
-  /**
-   * Whether what is held for a session may go: into a run in progress always; into a run of its own once its plan is
-   * decided, or when one of them only waited for room. Messages of a paused exchange ('user') stay until resume()
-   * lets them go.
-   */
-  private mayGo(id: string): boolean {
-    const list = this.held(id).filter((h) => h.until !== 'user');
-    if (!list.length) return false;
-    if (this.app.runtime.isRunning(id)) return true;
-    return !this.planWaits(id) && (list.every((h) => h.until === 'plan') || this.wantsRoom(id));
+    return this.handover.held(id).length;
   }
 
   /** Resolves once no sub-session runs any more, so every one stopped by the quit has its report on disk. */
@@ -209,12 +155,10 @@ export class SessionMessages {
     while (runtime.running().some((id) => store.get(id)?.origin === 'spawn')) await new Promise((r) => setTimeout(r, 20));
   }
 
-  /** The session was deleted: what was held for it goes. Wired to the store by setupSubagents. */
-  forget(id: string): void {
-    const s = this.app.store.get(id);
-    if (s) delete s.held;
+  /** A session is being deleted. Wired to the store by setupSubagents. */
+  forget(s: Session): void {
+    const { id } = s;
     this.afterRun.delete(id);
-    for (const [qid, m] of this.inQueue) if (m.to === id) this.inQueue.delete(qid);
     for (const key of [...this.exchanges.keys(), ...this.pauseNoticed]) {
       if (key.split('|').includes(id)) {
         this.exchanges.delete(key);
@@ -259,9 +203,9 @@ export class SessionMessages {
       partners.add(a === id ? b : a);
     }
     for (const to of [id, ...partners]) {
-      const freed = this.held(to).filter((h) => h.until === 'user' && h.from && (to === id || h.from === id));
+      const freed = this.handover.held(to).filter((h) => h.until === 'user' && h.from && (to === id || h.from === id));
       for (const h of freed) h.until = 'run';
-      if (freed.length) this.onStatus(to);
+      if (freed.length) this.handover.look(to);
     }
   }
 
@@ -285,50 +229,16 @@ export class SessionMessages {
     this.afterRun.set(sessionId, list);
   }
 
-  /** A run slot is free: what waited for room is tried again. */
-  roomAgain(): void {
-    for (const s of this.app.store.all()) if (this.wantsRoom(s.id)) this.handOverSoon(s.id);
-  }
-
-  /** Wired to runtime.onStatus: a receiver whose plan was decided (or that runs again) gets its held messages. */
-  onStatus(id: string): void {
-    if (this.mayGo(id)) this.handOverSoon(id);
-  }
-
   /**
-   * On the next tick: the status changes inside respondPlan, whose build run (and mode switch) must come first, and an
-   * ending run or compaction says so before it is quite over.
+   * A sub-session's run ended. A run another session started (the spawn, or a session_send) reports to the parent; a turn
+   * the user drove by hand does not, nor one of a sub-session that was merged before.
    */
-  private handOverSoon(id: string): void {
-    if (this.flushing.has(id)) return;
-    this.flushing.add(id);
-    const t = setTimeout(() => {
-      this.flushing.delete(id);
-      this.flush(id);
-    }, 0);
-    t.unref?.();
-  }
-
-  /** Hands over what is held, in order: the first starts a run when none is going, the others queue behind it. */
-  private flush(id: string): void {
-    const s = this.app.store.get(id);
-    if (!s || !this.mayGo(id)) return;
-    const sent = new Set<HeldMessage>();
-    for (const h of this.held(id).filter((h) => h.until !== 'user')) {
-      if (!this.handOver(id, h.text, h.from).ok) {
-        h.until = 'room';
-        break;
-      }
-      sent.add(h);
-    }
-    if (sent.size) this.setHeld(s, this.held(id).filter((h) => !sent.has(h)));
-  }
-
-  private report(childId: string, ev: Extract<AgentEvent, { type: 'run_end' }>): void {
+  private reportEnd(childId: string, ev: Extract<AgentEvent, { type: 'run_end' }>, asked: boolean): void {
     const child = this.app.store.get(childId);
-    if (!child || child.origin !== 'spawn' || !child.parentId || child.mergedInto) return;
+    if (!child || child.origin !== 'spawn' || !child.parentId) return;
     const parentId = child.parentId;
     if (!this.app.store.get(parentId)) return;
+    if (!asked || child.mergedInto) return;
     const count = this.notes.get(parentId) ?? 0;
     if (count >= NOTE_CAP) {
       if (!this.capNoticed.has(parentId)) {
@@ -341,24 +251,7 @@ export class SessionMessages {
       return;
     }
     this.notes.set(parentId, count + 1);
-    const text = reportText(child, ev);
-    // Refused (the parent compacts, or every run slot is busy): held until there is room, never dropped. What waits
-    // already goes first
-    if (this.wantsRoom(parentId) || !this.handOver(parentId, text, childId).ok) this.hold(parentId, text, childId, 'room');
-  }
-
-  /**
-   * Hands a message or report from another session over: held while the receiver's plan waits for the user, else a
-   * run there or queued behind the one in progress. Returns what happened.
-   */
-  private handOver(to: string, text: string, from: string | undefined): MessageOutcome {
-    if (this.planWaits(to)) {
-      this.hold(to, text, from, 'plan');
-      return { ok: true, held: true };
-    }
-    const r = this.app.runtime.send(to, text, [], { origin: 'session', from });
-    if (r.ok && r.queued && r.id) this.inQueue.set(r.id, { to, text, from });
-    return r;
+    this.handover.deliver(parentId, { text: reportText(child, ev), from: childId });
   }
 
   /**
@@ -400,11 +293,11 @@ export class SessionMessages {
     const framed = `${messageHead(from, from ? this.relationWord(to.id, from) : '')}\n${body}`;
     if (from && opts.byUser) this.resume(from.id);
     else if (from && !this.countExchange(from, to)) {
-      this.hold(to.id, framed, from.id, 'user');
+      this.handover.hold(to.id, { text: framed, from: from.id }, 'user');
       this.announcePause(from, to);
       return { ok: true, paused: true };
     }
-    return this.handOver(to.id, framed, from?.id);
+    return this.handover.send(to.id, { text: framed, from: from?.id });
   }
 
   private relationWord(of: string, other: Session): string {

@@ -42,14 +42,8 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
   app.provide('subagents', service);
 
   app.events.on((sessionId, ev) => svc.messages.onEvent(sessionId, ev));
-  // Messages held while a plan waits are handed over once it is decided; a deleted session's go with it
-  app.runtime.onStatus((sessionId) => svc.messages.onStatus(sessionId));
   app.store.onMutation((s, op) => {
-    if (op.kind === 'delete') svc.messages.forget(s.id);
-  });
-  // The user allows more sessions at once: what waited for a run slot may go
-  app.onConfig((next, prev) => {
-    if (next.subagents?.maxTotal !== prev.subagents?.maxTotal) svc.messages.roomAgain();
+    if (op.kind === 'delete') svc.messages.forget(s);
   });
   // The quit stopped every run; one that has a command to end takes a moment, and its report is kept only then
   app.onQuit(() => svc.messages.reportsKept());
