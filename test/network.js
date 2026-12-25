@@ -91,7 +91,7 @@ const words = (url, init) => P.netFetch(url, init).then(() => 'it worked', (err)
   {
     // The system's own list (here the file OpenSSL is pointed to), in a process of its own, as it is read once
     const script = `const P=require(${JSON.stringify(path.join(projectDir, 'dist/main/platform/index.js'))});P.netFetch(${JSON.stringify(`${here}/system`)}).then((r)=>r.json()).then((r)=>console.log(r.path),(e)=>console.log(P.networkMessage(e)))`;
-    const said = await new Promise((resolve) => execFile(process.execPath, ['-e', script], { env: { ...process.env, SSL_CERT_FILE: ca.file } }, (_e, out) => resolve(out.trim())));
+    const said = await new Promise((resolve) => execFile(process.execPath, ['-e', script], { env: { ...process.env, SSL_CERT_FILE: ca.file, NODE_OPTIONS: '' } }, (_e, out) => resolve(out.trim())));
     check("an authority the system trusts is known without a setting", process.platform !== 'linux' || said === '/system', said);
   }
   P.useNetwork({ caFile: ca.file });
@@ -188,6 +188,81 @@ const words = (url, init) => P.netFetch(url, init).then(() => 'it worked', (err)
     check('the next way is taken when a proxy of the system does not answer', JSON.parse(await text('https://llm.grid.test/n')).path === '/n' && safe.log.length === 1, safe.log);
     P.useSystemProxy(null);
     await safe.close();
+  }
+
+  // ---------- Git, and the MCP servers the app starts ----------
+  {
+    const repo = path.join(scratch, 'served', 'tool.git');
+    const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@b', ...args], { cwd, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+    const work = path.join(scratch, 'work');
+    fs.mkdirSync(work);
+    git(work, 'init', '-q', '-b', 'main', '.');
+    git(work, 'commit', '-q', '--allow-empty', '-m', 'one');
+    git(scratch, 'clone', '-q', '--bare', work, repo);
+    git(repo, 'update-server-info');
+    const code = await lab.server((req, _body, res) => {
+      const f = path.join(scratch, 'served', new URL(req.url, 'http://x').pathname);
+      if (!fs.existsSync(f)) return void res.writeHead(404).end();
+      res.writeHead(200).end(fs.readFileSync(f));
+    }, ca.sign('code.grid.test'));
+    const px = await lab.proxy({ hosts: { 'code.grid.test': code.port } });
+    // (no config of whoever runs this)
+    delete process.env.GIT_SSL_CAINFO;
+    process.env.GIT_CONFIG_GLOBAL = path.join(scratch, 'gitconfig');
+    fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, '');
+    const ask = () => P.safeGit(['ls-remote', '--heads', '--', 'https://code.grid.test/tool.git'], scratch, 20_000).catch((e) => e.message);
+    P.useSystemProxy(async () => `PROXY 127.0.0.1:${px.port}`);
+    P.useNetwork({});
+    const said = await ask();
+    check('git asks the proxy macOS names, and says what to do about the certificate', px.log[0] === 'CONNECT code.grid.test:443' && /\(set network\.caFile in settings\.json to your company's certificate authority\)$/.test(said), [px.log, said]);
+    P.useNetwork({ caFile: ca.file });
+    const heads = await ask();
+    check('git believes the authority of the settings, beside the public ones', /refs\/heads\/main/.test(heads) && (fs.readFileSync(path.join(scratch, 'config', 'network', 'authorities.pem'), 'utf8').match(/BEGIN CERT/g) ?? []).length > 100, heads);
+    const theirs = path.join(scratch, 'theirs.pem');
+    fs.copyFileSync(ca.file, theirs);
+    fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[http]\n\tsslCAInfo = ${theirs}\n\tproxy = http://127.0.0.1:${px.port}\n`);
+    const kept = await P.gitNetwork('https://code.grid.test/tool.git', scratch);
+    check("what the user's own Git configuration says stays", same(kept, { flags: [], env: {} }) && /refs\/heads\/main/.test(await ask()), kept);
+    check('an ssh address, or none, needs nothing', same(await P.gitNetwork('git@code.grid.test:a/b', scratch), { flags: [], env: {} }) && same(await P.gitNetwork(null, scratch), { flags: [], env: {} }));
+    P.useSystemProxy(null);
+    delete process.env.GIT_CONFIG_GLOBAL;
+    await px.close();
+    await code.close();
+
+    const { McpManager } = dist('mcp/manager.js');
+    const { networkEnv } = P;
+    const seen = path.join(scratch, 'child.json');
+    const old = { ...process.env };
+    Object.assign(process.env, networkEnv({ proxy: 'http://own.test:3', noProxy: ['mine.test'], caFile: ca.file }));
+    const cfg = { mcpServers: { env: { command: process.execPath, args: ['-e', `require('fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(process.env))`] } } };
+    const m = new McpManager({ getConfig: () => cfg, saveConfig: () => undefined, cwd: () => scratch, resultsDir: path.join(scratch, 'results') });
+    await m.reload();
+    const env = JSON.parse(fs.readFileSync(seen, 'utf8'));
+    check('an MCP server the app starts gets the proxy, the exceptions and the authority, and Node is told to use them', env.HTTPS_PROXY === 'http://own.test:3' && env.NO_PROXY === 'mine.test,localhost,127.0.0.1,::1' && env.NODE_EXTRA_CA_CERTS === ca.file && env.NODE_USE_ENV_PROXY === '1');
+    await m.close();
+    for (const k of Object.keys(process.env)) if (!(k in old)) delete process.env[k];
+
+    // One reached by its address goes by the way of every other request
+    P.useNetwork({ caFile: other.file });
+    const cfg2 = { mcpServers: { far: { type: 'http', url: `${here}/mcp` } } };
+    const m2 = new McpManager({ getConfig: () => cfg2, saveConfig: () => undefined, cwd: () => scratch, resultsDir: path.join(scratch, 'results') });
+    await m2.reload();
+    const row = m2.list()[0];
+    check("an MCP server's row says what is wrong with the certificate", row.status === 'error' && /its certificate is signed by "Grid Internal CA"/.test(row.error), row);
+    await m2.close();
+
+    const { runHttp } = dist('hooks/run.js');
+    const hook = await runHttp({ type: 'http', url: `${here}/hook` }, '{}', { timeoutMs: 5000 });
+    check('so does an HTTP hook', hook.kind === 'error' && /signed by "Grid Internal CA"/.test(hook.message), hook);
+    const { testProvider, resolveProvider } = dist('providers/providers.js');
+    const { isRetryable } = dist('providers/retry.js');
+    const { defaultConfig } = dist('config/config.js');
+    const provider = resolveProvider({ ...defaultConfig(), provider: 'corp', providers: { corp: { type: 'openai-compatible', baseURL: `${here}/v1`, apiKey: 'k-123456', model: 'm' } } });
+    const tested = await testProvider(provider);
+    check("and a provider, whose test names it", !tested.ok && /^OpenAI-compatible: Could not reach localhost:\d+: its certificate is signed by "Grid Internal CA"/.test(tested.error), tested.error);
+    const failure = await P.netFetch(`${here}/`).catch((e) => e);
+    check('an unknown certificate is not tried six times', !isRetryable(failure) && isRetryable(new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ECONNREFUSED' }) })));
+    P.useNetwork({ caFile: ca.file });
   }
 
   // ---------- The settings file ----------

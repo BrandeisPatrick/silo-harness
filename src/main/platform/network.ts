@@ -186,6 +186,13 @@ export function networkEnv(block: NetworkConfig | undefined): Record<string, str
   return out;
 }
 
+/** A Node program takes a proxy from its environment only when told to; and then it would send this machine's own addresses there as well */
+export function forNode(env: NodeJS.ProcessEnv): Record<string, string> {
+  if (!envSpeaks(env) || env.NODE_USE_ENV_PROXY !== undefined) return {};
+  const except = [...new Set([...names(variable(env, 'NO_PROXY')), ...LOCAL])].join(',');
+  return { NODE_USE_ENV_PROXY: '1', NO_PROXY: except, no_proxy: except };
+}
+
 /** A file named in the settings: absolute, or under ~ */
 export function filePath(raw: unknown): string {
   const s = text(raw);

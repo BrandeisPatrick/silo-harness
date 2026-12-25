@@ -5,7 +5,7 @@
 import path from 'node:path';
 import type { CommitFile, CommitInfo, CommitRequest } from '../../shared/commit';
 import { diskOf } from '../machines';
-import { onMachine } from '../platform';
+import { gitNetwork, onMachine } from '../platform';
 import { forgetGitInfo, gitChangedFiles, gitNumstat, gitTop, textOf, repoFromRemote, splitLines } from './changes';
 import { git, GitError, type GitOptions, quiet } from './git-run';
 
@@ -198,7 +198,9 @@ export async function pushBranch(cwd: string, opts: GitOptions = {}): Promise<Pu
   if (!main || branch === main) throw new GitError(`A pull request needs a branch of its own, not ${branch}.`);
   const log = names((await quiet(['log', '-z', '--reverse', '--no-merges', '--format=%s%n%b', `refs/remotes/${remote}/${main}..HEAD`], top)) ?? '').map((c) => c.trim());
   if (!log.length) throw new GitError(`${branch} has no commits that ${main} does not have.`);
-  await git(['push', '--set-upstream', remote, `HEAD:refs/heads/${branch}`], top, { ...opts, timeout: LONG, asked: true });
+  // (another machine has a network of its own)
+  const network = onMachine(top) ? null : await gitNetwork(await quiet(['remote', 'get-url', '--push', remote], top), top);
+  await git([...(network?.flags ?? []), 'push', '--set-upstream', remote, `HEAD:refs/heads/${branch}`], top, { ...opts, env: network?.env, timeout: LONG, asked: true });
   const [subject, ...rest] = log[log.length - 1].split('\n');
   const url = onMachine(top) ? await quiet(['remote', 'get-url', remote], top) : null;
   return { top, branch, main, repo: url && ghRepo(url), title: subject, body: log.length === 1 ? rest.join('\n').trim() : log.map((c) => `- ${c.split('\n')[0]}`).join('\n') };

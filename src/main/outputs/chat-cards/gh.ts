@@ -1,6 +1,7 @@
 // Runs the GitHub CLI, for the cards (pull-requests.ts, failed-checks.ts) and for opening a pull request (app/commit.ts).
 
 import { execFile } from 'node:child_process';
+import { proxyEnv } from '../../platform';
 import type { GhExec } from './pull-requests';
 
 /** gh's output is a few KB; anything near this is not a pull request's JSON */
@@ -15,7 +16,7 @@ const MAX_LOG = 64 * 1024 * 1024;
 export function ghExec(loginPath: () => Promise<string>): GhExec {
   return async (args, opts = {}) => {
     const command = process.env.SILO_HARNESS_GH || 'gh';
-    const env = { ...process.env, PATH: await loginPath(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', CLICOLOR: '0' };
+    const env = { ...process.env, ...(await proxyEnv('https://api.github.com/')), PATH: await loginPath(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', CLICOLOR: '0' };
     return new Promise<string>((resolve, reject) => {
       execFile(command, args, { env, timeout: opts.log || opts.cwd ? 60_000 : 15_000, maxBuffer: opts.log ? MAX_LOG : MAX_OUTPUT, windowsHide: true, cwd: opts.cwd }, (err, stdout, stderr) => {
         if (err) reject(Object.assign(err, { stderr: String(stderr ?? '') }));

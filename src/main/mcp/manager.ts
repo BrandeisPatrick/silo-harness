@@ -20,7 +20,7 @@ import type { Tool, ToolResult } from '../tools';
 import type { PluginServer } from '../workspace';
 import type { McpGroup } from '../tools';
 import { cleanSavedOutput, savedOutputDir } from '../tools';
-import { expandEnvRefs, maskedConfig, scrub } from '../platform';
+import { expandEnvRefs, forNode, maskedConfig, scrub } from '../platform';
 import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, moveRecord, NeedsSignInError, signIn as runSignIn, type TokenStore } from './mcp-auth';
 import { CHANGED_SINCE_TRUSTED, configVars, expandHome, loginPath, NOT_TRUSTED_YET, parseServerSpec, PROJECT_FILE, projectKeys, projectValues, readProjectServers, refuseSecrets, targetOf, transportOf, writeProjectServers } from './config';
 import { pluginOptionVars, pluginVars } from './plugin-servers';
@@ -580,7 +580,7 @@ export class McpManager extends EventEmitter {
     if (e.plugin) fs.mkdirSync(e.plugin.data, { recursive: true });
     const base: Record<string, string> = {};
     for (const [k, v] of Object.entries(this.baseEnv(e))) if (typeof v === 'string') base[k] = v;
-    base.PATH = await loginPath();
+    Object.assign(base, forNode(base), { PATH: await loginPath() });
     const home = e.folder || this.opts.cwd();
     const cwd = s.cwd ? path.resolve(home, expandHome(this.fill(e, s.cwd))) : home;
     const t = new StdioClientTransport({

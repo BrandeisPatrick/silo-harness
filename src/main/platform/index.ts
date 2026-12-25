@@ -10,8 +10,9 @@ export { homes, localPart, machinePath, type MachinePath, noteHome, onMachine, s
 export { headerVarName, maskedConfig, VAR_REF } from './mcp-values';
 export { bundledDefaultsPath, CONFIG_DIR_NAME, configDir, configDirOverride, defaultWorkDir, envVar, OLD_CONFIG_DIR_NAME, OLD_PROJECT_DIR_NAME, PROJECT_DIR_NAME, projectConfigDir, tilde } from './paths';
 export { SignInRefused, startCallbackListener } from './oauth-callback';
-export { envProxy, exempt, isLoopback, isOffline, NETWORK_ENV_NAME, networkEnv, networkSettings, noProxyCheck, fileCheck, offlineWords, parseProxy, proxyAuth, proxyCheck, proxyInUse, shownProxy, useNetwork, useSystemProxy, type Way, waysTo } from './network';
+export { envProxy, exempt, forNode, isLoopback, isOffline, NETWORK_ENV_NAME, networkEnv, networkSettings, noProxyCheck, fileCheck, offlineWords, parseProxy, proxyAuth, proxyCheck, proxyInUse, shownProxy, useNetwork, useSystemProxy, type Way, waysTo } from './network';
 export { inWords, netFetch, networkMessage, openSocket, proxyHeaders, seeHost } from './network-fetch';
+export { gitHint, gitNetwork, proxyEnv } from './network-git';
 export { clientCert, extraCa } from './network-tls';
 export { NetworkError, networkCause, proxyName } from './network-words';
 export { checkOption, fillForModel, OPTION_REF, optionTexts, optionValue, type OptionValues, optionVar, readOptions, unsetOptions } from './plugin-options';

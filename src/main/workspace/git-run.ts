@@ -39,7 +39,7 @@
 
 import { execFile } from 'node:child_process';
 import { machine, quoted } from '../machines';
-import { type MachinePath, onMachine } from '../platform';
+import { gitHint, type MachinePath, onMachine } from '../platform';
 
 /** What the user (or the model) reads: git's own words, without "fatal:" */
 export class GitError extends Error {
@@ -50,6 +50,8 @@ export class GitError extends Error {
 export interface GitOptions {
   /** PATH for git, whose checkout may need a filter that is only on the login shell's (git-lfs) */
   PATH?: string;
+  /** More of the environment (the proxy only macOS names) */
+  env?: Record<string, string>;
 }
 
 interface RunOptions extends GitOptions {
@@ -175,7 +177,7 @@ interface Ran {
 function run(args: string[], cwd: string, opts: RunOptions): Promise<Ran> {
   const there = onMachine(cwd);
   if (there) return runThere(there, args, opts);
-  const env = { ...process.env, ...(opts.PATH ? { PATH: opts.PATH } : {}), ...(opts.asked ? {} : ENV_OFF), GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' };
+  const env = { ...process.env, ...opts.env, ...(opts.PATH ? { PATH: opts.PATH } : {}), ...(opts.asked ? {} : ENV_OFF), GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' };
   // A git command that runs the app (a hook, an alias) must not point these at its own repository
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete (env as Record<string, string | undefined>)[k];
   return new Promise((resolve) => {
@@ -192,7 +194,7 @@ function run(args: string[], cwd: string, opts: RunOptions): Promise<Ran> {
 function failure({ stdout, stderr, otherwise }: Ran): GitError {
   const said = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
   const line = said.find((l) => /^(fatal|error):/.test(l)) ?? said[said.length - 1];
-  const failed = new GitError(line ? line.replace(/^(fatal|error):\s*/, 'git: ') : otherwise);
+  const failed = new GitError(line ? `${line.replace(/^(fatal|error):\s*/, 'git: ')}${gitHint(stderr)}` : otherwise);
   failed.output = [stdout, stderr].map((s) => s.trim()).filter(Boolean).join('\n');
   return failed;
 }
