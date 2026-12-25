@@ -158,6 +158,8 @@ export interface AgentOptions {
   unattended?: (refused: RefusedAction, callId?: string) => void;
   /** In an editor's panel (`silo acp`): no window, and somebody there. `questions`: the editor can show ask_user's */
   editor?: { questions: boolean };
+  /** The app quits: no run starts any more */
+  closing?: () => boolean;
 }
 
 export class Agent {

@@ -240,6 +240,7 @@ export class SessionRuntime {
       session,
       app: o.app,
       foreground: () => this.fg === id,
+      closing: () => this.closing,
       tools: o.tools,
       handed: () => [this.handed.get(id)].filter((t) => t !== undefined),
       prompt: o.prompt,

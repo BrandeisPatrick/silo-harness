@@ -5,7 +5,7 @@ import { fileShown } from '../tools';
 import { expandMentions, expandSlashCommand, type Skill } from '../workspace';
 import { type Msg, shownUserCount, type Session, type SessionStore, type Turn } from '../sessions';
 import { userMessage } from './prompt';
-import type { SendOptions } from './agent';
+import type { AgentOptions, SendOptions } from './agent';
 import type { SkillUse } from './skill-use';
 
 export interface QueueHost {
@@ -20,6 +20,7 @@ export interface QueueHost {
   queued: QueuedMessage[];
   sendingNow: QueuedMessage | null;
   readonly skillUse: SkillUse;
+  readonly opts: Pick<AgentOptions, 'closing'>;
   modelView(): Msg[];
   cwd(): string;
   cut(): void;
@@ -124,7 +125,10 @@ export function takeBack(host: QueueHost): void {
 export function takeSendingNow(host: QueueHost): QueuedMessage | null {
   const m = host.sendingNow;
   host.sendingNow = null;
-  return m;
+  // The app quits: no run starts any more, so it goes the way of the rest of the queue
+  if (m && host.opts.closing?.()) host.queued.unshift(m);
+  else return m;
+  return null;
 }
 
 /** Starts the run of a message sent with sendNow; called while `running` is still true, so nothing comes between. */

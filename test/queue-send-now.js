@@ -285,6 +285,24 @@ const { testConfig } = require('./support/config.js');
   await waitFor(() => rt.running().length === 0, 10000, 'all sessions to finish');
   check('8: S0 idle with an empty queue', !rt.isRunning(s0) && rt.live(s0).queue.length === 0);
 
+  // ---------- 9: "Send now", and the app quits before the next run: none starts ----------
+  state.requests.length = 0;
+  state.replies.length = 0;
+  appEvents.length = 0;
+  state.replies.push({ content: 'never seen', delayMs: 4000, when: forTag('[Q0]') });
+  const quit = rt.create({ cwd }).id;
+  rt.send(quit, 'work [Q0]');
+  await waitFor(() => state.requests.some((r) => r.payload.stream), 5000, 'the request');
+  const late = rt.send(quit, 'and this [Q1]');
+  const asked = state.requests.length;
+  check('9: sent now', rt.findQueued(late.id)?.sendNow(late.id) === true);
+  rt.shutDown();
+  await waitFor(() => rt.running().length === 0, 5000, 'the stop');
+  await new Promise((r) => setTimeout(r, 100));
+  const seen = appEvents.filter((e) => e.sid === quit).map((e) => e.ev);
+  check('9: the app quits: no run starts on it, and the run says it ended', state.requests.length === asked && seen.filter((e) => e.type === 'run_start').length === 1 && seen.at(-1).type === 'run_end' && !seen.at(-1).continued, seen.map((e) => e.type));
+  check('9: … the message goes back as any queued one does', seen.some((e) => e.type === 'queue_dropped' && e.id === late.id));
+
   mock.close();
   done();
 })().catch((err) => {
