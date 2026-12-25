@@ -222,6 +222,11 @@ export interface FlowsRpc {
    * sent back to an `each` step, only these of its entries go back (from 0); without it, all.
    */
   'flows.sign': (runId: string, answer: { step: string; hash: string; approve: boolean; note?: string; entries?: number[] }) => { ok: boolean; error?: string };
+  /**
+   * Writes the record of a run into a file the user picks: the flow file as it was, each step, signature, refused action
+   * and act outside this computer. JSON holds the same as Markdown (the default). No `file`: they closed the dialog.
+   */
+  'flows.record': (runId: string, format?: 'markdown' | 'json') => { ok: boolean; file?: string; error?: string };
   /** Reveals the flow's file, or makes a first one in the project */
   'flows.open': (sessionId: string, name?: string) => { ok: boolean; error?: string };
 }
