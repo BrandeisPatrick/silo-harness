@@ -53,6 +53,8 @@ The agent does not reach from one space into another. What would do so asks you 
 
 What runs outside every space is held the same way from all of them.
 
+A variable that the `env` or `network` block of a space's `settings.json` sets, such as a key, is there for every program started in the space. `silo` takes them out again when it is started from there for another space, for none, or to open another window; `SILO_SETTINGS_ENV` holds their names. Only what no program runs without stays, such as `PATH`.
+
 ## What is not apart
 
 A space is not a wall between programs. All spaces belong to the same macOS user, so a program you allow to run can read the other spaces' folders, and ask the Keychain for their keys. On a Mac, commands in the [shell sandbox](reference.md#the-shell-sandbox) cannot. When a customer requires more, use a macOS user or a Mac for them.

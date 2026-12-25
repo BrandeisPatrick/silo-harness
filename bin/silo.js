@@ -1566,9 +1566,12 @@ function scrubbed(message) {
 /** Puts this command into the space asked for (--space, or SILO_SPACE), before anything reads a path */
 function enterAsked(cmd, flags) {
   const asked = flags.space ?? (process.env.SILO_SPACE?.trim() || undefined);
+  const { dropSettingsEnv, enterSpace } = load('platform/index.js');
+  // What the settings of the Silo it was started from put into its environment may be another customer's key
+  dropSettingsEnv();
   if (asked === undefined) return;
   try {
-    load('platform/index.js').enterSpace(asked);
+    enterSpace(asked);
   } catch (err) {
     // `silo space list` in a terminal whose space was removed
     if (/^spaces?$/.test(cmd) && flags.space === undefined) delete process.env.SILO_SPACE;

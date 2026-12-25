@@ -19,7 +19,7 @@ export { NetworkError, networkCause, proxyName } from './network-words';
 export { checkOption, fillForModel, OPTION_REF, optionTexts, optionValue, type OptionValues, optionVar, readOptions, unsetOptions } from './plugin-options';
 export { isGitUrl, safeGit } from './safe-git';
 export { hideKnown, remember, scrub } from './secrets';
-export { createSpace, currentSpace, dataDir, enterSpace, findSpace, forASecond, inOtherSpace, listSpaces, otherSpaceFolders, otherSpaces, outerDataDir, outsideSpaces, readOnlyHere, readSpace, REMOVED_SPACES, SPACE_COLOURS, SPACE_SHARES, spaceAsked, spaceDataDir, SpaceError, spaceGitEnv, spaceNameProblem, tempDir, userFolders } from './space';
+export { createSpace, currentSpace, dataDir, dropSettingsEnv, enterSpace, findSpace, forASecond, inOtherSpace, listSpaces, noteSettingsEnv, otherSpaceFolders, otherSpaces, outerDataDir, outsideSpaces, readOnlyHere, readSpace, REMOVED_SPACES, settingsEnv, SPACE_COLOURS, SPACE_SHARES, spaceAsked, spaceDataDir, SpaceError, spaceGitEnv, spaceNameProblem, tempDir, userFolders } from './space';
 export { noteRunning, runningIn } from './space-running';
 export { type AllowedSite, parseSite, siteFor, sitesOf } from './sites';
 export { allCrlf, asCrlf, BOM, decodeText, encodeText, isBinary, type TextEncoding } from './text-file';

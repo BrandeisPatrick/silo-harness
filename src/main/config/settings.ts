@@ -25,7 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AppConfig, FileRules } from '../../shared/types';
 import type { ProjectChanges, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
-import { expandEnvRefs, isRecord, keychainName, keychainProblem, networkEnv, secretValue, useNetwork, withEnv } from '../platform';
+import { expandEnvRefs, isRecord, keychainName, keychainProblem, networkEnv, noteSettingsEnv, secretValue, settingsEnv, useNetwork, withEnv } from '../platform';
 import { projectChanges } from './project-changes';
 import { analyse, contentHash, getPath, projectSettingsPath, type Scope, setPath, stampOf, trustKey, userSettingsPath } from './settings-file';
 
@@ -154,6 +154,7 @@ export class SettingsLayer {
     }
     const applyEnv = (entries: [string, string][]) => {
       for (const [name, v] of entries) env[name] = expandEnvRefs(v, env);
+      noteSettingsEnv([...settingsEnv(env), ...entries.map(([name]) => name)], env);
       ownEnv ||= entries.length > 0;
     };
     const values = this.ownValues();
@@ -270,6 +271,8 @@ export class SettingsLayer {
       else process.env[name] = value;
     }
     useNetwork(cfg.network);
+    // What is started from here may start Silo in another space, where none of them belongs
+    noteSettingsEnv(this.envSaved.keys());
     return cfg;
   }
 
@@ -280,6 +283,7 @@ export class SettingsLayer {
       else process.env[name] = prev;
     }
     this.envSaved.clear();
+    noteSettingsEnv([]);
   }
 
   /**

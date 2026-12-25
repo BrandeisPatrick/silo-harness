@@ -165,7 +165,10 @@ need them (`useMine`, the guard, the list of spaces). A space that is not there 
 
 A window of a space is another process of the app (spaces/open.ts), with a single-instance lock on its data folder; without
 any space there is no lock, as before. Each process leaves a note in `<space>/running/`, so that a space in use is not
-removed. What reaches into another space asks (`SPACE_REASON`: `reachesSpace` in permissions/paths.ts for a file tool,
+removed. What a settings file puts into the environment is named in `SILO_SETTINGS_ENV` (`noteSettingsEnv`), and each start of Silo
+drops those before it reads a setting (`dropSettingsEnv`), so none goes along into another space.
+
+What reaches into another space asks (`SPACE_REASON`: `reachesSpace` in permissions/paths.ts for a file tool,
 permissions/space-guard.ts for a command, silo-guard.ts for the `silo` command itself), and the shell sandbox closes it.
 
 `test/space-places.js` holds the list of everything that turns a place of the user's into a path, with what a space does with

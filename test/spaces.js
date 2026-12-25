@@ -314,6 +314,43 @@ const silo = (args, { env = {}, input } = {}) => {
   write(inBox(`running/${process.ppid}`), 'its window');
   check('a program that ended without a word does not count, one that is there does', same(P.runningIn('acme').filter((w) => w), P.runningIn('acme')) && !fs.existsSync('/proc/999999'));
   fs.unlinkSync(inBox(`running/${process.ppid}`));
+
+  // A key in the `env` block of one space's settings is in the environment of everything started there
+  const openai = (key) => ({ provider: 'o', providers: { o: { type: 'openai', baseURL: `http://127.0.0.1:${mock.port}/v1`, model: 'mock-model' } }, ...(key ? { env: { OPENAI_API_KEY: key, ACME_HOST: 'acme.example', PATH: '${PATH}:/acme/bin' } } : {}) });
+  const files = Object.fromEntries([inBox('settings.json'), at('.silo-harness/spaces/globex/settings.json'), at('.silo-harness/settings.json')].map((f) => [f, fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null]));
+  const [ofAcme, ofGlobex, yours] = Object.keys(files);
+  const runsBefore = fs.readdirSync(inBox('data/runs'));
+  write(ofAcme, openai('sk-ACME-env'));
+  write(ofGlobex, openai());
+  write(yours, openai());
+  const envFile = path.join(project, 'env.json');
+  /** `silo …` with the environment a program of such a run gets: the keys its requests carried */
+  const keysSent = async (args, env) => {
+    mock.state.requests.length = 0;
+    const child = spawn(process.execPath, [path.join(projectDir, 'bin/silo.js'), ...args], { cwd: project, env, stdio: 'ignore' });
+    await new Promise((r) => child.on('close', r));
+    return [...new Set(mock.state.requests.map((r) => r.headers.authorization ?? ''))].join();
+  };
+  const startedIn = async (args) => {
+    mock.state.replies.push({ toolCalls: [{ id: 'c1', name: 'bash', args: { command: `node -e "fs.writeFileSync('env.json', JSON.stringify(process.env))"` } }] }, { content: 'Done.' });
+    await keysSent([...args, 'run', '--mode', 'bypass', 'x'], process.env);
+    return json(envFile);
+  };
+  const inAcme = await startedIn(['--space', 'acme']);
+  const first = await keysSent(['--space', 'acme', 'run', 'hello'], inAcme);
+  check('a variable of the space\'s settings reaches what is started in it, and silo there', inAcme.OPENAI_API_KEY === 'sk-ACME-env' && inAcme.ACME_HOST === 'acme.example' && first === 'Bearer sk-ACME-env', [inAcme.OPENAI_API_KEY, first]);
+  const { SILO_SPACE: _, ...without } = inAcme;
+  const crossed = [await keysSent(['--space', 'globex', 'run', 'hello'], inAcme), await keysSent(['run', 'hello'], { ...inAcme, SILO_SPACE: '' }), await keysSent(['run', 'hello'], without)];
+  check('… and never another space\'s provider, nor yours', !crossed.join().includes('ACME'), crossed);
+  write(yours, openai('sk-MINE-env'));
+  write(ofAcme, openai());
+  const outside = await startedIn([]);
+  const into = await keysSent(['--space', 'acme', 'run', 'hello'], outside);
+  check('… nor does yours reach a space\'s', outside.OPENAI_API_KEY === 'sk-MINE-env' && !into.includes('MINE'), into);
+  const opened = withEnv(inAcme, () => inSpace('acme', () => P.outsideSpaces()));
+  check('… nor the environment of another window; what every program needs stays', opened.OPENAI_API_KEY === undefined && opened.ACME_HOST === undefined && !!opened.PATH && opened.HOME === home, [opened.OPENAI_API_KEY, opened.ACME_HOST, opened.PATH]);
+  for (const [f, text] of Object.entries(files)) text === null ? fs.unlinkSync(f) : fs.writeFileSync(f, text);
+  for (const r of fs.readdirSync(inBox('data/runs'))) if (!runsBefore.includes(r)) fs.rmSync(path.join(inBox('data/runs'), r), { recursive: true });
   await mock.close();
 
   // ---------- Opening its window ----------

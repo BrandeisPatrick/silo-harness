@@ -127,9 +127,33 @@ const gitVars = (git: SpaceGit | undefined): Record<string, string> => ({
 /** Whose name a commit carries in this process's space, as git reads it from its environment: before any config, and in none */
 export const spaceGitEnv = (): Record<string, string> => gitVars(currentSpace()?.git);
 
+/** The variables a settings file set in this process, by name: every program it starts gets this one too */
+const SETTINGS_ENV = 'SILO_SETTINGS_ENV';
+/** What no program does without stays, whoever set it: none of them is a key */
+const EVERY_PROGRAM = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'TERM', 'LANG']);
+
+/** Writes into `env` which of its variables come from a settings file (its `env` and `network` blocks) */
+export function noteSettingsEnv(names: Iterable<string>, env: NodeJS.ProcessEnv = process.env): void {
+  const set = [...new Set(names)].filter((n) => n !== SETTINGS_ENV && env[n] !== undefined);
+  if (set.length) env[SETTINGS_ENV] = set.sort().join(',');
+  else delete env[SETTINGS_ENV];
+}
+
+export const settingsEnv = (env: NodeJS.ProcessEnv = process.env): string[] => (env[SETTINGS_ENV] ?? '').split(',').filter(Boolean);
+
+/**
+ * Takes the variables out of `env` that the settings of the Silo this process was started from set there: they may be
+ * another space's, and what is this one's own its own settings set again. Each start of Silo does so before it reads any.
+ */
+export function dropSettingsEnv(env: NodeJS.ProcessEnv = process.env): void {
+  for (const name of settingsEnv(env)) if (!EVERY_PROGRAM.has(name)) delete env[name];
+  delete env[SETTINGS_ENV];
+}
+
 /** `env` as it is outside every space: for a window of the app that opens in another, or in none */
 export function outsideSpaces(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const out = { ...env };
+  dropSettingsEnv(out);
   const was = spaceName(env);
   if (was) for (const [k, v] of Object.entries(gitVars(readSpace(was).git))) if (out[k] === v) delete out[k];
   delete out.SILO_SPACE;
