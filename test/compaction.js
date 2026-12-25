@@ -226,10 +226,6 @@ function cleanCut(msgs, cut) {
     provider: 'portkey',
     ollama: { baseURL: `http://127.0.0.1:${model.port}/v1`, model: 'mock', numCtx: 4096 },
     portkey: { baseURL: `http://127.0.0.1:${model.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 12750 },
-    // 12,000 until the system prompt's guidance on reads, searches and evidence (about 120 tokens) came in; 12,150
-    // until the bullet asking for short updates while working (about 60 tokens); 12,240 until the bash tool's path
-    // argument with its two sentences and edit_file's edits list (about 110 tokens); 12,380 until the closing rule
-    // said what a good close is (about 40 tokens)
     workingDirectory: cwd, permissionMode: 'bypass', maxTurns: 30, autoTitles: false,
     autoCompact: true, compactThreshold: 0.8, pruneToolResults: true,
     // Changed on purpose: the window sizes below were chosen with every tool offered from the first request; tool
@@ -262,7 +258,11 @@ function cleanCut(msgs, cut) {
     state.replies.push({ content: 'The code word is falcon. ' + 'Here is a long explanation of it. '.repeat(160) });
     await agent.run('Read notes.txt and remember the code word.');
   };
+  const ROOM = 6775;
   const base = agent.contextInfo().tokens;
+  // What these checks need is the room beside the prompt, whose length changes with its wording, the system and the
+  // folder's path (a Mac's temp folder is long): the window follows it
+  baseConfig.portkey.contextWindow = Math.round((base + ROOM) / 0.8);
   check('4: setup: the prompt and tools take a few thousand tokens of the 12k window', base > 2500 && base < 6000, base);
 
   // ---- 4: prune only, when that is enough ----

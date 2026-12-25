@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, until } = require('./rig.js');
+const { launch, checker, until, evalAt } = require('./rig.js');
 
 /** 4 seconds of something like speech (or of nothing), as a WAV file the stand-in microphone plays over and over */
 function sound(file, loud) {
@@ -33,7 +33,14 @@ function sound(file, loud) {
   return file;
 }
 
-const mics = (file) => [...(process.env.SILO_LIVE_ARGS ?? '').split(' ').filter(Boolean), '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${file}`];
+/** macOS asks the user about the microphone, in a dialog of its own that nobody here answers: this says yes for them */
+const inspectPort = 20000 + Math.floor(Math.random() * 20000);
+const allowed = async () => {
+  if (process.platform !== 'darwin') return;
+  const [target] = await (await fetch(`http://127.0.0.1:${inspectPort}/json/list`)).json();
+  await evalAt(target.webSocketDebuggerUrl, `(() => { const s = process.mainModule.require('electron').systemPreferences; s.getMediaAccessStatus = () => 'granted'; s.askForMediaAccess = async () => true; return s.getMediaAccessStatus('microphone'); })()`);
+};
+const mics = (file) => [`--inspect=${inspectPort}`, ...(process.env.SILO_LIVE_ARGS ?? '').split(' ').filter(Boolean), '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${file}`];
 
 (async () => {
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-shots-'));
@@ -42,6 +49,7 @@ const mics = (file) => [...(process.env.SILO_LIVE_ARGS ?? '').split(' ').filter(
   let app;
   try {
     app = await launch({ mock: true, size: { width: 1100, height: 760 }, args: mics(sound(path.join(tmp, 'speech.wav'), true)) });
+    await allowed();
     const { state } = app.mock;
     state.said = [];
     const recordings = () => state.requests.filter((r) => r.url === '/v1/audio/transcriptions');
@@ -135,6 +143,7 @@ const mics = (file) => [...(process.env.SILO_LIVE_ARGS ?? '').split(' ').filter(
 
     // ---------- Nothing said ----------
     app = await launch({ mock: true, size: { width: 1100, height: 760 }, config: { voice: { provider: 'portkey' } }, args: mics(sound(path.join(tmp, 'silence.wav'), false)) });
+    await allowed();
     await until(() => app.evaluate(`Boolean(document.querySelector('#voice-btn')?.offsetParent)`));
     await app.realClick(`document.querySelector('#voice-btn')`);
     await until(() => app.evaluate(`document.querySelector('#voice-btn').dataset.state === 'recording'`));

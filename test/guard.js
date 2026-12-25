@@ -615,8 +615,9 @@ check('wildcard: grep --include=*.ts is a plain read', isReadOnlyCommand('grep -
 // ---------- A cd earlier in the line, relative paths, writes the guard cannot place ----------
 // Paths are checked at every folder the line may be in (the session's folder and each literal cd / pushd target);
 // "inside" is the session's folder; a write after a cd the guard cannot follow, or into $X/…, counts as outside.
-// A folder outside the temp folders (nothing is written): ../x from a temp folder is still a temp folder.
-const proj = path.join(projectDir, 'test');
+// The folder is only a name (nothing is written), and no temp folder wherever the checkout is: ../x from a temp folder
+// is still a temp folder.
+const proj = '/Users/me/project/test';
 const OUT = 'writes outside the working directory';
 const PROT = 'writes a protected file';
 const dirRows = [

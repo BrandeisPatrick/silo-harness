@@ -53,7 +53,8 @@ const js = (v) => JSON.stringify(v);
     await app.screenshotThemes(path.join(shots, 'machines-dialog'));
     await app.click('#machine-connect');
     await app.waitFor(`!document.querySelector('dialog.machine-dialog')`, 15_000, 'the dialog to close');
-    const place = `build-box:${proj}`;
+    // A long path keeps its root and its last two folders
+    const place = `build-box:${proj.length <= 40 ? proj : `/…/${proj.split('/').slice(-2).join('/')}`}`;
     check('the welcome screen and the top bar name the machine and its folder', (await text('#folder-row-path')).trim() === place, [await text('#folder-row-path'), await text('#cwd-btn')]);
     check('no worktree is offered there', await ev(`document.querySelector('#folder-row-tree').hidden`));
     await app.fill('#input', 'Look at @cart');

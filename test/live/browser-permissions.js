@@ -11,7 +11,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep, evalAt } = require('./rig.js');
+const { launch, checker, sleep, evalAt, until } = require('./rig.js');
 const { startSite } = require('./support/site.js');
 
 const { check, done } = checker();
@@ -21,7 +21,7 @@ const { check, done } = checker();
   const site = await startSite();
   const otherHost = site.other.replace(/^https?:\/\//, '');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-browser-permissions-'));
-  const args = ['--use-fake-device-for-media-stream'];
+  const args = [...(process.env.SILO_LIVE_ARGS ?? '').split(' ').filter(Boolean), '--use-fake-device-for-media-stream'];
   // A larger page than the default, so the pane can be made wide enough for the bar's one row
   const app = await launch({ profile, mode: 'bypass', mock: true, args, size: { width: 1800, height: 1000 } });
   const file = path.join(profile, 'browser', 'permissions.json');
@@ -117,7 +117,7 @@ const { check, done } = checker();
     await app.evaluate(`oc.rpc('browser.activateTab', ${JSON.stringify(secondTab)})`);
     await waitBar(/camera and microphone/, 'the bar again');
     check('Allow this time answers it', await answer('Allow this time'));
-    check('… the page gets the camera', (await evalAt(ws2, 'window.__cam')) === 'granted');
+    check('… the page gets the camera', (await until(async () => (await evalAt(ws2, 'window.__cam')) === 'granted', 5000)) === true, await evalAt(ws2, 'window.__cam'));
     check('… nothing is saved for that site', !saved()[site.other], saved());
     check('… and it holds for the tab: the page reads it granted', (await evalAt(ws2, `navigator.permissions.query({ name: 'camera' }).then((s) => s.state)`)) === 'granted');
     await go(`${site.base}/landing.html`);

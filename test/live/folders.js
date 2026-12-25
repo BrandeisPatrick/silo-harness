@@ -80,8 +80,8 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false',
 
     // ---------- 3. @ ----------
     await app.fill('#input', 'Look at @coup');
-    await app.waitFor(`[...document.querySelectorAll('[role="option"]')].some((o) => /coupon\\.ts/.test(o.innerText))`, 6000, 'the file menu');
-    const hits = await ev(`[...document.querySelectorAll('[role="option"]')].map((o) => o.innerText.replace(/\\s+/g, ' ').trim())`);
+    await app.waitFor(`[...document.querySelectorAll('.mention-item')].some((o) => /coupon\\.ts/.test(o.innerText))`, 6000, 'the file menu');
+    const hits = await ev(`[...document.querySelectorAll('.mention-item')].map((o) => o.innerText.replace(/\\s+/g, ' ').trim())`);
     check('@ finds its files', hits.some((h) => /coupon\.ts/.test(h) && /\.\.\/shop-api\/src/.test(h)), hits);
     await app.key('Enter');
     check('… and names them from the working directory', (await ev(`(document.querySelector('#input').value ?? document.querySelector('#input').innerText)`)).includes('@../shop-api/src/coupon.ts'));

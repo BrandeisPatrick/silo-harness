@@ -9,7 +9,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep, match } = require('./rig.js');
+const { launch, checker, sleep, match, until } = require('./rig.js');
 const { askUserReply } = require('../support/mock-model.js');
 
 const { check, done } = checker();
@@ -103,7 +103,8 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     check('answered, the call folds to one line: "Asked a question"', line && line.words === 'Asked a question' && line.rows === 1 && !line.open, line);
     check('…its row: the question, "answered", and the answer inside', line && line.verb === 'Question' && line.arg === LIB.question && line.rowMeta === 'answered' && line.body === 'Chart.js (Recommended)', line);
     await app.evaluate(`[...document.querySelectorAll('#messages > .tool-group')].pop().querySelector(':scope > summary').click()`);
-    line = await lastLine();
+    // The row opens on the line's own toggle event, which comes after the click
+    await until(async () => (line = await lastLine()).rowOpen, 2000);
     check('opening the line opens the call\'s row with it', line.open && line.rowOpen, line);
     check('the status line is back to the run, then off', await app.evaluate(`document.querySelector('#status-line').hidden`));
 

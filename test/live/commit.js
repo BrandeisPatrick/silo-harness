@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { launch, checker } = require('./rig.js');
+const { launch, checker, until } = require('./rig.js');
 
 const { check, done } = checker();
 const js = (v) => JSON.stringify(v);
@@ -47,6 +47,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false',
   const ev = (x) => app.evaluate(x);
   const text = (sel) => ev(`document.querySelector(${js(sel)})?.textContent ?? null`);
   const shown = (sel) => ev(`(() => { const e = document.querySelector(${js(sel)}); return !!e && e.getBoundingClientRect().height > 0; })()`);
+  const suggestions = () => app.mock.state.requests.filter((r) => /git commit messages/.test(js(r.payload.messages[0]))).length;
   const message = () => ev(`document.querySelector('#commit-message').value`);
   const ticks = () => ev(`[...document.querySelectorAll('.commit-file input')].map((i) => i.dataset.file + (i.checked ? ':yes' : ':no'))`);
   const open = async () => {
@@ -99,9 +100,11 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false',
     await app.settle();
     app.mock.state.replies.push({ content: 'A late suggestion', nonStream: true, delayMs: 1500 });
     await open();
+    // The suggestion is asked for first: a form with words in it asks for none
+    await until(() => suggestions() === 2, 3000);
     await app.cdp('Input.insertText', { text: 'Say how to set the limit' });
     await new Promise((r) => setTimeout(r, 2200));
-    check('typed words stay when the suggestion comes', (await message()) === 'Say how to set the limit' && app.mock.state.requests.filter((r) => /git commit messages/.test(js(r.payload.messages[0]))).length === 2, await message());
+    check('typed words stay when the suggestion comes', (await message()) === 'Say how to set the limit' && suggestions() === 2, [await message(), suggestions()]);
     const head = git(project, 'rev-parse', 'HEAD');
     await app.key('Enter', { meta: true });
     await app.waitFor(`!document.querySelector('.commit-error').hidden`, 8000, 'the refusal');

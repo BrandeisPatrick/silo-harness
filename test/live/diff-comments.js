@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { launch, checker } = require('./rig.js');
+const { launch, checker, until } = require('./rig.js');
 
 const { check, done } = checker();
 const js = (v) => JSON.stringify(v);
@@ -151,6 +151,8 @@ export function rateLimit(req, res, next) {
     await ev(`document.querySelector('#new-session-btn').click()`);
     await app.waitFor(`document.querySelectorAll('#messages > .msg').length === 0`, 5000, 'a new session');
     await app.settle();
+    // Its own list of changes takes a moment to load
+    await until(async () => (await cards()).length === 0, 3000);
     check('a new session has no comments', (await bar()) === null && (await cards()).length === 0, await cards());
     await ev(`document.querySelector('.session-item[data-id="' + ${js(first)} + '"]').click()`);
     await app.waitFor(`document.querySelector('#change-list .change-comments')`, 5000, 'the count again');
