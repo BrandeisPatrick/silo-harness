@@ -218,6 +218,29 @@ Is this right?
     await u.rpc('flows.stop', slow);
     await u.until(slow, 'stopped');
     check('… and one that was stopped as cut off', same(recordOf(slow).outside.map((x) => [x.what, x.how, x.maybe]), [['touch waits; sleep 30', 'cut', true]]), recordOf(slow).outside);
+    // Nothing ran while a card is open, and the record must not say that something may have
+    u.app.updateConfig({ permissionMode: 'ask' });
+    const card = await u.start('card', '## Ask\n- run: touch asked');
+    await waitFor(() => u.step(card, 'Ask').waits === 'approval', 8000, 'the card');
+    check('one that waits for an OK has not run: it is not listed', recordOf(card).outside.length === 0 && recordText(recordOf(card)).includes('Nothing that the app knows of.'), recordOf(card).outside);
+    const shut = path.join(u.tmp, 'shut');
+    fs.cpSync(path.join(u.tmp, 'data', 'flows', card), shut, { recursive: true });
+    const { step: _s, ...opened } = JSON.parse(fs.readFileSync(path.join(shut, 'journal.jsonl'), 'utf8').trim().split('\n').pop());
+    fs.appendFileSync(path.join(shut, 'journal.jsonl'), `${JSON.stringify({ t: 'cut', step: 'Ask', at: opened.at, ms: opened.ms })}\n`);
+    check('… nor when the app was closed with the card open', readRecord(shut).events.some((e) => /was closed in the middle/.test(e.what)) && readRecord(shut).outside.length === 0, [readRecord(shut).events, readRecord(shut).outside]);
+    await u.rpc('flows.stop', card);
+    await u.until(card, 'stopped');
+    check('… and one that was stopped then is among what was not allowed', !fs.existsSync(path.join(u.project, 'asked')) && recordOf(card).outside.length === 0 && same(recordOf(card).refused.map((x) => [x.step, x.what]), [['Ask', 'touch asked']]), [recordOf(card).outside, recordOf(card).refused]);
+    // Side by side with one that waits, a command that runs is no less at work
+    const pair = await u.start('pair', '## Both\n### Runs\n- run: ls; sleep 30\n### Waits\n- run: touch asked');
+    await waitFor(() => u.step(pair, 'Waits').waits === 'approval' && u.step(pair, 'Runs').waits === 'approval', 8000, 'both cards');
+    const first = u.events.findLast((e) => e.type === 'approval_request' && e.sid === u.step(pair, 'Runs').sessions[0].id);
+    u.app.runtime.respondApproval(first.id, true);
+    await waitFor(() => !u.step(pair, 'Runs').waits, 8000, 'the command');
+    check('of two side by side only the one that was allowed is listed', same(recordOf(pair).outside.map((x) => [x.what, x.how]), [['ls; sleep 30', 'running']]), recordOf(pair).outside);
+    await u.rpc('flows.stop', pair);
+    await u.until(pair, 'stopped');
+    u.app.updateConfig({ permissionMode: 'bypass' });
     const quiet = await u.start('quiet', '## Look\nLook.');
     await u.until(quiet, 'done');
     check('nothing outside: it says so', recordOf(quiet).outside.length === 0 && recordText(recordOf(quiet)).includes('Nothing that the app knows of.') && same(recordOf(quiet).unlisted, []));

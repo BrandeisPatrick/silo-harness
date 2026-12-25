@@ -167,8 +167,8 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
   const events: FlowRecord['events'] = [];
   /** By session: the part it works on, when that began, and what the session had cost before */
   const at = new Map<string, { part: RecordPart; ms: number; before: { tokens: number; usd?: number } }>();
-  /** The commands of `run:` steps that began, by session: no entry says yet how they ended */
-  const begun = new Map<string, { at: string; step: string; entry?: number; session: string; tool: string; what: string }>();
+  /** The commands of `run:` steps that began, by session: no entry says yet how they ended. waits: one nobody has allowed yet, so nothing ran */
+  const begun = new Map<string, { did: { at: string; step: string; session: string; tool: string; what: string }; waits?: boolean }>();
   const reached = (step: string, x: Omit<FlowRecord['outside'][number], 'maybe'>): void => {
     const of = state.steps.get(step)!.step;
     outside.push({ ...x, ...(BASH_TOOLS.has(x.tool) && !(of.kind === 'command' && of.may === 'outside') ? { maybe: true as const } : {}) });
@@ -188,14 +188,19 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
         const known = at.get(e.session);
         if (s!.step.kind === 'command') {
           const before = begun.get(e.session);
-          if (before) reached(e.step, { ...before, how: 'cut' });
-          begun.set(e.session, { at: stamp(e.at), step: e.step, session: e.session, tool: 'bash', what: s!.step.command ?? '' });
+          if (before && !before.waits) reached(e.step, { ...before.did, how: 'cut' });
+          begun.set(e.session, { did: { at: stamp(e.at), step: e.step, session: e.session, tool: 'bash', what: s!.step.command ?? '' } });
         }
         // Cut off in the middle, and it goes on: the same work
         if (known && known.part.outcome === 'not finished' && known.part.round === s!.round) break;
         const part: RecordPart = { round: s!.round, ...(e.entry === undefined ? {} : { entry: e.entry + 1, ...(unit?.label ? { of: unit.label } : {}) }), session: e.session, ...whoOf(e.with), startedAt: stamp(e.at), outcome: 'not finished' };
         steps.get(e.step)!.parts.push(part);
         at.set(e.session, { part, ms: e.ms, before: { ...(state.spent.get(e.session) ?? { tokens: 0, usd: 0 }) } });
+        break;
+      }
+      case 'wait': {
+        const its = unit?.session ? begun.get(unit.session) : undefined;
+        if (its) its.waits = e.on !== null;
         break;
       }
       case 'spent': {
@@ -214,7 +219,7 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
         begun.delete(unit!.session!);
         const end = e.t === 'done' ? (e.out.exit?.toString() ?? exitOf(e.out.text)) : undefined;
         // (a journal of before these were noted, and one that ran: a command that did not run has no code)
-        if (ran && e.t === 'done' && end !== undefined) reached(e.step, { ...ran, at: stamp(e.at), how: e.out.exit === undefined ? 'cut' : e.out.exit ? 'failed' : 'ok', ...(e.out.exit === undefined ? {} : { exit: e.out.exit }) });
+        if (ran && e.t === 'done' && end !== undefined) reached(e.step, { ...ran.did, at: stamp(e.at), how: e.out.exit === undefined ? 'cut' : e.out.exit ? 'failed' : 'ok', ...(e.out.exit === undefined ? {} : { exit: e.out.exit }) });
         Object.assign(now.part, { endedAt: stamp(e.at), seconds: Math.round((e.ms - now.ms) / 1000) });
         if (e.t === 'fail') Object.assign(now.part, { outcome: 'failed', result: e.why });
         else {
@@ -276,7 +281,10 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
   }
 
   const run = runOf(state);
-  for (const c of begun.values()) reached(c.step, { ...c, how: run.state === 'running' ? 'running' : 'cut' });
+  for (const { did, waits } of begun.values()) {
+    const works = !state.over && state.steps.get(did.step)!.units.some((u) => u.session === did.session && u.state === 'running');
+    if (!waits) reached(did.step, { ...did, how: works ? 'running' : 'cut' });
+  }
   for (const r of run.steps) {
     const to = steps.get(r.step)!;
     Object.assign(to, { state: r.state, ...(r.note ? { note: r.note } : {}), ...(r.tokens === undefined ? {} : { tokens: r.tokens }), ...(r.usd === undefined ? {} : { usd: cents(r.usd) }) });
