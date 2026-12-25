@@ -295,6 +295,57 @@ const items = () => (fs.existsSync(chain) ? JSON.parse(fs.readFileSync(chain, 'u
   await svc.remove('again');
   await svc.remove('less');
 
+  // ---------- 7. Two of Silo at once ----------
+  const plugins = path.join(config, 'plugins');
+  const lock = path.join(plugins, '.lock');
+  const other = new Plugins({ layer, keychain: () => false, trash: async (d) => fs.rmSync(d, { recursive: true, force: true }) });
+  const plain = (name) => version(name, '1.0.0', {}, { 'INSTRUCTIONS.md': 'x', 'settings.json': { permissions: { allow: [`Bash(${name}:*)`] } } });
+  const [a, b] = [await svc.fetch(plain('one')), await other.fetch(plain('two'))];
+  await Promise.all([svc.install(a.review.token), other.install(b.review.token)]);
+  check('7: two installs at once are both in the record', same(Object.keys(readRecords()).sort(), ['one', 'two']), Object.keys(readRecords()));
+  await Promise.all([svc.agree('one', 'permissions.allow', true), other.agree('two', 'permissions.allow', true), other.setEnabled('one', false), svc.setEnabled('two', false)]);
+  check('7: … as are two answers and two switches', ['one', 'two'].every((n) => readRecords()[n].agreed && !readRecords()[n].enabled), readRecords());
+  const many = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'];
+  const done7 = await Promise.all(many.map((n) => silo(['install', plain(n), '--yes', '--agree', 'permissions.allow'])));
+  check('7: six commands at once too', done7.every((r) => r.code === 0) && many.every((n) => readRecords()[n]?.agreed) && !fs.existsSync(lock), [done7.filter((r) => r.code), Object.keys(readRecords())]);
+  await Promise.all(many.map((n) => silo(['remove', n])));
+  check('7: … and what they take away', same(Object.keys(readRecords()).sort(), ['one', 'two']) && many.every((n) => !fs.existsSync(path.join(plugins, n))), Object.keys(readRecords()));
+  // One that is at work is waited for, one that is gone is not
+  const holder = spawn(process.execPath, ['-e', `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(lock)}, String(process.pid)); console.log('held'); setTimeout(() => fs.rmSync(${JSON.stringify(lock)}), 700);`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise((resolve) => holder.stdout.once('data', resolve));
+  await svc.setEnabled('one', true);
+  check('7: a change waits for the one another Silo is at', holder.exitCode === 0 || !fs.existsSync(lock) || Number(fs.readFileSync(lock, 'utf8')) !== holder.pid);
+  if (holder.exitCode === null) await new Promise((resolve) => holder.once('close', resolve));
+  for (const [what, pid] of [['a process that is gone', holder.pid], ['this one, before it was started again', process.pid], ['one killed as it wrote it', '']]) {
+    write(lock, String(pid));
+    fs.utimesSync(lock, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    const t = Date.now();
+    await svc.setEnabled('one', false);
+    check(`7: the lock of ${what} is taken over`, Date.now() - t < 1000 && !fs.existsSync(lock), Date.now() - t);
+  }
+  // A review of a plugin that somebody else changed since is of something else
+  plain('one');
+  write(path.join(src('one'), 'INSTRUCTIONS.md'), 'y');
+  const seen = await svc.check('one');
+  write(path.join(src('one'), 'INSTRUCTIONS.md'), 'z');
+  await other.install((await other.check('one')).token);
+  check('7: a review of a plugin that changed since is not installed', /changed since.*look/i.test(await fails(svc.install(seen.token))) && loadInstructions(cwd).length === 0 && fs.readFileSync(path.join(plugins, 'one/INSTRUCTIONS.md'), 'utf8') === 'z');
+  await svc.remove('two');
+  // A folder with no record: said, taken over when asked to, cleared
+  const forget = (n) => writeRecords(Object.fromEntries(Object.entries(readRecords()).filter(([x]) => x !== n)));
+  forget('one');
+  let left = await silo(['install', src('one'), '--yes']);
+  check('7: a folder with no record is said, with what is in it', left.code === 1 && /plugins\/one is in the way.*one 1\.0\.0, 3 files.*--force/s.test(left.out + left.err) && !readRecords().one, left);
+  const r7 = (await svc.fetch(src('one'))).review;
+  check('7: … on the card, before it is installed', /one 1\.0\.0/.test(r7.inWay ?? ''), r7.inWay);
+  svc.cancel(r7.token);
+  left = await silo(['install', src('one'), '--yes', '--force']);
+  check('7: … --force puts the new one in its place, and the folder where it can be got back', left.code === 0 && !!readRecords().one && fs.readdirSync(path.join(plugins, '.removed')).some((n) => n.startsWith('one-')), left);
+  forget('one');
+  left = await silo(['remove', 'one']);
+  check('7: … and remove clears it', left.code === 0 && !fs.existsSync(path.join(plugins, 'one')) && /no plugin "one"/.test(await fails(svc.remove('one'))), left);
+  check('7: … but not what is no plugin\'s', /no plugin/.test(await fails(svc.remove('local'))));
+
   layer.restoreEnv();
   fs.rmSync(tmp, { recursive: true, force: true });
   done();

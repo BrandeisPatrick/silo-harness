@@ -243,7 +243,7 @@ Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provi
   plugin: `Usage: silo plugin <list|install|update|rollback|agree|set|enable|disable|remove|new|check> ...
 
   plugin list                                     what is installed: version, commit, and what of yours stands above it
-  plugin install <link> [--pick <name>] [--set <key>=<value>] [--agree <key>] [--yes]
+  plugin install <link> [--pick <name>] [--set <key>=<value>] [--agree <key>] [--yes] [--force]
   plugin update [<name>] [--agree <key>] [--take <file>] [--yes]
   plugin rollback <name>                          the version before the last update again
   plugin agree <name> [<key> ...] [--undo]        what it would change of your settings, and your yes to it
@@ -265,6 +265,7 @@ commands its hooks and servers run, and then ask; with nobody to ask (a script) 
                   without it such a setting is left out, also with --yes
   --take <file>   in an update, the new version's in the place of a file you changed (repeat it); without it yours stays
   --yes           install without asking
+  --force         put it in the place of a folder that is there without a record (that goes to the Trash)
 
 The app sees a change at once when it is open.`,
   space: `Usage: silo space <new|list|show|remove> ...
@@ -363,7 +364,7 @@ const USAGE_FLAGS = new Set(['since', 'by', 'csv']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer', 'agree', 'take']);
 const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', 'since', 'by', ...RUN_VALUE_FLAGS]);
-const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
+const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'force', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
@@ -1401,7 +1402,7 @@ function askYesNo(question, usual = false) {
  * yours give way to the new version's (--take <file>).
  */
 function answersFrom(flags, reviewed) {
-  const answers = { agree: {}, take: {} };
+  const answers = { agree: {}, take: {}, over: flags.force ? reviewed.filter((r) => r.inWay).map((r) => r.name) : [] };
   const give = (what, wanted, has, none) => {
     for (const x of wanted) {
       const of = reviewed.filter((r) => has(r, x));
@@ -1445,6 +1446,13 @@ async function agreeAndInstall(svc, r, verb, flags) {
       process.exitCode = 1;
     }
     return null;
+  }
+  for (const x of reviewed.filter((r) => r.inWay && !answers.over.includes(r.name))) {
+    if (!flags.yes && (await askYesNo(`\n${x.inWay}\nPut ${x.name} in its place? The folder goes to the Trash.`))) answers.over.push(x.name);
+    else {
+      svc.cancel(r.token);
+      fail(`${x.inWay} Add --force to put ${x.name} in its place, and the folder in the Trash.`, 1);
+    }
   }
   if (!flags.yes) await askEach(reviewed, answers);
   const plugin = await svc.install(r.token, values, answers);

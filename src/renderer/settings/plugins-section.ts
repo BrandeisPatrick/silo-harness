@@ -95,6 +95,7 @@ function broughtBlock(p: PluginFacts, answers: Answers): HTMLElement {
     { class: 'sp-plug-brought' },
     h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-detail-title' }, `${p.title}, which it needs`), h('div', { class: 'sp-plug-origin' }, originLine(p))),
     p.description ? h('div', { class: 'sp-plug-about' }, p.description) : null,
+    ...inWayNote(p),
     ...asked.mine,
     p.edited ? h('div', { class: 'sp-plug-about' }, p.edited) : null,
     ...partsList(p),
@@ -103,6 +104,9 @@ function broughtBlock(p: PluginFacts, answers: Answers): HTMLElement {
     ...remarks(p),
   );
 }
+
+/** A folder of its name that is there without a record */
+const inWayNote = (p: PluginFacts): HTMLElement[] => (p.inWay ? [h('div', { class: 'sp-plug-about' }, `${p.inWay} It goes to the Trash when you install this.`)] : []);
 
 /** What is left out, and what is wrong */
 function remarks(p: PluginFacts): HTMLElement[] {
@@ -191,7 +195,7 @@ export function pluginsSection(ctx: Ctx): Section {
       (b) =>
         void busy(b, async () => {
           try {
-            const list = await ctx.call('plugins.install', r.token, values, answers);
+            const list = await ctx.call('plugins.install', r.token, values, { ...answers, over: [r, ...r.brings].filter((x) => x.inWay).map((x) => x.name) });
             // Its details say where your files went
             for (const x of [r, ...r.brings]) if (x.edited || x.mine?.length) open.add(x.name);
             render(list);
@@ -214,6 +218,7 @@ export function pluginsSection(ctx: Ctx): Section {
       h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-form-title' }, r.title), h('div', { class: 'sp-plug-origin' }, originLine(r))),
       r.description ? h('div', { class: 'sp-plug-about' }, r.description) : null,
       was ? note(was.source === r.source ? `Takes the place of ${[was.version, was.commit].filter(Boolean).join(' · ') || 'the installed one'}. New and changed parts are marked, and the text of what changed is below.` : `A plugin ${r.name} from ${was.source} is installed. This one takes its place.`) : null,
+      ...inWayNote(r),
       ...asked.mine,
       r.edited ? h('div', { class: 'sp-plug-about' }, r.edited) : null,
       ...partsList(r),

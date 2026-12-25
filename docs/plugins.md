@@ -76,6 +76,8 @@ A skill or an agent of your own, or of the project, always keeps its name. What 
 - **Back to the version before:** the button in its row's details, or `silo plugin rollback <name>`. The settings you had agreed to then hold again, and your own files stay. One version is kept, so a second click goes forward again.
 - **Off:** its switch. Nothing of it is used, and nothing is lost: your settings are as they were without it.
 - **Remove:** its folder, and what it kept, move to the Trash, your files in `local/<plugin>` too. Permissions given to its mods are forgotten.
+- **Two at once:** the app and any number of `silo` commands change the plugins one after another; each waits for the one before.
+- **A folder nobody knows:** when a folder of the plugin's name is there without a record of where it is from, the review says what is in it. Install puts the plugin in its place and the folder in the Trash; the command does so with `--force`. `silo plugin remove <name>` clears it too.
 
 ## Where it is kept
 

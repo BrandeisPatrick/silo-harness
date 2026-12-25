@@ -111,6 +111,8 @@ export interface PluginAnswers {
   agree?: Record<string, string[]>;
   /** The files you changed where the new version's are to be used; the others stay yours */
   take?: Record<string, string[]>;
+  /** The plugins whose folder is there without a record (PluginFacts.inWay), to go to the Trash for this one */
+  over?: string[];
 }
 
 /** What a plugin says of itself, and what is in it */
@@ -142,6 +144,8 @@ export interface PluginFacts {
   mine?: PluginEdit[];
   /** … and what else of the copy it replaces is not as it was installed */
   edited?: string;
+  /** Before it is installed: a folder of its name is there that nothing says where it is from, and what is in it */
+  inWay?: string;
 }
 
 /** An installed plugin */

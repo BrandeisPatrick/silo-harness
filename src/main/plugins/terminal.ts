@@ -70,6 +70,7 @@ function factsText(r: PluginFacts & Partial<PluginReview>): string {
     [r.source, r.commit].filter(Boolean).join(' · '),
     ...(r.description ? [r.description] : []),
     ...(r.replaces ? [`Takes the place of ${[r.replaces.source, r.replaces.version, r.replaces.commit].filter(Boolean).join(' · ')}. What is new or changed is marked.`] : []),
+    ...(r.inWay ? ['', r.inWay] : []),
     ...(r.mine?.length ? ['', 'You changed these files of it:', ...r.mine.map(editText)] : []),
     ...(r.edited ? ['', r.edited] : []),
     ...(runs.length ? ['', 'Runs on this Mac as you, outside the sandbox:', ...runs.map(line)] : []),
