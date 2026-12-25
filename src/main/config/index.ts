@@ -6,7 +6,7 @@ export { baseConfig, bundledProviders, DEFAULT_DREAMING, loadConfig, normalizeCo
 export { hooksOfPlugin, SettingsHooks } from './hooks-source';
 export { hookRefused, serverRefused } from './starts';
 export { policy } from './gates';
-export { FEATURES, type HookWhat, type McpWhat, type PolicyAction, type UseKind } from './policy';
+export { FEATURES, type HookWhat, LOOK_MS, type McpWhat, type PolicyAction, type UseKind } from './policy';
 export { mostDays, toolsTaken } from './managed';
 export { managedText } from './managed-file';
 export { covers, mcpText, sampleOf, UNLISTED } from './policy-lists';

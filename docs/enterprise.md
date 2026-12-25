@@ -54,7 +54,7 @@ Files in a `managed-settings.d` folder beside it count too (`managed-settings.d/
 - **Root must own it, and root alone may write it**: the file, its folder and `managed-settings.d`. A link does not count.
 - **A file that is there and cannot be trusted stops everything.** If it fails that check, cannot be read or is not JSON, no run starts anywhere, and the reason is shown.
 - **One wrong entry** is skipped and reported, and the rest holds. In `policy` it is the other way round: a wrong entry closes. The lock counts as on, and a lock this version does not know lets no run start.
-- **A change counts within seconds**, without a restart.
+- **A change counts within seconds**, without a restart, in the app, in `silo run` and in an editor's panel. A run that is under way goes on under it from its next step: rules, tools that are off, limits, modes, and which services and models may be asked. Another model you set is for the next message.
 - **No variable and no setting moves the file.**
 - `${VAR}` is filled in from the person's environment. Write a value that must hold in full.
 

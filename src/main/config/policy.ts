@@ -328,9 +328,14 @@ function locksOf(p: Policy): ManagedLock[] {
   return locks;
 }
 
+/** How often an open app looks at the files by itself */
+export const LOOK_MS = 2000;
+
 /** The configs policy.held made, so that a session's stays the same object from step to step */
 const held = new WeakMap<AppConfig, AppConfig>();
 const listeners = new Set<() => void>();
+/** Those that read the settings again: the others look at the config that comes of it */
+const first = new Set<() => void>();
 /** The reading the listeners know of */
 let told: ManagedRead | null = null;
 
@@ -392,20 +397,23 @@ export const policy = {
   /** The policy as it was read, for `silo doctor --policy` */
   current: (): Policy | null => now().policy,
 
-  /** Calls `cb` when the files say something else than before: what is running may no longer be allowed */
-  onChange(cb: () => void): () => void {
-    listeners.add(cb);
-    return () => listeners.delete(cb);
+  /** Calls `cb` when the files say something else than before: what is running may no longer be allowed. `settings`: it is what reads the settings again */
+  onChange(cb: () => void, settings = false): () => void {
+    const set = settings ? first : listeners;
+    set.add(cb);
+    return () => set.delete(cb);
   },
 
-  /** Looks at the files (config/setup.ts does, while the app is open); true when they say something else than the last time */
-  look(): boolean {
+  /**
+   * Looks at the files and tells when they say something else than the last time. An app that is open does it every two
+   * seconds (LOOK_MS), and an agent before each step and each call: nobody waits for a restart.
+   */
+  refresh(): void {
     const { read } = now();
     const changed = told !== null && told !== read;
     told = read;
-    return changed;
+    if (changed) for (const cb of [...first, ...listeners]) cb();
   },
-  tell: (): void => listeners.forEach((cb) => cb()),
 
   /** What there is to show about it; null on a copy nobody manages */
   info(): ManagedInfo | null {

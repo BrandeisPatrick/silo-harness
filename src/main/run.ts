@@ -62,19 +62,27 @@ function checkedRules(list: 'allow' | 'deny', texts: string[] = []): string[] {
 function runConfig(o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
   const closed = policy.why('run') ?? policy.why('mode', o.mode) ?? (o.allow?.length ? policy.why('rule') : null);
   if (closed) throw refusedBy(closed);
-  const allow = checkedRules('allow', o.allow);
-  const deny = checkedRules('deny', o.deny);
   // settings.json may name the folder the app opens in; the run works in its own, with that folder's project settings
   const layered = settingsLayer.load({ ...readStoredConfig(path.join(o.dataDir, 'config.json')), workingDirectory: o.cwd });
-  let cfg = settingsLayer.recompute({ ...layered, workingDirectory: o.cwd });
-  if (o.provider) cfg = { ...cfg, provider: o.provider };
-  if (o.model) cfg = withModel(cfg, cfg.provider, o.model);
-  cfg = asSet(cfg, o);
+  checkedRules('allow', o.allow);
+  checkedRules('deny', o.deny);
+  const cfg = asSet(onModel(settingsLayer.recompute({ ...layered, workingDirectory: o.cwd }), o), o);
   const provider = resolveProvider(cfg);
   if (provider.refused) throw refusedBy(provider.refused);
   if (provider.error) throw new SiloRunError(`${provider.error} "silo doctor" shows what is set up.`);
   if (!provider.model) throw new SiloRunError(`No model is set for ${provider.label}: give one with --model.`, true);
+  return asAsked(cfg, o);
+}
+
+function onModel(cfg: AppConfig, o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
+  const next = o.provider ? { ...cfg, provider: o.provider } : cfg;
+  return o.model ? withModel(next, next.provider, o.model) : next;
+}
+
+/** `cfg` with what the run asks for beside its model */
+function asAsked(cfg: AppConfig, o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
   const rules = cfg.permissions ?? {};
+  const withThese = (list: 'allow' | 'deny') => [...new Set([...(rules[list] ?? []), ...(o[list] ?? [])])];
   return normalizeConfig({
     ...cfg,
     permissionMode: o.mode,
@@ -84,9 +92,12 @@ function runConfig(o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
     limits: { ...cfg.limits, ...(o.maxUsd ? { usd: o.maxUsd } : {}), ...(o.maxTokens ? { tokens: o.maxTokens } : {}) },
     ...(o.sandbox ? { sandbox: { ...cfg.sandbox, enabled: true } } : {}),
     ...(o.mcp === false ? { mcpServers: {} } : {}),
-    permissions: { ...rules, allow: [...(rules.allow ?? []), ...allow], deny: [...(rules.deny ?? []), ...deny] },
+    permissions: { ...rules, allow: withThese('allow'), deny: withThese('deny') },
   });
 }
+
+/** The same when an organisation's file changed under the run. What it sets goes over all of this (App.updateConfig), and is no error now */
+const again = (o: Omit<SiloRunOptions, 'prompt'>) => (cfg: AppConfig): AppConfig => asAsked(onModel(settingsLayer.recompute(cfg), o), o);
 
 /** `cfg` with what an organisation sets put back; an option that asks for something else is an error, not a run that is unlike what was asked for */
 function asSet(cfg: AppConfig, o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
@@ -262,7 +273,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     onEvent({ type: 'refused', ...(callId ? { id: callId } : {}), ...r, ...below(sid) });
   };
   if (o.secrets === false) keepSecretsFromCommands();
-  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir, config: cfg, mcp: o.mcp, unattended: refuse, audit: { source: 'silo run', run, copy: o.audit } });
+  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir, config: cfg, again: again(o), mcp: o.mcp, unattended: refuse, audit: { source: 'silo run', run, copy: o.audit } });
   tidyRecords(app);
   cfg = app.config();
 
@@ -472,7 +483,7 @@ export async function runPrompt(o: Omit<SiloRunOptions, 'prompt'>): Promise<{ pr
   const config = await readyConfig({ ...o, cwd });
   const file = o.agent === undefined ? undefined : agentGiven(cwd, config, o.agent);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'silo-prompt-'));
-  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir: dir, config, mcp: o.mcp, unattended: () => {}, audit: { source: 'silo run' } });
+  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir: dir, config, again: again({ ...o, cwd }), mcp: o.mcp, unattended: () => {}, audit: { source: 'silo run' } });
   try {
     if (o.schema !== undefined) app.prompt.add('answer', () => ANSWER_NOTE);
     if (o.mcp !== false) await app.mcp?.reload().catch(() => undefined);
@@ -569,6 +580,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       version: o.version,
       sessionsDir: path.join(dir, 'sessions'),
       config: cfg,
+      again: again({ ...o, mode }),
       mcp: o.mcp,
       audit: { source: 'silo run', run, copy: o.audit },
       unattended: (id, r) => {
