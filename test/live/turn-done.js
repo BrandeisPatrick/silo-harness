@@ -78,6 +78,7 @@ const { askUserReply } = require('../support/mock-model.js');
     let c = await cards();
     check('2: the card lists both files with their lines', c.length === 2 && /^2 files changed( \+3 −1)? Undo Review cart\.js src \+1 −1 README\.md \+2$/.test(c[1]), c);
     check('2: only the newest card can be undone', !/Undo/.test(c[0]), c);
+    check('2: beside the open pane the card\'s title is whole', await ev(`[...document.querySelectorAll('.turn-changes-title')].every((t) => t.scrollWidth <= t.clientWidth)`));
     await both('card');
     await app.click('#messages > .turn-changes:last-of-type .review');
     await app.waitFor(`document.querySelectorAll('#change-list .change-item').length > 0 && Boolean(document.querySelector('#change-detail .diff-body .add, #change-detail .diff-line'))`, 8000, 'the diff').catch(() => undefined);

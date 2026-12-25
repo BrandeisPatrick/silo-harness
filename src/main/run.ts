@@ -17,7 +17,7 @@ import { headlessApp, serverNotices } from './headless';
 import { actionLine, parseRule, probeSandbox, sandboxSettings } from './permissions';
 import { hideKnown, scrub, tilde } from './platform';
 import { withFolder } from './workspace';
-import { callSource, errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
+import { callSource, errorLine, errorMessage, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { setupSubagents } from './subagents/setup';
 import { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, keepSecretsFromCommands, savedOutputDir, saveOutput } from './tools';
@@ -276,7 +276,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
         if (ev.text) onEvent({ type: 'notice', text: ev.text });
         break;
       case 'error':
-        lastError = ev.message;
+        lastError = errorLine(ev);
         if (ev.kind === 'notice') onEvent({ type: 'notice', text: ev.message, ...(ev.message === unpriced ? { warn: true as const } : {}) });
         break;
       case 'run_end':

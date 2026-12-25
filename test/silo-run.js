@@ -194,7 +194,7 @@ const json = (r) => {
   delete state.apiKey;
   settings();
   j = json(r);
-  check('exit 1 when the service refuses, with why and no key in it', r.code === 1 && j.ok === false && j.reason === 'error' && /Invalid API key/.test(j.error) && !r.out.includes('sk-silo-test'), j);
+  check('exit 1 when the service refuses, with why and no key in it', r.code === 1 && j.ok === false && j.reason === 'error' && /Invalid API key/.test(j.error) && /\(HTTP 401 · http/.test(j.error) && !r.out.includes('sk-silo-test'), j);
   reply(calls(call('read_file', { path: 'sum.js' })), calls(call('read_file', { path: 'new.txt' })), calls(call('read_file', { path: 'yes.txt' })));
   r = await run(['--max-turns', '2', 'x']);
   requests();

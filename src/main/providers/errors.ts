@@ -53,6 +53,11 @@ export function providerError(err: unknown, cfg: AppConfig): ErrorHelp & { messa
   }
 }
 
+/** An error where nothing folds (a terminal, a CI log, an editor): its code and address in the same line */
+export function errorLine({ message, details }: { message: string; details?: string }): string {
+  return details ? `${message} (${details})` : message;
+}
+
 /** An error's message (what is wrong with the proxy or a certificate comes first), with any key the providers resolved taken out (a service's error may quote it). */
 export function errorMessage(err: unknown): string {
   return scrub(networkMessage(err) ?? (err instanceof Error ? err.message : String(err)));

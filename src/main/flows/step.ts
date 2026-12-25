@@ -5,7 +5,7 @@
 import type { FlowStep } from '../../shared/flows';
 import type { AgentEvent, SessionAgent, SessionModel } from '../../shared/types';
 import type { App, Disposer, SubagentsService } from '../app';
-import { summarize } from '../providers';
+import { errorLine, summarize } from '../providers';
 import { firstMessage, type Message, nextMessage, reminder } from './brief';
 import { FINISH, finishTool } from './finish';
 import type { Out } from './journal';
@@ -125,7 +125,7 @@ export class StepAtWork {
 
   onEvent(ev: AgentEvent): void {
     if (this.dropped) return;
-    if (ev.type === 'error' && ev.kind !== 'notice') this.error = ev.message;
+    if (ev.type === 'error' && ev.kind !== 'notice') this.error = errorLine(ev);
     if (ev.type === 'run_start') this.error = '';
     if (ev.type !== 'run_end' || ev.continued) return;
     if (this.step.step.kind === 'command') return this.commandOver(ev.reason);

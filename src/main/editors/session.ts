@@ -8,7 +8,7 @@ import type { AppHost } from '../app';
 import { formatTokens, toTranscript } from '../sessions';
 import { envOf } from '../platform';
 import { modeWords } from '../permissions';
-import { listModels, modelOf, providerNames, providerView, resolveProvider } from '../providers';
+import { errorLine, listModels, modelOf, providerNames, providerView, resolveProvider } from '../providers';
 import { skillsOn, loadSkills, SLASH_RE } from '../workspace';
 import { INTERNAL, INVALID_PARAMS, INVALID_REQUEST, type Params, RpcError } from './connection';
 import { answersOf, callOf, contentsOf, EDITS, fileOf, formOf, madeDiff, messageOf, plain, proposedDiff, resultOf } from './content';
@@ -266,7 +266,7 @@ export class EditorSession {
         break;
       case 'error':
         if (ev.kind === 'notice') this.note(ev.message);
-        else this.lastError = ev.message;
+        else this.lastError = errorLine(ev);
         break;
       case 'run_end':
         this.reply = this.thought = '';
