@@ -104,7 +104,7 @@ const KEY = 'mock-live-key-0123456789';
     await app.send('Again');
     await app.waitIdle(60_000);
     const transcript = (await app.transcript()).map((e) => e.text).join('\n');
-    check('a broken key gives the plain error, naming the provider and the variable', /OpenRouter refused the key \(HTTP 401\): Invalid API key \(mock\)/.test(transcript) && /MOCK_PROVIDER_KEY/.test(transcript), transcript.slice(-400));
+    check('a broken key gives the plain error, naming the provider and the variable', /OpenRouter refused the key: Invalid API key \(mock\)\./.test(transcript) && /MOCK_PROVIDER_KEY/.test(transcript), transcript.slice(-400));
     check('the key is nowhere in the window', !(await app.evaluate('document.documentElement.outerHTML')).includes(KEY));
     mock.state.apiKey = undefined;
 

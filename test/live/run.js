@@ -73,6 +73,7 @@ const SCRIPTS = [
   { name: 'typed-text' },
   { name: 'run-ends' },
   { name: 'turn-done' },
+  { name: 'run-error' },
   { name: 'queue-look' },
   { name: 'queue-send-now' },
   { name: 'quiet' },

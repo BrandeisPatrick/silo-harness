@@ -3,7 +3,7 @@ import type { McpCallNames } from './mcp';
 import type { ImageInfo } from './images';
 import type { AutoBlock } from './auto-mode';
 import type { ArtifactInfo } from './workspace';
-import type { CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PlanInfo, QuestionAnswer, QueuedMessage, SessionMeta, TaskItem, UserQuestion } from './session';
+import type { CompactionInfo, ContextInfo, ErrorHelp, MessageOrigin, PlanInfo, QuestionAnswer, QueuedMessage, SessionMeta, TaskItem, UserQuestion } from './session';
 import type { CallRecord, RunInfo, RunResult } from './history';
 
 export type AgentEvent =
@@ -58,7 +58,8 @@ export type AgentEvent =
   /** With `compaction` the summary replaced the earlier messages; with `error` nothing changed */
   | { type: 'compact_end'; compaction?: CompactionInfo; error?: string }
   /** kind 'notice' is informational (shown as a note, not an error), e.g. a model that runs without tools */
-  | { type: 'error'; message: string; kind?: 'error' | 'notice' }
+  /** details, fix: with the error that ended a run (its card offers what puts it right) */
+  | ({ type: 'error'; message: string; kind?: 'error' | 'notice' } & ErrorHelp)
   | { type: 'session_changed'; session: SessionMeta }
   /** A user-role message entered the conversation (typed, queued, or delivered by a schedule, another session, the remote or a mod) */
   | { type: 'user_message'; text: string; images: number; origin: MessageOrigin; turn?: number; from?: string }

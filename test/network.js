@@ -275,10 +275,14 @@ const words = (url, init) => P.netFetch(url, init).then(() => 'it worked', (err)
     const { testProvider, resolveProvider } = dist('providers/providers.js');
     const { isRetryable } = dist('providers/retry.js');
     const { defaultConfig } = dist('config/config.js');
-    const provider = resolveProvider({ ...defaultConfig(), provider: 'corp', providers: { corp: { type: 'openai-compatible', baseURL: `${here}/v1`, apiKey: 'k-123456', model: 'm' } } });
+    const { providerError } = dist('providers/errors.js');
+    const corp = { ...defaultConfig(), provider: 'corp', providers: { corp: { type: 'openai-compatible', baseURL: `${here}/v1`, apiKey: 'k-123456', model: 'm' } } };
+    const provider = resolveProvider(corp);
     const tested = await testProvider(provider);
     check("and a provider, whose test names it", !tested.ok && /^OpenAI-compatible: Could not reach localhost:\d+: its certificate is signed by "Grid Internal CA"/.test(tested.error), tested.error);
     const failure = await P.netFetch(`${here}/`).catch((e) => e);
+    const ends = providerError(failure, corp);
+    check('… and as the end of a run: the same sentence, the code apart, and the way to the network settings', /^Could not reach localhost:\d+: its certificate is signed by "Grid Internal CA"/.test(ends.message) && ends.fix === 'network' && ends.details.includes(' · ') && !ends.details.startsWith('http'), ends);
     check('an unknown certificate is not tried six times', !isRetryable(failure) && isRetryable(new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ECONNREFUSED' }) })));
     P.useNetwork({ caFile: ca.file });
   }

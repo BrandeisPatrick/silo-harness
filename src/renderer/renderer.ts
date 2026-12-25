@@ -474,7 +474,7 @@ function renderTranscript(items: TranscriptItem[]): void {
     } else if (item.role === 'compaction') {
       addCompaction(item.compaction);
     } else if (item.role === 'note') {
-      addSystemMessage(item.text, item.level);
+      connection.runError(addSystemMessage(item.text, item.level), item);
     } else if (item.role === 'tool') {
       if (item.name === 'submit_plan' && item.ok) return;
       const card = addToolCard(item.name, item.args);
@@ -841,8 +841,7 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       showPaneTab('browser');
       break;
     case 'error':
-      addSystemMessage(ev.message, ev.kind === 'notice' ? 'notice' : 'error');
-      if (/fetch failed|ECONNREFUSED|ENOTFOUND|Could not reach|network/i.test(ev.message)) void checkConnection();
+      connection.runError(addSystemMessage(ev.message, ev.kind === 'notice' ? 'notice' : 'error'), ev, true);
       break;
     case 'session_changed':
       onSessionChanged(ev.session);
@@ -867,6 +866,7 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       if (ev.reason === 'plan') showPlanReady();
       // The turn's header stops counting; with its answer in, the process folds away
       turnFold.runEnded(ev.reason);
+      if (ev.reason === 'done') connection.runWorked();
       if (!ev.continued) {
         // Queued messages normally come back through queue_dropped before this; anything still listed goes back too.
         // After "Send now" they stay queued for the next run (and the chosen one becomes its bubble).
@@ -1146,9 +1146,10 @@ const connection = createConnection({
   refreshContext,
   hideBrowser: () => oc.browser.setVisible(false),
   syncBrowser: () => syncBrowserView(),
+  send: (text) => void sendPlain(text),
   syncSpin,
 });
-const { checkConnection, chooseFolder } = connection;
+const { chooseFolder } = connection;
 
 function toggleSidebar(): void {
   shell.classList.toggle('sidebar-collapsed');

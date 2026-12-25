@@ -259,8 +259,16 @@ export interface SessionMeta {
   flow?: { run: string; step: string };
 }
 
+/** What an error that ended a run says beside its words */
+export interface ErrorHelp {
+  /** What only a support request needs: the HTTP code, the address, the model */
+  details?: string;
+  /** What puts it right, for its button: the key, Ollama started on this machine, the provider's address, the way to the network */
+  fix?: 'key' | 'ollama' | 'address' | 'network';
+}
+
 /** A line of the window's own about a turn (an error, why the run stopped, what a hook did); no model is sent it */
-export interface SessionNote {
+export interface SessionNote extends ErrorHelp {
   level: 'error' | 'notice' | 'info';
   text: string;
   /** When it was said, in ms */

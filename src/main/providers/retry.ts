@@ -109,10 +109,19 @@ export function isConnectionError(err: unknown): boolean {
   return CONNECTION_TEXT.test(String(e?.message ?? '')) || CONNECTION_TEXT.test(String(e?.cause?.message ?? ''));
 }
 
+/** Nothing listens at an address of this computer: no wait helps, something has to be started */
+export function refusedHere(err: unknown): boolean {
+  type E = { code?: string; address?: string; cause?: E; errors?: E[] };
+  const all: E[] = [];
+  for (let e = err as E | undefined; e && all.length < 8; e = e.cause) all.push(e, ...(e.errors ?? []));
+  const at = all.filter((e) => e.code === 'ECONNREFUSED' && e.address).map((e) => e.address!);
+  return at.length > 0 && at.every((a) => /^(127\.|::1$|::ffff:127\.|0\.0\.0\.0$)/.test(a));
+}
+
 /** True when another try of the same request may succeed: a passing fault of the service or the connection. */
 export function isRetryable(err: unknown): boolean {
   if (!err || isAbort(err)) return false;
-  if (isContextLengthError(err)) return false;
+  if (isContextLengthError(err) || refusedHere(err)) return false;
   // A certificate nobody here knows, a proxy that wants a password: the next try ends the same
   if (networkCause(err).own?.final) return false;
   const e = err as Loose;

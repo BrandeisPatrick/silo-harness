@@ -50,6 +50,7 @@
 - **Each changed file has its line.** An edit is never folded in with commands or reads, so its +/− stands by its own name ([details](docs/reference.md#tools)).
 - **Your answers stay.** A question and what you answered remain in the conversation, and the Markdown export has them, and your decisions on plans, with the time ([details](docs/reference.md#questions)).
 - **Change a plan before it is built.** Edit on the plan card makes it a text field; Build it builds your version ([details](docs/reference.md#plans)).
+- **Errors you can act on.** One message in plain words with the button that helps, such as Start Ollama or Change key, and the codes under Details ([details](docs/reference.md#retries)).
 - **Pictures and binaries.** Reading a file that is not text says what it is instead of filling the conversation with its bytes.
 - **Plugins you changed.** An update names the plugin files you edited before it replaces them, and keeps yours beside the plugin ([details](docs/plugins.md#updating-turning-off-removing)).
 - **When a run goes in circles.** How often a cut reply is continued, and after how many identical calls the agent is stopped, are settings now ([details](docs/reference.md#retries)).
@@ -62,6 +63,7 @@
 - **The right session.** A message, a commit or a pull request goes to the session you made it in, also when you open another one meanwhile.
 - **Why a run stopped.** An error stays in its conversation, and a session that failed out of sight has a red mark in the sidebar ([details](docs/reference.md#sessions)).
 - **Closing the window.** On a Mac the sessions go on when you close it, and quitting asks first while any of them works ([details](docs/reference.md#sessions)).
+- **A gateway that is down.** The error says which address could not be reached instead of "Connection error."
 - **Compacting one session.** `/compact` and slow commands no longer block the chat bar of every other session.
 - **Typing never answers a card.** A letter typed in the chat bar while a card waits stays text, and a card you cannot see takes no key ([details](docs/reference.md#approval-cards)).
 - **Two projects at once.** A session keeps its own project's settings, variables, hooks and MCP servers when another project is on screen ([details](docs/reference.md#sessions)).

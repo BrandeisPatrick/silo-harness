@@ -8,7 +8,7 @@ import { subagentLimits } from '../config';
 import { cardRules, isPermissionMode, normalizeStoredRules } from '../permissions';
 import { appClosed, projectFolder } from '../platform';
 import { modelOf, sessionConfig } from '../providers';
-import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PermissionMode, PlanInfo, RefusedAction, RunEndReason, SendResult, SessionMeta, SessionAgent, SessionModel, SessionNote, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
+import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ErrorHelp, ImageAttachment, LiveState, PermissionMode, PlanInfo, RefusedAction, RunEndReason, SendResult, SessionMeta, SessionAgent, SessionModel, SessionNote, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
 import type { App, Disposer } from '../app';
 import type { ArtifactStore } from '../outputs';
@@ -646,10 +646,10 @@ export class SessionRuntime {
   }
 
   /** Keeps a line of the window's with the session, at the turn it came in (sessions/notes.ts). */
-  private note(id: string, level: SessionNote['level'], text: string): void {
+  private note(id: string, level: SessionNote['level'], text: string, { details, fix }: ErrorHelp = {}): void {
     const s = this.opts.store.get(id);
     if (!s) return;
-    s.notes = addNote(s.notes, { turn: shownUserCount(s) - 1, level, text, at: Date.now() });
+    s.notes = addNote(s.notes, { turn: shownUserCount(s) - 1, level, text, at: Date.now(), ...(details ? { details } : {}), ...(fix ? { fix } : {}) });
     // (the run's end saves the ones it brought)
     if (!this.isRunning(id)) this.opts.store.save(s, false);
   }
@@ -687,7 +687,7 @@ export class SessionRuntime {
     switch (ev.type) {
       case 'error':
         if (ev.kind !== 'notice') l.error = ev.message;
-        this.note(id, ev.kind === 'notice' ? 'notice' : 'error', ev.message);
+        this.note(id, ev.kind === 'notice' ? 'notice' : 'error', ev.message, ev);
         break;
       case 'run_start':
         Object.assign(l, { running: true, error: undefined, startedAt: Date.now(), turnStartedAt: undefined, turnSeen: false, waitingSince: undefined, text: '', thinking: '', model: this.opts.store.get(id)?.model ? undefined : modelOf(this.opts.config()) });

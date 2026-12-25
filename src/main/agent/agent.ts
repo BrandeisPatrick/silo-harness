@@ -27,7 +27,7 @@ import type { HookEvent } from '../../shared/hooks';
 import type { FireContext, HookEngine, HookOutcome } from '../hooks';
 import { userMessage, type PromptParts } from './prompt';
 import { SessionPrompt } from './session-prompt';
-import { errorMessage, providerErrorMessage } from '../providers';
+import { errorMessage, providerError } from '../providers';
 import { complete, noToolsNotice, uniqueCallIds, type CompletionHost, type Reply } from '../providers';
 import { callSource, chargeSession, runCost, startRequest, startRunTally, takeRunTally, type CallInfo, type CallSource } from '../providers';
 import { logModelId } from '../providers';
@@ -933,7 +933,7 @@ export class Agent {
       if (signal.aborted) reason = 'aborted';
       else {
         reason = 'error';
-        this.emit({ type: 'error', message: providerErrorMessage(err, cfg) });
+        this.emit({ type: 'error', ...providerError(err, cfg) });
       }
     } finally {
       try {

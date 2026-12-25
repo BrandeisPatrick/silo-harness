@@ -546,7 +546,8 @@ transcript/       transcript.ts (following new content, user and system bubbles,
 bars/             header.ts (the mode and model chips and their menus, applyConfigToUi, config:changed), modes.ts, effort.ts,
                   provider-view.ts, status-line.ts (run state, the status line, the spinners' one timer, compaction status,
                   /compact), connection.ts (the Ollama check and banner, the folder picker, the recent-projects row), setup.ts
-                  (the setup strip and its actions, "Start Ollama"), update-line.ts
+                  (the setup strip and its actions, "Start Ollama"), run-error.ts (the buttons and details of the error that ended a run),
+                  update-line.ts
 flows/            the Flow tab: flow-panel.ts (what is on screen and why: a run, a flow before it runs, the list, or the
                   sub-sessions), flow-model.ts (pure, test/flow-panel.js: a FlowRun and a width become cards, boxes, lines and
                   their texts), flow-graph.ts (draws them; every card keeps its element, only what changed is written),

@@ -15,7 +15,7 @@ fs.mkdirSync(process.env.SILO_HARNESS_CONFIG_DIR);
 
 const C = dist('providers/key-command.js');
 const P = dist('providers/providers.js');
-const { providerErrorMessage } = dist('providers/errors.js');
+const { providerError, providerErrorMessage } = dist('providers/errors.js');
 const { keyPlace } = dist('providers/provider-keys.js');
 const { validateProviderEntry } = dist('config/provider-presets.js');
 const { defaultConfig, normalizeConfig } = dist('config/config.js');
@@ -87,6 +87,7 @@ const reading = (printed, now) => {
   let err = await failure(ask(cfg));
   check('… once: the second refusal is the answer', err?.status === 401 && one.runs() === 3 && sent().length === 2, sent());
   check('… and it names keyCommand', /^Company refused the key \(HTTP 401\).*Check providers\.co\.keyCommand\.$/.test(providerErrorMessage(err, cfg)), providerErrorMessage(err, cfg));
+  check('… whose button in the conversation goes to the provider, not to a key', providerError(err, cfg).fix === 'address', providerError(err, cfg));
   mock.state.requests.length = 0;
   err = await failure(ask(cfg));
   check('a command that prints the refused token again: nothing is sent twice', err?.status === 401 && one.runs() === 4 && sent().length === 1, sent());
@@ -117,6 +118,7 @@ const reading = (printed, now) => {
   err = await failure(ask(cfgOf({ keyCommand: "echo 'Not signed in. Run co login. tok-first-0123456789' >&2; exit 3" })));
   let said = providerErrorMessage(err, cfg);
   check('a command that fails: its last line and what to do, scrubbed, and nothing is sent', said === 'The command that prints the key for Company failed with exit code 3: Not signed in. Run co login. …. Run it in a terminal to see why; it is keyCommand in your settings.json.' && !mock.state.requests.length, said);
+  check('… in the conversation the same words, once', providerError(err, cfg).message === said && providerError(err, cfg).fix === 'address', providerError(err, cfg));
   err = await failure(P.makeClient(cfgOf({ type: 'anthropic', baseURL: base, keyCommand: 'true' })).native.messages.create({ model: 'm', max_tokens: 5, messages: [{ role: 'user', content: 'hi' }] }));
   check("… in Anthropic's client too", /^The command that prints the key for Company printed nothing\./.test(providerErrorMessage(err, cfg)), providerErrorMessage(err, cfg));
   C.keyCommandTiming.limitMs = 300;
