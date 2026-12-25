@@ -14,6 +14,7 @@ const { runApp } = require('./support/run-app.js');
 const { appendToLog, appendToFile, dayFiles, hashOf, readLog } = dist('records/audit-file.js');
 const { AuditLog } = dist('records/audit-log.js');
 const { short, targetOf } = dist('records/audit-line.js');
+const { newGoal } = dist('agent/goal.js');
 
 const linesOf = (dir) => {
   const out = [];
@@ -160,7 +161,17 @@ const pick = (o, ...keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== un
   t.hooks({ PreToolUse: `cat >/dev/null; echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'` });
   lines = await go([call('bash', { command: 'mkdir d' })]);
   check('… and one that allows', tools(lines)[0].decision === 'allowed' && tools(lines)[0].by === 'hook' && !!tools(lines)[0].hook, tools(lines));
+  t.hooks({ PermissionRequest: `cat >/dev/null; echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'` });
+  lines = await go([call('bash', { command: 'mkdir e' }), call('bash', { command: 'date -u' })]);
+  check('one that answers a card, and the rule that would have had a person asked', tools(lines).every((l) => l.decision === 'allowed' && l.by === 'hook' && l.hook?.includes('PermissionRequest')) && !tools(lines)[0].rule && tools(lines)[1].rule === 'Bash(date:*)', tools(lines));
   t.hooks({});
+
+  // A goal's command has no row in the chat, and a line here all the same
+  const stored = app.store.get(s.id);
+  stored.goal = newGoal('the file is there', Date.now(), 'ls a.txt');
+  lines = await go([]);
+  check("the command of a goal, which the chat does not show", same(tools(lines), [{ tool: 'bash', target: 'ls a.txt', decision: 'allowed', by: 'rule', rule: 'Bash(ls:*)' }]) && stored.goal?.state === 'met', { lines: tools(lines), goal: stored.goal });
+  delete stored.goal;
 
   lines = await go([{ id: 'bad', name: 'bash', args: undefined, rawArgs: '{' }, call('no_such_tool', {})]);
   check('a call that never came to a decision was not run, and by nobody', tools(lines).every((l) => l.decision === 'not run' && !l.by) && tools(lines).length === 2, tools(lines));

@@ -21,6 +21,8 @@ export type AgentEvent =
   /** `halted`, when it was not its own doing that it did not go through. refused: the user, a rule, a hook, Auto mode's check or a flow's `may` said no. stopped: a stop ended it on its way. skipped: a stop came before it ran */
   /** `decided`: what let it run or kept it from running; none when it never came to that (bad arguments, an unknown tool) */
   | { type: 'tool_end'; id: string; name: string; result: string; ok: boolean; halted?: 'refused' | 'stopped' | 'skipped'; image?: string; durationMs?: number; sandbox?: SandboxMark; decided?: ToolDecision }
+  /** A call of the app's own that is in no conversation (a goal's command): no row, but the audit log has it */
+  | { type: 'call_unseen'; name: string; args: unknown; ok: boolean; decided?: ToolDecision }
   /**
    * Token usage of one model call (prompt = input incl. history and cached tokens, completion = generated). Emitted
    * after each call. The cache counts, of the prompt, only when the provider reports them.

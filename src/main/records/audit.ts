@@ -54,11 +54,12 @@ export function follow(app: App, note: Note, run?: string): () => void {
         began(id, g);
         g.calls.set(ev.id, targetOf(ev.name, ev.args));
         return;
+      case 'call_unseen':
       case 'tool_end': {
         const d = ev.decided;
-        const target = g.calls.get(ev.id);
-        g.calls.delete(ev.id);
-        note({ event: 'tool', ...about(id), run: g.run, tool: ev.name, target, decision: d ? (d.ok ? 'allowed' : d.by === 'stop' ? 'not run' : 'refused') : 'not run', by: d?.by, rule: d?.rule, hook: d?.hook, from: d?.from, scope: d?.scope, ...(d?.ok ? { ok: ev.ok, ms: ev.durationMs } : {}) });
+        const target = ev.type === 'call_unseen' ? targetOf(ev.name, ev.args) : g.calls.get(ev.id);
+        if (ev.type === 'tool_end') g.calls.delete(ev.id);
+        note({ event: 'tool', ...about(id), run: g.run, tool: ev.name, target, decision: d ? (d.ok ? 'allowed' : d.by === 'stop' ? 'not run' : 'refused') : 'not run', by: d?.by, rule: d?.rule, hook: d?.hook, from: d?.from, scope: d?.scope, ...(d?.ok ? { ok: ev.ok, ms: ev.type === 'tool_end' ? ev.durationMs : undefined } : {}) });
         return;
       }
       case 'run_end':

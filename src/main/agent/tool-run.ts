@@ -113,7 +113,11 @@ function askedByManaged(host: ToolRunHost, name: string, args: unknown, cwd: str
  * not in the conversation (goal-command.ts), so the window gets no row for it.
  */
 export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool[], ctx: ToolContext, timing?: ToolTimer, opts: { row?: boolean } = {}): Promise<{ result: ToolResult } | PreparedTool> {
-  const row = (ev: Extract<AgentEvent, { type: 'tool_start' | 'tool_end' }>) => (opts.row === false ? undefined : host.emit(ev));
+  let args: unknown = readArgs(call.function.arguments);
+  const row = (ev: Extract<AgentEvent, { type: 'tool_start' | 'tool_end' }>) => {
+    if (opts.row !== false) host.emit(ev);
+    else if (ev.type === 'tool_end') host.emit({ type: 'call_unseen', name, args, ok: ev.ok, decided: ev.decided });
+  };
   const name = call.function.name;
   // The call's timing ends with how it ended (agent/perf.ts Outcome); an early exit ends it as failed or blocked
   const end = (r: ToolResult, outcome: Outcome): { result: ToolResult } => {
@@ -122,7 +126,6 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   };
   // Its row's end when it does not run, with what kept it from running (none: it was no call that could)
   const unrun = (result: string, decided?: ToolDecision, halted?: 'refused' | 'skipped') => row({ type: 'tool_end', id: call.id, name, result, ok: false, ...(halted ? { halted } : {}), durationMs: 0, ...(decided ? { decided } : {}) });
-  let args: unknown = readArgs(call.function.arguments);
   if (args === undefined) {
     row({ type: 'tool_start', id: call.id, name, args: call.function.arguments });
     const content = `Error: arguments for ${name} were not valid JSON, so it was not run. Send the call again with valid JSON. They were: ${truncate(call.function.arguments, 500)}`;
