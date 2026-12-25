@@ -115,7 +115,38 @@ export function writesOutside(paths: string[], line: LineFolders, cwd: string, f
  * folder (dirs[0]) by its text, as before.
  */
 export function secretAt(p: string, folders: LineFolders): boolean {
-  return folders.dirs.some((d, i) => isSecretPath(p, d) || (i > 0 && SECRET_PATH_RE.test(path.resolve(d, expandHome(p)))));
+  if (folders.dirs.some((d, i) => isSecretPath(p, d) || (i > 0 && SECRET_PATH_RE.test(path.resolve(d, expandHome(p)))))) return true;
+  // The files themselves, which may be links; one that is in the session's folder after all is judged by its path there
+  const own = realish(folders.dirs[0]);
+  return (placements(p, folders) ?? []).flatMap(filesNamed).some((f) => {
+    const real = realish(f);
+    return holds(own, real) ? isSecretPath(path.relative(own, real)) : leadsToSecret(f, '/', real);
+  });
+}
+
+/** Files looked at for one word of a command, at most */
+const MAX_NAMED = 500;
+
+/** The files a word with wildcards names (docs/*.md), as the shell does: links too, dotfiles only when asked for */
+function filesNamed(abs: string): string[] {
+  if (!/[*?[]/.test(abs)) return [abs];
+  let at = ['/'];
+  for (const seg of abs.split('/').filter(Boolean)) {
+    if (!/[*?[]/.test(seg)) {
+      at = at.map((d) => path.join(d, seg));
+      continue;
+    }
+    // (a set of characters counts as any one of them)
+    const re = new RegExp(`^${seg.split(/(\*+|\?|\[[^\]]+\])/).map((t, i) => (i % 2 ? (t[0] === '*' ? '.*' : '.') : escapeRegex(t))).join('')}$`, 's');
+    at = at.flatMap((d) => {
+      try {
+        return fs.readdirSync(d).filter((n) => re.test(n) && (n[0] !== '.' || seg[0] === '.')).map((n) => path.join(d, n));
+      } catch {
+        return [];
+      }
+    }).slice(0, MAX_NAMED);
+  }
+  return at;
 }
 
 /** A word `cd` may take as one plain literal folder: bare (no expansion, glob or escape), or one quoted word */
@@ -245,13 +276,30 @@ export function isSecretPath(p: string, cwd = '/'): boolean {
   return false;
 }
 
+/**
+ * isSecretPath for a file or folder that is about to be read: by its name, and by where it is (`real`). A link in a repository
+ * leads wherever its author wrote, docs/notes.md to ~/.aws/credentials. (Given `real`, it looks at no disk.)
+ */
+export function leadsToSecret(p: string, cwd = '/', real = realish(path.resolve(cwd, expandHome(p)))): boolean {
+  if (isSecretPath(p, cwd) || isSecretPath(real)) return true;
+  // (a home folder that is itself reached through a link)
+  return homes().some((h) => holds(realHome(h), real) && isSecretPath(path.join(h, path.relative(realHome(h), real))));
+}
+
+const realHomes = new Map<string, string>();
+function realHome(h: string): string {
+  let real = realHomes.get(h);
+  if (!real) realHomes.set(h, (real = realish(h)));
+  return real;
+}
+
 /** Why a walk of the home folder, /, /Users or /Volumes asks: macOS raises a row of privacy prompts in the app's name */
 export const SCAN_REASON = 'scans the home folder';
 
 /** True for a folder whose walk reaches the folders macOS guards: the home folder (any /Users/<name>), ~/Library, /, /Users, /Volumes. */
 function isScanRoot(abs: string): boolean {
   const h = os.homedir();
-  return abs === '/' || abs === '/Users' || abs === '/Volumes' || abs === h || abs === path.join(h, 'Library') || path.dirname(abs) === '/Users';
+  return abs === '/' || abs === '/Users' || abs === '/Volumes' || abs === h || abs === realHome(h) || abs === path.join(h, 'Library') || path.dirname(abs) === '/Users';
 }
 
 /**
@@ -404,7 +452,8 @@ function realish(p: string): string {
   const rest: string[] = [];
   for (let i = 0; i < 64; i++) {
     try {
-      return path.join(fs.realpathSync(cur), ...rest.reverse());
+      // (native: on a Mac's disk, where .ENV is .env, the name comes back as it is there)
+      return path.join(fs.realpathSync.native(cur), ...rest.reverse());
     } catch {
       const up = path.dirname(cur);
       if (up === cur) return p;

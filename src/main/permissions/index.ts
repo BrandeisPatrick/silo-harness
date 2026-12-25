@@ -3,7 +3,7 @@
 // in Auto mode (auto-rules.ts) and the shell sandbox with its profile (sandbox.ts, sandbox-profile.ts).
 export { actionDetails, actionKey, actionLine, allowedNote, alwaysAskReason, AUTO_NOTE_PREFIX, blockedReason, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, UNAVAILABLE_REASON } from './auto-rules';
 export { commandWritesRuleFile, guardCommand, guardWrite } from './command-guard';
-export { commandIn, isHomeScanRoot, isSecretPath, judgedCommand, protectedWrite, PROTECTED_REASONS, SCAN_REASON, setAppDataDir, shellStart, writesRuleFile } from './paths';
+export { commandIn, isHomeScanRoot, isSecretPath, judgedCommand, leadsToSecret, protectedWrite, PROTECTED_REASONS, SCAN_REASON, setAppDataDir, shellStart, writesRuleFile } from './paths';
 export { isReadOnlyCall, isReadOnlyCommand } from './read-only';
 export { bashAllow, BASH_TOOLS, cardRules, compileRules, deniedByRule, EDIT_TOOLS, globSource, mcpRuleMatches, normalizeStoredRules, parseRule, pathAllow, realPath, ruleVerdict, storedLists } from './rules';
 export { BLOCK_KIND_WORDS, brokenProfile, deniedPorts, detectBlock, outputLines, probeSandbox, profileFor, realish, SANDBOX_EXEC, sandboxableFolder, sandboxEnv, sandboxHostNow, sandboxSettings, sandboxWord, siteBlock, skipsSandbox } from './sandbox';

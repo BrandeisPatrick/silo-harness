@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { isSecretPath } from '../permissions';
+import { leadsToSecret } from '../permissions';
 import { diskOf, MachineError } from '../machines';
 import { configDir, onMachine, tilde } from '../platform';
 
@@ -168,7 +168,7 @@ function importFile(ref: string, from: string, ctx: ImportCtx, stack: string[]):
   if (SECRET_RE.test(base)) return null;
   // No dotfile without an extension (.npmrc, .netrc), nothing under .git, nothing the guard counts as a secret
   if (base.startsWith('.') && !RULE_DOTFILES.includes(base)) return null;
-  if (abs.split(path.sep).includes('.git') || isSecretPath(abs)) return null;
+  if (abs.split(path.sep).includes('.git') || leadsToSecret(abs)) return null;
   if (!ctx.roots.some((r) => inside(abs, r))) return null;
   const real = realpath(abs);
   if (!ctx.roots.some((r) => inside(real, realpath(r)))) return null;
@@ -198,7 +198,8 @@ export function loadInstructions(cwd: string, opts: InstructionOptions = {}): In
 
   const take = (file: string, label: string): InstructionFile | null => {
     const real = realpath(file);
-    if (ctx.seen.has(real)) return null;
+    // (an AGENTS.md in the repository that is a link to ~/.aws/credentials would go into every request)
+    if (ctx.seen.has(real) || leadsToSecret(file)) return null;
     const raw = readText(file);
     if (raw === null) return null;
     ctx.seen.add(real);
@@ -256,7 +257,7 @@ async function readThere(cwd: string): Promise<void> {
   const git = await Promise.all(up.map((d) => disk.stat(path.posix.join(d, '.git'))));
   const root = git.map(Boolean).lastIndexOf(true);
   const dirs = root < 0 ? [at] : up.slice(root);
-  const text = async (file: string): Promise<string | null> => ((await disk.stat(file))?.kind === 'file' ? (await disk.read(file, 256 * 1024)).toString('utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim() : null);
+  const text = async (file: string): Promise<string | null> => ((await disk.stat(file))?.kind === 'file' && !leadsToSecret(file, '/', await disk.real(file)) ? (await disk.read(file, 256 * 1024)).toString('utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim() : null);
   const found = await Promise.all(
     dirs.map(async (dir) => {
       const texts = await Promise.all([...SHARED_NAMES, ...OWN_NAMES].map(async (name) => ({ name, text: await text(path.posix.join(dir, name)) })));

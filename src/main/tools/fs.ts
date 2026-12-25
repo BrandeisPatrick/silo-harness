@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
-import { isHomeScanRoot, isSecretPath } from '../permissions';
+import { isHomeScanRoot, leadsToSecret } from '../permissions';
 import { type Disk, diskOf, filesThere, machine, quoted } from '../machines';
 import { allCrlf, asCrlf, BOM, encodeText, localPart, WORKTREES_DIR } from '../platform';
 import type { Tool, ToolContext } from './types';
@@ -25,6 +25,9 @@ export function resolvePath(cwd: string, p: string, home = os.homedir()): string
 interface Place {
   disk: Disk;
   file: string;
+  /** The same as the call names it, and with every link on the way followed */
+  named: string;
+  real: string;
   /** The session's folder on that disk */
   cwd: string;
 }
@@ -37,22 +40,30 @@ interface Place {
 async function placeOf(ctx: ToolContext, raw: unknown): Promise<Place> {
   const { disk, at: cwd } = diskOf(ctx.cwd);
   const p = String(raw ?? '.');
-  if (!disk.host) return { disk, file: resolvePath(cwd, p), cwd };
+  const here = async (d: Disk, file: string): Promise<Place> => ({ disk: d, file, named: file, real: await d.real(file), cwd });
+  if (!disk.host) return here(disk, resolvePath(cwd, p));
   const mine = resolvePath('/', p);
-  if (/^[/~]/.test(p) && [path.dirname(savedOutputDir('x')), ...(ctx.skills ?? []).map((s) => path.dirname(s.path))].some((d) => mine.startsWith(d + path.sep))) return { ...diskOf(mine), file: mine, cwd };
-  return { disk, file: await disk.real(resolvePath(cwd, p, await disk.home())), cwd };
+  if (/^[/~]/.test(p) && [path.dirname(savedOutputDir('x')), ...(ctx.skills ?? []).map((s) => path.dirname(s.path))].some((d) => mine.startsWith(d + path.sep))) return here(diskOf(mine).disk, mine);
+  const named = resolvePath(cwd, p, await disk.home());
+  const real = await disk.real(named);
+  return { disk, file: real, named, real, cwd };
 }
 
 /**
  * A read of a secret path (keys, credentials, .env, the app's own data), or a walk (`walks`: grep, glob) rooted at the
  * home folder, ~/Library, /, /Users or /Volumes, asks first: the rules decide (Bypass runs it, Auto mode's check or a
- * card with "reads secrets" or "scans the home folder" otherwise). Null when it may go on, else the message for the model.
+ * card with "reads secrets" or "scans the home folder" otherwise). A link counts as what it leads to, and the card names
+ * both. Null when it may go on, else the message for the model.
  */
-async function approveRead(ctx: ToolContext, name: string, target: string, cwd: string, walks = false): Promise<string | null> {
-  if (!isSecretPath(target, cwd) && !(walks && isHomeScanRoot(target, cwd))) return null;
-  const approval = await ctx.approve(name, target, target);
+async function approveRead(ctx: ToolContext, name: string, { named, real, cwd }: Place, walks = false): Promise<string | null> {
+  const asks = (p: string): boolean => leadsToSecret(p, cwd, p) || (walks && isHomeScanRoot(p, cwd));
+  if (!asks(named) && !asks(real)) return null;
+  const approval = asks(named) ? await ctx.approve(name, named, named) : await ctx.approve(name, `${named}\n(a link to ${real})`, real);
   return approval.ok ? null : approval.message;
 }
+
+/** Whether a file below a search's root is a secret, judged below where the root really is: a link to ~/.docker holds its config.json */
+const secretBelow = ({ file, real }: Place, rel: string): boolean => leadsToSecret(path.join(file, rel), '/', path.join(real, rel));
 
 /** A file's mtime and size */
 interface Stamp {
@@ -169,7 +180,7 @@ export const readFile: Tool = {
     const place = await placeOf(ctx, args.path);
     const { disk, file } = place;
     const key = disk.full(file);
-    const refused = await approveRead(ctx, 'read_file', file, place.cwd);
+    const refused = await approveRead(ctx, 'read_file', place);
     if (refused) return { content: refused };
     const kind = await kindOf(place);
     if (kind === 'pdf') return { content: await pdfText(place, args.pages, ctx.signal) };
@@ -552,8 +563,9 @@ export const listDirectory: Tool = {
     properties: { path: { type: 'string', description: 'Directory path (default: working directory)' } },
   },
   async run(args, ctx) {
-    const { disk, file: dir, cwd } = await placeOf(ctx, args.path);
-    const refused = await approveRead(ctx, 'list_directory', dir, cwd);
+    const place = await placeOf(ctx, args.path);
+    const { disk, file: dir } = place;
+    const refused = await approveRead(ctx, 'list_directory', place);
     if (refused) return { content: refused };
     const names = (await disk.list(dir))
       .map((e) => (e.dir ? `${e.name}/` : e.name))
@@ -629,11 +641,12 @@ export const glob: Tool = {
     required: ['pattern'],
   },
   async run(args, ctx) {
-    const { disk, file: root, cwd } = await placeOf(ctx, args.path);
-    const refused = await approveRead(ctx, 'glob', root, cwd, true);
+    const place = await placeOf(ctx, args.path);
+    const { disk, file: root } = place;
+    const refused = await approveRead(ctx, 'glob', place, true);
     if (refused) return { content: refused };
     // Inside a search root that is not secret itself, secret files are left out (not asked about)
-    const skipSecrets = !isSecretPath(root, cwd);
+    const skipSecrets = !secretBelow(place, '');
     const re = globToRegExp(String(args.pattern));
     const results: string[] = [];
     const MAX = 1000;
@@ -648,7 +661,7 @@ export const glob: Tool = {
       for (const e of entries) {
         if (results.length >= MAX) return;
         const relPath = rel ? `${rel}/${e.name}` : e.name;
-        if (skipSecrets && isSecretPath(path.join(dir, e.name))) continue;
+        if (skipSecrets && secretBelow(place, relPath)) continue;
         if (e.dir) {
           if (IGNORED_DIRS.has(e.name) || inWorktrees(relPath)) continue;
           await walk(path.join(dir, e.name), relPath);
@@ -661,7 +674,7 @@ export const glob: Tool = {
       // One command there, rather than a round trip for each folder
       for (const relPath of await filesThere(disk.host, root, IGNORED_DIRS, ctx.signal)) {
         if (results.length >= MAX) break;
-        if (re.test(relPath) && !inWorktrees(relPath) && !(skipSecrets && isSecretPath(path.join(root, relPath)))) results.push(relPath);
+        if (re.test(relPath) && !inWorktrees(relPath) && !(skipSecrets && secretBelow(place, relPath))) results.push(relPath);
       }
     } else await walk(root, '');
     if (!results.length) return { content: `No files matched ${args.pattern} under ${root}` };
@@ -692,15 +705,23 @@ export const grep: Tool = {
     required: ['pattern'],
   },
   async run(args, ctx) {
-    const { disk, file: target, cwd } = await placeOf(ctx, args.path);
-    const refused = await approveRead(ctx, 'grep', target, cwd, true);
+    const place = await placeOf(ctx, args.path);
+    const { disk, file: target, cwd } = place;
+    const refused = await approveRead(ctx, 'grep', place, true);
     if (refused) return { content: refused };
-    const skipSecrets = !isSecretPath(target, cwd);
+    const skipSecrets = !secretBelow(place, '');
+    // (each file once: some greps read through a link they meet, so its real place counts)
+    const judged = new Map<string, boolean>();
+    const secret = (file: string): boolean => {
+      let is = judged.get(file);
+      if (is === undefined) judged.set(file, (is = secretBelow(place, file.slice(target.length)) || (!disk.host && leadsToSecret(file))));
+      return is;
+    };
     const { out, timedOut } = await search(disk.host, target, String(args.pattern), !!args.ignore_case, args.include ? String(args.include) : undefined, ctx.signal);
     const stopped = timedOut ? `\n…(the search stopped after ${grepTimeout / 1000} s; narrow the pattern or path)` : '';
     if (!out.trim()) return { content: timedOut ? `No matches before the search stopped after ${grepTimeout / 1000} s; narrow the pattern or path.` : 'No matches.' };
     // Inside a search root that is not secret itself, matches in secret files are left out
-    const lines = out.split('\n').filter((l) => l && !(l.startsWith(`${target}/`) && inWorktrees(l.slice(target.length + 1).split(':', 1)[0])) && !(skipSecrets && isSecretPath(/^(.*?):\d+:/.exec(l)?.[1] ?? '')));
+    const lines = out.split('\n').filter((l) => l && !(l.startsWith(`${target}/`) && inWorktrees(l.slice(target.length + 1).split(':', 1)[0])) && !(skipSecrets && secret(/^(.*?):\d+:/.exec(l)?.[1] ?? target)));
     if (!lines.length) return { content: 'No matches.' };
     const shown = lines
       .slice(0, GREP_MAX_LINES)

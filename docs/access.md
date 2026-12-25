@@ -11,7 +11,7 @@ The rule: macOS asks you for access only when something you started needs it. Th
 | `~/Library/Application Support/Silo Harness` | Settings made in the app, sessions, the trash, terminal logs, artifacts, browser data, saved site answers, MCP sign-ins (`mcp-auth.json`) and the ChatGPT sign-in (`chatgpt.json`); both readable by you only. |
 | The system temp folder, `silo-harness/` | Oversized MCP results, removed after a day. |
 
-Sessions read and write in the working folder. Anything outside it follows the permission mode, and secret paths (keys, `.env`, other apps' data) always ask.
+Sessions read and write in the working folder. Anything outside it follows the permission mode, and secret paths (keys, `.env`, other apps' data), or links to them, always ask.
 
 ## When macOS can ask
 

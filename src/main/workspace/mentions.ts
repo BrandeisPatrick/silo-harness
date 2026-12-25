@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isSecretPath, leadsToSecret } from '../permissions';
 import { formatBytes, isNotebookPath, notebookView } from '../tools';
 
 /** Every <file …>…</file> block appended to a user message (for display stripping) */
@@ -106,6 +107,11 @@ export function expandMentions(text: string, cwd: string, folders: readonly stri
     }
     if (!st.isFile()) {
       mentions.pop();
+      continue;
+    }
+    // The user named docs/notes.md, not the key the link leads to (one named by its own path is theirs to send)
+    if (!isSecretPath(abs) && leadsToSecret(abs)) {
+      blocks.push(`<file path="${label}" note="not inlined: a link to a file that may hold keys; read_file asks the user first">\n</file>`);
       continue;
     }
     if (/\.pdf$/i.test(abs)) {

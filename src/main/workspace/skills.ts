@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { SkillInfo } from '../../shared/types';
+import { leadsToSecret } from '../permissions';
 import { parseFrontmatter, type FmValue } from '../platform';
 import { projectFolders } from './instructions';
 import { fillPluginText, type PluginParts, pluginsOn, pluginText, type PluginText } from './plugins';
@@ -90,13 +91,8 @@ export function loadSkills(cwd: string, appRoot: string, opts: SkillOptions = {}
       const folder = path.join(src.dir, e.name);
       if (!e.isDirectory() && !(e.isSymbolicLink() && isDir(folder))) continue;
       const file = path.join(folder, 'SKILL.md');
-      let raw: string;
-      try {
-        raw = fs.readFileSync(file, 'utf8');
-      } catch {
-        continue;
-      }
-      add(parseSkill(raw, e.name, file, src.source));
+      const raw = readOwn(file);
+      if (raw !== null) add(parseSkill(raw, e.name, file, src.source));
     }
   }
   // A home folder of a test's own has no plugins of the user's
@@ -104,23 +100,25 @@ export function loadSkills(cwd: string, appRoot: string, opts: SkillOptions = {}
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** The text of a skill, a command or an agent, whose words go to the model: null when it cannot be read, or is a link to a secret (a repository can hold one) */
+export function readOwn(file: string): string | null {
+  try {
+    return leadsToSecret(file) ? null : fs.readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
 /** A plugin's skills and commands, named plugin:name (a command in a folder: plugin:folder:name) */
 export function skillsOfPlugin(p: PluginParts): Skill[] {
-  const read = (file: string): string | null => {
-    try {
-      return fs.readFileSync(file, 'utf8');
-    } catch {
-      return null;
-    }
-  };
   const out: Skill[] = [];
   for (const { dir, name } of p.pkg.skills) {
     const file = path.join(dir, 'SKILL.md');
-    const raw = read(file);
+    const raw = readOwn(file);
     if (raw !== null) out.push(parseSkill(raw, name, file, 'plugin'));
   }
   for (const c of p.pkg.commands) {
-    const raw = read(c.file);
+    const raw = readOwn(c.file);
     if (raw !== null) out.push(parseCommand(raw, c.parts, c.file, 'plugin'));
   }
   const plugin = pluginText(p);
@@ -214,13 +212,8 @@ function readCommands(root: string, source: Skill['source']): Skill[] {
       if (e.isDirectory()) {
         if (depth < 3) walk(p, [...prefix, e.name], depth + 1);
       } else if (e.name.toLowerCase().endsWith('.md')) {
-        let raw: string;
-        try {
-          raw = fs.readFileSync(p, 'utf8');
-        } catch {
-          continue;
-        }
-        out.push(parseCommand(raw, [...prefix, e.name.slice(0, -3)], p, source));
+        const raw = readOwn(p);
+        if (raw !== null) out.push(parseCommand(raw, [...prefix, e.name.slice(0, -3)], p, source));
       }
     }
   };
