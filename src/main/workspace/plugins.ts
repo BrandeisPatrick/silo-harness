@@ -50,6 +50,8 @@ export interface PluginPackage {
   skills: { dir: string; name: string }[];
   commands: PluginFile[];
   agents: PluginFile[];
+  /** The files of its flows/ folder (docs/flows.md) */
+  flows: PluginFile[];
   /** `hooks` blocks as written, and the file each is in; `portable`: in the open format */
   hooks: { raw: unknown; from: string; portable: boolean }[];
   /** MCP server entries as written, by name */
@@ -212,7 +214,7 @@ export const pluginText = (p: { root: string; data: string; pkg: Pick<PluginPack
 
 // ---------- What a folder holds ----------
 
-const emptyPackage = (name: string): PluginPackage => ({ name, title: name, version: '', description: '', author: '', homepage: '', skills: [], commands: [], agents: [], hooks: [], servers: [], mods: null, options: [], needs: [], notes: [], problems: [] });
+const emptyPackage = (name: string): PluginPackage => ({ name, title: name, version: '', description: '', author: '', homepage: '', skills: [], commands: [], agents: [], flows: [], hooks: [], servers: [], mods: null, options: [], needs: [], notes: [], problems: [] });
 
 const isDir = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true;
 const isFile = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false })?.isFile() === true;
@@ -252,7 +254,7 @@ function findManifest(root: string): { data: Record<string, unknown>; file: stri
 /** Whether a folder looks like a plugin at all: a manifest, or something at one of the usual places */
 export function looksLikePlugin(root: string): boolean {
   if (findManifest(root).file) return true;
-  return ['skills', 'commands', 'agents', 'hooks/hooks.json', '.mcp.json', 'mcp.json', 'mods', 'SKILL.md'].some((p) => fs.existsSync(path.join(root, p)));
+  return ['skills', 'commands', 'agents', 'flows', 'hooks/hooks.json', '.mcp.json', 'mcp.json', 'mods', 'SKILL.md'].some((p) => fs.existsSync(path.join(root, p)));
 }
 
 export interface PackageOptions {
@@ -297,6 +299,7 @@ export function readPackage(root: string, o: PackageOptions = {}): PluginPackage
 
   pkg.commands = markdown(root, merged.commands, 'commands', problem);
   pkg.agents = markdown(root, merged.agents, 'agents', problem);
+  pkg.flows = markdown(root, null, 'flows', problem);
 
   // Hooks and MCP servers: the usual file, then what the manifest adds
   const hookFile = path.join(root, 'hooks', 'hooks.json');
@@ -397,7 +400,7 @@ function folders(dir: string): string[] {
 }
 
 /** The .md files of `field`: the manifest's files and folders, or the folder of that name when it says nothing */
-function markdown(root: string, value: unknown, field: 'commands' | 'agents', problem: (t: string) => void): PluginFile[] {
+function markdown(root: string, value: unknown, field: 'commands' | 'agents' | 'flows', problem: (t: string) => void): PluginFile[] {
   const out: PluginFile[] = [];
   const add = (file: string, parts: string[]) => {
     if (!out.some((x) => x.file === file)) out.push({ file, parts });
