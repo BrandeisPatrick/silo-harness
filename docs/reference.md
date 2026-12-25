@@ -117,7 +117,7 @@ When a turn leaves you a decision or a step, the agent shows a small card under 
 
 ## Keyboard
 
-`⌘N` new session · `⌘[` back a page (Scheduled tasks, Dreaming) · `⌘B` sidebar · `⌘⇧E` mods rail · `⌘⇧B` browser · `⌘⇧D` diff · `⌘⇧T` terminal · `⌘T` terminal tab · `⌘K` focus composer · `⌘⇧M` speak ([voice input](#voice-input)) · `⌘F` search sessions · `⌘,` settings · `F2` rename · `Esc` stop · `Esc Esc` rewind to your last message · `⌘↑` `⌘↓` previous prompts · `⌘⇧C` copy last reply · `⇧Tab` cycle mode · `⌘/` shortcuts. While a card waits: `⌘↵` allow once or submit, `Esc` deny or skip, `A` `P` the wider scopes, `1`–`4` pick an answer. With the Browser pane focused (its URL bar, its tabs or the page): `⌘⇧N` new tab · `⌘W` close the tab · `⌘L` URL bar · `⌘F` find in page · `⌘+` `⌘−` `⌘0` zoom · `⌥⌘I` the page's DevTools.
+`⌘N` new session · `⌘[` back a page (Scheduled tasks, Dreaming) · `⌘B` sidebar · `⌘⇧E` mods rail · `⌘⇧B` browser · `⌘⇧D` diff · `⌘⇧T` terminal · `⌘⇧F` flow · `⌘T` terminal tab · `⌘K` focus composer · `⌘⇧M` speak ([voice input](#voice-input)) · `⌘F` search sessions · `⌘,` settings · `F2` rename · `Esc` stop · `Esc Esc` rewind to your last message · `⌘↑` `⌘↓` previous prompts · `⌘⇧C` copy last reply · `⇧Tab` cycle mode · `⌘/` shortcuts. While a card waits: `⌘↵` allow once or submit, `Esc` deny or skip, `A` `P` the wider scopes, `1`–`4` pick an answer. With the Browser pane focused (its URL bar, its tabs or the page): `⌘⇧N` new tab · `⌘W` close the tab · `⌘L` URL bar · `⌘F` find in page · `⌘+` `⌘−` `⌘0` zoom · `⌥⌘I` the page's DevTools.
 
 ## Voice input
 
@@ -307,6 +307,18 @@ A pull request the agent opens, reads or names gets a card under the reply: its 
 A line in the chat, and the card, say why it stopped.
 
 Logs, check names and branch names can be written by anyone who can open a pull request. They go only into a private file that the agent reads as data, never into the message that speaks for you. Look at the pull request first when its author is someone you do not know.
+
+## Flow tab
+
+The Flow tab of the side pane (`⌘⇧F`) draws agents that work together, live: a card for each, a box around those that work side by side, and lines from one to the next. It joins the strip by itself, in the back, when a flow starts or a session starts its first sub-session. A dot on it means that something waits for you.
+
+- **Sub-sessions.** Without a flow the tab shows this session on top and its sub-sessions below it, each with its state and how many tokens it holds. Click one to open it.
+- **A flow** is one Markdown file that says which agents work together, in which order, and where you sign. The tab lists the flows this session can start. Click one to see its steps before anything runs, what it asks you for, where it stops and asks, and what may act outside the folder. A mistake in the file is named with its line, and **Start** waits until it is fixed.
+- **While it runs** every step shows its state, who does it, one line of result and its time, over the time and cost of the whole run against their limits (tokens when a price is not known). An arrow at the right goes back to an earlier step, with how often it has been used: `1/3`. Click a step to open its session. A step that ran more than once, or once for each entry of a list, opens into those first. A command shows what it printed.
+- **Your signature.** The step that waits for you shows what you are signing: the results, and the changed files with a way to the Diff tab. **Approve**, or **Send back…** with a note on what should be different. When something changes before you answer, you see the new state first.
+- **At a limit** the run stands still until you let it go on with more, or stop it.
+
+The arrow keys move between the steps, `↵` opens one, and `Tab` reaches everything.
 
 ## Browser
 

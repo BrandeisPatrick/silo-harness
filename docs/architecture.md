@@ -135,7 +135,7 @@ editors/       the agent's side of the Agent Client Protocol (docs/editors.md, b
 - An import into another module goes through its front door, `index.ts` (from an entry or a setup file, also its
   `setup.ts`); a front door holds only `export { … } from './…'` lines; a module's own files import each other directly.
 - A value import points up the order (main: the list above; renderer: the kit, then widgets, composer, mcp, tool-calls,
-  transcript, bars, side-pane, sessions, mods, settings, pages, with `renderer.ts` on top). Type imports may point either
+  transcript, bars, flows, side-pane, sessions, mods, settings, pages, with `renderer.ts` on top). Type imports may point either
   way, still through the front door. No cycle runs through the value imports of main or of renderer.
 - `src/main`'s top level holds only `index.ts`, `run.ts`, `acp.ts` and `headless.ts`; `src/renderer`'s only the kit, the two entries, the CSS and `index.html`.
 - No file grows past its line budget (800 unless `BUDGETS` says more), and a budget comes down once its file is 100 lines under.
@@ -485,7 +485,7 @@ for `composer/composer-view.ts`), where `state.config` is an accessor to `render
 `src/renderer` keeps at its top level the two entries (`renderer.ts`, `artifact-viewer.ts`), the kit (`dom`, `icons`,
 `highlight`, `markdown`, `rpc`, `bus`, `home`: each file its own front door), the CSS and `index.html`: the artifact
 server serves the viewer and the kit it needs by flat name, and the build copies the CSS flat for `index.html` to link
-in cascade order. The rest is eleven modules, one folder each with an `index.ts` front door, listed in their order:
+in cascade order. The rest is twelve modules, one folder each with an `index.ts` front door, listed in their order:
 
 ```
 widgets/          popover.ts (menus and tooltips), confirm.ts (the in-app confirmation), diff.ts, file-card.ts (the compact
@@ -510,8 +510,13 @@ bars/             header.ts (the mode and model chips and their menus, applyConf
                   provider-view.ts, status-line.ts (run state, the status line, the spinners' one timer, compaction status,
                   /compact), connection.ts (the Ollama check and banner, the folder picker, the recent-projects row), setup.ts
                   (the setup strip and its actions, "Start Ollama"), update-line.ts
-side-pane/        side-pane.ts (the pane's one strip: page tabs, and Diff, Terminal and the mods' panes as tabs; the toggle, the
-                  resizer, the URL bar, the native browser view's bounds), browser-pane.ts (the browser's page tabs, popups,
+flows/            the Flow tab: flow-panel.ts (what is on screen and why: a run, a flow before it runs, the list, or the
+                  sub-sessions), flow-model.ts (pure, test/flow-panel.js: a FlowRun and a width become cards, boxes, lines and
+                  their texts), flow-graph.ts (draws them; every card keeps its element, only what changed is written),
+                  flow-start.ts (the list and a flow's page), flow-sign.ts (the signature), flow-source.ts (the RPC `flows.*`,
+                  or a stand-in in memory: `__oc_debug.flow.mock`); contract src/shared/flows.ts
+side-pane/        side-pane.ts (the pane's one strip: page tabs, and Diff, Terminal, Flow and the mods' panes as tabs; the toggle,
+                  the URL bar, the native browser view's bounds), pane-resizer.ts (the rail that sets its width), browser-pane.ts (the browser's page tabs, popups,
                   profile note, zoom chip and blocked-popup strip), browser-bars.ts (the permission and download bars, the
                   certificate interstitial, the URL pill's lock, the downloads tray), browser-find.ts (the find bar under the
                   URL bar), new-tab-page.ts (a blank tab's page: the tools the strip can open), terminal.ts (the Terminal pane:
