@@ -127,7 +127,7 @@ const root = path.resolve(__dirname, '..', '..');
     await go('mods');
     await app.waitFor(`/Style count/.test(document.querySelector('.settings, body').innerText)`, 5000, 'its mod');
     check('its mod is there and off', (await ev(`oc.rpc('mods.list')`).then((l) => l.find((m) => m.plugin === 'format-tools')?.state)) !== 'on');
-    await go('developer');
+    await go('hooks');
     await app.waitFor(`/format\\.js/.test(document.querySelector('.settings, body').innerText)`, 5000, 'its hook');
     await ev(`document.querySelector('#settings-close').click()`);
 
