@@ -200,6 +200,8 @@ export class HookEngine {
         if (h.onFailure) e.onFailure = h.onFailure;
         if (h.statusMessage) e.statusMessage = h.statusMessage;
         if (h.type === 'command' && h.async) e.async = true;
+        const refused = this.o.refuses?.(h, c.source);
+        if (refused) e.refused = refused;
       }
       return e;
     });

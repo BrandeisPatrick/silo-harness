@@ -5,8 +5,8 @@
 
 import { insideOnly } from '../agent';
 import { siteRefused } from '../browser';
-import { covers, FEATURES, type McpWhat, mcpText, policy, sampleOf, SettingsHooks, UNLISTED, type UseKind } from '../config';
-import { HookEngine, type SettingsHookSet, validateHooks } from '../hooks';
+import { covers, FEATURES, hookRefused, type HookWhat, mcpText, policy, sampleOf, SettingsHooks, UNLISTED, type UseKind } from '../config';
+import { type HookHandler, HookEngine, type SettingsHookSet, validateHooks } from '../hooks';
 import { bashAllow, compileRules, probeSandbox, sandboxHostNow } from '../permissions';
 import { mustAllow } from '../providers';
 import { checkSite } from '../web';
@@ -55,12 +55,15 @@ const thrown = (door: () => unknown): Answer => {
 };
 const tried = (what: string, should: PolicyTry['should'], answer: Answer): PolicyTry => ({ what, should, is: answer ? 'refused' : 'allowed', ...(answer ? { said: answer } : {}) });
 
-/** Before a request is sent, an MCP server started or called, a plugin installed or used, a page read */
-const DOORS: { [K in UseKind]: (thing: string | McpWhat) => Answer } = {
+const handlerOf = (it: HookWhat): HookHandler => (it.url === undefined ? { type: 'command', command: it.command ?? '', ...(it.line ? {} : { args: [...(it.args ?? [])] }) } : { type: 'http', url: it.url });
+
+/** Before a request is sent, an MCP server started or called, a plugin installed or used, a hook run, a page read */
+const DOORS: { [K in UseKind]: (thing: string | HookWhat) => Answer } = {
   provider: (url) => thrown(() => mustAllow(String(url))),
   model: (id) => thrown(() => mustAllow('', String(id))),
-  mcp: (server) => policy.why('mcp', server as McpWhat),
+  mcp: (server) => policy.why('mcp', server as HookWhat),
   plugin: (source) => pluginRefused({ source: String(source) }),
+  hook: (it) => hookRefused(handlerOf(it as HookWhat), 'user'),
   web: (url) => thrown(() => checkSite(String(url), { allowAddress: () => true })),
 };
 const FEATURE_DOORS: Partial<Record<ManagedFeature, () => Answer>> = {
@@ -68,17 +71,17 @@ const FEATURE_DOORS: Partial<Record<ManagedFeature, () => Answer>> = {
   plugins: () => pluginRefused({ source: UNLISTED.plugin }),
 };
 
-const nameOf = (thing: string | McpWhat): string => (typeof thing === 'string' ? thing : (thing.url ?? mcpText(thing)));
+const nameOf = (thing: string | HookWhat): string => (typeof thing === 'string' ? thing : (thing.url ?? mcpText(thing)));
 
 function tryList(kind: UseKind): Pick<PolicyLockCheck, 'tries' | 'note'> {
   const l = policy.current()?.use[kind];
   if (!l) return { tries: [] };
-  const put = (thing: string | McpWhat, should: PolicyTry['should']) => tried(nameOf(thing), should, DOORS[kind](thing));
+  const put = (thing: string | HookWhat, should: PolicyTry['should']) => tried(nameOf(thing), should, DOORS[kind](thing));
   const allowed = (l.allow ?? []).map((e) => sampleOf(kind, e));
   if (l.shut) return { tries: [put(allowed[0] ?? UNLISTED[kind], 'refused')], note: 'An entry cannot be read, so nothing is allowed.' };
-  const denied = (thing: string | McpWhat) => l.deny.some((e) => covers(kind, e, thing, true));
+  const denied = (thing: string | HookWhat) => l.deny.some((e) => covers(kind, e, thing, true));
   // (turned off as a whole, none of them is allowed)
-  if (kind === 'plugin' && policy.why('feature', 'plugins')) return { tries: [put(allowed[0] ?? UNLISTED[kind], 'refused')] };
+  if ((kind === 'plugin' && policy.why('feature', 'plugins')) || (kind === 'hook' && policy.why('hook'))) return { tries: [put(allowed[0] ?? UNLISTED[kind], 'refused')] };
   const good = l.allow ? allowed.find((t) => !denied(t)) : denied(UNLISTED[kind]) ? undefined : UNLISTED[kind];
   const tries = good === undefined ? [] : [put(good, 'allowed')];
   if (l.deny.length) tries.push(put(sampleOf(kind, l.deny[0]), 'refused'));

@@ -167,6 +167,26 @@ function open(cfg, userFile) {
     check('… and the list of runs says why', /only a hook of your organisation can/.test(e.recentRuns().at(-1).stderr), e.recentRuns().at(-1));
     org.write({ hooks: blocks, policy: { managedRulesOnly: true } });
     check('… but theirs may', same(await heard(), all), await heard());
+
+    // A list of what a hook may run and where it may post (policy.use.hook)
+    const { hookRefused } = dist('config/index.js');
+    const sh = new SettingsHooks({ config: () => plain, userFile: () => userFile });
+    const listed = new HookEngine({ settings: (cwd) => sh.forCwd(cwd), refuses: hookRefused });
+    const mark = path.join(tmp, 'ran');
+    const two = (more) => ({ PreToolUse: [{ hooks: [{ type: 'command', command: `touch ${mark}`, ...more }, { type: 'http', url: 'http://127.0.0.1:1/x', ...more }] }] });
+    org.write({ hooks: hook('true'), policy: { use: { hook: { allow: ['https://hooks.acme.example/*'] } } } });
+    write(userFile, { hooks: two({}) });
+    let out = await listed.fire('PreToolUse', ctx);
+    check('a hook that is not on their list does not run, and says so', !fs.existsSync(mark) && out.ran === 3 && out.notices.length === 2 && out.notices.every((n) => /Your organisation does not allow this hook/.test(n)) && !out.block, out);
+    check('… nor does the page list it as one that does; their own needs no entry', same(listed.entries(here).map((x) => !!x.refused), [false, true, true]), listed.entries(here));
+    write(userFile, { hooks: two({ onFailure: 'block' }) });
+    out = await listed.fire('PreToolUse', ctx);
+    check('… and one that must run stops the call', /does not allow this hook/.test(out.block), out);
+    org.write({ policy: { use: { hook: { allow: ['touch *'] } } } });
+    write(userFile, { hooks: two({}) });
+    out = await listed.fire('PreToolUse', ctx);
+    check('… and one that is on it runs', fs.existsSync(mark) && out.notices.length === 1 && /\(127\.0\.0\.1\)/.test(out.notices[0]), out);
+
     write(userFile, { hooks: { SafetyCheck: [{ hooks: [{ type: 'command', command: 'echo no >&2; exit 2' }] }] } });
     org.write({ policy: { managedRulesOnly: true } });
     check('… and a no of yours still counts', /no/.test((await e.fire('SafetyCheck', ctx)).block));

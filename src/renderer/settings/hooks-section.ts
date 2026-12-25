@@ -97,6 +97,7 @@ export function hooksSection(ctx: Ctx): Section {
     r.el.classList.add('sp-hook');
     r.el.querySelector('.sp-row-name')?.classList.add('sp-hook-cmd');
     r.el.querySelector('.sp-row-title')?.append(chip(WHOSE[e.source] ?? e.source, e.source === 'project' ? 'warn' : 'neutral'));
+    if (e.refused) r.el.querySelector('.sp-row-title')?.append(chip('Not allowed', 'warn'));
     r.descEl.title = line;
     if (last) {
       const res = hookResult(last);

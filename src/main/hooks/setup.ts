@@ -8,7 +8,7 @@ import { settingsLayer } from '../config';
 import { tally } from '../parts';
 import { withHook, withoutHook } from './edit';
 import { HookEngine } from './engine';
-import { SettingsHooks } from '../config';
+import { hookRefused, SettingsHooks } from '../config';
 
 export type { HookEngine } from './engine';
 
@@ -32,6 +32,7 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
   const engine = new HookEngine({
     settings: (cwd) => settings.forCwd(cwd),
     off: () => app.config().hooksOff,
+    refuses: hookRefused,
     onRuns: changed,
     log: (line) => console.warn(line),
   });

@@ -13,6 +13,7 @@ const ENTRIES: Record<UseKind, [what: string, entry: string]> = {
   model: ['Models, by id.', 'A model id, with * for any part of it: claude-*'],
   mcp: ['MCP servers, by address or command.', 'An address (https://mcp.example.com/*) or a command with its arguments (npx -y @example/server *).'],
   plugin: ['Plugins, by repository.', 'A repository (github.com/acme/tools, github.com/acme/*) or a folder (/opt/plugins/*).'],
+  hook: ["Hooks of anybody else, by address or command. The organisation's own always run.", 'An address (https://hooks.example.com/*) or a command with its arguments (/opt/acme/check *). A command that uses the shell (; | $ …) is matched by its whole text.'],
   web: ['Websites, by host: the Browser pane, web pages the agent reads, and commands in the sandbox.', HOSTS],
 };
 

@@ -14,9 +14,9 @@ import type { PermissionMode } from '../../shared/permissions';
 import type { ManagedFeature, ManagedInfo, ManagedLock, ManagedProblem } from '../../shared/settings-info';
 import { isRecord } from '../platform';
 import { managedFile, type ManagedRead, type ManagedSource, readManaged } from './managed-file';
-import { covers, entryProblem, hostOf, type McpWhat, mcpText, repositoryOf, type UseKind } from './policy-lists';
+import { covers, entryProblem, type HookWhat, hostOf, type McpWhat, mcpText, repositoryOf, type UseKind } from './policy-lists';
 
-export type { McpWhat, UseKind } from './policy-lists';
+export type { HookWhat, McpWhat, UseKind } from './policy-lists';
 
 /** What can be asked, and what about */
 export interface PolicyQuestions {
@@ -36,8 +36,10 @@ export interface PolicyQuestions {
   feature: ManagedFeature;
   /** An allow rule, or a lasting yes, that is not the organisation's */
   rule: void;
-  /** A hook that is not the organisation's */
+  /** A hook that is not the organisation's, whatever it does */
   hook: void;
+  /** What such a hook runs, or where it posts */
+  hookTarget: HookWhat;
   /** A command of Auto mode outside the sandbox */
   sandbox: void;
 }
@@ -56,7 +58,7 @@ export const FEATURES: Record<ManagedFeature, string> = {
   machines: 'work on other machines',
   keyCommand: 'keys from a command',
 };
-const KINDS: Record<UseKind, string> = { provider: 'model service', model: 'model', mcp: 'MCP server', plugin: 'plugin', web: 'website' };
+const KINDS: Record<UseKind, string> = { provider: 'model service', model: 'model', mcp: 'MCP server', plugin: 'plugin', hook: 'hook', web: 'website' };
 const FLAGS = ['managedRulesOnly', 'managedHooksOnly', 'sandboxRequired'] as const;
 type Flag = (typeof FLAGS)[number];
 
@@ -238,7 +240,7 @@ export const forgetPolicy = (): void => void (last = null);
 
 // ---------- The answers ----------
 
-function useWhy(p: Policy, kind: UseKind, thing: string | McpWhat): string | null {
+function useWhy(p: Policy, kind: UseKind, thing: string | HookWhat): string | null {
   const l = p.use[kind];
   if (!l) return null;
   if (l.shut) return `Your organisation's list "${l.shut}" cannot be read, so no ${KINDS[kind]} is allowed. ${ASK}`;
@@ -246,8 +248,8 @@ function useWhy(p: Policy, kind: UseKind, thing: string | McpWhat): string | nul
   return `Your organisation does not allow ${named(kind, thing)}.`;
 }
 
-function named(kind: UseKind, thing: string | McpWhat): string {
-  if (typeof thing !== 'string') return `this MCP server (${mcpText(thing)})`;
+function named(kind: UseKind, thing: string | HookWhat): string {
+  if (typeof thing !== 'string') return `this ${KINDS[kind]} (${mcpText(thing)})`;
   if (kind === 'model') return `the model ${thing}`;
   if (kind === 'plugin') {
     const r = repositoryOf(thing);
@@ -271,6 +273,7 @@ const ANSWERS: Answers = {
   feature: (p, name) => (p.features[name] === false ? off(name) : null),
   rule: (p) => (p.flags.managedRulesOnly ? "Only your organisation's allow rules count here." : null),
   hook: (p) => (p.flags.managedHooksOnly ? 'Your organisation allows only its own hooks.' : null),
+  hookTarget: (p, what) => ANSWERS.hook(p) ?? useWhy(p, 'hook', what),
   sandbox: (p) => (p.flags.sandboxRequired ? "Your organisation allows Auto mode's commands only in the sandbox." : null),
 };
 

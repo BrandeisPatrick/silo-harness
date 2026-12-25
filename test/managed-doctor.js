@@ -80,6 +80,13 @@ const silo = (...args) => {
   r = silo('doctor');
   check('doctor by itself names the file and what is locked', r.code === 0 && r.out.includes(`managed by      ${org.file}`) && /Permission modes: Plan and Ask/.test(r.out) && /Off: voice input/.test(r.out), r);
 
+  org.write({ policy: { use: { hook: { allow: ['https://hooks.acme.com/*', '/opt/acme/check *'], deny: ['curl *'] } } } });
+  r = silo('doctor', '--policy', '--json');
+  check('the list of hooks is tried the same way', r.json.locks[0].holds && r.json.locks[0].tries.map((t) => `${t.is} ${t.what}`).join() === 'allowed https://hooks.acme.com/sample,refused curl sample,refused https://not-listed.example/hook', r.json.locks[0]);
+  org.write({ policy: { managedHooksOnly: true, use: { hook: { allow: ['https://hooks.acme.com/*'] } } } });
+  r = silo('doctor', '--policy', '--json');
+  check('… and where no other hook runs at all, one that is on it does not either', r.json.ok && r.json.locks.every((l) => l.holds), r.json.locks);
+
   // ---------- What is wrong ----------
   org.write({ policy: { use: { web: { deny: [3] }, plugin: { allow: ['*'] } }, features: { plugins: false } } });
   r = silo('doctor', '--policy');

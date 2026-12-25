@@ -1,10 +1,11 @@
-// What an entry of an organisation's lists covers (policy.use, docs/enterprise.md): a host, a model, an MCP server by its
-// address or command, a plugin by its repository. Plain functions of text. Each kind has a test of an entry (the reason
+// What an entry of an organisation's lists covers (policy.use, docs/enterprise.md): a host, a model, an MCP server or a hook
+// by its address or command, a plugin by its repository. Plain functions of text. Each kind has a test of an entry (the reason
 // it is none, or null) and a match of a thing with one. A thing goes by what it is, never by the name a user gave it.
 
+import path from 'node:path';
 import { isThisMac } from '../platform';
 
-export type UseKind = 'provider' | 'model' | 'mcp' | 'plugin' | 'web';
+export type UseKind = 'provider' | 'model' | 'mcp' | 'plugin' | 'hook' | 'web';
 
 /** An MCP server as it would be started or called, its variables filled in */
 export interface McpWhat {
@@ -13,9 +14,23 @@ export interface McpWhat {
   args?: readonly string[];
 }
 
+/** A hook as its file has it */
+export interface HookWhat extends McpWhat {
+  /** `command` is a line for the shell, not a program */
+  line?: true;
+}
+
 /** `*` stands for anything; the rest is what it is, in any case of letters */
 const glob = (pattern: string, text: string): boolean =>
   new RegExp(`^${pattern.split(/\*+/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 'is').test(text);
+
+const CLIMBS = /(^|\/)\.\.(\/|$)/;
+
+/** glob on a path or a package's name: a * takes in no "..", which would lead out of what the entry names */
+function pathGlob(pattern: string, text: string, deny: boolean): boolean {
+  if (deny) return glob(pattern, text) || glob(pattern, path.normalize(text));
+  return glob(pattern, text) && !(pattern.includes('*') && CLIMBS.test(text));
+}
 
 // ---------- Hosts ----------
 
@@ -102,11 +117,31 @@ function mcpFits(entry: string, what: McpWhat, deny: boolean): boolean {
   const open = want.length > 1 && want.at(-1) === '*';
   if (open) want.pop();
   // (what may not run may not run by its whole path either)
-  const same = (w: string, i: number) => glob(w, has[i]) || (deny && i === 0 && !w.includes('/') && glob(w, has[0].split('/').pop()!));
+  const same = (w: string, i: number) => pathGlob(w, has[i], deny) || (deny && i === 0 && !w.includes('/') && glob(w, has[0].split('/').pop()!));
   return (open ? has.length >= want.length : has.length === want.length) && want.every(same);
 }
 
 const MCP = 'expected an address (https://mcp.example.com/*) or a command with its arguments (npx -y @example/server *)';
+
+// ---------- Hooks ----------
+
+/** What makes a shell line more than one program and its words */
+const SHELL = /[;&|<>$`(){}\\\n\r]/;
+
+/** A hook's command is a line for the shell, unless it has "args". One that uses the shell is its whole text or nothing: a * must not take in "; curl …". */
+function hookFits(entry: string, what: HookWhat, deny: boolean): boolean {
+  if (!what.line) return mcpFits(entry, what, deny);
+  const text = (what.command ?? '').trim();
+  if (entry.trim() === '*' || entry.trim() === text) return true;
+  const one = (line: string): boolean => {
+    const [command, ...args] = words(line);
+    return !!command && mcpFits(entry, { command, args }, deny);
+  };
+  // (what may not run may not run as a part of the line either)
+  return deny ? text.split(/[;&|(){}`\n\r]+/).some((part) => one(part.trim().replace(/^(\w+=\S*\s+)+/, ''))) : !SHELL.test(text) && one(text);
+}
+
+const HOOK = 'expected an address (https://hooks.example.com/*) or a command with its arguments (/opt/acme/check *)';
 
 /** An MCP server in a sentence: its address, or its command */
 export const mcpText = (what: McpWhat): string => {
@@ -150,12 +185,12 @@ function repositoryEntry(entry: string): { host: HostEntry; path: string } | nul
   return host ? { host, path: rest.join('/') || '*' } : null;
 }
 
-function pluginFits(entry: string, source: string): boolean {
+function pluginFits(entry: string, source: string, deny: boolean): boolean {
   if (entry.trim() === '*') return true;
-  if (isFolder(source)) return isFolder(entry) && glob(entry.trim(), source);
+  if (isFolder(source)) return isFolder(entry) && pathGlob(entry.trim(), source, deny);
   if (isFolder(entry)) return false;
   const [e, r] = [repositoryEntry(entry), repositoryOf(source)];
-  return !!e && !!r && hostFits(e.host, { name: r.host, port: '' }) && glob(e.path, r.path);
+  return !!e && !!r && hostFits(e.host, { name: r.host, port: '' }) && pathGlob(e.path, r.path, deny);
 }
 
 const PLUGIN = 'expected a repository (github.com/acme/tools, github.com/acme/*) or a folder (/opt/plugins/*)';
@@ -173,21 +208,23 @@ export function entryProblem(kind: UseKind, entry: unknown): string | null {
     case 'model':
       return /\s/.test(entry.trim()) ? 'expected a model id, with * for any part of it: claude-*' : null;
     case 'mcp':
-      return !isAddress(entry) || addressEntry(entry) ? null : MCP;
+    case 'hook':
+      return !isAddress(entry) || addressEntry(entry) ? null : kind === 'mcp' ? MCP : HOOK;
     case 'plugin':
       return isFolder(entry) || repositoryEntry(entry) ? null : PLUGIN;
   }
 }
 
 /** A thing an entry covers, to try the list with (app/policy-check.ts): `*` becomes a word */
-export function sampleOf(kind: UseKind, entry: string): string | McpWhat {
+export function sampleOf(kind: UseKind, entry: string): string | HookWhat {
   const text = entry.trim();
   const fill = (s: string): string => s.replace(/\*+/g, 'sample');
   if (kind === 'model') return fill(text);
   if (kind === 'plugin') return text === '*' ? UNLISTED.plugin : fill(text);
-  if (kind === 'mcp') {
-    if (text === '*') return UNLISTED.mcp;
+  if (kind === 'mcp' || kind === 'hook') {
+    if (text === '*') return UNLISTED[kind];
     if (isAddress(text)) return { url: fill(text) };
+    if (kind === 'hook') return { command: SHELL.test(text) ? text : fill(text), line: true };
     const [command = '', ...args] = words(text).map(fill);
     return { command, args };
   }
@@ -202,18 +239,20 @@ export const UNLISTED = {
   model: 'not-listed',
   mcp: { url: 'https://not-listed.example/mcp' } as McpWhat,
   plugin: 'https://github.com/not-listed/not-listed',
+  hook: { url: 'https://not-listed.example/hook' } as HookWhat,
   web: 'https://not-listed.example/',
-} as const satisfies Record<UseKind, string | McpWhat>;
+} as const satisfies Record<UseKind, string | HookWhat>;
 
 /** Ollama's qwen3 is qwen3:latest */
 const modelNames = (id: string): string[] => (id.includes(':') ? [id, id.replace(/:latest$/i, '')] : [id, `${id}:latest`]);
 
 /** Whether an entry covers a thing. `deny`: for a list of what is not allowed, where a doubt counts against the thing. */
-export function covers(kind: UseKind, entry: string, thing: string | McpWhat, deny = false): boolean {
+export function covers(kind: UseKind, entry: string, thing: string | HookWhat, deny = false): boolean {
+  if (kind === 'hook') return hookFits(entry, typeof thing === 'string' ? { url: thing } : thing, deny);
   if (kind === 'mcp') return mcpFits(entry, typeof thing === 'string' ? { url: thing } : thing, deny);
   const text = String(thing);
   if (kind === 'model') return modelNames(text).some((id) => glob(entry.trim(), id));
-  if (kind === 'plugin') return pluginFits(entry, text);
+  if (kind === 'plugin') return pluginFits(entry, text, deny);
   const [e, h] = [hostEntry(entry), hostOf(text)];
   return !!e && (h ? hostFits(e, h) : e.name === '*');
 }

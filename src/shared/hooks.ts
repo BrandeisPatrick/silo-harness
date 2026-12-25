@@ -47,6 +47,8 @@ export interface HookEntryInfo {
   source: HookSourceKind;
   /** The settings file's path, or the plugin's or the mod's name */
   sourceLabel: string;
+  /** Why it does not run: an organisation's list of hooks does not have it */
+  refused?: string;
 }
 
 /** One run of a hook in this app session. */
