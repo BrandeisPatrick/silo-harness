@@ -21,7 +21,6 @@ import { configDir, forgetKeychain, isRecord, projectFolder } from '../platform'
 import { envChanges } from './env-changes';
 import { settingsLayer, type SettingsLayer } from './settings';
 import { stampOf } from './settings-file';
-import { subagentLimits } from './subagent-limits';
 
 export interface SettingsServiceOptions {
   /** Default: the app's layer, the one config.ts loads and saves through */
@@ -228,12 +227,12 @@ function registerParts(app: App): void {
     const file = (cfg.permissions?.project?.ask?.length ?? 0) + (cfg.permissions?.project?.deny?.length ?? 0);
     const mode = modeWords(cfg.permissionMode);
     const from = [...whose(app, cwd, 'permissionMode').filter((s) => s !== 'builtin'), ...(yours ? ['user' as const] : []), ...(file ? ['project' as const] : [])];
-    return { text: `${mode.name}: ${mode.description.charAt(0).toLowerCase()}${mode.description.slice(1)}${yours + file ? `. ${count(yours + file, 'rule')}` : ''}`, from, file };
+    return { text: `${mode.name}: ${mode.description.charAt(0).toLowerCase()}${mode.description.slice(1)}${yours + file ? `. ${count(yours + file, 'rule')}` : ''}`, from: from.length ? from : undefined, file };
   };
   app.parts.register({
     id: 'permissions',
     name: 'Permissions',
-    what: 'What runs by itself, what asks you first and what is refused.',
+    what: 'What runs by itself and what asks you first.',
     group: 'The agent',
     order: 4,
     opens: { settings: 'permissions' },
@@ -246,14 +245,14 @@ function registerParts(app: App): void {
   app.parts.register({
     id: 'limits',
     name: 'Limits',
-    what: 'Where a request stops and asks you to go on, and how much runs at once.',
+    what: 'When a request stops and asks you to go on.',
     group: 'The agent',
     order: 5,
     opens: { settings: 'maxTurns' },
     now(cwd) {
       const cfg = app.configIn(cwd);
       const spend = [cfg.limits?.usd ? `$${cfg.limits.usd}` : '', cfg.limits?.tokens ? count(cfg.limits.tokens, 'token') : ''].filter(Boolean).join(' or ');
-      return { text: `${count(cfg.maxTurns, 'model call')} a request, ${spend || 'no spending limit'}, ${subagentLimits(cfg).maxRunning} sub-sessions at once`, from: whose(app, cwd, 'maxTurns', 'limits', 'guards', 'subagents') };
+      return { text: `${count(cfg.maxTurns, 'model call')} a request, ${spend || 'no spending limit'}`, from: whose(app, cwd, 'maxTurns', 'limits', 'guards') };
     },
     project: () => ({ text: projectSets('maxTurns', 'goalMaxChecks').length ? 'Lowers yours' : '', opens: { settings: 'file-project' } }),
   });

@@ -54,16 +54,16 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
     app.parts.register({
       id: 'hooks',
       name: 'Hooks',
-      what: 'Commands of your own that run before and after the agent acts.',
+      what: 'Your commands, run before and after it acts.',
       group: 'What you can add',
       order: 4,
       opens: { settings: 'hooks' },
       now(cwd) {
         const off = engine.disabled(cwd);
-        const all = tally(engine.entries(cwd), off ? 'All turned off' : 'None yet');
-        return off ? { text: all.text === 'All turned off' ? all.text : `${all.text}; the others are turned off`, from: ['user', ...(all.from ?? [])] } : all;
+        const all = tally(engine.entries(cwd), 'hook', off ? 'All turned off' : 'None yet');
+        return off && engine.entries(cwd).length ? { ...all, text: `${all.text}, the others turned off` } : all;
       },
-      project: (cwd) => ({ text: tally(engine.entries(cwd).filter((h) => h.source === 'project'), '').text }),
+      project: (cwd) => ({ text: tally(engine.entries(cwd).filter((h) => h.source === 'project'), 'hook', '').text }),
     }),
   );
   // SessionEnd for the sessions that started, within its budget (the quit handlers get 3 s each).

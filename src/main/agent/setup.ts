@@ -245,7 +245,7 @@ export function setupTools(app: App): void {
   app.parts.register({
     id: 'tools',
     name: 'Tools',
-    what: 'What the agent can do: read and write files, run commands, browse.',
+    what: 'What the agent can do: edit, run, browse.',
     group: 'The agent',
     order: 3,
     opens: { settings: 'tools' },

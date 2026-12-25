@@ -34,7 +34,6 @@ import { createPanels, mockRulesSource } from './settings/index.js';
 import { cleanTasks, createTaskList } from './tool-calls/index.js';
 import { createSidebar, type SidebarView } from './sessions/index.js';
 import type { SetupChecks } from './bars/index.js';
-import type { SettingsInfo } from '../shared/settings-info';
 import type { Schedule } from '../shared/schedules';
 import { bus } from './bus.js';
 import { onPush, rpc } from './rpc.js';
@@ -42,8 +41,8 @@ import { stampReply } from './transcript/index.js';
 import { appendTranscriptItem, setTranscriptSink, transcriptItemRenderer, type ExtraTranscriptItem } from './transcript/index.js';
 import { PROPOSAL_TOOLS, proposalEnded, setupDreamingView } from './pages/index.js';
 import { createModsHost } from './mods/index.js';
-import { createSettingsPage, landingFor } from './settings/index.js';
-import { createPages, navOf, type PageRoute, type PagesView } from './pages/index.js';
+import { createSettingsPage, landingFor, setupProjectNotice } from './settings/index.js';
+import { createCustomizePage, createPages, navOf, type PageRoute, type PagesView } from './pages/index.js';
 import { createScheduledPage } from './pages/index.js';
 import { createDreamingPage } from './pages/index.js';
 import { setNameLookup } from './tool-calls/index.js';
@@ -1382,6 +1381,16 @@ const dreamingPage = createDreamingPage({
   cleanError,
   showError: showInlineError,
 });
+const customizePage = createCustomizePage({
+  cwd: () => config?.workingDirectory ?? '',
+  open(part, opens, scope) {
+    if ('settings' in opens) return openSettings(opens.settings, { scope });
+    if ('page' in opens) return openPage({ page: opens.page });
+    if ('file' in opens) return void rpc('parts.openFile', part.id, scope).catch((err) => showInlineError(document.querySelector<HTMLElement>(`[data-part="${part.id}"]`)!, cleanError(err)));
+    pagesView?.close();
+    showPaneTab(opens.tab);
+  },
+});
 pagesView = createPages({
   shell,
   main: document.querySelector<HTMLElement>('.chat-col')!,
@@ -1396,10 +1405,10 @@ pagesView = createPages({
     }
     renderSessionList();
   },
-  render: (route, root, host) => (route.page === 'scheduled' || route.page === 'task' ? scheduledPage.render(route, root, host) : dreamingPage.render(route, root, host)),
+  render: (route, root, host) => (route.page === 'customize' ? customizePage.render(route, root) : route.page === 'scheduled' || route.page === 'task' ? scheduledPage.render(route, root, host) : dreamingPage.render(route, root, host)),
 });
 
-/** Opens a page in the main column (Scheduled tasks, a task, Dreaming, a project) */
+/** Opens a page in the main column (Customize, Scheduled tasks, a task, Dreaming, a project) */
 function openPage(route: PageRoute): void {
   if (confirmDialog.open) return;
   if (settingsDialog.open) settingsDialog.close();
@@ -1431,6 +1440,7 @@ Object.assign(window.__oc_debug!, {
     close: () => pagesView?.close(),
     back: () => pagesView?.back(),
     form: (opts?: { template?: string; edit?: string }) => openTaskForm(opts),
+    customize: () => customizePage.debug.state(),
     scheduled: () => scheduledPage.debug.state(),
     dreaming: () => dreamingPage.debug.state(),
   },
@@ -1472,39 +1482,15 @@ const settingsPage = createSettingsPage({
  * Opens Settings at the section last open, or at `section`: a section id ("mods"), a section and a tab ("mods" with
  * { tab: 'backgrounds' }, or "mods:backgrounds"), or the id of a field on the page ("ollama-baseURL", "mcp-section").
  */
-function openSettings(section?: string, opts?: { tab?: string; preview?: string }): void {
-  // Scheduled and Dreaming were sections of Settings; they are pages now
-  if (section === 'scheduled' || section === 'dreaming') return openPage({ page: section });
+function openSettings(section?: string, opts?: { tab?: string; preview?: string; scope?: 'user' | 'project' }): void {
+  // Scheduled and Dreaming were sections of Settings; they are pages now, as Customize is
+  if (section === 'scheduled' || section === 'dreaming' || section === 'customize') return openPage({ page: section });
   settingsPage.open(typeof section === 'string' ? section : undefined, opts && typeof opts === 'object' ? opts : undefined);
 }
 $('settings-btn').onclick = () => openSettings();
 (window.__oc_debug as unknown as Record<string, unknown>).settings = settingsPage.debug;
 
-// A project's settings.json is never applied without the user's say-so. Say once that it is waiting, and where to
-// review it, the way a project's MCP servers are announced.
-const settingsNoticed = new Set<string>();
-function noticeProjectSettings(info: SettingsInfo | null | undefined): void {
-  const f = info?.files?.find((x) => x.scope === 'project');
-  if (!f || !f.exists || f.trusted || f.error || !f.keys.length) return;
-  const key = `${f.path}|${f.changed ? 'changed' : 'new'}|${f.keys.join(',')}`;
-  if (settingsNoticed.has(key)) return;
-  settingsNoticed.add(key);
-  const env = f.keys.filter((k) => k.startsWith('env.')).length;
-  const fields = f.keys.filter((k) => !k.startsWith('env.'));
-  const hooks = f.hookCommands?.length ? 'commands to run' : '';
-  const plain = fields.filter((k) => !k.startsWith('hooks.') && k !== 'worktrees.setup');
-  const sets = [plain.slice(0, 4).join(', ') + (plain.length > 4 ? ` and ${plain.length - 4} more` : ''), hooks, env ? `${env} environment variable${env === 1 ? '' : 's'}` : ''].filter(Boolean).join(', plus ');
-  addSystemMessage(
-    f.changed
-      ? `This project's settings.json changed and is off until you approve it in Settings → Developer → Configuration files.`
-      : `This project's settings.json sets ${sets}. It is off until you approve it in Settings → Developer → Configuration files.`,
-    'notice',
-  );
-}
-onPush('settings:changed', noticeProjectSettings);
-void rpc('settings.info')
-  .then(noticeProjectSettings)
-  .catch(() => undefined);
+setupProjectNotice(addSystemMessage);
 
 // [feature:sidebar]
 sidebarView = createSidebar({

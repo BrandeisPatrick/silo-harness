@@ -604,8 +604,8 @@ mods/             mods-host.ts (the seats, injected styles, the bridge, the card
                   and look model Settings → Mods and Appearance show)
 settings/         settings-page.ts (the page around the sections), the sections (…-section(s).ts, look-tab.ts, look-preview.ts,
                   browser-section.ts is Settings → Browser), model.ts and models-model.ts (pure), rules.ts (the rules panel),
-                  auto-blocked.ts (Auto mode's blocked actions)
-pages/            pages.ts (the host, below), scheduled-page.ts (with task-parts.ts: a run's row and the rhythm's fields, and
+                  auto-blocked.ts (Auto mode's blocked actions), project-notice.ts (a project's settings.json waits)
+pages/            pages.ts (the host, below), customize-page.ts (the list of parts), scheduled-page.ts (with task-parts.ts: a run's row and the rhythm's fields, and
                   task-flow.ts: a task that starts a flow), dreaming-page.ts, dreaming.ts (the dreams and their proposal
                   cards), pages-model.ts (pure; test/pages.js)
 ```

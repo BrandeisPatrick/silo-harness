@@ -4,6 +4,7 @@
 
 ### New
 
+- **Customize shows every part you can change.** The page lists the model, instructions, tools, rules, agents, hooks and the rest, with what holds now and whose it is; the wallpaper is under Window ([details](docs/customize.md)).
 - **Flows.** Several agents work together after a file you can read and change: checks that send work back, limits, and a person who signs ([details](docs/flows.md)).
 - **Flows on a schedule.** A scheduled task can start a flow; it says how the run stands, and one that waits for you holds up nothing ([details](docs/flows.md#on-a-schedule)).
 - **The record of a flow.** `silo flow record` writes what each step did, with which model and at what cost, and who signed what, into one file to keep ([details](docs/flows.md#the-record-of-a-run)).

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { protocol } from 'electron';
 import type { App } from '../app';
-import { projectSets, tally, whose } from '../parts';
+import { count, projectSets, tally, whose } from '../parts';
 import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, resolveModUrl, type ServeContext } from './serve';
 import { installModLockdown } from './lockdown';
 import { createMods, type ModsController } from './mods';
@@ -44,13 +44,13 @@ function registerParts(app: App, ctl: ModsController): void {
   app.parts.register({
     id: 'mods',
     name: 'Mods',
-    what: 'Panels, looks and tools for this app, made by others or with the agent.',
+    what: 'Panels, looks and tools for this app.',
     group: 'What you can add',
     order: 7,
     opens: { settings: 'mods' },
     now() {
       const on = ctl.registry.list().filter((m) => m.state === 'on').map((m) => ({ source: m.scope }));
-      return { text: on.length ? `${on.length} on` : 'None on', from: tally(on, '').from };
+      return { text: on.length ? `${count(on.length, 'mod')} on` : 'None on', from: tally(on, 'mod').from };
     },
   });
   app.parts.register({
@@ -66,7 +66,8 @@ function registerParts(app: App, ctl: ModsController): void {
       const m = background ? ctl.registry.list().find((x) => background.startsWith(`${x.key}/`)) : undefined;
       const wallpaper = m ? `wallpaper ${m.manifest?.name ?? m.id}` : backgroundImage ? 'a picture of yours as wallpaper' : 'no wallpaper';
       const chosen = background || backgroundImage || looks?.composer || looks?.conversation;
-      return { text: `${THEMES[cfg.theme] ?? THEMES.system}, ${wallpaper}`, from: [...whose(app, cwd, 'theme').filter((s) => s !== 'builtin'), ...(chosen ? ['user' as const] : [])] };
+      const from = [...whose(app, cwd, 'theme').filter((s) => s !== 'builtin'), ...(chosen ? ['user' as const] : [])];
+      return { text: `${THEMES[cfg.theme] ?? THEMES.system}, ${wallpaper}`, from: from.length ? from : undefined };
     },
     project: () => ({ text: projectSets('theme').length ? 'Sets the theme' : '', opens: { settings: 'file-project' } }),
   });

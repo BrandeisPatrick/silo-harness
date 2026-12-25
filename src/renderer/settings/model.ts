@@ -40,12 +40,15 @@ export const SECTIONS: SectionInfo[] = [
   { id: 'usage', title: 'Usage', icon: 'gauge', group: 2 },
   { id: 'history', title: 'History', icon: 'archive', group: 2 },
   { id: 'developer', title: 'Developer', icon: 'code', group: 2 },
-  // Scheduled tasks and Dreaming have pages of their own; a search for them finds rows that open those pages
+  // Customize, Scheduled tasks and Dreaming have pages of their own; a search for them finds rows that open those pages
   { id: 'pages', title: 'Pages', icon: 'list', group: 3, searchOnly: true },
 ];
 
-/** The sections that were in Settings and are pages now: openSettings('scheduled') opens the page */
-export const PAGE_SECTIONS = ['scheduled', 'dreaming'] as const;
+/** Names openSettings takes that are pages: it opens the page */
+export const PAGE_SECTIONS = ['customize', 'scheduled', 'dreaming'] as const;
+
+/** What a row of the search opens: a page, or the New task form of one */
+export type PageTarget = (typeof PAGE_SECTIONS)[number] | 'scheduled:new';
 
 export function isSectionId(s: unknown): s is SectionId {
   return typeof s === 'string' && SECTIONS.some((x) => x.id === s && !x.searchOnly);

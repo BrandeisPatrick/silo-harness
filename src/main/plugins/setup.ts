@@ -57,14 +57,14 @@ export function setupPlugins(app: AppHost): Plugins {
   app.parts.register({
     id: 'plugins',
     name: 'Plugins',
-    what: 'Skills, agents, hooks and servers that come as one package.',
+    what: 'Skills, agents, hooks and servers in one package.',
     group: 'What you can add',
     order: 6,
     opens: { settings: 'plugins' },
     now() {
       const all = svc.list();
       const on = all.filter((p) => p.enabled).length;
-      return all.length ? { text: `${count(on, 'plugin')} on${all.length > on ? `, ${all.length - on} off` : ''}`, from: ['plugin'] } : { text: 'None yet' };
+      return all.length ? { text: `${count(on, 'plugin')} on${all.length > on ? `, ${all.length - on} off` : ''}`, from: ['plugin'] } : { text: 'None yet', from: [] };
     },
   });
   app.rpc.handle('plugins.list', () => svc.list());

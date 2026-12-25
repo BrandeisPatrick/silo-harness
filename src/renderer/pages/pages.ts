@@ -1,6 +1,6 @@
-// Pages in the main column: Scheduled tasks and Dreaming, each a list and a page per task or project, in place of
+// Pages in the main column: Customize, a list, and Scheduled tasks and Dreaming, each a list and a page per task or project, in place of
 // the session on screen (the sidebar stays, its row shows selected). Choosing a session, starting one or a
-// notification's session closes the page; ⌘[ goes back a page. The page modules (scheduled-page.ts,
+// notification's session closes the page; ⌘[ goes back a page. The page modules (customize-page.ts, scheduled-page.ts,
 // dreaming-page.ts) fill the column; this file is the host: the route, the top bar's breadcrumb, the history, focus.
 
 import { h } from '../dom.js';
@@ -9,15 +9,16 @@ import { bus } from '../bus.js';
 import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from '../widgets/index.js';
 
 export type PageRoute =
+  | { page: 'customize'; scope?: 'user' | 'project' }
   | { page: 'scheduled'; tab?: 'yours' | 'templates' }
   | { page: 'task'; id: string }
   | { page: 'dreaming'; tab?: 'projects' | 'suggestions' }
   | { page: 'project'; cwd: string };
 
 /** The sidebar row a page belongs to */
-export type PageNav = 'scheduled' | 'dreaming';
+export type PageNav = 'customize' | 'scheduled' | 'dreaming';
 
-export const navOf = (r: PageRoute): PageNav => (r.page === 'scheduled' || r.page === 'task' ? 'scheduled' : 'dreaming');
+export const navOf = (r: PageRoute): PageNav => (r.page === 'customize' ? 'customize' : r.page === 'scheduled' || r.page === 'task' ? 'scheduled' : 'dreaming');
 
 export interface Crumbs {
   /** The list the page belongs to ("Scheduled tasks") */

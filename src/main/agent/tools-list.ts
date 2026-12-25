@@ -78,9 +78,9 @@ export function toolsOffChange(app: App, names: string[], off: boolean): (data: 
   };
 }
 
-/** "31 tools, 2 off", and who has a hand in it */
+/** "31 tools, 2 off", and everyone who has a hand in it */
 export function toolsLine(tools: ToolInfo[]): { text: string; from: PartSource[] } {
   const off = tools.filter((t) => t.off);
-  const from: PartSource[] = [...new Set<PartSource>([...tools.filter((t) => t.from !== 'builtin').map((t) => t.from), ...off.map((t): PartSource => (t.off!.by === 'project' || t.off!.file ? 'project' : 'user'))])];
-  return { text: `${tools.length - off.length} tools${off.length ? `, ${off.length} off` : ''}`, from };
+  const hands = new Set<PartSource>([...tools.map((t) => t.from), ...off.map((t): PartSource => (t.off!.by === 'project' || t.off!.file ? 'project' : 'user'))]);
+  return { text: `${tools.length - off.length} tools${off.length ? `, ${off.length} off` : ''}`, from: (['project', 'user', 'plugin', 'managed', 'builtin'] as const).filter((s) => hands.has(s)) };
 }

@@ -2,12 +2,13 @@
 // is told when they are not as it was last given them.
 
 import type { PartInfo } from '../../shared/parts';
+import { shell } from 'electron';
 import type { App, Disposer } from '../app';
 
 /** Changes come in bursts (a folder change is one of the config, the hooks and the servers) */
 const QUIET_MS = 200;
 
-export function setupParts(app: App, opts: { quietMs?: number } = {}): Disposer {
+export function setupParts(app: App, opts: { quietMs?: number; openPath?: (file: string) => Promise<string> } = {}): Disposer {
   const here = () => app.config().workingDirectory;
   /** What the window has, as text; '' until it asks: nobody looks, so nothing is read */
   let given = '';
@@ -31,6 +32,14 @@ export function setupParts(app: App, opts: { quietMs?: number } = {}): Disposer 
       const list = await app.parts.list(typeof cwd === 'string' && cwd ? cwd : here());
       if (!cwd || cwd === here()) given = JSON.stringify(list);
       return list;
+    }),
+    // (the window names the part, never a path)
+    app.rpc.handle('parts.openFile', async (id, side) => {
+      const part = (await app.parts.list(here())).find((p) => p.id === id);
+      const opens = side === 'project' ? part?.project?.opens : part?.opens;
+      if (!opens || !('file' in opens)) throw new Error('This part opens no file.');
+      const problem = await (opts.openPath ?? shell.openPath)(opens.file);
+      if (problem) throw new Error(`Could not open ${opens.file}: ${problem}`);
     }),
     app.onConfig(soon),
     app.parts.onChanged(soon),

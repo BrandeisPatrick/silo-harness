@@ -1,4 +1,4 @@
-/* Pages in the main column (pages.ts): Scheduled tasks and Dreaming, a list and a page per task or project, and the
+/* Pages in the main column (pages.ts): Customize; Scheduled tasks and Dreaming, a list and a page per task or project, and the
    New task and Dreaming settings dialogs. One centred column; the title in the display serif; cards on a fill a
    step off the page, no shadow; hairlines between sections. Type from the scale in styles.css. */
 
@@ -234,3 +234,14 @@ dialog.dialog.dream-settings-dialog { width: 460px; }
 .task-problem[hidden] { display: none; }
 .task-problem .icon { flex: none; }
 .pg-settings-body { display: flex; flex-direction: column; gap: 18px; padding-top: 18px; padding-bottom: 18px; }
+
+/* ---------- Customize: a row per part, what it is at the left, what holds now at the right ---------- */
+.part-group + .part-group { margin-top: 28px; }
+.part-row { align-items: flex-start; gap: 24px; padding: 8px 10px; }
+.part-what, .part-now { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
+.part-value {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-top: 1px;
+  font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere;
+}
+.part-now.none .part-value { color: var(--text-400); }
+@container pg-col (max-width: 480px) { .part-row { flex-direction: column; gap: 4px; } .part-what, .part-now { flex: none; width: 100%; } }

@@ -15,7 +15,7 @@ export type PartOpens = { settings: string } | { page: 'scheduled' | 'dreaming' 
 export interface PartNow {
   /** One line, for a person: "Ask before acting, 4 rules". Never a secret, nor where one is. */
   text: string;
-  /** Every place it comes from; none: the app itself */
+  /** Every place it comes from; absent: the app itself; an empty list: there is nothing yet */
   from?: PartSource[];
 }
 
@@ -43,6 +43,8 @@ export interface PartInfo {
 export interface PartsRpc {
   /** The parts as they are in a folder (default: the one on screen) */
   'parts.list': (cwd?: string) => PartInfo[];
+  /** Opens the file a part names (PartOpens), its own or the one of its project side */
+  'parts.openFile': (id: string, side: 'user' | 'project') => void;
 }
 
 export interface PartsEvents {

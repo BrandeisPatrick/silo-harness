@@ -19,7 +19,7 @@ export function setupMcp(app: App): void {
     opens: { settings: 'mcp' },
     now() {
       const all = list();
-      if (!all.length) return { text: 'None yet' };
+      if (!all.length) return { text: 'None yet', from: [] };
       const on = all.filter((s) => s.status === 'connected').length;
       const wait = all.filter((s) => s.status === 'blocked').length;
       const from = (['project', 'user', 'plugin'] as const).filter((scope) => all.some((s) => s.scope === scope));

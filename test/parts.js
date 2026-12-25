@@ -55,7 +55,7 @@ const folder = (name) => (fs.mkdirSync(path.join(tmp, name, '.git'), { recursive
   const of = (l, id) => l.find((p) => p.id === id);
   check('1: a part that cannot be read says so and the others are there', of(list, 'broken').now === 'Could not be read' && of(list, 'broken').project.text === '' && of(list, 'c').now === 'as it is');
   check('1: one line, each source once, and what the project says with its own place', same(of(list, 'late'), { id: 'late', name: 'late', what: 'A part.', group: 'The agent', now: 'read later', from: ['user', 'project'], opens: { settings: 'late' }, project: { text: 'two', opens: { file: '/p/x' } } }), of(list, 'late'));
-  check('1: counts and where things come from', count(1, 'rule') === '1 rule' && count(1200, 'token') === '1,200 tokens' && same(tally([{ source: 'user' }, { source: 'bundled' }, { source: 'project' }, { source: 'user' }], 'None'), { text: '1 from this project, 2 yours, 1 built in', from: ['project', 'user', 'builtin'] }) && same(tally([], 'None yet'), { text: 'None yet' }));
+  check('1: counts and where things come from', count(1, 'rule') === '1 rule' && count(1200, 'token') === '1,200 tokens' && same(tally([{ source: 'user' }, { source: 'bundled' }, { source: 'project' }, { source: 'user' }], 'agent'), { text: '4 agents', from: ['project', 'user', 'builtin'] }) && same(tally([], 'agent'), { text: 'None yet', from: [] }));
 
   // ---------- 2. The app's own parts ----------
   const KEY = 'sk-THIS-IS-THE-KEY-0123456789';
@@ -90,12 +90,12 @@ const folder = (name) => (fs.mkdirSync(path.join(tmp, name, '.git'), { recursive
   check('2: each says what it is in a sentence and opens something', here.every((p) => /^[A-Z].*\.$/.test(p.what) && Object.keys(p.opens).length === 1));
   check('2: the model on the service, yours', same(now(here, 'model'), ['big-one on work', 'user']), now(here, 'model'));
   check('2: the mode and no rules, as the app came', same(now(here, 'permissions'), ['Ask: commands and edits ask first', 'builtin']), now(here, 'permissions'));
-  check('2: the limits', same(now(here, 'limits'), ['40 model calls a request, no spending limit, 4 sub-sessions at once', 'builtin']), now(here, 'limits'));
+  check('2: the limits', same(now(here, 'limits'), ['40 model calls a request, no spending limit', 'builtin']), now(here, 'limits'));
   check('2: a prompt of your own counts as instructions', same(now(here, 'instructions'), ['a prompt of your own', 'user']), now(here, 'instructions'));
-  check('2: hooks by whose they are', same(now(here, 'hooks'), ['1 yours', 'user']), now(here, 'hooks'));
-  check('2: none is said as none', now(here, 'flows')[0] === 'None yet' && now(here, 'mcp')[0] === 'None yet');
+  check('2: hooks by whose they are', same(now(here, 'hooks'), ['1 hook', 'user']), now(here, 'hooks'));
+  check('2: none is said as none', same(now(here, 'flows'), ['None yet', '']) && same(now(here, 'mcp'), ['None yet', '']));
   const other = await partsOf(project);
-  check('2: another folder, not on screen: its files count', now(other, 'instructions')[1] === 'project,user' && /^AGENTS\.md, a prompt/.test(now(other, 'instructions')[0]) && /^1 from this project/.test(now(other, 'agents')[0]) && same(now(other, 'flows'), ['1 from this project', 'project']), [now(other, 'instructions'), now(other, 'agents')]);
+  check('2: another folder, not on screen: its files count', now(other, 'instructions')[1] === 'project,user' && /^AGENTS\.md, a prompt/.test(now(other, 'instructions')[0]) && now(other, 'agents')[1].startsWith('project') && same(now(other, 'flows'), ['1 flow', 'project']), [now(other, 'instructions'), now(other, 'agents')]);
   check('2: … of its settings file, which nobody approved, only the deny rule', same(now(other, 'permissions'), ['Ask: commands and edits ask first. 1 rule', 'project']) && of(other, 'tools').now === of(here, 'tools').now, now(other, 'permissions'));
   check('2: a part a project says nothing of says so by an empty line', of(here, 'mcp').project.text === '' && of(here, 'model').project.text === '');
 

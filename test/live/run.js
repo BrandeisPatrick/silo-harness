@@ -87,6 +87,7 @@ const SCRIPTS = [
   { name: 'palette' },
   { name: 'dreaming' },
   { name: 'pages' },
+  { name: 'customize' },
   { name: 'hooks', shots: 'env', packaged: true },
   { name: 'questions' },
   { name: 'auto-mode' },

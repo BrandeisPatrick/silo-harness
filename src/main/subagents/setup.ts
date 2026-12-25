@@ -98,12 +98,12 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
   app.parts.register({
     id: 'agents',
     name: 'Agents',
-    what: 'Workers with instructions, tools and a model of their own.',
+    what: 'Workers with instructions and tools of their own.',
     group: 'What you can add',
     order: 1,
     opens: { settings: 'agents' },
-    now: (cwd) => tally(agentsIn(app, cwd), 'None yet'),
-    project: (cwd) => ({ text: tally(agentsIn(app, cwd).filter((a) => a.source === 'project'), '').text }),
+    now: (cwd) => tally(agentsIn(app, cwd), 'agent'),
+    project: (cwd) => ({ text: tally(agentsIn(app, cwd).filter((a) => a.source === 'project'), 'agent', '').text }),
   });
   return svc;
 }

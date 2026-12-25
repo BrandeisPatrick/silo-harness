@@ -15,7 +15,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { onPush, rpc } from '../rpc.js';
 import { bus } from '../bus.js';
-import { getPath, landingFor, matchesQuery, movedRow, patchFor, SECTIONS, type SectionId } from './model.js';
+import { getPath, landingFor, matchesQuery, movedRow, type PageTarget, patchFor, SECTIONS, type SectionId } from './model.js';
 import { lockButton, row, segmented, selectControl, switchControl, textControl, uncoverDisclosures, type Row } from './ui.js';
 import type { Call, Ctx, Section } from './ctx.js';
 import { generalSection, permissionsSection } from './config-sections.js';
@@ -43,8 +43,8 @@ export interface SettingsPageDeps {
   currentSessionId(): string;
   /** Brings a session on screen (Settings closes first) */
   openSession(id: string): void;
-  /** Opens the Scheduled tasks page (and its New task form) or the Dreaming page; Settings closes first */
-  openPage(target: 'scheduled' | 'scheduled:new' | 'dreaming'): void;
+  /** Opens the Customize, Scheduled tasks (and its New task form) or Dreaming page; Settings closes first */
+  openPage(target: PageTarget): void;
   sessionTitle(id: string): string | undefined;
   /** Puts text in the composer (Settings closes first) */
   fillComposer(text: string): void;
@@ -84,6 +84,8 @@ export interface OpenOptions {
   tab?: string;
   /** On a look tab: the version to show in its preview ("<mod key>/<id>") */
   preview?: string;
+  /** Whom something new made there is for, to start with (the Customize page's switch) */
+  scope?: 'user' | 'project';
 }
 
 export interface SettingsPage {
@@ -587,8 +589,8 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     const owner = r.closest<HTMLElement>('.sp-section');
     if (!owner) return;
     // A row that stands for a page (Scheduled tasks, Dreaming) opens that page
-    const page = r.dataset.page;
-    if (page === 'scheduled' || page === 'scheduled:new' || page === 'dreaming') {
+    const page = r.dataset.page as PageTarget | undefined;
+    if (page) {
       clearSearch(false);
       dialog.close();
       deps.openPage(page);

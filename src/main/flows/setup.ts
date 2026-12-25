@@ -164,12 +164,12 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   app.parts.register({
     id: 'flows',
     name: 'Flows',
-    what: 'Several agents that work one after another, written in a file.',
+    what: 'Several agents, one after another, from a file.',
     group: 'What you can add',
     order: 2,
     opens: { tab: 'flow' },
-    now: (cwd) => tally(flows.list(cwd), 'None yet'),
-    project: (cwd) => ({ text: tally(flows.list(cwd).filter((f) => f.source === 'project'), '').text }),
+    now: (cwd) => tally(flows.list(cwd), 'flow'),
+    project: (cwd) => ({ text: tally(flows.list(cwd).filter((f) => f.source === 'project'), 'flow', '').text }),
   });
 
   // ---------- The files, read again when they change ----------

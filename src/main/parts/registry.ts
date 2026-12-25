@@ -64,7 +64,7 @@ export class Parts {
         const { id, name, what, group, opens } = p;
         const now = await read(p, () => p.now(cwd), { text: 'Could not be read' });
         const own = p.project && (await read(p, () => p.project!(cwd), { text: '' }));
-        return { id, name, what, group, now: line(now.text), from: now.from?.length ? [...new Set(now.from)] : ['builtin'], opens, ...(own ? { project: { text: line(own.text), opens: own.opens ?? opens } } : {}) };
+        return { id, name, what, group, now: line(now.text), from: now.from ? [...new Set(now.from)] : ['builtin'], opens, ...(own ? { project: { text: line(own.text), opens: own.opens ?? opens } } : {}) };
       }),
     );
   }
@@ -86,16 +86,10 @@ export function count(n: number, one: string, many = `${one}s`): string {
 
 /** The words of the app's modules for where a thing comes from, as parts name it */
 const SOURCES: Record<string, PartSource> = { project: 'project', user: 'user', plugin: 'plugin', mod: 'plugin', bundled: 'builtin', builtin: 'builtin', managed: 'managed' };
-const TALLY: [PartSource, string][] = [
-  ['project', 'from this project'],
-  ['user', 'yours'],
-  ['plugin', 'from plugins'],
-  ['managed', 'from your organisation'],
-  ['builtin', 'built in'],
-];
+const ORDER: PartSource[] = ['project', 'user', 'plugin', 'managed', 'builtin'];
 
-/** How many things come from where: "1 from this project, 2 yours, 3 built in", and the places in that order. `none`: the line without any */
-export function tally(things: readonly { source: string }[], none: string): PartNow {
-  const each = TALLY.map(([from, words]) => ({ from, words, n: things.filter((t) => (SOURCES[t.source] ?? 'builtin') === from).length })).filter((e) => e.n);
-  return each.length ? { text: each.map((e) => `${e.n} ${e.words}`).join(', '), from: each.map((e) => e.from) } : { text: none };
+/** Things that come from several places, as a part's line: "4 agents", with every place. `none`: the line without any */
+export function tally(things: readonly { source: string }[], one: string, none = 'None yet'): PartNow {
+  const from = new Set(things.map((t) => SOURCES[t.source] ?? 'builtin'));
+  return { text: things.length ? count(things.length, one) : none, from: ORDER.filter((s) => from.has(s)) };
 }

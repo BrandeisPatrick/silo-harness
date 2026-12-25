@@ -28,10 +28,10 @@ export interface SidebarDeps {
   /** Re-reads the session list */
   refresh(): Promise<unknown>;
   openSettings(section?: string): void;
-  /** Opens the Scheduled tasks or the Dreaming page in the main column */
-  openPage(page: 'scheduled' | 'dreaming'): void;
+  /** Opens the Customize, the Scheduled tasks or the Dreaming page in the main column */
+  openPage(page: 'customize' | 'scheduled' | 'dreaming'): void;
   /** The page in the main column, when one is open (its row shows selected) */
-  page(): 'scheduled' | 'dreaming' | null;
+  page(): 'customize' | 'scheduled' | 'dreaming' | null;
   confirm(opts: ConfirmOptions): Promise<boolean>;
   showError(anchor: HTMLElement, message: string): void;
   cleanError(err: unknown): string;
@@ -718,13 +718,12 @@ export function createSidebar(d: SidebarDeps): SidebarView {
   // ---------- Navigation rows and footer ----------
 
   scheduledRow.addEventListener('click', () => d.openPage('scheduled'));
-  // Customize: the looks (Appearance's tabs, at the one last open); the mods themselves are a click away in its nav
-  customizeRow.addEventListener('click', () => d.openSettings('appearance'));
+  customizeRow.addEventListener('click', () => d.openPage('customize'));
   dreamingRow.addEventListener('click', () => d.openPage('dreaming'));
   /** The row of the page in the main column shows selected, like a session on screen */
   function syncNav(): void {
     const page = d.page();
-    for (const [row, id] of [[scheduledRow, 'scheduled'], [dreamingRow, 'dreaming']] as const) {
+    for (const [row, id] of [[scheduledRow, 'scheduled'], [customizeRow, 'customize'], [dreamingRow, 'dreaming']] as const) {
       row.classList.toggle('active', page === id);
       if (page === id) row.setAttribute('aria-current', 'page');
       else row.removeAttribute('aria-current');
@@ -753,7 +752,7 @@ export function createSidebar(d: SidebarDeps): SidebarView {
 
   // Rows whose target is not in this build stay hidden.
   void probe(() => rpc('schedules.list')).then((ok) => (scheduledRow.hidden = !ok));
-  void probe(() => rpc('mods.list')).then((ok) => (customizeRow.hidden = !ok));
+  void probe(() => rpc('parts.list')).then((ok) => (customizeRow.hidden = !ok));
   void rpc('dreaming.get').then(
     (s) => {
       dreamingRow.hidden = false;

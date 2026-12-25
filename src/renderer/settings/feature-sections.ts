@@ -1,5 +1,5 @@
 // Skills and Remote control: sections over a feature's own data rather than the config; and the search-only rows that
-// open the Scheduled tasks and Dreaming pages.
+// open the Customize, Scheduled tasks and Dreaming pages.
 
 import type { SkillInfo } from '../../shared/types';
 import type { RemoteStatus } from '../../shared/remote';
@@ -8,6 +8,7 @@ import { icon } from '../icons.js';
 import { onPush } from '../rpc.js';
 import { button, card, group, iconButton, labelControls, lockButton, note, row, sectionTitle, segmented, switchControl, type Row } from './ui.js';
 import type { Ctx, Section } from './ctx.js';
+import type { PageTarget } from './model.js';
 
 // ---------- Skills ----------
 
@@ -142,9 +143,9 @@ export function skillsSection(ctx: Ctx): Section {
 // ---------- Pages: Scheduled tasks and Dreaming live on pages of their own; search still finds them ----------
 
 /** Rows only a search shows (the section has no entry in the navigation); choosing one opens its page. */
-export function pagesSection(openPage: (target: 'scheduled' | 'scheduled:new' | 'dreaming') => void): Section {
+export function pagesSection(openPage: (target: PageTarget) => void): Section {
   const el = h('section', {}, sectionTitle('Pages'));
-  const link = (id: string, title: string, desc: string, keywords: string, target: 'scheduled' | 'scheduled:new' | 'dreaming') => {
+  const link = (id: string, title: string, desc: string, keywords: string, target: PageTarget) => {
     const open = button('Open', () => openPage(target), { icon: 'arrow-right', aria: `Open: ${title}` });
     const r = row({ id, title, desc, keywords }, open);
     r.el.dataset.page = target;
@@ -154,6 +155,7 @@ export function pagesSection(openPage: (target: 'scheduled' | 'scheduled:new' | 
   el.append(
     group(
       null,
+      link('page-customize', 'Customize', 'Every part you can change, on a page of its own.', 'customize customise parts change swap everything overview harness', 'customize'),
       link('page-scheduled', 'Scheduled tasks', 'A page of its own, in the sidebar.', 'scheduled schedule schedules task tasks cron timer recurring repeat hourly daily weekly monthly later automation run prompts rhythm', 'scheduled'),
       link('page-scheduled-new', 'New scheduled task', 'Opens the New task form.', 'create add new scheduled task schedule template form', 'scheduled:new'),
       link('page-dreaming', 'Dreaming', 'A page of its own, in the sidebar.', 'dream dreaming dreams suggestions proposals review reflect learn sessions skills mods memory', 'dreaming'),

@@ -537,7 +537,7 @@ Zed, the JetBrains IDEs and other editors that speak the Agent Client Protocol r
 
 ## Configuration
 
-Settings is the place for all of it: fourteen pages in three groups (General, Models, Permissions, Appearance; Browser, Remote control, Plugins, Mods, MCP servers, Skills, Agents; Usage, History, Developer). Each page keeps its less common rows under **Advanced** at the bottom, closed by default and remembered; a search finds rows inside it and opens it. A field a settings.json sets shows a small lock on its control ("Set in settings.json"); a click opens that file's row in Developer.
+**Customize** in the sidebar lists every part you can change, with what holds now and where it comes from ([customize.md](customize.md)). Settings is the place for all of it: fourteen pages in three groups (General, Models, Permissions, Appearance; Browser, Remote control, Plugins, Mods, MCP servers, Skills, Agents; Usage, History, Developer). Each page keeps its less common rows under **Advanced** at the bottom, closed by default and remembered; a search finds rows inside it and opens it. A field a settings.json sets shows a small lock on its control ("Set in settings.json"); a click opens that file's row in Developer.
 
 On disk:
 
