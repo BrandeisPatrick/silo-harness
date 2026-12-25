@@ -102,8 +102,8 @@ export interface PlanInfo {
   kind?: 'dream';
 }
 
-/** Where a user-role message came from (`checks`: "Keep fixing until green" on a pull request's card; `goal`: the app, for a session's goal; `terminal`: a command that session left running ended). */
-export type MessageOrigin = 'user' | 'queue' | 'schedule' | 'session' | 'remote' | 'mod' | 'command' | 'dream' | 'checks' | 'goal' | 'terminal';
+/** Where a user-role message came from (`checks`: "Keep fixing until green" on a pull request's card; `goal`: the app, for a session's goal; `terminal`: a command that session left running ended; `flow`: the flow the session is a step of). */
+export type MessageOrigin = 'user' | 'queue' | 'schedule' | 'session' | 'remote' | 'mod' | 'command' | 'dream' | 'checks' | 'goal' | 'terminal' | 'flow';
 
 /** A session's goal (/goal): it works until this holds (src/main/agent/goal.ts). */
 export interface SessionGoal {
@@ -127,8 +127,8 @@ export interface SessionGoal {
   waiting?: 'sessions' | 'plan';
 }
 
-/** How a session came to be: started by the user, forked from another, spawned by an agent as a sub-session, or started by a schedule. */
-export type SessionOrigin = 'user' | 'fork' | 'spawn' | 'schedule' | 'dream';
+/** How a session came to be: started by the user, forked from another, spawned by an agent as a sub-session, started by a schedule, or a step of a flow. */
+export type SessionOrigin = 'user' | 'fork' | 'spawn' | 'schedule' | 'dream' | 'flow';
 
 /** One question of an ask_user call, as the model asked it (checked by the tool: 1–4 per call, 2–4 options each). */
 export interface UserQuestion {
@@ -238,6 +238,8 @@ export interface SessionMeta {
   mergedInto?: string;
   /** A dream's session: the dream, and how many of its proposals wait for the user */
   dream?: { id: string; waiting: number };
+  /** A flow's session: the run and the step it does (src/shared/flows.ts) */
+  flow?: { run: string; step: string };
 }
 
 export type TranscriptItem =

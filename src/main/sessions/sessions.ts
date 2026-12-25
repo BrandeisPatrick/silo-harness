@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type OpenAI from 'openai';
 import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionAgent, SessionGoal, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
+import type { FlowAccess } from '../../shared/flows';
 import type { ImageInfo } from '../../shared/images';
 import type { Snapshot } from '../workspace';
 import type { SessionCost } from '../providers';
@@ -59,7 +60,7 @@ export interface Session {
   model?: SessionModel;
   /** The custom agent it runs as: its instructions and tools, as they were when it started */
   agent?: SessionAgent;
-  /** The session this one was spawned from (origin 'spawn') */
+  /** The session this one was spawned from (origin 'spawn'), or its flow was started from (origin 'flow') */
   parentId?: string;
   origin?: SessionOrigin;
   /** A run ended while the session was not on screen and it has not been opened since */
@@ -108,6 +109,8 @@ export interface Session {
   toolGroups?: string[];
   /** Set on a dream's session: the dream, and how many of its proposals wait for the user (see dreaming/) */
   dream?: { id: string; waiting?: number };
+  /** Set on a session that does a step of a flow: the run, the step, and what it may do at most (agent/flow-wall.ts); not copied to a fork */
+  flow?: { run: string; step: string; may: FlowAccess };
   /**
    * How long each turn worked, in ms, for the "Worked for 53s" line over its process (the window only; nothing of it
    * reaches a model). Keyed by the place of the turn's user message among the messages the transcript shows as user
@@ -241,6 +244,7 @@ export function toMeta(s: Session): SessionMeta {
     origin: s.origin,
     mergedInto: s.mergedInto,
     dream: s.dream ? { id: s.dream.id, waiting: s.dream.waiting ?? 0 } : undefined,
+    flow: s.flow ? { run: s.flow.run, step: s.flow.step } : undefined,
   };
 }
 
@@ -465,6 +469,8 @@ export interface CreateSessionOptions {
   /** The model it has from the start (a sub-session's: its parent's) */
   model?: SessionModel;
   agent?: SessionAgent;
+  /** The step of a flow it does */
+  flow?: Session['flow'];
 }
 
 /** What note() keeps, beside <id>.json */
@@ -549,6 +555,7 @@ export class SessionStore {
     if (opts.origin) s.origin = opts.origin;
     if (opts.model) s.model = { ...opts.model };
     if (opts.agent) s.agent = structuredClone(opts.agent);
+    if (opts.flow) s.flow = { ...opts.flow };
     const title = opts.title ? clip(opts.title.replace(/\s+/g, ' ').trim(), MAX_TITLE).trim() : '';
     if (title) {
       s.title = title;

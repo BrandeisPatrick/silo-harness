@@ -38,6 +38,7 @@ import { LearnedStore } from './learned';
 import { onMachine, parseArgs, withEnvKept } from '../platform';
 import { type ClassifiedAction, type ClassifierTarget } from './classifier';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
+import { madeCall } from './flow-wall';
 import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan, type ApprovalOutcome, type PendingApproval } from './approvals';
 import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
@@ -127,6 +128,8 @@ export interface SendOptions {
   from?: string;
   /** <file> blocks that go with the text (what was piped into `silo run`): added after the files its @ names */
   blocks?: string;
+  /** A call to make in place of the model (a flow's `run:` step): the hooks, rules, sandbox and card are those of any call, and the run ends after it */
+  call?: { name: string; args: Record<string, unknown> };
 }
 
 /** The final, optional constructor argument; the runtime passes all of it, bare tests none. */
@@ -139,6 +142,8 @@ export interface AgentOptions {
   foreground?: () => boolean;
   /** Extra tools offered next to the built-in and MCP ones (app.tools) */
   tools?: () => Tool[];
+  /** Tools made for this session alone (SessionRuntime.handTool) */
+  handed?: () => Tool[];
   /** Extra system-prompt text (app.prompt sections, already joined): those every session shares, or (part 'session') this session's own */
   prompt?: (info: { cwd: string; mode: PermissionMode; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string }) => string;
   /** The hook engine (default: the app's 'hooks' service; none in bare tests) */
@@ -652,17 +657,17 @@ export class Agent {
     try {
       // On another machine: connected first (one that cannot be reached ends the run here), with the instructions kept there
       if (onMachine(cfg.workingDirectory)) await readInstructionsThere(cfg.workingDirectory);
-      const { client, model, maxOutput, native } = isOllama(cfg) ? { client: null, model: ollamaOf(cfg).model, maxOutput: undefined, native: undefined } : makeClient(cfg);
+      const { client, model, maxOutput, native } = opts.call ? { client: null, model: 'none', maxOutput: undefined, native: undefined } : isOllama(cfg) ? { client: null, model: ollamaOf(cfg).model, maxOutput: undefined, native: undefined } : makeClient(cfg);
       this.maxOutput = maxOutput;
       if (!model) throw new Error('No model selected. Open Settings and pick one.');
       this.costSource = callSource(cfg, model);
       timer.setModel(this.providerType(cfg), model);
-      const starting = this.mcp?.ready?.(signal); // without one, the first request goes out as send() returns
+      const starting = opts.call ? undefined : this.mcp?.ready?.(signal); // without one, the first request goes out as send() returns
       if (starting) await starting;
       // A message that clearly needs a tool group loads it now, with a load_tools call of the agent's own right after it
-      const wanted: GroupId[] = groupsForMessage(userText);
+      const wanted: GroupId[] = opts.call ? [] : groupsForMessage(userText);
       // …one that names an MCP server (a whole word) its tools, and one from another session the session tools
-      if (this.mcp && !this.ownTools() && !allGroupsUpFront(cfg)) wanted.push(...mcpGroupsForMessage(userText, this.mcp.loadable()));
+      if (this.mcp && !opts.call && !this.ownTools() && !allGroupsUpFront(cfg)) wanted.push(...mcpGroupsForMessage(userText, this.mcp.loadable()));
       if (origin === 'session' && !wanted.includes('sessions')) wanted.push('sessions');
       const early = this.ownTools() ? [] : this.loadGroups(cfg, wanted);
       if (early.length) {
@@ -680,7 +685,7 @@ export class Agent {
       const groupsKey = () => (this.session.toolGroups ?? []).join(',');
       // A model that cannot take tools (e.g. a vision-only Ollama model) still works as a plain chat.
       let toolless = false;
-      if (!client) {
+      if (!client && !opts.call) {
         const key = `${ollamaOf(cfg).baseURL}|${model}`;
         if (!this.toolSupport.has(key)) {
           const caps = await modelCapabilities(cfg).catch(() => null);
@@ -749,8 +754,10 @@ export class Agent {
         // A run started by "Send now" leaves the rest of the queue for after its first model call
         if (this.queued.length && (turn > 0 || !queuedId) && (await this.drainQueue(skills))) continuations = 0;
         tt.step('queue');
-        await this.context.noteSmallWindow(cfg, signal);
-        await this.context.autoCompactIfNeeded(cfg, signal);
+        if (!opts.call) {
+          await this.context.noteSmallWindow(cfg, signal);
+          await this.context.autoCompactIfNeeded(cfg, signal);
+        }
         tt.step('prune_compact');
         if (signal.aborted) {
           reason = 'aborted';
@@ -768,7 +775,7 @@ export class Agent {
         let reply: Reply;
         try {
           try {
-            reply = await complete(this.completionHost(), cfg, client, model, history, activeSpecs, signal, turn, native);
+            reply = opts.call ? madeCall(opts.call) : await complete(this.completionHost(), cfg, client, model, history, activeSpecs, signal, turn, native);
           } catch (err) {
             // The provider says the request does not fit: compact and try this call once more instead of ending the run.
             if (signal.aborted || cfg.autoCompact === false || !isContextLengthError(err)) throw err;
@@ -879,6 +886,8 @@ export class Agent {
         }
 
         let looping = false;
+        /** A tool said that the run is over with this reply's calls (ToolResult.last), or there was only the one call to make */
+        let last = opts.call !== undefined;
         // The reply's calls (agent/schedule.ts): read-only ones together, up to toolConcurrency at a time, every other
         // one alone; each prepared in call order and judged on its final arguments; results stored in call order.
         const timers = new Map<number, ToolTimer>();
@@ -916,6 +925,7 @@ export class Agent {
               this.store.append(this.session, { role: 'tool', tool_call_id: call.id, content: result.content });
               return;
             }
+            if (result.last) last = true;
             // The same call with the same result again and again: a line on the result, then the run ends
             const same = repeats.add(call.function.name, call.function.arguments, result.content);
             if (same >= REPEAT_WARN) result.content = `${result.content}\n${REPEAT_WARNING}`;
@@ -947,7 +957,7 @@ export class Agent {
           reason = 'plan';
           break;
         }
-        if (this.hookStop) break;
+        if (this.hookStop || last) break;
       }
       if (this.hookStop) this.emit({ type: 'error', kind: 'notice', message: `Stopped by a hook: ${this.hookStop}` });
     } catch (err) {

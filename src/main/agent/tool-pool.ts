@@ -5,6 +5,7 @@ import type { McpTools } from '../mcp';
 import { clip, type Msg, type Session } from '../sessions';
 import { allowsTool } from '../workspace';
 import { FOLDED_GROUPS_HEADING, GROUP_GUIDANCE, LOAD_TOOLS, SHOWN as SHOWN_NEXT_STEP, TOOL_GROUPS, cleanGroups, isMcpGroup, isToolGroup, loadToolsTool, nextStepOrNull, requestedGroups, type GroupId, type McpGroup, type Tool } from '../tools';
+import { accessOf, offeredIn } from './flow-wall';
 import { allTools, windowlessTools } from './tool-set';
 import { toolOff } from './tools-off';
 import type { AgentOptions } from './agent';
@@ -31,7 +32,8 @@ export interface ToolPoolHost {
  * registered tools it names, in every mode, and never an MCP tool; scoped tools are offered to no other session. A
  * custom agent (Session.agent) gets what its file allows of the usual ones. A registered tool with a built-in one's
  * name stands in its place (app.tools.register with replace), in every mode. What the user's settings turn off
- * (tools-off.ts) no session has.
+ * (tools-off.ts) no session has. A step of a flow gets what the flow lets it do (flow-wall.ts), and the tool it hands its
+ * result over with (AgentOptions.handed), whatever its agent's file says.
  * Of these, a request offers those of the tool groups the session has loaded (toolsFor).
  */
 export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
@@ -59,7 +61,9 @@ export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
   const builtIn = unattended || editor ? windowlessTools(usual, !unattended && editor?.questions) : usual.filter((t) => !(host.session.parentId && t.name === 'next_step'));
   const every = [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)].filter(left);
   // A custom agent works with the tools its file allows
-  return host.session.agent ? every.filter((t) => allowsTool(host.session.agent, t.name)) : every;
+  const theirs = host.session.agent ? every.filter((t) => allowsTool(host.session.agent, t.name)) : every;
+  const may = accessOf(host.session);
+  return may ? [...theirs.filter((t) => offeredIn(may, t, extraTools.includes(t))), ...(host.opts.handed?.() ?? [])] : theirs;
 }
 
 /**

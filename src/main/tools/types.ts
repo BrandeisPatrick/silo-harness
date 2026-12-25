@@ -140,6 +140,8 @@ export interface ToolResult {
    * transcript and the PostToolUse hooks get them instead, with the secret hidden.
    */
   hiddenArgs?: Record<string, unknown>;
+  /** The run ends once this reply's calls are done: the tool handed over what the run was for (a flow's finish_step) */
+  last?: true;
 }
 
 export interface Tool {

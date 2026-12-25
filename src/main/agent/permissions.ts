@@ -10,6 +10,8 @@ import type { McpToolRef } from '../mcp';
 import type { ApproveOptions } from '../tools';
 import { alwaysAskReason, protectedWrite, PROTECTED_REASONS } from '../permissions';
 import { skipsSandbox } from '../permissions';
+import type { FlowAccess } from '../../shared/flows';
+import { EDITS_HERE, flowRefuses } from './flow-wall';
 
 /** What the model is told when the user denies a card */
 export const DENIED = 'Not permitted: the user denied this action. Do not retry it; explain what you would have done and continue or stop.';
@@ -69,6 +71,8 @@ export interface ApprovalContext {
   loopback?: boolean;
   /** The websites the sandbox may reach (sandbox.allowSites): a command that needs only those runs inside */
   sites?: readonly AllowedSite[];
+  /** What the session may do at most, as a step of a flow; undefined: it is none */
+  may?: FlowAccess;
   cwd: string;
   /** The session's other folders: work there is decided as in `cwd` */
   folders?: readonly string[];
@@ -121,6 +125,9 @@ export function decideApproval(name: string, detail: string, target: string | un
   const afterBlock = (programs: string[]): ApprovalDecision => (ctx.auto === 'check' ? { kind: 'classify', reason: SANDBOX_REASON, programs } : { kind: 'ask', reason: SANDBOX_REASON, programs, custom: true });
   // What the check would decide: an approval card instead while Auto mode is paused
   const check = (reason: string | null, programs: string[]): ApprovalDecision => (ctx.auto === 'paused' ? ask(reason, programs, !!reason && PROTECTED_REASONS.has(reason)) : { kind: 'classify', reason, programs });
+  // A step of a flow does no more than its file says, whatever the mode or the rules allow
+  const walled = ctx.may && flowRefuses(ctx.may, name, detail, opts, ctx.mcp);
+  if (walled) return refuse(walled);
   // Only the site card has the wider answers; the rest (a sensitive site's act, a browser_eval, a purchase, an account) are Allow and Deny.
   // In Auto mode with its check running, a site, sensitive or eval card goes to the check (which may still ask);
   // purchase and account cards are the user's in every mode, and a paused or unavailable check shows the card.
@@ -234,7 +241,7 @@ export function decideApproval(name: string, detail: string, target: string | un
     if (isCmd && opts.sandboxBlock) return afterBlock(programs);
     return (isCmd && !reason && !autoOk && sandbox(false)) || allow;
   }
-  if (isEdit && (mode === 'acceptEdits' || edit?.any)) return allow;
+  if (isEdit && (mode === 'acceptEdits' || edit?.any || (ctx.may && ctx.allowed.custom?.(EDITS_HERE)))) return allow;
   if (isCmd && cmd?.covered) return allow;
   return ask(null, programs);
 }

@@ -14,6 +14,7 @@ import { browserActionKey, browserFacts, INTERRUPTED, learnKey, USER_ONLY_CARDS 
 import type { PermissionPath, PermissionProbe } from './perf';
 import type { SkillOffer, SkillUse } from './skill-use';
 import type { AgentOptions, AutoState, CallRef } from './agent';
+import { accessOf, EDITS_HERE, flowRefuses } from './flow-wall';
 import { rulesThatAllow } from './unattended';
 
 /**
@@ -113,8 +114,10 @@ export function resolveApproval(host: ApprovalsHost, id: string, ok: boolean, al
   const p = host.pendingApprovals.get(id);
   if (!p) return {};
   host.pendingApprovals.delete(id);
-  // The user's own answer (a click in the window or on the phone): Auto mode learns from it
-  host.learnAnswer(p.learn, ok ? 'allow' : 'deny');
+  // The user's own answer (a click in the window or on the phone): Auto mode learns from it. What one step of a flow
+  // was allowed stays with that step.
+  const step = accessOf(host.session);
+  if (!ok || !step) host.learnAnswer(p.learn, ok ? 'allow' : 'deny');
   const out: ApprovalOutcome = {};
   // A tool's own question has no wider answer, except the "for this session" one its key offers (never a project rule)
   const keep = p.custom && ok && always && !!p.sessionKey;
@@ -152,7 +155,8 @@ export function resolveApproval(host: ApprovalsHost, id: string, ok: boolean, al
       else if (p.reason) out.rule = { kind: 'reason', values: [p.reason] };
       else if (isCmd) out.rule = { kind: 'program', values: p.programs };
       else if (isEdit) out.rule = { kind: 'edits', values: [] };
-    } else if (isEdit && host.getConfig().permissionMode === 'ask') out.setMode = 'acceptEdits';
+    } else if (isEdit && step) host.sessionSet(host.allowedCustom).add(EDITS_HERE);
+    else if (isEdit && host.getConfig().permissionMode === 'ask') out.setMode = 'acceptEdits';
   }
   p.resolve(ok ? { ok: true } : { ok: false, message: DENIED });
   host.emit({ type: 'approval_resolved', id, ok, scope: keep ? 'session' : ok && always ? scope : 'once' });
@@ -204,8 +208,10 @@ export function sessionSet(host: ApprovalsHost, map: Map<string, Set<string>>): 
   return s;
 }
 
-/** True when Plan mode refuses the call whatever is answered: an edit, or a command that is not read-only. */
+/** True when Plan mode, or the flow whose step this is, refuses the call whatever is answered: an edit, or a command that is not read-only. */
 export function planRefuses(host: ApprovalsHost, name: string, args: unknown): boolean {
+  const may = accessOf(host.session);
+  if (may && (EDIT_TOOLS.has(name) || BASH_TOOLS.has(name)) && flowRefuses(may, name, judgedCommand(name, args, host.sessionConfig().workingDirectory) ?? '', {}, () => undefined)) return true;
   if (host.sessionConfig().permissionMode !== 'plan') return false;
   if (EDIT_TOOLS.has(name)) return true;
   if (!BASH_TOOLS.has(name)) return false;
@@ -251,6 +257,7 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
       sandbox,
       loopback: box.loopback,
       sites,
+      may: accessOf(host.session),
       cwd,
       folders: cfg.folders,
       rules: skillRules.length ? { ...saved, allow: [...(saved?.allow ?? []), ...skillRules] } : saved,

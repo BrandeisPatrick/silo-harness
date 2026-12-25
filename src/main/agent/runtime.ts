@@ -70,6 +70,8 @@ export interface CreateOptions {
   model?: SessionModel;
   /** The custom agent it runs as */
   agent?: SessionAgent;
+  /** The step of a flow it does */
+  flow?: Session['flow'];
   /** Bring it on screen */
   foreground?: boolean;
 }
@@ -124,6 +126,9 @@ export class SessionRuntime {
   private readonly planClaims = new Set<PlanClaim>();
   /** The app quits: no run starts any more */
   private closing = false;
+  /** Tools made for one session alone, by its id (handTool) */
+  private readonly handed = new Map<string, Tool>();
+  private readonly stopListeners = new Set<() => void>();
 
   constructor(private readonly opts: RuntimeOptions) {
     this.fg = opts.store.create({ cwd: opts.config().workingDirectory, origin: 'user' }).id;
@@ -230,6 +235,7 @@ export class SessionRuntime {
       app: o.app,
       foreground: () => this.fg === id,
       tools: o.tools,
+      handed: () => [this.handed.get(id)].filter((t) => t !== undefined),
       prompt: o.prompt,
       ...(o.unattended ? { unattended: (refused: RefusedAction, callId?: string) => o.unattended!(id, refused, callId) } : {}),
       ...(o.editor ? { editor: o.editor } : {}),
@@ -240,7 +246,7 @@ export class SessionRuntime {
 
   /** A new session. It is listed once it has messages (send to it, or bring it on screen). */
   create(opts: CreateOptions = {}): SessionMeta {
-    const s = this.opts.store.create({ cwd: opts.cwd ?? this.opts.config().workingDirectory, folders: opts.folders, parentId: opts.parentId, origin: opts.origin ?? 'user', title: opts.title, model: opts.model, agent: opts.agent });
+    const s = this.opts.store.create({ cwd: opts.cwd ?? this.opts.config().workingDirectory, folders: opts.folders, parentId: opts.parentId, origin: opts.origin ?? 'user', title: opts.title, model: opts.model, agent: opts.agent, flow: opts.flow });
     if (opts.foreground) this.setForeground(s.id);
     this.listChanged();
     return this.meta(s.id);
@@ -321,6 +327,7 @@ export class SessionRuntime {
   }
 
   stopAll(): void {
+    for (const cb of [...this.stopListeners]) cb();
     for (const a of this.agents.values()) a.stop();
   }
 
@@ -328,6 +335,20 @@ export class SessionRuntime {
   shutDown(): void {
     this.closing = true;
     this.stopAll();
+  }
+
+  /** Called before stopAll ends every run (the window closed, the app quits): what was cut off is not what a user stopped */
+  onStopAll(cb: () => void): Disposer {
+    this.stopListeners.add(cb);
+    return () => this.stopListeners.delete(cb);
+  }
+
+  /** Offers a tool to this session only, until disposed: a step of a flow hands its result over with it */
+  handTool(id: string, tool: Tool): Disposer {
+    this.handed.set(id, tool);
+    return () => {
+      if (this.handed.get(id) === tool) this.handed.delete(id);
+    };
   }
 
   isRunning(id: string): boolean {

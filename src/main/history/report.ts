@@ -112,6 +112,7 @@ const ORIGINS: Record<string, string> = {
   dream: 'dream',
   checks: 'failed checks',
   goal: 'the goal',
+  flow: 'a flow',
 };
 /** How a run ended, in the report's words ("done" says nothing) */
 const REASONS: Record<string, string> = {
