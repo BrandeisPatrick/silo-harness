@@ -315,6 +315,7 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
     }
     const said = await permissionHooks(host, { name, args: call?.args, id: call?.id }, { text: detail, reason: d.reason }, mayHookAllow(d, opts));
     if (said) return done('hook', said);
+    if (host.opts.unattended && opts.unattendedRuns) return done(allowedPath(), { ok: true }, 'mode');
     if (host.opts.unattended) {
       const rules = d.custom || opts.browser ? [] : rulesThatAllow(name, detail, target, cwd, (allow) => decide(level(), false, [...agreed(), ...allow]).kind === 'allow');
       return done('refused', refuseUnattended(host, name, detail, d.reason, call?.id, rules), 'nobody');

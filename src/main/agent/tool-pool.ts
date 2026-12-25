@@ -34,8 +34,8 @@ export interface ToolPoolHost {
  * registered tools it names, in every mode, and never an MCP tool; scoped tools are offered to no other session. A
  * custom agent (Session.agent) gets what its file allows of the usual ones. A registered tool with a built-in one's
  * name stands in its place (app.tools.register with replace), in every mode. What the user's settings turn off
- * (tools-off.ts) no session has. A step of a flow gets what the flow lets it do (flow-wall.ts), and the tool it hands its
- * result over with (AgentOptions.handed), whatever its agent's file says.
+ * (tools-off.ts) no session has. A step of a flow gets what the flow lets it do (flow-wall.ts). What was handed to this
+ * session alone (AgentOptions.handed: a step's result, the answer of `silo run --schema`) it has whatever its agent's file says.
  * Of these, a request offers those of the tool groups the session has loaded (toolsFor).
  */
 export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
@@ -65,7 +65,7 @@ export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
   // A custom agent works with the tools its file allows
   const theirs = host.session.agent ? every.filter((t) => allowsTool(host.session.agent, t.name)) : every;
   const may = accessOf(host.session);
-  return may ? [...theirs.filter((t) => offeredIn(may, t, extraTools.includes(t))), ...(host.opts.handed?.() ?? [])] : theirs;
+  return [...(may ? theirs.filter((t) => offeredIn(may, t, extraTools.includes(t))) : theirs), ...(host.opts.handed?.() ?? [])];
 }
 
 /**

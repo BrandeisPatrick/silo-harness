@@ -389,7 +389,7 @@ export class SessionRuntime {
     return () => this.stopListeners.delete(cb);
   }
 
-  /** Offers a tool to this session only, until disposed: a step of a flow hands its result over with it */
+  /** Offers a tool to this session only, until disposed: a step of a flow hands its result over with it, `silo run --schema` its answer */
   handTool(id: string, tool: Tool): Disposer {
     this.handed.set(id, tool);
     return () => {

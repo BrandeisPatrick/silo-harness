@@ -45,10 +45,10 @@ export function whyNotAgent(a: AgentFile): string | null {
   return null;
 }
 
-/** The agent `name` made ready to start from the session `parentId`, whose folder is `cwd`. Throws an Error that says why it cannot. */
-export async function prepareAgent(app: App, parentId: string, cwd: string, name: string): Promise<AgentStart> {
+/** The file of the agent `name` in a folder. Throws an Error that says why it cannot start: not there, turned off, not usable */
+export function agentNamed(cwd: string, off: unknown, name: string): AgentFile {
   const all = loadAgents(cwd);
-  const on = agentsOn(all, app.configIn(cwd).agentsOff);
+  const on = agentsOn(all, off);
   const a = findAgent(on, name);
   if (!a) {
     if (findAgent(all, name)) throw new Error(`The agent "${name}" is turned off (Settings → Agents).`);
@@ -56,6 +56,12 @@ export async function prepareAgent(app: App, parentId: string, cwd: string, name
   }
   const why = whyNotAgent(a);
   if (why) throw new Error(why);
+  return a;
+}
+
+/** The agent `name` made ready to start from the session `parentId`, whose folder is `cwd`. Throws an Error that says why it cannot. */
+export async function prepareAgent(app: App, parentId: string, cwd: string, name: string): Promise<AgentStart> {
+  const a = agentNamed(cwd, app.configIn(cwd).agentsOff, name);
   const cfg = app.configFor(parentId);
   const { model, note } = await agentModel(cfg, app.store.get(parentId)?.model ?? modelOf(cfg), {
     picked: pickedModel(app, a.name),

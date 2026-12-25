@@ -1,6 +1,7 @@
 // The permission mode a sub-session works in (docs/agents.md#permission-mode). It starts in that of the session that
 // starts it, or in the one the user set for sub-sessions; the call and an agent's file may ask for another. A looser
 // one needs the user's word: their own agent file, their setting, or their answer on the card, which always names it.
+// In a run nobody watches (`silo run`) there is no such word: the mode of the run is the most any session of it gets.
 
 import type { AgentInfo, PermissionMode } from '../../shared/types';
 import type { App } from '../app';
@@ -21,6 +22,8 @@ export interface WorkerMode {
   bySetting: boolean;
   /** Who asked for a looser one than `usual`, if anything did */
   looserBy?: 'call' | AgentInfo['source'];
+  /** A run nobody watches: the looser one the call or the agent's file asked for, which it does not give */
+  wanted?: PermissionMode;
 }
 
 /**
@@ -38,7 +41,10 @@ export function decideMode(from: { parent: PermissionMode; setting?: PermissionM
 
 /** The mode a sub-session of `parentId` works in */
 export function workerMode(app: App, parentId: string, wish: { call?: PermissionMode; file?: FileMode } = {}): WorkerMode {
-  return decideMode({ parent: app.configFor(parentId).permissionMode, setting: subagentMode(app.config()), ...wish });
+  const parent = app.configFor(parentId).permissionMode;
+  const works = decideMode({ parent, setting: subagentMode(app.config()), ...wish });
+  if (!app.unattended || !looser(works.mode, parent)) return works;
+  return { mode: parent, usual: parent, bySetting: false, ...(wish.call || wish.file ? { wanted: works.mode } : {}) };
 }
 
 /** Looser, and nothing the user wrote says so: only their answer on this card lets it start */
@@ -52,6 +58,11 @@ const ASKED: Record<NonNullable<WorkerMode['looserBy']>, string> = {
   project: ": this project's agent file asks for it",
   plugin: ": the plugin's agent file asks for it",
 };
+
+/** What the model is told when a run nobody watches does not give a sub-session the mode that was asked for, or '' */
+export function heldNote(m: WorkerMode): string {
+  return m.wanted ? ` Its mode is ${modeWords(m.mode).name}, that of this run: nobody is here to allow a looser one (${modeWords(m.wanted).name}).` : '';
+}
 
 /** The card's line: "Mode: Accept edits. Edits in the folder run; commands still ask. Looser than this session (Ask)" */
 export function modeLine(m: WorkerMode): string {

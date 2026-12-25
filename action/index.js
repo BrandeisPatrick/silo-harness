@@ -133,10 +133,13 @@ function run(bin, args, piped, childEnv, cwd) {
     const child = spawn(process.execPath, [bin, 'run', '--stream', ...args], { cwd, env: childEnv, stdio: ['pipe', 'pipe', 'inherit'] });
     let rest = '';
     let end = null;
+    // Its sub-sessions, by id
+    const names = new Map();
     const show = (ev) => {
       if (ev.type === 'end') end = ev;
       else if (ev.type === 'start') console.log(`${ev.model} (${ev.provider}), mode ${ev.mode}`);
-      else if (ev.type === 'tool') console.log(`· ${ev.action}`);
+      else if (ev.type === 'session') names.set(ev.session, ev.title) && ev.state === 'running' && console.log(`· begins ${ev.title}`);
+      else if (ev.type === 'tool') console.log(`· ${ev.session ? `${names.get(ev.session)}: ` : ''}${ev.action}`);
       else if (ev.type === 'refused') console.log(`✗ refused: ${ev.action}${ev.allow?.length ? ` (allow: ${ev.allow.join(' and ')})` : ''}`);
       else if (ev.type === 'notice') console.log(`! ${ev.text}`);
       else if (ev.type === 'text' && !ev.last) console.log(ev.text);

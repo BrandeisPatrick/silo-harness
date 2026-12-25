@@ -29,6 +29,11 @@ export interface ApproveOptions {
    */
   autoRuns?: boolean;
   /**
+   * With custom: `silo run` goes on without the card, also in Plan mode. For what can do no more than the run itself may:
+   * a sub-session in a mode no looser than the run's, whose own calls are each decided. An ask rule for the tool still refuses it.
+   */
+  unattendedRuns?: boolean;
+  /**
    * With custom: what the card's "for this session" answer allows (e.g. `session_send:<target id>`). The card then
    * offers `sessionLabel` next to Allow once, and a later call with the same key runs without asking for the rest of
    * the session. Never saved as a project rule.

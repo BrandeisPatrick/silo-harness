@@ -35,6 +35,8 @@ export interface App {
   config(): AppConfig;
   /** The config a session runs with: config() with the session's own model and permission mode, once it has them */
   configFor(sessionId: string): AppConfig;
+  /** No window, and nobody to answer a card (`silo run`) */
+  readonly unattended: boolean;
   /** The config of what works in a folder, which need not be the one on screen */
   configIn(cwd: string): AppConfig;
   /** What the window gets: keys masked, the providers, and the model, mode and folders of the session on screen */
@@ -181,8 +183,10 @@ export class AppHost implements App {
   /** The LiveState taken together with a switch's transcript, handed out once by sessions.live (see showSession) */
   private readonly switchLive = new Map<string, LiveState>();
   private listTimer: NodeJS.Timeout | null = null;
+  readonly unattended: boolean;
 
   constructor(opts: AppOptions) {
+    this.unattended = !!opts.unattended;
     this.userData = opts.userData;
     this.appRoot = opts.appRoot;
     this.cfg = normalizeConfig(opts.loadConfig());

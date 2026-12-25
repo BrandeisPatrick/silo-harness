@@ -15,6 +15,7 @@ import { FileTokenStore, McpManager, myServers } from './mcp';
 import { setAppDataDir } from './permissions';
 import { envOf, projectFolder } from './platform';
 import { type AuditOptions, setupRecords } from './records/setup';
+import { setupSubagents } from './subagents/setup';
 import { pluginServers } from './workspace';
 
 export interface HeadlessOptions {
@@ -63,6 +64,7 @@ export function headlessApp(o: HeadlessOptions): AppHost {
   setupRecords(app, o.audit);
   setupHooks(app);
   setupGoal(app);
+  setupSubagents(app);
   // The app's file, read only: what is answered here is remembered as long as this process
   app.provide('auto-learned', new LearnedStore(path.join(o.dataDir, 'auto-learned.json'), false));
   return app;

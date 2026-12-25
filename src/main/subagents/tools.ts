@@ -3,12 +3,12 @@
 
 import { type App, worktreeState } from '../app';
 import type { Tool, ToolContext, ToolResult } from '../tools';
-import { modeNamed, modeWords } from '../permissions';
+import { looser, modeNamed, modeWords } from '../permissions';
 import { worktreeInfo } from '../workspace';
 import { cardLines, modelWords, notesText, prepareAgent, whyNoAgentWorktree } from './agents';
 import { SubagentError } from './directory';
 import { PEER_CAP } from './messages';
-import { modeLine, needsWord, workerMode } from './mode';
+import { heldNote, modeLine, needsWord, workerMode } from './mode';
 import { limitsText, type Subagents } from './service';
 
 async function guarded(fn: () => Promise<ToolResult> | ToolResult): Promise<ToolResult> {
@@ -77,24 +77,26 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
         const as = name ? await prepareAgent(app, ctx.sessionId, cwd, name).catch(refuse) : undefined;
         // The call decides when it says so; else the agent's file does
         const worktree = typeof args?.worktree === 'boolean' ? args.worktree : !!as?.worktree;
+        const here = app.configFor(ctx.sessionId).permissionMode;
+        // (a folder and a branch in the user's repository: nothing a run that only looks may make by itself)
+        if (worktree && app.unattended && !looser(here, 'ask')) throw new SubagentError(`nobody is here to allow a git worktree, and this run is in the permission mode ${modeWords(here).name}. Start it with worktree: false, to work in this folder.`);
         if (worktree && as?.worktree) refuseIf(await whyNoAgentWorktree(as, cwd));
         else if (worktree) await svc.checkWorktree(ctx.sessionId);
         const call = modeNamed(args?.mode);
         if (args?.mode && !call) throw new SubagentError(`there is no permission mode "${String(args.mode)}".`);
         const works = workerMode(app, ctx.sessionId, { call, file: as?.mode });
         const mode = works.mode;
-        const here = app.configFor(ctx.sessionId).permissionMode;
         const lines = [`Start sub-session "${title}"`, ...(as ? cardLines(as) : []), modeLine(works), ...(worktree ? ['In a git worktree of its own'] : [])];
         // In Plan mode, and for a looser mode the user never wrote down, this card is the only yes there is. Auto mode
         // starts one by itself, but shows a looser one whoever asked: an agent can write a file into the agents folder too.
-        const ok = await ctx.approve('session_spawn', `${lines.join('\n')}\n\n${prompt}`, undefined, { custom: true, autoRuns: !works.looserBy, userOnly: here === 'plan' || needsWord(works) });
+        const ok = await ctx.approve('session_spawn', `${lines.join('\n')}\n\n${prompt}`, undefined, { custom: true, autoRuns: !works.looserBy, userOnly: here === 'plan' || needsWord(works), unattendedRuns: true });
         if (!ok.ok) return { content: `Not started: ${ok.message}` };
         const input = { title, prompt, as, mode };
         const { meta, made } = await svc.start(ctx.sessionId, input, { worktree, signal: ctx.signal });
         const who = as ? ` as the agent "${as.agent.name}", on ${modelWords(as.model)}` : '';
         const how = mode === here && mode !== 'plan' ? '' : ` It works in the permission mode ${modeWords(mode).name}: ${modeWords(mode).description.toLowerCase()}.`;
         const where = made ? ` It works in the git worktree ${made.root}, on the new branch ${made.branch}.${made.uncommitted ? ` ${made.uncommitted} changed file${made.uncommitted === 1 ? '' : 's'} in this folder ${made.uncommitted === 1 ? 'is' : 'are'} not committed, so not in it.` : ''}` : '';
-        return { content: `Started sub-session "${meta.title}" (id ${meta.id})${who}. It runs in the background and will report here when it finishes a turn; carry on with other work meanwhile.${how}${where}${as ? notesText(as.notes) : ''}` };
+        return { content: `Started sub-session "${meta.title}" (id ${meta.id})${who}. It runs in the background and will report here when it finishes a turn; carry on with other work meanwhile.${how}${where}${as ? notesText(as.notes) : ''}${heldNote(works)}` };
       }),
   };
 

@@ -132,6 +132,7 @@ which rule would allow it.
   --deny "<rule>"     never do this, whatever the mode (repeat it)
   --provider <name>   use this provider, and
   --model <id>        this model, for this run only
+  --agent <name>      run as this custom agent: its instructions, tools and model (docs/agents.md)
   --cwd <folder>      work in this folder instead
   --add-dir <folder>  work in this folder too (may be repeated)
   --max-turns <n>     stop after this many turns
@@ -158,7 +159,7 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
   silo run --resume <run> --approve
   silo run --resume <run> --send-back "The second table is last month's."
 
-  --flow <name|file>  start this flow; the options above but --goal, --check, --schema, --add-dir, --max-usd
+  --flow <name|file>  start this flow; the options above but --agent, --goal, --check, --schema, --add-dir, --max-usd
                       and --max-tokens hold for each of its steps
   --answer <a>=<text> what the flow asks for (repeat it)
   --yes               agree to what the flow of a project or a plugin runs; without it, that is shown and nothing starts
@@ -332,12 +333,12 @@ function helpFor(topic) {
 // ---------- Arguments ----------
 
 /** What only `silo run` takes, and what it takes of the others */
-const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'limits', 'record', 'audit'];
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'limits', 'record', 'audit', 'agent'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve', 'show-prompt'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes', 'space']);
 /** Those only a flow takes, and those it does not */
 const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'limits', 'record', 'yes'];
-const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens', 'show-prompt'];
+const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens', 'show-prompt', 'agent'];
 /** What `silo acp` takes */
 const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp', 'space']);
 /** What `silo audit` takes */
@@ -981,17 +982,28 @@ const RUN_EXIT = { max_turns: 3, loop: 3, timeout: 3, hook: 3, max_spend: 4 };
 const seconds = (n) => (n < 60 ? `${n} s` : `${Math.floor(n / 60)} min ${Math.round(n % 60)} s`);
 const some = (n, one, more = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : more}`;
 
+/** Why a sub-session's turn ended, when it is not done */
+const TURN_ENDS = { aborted: 'stopped', max_turns: 'at its turn limit', max_spend: 'at the spending limit', loop: 'stopped in a loop', error: 'with an error', plan: 'with a plan' };
+
 /** The run as a person follows it, on standard error */
 function runProgress(say, note) {
   const calls = new Map();
   const refused = new Set();
+  const names = new Map();
+  /** A call of a sub-session, by whose it is (two sessions may give their calls the same id) */
+  const key = (ev) => `${ev.session ?? ''} ${ev.id}`;
+  const by = (ev) => (ev.session ? `${names.get(ev.session)}: ` : '');
   return (ev) => {
-    if (ev.type === 'start') note(`${ev.run}  ${ev.model} (${ev.provider}), ${ev.mode} mode, ${ev.folder}`);
+    if (ev.type === 'start') note(`${ev.run}  ${ev.agent ? `${ev.agent}, ` : ''}${ev.model} (${ev.provider}), ${ev.mode} mode, ${ev.folder}`);
+    else if (ev.type === 'session') {
+      names.set(ev.session, ev.title);
+      note(ev.state === 'running' ? `  begins  ${ev.title} (${ev.agent ? `${ev.agent}, ` : ''}${ev.model}, ${ev.mode} mode)` : `  ends    ${ev.title}${ev.reason === 'done' ? '' : ` (${TURN_ENDS[ev.reason] ?? ev.reason})`}`);
+    }
     else if (ev.type === 'text' && !ev.last) note(ev.text.trim());
-    else if (ev.type === 'tool') calls.set(ev.id, ev.action);
-    else if (ev.type === 'refused' && ev.id) refused.add(ev.id);
-    else if (ev.type === 'tool_end') note(`  ${refused.has(ev.id) ? 'refused' : ev.ok ? 'ok     ' : 'failed '} ${calls.get(ev.id) ?? ev.name}${ev.ms >= 1000 ? `  (${seconds(Math.round(ev.ms / 1000))})` : ''}`);
-    else if (ev.type === 'notice') say(ev.text);
+    else if (ev.type === 'tool') calls.set(key(ev), ev.action);
+    else if (ev.type === 'refused' && ev.id) refused.add(key(ev));
+    else if (ev.type === 'tool_end') note(`  ${refused.has(key(ev)) ? 'refused' : ev.ok ? 'ok     ' : 'failed '} ${by(ev)}${calls.get(key(ev)) ?? ev.name}${ev.ms >= 1000 ? `  (${seconds(Math.round(ev.ms / 1000))})` : ''}`);
+    else if (ev.type === 'notice') say(`${by(ev)}${ev.text}`);
   };
 }
 
@@ -1189,7 +1201,7 @@ async function runCmd(words, flags) {
   try {
     r = flow
       ? await runFlow({ ...how, ...flowRun, mode: flags.mode }, tell, ctl.signal)
-      : await runSilo({ ...how, folders, prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, check: flags.check, schema, maxUsd, maxTokens }, tell, ctl.signal);
+      : await runSilo({ ...how, folders, prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, check: flags.check, agent: flags.agent, schema, maxUsd, maxTokens }, tell, ctl.signal);
   } catch (err) {
     fail(err.message, err.usage ? 2 : 1);
   }

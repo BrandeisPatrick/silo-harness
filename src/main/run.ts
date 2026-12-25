@@ -10,18 +10,19 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SessionGoal, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from '../shared/types';
 import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, unpricedNote } from './agent';
+import type { SubagentsService } from './app';
 import { normalizeConfig, readStoredConfig, settingsLayer } from './config';
 import { commandRuns, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, toAgree, writeRecord } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
-import { actionLine, parseRule, probeSandbox, sandboxSettings } from './permissions';
+import { actionLine, modeWords, narrower, parseRule, probeSandbox, sandboxSettings } from './permissions';
 import { hideKnown, scrub, tilde } from './platform';
 import { mostRuns } from './records';
 import { tidyRecords } from './records/setup';
-import { withFolder } from './workspace';
+import { type AgentFile, findAgent, loadAgents, withFolder } from './workspace';
 import { callSource, errorMessage, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
-import { setupSubagents } from './subagents/setup';
+import { agentNamed } from './subagents/setup';
 import { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, keepSecretsFromCommands, savedOutputDir, saveOutput } from './tools';
 
 /** What `--mode` takes */
@@ -107,7 +108,9 @@ function runNames(dataDir: string): string[] {
   }
 }
 
-const storedSession = (dir: string): Session | undefined => new SessionStore(dir).all().find((s) => s.messages.length > 0);
+/** The run's own session (its sub-sessions are kept beside it) */
+const mainSession = (store: SessionStore): Session | undefined => store.all().find((s) => s.messages.length > 0 && !s.parentId);
+const storedSession = (dir: string): Session | undefined => mainSession(new SessionStore(dir));
 
 /** The run `--resume` names; `last`: the newest one of this folder */
 function findRun(o: SiloRunOptions): string {
@@ -143,8 +146,17 @@ function callLine(name: string, args: unknown): string {
   const line = actionLine(name, args);
   if (line !== name || !args || typeof args !== 'object') return line;
   const a = args as Record<string, unknown>;
-  const what = ['path', 'pattern', 'query', 'url', 'name', 'skill'].map((k) => a[k]).find((v) => typeof v === 'string' && v);
+  const what = ['path', 'pattern', 'query', 'url', 'name', 'skill', 'title'].map((k) => a[k]).find((v) => typeof v === 'string' && v);
   return what ? `${name} ${clip(String(what).replace(/\s+/g, ' '), 160)}` : name;
+}
+
+/** The file of the agent --agent names */
+function agentGiven(cwd: string, cfg: AppConfig, name: string): AgentFile {
+  try {
+    return agentNamed(cwd, cfg.agentsOff, name);
+  } catch (err) {
+    throw new SiloRunError(`--agent: ${errorMessage(err)}`, true);
+  }
 }
 
 const ENDED: Partial<Record<SiloRunResult['reason'], (cfg: AppConfig, o: SiloRunOptions) => string>> = {
@@ -187,8 +199,12 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   }
   if (!o.prompt.trim()) throw new SiloRunError('Nothing to do: give a prompt.', true);
   if (o.goal !== undefined && (!o.goal.trim() || o.goal.length > MAX_GOAL_CHARS)) throw new SiloRunError(`--goal: say what must hold, in at most ${MAX_GOAL_CHARS} characters.`, true);
-  if (o.goal && o.mode === 'plan') throw new SiloRunError(`${o.check ? '--check' : '--goal'} needs a mode that does the work; --mode plan only looks.`, true);
-  if (o.schema !== undefined && o.mode === 'plan') throw new SiloRunError('--schema needs a mode that answers; --mode plan answers with a plan. --mode ask (the default) only looks too.', true);
+  const notInPlan = (what: string, instead = '') => {
+    if (o.goal) throw new SiloRunError(`${o.check ? '--check' : '--goal'} needs a mode that does the work; ${what} only looks.`, true);
+    if (o.schema !== undefined) throw new SiloRunError(`--schema needs a mode that answers; ${what} answers with a plan.${instead}`, true);
+  };
+  if (o.mode === 'plan') notInPlan('--mode plan', ' --mode ask (the default) only looks too.');
+  if (o.agent !== undefined && o.resume) throw new SiloRunError('--agent is for a new run; one that is gone on with stays the agent it was.', true);
   let answer: AnswerTool | null = null;
   try {
     if (o.schema !== undefined) answer = answerTool(o.schema);
@@ -196,28 +212,31 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     throw new SiloRunError(`--schema: ${errorMessage(err)}`, true);
   }
   let cfg = await readyConfig(o);
-  const provider = resolveProvider(cfg);
-  const run = o.resume ? findRun(o) : newRun(o.dataDir, mostRuns(cfg, KEEP_RUNS));
+  const before = o.resume ? findRun(o) : undefined;
+  // The agent it runs as, or ran as before. Its file may ask for a tighter mode than --mode, never for a looser one
+  const was = before && storedSession(path.join(runsDir(o.dataDir), before))?.agent?.name;
+  const file = o.agent !== undefined ? agentGiven(cwd, cfg, o.agent) : was ? findAgent(loadAgents(cwd), was) : undefined;
+  const mode = file?.mode ? narrower(o.mode, file.mode) : o.mode;
+  if (mode === 'plan' && o.mode !== 'plan') notInPlan(`the agent "${file!.name}" is in Plan mode by its file, which`);
+  const run = before ?? newRun(o.dataDir, mostRuns(cfg, KEEP_RUNS));
   const sessionsDir = path.join(runsDir(o.dataDir), run);
   fs.mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
 
   const refused: RefusedAction[] = [];
-  const refuse = (r: RefusedAction, callId?: string) => {
+  /** Which sub-session an event is of; nothing for the run's own */
+  const below = (sid: string): { session?: string } => (sid === id ? {} : { session: sid });
+  const refuse = (sid: string, r: RefusedAction, callId?: string) => {
     // (an edit's card names the whole path; the caller knows the folder)
     if (r.tool === 'edit_file' || r.tool === 'write_file') r = { ...r, action: r.action.replace(`${tilde(cwd)}/`, '') };
     if (!refused.some((x) => x.tool === r.tool && x.action === r.action)) refused.push(r);
-    onEvent({ type: 'refused', ...(callId ? { id: callId } : {}), ...r });
+    onEvent({ type: 'refused', ...(callId ? { id: callId } : {}), ...r, ...below(sid) });
   };
   if (o.secrets === false) keepSecretsFromCommands();
-  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir, config: cfg, mcp: o.mcp, unattended: (_id, r, callId) => refuse(r, callId), audit: { source: 'silo run', run, copy: o.audit } });
+  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir, config: cfg, mcp: o.mcp, unattended: refuse, audit: { source: 'silo run', run, copy: o.audit } });
   tidyRecords(app);
   cfg = app.config();
-  if (answer) {
-    app.tools.register(answer.tool);
-    app.prompt.add('answer', () => ANSWER_NOTE);
-  }
 
-  const earlier = o.resume ? app.store.all().find((s) => s.messages.length > 0) : undefined;
+  const earlier = o.resume ? mainSession(app.store) : undefined;
   if (earlier) earlier.cwd = cwd;
   const id = (earlier ? app.runtime.setForeground(earlier.id) : app.store.get(app.runtime.foregroundId())!).id;
   const session = app.store.get(id)!;
@@ -225,9 +244,19 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   // A fixed title: no model call to make one up
   if (!session.titleLocked) Object.assign(session, { title: clip(o.prompt.replace(/\s+/g, ' ').trim(), 60), titleLocked: true });
 
+  if (session.mode || mode !== o.mode) app.runtime.setMode(id, mode);
+  // Given on the command line, they stand over what the agent of the run came with
+  if (o.model || o.provider) delete session.model;
+  if (o.maxTurns && session.agent) delete session.agent.maxTurns;
   if (o.goal) session.goal = newGoal(o.goal.trim(), Date.now(), o.check);
+  if (answer) {
+    // This session's alone: what its sub-sessions find comes back to it as text
+    app.runtime.handTool(id, answer.tool);
+    app.prompt.add('answer', ({ sessionId }) => (sessionId === id ? ANSWER_NOTE : ''), { perSession: true });
+  }
 
-  const info = { run, folder: cwd, provider: provider.label, model: provider.model, mode: o.mode };
+  const subagents = app.service<SubagentsService>('subagents')!;
+  let info = { run, folder: cwd, provider: '', model: '', mode };
   const started = Date.now();
   let ended: 'stopped' | 'timeout' | null = null;
   let accepted = false;
@@ -235,57 +264,76 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   const turns: Turn[] = [];
   let plan = '';
   let lastError = '';
-  const unpriced = unpricedNote(cfg, callSource(cfg));
+  const unpriced = (sid: string) => unpricedNote(app.configFor(sid), callSource(app.configFor(sid)));
   // A stop ends the wait for MCP servers at once, and the run itself, which gets a moment to end cleanly
   let grace: NodeJS.Timeout | undefined;
   let halted = () => {};
   let gaveUp = () => {};
+  let late = false;
   const halt = new Promise<void>((resolve) => (halted = resolve));
-  const overdue = new Promise<null>((resolve) => (gaveUp = () => resolve(null)));
+  const overdue = new Promise<null>((resolve) => (gaveUp = () => ((late = true), resolve(null))));
   const stop = (why: 'stopped' | 'timeout') => {
     if (ended) return;
     ended = why;
-    app.runtime.stopAll();
+    app.runtime.shutDown();
     halted();
     grace = setTimeout(gaveUp, STOP_GRACE_MS);
   };
   type RunEnd = Extract<AgentEvent, { type: 'run_end' }>;
   /** What the run's parts came to: one, and one more each time the answer had to be asked for */
   const ends: RunEnd[] = [];
+  /** And the runs of its sub-sessions, whose calls and cost are the run's too */
+  const theirs: RunEnd[] = [];
   let partOver: (ev: RunEnd) => void = () => {};
-  app.events.on((_sid, ev) => {
+  /** Something is still to come to the session by itself: what it writes now is not its answer */
+  const more = (): boolean => app.runtime.running().some((x) => x !== id) || app.runtime.agentFor(id).queue().length > 0;
+  const told = (sid: string, state: 'running' | 'ended', reason?: RunEndReason) => {
+    const s = app.store.get(sid);
+    const at = app.configFor(sid);
+    if (s) onEvent({ type: 'session', session: sid, title: s.title, state, ...(s.agent ? { agent: s.agent.name } : {}), model: resolveProvider(at).model, mode: at.permissionMode, ...(reason ? { reason } : {}) });
+  };
+  app.events.on((sid, ev) => {
+    const own = sid === id;
     switch (ev.type) {
+      case 'run_start':
+        if (!own) told(sid, 'running');
+        break;
       case 'user_message':
+        turns.push(...(app.store.get(sid)?.turns?.slice(-1) ?? []));
+        if (!own) break;
         accepted = true;
-        if (session.turns?.length) turns.push(session.turns.at(-1)!);
         if (ev.origin === 'goal' && session.goal) onEvent({ type: 'notice', text: `Goal check ${session.goal.checks}, not met yet: ${session.goal.reason}` });
         break;
       case 'assistant_message':
-        if (ev.text.trim()) onEvent({ type: 'text', text: ev.text, last: ev.toolCalls === 0 });
+        if (own && ev.text.trim()) onEvent({ type: 'text', text: ev.text, last: ev.toolCalls === 0 && !more() });
         break;
       case 'tool_start':
-        onEvent({ type: 'tool', id: ev.id, name: ev.name, action: callLine(ev.name, ev.args) });
+        onEvent({ type: 'tool', id: ev.id, name: ev.name, action: callLine(ev.name, ev.args), ...below(sid) });
         break;
       case 'tool_end':
-        onEvent({ type: 'tool_end', id: ev.id, name: ev.name, ok: ev.ok, ms: ev.durationMs ?? 0, output: clip(ev.result, MAX_OUTPUT) });
+        onEvent({ type: 'tool_end', id: ev.id, name: ev.name, ok: ev.ok, ms: ev.durationMs ?? 0, output: clip(ev.result, MAX_OUTPUT), ...below(sid) });
         break;
       case 'auto_blocked':
-        refuse({ tool: ev.block.name, action: ev.block.what, reason: ev.block.reason }, ev.block.id);
+        refuse(sid, { tool: ev.block.name, action: ev.block.what, reason: ev.block.reason }, ev.block.id);
         break;
       case 'plan_proposed':
-        plan = ev.plan.markdown;
+        if (own) plan = ev.plan.markdown;
         break;
       case 'retry_status':
-        if (ev.text) onEvent({ type: 'notice', text: ev.text });
+        if (ev.text) onEvent({ type: 'notice', text: ev.text, ...below(sid) });
         break;
       case 'error':
-        lastError = ev.message;
-        if (ev.kind === 'notice') onEvent({ type: 'notice', text: ev.message, ...(ev.message === unpriced ? { warn: true as const } : {}) });
+        if (own) lastError = ev.message;
+        if (ev.kind === 'notice') onEvent({ type: 'notice', text: ev.message, ...(ev.message === unpriced(sid) ? { warn: true as const } : {}), ...below(sid) });
         break;
       case 'run_end':
-        if (ev.continued) break;
-        ends.push(ev);
-        partOver(ev);
+        if (!own) {
+          theirs.push(ev);
+          told(sid, 'ended', ev.reason);
+        } else if (!ev.continued) {
+          ends.push(ev);
+          partOver(ev);
+        }
         break;
     }
   });
@@ -295,6 +343,19 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   signal?.addEventListener('abort', onStop, { once: true });
   const timer = o.timeoutMs ? setTimeout(() => stop('timeout'), o.timeoutMs) : undefined;
 
+  /** The session becomes the agent of its file; what is not as the file asks, a line each */
+  const asAgent = async (a: AgentFile): Promise<string[]> => {
+    const ready = await subagents.prepare(id, cwd, a.name);
+    session.agent = ready.agent;
+    if (o.maxTurns) delete session.agent.maxTurns;
+    const ownModel = !!(o.model || o.provider);
+    if (!ownModel) app.runtime.setModel(id, ready.model);
+    const notes = ownModel ? [] : ready.notes;
+    if (a.mode && a.mode !== mode) notes.push(`its mode is ${modeWords(mode).name}, that of the run, and not ${modeWords(a.mode).name} (--mode ${a.mode})`);
+    if (a.worktree) notes.push('it works in this folder, since only a sub-session gets a git worktree of its own');
+    return notes.map((n) => `Not as the file of the agent "${a.name}" asks: ${n}.`);
+  };
+
   let end: RunEnd | null = null;
   let goal: SessionGoal | undefined = session.goal;
   /** Sends one message and waits for what comes of it (null: it did not end in time after a stop) */
@@ -302,10 +363,21 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     const over = new Promise<RunEnd>((resolve) => (partOver = resolve));
     const sent = app.runtime.send(id, text, [], opts);
     if (!sent.ok) throw new SiloRunError(sent.error ?? 'The run could not start.');
-    return Promise.race([over, overdue]);
+    if (!(await Promise.race([over, overdue]))) return null;
+    // What its sub-sessions report starts the next run. A plan, an error, a limit or a hook ends all of it
+    const goesOn = () => ((e) => e?.reason === 'done' && !e.hook)(ends.at(-1));
+    // (stopped while only a sub-session was at work: what the session said last is no answer)
+    let cut = false;
+    await subagents.settled(id, () => (cut = ended !== null) || !goesOn());
+    while (cut && !late && app.runtime.running().length) await new Promise((r) => setTimeout(r, 20));
+    return cut ? null : ends.at(-1)!;
   };
   try {
+    const notes = file && o.agent !== undefined ? await asAgent(file) : [];
+    const at = resolveProvider(app.configFor(id));
+    info = { ...info, provider: at.label, model: at.model, ...(session.agent ? { agent: session.agent.name } : {}) };
     onEvent({ type: 'start', ...info });
+    for (const text of notes) onEvent({ type: 'notice', text });
     if (o.mcp !== false) {
       await Promise.race([app.mcp?.reload().catch((err: unknown) => onEvent({ type: 'notice', text: `MCP servers: ${errorMessage(err)}` })), halt]);
       for (const text of ended ? [] : serverNotices(app)) onEvent({ type: 'notice', text });
@@ -322,7 +394,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     clearTimeout(timer);
     clearTimeout(grace);
     signal?.removeEventListener('abort', onStop);
-    app.runtime.stopAll();
+    app.runtime.shutDown();
     await app.runQuit();
     await Promise.race([app.mcp?.close().catch(() => undefined), new Promise((r) => setTimeout(r, 3000).unref())]);
   }
@@ -332,8 +404,8 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   const reason = reached !== 'done' ? reached : goal && goal.state !== 'met' ? 'goal' : answer && !given ? 'no_answer' : reached;
   const ok = reason === 'done' || reason === 'plan';
   const text = (reason === 'plan' ? plan : answer ? given && JSON.stringify(given.value, null, 2) : end?.text) ?? '';
-  const error = ok ? '' : reason === 'hook' ? end?.hook || lastError || 'A hook stopped the run.' : reason === 'goal' ? `The goal was not met. ${goalNews(goal!)}` : ENDED[reason]?.(cfg, o) || lastError || 'The run failed.';
-  const parts = ends.map((e) => e.result);
+  const error = ok ? '' : reason === 'hook' ? end?.hook || lastError || 'A hook stopped the run.' : reason === 'goal' ? `The goal was not met. ${goalNews(goal!)}` : ENDED[reason]?.(app.configFor(id), o) || lastError || 'The run failed.';
+  const parts = [...ends, ...theirs].map((e) => e.result);
   const sum = (of: (r: NonNullable<RunEnd['result']>) => number): number => parts.reduce((n, p) => n + (p ? of(p) : 0), 0);
   const result: SiloRunResult = shown({
     ok,
@@ -458,7 +530,6 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
         onEvent({ type: 'refused', ...(step ? { step } : {}), ...r });
       },
     });
-    setupSubagents(app);
     const flows = setupFlows(app, { root });
     tidyRecords(app);
     let start: Parameters<typeof drive>[0]['start'];

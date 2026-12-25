@@ -103,6 +103,8 @@ export class SessionMessages {
   private readonly pauseNoticed = new Set<string>();
   /** Notices for a session that was running: added when its run ends, so they give it no extra turn */
   private readonly afterRun = new Map<string, string[]>();
+  /** Sessions stopped together with their sub-sessions (stopFamily), until they run again */
+  private readonly stopped = new Set<string>();
   private readonly handover: Handover;
 
   constructor(
@@ -119,6 +121,7 @@ export class SessionMessages {
   /** Wired to app.events by setupSubagents. */
   onEvent(sessionId: string, ev: AgentEvent): void {
     if (ev.type === 'run_start') {
+      this.stopped.delete(sessionId);
       // After a Send now cut of a run another session started, the next run is that task's: its queued message does not
       // make it a hand-driven turn
       this.runOrigin.set(sessionId, this.carried.delete(sessionId) ? 'session' : null);
@@ -171,6 +174,27 @@ export class SessionMessages {
     if (s) pauseGoal(this.app.store, s, why, (ev) => this.app.runtime.emit(id, ev));
   }
 
+  // ---------- A session with everything below it, for an entry that ends with its work (run.ts, an editor's turn) ----------
+
+  private atWork(id: string): boolean {
+    return this.app.runtime.isRunning(id) || this.directory.children(id).some((c) => this.atWork(c.id));
+  }
+
+  /** Resolves once neither the session nor a sub-session below it is at work, with every report taken in; at once when it has none. `over` ends the wait sooner. */
+  async settled(id: string, over: () => boolean): Promise<void> {
+    if (!this.directory.children(id).length) return;
+    // A report starts its run as it comes, or on the next tick (agent/handover.ts): quiet three times in a row is over.
+    // What is held is not asked: it may wait for a plan nobody here decides
+    for (let quiet = 0; quiet < 3 && !over(); quiet = this.atWork(id) ? 0 : quiet + 1) await new Promise((r) => setTimeout(r, 10));
+  }
+
+  /** Stops the session and every sub-session below it. What those report starts no run: it goes along with the session's next one. */
+  stopFamily(id: string): void {
+    this.stopped.add(id);
+    for (const c of this.directory.children(id)) this.stopFamily(c.id);
+    this.app.runtime.stop(id);
+  }
+
   // ---------- Held messages ----------
 
   /** Messages held for a session (for tests and the status of a send). */
@@ -193,6 +217,7 @@ export class SessionMessages {
       setImmediate(() => this.goalWaits(parentId) && !this.awaits(parentId) && this.handover.deliver(parentId, { text: goneText(s), from: id }));
     }
     this.afterRun.delete(id);
+    this.stopped.delete(id);
     for (const key of [...this.exchanges.keys(), ...this.pauseNoticed]) {
       if (key.split('|').includes(id)) {
         this.exchanges.delete(key);
@@ -287,7 +312,9 @@ export class SessionMessages {
       return;
     }
     this.notes.set(parentId, count + 1);
-    this.handover.deliver(parentId, { text: reportText(child, ev), from: childId });
+    const report = { text: reportText(child, ev), from: childId };
+    if (this.stopped.has(parentId)) this.handover.hold(parentId, report, 'run');
+    else this.handover.deliver(parentId, report);
   }
 
   /**

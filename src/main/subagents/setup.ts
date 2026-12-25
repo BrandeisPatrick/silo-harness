@@ -10,6 +10,7 @@ import { subagentTools } from './tools';
 import { subagentCommands } from './commands';
 
 export { Subagents, SubagentError } from './service';
+export { agentNamed } from './agents';
 export type { SubagentsOptions } from './service';
 
 const PROMPT_SECTION = [
@@ -39,6 +40,8 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
     related: (id) => svc.directory.related(id),
     prepare: (parentId, cwd, name) => prepareAgent(app, parentId, cwd, name),
     notice: (sessionId, text) => svc.messages.notice(sessionId, text),
+    settled: (id, over) => svc.messages.settled(id, over),
+    stopFamily: (id) => svc.messages.stopFamily(id),
   };
   app.provide('subagents', service);
 

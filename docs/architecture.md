@@ -287,7 +287,7 @@ file by `prepareAgent` (subagents/agents.ts) when it starts, and kept with the s
 `toolPool` leaves out the tools it may not have, so the groups and `load_tools` follow; `systemPromptParts` adds the
 instructions and leaves out the skills, servers and instructions files it has no use for. `agentModel`
 (providers/agent-model.ts) picks the model: the user's choice, the file's, the starting session's. A project's file
-never names another provider.
+never names another provider. `silo run --agent` makes the run's own session such a one.
 
 `secrets.ts` `scrub` takes every key, OAuth token and search key the process has used out of a message, with the keys URLs and Bearer headers carry; the agent's errors, `plainError`, MCP errors and web search errors go through it.
 
@@ -298,6 +298,11 @@ dist/main/run.js, src/main's second entry: `runSilo(options, onEvent, signal)` m
 `sessionsDir` (`<data folder>/runs/<run>`), a `saveConfig` that writes nothing and `unattended`, which turns every
 question into a refusal (approvals.ts `refuseUnattended`, with the rules unattended.ts finds would allow it) and leaves
 out the tools that need the window (tool-set.ts `WINDOW_TOOLS`); then hooks and MCP, one message, and the result.
+Sub-sessions are the app's (`setupSubagents` in headless.ts, for `silo acp` too): `SubagentsService.settled` waits until
+none is at work and every report is taken in, `workerMode` gives them no looser mode than the run's, the card for
+starting one is left out (`ApproveOptions.unattendedRuns`), and theirs are refusals like the run's. The tool of `--schema`
+is handed to the run's own session alone (`runtime.handTool`). A stop is `runtime.shutDown`: a stopped sub-session's report
+starts no run, and is held for `--resume`. test/silo-agents.js holds all of it.
 bin/silo.js reads the flags and the piped input and prints. Nothing it reaches may load Electron (test/modules.js).
 
 `scripts/cli-package.js` (`npm run cli`) packs that command alone as release/silo-cli-<version>.tgz: bin, dist/main,
@@ -312,8 +317,9 @@ against a stand-in for GitHub.
 `App` for each session the editor opens, with its own `sessionsDir` (`<data folder>/editor/<session>`), its own
 `SettingsLayer` (AppOptions.settings: a process with several folders cannot share one) and `editor` instead of
 `unattended`: the window's tools are left out here too, and its approvals, questions and plans go to the editor as
-requests (`EditorSession`). A turn's answer is sent when the session's run has ended, with every run a goal or a plan's
-build added to it. test/acp.js drives the command as an editor does.
+requests (`EditorSession`), those of its sub-sessions with their title in front. A turn's answer is sent when the
+session's run has ended, with every run a goal, a plan's build or a sub-session's report added to it; a cancel stops the
+sub-sessions too (`SubagentsService.stopFamily`). test/acp.js drives the command as an editor does.
 
 ## App (src/main/app/app.ts)
 

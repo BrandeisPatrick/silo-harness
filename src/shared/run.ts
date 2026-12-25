@@ -38,6 +38,8 @@ export interface SiloRunOptions {
   mode: PermissionMode;
   provider?: string;
   model?: string;
+  /** Run as this custom agent: with its instructions, tools and model (unless `model` or `provider` is given), in `mode` or the tighter one its file has */
+  agent?: string;
   maxTurns?: number;
   /** What the run may cost, in dollars, and how many tokens it may use (AppConfig.limits) */
   maxUsd?: number;
@@ -57,16 +59,19 @@ export interface SiloRunOptions {
   audit?: string;
 }
 
+/** `session`: the id of the sub-session it is about, which a `session` event has named; left out for the run's own */
 export type SiloRunEvent =
-  | { type: 'start'; run: string; folder: string; provider: string; model: string; mode: PermissionMode }
-  /** One whole message of the agent's: `last` for the answer */
+  | { type: 'start'; run: string; folder: string; provider: string; model: string; mode: PermissionMode; agent?: string }
+  /** One whole message of the agent's: `last` for the answer. What a sub-session writes is not told: its report goes to the agent */
   | { type: 'text'; text: string; last: boolean }
-  | { type: 'tool'; id: string; name: string; action: string }
-  | { type: 'tool_end'; id: string; name: string; ok: boolean; ms: number; output: string }
+  /** A sub-session begins or ends a turn; `reason`: why it ended */
+  | { type: 'session'; session: string; title: string; state: 'running' | 'ended'; agent?: string; model: string; mode: PermissionMode; reason?: RunEndReason }
+  | { type: 'tool'; id: string; name: string; action: string; session?: string }
+  | { type: 'tool_end'; id: string; name: string; ok: boolean; ms: number; output: string; session?: string }
   /** Before the tool_end of the call `id` */
-  | ({ type: 'refused'; id?: string } & RefusedAction)
+  | ({ type: 'refused'; id?: string; session?: string } & RefusedAction)
   /** `warn`: a limit that was asked for does not hold (said with --json too) */
-  | { type: 'notice'; text: string; warn?: true }
+  | { type: 'notice'; text: string; warn?: true; session?: string }
   | ({ type: 'end' } & SiloRunResult);
 
 export interface SiloRunResult {
@@ -85,7 +90,9 @@ export interface SiloRunResult {
   provider: string;
   model: string;
   mode: PermissionMode;
-  /** Files changed with the agent's own file tools, relative to the folder (not those its commands changed) */
+  /** The custom agent it ran as */
+  agent?: string;
+  /** Files changed with the agent's own file tools and its sub-sessions', relative to the folder (not those their commands changed) */
   changed: string[];
   refused: RefusedAction[];
   seconds: number;
@@ -99,7 +106,7 @@ export interface SiloRunResult {
 }
 
 /** `silo run --flow`: a flow from its start to its end, or to where a person is needed */
-export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' | 'check' | 'schema' | 'piped' | 'folders' | 'resume' | 'mode'> {
+export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' | 'check' | 'schema' | 'piped' | 'folders' | 'resume' | 'mode' | 'agent'> {
   /** Its steps work in it. Default: ask, or with resume the one the run is in. */
   mode?: PermissionMode;
   /** The flow to start: its name, or a file */

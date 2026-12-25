@@ -74,6 +74,10 @@ export interface SubagentsService {
   prepare(parentId: string, cwd: string, name: string): Promise<{ agent: SessionAgent; model: SessionModel; mode?: { mode: PermissionMode }; notes: string[] }>;
   /** Adds a line of the app's own ("[…]") to a session, shown as a quiet notice. No run starts. */
   notice(sessionId: string, text: string): void;
+  /** Resolves once neither the session nor a sub-session below it is at work, with every report taken in, or when `over` says so */
+  settled(id: string, over: () => boolean): Promise<void>;
+  /** Stops the session and every sub-session below it; what those report waits for its next run */
+  stopFamily(id: string): void;
 }
 
 /** app.service<FlowsService>('flows'): several agents working after a file (docs/flows.md) */
