@@ -4,8 +4,9 @@
 //   1. the per-address throttle (429 while an address is locked out),
 //   2. the Host check (DNS rebinding: a foreign name pointing at this machine gets a bare 404),
 //   3. the token in the path, compared in constant time (bare 404, counted by the throttle),
-//   4. the Origin check (403 for another site's page),
-//   5. for POSTs, the JSON content type and the x-silo-harness-remote header (x-open-harness-remote from a page loaded before the rename) (no form or "simple" request qualifies).
+//   4. whether an organisation has turned remote control off (403 with the reason),
+//   5. the Origin check (403 for another site's page),
+//   6. for POSTs, the JSON content type and the x-silo-harness-remote header (x-open-harness-remote from a page loaded before the rename) (no form or "simple" request qualifies).
 //
 // Over HTTPS (a certificate is given) one port takes both: the first byte of a connection says which it speaks. Plain
 // HTTP is then answered to this Mac alone.
@@ -17,6 +18,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { App, AuditService } from '../app';
+import { policy } from '../config';
 import { Api } from './api';
 import type { Certificate } from './certificate';
 import { Connections, type Limits } from './connections';
@@ -199,6 +201,10 @@ export class RemoteServer {
       this.throttle.fail(peer);
       return bare(res, 404);
     }
+
+    // (it stops listening once the app has looked at the organisation's file; until then nobody gets anything)
+    const off = policy.why('feature', 'remoteControl');
+    if (off) return json(res, 403, { error: off });
 
     this.server?.connections.know(req);
     if (!this.met.has(peer)) this.app.service<AuditService>('audit')?.note({ event: 'remote', change: 'connected', target: peer });
