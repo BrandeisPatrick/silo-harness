@@ -1,0 +1,73 @@
+# Spaces: one closed place per customer
+
+When you work for several customers, a space keeps each one apart: a window of its own, with its own sessions, memory, keys, sign-ins, approvals and settings. In a meeting, only this customer is on screen. Without a space, Silo is as it always was.
+
+## Making one
+
+**File → New space…** asks for a name and a colour, and opens the space in a window of its own. Its name stands in the title bar with a small dot in that colour, and in the Dock icon's menu. **File → Open space** lists them all; one that is open comes to the front. The same from the command line:
+
+```sh
+silo space new acme --colour blue --git "Ada Lovelace <ada@acme.example>"
+silo --space acme                     # opens its window
+silo --space acme run "fix the test"  # any command, in the space
+```
+
+A name has letters, digits, `-` and `_`. In a terminal the space's window opened, `silo` is in the space by itself (`SILO_SPACE`).
+
+A new space is empty. Set up a provider and a key in it, as at the first launch, and open the customer's project; until then it works in a folder of its own.
+
+## What is apart
+
+Each space is a folder, and its window is a process of its own that reads only that one:
+
+| In `~/.silo-harness/spaces/<name>/` | What |
+| --- | --- |
+| `space.json` | The space itself, below |
+| `settings.json`, `SILOHARNESS.md`, `skills/`, `agents/`, `prompts/`, `mods/`, `plugins/`, `flows/` | As in `~/.silo-harness`, for this space only |
+| `data/` | Sessions, history, the browser's profile (cookies, sign-ins), MCP and ChatGPT sign-ins, learned approvals, trusted projects, dreams, scheduled tasks |
+| `Silo/` | The folder a session starts in when you chose none |
+| `tmp/` | Long command output, removed after a day |
+
+Its keys are in the Keychain under its own name, "Silo Harness (acme)". A key, an approval or a trusted project of one space counts in no other. Scheduled tasks and dreams run while the space's window is open.
+
+`space.json` is yours to edit; it counts from the next start of the space:
+
+```json
+{
+  "name": "acme",
+  "colour": "blue",
+  "git": { "name": "Ada Lovelace", "email": "ada@acme.example" },
+  "useMine": ["skills", "agents"]
+}
+```
+
+- **`colour`**: `grey`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple` or `pink`.
+- **`git`**: whose name commits made in the space carry, yours from the Diff pane and the agent's, on another machine too. No repository's config is changed. Without it, what git is set to.
+- **`useMine`**: which of your own the space also reads from outside it: `skills`, `agents`, `instructions` and `mcp` (your MCP servers; you sign in to each again here). None by default, so your own `~/.claude` and `~/.agents` are not read either. The box in **New space…** sets the first three. Your changes to the [system prompt](configure.md#the-system-prompt) are never read here.
+
+The agent does not reach from one space into another: a command or a file tool that names another space's folder asks you each time, in every mode but Bypass, with Allow and Deny only: no rule, hook or earlier answer opens it.
+
+## What is not apart
+
+A space is not a wall between programs. All spaces belong to the same macOS user, so a program you allow to run can read the other spaces' folders, and ask the Keychain for their keys. On a Mac, commands in the [shell sandbox](reference.md#the-shell-sandbox) cannot. When a customer requires more, use a macOS user or a Mac for them.
+
+Also shared, because they are the Mac's: your shell's start-up files and what they set, `~/.gitconfig` and Git's sign-ins, `~/.ssh`, programs such as `aws` or `gh` with their own sign-ins, the clipboard and the Downloads folder.
+
+What you send to a model goes to the provider the space uses. Give each space its own key, and the provider's bill is apart too.
+
+## Removing one
+
+```sh
+silo space remove acme --receipt acme-removed.json
+```
+
+It lists what the space holds (sessions, keys and sign-ins by name, settings, size) and asks. Then its keys and sign-ins are deleted and its folder goes to the Trash. A space whose window is open, or that a `silo run` works in, is not removed. On an older macOS, whose command line has no Trash, the folder waits in `spaces/.removed` until the app is next open; the receipt says so.
+
+The receipt says what was removed and when, as JSON a person can read. It also says what was not: your projects in other folders, and what model providers and other services keep.
+
+| Command | |
+| --- | --- |
+| `silo space list` | Every space; `*` marks the one you are in |
+| `silo space show [<name>]` | What one holds |
+| `silo space new <name> [--colour C] [--git "Name <address>"] [--mine skills,agents,instructions,mcp]` | Makes one |
+| `silo space remove <name> [--receipt <file>] [--yes]` | Removes one; `--yes` without asking |

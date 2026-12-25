@@ -4,18 +4,18 @@ Feature code lives in its own files; `index.ts`, `preload.ts` and the core of `r
 
 ## Main process
 
-`src/main` is the entry, `index.ts`, two more for what runs without a window, `run.ts` (`silo run`) and `acp.ts` (`silo acp`), and twenty-three modules, one folder each, listed here in their order: a module may
+`src/main` is the entry, `index.ts`, two more for what runs without a window, `run.ts` (`silo run`) and `acp.ts` (`silo acp`), and twenty-four modules, one folder each, listed here in their order: a module may
 value-import only the modules above it (see Module boundaries below). A module's `index.ts` is its front door, the
 names the rest of the app imports from it; its `setup.ts`, where it has one, is the wiring only the entries and other
 setup files import (`setupX(app)`).
 
 ```
-index.ts       the entry: setAppDataDir (permissions), then the launch-order imports config/carry-over.ts and
+index.ts       the entry: setAppDataDir (permissions), then the launch-order imports config/space-at-launch.ts, config/carry-over.ts and
                config/reset-at-launch.ts, then buildApp() → registerCoreIpc(app) → setupSettings … setupDreaming → createWindow()
 run.ts         one run without the window (`silo run`): the App without Electron, one message, what came of it
 acp.ts         an editor's panel (`silo acp`): an App without Electron for each of its threads
 headless.ts    that App, as both make it: nothing of the app's own files is written
-platform/      a leaf: where data lives (paths.ts), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
+platform/      a leaf: where data lives (paths.ts; space.ts: the space the process is in, below, and space-running.ts, what runs in one), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
                atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), keys in the macOS
                Keychain (keychain.ts), a sign-in's
                way back from the browser (oauth-callback.ts), the field checks settings are
@@ -42,7 +42,7 @@ workspace/     what the app reads in the project: instruction files (instruction
                agents' files (agents.ts) and the tools they allow (agent-tools.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the file index
                for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what Settings changes of them
-               (edit.ts), the servers there should be (wanted.ts), a plugin's (plugin-servers.ts), what a project folder has
+               (edit.ts), the servers there should be (wanted.ts), a plugin's (plugin-servers.ts), your own in a space that shares them (mine.ts), what a project folder has
                of them (view.ts), what a call's result becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)
 outputs/       what the agent hands the user: artifacts and the artifact:// server (artifacts.ts, artifact.ts), the images it
                shows (images/, image.ts), the pull request and document cards (chat-cards/: pull-requests.ts, failed-checks.ts, keep-fixing.ts,
@@ -51,7 +51,7 @@ outputs/       what the agent hands the user: artifacts and the artifact:// serv
 browser/       the Browser pane's main-process side and the browser_* tools (below)
 config/        config.json and the settings files: the stored config and its normalising (config.ts), what a settings file may
                set and reading one (settings-file.ts), the layer they make (settings.ts), what a project's may set (project-scope.ts) and would change (project-changes.ts), provider types (provider-presets.ts), the files' hooks (hooks-source.ts), migrate.ts, Full
-               reset and Reset settings (reset.ts), the launch-order carry-over.ts and reset-at-launch.ts; setup.ts:
+               reset and Reset settings (reset.ts), the launch-order space-at-launch.ts, carry-over.ts and reset-at-launch.ts; setup.ts:
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, planWaits, the Msg
                alias), checkpoints.ts (what files held before a run changed them, noted beside the session's file until it
@@ -133,9 +133,29 @@ plugins/       installing them (docs/plugins.md): what a link means (source.ts),
 editors/       the agent's side of the Agent Client Protocol (docs/editors.md, below): the wire (connection.ts), the methods
                and the kept sessions (server.ts), one session's events and questions (session.ts), messages and tool calls in
                the protocol's words (content.ts)
+spaces/        one closed place per customer (docs/spaces.md, below): what one holds (contents.ts), removing one with its receipt
+               (remove.ts), opening its window (open.ts); without Electron, since the silo command uses them; setup.ts:
+               setupSpaces (the File and Dock menus, the window's spaces.* RPCs)
 ```
 
 `tools/groups.ts` holds the tool groups loaded when needed, load_tools, and the groups a message clearly needs (below).
+
+## Spaces (src/main/platform/space.ts, src/main/spaces/)
+
+A process is in one space or in none, from its first line to its last. `enterSpace(name)` sets `SILO_SPACE`, which its
+children get too, and Git's name and address; the app calls it in config/space-at-launch.ts, the first import, for
+`--space=<name>`, and `bin/silo.js` before any command. From there `configDir()`, `dataDir()` (Electron's `userData` is set
+to it), `defaultWorkDir()`, `tempDir()` and the Keychain's service name answer for that space, so no feature filters by
+customer: the folders are apart. `outerConfigDir()` and `outerDataDir()` are the ones outside every space, for the few that
+need them (`useMine`, the guard, the list of spaces). A space that is not there is an error, never your own folders.
+
+A window of a space is another process of the app (spaces/open.ts), with a single-instance lock on its data folder; without
+any space there is no lock, as before. Each process leaves a note in `<space>/running/`, so that a space in use is not
+removed. What names another space's folder asks (permissions/paths.ts `reachesSpace`, `SPACE_REASON`), and the shell sandbox
+closes it.
+
+`test/space-places.js` holds the list of everything that turns a place of the user's into a path, with what a space does with
+it: a new reader fails the test until it is on the list. It also watches a run in a space at the file system.
 
 ## Module boundaries (test/modules.js)
 
@@ -515,8 +535,8 @@ in cascade order. The rest is twelve modules, one folder each with an `index.ts`
 
 ```
 widgets/          popover.ts (menus and tooltips), confirm.ts (the in-app confirmation), diff.ts, file-card.ts (the compact
-                  card of a file: tile, title, "Document · MD", for documents and artifacts), folder-row.ts, shortcuts.ts
-                  (the shortcuts sheet), strip-fit.ts (how the strip shares its width: natural widths, shorter titles,
+                  card of a file: tile, title, "Document · MD", for documents and artifacts), folder-row.ts, space-dialog.ts,
+                  shortcuts.ts (the shortcuts sheet), strip-fit.ts (how the strip shares its width: natural widths, shorter titles,
                   icon-only tools, icon-only pages; pure, test/strip-fit.js)
 composer/         the chat bar's parts: composer.ts, attachments.ts, queue.ts, mentions.ts (the @ picker), slash-menu.ts (the "/" menu),
                   voice.ts (the microphone button: records, mixes down to WAV, writes the text at the caret)
@@ -535,7 +555,8 @@ transcript/       transcript.ts (following new content, user and system bubbles,
 bars/             header.ts (the mode and model chips and their menus, applyConfigToUi, config:changed), modes.ts, effort.ts,
                   provider-view.ts, status-line.ts (run state, the status line, the spinners' one timer, compaction status,
                   /compact), connection.ts (the Ollama check and banner, the folder picker, the recent-projects row), setup.ts
-                  (the setup strip and its actions, "Start Ollama"), update-line.ts
+                  (the setup strip and its actions, "Start Ollama"), update-line.ts,
+                  space-mark.ts (the space's name and dot, File → New space…)
 flows/            the Flow tab: flow-panel.ts (what is on screen and why: a run, a flow before it runs, the list, or the
                   sub-sessions), flow-model.ts (pure, test/flow-panel.js: a FlowRun and a width become cards, boxes, lines and
                   their texts), flow-graph.ts (draws them; every card keeps its element, only what changed is written),

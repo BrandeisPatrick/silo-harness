@@ -7,7 +7,7 @@ The rule: macOS asks you for access only when something you started needs it. Th
 | Where | What |
 | --- | --- |
 | `~/Documents/Silo` | The default working folder, made at launch. Pick another under Settings → General or in the folder menu. |
-| `~/.silo-harness` | Your `settings.json`, instructions, skills, mods and installed plugins. |
+| `~/.silo-harness` | Your `settings.json`, instructions, skills, mods and installed plugins. Each [space](spaces.md) has a folder of its own in `spaces/`, with everything this table lists. |
 | `~/Library/Application Support/Silo Harness` | Settings made in the app, sessions, the trash, terminal logs, artifacts, browser data, saved site answers, MCP sign-ins (`mcp-auth.json`) and the ChatGPT sign-in (`chatgpt.json`); both readable by you only. |
 | The system temp folder, `silo-harness/` | Oversized MCP results, removed after a day. |
 

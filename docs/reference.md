@@ -76,7 +76,7 @@ Auto mode works like Claude Code's: rules settle most actions, and a safety chec
 
 ### Protected paths
 
-In the project, at any depth (`sub/.git`, `pkg/.vscode/tasks.json`): `.git`, `.silo-harness`, `.open-harness`, `.claude`, `.vscode`, `.idea`, `.husky`, `.github`, `.envrc`, `.gitmodules` and `.mcp.json`, but not the `skills`, `commands`, `agents` and `worktrees` folders in `.claude` nor `skills`, `agents` and `flows` in `.silo-harness`. Anywhere: shell start-up files, `~/.gitconfig`, `~/.config/git`, `~/.ripgreprc`, `~/.ssh`, `~/.aws`, launch agents, the app's own data and `~/.silo-harness` (but its skills and `SILOHARNESS.md`). A write to one, by `write_file`, `edit_file` or a command (a redirection, `cp`, `mv`, `tee`, `ln` to or from it, `rsync`, `install`, `sed -i`, `rm`, `dd of=`, `tar -C`, `unzip -d`), asks in every mode but Bypass, with Allow and Deny only: no saved rule, "for this session" answer or hook covers it. Your settings.json and the app's `config.json`, which hold the permission rules, ask in Bypass too. In Auto mode with the check it goes to the check. The command side reads the command's text, a heuristic, not a sandbox: a path is checked at every folder a `cd` in the line may have moved to, and a write it cannot place (`> $X`, a file after `cd "$D"`) counts as outside the working directory.
+In the project, at any depth (`sub/.git`, `pkg/.vscode/tasks.json`): `.git`, `.silo-harness`, `.open-harness`, `.claude`, `.vscode`, `.idea`, `.husky`, `.github`, `.envrc`, `.gitmodules` and `.mcp.json`, but not the `skills`, `commands`, `agents` and `worktrees` folders in `.claude` nor `skills`, `agents` and `flows` in `.silo-harness`. Anywhere: shell start-up files, `~/.gitconfig`, `~/.config/git`, `~/.ripgreprc`, `~/.ssh`, `~/.aws`, launch agents, the app's own data and `~/.silo-harness` (but its skills and `SILOHARNESS.md`). A write to one, by `write_file`, `edit_file` or a command (a redirection, `cp`, `mv`, `tee`, `ln` to or from it, `rsync`, `install`, `sed -i`, `rm`, `dd of=`, `tar -C`, `unzip -d`), asks in every mode but Bypass, with Allow and Deny only: no saved rule, "for this session" answer or hook covers it. Your settings.json and the app's `config.json`, which hold the permission rules, ask in Bypass too. In Auto mode with the check it goes to the check. Another [space](spaces.md)'s folder is closed further: "reaches into another space" asks for a read too, in every mode but Bypass, Auto mode with the check included. The command side reads the command's text, a heuristic, not a sandbox: a path is checked at every folder a `cd` in the line may have moved to, and a write it cannot place (`> $X`, a file after `cd "$D"`) counts as outside the working directory.
 
 ### Programs a repository names
 
@@ -504,6 +504,10 @@ git diff main | silo run --schema review.json "review this change" | jq .verdict
 
 On your pull requests: the [GitHub Action](github-action.md). In any other CI, and on Linux: [configure.md](configure.md#silo-run-in-ci).
 
+## Spaces
+
+A space is a closed place for one customer: a window of its own, with its own sessions, memory, keys, sign-ins, approvals and settings. **File → New space…** makes one, **File → Open space** opens one, and `silo --space <name> …` runs any command in it. [spaces.md](spaces.md) says what is apart and what is not.
+
 ## In your editor
 
 Zed, the JetBrains IDEs and other editors that speak the Agent Client Protocol run Silo's agent in their own agent panel, with your providers, rules, skills and MCP servers: `silo acp --setup` prints what to put into the editor's settings. See [editors.md](editors.md).
@@ -536,6 +540,7 @@ On disk:
 
 - Data folder `~/Library/Application Support/Silo Harness/`: `config.json`, `sessions/`, `history/`, `trash/`, `runs/` (the newest 50 [silo runs](#silo-run)), `flows/` (the runs of [flows](flows.md#where-the-files-are): what happened and each step's result), `editor/` (the newest 200 conversations of [your editor's panel](editors.md)), `artifacts/` (with each session's images), `timing/` (the timing log, numbers only, [latency.md](latency.md#the-timing-log)), `schedules.json`, `dreaming.json` (the dreams, their proposals, what applying replaced, the per-project cursors), mod storage, and the Browser pane's: `Partitions/browser/` (its profile: cookies, site data, cache) and `browser/` (`permissions.json`, the saved permission answers; `zoom.json`, the zoom per site; `downloads.json`, the downloads list without their contents; `profile.json`, the one-time profile note).
 - Config folder `~/.silo-harness/` (or `SILO_HARNESS_CONFIG_DIR`): `settings.json`, `skills/`, `mods/`, `SILOHARNESS.md`.
+- In a [space](spaces.md) both are in its own folder, `~/.silo-harness/spaces/<name>/`, the data folder as `data/`.
 - Before the app was renamed these were `~/Library/Application Support/Open Harness/`, `~/.open-harness/` (with `OPEN_HARNESS_CONFIG_DIR` and `OPENHARNESS.md`) and a project's `.open-harness/`. The first launch moves the two folders in your home and leaves a link at `~/.open-harness`; the old names in a project, the old file names and the old variables are still read when the new ones are absent.
 - In a project: `.silo-harness/settings.json`, `.silo-harness/skills/`, `.silo-harness/mods/`, `.mcp.json`, and an instructions file (`SILOHARNESS.md`, `AGENTS.md` or `CLAUDE.md`).
 

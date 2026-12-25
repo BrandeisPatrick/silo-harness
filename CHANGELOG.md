@@ -30,6 +30,7 @@
 - **Behind a company's proxy.** Silo takes your proxy, certificate authority and client certificate from macOS or a `network` block, and `offline` keeps it off the public internet ([details](docs/configure.md#the-network)).
 - **Check connections.** Settings → Developer, or `silo doctor --reach`, calls everything you use and says what answers and what to do about the rest ([details](docs/configure.md#check-the-connections)).
 - **Keys from a command.** A provider's `keyCommand` fetches a key that ends after an hour, and fetches the next one in time ([details](docs/configure.md#a-key-from-a-command)).
+- **Spaces.** One closed place per customer: a window with its own sessions, keys, sign-ins, approvals and settings, and a receipt when you remove it ([details](docs/spaces.md)).
 - **Undo one change.** In the Diff pane, Undo on a changed line takes back that change and leaves the rest of the file ([details](docs/reference.md#undoing-changes)).
 - **Tools you turn off.** `tools.off` in your settings names tools the agent goes without, such as `browser_*`; the model is not even told of them ([details](docs/configure.md#the-other-settings)).
 - **A smaller model for small jobs.** `models` in your settings gives summaries, titles, goal checks, commit messages and merge reports a model of their own, with the session's behind it ([details](docs/configure.md#the-other-settings)).
