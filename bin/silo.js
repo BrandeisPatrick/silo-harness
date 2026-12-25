@@ -1567,7 +1567,7 @@ async function noted(command) {
 /** The options a command does not take, and a moment one of them names */
 function onlyFlags(cmd, words, flags, takes) {
   if (words.length) fail(`${cmd} takes no arguments (see: silo ${cmd} --help)`, 2);
-  const extra = Object.keys(flags).filter((f) => !takes.has(f) && f !== 'json' && !(Array.isArray(flags[f]) && !flags[f].length));
+  const extra = Object.keys(flags).filter((f) => !takes.has(f) && f !== 'json' && f !== 'space' && !(Array.isArray(flags[f]) && !flags[f].length));
   if (extra.length) fail(`${cmd} does not take --${extra[0]} (see: silo ${cmd} --help)`, 2);
 }
 function momentFlag(name, flags, end) {
