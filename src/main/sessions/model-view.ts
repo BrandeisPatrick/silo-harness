@@ -9,6 +9,7 @@
 //     and end, as pruning does in a small window.
 //   - A context note right after the user's message (or several in a row) comes before it, so the model does not read
 //     it as part of what the user wrote (notesFirst).
+//   - The results of a reply's calls come right after it, whatever was stored in between (resultsFirst).
 // On a provider that caches a request's prefix every change to an earlier message is paid for (the rest of the
 // request is written to the cache again), so there both cuts come in batches: old screenshots SHOT_BATCH at a time,
 // old output once the view reaches a high-water mark, down to a low-water mark (batchMarks). After a pause longer than
@@ -122,7 +123,32 @@ export function modelMessages(messages: Msg[], pruned: ReadonlySet<string> = new
     }
     return m;
   });
-  return notesFirst(out);
+  return notesFirst(resultsFirst(out));
+}
+
+/**
+ * The messages with the results of each reply's calls right after it: most services refuse a request with anything in
+ * between. A session stored by 0.23 or earlier may hold a screenshot's image before the results of the calls after it.
+ */
+function resultsFirst(messages: Msg[]): Msg[] {
+  const out: Msg[] = [];
+  /** The calls of the last reply without a result yet, and what came before that did */
+  let open = new Set<string>();
+  let held: Msg[] = [];
+  for (const m of messages) {
+    if (m.role === 'user' && open.size) {
+      held.push(m);
+      continue;
+    }
+    if (m.role === 'tool') open.delete(m.tool_call_id);
+    else {
+      out.push(...held.splice(0));
+      open = new Set(m.role === 'assistant' ? m.tool_calls?.map((c) => c.id) : []);
+    }
+    out.push(m);
+    if (!open.size) out.push(...held.splice(0));
+  }
+  return [...out, ...held];
 }
 
 /**

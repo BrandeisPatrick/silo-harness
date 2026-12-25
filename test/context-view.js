@@ -1,6 +1,7 @@
 // What the model is sent of the stored conversation (sessions/model-view.ts): long tool output keeps its start and
 // end (read_file is cut after a whole line, with the offset to go on from), old screenshots are left out, and the
-// stored messages are never changed. Run: node test/context-view.js
+// stored messages are never changed. The results of a reply's calls follow it with nothing in between, as services want
+// it, also in a session stored in another order. Run: node test/context-view.js
 const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const view = require(path.join(projectDir, 'dist/main/sessions/model-view.js'));
@@ -33,6 +34,8 @@ const queued = [u1, { role: 'assistant', content: 'hi' }, { role: 'user', conten
 check('1b: two queued messages, then a note: the note before both, the rest in place', texts(modelMessages(queued)).join('|') === 'U1|hi|[Session context] note 4|U2|U3');
 const loadAfter = [u1, n1, call('l', 'load_tools', { groups: ['browser'] }), result('l', 'Loaded browser.')];
 check('1b: an early load after the note: note, message, load, result', texts(modelMessages(loadAfter)).join('|') === '[Session context] note 1|U1||Loaded browser.');
+const mixed = [u1, call('m', 'a'), shot(1), result('m', 'late'), { role: 'user', content: 'U2' }, call('k', 'b'), shot(2)];
+check('1b: an image between a call and its result goes behind the result; one whose result is missing stays', texts(modelMessages(mixed)).join('|') === 'U1||late|user|U2||user' && mixed[2].role === 'user');
 const grown = [u1, n1, { role: 'assistant', content: 'A1' }, { role: 'user', content: 'U2' }, note(5)];
 const v1 = modelMessages(first);
 const v2 = modelMessages(grown);
@@ -147,6 +150,26 @@ check('5: the budget is well below a large window', PRUNE_BUDGET >= 32000 && PRU
   await agent.run('And now?');
   const off = streams().pop().messages.filter((m) => m.role === 'tool');
   check('6: pruneToolResults false: every result is sent whole', off.length === 8 && off.every((m) => /F\d-END/.test(m.content)) && !agent.session.prunedResults);
+
+  // ---- 7: a screenshot taken together with another call: its image comes after both results ----
+  config = { ...config, sendScreenshotsToModel: true };
+  const shoot = { name: 'shoot', description: 'Takes one', parameters: { type: 'object', properties: {} }, readOnly: true, async run() { return { content: 'took it', image: 'data:image/png;base64,iVBORw0KGgo=' }; } };
+  const two = new Agent(() => config, { navigate: async (u) => u }, store, () => [], (ev) => events.push(ev), undefined, undefined, undefined, { tools: () => [shoot] });
+  const order = (ms) => ms.filter((m) => m.role !== 'system' && !String(m.content).startsWith('[Session context]')).map((m) => (Array.isArray(m.content) ? 'image' : m.tool_calls ? `calls ${m.tool_calls.map((c) => c.id)}` : m.tool_call_id ? `result ${m.tool_call_id}` : m.role)).join('|');
+  events.length = 0;
+  mock.state.replies.push({ toolCalls: [{ id: 's1', name: 'shoot', args: {} }, { id: 'r1', name: 'read_file', args: { path: 'f1.txt' } }, { id: 's2', name: 'shoot', args: {} }] }, { content: 'Two shots and a file.' });
+  await two.run('Look.');
+  check('7: both images come after all results of the reply', order(two.session.messages) === 'user|calls s1,r1,s2|result s1|result r1|result s2|image|image|assistant', order(two.session.messages));
+  check('7: … and the service takes it', events.at(-1).reason === 'done' && order(streams().pop().messages) === 'user|calls s1,r1,s2|result s1|result r1|result s2|image|image', events.filter((e) => e.type === 'error'));
+  // A session an earlier version stored: the image right after its own result
+  const kept = two.session.messages;
+  const at = kept.findIndex((m) => m.tool_calls);
+  const old = [...kept.slice(0, at + 2), kept[at + 4], kept[at + 2], kept[at + 3], ...kept.slice(at + 5)];
+  store.replaceAll(two.session, old, 'repair');
+  events.length = 0;
+  mock.state.replies.push({ content: 'Going on.' });
+  await two.run('And now?');
+  check('7: a session stored in the wrong order works again', events.at(-1).reason === 'done' && order(streams().pop().messages).startsWith('user|calls s1,r1,s2|result s1|result r1|result s2|image|image|assistant|user'), order(streams().pop().messages));
 
   mock.close();
   fs.rmSync(tmp, { recursive: true, force: true });

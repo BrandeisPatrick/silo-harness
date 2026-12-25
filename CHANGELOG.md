@@ -40,6 +40,7 @@
 - **Messages at the end of a turn.** What comes in while a Stop hook or a goal's check runs, such as a sub-session's report, is answered in the same run instead of being dropped ([details](docs/hooks.md)).
 - **Stop is obeyed.** Stop ends a run that waits for a hook or a merge at once and takes back a "Send now"; a message that was not sent yet is in the composer again ([details](docs/hooks.md)).
 - **What a stopped reply said.** The text you saw before Stop stays in the conversation, so "go on from there" works, and the model no longer reads that it returned nothing ([details](docs/reference.md#sessions)).
+- **Screenshots beside other calls.** With "Send browser screenshots" on, a screenshot taken together with another call no longer makes the service refuse the session; one that was refused works again.
 - **Session names.** A session whose start hook adds context is named after your message again, not after the hook's note.
 - **Reports from sub-sessions.** None is lost when the parent is busy compacting or as many sessions run as may, and a goal that waits for it goes on ([details](docs/reference.md#sessions)).
 - **Quitting.** Closing the app while a sub-session waits for you no longer starts a run in its parent; the report is there with your next message.

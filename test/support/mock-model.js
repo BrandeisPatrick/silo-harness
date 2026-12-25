@@ -11,6 +11,18 @@ async function fields(raw, type) {
   return out;
 }
 
+/** The first tool call that the messages right after it do not answer, or null */
+function missingResult(messages) {
+  for (const [i, m] of messages.entries()) {
+    if (m.role !== 'assistant' || !m.tool_calls?.length) continue;
+    const answered = new Set();
+    for (let j = i + 1; messages[j]?.role === 'tool'; j++) answered.add(messages[j].tool_call_id);
+    const open = m.tool_calls.find((c) => !answered.has(c.id));
+    if (open) return open.id;
+  }
+  return null;
+}
+
 function startMock() {
   const state = { requests: [], replies: [], ollamaPromptTokens: 50, summary: 'SUMMARY PLACEHOLDER', summaryFails: false, delayMs: 0 };
   const server = http.createServer((req, res) => {
@@ -131,6 +143,9 @@ function startMock() {
         return;
       }
       if (req.url !== '/v1/chat/completions') return json(404, {});
+      // As OpenAI and most services do: every call is answered by the messages right after it
+      const unanswered = missingResult(payload.messages ?? []);
+      if (unanswered) return json(400, { error: { message: `An assistant message with 'tool_calls' must be followed by tool messages responding to each 'tool_call_id'. The following tool_call_ids did not have response messages: ${unanswered} (mock)`, type: 'invalid_request_error' } });
       if (!payload.stream) return json(200, { id: 't', object: 'chat.completion', created: 0, model: payload.model, choices: [{ index: 0, message: { role: 'assistant', content: state.summaryFails ? '' : state.summary }, finish_reason: 'stop' }], usage: { prompt_tokens: 400, completion_tokens: 120 } });
       // A reply with `when(payload)` only answers requests it matches (concurrent sessions share one mock); the first
       // matching reply is used. `delayMs` delays that reply; `chunks` streams the content in pieces `chunkDelayMs` apart.

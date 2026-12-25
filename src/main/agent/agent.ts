@@ -885,6 +885,8 @@ export class Agent {
         // The reply's calls (agent/schedule.ts): read-only ones together, up to toolConcurrency at a time, every other
         // one alone; each prepared in call order and judged on its final arguments; results stored in call order.
         const timers = new Map<number, ToolTimer>();
+        /** The screenshots the calls returned: nothing may come between the results of one reply, so they go in after them */
+        const images: Msg[] = [];
         await runSchedule<ToolCall, PreparedTool, CallResult>(toolCalls, limit, {
           candidate: (call) => loads.results.has(call.id) || (!!reply.cut && !isCompleteJson(call.function.arguments)) || this.shareable(call.function.name, parseArgs(call.function.arguments), tools, ctx.cwd),
           prepare: async (call, i) => {
@@ -930,7 +932,7 @@ export class Agent {
             const used = tools.find((t) => t.name === call.function.name);
             if (CHANGING_TOOLS.has(call.function.name) || (used?.mcp && !used.mcp.readOnly)) this.notifyChanges();
             if (result.image && cfg.sendScreenshotsToModel) {
-              this.store.append(this.session, {
+              images.push({
                 role: 'user',
                 content: [
                   { type: 'text', text: `[Screenshot returned by ${call.function.name}]` },
@@ -942,6 +944,7 @@ export class Agent {
           stopped: () => signal.aborted || !!this.hookStop || looping,
           group: (g, size, wallMs) => tt.group(g, size, wallMs),
         });
+        for (const image of images) this.store.append(this.session, image);
         if (looping) {
           reason = 'loop';
           this.emit({ type: 'error', kind: 'notice', message: REPEAT_STOP_NOTICE });
