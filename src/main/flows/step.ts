@@ -87,6 +87,7 @@ export class StepAtWork {
   private error = '';
   private dropped = false;
   private takeBack: Disposer | null = null;
+  private readonly forgotten: { tokens: number; usd: number };
 
   /** `session`: the one it goes on in (sessionFor), or a new one */
   constructor(
@@ -97,7 +98,13 @@ export class StepAtWork {
     readonly session: string,
     private readonly goesOn: boolean,
     private readonly host: StepHost,
-  ) {}
+  ) {
+    // The session's own total is on the disk as of its last save, so an app that was killed forgot some of it; the
+    // journal has every call
+    const told = state.spent.get(session);
+    const has = this.total();
+    this.forgotten = { tokens: Math.max(0, (told?.tokens ?? 0) - has.tokens), usd: Math.max(0, (told?.usd ?? 0) - (has.usd ?? 0)) };
+  }
 
   static newSession(app: App, state: RunState, s: StepState, unit: Unit, made: Made, run: PermissionMode): string {
     const { step } = s;
@@ -137,6 +144,11 @@ export class StepAtWork {
 
   /** What it has cost so far, its checks and its title included */
   spent(): { tokens: number; usd?: number } {
+    const { tokens, usd } = this.total();
+    return { tokens: tokens + this.forgotten.tokens, ...(usd === undefined ? {} : { usd: usd + this.forgotten.usd }) };
+  }
+
+  private total(): { tokens: number; usd?: number } {
     const c = summarize(this.app.store.get(this.session)?.cost, this.app.config().prices);
     return { tokens: c.input + c.cacheRead + c.cacheWrite + c.output, ...(c.usd === undefined ? {} : { usd: c.usd }) };
   }

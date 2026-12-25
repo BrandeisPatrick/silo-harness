@@ -251,6 +251,19 @@ const { gate } = require('./support/mock-model.js');
     await restart();
     check('what was spent is counted over a restart', same(t.run(s).spent, was.spent) && was.spent.tokens === 3000, [t.run(s).spent, was.spent]);
 
+    // Killed in the middle: a session's own total is only on the disk as of its last save, the journal has every call
+    script.Killed = ({ n }) => (n === 1 ? call('bash', { command: 'ls', description: 'x' }, { usage: { prompt_tokens: 3000, completion_tokens: 0 } }) : gives('x', { usage: { prompt_tokens: 100, completion_tokens: 0 }, ...(n === 2 ? { held: gate() } : {}) }));
+    const k = await t.start('killed', '## Killed\nDo.');
+    await waitFor(() => t.requestsOf('Killed').length === 2, 5000, 'its second call');
+    await t.quit();
+    await sleep(60);
+    const saved = path.join(t.tmp, 'data', 'sessions', `${t.step(k, 'Killed').sessions[0].id}.json`);
+    const { cost, ...kept } = JSON.parse(fs.readFileSync(saved, 'utf8'));
+    fs.writeFileSync(saved, JSON.stringify(kept));
+    t.open();
+    const sum = await t.until(k, 'done');
+    check('what a step used before the app was killed is not forgotten, by its limit neither', cost && sum.spent.tokens === 3100 && sum.steps[0].tokens === 3100, sum.spent);
+
     // Quit while an RPC comes
     t.app.runtime.stopAll();
     const r = await t.flows.start({ name: 'spend', cwd: t.project });
