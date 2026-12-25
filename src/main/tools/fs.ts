@@ -4,11 +4,12 @@ import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { isHomeScanRoot, isSecretPath } from '../permissions';
 import { type Disk, diskOf, filesThere, machine, quoted } from '../machines';
-import { localPart, WORKTREES_DIR } from '../platform';
+import { allCrlf, asCrlf, BOM, encodeText, localPart, WORKTREES_DIR } from '../platform';
 import type { Tool, ToolContext } from './types';
 import { cellSources, isNotebookPath, notebookView, withSources } from './notebook';
 import { readPdf } from './pdf';
 import { savedOutputDir } from './saved-output';
+import { likeBefore, textToEdit } from './text-kept';
 import { formatBytes, truncate } from './types';
 
 const IGNORED_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.venv', 'venv', '__pycache__', '.cache', 'target']);
@@ -221,12 +222,13 @@ export const writeFile: Tool = {
     // The file changed, or someone made one there, while the card waited
     const changed = await overwriteError(ctx.sessionId, key);
     if (changed) throw new Error(changed);
-    await ctx.beforeChange(key);
     const existed = Boolean(await disk.stat(file));
-    await disk.write(file, content);
+    const { data, kept } = existed ? likeBefore(await disk.read(file), content) : { data: Buffer.from(content), kept: '' };
+    await ctx.beforeChange(key, data);
+    await disk.write(file, data);
     await remember(ctx.sessionId, key, Infinity);
     // "Created" or "Wrote": the window's summary of a run of calls says which
-    return { content: existed ? `Wrote ${Buffer.byteLength(content)} bytes to ${file}` : `Created ${file} (${Buffer.byteLength(content)} bytes)` };
+    return { content: existed ? `Wrote ${data.length} bytes to ${file}${kept}` : `Created ${file} (${data.length} bytes)` };
   },
 };
 
@@ -260,7 +262,7 @@ export const editFile: Tool = {
     const stale = await staleError(ctx.sessionId, key);
     if (stale) throw new Error(stale);
     const before = await stat(key);
-    const data = (await disk.read(file)).toString('utf8');
+    const { data, encoding } = textToEdit(await disk.read(file), file, edits.map((e) => e.oldStr + e.newStr).join(''));
     // Every replacement is found and made in memory first: one that does not match writes nothing
     let updated = data;
     const done: Applied[] = [];
@@ -283,12 +285,13 @@ export const editFile: Tool = {
     // The file changed while the card waited
     const after = await stat(key);
     if (!same(after, before)) throw new Error(`${file} changed on disk since you read it; read it again before editing.`);
-    await ctx.beforeChange(key);
-    await disk.write(file, updated);
+    const next = encodeText(updated, encoding)!;
+    await ctx.beforeChange(key, next);
+    await disk.write(file, next);
     const was = seenOf(ctx.sessionId, key);
     await remember(ctx.sessionId, key, was?.lines ?? 0, was?.asCells);
     const count = done.reduce((n, r) => n + r.count, 0);
-    const notes = done.map((r, i) => (r.note ? `; ${multi ? `edits[${i}] ` : ''}${r.note}` : '')).join('');
+    const notes = [...done.map((r, i) => (r.note ? `${multi ? `edits[${i}] ` : ''}${r.note}` : '')), encoding === 'latin1' ? 'not UTF-8, so edited as Latin-1' : ''].filter(Boolean).map((n) => `; ${n}`).join('');
     return { content: `Edited ${file} (${multi ? `${edits.length} edits, ` : ''}${count} replacement${count === 1 ? '' : 's'}${notes})` };
   },
 };
@@ -342,6 +345,15 @@ function applyEdit(data: string, e: OneEdit, file: string): Applied {
   let target = e.oldStr;
   let count = data.split(target).length - 1;
   let note = '';
+  // The model does not see a CRLF, and writes its lines with LF: found and written as the file has them
+  const plain = !/\r/.test(e.oldStr + e.newStr);
+  if (count === 0 && plain && data.includes('\r\n')) {
+    const n = data.split(asCrlf(target)).length - 1;
+    if (n) {
+      target = asCrlf(target);
+      count = n;
+    }
+  }
   if (count === 0) {
     // Models often reproduce the text with slightly different whitespace. Fall back to a match that only treats
     // runs of whitespace (and quote and dash styles) as equal and, if it is unique, edit that exact span instead.
@@ -356,7 +368,9 @@ function applyEdit(data: string, e: OneEdit, file: string): Applied {
     note = `matched ignoring ${match.how} at ${match.startLine === match.endLine ? `line ${match.startLine}` : `lines ${match.startLine}–${match.endLine}`}`;
   }
   if (count > 1 && !e.all) throw new Error(`old_string occurs ${count} times; make it unique or set replace_all=true`);
-  const text = e.all ? data.split(target).join(e.newStr) : data.replace(target, () => e.newStr);
+  const crlf = plain && (target.includes('\n') ? allCrlf(target) : allCrlf(data));
+  const newStr = crlf ? asCrlf(e.newStr) : e.newStr;
+  const text = e.all ? data.split(target).join(newStr) : data.replace(target, () => newStr);
   return { text, count, target, note };
 }
 
@@ -426,7 +440,8 @@ function matchTrimmedLines(haystack: string, needle: string): Span {
         break;
       }
     }
-    if (ok) hits.push({ start: offsets[i], end: offsets[i + want.length - 1] + lines[i + want.length - 1].length });
+    // (the file's own mark at its start, and the last line's CR, are not part of the match)
+    if (ok) hits.push({ start: i === 0 && haystack.startsWith(BOM) ? BOM.length : offsets[i], end: offsets[i + want.length - 1] + lines[i + want.length - 1].replace(/\r$/, '').length });
   }
   if (!hits.length) return null;
   if (hits.length > 1 && new Set(hits.map((h) => haystack.slice(h.start, h.end))).size > 1) return 'ambiguous';

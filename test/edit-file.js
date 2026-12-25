@@ -134,6 +134,48 @@ const { check, done, sleep } = require('./support/check.js');
   const rw = rewindSession(session, tmp, 0);
   check('rewind: restores the file as it was before all of them', fs.readFileSync(h, 'utf8') === original && rw.restored.join() === 'm.txt', rw);
 
+  // ---------- The bytes around an edit stay as they are ----------
+  // A file that is not UTF-8 (0xe9 is é in Latin-1), one with a UTF-8 mark, one with Windows line ends.
+  const bytes = async (before, args, tool = editFile) => {
+    reset('');
+    fs.writeFileSync(h, before);
+    await run(readFile, { path: 'm.txt' }, mctx);
+    const said = await run(tool, { path: 'm.txt', ...args }, mctx);
+    return { said, now: fs.readFileSync(h) };
+  };
+  const old = Buffer.from('name=caf\xe9\nsize=1\nprice=5\x80\n', 'latin1');
+  let b = await bytes(old, { old_string: 'size=1', new_string: 'size=2' });
+  check('bytes: an edit of a file that is not UTF-8 changes the edited line only', b.now.equals(Buffer.from('name=caf\xe9\nsize=2\nprice=5\x80\n', 'latin1')) && /not UTF-8, so edited as Latin-1\)$/.test(b.said), { said: b.said, now: b.now.toString('latin1') });
+  b = await bytes(old, { edits: [{ old_string: 'café', new_string: 'crème' }, { old_string: 'size=1', new_string: 'size=2' }] });
+  check('bytes: … accents that have a byte there are found and written as one', b.now.equals(Buffer.from('name=cr\xe8me\nsize=2\nprice=5\x80\n', 'latin1')), { said: b.said, now: b.now.toString('latin1') });
+  b = await bytes(old, { old_string: 'size=1', new_string: 'size=1 €' });
+  check('bytes: … a character that has none is refused, in plain words', b.now.equals(old) && /is not UTF-8 text, and the edit has "€".*Nothing was written/.test(b.said), b.said);
+  b = await bytes(old, { old_string: 'name=caf\ufffd', new_string: 'name=tea' });
+  check('bytes: … the sign for a byte that could not be shown too', b.now.equals(old) && /leave it out/.test(b.said), b.said);
+  const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('size=1\n', 'utf16le')]);
+  b = await bytes(utf16, { old_string: 'size', new_string: 'SIZE' });
+  check('bytes: UTF-16 text is refused by name', b.now.equals(utf16) && /UTF-16/.test(b.said), b.said);
+  b = await bytes('\ufeffa = 1\nb = 2\n', { old_string: 'a = 1', new_string: 'a = 10' });
+  check('bytes: the UTF-8 mark at the start stays', b.now.toString('latin1').startsWith('\xef\xbb\xbfa = 10\nb = 2'), b.now.toString());
+  b = await bytes('\ufeff  a = 1;\nb = 2\n', { old_string: 'a =  1;', new_string: 'a = 10;' });
+  check('bytes: … also when the first line matched only by its words', b.now.toString().startsWith('\ufeff') && b.now.toString().includes('a = 10;'), b);
+  const crlf = 'one\r\n  two\r\nthree\r\n';
+  for (const [label, args, want] of [
+    ['a new line in a one-line edit', { old_string: '  two', new_string: '  two\n  and more' }, 'one\r\n  two\r\n  and more\r\nthree\r\n'],
+    ['an edit over several lines', { old_string: 'one\n  two\n', new_string: 'ONE\n  TWO\n' }, 'ONE\r\n  TWO\r\nthree\r\n'],
+    ['one that matched only by its words', { old_string: 'one\ntwo', new_string: 'ONE\n  TWO' }, 'ONE\r\n  TWO\r\nthree\r\n'],
+    ['one that brings its own', { old_string: 'one\r\n  two', new_string: 'ONE\r\n  TWO' }, 'ONE\r\n  TWO\r\nthree\r\n'],
+  ]) {
+    b = await bytes(crlf, args);
+    check(`bytes: Windows line ends stay: ${label}`, b.now.toString() === want, b);
+  }
+  b = await bytes('one\ntwo\n', { old_string: 'one\ntwo', new_string: 'ONE\nTWO' });
+  check('bytes: a file without them gets none', b.now.toString() === 'ONE\nTWO\n', b);
+  b = await bytes(`\ufeff${crlf}`, { content: 'new\nlines\n' }, writeFile);
+  check('bytes: write_file keeps both too, and says so', b.now.toString() === '\ufeffnew\r\nlines\r\n' && /kept its CRLF line ends and UTF-8 byte order mark/.test(b.said), b);
+  b = await bytes('a\nb\n', { content: 'new\nlines\n' }, writeFile);
+  check('bytes: … and adds none', b.now.toString() === 'new\nlines\n' && !/kept/.test(b.said), b);
+
   // hooks see the list (Claude Code's Edit input with edits)
   const { claudeToolInput, nativeToolInput } = require(path.join(projectDir, 'dist/main/hooks/tools.js'));
   const hookIn = claudeToolInput('edit_file', { path: 'm.txt', edits: [{ old_string: 'a', new_string: 'b' }] }, tmp);
