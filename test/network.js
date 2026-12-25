@@ -349,6 +349,25 @@ const words = (url, init) => P.netFetch(url, init).then(() => 'it worked', (err)
     await own.close();
   }
 
+  // ---------- Nothing goes around it ----------
+  {
+    // Files that may open a connection themselves, and why
+    const OUTSIDE = {
+      'platform/network-fetch.ts': 'the module itself',
+      'web/fetch.ts': "over openSocket's connection, to an address it checked",
+      'web/site-filter.ts': "the sandboxed commands' filter, which goes by envProxy",
+      'browser/tab.ts': "the Browser pane's own session",
+      'index.ts': "the app's own files, by a file URL",
+    };
+    const REQUEST = /(?<![\w.])fetch\(|globalThis\.fetch|\b(?:https?|net|tls|http2)\.(?:request|get|connect|fetch)\(|\)\.fetch\(|\bmod\.request\(|\bnew WebSocket\(/;
+    const root = path.join(projectDir, 'src/main');
+    const files = fs.readdirSync(root, { recursive: true }).filter((f) => f.endsWith('.ts'));
+    const asks = files.filter((f) => fs.readFileSync(path.join(root, f), 'utf8').split('\n').some((l) => REQUEST.test(l.replace(/^\s*(\/\/|\*|\/\*).*|\s\/\/ .*/, '')) && !/\b(async )fetch\(/.test(l)));
+    const stray = asks.filter((f) => !(f in OUTSIDE));
+    check('every request of src/main goes by the module, but for the files named here', files.length > 100 && !stray.length, stray);
+    check('… each of which still makes one', Object.keys(OUTSIDE).every((f) => asks.includes(f)), asks);
+  }
+
   await site.close();
   await plain.close();
   done();
