@@ -8,7 +8,7 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { isReadOnlyCommand } = require(path.join(projectDir, 'dist/main/permissions/read-only.js'));
 const { guardCommand } = require(path.join(projectDir, 'dist/main/permissions/command-guard.js'));
-const { programsOf, splitCommands } = require(path.join(projectDir, 'dist/main/permissions/shell-words.js'));
+const { lineCommands, programsOf, readsWhole, splitCommands } = require(path.join(projectDir, 'dist/main/permissions/shell-words.js'));
 const { isSecretPath } = require(path.join(projectDir, 'dist/main/permissions/paths.js'));
 const { alwaysAskReason, protectedWrite } = require(path.join(projectDir, 'dist/main/permissions/auto-rules.js'));
 const { decideApproval } = require(path.join(projectDir, 'dist/main/agent/permissions.js'));
@@ -1052,6 +1052,23 @@ check('decide: auto, a cd read in a terminal tab goes to the check', decideTab('
 check('decide: auto, a plain read in a terminal tab runs without the check', decideTab('cat f.txt', autoCheck()).kind === 'allow');
 check('decide: plan, a cd read in a terminal tab is refused', decideTab('cd sub && cat f.txt', ctx()).kind === 'refuse');
 check('decide: plan, a plain read in a terminal tab runs', decideTab('cat f.txt', ctx()).kind === 'allow');
+
+// Whether every command of a line was read
+const nest = (n, cmd) => Array.from({ length: n }).reduce((c) => `echo $(${c})`, cmd);
+for (const [line, whole] of [
+  ['npm test && git status', true],
+  ['true;'.repeat(5000), true],
+  ['true;'.repeat(5001), false],
+  [`sh -c '${'true;'.repeat(5000)}'`, false],
+  [nest(4, 'curl x'), true],
+  [nest(5, 'curl x'), false],
+  [`${'sudo '.repeat(4)}curl x`, true],
+  [`${'sudo '.repeat(6)}curl x`, false],
+  [`git commit -m "$(cat <<'EOF'\n${'one; two | three\n'.repeat(400)}EOF\n)"`, true],
+]) check(`read whole: ${whole}: ${line.length > 60 ? `${line.slice(0, 40)}… (${line.length})` : line}`, readsWhole(line) === whole, lineCommands(line).length);
+// (many commands in front do not hide the one that counts)
+for (const n of [0, 200, 999, 4990]) check(`guard: rm -rf ~ behind ${n} others`, guardCommand(`${'true;'.repeat(n)}rm -rf ~`, cwd) === 'recursive delete of a broad path' && isReadOnlyCommand(`${'true;'.repeat(n)}touch x`) === false);
+check('guard: nor do many ways to write the one before', guardCommand(`${"V=a; [ $1 ] && V=b; ls $V$V$V; ".repeat(300)}cat ~/.ssh/id_rsa`, cwd) === 'reads secrets');
 
 fs.rmSync(cwd, { recursive: true, force: true });
 done();

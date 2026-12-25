@@ -16,7 +16,7 @@ import { homes, tilde } from '../platform';
 import type { FileRules, StoredRules } from '../../shared/types';
 import { judgedCommand } from './paths';
 import { isReadOnlyCommand, readsUnknown } from './read-only';
-import { allSimpleCommands, commandShape, lineCommands, substitutions, words } from './shell-words';
+import { allSimpleCommands, commandShape, lineCommands, readsWhole, substitutions, words } from './shell-words';
 import { escapeRegex } from './sandbox-profile';
 
 export type RuleListName = 'allow' | 'ask' | 'deny';
@@ -358,9 +358,8 @@ export function opaqueCommand(command: string): boolean {
   if (substitutions(raw).found) return true;
   if (/(^|[^<])<<(?!<)/.test(raw)) return true;
   if (/(&&|\|\||\|)\s*$/.test(raw)) return true;
-  const all = allSimpleCommands(raw);
-  if (all.length >= 200) return true;
-  return all.some((s) => path.basename(commandShape(s).argv[0] ?? '') === 'eval');
+  if (!readsWhole(raw)) return true;
+  return allSimpleCommands(raw).some((s) => path.basename(commandShape(s).argv[0] ?? '') === 'eval');
 }
 
 export interface BashAllow {

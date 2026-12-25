@@ -99,6 +99,8 @@ export function lineValues(line: string): LineValues {
 
 const MAX_VALUES = 64;
 const MAX_SPELLED = 64;
+/** The most commands of a line with values put in, all its variables and loops together */
+const MAX_WAYS = 1000;
 /** Variables put in one after another, for one that is made of others */
 const ROUNDS = 8;
 
@@ -193,8 +195,12 @@ export function spelled(simple: string, line: LineValues): string[] {
 /** Every command a line runs (shell-words.ts lineCommands), as it runs: with the line's own variables put in where it uses them */
 export function spelledCommands(line: string): string[] {
   const values = lineValues(line);
-  return lineCommands(line).flatMap((simple) => {
-    const ways = spelled(simple, values);
-    return ways.length ? ways.flatMap(lineCommands) : [simple];
-  }).slice(0, 1000);
+  const out: string[] = [];
+  for (const simple of lineCommands(line)) {
+    // (past the most ways to write one, each is still there as it is written: its variable is one nobody knows)
+    const ways = out.length < MAX_WAYS ? spelled(simple, values) : [];
+    if (ways.length) for (const w of ways) out.push(...lineCommands(w));
+    else out.push(simple);
+  }
+  return out;
 }
