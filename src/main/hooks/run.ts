@@ -374,9 +374,9 @@ export function readResult(event: HookEvent, h: { onFailure?: 'continue' | 'bloc
   const stderr = firstLine(r.stderr);
   const base: Partial<Verdict> = { exitCode: r.code, ...(stderr ? { stderr } : {}) };
   if (r.code === 2) {
-    // A missing script is not a reason to keep the model working.
-    if ((event === 'Stop' || event === 'SubagentStop' || event === 'TaskCompleted') && !r.stdout.trim() && /No such file or directory|not found/i.test(r.stderr)) {
-      return { ...base, failure: `Failed with non-blocking status code: ${stderr}`, label: 'error' };
+    // A missing script is not a reason to keep the model working (dash, the sh of many Linux systems, says "No such file" alone).
+    if ((event === 'Stop' || event === 'SubagentStop' || event === 'TaskCompleted') && !r.stdout.trim() && /No such file|not found/i.test(r.stderr)) {
+      return fail('Failed with non-blocking status code', stderr, 'error', r.code);
     }
     const v: Verdict = 'json' in parsed ? verdictFromOutput(event, parsed.json, base) : { label: '', ...base };
     // A goal's check that ends with 2 says "not yet", as `/goal --check` would read it: that is an answer, and blocks nothing

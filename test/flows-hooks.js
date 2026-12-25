@@ -84,6 +84,17 @@ const { readRecord } = dist('flows/record-file.js');
   const guarded = (await t.until(guard, 'stuck', 'done')).signoff;
   check('a guard that did not work: a person decides at once, with the result', /did not work: .*no service/s.test(guarded?.shows[0].markdown) && guarded.shows[0].markdown.endsWith('It is done.') && t.requestsOf('Guard').length === 1, guarded);
 
+  // Its script is gone: nothing to put right for an agent, but a guard is not passed by taking it away
+  const gone = (more) => fs.writeFileSync(path.join(t.home, 'settings.json'), JSON.stringify({ hooks: { TaskCompleted: [{ hooks: [{ type: 'command', command: `sh ${path.join(t.tmp, 'gone.sh')}`, ...more }] }] } }));
+  for (const [closed, state] of [[false, 'done'], [true, 'stuck']]) {
+    gone({ failClosed: closed });
+    await t.quit();
+    t.open();
+    t.script.Gone = gives('It is done.');
+    const run = await t.start('gone', '## Gone\nDo.');
+    check(`a hook whose script is gone${closed ? ', as a guard' : ''}: ${state}`, (await t.until(run, 'done', 'stuck')).state === state);
+  }
+
   await t.end();
   done();
 })().catch((err) => {
