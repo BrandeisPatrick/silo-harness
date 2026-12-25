@@ -187,6 +187,7 @@ const { gate } = require('./support/mock-model.js');
     await restart();
     const read = t.run(id);
     check('and what is over is read the same from its journal', read.state === 'done' && same(read.steps, over.steps) && (await t.rpc('flows.runs')).some((r) => r.id === id && r.state === 'done'), [read.steps, over.steps]);
+    check('a session of a step names its run then too', same((await t.rpc('flows.runs', sessionOf(id, 'Last'))).map((r) => r.id), [id]));
     check('no result was lost', t.toldTo(sessionOf(id, 'Last'))[0].includes('mid result') && t.toldTo(sessionOf(id, 'Last'))[0].includes('out result'));
 
     script.Boom = ({ n }) => (n === 1 ? { status: 401, error: 'bad' } : gives('ok'));

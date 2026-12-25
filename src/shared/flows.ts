@@ -115,9 +115,10 @@ export interface FlowStepRun {
   round: number;
   /** One line for the window: "2 problems", "48 passed", "signed by Ada", why it is stuck */
   note?: string;
+  /** Of its last round, as endedAt is: the time between them is how long that round took. Work done between two rounds is not in it. */
   startedAt?: number;
-  /** Of its last round */
   endedAt?: number;
+  /** Of all its rounds, as usd is */
   tokens?: number;
   /** Not there when a price is unknown */
   usd?: number;

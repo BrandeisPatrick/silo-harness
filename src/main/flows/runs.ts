@@ -191,7 +191,9 @@ export class Runs {
         if (one) out.push(one);
       }
     }
-    return sessionId === undefined ? out : out.filter((r) => r.sessionId === sessionId);
+    if (sessionId === undefined) return out;
+    const worksIn = this.app.store.get(sessionId)?.flow?.run;
+    return out.filter((r) => r.sessionId === sessionId || r.id === worksIn);
   }
 
   /** The name of the flow a run is of, without opening anything */

@@ -125,6 +125,7 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
   const r = await t.rpc('flows.start', other, 'mine', {});
   await t.until(r.runId, 'done');
   check('runs by session', same((await t.rpc('flows.runs', other)).map((x) => x.id), [r.runId]) && (await t.rpc('flows.runs')).length > 3);
+  check('and a session of one of its steps names the run it works in', same((await t.rpc('flows.runs', t.run(r.runId).steps[0].sessions[0].id)).map((x) => x.id), [r.runId]) && (await t.rpc('flows.runs', 'nobody')).length === 0);
   check('nonsense from outside is an answer, not an error', (await t.rpc('flows.run', 'nope')) === null && !(await t.rpc('flows.stop', undefined)).ok && !(await t.rpc('flows.sign', r.runId)).ok && !(await t.rpc('flows.resume', r.runId, 'x')).ok && !(await t.rpc('flows.start', front, undefined)).ok);
   check('flows.open makes a first flow that reads, and leaves one that is there', (await t.rpc('flows.open', front)).ok && (await list()).find((f) => f.name === 'first-flow').problems.length === 0);
   fs.appendFileSync(path.join(inProject, 'first-flow.md'), '\nMore.');

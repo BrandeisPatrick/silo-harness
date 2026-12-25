@@ -240,7 +240,7 @@ function cut(s: StepState, u: Unit): void {
 }
 
 function open(state: RunState, s: StepState, at: number): void {
-  Object.assign(s, { phase: 'open', round: s.round + 1, startedAt: s.startedAt ?? at, endedAt: undefined, why: undefined, signed: undefined });
+  Object.assign(s, { phase: 'open', round: s.round + 1, startedAt: at, endedAt: undefined, why: undefined, signed: undefined });
   if (s.step.kind === 'group' || s.step.kind === 'person') return;
   if (!s.step.each) {
     s.units = [s.units[0] ?? { state: 'todo' }];

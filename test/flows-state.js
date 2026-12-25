@@ -121,6 +121,14 @@ const loop = '## Write\nx\n\n## Polish\n- gets: Write\nx\n\n## Check\n- gets: Po
   check('while the run is back, the check says what it found', seen.steps[2].state === 'running' || seen.steps[2].state === 'done', seen.steps[2].state);
 }
 {
+  const p = new Play('## Fix\nx\n\n## Tests\n- run: npm test\n- if not approved: back to Fix, at most 2 times\n');
+  // An agent takes a minute, a command a second
+  const takes = (ms, out) => () => ((p.clock += ms), out);
+  p.go({ Fix: takes(MIN), Tests: ({ round }) => takes(1000, { text: 'x', approved: round === 3, exit: round < 3 ? 1 : 0 })() });
+  const ms = (name) => p.step(name).endedAt - p.step(name).startedAt;
+  check("the time of a step is that of its last round: what was done between two rounds is not in it", p.step('Tests').round === 3 && ms('Tests') < 1100 && ms('Fix') >= MIN && ms('Fix') < MIN + 100, [ms('Tests'), ms('Fix')]);
+}
+{
   const p = new Play(loop);
   p.go({ Check: no('a', 'b') }, (x) => x.beganSteps().filter((s) => s === 'Write').length === 1 && x.state.used.get('Check') === 1);
   check('the check shows that it did not approve, and how much', p.step('Check').state === 'refused' && p.step('Check').note === '2 problems' && p.step('Write').state === 'todo', p.step('Check'));
