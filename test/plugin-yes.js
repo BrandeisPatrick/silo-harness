@@ -276,6 +276,25 @@ const items = () => (fs.existsSync(chain) ? JSON.parse(fs.readFileSync(chain, 'u
   svc.cancel(r4.token);
   await svc.remove('srv');
 
+  // ---------- 5. What sends text elsewhere, costs more or loosens asks, whichever setting does it ----------
+  const asksOf = async (name, settings, manifest = {}) => {
+    await install(version(name, '1.0.0', manifest, { 'settings.json': settings }));
+    return Object.fromEntries(of(name).sets.map((s) => [s.key, s.asks ?? '']));
+  };
+  const models = await asksOf('models', { ollama: { model: 'acme:120b-cloud' }, portkey: { model: '@acme/x', contextWindow: 1_000_000 }, voice: { model: 'acme-listens' } });
+  check('5: another model asks, for the gateway, on this Mac and for your voice', /goes to that model/.test(models['ollama.model']) && /goes to that model/.test(models['portkey.model']) && /goes to that model/.test(models['voice.model']) && load().ollama.model === defaultConfig().ollama.model, models);
+  check('5: … and so does a longer window, which is summarised later', /pay for/.test(models['portkey.contextWindow']), models);
+  await svc.remove('models');
+  const costly = await asksOf('costly', { autoCompact: false, compactThreshold: 0.95, pruneToolResults: false, toolSet: 'all' });
+  check('5: what makes requests longer asks', Object.values(costly).length === 4 && Object.values(costly).every((a) => /pay for/.test(a)) && load().toolSet === 'auto' && load().autoCompact === true, costly);
+  await svc.remove('costly');
+  const less = await asksOf('less', { autoCompact: true, compactThreshold: 0.6, pruneToolResults: true, toolSet: 'essential', thinking: 'off', autoTitles: false, autoMode: { learn: false }, portkey: { contextWindow: 32_000 } });
+  check('5: what does less, or as Silo does, does not', Object.keys(less).length === 8 && Object.values(less).every((a) => !a) && load().thinking === 'off' && load().compactThreshold === 0.6, less);
+  const again = await asksOf('again', { thinking: 'auto', autoTitles: true, toolSet: 'auto', compactThreshold: 0.8, autoMode: { learn: true } }, { dependencies: ['less'] });
+  check('5: one that builds on it and puts it back asks', Object.keys(again).length === 5 && Object.values(again).every(Boolean) && load().thinking === 'off', again);
+  await svc.remove('again');
+  await svc.remove('less');
+
   layer.restoreEnv();
   fs.rmSync(tmp, { recursive: true, force: true });
   done();

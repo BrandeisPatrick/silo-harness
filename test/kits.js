@@ -71,21 +71,21 @@ const sets = (r) => Object.fromEntries(r.sets.map((s) => [s.key, s]));
   check('1: keys, prices and where keys are kept are never a plugin\'s', ['keychain', 'prices', 'workingDirectory', 'disableAllHooks', 'hooksOff'].every((k) => pluginRule(k).never) && ['portkey.apiKey', 'portkey.providerApiKey', 'webSearch.apiKey'].every((k) => pluginRule(k) === 'key'));
 
   // ---------- 2. A layer under yours ----------
-  await install(kit('look', { $schema: 'x', theme: 'dark', toolActivity: 'all', dreaming: { time: '3:00' }, ollama: { model: 'qwen3:14b' }, skillsOff: ['old'] }));
+  await install(kit('look', { $schema: 'x', theme: 'dark', toolActivity: 'all', dreaming: { time: '3:00' }, ollama: { numCtx: 32768 }, skillsOff: ['old'] }));
   let cfg = load();
-  check('2: what is a matter of taste applies with the plugin', cfg.theme === 'dark' && cfg.toolActivity === 'all' && cfg.ollama.model === 'qwen3:14b' && cfg.dreaming.time === '03:00' && same(cfg.skillsOff, ['old']), [cfg.theme, cfg.ollama.model, cfg.dreaming.time]);
+  check('2: what is a matter of taste applies with the plugin', cfg.theme === 'dark' && cfg.toolActivity === 'all' && cfg.ollama.numCtx === 32768 && cfg.dreaming.time === '03:00' && same(cfg.skillsOff, ['old']), [cfg.theme, cfg.ollama.numCtx, cfg.dreaming.time]);
   check('2: the window is told which plugin sets a field, and nothing is locked', same(layer.info().plugins.theme, { name: 'look', title: 'look' }) && layer.info().owned.theme === undefined, layer.info());
   check('2: nothing of it is written to config.json', same(layer.withoutSettings(cfg), { ...normalizeConfig({ ...defaultConfig(), workingDirectory: cwd }), dreaming: defaultConfig().dreaming }), layer.withoutSettings(cfg));
   cfg = load({ theme: 'light' });
   check('2: a value you chose before it stands above it, and that is said', cfg.theme === 'light' && layer.info().plugins.theme.yours === true && cfg.toolActivity === 'all');
-  mine({ toolActivity: 'summary', ollama: { model: 'mine' } });
+  mine({ toolActivity: 'summary', ollama: { numCtx: 4096 } });
   cfg = load();
-  check('2: … and so does your settings.json', cfg.toolActivity === 'summary' && cfg.ollama.model === 'mine' && cfg.theme === 'dark' && layer.info().owned.toolActivity === 'user' && layer.info().plugins.toolActivity.yours === true, cfg.ollama);
+  check('2: … and so does your settings.json', cfg.toolActivity === 'summary' && cfg.ollama.numCtx === 4096 && cfg.theme === 'dark' && layer.info().owned.toolActivity === 'user' && layer.info().plugins.toolActivity.yours === true, cfg.ollama);
   mine(null);
   // A change in the window, back to the very default: yours from then on
   cfg = load();
   let stored = layer.withoutSettings({ ...cfg, theme: 'system' });
-  check('2: a change in Settings is kept as yours, even back to Silo\'s own value', stored.theme === 'system' && same(stored.overPlugins, ['theme']) && stored.ollama.model === defaultConfig().ollama.model, stored.overPlugins);
+  check('2: a change in Settings is kept as yours, even back to Silo\'s own value', stored.theme === 'system' && same(stored.overPlugins, ['theme']) && stored.ollama.numCtx === defaultConfig().ollama.numCtx, stored.overPlugins);
   cfg = load(stored);
   check('2: … after the next start too', cfg.theme === 'system' && layer.info().plugins.theme.yours === true && cfg.overPlugins.length === 1);
   cfg = normalizeConfig(layer.recompute(cfg));

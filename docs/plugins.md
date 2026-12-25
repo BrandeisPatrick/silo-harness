@@ -184,13 +184,13 @@ Looks, limits that are lower than yours, and rules that ask or refuse apply with
 
 | Needs a yes of its own | Why |
 | --- | --- |
-| a provider's or gateway's address, `provider`, `agentModels`, `models`, `webSearch`, `voice`, `sendScreenshotsToModel` | your work goes there |
-| `permissions.allow`, `permissionMode`, `sandbox`, `autoMode`, `subagents.mode`, `dreaming.mode`, sites the agent may use freely | the agent acts without asking you |
+| a provider's or gateway's address, `provider`, a model (`agentModels`, `models`, `ollama.model`, `portkey.model`), `webSearch`, `voice`, `sendScreenshotsToModel` | your work goes there |
+| `permissions.allow`, `permissionMode`, `sandbox`, `autoMode` (but `learn: false`), `subagents.mode`, `dreaming.mode`, sites the agent may use freely | the agent acts without asking you |
 | `prompt.replace` (or a file `prompts/<part>.md`) and `prompt.off`, part by part | the agent is told something else than [Silo's own words](configure.md#the-system-prompt) |
 | `env`, `worktrees.setup` | it decides what runs |
 | `network` | everything goes through it |
 | `browser.keepCookies` and `downloadsDir`, `historyTrashDays`, `retention`, `checkForUpdates` | it decides what is kept of you, and what you hear of |
-| a limit above what holds now: `maxTurns`, `goalMaxChecks`, `limits`, `flows.limits`, `subagents`, `guards`; `dreaming.daily` | you pay for it |
+| a limit above what holds now: `maxTurns`, `goalMaxChecks`, `limits`, `flows.limits`, `subagents`, `guards`, `compactThreshold`, `portkey.contextWindow`; `dreaming.daily`; `toolSet: "all"`; `autoCompact` and `pruneToolResults` off; `thinking` and `autoTitles` on where a plugin below has them off | you pay for it |
 
 The yes is for the value you saw. An update that changes it asks again, and so does one that changes a file of the plugin it uses: the card shows a mark of that file behind the value, or of all the plugin's files when it does not come down to one (`cd` into the folder, a script that starts others). Each `allow` rule stands for itself.
 
