@@ -97,7 +97,7 @@ const filesOf = (dir) =>
     text
       .replaceAll(name, 'SPACE')
       .replace(/\b(first|after|byenv)\b/g, 'OTHER')
-      .replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?Z?)?|\d{8}-\d{6}-[\w-]+|\b[0-9a-f]{8}(-[0-9a-f-]+)?\b|\b[0-9a-f]{64}\b|\b\d+(\.\d+)? ?(ms|s|B|KB|MB)\b/g, '#')
+      .replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?Z?)?|\d{8}-\d{6}-[\w-]+|\b[0-9a-f]{8}(-[0-9a-f-]+)?\b|\b[0-9a-f]{64}\b|\b\d+(\.\d+)? ?(ms|s|min|B|KB|MB)\b/g, '#')
       .replace(/,done,\d+,/g, ',done,#,')
       .replace(/ +/g, ' ')
       .split('\n')
@@ -105,15 +105,20 @@ const filesOf = (dir) =>
       .join('\n');
   const ways = { first: (a) => silo(['--space', 'first', ...a]), after: (a) => silo([...a, '--space=after']), byenv: (a) => silo(a, { SILO_SPACE: 'byenv' }) };
   const did = {};
-  for (const [name, call] of Object.entries(ways)) {
-    did[name] = [];
-    for (const c of EVERY) did[name].push(await call(c.map((w) => (w === 'NEW' ? `${name}-2` : w))));
-  }
+  // (side by side, each in its own space: it is a program to start for each of them)
+  await Promise.all(
+    Object.entries(ways).map(async ([name, call]) => {
+      did[name] = [];
+      for (const c of EVERY) did[name].push(await call(c.map((w) => (w === 'NEW' ? `${name}-2` : w))));
+    }),
+  );
   // (the mock model hands over no work, so the flow waits for a person: 4)
   const failed = did.byenv.filter((r) => r.code !== (r.args.startsWith('run --flow') ? 4 : 0));
   check('with SILO_SPACE each of them works', !failed.length, failed);
   for (const name of ['first', 'after']) {
-    const others = did[name].filter((r, i) => r.code !== did.byenv[i].code || plain(r.out, name) !== plain(did.byenv[i].out, 'byenv'));
+    // (which spaces the other two have made by then is chance)
+    const told = (r, own) => (/space list/.test(r.args) ? plain(r.out, own).replace(/.*OTHER.*\n?/g, '') : plain(r.out, own)).trim();
+    const others = did[name].filter((r, i) => r.code !== did.byenv[i].code || told(r, name) !== told(did.byenv[i], 'byenv'));
     check(`… and does the same with --space ${name === 'first' ? 'before the command' : 'after it'}`, !others.length, others.map((r) => [r, did.byenv[did[name].indexOf(r)]]));
   }
   const after = filesOf(home);
