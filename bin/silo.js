@@ -57,6 +57,7 @@ Run
   run "<what to do>"                 run the agent once, without the window, for a script or CI (silo run --help)
   acp                                the agent in your editor's own panel: Zed, a JetBrains IDE (silo acp --setup)
   flow record <run> [<file>]         what was done in the run of a flow, step by step, and who signed what
+  cases [<name> ...]                 try the agent on your own examples, and say which came out right (silo cases --help)
 
 Providers
   provider list                      every provider, the one in use marked with *
@@ -175,6 +176,30 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
 Exit code: 0 done, 1 it failed, its goal was not met or no answer fits the schema, 2 wrong usage, 3 stopped early (a turn or time limit, a loop, a hook),
 4 a flow waits for a person or a run stopped at --max-usd or --max-tokens, 5 your organisation does not allow it
 (docs/enterprise.md), 130 interrupted (Ctrl-C; 143 for a kill).`,
+  cases: `Usage: silo cases [<name> ...] [options]
+       silo cases list
+
+A case is a Markdown file in .silo-harness/cases (or your own, in ~/.silo-harness/cases): what is asked, and between the
+--- lines what a good answer has. Each try works in a fresh copy of the folder, where nothing that acts outside is done.
+
+Options
+  --tries <n>            how often each case is tried, instead of what its file says
+  --parallel <n>         how many tries at once (2)
+  --model <id>           the model; give it twice or more for a column each (<provider>:<id> for one of another provider)
+  --against <last|file>  what is otherwise than in the last result, or in one that --json wrote
+  --report <file.html>   write it as one page to read or send
+  --json                 print the result as JSON
+  --mode <mode>          MODES (acceptEdits)
+  --allow <rule>, --deny <rule>, --provider <name>, --cwd <dir>, --no-mcp, --no-secrets, --sandbox, --quiet
+                         as for silo run
+  --yes                  agree to the scripts and flows that came with the project
+
+list shows every case with its last result, and the mistakes in the files.
+
+Exit codes: 0 every case passed every try, 1 a case failed, 2 asked for in a way that does not do, 3 something could not
+run (a file with a mistake, no model, stopped).
+
+The guide: docs/cases.md`,
   flow: `Usage: silo flow record <run> [<file>]
 
 The record of a run of a flow, to keep or to hand over: the flow file as it was, each step with its model, agent, time
@@ -354,6 +379,8 @@ const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json
 /** Those only a flow takes, and those it does not */
 const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'limits', 'record', 'yes'];
 const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens', 'show-prompt', 'agent'];
+/** What `silo cases` takes */
+const CASES_FLAGS = new Set(['tries', 'parallel', 'model', 'against', 'report', 'mode', 'allow', 'deny', 'provider', 'cwd', 'no-mcp', 'no-secrets', 'sandbox', 'quiet', 'yes']);
 /** What `silo acp` takes */
 const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
 /** What `silo audit` takes */
@@ -362,7 +389,7 @@ const AUDIT_FLAGS = new Set(['from', 'to', 'session', 'csv']);
 const USAGE_FLAGS = new Set(['since', 'by', 'csv']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer', 'agree', 'take']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', 'since', 'by', ...RUN_VALUE_FLAGS]);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', 'since', 'by', 'tries', 'parallel', 'against', 'report', ...RUN_VALUE_FLAGS]);
 const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
@@ -370,6 +397,8 @@ const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 function parseArgs(argv) {
   const pos = [];
   const flags = { header: [], allow: [], deny: [], set: [], 'set-env': [], 'add-dir': [], answer: [], agree: [], take: [] };
+  /** Each --model there is: silo cases takes more than one */
+  const models = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') {
@@ -402,9 +431,10 @@ function parseArgs(argv) {
       }
       if (LIST_FLAGS.has(name)) flags[name].push(value);
       else flags[name] = value;
+      if (name === 'model') models.push(value);
     } else fail(`unknown option --${name} (see --help)`, 2);
   }
-  return { pos, flags };
+  return { pos, flags, models };
 }
 
 const int = (flag, v) => {
@@ -1275,16 +1305,7 @@ async function runCmd(words, flags) {
 
   load('platform/index.js').noteRunning('silo run');
 
-  // Ctrl-C and kill let the agent end what it started; a second one leaves at once
-  const ctl = new AbortController();
-  let code = 0;
-  for (const [name, n] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
-    process.on(name, () => {
-      if (code) process.exit(n);
-      code = n;
-      ctl.abort();
-    });
-  }
+  const stop = stoppable();
   // The reader went away (silo run ... | head -1): nobody is left to answer
   process.stdout.on('error', () => process.exit(1));
   const follow = quiet ? (ev) => ev.warn && say(ev.text) : (flow ? flowProgress : runProgress)(say, note);
@@ -1294,8 +1315,8 @@ async function runCmd(words, flags) {
   const tell = flags.stream ? line : follow;
   try {
     r = flow
-      ? await runFlow({ ...how, ...flowRun, mode: flags.mode }, tell, ctl.signal)
-      : await runSilo({ ...how, folders, prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, check: flags.check, agent: flags.agent, schema, maxUsd, maxTokens }, tell, ctl.signal);
+      ? await runFlow({ ...how, ...flowRun, mode: flags.mode }, tell, stop.signal)
+      : await runSilo({ ...how, folders, prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, check: flags.check, agent: flags.agent, schema, maxUsd, maxTokens }, tell, stop.signal);
   } catch (err) {
     fail(err.message, err.policy ? 5 : err.usage ? 2 : 1);
   }
@@ -1304,9 +1325,78 @@ async function runCmd(words, flags) {
   if (!quiet) note(flow ? flowSummary(r) : runSummary(r));
   if (r.error && !flags.stream && !flags.json) process.stderr.write(`silo: ${scrubbed(r.error)}\n`);
   // Whatever still holds the process open (a server's pipe) must not keep the script waiting
-  const status = code || (r.ok ? 0 : (flow ? FLOW_EXIT[r.state] : RUN_EXIT[r.reason]) ?? 1);
+  const status = stop.code() || (r.ok ? 0 : (flow ? FLOW_EXIT[r.state] : RUN_EXIT[r.reason]) ?? 1);
   await new Promise((resolve) => process.stdout.write('', resolve));
   process.exit(status);
+}
+
+// ---------- Cases ----------
+
+/** Ctrl-C and kill let what runs end what it started; a second one leaves at once. `code()`: the exit code after one */
+function stoppable() {
+  const ctl = new AbortController();
+  let code = 0;
+  for (const [name, n] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
+    process.on(name, () => {
+      if (code) process.exit(n);
+      code = n;
+      ctl.abort();
+    });
+  }
+  return { signal: ctl.signal, code: () => code };
+}
+
+async function casesCmd(words, flags, models) {
+  const extra = Object.keys(flags).filter((f) => !CASES_FLAGS.has(f) && f !== 'json' && !(Array.isArray(flags[f]) && !flags[f].length));
+  if (extra.length) fail(`cases does not take --${extra[0]} (see: silo cases --help)`, 2);
+  const { RUN_MODES } = load('run.js');
+  const mode = flags.mode ?? 'acceptEdits';
+  if (!RUN_MODES.includes(mode)) fail(`--mode: expected ${RUN_MODES.join(', ')}, got "${mode}"`, 2);
+  const { listCases, siloCases } = load('cases-run.js');
+  const { listText, MOST_PARALLEL, reportPage, resultText } = load('cases/index.js');
+  // Standard output is the result's alone: what the app's code logs goes to standard error
+  console.log = console.info = console.error;
+  const { folders, model, ...how } = runHow(flags, mode);
+  if (words[0] === 'list') {
+    if (words.length > 1) fail('cases list takes no names', 2);
+    const cases = await listCases(how).catch((err) => fail(err.message, err.usage ? 2 : 3));
+    emit(cases.length ? listText(cases) : `There are no cases for ${how.cwd}. A case is a Markdown file in .silo-harness/cases (docs/cases.md).`, { cases });
+    if (cases.some((c) => c.problems.length)) process.exitCode = 3;
+    return;
+  }
+  const tries = int('tries', flags.tries);
+  const parallel = int('parallel', flags.parallel);
+  if (tries > 50) fail('--tries: 50 at most', 2);
+  if (parallel > MOST_PARALLEL) fail(`--parallel: ${MOST_PARALLEL} at most`, 2);
+  const report = flags.report === undefined ? undefined : path.resolve(flags.report);
+  if (report !== undefined && (!fs.existsSync(path.dirname(report)) || (fs.existsSync(report) && fs.statSync(report).isDirectory()))) fail(`--report: ${flags.report} is not a file that can be written`, 2);
+  const stop = stoppable();
+  load('platform/index.js').noteRunning('silo cases');
+  const quiet = flags.quiet || flags.json;
+  const say = (text) => void (quiet || process.stderr.write(`${text}\n`));
+  const told = (ev) => {
+    if (ev.type === 'text') return say(ev.text);
+    if (ev.type !== 'off') return;
+    const { came } = ev;
+    say(`${came.state === 'passed' ? 'passed ' : came.state === 'failed' ? 'failed ' : 'not run'}  ${ev.case}${models.length > 1 ? `, ${ev.column}` : ''}${ev.of > 1 ? `, try ${ev.try} of ${ev.of}` : ''}${came.why ? `: ${scrubbed(came.why)}` : ''}`);
+  };
+  let done;
+  try {
+    done = await siloCases({ ...how, names: words, models, tries, parallel, against: flags.against, agree: flags.yes === true }, told, stop.signal);
+  } catch (err) {
+    fail(err.message, err.usage ? 2 : 3);
+  }
+  if (report) {
+    try {
+      fs.writeFileSync(report, reportPage(done.result));
+    } catch (err) {
+      process.stderr.write(`silo: the report could not be written to ${report} (${err.code || err.message})\n`);
+    }
+  }
+  say('');
+  process.stdout.write(flags.json ? `${JSON.stringify(done.result, null, 2)}\n` : `${resultText(done.result, done.dir)}\n`);
+  await new Promise((resolve) => process.stdout.write('', resolve));
+  process.exit(stop.code() || done.code);
 }
 
 // ---------- In an editor ----------
@@ -1842,7 +1932,7 @@ const CHANGES = new Set(['add', 'remove', 'use', 'set', 'unset', 'install', 'agr
 async function main(argv) {
   // (before they are parsed: what is wrong with them is said in the same way)
   STREAM = argv.includes('run') && argv.includes('--stream');
-  const { pos, flags } = parseArgs(argv);
+  const { pos, flags, models } = parseArgs(argv);
   JSON_OUT = Boolean(flags.json);
   const [cmd, sub, ...rest] = pos;
   if (flags.version) {
@@ -1864,6 +1954,7 @@ async function main(argv) {
   if (cmd === 'space' || cmd === 'spaces') return spaceCmd(sub, rest, flags);
   if (cmd === 'run') return runCmd(pos.slice(1), flags);
   if (cmd === 'acp') return acpCmd(pos.slice(1), flags);
+  if (cmd === 'cases' || cmd === 'case') return casesCmd(pos.slice(1), flags, models);
   if (cmd === 'flow') return flowCmd(sub, rest, flags);
   if (cmd === 'provider') return CHANGES.has(sub) ? noted(() => providerCmd(sub, rest, flags)) : providerCmd(sub, rest, flags);
   if (cmd === 'config') return CHANGES.has(sub) ? noted(() => configCmd(sub, rest, flags)) : configCmd(sub, rest, flags);

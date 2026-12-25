@@ -109,6 +109,21 @@ export interface CaseColumn {
   outcomes: CaseOutcome[];
 }
 
+/** How a case stands after all of its tries: passed every try, some of them, none; or one could not run and none failed */
+export type CaseState = 'passed' | 'some' | 'failed' | 'not run';
+
+/** What is otherwise than in an earlier result */
+export interface CaseChange {
+  case: string;
+  /** Which model, when there is more than one */
+  column?: string;
+  /** Not there: the case is new */
+  was?: CaseState;
+  now: CaseState;
+  /** The case itself changed since: another question may have another answer */
+  edited?: true;
+}
+
 /** What `silo cases --json` prints and what is kept: a field may be added, not changed */
 export interface CasesResult {
   version: 1;
@@ -125,7 +140,6 @@ export interface CasesResult {
   broken: { case: string; file: string; problems: CaseProblem[] }[];
   /** It was stopped before all were run */
   stopped?: true;
+  /** Held against an earlier result (--against) */
+  against?: { id: string; at: number; changes: CaseChange[] };
 }
-
-/** How a case stands after all of its tries */
-export type CaseState = 'passed' | 'some' | 'failed' | 'not run';
