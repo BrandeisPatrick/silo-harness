@@ -111,5 +111,29 @@ check('4: back to the version before', s.code === 0 && /more is at 1\.0\.0 again
 s = silo('update', 'more', '--yes', '--take', 'guard.sh');
 check('4: taken, theirs is in place', read('config/plugins/more/guard.sh') === 'two\n' && /Your own files that more no longer uses are in \S*more\.edits-/.test(s.out), s.out);
 
+// ---------- 5. The example of docs/plugins.md ----------
+const example = path.join(projectDir, 'docs/examples/acme-setup');
+silo('remove', 'acme-setup');
+s = silo('check', example, '--json');
+check('5: nothing in the example is wrong, and all there is to look at is what each user is asked', s.code === 0 && s.json().findings.every((f) => /asked for a yes to it first/.test(f.text)), s.json().findings);
+fs.cpSync(example, path.join(tmp, 'docs/ex/acme-setup'), { recursive: true });
+s = silo('install', 'docs/ex/acme-setup', '--yes', '--agree', 'providers.acme', '--agree', 'prompt.replace.finish');
+check('5: it does not go in without the token it needs', s.code !== 0 && /Acme token/.test(s.err + s.out), s);
+process.env.ACME_TOKEN_OF_TEST = 'tok-acme-1a2b3c';
+s = silo('install', 'docs/ex/acme-setup', '--yes', '--agree', 'providers.acme', '--agree', 'prompt.replace.finish', '--set-env', 'token=ACME_TOKEN_OF_TEST');
+const acme = silo('list', '--json').json().plugins.find((p) => p.name === 'acme-setup');
+check('5: with it, it does, from its folder, and says what it holds and what waits', s.code === 0 && !s.out.includes('tok-acme') && /1 hook, 1 MCP server, 1 skill, 1 agent, 1 flow, 7 settings, instructions/.test(silo('list').out) && /Not used until you say yes: models\.title, permissions\.allow/.test(silo('list').out), silo('list').out);
+check('5: … with no problem of its own', same(acme.problems, []) && same(acme.notes, []), [acme.problems, acme.notes]);
+const { SettingsLayer } = require(path.join(projectDir, 'dist/main/config/settings.js'));
+const { defaultConfig } = require(path.join(projectDir, 'dist/main/config/config.js'));
+process.env.SILO_HARNESS_CONFIG_DIR = config;
+const cfg = new SettingsLayer().load({ ...defaultConfig(), workingDirectory: tmp });
+check('5: its provider is there with the token, and its words, rules and limit hold', cfg.providers.acme.baseURL === 'https://models.acme.example/v1' && cfg.providers.acme.apiKey === 'tok-acme-1a2b3c' && cfg.prompt.plugins[0].replace.finish.startsWith('End with three') && cfg.limits.usd === 5 && cfg.permissions.plugins.find((p) => p.name === 'acme-setup').deny.length === 2 && cfg.models?.title === undefined, [cfg.providers, cfg.prompt, cfg.limits]);
+const guard = (command) => spawnSync(process.execPath, [path.join(example, 'hooks/no-live-database.js')], { input: JSON.stringify({ tool_input: { command } }), encoding: 'utf8' });
+check('5: its hook refuses the live database, and nothing else', guard('psql billing-live -c "select 1"').status === 2 && /billing-test/.test(guard('psql billing-live').stderr) && guard('psql billing-test').status === 0);
+const page = fs.readFileSync(path.join(projectDir, 'docs/plugins.md'), 'utf8');
+const files = fs.readdirSync(example, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.relative(example, path.join(f.parentPath, f.name)));
+check('5: the page names each of its files, and quotes its settings.json as it is', files.every((f) => f === 'README.md' || page.includes(f)) && page.includes(fs.readFileSync(path.join(example, 'settings.json'), 'utf8')), files.filter((f) => !page.includes(f)));
+
 fs.rmSync(tmp, { recursive: true, force: true });
 done();

@@ -1,11 +1,11 @@
 # Plugins
 
-A plugin is a Git repository (or a folder) that brings skills, commands, custom agents, hooks, MCP servers and mods in one package. Plugins made for Claude Code work here, and so do those of the open format at [agent-plugins.org](https://agent-plugins.org).
+A plugin is a Git repository (or a folder) that brings skills, commands, custom agents, flows, hooks, MCP servers and mods in one package, and settings and instructions with them: [a whole setup](#a-whole-setup-in-one-plugin) for a team or a customer. Plugins made for Claude Code work here, and so do those of the open format at [agent-plugins.org](https://agent-plugins.org).
 
 ## Installing one
 
 1. Settings → Plugins (or `/plugins`). Paste its Git link and press **Look inside**.
-2. Read what it holds. Every hook and MCP server is shown with the exact command or address, and the variables of your environment it reads or sends.
+2. Read what it holds. Every hook and MCP server is shown with the exact command or address, and the variables of your environment it reads or sends. So is each setting it brings, with what holds now and what it would be. Tick those you want of the ones that ask ([which](#what-needs-your-yes)).
 3. **Install**. What goes in is the copy you were shown, even if the repository changes meanwhile.
 
 Nothing of a plugin runs before you press Install. From then on its hooks and servers run as you, outside the shell sandbox and with no second question, so install only from people you trust. Its mods stay off until you turn each one on ([mods.md](mods.md#permissions)).
@@ -27,12 +27,12 @@ Only `https` and SSH links are fetched, with your own `git`. A private repositor
 A plugin can ask for an address, a token, a folder or a choice. The fields are on the card before you install it; those marked Required must be filled in. Change them later on its row in Settings → Plugins.
 
 - They go where the plugin's own files name them: its servers, its hooks, the text of its skills and agents. The card says which address each one is sent to.
-- **Secrets** are never shown again, and a model is never given one: a skill that names it reads `[the plugin's secret "API token"]`. They are saved in `.installed.json`, which only your account can read.
+- **Secrets** are never shown again, and a model is never given one: a skill that names it reads `[the plugin's secret "API token"]`. They are kept [in your Keychain](configure.md#keys-in-the-keychain), as your providers' keys are; without one, in `.installed.json`, which only your account can read.
 - An update keeps what still fits. Another plugin of the same name does not get your values.
 
 ### Plugins that need others
 
-What a plugin needs from its own marketplace is installed with it, and the card lays out each one in full. What it needs from elsewhere is named, for you to install. When one is missing, off, or another version than asked for, the row says so.
+What a plugin needs from its own marketplace is installed with it, and the card lays out each one in full. What it needs from elsewhere is named, with its link when the plugin gives one, for you to install. When one is missing, off, or another version than asked for, the row says so.
 
 ## From the terminal
 
@@ -40,7 +40,19 @@ What a plugin needs from its own marketplace is installed with it, and the card 
 silo plugin install owner/repo
 ```
 
-It shows the same review and asks. `silo plugin --help` lists the rest: `list`, `update`, `set`, `enable`, `disable`, `remove`. A setting is given with `--set key=value`; a secret only from an environment variable, `--set-env api_token=MY_TOKEN`. In a script nobody can answer, so nothing is installed without `--yes`. An open app picks a change up within a few seconds.
+It shows the same review and asks the same things, one by one. An open app picks a change up within a few seconds.
+
+| | |
+| --- | --- |
+| `silo plugin list` | what is installed: version, commit, what of yours stands above it, what waits for your yes (`--json` for a script) |
+| `silo plugin update [<name>]` | a newer version, with the text of what changed |
+| `silo plugin rollback <name>` | the version before the last update again |
+| `silo plugin agree <name> [<key>]` | what it would change of your settings, and your yes to one (`--undo` takes it back) |
+| `silo plugin set <name> key=value` | a setting it asks for; a secret only from an environment variable, `--set-env token=MY_TOKEN` |
+| `silo plugin enable`, `disable`, `remove <name>` | as in Settings |
+| `silo plugin new <folder>`, `check <folder>` | for [making one](#making-one) |
+
+In a script nobody can answer, so nothing is installed without `--yes`. That says yes to the plugin, not to a setting that needs one of its own: name each of those with `--agree <key>`. In an update your own files stay, unless you give one up with `--take <file>`.
 
 ## Its parts, once installed
 
@@ -48,6 +60,7 @@ It shows the same review and asks. `silo plugin --help` lists the rest: `list`, 
 | --- | --- | --- |
 | Skill, command | `/fmt:tidy`, or `/tidy` when nothing else has that name | [Skills](skills.md) |
 | Agent | `fmt:checker`, or `checker` | [Agents](agents.md) |
+| Flow | by its name; one of the project or of yours with that name goes first | [Flows](flows.md) |
 | Hook | by its command | [Hooks](hooks.md), with a switch of its own |
 | MCP server | `fmt: files`; its tools are `mcp__plugin_fmt_files__…`, for permission rules | [MCP servers](mcp.md), with a switch of its own |
 | Mod | by its name | [Mods](mods.md) |
@@ -56,16 +69,26 @@ A skill or an agent of your own, or of the project, always keeps its name. What 
 
 ## Updating, turning off, removing
 
-- **Newer version:** the refresh button on its row. The review opens again with every new or changed part marked, and what is gone. A script can change behind a command that stays the same; the repository shows how. Plugins never update by themselves.
-- **Files you changed:** if you edited a plugin's files, the review names them before the update. The new version replaces them, and yours are kept beside the plugin, in `~/.silo-harness/plugins/<plugin>.edits-<date>`; the plugin's row says where. To keep an edit for good, make your own copy of the repository and install that.
-- **Off:** its switch. Nothing of it is used, and nothing is lost.
-- **Remove:** its folder, and what it kept, move to the Trash. Permissions given to its mods are forgotten.
+- **Newer version:** the refresh button on its row. The review opens again with every new or changed part marked, what is gone, and the text of each file that is not the same, line by line. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
+- **Files you changed** are yours to keep. The review names each, with your change and theirs:
+  - **Keep mine** (the default): your file moves to `~/.silo-harness/plugins/local/<plugin>/`, and is used in place of the plugin's file of that name. No update writes there. One that changes the same file says so, and shows the difference.
+  - **Take theirs:** the new version's is used. Yours is kept in `~/.silo-harness/plugins/<plugin>.edits-<date>`; the plugin's row says where.
+- **Back to the version before:** the button in its row's details, or `silo plugin rollback <name>`. The settings you had agreed to then hold again, and your own files stay. One version is kept, so a second click goes forward again.
+- **Off:** its switch. Nothing of it is used, and nothing is lost: your settings are as they were without it.
+- **Remove:** its folder, and what it kept, move to the Trash, your files in `local/<plugin>` too. Permissions given to its mods are forgotten.
 
 ## Where it is kept
 
-`~/.silo-harness/plugins/`: a folder for each plugin, `.installed.json` (where each came from, at which commit, on or off), `.files/` (what each file was as installed) and `.data/<plugin>` (what a plugin keeps for itself; an update leaves it). It is a [protected path](reference.md#protected-paths): the agent asks before it writes there.
+`~/.silo-harness/plugins/`: a folder for each plugin, `local/<plugin>` (your files over its own), `.installed.json` (where each came from, at which commit, on or off, what you agreed to), `.files/` (what each file was as installed), `.versions/` (each plugin as it came, and the version before) and `.data/<plugin>` (what a plugin keeps for itself; an update leaves it). It is a [protected path](reference.md#protected-paths): the agent asks before it writes there.
 
 ## Making one
+
+```bash
+silo plugin new my-setup      # a folder that installs, with a sentence in each file on what goes there
+silo plugin check my-setup    # what is wrong with it, with file and line
+```
+
+`new --needs owner/repo` starts on top of another plugin. `check` finds files and fields nobody reads, mistakes in flows, hooks, rules and settings, instructions that are too long, and what would loosen a plugin it builds on. It exits with 1 when the plugin would not install or something in it would not work as written, so it fits a CI job.
 
 Put any of these in a repository. No manifest is needed; without one the plugin goes by the repository's name.
 
@@ -78,6 +101,9 @@ flows/weekly.md                flows (this app only; each shows what it runs bef
 hooks/hooks.json               hooks: { "hooks": { "PostToolUse": [ … ] } }
 .mcp.json                      MCP servers: { "mcpServers": { … } }
 mods/count/mod.json            mods (this app only)
+settings.json                  settings, under those of whoever installs it (this app only)
+INSTRUCTIONS.md                what every session is told (this app only)
+prompts/finish.md              a part of the system prompt in your words (this app only)
 ```
 
 `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder and `${CLAUDE_PLUGIN_DATA}` one of its own that outlives updates: in hooks, servers and the text of skills, commands and agents, and as environment variables of its processes. A hook runs in the session's folder; a server in the project, as your other servers do.
@@ -97,11 +123,92 @@ mods/count/mod.json            mods (this app only)
 
 `type` is `string`, `number` (with `min`, `max`), `boolean`, `directory` or `file`; `multiple` makes a string a list. Write `${user_config.api_token}` in a server's entry, in a hook's `args`, or in a skill or an agent. A hook also has `CLAUDE_PLUGIN_OPTION_API_TOKEN` in its environment, and must use that in a shell line, where a value filled in would be read as code.
 
-Before you publish, install it from its folder on your Mac.
+Before you publish, run `silo plugin check` and install it from its folder on your Mac.
 
 ### The open format
 
-A `plugin.json` at the top whose `$schema` is `https://agent-plugins.org/schemas/1.1.0/plugin.schema.json` (or 1.0.0) is read by that format's own rules: `skills/`, `mcp.json` and, from 1.1.0, `hooks.json`, with `${PLUGIN_ROOT}` and `${PLUGIN_DATA}`. Its hooks get that format's input and answer in it; one that fails decides nothing. Commands and agents are not part of it.
+A `plugin.json` at the top whose `$schema` is `https://agent-plugins.org/schemas/1.1.0/plugin.schema.json` (or 1.0.0) is read by that format's own rules: `skills/`, `mcp.json` and, from 1.1.0, `hooks.json`, with `${PLUGIN_ROOT}` and `${PLUGIN_DATA}`. Its hooks get that format's input and answer in it; one that fails decides nothing. Commands, agents, flows, settings and instructions are not part of it.
+
+## A whole setup in one plugin
+
+What a team lead sets up for the team, or an engineer for a customer, fits in one folder in Git: which models, which rules, what the agent is told, the agents, skills, flows, hooks and servers. Everybody installs it with one link, and what each person changes stays theirs. For one customer among several, install it in a [space](spaces.md): `silo --space acme plugin install …`.
+
+[`docs/examples/acme-setup`](examples/acme-setup) is a complete one:
+
+```
+.claude-plugin/plugin.json     its name and version, and what it asks each person for: their token
+settings.json                  a provider, a spending limit, permission rules
+INSTRUCTIONS.md                what every session is told
+prompts/finish.md              how an answer closes, in place of Silo's own words
+skills/check-invoice/SKILL.md
+agents/reviewer.md
+flows/release-notes.md         written, checked, signed
+hooks/hooks.json               runs hooks/no-live-database.js before each command
+.mcp.json                      the ticket system
+```
+
+### settings.json
+
+The same fields as [your own settings.json](configure.md#reference), as a layer under it:
+
+```json
+{
+  "$schema": "https://brandeispatrick.github.io/silo-harness/settings.schema.json",
+  "providers": {
+    "acme": {
+      "type": "openai-compatible",
+      "label": "Acme",
+      "baseURL": "${user_config.gateway}",
+      "apiKey": "${user_config.token}",
+      "model": "acme-large"
+    }
+  },
+  "models": { "title": "acme:acme-small" },
+  "limits": { "usd": 5 },
+  "permissions": {
+    "allow": ["Bash(npm test)", "Bash(npm run lint)"],
+    "ask": ["Edit(infra/**)"],
+    "deny": ["Read(**/.env)", "Bash(git push --force *)"]
+  }
+}
+```
+
+- **Order:** Silo's defaults, then plugins (one that others need before those), then what you choose in Settings, your settings.json, and the project's, which only tightens. So your own value always wins. The row of a setting says which plugin set it. Change it there and yours is used, with a button that takes the plugin's again.
+- **Rules add up:** `ask` and `deny` rules, hooks, `tools.off` and the sites that always ask go with yours, and none of yours is lost.
+- **Values each person gives:** `${user_config.token}` stands for a [setting the plugin asks for](#settings-and-needs-in-pluginjson), here and in `INSTRUCTIONS.md`. A secret one may only be the whole of a key's field, and never reaches a model.
+- **Files of the plugin:** `${CLAUDE_PLUGIN_ROOT}/ca.pem`. No other variable is read: a plugin asks for what it needs.
+
+### What needs your yes
+
+Looks, limits that are lower than yours, and rules that ask or refuse apply with the plugin. The rest waits until you tick that very value on the card, or later on the plugin's row. Until then the plugin works without it.
+
+| Needs a yes of its own | Why |
+| --- | --- |
+| a provider's or gateway's address, `provider`, `agentModels`, `models`, `webSearch`, `voice`, `sendScreenshotsToModel` | your work goes there |
+| `permissions.allow`, `permissionMode`, `sandbox`, `autoMode`, `subagents.mode`, `dreaming.mode`, sites the agent may use freely | the agent acts without asking you |
+| `prompt.replace` (or a file `prompts/<part>.md`) and `prompt.off`, part by part | the agent is told something else than [Silo's own words](configure.md#the-system-prompt) |
+| `env`, `worktrees.setup` | it decides what runs |
+| `network` | everything goes through it |
+| `browser.keepCookies` and `downloadsDir`, `historyTrashDays`, `retention`, `checkForUpdates` | it decides what is kept of you, and what you hear of |
+| a limit above what holds now: `maxTurns`, `goalMaxChecks`, `limits`, `flows.limits`, `subagents`, `guards`; `dreaming.daily` | you pay for it |
+
+The yes is for the value you saw. An update that changes it, or the file it names, asks again; each `allow` rule stands for itself.
+
+**Never from a plugin:** a key in the file, `keychain`, `prices`, `audit`, `workingDirectory`, `disableAllHooks`, `hooksOff`, and variables that hold a key, name a proxy or a certificate, or that Silo itself goes by. For `systemPromptExtra` and `prompt.append` there is `INSTRUCTIONS.md`.
+
+### INSTRUCTIONS.md
+
+Told to every session in every project, under the plugin's name, before your own instructions and the project's. A session is told 32 KB of instructions in all; when that is not enough, the plugins' are cut first, and the card says so. Auto mode's safety check does not take it for something you said.
+
+### On top of another
+
+A setup for one customer can build on the one for all of them: name it in `dependencies`, with its link for whoever does not have it.
+
+```json
+{ "name": "acme-setup", "dependencies": [{ "name": "house-setup", "version": "^1.0.0", "source": "your-company/house-setup" }] }
+```
+
+What the upper one says goes over the lower one: settings, the words of the prompt, and a flow of the same name. Rules that ask or refuse stay, and raising a limit of the lower one needs a yes.
 
 ## Not used here
 

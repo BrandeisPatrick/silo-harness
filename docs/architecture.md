@@ -39,7 +39,7 @@ hooks/         user hooks: the `hooks` block and its checks (config.ts), matcher
                wires the engine into the app
 workspace/     what the app reads in the project: instruction files (instructions.ts; instruction-files.ts lists and saves them for Settings), skills and slash commands (skills.ts),
                the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
-               agents' files (agents.ts; those of the app: builtin-agents.ts; writing one: agent-edit.ts) and the tools they allow (agent-tools.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the file index
+               agents' files (agents.ts; those of the app: builtin-agents.ts; writing one: agent-edit.ts) and the tools they allow (agent-tools.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the user's own files over theirs (plugin-local.ts), the file index
                for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what Settings changes of them
                (edit.ts), the servers there should be (wanted.ts), a plugin's (plugin-servers.ts), your own in a space that shares them (mine.ts), what a project folder has
@@ -50,7 +50,7 @@ outputs/       what the agent hands the user: artifacts and the artifact:// serv
                setupChatCards
 browser/       the Browser pane's main-process side and the browser_* tools (below)
 config/        config.json and the settings files: the stored config and its normalising (config.ts), what a settings file may
-               set and reading one (settings-file.ts), the layer they make (settings.ts), what a project's may set (project-scope.ts) and would change (project-changes.ts), provider types (provider-presets.ts), the files' hooks (hooks-source.ts), migrate.ts, Full
+               set and reading one (settings-file.ts), the layer they make (settings.ts), what a project's may set (project-scope.ts) and would change (project-changes.ts), what a plugin's may set (plugin-scope.ts: one line for each setting there is) and the layer theirs make under the user's (plugin-settings.ts), provider types (provider-presets.ts), the files' hooks (hooks-source.ts), migrate.ts, Full
                reset and Reset settings (reset.ts), the launch-order space-at-launch.ts, carry-over.ts and reset-at-launch.ts; setup.ts:
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, planWaits, the Msg
@@ -131,9 +131,11 @@ flows/         several agents working together after a file (docs/flows.md): the
 schedules/     scheduled tasks; flow-runs.ts: those that start a flow, whose state is the run's (through
                app.service('flows')); setup.ts: setupSchedules, and setupPower (keep the Mac awake)
 plugins/       installing them (docs/plugins.md): what a link means (source.ts), fetching (fetch.ts), marketplaces (market.ts),
-               what is shown before installing (review.ts), the plugins one needs (needs.ts), the files the user changed in an
-               installed one (edits.ts), install, update, settings and remove
-               (service.ts; the silo command uses it too);
+               what is shown before installing (review.ts; sets.ts: what it sets beside what holds), the plugins one needs
+               (needs.ts), the files the user changed in an installed one and what an update makes of them (edits.ts, text-diff.ts),
+               install, update, rollback, settings, a yes to a value, and remove (service.ts; the silo command uses it too), what
+               that prints (terminal.ts), and for the one who makes a plugin a folder to start from (make.ts) and what is wrong
+               with it, by file and line (check.ts, json-lines.ts);
                setup.ts: setupPlugins. Reading an installed one is workspace/plugins.ts, below everything that uses its parts
 editors/       the agent's side of the Agent Client Protocol (docs/editors.md, below): the wire (connection.ts), the methods
                and the kept sessions (server.ts), one session's events and questions (session.ts), messages and tool calls in
@@ -604,7 +606,8 @@ mods/             mods-host.ts (the seats, injected styles, the bridge, the card
                   and look model Settings → Mods and Appearance show)
 settings/         settings-page.ts (the page around the sections), the sections (…-section(s).ts, look-tab.ts, look-preview.ts,
                   browser-section.ts is Settings → Browser), model.ts and models-model.ts (pure), rules.ts (the rules panel), form.ts (a form in a section; agent-form.ts is an agent's),
-                  auto-blocked.ts (Auto mode's blocked actions), project-notice.ts (a project's settings.json waits)
+                  auto-blocked.ts (Auto mode's blocked actions), project-notice.ts (a project's settings.json waits), plugin-sets.ts (what a plugin sets and
+                  changes, on its card, and the line on a row whose field it sets)
 pages/            pages.ts (the host, below), customize-page.ts (the list of parts), scheduled-page.ts (with task-parts.ts: a run's row and the rhythm's fields, and
                   task-flow.ts: a task that starts a flow), dreaming-page.ts, dreaming.ts (the dreams and their proposal
                   cards), pages-model.ts (pure; test/pages.js)

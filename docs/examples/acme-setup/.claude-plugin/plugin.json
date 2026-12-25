@@ -1,0 +1,11 @@
+{
+  "name": "acme-setup",
+  "displayName": "Acme",
+  "version": "1.0.0",
+  "description": "How the billing team at Acme works: its models, its rules, its release notes.",
+  "author": { "name": "Acme" },
+  "userConfig": {
+    "gateway": { "type": "string", "title": "Model gateway", "description": "Change it only when IT gave you another one", "default": "https://models.acme.example/v1" },
+    "token": { "type": "string", "title": "Acme token", "description": "From your account page, under Access", "sensitive": true, "required": true }
+  }
+}

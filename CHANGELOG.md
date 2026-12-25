@@ -23,6 +23,8 @@
 - **Commit from the Diff pane.** Tick files, take or change the message the model writes, and commit; one more button opens the pull request ([details](docs/reference.md#committing)).
 - **Fixed-shape answers.** `silo run --schema <file>` answers with JSON that fits your schema, for scripts to read ([details](docs/reference.md#silo-run)).
 - **More than one folder.** `/add-dir`, the top bar or the card lets a session work in a second repository, without a question for each edit ([details](docs/reference.md#more-than-one-folder)).
+- **A whole setup in one plugin.** A plugin can also bring settings, rules, instructions and parts of the system prompt, under your own; what loosens something or sends your work somewhere waits for your yes ([details](docs/plugins.md#a-whole-setup-in-one-plugin)).
+- **Make a plugin.** `silo plugin new` writes a folder to start from, on top of another plugin if you like, and `silo plugin check` says what is wrong with one, by file and line ([details](docs/plugins.md#making-one)).
 - **Plugin settings.** A plugin's token, address or choices are filled in on its card; secrets never reach a model ([details](docs/plugins.md#settings-a-plugin-asks-for)).
 - **Plugins that need others.** What a plugin needs from its marketplace comes with it, each shown in full first.
 - **A permission mode per session.** Let one session plan while another works in Auto; the mode under the chat bar is that session's alone ([details](docs/reference.md#permission-modes)).
@@ -58,7 +60,7 @@
 
 - **Local models.** Silo goes by the window LM Studio, Ollama, llama.cpp or vLLM really gives a model, and says when it is too small to work in.
 - **Pictures and binaries.** Reading a file that is not text says what it is instead of filling the conversation with its bytes.
-- **Plugins you changed.** An update names the plugin files you edited before it replaces them, and keeps yours beside the plugin ([details](docs/plugins.md#updating-turning-off-removing)).
+- **Plugins you changed.** An update keeps the plugin files you edited, shows the text of what it changes, and one click goes back to the version before ([details](docs/plugins.md#updating-turning-off-removing)).
 - **When a run goes in circles.** How often a cut reply is continued, and after how many identical calls the agent is stopped, are settings now ([details](docs/reference.md#retries)).
 - **Titles, summaries and commit messages on Claude.** With Anthropic's own API they also work on models that always think, and on every service they are tried again when it is busy.
 
