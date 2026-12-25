@@ -81,28 +81,63 @@ export interface QuestionCard {
   skip(): void;
 }
 
+/** What a card holds before it is submitted, one entry per question */
+export interface UnfinishedAnswers {
+  step: number;
+  picked: string[][];
+  typed: string[];
+  otherOn: boolean[];
+}
+
+/**
+ * The answers of the cards that wait, by question id: a card goes with its session (a switch, a reload) and comes back
+ * as it was left. Session storage lasts as long as the window, and a question does not outlive the app either.
+ */
+export const unfinishedAnswers = {
+  key: (id: string) => `oc.answers.${id}`,
+  get(id: string): UnfinishedAnswers | null {
+    try {
+      return JSON.parse(sessionStorage.getItem(this.key(id)) ?? 'null') as UnfinishedAnswers | null;
+    } catch {
+      return null;
+    }
+  },
+  /** null: answered, or over */
+  set(id: string, answers: UnfinishedAnswers | null): void {
+    try {
+      if (answers) sessionStorage.setItem(this.key(id), JSON.stringify(answers));
+      else sessionStorage.removeItem(this.key(id));
+    } catch {
+      /* storage is off: the card starts empty */
+    }
+  },
+};
+
 export interface QuestionCardOptions {
   /** Unique within the page, for ids */
   uid: string;
   questions: UserQuestion[];
+  /** What the card held when it left the screen */
+  kept?: UnfinishedAnswers | null;
+  onChange?(answers: UnfinishedAnswers): void;
   onSubmit(answers: QuestionAnswer[]): void;
   onSkip(): void;
 }
 
 /** The card for one ask_user call. Several questions show one at a time ("1 of 3"); the answers go together. */
 export function createQuestionCard(o: QuestionCardOptions): QuestionCard {
-  const { questions, uid } = o;
+  const { questions, uid, kept } = o;
   const el = document.createElement('div');
   el.className = 'question-card prompt-card';
   el.setAttribute('role', 'group');
   el.setAttribute('aria-labelledby', `${uid}-title`);
   // The header and where it stands ("Library · 1 of 3") are read after the question
   el.setAttribute('aria-describedby', `${uid}-chip`);
-  const picked: Set<string>[] = questions.map(() => new Set());
-  const typed: string[] = questions.map(() => '');
+  const picked: Set<string>[] = questions.map((_, i) => new Set(kept?.picked[i] ?? []));
+  const typed: string[] = questions.map((_, i) => kept?.typed[i] ?? '');
   /** The Other row of each question is on (single choice: it replaces the options) */
-  const otherOn: boolean[] = questions.map(() => false);
-  let step = 0;
+  const otherOn: boolean[] = questions.map((_, i) => kept?.otherOn[i] ?? false);
+  let step = Math.min(kept?.step ?? 0, questions.length - 1);
   let done = false;
 
   const head = document.createElement('div');
@@ -128,6 +163,7 @@ export function createQuestionCard(o: QuestionCardOptions): QuestionCard {
   const options = () => [...body.querySelectorAll<HTMLElement>('.q-option')];
 
   const syncFoot = () => {
+    o.onChange?.({ step, picked: picked.map((p) => [...p]), typed: [...typed], otherOn: [...otherOn] });
     back.hidden = step === 0;
     const label = last() ? 'Submit' : 'Next';
     submit.innerHTML = `<span>${label}</span><span class="keys" aria-hidden="true"><kbd>⌘</kbd><kbd>↵</kbd></span>`;

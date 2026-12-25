@@ -11,7 +11,7 @@ import { basename, cardPlace, composerListOpen, escapeHtml, isTextField } from '
 import { highlight } from '../highlight.js';
 import { icon } from '../icons.js';
 import { closeMenu, isMenuOpen, menuAnchoredTo, openMenu } from '../widgets/index.js';
-import { createQuestionCard } from './questions.js';
+import { createQuestionCard, unfinishedAnswers } from './questions.js';
 import { agentApproval, browserApproval, browserDecision } from './tool-labels.js';
 import { argsListHtml, argsObject } from '../mcp/index.js';
 import { mcpParts } from './labels.js';
@@ -394,6 +394,7 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
     const close = () => {
       if (settled) return;
       settled = true;
+      unfinishedAnswers.set(ev.id, null);
       document.removeEventListener('keydown', onKey, true);
       if (pendingQuestion?.el === card.el) pendingQuestion = null;
       const hadFocus = card.el.contains(document.activeElement);
@@ -408,7 +409,7 @@ export function createApprovals({ input: inputEl, api, setConfig, running, curre
       if (synthetic) return;
       api.respondQuestion(ev.id, answers).catch((err: unknown) => systemMessage(`Couldn't send your answer: ${cleanError(err)}`, 'error'));
     };
-    const card = createQuestionCard({ uid: `prompt-${++promptSeq}`, questions, onSubmit: (a) => send(a), onSkip: () => send(null) });
+    const card = createQuestionCard({ uid: `prompt-${++promptSeq}`, questions, kept: unfinishedAnswers.get(ev.id), onChange: (a) => unfinishedAnswers.set(ev.id, a), onSubmit: (a) => send(a), onSkip: () => send(null) });
     const onKey = (e: KeyboardEvent) => {
       if (settled || isMenuOpen()) return;
       const what = cardKey(e, card.el);
