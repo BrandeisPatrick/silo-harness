@@ -406,6 +406,10 @@ Settings → Browser has it all in one place: Keep cookies after quitting, Open 
 
 Several agents that work together after a file you can read and change: steps in a row or side by side, checks that send work back, limits, and people who sign. `/flow` starts one, `silo run --flow` does it without the window. All of it, with the smallest one and five examples: [flows.md](flows.md).
 
+## Cases
+
+Your own examples, a file each with what is asked and what a good answer has, and `silo cases` to see which come out right: in a copy of the project, several times, with one model or more, and nothing that acts outside. In the window under Customize → Cases, and **Save as a case…** in a session's menu ([cases.md](cases.md)).
+
 ## Scheduled tasks
 
 A prompt that runs once at a time, every N minutes (five at least), or on a five-field cron rhythm in local time. Each run gets a session of its own, or is delivered into an existing session as a follow-up. You can also ask the agent: every schedule it creates or re-times shows you an approval card first.
@@ -579,7 +583,7 @@ Zed, the JetBrains IDEs and other editors that speak the Agent Client Protocol r
 
 On disk:
 
-- Data folder `~/Library/Application Support/Silo Harness/`: `config.json`, `sessions/`, `history/`, `trash/`, `runs/` (the newest 50 [silo runs](#silo-run)), `flows/` (the runs of [flows](flows.md#where-the-files-are): what happened and each step's result), `editor/` (the newest 200 conversations of [your editor's panel](editors.md)), `audit/` (the [audit log](records.md#the-audit-log)), `usage/` (the [usage totals](records.md#usage), a file for each day), `artifacts/` (with each session's images), `timing/` (the timing log, numbers only, [latency.md](latency.md#the-timing-log)), `schedules.json`, `dreaming.json` (the dreams, their proposals, what applying replaced, the per-project cursors), mod storage, and the Browser pane's: `Partitions/browser/` (its profile: cookies, site data, cache) and `browser/` (`permissions.json`, the saved permission answers; `zoom.json`, the zoom per site; `downloads.json`, the downloads list without their contents; `profile.json`, the one-time profile note).
+- Data folder `~/Library/Application Support/Silo Harness/`: `config.json`, `sessions/`, `history/`, `trash/`, `runs/` (the newest 50 [silo runs](#silo-run), and in `runs/cases/` the results of [cases](cases.md#what-is-kept)), `flows/` (the runs of [flows](flows.md#where-the-files-are): what happened and each step's result), `editor/` (the newest 200 conversations of [your editor's panel](editors.md)), `audit/` (the [audit log](records.md#the-audit-log)), `usage/` (the [usage totals](records.md#usage), a file for each day), `artifacts/` (with each session's images), `timing/` (the timing log, numbers only, [latency.md](latency.md#the-timing-log)), `schedules.json`, `dreaming.json` (the dreams, their proposals, what applying replaced, the per-project cursors), mod storage, and the Browser pane's: `Partitions/browser/` (its profile: cookies, site data, cache) and `browser/` (`permissions.json`, the saved permission answers; `zoom.json`, the zoom per site; `downloads.json`, the downloads list without their contents; `profile.json`, the one-time profile note).
 - Config folder `~/.silo-harness/` (or `SILO_HARNESS_CONFIG_DIR`): `settings.json`, `skills/`, `mods/`, `plugins/`, `SILOHARNESS.md`.
 - In a [space](spaces.md) both are in its own folder, `~/.silo-harness/spaces/<name>/`, the data folder as `data/`.
 - Before the app was renamed these were `~/Library/Application Support/Open Harness/`, `~/.open-harness/` (with `OPEN_HARNESS_CONFIG_DIR` and `OPENHARNESS.md`) and a project's `.open-harness/`. The first launch moves the two folders in your home and leaves a link at `~/.open-harness`; the old names in a project, the old file names and the old variables are still read when the new ones are absent.

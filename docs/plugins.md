@@ -98,6 +98,7 @@ skills/tidy/SKILL.md           skills
 commands/explain.md            commands
 agents/checker.md              custom agents
 flows/weekly.md                flows (this app only; each shows what it runs before its first start)
+cases/claim-1042.md            cases (this app only): examples that show it works, for silo cases (cases.md)
 hooks/hooks.json               hooks: { "hooks": { "PostToolUse": [ … ] } }
 .mcp.json                      MCP servers: { "mcpServers": { … } }
 mods/count/mod.json            mods (this app only)
