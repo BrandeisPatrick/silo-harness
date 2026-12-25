@@ -120,7 +120,7 @@ JSON fields: `continue` (`false` ends the run after the current step; `stopReaso
 
 The hooks of one event run in parallel, each within its own timeout. Their decisions merge: `deny` wins over `ask`, which wins over `allow`; any block blocks; context is joined in order. `allow` skips the approval card, but what the mode refuses outright (edits in Plan mode) stays refused. `ask` shows the card in every mode, Bypass included, with the hook's reason on it. A hook that says nothing leaves the usual approval rules in charge: staying silent does not approve.
 
-**Stop.** A block sends the run back to the model with the reason as a note, and Stop fires again when it ends, with `stop_hook_active: true`. An exit code 2 sends a run back once; after that only a JSON `"decision": "block"` does, so a script that checks `stop_hook_active` decides for itself, and no run is sent back more than 8 times.
+**Stop.** A block sends the run back to the model with the reason as a note, and Stop fires again when it ends, with `stop_hook_active: true`. An exit code 2 sends a run back once; after that only a JSON `"decision": "block"` does, so a script that checks `stop_hook_active` decides for itself, and no run is sent back more than 8 times. A message that comes in while a Stop hook runs (yours, a sub-session's report, a schedule) is delivered in the same run, and Stop fires again after it.
 
 ## Examples
 

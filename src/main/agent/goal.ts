@@ -120,7 +120,8 @@ export class GoalKeeper {
 
   /**
    * The agent ended a turn (or used up its model calls): what comes of it. `go`: the run goes on, with a message in the
-   * conversation; `met`: it holds; `end`: there is no goal at work here, or the run ends without it.
+   * conversation; `met`: it holds; `end`: there is no goal at work here, or the run ends without it. A message that came
+   * in during the check is the caller's to deliver.
    */
   async turnEnded(signal: AbortSignal, skills: Skill[]): Promise<'go' | 'met' | 'end'> {
     const { host } = this;
@@ -146,20 +147,19 @@ export class GoalKeeper {
     }
     if (signal.aborted) return 'end';
     // Cleared or replaced while the check ran: its answer is about a goal that is gone
-    if (session.goal !== goal) return host.queued.length ? 'go' : 'end';
+    if (session.goal !== goal) return 'end';
     goal.checks++;
     goal.reason = verdict.reason;
     if (verdict.decision === 'met' || verdict.decision === 'impossible' || verdict.decision === 'limit') {
       goal.state = verdict.decision;
       goal.endedAt = Date.now();
       this.changed();
-      // A message the user queued during the check is still to be answered
-      return host.queued.length ? 'go' : verdict.decision === 'met' ? 'met' : 'end';
+      return verdict.decision === 'met' ? 'met' : 'end';
     }
-    // What the user wrote during the check comes first; the goal is checked again after it
+    // What came in during the check goes first; the goal is checked again after it
     if (host.queued.length) {
       this.changed();
-      return 'go';
+      return 'end';
     }
     if (verdict.decision === 'user') return this.pause(goal, 'It needs you.');
     this.idle = idle;

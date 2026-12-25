@@ -725,13 +725,14 @@ export class Agent {
       let lastTurn = cfg.maxTurns;
       for (let turn = 0; ; turn++) {
         if (turn >= lastTurn) {
-          // A goal that does not hold yet gets as many turns again
-          const goal = await this.goal.turnEnded(signal, skills);
-          if (goal !== 'go') {
-            reason = signal.aborted ? 'aborted' : goal === 'met' ? 'done' : 'max_turns';
+          // A goal that does not hold yet gets as many turns again, and so does a message that waits
+          const next = await this.afterTurn(signal, skills);
+          if (next === 'met' || next === 'end') {
+            reason = signal.aborted ? 'aborted' : next === 'met' ? 'done' : 'max_turns';
             break;
           }
-          lastTurn += cfg.maxTurns;
+          continuations = stopContinues = 0;
+          lastTurn = turn + cfg.maxTurns;
         }
         if (signal.aborted) {
           reason = 'aborted';
@@ -852,27 +853,17 @@ export class Agent {
           continue;
         }
         if (!toolCalls.length) {
-          // A message queued during the run keeps it going instead of ending it.
-          if (this.queued.length && !signal.aborted && (await this.drainQueue(skills))) {
-            continuations = 0;
-            continue;
-          }
-          if (this.hookStop || signal.aborted) break;
-          // Stop hooks may send the model back to work with a reason.
-          const more = await this.stopHooks(lastText, stopContinues);
-          if (more && !signal.aborted && !this.hookStop) {
-            stopContinues++;
-            this.addHookNote(this.session.parentId ? 'SubagentStop' : 'Stop', [more], 'feedback');
-            continue;
-          }
-          // The session's goal: until it holds, what is missing goes to the agent and the run goes on
-          if (signal.aborted || this.hookStop) break;
-          if ((await this.goal.turnEnded(signal, skills)) !== 'go') {
+          const next = await this.afterTurn(signal, skills, { last: lastText, continues: stopContinues });
+          if (next === 'met' || next === 'end') {
             if (signal.aborted) reason = 'aborted';
             break;
           }
-          continuations = stopContinues = 0;
-          lastTurn = turn + 1 + cfg.maxTurns;
+          continuations = 0;
+          if (next === 'hook') stopContinues++;
+          else {
+            stopContinues = 0;
+            lastTurn = turn + 1 + cfg.maxTurns;
+          }
           continue;
         }
 
@@ -972,6 +963,28 @@ export class Agent {
       }
       this.runEnded(reason, { entered, lastText, queuedId, ...this.runResult(this.finishTiming(timer, reason), runSession) });
     }
+  }
+
+  /**
+   * The one place that says whether a run ends with its turn, asked when the agent ended the turn (`said`) and when the
+   * model calls are used up. A message that waits keeps the run going; then a Stop hook may send the agent back (`hook`),
+   * and a goal that does not hold yet (`goal`). Those take their time, so the queue is looked at once more after them:
+   * nothing that came in meanwhile is left behind.
+   */
+  private async afterTurn(signal: AbortSignal, skills: Skill[], said?: { last: string; continues: number }): Promise<'message' | 'hook' | 'goal' | 'met' | 'end'> {
+    const stopped = () => signal.aborted || !!this.hookStop;
+    const waiting = async () => !stopped() && this.queued.length > 0 && (await this.drainQueue(skills));
+    if (await waiting()) return 'message';
+    if (said && !stopped()) {
+      const more = await this.stopHooks(said.last, said.continues);
+      if (more && !stopped()) {
+        this.addHookNote(this.session.parentId ? 'SubagentStop' : 'Stop', [more], 'feedback');
+        return 'hook';
+      }
+    }
+    const goal = stopped() ? 'end' : await this.goal.turnEnded(signal, skills);
+    if (goal === 'go') return 'goal';
+    return (await waiting()) ? 'message' : goal;
   }
 
   /** The run is over: the session is free again, or goes straight on with the message of "Send now". */

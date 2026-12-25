@@ -359,7 +359,8 @@ emit(id, ev): void;                          // an event no run produced (a merg
 
 Every agent emits through the runtime, which notes the event in the session's LiveState/status, hands it to
 `onEvent` listeners (= `app.events`), then to the window as `('agent:event', ev, sessionId)`, deltas coalesced every
-30 ms per session. `send` with a non-user origin to a running session queues it like a typed message; if the run is
+30 ms per session. A queued message goes in before the next model call; `Agent.afterTurn` is the one place that says whether
+a run ends with its turn, and looks at the queue again after a Stop hook and the goal's check. `send` with a non-user origin to a running session queues it like a typed message; if the run is
 stopped before delivery the message is dropped (`queue_dropped`), so the sender decides whether to resend (a message
 from another session is held instead: see Messages between sessions). "Send now" on a queued row (`chat:sendNow` →
 `Agent.sendNow(id)`) takes the message out of the queue and calls `stop()`; the run's end emits
