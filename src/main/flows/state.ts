@@ -320,7 +320,7 @@ function stepState(state: RunState, s: StepState): FlowStepState {
   if (s.phase !== 'open') return s.phase;
   if (state.ask?.step === s.step.name) return state.ask.why === 'sign' ? 'waiting' : 'stuck';
   if (s.step.kind === 'person') return state.over === 'stopped' ? 'stopped' : state.verdict && !state.verdict.approve ? (s.step.back ? 'refused' : 'stuck') : 'todo';
-  if (s.step.kind === 'group') return unitsState(state, s.step.steps!.map((k) => state.steps.get(k.name)!).flatMap((k) => (k.phase === 'open' && !k.units.length ? [{ state: 'todo' as const }] : k.units)));
+  if (s.step.kind === 'group') return unitsState(state, s.step.steps!.map((k) => state.steps.get(k.name)!).flatMap((k) => (k.units.length || k.phase === 'over' || k.phase === 'skipped' ? k.units : [{ state: 'todo' as const }])));
   return unitsState(state, s.units);
 }
 

@@ -3,7 +3,7 @@
 // Run: npm run build && node test/flows.js
 const fs = require('node:fs');
 const path = require('node:path');
-const { flowApp, call, finish, gives, approves, refuses, stuck, textOf } = require('./support/flow-app.js');
+const { flowApp, call, dist, finish, gives, approves, refuses, stuck, textOf } = require('./support/flow-app.js');
 const { check, done, same, waitFor } = require('./support/check.js');
 
 const REPORT = `---
@@ -93,6 +93,15 @@ Send it.
     await waitFor(() => t.pushes.some((p) => p.channel === 'flows:run' && p.payload.state === 'done'), 3000, 'the last push');
     check('the window heard of it', t.pushes.some((p) => p.channel === 'flows:changed'));
     check('and the user is told once when it needs them, and when it is done', same(t.notices.map((n) => n.title), ['A flow needs you', 'A flow needs you', 'A flow is done']), t.notices);
+    // At every moment of the run, as a window that opens then would see it
+    const { replay, runOf } = dist('flows/state.js');
+    const lines = t.journal(id);
+    const odd = lines.flatMap((_, i) => {
+      const run = runOf(replay(lines.slice(0, i + 1)));
+      const of = (step) => run.steps.find((x) => x.step === step).state;
+      return (of('Gather') === 'done') === (of('Sales') === 'done' && of('Support') === 'done') ? [] : [[i, lines[i].t, of('Gather'), of('Sales'), of('Support')]];
+    });
+    check('steps side by side are done when all of them are, and not before', !odd.length, odd);
     check('it does not go on after its end', !(await t.rpc('flows.stop', id)).ok && !(await t.rpc('flows.resume', id)).ok);
   }
 
