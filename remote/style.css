@@ -137,9 +137,10 @@ h1, h2 { margin: 0; }
 .top-title h1 { min-width: 0; font-size: 15px; line-height: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top-model { flex: none; max-width: 34%; padding-right: 6px; font-size: 12px; line-height: 16px; color: var(--text-400); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* Status mark: running (spinner), waiting for you (amber dot with a halo), idle (quiet dot) */
+/* Status mark: running (spinner), waiting for you (amber dot with a halo), stopped on an error (red dot), idle (quiet dot) */
 .mark { position: relative; display: inline-flex; flex: none; width: 10px; height: 10px; border-radius: 50%; }
 .mark.idle { background: var(--text-400); opacity: 0.45; }
+.mark.failed { background: var(--danger); }
 .mark.waiting { background: var(--attention); box-shadow: 0 0 0 3px color-mix(in srgb, var(--attention) 18%, transparent); }
 .mark.running { width: 12px; height: 12px; border: 1.5px solid var(--border); border-top-color: var(--spinner); animation: spin 0.8s linear infinite; }
 
@@ -458,6 +459,7 @@ a.chat-card:active { background: var(--hover); }
 .session-list .s-sub { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--text-400); white-space: nowrap; overflow: hidden; }
 .session-list .s-sub .waiting { color: var(--warn); font-weight: 500; }
 .session-list .s-sub .running { color: var(--text-200); }
+.session-list .s-sub .failed { color: var(--danger); }
 .badge { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; background: var(--bg-300); color: var(--text-200); font-size: 11px; line-height: 14px; font-weight: 600; }
 .session-empty { padding: 24px 12px; text-align: center; color: var(--text-400); font-size: 13px; }
 .icon-btn[hidden] + .top-title { padding-left: 8px; }

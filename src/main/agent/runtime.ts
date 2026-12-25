@@ -6,16 +6,16 @@
 import { randomUUID } from 'node:crypto';
 import { subagentLimits } from '../config';
 import { cardRules, isPermissionMode, normalizeStoredRules } from '../permissions';
-import { projectFolder } from '../platform';
+import { appClosed, projectFolder } from '../platform';
 import { modelOf, sessionConfig } from '../providers';
-import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PermissionMode, PlanInfo, RefusedAction, SendResult, SessionMeta, SessionAgent, SessionModel, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
+import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PermissionMode, PlanInfo, RefusedAction, RunEndReason, SendResult, SessionMeta, SessionAgent, SessionModel, SessionNote, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
 import type { App, Disposer } from '../app';
 import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
 import type { McpManager } from '../mcp';
 import { sessionServers, withMcpNames } from '../mcp';
-import { type DraftStore, planWaits, toMeta, type Session, type SessionStore } from '../sessions';
+import { addNote, type DraftStore, planWaits, shownUserCount, toMeta, type Session, type SessionStore } from '../sessions';
 import { type Skill, withFolder } from '../workspace';
 import type { TerminalManager } from '../tools';
 import type { Tool } from '../tools';
@@ -93,6 +93,8 @@ interface Live {
   /** ask_user cards waiting for an answer */
   questions: Map<string, Extract<AgentEvent, { type: 'question_request' }>>;
   compacting?: LiveState['compacting'];
+  /** The error the run in progress has told */
+  error?: string;
   /** What the run in progress began on, in a session with no model of its own: its first reply makes it the session's */
   model?: SessionModel;
 }
@@ -128,7 +130,7 @@ export class SessionRuntime {
   private readonly configs = new WeakMap<Session, { app: AppConfig; own: SessionModel | undefined; mode: PermissionMode | undefined; cfg: AppConfig }>();
   private sink: ((sessionId: string, ev: AgentEvent) => void) | null = null;
   private readonly planClaims = new Set<PlanClaim>();
-  /** The app quits: no run starts any more */
+  /** The app quits: no run starts any more, and what one is cut by now is that, not the user */
   private closing = false;
   /** Tools made for one session alone, by its id (handTool) */
   private readonly handed = new Map<string, Tool>();
@@ -391,15 +393,21 @@ export class SessionRuntime {
     await Promise.all([...this.agents.values()].map((a) => a.endSession(reason).catch(() => undefined)));
   }
 
-  stopAll(): void {
+  stopAll(why?: Error): void {
     for (const cb of [...this.stopListeners]) cb();
-    for (const a of this.agents.values()) a.stop();
+    for (const a of this.agents.values()) a.stop(why);
   }
 
-  /** The app quits: stops every run, and starts none any more (a stopped sub-session's report would wake its parent). */
+  /** The app quits: every run is cut and says so in its session, and none starts any more (a stopped sub-session's report would wake its parent). */
   shutDown(): void {
     this.closing = true;
-    this.stopAll();
+    this.stopAll(appClosed());
+  }
+
+  /** shutDown, and the runs are waited for (`waitMs` at most). */
+  async close(waitMs = 3000): Promise<void> {
+    this.shutDown();
+    for (const until = Date.now() + waitMs; this.running().length && Date.now() < until; ) await new Promise((r) => setTimeout(r, 20));
   }
 
   /** Called before stopAll ends every run (the window closed, the app quits): what was cut off is not what a user stopped */
@@ -439,6 +447,7 @@ export class SessionRuntime {
     const s = this.opts.store.get(id);
     if (!st.attention && !running && s && planWaits(s)) st.attention = 'plan';
     if (s?.unread) st.unread = true;
+    if (!running && s?.lastRun?.reason === 'error') st.failed = s.lastRun.message ?? 'The run failed.';
     return st;
   }
 
@@ -631,15 +640,37 @@ export class SessionRuntime {
     this.dispatch(id, ev);
   }
 
+  /** Keeps a line of the window's with the session, at the turn it came in (sessions/notes.ts). */
+  private note(id: string, level: SessionNote['level'], text: string): void {
+    const s = this.opts.store.get(id);
+    if (!s) return;
+    s.notes = addNote(s.notes, { turn: shownUserCount(s) - 1, level, text, at: Date.now() });
+    // (the run's end saves the ones it brought)
+    if (!this.isRunning(id)) this.opts.store.save(s, false);
+  }
+
+  /** How the run ended, in words */
+  private endWords(l: Live, reason: RunEndReason): string | undefined {
+    if (reason === 'error') return l.error;
+    if (reason === 'aborted') return this.closing ? 'Stopped: Silo Harness was closed.' : 'Interrupted.';
+    return reason === 'max_turns' ? 'Stopped at the tool turn limit. Raise it in Settings.' : undefined;
+  }
+
   /** Notes what the event changes in the session's LiveState and status, then hands it on. */
-  private dispatch(id: string, ev: AgentEvent): void {
+  private dispatch(id: string, event: AgentEvent): void {
     // Said before the run's end, and before those that were queued behind it
-    if (ev.type === 'run_end' || ev.type === 'queue_dropped') this.started(id, false);
+    if (event.type === 'run_end' || event.type === 'queue_dropped') this.started(id, false);
     const l = this.liveOf(id);
+    const message = event.type === 'run_end' && !event.continued ? this.endWords(l, event.reason) : undefined;
+    const ev = message ? ({ ...event, message } as AgentEvent) : event;
     let status = false;
     switch (ev.type) {
+      case 'error':
+        if (ev.kind !== 'notice') l.error = ev.message;
+        this.note(id, ev.kind === 'notice' ? 'notice' : 'error', ev.message);
+        break;
       case 'run_start':
-        Object.assign(l, { running: true, startedAt: Date.now(), turnStartedAt: undefined, turnSeen: false, text: '', thinking: '', model: this.opts.store.get(id)?.model ? undefined : modelOf(this.opts.config()) });
+        Object.assign(l, { running: true, error: undefined, startedAt: Date.now(), turnStartedAt: undefined, turnSeen: false, text: '', thinking: '', model: this.opts.store.get(id)?.model ? undefined : modelOf(this.opts.config()) });
         l.tools.clear();
         l.approvals.clear();
         l.questions.clear();
@@ -738,9 +769,14 @@ export class SessionRuntime {
         l.approvals.clear();
         l.questions.clear();
         const s = this.opts.store.get(id);
-        if (s && id !== this.fg && !s.unread) {
-          s.unread = true;
-          this.opts.store.save(s, false);
+        if (s) {
+          const unseen = id !== this.fg && !s.unread;
+          // (the usual end, after another usual one, is not worth writing the session again)
+          const news = ev.reason !== 'done' || (s.lastRun?.reason ?? 'done') !== 'done';
+          s.lastRun = { reason: ev.reason, ...(message ? { message } : {}), at: Date.now() };
+          if (message && ev.reason !== 'error') this.note(id, 'info', message);
+          if (unseen) s.unread = true;
+          if (unseen || news) this.opts.store.save(s, false);
         }
         status = true;
         break;

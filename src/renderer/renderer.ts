@@ -468,6 +468,8 @@ function renderTranscript(items: TranscriptItem[]): void {
       addArtifactCard(item.artifact);
     } else if (item.role === 'compaction') {
       addCompaction(item.compaction);
+    } else if (item.role === 'note') {
+      addSystemMessage(item.text, item.level);
     } else if (item.role === 'tool') {
       if (item.name === 'submit_plan' && item.ok) return;
       const card = addToolCard(item.name, item.args);
@@ -857,9 +859,8 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       // Cards of calls that no reply came after
       chatCards.flush();
       clearBrowsing();
-      // Cut by "Send now": the next run starts at once with the chosen message, so not "Interrupted."
-      if (ev.reason === 'aborted' && !ev.continued) addSystemMessage('Interrupted.');
-      if (ev.reason === 'max_turns') addSystemMessage('Stopped at the tool turn limit. Raise it in Settings.');
+      // Why it stopped, in the main process's words (none when "Send now" cut it: the next run starts at once)
+      if (ev.message && ev.reason !== 'error') addSystemMessage(ev.message);
       if (ev.reason === 'plan') showPlanReady();
       // The turn's header stops counting; with its answer in, the process folds away
       turnFold.runEnded(ev.reason);

@@ -154,13 +154,15 @@ export interface QuestionAnswer {
   other?: string;
 }
 
-/** Run-time state of a session (only `unread` is stored). */
+/** Run-time state of a session (`unread` and how the last run ended are stored). */
 export interface SessionStatus {
   running: boolean;
   /** The run is waiting for the user: an approval card, a question card or a proposed plan */
   attention?: 'approval' | 'question' | 'plan';
   /** A run ended while the session was not on screen and it has not been opened since */
   unread?: boolean;
+  /** The last run ended in an error: what it said */
+  failed?: string;
 }
 
 export interface PlanApi {
@@ -253,6 +255,14 @@ export interface SessionMeta {
   flow?: { run: string; step: string };
 }
 
+/** A line of the window's own about a turn (an error, why the run stopped, what a hook did); no model is sent it */
+export interface SessionNote {
+  level: 'error' | 'notice' | 'info';
+  text: string;
+  /** When it was said, in ms */
+  at: number;
+}
+
 export type TranscriptItem =
   /**
    * images: data URLs of the attached images, in order; mentions: @-mentioned paths whose contents went to the model;
@@ -282,7 +292,8 @@ export type TranscriptItem =
    * A next_step call is shown as its card: `chosen` is the reply the user's next message was, when it was one of
    * them; `open` when no user message came after it and no card after it (it keeps its buttons), else it is quiet
    */
-  | { role: 'next_step'; step: NextStep; chosen?: string; open?: true };
+  | { role: 'next_step'; step: NextStep; chosen?: string; open?: true }
+  | ({ role: 'note' } & SessionNote);
 
 export interface SessionsApi {
   list(): Promise<SessionMeta[]>;

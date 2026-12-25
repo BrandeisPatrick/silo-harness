@@ -382,15 +382,15 @@ export class Agent {
     return hasQueued(this, id);
   }
 
-  /** The user's Stop: the run ends, and nothing follows it (a message on its way with "Send now" included). */
-  stop(): void {
+  /** The user's Stop: the run ends, and nothing follows it (a message on its way with "Send now" included). `why`: not the user (the app closes) */
+  stop(why?: Error): void {
     takeBack(this);
-    this.cut();
+    this.cut(why);
   }
 
   /** Ends the step in progress and with it the run; what comes after it is the caller's to say (sendNow). */
-  cut(): void {
-    stop(this);
+  cut(why?: Error): void {
+    stop(this, why);
   }
 
   resolveApproval(id: string, ok: boolean, always = false, scope: ApprovalScope = 'session'): ApprovalOutcome {

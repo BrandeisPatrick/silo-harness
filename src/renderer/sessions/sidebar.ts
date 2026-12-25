@@ -124,6 +124,8 @@ function indicatorHtml(ind: Indicator): string {
       return `<span class="trail-meta" data-tip="${ind.reason === 'plan' ? 'Plan waiting for review' : ind.reason === 'question' ? 'Waiting for your answer' : 'Waiting for your approval'}"><span class="status-dot attention" aria-label="Waiting for you"></span></span>`;
     case 'unread':
       return '<span class="trail-meta" data-tip="Finished while you were away"><span class="status-dot unread" aria-label="Unread"></span></span>';
+    case 'failed':
+      return `<span class="trail-meta failed" data-tip="${escapeHtml(`Stopped on an error${ind.message ? `: ${ind.message.slice(0, 200)}` : ''}`)}"><span class="icon-label" role="img" aria-label="Stopped on an error">${icon('circle-alert', 14)}</span></span>`;
     case 'draft':
       return `<span class="trail-meta draft" data-tip="Has a draft" aria-label="Draft">${icon('pencil', 14)}</span>`;
     case 'family':

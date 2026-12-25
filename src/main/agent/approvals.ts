@@ -102,8 +102,8 @@ export function hasApproval(host: ApprovalsHost, id: string): boolean {
   return host.pendingApprovals.has(id);
 }
 
-export function stop(host: ApprovalsHost): void {
-  host.abortController?.abort();
+export function stop(host: ApprovalsHost, why?: Error): void {
+  host.abortController?.abort(why);
   host.dropQuestions();
   const pending = [...host.pendingApprovals.entries()];
   host.pendingApprovals.clear();

@@ -20,6 +20,7 @@ export { checkOption, fillForModel, OPTION_REF, optionTexts, optionValue, type O
 export { isGitUrl, safeGit } from './safe-git';
 export { hideKnown, remember, scrub } from './secrets';
 export { type AllowedSite, parseSite, siteFor, sitesOf } from './sites';
+export { appClosed, stoppedBy } from './stopped';
 export { allCrlf, asCrlf, BOM, decodeText, encodeText, isBinary, type TextEncoding } from './text-file';
 export { trashCopy, trashItem } from './trash';
 export { projectFolder, worktreeOf, type WorktreePath, WORKTREES_DIR } from './worktree-path';

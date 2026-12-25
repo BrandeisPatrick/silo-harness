@@ -128,6 +128,8 @@ export type Indicator =
   | { kind: 'running' }
   | { kind: 'attention'; reason: 'approval' | 'question' | 'plan' }
   | { kind: 'unread' }
+  /** … and its run ended in an error: what it said */
+  | { kind: 'failed'; message: string }
   /** The chat bar holds something for it */
   | { kind: 'draft' }
   /** A session with sessions under it; `count` when collapsed; `hot` when a hidden one runs, waits or is unread */
@@ -159,7 +161,7 @@ export function indicatorFor(
   if (st?.running) return { kind: 'running' };
   if (meta.origin === 'dream' && (st?.attention || meta.dream?.waiting)) return { kind: 'dream', waiting: true };
   if (st?.attention) return { kind: 'attention', reason: st.attention };
-  if (st?.unread && !opts.current) return { kind: 'unread' };
+  if (st?.unread && !opts.current) return st.failed === undefined ? { kind: 'unread' } : { kind: 'failed', message: st.failed };
   if (meta.draft && !opts.current && !opts.collapsed) return { kind: 'draft' };
   if (opts.children) return opts.collapsed ? { kind: 'family', count: opts.children, hot: Boolean(opts.hiddenHot) } : { kind: 'family' };
   // A fork sitting under the session it was forked from needs no mark: its place in the tree already says so.

@@ -6,6 +6,7 @@ export { batchMarks, CACHE_EXPECT_MIN_TOKENS, CACHE_MISSES_TO_FALLBACK, CACHE_TT
 export { changedSince, noteChange, noteHooks, readNotes, rewindSession } from './checkpoints';
 export { clip, displayText, type HeldMessage, latestPlan, type Msg, pairToolResults, planWaits, pruneTurnTimes, type Session, type SessionMutation, SessionStore, shownUserCount, type StoredToolCall, THINKING_KEY, THOUGHT, toMeta, toTranscript, type Turn, WRITTEN_AT } from './sessions';
 export { DraftStore } from './drafts';
+export { addNote } from './notes';
 export { textOf } from './message-text';
 export { foldedSkillsText } from './skill-text';
 export { foldSeed, ownMessages } from './split';

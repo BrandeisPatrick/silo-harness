@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type OpenAI from 'openai';
-import type { CompactionInfo, MessageOrigin, PermissionMode, PlanInfo, SandboxMark, SessionAgent, SessionGoal, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
+import type { CompactionInfo, MessageOrigin, PermissionMode, PlanInfo, RunEndReason, SandboxMark, SessionAgent, SessionGoal, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
 import type { FlowAccess } from '../../shared/flows';
 import type { ImageInfo } from '../../shared/images';
 import type { Snapshot } from '../workspace';
 import type { SessionCost } from '../providers';
 import { writeJsonAtomic } from '../platform';
+import { type StoredNote, withNotes } from './notes';
 import { FAILED_RESULT, isSyntheticUser } from './compact';
 import { imagesByCall } from '../outputs';
 import { FILE_BLOCK_RE, mentionedPaths, SKILL_NOTE_RE } from '../workspace';
@@ -125,6 +126,9 @@ export interface Session {
    * messages (0 = the first, compactions' folded messages included), which compaction and fork leave as they are.
    */
   turnTimes?: Record<string, number>;
+  /** What the window said about its turns, in order (notes.ts), and how its last run ended */
+  notes?: StoredNote[];
+  lastRun?: { reason: RunEndReason; message?: string; at: number };
   /** The tokens of every model call made for this session, for its cost in dollars (see cost.ts); not copied to a fork */
   cost?: SessionCost;
 }
@@ -284,7 +288,7 @@ export function toTranscript(s: Session, opts: { running?: boolean } = {}): Tran
     const ms = s.turnTimes?.[n++];
     if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) it.worked = ms;
   }
-  return items;
+  return withNotes(items, s.notes);
 }
 
 /** A tool call as the stored assistant messages hold it (the object itself is the key of pairToolResults). */
@@ -325,10 +329,13 @@ export function shownUserCount(s: Session): number {
   return n;
 }
 
-/** Drops the times of turns that are gone (a rewind or a repair cut the conversation). */
+/** Drops the times and notes of turns that are gone (a rewind or a repair cut the conversation). */
 export function pruneTurnTimes(s: Session): void {
-  if (!s.turnTimes) return;
+  if (!s.turnTimes && !s.notes) return;
   const n = shownUserCount(s);
+  s.notes = s.notes?.filter((x) => x.turn < n);
+  if (!s.notes?.length) delete s.notes;
+  if (!s.turnTimes) return;
   for (const k of Object.keys(s.turnTimes)) if (!(Number(k) < n)) delete s.turnTimes[k];
   if (!Object.keys(s.turnTimes).length) delete s.turnTimes;
 }
@@ -653,6 +660,7 @@ export class SessionStore {
       tasks: src.tasks ? structuredClone(src.tasks) : undefined,
       toolGroups: src.toolGroups ? [...src.toolGroups] : undefined,
       turnTimes: src.turnTimes ? { ...src.turnTimes } : undefined,
+      notes: src.notes ? structuredClone(src.notes) : undefined,
       seedLength: src.messages.length,
     };
     this.sessions.set(s.id, s);

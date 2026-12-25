@@ -71,7 +71,9 @@ export class DraftStore {
   /** Keeps a message until it is with the model (release) or back in the chat bar (save). `underway`: a run holds it */
   hold(id: string, m: QueuedMessage, underway = false): void {
     if (underway) this.underway.add(m.id);
-    this.setHeld(id, [...this.held(id).filter((x) => x.id !== m.id), m]);
+    // Sent again (the phone has its own copy to send): the new one stands for the one that did not arrive
+    const again = (x: QueuedMessage): boolean => underway && x.text === m.text && !this.underway.has(x.id);
+    this.setHeld(id, [...this.held(id).filter((x) => x.id !== m.id && !again(x)), m]);
     if (!underway) this.changed(id);
   }
 

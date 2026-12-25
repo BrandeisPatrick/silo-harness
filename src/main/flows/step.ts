@@ -151,7 +151,7 @@ export class StepAtWork {
     const said = this.app.store.get(this.session)?.messages.filter((m) => m.role === 'tool').pop()?.content;
     const text = typeof said === 'string' ? said : '';
     const code = [...text.matchAll(/\[exit code: ([^\]\n]*)\]/g)].pop()?.[1];
-    if (reason === 'aborted' || code === 'stopped by the user') return this.host.stopped();
+    if (reason === 'aborted' || code?.startsWith('stopped')) return this.host.stopped();
     if (reason === 'error' && code === undefined) return this.over({ why: this.error || 'It gave no reason.' });
     // Not allowed, or it is a sign-in that waits for the user: nothing was tried, so nothing goes back to be put right
     if (code === undefined) return this.giveUp(`\`${command}\` did not run. ${text}`.trim());

@@ -406,7 +406,9 @@ conversation: `app.drafts` (src/main/sessions/drafts.ts) holds each session's dr
 `sessions/drafts/`, the window takes both when it shows the session (`drafts.get`), and `list(true)` has the sessions
 with nothing but a draft too. Every call of the window names its session as its first argument, read before the first
 await; a call for a session that is gone is refused ("That session is gone."), and nothing falls back to the
-foreground one. "Send now" on a queued row (`chat:sendNow` →
+foreground one. What the window says beside the conversation (an `error` event, why a run stopped) is kept with the
+session as notes (sessions/notes.ts): `toTranscript` puts them at the end of their turn as `{ role: 'note' }`, no model
+is sent them, and `session.lastRun` says how the last run ended (`status.failed`). "Send now" on a queued row (`chat:sendNow` →
 `Agent.sendNow(id)`) takes the message out of the queue and cuts the run (`cut()`; a Stop until the next run starts puts it
 back, and nothing follows); the run's end emits
 `run_end { reason, continued: true }` with the agent still `running` and starts the next run with that message at once
