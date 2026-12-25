@@ -18,7 +18,8 @@ import { HERE, type ProxyFrom } from './network-words';
 export type Way = { proxy: URL; from: ProxyFrom } | null;
 
 let settings: NetworkConfig = {};
-let offlineSetIn = 'settings.json';
+const YOURS = 'settings.json';
+let offlineSetIn = YOURS;
 /** What the system says about a URL, in Chromium's words: "PROXY a:8080; DIRECT" (only in the app's window) */
 let system: ((url: string) => Promise<string>) | null = null;
 
@@ -26,7 +27,7 @@ const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const names = (v: unknown): string[] => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,]+/) : []).map((x) => text(x)).filter(Boolean);
 
 /** The effective `network` block, and where its `offline` is set; the settings layer calls this whenever it was read again. */
-export function useNetwork(next: NetworkConfig | undefined, offlineIn = 'settings.json'): void {
+export function useNetwork(next: NetworkConfig | undefined, offlineIn = YOURS): void {
   settings = next && typeof next === 'object' ? next : {};
   offlineSetIn = offlineIn;
   const password = parseProxy(settings.proxy)?.password;
@@ -43,6 +44,8 @@ export const isOffline = (): boolean => settings.offline === true;
 
 /** "network.offline is on in settings.json", or in your organisation's settings */
 export const offlineWhy = (): string => `network.offline is on in ${offlineSetIn}`;
+/** … and that is an organisation's word, not the user's own */
+export const offlineIsTheirs = (): boolean => offlineSetIn !== YOURS;
 /** Why something does not happen offline: one sentence, for the user and the model */
 export const offlineWords = (what: string): string => `${what} because ${offlineWhy()}.`;
 

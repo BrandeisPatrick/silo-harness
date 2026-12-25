@@ -8,7 +8,7 @@ import type { SchedulesService } from '../app';
 import type { Schedule, ScheduledFlow, ScheduleInput, SchedulePatch, ScheduleRun, ScheduleWhen } from '../../shared/schedules';
 import type { AgentEvent } from '../../shared/types';
 import { policy } from '../config';
-import { projectFolder } from '../platform';
+import { asRefusal, projectFolder } from '../platform';
 import { ScheduleError } from './errors';
 import { flowFrom, FlowRuns } from './flow-runs';
 import { ScheduleStore } from './store';
@@ -82,7 +82,7 @@ export function frameMessage(s: Pick<Schedule, 'name' | 'describe' | 'prompt'>):
 /** Throws why there are no schedules here */
 function mustAllow(): void {
   const no = policy.why('feature', 'schedules');
-  if (no) throw new ScheduleError('not_allowed', no);
+  if (no) throw asRefusal(new ScheduleError('not_allowed', no), no);
 }
 
 function checkText(name: string, prompt: string, flow?: ScheduledFlow): { name: string; prompt: string } {

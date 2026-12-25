@@ -100,9 +100,9 @@ const pick = (o, ...keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== un
 
   // Which saved rules let a line of commands run: only those it needs
   const { rulesBehind } = dist('agent/decided.js');
-  const needs = (...rules) => (project, global) => rules.every((x) => [...project.allow, ...global].includes(x));
-  const behind = [needs(), needs('b'), needs('a', 'g'), needs('nothing')].map((runs) => rulesBehind({ allow: ['a', 'b', 'c'] }, ['g', 'h'], runs));
-  check('the rules behind a call: none (the mode), one, the two it needs', same(behind, [null, 'b', 'a, g', 'saved rules']), behind);
+  const needs = (...rules) => (project, files) => rules.every((x) => [...project.allow, ...files.allow, ...files.managed.files.flatMap((f) => f.allow.map((r) => `org ${r}`))].includes(x));
+  const behind = [needs(), needs('b'), needs('a', 'g'), needs('nothing'), needs('org o'), needs('a', 'org o')].map((runs) => rulesBehind({ allow: ['a', 'b', 'c'] }, { allow: ['g', 'h'], managed: { files: [{ file: 'f', allow: ['n', 'o'], ask: [], deny: [] }] } }, runs)).map((r) => r && `${r.by}: ${r.rule}`);
+  check('the rules behind a call: none (the mode), one, the two it needs, an organisation’s', same(behind, [null, 'rule: b', 'rule: a, g', 'rule: saved rules', 'organisation: permissions.allow: o', 'rule: permissions.allow: o, a']), behind);
 
   // ---------- 4. An app at work ----------
   const t = await runApp(projectDir, 'audit', { permissionMode: 'ask', permissions: { allow: ['Bash(ls:*)'], ask: ['Bash(date:*)'], deny: ['Bash(rm:*)'] } });

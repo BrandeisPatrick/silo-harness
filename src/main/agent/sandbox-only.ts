@@ -14,7 +14,7 @@ export interface InsideHost {
 
 /** `decide`'s answer on a command, with the sandbox it runs in; refused with `why` where there is none for it */
 export async function insideOnly(host: InsideHost, cfg: AppConfig, name: string, opts: ApproveOptions, why: string, decide: () => Promise<ApprovalResult>): Promise<ApprovalResult> {
-  const no = (reason: string): ApprovalResult => ({ ok: false, message: `Not permitted: ${why} ${reason}` });
+  const no = (reason: string): ApprovalResult => ({ ok: false, message: `Not permitted: ${why} ${reason}`, by: 'mode', notAllowed: why });
   if (name !== 'bash') return no('A terminal tab is outside it; run the command with bash.');
   if (onMachine(cfg.workingDirectory)) return no('There is none for commands on another machine; tell the user.');
   if (opts.outside) return no('Run it without "outside".');

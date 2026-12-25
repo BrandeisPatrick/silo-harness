@@ -139,6 +139,71 @@ const force = (data, cfg = testConfig({ workingDirectory: cwd })) => {
   r = await silo('--space', 'acme', 'doctor', '--policy', '--json');
   check('… as its doctor says', r.code === 0 && JSON.parse(r.out).path === org.file && JSON.parse(r.out).locks.length === 2 && JSON.parse(r.out).ok, r);
 
+  // ---------- The log names the organisation ----------
+  /** One silo run in which the model makes these calls: the line of each, in order */
+  const calls = async (list, ...flags) => {
+    for (const [i, [name, args]] of list.entries()) mock.state.replies.push({ content: '', toolCalls: [{ id: `c${Date.now()}${i}`, name, args }] });
+    mock.state.replies.push({ content: 'The end.' });
+    const had = (await lines()).length;
+    r = await silo('run', ...flags, 'go on');
+    return (await lines()).slice(had).filter((l) => l.event === 'tool').map((l) => [l.tool, l.decision, l.by, l.rule ?? l.hook]);
+  };
+  write(settings, { ...acme, permissions: { allow: ['Bash(touch mine.txt)'], deny: ['Bash(cat:*)'] }, tools: { off: ['grep'] } });
+  write(path.join(cwd, 'a.txt'), {});
+  org.write({
+    permissions: { allow: ['Bash(touch theirs.txt)'], deny: ['Bash(curl:*)', 'web_search'], ask: ['Bash(date:*)'] },
+    tools: { off: ['glob'] },
+    hooks: { PreToolUse: [{ matcher: 'write_file', hooks: [{ type: 'command', command: 'echo "not here" >&2; exit 2' }] }] },
+    policy: { features: { flows: false }, use: { web: { deny: ['*.evil.example'] } } },
+  });
+  let got = await calls([
+    ['bash', { command: 'curl https://x.example' }], ['bash', { command: 'cat a.txt' }],
+    ['bash', { command: 'touch theirs.txt' }], ['bash', { command: 'touch mine.txt' }], ['bash', { command: 'touch theirs.txt && touch mine.txt' }], ['bash', { command: 'date +%s' }],
+    ['write_file', { path: 'b.txt', content: 'b' }],
+    ['glob', { pattern: '*' }], ['grep', { pattern: 'x' }], ['web_search', { query: 'x' }], ['flow_start', { name: 'x' }],
+    ['web_fetch', { url: 'https://www.evil.example/' }],
+    ['read_file', { path: 'a.txt' }],
+  ]);
+  const want = [
+    ['bash', 'refused', 'organisation', 'permissions.deny: Bash(curl:*)'], ['bash', 'refused', 'rule', 'Bash(cat:*)'],
+    ['bash', 'allowed', 'organisation', 'permissions.allow: Bash(touch theirs.txt)'], ['bash', 'allowed', 'rule', 'Bash(touch mine.txt)'], ['bash', 'allowed', 'rule', 'permissions.allow: Bash(touch theirs.txt), Bash(touch mine.txt)'], ['bash', 'refused', 'nobody', undefined],
+    ['write_file', 'refused', 'organisation', 'echo "not here" >&2; exit 2'],
+    ['glob', 'refused', 'organisation', 'tools.off: glob'], ['grep', 'refused', 'settings', undefined], ['web_search', 'refused', 'organisation', 'permissions.deny: web_search'], ['flow_start', 'refused', 'organisation', 'policy.features.flows'],
+    ['web_fetch', 'refused', 'organisation', 'policy.use.web.deny: *.evil.example'],
+    ['read_file', 'allowed', 'mode', undefined],
+  ];
+  check('the log says when the organisation refused or allowed a call, and by which entry of its file', same(got, want), got.filter((g, i) => !same(g, want[i])));
+  r = await silo('audit');
+  check('… in words', r.out.includes('curl https://x.example: refused by your organisation (permissions.deny: Bash(curl:*))') && r.out.includes('refused by your organisation (the hook echo') && r.out.includes('touch theirs.txt: allowed by your organisation (permissions.allow: Bash(touch theirs.txt))'), r.out.split('\n').slice(-15));
+  org.write({ policy: { sandboxRequired: true, use: { web: { allow: ['docs.acme.example'] } } }, network: { offline: true } });
+  got = await calls([['bash', { command: 'touch c.txt', outside: true }], ['web_fetch', { url: 'https://example.com/' }]], '--mode', 'auto');
+  check('… a command that asks to run outside the sandbox where it must not; and what is offline', same(got[0], ['bash', 'refused', 'organisation', 'policy.sandboxRequired']) && same(got[1], ['web_fetch', 'refused', 'organisation', 'network.offline']), got);
+
+  // ---------- In the app: a person's answer, and a goal's command ----------
+  org.write({ permissions: { deny: ['Bash(ls:*)'], ask: ['Bash(date:*)'] } });
+  process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'app-config');
+  const { createApp } = dist('app/app.js');
+  const { ArtifactStore } = dist('outputs/index.js');
+  const { setupAudit } = dist('records/setup.js');
+  const { newGoal } = dist('agent/goal.js');
+  const { auditLines, auditText } = dist('records/index.js');
+  const { eventually } = require('./support/check.js');
+  forgetPolicy();
+  const userData = path.join(tmp, 'app-data');
+  const layer = new SettingsLayer({ userFile: path.join(tmp, 'none.json') });
+  const cfg = testConfig({ ...acme, workingDirectory: cwd, permissionMode: 'ask', autoTitles: false, autoCompact: false });
+  const app = createApp({ userData, appRoot: root, settings: layer, loadConfig: () => layer.load(cfg), saveConfig: () => {}, artifacts: new ArtifactStore({ root: path.join(tmp, 'artifacts'), rendererDir: path.join(root, 'dist/renderer') }) });
+  setupAudit(app, { source: 'app' });
+  const id = app.runtime.foregroundId();
+  app.events.on((_sid, ev) => ev.type === 'approval_request' && setTimeout(() => app.runtime.respondApproval(ev.id, true), 5));
+  app.store.get(id).goal = newGoal('the file is there', Date.now(), 'ls a.txt');
+  mock.state.replies.push({ content: '', toolCalls: [{ id: 'd1', name: 'bash', args: { command: 'date +%Y' } }] }, { content: 'Done.' });
+  app.runtime.send(id, 'what year is it');
+  await eventually(() => !app.runtime.running().length, 20000, 'the run to end');
+  const inApp = auditLines(userData, {}).lines.filter((l) => l.event === 'tool');
+  check('a person said yes because the organisation has them asked: both are there', same([inApp[0]?.by, inApp[0]?.decision, inApp[0]?.rule], ['person', 'allowed', 'permissions.ask: Bash(date:*)']) && /asked by your organisation: permissions\.ask: Bash\(date:\*\)/.test(auditText(inApp)), inApp);
+  check("a goal's command, which the chat does not show, has its line too", inApp.some((l) => l.target === 'ls a.txt' && l.decision === 'refused' && l.by === 'organisation' && l.rule === 'permissions.deny: Bash(ls:*)'), inApp);
+
   mock.close?.();
   org.end();
   fs.rmSync(org.dir, { recursive: true, force: true });

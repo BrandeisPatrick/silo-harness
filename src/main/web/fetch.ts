@@ -21,7 +21,7 @@ import zlib from 'node:zlib';
 import type { Readable } from 'node:stream';
 import { policy } from '../config';
 import { blockedReason, isLocalName, registrableDomain } from './address';
-import { inWords, isOffline, offlineWhy, openSocket, proxyHeaders, waysTo } from '../platform';
+import { asRefusal, inWords, isOffline, offlineIsTheirs, offlineWhy, openSocket, proxyHeaders, waysTo } from '../platform';
 
 /** Test seams: not reachable from a tool's arguments or the settings. */
 export interface NetHooks {
@@ -67,7 +67,10 @@ export function userAgent(): string {
 }
 
 /** One sentence for whoever reads it: why nothing public is asked */
-const offline = (host: string) => new BlockedError(`${host} is on the public internet, and ${offlineWhy()}.`);
+function offline(host: string): BlockedError {
+  const err = new BlockedError(`${host} is on the public internet, and ${offlineWhy()}.`);
+  return offlineIsTheirs() ? asRefusal(err, 'network.offline') : err;
+}
 
 const LOCAL_HINT = 'web_fetch only reaches public sites; for a local or private server use the browser.';
 
@@ -101,7 +104,7 @@ export function checkUrl(raw: string, hooks: NetHooks = {}): URL {
 export function checkSite(raw: string, hooks: NetHooks = {}): URL {
   const u = checkUrl(raw, hooks);
   const no = policy.why('web', u.href);
-  if (no) throw new BlockedError(no);
+  if (no) throw asRefusal(new BlockedError(no), no);
   return u;
 }
 

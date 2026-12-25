@@ -73,7 +73,7 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | Auto mode's commands stay in a sandbox | `policy.sandboxRequired` | `silo doctor --policy` |
 | Nobody loosens the rules | `policy.managedRulesOnly`: only this file's `allow` rules count, no card offers a lasting yes, and no hook but yours says yes for anyone (to a call, in Auto mode's check, to a goal) | Settings → Permissions |
 | Some files and commands are never touched | `permissions.deny`, [the format](reference.md#permission-rules) | Ask the agent to read one |
-| What the agent did can be looked up | `"audit": { "off": false }`: the [audit log](records.md#the-audit-log) stays on, and all of it is kept, or `retention.auditDays` days | `silo audit` |
+| What the agent did can be looked up | `"audit": { "off": false }`: the [audit log](records.md#the-audit-log) stays on, and all of it is kept, or `retention.auditDays` days. A call this file refused is in it with the key and the entry behind it | `silo audit`: "refused by your organisation (permissions.deny: Bash(curl:*))" |
 | Old sessions and runs go | `retention`: `sessionsDays`, `trashDays`, `runsDays` ([what goes](records.md#how-long-things-are-kept)) | `silo doctor --policy` |
 | Every action is logged centrally | `hooks` with an `http` or `command` handler on `PostToolUse` and `PostToolUseFailure` ([hooks](hooks.md)) | Your log |
 | Only our hooks run | `policy.managedHooksOnly` | Settings → Developer → Hooks |

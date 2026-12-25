@@ -9,13 +9,13 @@ export type AnsweredFrom = 'window' | 'phone' | 'editor';
  * the project, an edit in Accept edits). `earlier answer`: what a person allowed for the session, or a blocked action they
  * let through. `nobody`: it would have asked and nobody was there. `stop`: a stop came first.
  */
-export type DecidedBy = 'mode' | 'sandbox' | 'rule' | 'earlier answer' | 'hook' | 'check' | 'person' | 'flow' | 'settings' | 'nobody' | 'stop';
+export type DecidedBy = 'mode' | 'sandbox' | 'rule' | 'organisation' | 'earlier answer' | 'hook' | 'check' | 'person' | 'flow' | 'settings' | 'nobody' | 'stop';
 
 /** One tool call's decision, on its tool_end event; none: it never came to one (bad arguments, an unknown tool) */
 export interface ToolDecision {
   ok: boolean;
   by: DecidedBy;
-  /** The rule's text; several, for a line of commands that needed several */
+  /** The rule's text; several, for a line of commands that needed several. An organisation's: its key in the managed file, and the entry */
   rule?: string;
   /** The hook, as Settings → Hooks lists it */
   hook?: string;

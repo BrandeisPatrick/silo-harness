@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { envVar, noteHome, validHost } from '../platform';
+import { asRefusal, envVar, noteHome, validHost } from '../platform';
 import { Sftp } from './sftp';
 
 /** What went wrong with a machine, in words for the user and the model */
@@ -115,7 +115,7 @@ let refuses: () => string | null = () => null;
 export const gateMachines = (gate: typeof refuses): void => void (refuses = gate);
 const mustAllow = (): void => {
   const no = refuses();
-  if (no) throw new MachineError(no);
+  if (no) throw asRefusal(new MachineError(no), no);
 };
 
 export class Machine {

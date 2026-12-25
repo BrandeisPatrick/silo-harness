@@ -89,6 +89,14 @@ export function mostDays(key: string): number | undefined {
   return typeof most === 'number' ? most : undefined;
 }
 
+/** The tools they take from the agent, each with where their file says so (the audit log) */
+export function toolsTaken(): { key: string; tool: string }[] {
+  const features = policy.current()?.features;
+  const off = FEATURE_TOOLS.filter(([f]) => features?.[f] === false).map(([f, tool]) => ({ key: `policy.features.${f}`, tool: tool as string }));
+  const listed = (readManagedSettings().lists.get('tools.off') ?? []).filter((t) => !off.some((o) => o.tool === t));
+  return [...off, ...listed.map((tool) => ({ key: `tools.off: ${tool}`, tool }))];
+}
+
 /** What one file changes of the prompt over what an earlier one did, part by part; texts for the end add up */
 function withParts(was: PromptChanges | undefined, file: string, { replace, off, append }: PromptChanges): PromptChanges | undefined {
   if (!replace && !off && !append) return was;

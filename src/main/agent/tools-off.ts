@@ -3,7 +3,9 @@
 // their definitions and no turns on finding out. Everything here reads the config a run began with, so what is off is
 // decided once per run and the cached prompt stays the same.
 
+import type { ToolDecision } from '../../shared/records';
 import type { AppConfig } from '../../shared/types';
+import { policy, toolsTaken } from '../config';
 import type { McpTools } from '../mcp';
 import { compileRules, deniedByRule, refusesWhole } from '../permissions';
 import { projectFolder } from '../platform';
@@ -34,6 +36,19 @@ export function toolOff(cfg: AppConfig, name: string, mcp?: Pick<McpTools, 'look
 /** The deny rule that takes the whole tool */
 export const deniedWhole = (cfg: AppConfig, name: string, mcp?: Pick<McpTools, 'lookup'> | null): ReturnType<typeof refusesWhole> =>
   refusesWhole(compileRules(cfg.allowRules?.[projectFolder(cfg.workingDirectory)], cfg.permissions), name, name.startsWith('mcp__') ? mcp?.lookup(name)?.server : undefined);
+
+/** The audit log's word on a call of such a tool: whose setting or rule took it away */
+export function offBy(cfg: AppConfig, name: string, mcp?: Pick<McpTools, 'lookup'> | null): ToolDecision {
+  if (turnedOff(cfg, name)) {
+    const theirs = toolsTaken().find(({ tool }) => !allowsTool({ disallowedTools: readTools('disallowedTools', [tool], []) ?? [] }, name));
+    return theirs ? { ok: false, by: 'organisation', rule: theirs.key } : { ok: false, by: 'settings' };
+  }
+  const denied = deniedWhole(cfg, name, mcp);
+  return denied ? refusedByRule(denied.rule, denied.file) : { ok: false, by: 'settings' };
+}
+
+/** A deny rule refused it: yours, or one of the organisation's */
+export const refusedByRule = (rule: string, file?: string): ToolDecision => ({ ok: false, ...(policy.owns(file) ? { by: 'organisation', rule: `permissions.deny: ${rule}` } : { by: 'rule', rule }) });
 
 /** What the system prompt says of them, since the rest of it speaks of the usual tools; '' when none is off. */
 export function toolsOffNote(cfg: AppConfig): string {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, PlanInfo, QuestionAnswer, RefusedAction, StoredRules, UserQuestion } from '../../shared/types';
+import type { AgentEvent, AppConfig, ApprovalScope, FileRules, PermissionMode, PlanInfo, QuestionAnswer, RefusedAction, StoredRules, UserQuestion } from '../../shared/types';
 import type { McpTools } from '../mcp';
 import { localPart, onMachine, projectFolder, tilde } from '../platform';
 import { clip, type Session, type SessionStore } from '../sessions';
@@ -259,7 +259,11 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
   const cfg = host.sessionConfig();
   const inside = cfg.permissionMode === 'auto' && BASH_TOOLS.has(name) ? policy.why('sandbox') : null;
   const decided = () => decideCall(host, name, detail, target, opts, hookAllowed, call);
-  return inside ? insideOnly(host, cfg, name, opts, inside, decided) : decided();
+  if (!inside) return decided();
+  return insideOnly(host, cfg, name, opts, inside, decided).then((r) => {
+    if (!r.ok && r.notAllowed) host.decisions.note(call?.id, { ok: false, by: 'organisation', rule: policy.key(r.notAllowed) });
+    return r;
+  });
 }
 
 function decideCall(host: ApprovalsHost, name: string, detail: string, target: string | undefined, opts: ApproveOptions, hookAllowed: Allowed, call?: CallRef): Promise<ApprovalResult> {
@@ -289,7 +293,7 @@ function decideCall(host: ApprovalsHost, name: string, detail: string, target: s
   const box = sandboxSettings(cfg.sandbox);
   const sites = sitesOf(box.allowSites);
   // (only: with these saved rules and no others, to say which one let the call run)
-  const decide = (auto: AutoLevel, sandbox = name === 'bash' && host.sandboxOn(cfg), skillRules = agreed(), only?: { project: StoredRules; global: string[] }) =>
+  const decide = (auto: AutoLevel, sandbox = name === 'bash' && host.sandboxOn(cfg), skillRules = agreed(), only?: { project: StoredRules; files: FileRules }) =>
     decideApproval(name, detail, target, opts, {
       mode,
       auto,
@@ -300,7 +304,7 @@ function decideCall(host: ApprovalsHost, name: string, detail: string, target: s
       cwd,
       folders: cfg.folders,
       rules: only ? only.project : withSkills(skillRules),
-      global: only ? { ...cfg.permissions, allow: only.global } : cfg.permissions,
+      global: only ? only.files : cfg.permissions,
       mcp: () => host.mcp?.lookup(name),
       allowed: {
         mcp: (server) => seen(host.sessionSet(host.mcpAllowed).has(server)),
@@ -326,8 +330,8 @@ function decideCall(host: ApprovalsHost, name: string, detail: string, target: s
     }
     if (d.kind !== 'ask') {
       const path = allowedPath();
-      const rule = path === 'allowed_before' ? null : rulesBehind(withSkills(agreed()), cfg.permissions?.allow, (project, global) => decide(auto, undefined, [], { project, global }).kind === 'allow');
-      return done(path, { ok: true }, path === 'allowed_before' ? 'earlier answer' : rule ? 'rule' : 'mode', rule ?? undefined);
+      const rule = path === 'allowed_before' ? null : rulesBehind(withSkills(agreed()), cfg.permissions, (project, files) => decide(auto, undefined, [], { project, files }).kind === 'allow');
+      return done(path, { ok: true }, path === 'allowed_before' ? 'earlier answer' : (rule?.by ?? 'mode'), rule?.rule);
     }
     const said = await permissionHooks(host, { name, args: call?.args, id: call?.id }, { text: detail, reason: d.reason }, mayHookAllow(d, opts));
     if (said) return done('hook', said);

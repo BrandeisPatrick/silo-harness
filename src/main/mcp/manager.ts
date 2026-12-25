@@ -19,7 +19,7 @@ import type { AppConfig, McpScope, McpServerConfig, McpServerInfo, McpStatus, Mc
 import type { ToolResult } from '../tools';
 import type { PluginServer } from '../workspace';
 import { cleanSavedOutput, savedOutputDir } from '../tools';
-import { expandEnvRefs, forNode, loginPath, maskedConfig, scrub } from '../platform';
+import { asRefusal, expandEnvRefs, forNode, loginPath, maskedConfig, scrub } from '../platform';
 import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, moveRecord, NeedsSignInError, signIn as runSignIn, type TokenStore } from './mcp-auth';
 import { CHANGED_SINCE_TRUSTED, configVars, expandHome, NOT_TRUSTED_YET, PROJECT_FILE, targetOf, transportOf } from './config';
 import { addServers, enableServer, enableTool, removeServer } from './edit';
@@ -356,7 +356,7 @@ export class McpManager extends EventEmitter {
   private refusal = (e: Named): string | null => this.opts.refuses?.(this.asRun(e)) ?? null;
   private mustAllow(e: Named): void {
     const no = this.refusal(e);
-    if (no) throw new Error(no);
+    if (no) throw asRefusal(new Error(no), no);
   }
 
   /** OAuth applies to a remote server unless it sends its own Authorization header and has no "oauth" key. */

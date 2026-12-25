@@ -260,6 +260,24 @@ function named(kind: UseKind, thing: string | HookWhat): string {
   return kind === 'provider' ? `a model service at ${host}` : host;
 }
 
+/** Where in the managed file the answer to a question is from: the key, and the entry of a list that refuses */
+function keyOf<A extends PolicyAction>(p: Policy, action: A, about: PolicyQuestions[A]): string {
+  if (action === 'mode') return 'policy.allowedModes';
+  if (action === 'rule') return 'policy.managedRulesOnly';
+  if (action === 'sandbox') return 'policy.sandboxRequired';
+  if (action === 'hook' || (action === 'hookTarget' && p.flags.managedHooksOnly)) return 'policy.managedHooksOnly';
+  if (action === 'keyCommand' || (action === 'plugin' && p.features.plugins === false)) return `policy.features.${action === 'plugin' ? 'plugins' : 'keyCommand'}`;
+  if (action === 'feature') return `policy.features.${about as ManagedFeature}`;
+  const kind = action === 'hookTarget' ? 'hook' : (action as UseKind);
+  const l = p.use[kind];
+  const entry = l?.deny.find((e) => covers(kind, e, about as string | HookWhat, true));
+  return l?.shut ?? (entry === undefined ? `policy.use.${kind}.allow` : `policy.use.${kind}.deny: ${entry}`);
+}
+
+/** The sentences given of late, each with the key behind it (policy.key) */
+const given = new Map<string, string>();
+const GIVEN = 500;
+
 type Answers = { [A in PolicyAction]: (p: Policy, about: PolicyQuestions[A]) => string | null };
 
 const ANSWERS: Answers = {
@@ -308,8 +326,19 @@ export const policy = {
   why<A extends PolicyAction>(action: A, ...about: PolicyQuestions[A] extends void ? [] : [PolicyQuestions[A]]): string | null {
     const n = now();
     if (action === 'run' || n.blind) return n.stop;
-    return n.policy ? (ANSWERS[action] as (p: Policy, about: unknown) => string | null)(n.policy, about[0]) : null;
+    const no = n.policy ? (ANSWERS[action] as (p: Policy, about: unknown) => string | null)(n.policy, about[0]) : null;
+    if (no && !given.has(no)) {
+      if (given.size >= GIVEN) given.delete(given.keys().next().value!);
+      given.set(no, keyOf(n.policy!, action, about[0] as PolicyQuestions[A]));
+    }
+    return no;
   },
+
+  /** What in the managed file is behind a sentence `why` gave, for the audit log; the sentence itself when it is of long ago */
+  key: (said: string): string => given.get(said) ?? said,
+
+  /** Whether `file` is one of the organisation's */
+  owns: (file: string | undefined): boolean => file !== undefined && now().files.some((f) => f.path === file),
 
   /** The mode a session has instead of `mode`: itself when it is allowed, else the nearest stricter one, else the strictest there is */
   mode(mode: PermissionMode): PermissionMode {

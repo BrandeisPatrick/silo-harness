@@ -95,7 +95,7 @@ export interface BrowserApproval {
 }
 
 /** Outcome of asking for permission: denied actions carry the message the model should read. */
-export type ApprovalResult = { ok: true; sandbox?: SandboxPlan } | { ok: false; message: string; by?: DeniedBy };
+export type ApprovalResult = { ok: true; sandbox?: SandboxPlan } | { ok: false; message: string; by?: DeniedBy; notAllowed?: string };
 
 /** Who said no: the user, Auto mode's check, a hook, a deny rule, the mode (or the flow whose step this is), or nobody was there to ask */
 export type DeniedBy = 'user' | 'check' | 'hook' | 'rule' | 'mode' | 'unattended';
@@ -155,6 +155,8 @@ export interface ToolResult {
    * transcript and the PostToolUse hooks get them instead, with the secret hidden.
    */
   hiddenArgs?: Record<string, unknown>;
+  /** Nothing was done, since the organisation does not allow it: its own sentence, or a key of the managed file (platform/refusal.ts) */
+  notAllowed?: string;
   /** The run ends once this reply's calls are done: the tool handed over what the run was for (a flow's finish_step) */
   last?: true;
 }
