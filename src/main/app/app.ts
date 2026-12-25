@@ -15,7 +15,7 @@ import { windowConfig } from '../providers';
 import { settingsLayer, type SettingsLayer } from '../config';
 import type { McpManager } from '../mcp';
 import { builtInToolNames, SessionRuntime } from '../agent';
-import { SessionStore, toTranscript } from '../sessions';
+import { DraftStore, SessionStore, toTranscript } from '../sessions';
 import { loadSkills, skillsOn } from '../workspace';
 import type { TerminalManager } from '../tools';
 import { LOAD_TOOLS, type Tool } from '../tools';
@@ -150,6 +150,8 @@ export class AppHost implements App {
   readonly userData: string;
   readonly appRoot: string;
   readonly store: SessionStore;
+  /** What the user typed and no agent has got yet */
+  readonly drafts: DraftStore;
   readonly runtime: SessionRuntime;
   readonly terminal?: TerminalManager;
   readonly artifacts?: ArtifactStore;
@@ -190,9 +192,12 @@ export class AppHost implements App {
     this.settings = opts.settings ?? settingsLayer;
     this.terminal = opts.terminal;
     this.artifacts = opts.artifacts;
-    this.store = new SessionStore(opts.sessionsDir ?? path.join(opts.userData, 'sessions'));
+    const sessionsDir = opts.sessionsDir ?? path.join(opts.userData, 'sessions');
+    this.store = new SessionStore(sessionsDir);
     // (the first quit handler registered is the last to run)
     this.onQuit(() => this.store.saveUnsaved());
+    this.drafts = new DraftStore(path.join(sessionsDir, 'drafts'), this.store, () => this.scheduleListPush());
+    this.onQuit(() => this.drafts.flush());
 
     this.events = { on: (cb) => this.runtime.onEvent(cb) };
     this.tools = {
@@ -255,6 +260,7 @@ export class AppHost implements App {
 
     this.runtime = new SessionRuntime({
       store: this.store,
+      drafts: this.drafts,
       config: () => this.cfg,
       configIn: (cwd) => this.configIn(cwd),
       skills: (cwd) => skillsOn(loadSkills(cwd, this.appRoot), this.configIn(cwd).skillsOff),
@@ -300,11 +306,12 @@ export class AppHost implements App {
     });
 
     this.rpc.handle('commands.list', () => this.commands.list());
-    this.rpc.handle('commands.run', async (name, args) => {
+    this.rpc.handle('commands.run', async (name, args, session) => {
       const cmd = this.commandMap.get(String(name ?? '').replace(/^\//, ''));
       if (!cmd) return { error: `Unknown command /${name}` };
+      if (session && !this.store.get(String(session))) return { error: 'That session is gone.' };
       try {
-        const r = await cmd.run(String(args ?? ''), { sessionId: this.runtime.foregroundId() });
+        const r = await cmd.run(String(args ?? ''), { sessionId: session ? String(session) : this.runtime.foregroundId() });
         return r && typeof r === 'object' ? r : {};
       } catch (err) {
         return { error: err instanceof Error ? err.message : String(err) };
@@ -322,6 +329,10 @@ export class AppHost implements App {
       if (!s) throw new Error(`No conversation ${id}`);
       return toTranscript(s, { running: this.runtime.isRunning(s.id) });
     });
+    this.rpc.handle('drafts.get', (id) => ({ ...this.drafts.get(String(id)), unsent: this.drafts.unsent(String(id)) }));
+    this.rpc.handle('drafts.save', (id, draft, taken) => this.drafts.save(String(id), draft, taken));
+    this.rpc.handle('drafts.hold', (id, message) => this.drafts.hold(String(id), message));
+    this.rpc.handle('drafts.release', (id, message) => this.drafts.release(String(id), String(message)));
     this.rpc.handle('config.defaultWorkDir', () => {
       const dir = defaultWorkDir();
       try {
@@ -446,7 +457,7 @@ export class AppHost implements App {
     if (this.listTimer) return;
     this.listTimer = setTimeout(() => {
       this.listTimer = null;
-      this.push('sessions:changed', this.runtime.list());
+      this.push('sessions:changed', this.runtime.list(true));
     }, 40);
   }
 

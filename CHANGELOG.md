@@ -52,6 +52,9 @@
 ### Fixed
 
 - **Keys with special characters.** A key with an accent, a space at its end or a line break is kept in the Keychain too, and one macOS does not give back leaves no copy there.
+- **What you type stays.** Each session keeps its text and images over a switch, a reload and a quit, and a message that did not arrive comes back ([details](docs/reference.md#sessions)).
+- **The right session.** A message, a commit or a pull request goes to the session you made it in, also when you open another one meanwhile.
+- **Compacting one session.** `/compact` and slow commands no longer block the chat bar of every other session.
 - **Typing never answers a card.** A letter typed in the chat bar while a card waits stays text, and a card you cannot see takes no key ([details](docs/reference.md#approval-cards)).
 - **Two projects at once.** A session keeps its own project's settings, variables, hooks and MCP servers when another project is on screen ([details](docs/reference.md#sessions)).
 - **A full disk.** A conversation that cannot be saved no longer keeps its session busy for good: you are told, the run ends as it should, and it is saved as soon as that works ([details](docs/reference.md#sessions)).

@@ -121,9 +121,9 @@ const BRIEF = '## 1. Request and intent\nRead the notes and remember the code wo
     fs.writeFileSync(path.join(cwd, 'a.txt'), 'one\n');
     rt.setForeground(id);
     dist('app/commit.js').setupCommit(app);
-    const { root } = await app.invokeRpc('commit.info', []);
+    const { root } = await app.invokeRpc('commit.info', [id]);
     state.replies.push({ nonStream: true, content: 'Add a', when: about('You write git commit messages', 'commits') });
-    const suggestion = await app.invokeRpc('commit.suggest', [['a.txt'], root]);
+    const suggestion = await app.invokeRpc('commit.suggest', [id, ['a.txt'], root]);
     check('4: a commit message comes from its own', suggestion === 'Add a' && same(asked(), ['commits']), [suggestion, asked()]);
 
     reset();

@@ -76,6 +76,8 @@ export interface Session {
   /** Set once this session (a sub-session or fork) was merged into another: that session's id, and when (see subagents) */
   mergedInto?: string;
   mergedAt?: number;
+  /** The first words of what the chat bar holds for it, or of a message that did not arrive (drafts.ts); not copied to a fork */
+  drafted?: string;
   /** Set once the user renamed the session or a title was generated; save() then stops deriving one. */
   titleLocked?: boolean;
   messages: Msg[];
@@ -233,11 +235,13 @@ export function imageUrls(content: unknown): string[] {
 export function toMeta(s: Session): SessionMeta {
   return {
     id: s.id,
-    title: s.title,
+    // (one with only a draft is known by that)
+    title: s.messages.length || s.titleLocked ? s.title : (s.drafted ?? s.title),
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
     forkedFrom: s.forkedFrom,
     messageCount: s.messages.length,
+    draft: s.drafted !== undefined || undefined,
     titleLocked: s.titleLocked === true,
     plan: latestPlan(s),
     changedFiles: Object.keys(s.changes ?? {}).length,
@@ -546,8 +550,9 @@ export class SessionStore {
     for (const id of [...this.noted]) if (!this.sessions.has(id)) this.dropNotes(id);
   }
 
-  list(): SessionMeta[] {
-    return [...this.sessions.values()].filter((s) => s.messages.length > 0).sort((a, b) => b.updatedAt - a.updatedAt).map(toMeta);
+  /** The sessions with messages, newest first. `drafts`: those with nothing but a draft too */
+  list(drafts = false): SessionMeta[] {
+    return [...this.sessions.values()].filter((s) => s.messages.length > 0 || (drafts && s.drafted !== undefined)).sort((a, b) => b.updatedAt - a.updatedAt).map(toMeta);
   }
 
   get(id: string): Session | undefined {
@@ -559,7 +564,7 @@ export class SessionStore {
     return [...this.sessions.values()];
   }
 
-  /** New empty session. It is only written to disk once it has messages. */
+  /** New empty session. It is only written to disk once it has messages or a draft. */
   create(opts: CreateSessionOptions = {}): Session {
     const now = Date.now();
     const s: Session = { id: randomUUID(), title: NEW_TITLE, createdAt: now, updatedAt: now, messages: [] };
@@ -700,6 +705,23 @@ export class SessionStore {
     this.notify(s, { kind: 'model', model: s.model });
   }
 
+  /** The first words of the session's draft (undefined: it has none). One without messages is kept for as long as it has a draft. */
+  setDrafted(s: Session, line: string | undefined): void {
+    if (line === undefined) delete s.drafted;
+    else s.drafted = line;
+    this.keep(s, line !== undefined);
+  }
+
+  /** A session without messages has a file only while something of it waits to be sent: a draft, or a message still with a hook. */
+  keep(s: Session, waits: boolean): void {
+    if (s.messages.length || !this.sessions.has(s.id)) return;
+    if (waits) this.save(s, false, true);
+    else if (s.drafted === undefined) {
+      this.unsaved.forget(s.id);
+      fs.rmSync(this.file(s.id), { force: true });
+    }
+  }
+
   /** Gives a session a permission mode of its own (Session.mode); it is on disk with the session's next save. */
   setMode(s: Session, mode: PermissionMode): void {
     s.mode = mode;
@@ -708,9 +730,9 @@ export class SessionStore {
 
   /**
    * Writes the session to disk. `touch` bumps updatedAt (the sidebar's sort key); renames pass false. Never throws: one
-   * that cannot be written is told (onSaved) and written again later.
+   * that cannot be written is told (onSaved) and written again later. `empty`: also without a message or a draft (keep).
    */
-  save(s: Session, touch = true): void {
+  save(s: Session, touch = true, empty = false): void {
     // A session deleted while something still held its object (a run that was stopped and is ending) stays deleted.
     if (!this.sessions.has(s.id)) return;
     if (touch) s.updatedAt = Date.now();
@@ -721,7 +743,7 @@ export class SessionStore {
         if (text) s.title = text.length > 48 ? text.slice(0, 47) + '…' : text;
       }
     }
-    if (!s.messages.length) return;
+    if (!s.messages.length && s.drafted === undefined && !empty) return;
     try {
       writeJsonAtomic(this.file(s.id), s);
     } catch (err) {
@@ -730,7 +752,7 @@ export class SessionStore {
     // (what the notes hold is in the file now; a save that failed keeps them)
     this.dropNotes(s.id);
     this.unsaved.written(s);
-    this.notify(s, { kind: 'save', messages: s.messages.length });
+    if (s.messages.length) this.notify(s, { kind: 'save', messages: s.messages.length });
   }
 
   /** Called when a session could not be saved (once, with why) and when it is on disk again (null). */

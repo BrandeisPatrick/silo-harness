@@ -14,14 +14,14 @@ export interface FileHit {
 export interface InstructionsApi {
   /**
    * Appends a bullet to the project's instructions file (the first of SILOHARNESS.md, OPENHARNESS.md, OPENCODER.md, AGENTS.md, CLAUDE.md
-   * in the working directory; SILOHARNESS.md is created when none exists). Returns the file and its short label.
+   * in the session's folder; SILOHARNESS.md is created when none exists). Returns the file and its short label.
    */
-  append(text: string): Promise<{ path: string; label: string }>;
+  append(session: string, text: string): Promise<{ path: string; label: string }>;
 }
 
 export interface FilesApi {
-  /** Fuzzy search over the working directory's files and folders (ignores node_modules, .git, build output …); best matches first */
-  search(query: string, limit?: number): Promise<FileHit[]>;
+  /** Fuzzy search over the files and folders of the session's folder (ignores node_modules, .git, build output …); best matches first */
+  search(session: string, query: string, limit?: number): Promise<FileHit[]>;
 }
 
 export interface CommandInfo {
@@ -85,18 +85,18 @@ export interface ChangePart {
 }
 
 export interface ChangesApi {
-  /** Changed files for the current session, session snapshots first then git-only entries, sorted by relPath */
-  list(): Promise<ChangeEntry[]>;
-  diff(path: string): Promise<ChangeDiff>;
+  /** Changed files of a session, session snapshots first then git-only entries, sorted by relPath */
+  list(session: string): Promise<ChangeEntry[]>;
+  diff(session: string, path: string): Promise<ChangeDiff>;
   /**
    * Restore the file to its original content (remove it if it was added); what is there now goes to the Trash. `agreed`: the
    * user knows that something else changed it too (ChangeDiff.others), else that is refused. Returns the updated list.
    */
-  revert(path: string, agreed?: boolean): Promise<ChangeEntry[]>;
+  revert(session: string, path: string, agreed?: boolean): Promise<ChangeEntry[]>;
   /** Undo one change of a file and leave the others. Fails when the file has changed since the diff. Returns the updated list. */
-  undoPart(path: string, part: ChangePart): Promise<ChangeEntry[]>;
-  /** Put back the change undone last in this session, if the file is still as that left it. Returns the updated list. */
-  putBack(): Promise<ChangeEntry[]>;
+  undoPart(session: string, path: string, part: ChangePart): Promise<ChangeEntry[]>;
+  /** Put back the change undone last in the session, if the file is still as that left it. Returns the updated list. */
+  putBack(session: string): Promise<ChangeEntry[]>;
   /** Open the file with the system's default editor */
   openInEditor(path: string): Promise<void>;
 }

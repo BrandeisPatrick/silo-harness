@@ -173,16 +173,16 @@ function repo(dir, files) {
   app.runtime.setFolders(id, [api, other]);
 
   // ---------- 6. Commits ----------
-  let info = await rpc('commit.info');
+  let info = await rpc('commit.info', id);
   same("the session's own repository first; all of them named", [info.root, info.repositories.map((r) => [path.basename(r.root), r.files])], [web, [['web', 1], ['api', 3], ['other', 3]]]);
-  info = await rpc('commit.info', api);
+  info = await rpc('commit.info', id, api);
   same('another one', [info.root, info.files.map((f) => f.path)], [api, ['one.txt', 'src/route.ts', 'two.txt']]);
-  let made = await rpc('commit.run', { root: api, files: ['one.txt', 'two.txt'], message: 'Add two', branch: 'main' });
+  let made = await rpc('commit.run', { session: id, root: api, files: ['one.txt', 'two.txt'], message: 'Add two', branch: 'main' });
   same('a commit goes to the one it names', [made.ok, git(api, 'log', '-1', '--format=%s').trim(), git(web, 'log', '-1', '--format=%s').trim()], [true, 'Add two', 'First']);
-  made = await rpc('commit.run', { root: tmp, files: ['x'], message: 'x', branch: 'main' });
+  made = await rpc('commit.run', { session: id, root: tmp, files: ['x'], message: 'x', branch: 'main' });
   check("never to one that is not the session's", made.ok === false && /does not work in that repository/.test(made.error), made);
   git(web, 'checkout', '-q', '--', '.');
-  check('nothing left in its own: the next one with changes', (await rpc('commit.info')).root === api);
+  check('nothing left in its own: the next one with changes', (await rpc('commit.info', id)).root === api);
 
   // ---------- 7. silo run ----------
   const config = path.join(tmp, 'config');

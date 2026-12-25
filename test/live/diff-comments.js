@@ -135,7 +135,7 @@ export function rateLimit(req, res, next) {
 
     // During a run it waits in the queue
     app.mock.state.replies.push({ content: 'Slowly done.', delayMs: 4000 });
-    await ev(`oc.send('go on', [])`);
+    await ev(`oc.sessions.current().then((s) => oc.send(s.id, 'go on'))`);
     await app.waitFor(`(async () => (await oc.sessions.list()).some((m) => m.status?.running))()`, 5000, 'a run');
     await comment('count > 100', 'And log it.');
     await app.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 4 });

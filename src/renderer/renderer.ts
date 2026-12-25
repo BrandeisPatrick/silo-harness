@@ -176,8 +176,6 @@ const state = {
   activePlan: null as PlanCard | null,
   debugMcp: null as MockMcpSource | null,
   debugRules: null as RulesApi | null,
-  /** True from Enter until the main process has answered, so a double Enter cannot send twice. */
-  sending: false,
 };
 /** Bumped by every tasks_updated event (and the debug hook), so a session read that started earlier cannot overwrite the list */
 let tasksEpoch = 0;
@@ -550,8 +548,7 @@ const { syncTurns, clearTurns, syncBusyUi, rewindLatest, rewindTo } = createRewi
   renderTranscript,
   showTasks,
   addSystemMessage,
-  restoreComposerText: (text) => restoreComposerText(text),
-  attachImages: (inputs) => attachImages(inputs),
+  giveBack: (session, message) => drafts.giveBack(session, message),
   dialogOpen,
   showInlineError,
   refreshSessions: () => refreshSessions(),
@@ -562,6 +559,7 @@ const { syncTurns, clearTurns, syncBusyUi, rewindLatest, rewindTo } = createRewi
 // ---------- Run state: the status line, compaction status and the context meter (status-line.ts) ----------
 
 const statusLine = createStatusLine({
+  sessionId: () => currentSessionId(),
   boundary: transcriptWrap,
   api: oc,
   config: () => config,
@@ -577,7 +575,6 @@ const statusLine = createStatusLine({
   updateLastGroup: () => toolGroups.updateLastGroup(),
   refreshSessions: () => refreshSessions(),
   openSettings: (section) => openSettings(section),
-  systemMessage: addSystemMessage,
   cleanError,
 });
 const { setStatus, setStatusText, baseVerb, showPlanReady, syncPlanStatus, syncSpin, startCompaction, endCompaction, compactNow, contextMeter, refreshContext } = statusLine;
@@ -824,13 +821,11 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       break;
     }
     case 'queue_dropped': {
-      const msg = queueList.remove(ev.id);
-      if (msg) returnToComposer([msg]);
+      // A run's own message (a hook refused it, or a stop came first) leaves the transcript as well
+      messagesEl.querySelector(`:scope > .msg.user[data-sent="${CSS.escape(ev.id)}"]`)?.remove();
+      void drafts.dropped(currentSessionId(), ev.id, queueList.remove(ev.id));
       break;
     }
-    case 'message_returned':
-      returnTyped(ev.text, ev.attachments);
-      break;
     case 'tasks_updated':
       showTasks(ev.tasks);
       break;
@@ -871,8 +866,7 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       if (!ev.continued) {
         // Queued messages normally come back through queue_dropped before this; anything still listed goes back too.
         // After "Send now" they stay queued for the next run (and the chosen one becomes its bubble).
-        const left = queueList.clear();
-        if (left.length) returnToComposer(left);
+        for (const m of queueList.clear()) void drafts.dropped(currentSessionId(), m.id, m);
       }
       if (!dialogOpen() && !titleEditing() && !isTextField(document.activeElement)) inputEl.focus();
       // The messages of this run now have checkpoints (a debug run_end renders only)
@@ -897,10 +891,11 @@ oc.onAgentEvent((ev, sessionId) => {
 let debugFiles: FileHit[] | null = null;
 
 function searchFiles(query: string, limit: number): Promise<FileHit[]> {
-  return debugFiles ? Promise.resolve(debugFiles.slice(0, limit)) : oc.files.search(query, limit);
+  return debugFiles ? Promise.resolve(debugFiles.slice(0, limit)) : oc.files.search(currentSessionId(), query, limit);
 }
 
-const { updateSendButton, sendPlain, restoreComposerText, returnToComposer, returnTyped, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
+const { drafts, sending, updateSendButton, sendPlain, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
+  sessionId: () => currentSessionId(),
   state,
   oc,
   inputEl,
@@ -935,7 +930,6 @@ const { updateSendButton, sendPlain, restoreComposerText, returnToComposer, retu
   addUserMessage,
   bubbleImage,
   addSystemMessage,
-  addNoticeCard,
   running,
   compacting,
   compactNow,
@@ -944,7 +938,8 @@ const { updateSendButton, sendPlain, restoreComposerText, returnToComposer, retu
   dialogOpen,
   pageOpen,
   showInlineError,
-  startWorktree: (text) => connection.startWorktree(text),
+  startWorktree: (session, text) => connection.startWorktree(session, text),
+  worktreeWanted: () => connection.worktreeWanted(),
   openSettings,
   // Set up further down: reached once the composer is used, never at start-up
   confirmAction: (opts) => confirmAction(opts),
@@ -984,7 +979,7 @@ document.addEventListener('keydown', (e) => {
   if (inTerminal && (e.key === 'Escape' || (e.ctrlKey && !e.metaKey))) return;
   // On a page the session is not on screen: Esc does not stop its run
   if (e.key === 'Escape' && (running() || compacting()?.standalone) && !approvals.waiting() && !isMenuOpen() && !dialogOpen() && !pageOpen()) {
-    void oc.abort();
+    void oc.abort(currentSessionId());
   } else if (e.key === 'Escape') {
     if (escCounts(e) && escEsc.counts()) {
       e.preventDefault();
@@ -1182,6 +1177,8 @@ const sessionsView = createSessionsView({
   syncPlanStatus,
   updatePlanCard: (plan) => planCards.get(plan.id)?.update(plan),
   dropCompaction: statusLine.dropCompaction,
+  startCompaction,
+  drafts,
   queue: queueList,
   tasksEpoch: () => tasksEpoch,
   showSessionTasks,
@@ -1192,6 +1189,7 @@ const sessionsView = createSessionsView({
   closePage: () => pagesView?.close(),
   focusComposer: () => inputEl.focus(),
   systemMessage: addSystemMessage,
+  noticeCard: addNoticeCard,
   showError: showInlineError,
   cleanError,
 });
@@ -1550,7 +1548,7 @@ setupNextStep({
   messages: messagesEl,
   // A reply's label goes straight to the agent. Not sent (a run going, an error): false, and the card stays live.
   send: async (label) => !running() && sendPlain(label),
-  ready: () => !running() && !state.rewinding && !state.sending,
+  ready: () => !running() && !state.rewinding && !sending(),
   canPick: (e) => {
     if (dialogOpen() || pageOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || state.rewinding) return false;
     const t = e.target as HTMLElement;

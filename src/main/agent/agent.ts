@@ -951,8 +951,6 @@ export class Agent {
         console.error('[agent] the end of a run failed:', err);
         this.emit({ type: 'error', message: errorMessage(err) });
       }
-      // The user's message is neither in the conversation nor refused by a hook: it goes back to the composer
-      if (!entered && !queuedId && origin === 'user' && reason !== 'done') this.emit({ type: 'message_returned', text: userText, attachments });
       this.runEnded(reason, { entered, lastText, queuedId, ...this.runResult(this.finishTiming(timer, reason), runSession) });
     }
   }

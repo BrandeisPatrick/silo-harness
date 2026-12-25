@@ -39,7 +39,7 @@ const { check, done } = checker();
   const ask = async (text) => {
     app.mock.state.replies.push({ content: 'Fine.' });
     const n = app.mock.state.requests.length;
-    await app.evaluate(`oc.send(${JSON.stringify(text)}, [])`);
+    await app.evaluate(`oc.sessions.current().then((s) => oc.send(s.id, ${JSON.stringify(text)}))`);
     await app.waitFor(`(async () => (await oc.sessions.list()).every((m) => !m.status?.running))()`, 10_000, 'the run to end');
     return app.mock.state.requests.length > n;
   };

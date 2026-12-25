@@ -107,6 +107,8 @@ const { check, done } = require('./support/check.js');
   check('waiting for the user beats unread', ind({ running: false, attention: 'plan', unread: true }) === 'attention');
   check('unread beats the kind glyph', ind({ running: false, unread: true }) === 'unread');
   check('unread is not shown for the session on screen', ind({ running: false, unread: true }, { current: true }) === 'fork');
+  const mDraft = meta('d1', { origin: 'user', draft: true });
+  check('a draft shows once nothing else is up, and not on the session on screen', indicatorFor(mDraft, { running: false })?.kind === 'draft' && indicatorFor(mDraft, { running: true })?.kind === 'running' && indicatorFor(mDraft, { running: false, unread: true })?.kind === 'unread' && indicatorFor(mDraft, { running: false }, { current: true }) === null);
   check('a parent shows the family glyph', ind({ running: false }, { children: 2 }) === 'family');
   check('a fork shows the fork glyph', ind({ running: false }) === 'fork');
   check('a sub-session shows its glyph; a scheduled run nothing at the end (its lightning is in front)', indicatorFor(meta('s', { origin: 'spawn', parentId: 'q' }), { running: false })?.kind === 'spawn' && indicatorFor(meta('r', { origin: 'schedule' }), undefined) === null);

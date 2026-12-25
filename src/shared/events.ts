@@ -45,10 +45,8 @@ export type AgentEvent =
   | { type: 'changes_updated'; count: number }
   /** A message queued during the run was handed to the model (in queue order); the renderer moves it from the queue into the transcript */
   | { type: 'queue_delivered'; id: string }
-  /** The run ended before a queued message was delivered; the renderer puts it back into the composer */
+  /** The run ended without this message (queued, or refused by a hook); the renderer puts it back into the composer (sessions/drafts.ts keeps it) */
   | { type: 'queue_dropped'; id: string }
-  /** The run ended (a Stop, an error) before the user's message was in the conversation: it goes back to the composer */
-  | { type: 'message_returned'; text: string; attachments: ImageAttachment[] }
   /** The model created or updated an artifact; the main process has already navigated the Browser pane to it */
   | { type: 'artifact'; artifact: ArtifactInfo; action: 'created' | 'updated' }
   /** The agent replaced its task list (update_tasks); an empty list clears the card */
@@ -150,4 +148,6 @@ export interface LiveState {
   /** Question cards (ask_user) waiting for an answer; missing from an older main process */
   questions?: Extract<AgentEvent, { type: 'question_request' }>[];
   queue: QueuedMessage[];
+  /** The conversation is being summarised, in a run or (/compact) without one */
+  compacting?: { reason: 'auto' | 'manual'; startedAt: number };
 }

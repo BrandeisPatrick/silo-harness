@@ -387,7 +387,7 @@ create(opts?: { cwd?; parentId?; origin?: SessionOrigin; title?; foreground? }):
 send(id, text, attachments?, opts?: { origin?: MessageOrigin; from?: string }): SendResult; // run, or queue when running
 stop(id): void;  stopAll(): void;  shutDown(): void;  // the app quits: every run stops and no other starts
 isRunning(id): boolean;  running(): string[];   // at most subagents.maxTotal (6)
-status(id): SessionStatus;  live(id): LiveState;  meta(id): SessionMeta;  list(): SessionMeta[];  // metas carry status
+status(id): SessionStatus;  live(id): LiveState;  meta(id): SessionMeta;  list(drafts?): SessionMeta[];  // metas carry status
 respondApproval(id, ok, always?, scope?): boolean;   // finds the agent holding the card; mode switch / project rule for that session's folder
 respondPlan(sessionId, planId, decision): void;       // marks the plan; build decisions switch the mode and start the build (unless a claimPlans handler takes it)
 claimPlans(fn: (sessionId, plan, decision) => boolean): Disposer;
@@ -401,7 +401,12 @@ Every agent emits through the runtime, which notes the event in the session's Li
 30 ms per session. A queued message goes in before the next model call; `Agent.afterTurn` is the one place that says whether
 a run ends with its turn, and looks at the queue again after a Stop hook and the goal's check. `send` with a non-user origin to a running session queues it like a typed message; if the run is
 stopped before delivery the message is dropped (`queue_dropped`), so the sender decides whether to resend (a message
-from another session is held instead: see Messages between sessions). "Send now" on a queued row (`chat:sendNow` →
+from another session is held instead: see Messages between sessions). What the user typed is kept until it is in the
+conversation: `app.drafts` (src/main/sessions/drafts.ts) holds each session's draft and its undelivered messages in
+`sessions/drafts/`, the window takes both when it shows the session (`drafts.get`), and `list(true)` has the sessions
+with nothing but a draft too. Every call of the window names its session as its first argument, read before the first
+await; a call for a session that is gone is refused ("That session is gone."), and nothing falls back to the
+foreground one. "Send now" on a queued row (`chat:sendNow` →
 `Agent.sendNow(id)`) takes the message out of the queue and cuts the run (`cut()`; a Stop until the next run starts puts it
 back, and nothing follows); the run's end emits
 `run_end { reason, continued: true }` with the agent still `running` and starts the next run with that message at once
@@ -421,7 +426,8 @@ artifact is stored without navigating). Terminal tabs and MCP servers are shared
 - `new Agent(getConfig, browser, store, getSkills(cwd), emit, terminal?, artifacts?, mcp?, opts?: { session?, app?, foreground?, tools?, prompt? })`.
   `run(text, attachments?, { origin?, from? })`, `enqueue(text, attachments?, { origin?, from? })`, `cwd()`.
 - Events added: `user_message { text, images, origin, turn?, from? }` after each user message enters the
-  conversation (`message_returned { text, attachments }` instead when the run ended before the user's message did),
+  conversation (`queue_dropped { id }` instead, with the id `send` gave, when the run ended before the user's message did or a hook
+  refused it: `app.drafts` has it then),
   `assistant_message { text, toolCalls }`, `approval_resolved { id, ok, scope }`, `run_end.text`.
 - A Stop in the middle of a reply keeps its text (`Thoughts.cut`) and adds `STOPPED_NOTE` for the model; calls that had not
   arrived whole are dropped.

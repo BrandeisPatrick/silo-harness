@@ -128,6 +128,8 @@ export type Indicator =
   | { kind: 'running' }
   | { kind: 'attention'; reason: 'approval' | 'question' | 'plan' }
   | { kind: 'unread' }
+  /** The chat bar holds something for it */
+  | { kind: 'draft' }
   /** A session with sessions under it; `count` when collapsed; `hot` when a hidden one runs, waits or is unread */
   | { kind: 'family'; count?: number; hot?: boolean }
   | { kind: 'fork' }
@@ -144,7 +146,7 @@ export function leadFor(meta: SessionMeta): Lead {
 }
 
 /**
- * Priority: running, waiting for the user, unread results (never for the session on screen), then what the session
+ * Priority: running, waiting for the user, unread results and a draft (never for the session on screen), then what the session
  * is: a parent (fork glyph, with the count when collapsed), a fork, a sub-session. A scheduled run and a dream say
  * what they are in front of the title (leadFor), so the right end stays for their state.
  */
@@ -158,6 +160,7 @@ export function indicatorFor(
   if (meta.origin === 'dream' && (st?.attention || meta.dream?.waiting)) return { kind: 'dream', waiting: true };
   if (st?.attention) return { kind: 'attention', reason: st.attention };
   if (st?.unread && !opts.current) return { kind: 'unread' };
+  if (meta.draft && !opts.current && !opts.collapsed) return { kind: 'draft' };
   if (opts.children) return opts.collapsed ? { kind: 'family', count: opts.children, hot: Boolean(opts.hiddenHot) } : { kind: 'family' };
   // A fork sitting under the session it was forked from needs no mark: its place in the tree already says so.
   if (meta.origin === 'fork' || (meta.forkedFrom && meta.origin !== 'spawn' && meta.origin !== 'schedule' && meta.origin !== 'dream')) return opts.nested ? null : { kind: 'fork' };

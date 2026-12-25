@@ -2,20 +2,23 @@
 // and the bar that says what became of it. It takes the place of the list and the diff while it is open.
 
 import type { CommitFile, CommitInfo, CommitRequest, CommitResult, PullRequestResult } from '../../shared/commit';
+import { bus } from '../bus.js';
 import { basename, dirname, escapeHtml } from '../dom.js';
 import { icon } from '../icons.js';
 import { statHtml } from '../widgets/index.js';
 
-/** The app's side of it (app/commit.ts) */
+/** The app's side of it (app/commit.ts): each call names the session and the repository it is about */
 export interface CommitSource {
-  info(root?: string): Promise<CommitInfo | null>;
-  suggest(files: string[], root: string): Promise<string>;
+  info(session: string, root?: string): Promise<CommitInfo | null>;
+  suggest(session: string, files: string[], root: string): Promise<string>;
   run(req: CommitRequest): Promise<CommitResult>;
-  pullRequest(root: string): Promise<PullRequestResult>;
+  pullRequest(session: string, root: string): Promise<PullRequestResult>;
 }
 
 export interface CommitFormOptions {
   source: () => CommitSource;
+  /** The session on screen */
+  sessionId: () => string;
   /** The form opened or closed */
   onOpen: (open: boolean) => void;
   /** Something was committed: the list is read again */
@@ -53,6 +56,9 @@ export function branchFor(message: string): string {
 
 export function createCommitForm(o: CommitFormOptions): CommitForm {
   let info: CommitInfo | null = null;
+  /** The session `info` is about, and a number that each switch of session bumps: what an answer still belongs to */
+  let owner = '';
+  let shown = 0;
   let open = false;
   let busy = false;
   /** Files the user unticked (or, for one that looks like it holds secrets, did not tick) */
@@ -186,12 +192,13 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
 
   async function suggest(): Promise<void> {
     const mine = ++token;
+    const root = info!.root;
     asked = mine;
     syncFoot();
     let text = '';
     let failed = '';
     try {
-      text = await o.source().suggest(chosen().map((f) => f.path), info!.root);
+      text = await o.source().suggest(owner, chosen().map((f) => f.path), root);
       if (!text) failed = 'The model wrote no message. Write one yourself.';
     } catch (err) {
       failed = `No message from the model: ${o.cleanError(err)}`;
@@ -238,17 +245,23 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     if (focus) button.focus();
   }
 
-  async function openPullRequest(root: string): Promise<void> {
-    barGo.disabled = true;
+  /** `mine`: what was shown when the user asked for it (a commit before it may have taken a while) */
+  async function openPullRequest(session: string, root: string, mine = shown): Promise<void> {
+    if (mine === shown) barGo.disabled = true;
     let r: PullRequestResult;
     try {
-      r = await o.source().pullRequest(root);
+      r = await o.source().pullRequest(session, root);
     } catch (err) {
       r = { ok: false, error: o.cleanError(err) };
     }
+    if (mine !== shown) {
+      // The user went on to another session: its own transcript says it
+      bus.emit('notice', session, r.ok ? `${r.existed ? 'Pushed to' : 'Opened'} pull request #${basename(r.url)}: ${r.url}` : `No pull request: ${r.error}`, r.ok ? 'notice' : 'error');
+      return;
+    }
     void refresh();
     if (!r.ok) {
-      say(`<span class="commit-bad" title="${escapeHtml(r.output ?? r.error)}">${escapeHtml(r.error)}</span>`, { label: 'Try again', run: () => void openPullRequest(root) });
+      say(`<span class="commit-bad" title="${escapeHtml(r.output ?? r.error)}">${escapeHtml(r.error)}</span>`, { label: 'Try again', run: () => void openPullRequest(session, root) });
       return;
     }
     const url = r.url;
@@ -266,12 +279,21 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
       return;
     }
     showError(null);
+    // Read now: a hook can take a while, and the pane may show another session's repository by the time it is done
+    const session = owner;
+    const mine = shown;
+    const { github, main, root } = info;
     setBusy(true);
     let r: CommitResult;
     try {
-      r = await o.source().run({ root: info.root, files: chosen().map((f) => f.path), message: messageEl.value, branch: branch() });
+      r = await o.source().run({ session, root, files: chosen().map((f) => f.path), message: messageEl.value, branch: branch() });
     } catch (err) {
       r = { ok: false, error: o.cleanError(err) };
+    }
+    if (mine !== shown) {
+      bus.emit('notice', session, r.ok ? `Committed ${files(r.files)}${r.branch ? ` to ${r.branch}` : ''} (${r.hash}).` : `Not committed: ${r.error}`, r.ok ? 'notice' : 'error');
+      if (r.ok && thenPullRequest) await openPullRequest(session, root, mine);
+      return;
     }
     setBusy(false);
     if (!r.ok) {
@@ -279,26 +301,29 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
       void refresh();
       return;
     }
-    const { github, main, root } = info;
     const said = `Committed ${files(r.files)}${r.branch ? ` to ${escapeHtml(r.branch)}` : ''} <span class="commit-hash">${escapeHtml(r.hash)}</span>`;
     close();
     o.onCommitted();
     if (thenPullRequest) {
       say(`${said}. Opening the pull request…`);
-      await openPullRequest(root);
-    } else say(said, github && r.branch && r.branch !== main ? { label: 'Open pull request', run: () => void openPullRequest(root) } : undefined);
+      await openPullRequest(session, root, mine);
+    } else say(said, github && r.branch && r.branch !== main ? { label: 'Open pull request', run: () => void openPullRequest(session, root) } : undefined);
   }
 
   async function refresh(): Promise<void> {
+    const session = o.sessionId();
+    const mine = shown;
     // (an open form stays with its repository)
-    const next = await o.source().info(open ? info?.root : undefined).catch(() => null);
+    const next = await o.source().info(session, open ? info?.root : undefined).catch(() => null);
+    if (mine !== shown || session !== o.sessionId()) return;
     info = next;
+    owner = session;
     const n = next?.files.length ?? 0;
     // Nothing left to commit, but commits that no pull request has yet
     const waiting = !n && !!next?.github && next.ahead > 0 && !!next.branch && next.branch !== next.main;
     button.hidden = !n && !waiting;
     button.innerHTML = waiting ? `${icon('git-pull-request', 14)}<span>Open pull request</span>` : `<span>Commit…</span>`;
-    button.onclick = waiting ? () => (say('Opening the pull request…'), void openPullRequest(next!.root)) : show;
+    button.onclick = waiting ? () => (say('Opening the pull request…'), void openPullRequest(session, next!.root)) : show;
     if (!open || busy) return;
     if (n) draw();
     else close();
@@ -336,8 +361,9 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
   branchEl.addEventListener('input', syncFoot);
   repoEl.addEventListener('change', async () => {
     const root = repoEl.value;
-    const next = await o.source().info(root).catch(() => null);
-    if (!open || busy || next?.root !== root) return draw();
+    const mine = shown;
+    const next = await o.source().info(owner, root).catch(() => null);
+    if (!open || busy || mine !== shown || next?.root !== root) return draw();
     info = next;
     begin();
   });
@@ -361,6 +387,9 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     isOpen: () => open,
     close: () => close(),
     reset() {
+      shown++;
+      // (a commit under way goes on; its session's transcript says how it went)
+      if (busy) setBusy(false);
       close();
       bar.hidden = true;
       button.hidden = true;

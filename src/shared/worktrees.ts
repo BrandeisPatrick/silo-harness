@@ -19,6 +19,6 @@ export type WorktreeStart = { ok: true; name: string; branch: string; /** Change
 export interface WorktreesRpc {
   /** Why the session on screen cannot start in a worktree of its folder, or null when it can */
   'worktrees.unavailable': () => string | null;
-  /** Moves the session on screen, which has no message yet, into a new worktree named after `text` */
-  'worktrees.start': (text: string) => WorktreeStart;
+  /** Moves the session, which has no message yet, into a new worktree named after `text` */
+  'worktrees.start': (session: string, text: string) => WorktreeStart;
 }

@@ -1648,6 +1648,9 @@ img.shot.openable:hover { filter: brightness(1.03); }
 .attachment:hover .attach-remove, .attachment:focus-within .attach-remove { opacity: 1; }
 .attach-remove:hover { background: var(--text-200); }
 .attach-remove:focus-visible { outline-offset: 1px; }
+/* Sent, and its images are still being made smaller */
+.msg.user.waits .bubble { opacity: 0.65; }
+.msg.user.waits .spinner { display: block; margin-top: 6px; }
 .attachment.pending { display: inline-flex; align-items: center; justify-content: center; border: 1px dashed var(--border); background: var(--bg-200); }
 .attach-note { display: flex; align-items: flex-start; gap: 6px; padding: 12px 12px 0 44px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); cursor: default; }
 .attach-note .icon { flex: none; margin-top: 1px; color: var(--warn); }

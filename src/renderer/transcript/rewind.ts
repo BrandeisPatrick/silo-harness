@@ -2,8 +2,9 @@
 // asks first, takes the session back to that checkpoint and hands the message back to the composer. Also the bubbles'
 // checkpoints, read back after a run, a fork or a compaction, and the busy state that hides the Rewind buttons.
 
-import type { RewindResult, SiloHarnessApi, TranscriptItem } from '../../shared/types';
-import { dataUrlToBlob, type AddResult, type ImageInput } from '../composer/index.js';
+import type { ImageAttachment, QueuedMessage, RewindResult, SiloHarnessApi, TranscriptItem } from '../../shared/types';
+import { bus } from '../bus.js';
+import { messageId } from '../composer/index.js';
 import { cleanError } from '../dom.js';
 import { rpc } from '../rpc.js';
 import type { ConfirmOptions } from '../side-pane/index.js';
@@ -28,8 +29,8 @@ export interface RewindDeps {
   renderTranscript(items: TranscriptItem[]): void;
   showTasks(tasks: unknown): void;
   addSystemMessage(text: string, kind?: 'info' | 'error' | 'notice', group?: string): HTMLElement;
-  restoreComposerText(text: string): void;
-  attachImages(inputs: ImageInput[]): Promise<AddResult>;
+  /** Into the chat bar of the session, or kept for it */
+  giveBack(session: string, message: QueuedMessage): void;
   dialogOpen(): boolean;
   showInlineError(anchor: HTMLElement, message: string): void;
   refreshSessions(): Promise<unknown>;
@@ -38,7 +39,7 @@ export interface RewindDeps {
 }
 
 export function createRewind(deps: RewindDeps) {
-  const { state, oc, shell, messagesEl, sendBtn, inputEl, transcript, setTurn, turnOf, taskList, currentSessionId, running, compacting, confirmAction, renderTranscript, showTasks, addSystemMessage, restoreComposerText, attachImages, dialogOpen, showInlineError, refreshSessions, changesPane, refreshContext } = deps;
+  const { state, oc, shell, messagesEl, sendBtn, inputEl, transcript, setTurn, turnOf, taskList, currentSessionId, running, compacting, confirmAction, renderTranscript, showTasks, addSystemMessage, giveBack, dialogOpen, showInlineError, refreshSessions, changesPane, refreshContext } = deps;
 
   const REWIND_DESCRIPTION = "Removes later messages and undoes the agent's file edits since then, but not changes made by commands.";
   const LEFT_ALONE = 'These files may hold later changes by you, another session or a command, so they stay as they are:';
@@ -120,17 +121,14 @@ export function createRewind(deps: RewindDeps) {
     };
   }
 
-  /** The rewound message's images go back into the composer with its text. */
-  async function restoreImages(srcs: string[]): Promise<void> {
-    const inputs: ImageInput[] = [];
-    srcs.forEach((src, i) => {
-      try {
-        inputs.push({ blob: dataUrlToBlob(src), name: srcs.length > 1 ? `Image ${i + 1}` : 'Image' });
-      } catch {
-        /* not a data: URL the tray can read */
-      }
+  /** The bubble's images, ready for the composer: they were made smaller when they were first attached */
+  function imagesOf(msg: HTMLElement): ImageAttachment[] {
+    const shown = [...msg.querySelectorAll<HTMLImageElement>('.bubble-image img')].filter((img) => (img.getAttribute('src') ?? '').startsWith('data:image/'));
+    return shown.map((img, i) => {
+      const dataUrl = img.getAttribute('src')!;
+      const at = dataUrl.indexOf(',') + 1;
+      return { id: messageId(), name: shown.length > 1 ? `Image ${i + 1}` : 'Image', mime: dataUrl.slice(5, dataUrl.search(/[;,]/)), dataUrl, width: img.naturalWidth, height: img.naturalHeight, size: Math.floor(((dataUrl.length - at) * 3) / 4) };
     });
-    if (inputs.length) await attachImages(inputs);
   }
 
   /** The message a rewind goes back to, quoted in the confirmation: its text (a long one cut short), or its images. */
@@ -162,10 +160,10 @@ export function createRewind(deps: RewindDeps) {
       return true;
     };
     if (busy()) return;
-    const id = currentSessionId();
+    const session = currentSessionId();
     // (when it cannot be told now, the rewind itself leaves such files and says so)
-    const left = await rpc('sessions.changedSince', turn).catch(() => []);
-    if (id !== currentSessionId()) return;
+    const left = await rpc('sessions.changedSince', session, turn).catch(() => []);
+    if (session !== currentSessionId()) return;
     const too = { label: 'Put them back too. What they hold now goes to the Trash.', checked: false };
     const ok = await confirmAction({
       title: 'Rewind to this message?',
@@ -176,28 +174,33 @@ export function createRewind(deps: RewindDeps) {
       danger: true,
     });
     if (!ok || state.rewinding || !msg.isConnected || busy()) return;
-    const images = [...msg.querySelectorAll<HTMLImageElement>('.bubble-image img')].map((img) => img.getAttribute('src') ?? '').filter((src) => src.startsWith('data:image/'));
+    const attachments = imagesOf(msg);
     setRewinding(true);
     let res: RewindResult;
     try {
-      res = await oc.sessions.rewind(turn, too.checked ? left : []);
+      res = await oc.sessions.rewind(session, turn, too.checked ? left : []);
       if (!res || typeof res !== 'object' || !Array.isArray(res.transcript)) throw new Error('The app did not answer.');
     } catch (err) {
       setRewinding(false);
-      addSystemMessage(`Couldn't rewind: ${cleanError(err)}`, 'error');
+      bus.emit('notice', session, `Couldn't rewind: ${cleanError(err)}`, 'error');
       return;
     }
     setRewinding(false);
-    // (files on another machine take a while: another session may be on screen by now)
-    if (id !== currentSessionId()) return void refreshSessions();
+    // The message comes back into the composer of its session (after anything already typed there), caret at the end.
+    const back = (): void => giveBack(session, { id: messageId(), text: typeof res.text === 'string' ? res.text : '', attachments, createdAt: Date.now() });
+    if (session !== currentSessionId()) {
+      // The user went on to another one: its transcript is read when it comes back
+      bus.emit('notice', session, rewindNotice(res).text, 'notice');
+      back();
+      void refreshSessions();
+      return;
+    }
     renderTranscript(res.transcript);
     if (res.session && typeof res.session === 'object' && res.session.id === currentSessionId()) showTasks(res.session.tasks);
     const notice = rewindNotice(res);
     const note = addSystemMessage(notice.text, 'notice');
     if (notice.tip) note.querySelector('span')?.setAttribute('data-tip', notice.tip);
-    // The message comes back into the composer (after anything already typed there), caret at the end.
-    restoreComposerText(typeof res.text === 'string' ? res.text : '');
-    if (images.length) void restoreImages(images);
+    back();
     if (!dialogOpen()) inputEl.focus();
     void refreshSessions();
     void changesPane.refresh();

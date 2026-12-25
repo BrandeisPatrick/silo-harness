@@ -42,6 +42,8 @@ export interface CommitInfo {
 }
 
 export interface CommitRequest {
+  /** The session it is committed from */
+  session: string;
   /** The repository (CommitInfo.root) */
   root: string;
   files: string[];
@@ -56,10 +58,10 @@ export type PullRequestResult = { ok: true; url: string; /** The branch had one:
 
 export interface CommitRpc {
   /** About the repository named, else the first of the session's with something to commit; null when its folders are in none */
-  'commit.info': (root?: string) => CommitInfo | null;
+  'commit.info': (session: string, root?: string) => CommitInfo | null;
   /** A message for these files, written by the session's model ('' when nothing usable came back) */
-  'commit.suggest': (files: string[], root: string) => string;
+  'commit.suggest': (session: string, files: string[], root: string) => string;
   'commit.run': (req: CommitRequest) => CommitResult;
   /** Pushes the branch checked out and opens its pull request with gh */
-  'commit.pullRequest': (root: string) => PullRequestResult;
+  'commit.pullRequest': (session: string, root: string) => PullRequestResult;
 }

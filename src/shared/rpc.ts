@@ -30,17 +30,19 @@ import type { MachinesRpc } from './machines';
 import type { VoiceRpc } from './voice';
 import type { GoalRpc } from './goal';
 import type { PluginsEvents, PluginsRpc } from './plugins';
+import type { DraftsRpc } from './drafts';
 import type { FlowsEvents, FlowsRpc } from './flows';
 import type { NetworkEvents, NetworkRpc } from './network';
 
 export interface CoreRpc {
   'commands.list': () => CommandInfo[];
-  'commands.run': (name: string, args: string) => CommandResult;
+  /** `session`: the one it was typed in (unset: the one on screen) */
+  'commands.run': (name: string, args: string, session?: string) => CommandResult;
   'sessions.live': (id: string) => LiveState;
   /** A session's transcript without bringing it on screen (sessions.switch does both) */
   'sessions.transcript': (id: string) => TranscriptItem[];
-  /** The files a rewind of the current session to this checkpoint leaves as they are unless told otherwise: something else may have changed them since */
-  'sessions.changedSince': (turn: number) => string[];
+  /** The files a rewind of the session to this checkpoint leaves as they are unless told otherwise: something else may have changed them since */
+  'sessions.changedSince': (session: string, turn: number) => string[];
   /** Gives a session its own permission mode, from its next step on. The window follows config:changed */
   'sessions.setMode': (id: string, mode: PermissionMode) => void;
   /** New sessions start in this session's mode ("Use for new sessions") */
@@ -56,5 +58,5 @@ export interface CoreEvents {
   'sessions:show': string;
 }
 
-export type RpcMethods = CoreRpc & CommitRpc & FoldersRpc & MachinesRpc & VoiceRpc & ModsRpc & ContextRpc & HistoryRpc & ImagesRpc & SchedulesRpc & PowerRpc & SubagentsRpc & RemoteRpc & SettingsRpc & DreamingRpc & ProvidersRpc & HooksRpc & BrowserRpc & ChatCardsRpc & AutoModeRpc & UpdatesRpc & WorktreesRpc & GoalRpc & PluginsRpc & FlowsRpc & NetworkRpc;
+export type RpcMethods = CoreRpc & DraftsRpc & CommitRpc & FoldersRpc & MachinesRpc & VoiceRpc & ModsRpc & ContextRpc & HistoryRpc & ImagesRpc & SchedulesRpc & PowerRpc & SubagentsRpc & RemoteRpc & SettingsRpc & DreamingRpc & ProvidersRpc & HooksRpc & BrowserRpc & ChatCardsRpc & AutoModeRpc & UpdatesRpc & WorktreesRpc & GoalRpc & PluginsRpc & FlowsRpc & NetworkRpc;
 export type RpcEvents = CoreEvents & ModsEvents & SchedulesEvents & PowerEvents & RemoteEvents & SettingsEvents & DreamingEvents & HooksEvents & BrowserEvents & ChatCardsEvents & UpdatesEvents & AutoModeEvents & PluginsEvents & FlowsEvents & NetworkEvents;

@@ -9,6 +9,7 @@ import type { ConfirmOptions } from '../side-pane/index.js';
 import { chatGptSignIn, offersChatGpt } from './chatgpt.js';
 import { activeProvider, sessionProvider, usesOllama } from './provider-view.js';
 import { closeMenu, createFolderRow, dirName, folderChoices, menuAnchoredTo, openMachineDialog, openMenu } from '../widgets/index.js';
+import { bus } from '../bus.js';
 import { rpc } from '../rpc.js';
 import { cleanChecks, createSetupStrip, hasModel, isLocalOllama, ollamaAddress, ollamaServeCommand, pullCommand, type SetupChecks, type SetupId, type SetupLine } from './setup.js';
 import type { createTerminalPane } from '../side-pane/index.js';
@@ -354,17 +355,19 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     canWorktree: async () => (await rpc('worktrees.unavailable')) === null,
   });
 
+  /** Worktree is pressed on the welcome screen of an empty session */
+  const worktreeWanted = (): boolean => !emptyState.hidden && folderRow.worktreeWanted();
+
   /**
    * Before an empty session's first message, when Worktree is pressed: the session moves into a new git worktree named
    * after the message. Returns why it could not (the message is then not sent), or null.
    */
-  async function startWorktree(text: string): Promise<string | null> {
-    if (emptyState.hidden || !folderRow.worktreeWanted()) return null;
+  async function startWorktree(session: string, text: string): Promise<string | null> {
     const project = config().workingDirectory;
-    const res = await folderRow.makingWorktree(() => rpc('worktrees.start', text).catch((err: unknown) => ({ ok: false as const, error: cleanError(err) })));
+    const res = await folderRow.makingWorktree(() => rpc('worktrees.start', session, text).catch((err: unknown) => ({ ok: false as const, error: cleanError(err) })));
     if (!res.ok) return res.error;
     const n = res.uncommitted;
-    notice(`Working in a new git worktree, on ${res.branch}.${res.extras}${n ? ` ${n} changed file${n === 1 ? '' : 's'} not committed ${n === 1 ? 'stays' : 'stay'} in ${tilde(project)}.` : ''}`);
+    bus.emit('notice', session, `Working in a new git worktree, on ${res.branch}.${res.extras}${n ? ` ${n} changed file${n === 1 ? '' : 's'} not committed ${n === 1 ? 'stays' : 'stay'} in ${tilde(project)}.` : ''}`, 'notice');
     return null;
   }
 
@@ -425,6 +428,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     checkConnection,
     configApplied,
     renderRecent,
+    worktreeWanted,
     startWorktree,
     chooseFolder,
     /** "Start Ollama" ran and Ollama has not answered yet */

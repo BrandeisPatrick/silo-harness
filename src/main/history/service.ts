@@ -533,7 +533,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
 
   // ---------- Trash ----------
 
-  const pushList = () => app.push('sessions:changed', app.runtime.list());
+  const pushList = () => app.push('sessions:changed', app.runtime.list(true));
 
   function restore(id: string): Session {
     const key = String(id);

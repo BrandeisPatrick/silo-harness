@@ -5,11 +5,14 @@
 
 import type { AppConfig, PermissionMode, SiloHarnessApi } from '../../shared/types';
 import { createContextMeter, normalizeContext } from '../transcript/index.js';
+import { bus } from '../bus.js';
 import { byId, formatCount } from '../dom.js';
 import { sessionProvider } from './provider-view.js';
 import { elapsedText as elapsed } from '../transcript/index.js';
 
 export interface StatusLineDeps {
+  /** The session on screen */
+  sessionId(): string;
   /** The context meter's popover stays inside this element */
   boundary: HTMLElement;
   api: Pick<SiloHarnessApi, 'compact' | 'context'>;
@@ -29,11 +32,10 @@ export interface StatusLineDeps {
   updateLastGroup(): void;
   refreshSessions(): Promise<unknown>;
   openSettings(section?: string): void;
-  systemMessage(text: string, kind: 'error'): void;
   cleanError(err: unknown): string;
 }
 
-export function createStatusLine({ boundary, api, config, currentMode, composerHasContent, planPending, planIsLast, startingOllama, updateSendButton, syncPlaceholder, syncBusyUi, setRunningStatus, updateLastGroup, refreshSessions, openSettings, systemMessage, cleanError }: StatusLineDeps) {
+export function createStatusLine({ sessionId, boundary, api, config, currentMode, composerHasContent, planPending, planIsLast, startingOllama, updateSendButton, syncPlaceholder, syncBusyUi, setRunningStatus, updateLastGroup, refreshSessions, openSettings, cleanError }: StatusLineDeps) {
   const statusLine = byId('status-line');
   const statusText = byId('status-text');
   const statusTime = byId('status-time');
@@ -198,19 +200,20 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
    * a run. Otherwise it is an auto-compaction inside a run, which only swaps the status text until it ends.
    */
   let compacting: { reason: 'auto' | 'manual'; standalone: boolean; prevText: string } | null = null;
-  /** Set when a compact_end with an error arrives, so oc.compact()'s own error is not shown a second time */
-  let compactErrorShown = false;
+  /** Sessions whose compact_end came with an error, so oc.compact()'s own error is not shown a second time */
+  const compactErrorShown = new Set<string>();
 
-  function startCompaction(reason: 'auto' | 'manual'): void {
+  /** `startedAt`: when one that was under way before this session came on screen began */
+  function startCompaction(reason: 'auto' | 'manual', startedAt = Date.now()): void {
     if (running) {
       const prev = statusText.textContent ?? '';
       compacting = { reason, standalone: false, prevText: prev && prev !== COMPACTING_TEXT ? prev : baseVerb() };
       setStatusText(COMPACTING_TEXT);
     } else {
       compacting = { reason, standalone: true, prevText: '' };
-      runStartedAt = Date.now();
+      runStartedAt = startedAt;
       setStatus('run', COMPACTING_TEXT);
-      statusTime.textContent = '0s';
+      statusTime.textContent = elapsed(Date.now() - startedAt);
       statusTokens.hidden = true;
       statusCost.hidden = true;
       window.clearInterval(timer);
@@ -243,16 +246,16 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
   }
 
   /** /compact and the context meter's "Compact now": failures show as an error notice in the transcript. */
-  async function compactNow(focus?: string): Promise<void> {
-    compactErrorShown = false;
+  async function compactNow(session: string, focus?: string): Promise<void> {
+    compactErrorShown.delete(session);
     let res: { ok: boolean; error?: string };
     try {
-      const r = await api.compact(focus || undefined);
+      const r = await api.compact(session, focus || undefined);
       res = r && typeof r === 'object' ? r : { ok: false, error: 'The app did not answer.' };
     } catch (err) {
       res = { ok: false, error: cleanError(err) };
     }
-    if (!res.ok && !compactErrorShown) systemMessage(res.error || "Couldn't compact the conversation.", 'error');
+    if (!res.ok && !compactErrorShown.has(session)) bus.emit('notice', session, res.error || "Couldn't compact the conversation.", 'error');
   }
 
   /** The context meter: from 'context' events, oc.context() after a reload or session switch, and the debug hook. */
@@ -260,7 +263,7 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
     button: byId<HTMLButtonElement>('context-meter'),
     boundary,
     busy: () => running || compacting !== null,
-    compact: () => void compactNow(),
+    compact: () => void compactNow(sessionId()),
     openSettings: () => {
       const cfg = config();
       // Settings has the window's size for the app's provider; a session on another one gets the provider's row
@@ -270,8 +273,10 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
   });
 
   async function refreshContext(): Promise<void> {
+    const session = sessionId();
     try {
-      contextMeter.set(normalizeContext(await api.context()));
+      const context = await api.context(session);
+      if (session === sessionId()) contextMeter.set(normalizeContext(context));
     } catch {
       /* no session yet: the meter waits for a context event */
     }
@@ -334,17 +339,12 @@ export function createStatusLine({ boundary, api, config, currentMode, composerH
       }
     },
     /** Another session comes on screen: the compaction status of the one before goes with it */
-    dropCompaction: () => {
-      if (compacting) {
-        compacting = null;
-        statusLine.classList.remove('compacting');
-      }
-    },
+    dropCompaction: endCompaction,
     reportUsage,
     reportCost,
     /** A compact_end with an error arrived: compactNow's own error is not shown a second time */
     compactFailed: () => {
-      compactErrorShown = true;
+      compactErrorShown.add(sessionId());
     },
     compactNow,
     contextMeter,

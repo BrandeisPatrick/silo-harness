@@ -96,7 +96,7 @@ esac
     await app.realClick(`${card(128)}.querySelector('.pr-keep input')`);
     await app.waitFor(`/try 1 of 3/i.test(${card(128)}.querySelector('.pr-keep-note').textContent)`, 10_000, 'the try on the first one');
     await sleep(400);
-    await ev(`oc.abort()`);
+    await ev(`oc.sessions.current().then((s) => oc.abort(s.id))`);
     await app.waitFor(`/Stopped: you stopped the run/.test(${card(128)}.querySelector('.pr-keep-note').textContent)`, 10_000, 'the note');
     check('a stopped run switches it off, says why, and Fix is back', (await ev(`${card(128)}.querySelector('.pr-keep input').checked`)) === false && (await ev(`${card(128)}.querySelector('.pr-fix').hidden`)) === false);
 

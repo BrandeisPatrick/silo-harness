@@ -14,14 +14,14 @@ const api: SiloHarnessApi = {
   listOllamaModels: (): Promise<string[]> => ipcRenderer.invoke('models:list'),
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
 
-  send: (text: string, attachments?: ImageAttachment[]): Promise<SendResult> => ipcRenderer.invoke('chat:send', text, attachments ?? []),
+  send: (session: string, text: string, attachments?: ImageAttachment[]): Promise<SendResult> => ipcRenderer.invoke('chat:send', session, text, attachments ?? []),
   unqueue: (id: string): Promise<boolean> => ipcRenderer.invoke('chat:unqueue', id),
   sendNow: (id: string): Promise<boolean> => ipcRenderer.invoke('chat:sendNow', id),
-  queue: (): Promise<QueuedMessage[]> => ipcRenderer.invoke('chat:queue'),
+  queue: (session: string): Promise<QueuedMessage[]> => ipcRenderer.invoke('chat:queue', session),
   modelCapabilities: (): Promise<ModelCapabilities> => ipcRenderer.invoke('models:capabilities'),
-  abort: (): Promise<void> => ipcRenderer.invoke('chat:abort'),
-  compact: (focus?: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('chat:compact', focus ?? ''),
-  context: (): Promise<ContextInfo> => ipcRenderer.invoke('chat:context'),
+  abort: (session: string): Promise<void> => ipcRenderer.invoke('chat:abort', session),
+  compact: (session: string, focus?: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('chat:compact', session, focus ?? ''),
+  context: (session: string): Promise<ContextInfo> => ipcRenderer.invoke('chat:context', session),
   mcp: {
     list: (): Promise<McpServerInfo[]> => ipcRenderer.invoke('mcp:list'),
     add: (name: string, spec: string, scope: McpScope, env?: Record<string, string>, headers?: Record<string, string>): Promise<McpServerInfo[]> => ipcRenderer.invoke('mcp:add', name, spec, scope, env ?? {}, headers ?? {}),
@@ -42,10 +42,10 @@ const api: SiloHarnessApi = {
   respondApproval: (id: string, ok: boolean, always?: boolean, scope?: ApprovalScope): Promise<AppConfig> => ipcRenderer.invoke('approval:response', id, ok, always, scope ?? 'session'),
   respondQuestion: (id: string, answers: QuestionAnswer[] | null): Promise<boolean> => ipcRenderer.invoke('question:response', id, answers),
   files: {
-    search: (query: string, limit?: number): Promise<FileHit[]> => ipcRenderer.invoke('files:search', query, limit ?? 50),
+    search: (session: string, query: string, limit?: number): Promise<FileHit[]> => ipcRenderer.invoke('files:search', session, query, limit ?? 50),
   },
   instructions: {
-    append: (text: string): Promise<{ path: string; label: string }> => ipcRenderer.invoke('instructions:append', text),
+    append: (session: string, text: string): Promise<{ path: string; label: string }> => ipcRenderer.invoke('instructions:append', session, text),
   },
   rules: {
     list: (): Promise<ProjectRules> => ipcRenderer.invoke('rules:list'),
@@ -76,17 +76,17 @@ const api: SiloHarnessApi = {
     switch: (id: string): Promise<TranscriptItem[]> => ipcRenderer.invoke('sessions:switch', id),
     delete: (id: string): Promise<SessionMeta> => ipcRenderer.invoke('sessions:delete', id),
     rename: (id: string, title: string): Promise<SessionMeta> => ipcRenderer.invoke('sessions:rename', id, title),
-    rewind: (turn: number, agreed?: string[]): Promise<RewindResult> => ipcRenderer.invoke('sessions:rewind', turn, agreed),
+    rewind: (session: string, turn: number, agreed?: string[]): Promise<RewindResult> => ipcRenderer.invoke('sessions:rewind', session, turn, agreed),
   },
   skills: {
     list: (): Promise<SkillInfo[]> => ipcRenderer.invoke('skills:list'),
   },
   changes: {
-    list: (): Promise<ChangeEntry[]> => ipcRenderer.invoke('changes:list'),
-    diff: (p: string): Promise<ChangeDiff> => ipcRenderer.invoke('changes:diff', p),
-    revert: (p: string, agreed?: boolean): Promise<ChangeEntry[]> => ipcRenderer.invoke('changes:revert', p, agreed),
-    undoPart: (p: string, part: ChangePart): Promise<ChangeEntry[]> => ipcRenderer.invoke('changes:undo-part', p, part),
-    putBack: (): Promise<ChangeEntry[]> => ipcRenderer.invoke('changes:put-back'),
+    list: (session: string): Promise<ChangeEntry[]> => ipcRenderer.invoke('changes:list', session),
+    diff: (session: string, p: string): Promise<ChangeDiff> => ipcRenderer.invoke('changes:diff', session, p),
+    revert: (session: string, p: string, agreed?: boolean): Promise<ChangeEntry[]> => ipcRenderer.invoke('changes:revert', session, p, agreed),
+    undoPart: (session: string, p: string, part: ChangePart): Promise<ChangeEntry[]> => ipcRenderer.invoke('changes:undo-part', session, p, part),
+    putBack: (session: string): Promise<ChangeEntry[]> => ipcRenderer.invoke('changes:put-back', session),
     openInEditor: (p: string): Promise<void> => ipcRenderer.invoke('changes:open', p),
   },
   plan: {

@@ -194,7 +194,7 @@ export interface SendResult {
   reason?: 'empty' | 'gone' | 'busy' | 'full';
   /** A run was in progress, so the message was queued; it reaches the model after the current step (see queue_delivered) */
   queued?: boolean;
-  /** The queued message's id */
+  /** The message's id: queue_delivered and queue_dropped name it */
   id?: string;
 }
 
@@ -216,6 +216,8 @@ export interface SessionMeta {
   updatedAt: number;
   forkedFrom?: string;
   messageCount: number;
+  /** The chat bar holds something for it, or a message sent there did not arrive (its title says it while it has no message) */
+  draft?: boolean;
   /** True once the user renamed the session or the model generated a title; derived titles no longer overwrite it */
   titleLocked?: boolean;
   /** The most recent plan proposed in this session, if any */
@@ -291,10 +293,10 @@ export interface SessionsApi {
   delete(id: string): Promise<SessionMeta>;
   rename(id: string, title: string): Promise<SessionMeta>;
   /**
-   * Rewinds the current session to the checkpoint of a user message (its `turn`): files the agent wrote or edited
+   * Rewinds the session to the checkpoint of a user message (its `turn`): files the agent wrote or edited
    * after it are restored to their content at that point (changes made by commands are not undone), the messages
    * from it on are removed, and its text comes back for the composer. Only between runs. A file that something else may
    * have changed since stays as it is, unless `agreed` names it as sessions.changedSince does.
    */
-  rewind(turn: number, agreed?: string[]): Promise<RewindResult>;
+  rewind(session: string, turn: number, agreed?: string[]): Promise<RewindResult>;
 }

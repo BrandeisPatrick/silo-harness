@@ -159,10 +159,10 @@ const refusal = (p) => p.then(() => null, (e) => (e instanceof wt.WorktreeError 
 
   const main = rt.foregroundId();
   check('worktrees.unavailable: null in the repository', (await rpc('worktrees.unavailable')) === null);
-  const started = await rpc('worktrees.start', 'Add a dark theme to the settings page please');
+  const started = await rpc('worktrees.start', main, 'Add a dark theme to the settings page please');
   const themed = app.store.get(main);
   check('worktrees.start: the session on screen works in the new worktree', started.ok && started.branch === 'silo/add-a-dark-theme-to-the-settings-page' && themed.cwd === app.config().workingDirectory && worktreeOf(themed.cwd)?.name === started.name, [started, themed.cwd]);
-  check('…once', (await rpc('worktrees.start', 'again')).ok === false && /already/.test(await rpc('worktrees.unavailable')));
+  check('…once', (await rpc('worktrees.start', main, 'again')).ok === false && /already/.test(await rpc('worktrees.unavailable')));
   check('…and the recent folders have the project', app.config().recentDirs[0] === app1 && !app.config().recentDirs.some((d) => worktreeOf(d)), app.config().recentDirs);
   const prompt = worktreePrompt(themed.cwd);
   check('the prompt names the worktree, its branch and the project, and only there', prompt.includes(themed.cwd) && prompt.includes(started.branch) && prompt.includes(app1) && worktreePrompt(app1) === '', prompt);
@@ -227,7 +227,7 @@ const refusal = (p) => p.then(() => null, (e) => (e instanceof wt.WorktreeError 
   fs.symlinkSync(app1, alias);
   const viaLink = rt.create({ cwd: alias }).id;
   rt.setForeground(viaLink);
-  const byLink = await rpc('worktrees.start', 'By another path');
+  const byLink = await rpc('worktrees.start', rt.foregroundId(), 'By another path');
   const lk = app.store.get(viaLink);
   lk.title = 'Linked';
   lk.messages.push({ role: 'user', content: 'hi' });
@@ -249,7 +249,7 @@ const refusal = (p) => p.then(() => null, (e) => (e instanceof wt.WorktreeError 
 
   // Deleting a session
   rt.setForeground(rt.create({ cwd: app1 }).id);
-  const idleStart = await rpc('worktrees.start', 'Nothing done here');
+  const idleStart = await rpc('worktrees.start', rt.foregroundId(), 'Nothing done here');
   const nothing = app.store.get(rt.foregroundId());
   const nothingDir = nothing.cwd;
   rt.setForeground(parent);
@@ -302,7 +302,7 @@ const refusal = (p) => p.then(() => null, (e) => (e instanceof wt.WorktreeError 
   const events = [];
   const off = app.events.on((id, ev) => events.push(ev));
   const sid = rt.foregroundId();
-  const made8 = await rpc('worktrees.start', 'Set me up');
+  const made8 = await rpc('worktrees.start', sid, 'Set me up');
   check('8: the window is told what it has and what runs', made8.ok && made8.extras.startsWith(' It has copies of .env, .env.pem') && made8.extras.includes('” runs there first.'), made8);
   check('8: nothing ran before the first message', !fs.existsSync(path.join(app.store.get(sid).cwd, 'where.log')));
   state.replies.push({ content: 'ok' });
@@ -336,7 +336,7 @@ const refusal = (p) => p.then(() => null, (e) => (e instanceof wt.WorktreeError 
   await cmd('setup sleep 30');
   rt.setForeground(rt.create({ cwd: app8 }).id);
   const stopId = rt.foregroundId();
-  await rpc('worktrees.start', 'Stopped');
+  await rpc('worktrees.start', stopId, 'Stopped');
   const t0 = Date.now();
   rt.send(stopId, 'go');
   await waitFor(() => events.some((e) => e.type === 'hook_status' && /sleep 30/.test(e.text)), 5000, 'the setup to start');

@@ -188,7 +188,7 @@ const { check, done } = checker();
     await app.send('Run the long job');
     await app.waitFor(`Boolean(document.querySelector('#messages > .tool-group.live'))`, 15_000, 'the long call');
     await sleep(1200);
-    await app.evaluate('oc.abort()');
+    await app.evaluate('oc.sessions.current().then((s) => oc.abort(s.id))');
     await idle();
     t = await lastTurn();
     check('interrupted: "Ran a command · Ns", open, nothing hidden', /^Ran a command · \d+s$/.test(t.label) && t.expanded === 'true' && t.nodes.every((n) => n.shown), t);

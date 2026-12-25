@@ -5,6 +5,7 @@ export { type AddResult, attachmentLabel, createAttachmentTray, dataUrlToBlob, t
 export { createComposerHistory, createDoublePress, createInstructionFiles, memoryText, oneLine } from './composer.js';
 export { createComposerView } from './composer-view.js';
 export { appendWithMentions, createMentionPicker, normalizeMention } from './mentions.js';
+export { type ComposerDrafts, messageId } from './drafts.js';
 export { createGoalStrip } from './goal-strip.js';
 export { createQueueList } from './queue.js';
 export { createSlashMenu } from './slash-menu.js';

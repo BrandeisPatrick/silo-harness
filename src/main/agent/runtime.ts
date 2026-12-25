@@ -3,6 +3,7 @@
 // tagged with its session, so the runtime always knows what is in flight in each session (LiveState) and whether it
 // needs the user (SessionStatus). No Electron here: the headless tests drive it directly.
 
+import { randomUUID } from 'node:crypto';
 import { subagentLimits } from '../config';
 import { cardRules, isPermissionMode, normalizeStoredRules } from '../permissions';
 import { projectFolder } from '../platform';
@@ -14,13 +15,15 @@ import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
 import type { McpManager } from '../mcp';
 import { sessionServers, withMcpNames } from '../mcp';
-import { planWaits, toMeta, type Session, type SessionStore } from '../sessions';
+import { type DraftStore, planWaits, toMeta, type Session, type SessionStore } from '../sessions';
 import { type Skill, withFolder } from '../workspace';
 import type { TerminalManager } from '../tools';
 import type { Tool } from '../tools';
 
 export interface RuntimeOptions {
   store: SessionStore;
+  /** Keeps what the user sent until the agent has it (without it, bare tests: nothing is kept) */
+  drafts?: DraftStore;
   config: () => AppConfig;
   /** The config in a folder that may not be the one on screen (App.configIn); without it every session has the app's */
   configIn?: (cwd: string) => AppConfig;
@@ -89,6 +92,7 @@ interface Live {
   approvals: Map<string, Extract<AgentEvent, { type: 'approval_request' }>>;
   /** ask_user cards waiting for an answer */
   questions: Map<string, Extract<AgentEvent, { type: 'question_request' }>>;
+  compacting?: LiveState['compacting'];
   /** What the run in progress began on, in a session with no model of its own: its first reply makes it the session's */
   model?: SessionModel;
 }
@@ -129,6 +133,8 @@ export class SessionRuntime {
   /** Tools made for one session alone, by its id (handTool) */
   private readonly handed = new Map<string, Tool>();
   private readonly stopListeners = new Set<() => void>();
+  /** The message a run starts with, until it is in the conversation, by session */
+  private readonly starting = new Map<string, string>();
 
   constructor(private readonly opts: RuntimeOptions) {
     this.fg = opts.store.create({ cwd: opts.config().workingDirectory, origin: 'user' }).id;
@@ -309,14 +315,41 @@ export class SessionRuntime {
     } catch (err) {
       return { ok: false, reason: 'gone', error: err instanceof Error ? err.message : String(err) };
     }
+    const typed = !opts.origin || opts.origin === 'user' || opts.origin === 'queue' || opts.origin === 'remote';
     if (agent.running) {
       const queued = agent.enqueue(text, attachments, { ...opts, origin: opts.origin ?? 'queue' });
+      if (typed) this.opts.drafts?.hold(id, queued, true);
       return { ok: true, queued: true, id: queued.id };
     }
     const wait = this.whyWait(agent);
     if (wait) return { ok: false, ...wait };
-    agent.run(text, attachments, opts).catch((err: unknown) => console.error('[agent] run failed', err));
-    return { ok: true };
+    const message = { id: randomUUID(), text, attachments, createdAt: Date.now() };
+    if (typed) {
+      this.opts.drafts?.hold(id, message, true);
+      this.starting.set(id, message.id);
+    }
+    agent.run(text, attachments, opts).catch((err: unknown) => {
+      console.error('[agent] run failed', err);
+      this.started(id, false);
+    });
+    return { ok: true, id: message.id };
+  }
+
+  /** The message a run started with is in the conversation, or it never will be (a hook refused it, a stop came first): then it is undelivered */
+  private started(id: string, delivered: boolean): void {
+    const message = this.starting.get(id);
+    if (!message) return;
+    this.starting.delete(id);
+    if (delivered) this.opts.drafts?.release(id, message);
+    else this.dispatch(id, { type: 'queue_dropped', id: message });
+  }
+
+  /** Takes a message out of its queue: the user does not want it sent. */
+  unqueue(messageId: string): boolean {
+    const agent = this.findQueued(messageId);
+    if (!agent?.unqueue(messageId)) return false;
+    this.opts.drafts?.release(agent.session.id, messageId);
+    return true;
   }
 
   /** Why no other session can start a run now, or null */
@@ -414,9 +447,11 @@ export class SessionRuntime {
     const l = this.lives.get(id);
     const agent = this.agents.get(id);
     const running = agent?.running === true;
-    if (!l || !running) return { running: false, text: '', thinking: '', tools: [], approvals: [], questions: [], queue: [] };
+    const compacting = l?.compacting ? { compacting: { ...l.compacting } } : {};
+    if (!l || !running) return { running: false, text: '', thinking: '', tools: [], approvals: [], questions: [], queue: [], ...compacting };
     return {
       running: true,
+      ...compacting,
       startedAt: l.startedAt,
       turnStartedAt: l.turnStartedAt,
       text: l.text,
@@ -434,9 +469,9 @@ export class SessionRuntime {
     return { ...toMeta(s), status: this.status(id) };
   }
 
-  /** The stored sessions (those with messages), newest first, with their status. */
-  list(): SessionMeta[] {
-    return this.opts.store.list().map((m) => ({ ...m, status: this.status(m.id) }));
+  /** The stored sessions, newest first, with their status. `drafts`: those with nothing but a draft too (the window's list). */
+  list(drafts = false): SessionMeta[] {
+    return this.opts.store.list(drafts).map((m) => ({ ...m, status: this.status(m.id) }));
   }
 
   /** The agent waiting on the approval card `id`. */
@@ -598,6 +633,8 @@ export class SessionRuntime {
 
   /** Notes what the event changes in the session's LiveState and status, then hands it on. */
   private dispatch(id: string, ev: AgentEvent): void {
+    // Said before the run's end, and before those that were queued behind it
+    if (ev.type === 'run_end' || ev.type === 'queue_dropped') this.started(id, false);
     const l = this.liveOf(id);
     let status = false;
     switch (ev.type) {
@@ -608,7 +645,20 @@ export class SessionRuntime {
         l.questions.clear();
         status = true;
         break;
+      case 'compact_start':
+        l.compacting = { reason: ev.reason, startedAt: Date.now() };
+        break;
+      case 'compact_end':
+        l.compacting = undefined;
+        break;
+      case 'queue_delivered':
+        this.opts.drafts?.release(id, ev.id);
+        break;
+      case 'queue_dropped':
+        this.opts.drafts?.dropped(id, ev.id);
+        break;
       case 'user_message': {
+        this.started(id, true);
         // The run's first message is its first turn; each one after it starts a turn of its own
         if (l.running) {
           if (l.turnSeen) l.turnStartedAt = Date.now();
