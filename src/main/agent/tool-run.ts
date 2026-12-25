@@ -1,16 +1,17 @@
 import type { AgentEvent, AppConfig, PermissionMode, SandboxMark } from '../../shared/types';
-import type { HookEvent } from '../../shared/hooks';
 import { errorMessage, type ToolCall } from '../providers';
 import { localPart, projectFolder } from '../platform';
 import { approvalDetail, type McpTools } from '../mcp';
 import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Msg, type Session } from '../sessions';
 import { truncate, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
-import { askedByRule, compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
-import { claudeToolInput, claudeToolName, nativeToolInput, toolMatchNames, type FireContext, type HookOutcome } from '../hooks';
+import { askedByRule, blockedReason, compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
+import { claudeToolName, nativeToolInput } from '../hooks';
 import { allTools } from './tool-set';
 import { toolOff } from './tools-off';
 import { argsProblem, readArgs, tidyArgs } from './tool-args';
 import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
+import type { Allowed } from './approvals';
+import { type DecisionHost, hookCall, permissionHooks } from './decision-hooks';
 import type { Outcome, PermissionProbe, ToolTimer } from './perf';
 import type { CallRef, PreparedTool } from './agent';
 import type { SkillUse } from './skill-use';
@@ -28,10 +29,7 @@ const SHARED_READS = new Set(['read_file', 'grep', 'glob', 'list_directory', 'we
 /** The tools that work on one file, which may have skills of its own (`paths`) */
 const FILE_TOOLS = new Set(['read_file', 'write_file', 'edit_file']);
 
-/** What a PreToolUse hook decided about the approval card: skip it, or show it whatever the mode says. */
-type HookApproval = 'allow' | 'ask' | null;
-
-export interface ToolRunHost {
+export interface ToolRunHost extends DecisionHost {
   session: Session;
   sandboxBy: Map<string, 'check' | 'user'>;
   shownArgs: Map<string, Record<string, unknown>>;
@@ -43,9 +41,8 @@ export interface ToolRunHost {
   modelView(): Msg[];
   sessionConfig(): AppConfig;
   planRefuses(name: string, args: unknown): boolean;
-  requestApproval(name: string, detail: string, target?: string, opts?: ApproveOptions, hookAllowed?: boolean | 'rule', call?: CallRef): Promise<ApprovalResult>;
+  requestApproval(name: string, detail: string, target?: string, opts?: ApproveOptions, hookAllowed?: Allowed, call?: CallRef): Promise<ApprovalResult>;
   ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom?: boolean, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string): Promise<ApprovalResult>;
-  fireHook(event: HookEvent, fields: Record<string, unknown>, opts?: Pick<FireContext, 'match' | 'tool' | 'signal' | 'budgetMs'> & { sessionId?: string; transcriptPath?: string }): Promise<HookOutcome | null>;
   inLane<T>(fn: () => Promise<T>): Promise<T>;
   outcomeOf(ok: boolean, interrupted: boolean, content: string, timing?: ToolTimer): Outcome;
 }
@@ -97,6 +94,12 @@ export function shareable(host: ToolRunHost, name: string, args: unknown, tools:
   } catch {
     return false;
   }
+}
+
+/** An organisation's ask rule covers the call, whatever other ask rule was found first */
+function askedByManaged(host: ToolRunHost, name: string, args: unknown, cwd: string): boolean {
+  const files = host.sessionConfig().permissions?.managed?.files ?? [];
+  return files.some(({ file, ask }) => ruleVerdict(compileRules(undefined, { project: { file, ask, deny: [] } }), name, args, cwd, name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined));
 }
 
 /**
@@ -152,12 +155,10 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   // PreToolUse: before the tool's own approval check. deny refuses the call, ask forces the card, allow skips it,
   // updatedInput replaces the arguments.
   const claudeName = claudeToolName(name);
-  const names = toolMatchNames(name);
-  const toolInput = () => claudeToolInput(name, visible(args), localPart(ctx.cwd));
-  const mcpTool = name.startsWith('mcp__') ? host.mcp?.names(name)?.tool : undefined;
-  const hookFields = () => ({ tool_name: claudeName, tool_input: toolInput(), tool_use_id: call.id, silo_tool_name: name, silo_tool_input: visible(args), ...(mcpTool ? { silo_mcp_tool: mcpTool } : {}) });
+  const seen = () => hookCall(host.mcp, name, visible(args), ctx.cwd, call.id);
   const preAt = performance.now();
-  const pre = await host.fireHook('PreToolUse', hookFields(), { match: names, tool: { names, input: toolInput() }, signal: ctx.signal });
+  const before = seen();
+  const pre = await host.fireHook('PreToolUse', before.fields, { ...before.opts, signal: ctx.signal });
   timing?.preHook(performance.now() - preAt);
   if (pre?.updatedInput && !pre.block && pre.permission !== 'deny') {
     const real = args as Record<string, unknown>;
@@ -184,9 +185,17 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     return end({ content }, 'failed');
   }
   const hookContext = pre?.context ?? [];
-  let hookApproval: HookApproval = pre?.permission === 'allow' ? 'allow' : pre?.permission === 'ask' ? 'ask' : null;
+  // PermissionDenied: hears of every refusal but a PreToolUse hook's own; what the check blocked it may let the model try again
+  const denied = async (r: ApprovalResult): Promise<ApprovalResult> => {
+    if (r.ok || ctx.signal?.aborted) return r;
+    const { fields, opts: on } = seen();
+    const out = await host.fireHook('PermissionDenied', { ...fields, reason: blockedReason(r.message) ?? r.message, silo_denied_by: r.by }, { ...on, signal: ctx.signal });
+    return out?.retry && r.by === 'check' ? { ...r, message: `${r.message}\nA PermissionDenied hook says that you may try this call again.` } : r;
+  };
+  // (the hook's allow; or, once a card was answered below, whose card it was: an ask rule's Allow does not stand in for a browser card)
+  let allowed: Allowed = pre?.permission === 'allow';
+  let asks = pre?.permission === 'ask';
   let askReason = pre?.permissionReason || 'a PreToolUse hook asks you to confirm this call';
-  // The card came from an ask rule, not a hook: its Allow does not stand in for a browser card
   let byRule = false;
   // Permission rules (permissions/rules.ts), after the hook and whatever it said: a deny rule refuses in every mode, Bypass
   // included; an ask rule shows a card in every mode (but where Plan mode refuses the call anyway). A hook's allow
@@ -196,26 +205,34 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   if (verdict?.list === 'deny') {
     const content = deniedByRule(verdict.rule, verdict.file);
     row({ type: 'tool_end', id: call.id, name, result: content, ok: false, durationMs: 0 });
+    await denied({ ok: false, message: content, by: 'rule' });
     return end({ content }, 'blocked');
   }
   if (verdict?.list === 'ask' && !host.planRefuses(name, args)) {
-    hookApproval = 'ask';
+    asks = true;
     byRule = pre?.permission !== 'ask';
     askReason = askedByRule(verdict.rule, verdict.file);
   }
-  if (hookApproval === 'ask') {
+  if (asks) {
     // The card comes up whatever the mode says; once answered, the tool's own check asks no more. One card at a
     // time: it waits for the cards of calls still running before it.
-    const input = toolInput();
+    const input = seen().opts.tool!.input;
     const what = typeof input.command === 'string' ? input.command : typeof input.file_path === 'string' ? input.file_path : truncate(JSON.stringify(args ?? {}), 800);
     const probe = timing?.permission();
-    const answer = await host.inLane(() => (ctx.signal?.aborted ? Promise.resolve<ApprovalResult>({ ok: false, message: INTERRUPTED }) : host.ask(name, what, host.getConfig().permissionMode, askReason, [], true, undefined, undefined, probe, call.id)));
+    // An organisation that asks, by a rule or a hook, wants the user's own answer: no hook's yes stands for it
+    const theirs = (pre?.permission === 'ask' && pre.permissionBy === 'managed') || askedByManaged(host, name, args, localPart(ctx.cwd));
+    const answer = await host.inLane(async (): Promise<ApprovalResult> => {
+      if (ctx.signal?.aborted) return { ok: false, message: INTERRUPTED };
+      const said = await permissionHooks(host, { name, args: visible(args), id: call.id }, { text: what, reason: askReason }, !theirs);
+      allowed = said ? true : byRule ? 'rule' : 'card';
+      return said ?? host.ask(name, what, host.getConfig().permissionMode, askReason, [], true, undefined, undefined, probe, call.id);
+    });
     probe?.settle('hook', answer.ok);
     if (!answer.ok) {
+      await denied(answer.by ? answer : { ...answer, by: 'user' });
       row({ type: 'tool_end', id: call.id, name, result: answer.message, ok: false, durationMs: 0 });
       return end({ content: answer.message }, ctx.signal?.aborted ? 'stopped' : 'denied');
     }
-    hookApproval = 'allow';
   }
   timing?.ready();
 
@@ -227,7 +244,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
       approve: async (toolName, detail, target, approveOpts) => {
         const askedAt = Date.now();
         try {
-          return await host.requestApproval(toolName, detail, target, approveOpts, hookApproval === 'allow' ? (byRule ? 'rule' : true) : false, { id: call.id, args: visible(args), timing });
+          return await denied(await host.requestApproval(toolName, detail, target, approveOpts, allowed, { id: call.id, args: visible(args), timing }));
         } finally {
           waited += Date.now() - askedAt;
         }
@@ -284,9 +301,10 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     const interrupted = result.content.startsWith('Tool call was interrupted') || !!ctx.signal?.aborted;
     const outcome: Outcome = host.outcomeOf(ok, interrupted, result.content, timing);
     const postAt = performance.now();
+    const after = seen();
     const post = ok
-      ? await host.fireHook('PostToolUse', { ...hookFields(), tool_response: result.content }, { match: names, tool: { names, input: toolInput() }, ...untilStop(ctx.signal) })
-      : await host.fireHook('PostToolUseFailure', { ...hookFields(), error: result.content, is_interrupt: interrupted }, { match: names, tool: { names, input: toolInput() }, ...untilStop(ctx.signal) });
+      ? await host.fireHook('PostToolUse', { ...after.fields, tool_response: result.content }, { ...after.opts, ...untilStop(ctx.signal) })
+      : await host.fireHook('PostToolUseFailure', { ...after.fields, error: result.content, is_interrupt: interrupted }, { ...after.opts, ...untilStop(ctx.signal) });
     await ctx.afterHooks?.(Boolean(post?.ran)).catch((err: unknown) => console.warn('[agent] what the hooks made of a file could not be noted:', err));
     timing?.postHook(performance.now() - postAt);
     const event = ok ? 'PostToolUse' : 'PostToolUseFailure';

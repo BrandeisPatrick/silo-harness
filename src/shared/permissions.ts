@@ -86,6 +86,16 @@ export interface PermissionLists {
 export interface FileRules extends PermissionLists {
   /** From the project's own settings.json: ask and deny only, which hold before the file is trusted. Never stored. */
   project?: { file: string; ask: string[]; deny: string[] };
+  /** An organisation's (docs/enterprise.md). `only`: no other allow rule and no lasting yes counts beside them. Never stored. */
+  managed?: { files: ManagedRules[]; only?: true };
+}
+
+/** The rules of one of an organisation's files */
+export interface ManagedRules {
+  file: string;
+  allow: string[];
+  ask: string[];
+  deny: string[];
 }
 
 /**

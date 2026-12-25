@@ -6,6 +6,8 @@ export type HookEvent =
   | 'SessionStart'
   | 'UserPromptSubmit'
   | 'PreToolUse'
+  | 'PermissionRequest'
+  | 'PermissionDenied'
   | 'PostToolUse'
   | 'PostToolUseFailure'
   | 'Notification'

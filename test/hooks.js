@@ -47,7 +47,7 @@ const script = (dir, name, body) => {
         { matcher: '[unclosed', hooks: [{ type: 'command', command: 'true' }] },
       ],
       Stop: [{ hooks: [{ type: 'prompt', prompt: 'Is it done?' }, { type: 'command', command: 'echo ok', statusMessage: 'Checking   the end' }] }],
-      PermissionRequest: [{ hooks: [{ type: 'command', command: 'x' }] }],
+      FileChanged: [{ hooks: [{ type: 'command', command: 'x' }] }],
       NotAnEvent: [],
       UserPromptSubmit: { not: 'a list' },
       PostToolUse: [{ hooks: [{ type: 'command', command: 'x', timeout: -1 }, { type: 'command', command: 'node', args: ['a.js', 1] }, { type: 'mcp_tool', server: 's', tool: 't' }, { type: 'agent', prompt: 'p' }, { type: 'command', command: 'y', if: 'not a rule!' }] }],
@@ -57,7 +57,7 @@ const script = (dir, name, body) => {
     check('A: a handler without a command is a problem line', !!keyOf('hooks.PreToolUse[0].hooks[1].command'));
     check('A: an invalid regular expression matcher is a problem line', /regular expression/.test(keyOf('hooks.PreToolUse[2].matcher')?.message ?? ''));
     check('A: prompt, mcp_tool and agent handlers are reported as unsupported', /not supported/.test(keyOf('hooks.Stop[0].hooks[0].type')?.message ?? '') && !!keyOf('hooks.PostToolUse[0].hooks[2].type') && !!keyOf('hooks.PostToolUse[0].hooks[3].type'));
-    check('A: a Claude Code event this app does not fire is a problem line, not an error', /does not fire/.test(keyOf('hooks.PermissionRequest')?.message ?? ''));
+    check('A: a Claude Code event this app does not fire is a problem line, not an error', /does not fire/.test(keyOf('hooks.FileChanged')?.message ?? ''));
     check('A: an unknown event and a non-list are problem lines', !!keyOf('hooks.NotAnEvent') && !!keyOf('hooks.UserPromptSubmit'));
     check('A: timeout, args and if are checked', !!keyOf('hooks.PostToolUse[0].hooks[0].timeout') && !!keyOf('hooks.PostToolUse[0].hooks[1].args') && !!keyOf('hooks.PostToolUse[0].hooks[4].if'));
     check('A: keys name the events that have a usable handler', JSON.stringify(b.keys) === JSON.stringify(['hooks.PreToolUse', 'hooks.Stop']), b.keys);
@@ -617,8 +617,8 @@ const script = (dir, name, body) => {
     check('H: the fixture manifest is valid: a worker view, hooks contributed', !!m.manifest && m.manifest.contributes.views[0].seat === 'worker' && JSON.stringify(m.manifest.contributes.hooks) === JSON.stringify([{ event: 'PreToolUse', timeout: 5 }, { event: 'PostToolUse' }]), m.problems);
     const noPerm = validateManifest({ protocol: 1, id: 'hooks-mod', name: 'x', version: '1.0.0', contributes: { hooks: ['Stop'] } }, fixture, 'hooks-mod');
     check('H: contributes.hooks needs the hooks permission', !noPerm.manifest && /needs the "hooks" permission/.test(noPerm.problems[0].message));
-    const unknown = validateManifest({ protocol: 1, id: 'hooks-mod', name: 'x', version: '1.0.0', permissions: ['hooks'], contributes: { hooks: ['Stop', 'PermissionRequest', { event: 'PreToolUse', timeout: 9999 }] } }, fixture, 'hooks-mod');
-    check('H: a timeout out of range is an error; an event this app does not fire a warning', !unknown.manifest && unknown.problems.some((p) => p.warning && /PermissionRequest/.test(p.message)) && unknown.problems.some((p) => !p.warning && /timeout/.test(p.message)));
+    const unknown = validateManifest({ protocol: 1, id: 'hooks-mod', name: 'x', version: '1.0.0', permissions: ['hooks'], contributes: { hooks: ['Stop', 'FileChanged', { event: 'PreToolUse', timeout: 9999 }] } }, fixture, 'hooks-mod');
+    check('H: a timeout out of range is an error; an event this app does not fire a warning', !unknown.manifest && unknown.problems.some((p) => p.warning && /FileChanged/.test(p.message)) && unknown.problems.some((p) => !p.warning && /timeout/.test(p.message)));
 
     // createMods with a window and the hooks service
     const userData = tmp('oa-hooks-mods-');

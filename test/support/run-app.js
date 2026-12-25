@@ -27,17 +27,24 @@ async function runApp(projectDir, name, fields = {}) {
   const app = createApp({ userData: tmp, appRoot: projectDir, loadConfig: () => cfg, saveConfig: (c) => (cfg = c) });
   const events = [];
   app.events.on((sid, ev) => events.push({ sid, ...ev }));
-  /** The hooks block of a settings.json that counts now: hooks({ Stop: 'sleep 1' }) for one shell line per event */
-  let groups = [];
-  app.provide('hooks', new HookEngine({ settings: () => ({ sets: [{ groups, source: 'user', label: 'test' }], disabled: false }) }));
-  const hooks = (byEvent) => {
-    const block = Object.fromEntries(Object.entries(byEvent).map(([event, h]) => [event, [{ hooks: [typeof h === 'string' ? { type: 'command', command: h } : h] }]]));
-    groups = validateHooks(block).groups;
+  /**
+   * The hooks block of a settings.json that counts now: hooks({ Stop: 'sleep 1' }) for one shell line per event, a
+   * handler or a list of either. hooksOf: the same by whose they are, hooksOf({ user: { Stop: … }, project: { … } })
+   */
+  let sets = [];
+  app.provide('hooks', new HookEngine({ settings: () => ({ sets, disabled: false }) }));
+  const hooksOf = (byOwner) => {
+    sets = Object.entries(byOwner).map(([source, byEvent]) => {
+      const { groups, problems } = validateHooks(Object.fromEntries(Object.entries(byEvent).map(([event, h]) => [event, [{ hooks: [].concat(h).map((x) => (typeof x === 'string' ? { type: 'command', command: x } : x)) }]])));
+      if (problems.length) throw new Error(JSON.stringify(problems));
+      return { groups, source, label: 'test' };
+    });
   };
+  const hooks = (byEvent) => hooksOf({ user: byEvent });
   const rt = app.runtime;
   const of = (id, ...types) => events.filter((e) => e.sid === id && (!types.length || types.includes(e.type)));
   return {
-    app, rt, mock, state, tmp, cwd, dist, events, of, hooks,
+    app, rt, mock, state, tmp, cwd, dist, events, of, hooks, hooksOf,
     /** How the session's runs ended */
     ends: (id) => of(id, 'run_end').map((e) => e.reason),
     idle: (id, ms = 8000) => waitFor(() => !rt.isRunning(id), ms, 'the run to end'),

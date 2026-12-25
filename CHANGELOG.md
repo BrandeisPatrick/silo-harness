@@ -35,6 +35,7 @@
 - **A smaller model for small jobs.** `models` in your settings gives summaries, titles, goal checks, commit messages and merge reports a model of their own, with the session's behind it ([details](docs/configure.md#the-other-settings)).
 - **A goal a command checks.** `/goal --check "npm test" the tests pass` goes by the command's exit code instead of a model's reading, and so does `silo run --check` ([details](docs/reference.md#goals)).
 - **A system prompt of your own.** Replace the parts that make it a coding agent, for support or analysis, in your settings, in files or in an agent's file; `/prompt` shows the result ([details](docs/configure.md#the-system-prompt)).
+- **A hook can answer an approval card.** `PermissionRequest` runs before the card, and in `silo run` before the refusal: it allows, denies with a reason, or leaves it to the person. `PermissionDenied` hears of every refusal. An allow never beats a deny rule, Plan mode, a protected path or a purchase. ([details](docs/hooks.md#answering-an-approval-card))
 
 ### Improved
 
@@ -90,6 +91,7 @@
 - **Rules that come with a repository.** A project's settings file may refuse commands or ask first, such as `terraform apply`; its rules hold at once and never allow anything ([details](docs/configure.md#permission-rules)).
 - **See what a project changes.** Before its settings apply you see each value before and after and every command; a provider's own address needs a tick of its own ([details](docs/configure.md#trusting-a-projects-file)).
 - **A project's hook can no longer allow a tool call.** A repository's hooks may refuse, ask and add, as its permission rules may; only yours, your plugins' and your mods' can say yes. `failClosed: true` on a hook refuses the action when the hook itself breaks. ([details](docs/hooks.md#where-hooks-come-from))
+- **A hook's `allow` no longer covers a protected path.** Writing to `.git`, `.vscode/tasks.json`, `~/.zshrc` and the like asks you, or goes to Auto mode's check, also when a `PreToolUse` hook allows the call. ([details](docs/hooks.md#answering-an-approval-card))
 
 ### Upgrade notes
 

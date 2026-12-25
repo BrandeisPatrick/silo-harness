@@ -40,7 +40,7 @@ import type { Checker } from './checker';
 import type { ClassifiedAction } from './classifier';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
 import { madeCall } from './flow-wall';
-import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan, type ApprovalOutcome, type PendingApproval } from './approvals';
+import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan, type Allowed, type ApprovalOutcome, type PendingApproval } from './approvals';
 import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
 import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, messageFor, queue, sendNow, startTurn, stopTurnClock, takeBack, takeSendingNow, unqueue } from './queue';
@@ -419,7 +419,7 @@ export class Agent {
     return planRefuses(this, name, args);
   }
 
-  requestApproval(name: string, detail: string, target?: string, opts: ApproveOptions = {}, hookAllowed: boolean | 'rule' = false, call?: CallRef): Promise<ApprovalResult> {
+  requestApproval(name: string, detail: string, target?: string, opts: ApproveOptions = {}, hookAllowed: Allowed = false, call?: CallRef): Promise<ApprovalResult> {
     return requestApproval(this, name, detail, target, opts, hookAllowed, call);
   }
 
@@ -503,7 +503,7 @@ export class Agent {
     return hookEngine(this);
   }
 
-  private hasHooks(event: HookEvent): boolean {
+  hasHooks(event: HookEvent): boolean {
     return hasHooks(this, event);
   }
 

@@ -90,7 +90,10 @@ export interface BrowserApproval {
 }
 
 /** Outcome of asking for permission: denied actions carry the message the model should read. */
-export type ApprovalResult = { ok: true; sandbox?: SandboxPlan } | { ok: false; message: string };
+export type ApprovalResult = { ok: true; sandbox?: SandboxPlan } | { ok: false; message: string; by?: DeniedBy };
+
+/** Who said no: the user, Auto mode's check, a hook, a deny rule, the mode (or the flow whose step this is), or nobody was there to ask */
+export type DeniedBy = 'user' | 'check' | 'hook' | 'rule' | 'mode' | 'unattended';
 
 export interface ToolContext {
   /** The session's folder (the folder the run started in) */

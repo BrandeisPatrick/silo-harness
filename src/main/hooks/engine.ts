@@ -106,6 +106,8 @@ export interface HookOutcome {
   notices: string[];
   /** continue: false. The run stops after this step; `reason` is shown to the user */
   stop?: { reason: string };
+  /** PermissionDenied: the model may try the call again */
+  retry?: boolean;
 }
 
 interface Candidate {
@@ -350,6 +352,7 @@ export class HookEngine {
       if (v.context) out.context.push(v.context);
       if (v.systemMessage) out.notices.push(v.systemMessage);
       if (v.stop && !out.stop) out.stop = v.stop;
+      if (v.retry) out.retry = true;
     }
     // A hook that leaves the permission alone may still rewrite the input; one that denies takes any rewrite away.
     if (out.permission === 'deny') delete out.updatedInput;

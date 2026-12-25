@@ -175,6 +175,10 @@ export interface HookOutput {
     permissionDecisionReason?: string;
     updatedInput?: Record<string, unknown>;
     additionalContext?: string;
+    /** PermissionRequest */
+    decision?: { behavior: 'allow' | 'deny'; message?: string; interrupt?: boolean; updatedInput?: Record<string, unknown> };
+    /** PermissionDenied */
+    retry?: boolean;
   };
 }
 
@@ -196,6 +200,15 @@ export function outputProblem(o: Record<string, unknown>): string | null {
     if (s.permissionDecisionReason !== undefined && typeof s.permissionDecisionReason !== 'string') return 'hookSpecificOutput.permissionDecisionReason: expected a string';
     if (s.updatedInput !== undefined && !isRecord(s.updatedInput)) return 'hookSpecificOutput.updatedInput: expected an object';
     if (s.additionalContext !== undefined && typeof s.additionalContext !== 'string') return 'hookSpecificOutput.additionalContext: expected a string';
+    if (s.retry !== undefined && typeof s.retry !== 'boolean') return 'hookSpecificOutput.retry: expected true or false';
+    if (s.decision !== undefined) {
+      const at = 'hookSpecificOutput.decision';
+      const d = s.decision;
+      if (!isRecord(d) || (d.behavior !== 'allow' && d.behavior !== 'deny')) return `${at}: expected { "behavior": "allow" } or { "behavior": "deny" }`;
+      if (d.message !== undefined && typeof d.message !== 'string') return `${at}.message: expected a string`;
+      if (d.interrupt !== undefined && typeof d.interrupt !== 'boolean') return `${at}.interrupt: expected true or false`;
+      if (d.updatedInput !== undefined && !isRecord(d.updatedInput)) return `${at}.updatedInput: expected an object`;
+    }
   }
   return null;
 }
@@ -247,10 +260,12 @@ export interface Verdict {
   systemMessage?: string;
   /** continue: false */
   stop?: { reason: string };
+  /** PermissionDenied: the model may try the call again */
+  retry?: boolean;
   exitCode?: number;
   /** The first line of stderr */
   stderr?: string;
-  /** For the runs list: allow, deny, ask, block, context, timeout, stopped, error, or "" */
+  /** For the runs list: allow, deny, ask, retry, block, context, timeout, stopped, error, or "" */
   label: string;
 }
 
@@ -259,26 +274,33 @@ const firstLine = (s: string) => s.trim().split('\n')[0]?.trim() ?? '';
 /** Events where plain stdout is context the model sees (PreCompact: instructions for the summary). */
 const TEXT_IS_CONTEXT = new Set<HookEvent>(['UserPromptSubmit', 'SessionStart', 'PreCompact']);
 
+/** Events that ask for a permission: their answer is allow, deny or ask, whichever of the spellings it comes in */
+const ASKS_PERMISSION: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PermissionRequest']);
+
 /** Reads a JSON output object (from stdout, an HTTP body or a mod handler) into a verdict. */
 export function verdictFromOutput(event: HookEvent, out: HookOutput, base: Partial<Verdict> = {}): Verdict {
   const v: Verdict = { label: '', ...base };
   const s = out.hookSpecificOutput ?? {};
   if (out.systemMessage?.trim()) v.systemMessage = out.systemMessage.trim();
   if (out.continue === false) v.stop = { reason: out.stopReason?.trim() ?? '' };
-  if (event === 'PreToolUse') {
-    // decision "approve"/"block" is the older spelling of permissionDecision allow/deny
-    const p = s.permissionDecision ?? (out.decision === 'approve' ? 'allow' : out.decision === 'block' ? 'deny' : undefined);
+  if (ASKS_PERMISSION.has(event)) {
+    // PermissionRequest has an object of its own; decision "approve"/"block" is the older spelling of permissionDecision allow/deny
+    const own = event === 'PermissionRequest' ? s.decision : undefined;
+    const p = own?.behavior ?? s.permissionDecision ?? (out.decision === 'approve' ? 'allow' : out.decision === 'block' ? 'deny' : undefined);
     if (p) {
       v.permission = p;
-      const r = s.permissionDecisionReason ?? out.reason;
+      const r = own?.message ?? s.permissionDecisionReason ?? out.reason;
       if (r?.trim()) v.permissionReason = r.trim();
+      if (own?.behavior === 'deny' && own.interrupt) v.stop ??= { reason: v.permissionReason ?? '' };
     }
-    if (s.updatedInput) v.updatedInput = s.updatedInput;
+    const updated = own?.updatedInput ?? s.updatedInput;
+    if (updated) v.updatedInput = updated;
   } else if (out.decision === 'block') {
     v.block = out.reason?.trim() || 'Blocked by a hook.';
   }
+  if (event === 'PermissionDenied' && s.retry) v.retry = true;
   if (typeof s.additionalContext === 'string' && s.additionalContext.trim()) v.context = s.additionalContext.trim();
-  v.label = v.block ? 'block' : v.permission ?? (v.stop ? 'stop' : v.context ? 'context' : v.systemMessage ? 'message' : '');
+  v.label = v.block ? 'block' : v.permission ?? (v.retry ? 'retry' : v.stop ? 'stop' : v.context ? 'context' : v.systemMessage ? 'message' : '');
   return v;
 }
 
@@ -308,7 +330,7 @@ export function readResult(event: HookEvent, h: { onFailure?: 'continue' | 'bloc
     }
     const v: Verdict = 'json' in parsed ? verdictFromOutput(event, parsed.json, base) : { label: '', ...base };
     // Exit 2 blocks whatever the JSON says; a JSON blocking decision's reason is used when it gives one.
-    const jsonReason = 'json' in parsed ? (event === 'PreToolUse' && v.permission === 'deny' ? v.permissionReason : v.block) : undefined;
+    const jsonReason = 'json' in parsed ? (ASKS_PERMISSION.has(event) && v.permission === 'deny' ? v.permissionReason : v.block) : undefined;
     v.block = jsonReason || r.stderr.trim() || 'Blocked by a hook (exit code 2).';
     delete v.permission;
     delete v.updatedInput;

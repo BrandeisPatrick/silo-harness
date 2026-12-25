@@ -34,6 +34,8 @@ Hooks from several places all run; the same handler defined in both files runs o
 | `SessionStart` | the first run of a session in this app session: `startup` for a new session, `resume` for one with messages | `startup`, `resume` | no; stdout and `additionalContext` are context for the model |
 | `UserPromptSubmit` | a message is accepted (typed, queued, from a schedule, a mod or another session), before the model sees it | none | yes: the message is dropped and the reason shown; stdout and `additionalContext` follow it as context |
 | `PreToolUse` | before a tool call, before the app's own approval check | the tool name | yes: `deny` refuses, `ask` forces the approval card, `allow` skips it; `updatedInput` replaces the arguments |
+| `PermissionRequest` | an approval card is about to come up; in `silo run`, where nobody could answer one, the call is about to be refused | the tool name | it answers the card: `allow` or `deny`. No answer leaves it to the person ([below](#answering-an-approval-card)) |
+| `PermissionDenied` | a tool call was refused: by you, Auto mode's check, a hook, a deny rule or the mode, or since nobody was there | the tool name | no; `retry: true` tells the model that it may try a call again that the check blocked |
 | `PostToolUse` | after a tool call that succeeded | the tool name | the tool already ran: a block's reason and `additionalContext` reach the model with the result |
 | `PostToolUseFailure` | after a tool call that failed (its result starts with `Error:`, `Not permitted` …) | the tool name | as PostToolUse |
 | `Notification` | `permission_prompt` when an approval card waits; `idle_prompt` when a run ends while the window is in the background | the type | no |
@@ -43,7 +45,7 @@ Hooks from several places all run; the same handler defined in both files runs o
 | `PostCompact` | after a summary replaced the earlier messages | `manual`, `auto` | no |
 | `SessionEnd` | a session is deleted, or the app quits | `other`, and `deleted` or `quit` | no; all SessionEnd hooks share 1.5 s (a longer `timeout` raises it, up to 60 s) |
 
-Claude Code's other events (`PermissionRequest`, `SubagentStart`, `FileChanged`, …) are not fired; a file that names one gets a problem line in Settings and the rest applies.
+Claude Code's other events (`SubagentStart`, `FileChanged`, …) are not fired; a file that names one gets a problem line in Settings and the rest applies.
 
 ## The format
 
@@ -74,7 +76,7 @@ A command reads one JSON object on stdin; an HTTP hook gets it as the POST body.
 { "session_id": "…", "transcript_path": "~/Library/Application Support/Silo Harness/sessions/<id>.json", "cwd": "/the/session/folder", "permission_mode": "default", "hook_event_name": "PreToolUse" }
 ```
 
-`permission_mode` is Claude Code's name for the mode: `default` (Ask), `acceptEdits`, `auto`, `plan`, `bypassPermissions` (Bypass). `transcript_path` is the session's file, which may lag the conversation by a moment. The event's own fields: `tool_name`, `tool_input`, `tool_use_id` (tool events), `tool_response` (PostToolUse: the result text), `error` and `is_interrupt` (PostToolUseFailure), `prompt`, `silo_origin` and `silo_from_session` (UserPromptSubmit), `source` (SessionStart), `reason` (SessionEnd: `other`, with `silo_reason` `deleted` or `quit`), `message`, `notification_type` and `title` (Notification), `stop_hook_active` and `last_assistant_message` (Stop, SubagentStop; SubagentStop also `agent_id`, `agent_type` `"sub-session"` and `agent_transcript_path`, with the parent session as `session_id`), `trigger` and `custom_instructions` (PreCompact), `trigger` and `compact_summary` (PostCompact).
+`permission_mode` is Claude Code's name for the mode: `default` (Ask), `acceptEdits`, `auto`, `plan`, `bypassPermissions` (Bypass). `transcript_path` is the session's file, which may lag the conversation by a moment. The event's own fields: `tool_name`, `tool_input`, `tool_use_id` (tool events), `tool_response` (PostToolUse: the result text), `error` and `is_interrupt` (PostToolUseFailure), `silo_card` (PermissionRequest: `text` and `reason`, what the card would say), `reason` and `silo_denied_by` (PermissionDenied: `user`, `check`, `hook`, `rule`, `mode` or `unattended`), `prompt`, `silo_origin` and `silo_from_session` (UserPromptSubmit), `source` (SessionStart), `reason` (SessionEnd: `other`, with `silo_reason` `deleted` or `quit`), `message`, `notification_type` and `title` (Notification), `stop_hook_active` and `last_assistant_message` (Stop, SubagentStop; SubagentStop also `agent_id`, `agent_type` `"sub-session"` and `agent_transcript_path`, with the parent session as `session_id`), `trigger` and `custom_instructions` (PreCompact), `trigger` and `compact_summary` (PostCompact).
 
 `silo_origin` says where the prompt came from: `user` (typed), `queue` (typed while a run went on), `session` (another session's message or a sub-session's report), `schedule`, `checks` (Keep fixing until green on a pull request), `terminal` (a command the session left running in the Terminal pane ended), `goal` (a check of the session's `/goal` that sends the agent on), `remote` (the phone), `mod`, `command` (a slash command's text) or `dream`. For `session`, `silo_from_session` is `{ "id": "…", "title": "…" }` of the sending session (both `null` when it is gone); a policy hook can block or annotate messages between sessions by it.
 
@@ -122,6 +124,19 @@ JSON fields: `continue` (`false` ends the run after the current step; `stopReaso
 
 The hooks of one event run in parallel, each within its own timeout. Their decisions merge: `deny` wins over `ask`, which wins over `allow`; any block blocks; context is joined in order. `allow` skips the approval card, but what the mode refuses outright (edits in Plan mode) stays refused. `ask` shows the card in every mode, Bypass included, with the hook's reason on it. A hook that says nothing leaves the usual approval rules in charge: staying silent does not approve. No `allow` counts from a project's hook.
 
+### Answering an approval card
+
+A `PermissionRequest` hook is asked just before a card, so a company's own service can decide in place of the person. It answers as in Claude Code:
+
+```json
+{ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": { "behavior": "deny", "message": "Production is frozen this week" } } }
+```
+
+- `"behavior": "allow"` runs the call, `"deny"` refuses it with `message` for the model (with `"interrupt": true` the run ends too). Exit code 2 denies, with stderr as the message.
+- **Anything else is no answer**: nothing printed, a crash, a timeout, `"permissionDecision": "ask"`, or an `updatedInput` (only `PreToolUse` can change the arguments). The card comes up, or `silo run` refuses the call as it would have. With `failClosed` a hook that breaks denies.
+- **An allow has limits.** It never lets through what a deny rule, Plan mode or a flow's step refuses, and the card still comes up for a [protected path](reference.md#protected-paths), a purchase or an account, a sub-session in a looser mode than this one, a file that holds permission rules, and where an organisation's managed settings ask. The same holds for a `PreToolUse` allow.
+- Nobody can answer the card while the hook thinks, so give one that waits for somebody a `timeout`.
+
 **Stop.** A block sends the run back to the model with the reason as a note, and Stop fires again when it ends, with `stop_hook_active: true`. An exit code 2 sends a run back once; after that only a JSON `"decision": "block"` does, so a script that checks `stop_hook_active` decides for itself, and no run is sent back more than 8 times. A message that comes in while a Stop hook runs (yours, a sub-session's report, a schedule) is delivered in the same run, and Stop fires again after it.
 
 **When the user presses Stop.** The run ends at once, whatever hook it waits for: a hook that runs then is ended and decides nothing. `PostToolUse` or `PostToolUseFailure` of the call that was cut still runs and gets 2 seconds; `SessionEnd` and `Notification` are left alone. A `SessionStart` hook that was cut runs again with the next message. A message whose hooks had not let it through yet goes back to the composer.
@@ -160,10 +175,11 @@ npm test >/dev/null 2>&1 || { echo 'The tests fail; fix them before you stop.' >
 
 ## Differences from Claude Code
 
-- Events not fired: `Setup`, `UserPromptExpansion`, `PermissionRequest`, `PermissionDenied`, `PostToolBatch`, `MessageDisplay`, `SubagentStart`, `TaskCreated`, `TaskCompleted`, `StopFailure`, `TeammateIdle`, `InstructionsLoaded`, `ConfigChange`, `CwdChanged`, `DirectoryAdded`, `FileChanged`, `WorktreeCreate`, `WorktreeRemove`, `PreModelSwitch`, `PostModelSwitch`, `Elicitation`, `ElicitationResult`.
+- Events not fired: `Setup`, `UserPromptExpansion`, `PostToolBatch`, `MessageDisplay`, `SubagentStart`, `TaskCreated`, `TaskCompleted`, `StopFailure`, `TeammateIdle`, `InstructionsLoaded`, `ConfigChange`, `CwdChanged`, `DirectoryAdded`, `FileChanged`, `WorktreeCreate`, `WorktreeRemove`, `PreModelSwitch`, `PostModelSwitch`, `Elicitation`, `ElicitationResult`.
 - Handler types not run: `mcp_tool`, `prompt`, `agent`.
 - `SessionStart` fires at a session's first run in this app session (not when the window opens on it), with `startup` or `resume` only; `SessionEnd`'s reason is always `other`.
 - `Notification` has `permission_prompt` and `idle_prompt` only, and fires whatever the Notifications setting says.
+- `PermissionRequest` runs before the card, not beside it; it has no `permission_suggestions`, and its `updatedInput` and `updatedPermissions` are not applied. `PermissionDenied` hears of every refusal, not only of Auto mode's check.
 - `tool_response` is the tool's result text, not a structured object.
 - No `/hooks` menu, no managed settings, no `allowedHttpHookUrls`; hooks in skills and agent files are not read; `terminalSequence`, `asyncRewake`'s wake-up and `once` are not supported; an async hook's output is recorded but not delivered to the model.
 - Shell-form commands run with `/bin/sh -c`; there is no PowerShell.

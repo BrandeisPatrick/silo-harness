@@ -10,6 +10,8 @@ export const HOOK_EVENTS: readonly HookEvent[] = [
   'SessionStart',
   'UserPromptSubmit',
   'PreToolUse',
+  'PermissionRequest',
+  'PermissionDenied',
   'PostToolUse',
   'PostToolUseFailure',
   'Notification',
@@ -24,8 +26,6 @@ export const HOOK_EVENTS: readonly HookEvent[] = [
 export const OTHER_CLAUDE_EVENTS: readonly string[] = [
   'Setup',
   'UserPromptExpansion',
-  'PermissionRequest',
-  'PermissionDenied',
   'PostToolBatch',
   'MessageDisplay',
   'SubagentStart',
@@ -47,10 +47,10 @@ export const OTHER_CLAUDE_EVENTS: readonly string[] = [
 ];
 
 /** Events whose matcher filters something; on the others a matcher is ignored, as in Claude Code. */
-export const MATCHER_EVENTS: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SessionStart', 'SessionEnd', 'Notification', 'SubagentStop', 'PreCompact', 'PostCompact']);
+export const MATCHER_EVENTS: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PermissionRequest', 'PermissionDenied', 'PostToolUse', 'PostToolUseFailure', 'SessionStart', 'SessionEnd', 'Notification', 'SubagentStop', 'PreCompact', 'PostCompact']);
 
 /** Events whose handlers may use `if` (a permission rule on the tool call); elsewhere a handler with `if` never runs. */
-export const TOOL_EVENTS: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PostToolUse', 'PostToolUseFailure']);
+export const TOOL_EVENTS: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PermissionRequest', 'PermissionDenied', 'PostToolUse', 'PostToolUseFailure']);
 
 export const isHookEvent = (s: unknown): s is HookEvent => typeof s === 'string' && (HOOK_EVENTS as readonly string[]).includes(s);
 

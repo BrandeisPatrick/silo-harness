@@ -5,13 +5,14 @@ import { localPart, onMachine, projectFolder, tilde } from '../platform';
 import { clip, type Session, type SessionStore } from '../sessions';
 import { sitesOf } from '../platform';
 import type { CallInfo, CallSource, Usage } from '../providers';
-import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan } from '../tools';
-import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, probeSandbox, sandboxHostNow, sandboxSettings } from '../permissions';
+import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type DeniedBy, type SandboxPlan } from '../tools';
+import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, probeSandbox, PROTECTED_REASONS, sandboxHostNow, sandboxSettings } from '../permissions';
 import { repositoryOf } from '../workspace';
 import { claudeToolName } from '../hooks';
 import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, OUTSIDE_REASON, UNATTENDED, type ApprovalDecision, type AutoLevel } from './permissions';
 import { type Checker, modelChecker } from './checker';
 import { classifierTarget, type ClassifiedAction } from './classifier';
+import { type DecisionHost, permissionHooks } from './decision-hooks';
 import { browserActionKey, browserFacts, INTERRUPTED, learnKey, USER_ONLY_CARDS } from './approval-keys';
 import type { PermissionPath, PermissionProbe } from './perf';
 import type { SkillOffer, SkillUse } from './skill-use';
@@ -50,7 +51,10 @@ export interface PendingApproval {
   learn: { tool: string; key: string; line: string };
 }
 
-export interface ApprovalsHost {
+/** Why a call shows no card of its own: `true` a hook allows it, 'rule' the user answered an ask rule's card, 'card' the one a hook asked for */
+export type Allowed = boolean | 'rule' | 'card';
+
+export interface ApprovalsHost extends DecisionHost {
   session: Session;
   readonly opts: AgentOptions;
   abortController: AbortController | null;
@@ -74,7 +78,7 @@ export interface ApprovalsHost {
   sessionConfig(): AppConfig;
   dropQuestions(): void;
   sessionSet(map: Map<string, Set<string>>): Set<string>;
-  requestApproval(name: string, detail: string, target?: string, opts?: ApproveOptions, hookAllowed?: boolean | 'rule', call?: CallRef): Promise<ApprovalResult>;
+  requestApproval(name: string, detail: string, target?: string, opts?: ApproveOptions, hookAllowed?: Allowed, call?: CallRef): Promise<ApprovalResult>;
   sandboxOn(cfg: AppConfig): boolean;
   sandboxPlan(cfg: AppConfig, readOnly: boolean): Promise<SandboxPlan | null>;
   autoState(): AutoState;
@@ -224,15 +228,21 @@ export function planRefuses(host: ApprovalsHost, name: string, args: unknown): b
   return command === null || !isReadOnlyCall(name, command);
 }
 
+/** What a hook's yes never settles: money, accounts, a card that is the user's own (ApproveOptions.userOnly, a file of rules) and a protected path */
+const mayHookAllow = (d: Exclude<ApprovalDecision, { kind: 'allow' | 'refuse' }>, opts: ApproveOptions): boolean =>
+  !opts.userOnly && !USER_ONLY_CARDS.has(opts.browser?.card ?? '') && (d.kind === 'sandbox' || (!(d.kind === 'ask' && d.firm) && !PROTECTED_REASONS.has(d.reason ?? '')));
+
+const WHO: Partial<Record<PermissionPath, DeniedBy>> = { refused: 'mode', card: 'user', check: 'check', hook: 'hook' };
+
 /**
  * Decides, per permission mode, whether an action runs, asks, or is refused (the rules are in agent/permissions.ts).
- * `hookAllowed`: a PreToolUse hook allowed the call, so no card is shown and no check runs (what the mode refuses
- * outright, plan mode's edits, stays refused, and a browser purchase or account card still asks, as it does in
- * bypass mode). 'rule': the user allowed the call on an ask rule's card, which skips the same cards but no browser
- * card. In Auto mode what the rules do not settle goes to the safety check (autoCheck); `call` is the tool
+ * `hookAllowed`: a PreToolUse hook allowed the call, so no card is shown and no check runs (but what the mode refuses
+ * outright, plan mode's edits, stays refused, and mayHookAllow has the cards that come up all the same). 'rule', 'card':
+ * the user allowed the call on the card of an ask rule or a hook, which stands for this one too; an ask rule's for no browser
+ * card. A PermissionRequest hook is asked where a card would come up (decision-hooks.ts). In Auto mode what the rules do not settle goes to the safety check (autoCheck); `call` is the tool
  * call it belongs to.
  */
-export function requestApproval(host: ApprovalsHost, name: string, detail: string, target?: string, opts: ApproveOptions = {}, hookAllowed: boolean | 'rule' = false, call?: CallRef): Promise<ApprovalResult> {
+export function requestApproval(host: ApprovalsHost, name: string, detail: string, target?: string, opts: ApproveOptions = {}, hookAllowed: Allowed = false, call?: CallRef): Promise<ApprovalResult> {
   const cfg = host.sessionConfig();
   // The shell sandbox's probe runs once per app, before the first bash call it may apply to is decided
   if (name === 'bash' && !onMachine(cfg.workingDirectory) && sandboxSettings(cfg.sandbox).enabled && sandboxHostNow() === undefined) return probeSandbox().then(() => host.requestApproval(name, detail, target, opts, hookAllowed, call));
@@ -276,7 +286,7 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
     });
   const done = (path: PermissionPath, r: ApprovalResult): ApprovalResult => {
     probe?.settle(path, r.ok);
-    return r;
+    return r.ok || r.by ? r : { ...r, by: WHO[path] };
   };
   const allowedPath = (): PermissionPath => (before ? 'allowed_before' : mode !== 'bypass' && (name === 'bash' || name === 'terminal_run') && isReadOnlyCall(name, detail) ? 'read_only' : 'rule');
   const settle = async (d: ApprovalDecision): Promise<ApprovalResult> => {
@@ -287,6 +297,8 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
       return plan ? done('sandbox', { ok: true, sandbox: plan }) : settle(decide(level(), false));
     }
     if (d.kind !== 'ask') return done(allowedPath(), { ok: true });
+    const said = await permissionHooks(host, { name, args: call?.args, id: call?.id }, { text: detail, reason: d.reason }, mayHookAllow(d, opts));
+    if (said) return done('hook', said);
     if (host.opts.unattended) {
       const rules = d.custom || opts.browser ? [] : rulesThatAllow(name, detail, target, cwd, (allow) => decide(level(), false, [...agreed(), ...allow]).kind === 'allow');
       return done('refused', refuseUnattended(host, name, detail, d.reason, call?.id, rules));
@@ -308,7 +320,7 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
     // A firm card (a write to the file that holds the permission rules) is the user's alone: no hook, no earlier Allow
     if (decision.kind === 'ask' && decision.firm) return null;
     // (an Allow on an ask rule's card does not answer a browser card: site approvals stay the browser's)
-    if (hookAllowed && !(hookAllowed === 'rule' && opts.browser) && !USER_ONLY_CARDS.has(opts.browser?.card ?? '')) return Promise.resolve(done('hook', { ok: true }));
+    if (hookAllowed && (hookAllowed === true ? mayHookAllow(decision, opts) : !(hookAllowed === 'rule' && opts.browser) && !USER_ONLY_CARDS.has(opts.browser?.card ?? ''))) return Promise.resolve(done('hook', { ok: true }));
     // An action Auto mode blocked and the user then allowed runs once, without the check or a card (a browser action
     // by its card, site and first line, a page script also by its code: the model's reason under it may differ on the retry)
     if (onceKey && host.sessionSet(host.autoAllowed).delete(onceKey)) return Promise.resolve(done('allowed_before', { ok: true }));
@@ -337,7 +349,7 @@ export function requestApproval(host: ApprovalsHost, name: string, detail: strin
     const action: ClassifiedAction = { name, detail, args: call?.args, callId: call?.id, ...(opts.browser ? { browser: browserFacts(detail, opts.browser) } : {}), ...(opts.sandboxBlock ? { sandbox: { kind: opts.sandboxBlock.kind, ...(sites.length ? { sites: true } : {}) } } : {}), ...(decision.starts ? { starts: true } : {}) };
     const r = await host.autoCheck(modelChecker(target, (src, usage, info) => host.charge(src, usage, info)), cfg, action, () => settle(decide('guard')), { key: onceKey ?? actionKey(name, detail), browser: opts.browser }, probe);
     if (r.ok && opts.sandboxBlock && call && !host.sandboxBy.has(call.id)) host.sandboxBy.set(call.id, 'check');
-    return probe ? done('check', r) : r;
+    return done('check', r);
   });
 }
 
@@ -349,7 +361,7 @@ function refuseUnattended(host: ApprovalsHost, name: string, detail: string, rea
   const action: RefusedAction = { tool: name, action: actionLine(name, undefined, detail), ...(reason ? { reason } : {}), ...(allow.length ? { allow } : {}) };
   host.refusedLast = { ...(callId ? { callId } : {}), action };
   host.opts.unattended?.(action, callId);
-  return { ok: false, message: UNATTENDED };
+  return { ok: false, message: UNATTENDED, by: 'unattended' };
 }
 
 /**
