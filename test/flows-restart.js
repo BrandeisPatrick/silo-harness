@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { flowApp, call, gives, stuck } = require('./support/flow-app.js');
+const { flowApp, approves, call, gives, refuses, stuck } = require('./support/flow-app.js');
 const { check, done, same, sleep, waitFor } = require('./support/check.js');
 const { gate } = require('./support/mock-model.js');
 
@@ -73,6 +73,13 @@ const { gate } = require('./support/mock-model.js');
     check('waiting for a person does not count as minutes', t.run(min).state === 'running' && t.run(min).spent.minutes < 0.5, t.run(min).spent);
     g.open();
     await t.until(min, 'done');
+
+    const long = gate();
+    script.Long = ({ n }) => gives('long', n === 1 ? { held: long } : {});
+    const short = await t.start('short', '---\nname: short\ndescription: A test.\nlimits: 0.01 min\n---\n## Long\nDo.\n\n## Next\nDo.');
+    const m = await t.until(short, 'paused');
+    check('at the minutes the step at work is stopped, and the run waits for a person', m.reached === 'minutes' && /0\.01 min/.test(m.reason) && (await waitFor(() => running() === 0, 2000, 'its session to end').then(() => true)) && m.steps[1].state === 'todo', m.reason);
+    check('raised, the step goes on where it was', (await t.rpc('flows.resume', short, { minutes: 5 })).ok && (await t.until(short, 'done')) && t.step(short, 'Long').sessions.length === 1);
 
     // What the file leaves out comes from the settings
     t.app.updateConfig({ flows: { limits: { usd: 0.5, minutes: 7 } } });
@@ -235,6 +242,34 @@ const { gate } = require('./support/mock-model.js');
     check('and what is written after it can be read', t.run(s).state === 'done' && (await restart()) && t.run(s).state === 'done');
     fs.mkdirSync(path.join(t.tmp, 'data', 'flows', '20200101-000000-abcdef'));
     check('a folder with no journal in it is no run', (await t.rpc('flows.runs')).every((x) => x.id !== '20200101-000000-abcdef') && t.run('20200101-000000-abcdef') === null && t.run('../../x') === null);
+  }
+
+  // ---------- Cut off at any line ----------
+  {
+    script.Make = ({ n }) => gives(`made ${n}`);
+    let judged = 0;
+    script.Judge = () => (judged++ ? approves() : refuses('again'));
+    script.Items = gives([{ id: 1 }, { id: 2 }]);
+    script.Item = ({ entry }) => gives(`item ${entry}`);
+    // (one that was cut off has its material in an earlier message)
+    script.Close = ({ messages }) => gives(/made[\s\S]*item 1[\s\S]*item 2/.test(JSON.stringify(messages)) ? 'all of it' : 'something is missing');
+    const id = await t.start('whole', '## Make\nDo.\n\n## Judge\n- if not approved: back to Make, at most 3 times\nGood?\n\n## Items\n- gives: list of id\nDo.\n\n## Item\n- each: it in Items, at most 5\nDo {it}.\n\n## Close\n- gets: Make, Item\nDo.');
+    await t.until(id, 'done');
+    const root = path.join(t.tmp, 'data', 'flows');
+    const lines = fs.readFileSync(path.join(root, id, 'journal.jsonl'), 'utf8').trim().split('\n');
+    await t.quit();
+    const cuts = lines.slice(0, -1).map((_, i) => {
+      const cut = `20300101-000000-${(0xa00000 + i).toString(16)}`;
+      fs.cpSync(path.join(root, id), path.join(root, cut), { recursive: true });
+      // (what was written of the next line, too)
+      fs.writeFileSync(path.join(root, cut, 'journal.jsonl'), `${lines.slice(0, i + 1).join('\n').replace(id, cut)}\n${lines[i + 1].slice(0, 25)}`);
+      return cut;
+    });
+    t.open();
+    const ends = [];
+    for (const cut of cuts) ends.push((await t.until(cut, 'done', 'stuck', 'failed', 'paused')).state);
+    const wrong = cuts.filter((cut) => !fs.readdirSync(path.join(root, cut, 'results')).some((f) => /close/.test(f) && fs.readFileSync(path.join(root, cut, 'results', f), 'utf8').trim() === 'all of it'));
+    check(`cut after any of its ${cuts.length} lines, a run goes on to the same end`, cuts.length > 15 && ends.every((e) => e === 'done') && !wrong.length, [ends, wrong.slice(0, 2).map((c) => [c, fs.readdirSync(path.join(root, c, 'results')).filter((f) => /close/.test(f)).map((f) => fs.readFileSync(path.join(root, c, 'results', f), 'utf8'))])]);
   }
 
   // ---------- A disk that takes nothing ----------

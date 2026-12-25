@@ -210,6 +210,16 @@ Send it.
     check('"for this session" on one card opens nothing in the next step', cb.detail.includes('from a step') && t.step(two, 'B').waits === 'approval');
     t.app.runtime.respondApproval(cb.id, true);
     await t.until(two, 'done');
+
+    // Signed, and the step after it asks for what it always asks for
+    script.Push = script.A;
+    const after = await t.start('after', '## Sign\n- person: you\nPush it?\n\n## Push\n- may: act outside\nPush.');
+    await t.until(after, 'waiting');
+    await t.sign(after, true);
+    const push = await waitFor(() => t.events.findLast((e) => e.type === 'approval_request' && e.sid === t.step(after, 'Push').sessions[0]?.id), 5000, "Push's card");
+    check('a signature is not a permission', push.name === 'bash' && t.step(after, 'Push').waits === 'approval');
+    t.app.runtime.respondApproval(push.id, true);
+    await t.until(after, 'done');
     t.app.updateConfig({ permissionMode: 'bypass' });
   }
 
