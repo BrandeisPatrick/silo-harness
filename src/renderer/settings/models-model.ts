@@ -193,7 +193,15 @@ export interface CheckChoice {
   label: string;
   /** The optgroup: "Through Gateway" */
   group?: string;
+  /** Why the organisation does not allow it */
+  refused?: string;
 }
+
+/** Why an organisation does not allow a model of a provider's, or nothing */
+type Refused = (model: string) => string | undefined;
+
+/** What says so for a provider: its address is not allowed, or the model */
+export const refusedModel = (p: Pick<ProviderView, 'refused' | 'refusedModels'>, cat?: ProviderCatalog): Refused => (id) => p.refused ?? cat?.refused?.[id] ?? p.refusedModels?.[id];
 
 /** A provider as the check's select lists it: its models, and whether it can be used (it has its key). */
 export interface CheckGroup {
@@ -201,6 +209,7 @@ export interface CheckGroup {
   label: string;
   models: string[];
   usable: boolean;
+  refused?: Refused;
 }
 
 /**
@@ -211,7 +220,10 @@ export function checkChoices(groups: CheckGroup[], current: string): CheckChoice
   const out: CheckChoice[] = [{ value: '', label: 'Same as the session' }];
   for (const g of groups) {
     if (!g.usable) continue;
-    for (const m of [...new Set(g.models.map((x) => String(x ?? '').trim()).filter(Boolean))]) out.push({ value: `${g.name}:${m}`, label: m, group: `Through ${g.label}` });
+    for (const m of [...new Set(g.models.map((x) => String(x ?? '').trim()).filter(Boolean))]) {
+      const refused = g.refused?.(m);
+      out.push({ value: `${g.name}:${m}`, label: m, group: `Through ${g.label}`, ...(refused ? { refused } : {}) });
+    }
   }
   const cur = String(current ?? '').trim();
   if (cur && !out.some((c) => c.value === cur)) out.push({ value: cur, label: `${cur} (your setting)` });
@@ -224,6 +236,7 @@ export interface AgentModelGroup {
   name: string;
   label: string;
   models: string[];
+  refused?: Refused;
 }
 
 /** AppConfig.agentModels' word for "the model of the session that starts it" */
@@ -235,9 +248,9 @@ const namesModel = (model: string): boolean => !!model && model.toLowerCase() !=
  * What the picker of an agent lists: its file's model ('' as the value: nothing is stored), "Same as the session", then
  * every provider's models as "<provider>:<model>". `file`: the model its file asks for; `picked`: what is stored.
  */
-export function agentModelChoices(file: string, picked: string, groups: AgentModelGroup[], query = ''): { items: { value: string; label: string; title?: string; note?: string }[]; more: number } {
+export function agentModelChoices(file: string, picked: string, groups: AgentModelGroup[], query = ''): { items: { value: string; label: string; title?: string; note?: string; off?: string }[]; more: number } {
   const top = namesModel(file) ? [{ value: '', label: file, note: 'Its file' }, { value: INHERIT, label: SESSION }] : [{ value: '', label: SESSION }];
-  const all = groups.flatMap((g) => [...new Set(g.models)].map((m) => ({ value: `${g.name}:${m}`, label: cutId(m, 38), title: `${m} through ${g.label}`, note: g.label })));
+  const all = groups.flatMap((g) => [...new Set(g.models)].map((m) => ({ value: `${g.name}:${m}`, label: cutId(m, 38), title: `${m} through ${g.label}`, ...(g.refused?.(m) ? { note: 'Not allowed', off: g.refused(m) } : { note: g.label }) })));
   const hits = all.filter((c) => matchesModel(`${c.title}`, query));
   const items = [...top.filter((c) => matchesModel(c.label, query)), ...hits.slice(0, MATCHES_SHOWN)].map((c) => (c.value === picked ? { ...c, note: 'In use' } : c));
   return { items, more: Math.max(0, hits.length - MATCHES_SHOWN) };

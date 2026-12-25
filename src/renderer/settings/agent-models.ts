@@ -4,7 +4,7 @@
 import type { ProviderCatalog } from '../../shared/providers';
 import { allProviders } from '../bars/index.js';
 import type { Ctx } from './ctx.js';
-import { type AgentModelGroup, modelIds } from './models-model.js';
+import { type AgentModelGroup, modelIds, refusedModel } from './models-model.js';
 
 /** The lists are asked for again when a picker opens this long after the last time */
 const FRESH_MS = 2 * 60_000;
@@ -37,7 +37,7 @@ export function agentModelLists(ctx: Ctx, came: () => void): AgentModelLists {
           });
       }
     },
-    groups: () => usable().map((p) => ({ name: p.name, label: p.label, models: modelIds(p, catalogs.get(p.name)) })),
+    groups: () => usable().map((p) => ({ name: p.name, label: p.label, models: modelIds(p, catalogs.get(p.name)), refused: refusedModel(p, catalogs.get(p.name)) })),
     foot: (more) => (more ? `${more.toLocaleString('en-US')} more. Type to narrow.` : waiting ? 'Asking for the lists…' : ''),
   };
 }

@@ -87,6 +87,7 @@ const root = path.join(__dirname, '..', '..');
     await page('skills');
     check('Skills: one it turned off stays off', (await app.evaluate(`(() => { const r = [...document.querySelectorAll('.sp-skill')].find((x) => x.querySelector('.sp-row-name').textContent === 'review'); const i = r?.querySelector('input.switch'); return !!i && i.disabled && !i.checked && r.querySelector('.sp-lock').title; })()`)) === 'Set by your organisation');
     await page('model');
+    check('the safety check: a model not allowed cannot be chosen', await app.evaluate(`(() => { const o = [...document.querySelectorAll('#autoMode-model option')].find((x) => /mock-large/.test(x.value)); return !!o && o.disabled && /\\(not allowed\\)/.test(o.textContent); })()`), await text('#autoMode-model'));
     await app.screenshot(path.join(shots, 'model.png'));
     await close();
 
@@ -122,6 +123,11 @@ const root = path.join(__dirname, '..', '..');
     await app.screenshot(path.join(shots, 'browser.png'));
     check('Browser: the site gets no request, and the pane says why', asked.length === 0 && /This page is not opened/.test(await text('#browser-interstitial')) && /Your organisation does not allow/.test(await text('#browser-interstitial')), await text('#browser-interstitial'));
     check('… with no way past it', await app.evaluate(`!${ix}.querySelector('.ix-proceed') || ${ix}.querySelector('.ix-proceed').hidden`));
+    // A page that is allowed (a file of the project's, as a page the agent wrote) and loads a part from that site
+    fs.writeFileSync(path.join(app.project, 'parts.html'), `<title>waiting</title><img src="http://localhost:${port}/a.png" onerror="document.title = 'parts done'" onload="document.title = 'parts loaded'">`);
+    await app.evaluate(`void oc.rpc('browser.newTab', ${JSON.stringify(`file://${path.join(app.project, 'parts.html')}`)}).catch(() => {})`);
+    await app.waitFor(`/parts (done|loaded)/.test(document.querySelector('#side-pane, #browser-pane, body').textContent)`, 15_000, 'the page with the parts');
+    check('… nor is a request for a part of another page sent', asked.length === 0, asked);
 
     // The Scheduled page
     await app.click('#scheduled-row');

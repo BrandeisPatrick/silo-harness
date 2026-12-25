@@ -18,7 +18,7 @@ import type { CheckModelInfo } from '../../shared/auto-mode';
 import { escapeHtml, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { parseInteger, parseText, parseUrl } from './model.js';
-import { addFormReady, checkChoices, checkDesc, checkLine, checkModelWords, checkTestPlan, checkTestWords, cutId, keyFromWords, keyShown, LatestRequests, modelIds, pickableProviders, pickerMatches, providerStatus, shortReason, suggestName, testWords, thinkingWords } from './models-model.js';
+import { addFormReady, checkChoices, checkDesc, checkLine, checkModelWords, checkTestPlan, checkTestWords, cutId, keyFromWords, keyShown, LatestRequests, modelIds, pickableProviders, pickerMatches, providerStatus, refusedModel, shortReason, suggestName, testWords, thinkingWords } from './models-model.js';
 import { advanced as pageAdvanced, button, card, disclosure, iconButton, row, sectionTitle, selectControl, type Choice, type Row } from './ui.js';
 import { contextRows } from './config-sections.js';
 import { onPush } from '../rpc.js';
@@ -141,7 +141,7 @@ export function modelSection(ctx: Ctx): Section {
 
   const modelField = (p: ProviderView) => (p.name === 'ollama' ? 'ollama.model' : p.name === 'portkey' ? 'portkey.model' : `providers.${p.name}.model`);
   /** Why the organisation does not allow this model, when it does not */
-  const refusedOf = (p: ProviderView, id: string) => catOf(p.name)?.refused?.[id] ?? p.refusedModels?.[id];
+  const refusedOf = (p: ProviderView, id: string) => refusedModel(p, catOf(p.name))(id);
   const modelPicker = picker({
     id: 'provider-model',
     width: FIELD,
@@ -611,7 +611,7 @@ export function modelSection(ctx: Ctx): Section {
     const cfg = cfgNow();
     const name = activeName();
     const checkOn = (n: string) => (checkInfo && !checkInfo.none && checkInfo.provider === n ? (checkInfo.model ?? '') : '');
-    const groups = allProviders(cfg).map((p) => ({ name: p.name, label: p.label, usable: p.key !== 'missing', models: modelIds(p, catOf(p.name), [p.name === name ? p.model : '', checkOn(p.name)].filter(Boolean)) }));
+    const groups = allProviders(cfg).map((p) => ({ name: p.name, label: p.label, usable: p.key !== 'missing', models: modelIds(p, catOf(p.name), [p.name === name ? p.model : '', checkOn(p.name)].filter(Boolean)), refused: refusedModel(p, catOf(p.name)) }));
     const current = String(cfg.autoMode?.model ?? '').trim();
     const next = checkChoices(groups, current);
     checkList.splice(0, checkList.length, ...next.map((c) => ({ value: c.value, label: c.label })));
@@ -622,7 +622,7 @@ export function modelSection(ctx: Ctx): Section {
       const nodes: HTMLElement[] = [];
       let og: HTMLElement | null = null;
       for (const c of next) {
-        const opt = h('option', { value: c.value }, c.label);
+        const opt = h('option', { value: c.value, disabled: !!c.refused, title: c.refused }, c.refused ? `${c.label} (not allowed)` : c.label);
         if (!c.group) {
           og = null;
           nodes.push(opt);
