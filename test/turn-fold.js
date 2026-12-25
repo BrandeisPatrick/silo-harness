@@ -49,7 +49,7 @@ const { testConfig } = require('./support/config.js');
 
   // ---------- The stored time ----------
   const { Agent } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
-  const { SessionStore, toTranscript, rewindSession, shownUserCount, pruneTurnTimes } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+  const { SessionStore, toTranscript, rewindSession, shownUserCount, pruneTurnTimes } = require(path.join(projectDir, 'dist/main/sessions'));
   const { startMock } = require('./support/mock-model.js');
   const mock = await startMock();
   const { state } = mock;
@@ -114,7 +114,7 @@ const { testConfig } = require('./support/config.js');
 
   // A rewind drops the times of the turns it removed
   const live = sess().turns ?? [];
-  rewindSession(sess(), cwd, live.length - 1, store);
+  await rewindSession(sess(), cwd, live.length - 1, store);
   check('a rewind drops the time of the removed turn', !('3' in (sess().turnTimes ?? {})) && sess().turnTimes?.[0] === tt[0], sess().turnTimes);
   const bare = { messages: [{ role: 'user', content: 'hi' }], turnTimes: { 0: 5, 1: 6, 7: 8 } };
   pruneTurnTimes(bare);

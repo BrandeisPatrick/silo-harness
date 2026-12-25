@@ -6,8 +6,7 @@ import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionAgent
 import type { ImageInfo } from '../../shared/images';
 import type { Snapshot } from '../workspace';
 import type { SessionCost } from '../providers';
-import { diskOf } from '../machines';
-import { onMachine, writeJsonAtomic } from '../platform';
+import { writeJsonAtomic } from '../platform';
 import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble, isSyntheticUser } from './compact';
 import { imagesByCall } from '../outputs';
 import { FILE_BLOCK_RE, mentionedPaths, SKILL_NOTE_RE } from '../workspace';
@@ -89,7 +88,7 @@ export interface Session {
   lastPrompt?: { tokens: number; at: number; cacheRead?: number };
   /** Tool results set aside to save context: the model gets only their start and end (model-view.ts); kept whole here */
   prunedResults?: string[];
-  /** One checkpoint per user message of the live conversation, for rewinding (see rewindSession) */
+  /** One checkpoint per user message of the live conversation, for rewinding (see checkpoints.ts) */
   turns?: Turn[];
   /** The agent's task list (update_tasks) */
   tasks?: TaskItem[];
@@ -128,122 +127,17 @@ export interface Turn {
   text: string;
   /** Absolute path → content before the first write or edit in this turn; null when the file did not exist */
   files: Record<string, string | null>;
+  /** Those of `files` that are not UTF-8: one character for each byte */
+  latin1?: string[];
   /** Files the turn changed but could not snapshot (too large or not text) */
   skipped?: string[];
+  /** Files of this turn that something else changed after it, before the session wrote them again (checkpoints.ts) */
+  others?: string[];
   /** The agent's task list when the turn started (restored by a rewind) */
   tasks?: TaskItem[];
   /** Set when the message was not typed in the window (a schedule, another session, …) */
   origin?: MessageOrigin;
   from?: string;
-}
-
-const SNAPSHOT_LIMIT = 2 * 1024 * 1024;
-
-/** Records a file's content on the turn before the agent's first change to it in that turn. */
-export function turnSnapshot(turn: Turn, absPath: string): void | Promise<void> {
-  const key = path.resolve(absPath);
-  if (key in turn.files || turn.skipped?.includes(key)) return;
-  if (onMachine(key)) return snapshotThere(turn, key);
-  let buf: Buffer;
-  try {
-    const st = fs.statSync(key);
-    if (!st.isFile() || st.size > SNAPSHOT_LIMIT) {
-      (turn.skipped ??= []).push(key);
-      return;
-    }
-    buf = fs.readFileSync(key);
-  } catch {
-    turn.files[key] = null; // the agent is about to create it
-    return;
-  }
-  keepText(turn, key, buf);
-}
-
-function keepText(turn: Turn, key: string, buf: Buffer): void {
-  if (buf.subarray(0, 8000).includes(0)) (turn.skipped ??= []).push(key);
-  else turn.files[key] = buf.toString('utf8');
-}
-
-/** The same for a file on another machine */
-async function snapshotThere(turn: Turn, key: string): Promise<void> {
-  const { disk, at } = diskOf(key);
-  const st = await disk.stat(at);
-  if (!st) turn.files[key] = null;
-  else if (st.kind !== 'file' || st.size > SNAPSHOT_LIMIT) (turn.skipped ??= []).push(key);
-  else keepText(turn, key, await disk.read(at));
-}
-
-export interface RewindOutcome {
-  text: string;
-  restored: string[];
-  deleted: string[];
-  skipped: string[];
-  /** Files on another machine, still to be put back (rewindThere) */
-  there?: { abs: string; content: string | null }[];
-}
-
-/**
- * Puts the session back to the checkpoint `turnIndex`: files the agent wrote or edited from then on go back to their
- * content at that point (a file that did not exist is removed), and the messages from that user message on are dropped.
- * Returns the message's text so it can be edited and sent again. Paths in the result are relative to `cwd`.
- */
-export function rewindSession(s: Session, cwd: string, turnIndex: number, store?: SessionStore): RewindOutcome {
-  const turns = s.turns ?? [];
-  const turn = turns[turnIndex];
-  if (!turn || turn.at > s.messages.length) throw new Error('That message can no longer be rewound to.');
-  // The content to restore is what the earliest affected turn saw: nothing changed it between that point and the checkpoint.
-  const target = new Map<string, string | null>();
-  const skipped = new Set<string>();
-  for (let i = turnIndex; i < turns.length; i++) {
-    for (const [abs, content] of Object.entries(turns[i].files)) if (!target.has(abs)) target.set(abs, content);
-    for (const abs of turns[i].skipped ?? []) if (!target.has(abs)) skipped.add(abs);
-  }
-  const rel = (abs: string) => path.relative(cwd, abs) || abs;
-  const restored: string[] = [];
-  const deleted: string[] = [];
-  const there: { abs: string; content: string | null }[] = [];
-  for (const [abs, content] of target) {
-    if (onMachine(abs)) {
-      there.push({ abs, content });
-      continue;
-    }
-    try {
-      if (content === null) {
-        fs.rmSync(abs, { force: true });
-        deleted.push(rel(abs));
-      } else {
-        fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, content);
-        restored.push(rel(abs));
-      }
-    } catch (err) {
-      console.warn('[rewind] could not restore', abs, err);
-      skipped.add(abs);
-    }
-  }
-  if (store) store.truncate(s, turn.at);
-  else s.messages.splice(turn.at);
-  s.turns = turns.slice(0, turnIndex);
-  pruneTurnTimes(s);
-  s.tasks = turn.tasks?.length ? structuredClone(turn.tasks) : undefined;
-  if (s.lastPrompt && s.lastPrompt.at > s.messages.length) delete s.lastPrompt;
-  return { text: turn.text, restored: restored.sort(), deleted: deleted.sort(), skipped: [...skipped].map(rel).sort(), ...(there.length ? { there } : {}) };
-}
-
-/** Puts back the files a rewind left to this: those on another machine, which cannot be written at once */
-export async function rewindThere({ there = [], ...out }: RewindOutcome, cwd: string): Promise<RewindOutcome> {
-  for (const { abs, content } of there) {
-    const { disk, at } = diskOf(abs);
-    const [list, work] = content === null ? [out.deleted, disk.remove(at)] : [out.restored, disk.write(at, content)];
-    await work.then(
-      () => void list.push(path.relative(cwd, abs)),
-      (err: unknown) => {
-        console.warn('[rewind] could not restore', abs, err);
-        out.skipped.push(path.relative(cwd, abs));
-      },
-    );
-  }
-  return out;
 }
 
 export interface StoredCompaction extends CompactionInfo {
@@ -553,15 +447,21 @@ export interface CreateSessionOptions {
   agent?: SessionAgent;
 }
 
+/** What note() keeps, beside <id>.json */
+const NOTES = '.changes.jsonl';
+
 export class SessionStore {
   private sessions = new Map<string, Session>();
   private mutationListeners = new Set<(session: Session, op: SessionMutation) => void>();
+  /** Sessions with notes beside their file (note) */
+  private noted = new Set<string>();
 
   constructor(private readonly dir: string) {
     fs.mkdirSync(dir, { recursive: true });
     for (const file of fs.readdirSync(dir)) {
       // What a crash left between a write and its rename never became the session's file
       if (file.includes('.json.tmp-')) fs.rmSync(path.join(dir, file), { force: true });
+      if (file.endsWith(NOTES)) this.noted.add(file.slice(0, -NOTES.length));
       if (!file.endsWith('.json')) continue;
       try {
         const s = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as Session;
@@ -575,6 +475,35 @@ export class SessionStore {
   /** The JSON file a session is saved in (whether or not it has been written yet). */
   file(id: string): string {
     return path.join(this.dir, `${id}.json`);
+  }
+
+  /** Adds a line to what is kept beside the session's file until that is next written: a crash loses the rest of a run, not this. */
+  note(id: string, line: object): void {
+    if (!this.sessions.has(id)) return;
+    fs.appendFileSync(path.join(this.dir, id + NOTES), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+    this.noted.add(id);
+  }
+
+  /** The lines note() kept, oldest first (a crash can tear the last one) */
+  notes(id: string): unknown[] {
+    if (!this.noted.has(id)) return [];
+    return fs.readFileSync(path.join(this.dir, id + NOTES), 'utf8').split('\n').flatMap((l) => {
+      try {
+        return l ? [JSON.parse(l) as unknown] : [];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  /** The session's file holds what its notes say, or there is no such session */
+  private dropNotes(id: string): void {
+    if (this.noted.delete(id)) fs.rmSync(path.join(this.dir, id + NOTES), { force: true });
+  }
+
+  /** Drops the notes no session came back for */
+  dropLostNotes(): void {
+    for (const id of [...this.noted]) if (!this.sessions.has(id)) this.dropNotes(id);
   }
 
   list(): SessionMeta[] {
@@ -700,6 +629,7 @@ export class SessionStore {
     if (s) this.notify(s, { kind: 'delete' });
     this.sessions.delete(id);
     fs.rmSync(path.join(this.dir, `${id}.json`), { force: true });
+    this.dropNotes(id);
   }
 
   /**
@@ -738,6 +668,7 @@ export class SessionStore {
     }
     if (!s.messages.length) return;
     writeJsonAtomic(this.file(s.id), s);
+    this.dropNotes(s.id);
     this.notify(s, { kind: 'save', messages: s.messages.length });
   }
 }

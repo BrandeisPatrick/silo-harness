@@ -10,7 +10,8 @@ const { startMock } = require('./support/mock-model.js');
 const { check, done } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
 const { commitInfo, commitFiles, diffText, looksSecret, pushBranch } = dist('workspace/commit.js');
-const { listChanges, snapshotBeforeChange } = dist('workspace/changes.js');
+const { listChanges } = dist('workspace/changes.js');
+const { noteChange } = dist('sessions');
 const { cleanCommitMessage } = dist('agent/commit-message.js');
 
 // Nothing of the machine's own git settings
@@ -129,7 +130,7 @@ const repo = (files = { 'a.txt': 'one\n', 'b.txt': 'one\n', 'gone.txt': 'x\n' })
   const s = { id: 's' };
   const l = repo({ 'a.txt': 'one\n', '.gitignore': 'ignored.txt\n' });
   for (const f of ['a.txt', 'ignored.txt', 'open.txt']) {
-    snapshotBeforeChange(s, path.join(l, f));
+    await noteChange(s, null, path.join(l, f), Buffer.from('mine\n'));
     put(l, f, 'mine\n');
   }
   await commitFiles(l, { files: ['a.txt'], message: 'Mine', branch: 'main' });

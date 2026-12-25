@@ -9,7 +9,7 @@ const { createHistory, RECOVERED_NOTICE } = require(path.join(projectDir, 'dist/
 const { replayConversation, missingToolResults, INTERRUPTED_RESULT } = require(path.join(projectDir, 'dist/main/history/replay.js'));
 const { parseLog, HistoryLog } = require(path.join(projectDir, 'dist/main/history/log.js'));
 const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
-const { rewindSession } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+const { rewindSession } = require(path.join(projectDir, 'dist/main/sessions'));
 const { startMock } = require('./support/mock-model.js');
 const { check, done, same, sleep, waitFor } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
@@ -158,7 +158,7 @@ const DAY = 24 * 60 * 60 * 1000;
     await waitFor(() => !h.rt.isRunning(B), 5000, `run ${n}`);
   }
   const before = structuredClone(h.store.get(B).messages);
-  rewindSession(h.store.get(B), project, 2, h.store); // back to before "question 3"
+  await rewindSession(h.store.get(B), project, 2, h.store); // back to before "question 3"
   h.store.save(h.store.get(B), false);
   check('2: the rewind cut the session', h.store.get(B).messages.length === 5);
   state.summary = '## Request\nSUMMARY OF Q1 Q2, a brief that is long enough to be used.';

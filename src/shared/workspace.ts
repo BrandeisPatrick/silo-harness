@@ -68,6 +68,8 @@ export interface ChangeDiff extends ChangeEntry {
   current: string;
   /** True when either side is not text; original/current are then empty */
   binary?: boolean;
+  /** It may hold changes by something else since the session first wrote it (a session from before 0.24 cannot tell) */
+  others?: true;
 }
 
 /** One change of a file's diff: the lines that stood there and those there now. Either may be none. */
@@ -84,8 +86,11 @@ export interface ChangesApi {
   /** Changed files for the current session, session snapshots first then git-only entries, sorted by relPath */
   list(): Promise<ChangeEntry[]>;
   diff(path: string): Promise<ChangeDiff>;
-  /** Restore the file to its original content (delete it if it was added). Returns the updated list. */
-  revert(path: string): Promise<ChangeEntry[]>;
+  /**
+   * Restore the file to its original content (remove it if it was added); what is there now goes to the Trash. `agreed`: the
+   * user knows that something else changed it too (ChangeDiff.others), else that is refused. Returns the updated list.
+   */
+  revert(path: string, agreed?: boolean): Promise<ChangeEntry[]>;
   /** Undo one change of a file and leave the others. Fails when the file has changed since the diff. Returns the updated list. */
   undoPart(path: string, part: ChangePart): Promise<ChangeEntry[]>;
   /** Put back the change undone last in this session, if the file is still as that left it. Returns the updated list. */

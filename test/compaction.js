@@ -8,7 +8,7 @@ const os = require('node:os');
 const http = require('node:http');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { Agent, contextLimit } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
-const { SessionStore, toTranscript, rewindSession } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+const { SessionStore, toTranscript, rewindSession } = require(path.join(projectDir, 'dist/main/sessions'));
 const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
 const { McpManager } = require(path.join(projectDir, 'dist/main/mcp/manager.js'));
 const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
@@ -323,7 +323,7 @@ function cleanCut(msgs, cut) {
   state.replies.push({ content: 'falcon' });
   await agent.run('What is the code word?');
   check('5: a follow-up after compaction works, its checkpoint numbered after the kept one', runEnd().reason === 'done' && s5.turns.length === 2 && s5.turns[1].at > s5.turns[0].at);
-  const rw = rewindSession(s5, cwd, 0, store);
+  const rw = await rewindSession(s5, cwd, 0, store);
   check('5: rewinding to the kept checkpoint works', rw.text === 'Now read a.txt, b.txt and c.txt.' && s5.messages.length === 1 && C.isCompactPreamble(s5.messages[0]) && s5.turns.length === 0);
 
   // ---- 5b: a skill loaded in the folded part goes on in the brief, and from there into the next brief ----

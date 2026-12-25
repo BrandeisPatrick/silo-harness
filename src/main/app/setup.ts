@@ -19,7 +19,7 @@ import { appendInstruction } from '../workspace';
 import { acceptFromWindow, activeModel, keepTypedKeys, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from '../providers';
 import { settingsLayer } from '../config';
 import { contextLimit } from '../providers';
-import { rewindSession, rewindThere, type Session, toMeta, toTranscript } from '../sessions';
+import { changedSince, rewindSession, type Session, toMeta, toTranscript } from '../sessions';
 import { skillKey } from '../agent';
 import { loadSkills, toInfo } from '../workspace';
 import type { HistoryService } from './services';
@@ -198,6 +198,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
 
   const refuseRunning = (id: string, what: string) => {
     if (runtime.isRunning(id)) throw new Error(`Stop the run first: a running session cannot be ${what}.`);
+    if (runtime.isHeld(id)) throw new Error('This session is being rewound. Try again in a moment.');
   };
   ipcMain.handle('sessions:list', () => runtime.list());
   ipcMain.handle('sessions:current', () => runtime.meta(fg()));
@@ -223,14 +224,15 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     runtime.agentFor(String(id)).emitContext();
     return items;
   });
-  ipcMain.handle('sessions:rewind', async (_e, turn: number) => {
+  app.rpc.handle('sessions.changedSince', (turn) => changedSince(fgSession(), fgAgent().cwd(), Math.floor(Number(turn))));
+  ipcMain.handle('sessions:rewind', async (_e, turn: number, agreed?: string[]) => {
     const s = fgSession();
     refuseRunning(s.id, 'rewound');
     const agent = fgAgent();
     if (agent.compacting) throw new Error('Wait for the compaction to finish, then rewind.');
-    const left = rewindSession(s, agent.cwd(), Math.floor(Number(turn)), store);
+    const files = Array.isArray(agreed) ? agreed.map(String) : [];
+    const out = await runtime.hold(s.id, () => rewindSession(s, agent.cwd(), Math.floor(Number(turn)), store, files));
     store.save(s, false);
-    const out = await rewindThere(left, agent.cwd());
     agent.notifyChanges();
     agent.emitContext();
     const meta = toMeta(s);
@@ -361,10 +363,12 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   const changing = async (change: (session: Session, cwd: string) => Promise<ChangeEntry[]>): Promise<ChangeEntry[]> => {
     const { session, cwd } = current();
     const list = await change(session, cwd);
+    // (what the session left in the file is another now)
+    store.save(session, false);
     app.window()?.webContents.send('agent:event', { type: 'changes_updated', count: list.length }, session.id);
     return list;
   };
-  ipcMain.handle('changes:revert', (_e, p: string) => changing((session, cwd) => revertChange(session, cwd, String(p))));
+  ipcMain.handle('changes:revert', (_e, p: string, agreed?: boolean) => changing((session, cwd) => revertChange(session, cwd, String(p), agreed === true)));
   ipcMain.handle('changes:undo-part', (_e, p: string, part: ChangePart) => changing((session, cwd) => undoChangePart(session, cwd, String(p), part)));
   ipcMain.handle('changes:put-back', () => changing(putChangeBack));
   ipcMain.handle('changes:open', async (_e, p: string) => {

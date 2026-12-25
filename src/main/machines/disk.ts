@@ -26,8 +26,8 @@ export interface Disk {
   read(p: string, max?: number): Promise<Buffer>;
   /** Folders on the way are made */
   write(p: string, data: string | Buffer): Promise<void>;
-  /** Writes `next` when the file still holds `was` (null: when there is none); false when it does not */
-  swap(p: string, was: Buffer | null, next: Buffer): Promise<boolean>;
+  /** Writes `next` (null: removes the file) when the file still holds `was` (null: when there is none); false when it does not */
+  swap(p: string, was: Buffer | null, next: Buffer | null): Promise<boolean>;
   /** (nothing there: fine) */
   remove(p: string): Promise<void>;
   list(dir: string): Promise<Entry[]>;
@@ -79,7 +79,11 @@ const here: Disk = {
   async swap(p, was, next) {
     const now = readNow(p);
     if (was ? !now?.equals(was) : now) return false;
-    fs.writeFileSync(p, next);
+    if (!next) fs.rmSync(p, { force: true });
+    else {
+      if (!now) fs.mkdirSync(path.dirname(p), { recursive: true });
+      fs.writeFileSync(p, next);
+    }
     return true;
   },
   remove: async (p) => fs.rmSync(p, { force: true }),
@@ -125,7 +129,7 @@ function there(host: string): Disk {
       const f = await m.sftp();
       const now = (await f.stat(p)) ? await f.read(p) : null;
       if (was ? !now?.equals(was) : now) return false;
-      await f.write(p, next);
+      await (next ? disk.write(p, next) : disk.remove(p));
       return true;
     },
     remove: async (p) => (await m.sftp()).remove(p).catch((err: unknown) => { if (!missing(err)) throw err; }),

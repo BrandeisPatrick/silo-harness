@@ -5,7 +5,8 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { snapshotBeforeChange, listChanges, changedFileCount, diffOf, revertChange, undoChangePart, putChangeBack } = require(path.join(projectDir, 'dist/main/workspace/changes.js'));
+const { listChanges, changedFileCount, diffOf, revertChange, undoChangePart, putChangeBack } = require(path.join(projectDir, 'dist/main/workspace/changes.js'));
+const { noteChange } = require(path.join(projectDir, 'dist/main/sessions'));
 const { undoPart } = require(path.join(projectDir, 'dist/main/workspace/change-parts.js'));
 const { execFileSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
@@ -17,17 +18,32 @@ const { check, done } = require('./support/check.js');
   const link = path.join(tmp, 'link');
   fs.mkdirSync(real);
   fs.symlinkSync(real, link);
+  const trash = path.join(tmp, 'trash');
+  process.env.SILO_HARNESS_TRASH_DIR = trash;
+  /** What is in the Trash, taken out of it: name → bytes */
+  const inTrash = () => {
+    const found = {};
+    for (const n of fs.existsSync(trash) ? fs.readdirSync(trash) : []) {
+      found[n.replace(/-\d+-[a-z0-9]+$/, '')] = fs.readFileSync(path.join(trash, n));
+      fs.rmSync(path.join(trash, n));
+    }
+    return found;
+  };
+  /** The agent writes a file, as the file tools do it */
+  const agentWrites = async (s, file, data) => {
+    await noteChange(s, null, file, Buffer.from(data));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, data);
+  };
+  const says = (p) => p.then(() => 'no error', (e) => e.message);
   const session = {};
 
   // An existing file, edited through the symlinked path
   fs.writeFileSync(path.join(real, 'a.txt'), 'one\ntwo\n');
-  snapshotBeforeChange(session, path.join(link, 'a.txt'));
-  fs.writeFileSync(path.join(link, 'a.txt'), 'one\ntwo\nthree\n');
+  await agentWrites(session, path.join(link, 'a.txt'), 'one\ntwo\nthree\n');
 
   // A new file in a folder that does not exist yet when the snapshot is taken
-  snapshotBeforeChange(session, path.join(link, 'new', 'deep', 'b.txt'));
-  fs.mkdirSync(path.join(link, 'new', 'deep'), { recursive: true });
-  fs.writeFileSync(path.join(link, 'new', 'deep', 'b.txt'), 'x\ny\n');
+  await agentWrites(session, path.join(link, 'new', 'deep', 'b.txt'), 'x\ny\n');
 
   check('snapshot keys are real paths, also for a file whose folder did not exist', JSON.stringify(Object.keys(session.changes).sort()) === JSON.stringify([path.join(real, 'a.txt'), path.join(real, 'new', 'deep', 'b.txt')]), Object.keys(session.changes));
 
@@ -48,6 +64,8 @@ const { check, done } = require('./support/check.js');
   check('reverting the new file removes it', !fs.existsSync(path.join(real, 'new', 'deep', 'b.txt')) && list.length === 1 && list[0].relPath === 'a.txt', list.map((e) => e.relPath));
   list = await revertChange(session, link, path.join(link, 'a.txt'));
   check('reverting the edit puts the text back', fs.readFileSync(path.join(real, 'a.txt'), 'utf8') === 'one\ntwo\n' && list.length === 0);
+  const gone = inTrash();
+  check('what stood there both times is in the Trash', String(gone['b.txt']) === 'x\ny\n' && String(gone['a.txt']) === 'one\ntwo\nthree\n', Object.keys(gone));
 
   // A session saved by an earlier version can hold a key that was never resolved (the path as written, through the link)
   const old = { changes: { [path.join(link, 'late', 'c.txt')]: { original: null } } };
@@ -56,13 +74,12 @@ const { check, done } = require('./support/check.js');
   list = await listChanges(old, link);
   check('an unresolved key from an older session still lists relative', list.length === 1 && list[0].relPath === 'late/c.txt' && list[0].path === path.join(real, 'late', 'c.txt'), list);
   const oldDiff = await diffOf(old, link, list[0].path);
-  check('… and its diff and revert find the snapshot', oldDiff.status === 'added' && (await revertChange(old, link, list[0].path)).length === 0 && !fs.existsSync(path.join(real, 'late', 'c.txt')));
+  check('… and its diff and revert find the snapshot', oldDiff.status === 'added' && oldDiff.others === true && (await revertChange(old, link, list[0].path, true)).length === 0 && !fs.existsSync(path.join(real, 'late', 'c.txt')));
 
   // Outside the project the path stays absolute
   const outside = path.join(tmp, 'elsewhere.txt');
   const s2 = {};
-  snapshotBeforeChange(s2, outside);
-  fs.writeFileSync(outside, 'z\n');
+  await agentWrites(s2, outside, 'z\n');
   list = await listChanges(s2, link);
   check('a file outside the project keeps its full path', list.length === 1 && list[0].relPath === outside, list.map((e) => e.relPath));
 
@@ -130,11 +147,9 @@ const { check, done } = require('./support/check.js');
   const read = () => fs.readFileSync(f, 'utf8');
   fs.writeFileSync(f, was);
   fs.chmodSync(f, 0o755);
-  snapshotBeforeChange(s3, f);
-  fs.writeFileSync(f, now);
+  await agentWrites(s3, f, now);
   list = await undoChangePart(s3, link, path.join(link, 'parts.txt'), parts[1]);
   check('on disk: that change alone is undone, and the list counts the rest', read() === 'a\nB1\nB2\nc\nd\ne\nf\ng\nh\n' && list[0].additions === 3 && list[0].deletions === 1 && (fs.statSync(f).mode & 0o777) === 0o755, list);
-  const says = (p) => p.then(() => 'no error', (e) => e.message);
   check('the same change again: refused, with the reason', /parts\.txt has changed since\. Look at the diff again\./.test(await says(undoChangePart(s3, link, f, parts[2]))) && read().endsWith('g\nh\n'));
   list = await putChangeBack(s3, link);
   check('put back: the file is as the agent left it', read() === now && list[0].deletions === 2);
@@ -146,9 +161,9 @@ const { check, done } = require('./support/check.js');
   list = await undoChangePart(s3, link, f, partsOf(was, read())[0]);
   check('the last change undone: the file is off the list', read() === was && list.every((e) => e.path !== f));
   fs.writeFileSync(f, Buffer.from([0x61, 0x0a, 0xff, 0x0a]));
-  check('a file that is not UTF-8 is left alone', /not UTF-8/.test(await says(undoChangePart(s3, link, f, { oldStart: 2, newStart: 2, oldLines: [], newLines: ['\ufffd'] }))) && fs.readFileSync(f)[2] === 0xff);
-  snapshotBeforeChange(s3, path.join(real, 'made.txt'));
-  fs.writeFileSync(path.join(real, 'made.txt'), 'one\n');
+  await undoChangePart(s3, link, f, { oldStart: 2, newStart: 1, oldLines: ['b'], newLines: ['a'] });
+  check('a file that is not UTF-8: the rest of its bytes stay', fs.readFileSync(f).equals(Buffer.from([0x62, 0x0a, 0xff, 0x0a])), fs.readFileSync(f));
+  await agentWrites(s3, path.join(real, 'made.txt'), 'one\n');
   check('a new file has no change of its own to undo', /was added: revert the whole file/.test(await says(undoChangePart(s3, link, path.join(real, 'made.txt'), { oldStart: 1, newStart: 1, oldLines: [], newLines: ['one'] }))));
 
   // A file only git knows of: against the last commit
@@ -162,6 +177,58 @@ const { check, done } = require('./support/check.js');
   fs.writeFileSync(path.join(repo, 'g.txt'), now);
   list = await undoChangePart({ id: 's4' }, repo, path.join(repo, 'g.txt'), parts[0]);
   check('a file changed by a command: against the last commit', fs.readFileSync(path.join(repo, 'g.txt'), 'utf8') === 'a\nb\nc\nd\nf\ng\nh\n' && list[0].source === 'git' && list[0].additions === 1, list);
+
+  // ---- Revert and somebody else's work ----
+  inTrash();
+  const s5 = { id: 's5' };
+  const t = path.join(real, 'shared.txt');
+  fs.writeFileSync(t, 'v0\n');
+  await agentWrites(s5, t, 'v1\n');
+  check('others: the session\'s own version says nothing', (await diffOf(s5, link, t)).others === undefined);
+  fs.writeFileSync(t, 'v1\nby hand\n');
+  check('others: the user changed it since: the diff says so', (await diffOf(s5, link, t)).others === true);
+  check('… Revert does not happen without the user knowing', /Something else has changed shared\.txt since/.test(await says(revertChange(s5, link, t))) && fs.readFileSync(t, 'utf8') === 'v1\nby hand\n');
+  await revertChange(s5, link, t, true);
+  check('… and with it, their version is in the Trash', fs.readFileSync(t, 'utf8') === 'v0\n' && String(inTrash()['shared.txt']) === 'v1\nby hand\n');
+  await agentWrites(s5, t, 'v2\n');
+  check('… after which the file is the session\'s again', (await diffOf(s5, link, t)).others === undefined);
+  fs.writeFileSync(t, 'v2\nby hand\n');
+  await agentWrites(s5, t, 'v2\nby hand\nv3\n');
+  check('others: changed by hand between two changes of the agent: still said', (await diffOf(s5, link, t)).others === true);
+  const s6 = { id: 's6' };
+  const latin = path.join(real, 'latin.txt');
+  fs.writeFileSync(latin, Buffer.from('caf\xe9\none\n', 'latin1'));
+  await agentWrites(s6, latin, Buffer.from('caf\xe9\ntwo\n', 'latin1'));
+  const ld = await diffOf(s6, link, latin);
+  check('a file that is not UTF-8 shows its letters, and one changed line', ld.original === 'café\none\n' && ld.additions === 1 && ld.deletions === 1, ld);
+  await revertChange(s6, link, latin);
+  check('… and Revert gives its bytes back', fs.readFileSync(latin).equals(Buffer.from('caf\xe9\none\n', 'latin1')) && (await listChanges(s6, link)).length === 0);
+
+  // The Trash cannot take it: the file stays
+  const blocked = path.join(tmp, 'blocked');
+  fs.writeFileSync(blocked, '');
+  process.env.SILO_HARNESS_TRASH_DIR = blocked;
+  await agentWrites(s6, latin, 'mine\n');
+  check('no Trash, no Revert', (await says(revertChange(s6, link, latin))) !== 'no error' && fs.readFileSync(latin, 'utf8') === 'mine\n');
+  process.env.SILO_HARNESS_TRASH_DIR = trash;
+
+  // ---- Reverting what git knows: every way a file can be changed there ----
+  inTrash();
+  git('add', '-A');
+  git('commit', '-qm', 'second');
+  const at = (n) => path.join(repo, n);
+  const s7 = { id: 's7' };
+  fs.writeFileSync(at('g.txt'), 'staged\n');
+  git('add', '-A');
+  fs.writeFileSync(at('g.txt'), 'and more\n');
+  list = await revertChange(s7, repo, at('g.txt'));
+  check('git: a staged change of a file it has: the last commit again, what was there in the Trash', list.length === 0 && String(inTrash()['g.txt']) === 'and more\n', list);
+  fs.rmSync(at('g.txt'));
+  list = await revertChange(s7, repo, at('g.txt'));
+  check('git: a removed file is back', list.length === 0 && fs.existsSync(at('g.txt')) && Object.keys(inTrash()).length === 0);
+  fs.writeFileSync(at('loose.txt'), 'loose\n');
+  await revertChange(s7, repo, at('loose.txt'));
+  check('git: a file it does not know goes to the Trash', !fs.existsSync(at('loose.txt')) && String(inTrash()['loose.txt']) === 'loose\n');
 
   fs.rmSync(tmp, { recursive: true, force: true });
   done();

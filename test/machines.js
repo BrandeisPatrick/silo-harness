@@ -16,7 +16,7 @@ const { onMachine, localPart, noteHome, shownPath, validHost } = dist('platform'
 const { compileRules, isSecretPath, protectedWrite, ruleVerdict } = dist('permissions');
 const { criticalTarget } = dist('permissions/auto-rules.js');
 const { Agent } = dist('agent/agent.js');
-const { SessionStore, rewindSession, rewindThere } = dist('sessions');
+const { SessionStore, changedSince, rewindSession } = dist('sessions');
 const { listChanges, diffOf, revertChange, undoChangePart, putChangeBack, indexThere, searchFiles, commitInfo, commitFiles, pushBranch, readInstructionsThere, loadInstructions, appendInstruction, whyNoWorktree } = dist('workspace');
 const { HookEngine } = dist('hooks');
 
@@ -43,6 +43,9 @@ const running = (name) => execFileSync('ps', ['-axo', 'command=']).toString().sp
   const sshd = await startSshd({ env });
   if (!sshd) return process.exit(done() ? 1 : 0);
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'silo-machines-')));
+
+  const trash = (process.env.SILO_HARNESS_TRASH_DIR = path.join(tmp, 'trash'));
+  const inTrash = () => fs.readdirSync(trash).map((n) => fs.readFileSync(path.join(trash, n), 'utf8'));
 
   // ---- The connection ----
   const box = machine('box');
@@ -152,7 +155,7 @@ const running = (name) => execFileSync('ps', ['-axo', 'command=']).toString().sp
   await putChangeBack(s, cwd);
   check('… and put back', read('src/app.js') === 'const a = 10;\nconst b = 2;\nconst c = 30;\n');
   list = await revertChange(s, cwd, list[1].path);
-  check('a new file reverted is gone there', read('src/new/file.txt') === null && list.length === 1);
+  check('a new file reverted is gone there, and in the Trash here', read('src/new/file.txt') === null && list.length === 1 && same(inTrash(), ['new\n']), inTrash());
   put('later.txt', 'x\n');
   const info = await commitInfo(cwd);
   check('what there is to commit is read there', info?.branch === 'main' && info.files.some((f) => f.path === 'src/app.js') && info.files.some((f) => f.path === 'later.txt'), info);
@@ -170,8 +173,15 @@ const running = (name) => execFileSync('ps', ['-axo', 'command=']).toString().sp
   check('the branch is pushed from there, and a pull request can name its repository', pushed.branch === 'discount' && pushed.repo === 'acme/shop' && execFileSync('git', ['log', '-1', '--format=%s', 'discount'], { cwd: bare, encoding: 'utf8' }).trim() === 'Change a and c', pushed);
 
   // ---- Going back ----
-  const back = await rewindThere(rewindSession(s, cwd, 1, store), cwd);
-  check('rewinding puts the files there back', read('src/app.js') === 'const a = 1;\nconst b = 2;\nconst c = 3;\n' && same(back.restored, ['src/app.js']) && !('there' in back), back);
+  const work = read('src/app.js');
+  check('what the session wrote there is its own', same(await changedSince(s, cwd, 1), []), await changedSince(s, cwd, 1));
+  put('src/app.js', `${work}// by hand\n`);
+  check('a file changed there by hand is named', same(await changedSince(s, cwd, 1), ['src/app.js']));
+  const left = await rewindSession(structuredClone(s), cwd, 1);
+  check('… and stays as it is without a yes', read('src/app.js') === `${work}// by hand\n` && same(left.changed, ['src/app.js']) && !left.restored.length, left);
+  fs.rmSync(trash, { recursive: true });
+  const back = await rewindSession(s, cwd, 1, store, ['src/app.js']);
+  check('rewinding puts the files there back; what they held is in the Trash here', read('src/app.js') === 'const a = 1;\nconst b = 2;\nconst c = 3;\n' && same(back.restored, ['src/app.js']) && same(inTrash(), [`${work}// by hand\n`]), [back, inTrash()]);
 
   // ---- Rules ----
   config = { ...config, permissionMode: 'ask' };

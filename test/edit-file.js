@@ -60,7 +60,7 @@ const { check, done, sleep } = require('./support/check.js');
   // ---------- Several edits in one call (edits) ----------
   // Applied in order, each to the result of the one before; one that does not match writes nothing and is named; the
   // card shows every change; the rewind snapshot is taken once, before the write.
-  const { turnSnapshot, rewindSession } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+  const { noteChange, rewindSession } = require(path.join(projectDir, 'dist/main/sessions'));
   const { parseEditPreview } = await import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(projectDir, 'dist/renderer/widgets/diff.js'), 'utf8').replace(/^import .*$/gm, '')));
   const h = path.join(tmp, 'm.txt');
   const original = 'alpha one\nbeta two\ngamma three\ndelta four\nepsilon five\n';
@@ -128,10 +128,10 @@ const { check, done, sleep } = require('./support/check.js');
   // rewind: the snapshot taken before the write brings the file back
   reset();
   const turn = { at: 0, createdAt: 1, text: 'edit several places', files: {} };
-  out = await run(editFile, { path: 'm.txt', edits: [{ old_string: 'alpha', new_string: 'A' }, { old_string: 'epsilon', new_string: 'E' }] }, { ...mctx, beforeChange: (f) => turnSnapshot(turn, f) });
-  check('rewind: the edits were made', out === `Edited ${h} (2 edits, 2 replacements)` && fs.readFileSync(h, 'utf8') !== original);
   const session = { id: 'r', title: 't', createdAt: 0, updatedAt: 0, messages: [{ role: 'user', content: 'edit several places' }, { role: 'assistant', content: 'done' }], turns: [turn] };
-  const rw = rewindSession(session, tmp, 0);
+  out = await run(editFile, { path: 'm.txt', edits: [{ old_string: 'alpha', new_string: 'A' }, { old_string: 'epsilon', new_string: 'E' }] }, { ...mctx, beforeChange: (f, next) => noteChange(session, turn, f, next) });
+  check('rewind: the edits were made', out === `Edited ${h} (2 edits, 2 replacements)` && fs.readFileSync(h, 'utf8') !== original);
+  const rw = await rewindSession(session, tmp, 0);
   check('rewind: restores the file as it was before all of them', fs.readFileSync(h, 'utf8') === original && rw.restored.join() === 'm.txt', rw);
 
   // ---------- The bytes around an edit stay as they are ----------

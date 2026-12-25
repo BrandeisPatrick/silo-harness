@@ -41,6 +41,7 @@ export function createRewind(deps: RewindDeps) {
   const { state, oc, shell, messagesEl, sendBtn, inputEl, transcript, setTurn, turnOf, taskList, currentSessionId, running, compacting, confirmAction, renderTranscript, showTasks, addSystemMessage, restoreComposerText, attachImages, dialogOpen, showInlineError, refreshSessions, changesPane, refreshContext } = deps;
 
   const REWIND_DESCRIPTION = "Removes later messages and undoes the agent's file edits since then, but not changes made by commands.";
+  const LEFT_ALONE = 'These files may hold later changes by you, another session or a command, so they stay as they are:';
 
   const sameText = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 
@@ -99,21 +100,23 @@ export function createRewind(deps: RewindDeps) {
     syncBusyUi();
   }
 
-  /** "Rewound · 2 files restored · 1 removed", and the paths for its tooltip. */
+  /** "Rewound · 2 files restored · 1 removed · 1 left as it is", and the paths for its tooltip. */
   function rewindNotice(res: RewindResult): { text: string; tip: string } {
     const paths = (v: unknown): string[] => (Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string' && Boolean(p)) : []);
     const restored = paths(res.restored);
     const removed = paths(res.deleted);
     const skipped = paths(res.skipped);
+    const left = paths(res.changed);
     const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
     const parts: string[] = [];
     if (restored.length) parts.push(`${files(restored.length)} restored`);
     if (removed.length) parts.push(parts.length ? `${removed.length} removed` : `${files(removed.length)} removed`);
     if (skipped.length) parts.push(parts.length ? `${skipped.length} could not be restored` : `${files(skipped.length)} could not be restored`);
+    if (left.length) parts.push(`${parts.length ? left.length : files(left.length)} left as ${left.length === 1 ? 'it is' : 'they are'}`);
     const list = (label: string, a: string[]) => (a.length ? `${label}: ${a.slice(0, 8).join(', ')}${a.length > 8 ? ` and ${a.length - 8} more` : ''}` : '');
     return {
       text: `Rewound · ${parts.length ? parts.join(' · ') : 'no files changed'}`,
-      tip: [list('Restored', restored), list('Removed', removed), list('Not restored', skipped)].filter(Boolean).join('\n'),
+      tip: [list('Restored', restored), list('Removed', removed), list('Not restored', skipped), list('Left as they are', left), list('What they held is in the Trash', paths(res.trashed))].filter(Boolean).join('\n'),
     };
   }
 
@@ -159,13 +162,25 @@ export function createRewind(deps: RewindDeps) {
       return true;
     };
     if (busy()) return;
-    const ok = await confirmAction({ title: 'Rewind to this message?', quote: rewindQuote(msg), description: REWIND_DESCRIPTION, confirmLabel: 'Rewind', danger: true });
+    const id = currentSessionId();
+    // (when it cannot be told now, the rewind itself leaves such files and says so)
+    const left = await rpc('sessions.changedSince', turn).catch(() => []);
+    if (id !== currentSessionId()) return;
+    const too = { label: 'Put them back too. What they hold now goes to the Trash.', checked: false };
+    const ok = await confirmAction({
+      title: 'Rewind to this message?',
+      quote: rewindQuote(msg),
+      description: left.length ? `${REWIND_DESCRIPTION} ${LEFT_ALONE}` : REWIND_DESCRIPTION,
+      ...(left.length ? { items: left, checkbox: too } : {}),
+      confirmLabel: 'Rewind',
+      danger: true,
+    });
     if (!ok || state.rewinding || !msg.isConnected || busy()) return;
     const images = [...msg.querySelectorAll<HTMLImageElement>('.bubble-image img')].map((img) => img.getAttribute('src') ?? '').filter((src) => src.startsWith('data:image/'));
     setRewinding(true);
     let res: RewindResult;
     try {
-      res = await oc.sessions.rewind(turn);
+      res = await oc.sessions.rewind(turn, too.checked ? left : []);
       if (!res || typeof res !== 'object' || !Array.isArray(res.transcript)) throw new Error('The app did not answer.');
     } catch (err) {
       setRewinding(false);
@@ -173,6 +188,8 @@ export function createRewind(deps: RewindDeps) {
       return;
     }
     setRewinding(false);
+    // (files on another machine take a while: another session may be on screen by now)
+    if (id !== currentSessionId()) return void refreshSessions();
     renderTranscript(res.transcript);
     if (res.session && typeof res.session === 'object' && res.session.id === currentSessionId()) showTasks(res.session.tasks);
     const notice = rewindNotice(res);

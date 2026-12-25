@@ -95,6 +95,7 @@ function repo(dir, files) {
   same('without the folder, its own only', (await listChanges({ id: 's' }, web)).map((c) => c.relPath), ['src/page.ts']);
   const d = await diffOf({ id: 's', folders: [api] }, web, inApi);
   same("a file's diff is against its own repository", [d.original, d.current, d.status], ['route\n', 'route 2\n', 'modified']);
+  process.env.SILO_HARNESS_TRASH_DIR = path.join(tmp, 'trash');
   await revertChange({ id: 's', folders: [api] }, web, inApi);
   check('… and so is putting it back', fs.readFileSync(inApi, 'utf8') === 'route\n');
   check('a file of no repository of the session is refused', /not tracked/.test(await revertChange({ id: 's', folders: [api] }, web, path.join(other, 'x.txt')).then(() => '', (e) => e.message)));

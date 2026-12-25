@@ -1,9 +1,9 @@
 // What the app reads in the project: the instruction files (instructions.ts), skills and slash commands (skills.ts),
 // their tools and files (skill-rules.ts) and the skill tool (skill-tool.ts), the session's other folders (folders.ts), the file index for @-mentions (files.ts) and the mentions expanded into a message
-// (mentions.ts), what changed in the session and in git (changes.ts; one change of a file: change-parts.ts), the commit of it (commit.ts), and git worktrees (worktrees.ts).
+// (mentions.ts), what changed in the session and in git (changes.ts; one change of a file: change-parts.ts; what is kept of a file before a change: snapshots.ts), the commit of it (commit.ts), and git worktrees (worktrees.ts).
 export { allowsTool } from './agent-tools';
 export { agentInfo, agentsOfPlugin, agentsOn, agentsPrompt, type AgentFile, findAgent, loadAgents } from './agents';
-export { diffOf, gitInfo, listChanges, putChangeBack, repositories, revertChange, type Snapshot, snapshotBeforeChange, undoChangePart } from './changes';
+export { diffOf, gitInfo, listChanges, putChangeBack, repositories, revertChange, undoChangePart } from './changes';
 export { commitFiles, commitInfo, diffText, pushBranch, recentSubjects } from './commit';
 export { indexThere, searchFiles } from './files';
 export { repositoryOf, withFolder } from './folders';
@@ -14,4 +14,5 @@ export { type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, 
 export { hasSkill, SKILL_NOTE_RE, skillCovers, skillNote } from './skill-rules';
 export { skillText, skillTool } from './skill-tool';
 export { expandSlashCommand, findSkill, loadSkills, rescanSkill, type Skill, skillsOfPlugin, skillsOn, skillsPrompt, SLASH_RE, supportingFiles, toInfo, withSkillDir } from './skills';
+export { asLeft, keep, type Kept, keptBytes, type Mark, markOf, readNow, realFile, replaceFile, setLeft, type Snapshot, snapshotOf } from './snapshots';
 export { createWorktree, INCLUDE_FILE, listWorktrees, type NewWorktree, noteWorktree, removeUntouched, removeWorktree, whyNoWorktree, worktreeBranch, WorktreeError, worktreeInfo, worktreeNote } from './worktrees';

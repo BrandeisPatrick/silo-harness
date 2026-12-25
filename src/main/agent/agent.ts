@@ -12,7 +12,7 @@ import { realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../
 import { groupsForMessage, mcpGroupsForMessage, type GroupId } from '../tools';
 import type { BrowserController } from '../browser';
 import type { Skill } from '../workspace';
-import { isContextLengthError, lastContextNote, toMeta, turnSnapshot, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
+import { isContextLengthError, lastContextNote, noteChange, noteHooks, toMeta, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
 import { ContextKeeper } from './context';
 import { GoalKeeper } from './goal';
 import { Thoughts } from './thoughts';
@@ -22,7 +22,7 @@ import { ArtifactStore, type ArtifactInput } from '../outputs';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { listChanges, readInstructionsThere, snapshotBeforeChange } from '../workspace';
+import { listChanges, readInstructionsThere } from '../workspace';
 import type { App } from '../app';
 import type { HookEvent } from '../../shared/hooks';
 import type { FireContext, HookEngine, HookOutcome } from '../hooks';
@@ -691,6 +691,7 @@ export class Agent {
           this.emit({ type: 'error', kind: 'notice', message: noToolsNotice(model) });
         }
       }
+      let changed = '';
       const ctx: ToolContext = {
         cwd: cfg.workingDirectory,
         sessionId: this.session.id,
@@ -705,9 +706,11 @@ export class Agent {
         approve: (name, detail, target, approveOpts) => this.requestApproval(name, detail, target, approveOpts),
         sitesAllowed: () => this.sessionSet(this.allowedSites),
         signInPagesAllowed: () => this.sessionSet(this.signInPages),
-        beforeChange: async (abs) => {
-          await snapshotBeforeChange(this.session, abs);
-          if (this.currentTurn) await turnSnapshot(this.currentTurn, abs);
+        beforeChange: (abs, next) => noteChange(this.session, this.currentTurn, (changed = abs), next, this.store),
+        afterHooks: async (ran) => {
+          const file = changed;
+          changed = '';
+          if (file && ran) await noteHooks(this.session, file, this.store);
         },
         setTasks: (tasks) => this.setTasks(tasks),
         submitPlan: (title, markdown) => this.submitPlan(title, markdown),

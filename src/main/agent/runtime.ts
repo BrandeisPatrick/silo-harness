@@ -112,6 +112,7 @@ function browserHandle(current: () => BrowserController | null): BrowserControll
 export class SessionRuntime {
   private readonly agents = new Map<string, Agent>();
   private readonly lives = new Map<string, Live>();
+  private readonly held = new Set<string>();
   private fg: string;
   private readonly eventListeners = new Set<(sessionId: string, ev: AgentEvent) => void>();
   private readonly statusListeners = new Set<(sessionId: string, status: SessionStatus) => void>();
@@ -266,27 +267,42 @@ export class SessionRuntime {
 
   /**
    * Starts a run in the session, or queues the message when the session is running (it reaches the model after the
-   * current step). Refused while the session compacts, when as many sessions run as the settings allow
+   * current step). Refused while the session compacts or is rewound, when as many sessions run as the settings allow
    * (subagents.maxTotal), and once the app quits.
    */
   send(id: string, text: string, attachments: ImageAttachment[] = [], opts: SendOptions = {}): SendResult {
-    if (!text.trim() && !attachments.length) return { ok: false, error: 'Nothing to send.' };
-    if (this.closing) return { ok: false, error: 'The app is closing.' };
+    if (!text.trim() && !attachments.length) return { ok: false, reason: 'empty', error: 'Nothing to send.' };
+    if (this.closing) return { ok: false, reason: 'busy', error: 'The app is closing.' };
     let agent: Agent;
     try {
       agent = this.agentFor(id);
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      return { ok: false, reason: 'gone', error: err instanceof Error ? err.message : String(err) };
     }
-    if (agent.compacting) return { ok: false, error: 'Compacting the context. Send again in a moment.' };
+    if (agent.compacting) return { ok: false, reason: 'busy', error: 'Compacting the context. Send again in a moment.' };
+    if (this.held.has(id)) return { ok: false, reason: 'busy', error: 'Rewinding. Send again in a moment.' };
     if (agent.running) {
       const queued = agent.enqueue(text, attachments, { ...opts, origin: opts.origin ?? 'queue' });
       return { ok: true, queued: true, id: queued.id };
     }
     const { maxTotal } = subagentLimits(this.opts.config());
-    if (this.running().length >= maxTotal) return { ok: false, error: `${maxTotal === 1 ? 'A session is' : `${maxTotal} sessions are`} already running. Stop or wait for one, then send again.` };
+    if (this.running().length >= maxTotal) return { ok: false, reason: 'full', error: `${maxTotal === 1 ? 'A session is' : `${maxTotal} sessions are`} already running. Stop or wait for one, then send again.` };
     agent.run(text, attachments, opts).catch((err: unknown) => console.error('[agent] run failed', err));
     return { ok: true };
+  }
+
+  /** Runs `work` on an idle session's files and messages: no run starts in it meanwhile. */
+  async hold<T>(id: string, work: () => Promise<T>): Promise<T> {
+    this.held.add(id);
+    try {
+      return await work();
+    } finally {
+      this.held.delete(id);
+    }
+  }
+
+  isHeld(id: string): boolean {
+    return this.held.has(id);
   }
 
   stop(id: string): void {

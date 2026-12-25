@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { Agent } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
-const { SessionStore, toTranscript, toMeta, rewindSession } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+const { SessionStore, toTranscript, toMeta, changedSince, rewindSession } = require(path.join(projectDir, 'dist/main/sessions'));
 const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
 const { startMock } = require('./support/mock-model.js');
 const { testConfig } = require('./support/config.js');
@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 module.exports = async ({ check, done }) => {
   const mock = await startMock();
   const { state } = mock;
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-tick2c-'));
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oc-tick2c-')));
   const cwd = path.join(tmp, 'project');
   fs.mkdirSync(cwd);
   const f = (rel) => path.join(cwd, rel);
@@ -49,7 +49,7 @@ module.exports = async ({ check, done }) => {
   s = agent.session;
   check('queued message gets its own checkpoint; edits land on the current one', s.turns.length === 3 && s.turns[1].text === 'second run' && s.turns[1].files[f('existing.txt')] === 'v1' && s.turns[2].text === 'queued message' && s.turns[2].files[f('existing.txt')] === 'v2', s.turns.map((t) => [t.at, t.text, Object.keys(t.files).length]));
   check('transcript user items carry turn 0..2', toTranscript(s).filter((i) => i.role === 'user').map((i) => i.turn).join() === '0,1,2');
-  const r = rewindSession(s, cwd, 1);
+  const r = await rewindSession(s, cwd, 1);
   check('rewind to turn 1 restores v1 and keeps new.txt; text returned', read(f('existing.txt')) === 'v1' && read(f('new.txt')) === 'n' && r.text === 'second run' && s.turns.length === 1 && s.messages.length === 6, [r, s.messages.length]); // the first run's messages and its context note
 
   events = [];
@@ -85,8 +85,20 @@ module.exports = async ({ check, done }) => {
   state.replies.push({ content: 'ok' });
   await agent.run('more');
   check('a checkpoint remembers the task list at its start', agent.session.turns[2].tasks.length === 1 && agent.session.tasks.length === 2);
-  rewindSession(agent.session, cwd, 2);
+  await rewindSession(agent.session, cwd, 2);
   check('rewind restores the task list of that point', agent.session.tasks.length === 1 && agent.session.tasks[0].title === 'A' && agent.session.tasks[0].status === 'pending');
+
+  // A hook that formats what the agent wrote: that is the session's own work; what a later command does is not
+  const { HookEngine } = require(path.join(projectDir, 'dist/main/hooks'));
+  const post = (matcher, command) => ({ event: 'PostToolUse', matcher, handlers: [{ type: 'command', command }] });
+  const hooks = new HookEngine({ settings: () => ({ sets: [{ source: 'user', label: 'settings.json', groups: [post('Edit|Write', `printf ' formatted' >> "${f('styled.txt')}"`), post('Bash', 'true')] }], disabled: false }) });
+  const styled = new Agent(() => config, {}, store, () => [], () => {}, undefined, undefined, undefined, { hooks });
+  state.replies.push({ toolCalls: [call('write_file', { path: 'styled.txt', content: 'x' })] }, { content: 'done' });
+  await styled.run('write it');
+  check('a formatter hook: its change is the session\'s own', read(f('styled.txt')) === 'x formatted' && (await changedSince(styled.session, cwd, 0)).length === 0, read(f('styled.txt')));
+  state.replies.push({ toolCalls: [call('bash', { command: 'echo more >> styled.txt', description: 'Add' })] }, { content: 'done' });
+  await styled.run('add to it');
+  check('… what a command does to the file is not', (await changedSince(styled.session, cwd, 0)).join() === 'styled.txt');
   mock.close();
   done();
 };

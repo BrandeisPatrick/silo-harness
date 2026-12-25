@@ -37,6 +37,8 @@ export interface CoreRpc {
   'sessions.live': (id: string) => LiveState;
   /** A session's transcript without bringing it on screen (sessions.switch does both) */
   'sessions.transcript': (id: string) => TranscriptItem[];
+  /** The files a rewind of the current session to this checkpoint leaves as they are unless told otherwise: something else may have changed them since */
+  'sessions.changedSince': (turn: number) => string[];
   /** The folder a session works in when none was chosen (~/Documents/Silo), made again if it is missing */
   'config.defaultWorkDir': () => string;
 }

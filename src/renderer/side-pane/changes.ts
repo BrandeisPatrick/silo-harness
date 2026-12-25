@@ -307,18 +307,20 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
 
   async function revert(e: ChangeEntry, anchor: HTMLElement): Promise<void> {
     if (busy) return;
+    const api = o.source();
+    const now = await api.diff(e.path).catch(() => null);
+    const what = e.status === 'added' ? 'The new file goes to the Trash.' : e.status === 'deleted' ? 'This puts the original back.' : 'This puts the original back. The file as it is now goes to the Trash.';
     const ok = await o.confirm({
       title: `Revert ${e.relPath}?`,
-      description: e.status === 'added' ? 'This deletes the new file and cannot be undone.' : 'This restores the original and cannot be undone.',
+      description: now?.others && e.status !== 'deleted' ? `${what} It may hold later changes by you, another session or a command.` : what,
       confirmLabel: 'Revert',
       danger: true,
     });
     if (!ok) return;
-    const api = o.source();
     busy = true;
     const index = entries.findIndex((x) => x.path === e.path);
     try {
-      const list = await api.revert(e.path);
+      const list = await api.revert(e.path, Boolean(now?.others));
       if (selected === e.path) selected = null;
       o.onReverted?.(e);
       ++listToken;

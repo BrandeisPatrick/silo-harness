@@ -275,6 +275,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     const post = ok
       ? await host.fireHook('PostToolUse', { ...hookFields(), tool_response: result.content }, { match: names, tool: { names, input: toolInput() } })
       : await host.fireHook('PostToolUseFailure', { ...hookFields(), error: result.content, is_interrupt: interrupted }, { match: names, tool: { names, input: toolInput() } });
+    await ctx.afterHooks?.(Boolean(post?.ran)).catch((err: unknown) => console.warn('[agent] what the hooks made of a file could not be noted:', err));
     timing?.postHook(performance.now() - postAt);
     const event = ok ? 'PostToolUse' : 'PostToolUseFailure';
     if (post?.block) {

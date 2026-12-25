@@ -76,7 +76,7 @@ const api: SiloHarnessApi = {
     switch: (id: string): Promise<TranscriptItem[]> => ipcRenderer.invoke('sessions:switch', id),
     delete: (id: string): Promise<SessionMeta> => ipcRenderer.invoke('sessions:delete', id),
     rename: (id: string, title: string): Promise<SessionMeta> => ipcRenderer.invoke('sessions:rename', id, title),
-    rewind: (turn: number): Promise<RewindResult> => ipcRenderer.invoke('sessions:rewind', turn),
+    rewind: (turn: number, agreed?: string[]): Promise<RewindResult> => ipcRenderer.invoke('sessions:rewind', turn, agreed),
   },
   skills: {
     list: (): Promise<SkillInfo[]> => ipcRenderer.invoke('skills:list'),
@@ -84,7 +84,7 @@ const api: SiloHarnessApi = {
   changes: {
     list: (): Promise<ChangeEntry[]> => ipcRenderer.invoke('changes:list'),
     diff: (p: string): Promise<ChangeDiff> => ipcRenderer.invoke('changes:diff', p),
-    revert: (p: string): Promise<ChangeEntry[]> => ipcRenderer.invoke('changes:revert', p),
+    revert: (p: string, agreed?: boolean): Promise<ChangeEntry[]> => ipcRenderer.invoke('changes:revert', p, agreed),
     undoPart: (p: string, part: ChangePart): Promise<ChangeEntry[]> => ipcRenderer.invoke('changes:undo-part', p, part),
     putBack: (): Promise<ChangeEntry[]> => ipcRenderer.invoke('changes:put-back'),
     openInEditor: (p: string): Promise<void> => ipcRenderer.invoke('changes:open', p),

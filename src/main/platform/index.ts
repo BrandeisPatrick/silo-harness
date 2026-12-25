@@ -15,5 +15,5 @@ export { isGitUrl, safeGit } from './safe-git';
 export { hideKnown, remember, scrub } from './secrets';
 export { type AllowedSite, parseSite, siteFor, sitesOf } from './sites';
 export { allCrlf, asCrlf, BOM, decodeText, encodeText, isBinary, type TextEncoding } from './text-file';
-export { trashItem } from './trash';
+export { trashCopy, trashItem } from './trash';
 export { projectFolder, worktreeOf, type WorktreePath, WORKTREES_DIR } from './worktree-path';

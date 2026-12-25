@@ -84,6 +84,10 @@ export interface RewindResult {
   deleted: string[];
   /** Files changed after that point that could not be restored (too large or not text) */
   skipped: string[];
+  /** Files left as they are: something else may have changed them since */
+  changed: string[];
+  /** Of the restored and removed ones, those whose content went to the Trash first */
+  trashed: string[];
 }
 
 /** A plan the model proposed in plan mode (via the submit_plan tool). */
@@ -179,6 +183,8 @@ export interface ImageAttachment {
 export interface SendResult {
   ok: boolean;
   error?: string;
+  /** Why not. busy (the session is compacted or rewound) and full (too many sessions run) pass by themselves */
+  reason?: 'empty' | 'gone' | 'busy' | 'full';
   /** A run was in progress, so the message was queued; it reaches the model after the current step (see queue_delivered) */
   queued?: boolean;
   /** The queued message's id */
@@ -276,7 +282,8 @@ export interface SessionsApi {
   /**
    * Rewinds the current session to the checkpoint of a user message (its `turn`): files the agent wrote or edited
    * after it are restored to their content at that point (changes made by commands are not undone), the messages
-   * from it on are removed, and its text comes back for the composer. Only between runs.
+   * from it on are removed, and its text comes back for the composer. Only between runs. A file that something else may
+   * have changed since stays as it is, unless `agreed` names it as sessions.changedSince does.
    */
-  rewind(turn: number): Promise<RewindResult>;
+  rewind(turn: number, agreed?: string[]): Promise<RewindResult>;
 }
