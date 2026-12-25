@@ -5,9 +5,8 @@
 import os from 'node:os';
 import type { PullRequestResult } from '../../shared/commit';
 import { commitPrompt, writeCommitMessage } from '../agent';
-import { loginPath } from '../mcp';
 import { ghError, ghExec, type GhExec, parsePullRequestUrl } from '../outputs';
-import { onMachine } from '../platform';
+import { loginPath, onMachine } from '../platform';
 import { callSource, chargeSession } from '../providers';
 import { GitError } from '../machines';
 import { commitFiles, commitInfo, diffText, listChanges, pushBranch, recentSubjects, repositories } from '../workspace';
@@ -24,9 +23,8 @@ const failure = (err: unknown): { ok: false; error: string; output?: string } =>
   return { ok: false, error, ...(output && output !== error ? { output: output.length > MAX_OUTPUT ? `…${output.slice(-MAX_OUTPUT)}` : output } : {}) };
 };
 
-export function setupCommit(app: App, opts: { gh?: GhExec; path?: () => Promise<string> } = {}): void {
+export function setupCommit(app: App, opts: { gh?: GhExec } = {}): void {
   const gh = opts.gh ?? ghExec(loginPath);
-  const pathOf = opts.path ?? loginPath;
   const here = () => {
     const id = app.runtime.foregroundId();
     const session = app.store.get(id);
@@ -81,7 +79,7 @@ export function setupCommit(app: App, opts: { gh?: GhExec; path?: () => Promise<
   app.rpc.handle('commit.run', (req) =>
     alone(async () => {
       const { id, session, cwd } = here();
-      const made = await commitFiles(await rootOf(req.root), req, { PATH: await pathOf() });
+      const made = await commitFiles(await rootOf(req.root), req);
       if (session) app.runtime.emit(id, { type: 'changes_updated', count: (await listChanges(session, cwd)).length });
       return { ok: true as const, ...made };
     }),
@@ -89,7 +87,7 @@ export function setupCommit(app: App, opts: { gh?: GhExec; path?: () => Promise<
 
   app.rpc.handle('commit.pullRequest', (root) =>
     alone(async (): Promise<PullRequestResult> => {
-      const pushed = await pushBranch(await rootOf(root), { PATH: await pathOf() });
+      const pushed = await pushBranch(await rootOf(root));
       const at = { cwd: onMachine(pushed.top) ? os.homedir() : pushed.top };
       const of = pushed.repo ? ['--repo', pushed.repo] : [];
       const say = (err: unknown): PullRequestResult => ({ ok: false, error: `${pushed.branch} was pushed, but its pull request could not be opened: ${ghError(err)}.` });

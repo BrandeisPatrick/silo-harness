@@ -11,7 +11,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { gitHint, type MachinePath, onMachine } from '../platform';
+import { gitHint, loginPath, type MachinePath, onMachine } from '../platform';
 import { diskOf } from './disk';
 import { ALWAYS_OFF, MAY_NAME, type Named, NAMES, type Repo, type Setting, switchedOff } from './git-programs';
 import { machine, quoted } from './ssh';
@@ -24,12 +24,7 @@ export class GitError extends Error {
   slow = false;
 }
 
-export interface GitOptions {
-  /** PATH for git, whose checkout may need a filter that is only on the login shell's (git-lfs) */
-  PATH?: string;
-}
-
-interface RunOptions extends GitOptions {
+interface RunOptions {
   timeout?: number;
   input?: string;
   /** The user asked for this very command (above) */
@@ -37,6 +32,7 @@ interface RunOptions extends GitOptions {
   env?: Record<string, string>;
   /** The environment it runs in, whole, GIT_DIR and the like included: that of a command of the agent's */
   from?: NodeJS.ProcessEnv;
+  PATH?: string;
 }
 
 /** Anything but a checkout, a commit or a push is quick */
@@ -174,19 +170,26 @@ async function submodules(dir: string, index: string, opts: LookOptions): Promis
   return list.split('\n').filter((l) => l.startsWith(LINK)).map((l) => l.slice(l.indexOf('\t') + 1));
 }
 
-/** The arguments with which git starts none of the programs a repository names */
-async function guarded(args: string[], configOf: string): Promise<string[]> {
+/** The arguments with which git starts none of the programs a repository names; `filters`: it may start one of the user's */
+async function guarded(args: string[], configOf: string): Promise<{ args: string[]; filters: boolean }> {
   const at = args.findIndex((a) => !a.startsWith('-'));
-  const settings = [...ALWAYS_OFF, ...(READS_ONLY.has(args[at]) ? [] : switchedOff(await namedIn(configOf)))];
+  const named = READS_ONLY.has(args[at]) ? [] : await namedIn(configOf);
+  const settings = [...ALWAYS_OFF, ...switchedOff(named)];
   // `git -c` takes the name up to its first "="
   const odd = settings.find(([key]) => key.includes('='));
   if (odd) throw new GitError(`git was not run: this repository's config has a name with a “=” in it (${odd[0]}), which cannot be switched off.`);
-  return ['--no-pager', ...settings.flatMap(([key, value]) => ['-c', `${key}=${value}`]), ...args.slice(0, at + 1), ...(FLAGS[args[at]] ?? []), ...args.slice(at + 1)];
+  return {
+    args: ['--no-pager', ...settings.flatMap(([key, value]) => ['-c', `${key}=${value}`]), ...args.slice(0, at + 1), ...(FLAGS[args[at]] ?? []), ...args.slice(at + 1)],
+    filters: named.some((e) => e.key.startsWith('filter.')),
+  };
 }
 
 /** `configOf`: the folder whose config counts, when git works on another than the one it runs in */
 export async function git(args: string[], cwd: string, opts: RunOptions & { configOf?: string } = {}): Promise<string> {
-  const r = await run(opts.asked ? ['-c', 'core.fsmonitor=false', ...args] : await guarded(args, opts.configOf ?? cwd), cwd, opts);
+  const how = opts.asked ? { args: ['-c', 'core.fsmonitor=false', ...args], filters: true } : await guarded(args, opts.configOf ?? cwd);
+  // Hooks, filters (git-lfs) and gh as a credential helper are often only on the login shell's PATH
+  const PATH = how.filters && !onMachine(cwd) ? await loginPath() : undefined;
+  const r = await run(how.args, cwd, { ...opts, PATH });
   if (r.code !== 0) throw failure(r);
   return r.stdout;
 }

@@ -7,12 +7,11 @@ import os from 'node:os';
 import path from 'node:path';
 import type { CliStatus } from '../../shared/providers';
 import type { App } from '../app';
-import { loginPath } from '../mcp';
 import type { EffortLevel } from '../../shared/types';
 import { isEffortLevel } from './effort';
 import { activeModel, effortOf, listModels, providerCatalog, providerNames, providerView, resolveProvider, testProvider, withModel } from './providers';
 import { modelOf } from './session-model';
-import { dropSecret, envVar, keepSecret, keychainName, primeKeychain, readJson } from '../platform';
+import { dropSecret, envVar, keepSecret, keychainName, loginPath, primeKeychain, readJson } from '../platform';
 import type { AddProviderInput, AddProviderResult, ProviderPresetInfo } from '../../shared/providers';
 import type { AppConfig, NamedProviderConfig, ProviderType } from '../../shared/types';
 import { cleanKey, configWith, editUserSettings, getIn, keyPlace, setIn, TYPED_KEYS, type KeySpot } from './provider-keys';
@@ -33,7 +32,7 @@ export interface ProvidersServiceOptions {
   linkDir?: string;
   /** The command the link points at (default: the app's bin/silo) */
   command?: string;
-  /** The PATH of a login shell (default: mcp/config.ts loginPath) */
+  /** The PATH of a login shell (default: platform's loginPath) */
   pathOf?: () => Promise<string>;
   /** Opens a page in the user's own browser (the ChatGPT sign-in) */
   openExternal?: (url: string) => Promise<unknown>;

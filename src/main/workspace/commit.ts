@@ -7,7 +7,7 @@ import type { CommitFile, CommitInfo, CommitRequest } from '../../shared/commit'
 import { diskOf } from '../machines';
 import { gitNetwork, onMachine } from '../platform';
 import { forgetGitInfo, gitChangedFiles, gitNumstat, gitTop, textOf, repoFromRemote, splitLines } from './changes';
-import { git, GitError, type GitOptions, quiet } from '../machines';
+import { git, GitError, quiet } from '../machines';
 
 /** Hooks may run the project's tests; a push may be large */
 const LONG = 10 * 60_000;
@@ -112,7 +112,7 @@ export async function commitInfo(cwd: string): Promise<Omit<CommitInfo, 'suggest
 }
 
 /** Commits the files as they are on disk, on a new branch when the name is another than the one checked out */
-export async function commitFiles(cwd: string, req: CommitRequest, opts: GitOptions = {}): Promise<{ hash: string; branch: string | null; files: number }> {
+export async function commitFiles(cwd: string, req: CommitRequest): Promise<{ hash: string; branch: string | null; files: number }> {
   const top = await gitTop(cwd);
   if (!top) throw new GitError('This folder is in no git repository.');
   const message = String(req.message ?? '').trim();
@@ -130,15 +130,15 @@ export async function commitFiles(cwd: string, req: CommitRequest, opts: GitOpti
   if (isNew) {
     if ((await quiet(['check-ref-format', '--branch', branch], top)) === null) throw new GitError(`“${branch}” cannot be a branch's name.`);
     if (await quiet(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], top)) throw new GitError(`There is a branch ${branch} already.`);
-    await git(['switch', '--no-track', '-c', branch], top, opts);
+    await git(['switch', '--no-track', '-c', branch], top);
   }
   const list = (which: typeof files) => ({ input: which.map((f) => `${f.path}\0`).join('') });
   const FROM_INPUT = ['--pathspec-from-file=-', '--pathspec-file-nul'];
   const fresh = files.filter((f) => f.untracked);
   try {
     // Named to git without their content: a commit of these paths alone takes the content from the disk
-    if (fresh.length) await git(['--literal-pathspecs', 'add', '--intent-to-add', ...FROM_INPUT], top, { ...opts, ...list(fresh) });
-    await git(['--literal-pathspecs', 'commit', '--only', '-m', message, ...FROM_INPUT], top, { ...opts, ...list(files), timeout: LONG, asked: true });
+    if (fresh.length) await git(['--literal-pathspecs', 'add', '--intent-to-add', ...FROM_INPUT], top, list(fresh));
+    await git(['--literal-pathspecs', 'commit', '--only', '-m', message, ...FROM_INPUT], top, { ...list(files), timeout: LONG, asked: true });
   } catch (err) {
     if (fresh.length) await git(['--literal-pathspecs', 'rm', '--cached', '--force', '--quiet', '--ignore-unmatch', ...FROM_INPUT], top, list(fresh)).catch(() => undefined);
     if (isNew) {
@@ -187,7 +187,7 @@ export interface Pushed {
 }
 
 /** Pushes the branch checked out, never the main one and never by force */
-export async function pushBranch(cwd: string, opts: GitOptions = {}): Promise<Pushed> {
+export async function pushBranch(cwd: string): Promise<Pushed> {
   const top = await gitTop(cwd);
   if (!top) throw new GitError('This folder is in no git repository.');
   const branch = await branchOf(top);
@@ -200,7 +200,7 @@ export async function pushBranch(cwd: string, opts: GitOptions = {}): Promise<Pu
   if (!log.length) throw new GitError(`${branch} has no commits that ${main} does not have.`);
   // (another machine has a network of its own)
   const network = onMachine(top) ? null : await gitNetwork(await quiet(['remote', 'get-url', '--push', remote], top), top);
-  await git([...(network?.flags ?? []), 'push', '--set-upstream', remote, `HEAD:refs/heads/${branch}`], top, { ...opts, env: network?.env, timeout: LONG, asked: true });
+  await git([...(network?.flags ?? []), 'push', '--set-upstream', remote, `HEAD:refs/heads/${branch}`], top, { env: network?.env, timeout: LONG, asked: true });
   const [subject, ...rest] = log[log.length - 1].split('\n');
   const url = onMachine(top) ? await quiet(['remote', 'get-url', remote], top) : null;
   return { top, branch, main, repo: url && ghRepo(url), title: subject, body: log.length === 1 ? rest.join('\n').trim() : log.map((c) => `- ${c.split('\n')[0]}`).join('\n') };

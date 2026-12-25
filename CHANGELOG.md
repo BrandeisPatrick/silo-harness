@@ -66,6 +66,7 @@
 - **MCP servers after a lost network.** A server that could not be reached for half a minute comes back by itself, and the model keeps its tools meanwhile ([details](docs/mcp.md#statuses)).
 - **`/worktree` through a link.** In a project opened by a path with a link in it, `/worktree` names the sessions and `/worktree remove` takes them back to the project.
 - **Broken downloads in the sandbox.** A plain `http://` download that is cut off midway fails at once instead of waiting for the command's timeout.
+- **Git LFS.** The Diff pane and Revert find `git-lfs`, and other filters, when Homebrew put them there and Silo was opened from the Dock.
 - **One MCP sign-in per project.** Two projects that each have a server of the same name no longer share or delete each other's sign-in.
 
 ### Security

@@ -10,7 +10,6 @@ import type { CommandResult } from '../../shared/types';
 import type { AppConfig } from '../../shared/types';
 import type { WorktreeInfo, WorktreeStart } from '../../shared/worktrees';
 import { worktreeSetupOf } from '../config';
-import { loginPath } from '../mcp';
 import { envOf, projectFolder, tilde, worktreeOf } from '../platform';
 import { runShell, truncateMiddle } from '../tools';
 import { createWorktree, INCLUDE_FILE, inWorktree, listWorktrees, type NewWorktree, noteWorktree, removeUntouched, removeWorktree, whyNoWorktree, worktreeBranch, WorktreeError, worktreeNote } from '../workspace';
@@ -54,9 +53,9 @@ export function worktreeExtras(cfg: AppConfig, w: Pick<NewWorktree, 'dir' | 'cop
   return `${w.copied.length ? ` It has copies of ${listed(w.copied)}.` : ''}${setup ? ` “${setup.command}” runs there first.` : ''}`;
 }
 
-/** Makes a worktree from the last commit of `from`, with the PATH a login shell has */
+/** Makes a worktree from the last commit of `from` */
 export async function makeWorktree(app: App, from: string, title: string): Promise<NewWorktree> {
-  const w = await createWorktree(from, title, { PATH: await loginPath() });
+  const w = await createWorktree(from, title);
   if (worktreeSetupOf(app.config(), w.dir)) await noteWorktree(w.root, { setup: 'to run' });
   return w;
 }

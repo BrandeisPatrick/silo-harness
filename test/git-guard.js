@@ -253,6 +253,34 @@ async function poisoned(keys, at, where) {
   await revertChange({}, own, path.join(own, 'a.txt'));
   check('… and so does Revert: the file is what a checkout makes of it', fs.readFileSync(path.join(own, 'a.txt'), 'utf8') === 'one\ntwo\n', fs.readFileSync(path.join(own, 'a.txt'), 'utf8'));
 
+  // ---- An app opened from the Dock: a filter's program is only on the PATH that the login shell sets, as git-lfs from Homebrew is ----
+  const brew = path.join(tmp, 'brew');
+  write(path.join(brew, 'silo-up'), '#!/bin/sh\nexec tr a-z A-Z\n');
+  write(path.join(brew, 'silo-down'), '#!/bin/sh\nexec tr A-Z a-z\n');
+  write(path.join(tmp, 'login-shell'), `#!/bin/sh\nPATH="$PATH:${brew}"\nshift\neval "$1"\n`);
+  for (const f of ['brew/silo-up', 'brew/silo-down', 'login-shell']) fs.chmodSync(path.join(tmp, f), 0o755);
+  const filter = '[filter "far"]\n clean = silo-up\n smudge = silo-down\n required = true\n';
+  const before = process.env.PATH;
+  process.env.PATH = `${before}:${brew}`;
+  fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, USER + filter);
+  const far = repo({ '.gitattributes': 'a.txt filter=far\n' });
+  process.env.PATH = before;
+  const real = Object.getOwnPropertyDescriptor(process, 'platform');
+  const shell = process.env.SHELL;
+  process.env.SHELL = path.join(tmp, 'login-shell');
+  Object.defineProperty(process, 'platform', { ...real, value: 'darwin' });
+  const said = (p) => p.then((r) => r, (e) => e.message);
+  const dock = {
+    list: await said(listChanges({}, far).then((l) => l.map((e) => `${e.relPath} ${e.additions}`).sort().join())),
+    commit: await said(commitFiles(far, { files: ['a.txt'], message: 'Two' }).then(() => git(far, 'cat-file', '-p', 'HEAD:a.txt'))),
+  };
+  write(path.join(far, 'a.txt'), 'other\n');
+  dock.revert = await said(revertChange({}, far, path.join(far, 'a.txt')).then(() => fs.readFileSync(path.join(far, 'a.txt'), 'utf8')));
+  Object.defineProperty(process, 'platform', real);
+  process.env.SHELL = shell;
+  fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, USER);
+  check("from the Dock, git finds a filter's program where the login shell does: the list, a commit and Revert", same(dock, { list: 'a.txt 1,new.txt 1', commit: 'ONE\nTWO', revert: 'one\ntwo\n' }), dock);
+
   // ---- On another machine ----
   const sshd = await startSshd({ env: { GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: '1' } });
   if (sshd) {

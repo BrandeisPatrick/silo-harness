@@ -178,7 +178,7 @@ const repo = (files = { 'a.txt': 'one\n', 'b.txt': 'one\n', 'gone.txt': 'x\n' })
   const app = createApp({ userData: path.join(tmp, 'data'), appRoot: projectDir, loadConfig: () => testConfig({ provider: 'portkey', portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' }, workingDirectory: w, permissionMode: 'bypass' }), saveConfig: () => {} });
   const calls = [];
   let gh = async () => '';
-  setupCommit(app, { gh: (args, o) => (calls.push([args, o]), gh(args)), path: async () => process.env.PATH });
+  setupCommit(app, { gh: (args, o) => (calls.push([args, o]), gh(args)) });
   const id = app.runtime.create({ cwd: w, foreground: true }).id;
   app.store.rename(id, 'New words');
   const events = [];

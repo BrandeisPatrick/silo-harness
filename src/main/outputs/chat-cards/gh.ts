@@ -10,7 +10,7 @@ const MAX_OUTPUT = 4 * 1024 * 1024;
 const MAX_LOG = 64 * 1024 * 1024;
 
 /**
- * Runs the GitHub CLI: `gh` on the user's login PATH (`loginPath`, mcp/config.ts) (an app opened from the Dock has only the system's), or the
+ * Runs the GitHub CLI: `gh` on the user's login PATH (`loginPath`, platform) (an app opened from the Dock has only the system's), or the
  * command SILO_HARNESS_GH names (the live tests point it at a fake). Never prompts, never colours, never updates.
  */
 export function ghExec(loginPath: () => Promise<string>): GhExec {

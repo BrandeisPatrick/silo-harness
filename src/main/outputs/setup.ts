@@ -16,7 +16,7 @@ import { documentKind, documentViewerPath, MAX_VIEWER_BYTES } from './chat-cards
 import { fixMessage, gatherFailedChecks, keepFixingMessage } from './chat-cards/failed-checks';
 import { KeepFixingService } from './chat-cards/keep-fixing';
 import { ghExec } from './chat-cards/gh';
-import { loginPath } from '../mcp';
+import { loginPath } from '../platform';
 import { PullRequestLookup, type GhExec } from './chat-cards/pull-requests';
 import { cleanSavedOutput, savedOutputDir, saveOutput } from '../tools';
 

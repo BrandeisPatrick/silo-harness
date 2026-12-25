@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -307,33 +306,4 @@ export function writeProjectServers(cwd: string, update: (map: Record<string, un
   update(map);
   root.mcpServers = map;
   fs.writeFileSync(file, JSON.stringify(root, null, 2) + '\n');
-}
-
-const COMMON_BIN_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', '~/.local/bin', '~/.cargo/bin', '~/.bun/bin', '~/.deno/bin', '~/go/bin'];
-
-let loginPathPromise: Promise<string> | null = null;
-
-/**
- * PATH as the user's login shell sets it. An app launched from the Dock inherits only the system PATH, so
- * "npx"/"uvx" installed through Homebrew, nvm or uv would not be found without this. Elsewhere than on a Mac Silo is
- * started from a shell, a job or an editor, and has their PATH.
- */
-export function loginPath(): Promise<string> {
-  loginPathPromise ??= new Promise((resolve) => {
-    const shell = process.env.SHELL || '/bin/zsh';
-    const done = (raw: string) => {
-      const line = raw.split('\n').reverse().find((l) => l.startsWith('__OC_PATH__'));
-      const found = line ? line.slice('__OC_PATH__'.length).trim() : '';
-      const parts = (found || process.env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin').split(':').filter(Boolean);
-      for (const dir of COMMON_BIN_DIRS.map(expandHome)) if (!parts.includes(dir) && fs.existsSync(dir)) parts.push(dir);
-      resolve(parts.join(':'));
-    };
-    if (process.platform !== 'darwin') return done('');
-    try {
-      execFile(shell, ['-ilc', 'echo "__OC_PATH__$PATH"'], { timeout: 6000, env: { ...process.env, DISABLE_AUTO_UPDATE: 'true' } }, (_err, stdout) => done(String(stdout ?? '')));
-    } catch {
-      done('');
-    }
-  });
-  return loginPathPromise;
 }

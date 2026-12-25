@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { WorktreeInfo } from '../../shared/worktrees';
 import { onMachine, projectFolder, worktreeOf, WORKTREES_DIR } from '../platform';
-import { git, GitError, type GitOptions, quiet } from '../machines';
+import { git, GitError, quiet } from '../machines';
 
 /** What the user (or the model) reads: not a repository, no commit yet, what git said */
 export { GitError as WorktreeError };
@@ -103,13 +103,13 @@ export interface NewWorktree {
 let turn: Promise<unknown> = Promise.resolve();
 
 /** Makes a worktree from the last commit of `from`, on a new branch named after `title`. */
-export function createWorktree(from: string, title: string, opts: GitOptions = {}): Promise<NewWorktree> {
-  const next = turn.then(() => create(from, title, opts));
+export function createWorktree(from: string, title: string): Promise<NewWorktree> {
+  const next = turn.then(() => create(from, title));
   turn = next.catch(() => undefined);
   return next;
 }
 
-async function create(from: string, title: string, opts: GitOptions): Promise<NewWorktree> {
+async function create(from: string, title: string): Promise<NewWorktree> {
   const { home, sub, head } = await sourceOf(from);
   // A branch named "silo" leaves no room for silo/…
   const prefix = (await quiet(['show-ref', '--verify', 'refs/heads/silo'], home)) === null ? BRANCH_PREFIX : 'silo-';
@@ -126,9 +126,9 @@ async function create(from: string, title: string, opts: GitOptions): Promise<Ne
   try {
     // Made empty and filled from inside it: which programs its config names can go by its branch or its folder
     // (includeIf), and git.ts reads them where it runs
-    await git(['worktree', 'add', '--no-checkout', '--no-track', '-b', branch, root, head], home, opts);
+    await git(['worktree', 'add', '--no-checkout', '--no-track', '-b', branch, root, head], home);
     made = true;
-    await git(['reset', '--hard', '--quiet'], root, { ...opts, timeout: ADD_TIMEOUT });
+    await git(['reset', '--hard', '--quiet'], root, { timeout: ADD_TIMEOUT });
   } catch (err) {
     // (nothing in it is anybody's yet)
     if (made) await quiet(['worktree', 'remove', '--force', root], home);
