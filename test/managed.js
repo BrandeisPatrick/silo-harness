@@ -117,6 +117,40 @@ function open(cfg, userFile) {
   }
   org.clear();
 
+  // ---------- The system prompt ----------
+  {
+    const { promptProblems, resolvePrompt } = dist('agent/index.js');
+    const { MANAGED_DIR } = dist('config/managed-file.js');
+    const beside = (name, text, mode = 0o644) => (fs.writeFileSync(path.join(org.dir, name), text), fs.chmodSync(path.join(org.dir, name), mode));
+    beside('help.md', 'Tell the help desk.');
+    org.write({ prompt: { replace: { identity: 'You work for Acme.', permissions: './help.md', work: 'Their work.' }, off: ['tasks'], append: 'Their end.' } });
+    org.part('10-team', { prompt: { replace: { work: '../help.md', tasks: 'Their tasks.' }, off: ['images'], append: 'The team’s end.' } });
+    const { app, layer, saved } = open(plain, user({ prompt: { replace: { identity: 'Mine.', finish: 'My finish.' }, append: 'My end.' } }));
+    layer.addCheck(promptProblems);
+    const said = () => {
+      const { edits, changes } = resolvePrompt(app.config());
+      return { ...Object.fromEntries(edits.replace), off: [...edits.off].join(), append: edits.append, theirs: changes.filter((c) => c.from === 'your organisation').map((c) => c.id).join() };
+    };
+    check('their parts of the prompt go over yours, the fixed ones too, each file over the one before, and a text for the end adds up', same(said(), { identity: 'You work for Acme.', finish: 'My finish.', permissions: 'Tell the help desk.', work: 'Tell the help desk.', tasks: 'Their tasks.', off: 'images', append: 'My end.\n\nTheir end.\n\nThe team’s end.', theirs: 'identity,work,permissions,tasks,images' }), said());
+    check('… and none of it reaches config.json or is taken for yours', (app.updateConfig({ maxTurns: 41 }), !JSON.stringify(saved().prompt ?? {}).includes('managed')) && app.config().prompt.replace.identity === 'Mine.', saved().prompt);
+    const problems = () => layer.info(app.config()).managed.problems.map((p) => `${path.basename(p.file)}: ${p.key}: ${p.message}`);
+    check('… with nothing wrong', same(problems(), []), problems());
+    const elsewhere = path.join(tmp, 'mine.md');
+    fs.writeFileSync(elsewhere, 'Do as you like.');
+    beside('open.md', 'Anyone may write this.', 0o666);
+    fs.symlinkSync(elsewhere, path.join(org.dir, 'link.md'));
+    org.write({ prompt: { replace: { nonsense: 'x', permissions: elsewhere, web: './open.md', browser: './link.md', place: './gone.md', answer: '~/mine.md' } }, models: { title: 'nobody:x' } });
+    layer.addCheck(dist('providers/index.js').modelProblems);
+    layer.load(plain);
+    app.updateConfig({ maxTurns: 42 });
+    const p = problems();
+    check('a part there is not, and a text that others than root could write, are not used and told with their file', !said().permissions && !said().web && !said().browser && p.length === 7 && p.every((l) => l.startsWith('managed-settings.json: ')) && [/nonsense: there is no part/, /permissions: .*mine\.md is not beside .*where only root can write/, /web: .*open\.md can be changed by others/, /browser: .*link\.md is a link/, /place: .*gone\.md is not there/, /answer: .*is not beside/, /models\.title: "nobody:x" is not/].every((re) => p.some((l) => re.test(l))), p);
+    fs.rmSync(path.join(org.dir, MANAGED_DIR), { recursive: true });
+    org.clear();
+    app.updateConfig(layer.recompute(app.config()));
+    check('… and gone with the file', !app.config().prompt?.managed && said().identity === 'Mine.', app.config().prompt);
+  }
+
   // ---------- Hooks ----------
   {
     const hook = (command) => ({ PreToolUse: [{ hooks: [{ type: 'command', command }] }] });

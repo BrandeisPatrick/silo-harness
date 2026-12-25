@@ -54,8 +54,8 @@ function withProjectRules(cfg: AppConfig, project?: FileRules['project']): AppCo
   return { ...cfg, permissions: project ? { ...lists, project } : Object.keys(lists).length ? lists : undefined };
 }
 
-/** A check of your settings beside the whole config; `beside`: the line is of a file of yours next to settings.json */
-type LayerCheck = (cfg: AppConfig) => { key: string; message: string; beside?: true }[];
+/** A check of the settings beside the whole config; `beside`: the line is of a file of yours next to settings.json; `managed`: of an organisation's */
+type LayerCheck = (cfg: AppConfig) => { key: string; message: string; beside?: true; managed?: true }[];
 
 /** The longest file kept as it was approved, to compare the next one with */
 const APPROVED_TEXT = 64 * 1024;
@@ -91,7 +91,7 @@ export class SettingsLayer {
   /** The last mode that was asked for and is not one they allow: a session that may have worked in it is told */
   private dropped: PermissionMode | null = null;
 
-  /** Checks your file's values beside the whole config (addCheck) */
+  /** Checks your file's values, and an organisation's, beside the whole config (addCheck) */
   private readonly checks: LayerCheck[] = [];
 
   constructor(private readonly opts: LayerOptions = {}) {}
@@ -367,15 +367,18 @@ export class SettingsLayer {
 
   /** The files and the fields they own. Keys only, never a value. `now`: the config the values stand in, for the checks that need all of it. */
   info(now?: AppConfig): SettingsInfo {
-    const more = now ? this.checks.flatMap((check) => check(now)).filter((p) => p.beside || this.ownedBy[p.key] === 'user').map(({ key, message }) => ({ key, message })) : [];
-    return { files: this.fileInfo.map((f) => ({ ...f, ...(f.addresses ? { addresses: f.addresses.map((a) => ({ ...a })) } : {}), keys: [...f.keys], invalid: [...f.invalid, ...(f.scope === 'user' ? more : [])].map((i) => ({ ...i })) })), owned: { ...this.ownedBy }, ...this.managedInfo() };
+    const found = (now ? this.checks.flatMap((check) => check(now)) : []).map(({ key, message, beside, managed }) => ({ of: managed ? 'managed' : beside ? 'user' : this.ownedBy[key], line: { key, message } }));
+    const of = (owner: Scope) => found.filter((f) => f.of === owner).map((f) => f.line);
+    const more = of('user');
+    return { files: this.fileInfo.map((f) => ({ ...f, ...(f.addresses ? { addresses: f.addresses.map((a) => ({ ...a })) } : {}), keys: [...f.keys], invalid: [...f.invalid, ...(f.scope === 'user' ? more : [])].map((i) => ({ ...i })) })), owned: { ...this.ownedBy }, ...this.managedInfo(of('managed')) };
   }
 
-  private managedInfo(): Pick<SettingsInfo, 'managed'> {
+  private managedInfo(more: { key: string; message: string }[]): Pick<SettingsInfo, 'managed'> {
     const info = policy.info();
     if (!info) return {};
-    const { lists, problems } = this.managed ?? { lists: new Map(), problems: [] };
-    return { managed: { ...info, problems: [...info.problems, ...problems], ...(lists.size ? { lists: Object.fromEntries(lists) } : {}) } };
+    const { lists, problems, from } = this.managed ?? { lists: new Map(), problems: [], from: [] };
+    const fileOf = (key: string) => [...from].reverse().find((f) => getPath(f.data as unknown as AppConfig, key) !== undefined)?.path ?? info.path;
+    return { managed: { ...info, problems: [...info.problems, ...problems, ...more.map((p) => ({ file: fileOf(p.key), ...p }))], ...(lists.size ? { lists: Object.fromEntries(lists) } : {}) } };
   }
 
   /** Which file set each variable of an env block now (names only, never a value). */

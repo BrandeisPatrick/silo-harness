@@ -182,6 +182,20 @@ function readAll(at: ManagedPlace): ManagedRead {
   }
 }
 
+/**
+ * The text of a file the managed settings name (a part of the system prompt). It must be beside them, and pass as they
+ * do: anywhere else the person who uses the Mac could write it. Throws what is wrong, as the end of a sentence that
+ * names the file.
+ */
+export function managedText(file: string): string {
+  const dirs = place ? [place.dir, path.join(place.dir, MANAGED_DIR)] : [];
+  const dir = path.dirname(file);
+  if (!place || !dirs.includes(dir)) throw new Error(`is not beside ${managedFile()}, where only root can write`);
+  for (const d of dirs.slice(0, dirs.indexOf(dir) + 1)) folder(d, place.owner);
+  if (!look(file)) throw new Error('is not there');
+  return read(file, place.owner);
+}
+
 const NONE: ManagedRead = { state: 'none' };
 let known: { stamp: string; read: ManagedRead } | null = null;
 

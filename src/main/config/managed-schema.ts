@@ -1,6 +1,7 @@
 // The JSON Schema of an organisation's managed settings (docs/managed-settings.schema.json is this, written out by
 // `npm run schema`): settings.json's own, and the "policy" block that only these files may have.
 
+import { PROMPT_PARTS } from '../workspace';
 import { FEATURES } from './policy';
 import type { UseKind } from './policy-lists';
 import { settingsSchema } from './settings-file';
@@ -35,13 +36,27 @@ function policySchema(): Record<string, unknown> {
   });
 }
 
+/** settings.json's `prompt`, with what is different here */
+function promptSchema(own: { properties: Record<string, object> }): Record<string, unknown> {
+  const parts = Object.keys(PROMPT_PARTS).join(', ');
+  return {
+    ...own,
+    properties: {
+      ...own.properties,
+      replace: { ...own.properties.replace, description: `Parts of the system prompt in your words, over everybody else's, by their names (${parts}): the text, or a file beside this one: ./permissions.md. Only root may be able to write it.` },
+      off: { ...own.properties.off, description: 'Parts of the system prompt that are left out, by the same names.' },
+      append: { ...own.properties.append, description: "Text for the end of the system prompt, after the person's and the project's." },
+    },
+  };
+}
+
 export function managedSchema(): Record<string, unknown> {
-  const own = settingsSchema();
+  const own = settingsSchema() as { properties: Record<string, unknown> };
   return {
     ...own,
     $id: SITE,
     title: 'Silo Harness managed-settings.json',
     description: "An organisation's settings for Silo Harness, over everybody else's: /Library/Application Support/Silo Harness/managed-settings.json on a Mac, /etc/silo-harness/managed-settings.json on Linux. See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/enterprise.md",
-    properties: { ...(own.properties as Record<string, unknown>), policy: policySchema() },
+    properties: { ...own.properties, prompt: promptSchema(own.properties.prompt as Parameters<typeof promptSchema>[0]), policy: policySchema() },
   };
 }

@@ -44,6 +44,7 @@ const silo = (...args) => {
     skillsOff: ['review'],
     env: { ACME_TOKEN: 'top-secret' },
     network: { proxy: 'http://org:top-secret@proxy.acme.com:8080', offline: true },
+    prompt: { replace: { permissions: 'Tell the help desk.' }, off: ['tasks'], append: 'Be kind.' },
     permissions: { allow: ['Bash(git status)'], deny: ['Read(~/.ssh/**)', 'Bash(curl:*)'] },
     hooks: { Stop: [{ hooks: [{ type: 'command', command: '/usr/bin/true' }] }] },
     policy: {
@@ -68,6 +69,7 @@ const silo = (...args) => {
   const texts = [org.file, path.join(org.dir, 'managed-settings.d', '20-more.json')].map((f) => fs.readFileSync(f));
   check('the files, in their order, and the hash of what they hold', r.code === 0 && r.json.ok && r.json.files.length === 2 && r.json.sha256 === crypto.createHash('sha256').update(Buffer.concat(texts)).digest('hex'), r.json);
   check('each setting, what is added to lists, rules and hooks counted; a variable by its name alone', r.json.settings.maxTurns === 40 && r.json.settings['network.proxy'] === 'http://…@proxy.acme.com:8080' && r.json.settings['network.offline'] === true && r.json.added.skillsOff.join() === 'review' && r.json.env.join() === 'ACME_TOKEN' && !r.out.includes('top-secret') && r.json.rules.allow === 1 && r.json.rules.deny === 2 && r.json.hooks === 1, r.json);
+  check('… and what is changed of the prompt', JSON.stringify(r.json.prompt) === '{"replaced":["permissions"],"leftOut":["tasks"],"added":true}', r.json.prompt);
   const locks = Object.fromEntries(r.json.locks.map((l) => [l.key.replace('policy.', ''), l]));
   const wanted = [...Object.keys(FILE.policy).filter((k) => k !== 'features' && k !== 'use'), ...Object.keys(FILE.policy.features).filter((f) => f !== 'plugins').map((f) => `features.${f}`), ...Object.keys(FILE.policy.use).map((k) => `use.${k}`)];
   check('every lock is there, and holds', wanted.every((k) => locks[k]?.holds) && Object.keys(locks).length === wanted.length, locks);
@@ -76,7 +78,7 @@ const silo = (...args) => {
   check('… and, where there is one, with a thing that is', ['allowedModes', 'managedRulesOnly', 'managedHooksOnly', 'minimumVersion', 'use.provider', 'use.model', 'use.mcp', 'use.plugin', 'use.web'].every((k) => sides(k).startsWith('allowed')), locks);
   check('a list of both is tried with one of each and one it does not name', locks['use.provider'].tries.map((t) => t.what).join() === 'https://sample.acme.com/,https://old.acme.com/,https://not-listed.example/', locks['use.provider']);
   r = silo('doctor', '--policy');
-  check('as text', r.code === 0 && /Every lock holds\./.test(r.out) && r.out.includes(org.file) && /maxTurns = 40/.test(r.out) && /refused  bypass mode/.test(r.out) && !r.out.includes('top-secret'), r);
+  check('as text', r.code === 0 && /Every lock holds\./.test(r.out) && r.out.includes(org.file) && /maxTurns = 40/.test(r.out) && /prompt: replaces permissions; leaves out tasks; adds a text at the end/.test(r.out) && /refused  bypass mode/.test(r.out) && !r.out.includes('top-secret'), r);
   r = silo('doctor');
   check('doctor by itself names the file and what is locked', r.code === 0 && r.out.includes(`managed by      ${org.file}`) && /Permission modes: Plan and Ask/.test(r.out) && /Off: voice input/.test(r.out), r);
 

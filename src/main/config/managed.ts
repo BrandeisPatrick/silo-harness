@@ -1,12 +1,15 @@
 // An organisation's managed settings (managed-file.ts) as the layer puts them over yours and the project's (settings.ts):
 // the same fields as settings.json has, checked the same way. One value wins; what restricts (tools, skills and agents
 // turned off, sensitive sites) is added to what you have, so nothing of yours is lost and nothing of theirs can go; their
-// rules join the others (permissions.managed). What they do not allow at all is policy.ts's.
+// rules join the others (permissions.managed), and what they change of the system prompt goes over what you did
+// (prompt.managed). What they do not allow at all is policy.ts's.
 
-import type { AppConfig, FileRules, ManagedRules } from '../../shared/types';
+import path from 'node:path';
+import type { AppConfig, FileRules, ManagedRules, PromptChanges } from '../../shared/types';
 import type { ManagedProblem } from '../../shared/settings-info';
 import type { ManagedSource } from './managed-file';
 import { policy } from './policy';
+import { namesFile } from '../workspace';
 import { analyse, getPath, setPath } from './settings-file';
 
 /** Lists that only restrict: theirs are added to yours */
@@ -24,6 +27,8 @@ export interface Managed {
   /** Field path → what is added to yours */
   lists: Map<string, string[]>;
   rules?: NonNullable<FileRules['managed']>;
+  /** Parts of the system prompt; a file is named by its whole path */
+  prompt?: PromptChanges;
   /** The variables they set, as written */
   env: [string, string][];
   workingDirectory?: string;
@@ -43,7 +48,10 @@ export function readManagedSettings(applyEnv: (entries: [string, string][]) => v
     out.keys.push(...a.info.keys);
     if (a.workingDirectory) out.workingDirectory = a.workingDirectory;
     if (a.managedRules) rules.push(a.managedRules);
+    const said = new Map(a.values.map((v) => [v.path, v.value]));
+    out.prompt = withParts(out.prompt, file, { replace: said.get('prompt.replace'), off: said.get('prompt.off'), append: said.get('prompt.append') } as PromptChanges);
     for (const { path: p, value } of a.values) {
+      if (p.startsWith('prompt.')) continue;
       if (ADDED.has(p)) out.lists.set(p, [...new Set([...(out.lists.get(p) ?? []), ...(value as string[])])]);
       else out.values.set(p, value);
     }
@@ -61,6 +69,16 @@ export function readManagedSettings(applyEnv: (entries: [string, string][]) => v
   return out;
 }
 
+/** What one file changes of the prompt over what an earlier one did, part by part; texts for the end add up */
+function withParts(was: PromptChanges | undefined, file: string, { replace, off, append }: PromptChanges): PromptChanges | undefined {
+  if (!replace && !off && !append) return was;
+  const here = (v: string): string => (namesFile(v) && v.trim().startsWith('.') ? path.resolve(path.dirname(file), v.trim()) : v);
+  const parts = Object.fromEntries(Object.entries({ ...was?.replace, ...Object.fromEntries(Object.entries(replace ?? {}).map(([id, v]) => [id, here(v)])) }).filter(([id]) => !off?.includes(id)));
+  const gone = [...new Set([...(was?.off ?? []).filter((id) => !Object.hasOwn(replace ?? {}, id)), ...(off ?? [])])];
+  const end = [was?.append, append].filter(Boolean).join('\n\n');
+  return { ...(Object.keys(parts).length ? { replace: parts } : {}), ...(gone.length ? { off: gone } : {}), ...(end ? { append: end } : {}) };
+}
+
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
@@ -76,6 +94,7 @@ export function withManaged(cfg: AppConfig, m: Managed, start = false): AppConfi
     const missing = items.filter((i) => !has.includes(i));
     if (missing.length) out = setPath(out, p, [...has, ...missing]);
   }
+  if (!same(out.prompt?.managed, m.prompt)) out = { ...out, prompt: withPrompt(out.prompt, m.prompt) };
   if (out.permissions?.managed !== m.rules) out = { ...out, permissions: withRules(out.permissions, m.rules) };
   const mode = policy.mode(out.permissionMode);
   return mode === out.permissionMode ? out : { ...out, permissionMode: mode };
@@ -89,7 +108,14 @@ export function withoutManaged(cfg: AppConfig, m: Managed | null, own: (path: st
     const has = getPath(out, p);
     if (Array.isArray(has) && has.some((i) => items.includes(i) && !mine.includes(i))) out = setPath(out, p, has.filter((i) => !items.includes(i) || mine.includes(i)));
   }
+  if (out.prompt?.managed) out = { ...out, prompt: withPrompt(out.prompt, undefined) };
   return out.permissions?.managed ? { ...out, permissions: withRules(out.permissions, undefined) } : out;
+}
+
+function withPrompt(p: AppConfig['prompt'], managed: PromptChanges | undefined): AppConfig['prompt'] {
+  const { managed: _was, ...rest } = p ?? {};
+  if (managed) return { ...rest, managed };
+  return Object.keys(rest).length ? rest : undefined;
 }
 
 function withRules(p: FileRules | undefined, managed: FileRules['managed']): FileRules | undefined {

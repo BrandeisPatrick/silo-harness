@@ -907,6 +907,9 @@ async function doctorPolicy() {
   const settings = Object.fromEntries(Object.keys(info.owned).filter((k) => info.owned[k] === 'managed').map((k) => [k, displayValue(k, getPath(cfg, k)) ?? null]));
   const added = m.lists || {};
   const env = Object.entries(layer.envOwners()).filter(([, o]) => o === 'managed').map(([name]) => name);
+  const { replace = {}, off = [], append } = (cfg.prompt && cfg.prompt.managed) || {};
+  const prompt = { replaced: Object.keys(replace), leftOut: off, added: !!append };
+  const promptText = [prompt.replaced.length ? `replaces ${prompt.replaced.join(', ')}` : '', off.length ? `leaves out ${off.join(', ')}` : '', append ? 'adds a text at the end' : ''].filter(Boolean).join('; ');
   const problems = m.problems.map((p) => `${p.file}: ${p.key}: ${p.message}`);
   const failed = r.locks.filter((l) => !l.holds).map((l) => l.key);
   const row = (name, text) => `${name.padEnd(14)}  ${text}`;
@@ -923,6 +926,7 @@ async function doctorPolicy() {
     ...Object.entries(settings).map(([k, v]) => `  ${k} = ${typeof v === 'string' ? v : JSON.stringify(v)}`),
     ...Object.entries(added).map(([k, v]) => `  ${k}: adds ${v.join(', ')}`),
     ...env.map((name) => `  env.${name}`),
+    ...(promptText ? [`  prompt: ${promptText}`] : []),
     `  rules: ${r.rules.allow} allow, ${r.rules.ask} ask, ${r.rules.deny} deny; hooks: ${r.hooks}`,
     '',
     r.locks.length ? 'Locks' : 'No locks: the files hold no "policy".',
@@ -930,7 +934,7 @@ async function doctorPolicy() {
     ...(problems.length ? ['', 'Problems', ...problems.map((p) => `  - ${p}`)] : []),
     ...(r.locks.length ? ['', failed.length ? `These locks do not hold: ${failed.join(', ')}.` : 'Every lock holds.'] : []),
   ];
-  const data = { managed: true, path: m.path, files: m.files, sha256: m.hash ?? null, stop: m.stop ?? null, settings, added, env, rules: r.rules, hooks: r.hooks, locks: r.locks, problems: m.problems };
+  const data = { managed: true, path: m.path, files: m.files, sha256: m.hash ?? null, stop: m.stop ?? null, settings, added, env, ...(promptText ? { prompt } : {}), rules: r.rules, hooks: r.hooks, locks: r.locks, problems: m.problems };
   if (JSON_OUT) process.stdout.write(JSON.stringify({ ok: r.ok, ...data, ...(r.ok ? {} : { error: m.stop ?? `These locks do not hold: ${failed.join(', ')}` }) }, null, 2) + '\n');
   else process.stdout.write(lines.join('\n') + '\n');
   if (!r.ok) process.exitCode = 1;
