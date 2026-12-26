@@ -169,6 +169,36 @@ const one = (r, file) => (r.mine ?? []).find((m) => m.file === file);
   await svc.remove('kit');
   check('6: removed: your files over it go to the Trash with it, and no copies stay', trash.length === 2 && !fs.existsSync(path.join(plugins, '.versions', 'kit')) && !fs.existsSync(mine()), trash);
 
+  // ---------- 7. What an update marks is what its makers changed ----------
+  const hook = (command) => ({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command }] }] } });
+  const GUARD = 'node "${CLAUDE_PLUGIN_ROOT}/hooks/guard.js"';
+  const theirs = path.join(tmp, 'marks');
+  const marks = (n, files = {}) => tree(theirs, { '.claude-plugin/plugin.json': { name: 'marks', version: `${n}.0.0` }, ...files });
+  const marked = (r) => [...r.parts, ...r.sets].filter((x) => x.isNew || x.changed).map((x) => x.kind ?? x.key);
+  const install = async () => svc.install((await svc.fetch(marks(1, { 'hooks/guard.js': 'process.exit(0);\n', 'hooks/hooks.json': hook(GUARD), '.mcp.json': { mcpServers: { s: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/s.js'] } } }, 's.js': '// 1\n', 'settings.json': { maxTurns: 20 } }))).review.token);
+  await install();
+  const here = (...p) => path.join(plugins, 'marks', ...p);
+  write(here('hooks/guard.js'), '// MINE\n');
+  write(here('s.js'), '// MINE\n');
+  marks(2);
+  r = await svc.check('marks');
+  check('7: a script you changed does not mark the hook and the server that start it', same(marked(r), []) && same(r.mine.map((m) => m.file).sort(), ['hooks/guard.js', 's.js']), [marked(r), r.mine]);
+  svc.cancel(r.token);
+  write(here('hooks/hooks.json'), hook('echo MINE'));
+  write(here('settings.json'), { maxTurns: 10 });
+  r = await svc.check('marks');
+  check('7: … nor does a hook or a setting you wrote yourself, and none of it is gone', same(marked(r), []) && !r.gone.length && r.mine.length === 4, [marked(r), r.gone]);
+  svc.cancel(r.token);
+  marks(3, { 'hooks/guard.js': 'process.exit(1);\n', 'settings.json': { maxTurns: 15 } });
+  r = await svc.check('marks');
+  check('7: what its makers changed is marked, changed by you or not', same(marked(r).sort(), ['hook', 'maxTurns']) && r.parts.find((p) => p.kind === 'hook').changed, marked(r));
+  svc.cancel(r.token);
+  fs.rmSync(path.join(plugins, '.versions/marks'), { recursive: true, force: true });
+  r = await svc.check('marks');
+  check('7: without the copy kept of it, it is held against what is there', marked(r).includes('server'), marked(r));
+  svc.cancel(r.token);
+  await svc.remove('marks');
+
   // A record written by an older version of the app reads as it did
   writeRecords({ x: { source: '/x', hash: 'h', installedAt: 1, updatedAt: 1, enabled: true } });
   check('6: a record without the new fields', readRecords().x.before === undefined && readRecords().x.agreed === undefined);

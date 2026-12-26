@@ -759,7 +759,8 @@ export class Plugins {
     facts.problems.push(...unmet(s.pkg.needs, after));
     const brings = s.brings.map((b) => asks(b, shown(will(b), after)));
     if (!old || !now) return { ...facts, token, brings, gone: [] };
-    const was = shown(now);
+    // (as its makers shipped it: what you changed in it is no news of theirs, and has a place of its own on the card)
+    const was = shown({ ...now, ...this.keptCopy(s.name, now.record) });
     const no = this.otherKey(s);
     if (no) facts.problems.push(no);
     return { ...facts, ...asks(s, against(facts, was)), token, brings, replaces: { version: was.version, commit: was.commit, source: was.source }, ...(!s.brings.length && old.hash === s.record.hash && JSON.stringify(old.entry) === JSON.stringify(s.record.entry) ? { same: true } : {}) };
