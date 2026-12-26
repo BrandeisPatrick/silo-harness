@@ -13,13 +13,14 @@ import { tilde } from '../home.js';
 import { openMenu, type MenuSection } from '../widgets/index.js';
 import { formatWhenAt } from '../settings/index.js';
 import { adoptDreaming, dreamingState, dreamStatus, onDreaming, proposalCard, refreshDreaming } from './dreaming.js';
-import { banner, choiceMenu, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';
+import { banner, choiceMenu, emptyPage, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';
 import {
   MODE_LINES,
   MODE_WORDS,
   PROJECT_FILTERS,
   PROJECT_SORTS,
   TRIGGER_WORDS,
+  dreamingWords,
   dreamProjects,
   dreamSummary,
   dreamWaiting,
@@ -255,7 +256,7 @@ export function createDreamingPage(d: DreamingPageDeps): DreamingPage {
     function draw(): void {
       keepFocus(col, () => {
         col.innerHTML = '';
-        col.append(pageHead('Dreaming'));
+        col.append(pageHead('Dreaming', { sub: dreamingWords(cfg()?.mode ?? 'approve') }));
         const waiting = state()?.waiting ?? 0;
         const tabs = pageTabs('Dreaming', [{ value: 'projects', label: 'Projects' }, { value: 'suggestions', label: 'Suggestions', count: waiting }], tab, (v) => {
           tab = v;
@@ -337,14 +338,7 @@ export function createDreamingPage(d: DreamingPageDeps): DreamingPage {
     function emptyState(): HTMLElement {
       const runB = h('button', { type: 'button', class: 'btn primary', id: 'dream-empty-run' }, h('span', { html: icon('moon', 14) }), h('span', {}, 'Run a dream'));
       runB.addEventListener('click', () => void run());
-      return h(
-        'div',
-        { class: 'pg-empty', id: 'dreaming-empty' },
-        h('span', { class: 'pg-empty-icon', html: icon('moon', 20) }),
-        h('h2', { class: 'pg-empty-title' }, 'No dreams yet'),
-        h('p', { class: 'pg-empty-text' }, 'Dreams read recent sessions and suggest skills, mods and memory.'),
-        h('div', { class: 'pg-empty-actions' }, runB),
-      );
+      return emptyPage('dreaming-empty', 'moon', 'No dreams yet', 'Dreams read recent sessions and suggest skills, mods and memory.', runB);
     }
 
     function suggestions(): HTMLElement {
@@ -395,13 +389,11 @@ export function createDreamingPage(d: DreamingPageDeps): DreamingPage {
   }
 
   function projectCard(c: DreamProjectCard, host: PageHost): HTMLElement {
-    const conf = cfg();
-    const foot = projectFooter(c, conf);
-    const mode = MODE_WORDS[conf?.mode ?? 'approve'];
+    const foot = projectFooter(c, cfg());
     const b = h(
       'button',
-      { type: 'button', class: `pg-card project-card${c.waiting ? ' waiting' : ''}`, 'data-project': c.cwd, 'data-focus': `project:${c.cwd}`, 'aria-label': `${c.name}, ${mode}, ${foot}`, title: tilde(c.cwd) },
-      h('span', { class: 'pg-card-head' }, h('span', { class: 'pg-card-title' }, c.name), h('span', { class: 'pg-chip' }, mode)),
+      { type: 'button', class: `pg-card project-card${c.waiting ? ' waiting' : ''}`, 'data-project': c.cwd, 'data-focus': `project:${c.cwd}`, 'aria-label': `${c.name}, ${foot}`, title: tilde(c.cwd) },
+      h('span', { class: 'pg-card-head' }, h('span', { class: 'pg-card-title' }, c.name)),
       h('span', { class: 'pg-card-text' }, dreamSummary(c.dreams[0])),
       h('span', { class: 'pg-card-foot' }, c.running ? h('span', { class: 'spinner sm pg-card-spin', 'aria-hidden': 'true' }) : c.waiting ? h('span', { class: 'pg-dot attention', 'aria-hidden': 'true' }) : null, h('span', {}, foot)),
     );
@@ -446,7 +438,7 @@ export function createDreamingPage(d: DreamingPageDeps): DreamingPage {
           action.addEventListener('click', () => void run(route.cwd));
         }
         const sub = runningHere ? 'Dreaming now…' : c?.daily && s?.nextRunAt ? `Next dream: ${formatWhenAt(s.nextRunAt)}` : 'The daily dream is off';
-        col.append(pageHead(name, { chip: MODE_WORDS[c?.mode ?? 'approve'], sub, actions: h('div', { class: 'pg-head-actions' }, action) }));
+        col.append(pageHead(name, { sub, actions: h('div', { class: 'pg-head-actions' }, action) }));
         if (runNote) col.append(h('p', { class: 'pg-run-note', id: 'dream-run-note', role: 'status' }, runNote));
         col.append(h('hr', { class: 'pg-rule' }));
         const main = h('section', { class: 'pg-main', 'aria-labelledby': 'project-history-title' }, h('h2', { class: 'pg-h2', id: 'project-history-title' }, 'History'));

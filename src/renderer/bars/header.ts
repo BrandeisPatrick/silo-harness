@@ -192,7 +192,7 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     modelBtn.dataset.provider = active.name;
     const mode = currentMode();
     const info = MODES[mode];
-    modeBtn.innerHTML = `<span class="foot-label">${escapeHtml(info.short)}</span>`;
+    modeBtn.innerHTML = `<span class="foot-label">${escapeHtml(info.label)}</span>`;
     modeBtn.dataset.tip = `${info.label}: ${info.desc}`;
     modeBtn.dataset.mode = mode;
     modeBtn.setAttribute('aria-label', `Permission mode: ${info.label}`);

@@ -210,6 +210,25 @@ export function parseInteger(text: string, min: number, max: number): Parsed<num
   return { ok: true, value: n };
 }
 
+/** The one name of maxTurns, for you and for a project */
+export const MODEL_CALLS = 'Model calls a request';
+
+/** "5", "$2.50"; empty: no limit */
+export function parseDollars(text: string): Parsed<number | undefined> {
+  const t = String(text ?? '').replace(/[$\s]/g, '');
+  if (!t) return { ok: true, value: undefined };
+  return /^\d+(\.\d{1,2})?$/.test(t) && Number(t) > 0 ? { ok: true, value: Number(t) } : { ok: false, error: 'Enter an amount above 0, such as 5 or 2.50.' };
+}
+
+/** "4000000", "4,000,000", "500k", "4M"; empty: no limit */
+export function parseTokens(text: string): Parsed<number | undefined> {
+  const t = String(text ?? '').replace(/[,\s]/g, '');
+  if (!t) return { ok: true, value: undefined };
+  const m = /^(\d+(?:\.\d+)?)([km]?)$/i.exec(t);
+  const n = m ? Math.round(Number(m[1]) * ({ k: 1e3, m: 1e6 }[m[2].toLowerCase()] ?? 1)) : 0;
+  return n > 0 ? { ok: true, value: n } : { ok: false, error: 'Enter a number of tokens above 0, such as 500k or 4,000,000.' };
+}
+
 /**
  * The limits on sub-sessions, as Settings → Agents lists them. `most` is the main process's (config/subagent-limits.ts);
  * test/settings-page.js checks that the two agree.
@@ -375,14 +394,24 @@ export const HOOK_EVENTS: { event: HookEvent; when: string; only?: string }[] = 
   { event: 'SessionEnd', when: 'A session ends', only: 'deleted, quit or other' },
 ];
 
-/** "PreToolUse · for Bash · if Bash(rm *) · 60 s · ~/.silo-harness/settings.json": what is as usual is not said */
-export function hookEntryLine(e: HookEntryInfo, tilde: (p: string) => string = (p) => p): string {
-  const parts: string[] = [...(e.refused ? [e.refused] : []), e.event];
-  if (e.matcher && e.matcher !== '*') parts.push(`for ${e.matcher}`);
+/** "Before a tool runs": the same words in the list, the form and the runs */
+export const hookWhen = (event: HookEvent): string => HOOK_EVENTS.find((e) => e.event === event)?.when ?? event;
+
+/** What a hook has that the form does not show, in words; what is as usual is not said */
+export function hookKeeps(e: HookEntryInfo): string[] {
+  const parts: string[] = [];
   if (e.if) parts.push(`if ${e.if}`);
   if (e.async) parts.push('in the background');
   if (e.onFailure === 'block') parts.push('blocks when it fails');
   if (e.type !== 'mod' && e.timeout !== (e.event === 'UserPromptSubmit' ? 30 : e.event === 'SafetyCheck' ? 60 : 600)) parts.push(`${e.timeout} s`);
+  return parts;
+}
+
+/** "Before a tool runs · for Bash · if Bash(rm *) · 60 s · ~/.silo-harness/settings.json" */
+export function hookEntryLine(e: HookEntryInfo, tilde: (p: string) => string = (p) => p): string {
+  const parts: string[] = [...(e.refused ? [e.refused] : []), hookWhen(e.event)];
+  if (e.matcher && e.matcher !== '*') parts.push(`for ${e.matcher}`);
+  parts.push(...hookKeeps(e));
   parts.push(e.source === 'managed' ? 'your organisation' : e.source === 'mod' ? `the mod ${e.sourceLabel}` : e.source === 'plugin' ? `the plugin ${e.sourceLabel}` : tilde(e.sourceLabel));
   return parts.join(' · ');
 }

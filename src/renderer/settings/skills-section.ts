@@ -5,10 +5,9 @@ import type { SkillInfo } from '../../shared/types';
 import { h } from '../dom.js';
 import { whoseOf } from '../widgets/index.js';
 import type { Ctx, Section } from './ctx.js';
-import { firstSentence } from './model.js';
 import { offList, opener, partsPage, type Part } from './parts-page.js';
 import { textParts } from './text-parts.js';
-import { button, note, row } from './ui.js';
+import { button, listDesc, note, row } from './ui.js';
 
 const STARTER = `---
 name: release-notes
@@ -34,8 +33,8 @@ export function skillsSection(ctx: Ctx): Section {
     what: 'skill',
     starter: STARTER,
     hint: 'The agent reads only the description until it takes the skill. The name is also its folder’s, and /name runs it.',
-    read: (name, session) => ctx.call('skills.open', name, session),
-    write: (raw, to, session) => ctx.call('skills.save', raw, to, session),
+    read: (name, folder) => ctx.call('skills.open', name, folder),
+    write: (raw, to, folder) => ctx.call('skills.save', raw, to, folder),
     bring: () => ctx.call('skills.import'),
     reload,
     facts,
@@ -69,8 +68,9 @@ export function skillsSection(ctx: Ctx): Section {
 
   function skillPart(s: SkillInfo): Part {
     const whose = whoseOf(s.source);
-    const r = row({ id: `skill-${s.source}-${s.name.replace(/[^a-z0-9-]+/gi, '_')}`, title: s.name, desc: firstSentence(s.description), keywords: `skill command ${s.description}` });
-    r.el.title = s.path;
+    const r = row({ id: `skill-${s.source}-${s.name.replace(/[^a-z0-9-]+/gi, '_')}`, title: s.name, keywords: `skill command ${s.description}` });
+    listDesc(r, s.description);
+    r.el.querySelector<HTMLElement>('.sp-row-name')!.title = s.path;
     if (s.problems?.length) r.problem(s.problems.join('\n'));
     off.add(s.name, r);
     return { key: s.name, whose, row: r, opener: opener(r, () => text.toggle({ name: s.name, file: s.path, whose, shared: s.shared })) };
@@ -96,6 +96,7 @@ export function skillsSection(ctx: Ctx): Section {
     el: page.el,
     async load() {
       await reload();
+      await text.restore();
       return 'ok';
     },
     sync: off.sync,

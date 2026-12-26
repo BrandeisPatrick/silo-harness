@@ -54,8 +54,7 @@
 .pg-sub { margin: 4px 0 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .pg-head-actions { display: flex; align-items: center; gap: 14px; flex: none; padding-top: 2px; }
 .pg-chip {
-  display: inline-flex; align-items: center; flex: none; height: 20px; padding: 0 7px;
-  border: 1px solid var(--border); border-radius: 6px;
+  display: inline-flex; align-items: center; flex: none; height: 18px; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--text-100) 9%, transparent);
   font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--text-200); white-space: nowrap;
 }
 .pg-title-chip { margin-top: 3px; }
@@ -236,6 +235,9 @@ dialog.dialog.dream-settings-dialog { width: 460px; }
 .pg-settings-body { display: flex; flex-direction: column; gap: 18px; padding-top: 18px; padding-bottom: 18px; }
 
 /* ---------- Customize: a row per part, what it is at the left, what holds now at the right ---------- */
+/* The form of a part of the project, under its row */
+.part-open .sp-ff-panel.plain { margin: 0; padding: 4px 10px 18px; }
+.part-said { margin: 0; padding: 0 0 12px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-300); }
 .part-group + .part-group { margin-top: 28px; }
 .part-row { align-items: flex-start; gap: 24px; padding: 8px 10px; }
 .part-what, .part-now { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
@@ -244,6 +246,9 @@ dialog.dialog.dream-settings-dialog { width: 460px; }
   font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere;
 }
 .part-now.none .part-value { color: var(--text-400); }
+.part-held { display: flex; gap: 5px; margin-top: 2px; }
+.part-held svg { flex: none; margin-top: 3px; }
+.part-held span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 @container pg-col (max-width: 480px) { .part-row { flex-direction: column; gap: 4px; } .part-what, .part-now { flex: none; width: 100%; } }
 
 /* ---------- Cases: a row opens in place; "Save as a case" ---------- */

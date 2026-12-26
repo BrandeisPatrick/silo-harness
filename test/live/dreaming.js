@@ -1,7 +1,7 @@
 // Live check of Dreaming in the real window. A profile seeded with past sessions in which the user twice asks for the
 // same multi-step chore and states a preference; the mock model is scripted to call the proposal tools. A dream in
 // each mode: the sidebar row and its dot, the Dreaming page (its banner, settings, Run a dream, the project's page and
-// Suggestions), the cards, Apply, Dismiss and Revert against the files on disk, the plan approval, the sidebar rule for
+// Suggestions), the cards, Apply, Dismiss and Undo against the files on disk, the plan approval, the sidebar rule for
 // dream sessions, and that a dream session offers no shell or edit tool. Then one dream with the real API on the same seed (when a key is set): it ends without an error, every
 // proposal cites sessions that exist, and nothing is written in Approve mode before Apply.
 // Run: npm run build && node test/live/dreaming.js [shots-dir]
@@ -140,8 +140,9 @@ const isDreamReq = (p) => (p.messages || []).some((m) => m.role === 'user' && ty
     const bannerText = await app.text('#dreaming-banner');
     check('page: the banner says the daily dream is off, and what a dream sends and costs', /daily dream is off/.test(bannerText) && /send parts of past sessions to your model/.test(bannerText) && /use tokens/.test(bannerText), bannerText);
     await app.waitFor(`!!document.querySelector('.project-card')`, 10_000, 'the project card');
-    const card0 = await app.evaluate(`(() => { const c = document.querySelector('.project-card'); return { n: document.querySelectorAll('.project-card').length, cwd: c.dataset.project, chip: c.querySelector('.pg-chip').textContent, foot: c.querySelector('.pg-card-foot').innerText.trim(), text: c.querySelector('.pg-card-text').textContent }; })()`);
-    check('page: a card for the project the next dream reads: its mode, the sessions to read, no dream yet', card0.n === 1 && card0.cwd === project && card0.chip === 'Approve' && /^Off · \d+ sessions? to read$/.test(card0.foot) && /^No dream yet/.test(card0.text), card0);
+    const card0 = await app.evaluate(`(() => { const c = document.querySelector('.project-card'); return { n: document.querySelectorAll('.project-card').length, cwd: c.dataset.project, sub: document.querySelector('#page-sub')?.textContent, chip: !!c.querySelector('.pg-chip'), foot: c.querySelector('.pg-card-foot').innerText.trim(), text: c.querySelector('.pg-card-text').textContent }; })()`);
+    check('page: a card for the project the next dream reads: the sessions to read, no dream yet', card0.n === 1 && card0.cwd === project && !card0.chip && /^Off · \d+ sessions? to read$/.test(card0.foot) && /^No dream yet/.test(card0.text), card0);
+    check('page: under the title, what a dream does and who approves it', card0.sub === 'Reads your past sessions and suggests skills and notes to keep. You approve each one.', card0.sub);
     await app.click('#dream-settings-btn');
     await app.waitFor(`!!document.querySelector('#dream-settings[open]')`, 5000, 'the settings dialog');
     const page = await app.evaluate(`document.querySelector('#dream-settings').innerText`);

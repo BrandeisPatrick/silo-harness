@@ -145,11 +145,11 @@ export interface SkillUsageService {
 /** app.service<SettingsFilesService>('settings-files') */
 export interface SettingsFilesService {
   /**
-   * Changes your settings.json, or that of the project on screen, and takes it in at once. A project's file you
-   * approved, or that the app makes now, stays approved: what is new in it is what you just chose. One that still waits
-   * for your approval goes on waiting (`applied` false).
+   * Changes your settings.json, or that of a project (`folder`; without it, the one on screen), and takes it in at once.
+   * A project's file you approved as it was right before the change, or that the app makes now, stays approved: what is
+   * new in it is what you just chose. Any other goes on waiting for your approval (`applied` false).
    */
-  edit(scope: 'user' | 'project', mutate: (data: Record<string, unknown>) => void): { file: string; applied: boolean };
+  edit(scope: 'user' | 'project', mutate: (data: Record<string, unknown>) => void, folder?: string): { file: string; applied: boolean };
 }
 
 /** app.service<AutoBlocksService>('auto-blocks') */

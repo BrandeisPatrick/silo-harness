@@ -1,8 +1,11 @@
 // Where a session's git worktree lives: <project>/.claude/worktrees/<name>, the folder Claude Code keeps its own in.
 // Everything the app keys by project (permission rules, trust, recent folders, MCP servers, dreams) goes by the
-// project's folder, so a session in a worktree has what the project has. Reads the path alone, never the disk.
+// project's folder, so a session in a worktree has what the project has. Reads the path alone, never the disk (but for
+// folderNamed).
 
+import fs from 'node:fs';
 import path from 'node:path';
+import { onMachine } from './machine-path';
 
 /** The worktrees' folder below the repository's root */
 export const WORKTREES_DIR = '.claude/worktrees';
@@ -30,4 +33,20 @@ export function projectFolder(dir: string): string {
   let at = dir;
   for (let w = worktreeOf(at); w; w = worktreeOf(at)) at = w.project;
   return at;
+}
+
+// A form for "this project" may be left open while another project comes on screen. It says which one it was opened in, and
+// what it writes goes there or nowhere, never into the one on screen by then: they may be two customers'.
+
+/** The project a form names; undefined when it names none. Throws when its folder is gone. */
+export function folderNamed(named: unknown): string | undefined {
+  if (typeof named !== 'string' || !named) return undefined;
+  if (!onMachine(named) && !(path.isAbsolute(named) && fs.existsSync(named))) throw new Error(`${path.basename(named)} is not there any more. Nothing was written.`);
+  return named;
+}
+
+/** For what can only be written for the project on screen (`here`): throws when the form was opened in another */
+export function mustBeHere(named: unknown, here: string): void {
+  const from = folderNamed(named);
+  if (from && projectFolder(from) !== projectFolder(here)) throw new Error(`This form is for ${path.basename(projectFolder(from))}, and another project is on screen now. Nothing was written. Open a session there first, or close the form.`);
 }

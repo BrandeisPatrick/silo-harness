@@ -4,7 +4,7 @@ export { between, bool, type Check, describe, envName, headerMap, httpUrl, intBe
 export { AGENT_SESSION, agentEnv, agentSession, ENV_NAME, envOf, expandEnvRefs, SECRET_ENV_NAME, withEnv, withEnvKept } from './env';
 export { editFrontmatter, type FmValue, parseFrontmatter, yamlText } from './frontmatter';
 export { isRecord, num, parseArgs } from './json';
-export { readJson, sweepTemps, writeJsonAtomic } from './json-file';
+export { editJsonFile, parseJson, readJson, sweepTemps, writeJsonAtomic } from './json-file';
 export { dropSecret, dropSpaceKeys, forgetKeychain, keepSecret, keyChanged, keychainName, keychainOn, keychainProblem, onKeyChange, primeKeychain, secretValue } from './keychain';
 export { homes, localPart, machinePath, type MachinePath, noteHome, onMachine, shownPath, validHost } from './machine-path';
 export { loginPath } from './login-path';
@@ -28,6 +28,6 @@ export { createSpace, currentSpace, dataDir, dropSettingsEnv, enterSpace, findSp
 export { noteRunning, runningIn } from './space-running';
 export { type AllowedSite, isThisMac, parseSite, siteFor, sitesOf } from './sites';
 export { appClosed, CLOSED_ON, notAnswered, notRun, stoppedBy, wasNotRun } from './stopped';
-export { allCrlf, asCrlf, BOM, decodeText, encodeText, isBinary, type TextEncoding } from './text-file';
+export { allCrlf, asCrlf, BOM, decodeText, encodeText, isBinary, type TextEncoding, textLike, textOf } from './text-file';
 export { trashCopy, trashItem, trashStandIn } from './trash';
-export { projectFolder, worktreeOf, type WorktreePath, WORKTREES_DIR } from './worktree-path';
+export { folderNamed, mustBeHere, projectFolder, worktreeOf, type WorktreePath, WORKTREES_DIR } from './worktree-path';

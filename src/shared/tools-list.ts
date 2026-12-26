@@ -21,6 +21,8 @@ export interface ToolInfo {
 export interface ToolsListRpc {
   /** The tools of the folder on screen */
   'tools.list': () => ToolInfo[];
+  /** Those of these names and patterns that no tool goes by */
+  'tools.unknown': (names: string[]) => string[];
   /** Turns tools off or on for every session: tools.off in your own settings.json. Answers the new list. */
   'tools.setOff': (names: string[], off: boolean) => ToolInfo[];
 }

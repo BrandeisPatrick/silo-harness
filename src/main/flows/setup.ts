@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FlowRun } from '../../shared/flows';
 import type { App } from '../app';
+import { policy } from '../config';
 import { tally } from '../parts';
-import { onMachine } from '../platform';
+import { folderNamed, onMachine } from '../platform';
 import { pickFile, readPicked } from '../workspace';
 import { flowCommand } from './commands';
 import { standingText } from './describe';
@@ -79,13 +80,15 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   const id = (v: unknown): string => String(v ?? '');
   app.rpc.handle('flows.list', (sessionId) => flows.list(flows.cwdOf(id(sessionId))));
   app.rpc.handle('flows.all', (sessionId) => flows.all(flows.cwdOf(id(sessionId))).map((f) => f.info));
-  app.rpc.handle('flows.text', (sessionId, name) => flowText(flows, flows.cwdOf(id(sessionId)), id(name)));
+  // (a form is for the project it was opened in, whichever is on screen by the time it is saved)
+  const folderOf = (folder: unknown): string => folderNamed(folder) ?? app.config().workingDirectory;
+  app.rpc.handle('flows.text', (name, folder) => flowText(flows, folderOf(folder), id(name)));
   app.rpc.handle('flows.import', async () => {
     const file = await pickFile(app, 'A flow’s file');
     return file ? readPicked(file) : null;
   });
-  app.rpc.handle('flows.save', async (sessionId, raw, to) => {
-    const name = await saveFlow(app, flows, flows.cwdOf(id(sessionId)), id(raw), to);
+  app.rpc.handle('flows.save', async (raw, to, folder) => {
+    const name = await saveFlow(app, flows, folderOf(folder), id(raw), to);
     app.parts.changed();
     app.push('flows:changed', null);
     return name;
@@ -105,20 +108,26 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   app.rpc.handle('flows.changed', (runId) => runs.changed(id(runId)));
   app.rpc.handle('flows.open', (sessionId, name) => {
     const cwd = flows.cwdOf(id(sessionId));
-    let file = name === undefined ? undefined : flows.find(cwd, id(name))?.info.file;
-    if (name !== undefined && !file) return { ok: false, error: flows.unknown(cwd, id(name)) };
-    if (!file) {
-      if (onMachine(cwd)) return { ok: false, error: elsewhere() };
-      try {
-        file = placeFor(cwd, 'first-flow', []).file;
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        if (!fs.existsSync(file)) fs.writeFileSync(file, FIRST, { flag: 'wx' });
-      } catch (err) {
-        return { ok: false, error: `The flow could not be made: ${err instanceof Error ? err.message : String(err)}` };
-      }
+    if (name !== undefined) {
+      const file = flows.find(cwd, id(name))?.info.file;
+      if (!file) return { ok: false, error: flows.unknown(cwd, id(name)) };
+      opts.reveal?.(file);
+      return { ok: true };
     }
-    opts.reveal?.(file);
-    return { ok: true };
+    const off = policy.why('feature', 'flows');
+    if (off) return { ok: false, error: off };
+    if (onMachine(cwd)) return { ok: false, error: elsewhere() };
+    try {
+      let made = 'first-flow';
+      for (let n = 2; flows.find(cwd, made) || fs.existsSync(placeFor(cwd, made, []).file); n++) made = `first-flow-${n}`;
+      const { file } = placeFor(cwd, made, []);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, FIRST.replace('first-flow', made), { flag: 'wx' });
+      app.parts.changed();
+      return { ok: true, made: { name: made, file: path.relative(cwd, file) } };
+    } catch (err) {
+      return { ok: false, error: `The flow could not be made: ${err instanceof Error ? err.message : String(err)}` };
+    }
   });
 
   app.rpc.handle('flows.record', async (runId, as) => {
@@ -185,6 +194,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     group: 'What you can add',
     order: 2,
     opens: { settings: 'flows' },
+    held: { feature: 'flows' },
     now: (cwd) => tally(flows.list(cwd), 'flow'),
     project: (cwd) => ({ text: tally(flows.list(cwd).filter((f) => f.source === 'project'), 'flow', '').text }),
   });

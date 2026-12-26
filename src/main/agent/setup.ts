@@ -9,9 +9,9 @@ import type { AppConfig, SessionGoal } from '../../shared/types';
 import { CHECK_TEST_IDS, runCheckTest } from './check-test';
 import { classifierTarget } from './classifier';
 import { resolveProvider } from '../providers';
-import { count } from '../parts';
+import { count, projectSays } from '../parts';
 import { LearnedStore } from './learned';
-import { listTools, toolsLine, toolsOffChange } from './tools-list';
+import { listTools, toolsLine, toolsOffChange, unknownTools } from './tools-list';
 import { probeSandbox } from '../permissions';
 import type { App } from '../app';
 import type { AutoBlocksService } from '../app';
@@ -237,6 +237,7 @@ export function setupGoal(app: App): void {
 export function setupTools(app: App): void {
   const here = () => listTools(app, app.config().workingDirectory);
   app.rpc.handle('tools.list', here);
+  app.rpc.handle('tools.unknown', (names) => unknownTools(app, app.config().workingDirectory, Array.isArray(names) ? names.map(String) : []));
   app.rpc.handle('tools.setOff', (names, off) => {
     const change = toolsOffChange(app, Array.isArray(names) ? names.map(String) : [], Boolean(off));
     app.service<SettingsFilesService>('settings-files')?.edit('user', change);
@@ -249,10 +250,11 @@ export function setupTools(app: App): void {
     group: 'The agent',
     order: 3,
     opens: { settings: 'tools' },
+    held: { keys: ['policy.features.browser', 'policy.features.schedules', 'policy.use.web', 'tools.off'] },
     now: (cwd) => toolsLine(listTools(app, cwd)),
     project(cwd) {
       const n = listTools(app, cwd).filter((t) => t.off && !t.off.plugin && (t.off.by === 'project' || (t.off.by === 'rule' && t.off.file))).length;
-      return { text: n ? `Turns off ${count(n, 'tool')}` : '', opens: { settings: 'file-project' } };
+      return { text: n ? `Turns off ${count(n, 'tool')}` : projectSays('Turns tools off', 'tools'), opens: { form: 'tools' } };
     },
   });
 }

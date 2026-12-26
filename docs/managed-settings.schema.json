@@ -567,12 +567,12 @@
         "usd": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "What one request may cost, in dollars, its sub-sessions included, before it stops and asks you to go on. It counts the models whose price is known (see prices). Off unless set. Your own settings.json only."
+          "description": "What one request may cost, in dollars, its sub-sessions included, before it stops and asks you to go on. It counts the models whose price is known (see prices). Off unless set. Not allowed in a project file."
         },
         "tokens": {
           "type": "integer",
           "minimum": 1,
-          "description": "How many tokens one request may use, read and written, those from the prompt cache and its sub-sessions included, before it stops and asks you to go on. Off unless set. Your own settings.json only."
+          "description": "How many tokens one request may use, read and written, those from the prompt cache and its sub-sessions included, before it stops and asks you to go on. Off unless set. Not allowed in a project file."
         }
       }
     },

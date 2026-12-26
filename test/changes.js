@@ -164,7 +164,7 @@ const { check, done } = require('./support/check.js');
   await undoChangePart(s3, link, f, { oldStart: 2, newStart: 1, oldLines: ['b'], newLines: ['a'] });
   check('a file that is not UTF-8: the rest of its bytes stay', fs.readFileSync(f).equals(Buffer.from([0x62, 0x0a, 0xff, 0x0a])), fs.readFileSync(f));
   await agentWrites(s3, path.join(real, 'made.txt'), 'one\n');
-  check('a new file has no change of its own to undo', /was added: revert the whole file/.test(await says(undoChangePart(s3, link, path.join(real, 'made.txt'), { oldStart: 1, newStart: 1, oldLines: [], newLines: ['one'] }))));
+  check('a new file has no change of its own to undo', /was added: undo the whole file/.test(await says(undoChangePart(s3, link, path.join(real, 'made.txt'), { oldStart: 1, newStart: 1, oldLines: [], newLines: ['one'] }))));
 
   // A file only git knows of: against the last commit
   const repo = path.join(tmp, 'repo');

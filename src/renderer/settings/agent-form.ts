@@ -4,25 +4,32 @@
 
 import type { AgentDraft, AgentOpened, AgentTarget } from '../../shared/agents';
 import type { AgentInfo, PermissionMode } from '../../shared/types';
-import { allProviders, MODES } from '../bars/index.js';
+import { allProviders, MODE_ORDER, MODES } from '../bars/index.js';
 import { h } from '../dom.js';
 import type { AgentModelLists } from './agent-models.js';
 import type { Ctx } from './ctx.js';
-import { formField, formPanel } from './form.js';
+import { formField, formPanel, projectField, whoseField } from './form.js';
 import { cutId, fileModelChoices, modelForScope } from './models-model.js';
 import type { PartForm } from './parts-page.js';
 import { picker, type Picker } from './picker.js';
-import { button, note, segmented, selectControl, switchControl, textControl } from './ui.js';
+import { button, note, selectControl, switchControl, textControl } from './ui.js';
 
-/** From the tightest to the loosest, as main's permissions/modes.ts has them */
-export const MODE_ORDER: PermissionMode[] = ['plan', 'ask', 'acceptEdits', 'auto', 'bypass'];
 /** The tools that look and change nothing, in the words files use */
 const READING = 'Read, Grep, Glob, WebFetch, WebSearch';
 
 const NEW: AgentOpened = { name: '', description: '', instructions: '', tools: '', model: '', mode: '', worktree: false, also: [], raw: '' };
 
+/** What the form holds, and whose file it is for */
+export type AgentTyped = AgentDraft & { scope: 'user' | 'project' };
+
 export interface AgentFormOptions {
   ctx: Ctx;
+  /** The project on screen when it was opened, where one of a project's is written */
+  folder: string;
+  /** What was typed in it before a reload or a quit */
+  typed?: AgentTyped;
+  /** Keeps what it holds now; null: forgets it */
+  onKeep(v: AgentTyped | null): void;
   lists: AgentModelLists;
   /** What it is for: `copy` starts as `agent`; `read` shows it only; a new one can come with a text (`opened`) from Import… */
   how: 'new' | 'copy' | 'edit' | 'read';
@@ -45,14 +52,15 @@ export type AgentForm = PartForm & { model: Picker };
 
 export function agentForm(o: AgentFormOptions): AgentForm {
   const { ctx, how, agent } = o;
+  /** The file as it was opened, and what the form starts with */
   const d: AgentOpened = { ...(o.opened ?? NEW) };
+  const v: AgentDraft = { ...d, ...(how === 'copy' ? { name: copyName(agent!) } : {}), ...o.typed };
   const reads = how === 'read';
   const inPlace = how === 'edit' || reads;
   const from = agent?.source === 'plugin' ? `the plugin ${agent.name.split(':')[0]}` : 'the app';
-  const folder = ctx.config().workingDirectory;
-  let scope: 'user' | 'project' = how === 'edit' ? (agent!.source as 'user' | 'project') : ctx.scope();
+  let scope: 'user' | 'project' = how === 'edit' ? (agent!.source as 'user' | 'project') : (o.typed?.scope ?? ctx.scope());
 
-  const name = textControl({ value: how === 'copy' ? copyName(agent!) : d.name, placeholder: 'code-reviewer', mono: true, id: 'agent-form-name', width: 260, onCommit: () => undefined });
+  const name = textControl({ value: v.name, placeholder: 'code-reviewer', mono: true, id: 'agent-form-name', width: 260, onCommit: () => undefined });
   // As high as its text, within bounds: a long one scrolls
   const area = (id: string, value: string, least: number, most: number, placeholder: string) => {
     const lines = value.split('\n').reduce((n, l) => n + 1 + Math.floor(l.length / 75), 0);
@@ -61,13 +69,13 @@ export function agentForm(o: AgentFormOptions): AgentForm {
     t.readOnly = reads;
     return t;
   };
-  const when = area('agent-form-when', d.description, 2, 5, 'Reviews changed code for bugs and missing tests. Use it after an edit.');
-  const text = area('agent-form-text', d.instructions, 6, 14, 'You review code. Read the diff, then the files around it. Report each problem with its file and line. Change nothing.');
+  const when = area('agent-form-when', v.description, 2, 5, 'Reviews changed code for bugs and missing tests. Use it after an edit.');
+  const text = area('agent-form-text', v.instructions, 6, 14, 'You review code. Read the diff, then the files around it. Report each problem with its file and line. Change nothing.');
 
   // ---------- Tools ----------
   type Which = 'all' | 'read' | 'some';
-  let which: Which = !d.tools ? 'all' : names(d.tools) === names(READING) ? 'read' : 'some';
-  const some = textControl({ value: which === 'some' ? d.tools : '', placeholder: 'Read, Edit, Bash', mono: true, id: 'agent-form-tools', width: 360, onCommit: () => undefined });
+  let which: Which = !v.tools ? 'all' : names(v.tools) === names(READING) ? 'read' : 'some';
+  const some = textControl({ value: which === 'some' ? v.tools : '', placeholder: 'Read, Edit, Bash', mono: true, id: 'agent-form-tools', width: 360, onCommit: () => undefined });
   const kinds = selectControl<Which>([{ value: 'all', label: 'All of them' }, { value: 'read', label: 'Only to read' }, { value: 'some', label: 'Only these' }], which, (v) => {
     which = v;
     follow();
@@ -77,7 +85,7 @@ export function agentForm(o: AgentFormOptions): AgentForm {
   const tools = formField('Tools', h('div', { class: 'sp-ff-stack' }, kinds, some));
 
   // ---------- Model ----------
-  let model = d.model;
+  let model = v.model;
   const providers = () => allProviders(ctx.config()).map((p) => p.name);
   const pick = picker({
     id: 'agent-form-model',
@@ -100,7 +108,7 @@ export function agentForm(o: AgentFormOptions): AgentForm {
   const showModel = () => pick.show(model ? cutId(modelForScope(model, providers(), true), 34) : 'Same as the session', { title: model || 'The model of the session that starts it' });
 
   // ---------- Permission mode, worktree, whose ----------
-  let mode = d.mode;
+  let mode = v.mode;
   const modes = selectControl<PermissionMode | ''>([{ value: '', label: 'Same as the session' }, ...MODE_ORDER.map((m) => ({ value: m, label: MODES[m].label }))], mode, (v) => {
     mode = v;
     follow();
@@ -108,9 +116,9 @@ export function agentForm(o: AgentFormOptions): AgentForm {
   modes.select.id = 'agent-form-mode';
   modes.refuse(ctx.managed()?.modes ?? {});
   const modeField = formField('Permission mode', modes);
-  const apart = switchControl(d.worktree, () => undefined);
+  const apart = switchControl(v.worktree, () => undefined);
   apart.id = 'agent-form-worktree';
-  const whose = segmented([{ value: 'user' as const, label: 'You' }, { value: 'project' as const, label: 'This project' }], scope, (v) => {
+  const whose = whoseField(scope, o.folder, (v) => {
     scope = v;
     model = modelForScope(model, providers(), v === 'project');
     showModel();
@@ -139,10 +147,12 @@ export function agentForm(o: AgentFormOptions): AgentForm {
         ...(inPlace && agent!.path ? [button('Show file', () => o.onReveal(), { icon: 'folder', aria: `Show the file of ${agent!.name}` })] : []),
       ],
       async onSave() {
-        const saved = await ctx.call('agents.save', value(), to());
+        const saved = await ctx.call('agents.save', value(), to(), o.folder);
         o.onSaved(saved.name, saved.agents);
       },
       onCancel: () => o.onClose(),
+      confirm: ctx.confirm,
+      ...(reads ? {} : { draft: { keep: () => o.onKeep({ ...value(), scope }), drop: () => o.onKeep(null), typed: Boolean(o.typed) } }),
     },
     ...(reads ? [note(agent?.shared ? 'Yours in every space. Copy it to have one of this space alone, or change it outside this space.' : `Comes with ${from}. Copy it to change it.`)] : []),
     formField('Name', name, how === 'copy' ? (agent!.source === 'builtin' ? 'With the same name, yours is used in its place.' : `A copy of ${agent!.name}.`) : ''),
@@ -154,13 +164,14 @@ export function agentForm(o: AgentFormOptions): AgentForm {
     ...(o.runsOn ? [formField(reads ? 'Model' : 'Model for you', o.runsOn, reads ? 'Yours to choose, though the rest is not.' : 'Goes before the one of its file, here only.')] : []),
     modeField,
     formField('Own worktree', apart, 'It works on a copy of the last commit, which you merge.'),
-    ...(inPlace ? [] : [formField('For', whose)]),
+    ...(inPlace ? (scope === 'project' && !reads ? [projectField(o.folder)] : []) : [whose]),
     ...(d.also.length && !reads ? [note(`Its file also sets ${listed(d.also)}. That stays.`)] : []),
   ) as AgentForm;
   form.classList.add('sp-agent-form');
   form.first = name.input;
   form.model = pick;
-  form.project = () => (scope === 'project' ? folder : undefined);
+  form.folder = o.folder;
+  form.project = () => (scope === 'project' ? o.folder : undefined);
   if (reads) {
     name.input.readOnly = some.input.readOnly = true;
     for (const c of [kinds.select, modes.select, apart]) c.disabled = true;

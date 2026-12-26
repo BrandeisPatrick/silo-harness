@@ -85,7 +85,7 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | Only plugins we signed | `policy.use.plugin`: `{ "signedBy": "Acme" }`, with the key under `plugins.keys` ([below](#plugins-we-signed)) | `silo doctor --policy` |
 | Everybody has our plugins | `plugins.required` ([below](#plugins-everybody-has)) | Settings → Plugins: a lock at its switch |
 | Only some websites, or all but some | `policy.use.web`: hosts, for the Browser pane, pages the agent reads, the search service, mods and commands in the sandbox | Open one that is not allowed |
-| No remote control, voice, mods, browser, plugins, schedules, flows or other machines | `policy.features`: `remoteControl`, `voice`, `mods`, `browser`, `plugins`, `schedules`, `flows`, `machines`, each `false` | The page in Settings says so; for flows, the Flow tab |
+| No remote control, voice, mods, browser, plugins, schedules, flows or other machines | `policy.features`: `remoteControl`, `voice`, `mods`, `browser`, `plugins`, `schedules`, `flows`, `machines`, each `false` | Customize says "Off" for each; so do its page in Settings, the Scheduled page and the Flow tab |
 | No old versions | `policy.minimumVersion`: an older one starts no run and asks no model for anything. Raise it when everyone has the new one | `silo doctor --policy` |
 | What one request may cost | `limits`: `usd`, `tokens` ([what counts](reference.md#a-spending-limit)). With `usd`, say in [`prices`](configure.md#prices) what your gateway's models cost: one without a known price is not asked, unless `limits.tokens` is there too. `flows.limits` is only for a flow whose own file names none | It stops there and asks |
 | We hand out new versions ourselves | `"checkForUpdates": false` | Settings → General |
@@ -222,7 +222,7 @@ silo config set env.ACME_MODEL_KEY --stdin
    ```
 
    It prints the files, their SHA-256, every setting and every lock, and tries each lock with one thing that is allowed and one that is not, without a model or a connection. Exit code 0: every lock holds. `--json` gives the same to a script, so a management tool can compare `sha256` with your own copy. (`silo` is `/Applications/Silo Harness.app/Contents/Resources/bin/silo` where nobody put it on the PATH.)
-4. Try one allowed and one refused thing in the window. A locked setting shows a lock and "Set by your organisation"; a choice that is not allowed is grey and says why. Settings → Developer names the file.
+4. Try one allowed and one refused thing in the window. A locked setting shows a lock and "Set by your organisation"; a choice that is not allowed is grey and says why. Settings → Developer names the file, and **Customize** in the sidebar shows every part with what this file turned off or limits, for a check on one page.
 5. Send it to a few people, then to everyone. Name who looks after the file: the app tells people to ask them.
 
 To take it back, remove the file. What people had set themselves is still there.

@@ -334,10 +334,14 @@ export function runState(run: ScheduleRun, latestOfSession: boolean, session?: {
 export const MODE_WORDS: Record<DreamMode, string> = { auto: 'Auto', approve: 'Approve', plan: 'Plan' };
 
 export const MODE_LINES: Record<DreamMode, string> = {
-  auto: 'Suggestions apply right away; you can revert them.',
+  auto: 'Suggestions apply right away; you can undo them.',
   approve: 'Each suggestion waits for you to apply or dismiss.',
   plan: 'Suggestions become one plan for you to approve.',
 };
+
+/** What Dreaming is, under its title, for somebody who sees the page for the first time */
+export const dreamingWords = (mode: DreamMode): string =>
+  `Reads your past sessions and suggests skills and notes to keep. ${{ auto: 'They apply right away, and you can undo them.', approve: 'You approve each one.', plan: 'You approve them together, as one plan.' }[mode]}`;
 
 const OPEN_STATES = ['waiting', 'planned'];
 

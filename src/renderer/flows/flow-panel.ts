@@ -62,6 +62,8 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   let consent: FlowConsent | null = null;
   let busy = false;
   let error = '';
+  /** What became of the last click, until another page shows */
+  let said = '';
   /** Why an organisation has them off: nothing starts then or goes on */
   let off = '';
   let token = 0;
@@ -79,7 +81,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   const title = h('h2', { class: 'flow-title' });
   const words = h('span', { class: 'flow-words', role: 'status' });
   const openFile = button('btn sm', '', () => void act(() => source.open(session, view.at === 'flow' ? view.name : undefined), "Couldn't open the file"), `${icon('external-link', 14)}<span>Open file</span>`);
-  const newFlow = button('btn sm', '', () => void act(() => source.open(session), "Couldn't make a flow"), `${icon('plus', 14)}<span>New flow</span>`);
+  const newFlow = button('btn sm', '', () => void makeFlow(), `${icon('plus', 14)}<span>New flow</span>`);
   const stop = button('btn sm', 'Stop', () => stopRun());
   const exportBtn = button('btn sm', '', () => chooseExport(), `${icon('file-export', 14)}<span>Export</span>`);
   exportBtn.setAttribute('aria-haspopup', 'menu');
@@ -106,7 +108,8 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   const graph = createGraph({ scroller, open: openCard, more: inside });
   scroller.append(list.el, page.el, graph.el);
   const emptyNew = button('btn sm', '', () => newFlow.click(), `${icon('plus', 14)}<span>New flow</span>`);
-  const empty = h('div', { class: 'changes-empty' }, h('span', { class: 'changes-empty-icon', html: icon('flow', 20) }), h('p', {}, 'A flow is a file that says which agents work together, in which order, and where you sign. Start one here and watch each step as it runs.'), emptyNew);
+  const emptyText = h('p', {});
+  const empty = h('div', { class: 'changes-empty' }, h('span', { class: 'changes-empty-icon', html: icon('flow', 20) }), emptyText, emptyNew);
   root.append(head, meterBox, notice, failed, scroller, empty);
   const dot = tab.querySelector<HTMLElement>('.busy-dot')!;
 
@@ -169,7 +172,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
       open.clear();
       insides.clear();
       consent = null;
-      error = '';
+      error = said = '';
     }
     view = to;
     if (to.at === 'run' && run?.id !== to.id) {
@@ -290,6 +293,21 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
   function stopRun(): void {
     if (run) void act(() => source.stop(run!.id), "Couldn't stop it");
+  }
+
+  /** A new flow opens at once, with where its file is */
+  async function makeFlow(): Promise<void> {
+    let made: { name: string; file: string } | undefined;
+    const ok = await act(async () => {
+      const r = await source.open(session);
+      made = r.made;
+      if (r.made) flows = await source.list(session);
+      return r;
+    }, "Couldn't make a flow");
+    if (!ok || !made) return;
+    go({ at: 'flow', name: made.name });
+    said = `Made ${made.file}.`;
+    draw();
   }
 
   function chooseExport(): void {
@@ -468,8 +486,9 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     const working = at === 'tree' ? cards().filter((c) => c.mark === 'running').length : 0;
     text(words, shown ? (exported === shown.id ? 'Exported' : RUN_WORDS[shown.state]) : working ? `${working} running` : '');
     openFile.hidden = !flow;
-    newFlow.hidden = at !== 'list' || !flows || nothing;
-    newFlow.disabled = emptyNew.disabled = !!off;
+    newFlow.hidden = at !== 'list' || !flows || nothing || !!off;
+    emptyNew.hidden = !!off;
+    text(emptyText, off ? 'Turned off by your organisation.' : 'A flow is a file that says which agents work together, in which order, and where you sign. Start one here and watch each step as it runs.');
     // It stands still and has nothing to sign: what it goes on with is under its name
     const still = !!shown && !shown.signoff && needsYou(shown.state) && shown.state !== 'waiting';
     stop.hidden = !shown || over || still;
@@ -481,7 +500,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
     drawMeters(shown, now);
     // (what is to be signed says it itself)
-    const reason = !shown ? (at === 'tree' ? '' : off) : shown.state === 'running' || shown.state === 'waiting' || shown.signoff ? '' : (shown.reason ?? (still ? 'It waits for you to go on.' : ''));
+    const reason = !shown ? (at === 'tree' || nothing ? '' : off || said) : shown.state === 'running' || shown.state === 'waiting' || shown.signoff ? '' : (shown.reason ?? (still ? 'It waits for you to go on.' : ''));
     notice.hidden = !reason;
     text(noticeText, reason);
     notice.classList.toggle('bad', shown?.state === 'failed' || shown?.state === 'stuck');

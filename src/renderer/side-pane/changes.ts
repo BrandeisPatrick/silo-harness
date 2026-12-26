@@ -197,7 +197,7 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     const actions = document.createElement('div');
     actions.className = 'change-actions';
     actions.innerHTML =
-      `<button type="button" id="change-revert" class="btn sm" data-tip="Restore the original">${icon('undo', 14)}<span>Revert</span></button>` +
+      `<button type="button" id="change-revert" class="btn sm" data-tip="Undo everything done to this file">${icon('undo', 14)}<span>Undo</span></button>` +
       `<button type="button" id="change-open" class="btn sm" data-tip="Open with the default app"${e.status === 'deleted' ? ' disabled' : ''}>${icon('external-link', 14)}<span>Open in editor</span></button>`;
     actions.querySelector<HTMLButtonElement>('#change-revert')!.onclick = (ev) => void revert(e, ev.currentTarget as HTMLElement);
     actions.querySelector<HTMLButtonElement>('#change-open')!.onclick = (ev) => void openInEditor(e, ev.currentTarget as HTMLElement);
@@ -340,9 +340,9 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     const now = await api.diff(session, e.path).catch(() => null);
     const what = e.status === 'added' ? 'The new file goes to the Trash.' : e.status === 'deleted' ? 'This puts the original back.' : 'This puts the original back. The file as it is now goes to the Trash.';
     const ok = await o.confirm({
-      title: `Revert ${e.relPath}?`,
+      title: `Undo the changes to ${e.relPath}?`,
       description: now?.others && e.status !== 'deleted' ? `${what} It may hold later changes by you, another session or a command.` : what,
-      confirmLabel: 'Revert',
+      confirmLabel: 'Undo',
       danger: true,
     });
     if (!ok) return;
@@ -354,7 +354,7 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       o.onReverted?.(e);
       applyList(session, Array.isArray(list) ? list : [], index);
     } catch (err) {
-      o.onError(document.getElementById('change-revert') ?? anchor, `Couldn't revert: ${o.cleanError(err)}`);
+      o.onError(document.getElementById('change-revert') ?? anchor, `Couldn't undo: ${o.cleanError(err)}`);
     } finally {
       busy = false;
     }

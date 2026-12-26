@@ -52,3 +52,9 @@ export function worktreeOf(dir: string): { name: string; project: string } | nul
   const m = /^(.*?)\/\.claude\/worktrees\/([^/]+)(\/.*)?$/.exec(String(dir ?? '').replace(/\/+$/, ''));
   return m ? { name: m[2], project: `${m[1]}${m[3] ?? ''}` || '/' } : null;
 }
+
+/** A project as a form names it: its folder's name (in a git worktree, that of the project it is a copy of) */
+export function projectName(dir: string): string {
+  const p = shortDir(worktreeOf(dir)?.project ?? dir);
+  return p.split('/').pop() || p;
+}

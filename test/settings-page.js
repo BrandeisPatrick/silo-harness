@@ -31,7 +31,7 @@ const { check, done } = require('./support/check.js');
   const mainHooks = require(path.join(projectDir, 'dist/main/hooks/config.js'));
   check('Hooks lists the events the app fires, in their order; "Only for" where a matcher filters', JSON.stringify(m.HOOK_EVENTS.map((e) => e.event)) === JSON.stringify(mainHooks.HOOK_EVENTS) && m.HOOK_EVENTS.every((e) => !e.only || mainHooks.MATCHER_EVENTS.has(e.event)) && m.HOOK_EVENTS.filter((e) => /^(Pre|Post)ToolUse/.test(e.event)).every((e) => e.only));
   const entry = { name: 'x', event: 'PreToolUse', matcher: 'Bash', type: 'command', command: './a.sh', timeout: 600, source: 'user', sourceLabel: '/u/settings.json' };
-  check('a hook\'s line: when, for what, whose file; the usual is not said', m.hookEntryLine(entry) === 'PreToolUse · for Bash · /u/settings.json' && m.hookEntryLine({ ...entry, matcher: '*', if: 'Bash(rm *)', timeout: 5, onFailure: 'block', source: 'plugin', sourceLabel: 'guard' }) === 'PreToolUse · if Bash(rm *) · blocks when it fails · 5 s · the plugin guard', m.hookEntryLine(entry));
+  check('a hook\'s line: when, for what, whose file; the usual is not said', m.hookEntryLine(entry) === 'Before a tool runs · for Bash · /u/settings.json' && m.hookEntryLine({ ...entry, matcher: '*', if: 'Bash(rm *)', timeout: 5, onFailure: 'block', source: 'plugin', sourceLabel: 'guard' }) === 'Before a tool runs · if Bash(rm *) · blocks when it fails · 5 s · the plugin guard', m.hookEntryLine(entry));
   const ranAt = (more) => m.hookResult({ at: 0, decision: '', ...more }, 5 * 60_000);
   check('how its last run went', ranAt({}).text === 'nothing to say, 5 min ago' && ranAt({ decision: 'block' }).text === 'stopped it, 5 min ago' && ranAt({ decision: 'error', stderr: 'no such file' }).text === 'it failed: no such file, 5 min ago' && ranAt({ decision: 'error' }).bad && !ranAt({ decision: 'deny' }).bad);
   const used = (u) => ({ calls: 4, unpriced: 0, input: 900, cacheRead: 0, cacheWrite: 0, output: 100, usd: 1234.5, ...u });
@@ -63,7 +63,7 @@ const { check, done } = require('./support/check.js');
 
   // --- validators ---------------------------------------------------------------
   let p = m.parseInteger('0', 1, 500);
-  check('max tool turns 0 is refused', !p.ok && /from 1 to 500/.test(p.error), p);
+  check('0 model calls a request are refused', !p.ok && /from 1 to 500/.test(p.error), p);
   p = m.parseInteger('abc', 2048, 1048576);
   check('"abc" is not a number', !p.ok && /whole number/.test(p.error), p);
   p = m.parseInteger('16,384', 2048, 1048576);
@@ -72,6 +72,9 @@ const { check, done } = require('./support/check.js');
   check("the page's limits on sub-sessions are the main process's", JSON.stringify(m.SUB_SESSION_LIMITS.map((l) => [l.key, l.most]).sort()) === JSON.stringify(Object.entries(SUBAGENT_LIMITS).map(([k, l]) => [k, l.most]).sort()), m.SUB_SESSION_LIMITS.map((l) => [l.key, l.most]));
   check('decimals are refused for whole numbers', !m.parseInteger('12.5', 1, 100).ok);
   check('an empty number is refused', !m.parseInteger(' ', 1, 100).ok);
+  const each = (parse, texts) => texts.map((t) => ((r) => (r.ok ? r.value : r.error))(parse(t)));
+  check('a spending limit: dollars, nothing for none, and never 0', JSON.stringify(each(m.parseDollars, ['5', '$2.50', ' '])) === '[5,2.5,null]' && each(m.parseDollars, ['0', '-1', 'five', '1.234']).every((x) => /amount above 0/.test(x)), each(m.parseDollars, ['5', '$2.50', '0']));
+  check('a limit of tokens: as people write them', JSON.stringify(each(m.parseTokens, ['4,000,000', '500k', '1.5M', ''])) === '[4000000,500000,1500000,null]' && each(m.parseTokens, ['0', 'many']).every((x) => /number of tokens/.test(x)), each(m.parseTokens, ['4,000,000', '500k', '1.5M', '']));
   p = m.parseUrl('http://localhost:11434/v1/');
   check('a URL keeps its path without the trailing slash', p.ok && p.value === 'http://localhost:11434/v1', p);
   check('a URL needs http(s)', !m.parseUrl('ftp://x').ok && !m.parseUrl('localhost:11434').ok && !m.parseUrl('').ok);
@@ -101,6 +104,9 @@ const { check, done } = require('./support/check.js');
 
   // --- The one line of a row ----------------------------------------------------------
   check('the first sentence of a description', m.firstSentence('Reviews code. Use it after an edit.') === 'Reviews code.' && m.firstSentence(' Uses v1.2\nof it ') === 'Uses v1.2 of it' && m.firstSentence('') === '');
+  const { settingName } = await import(`data:text/javascript,${encodeURIComponent(fs.readFileSync(path.join(projectDir, 'dist/renderer/settings/setting-names.js'), 'utf8'))}`);
+  const limits = [...fs.readFileSync(path.join(projectDir, 'src/renderer/settings/config-sections.ts'), 'utf8').matchAll(/title: '([^']+)'.*field: '(limits\.\w+)'/g)].map((x) => [x[1], settingName(x[2])]);
+  check("the limits have the names of their rows, in a plugin's settings too", settingName('maxTurns') === m.MODEL_CALLS && limits.length === 2 && limits.every(([title, name]) => title === name), limits);
   const plug = (sets, settings = []) => m.waitsFor({ sets: sets.map((x) => ({ after: '1', ...x })), settings }).join(' · ');
   const token = { title: 'Your token', secret: true, required: false };
   check('a plugin that is all set waits for nothing, nor for a key nothing asks for', plug([], [token]) === '' && plug([{ key: 'theme' }, { key: 'model', asks: 'x', agreed: true }], [{ ...token, set: true }]) === '');

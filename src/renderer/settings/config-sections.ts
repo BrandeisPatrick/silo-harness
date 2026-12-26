@@ -4,13 +4,16 @@
 import type { AppConfig, PermissionMode } from '../../shared/types';
 import type { PowerStatus } from '../../shared/schedules';
 import { h } from '../dom.js';
-import { MODES } from '../bars/index.js';
+import { MODE_ORDER, MODES } from '../bars/index.js';
 import { onPush } from '../rpc.js';
-import { COMPACT_AT, KEEP_AWAKE, nearestCompactStep, parseInteger, TOOL_ACTIVITY, TOOL_SET, type Parsed } from './model.js';
+import { COMPACT_AT, KEEP_AWAKE, MODEL_CALLS, nearestCompactStep, parseDollars, parseInteger, parseTokens, TOOL_ACTIVITY, TOOL_SET, type Parsed } from './model.js';
 import { advanced, button, card, type Choice, pathDesc, row, sectionTitle, switchControl, type Row } from './ui.js';
 import type { Ctx, Section } from './ctx.js';
 import { learnedAnswers, recentlyBlocked } from './auto-blocked.js';
 import { homeDir } from '../home.js';
+
+/** What somebody looks for who means any of the limits */
+const SPEND = 'spend spending budget cost money maximum max request';
 
 export function generalSection(ctx: Ctx): Section {
   const el = h('section', {}, sectionTitle('General'));
@@ -76,13 +79,18 @@ export function generalSection(ctx: Ctx): Section {
       updatesRow,
       keys,
     ),
+    card(
+      'Limits of a request',
+      ctx.textField({ id: 'maxTurns', inputId: 'maxTurns', title: MODEL_CALLS, desc: 'Then it stops and asks you to go on.', keywords: `limits steps turns iterations ${SPEND}`, field: 'maxTurns', type: 'number', width: 96, parse: (t) => parseInteger(t, 1, 500) }),
+      ctx.textField({ id: 'limits-usd', inputId: 'limits-usd', title: 'Spending limit a request ($)', desc: 'Its sub-sessions included. It counts models whose price is known; for others, limit the tokens.', keywords: `limits dollars price ${SPEND}`, field: 'limits.usd', placeholder: 'None', width: 96, parse: parseDollars }),
+      ctx.textField({ id: 'limits-tokens', inputId: 'limits-tokens', title: 'Token limit a request', desc: 'All it reads and writes, for any model.', keywords: `limits ${SPEND}`, field: 'limits.tokens', placeholder: 'None', width: 96, format: (v) => (typeof v === 'number' ? v.toLocaleString('en-US') : ''), parse: parseTokens }),
+    ),
     advanced(
       'general',
       card(
         null,
         ctx.switchField({ id: 'autoTitles', title: 'Generated titles', desc: 'Name sessions from their first exchange.', keywords: 'session name rename title', field: 'autoTitles' }),
         ctx.segField({ id: 'toolActivity', title: 'Tool activity', desc: 'How tool calls show in chat.', keywords: 'tools calls rows fold collapse group summary quiet verbose conversation', field: 'toolActivity', choices: TOOL_ACTIVITY }),
-        ctx.textField({ id: 'maxTurns', inputId: 'maxTurns', title: 'Max tool turns', desc: 'Model calls before it stops to ask.', keywords: 'limit steps iterations request', field: 'maxTurns', type: 'number', width: 96, parse: (t) => parseInteger(t, 1, 500) }),
       ),
     ),
   );
@@ -148,14 +156,12 @@ export function parseSites(text: string): Parsed<string[]> {
 
 export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
   const el = h('section', {}, sectionTitle('Permissions'));
-  const order: PermissionMode[] = ['ask', 'acceptEdits', 'auto', 'plan', 'bypass'];
-  const SHORT: Record<PermissionMode, string> = { ask: 'Ask', acceptEdits: 'Accept edits', auto: 'Auto', plan: 'Plan', bypass: 'Bypass' };
-  const modeOf = (v: unknown): PermissionMode => (order.includes(v as PermissionMode) ? (v as PermissionMode) : 'ask');
+  const modeOf = (v: unknown): PermissionMode => (MODE_ORDER.includes(v as PermissionMode) ? (v as PermissionMode) : 'ask');
   // The mode is a segmented control; the row says what the chosen one does, and that a session with its own keeps it.
   // Which are not allowed comes first and short: a description is one line
   const modeDesc = (cfg: AppConfig) => {
     const no = ctx.managed()?.modes ?? {};
-    const names = (refused: boolean) => order.filter((m) => !!no[m] === refused).map((m) => SHORT[m]);
+    const names = (refused: boolean) => MODE_ORDER.filter((m) => !!no[m] === refused).map((m) => MODES[m].label);
     const [gone, left] = [names(true), names(false)];
     const list = (items: string[], word: string) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} ${word} ` : '') + items.at(-1);
     const theirs = !gone.length ? '' : `Your organisation allows ${left.length < gone.length ? `only ${list(left, 'and')}` : `no ${list(gone, 'or')}`}. `;
@@ -165,9 +171,9 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
     id: 'permissionMode',
     title: 'Default mode',
     desc: modeDesc(ctx.config()),
-    keywords: `ask accept edits auto plan bypass approval approve the mode each session starts in ${order.map((m) => MODES[m].desc).join(' ')}`,
+    keywords: `ask accept edits auto plan bypass approval approve the mode each session starts in ${MODE_ORDER.map((m) => MODES[m].desc).join(' ')}`,
     field: 'permissionMode',
-    choices: order.map((m) => ({ value: m, label: SHORT[m] })),
+    choices: MODE_ORDER.map((m) => ({ value: m, label: MODES[m].label })),
     read: modeOf,
     onSaved: () => mode.setDesc(modeDesc(ctx.config())),
     refused: () => ctx.managed()?.modes ?? {},

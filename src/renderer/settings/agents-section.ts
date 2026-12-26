@@ -4,18 +4,19 @@
 
 import type { AgentOpened } from '../../shared/agents';
 import type { AgentInfo, PermissionMode } from '../../shared/types';
-import { allProviders, MODES } from '../bars/index.js';
+import { allProviders, MODE_ORDER, MODES } from '../bars/index.js';
 import { dirname, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { whoseOf } from '../widgets/index.js';
-import { type AgentForm, agentForm, type AgentFormOptions, MODE_ORDER } from './agent-form.js';
+import { type AgentForm, agentForm, type AgentFormOptions, type AgentTyped } from './agent-form.js';
 import { agentModelLists } from './agent-models.js';
 import type { Ctx, Section } from './ctx.js';
-import { firstSentence, parseInteger, SUB_SESSION_LIMITS } from './model.js';
+import { kept } from './form.js';
+import { parseInteger, SUB_SESSION_LIMITS } from './model.js';
 import { agentModelChoices, agentModelWords, cutId, SESSION } from './models-model.js';
 import { aside, offList, opener, partsPage, type Part } from './parts-page.js';
 import { picker, type Picker } from './picker.js';
-import { advanced, card, note, row } from './ui.js';
+import { advanced, card, listDesc, note, row } from './ui.js';
 
 interface AgentPart extends Part {
   agent: AgentInfo;
@@ -23,6 +24,15 @@ interface AgentPart extends Part {
   model: HTMLElement;
   /** "sonnet not found, uses mock-model" */
   missing: HTMLElement;
+}
+
+/** A form that was typed in, as it is kept over a reload */
+interface Unsaved {
+  how: AgentFormOptions['how'];
+  agent?: AgentInfo;
+  opened?: AgentOpened;
+  folder: string;
+  typed: AgentTyped;
 }
 
 export function agentsSection(ctx: Ctx): Section {
@@ -134,10 +144,14 @@ export function agentsSection(ctx: Ctx): Section {
 
   // ---------- The form ----------
 
+  const unsaved = kept<Unsaved>('agent');
+  const here = (): string => ctx.config().workingDirectory;
   const rowOf = (name: string) => rows.find((r) => same(r.agent.name, name));
 
-  async function make(how: AgentFormOptions['how'], a?: AgentInfo, brought?: AgentOpened): Promise<AgentForm> {
-    const opened = brought ?? (a && (await ctx.call('agents.open', a.name)));
+  /** `left`: what was typed in one before a reload or a quit */
+  async function make(how: AgentFormOptions['how'], a?: AgentInfo, brought?: AgentOpened, left?: Unsaved): Promise<AgentForm> {
+    const folder = left?.folder ?? here();
+    const opened = left ? left.opened : (brought ?? (a && (await ctx.call('agents.open', a.name))));
     const own = a && (how === 'read' || (how === 'edit' && (a.source === 'project' || pickedFor(a.name)))) ? modelPicker(a) : undefined;
     const box = agentForm({
       ctx,
@@ -146,6 +160,9 @@ export function agentsSection(ctx: Ctx): Section {
       agent: a,
       opened,
       runsOn: own?.el,
+      folder,
+      typed: left?.typed,
+      onKeep: (typed) => (typed ? unsaved.set({ how, agent: a, opened, folder, typed }) : unsaved.drop()),
       onClose: () => page.close(),
       onCopy: () => showForm('copy', a),
       onReveal: () => void reveal(a!),
@@ -188,13 +205,14 @@ export function agentsSection(ctx: Ctx): Section {
 
   /** What was typed is saved first: a session runs as what is in the file */
   async function tryIt(box: AgentForm): Promise<void> {
+    const project = box.project?.();
     let name = page.form()?.key ?? '';
     if (!name || box.typed()) {
       if (!(await box.store())) return;
       name = saved;
     }
     try {
-      ctx.openSession(await ctx.call('agents.try', name));
+      ctx.openSession(await ctx.call('agents.try', name, project));
     } catch (err) {
       const message = ctx.cleanError(err);
       if (openForm()) openForm()!.problem(message);
@@ -207,11 +225,12 @@ export function agentsSection(ctx: Ctx): Section {
   const rowId = (a: AgentInfo) => `agent-${a.source}-${a.name.replace(/[^a-z0-9-]+/gi, '_')}`;
 
   function agentPart(a: AgentInfo): AgentPart {
-    const r = row({ id: rowId(a), title: a.name, desc: firstSentence(a.description), keywords: `custom agent subagent model tools edit copy try ${a.description}` });
+    const r = row({ id: rowId(a), title: a.name, keywords: `custom agent subagent model tools edit copy try ${a.description}` });
+    listDesc(r, a.description);
     const yours = (a.source === 'user' && !a.shared) || a.source === 'project';
     const open = opener(r, () => page.toggle(a.name, () => make(yours ? 'edit' : 'read', a)));
     off.add(a.name, r);
-    if (a.path) r.el.title = a.path;
+    if (a.path) r.el.querySelector<HTMLElement>('.sp-row-name')!.title = a.path;
     const gone = h('div', { class: 'sp-agent-missing', hidden: true });
     r.descEl.after(gone);
     if (a.problems.length) r.problem(a.problems.join('\n'));
@@ -237,6 +256,8 @@ export function agentsSection(ctx: Ctx): Section {
     async load() {
       try {
         await reload();
+        const left = page.form() ? null : unsaved.get();
+        if (left && (left.typed.scope === 'user' || left.folder === here())) await page.open(left.how === 'edit' ? left.agent!.name : '', () => make(left.how, left.agent, undefined, left), true);
       } catch (err) {
         if (ctx.isUnknown(err)) return 'absent';
         page.list.replaceChildren(note(`Couldn't list the agents: ${ctx.cleanError(err)}`, 'error'));

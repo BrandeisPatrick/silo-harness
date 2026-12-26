@@ -17,6 +17,7 @@ export function setupMcp(app: App): void {
     group: 'What you can add',
     order: 5,
     opens: { settings: 'mcp' },
+    held: { keys: ['policy.use.mcp'] },
     now() {
       const all = list();
       if (!all.length) return { text: 'None yet', from: [] };

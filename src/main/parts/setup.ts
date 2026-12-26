@@ -4,6 +4,7 @@
 import type { PartInfo } from '../../shared/parts';
 import { shell } from 'electron';
 import type { App, Disposer } from '../app';
+import { policy } from '../config';
 
 /** Changes come in bursts (a folder change is one of the config, the hooks and the servers) */
 const QUIET_MS = 200;
@@ -42,6 +43,8 @@ export function setupParts(app: App, opts: { quietMs?: number; openPath?: (file:
       if (problem) throw new Error(`Could not open ${opens.file}: ${problem}`);
     }),
     app.onConfig(soon),
+    // (what an organisation holds may change with no field of the config)
+    policy.onChange(soon),
     app.parts.onChanged(soon),
   ];
   return () => {

@@ -281,6 +281,9 @@ const headersOf = (client) => {
     check('clearing the key in the window clears it', cleared.portkey.apiKey === '');
     const { publicConfig } = dist('mods/public-config.js');
     check('what mods can read holds no key and names the provider', !JSON.stringify(publicConfig(cfg)).includes(PLANTED) && publicConfig(cfg).provider === 'a' && publicConfig(cfg).model === 'm');
+    const named = (over) => publicConfig({ ...cfg, ...over }).providerLabel;
+    const labels = [named({ provider: 'portkey', portkey: { ...cfg.portkey, baseURL: 'http://gw.example/v1' } }), named({ provider: 'portkey', portkey: { ...cfg.portkey, baseURL: '' } }), named({ provider: 'ollama' }), named({ providers: { a: { ...cfg.providers.a, label: 'Acme' } } })];
+    check('… by the name the window has for it: a gateway elsewhere is no Portkey', labels.join() === 'Gateway,Portkey,Ollama,Acme', labels);
     const r = P.resolveProvider(cfg);
     const e1 = P.plainError({ status: 401, error: { message: `Incorrect API key provided: ${PLANTED}` } }, r);
     check('a service’s error that quotes the key is scrubbed', !e1.includes(PLANTED) && /refused the key \(HTTP 401\)/.test(e1), e1);

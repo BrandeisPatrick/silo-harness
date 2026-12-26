@@ -80,26 +80,25 @@ const flow = (name, more = '') => `---\nname: ${name}\ndescription: Two steps.\n
   write(path.join(tmp, 'big.md'), 'x'.repeat(300 * 1024));
   write(path.join(tmp, 'binary.md'), 'a\0b');
   check('2: no skill, a folder for a file, too long, no text', /no SKILL\.md/.test(said(project, true)) && /is a folder/.test(said(from)) && /too long/.test(said(path.join(tmp, 'big.md'))) && /not a text file/.test(said(path.join(tmp, 'binary.md'))));
-  await saveSkill(project, projectDir, got.raw, { scope: 'user', brought: true }, got.dir);
+  await saveSkill(project, projectDir, got.raw, { scope: 'user', brought: 'it' }, got.dir);
   const script = path.join(mine, 'skills/tidy/scripts/tidy.sh');
   check('2: saved, its files are there, and one that runs still runs', fs.existsSync(script) && (fs.statSync(script).mode & 0o111) !== 0 && !fs.existsSync(path.join(mine, 'skills/tidy/notes.txt')));
 
   // ---------- 3. A flow ----------
   const file = path.join(mine, 'flows/weekly.md');
-  check('3: a new one is a file with its name', (await rpc('flows.save', session, flow('weekly'), { scope: 'user' })) === 'weekly' && read(file) === flow('weekly') && (await rpc('flows.text', session, 'weekly')) === flow('weekly'));
-  check('3: a change, a new name included', (await rpc('flows.save', session, flow('monthly'), { edit: 'weekly', was: flow('weekly') })) === 'monthly' && read(file) === flow('monthly'));
-  check('3: … not over somebody else’s', /changed while you were writing/.test(await fails('flows.save', session, flow('x'), { edit: 'monthly', was: 'old' })));
-  const flowWhy = (text, scope = 'user') => fails('flows.save', session, text, { scope });
+  check('3: a new one is a file with its name', (await rpc('flows.save', flow('weekly'), { scope: 'user' })) === 'weekly' && read(file) === flow('weekly') && (await rpc('flows.text', 'weekly')) === flow('weekly'));
+  check('3: a change, a new name included', (await rpc('flows.save', flow('monthly'), { edit: 'weekly', was: flow('weekly') })) === 'monthly' && read(file) === flow('monthly'));
+  check('3: … not over somebody else’s', /changed while you were writing/.test(await fails('flows.save', flow('x'), { edit: 'monthly', was: 'old' })));
+  const flowWhy = (text, scope = 'user') => fails('flows.save', text, { scope });
   check('3: no name, a name that does not do, one that is taken', /Give it a name/.test(await flowWhy('## Write\nWrite it.')) && /does not do/.test(await flowWhy(flow('../up'))) && /a flow named monthly already/.test(await flowWhy(flow('monthly'))));
-  check('3: one with mistakes is saved, and its row says so', (await rpc('flows.save', session, flow('odd', 'limits: lots\n'), { scope: 'project' })) === 'odd' && (await rpc('flows.all', session)).find((f) => f.name === 'odd').problems.some((p) => /limits/.test(p.text)));
+  check('3: one with mistakes is saved, and its row says so', (await rpc('flows.save', flow('odd', 'limits: lots\n'), { scope: 'project' })) === 'odd' && (await rpc('flows.all', session)).find((f) => f.name === 'odd').problems.some((p) => /limits/.test(p.text)));
   check('3: … and goes before one of yours', /goes before yours/.test(await flowWhy(flow('odd'))));
   const outside = path.join(tmp, 'elsewhere');
   fs.mkdirSync(outside);
   const linked = path.join(tmp, 'linked');
   fs.mkdirSync(path.join(linked, '.silo-harness'), { recursive: true });
   fs.symlinkSync(outside, path.join(linked, '.silo-harness/flows'));
-  const there = app.store.create({ cwd: linked }).id;
-  check('3: never through a link out of the project', /link to a folder outside/.test(await fails('flows.save', there, flow('out'), { scope: 'project' })) && !fs.readdirSync(outside).length);
+  check('3: never through a link out of the project', /link to a folder outside/.test(await fails('flows.save', flow('out'), { scope: 'project' }, linked)) && !fs.readdirSync(outside).length);
 
   // ---------- 4. One that is off ----------
   app.updateConfig({ flowsOff: ['MONTHLY'] });
@@ -117,6 +116,23 @@ const flow = (name, more = '') => `---\nname: ${name}\ndescription: Two steps.\n
   check('4: … nor by its file', /turned off/.test(byFile), byFile);
   app.updateConfig({ flowsOff: [] });
   check('4: on again', same(await names('flows.list'), ['monthly', 'odd']));
+
+  // ---------- 5. Another project comes on screen while the form is open ----------
+  const other = path.join(tmp, 'other');
+  write(path.join(other, '.git/HEAD'), 'ref: refs/heads/main\n');
+  app.updateConfig({ workingDirectory: other });
+  const at = (dir, ...rest) => path.join(dir, '.silo-harness', ...rest);
+  await rpc('skills.save', skill('handover'), { scope: 'project' }, project);
+  await rpc('flows.save', flow('handover'), { scope: 'project' }, project);
+  check('5: a new one is written in the project its form was opened in', fs.existsSync(at(project, 'skills/handover/SKILL.md')) && fs.existsSync(at(project, 'flows/handover.md')) && !fs.existsSync(at(other)));
+  const changed = skill('handover', '', 'Do it twice.');
+  await rpc('skills.save', changed, { edit: 'handover', was: await rpc('skills.open', 'handover', project) }, project);
+  await rpc('flows.save', flow('handover', 'limits: $1\n'), { edit: 'handover', was: await rpc('flows.text', 'handover', project) }, project);
+  check('5: … and a change goes over the one there', read(at(project, 'skills/handover/SKILL.md')) === changed && /limits: \$1/.test(read(at(project, 'flows/handover.md'))));
+  check('5: without one it is the project on screen', (await rpc('skills.save', skill('here'), { scope: 'project' })) === 'here' && fs.existsSync(at(other, 'skills/here/SKILL.md')));
+  const gone = path.join(tmp, 'gone');
+  check('5: a project that is gone is not made anew', /gone is not there any more/.test(await fails('skills.save', skill('late'), { scope: 'project' }, gone)) && /gone is not there any more/.test(await fails('flows.save', flow('late'), { scope: 'project' }, gone)) && !fs.existsSync(gone));
+  check('5: an import whose other files are not at hand any more is not saved without them', /not at hand any more/.test(await fails('skills.save', skill('tidy-two'), { scope: 'user', brought: 'of-yesterday' })) && !fs.existsSync(path.join(mine, 'skills/tidy-two')));
 
   app.quit?.();
   fs.rmSync(tmp, { recursive: true, force: true });

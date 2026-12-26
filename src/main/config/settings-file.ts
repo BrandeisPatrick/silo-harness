@@ -11,7 +11,7 @@ import { ENV_NAME, expandEnvRefs } from '../platform';
 import { isRecord, parseSite } from '../platform';
 import { between, bool, describe, headerMap, httpUrl, intBetween, kind, nonNegative, oneOf, positive, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
-import { configDir, onMachine, projectConfigDir, projectFolder } from '../platform';
+import { configDir, onMachine, parseJson, projectConfigDir, projectFolder } from '../platform';
 import { fileCheck, noProxyCheck, proxyCheck } from '../platform';
 import { SUBAGENT_LIMITS } from './subagent-limits';
 import { handlerLabel, hooksSchema, validateHooks } from '../hooks';
@@ -246,8 +246,8 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
     repeatStop: describe(intBetween(3, 50), 'After this many the run ends. Default 5. Your own settings.json only.'),
   },
   limits: {
-    usd: describe(positive, "What one request may cost, in dollars, its sub-sessions included, before it stops and asks you to go on. It counts the models whose price is known (see prices). Off unless set. Your own settings.json only."),
-    tokens: describe(positiveInt, 'How many tokens one request may use, read and written, those from the prompt cache and its sub-sessions included, before it stops and asks you to go on. Off unless set. Your own settings.json only.'),
+    usd: describe(positive, "What one request may cost, in dollars, its sub-sessions included, before it stops and asks you to go on. It counts the models whose price is known (see prices). Off unless set. Not allowed in a project file."),
+    tokens: describe(positiveInt, 'How many tokens one request may use, read and written, those from the prompt cache and its sub-sessions included, before it stops and asks you to go on. Off unless set. Not allowed in a project file.'),
   },
   audit: {
     off: describe(bool, 'Keep no audit log (default false: runs, tool calls with what decided them, and changed settings are noted in the app\'s data folder, without prompts or file contents). Your own settings.json only.'),
@@ -520,7 +520,7 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
   }
   let parsed: unknown;
   try {
-    parsed = managed ?? JSON.parse(raw);
+    parsed = managed ?? parseJson(raw);
   } catch (e) {
     info.error = `is not valid JSON: ${e instanceof Error ? e.message : String(e)}`;
     return out;

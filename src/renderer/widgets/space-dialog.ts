@@ -2,10 +2,13 @@
 // agents and instructions. What is wrong with a name is said here, where it can be corrected.
 
 import type { SpaceColour } from '../../shared/spaces';
+import { closeOutside } from '../dom.js';
 import { closeMenu } from './popover.js';
 
 export interface SpaceDialogDeps {
   colours: { colour: SpaceColour; hex: string }[];
+  /** Those the spaces there are have: a new one starts with one of the others, so that no two windows look alike */
+  taken: SpaceColour[];
   /** Makes it and opens its window; rejects with what the user should read */
   create(o: { name: string; colour: SpaceColour; mine: boolean }): Promise<void>;
   cleanError(err: unknown): string;
@@ -32,9 +35,10 @@ export function openSpaceDialog(d: SpaceDialogDeps): void {
   const name = el<HTMLInputElement>('#space-name');
   const create = el<HTMLButtonElement>('#space-create');
   const problem = el('.space-problem');
+  const free = d.colours.find((c) => !d.taken.includes(c.colour)) ?? d.colours[0];
   el('.space-colours').append(
-    ...d.colours.map(({ colour, hex }, i) => {
-      const pick = Object.assign(document.createElement('input'), { type: 'radio', name: 'space-colour', value: colour, checked: i === 0, ariaLabel: colour });
+    ...d.colours.map(({ colour, hex }) => {
+      const pick = Object.assign(document.createElement('input'), { type: 'radio', name: 'space-colour', value: colour, checked: colour === free.colour, ariaLabel: colour });
       pick.dataset.tip = colour[0].toUpperCase() + colour.slice(1);
       pick.style.setProperty('--dot', hex);
       return pick;
@@ -57,9 +61,7 @@ export function openSpaceDialog(d: SpaceDialogDeps): void {
       name.focus();
     }
   });
-  dlg.addEventListener('click', (e) => {
-    if (e.target === dlg) dlg.close();
-  });
+  closeOutside(dlg);
   dlg.addEventListener('close', () => {
     dlg.remove();
     d.afterClose();

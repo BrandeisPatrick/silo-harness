@@ -114,7 +114,12 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
       return change(id, { signoff: { ...rest, files: [...(old.files ?? []), ...(old.out ?? []).map((x) => x.name)].filter((f) => !answer.files.includes(f)), ...(out.length ? { out } : {}), hash: `${old.hash}+${answer.files.join()}` } });
     },
     changed: async () => copy(whole),
-    open: async (_session, name) => (calls.push(['open', name]), { ok: true }),
+    open: async (_session, name) => {
+      calls.push(['open', name]);
+      if (name) return { ok: true };
+      flows = [...flows, { name: 'first-flow', description: 'Writes, checks, and asks you.', file: '/tmp/.silo-harness/flows/first-flow.md', source: 'project', background: '', steps: [], limits: {}, copy: false, asks: [], problems: [] }];
+      return { ok: true, made: { name: 'first-flow', file: '.silo-harness/flows/first-flow.md' } };
+    },
     record: async (id, as) => (calls.push(['record', id, as]), no() ?? { ok: true, file: `/tmp/${find(id)?.flow.name} ${id}.${as === 'json' ? 'json' : 'md'}` }),
     follow: (run, changed) => {
       onRun = run;

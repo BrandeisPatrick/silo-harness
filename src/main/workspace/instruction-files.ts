@@ -4,7 +4,7 @@
 import path from 'node:path';
 import type { InstructionFileInfo, InstructionsInfo } from '../../shared/instructions';
 import { diskOf } from '../machines';
-import { onMachine, readOnlyHere } from '../platform';
+import { onMachine, readOnlyHere, textLike, textOf } from '../platform';
 import { INSTRUCTION_FILES, type InstructionFile, INSTRUCTIONS_BUDGET, loadInstructions, readInstructionsThere, userInstructionsFile } from './instructions';
 import { refuseLinkOut } from './own-file';
 
@@ -55,15 +55,14 @@ async function known(cwd: string, folders: string[] | undefined, file: string) {
 }
 
 export async function readInstructionFile(cwd: string, folders: string[] | undefined, file: string): Promise<string> {
-  return (await known(cwd, folders, file)).was?.toString('utf8') ?? '';
+  const { was } = await known(cwd, folders, file);
+  return was ? textOf(was, path.basename(file)) : '';
 }
 
 export async function writeInstructionFile(cwd: string, folders: string[] | undefined, file: string, text: string, opened: string): Promise<void> {
   const { disk, at, was, shared } = await known(cwd, folders, file);
   if (shared) throw new Error(`${path.basename(file)} is yours in every space. Change it outside this space.`);
-  const before = was?.toString('utf8') ?? '';
-  let next = text && !text.endsWith('\n') ? `${text}\n` : text;
-  // A text field has no \r: the file keeps the line ends it had
-  if (before.includes('\r\n')) next = next.replace(/\r?\n/g, '\r\n');
-  if (before !== opened || !(await disk.swap(at, was, Buffer.from(next)))) throw new Error(`${path.basename(file)} changed while you were writing. Copy your text, close it and open it again.`);
+  const name = path.basename(file);
+  const same = (was ? textOf(was, name) : '') === opened;
+  if (!same || !(await disk.swap(at, was, textLike(was, text && !text.endsWith('\n') ? `${text}\n` : text, name)))) throw new Error(`${name} changed while you were writing. Copy your text, close it and open it again.`);
 }

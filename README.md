@@ -43,7 +43,7 @@ The app picks the change up while it runs. Other providers (OpenAI, Anthropic, P
 - **Dreaming.** Once a day, or when you ask, a dream reads your recent sessions and suggests skills, mods and memory lines from what you keep asking for, each with the evidence; you apply or dismiss them.
 - **A browser you can sign in with.** Tabs for each session, a profile of its own and sign-in popups. The agent asks before it uses each site (in Auto mode its safety check decides, and asks you when unsure), a purchase or a new account always waits for you, and what you type into a password, code or card field never reaches the agent.
 - **Nothing is lost.** An append-only history log survives crashes, rewinds and compactions; deleted sessions go to a trash.
-- **See everything.** Tool rows with diffs, images inline in replies, a Diff pane with revert and comments on its lines, a real Terminal pane, a built-in browser the agent drives, artifacts beside the chat.
+- **See everything.** Tool rows with diffs, images inline in replies, a Diff pane with undo and comments on its lines, a real Terminal pane, a built-in browser the agent drives, artifacts beside the chat.
 - **Standard extensions.** MCP servers (`.mcp.json`), skills (`SKILL.md`), project instructions (`AGENTS.md` / `CLAUDE.md`), `settings.json`, and [plugins](docs/plugins.md) that bring several of these from one Git link, Claude Code's included.
 - **Small codebase.** Electron + TypeScript, no bundler, no framework.
 

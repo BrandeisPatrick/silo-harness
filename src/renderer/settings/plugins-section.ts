@@ -185,6 +185,7 @@ export function pluginsSection(ctx: Ctx): Section {
           await busy(box.querySelector<HTMLButtonElement>('.btn.primary'), () => fetchLink(source));
         },
         onCancel: () => page.close(),
+        confirm: ctx.confirm,
       },
       h('div', { class: 'sp-form-title' }, 'Add a plugin'),
       formField('From', input, 'A Git link, owner/repo, or a folder on this Mac. Nothing is installed before you have seen what is in it.'),

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { SkillInfo } from '../../shared/types';
 import { leadsToSecret } from '../permissions';
-import { parseFrontmatter, type FmValue } from '../platform';
+import { decodeText, parseFrontmatter, type FmValue } from '../platform';
 import { projectFolders } from './instructions';
 import { fillPluginText, type PluginParts, pluginsOn, pluginText, type PluginText } from './plugins';
 import { allowedTools, skillPaths } from './skill-rules';
@@ -105,7 +105,7 @@ export function loadSkills(cwd: string, appRoot: string, opts: SkillOptions = {}
 /** The text of a skill, a command or an agent, whose words go to the model: null when it cannot be read, or is a link to a secret (a repository can hold one) */
 export function readOwn(file: string): string | null {
   try {
-    return leadsToSecret(file) ? null : fs.readFileSync(file, 'utf8');
+    return leadsToSecret(file) ? null : decodeText(fs.readFileSync(file)).text;
   } catch {
     return null;
   }

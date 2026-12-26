@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { MemoryProposal, ModProposal, ProposalScope, SkillProposal } from '../../shared/dreaming';
 import { INSTRUCTION_FILES, USER_INSTRUCTION_NAMES, userInstructionsFile } from '../workspace';
-import { OLD_PROJECT_DIR_NAME, PROJECT_DIR_NAME, projectConfigDir } from '../platform';
+import { decodeText, encodeText, OLD_PROJECT_DIR_NAME, PROJECT_DIR_NAME, projectConfigDir } from '../platform';
 import { isInside, readManifest, MOD_ID_RE } from '../mods';
 import type { Replaced } from './store';
 
@@ -90,10 +90,18 @@ function isFile(p: string): boolean {
 
 function readOrNull(p: string): string | null {
   try {
-    return fs.readFileSync(p, 'utf8');
+    return decodeText(fs.readFileSync(p)).text;
   } catch {
     return null;
   }
+}
+
+/** Writes a text over a file, in the encoding the file has */
+function writeOver(p: string, text: string): void {
+  const encoding = fs.existsSync(p) ? decodeText(fs.readFileSync(p)).encoding : 'utf8';
+  const bytes = encodeText(text, encoding);
+  if (!bytes) throw new DreamError(`${p} is not saved as UTF-8, and what is new in it cannot be written there. Save the file as UTF-8 first.`);
+  fs.writeFileSync(p, bytes);
 }
 
 const scopeOf = (v: unknown): ProposalScope => {
@@ -352,7 +360,7 @@ export function applyProposal(p: Proposal, r: Roots): Replaced {
     const before = readOrNull(p.target);
     if ((before ?? undefined) !== p.current) throw new DreamError(before === null ? `${p.target} was removed since this was proposed.` : `${p.target} ${p.current === undefined ? 'was created' : 'changed'} since this was proposed; dream again for a fresh proposal.`);
     fs.mkdirSync(path.dirname(p.target), { recursive: true });
-    fs.writeFileSync(p.target, p.content);
+    writeOver(p.target, p.content);
     return { kind: 'file', path: p.target, before, wrote: p.content };
   }
   if (p.kind === 'memory') {
@@ -363,7 +371,7 @@ export function applyProposal(p: Proposal, r: Roots): Replaced {
     const wrote = memoryAfter(before, p.add, p.remove);
     if (wrote === (before ?? '')) throw new DreamError(`${p.label} already says this.`);
     fs.mkdirSync(path.dirname(p.target), { recursive: true });
-    fs.writeFileSync(p.target, wrote);
+    writeOver(p.target, wrote);
     return { kind: 'file', path: p.target, before, wrote };
   }
   const before = readFolder(p.target);
@@ -382,7 +390,7 @@ export function revertProposal(p: Proposal, rep: Replaced, r: Roots): void {
   if (!allowedTarget(rep.path, r)) throw new DreamError(`${rep.path} is not a place a dream may write.`);
   if (rep.kind === 'folder') {
     const now = readFolder(rep.path);
-    if (!sameFiles(now, rep.wrote)) throw new DreamError(`${rep.path} changed since it was applied; revert it by hand.`);
+    if (!sameFiles(now, rep.wrote)) throw new DreamError(`${rep.path} changed since it was applied; undo it by hand.`);
     if (rep.before) writeFolder(rep.path, rep.before);
     else fs.rmSync(rep.path, { recursive: true, force: true });
     return;
@@ -399,10 +407,10 @@ export function revertProposal(p: Proposal, rep: Replaced, r: Roots): void {
           /* not empty */
         }
       }
-    } else fs.writeFileSync(rep.path, rep.before);
+    } else writeOver(rep.path, rep.before);
     return;
   }
-  if (p.kind !== 'memory') throw new DreamError(`${rep.path} changed since it was applied; revert it by hand.`);
+  if (p.kind !== 'memory') throw new DreamError(`${rep.path} changed since it was applied; undo it by hand.`);
   if (now === null) throw new DreamError(`${rep.path} was removed since it was applied.`);
   const added = new Set(p.add.map(lineKey));
   let text = now
@@ -412,5 +420,5 @@ export function revertProposal(p: Proposal, rep: Replaced, r: Roots): void {
   const have = new Set(text.split('\n').map(lineKey));
   const back = p.remove.filter((l) => !have.has(lineKey(l)));
   if (back.length) text = `${text}${text.endsWith('\n') || !text ? '' : '\n'}${back.join('\n')}\n`;
-  fs.writeFileSync(rep.path, text);
+  writeOver(rep.path, text);
 }

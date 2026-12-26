@@ -22,7 +22,7 @@ dialog.dialog.settings-dialog {
 
 /* The navigation sits on the page colour, the section on the dialog's (one white in light; two greys in dark) */
 .sp-side { display: flex; flex-direction: column; gap: 10px; flex: none; width: 210px; padding: 12px 10px; overflow-y: auto; border-right: 1px solid var(--border-subtle); background: var(--bg-100); }
-.sp-search { flex: none; height: 32px; border-radius: var(--r-card); border-color: var(--border); background: var(--field-bg); }
+.sp-search { flex: none; height: 32px; padding: 0 9px; border-radius: var(--r-card); border-color: var(--border); background: var(--field-bg); }
 .sp-search .icon { color: var(--text-400); }
 .sp-search input { font-size: var(--fs-ui); }
 .sp-nav { display: flex; flex-direction: column; gap: 1px; }
@@ -79,10 +79,12 @@ dialog.dialog.settings-dialog {
 .sp-row-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-100); }
 .sp-row-name { min-width: 0; overflow-wrap: anywhere; }
 .sp-row-desc { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; max-width: 560px; }
-/* One line: a description never wraps (the whole of a cut one is its tooltip) */
-.sp-card .sp-row:not(.full) > .sp-row-text > .sp-row-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+/* What a setting does is there to be read, so it wraps. A line of a list, somebody else's words, stays one line, and so
+   does a path: ui.ts shows the whole of a cut one when it is hovered */
+.sp-card .sp-row:is(.sp-tool, .sp-part) > .sp-row-text > .sp-row-desc,
+.sp-card .sp-row:not(.full) > .sp-row-text > .sp-row-desc.sp-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 .sp-row-meta { font-family: var(--mono); font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--text-400); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sp-row.bare > .sp-row-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sp-unseen, .sp-row.bare > .sp-row-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sp-row.bare > .sp-row-control { flex: 1 1 auto; max-width: none; justify-content: flex-start; }
 .sp-row.sp-muted-row .sp-row-name { color: var(--text-200); }
 .sp-row-desc.sp-path, .sp-path { font-family: var(--mono); font-size: var(--fs-code); }
@@ -340,8 +342,6 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .sp-hook .sp-hook-cmd { font-family: var(--mono); font-size: var(--fs-code); overflow-wrap: anywhere; }
 .sp-hook .sp-row-desc, .sp-hook-run .sp-row-desc { overflow-wrap: anywhere; }
 .sp-hook-run { min-height: 56px; }
-/* A connection's line is what the check found: all of it is to be read */
-.sp-card-group.sp-net .sp-row:not(.full) > .sp-row-text > .sp-row-desc { white-space: normal; overflow-wrap: anywhere; }
 .sp-hook-runs { font-family: var(--mono); font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
 .sp-hook-last { display: flex; align-items: center; gap: 5px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
 .sp-hook-last.bad { color: var(--danger); }
@@ -374,6 +374,7 @@ textarea.sp-input.sp-file-text { width: 100%; min-height: 280px; font-family: va
 .sp-ff-control > .sp-text { max-width: 100%; }
 .sp-ff-control > .sp-seg { align-self: flex-start; margin: 0; }
 .sp-title + .sp-note + .sp-toolbar-row { margin-top: 10px; }
+.sp-ff-text { padding-top: 5px; font-size: var(--fs-ui); line-height: var(--lh-ui); overflow-wrap: anywhere; }
 .sp-ff-hint { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .sp-ff-problem { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--danger); overflow-wrap: anywhere; }
 .sp-ff-panel:not(.plain) > .sp-ff-problem { padding-left: 132px; }
@@ -407,7 +408,7 @@ textarea.sp-input.sp-file-text { width: 100%; min-height: 280px; font-family: va
 .sp-part-detail[hidden] { display: none; }
 .sp-part-waits { display: inline-flex; align-items: center; gap: 6px; color: var(--text-200); }
 .sp-part-waits .status-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--attention); }
-.sp-card .sp-row.sp-part.editing { border-bottom-color: transparent; }
+.sp-card .sp-row:is(.sp-part, .sp-hook).editing { border-bottom-color: transparent; }
 .sp-card .sp-part + .sp-ff-panel.plain { padding-left: 36px; }
 .sp-content.searching .sp-part-detail { display: none; }
 /* The servers' own panel has its lists in it (mcp/mcp.ts) */

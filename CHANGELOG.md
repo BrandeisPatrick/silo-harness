@@ -76,6 +76,16 @@
 
 ### Improved
 
+- **What your organisation holds.** Customize says of each part when it is off or limited, and how; pages that are off say so and no longer offer to start something ([details](docs/customize.md)).
+- **New flow** opens the flow it made and says where the file is.
+- **Settings for a project.** Customize → This project has a form for its model, tools, rules, limits and look, written to the project's `settings.json` ([details](docs/customize.md#this-project)).
+- **A spending limit in Settings.** General has the model calls, dollars and tokens a request may take, side by side; a search for "budget" or "cost" finds them ([details](docs/reference.md#a-spending-limit)).
+- **What a setting does is never cut.** Its words wrap, and a cut line in the lists of agents and skills shows the whole description when you point at it.
+- **A hook can be changed** in Settings → Hooks, not only deleted and made again, and the list says when it runs in the words of the form ([details](docs/hooks.md)).
+- **One word for one thing.** The permission modes have the same names in the same order everywhere (Ask, Accept edits, Auto, Plan, Bypass), a file in the Diff pane and a dream's suggestion have Undo, not Revert, and the panel beside the chat calls a provider what the rest of the app does.
+- **Settings says whose they are.** In a [space](docs/spaces.md) its title has the space's name and dot, and a new space starts with a colour no other has.
+- **A command palette** (`⌘K`): one field for the window's actions, your sessions, the pages of Settings, and skills and commands. The chat bar is `⌘L` now ([details](docs/reference.md#keyboard)).
+- **Dreaming says what it is** under its title, and a tag no longer looks like a button.
 - **Local models.** Silo goes by the window LM Studio, Ollama, llama.cpp or vLLM really gives a model, and says when it is too small to work in.
 - **Sessions that wait for you.** They have an amber dot, also while they run or sit in a folded session, and a group of their own on top of the sidebar ([details](docs/reference.md#sessions)).
 - **One sign that a card waits.** The line over the chat bar says so with the card's keys, nothing spins, and the turn's time leaves out your own ([details](docs/reference.md#approval-cards)).
@@ -94,6 +104,9 @@
 
 ### Fixed
 
+- **Forms in Settings keep your text.** An agent, a skill, a flow, a hook or an instructions file you are writing is there again after a reload or a quit; Escape asks before it goes, and dragging a selection past the edge no longer closes Settings.
+- **The right project.** A form left open for one project is saved there, or refused with its name, when another project is on screen by then ([details](docs/agents.md#settings--agents)).
+- **Your files stay yours.** Adding a hook, a key or a server changes only those lines of `settings.json` and `.mcp.json`; an instructions or agent file keeps its encoding and line ends ([details](docs/customize.md#instructions)).
 - **Your own variables stay.** `silo` started from inside a space for another one took out a variable your script or shell profile had set, when the space's settings set one of that name; now only one that still has their value goes ([details](docs/spaces.md#what-is-apart)).
 - **Fewer false alarms.** `gh pr review --repo acme/silo --approve` no longer counts as signing a flow, nor a commit message, a search or an `echo` that mentions a space's folder as reaching into it; `silo space list` and other programs' `--space` do not ask. `F=a.txt; cat $F` is a read again in Auto and Plan mode ([details](docs/spaces.md#what-is-apart)).
 - **Long scripts no longer hold the app up.** Judging a command with loops, variables or a long here-document takes milliseconds; it could stop every window for seconds.
@@ -151,6 +164,7 @@
 
 ### Security
 
+- **Adding a hook approves only that hook.** When a pull brought another one a moment before, the project's file asks to be reviewed again. A project's `settings.json` that links outside the project is not written ([details](docs/configure.md#trusting-a-projects-file)).
 - **A link out of the project asks.** A repository can bring a link that leads to a folder elsewhere on your Mac. An edit or a redirect through it ran without a question in Accept edits, or where a rule covered the command; it is now judged by where it lands, and the card says where that is.
 - **A value too many.** A variable a line sets to more than 64 things, or more loops than Silo goes through, no longer hides the ones left out: a key, another space or a protected file among them asks as before.
 - **An apostrophe hid the commands after it.** A quote in a comment or a here-document (`don't`) no longer keeps Silo from reading the lines below it: a deny rule or the guard missed `rm -rf ~` there. What a here-document only keeps is no longer read as commands ([details](docs/reference.md#permission-rules)).

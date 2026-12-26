@@ -78,7 +78,7 @@ Patterns are relative to the session's folder; for a project's skill, also to th
 
 ### In Settings
 
-Settings → Skills lists the skills and commands of the project, yours, those of your plugins and the app's. A click on one opens its `SKILL.md`, with the tools it asks for and the files it is for. **New skill…** starts one with a short example, for you or for this project; **Import…** takes a skill's folder, or one `SKILL.md`, and names the files that come along; **Copy** makes one of your own from any of them. **Try it** puts `/name` in the chat bar. A skill's name is its folder's and stays; for one with another name, copy it.
+Settings → Skills lists the skills and commands of the project, yours, those of your plugins and the app's. A click on one opens its `SKILL.md`, with the tools it asks for and the files it is for. **New skill…** starts one with a short example, for you or for this project; **Import…** takes a skill's folder, or one `SKILL.md`, and names the files that come along; **Copy** makes one of your own from any of them. **Try it** puts `/name` in the chat bar. A skill's name is its folder's and stays; for one with another name, copy it. What you typed is [kept](customize.md) until you save or cancel.
 
 ### Turning a skill off
 

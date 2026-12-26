@@ -225,7 +225,7 @@ export function createRulesPanel(opts: RulesPanelOptions): RulesPanel {
     adding = true;
     els.addBtn.classList.add('busy');
     try {
-      const next = await api.add(addList(), text);
+      const next = await api.add(addList(), text, current?.cwd);
       els.addInput.value = '';
       showAddError(null);
       els.addBtn.disabled = true;

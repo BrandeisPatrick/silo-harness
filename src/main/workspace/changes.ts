@@ -272,7 +272,7 @@ function sessionEntry(session: TrackedSession, cwd: string, abs: string, snap: S
   }
   if (!exists) return { path: abs, relPath: relTo(session, cwd, abs), status: 'deleted', additions: 0, deletions: splitLines(sides?.[0].text ?? '').length, source: 'session' };
   if (current === null) {
-    // Not text, or too large: it is as it was when the session itself put it back (Revert)
+    // Not text, or too large: it is as it was when the session itself put it back (Undo)
     if (snap.wrote && snap.wrote === originalMark(snap)) return null;
     return { path: abs, relPath: relTo(session, cwd, abs), status: 'modified', additions: 0, deletions: 0, source: 'session' };
   }
@@ -397,7 +397,7 @@ export async function revertChange(session: TrackedSession, rawCwd: string, absP
   const rel = path.relative(top, abs);
   const files = await gitChangedFiles(top);
   const f = files.find((x) => x.abs === abs);
-  if (!f) throw new Error(`${name} has no git changes to revert.`);
+  if (!f) throw new Error(`${name} has no git changes to undo.`);
   if (f.untracked) await putBack(null);
   else if (f.staged && !(await git(['cat-file', '-e', `HEAD:${rel.split(path.sep).join('/')}`], top).then(() => true, () => false))) {
     // A new file that is staged: the last commit has none to check out
@@ -417,9 +417,9 @@ const undone = new Map<string, { abs: string; before: Buffer; after: Buffer }>()
 /** Undoes one change of a file, against the version diffOf() compares it with, and leaves its other changes. */
 export async function undoChangePart(session: TrackedSession, rawCwd: string, absPath: string, part: ChangePart): Promise<ChangeEntry[]> {
   const { path: abs, relPath, status, original, binary, inside } = await diffOf(session, rawCwd, absPath);
-  if (inside) throw new Error(`One change of ${relPath} cannot be undone here: revert the whole file, or change it in its own app.`);
+  if (inside) throw new Error(`One change of ${relPath} cannot be undone here: undo the whole file, or change it in its own app.`);
   if (binary) throw new Error(`${relPath} is not text.`);
-  if (status !== 'modified') throw new Error(`${relPath} was ${status}: revert the whole file.`);
+  if (status !== 'modified') throw new Error(`${relPath} was ${status}: undo the whole file.`);
   const { disk, at } = diskOf(abs);
   const before = await disk.read(at);
   const { text, encoding } = decodeText(before);
@@ -427,7 +427,7 @@ export async function undoChangePart(session: TrackedSession, rawCwd: string, ab
   if (next === null) throw new Error(`${relPath} has changed since. Look at the diff again.`);
   // (git's version of a file in another encoding was read as UTF-8: its characters have no byte to go back to)
   const after = encodeText(next, encoding);
-  if (!after) throw new Error(`${relPath} is not UTF-8 text, so one change of it cannot be undone here. Revert the whole file.`);
+  if (!after) throw new Error(`${relPath} is not UTF-8 text, so one change of it cannot be undone here. Undo the whole file.`);
   // Written only over what was read: nothing the agent writes meanwhile is lost
   if (!(await disk.swap(at, before, after))) throw new Error(`${relPath} has changed since. Look at the diff again.`);
   stillOwn(session, abs, before, after);
