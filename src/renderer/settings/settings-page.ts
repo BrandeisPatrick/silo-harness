@@ -527,6 +527,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
   /** Scrolls a row (or the row holding an element) into view, on its tab and with its Advanced open, and gives it a brief highlight. */
   /** The row the page last brought on screen for a target or a search hit (the live tests read it) */
   let lastRevealed = '';
+  let newest: HTMLElement | null = null;
   function reveal(el: HTMLElement | null): void {
     if (!el) return;
     const owner = el.closest<HTMLElement>('.sp-section')?.dataset.section;
@@ -534,7 +535,9 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     const r = el.closest<HTMLElement>('.sp-row') ?? el;
     lastRevealed = r.dataset.row ?? r.id;
     uncoverDisclosures(r);
+    newest = r;
     requestAnimationFrame(() => {
+      if (newest !== r) return; // (another row was asked for before this frame came: the focus is there)
       r.scrollIntoView({ block: 'center' });
       r.classList.remove('flash');
       void r.offsetWidth;
