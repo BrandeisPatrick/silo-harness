@@ -36,7 +36,8 @@ const written = (dir: string): string[] => [...new Set([dir, dir.replace(/^\/pri
 const CHANGES_FOLDER = new Set(['cd', 'pushd', 'chdir', 'popd']);
 /** The shell's own words that change nothing on the disk */
 const OF_THE_SHELL = new Set([...CHANGES_FOLDER, 'export', 'declare', 'typeset', 'local', 'readonly', 'set', 'setopt', 'unset', 'shopt', 'trap', 'wait', ':']);
-const COPIES = new Set(['cp', 'rsync', 'install', 'ln']);
+/** They only read what they name, unless they take it away (takesAway). Where they write is in writesOf */
+const COPIES = new Set(['cp', 'rsync', 'install', 'tar', 'bsdtar', 'gtar']);
 
 /** Options that say where a program writes or works: its short ones that take a value, then those that name a place */
 const INTO: Record<string, [takes: string, ...places: string[]]> = {
@@ -56,7 +57,10 @@ const INTO: Record<string, [takes: string, ...places: string[]]> = {
 const CHANGE_THEIRS = new Set(['chmod', 'chown', 'chgrp', 'gzip', 'gunzip', 'bzip2', 'bunzip2', 'xz', 'unxz', 'unlink', 'mkdir', 'touch']);
 const TAR = new Set(['tar', 'bsdtar', 'gtar']);
 
-/** The places a command writes as far as its words show, and which of its own names it takes away rather than what they lead to */
+/** rsync and tar that delete what they have copied, cp that makes a second name of the same file */
+const takesAway = ({ prog, argv }: Simple): boolean => argv.some((a) => /^--(remove-source-files|remove-files|link)$/.test(a) || (prog === 'cp' && /^-[a-zA-Z]*l/.test(a)));
+
+/** The places a command writes as far as its words show */
 function writesOf(c: Simple): string[] {
   const prog = c.prog.toLowerCase();
   const args = c.argv.slice(1);
@@ -67,6 +71,7 @@ function writesOf(c: Simple): string[] {
     out.push(...places.flatMap((p) => values.get(p) ?? []));
   }
   if (CHANGE_THEIRS.has(prog) && !args.some((a) => /^(-[a-zA-Z]*[clt][a-zA-Z]*|--(stdout|to-stdout|list|test))$/.test(a) && /z/.test(prog))) out.push(...args.filter((a) => !a.startsWith('-')));
+  if (COPIES.has(prog) && takesAway(c)) out.push(...args.filter((a) => !a.startsWith('-')));
   if (prog === 'zip') out.push(...operands(args, 'bintxP').ops.slice(0, 1));
   // (an archive that is made is written, one that is unpacked is read)
   if (TAR.has(prog) && args.some((a, i) => /^-[a-zA-Z]*[cru]/.test(a) || /^--(create|append|update)$/.test(a) || (!i && /^[a-zA-Z]*[cru]/.test(a)))) {
@@ -112,27 +117,59 @@ function gitMakes(sub: string, rest: string[]): string[] {
 const GIT_PLACE = /^GIT_(?:DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY)=(.*)$/s;
 const ANOTHER = 'works in another folder';
 const UNKNOWN = 'works in a folder that only the shell knows';
+/** A program that a project keeps for itself, which git ignores, so a copy has none: started from there it works here */
+const KEPT_PROGRAM = /\/(?:node_modules\/\.bin|\.?venv\/bin)\/[^/]+$/;
+
+/** Which places are elsewhere */
+interface Reach {
+  /** `real`: where it really is, when that is not to be looked up */
+  far(p: string, real?: string): boolean;
+  /** A word that has one of the folders in it that must not be changed (Ground.not) */
+  names(word: string): boolean;
+}
+
+function reachOf({ root, not = [] }: Ground & { root: string }): Reach {
+  const both = (dirs: readonly string[]): string[] => [...new Set(dirs.flatMap((d) => [path.resolve(d), realish(path.resolve(d))]))];
+  const [ours, others] = [both([root]), both(not)];
+  const free = [...ours, ...TEMP, realish(os.tmpdir())];
+  const among = (dirs: string[], p: string): boolean => dirs.some((d) => holds(d, p));
+  const far = (p: string, real = realish(p)): boolean => [p, real].some((x) => !among(ours, x) && (among(others, x) || !among(free, x)));
+  // As they are written: whole, on a Mac without /private, from the home folder
+  const home = os.homedir();
+  const forms = (dirs: string[]): string[] => dirs.flatMap(written).flatMap((d) => [d, ...(holds(home, d) && d !== home ? ['~', '$HOME', '${HOME}'].map((h) => h + d.slice(home.length)) : [])]);
+  const anyOf = (dirs: string[]): RegExp => new RegExp(`(?:${forms(dirs).sort((a, b) => b.length - a.length).map(escapeRegex).join('|')})(?![\\w.-])`, 'g');
+  const [own, theirs] = [anyOf(ours), anyOf(others)];
+  // (the copy may lie in a folder that must not be changed)
+  return { far, names: (word) => others.length > 0 && word.replace(own, '').search(theirs) >= 0 };
+}
+
+/** The links a line makes to places that are elsewhere, by where they are: `ln -s ../other o && touch o/x`. A file under a second name (`ln` without -s) is one too */
+function linksMade(commands: Iterable<Simple>, folders: LineFolders, { far }: Reach): { by: string; hard: boolean }[] {
+  const out: { by: string; hard: boolean }[] = [];
+  for (const c of commands) {
+    if (c.prog !== 'ln') continue;
+    const { ops, values } = operands(c.argv.slice(1), 'tS', ['--target-directory', '--suffix']);
+    const into = [values.get('-t'), values.get('--target-directory')].flat().filter((x) => x !== undefined);
+    const [from, to] = into.length || ops.length < 2 ? [ops, into.length ? into : ['.']] : [ops.slice(0, -1), ops.slice(-1)];
+    const hard = !values.has('-s') && !values.has('--symbolic');
+    for (const f of from) {
+      if (!(placements(f, folders) ?? []).some((x) => far(x))) continue;
+      for (const at of to.flatMap((t) => placements(t, folders) ?? [])) out.push({ by: at, hard }, { by: path.join(at, path.basename(f)), hard });
+    }
+  }
+  return out;
+}
 
 /** Why this line (withKnownFolders) changes something elsewhere on this computer, or null */
-export function changesElsewhere(line: string, cwd: string, { root = cwd, not = [] }: Ground = {}): string | null {
-  const ours = [...new Set([path.resolve(root), realish(path.resolve(root))])];
-  const others = [...new Set(not.flatMap((d) => [path.resolve(d), realish(path.resolve(d))]))];
-  const temp = [...new Set([...TEMP, realish(os.tmpdir())])];
-  const far = (p: string, real = realish(p)): boolean => {
-    const both = [p, real];
-    if (both.every((x) => ours.some((d) => holds(d, x)))) return false;
-    if (both.some((x) => others.some((d) => holds(d, x)) && !ours.some((d) => holds(d, x)))) return true;
-    return !both.every((x) => [...ours, ...temp].some((d) => holds(d, x)));
-  };
-  // (its own name in the copy may have the other's in it)
-  const forms = (dirs: string[]): string[] => dirs.flatMap(written).flatMap((d) => [d, ...(holds(os.homedir(), d) && d !== os.homedir() ? ['~', '$HOME', '${HOME}'].map((h) => h + d.slice(os.homedir().length)) : [])]);
-  const anyOf = (dirs: string[]): RegExp | null => (dirs.length ? new RegExp(`(?:${forms(dirs).sort((a, b) => b.length - a.length).map(escapeRegex).join('|')})(?![\\w.-])`, 'g') : null);
-  const [own, theirs] = [anyOf(ours), anyOf(others)];
-  const names = (word: string): boolean => !!theirs && word.replace(own!, '').search(theirs) >= 0;
-
+export function changesElsewhere(line: string, cwd: string, ground: Ground = {}): string | null {
+  const reach = reachOf({ ...ground, root: ground.root ?? cwd });
+  const { names } = reach;
   const { commands, distinct } = spelledLine(line);
   const folders = lineFolders(line, cwd);
-  /** `itself`: a link by this name is what is taken away, not what it leads to */
+  const links = linksMade(distinct, folders, reach);
+  if (links.some((l) => l.hard)) return ANOTHER;
+  const far: Reach['far'] = (p, real) => reach.far(p, real) || (real === undefined && links.some((l) => holds(l.by, p)));
+  /** `itself`: a link by this name is what is written or taken away, not what it leads to */
   const goes = (p: string, from: LineFolders = folders, itself = false): boolean => {
     if (!p || p === '-' || NULL_DEVICES.has(p)) return false;
     const at = placements(p, from);
@@ -142,36 +179,15 @@ export function changesElsewhere(line: string, cwd: string, { root = cwd, not = 
 
   const gitIn = [...distinct].flatMap((c) => c.lexed.words).flatMap((w) => GIT_PLACE.exec(w)?.[1] ?? []);
   for (const c of distinct) {
-    const itself = /^(rm|rmdir|unlink)$/i.test(c.prog);
+    const itself = /^(rm|rmdir|unlink|ln)$/i.test(c.prog);
     const p = writesOf(c).find((x) => goes(x, folders, itself && !x.endsWith('/')));
     if (p !== undefined) return outside(p);
     if (c.prog === 'git') {
-      const { sub, rest, before } = gitWords(c.argv);
-      let at: LineFolders = folders;
-      const places = [...gitIn];
-      let moved = false;
-      for (let i = 0; i < before.length; i++) {
-        const value = /^--(?:git-dir|work-tree)=(.*)$/s.exec(before[i])?.[1];
-        if (value !== undefined) places.push(value);
-        else if (before[i] === '-C') {
-          const to = placements(before[++i] ?? '', at);
-          at = to ? { ...at, dirs: to } : { ...at, unknown: true };
-          moved = true;
-        } else if (/^--(git-dir|work-tree)$/.test(before[i])) places.push(before[++i] ?? '');
-        else if (/^(-c|--(namespace|config-env|super-prefix))$/.test(before[i])) i++;
-      }
-      if (!onlyLooks(c)) {
-        if (moved && at.unknown) return UNKNOWN;
-        if ((moved && at.dirs.some((d) => far(d))) || places.some((x) => goes(x, at))) return ANOTHER;
-      }
-      const made = gitMakes(sub, rest).find((x) => goes(x, at));
-      if (made !== undefined) return outside(made);
+      const said = gitElsewhere(c, folders, gitIn, far, goes);
+      if (said) return typeof said === 'string' ? said : outside(said.made);
     }
-    // What works on the other folder by naming it: prettier --write <it>, node -e "…", python3 build.py <it>
-    if (theirs && !COPIES.has(c.prog) && !TAR.has(c.prog) && !onlyLooks(c)) {
-      const words = namingWords(c).words;
-      if ([...words.filter((w, i) => w !== c.argv[0] || i > words.indexOf(w)), ...c.given].some((w) => !ASSIGNMENT.test(w) ? names(w) : names(w.slice(w.indexOf('=') + 1)))) return ANOTHER;
-    }
+    // What works on the other folder by naming it: prettier --write <it>, node -e "…", python3 build.py <it>, <it>/build.sh
+    if (!onlyLooks(c) && !(COPIES.has(c.prog) && !takesAway(c)) && [...namingWords(c).words, ...c.given].some((w) => !KEPT_PROGRAM.test(w) && names(ASSIGNMENT.test(w) ? w.slice(w.indexOf('=') + 1) : w))) return ANOTHER;
   }
   if (codeOf(line).some(names)) return ANOTHER;
 
@@ -192,4 +208,28 @@ export function changesElsewhere(line: string, cwd: string, { root = cwd, not = 
     if (here && !onlyLooks(c)) return here;
   }
   return null;
+}
+
+/** The same of a git command: it works where -C, --git-dir and the variables say, and some of its commands write beside the repository */
+function gitElsewhere(c: Simple, folders: LineFolders, variables: string[], far: Reach['far'], goes: (p: string, from?: LineFolders) => boolean): string | { made: string } | null {
+  const { sub, rest, before } = gitWords(c.argv);
+  let at = folders;
+  let moved = false;
+  const places = [...variables];
+  for (let i = 0; i < before.length; i++) {
+    const value = /^--(?:git-dir|work-tree)=(.*)$/s.exec(before[i])?.[1];
+    if (value !== undefined) places.push(value);
+    else if (before[i] === '-C') {
+      const to = placements(before[++i] ?? '', at);
+      at = to ? { ...at, dirs: to } : { ...at, unknown: true };
+      moved = true;
+    } else if (/^--(git-dir|work-tree)$/.test(before[i])) places.push(before[++i] ?? '');
+    else if (/^(-c|--(namespace|config-env|super-prefix))$/.test(before[i])) i++;
+  }
+  if (!onlyLooks(c)) {
+    if (moved && at.unknown) return UNKNOWN;
+    if ((moved && at.dirs.some((d) => far(d))) || places.some((x) => goes(x, at))) return ANOTHER;
+  }
+  const made = gitMakes(sub, rest).find((x) => goes(x, at));
+  return made === undefined ? null : { made };
 }

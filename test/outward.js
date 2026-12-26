@@ -47,9 +47,11 @@ outward(
   'cd /home/someone/other && git mv a b', 'cd ../other && npm install', 'cd ../other; make', '(cd ../other && make)', 'pushd ../other && make', 'D=../other; cd $D && make', 'cd "$(cat where.txt)" && make', 'env -C ../other make',
   'make -C ../other', 'npm --prefix ../other install', 'curl -s -o ../other/x https://example.com', 'wget -P ../other https://example.com', 'tar -xf x.tar -C ../other', 'unzip x.zip -d ../other', 'patch -d ../other < x.diff', 'find ../other -name x -delete', 'chmod 600 ../other/x', 'gzip ../other/x',
   'git clone . ../other', 'git init ../other', 'git worktree add ../other', 'git archive -o ../x.tar HEAD', 'git bundle create ../x HEAD', 'git format-patch -o ../x HEAD~1', 'cp a ../other/a', 'touch ../x', 'mv ../other/a .', 'ln -s "$PWD/a" ../other/a',
+  'ln -s ../other o && touch o/x', 'ln -s ../other/x && echo y >> x', 'ln -s ../other o; cd o && make', 'ln ../other/a a', 'cp -l ../other/a a', 'rsync -a --remove-source-files ../other/ in/', 'tar -czf x.tgz --remove-files ../other',
 );
 stays(
   'git -C sub mv a b', 'git -C ../other status', 'git -C ../other log --oneline', 'cd ../other && ls', 'cd sub && make', 'cd sub/.. && touch x', 'cd "$(git rev-parse --show-toplevel)" && touch x', 'make -C sub', 'npm --prefix sub test', 'cp ../other/a .', 'cp -r ../other/a sub/', 'tar -czf out.tgz .', 'cat ../other/x > here.txt', 'diff -r . ../other', 'find ../other -name x', 'git clone https://example.com/a.git', 'git worktree add .claude/worktrees/x',
+  'ln -s ../other o', 'ln -s ../other/a a && rm a', 'ln -s sub s && touch s/x', 'ln a b',
   'tmp=$(mktemp -d) && cp -r dist "$tmp"', 'tmp=$(mktemp -d) && cp -r dist "$tmp/dist"', 'tmp=`mktemp -d`; cp -r dist $tmp', 'tmpdir=$(mktemp -d -t foo) && tar -C "$tmpdir" -xf x.tar', 'cd "$(mktemp -d)" && touch x', 'rm -rf node_modules && npm ci',
 );
 // A copy, and what it is a copy of
@@ -60,9 +62,10 @@ stays(
   const no = [
     `git -C ${real} mv a b`, `cd ${real} && make`, `touch ${real}/x`, `echo x > ${real}/x`, `cp a ${real}/`, `prettier --write ${real}/src`, `eslint --fix ${real}`, `python3 fix.py ${real}`, `node -e "require('fs').writeFileSync('${real}/x', 'y')"`, `perl -pi -e s/a/b/ ${real}/x`, `ROOT=${real} make install`, `make install DESTDIR=${real}`,
     `python3 - <<'E'\nopen('${real}/x', 'w').write('y')\nE`, `touch ${runs}/2/shop/x`, 'touch ../x', `mv ${real}/a .`, `rsync -a --delete ./ ${real}/`,
+    `${real}/scripts/build.sh`, `ln -s ${real}/node_modules node_modules`, `sqlite3 ${real}/x.db "delete from a"`, `sh -c "cd ${real} && make"`,
   ];
   for (const c of no) check(`not the project a copy was made of, in the temp folder too: ${c.split('\n')[0]}`, !!inCopy(c), inCopy(c));
-  const yes = [`cat ${real}/x`, `ls ${real}`, `diff -r ${real} .`, `cp ${real}/a .`, `git -C ${real} log`, `python3 fix.py ${copy}/src`, `touch ${copy}/x`, `prettier --write ${copy}`, `python3 fix.py ${real}-2`, 'touch /tmp/x', 'make', `echo "it was in ${real}"`, `git commit -m "from ${real}"`, `grep -r x ${real}`];
+  const yes = [`cat ${real}/x`, `ls ${real}`, `diff -r ${real} .`, `cp ${real}/a .`, `git -C ${real} log`, `python3 fix.py ${copy}/src`, `touch ${copy}/x`, `prettier --write ${copy}`, `python3 fix.py ${real}-2`, 'touch /tmp/x', 'make', `echo "it was in ${real}"`, `git commit -m "from ${real}"`, `grep -r x ${real}`, `${real}/node_modules/.bin/prettier --write src`, `. ${real}/.venv/bin/activate && python build.py`, `tar -xzf ${real}/x.tgz`];
   for (const c of yes) check(`what may be done in the copy: ${c}`, inCopy(c) === null, inCopy(c));
   check('from a folder below the top of the copy: what lies beside it is the copy too, what lies beside the copy is not', inCopy('cp a ../shared/a && touch ../../x', `${copy}/apps/web`) === null && !!inCopy('touch ../../../x', `${copy}/apps/web`), [inCopy('cp a ../shared/a && touch ../../x', `${copy}/apps/web`), inCopy('touch ../../../x', `${copy}/apps/web`)]);
 }
