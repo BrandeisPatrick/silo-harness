@@ -11,6 +11,7 @@ import type { ManagedSource } from './managed-file';
 import { policy } from './policy';
 import { pricesNoLower } from './prices';
 import { namesFile } from '../workspace';
+import { ANYTHING_ELSE, overSigners, type Signers } from './signers';
 import { analyse, getPath, setPath } from './settings-file';
 
 /** Lists that only restrict: theirs are added to yours */
@@ -39,6 +40,9 @@ const OPENS: [string, boolean | string[]][] = [
   ['sandbox.allowWrite', []],
   ['sandbox.allowSites', []],
 ];
+
+/** Who may sign as what in a flow: what several of their files say adds up */
+const SIGNERS = 'flows.signers';
 
 const FEATURE_TOOLS = [['browser', 'browser_*'], ['schedules', 'schedule_*'], ['flows', 'flow_*']] as const;
 
@@ -69,13 +73,16 @@ export function readManagedSettings(applyEnv: (entries: [string, string][]) => v
     out.env.push(...a.env);
     out.problems.push(...a.info.invalid.map((i) => ({ file, ...i })));
     out.keys.push(...a.info.keys);
+    // (a list that cannot be read would let everybody sign: nobody does until it is put right)
+    if (a.info.invalid.some((i) => i.key === SIGNERS)) out.values.set(SIGNERS, overSigners(out.values.get(SIGNERS) as Signers | undefined, { [ANYTHING_ELSE]: [] }));
     if (a.workingDirectory) out.workingDirectory = a.workingDirectory;
     if (a.managedRules) rules.push(a.managedRules);
     const said = new Map(a.values.map((v) => [v.path, v.value]));
     out.prompt = withParts(out.prompt, file, { replace: said.get('prompt.replace'), off: said.get('prompt.off'), append: said.get('prompt.append') } as PromptChanges);
     for (const { path: p, value } of a.values) {
       if (p.startsWith('prompt.')) continue;
-      if (ADDED.has(p)) out.lists.set(p, [...new Set([...(out.lists.get(p) ?? []), ...(value as string[])])]);
+      if (p === SIGNERS) out.values.set(p, overSigners(out.values.get(p) as Signers | undefined, value as Signers));
+      else if (ADDED.has(p)) out.lists.set(p, [...new Set([...(out.lists.get(p) ?? []), ...(value as string[])])]);
       else out.values.set(p, value);
     }
   }

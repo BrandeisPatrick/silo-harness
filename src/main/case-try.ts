@@ -299,7 +299,7 @@ export async function tryCase(job: TryJob, signal: AbortSignal): Promise<CaseTry
   const [first, ...more] = wrong();
   if (!first) return all;
   const why = first.ok === null ? `The judge could not tell: ${first.why}` : first.judged ? `The judge says no: ${first.why ?? c.judge}` : first.why!;
-  return { ...all, state: 'failed', why: more.length ? `${why} (and ${plural(more.length, 'more')})` : why };
+  return { ...all, state: 'failed', why: more.length ? `${why} (and ${more.length} more)` : why };
 }
 
 // ---------- The process ----------

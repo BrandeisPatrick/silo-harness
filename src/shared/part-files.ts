@@ -32,6 +32,8 @@ export interface PartFilesRpc {
   'flows.save': (raw: string, to: PartTarget, folder?: string) => string;
   /** What a text that is not saved says: who does each step, and its mistakes. `file`: the file it is of */
   'flows.look': (raw: string, folder?: string, file?: string) => { who: string; problems: FlowProblem[] };
+  /** What decides and is different between two texts of a flow, a line each: signatures, what a step may do, commands, limits. None: only words are */
+  'flows.difference': (was: string, now: string) => string[];
   'flows.import': () => Brought | null;
   'agents.import': () => AgentOpened | null;
 }

@@ -72,7 +72,7 @@ export function createPalette(d: WindowPaletteDeps): { toggle(): void } {
     return {
       label: 'Skills and commands',
       atFirst: 0,
-      entries: [...all.skills, ...all.commands].map((c) => ({ label: `/${c.name}`, also: `/${c.name.slice(c.name.lastIndexOf(':') + 1)}`, note: c.description, icon: c.tag === 'mod' ? 'puzzle' : 'sparkles', run: () => d.putCommand(c.name) })),
+      entries: [...all.skills, ...all.commands.filter((c) => !c.twin)].map((c) => ({ label: `/${c.name}`, also: `/${c.name.slice(c.name.lastIndexOf(':') + 1)}`, note: c.argumentHint && c.tag ? `${c.argumentHint} · ${c.description}` : c.description, icon: c.tag === 'mod' ? 'puzzle' : 'sparkles', run: () => d.putCommand(c.name) })),
     };
   }
 

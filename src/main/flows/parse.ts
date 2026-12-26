@@ -3,13 +3,14 @@
 // once. Whoever starts a flow checks mayStart first.
 
 import type { FlowAccess, FlowAsk, FlowInfo, FlowLimits, FlowProblem, FlowStep, FlowStepKind } from '../../shared/flows';
+import { ACCOUNT } from '../config';
 import { didYouMean, type FmValue, isRecord, parseFrontmatter } from '../platform';
 import { meantSetting, slashWord } from './meant';
 
 export { didYouMean };
 
 const TOP_KEYS = ['name', 'description', 'limits', 'asks', 'copy', 'model'];
-const STEP_KEYS = ['agent', 'person', 'run', 'gets', 'gives', 'each', 'may', 'if not approved', 'only if', 'model'];
+const STEP_KEYS = ['agent', 'person', 'run', 'gets', 'gives', 'each', 'may', 'if not approved', 'only if', 'model', 'other than'];
 /** What a step may do, in the file's words */
 const MAY: Record<string, FlowAccess> = { look: 'look', 'run commands': 'commands', 'change files': 'files', 'act outside': 'outside' };
 /** Keys that say who does a step and what comes out of it: with ### steps under it, they belong there */
@@ -81,9 +82,12 @@ function readShape(text: string): FlowStep['gives'] | null {
   return words.length > 1 ? { oneOf: words } : null;
 }
 
+/** A plugin's own folders, which are filled in where it is installed (workspace/plugins.ts) */
+const PLUGIN_FOLDER = /\$\{(?:CLAUDE_)?PLUGIN_(?:ROOT|DATA)\}/g;
+
 /** The {words} of a text and their lines; one in a code block is an example, not a word to fill in */
-function wordsIn(body: Part['body']): { word: string; line: number }[] {
-  return body.filter((l) => !l.code).flatMap((l) => [...l.text.matchAll(/\{([\w-]+)\}/g)].map((m) => ({ word: m[1], line: l.line })));
+function wordsIn(body: Part['body'], plugin: boolean): { word: string; line: number }[] {
+  return body.filter((l) => !l.code).flatMap((l) => [...(plugin ? l.text.replace(PLUGIN_FOLDER, '') : l.text).matchAll(/\{([\w-]+)\}/g)].map((m) => ({ word: m[1], line: l.line })));
 }
 
 /** $ARGUMENTS and $1 are a slash command's: here they would go to the agent as they stand */
@@ -202,6 +206,7 @@ class Steps {
     private parts: Part[],
     private asks: string[],
     private bad: (line: number, text: string, warning?: boolean) => void,
+    private plugin = false,
   ) {
     parts.forEach((p, at) => {
       for (const part of [p, ...p.kids]) {
@@ -253,7 +258,8 @@ class Steps {
 
     const step: FlowStep = { name: p.name, line: p.line, kind, brief, may: kind === 'command' ? this.commandMay(p) : this.may(p, group) };
     if (kind === 'agent' && v('agent')) step.agent = v('agent');
-    if (kind === 'person') step.person = v('person');
+    if (kind === 'person') Object.assign(step, this.signs(p, at));
+    else if (p.set['other than']) bad(line('other than'), `"other than" goes with "person": it says who may not sign "${p.name}".`);
     if (kind === 'command') step.command = v('run');
     const model = v('model') ?? group?.set.model?.text;
     if (kind === 'agent' && model) step.model = model;
@@ -282,6 +288,22 @@ class Steps {
     this.words(p, step);
     if (p.kids.length) step.steps = p.kids.map((k) => this.step(k, at, p));
     return step;
+  }
+
+  /** "finance director (mriedel, jdoe)": what they sign as, and the accounts that may */
+  private signs(p: Part, at: number): Pick<FlowStep, 'person' | 'signers' | 'otherThan'> {
+    const { text, line } = p.set.person!;
+    const m = /^(.*?)\s*\(([^()]*)\)$/.exec(text);
+    const names = m ? [...new Set(m[2].split(',').map((n) => n.trim()).filter(Boolean))] : [];
+    const accounts = names.length > 0 && names.every((n) => ACCOUNT.test(n));
+    if (!accounts && /[(（]/.test(text)) this.bad(line, 'person: nobody is held to what stands in brackets here. Only names of accounts count there, such as "finance director (mriedel, jdoe)".', true);
+    const others = (p.set['other than']?.text ?? '')
+      .split(',')
+      .filter((n) => n.trim())
+      .map((n) => this.before(n, at, p.set['other than']!.line, 'other than'))
+      .filter((x): x is Part => x !== null);
+    for (const x of others) if (!x.set.person) this.bad(p.set['other than']!.line, `other than: nobody signs "${x.name}". Name an earlier step with "person:".`);
+    return { person: accounts ? m![1] || names.join(', ') : text, ...(accounts ? { signers: names } : {}), ...(others.length ? { otherThan: [...new Set(others.map((x) => x.name))] } : {}) };
   }
 
   private may(p: Part, group: Part | null): FlowAccess {
@@ -377,7 +399,7 @@ class Steps {
   private words(p: Part, step: FlowStep): void {
     for (const { line, word } of slashWords(p.body)) this.bad(line, asksFor(word));
     const known = [...this.asks, ...KNOWN_WORDS, ...(step.each ? [step.each.word] : [])];
-    for (const { word, line } of wordsIn(p.body)) if (!known.includes(word)) this.bad(line, `Nothing fills in {${word}}.${didYouMean(word, known)} Ask for it under "asks" at the top, or write it without the braces.`);
+    for (const { word, line } of wordsIn(p.body, this.plugin)) if (!known.includes(word)) this.bad(line, `Nothing fills in {${word}}.${didYouMean(word, known)} Ask for it under "asks" at the top, or write it without the braces.`);
     // A command runs as it is written: an answer put into it could be a command of its own
     const slash = step.command && slashWord(step.command, true);
     if (slash) this.bad(p.set.run!.line, `run: ${slash} is empty here: a flow has no such words. Let an agent run the command, with what it needs under "asks" at the top.`);
@@ -409,9 +431,9 @@ export function parseFlow(raw: string, from: FlowSource): FlowInfo {
   const top = readTop(fm.data, lineOf, (line, text, warning) => (fm.error && warning ? undefined : bad(line, text, warning)), from.file);
   const { background, parts } = cut(lines, fm.present ? (end < 0 ? 1 : end + 1) : 0, bad);
   const asked = top.asks.map((a) => a.name);
-  for (const { word, line } of wordsIn(background)) if (!asked.includes(word) && !KNOWN_WORDS.includes(word)) bad(line, `Nothing fills in {${word}}.${didYouMean(word, [...asked, ...KNOWN_WORDS])} Ask for it under "asks" at the top, or write it without the braces.`);
+  for (const { word, line } of wordsIn(background, from.source === 'plugin')) if (!asked.includes(word) && !KNOWN_WORDS.includes(word)) bad(line, `Nothing fills in {${word}}.${didYouMean(word, [...asked, ...KNOWN_WORDS])} Ask for it under "asks" at the top, or write it without the braces.`);
   for (const { word, line } of slashWords(background)) bad(line, asksFor(word));
-  const steps = new Steps(parts, asked, bad).read();
+  const steps = new Steps(parts, asked, bad, from.source === 'plugin').read();
   if (!steps.length) bad(lines.length, 'The flow has no steps. A step is a "## " heading with a text under it that says what to do.');
   if (from.agents) {
     for (const p of parts.flatMap((x) => [x, ...x.kids])) {

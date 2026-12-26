@@ -27,6 +27,7 @@ module.exports = ({ load, fail, emit, json, table, configJsonFile }) => {
       { title: 'RUN', get: (r) => r.id },
       { title: 'FLOW', get: (r) => r.name },
       ...(runs.some((r) => r.about) ? [{ title: 'ABOUT', get: (r) => r.about ?? '' }] : []),
+      ...(runs.some((r) => r.plugin) ? [{ title: 'PLUGIN', get: (r) => r.plugin ?? '' }] : []),
       { title: 'BEGAN', get: (r) => beganAt(r.startedAt) },
       { title: 'STATE', get: stateLine },
       { title: 'FOLDER', get: (r) => shownPath(r.cwd) },

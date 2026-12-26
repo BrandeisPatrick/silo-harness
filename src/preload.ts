@@ -76,7 +76,7 @@ const api: SiloHarnessApi = {
     switch: (id: string): Promise<TranscriptItem[]> => ipcRenderer.invoke('sessions:switch', id),
     delete: (id: string): Promise<SessionMeta> => ipcRenderer.invoke('sessions:delete', id),
     rename: (id: string, title: string): Promise<SessionMeta> => ipcRenderer.invoke('sessions:rename', id, title),
-    rewind: (session: string, turn: number, agreed?: string[]): Promise<RewindResult> => ipcRenderer.invoke('sessions:rewind', session, turn, agreed),
+    rewind: (session: string, turn: number, agreed?: string[], talkOnly?: boolean): Promise<RewindResult> => ipcRenderer.invoke('sessions:rewind', session, turn, agreed, talkOnly),
   },
   skills: {
     list: (): Promise<SkillInfo[]> => ipcRenderer.invoke('skills:list'),

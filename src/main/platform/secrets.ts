@@ -38,3 +38,24 @@ export function scrub(text: string): string {
     .replace(/\b(access_token|refresh_token|id_token|code_verifier|client_secret|code|assertion)=([^&\s"']+)/gi, '$1=…')
     .replace(/("(?:access_token|refresh_token|id_token|code_verifier|client_secret|code)"\s*:\s*)"[^"]*"/gi, '$1"…"');
 }
+
+// ---------- Whether a text holds one ----------
+
+const SECRET_PATTERNS: [RegExp, string][] = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'a private key'],
+  [/\bsk-(?:ant-)?[A-Za-z0-9_-]{16,}/, 'an API key (sk-…)'],
+  [/\b(?:ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{16,}/, 'a GitHub token'],
+  [/\bxox[abprs]-[A-Za-z0-9-]{10,}/, 'a Slack token'],
+  [/\bAKIA[0-9A-Z]{16}\b/, 'an AWS access key'],
+  [/\bBearer\s+[A-Za-z0-9\-._~+/]{16,}/, 'a bearer token'],
+  [/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}/, 'a sign-in token'],
+  [/\b(?:api[_-]?key|secret|token|password|passwd)\b["']?\s*[:=]\s*["']?[A-Za-z0-9_\-./+]{12,}/i, 'a key, token or password'],
+  [/:\/\/[^/\s:@]+:[^/\s@]+@/, 'a URL with a password in it'],
+];
+
+/** What secret a text seems to hold, or null. `known` are values that must never leave the app (configured keys). */
+export function secretIn(text: string, known: string[] = []): string | null {
+  for (const k of known) if (k && k.length >= 8 && text.includes(k)) return 'a key from your settings';
+  for (const [re, what] of SECRET_PATTERNS) if (re.test(text)) return what;
+  return null;
+}

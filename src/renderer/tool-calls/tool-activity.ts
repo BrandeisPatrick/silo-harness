@@ -24,6 +24,12 @@ export interface ActivityCall {
   removed?: number;
   /** An MCP call's real server name (mcp-labels.ts); else it is parsed from the name */
   server?: string;
+  /** It ended with its run: the user stopped it, or the app closed */
+  stopped?: boolean;
+  /** What its row says: the verb ("Read"), what it is about ("src/cart.js", "npm test"), and how it failed ("exit 1") */
+  verb?: string;
+  what?: string;
+  failure?: string;
 }
 
 interface Kind {
@@ -280,6 +286,37 @@ export function turnPhrases(calls: readonly ActivityCall[]): string[] {
   };
   for (const w of [0, 1, 2]) out.push(...activityWords(rest.filter((c) => weight(c) === w)).phrases);
   return out;
+}
+
+// ---------- A run of one call says which ----------
+
+export interface OneCall {
+  /** "Read", "Searched for"; '' for a command, which says enough itself */
+  verb: string;
+  /** "src/cart.js", "npm test" */
+  what: string;
+  /** How it ended, unless it just did what it was for: "exit 1", "failed", "denied", "not run", "stopped" */
+  how: string;
+}
+
+/** What a call of a kind did to what its row names; the kinds that are not here are said as in a longer run ("Updated the tasks") */
+const DID: Record<string, string> = {
+  command: '', read_file: 'Read', list_directory: 'Listed', search: 'Searched for', web: 'Searched the web for', page: 'Opened', web_fetch: 'Fetched',
+  skill: 'Loaded', session_spawn: 'Started', session_read: 'Read', create_artifact: 'Made', show_image: 'Showed',
+};
+
+/**
+ * The one call of a run by its name: "npm test · exit 1", "Read src/cart.js", "Called search on docs". Null when the
+ * words of a longer run say it as well: a file that was changed has its name and its lines there already.
+ */
+export function oneCall(c: ActivityCall): OneCall | null {
+  const how = c.denied ? 'denied' : c.notRun ? 'not run' : c.stopped ? 'stopped' : c.failed ? c.failure || 'failed' : '';
+  const kind = kindOf(c);
+  if (kind.key.startsWith('mcp:')) return c.verb ? { verb: how ? '' : 'Called', what: `${c.verb} on ${kind.key.slice(4)}`, how } : null;
+  if (!c.what) return null;
+  // (what did not happen is said as the row says it: "Edit cart.js · denied")
+  const verb = kind.key === 'command' ? '' : how ? c.verb : DID[kind.key];
+  return verb === undefined ? null : { verb, what: c.what, how };
 }
 
 /** The words alone: "Read 3 files, ran 2 commands, edited a file" */

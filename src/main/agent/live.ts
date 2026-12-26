@@ -14,7 +14,7 @@ export interface Live {
   waitingSince?: number;
   text: string;
   thinking: string;
-  tools: Map<string, { id: string; name: string; args: unknown; mcp?: McpCallNames }>;
+  tools: Map<string, LiveState['tools'][number]>;
   approvals: Map<string, Extract<AgentEvent, { type: 'approval_request' }>>;
   /** ask_user cards waiting for an answer */
   questions: Map<string, Extract<AgentEvent, { type: 'question_request' }>>;
@@ -73,6 +73,11 @@ export function follow(l: Live, ev: AgentEvent): { card: boolean; waited: number
     case 'tool_start':
       l.tools.set(ev.id, { id: ev.id, name: ev.name, args: ev.args, ...(ev.mcp ? { mcp: ev.mcp } : {}) });
       break;
+    case 'tool_output': {
+      const call = l.tools.get(ev.id);
+      if (call) call.output = { text: ev.text, ...(ev.background ? { background: ev.background } : {}) };
+      break;
+    }
     case 'tool_end':
       l.tools.delete(ev.id);
       break;

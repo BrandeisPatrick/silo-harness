@@ -173,6 +173,7 @@ A `PostToolUse` or `PostToolUseFailure` hook can put another text in the result'
 
 - The row in the chat, the model and the saved conversation get that text, and no image. `updatedMCPToolOutput` and `updatedOutput` are the same; of several hooks the first that changes the text counts. A failed call stays a failed one.
 - **Long results.** The hook reads the whole text, not the start and the end the model gets. Only then is it written to the file the agent reads the rest from, and only when no hook changed or withheld it; a screenshot's file goes too. A result over 400,000 characters is more than a hook is given: it reads the start and the end, and the whole is in no file as soon as a hook ran for the call.
+- **While a command runs** its row shows no output when such a hook is waited for at its end, and the command cannot be put in the background: nobody sees the text before the hook did.
 - **What it does not reach:** files the command itself wrote, what the Terminal pane shows, and the message with the last lines of a command the agent left running there.
 - Give a hook that redacts `failClosed: true`: when it breaks, is late or a Stop cuts it, the result is withheld.
 

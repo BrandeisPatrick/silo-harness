@@ -11,16 +11,23 @@ const MAX_WORDS = 14;
  * step's text. `steps`: the names there are, since "each … in" and "back to" say something only with one of them
  */
 export function meantSetting(line: string, steps: readonly string[]): string | null {
-  const text = line.trim().replace(/[.;,]+$/, '').replace(/\s+/g, ' ');
+  const whole = line.trim().replace(/[.;,]+$/, '').replace(/\s+/g, ' ');
+  // "(mriedel, jdoe)" at the end: the accounts that may sign as this person
+  const [, text, accounts] = /^(.*?)( \([^()]*\))?$/.exec(whole)!;
+  const signs = (who: string): string => `person: ${who}${accounts ?? ''}`;
+  if (accounts && !/^(?:(?:(?:a|the|one) )?(?:person|human|somebody|someone)\b|(?:signed|approved) by )/i.test(text)) return null;
   if (!text || text.split(' ').length > MAX_WORDS) return null;
   const step = (name: string | undefined): string | undefined => steps.find((s) => s.toLowerCase() === name?.trim().toLowerCase());
   const got = (re: RegExp) => re.exec(text);
   let m: RegExpExecArray | null;
   // A person: "a person signs", "signed by the head of sales", "person head of sales"
-  if (got(/^(?:(?:a|the|one) )?(?:person|human|somebody|someone)(?: (?:must|has to|should|will))? (?:signs?|approves?|decides?|signs? off)\b/i)) return 'person: you';
-  if ((m = got(/^(?:signed|approved) by (?:(?:a|the) )?(.{1,40})$/i))) return `person: ${/^(?:person|human|user|me)$/i.test(m[1]) ? 'you' : m[1]}`;
-  if ((m = got(/^person(?: (\S+(?: \S+){0,3}))?$/i))) return `person: ${m[1] ?? 'you'}`;
-  if (got(/^(?:a |the )?(?:person|human)$/i)) return 'person: you';
+  if (got(/^(?:(?:a|the|one) )?(?:person|human|somebody|someone)(?: (?:must|has to|should|will))? (?:signs?|approves?|decides?|signs? off)\b/i)) return signs('you');
+  if ((m = got(/^(?:signed|approved) by (?:(?:a|the) )?(.{1,60})$/i))) return signs(/^(?:person|human|user|me)$/i.test(m[1]) ? 'you' : m[1]);
+  if ((m = got(/^person(?: (\S+(?: \S+){0,3}))?$/i))) return signs(m[1] ?? 'you');
+  if (got(/^(?:a |the )?(?:person|human)$/i)) return signs('you');
+  // Who may not sign, by the step they signed: "other than Check", "not the person who signed Check"
+  const signer = String.raw`(?:who(?:ever)?|the (?:one|person|account) (?:who|that))(?: has)? signed `;
+  if ((m = got(new RegExp(`^(?:(?:signed )?(?:by )?(?:some(?:body|one) |a person )?other than (?:${signer})?|not (?:signed )?(?:by )?${signer})(.+)$`, 'i'))) && step(m[1])) return `other than: ${step(m[1])}`;
   // An agent by its name: "agent reviewer", "the reviewer agent"
   if ((m = got(/^agent(?: ([\w:-]+))?$/i)) || (m = got(/^(?:(?:an?|the) )?([\w:-]+) agent$/i))) return `agent: ${m[1] ?? 'the name of one'}`;
   if ((m = got(/^(?:it )?gets(?: (.+))?$/i))) return `gets: ${m[1] ?? 'the step it reads'}`;

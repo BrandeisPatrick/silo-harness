@@ -185,8 +185,8 @@ export interface AppConfig {
   telemetry?: { endpoint?: string; headers?: Record<string, string> };
   /** `/worktree setup`: the command that runs in a new git worktree, by project folder; '' for none though a settings.json names one */
   worktreeSetup?: Record<string, string>;
-  /** Flows (docs/flows.md): the limits of a run where its file names none */
-  flows?: { limits?: FlowLimits };
+  /** Flows (docs/flows.md): the limits of a run where its file names none, and which accounts may sign as what */
+  flows?: { limits?: FlowLimits; signers?: Record<string, string[]> };
   /** A project's flows the user agreed to run, by project folder and name: the hash of what was shown (flows/files.ts) */
   flowsTrusted?: Record<string, Record<string, string>>;
   /** The same for the scripts of a project's or a plugin's cases (cases/files.ts) */

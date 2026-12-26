@@ -48,6 +48,11 @@ export function flowsSection(ctx: Ctx): Section {
     },
     read: (name, folder) => ctx.call('flows.text', name, folder),
     write: (raw, to, folder) => ctx.call('flows.save', raw, to, folder),
+    // (who signs, what a step may do, a limit: a slip of the hand there is told, and nothing is asked)
+    changed: async (was, now) => {
+      const news = await ctx.call('flows.difference', was, now);
+      return news.length ? `Saved. ${news.join('. ')}.` : '';
+    },
     bring: () => ctx.call('flows.import'),
     reload,
     starts: (name) => `/flow ${name} `,

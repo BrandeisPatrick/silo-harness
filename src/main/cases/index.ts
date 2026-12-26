@@ -7,7 +7,7 @@ export { duration, grade, type MadeCall, sameName } from './grade';
 export { fitsFlow } from './here';
 export { OUTCOME, type TryJob, type TryOptions, USUAL_SECONDS } from './job';
 export { nothingOutside, type Outside } from './outside';
-export { below, parseCase, scriptOf } from './parse';
+export { below, fileOf, parseCase, scriptOf } from './parse';
 export { reportPage } from './report';
 export { changesSince, exitCode, lastOf, readResultFile, resultsOf, stateOf, writeResult } from './results';
 export { type CasesEvent, MOST_PARALLEL, runCases } from './runner';

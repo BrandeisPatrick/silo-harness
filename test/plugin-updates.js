@@ -13,7 +13,7 @@ process.env.SILO_HARNESS_CONFIG_DIR = config;
 const dist = (f) => require(path.join(projectDir, 'dist/main', f));
 const { Plugins } = dist('plugins/service.js');
 const { reviewText } = dist('plugins/terminal.js');
-const { textDiff } = dist('plugins/text-diff.js');
+const { textDiff } = dist('platform/text-diff.js');
 const { installedPlugins, readRecords, writeRecords } = dist('workspace/plugins.js');
 const { loadSkills } = dist('workspace/skills.js');
 const { protectedWrite } = dist('permissions/paths.js');

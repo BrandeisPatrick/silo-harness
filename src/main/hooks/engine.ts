@@ -280,10 +280,11 @@ export class HookEngine {
     return this.candidates(cwd, event).some((c) => !this.isOff(c));
   }
 
-  /** Of the hooks one occurrence would run: how many, and how many of them are waited for and may say yes */
-  asked(event: HookEvent, ctx: Pick<FireContext, 'cwd' | 'match' | 'tool' | 'sub'>): { hooks: number; deciders: number } {
+  /** Of the hooks one occurrence would run: how many, how many of them are waited for, and how many of those may say yes */
+  asked(event: HookEvent, ctx: Pick<FireContext, 'cwd' | 'match' | 'tool' | 'sub'>): { hooks: number; waited: number; deciders: number } {
     const list = this.candidates(ctx.cwd, event).filter((c) => this.applies(c, event, ctx));
-    return { hooks: list.length, deciders: list.filter((c) => c.yes && !(c.handler.type === 'command' && c.handler.async)).length };
+    const waited = list.filter((c) => !(c.handler.type === 'command' && c.handler.async));
+    return { hooks: list.length, waited: waited.length, deciders: waited.filter((c) => c.yes).length };
   }
 
   /** The input JSON a handler receives. */

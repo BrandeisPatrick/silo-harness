@@ -1,7 +1,7 @@
 // Live check that nothing typed is lost or sent to the wrong session: a message whose image is still being made smaller
 // goes to the session it was written in, a message queued when a run ends off screen, one the app refuses, a draft
 // with its images over a switch, a reload, a crash and a relaunch, the answers typed into a question card, and a
-// title being edited. Also that /compact in one session leaves the others free. With the mock model.
+// title being edited; and ↑ brings back what was sent. Also that /compact in one session leaves the others free. With the mock model.
 // Run: npm run build && node test/live/typed-text.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -205,6 +205,19 @@ const PICTURE = `(() => { const c = document.createElement('canvas'); c.width = 
     summary.open();
     await app.waitFor(`document.querySelector('#status-line').hidden`, 10_000, 'the compaction to end').catch(() => undefined);
     check('8: … until it is over', (await status()) === '', await status());
+
+    // 9. What was sent comes back with ↑
+    await open(B);
+    await app.fill('#input', '');
+    await ev(`document.querySelector('#input').focus()`);
+    const sent = [...(await see()).users].reverse();
+    await app.key('ArrowUp');
+    const last = (await see()).input;
+    await app.key('ArrowUp');
+    check('9: ↑ in the empty chat bar brings back the last message, again the one before', last === 'A message for B' && (await see()).input === sent[1], { last, then: (await see()).input, sent });
+    await app.key('ArrowDown');
+    await app.key('ArrowDown');
+    check('9: ↓ goes back to the empty bar', (await see()).input === '', await see());
     check('no page errors', app.errors().length === 0, app.errors());
   } catch (err) {
     check(`crashed: ${err.stack ?? err}`, false);

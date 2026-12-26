@@ -49,7 +49,6 @@ const BUDGETS = {
   'main/agent/perf.ts': 850,
   'renderer/side-pane/side-pane.ts': 850,
   'renderer/settings/mods-section.ts': 850,
-  'renderer/tool-calls/tool-card.ts': 700,
 };
 
 const SRC = path.join(projectDir, 'src');

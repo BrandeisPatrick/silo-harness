@@ -68,8 +68,9 @@ A `##` heading is a step. Under it come its settings, a `- key: value` line each
 | `gets: Write, Sales` | the results of these steps, whole. A step knows nothing else of what the others did |
 | `may: look` | what it may do at most: `look` (the default), `run commands`, `change files`, `act outside` |
 | `if not approved: back to Write, at most 3 times` | the step is a check: its problems go back by number. After the last time, you decide |
-| `person: head of sales` | somebody reads what it gets, and [signs or sends it back](#signatures) |
-| `run: npm test` | a command and no agent. With `if not approved`, its exit code decides. When it sends or pushes something, add `may: act outside`: it holds nothing back, and the page you start from, and the record, say so |
+| `person: head of sales` | somebody reads what it gets, and [signs or sends it back](#signatures). `head of sales (mriedel, jdoe)` names the accounts that [may sign](#who-may-sign) |
+| `other than: Finance signs` | with `person`: not the account that signed that earlier step |
+| `run: npm test` | a command and no agent. With `if not approved`, its exit code decides. When it sends or pushes something, add `may: act outside`: it holds nothing back, and the page you start from, and the record, say so. It starts in the project; a script that a [plugin](plugins.md#making-one) brings is `"${CLAUDE_PLUGIN_ROOT}/tools/totals.py"` |
 | `gives: list of id, title` | the shape of the result; or `gives: one of refund, other` |
 | `each: ticket in Sort, at most 30` | one session for each entry of that list, a few at a time. `{ticket}` is the entry |
 | `only if: Sort is refund` | the step is skipped when `Sort` gave another word |
@@ -140,15 +141,46 @@ You sign what you were shown. If one of those files changes before you sign, you
 
 **What git keeps to itself.** Git does not tell of everything, so Silo looks itself. A file marked with `git update-index --skip-worktree` or `--assume-unchanged` is listed when it changed. So are `.git/config` and the hooks in `.git/hooks`, by their path. Without git, and for files git ignores, a changed file mode counts as a change. Branches and tags that are new, moved or gone are named in the line above the buttons; what is on them is not looked at. In a project on another machine Silo cannot look at the settings and hooks, and says so.
 
+**Another version by now.** A run keeps the text of its flow, so its steps, limits and signatures stay as they were when its file changes or its [plugin](plugins.md) is updated, put back, turned off or removed. A run that waits then says so above the buttons: "This run goes by contracts-kit 0.1.2; installed is 0.1.1." That line is part of what you sign, so nobody signs without it: where it is new, you are asked again. What it means: the agents, skills and scripts of a plugin are not copied into the run, and a step that begins now has those that are installed. The record says at each step when that was another version.
+
 You decide in the same way when a check still says no after its last round, or when a step says that it cannot be done.
 
 **A person signs, not an agent.** `--approve` and `--send-back` say no in a command that an agent, a step's `run:` line or a hook started ([how they know](reference.md#silo-run)). Sign in the window or in a terminal of your own.
 
-**From your phone.** The page of [Remote control](reference.md#remote-control) says which flows wait and shows the same text, with Approve, Send back and End run. What changes meanwhile is shown anew, and an answer to the old text signs nothing. A text too long to show whole there is approved on your Mac. The record says that a signature came from the phone. The page asks nobody's name, so whoever has its link can sign.
+**From your phone.** The page of [Remote control](reference.md#remote-control) says which flows wait and shows the same text, with Approve, Send back and End run. What changes meanwhile is shown anew, and an answer to the old text signs nothing. A text too long to show whole there is approved on your Mac. The record says that a signature came from the phone. The page asks nobody's name, so whoever has its link can sign, and the signature has the name of the account the app runs in.
+
+### Who may sign
+
+`person: finance director` is a word. By itself it holds nobody to anything: whoever sits at the Mac signs, and the record has the name of their account. When accounts are named, only those can approve:
+
+1. **Your organisation**, in its [managed settings](enterprise.md#what-to-set): `"flows": { "signers": { "finance director": ["mriedel", "jdoe"] } }`. It goes first, whichever file the flow is from. The word is compared without its case, its spaces and what stands in brackets after it. `"*"` is for every word the list does not have; with `"*": []` nobody signs as anything else, which also closes a flow that calls the finance director by another name.
+2. **You**, with the same `flows.signers` in your own [settings.json](configure.md#the-other-settings). An organisation's list counts instead of yours. A project's file cannot set it.
+3. **The flow**: `person: finance director (mriedel, jdoe)`. It can make either list shorter, never longer.
+
+Anybody else sees the same page without **Approve**, and a line that says who has to sign and which account they are in. They can still send it back. It is the same in a terminal and on the phone, and the [audit log](records.md#the-audit-log) has a try that was refused.
+
+`other than: Finance signs` wants another account than the one that signed that step. It cannot be signed as `root`, nor on Linux in a user namespace, where anybody can take any name. A [case](cases.md#where-a-person-signs) signs for everybody, in its copy of the project, and the journal says that it was one.
+
+Where nobody said any of this and one account signs as two people, the page says so above the buttons, "The same account signed "Finance signs".", and so does the record. The record also says for each signature which accounts might have given it and who named them, or that nobody had.
+
+**What this is worth.** The name is the one the system gives, not one that a variable, another `HOME` or other settings can change. It does not stop:
+
+- somebody who sits down at an open Mac, or has the link of its phone page: nobody checks who that is
+- an administrator of the computer, who can work in any account and write any file, the managed settings too
+- whoever changes the run's journal by hand, in their own [data folder](reference.md#configuration), or runs another program in place of Silo. Only a file kept elsewhere shows that afterwards
+- your own list, for yourself: you can change it
+
+**A second person at another Mac** cannot sign in the same run yet. A run lies in the folder of the account that started it, and no other account can open it there, not on that Mac either. So end the flow where the other one comes in, keep its [record](#the-record-of-a-run) with the work, and have them start a flow of their own that shows what there is to sign: two runs, and a record of each with the account that signed. To sign in one run it would take a place both can reach, which holds the run and what was shown; a signature made on their Mac with a key only they have, over the same hash; and a list of those keys from the organisation, which the first Mac checks before it goes on.
 
 ## Flows that came with a project
 
 A flow names commands and agents, and in a project or a [plugin](plugins.md) somebody else may have written it. Before its first start, and again after each change of the file or of an agent it names, Silo shows what it runs and asks. It does so in Bypass too. Your own flows, in `~/.silo-harness/flows/`, start without that question.
+
+Of a flow that **changed** you see first what is different: a signature that is gone, new or somebody else's, who may sign it, a step that may act outside with nobody signing before it, what a step may do, a command, a limit, a line each. Then come the lines of the file that changed, those of an agent of the project's or the plugin's too, and behind **All that it runs** the steps. Where only words changed, the card says so and in which step: a rule in a brief decides as much as a signature. Your yes is a yes to that. It is the same on the card when the agent changes a flow, in the Flow tab, under `/flow`, for `silo run --flow` and in the review of a [plugin's update](plugins.md#updating-turning-off-removing).
+
+- What is different is held against the text you agreed to last, which Silo keeps in `flows-agreed/` in its [data folder](reference.md#configuration). When a file changed behind your back and the agent then changes one word of it, the card shows both.
+- A flow you never agreed to is shown whole, however small the agent's change of it is. So is one you agreed to before Silo kept the text.
+- An edit in Settings is your own and asks nothing. After it is saved the page says what decides otherwise now.
 
 ## On a schedule
 
@@ -174,11 +206,13 @@ silo flow record --all records
 silo run --flow weekly-report --record record.json
 ```
 
-One file to keep, or to hand over with the work: the flow file as it was; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; every signature with name, time, note, the changed files as they were listed and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
+One file to keep, or to hand over with the work: the flow file as it was, and the plugin it is from with its version, commit and hash; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; every signature with name, time, note, the changed files as they were listed and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
 
 In the app a run that is done or was ended has **Export** at the top of the Flow tab, as Markdown or JSON.
 
-`silo flow list` names every run, the newest first: which flow, when it began, how it stands and in which folder. `silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest; `--all` writes the record of every run into a folder, as Markdown, a file for each. `--record` writes the file when the run ends or waits for you.
+`silo flow list` names every run, the newest first: which flow, from which version of a plugin, when it began, how it stands and in which folder. `silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest; `--all` writes the record of every run into a folder, as Markdown, a file for each. `--record` writes the file when the run ends or waits for you.
+
+**What was read** stands under each step: every file its agent opened with `read_file`, those the step's text attached with `@`, its agent's own file and the skills it had. Each has the SHA-256 of the whole file as it was at that moment, and which lines, rows or pages were read when it was not all of it (`shasum -a 256 rulebook.xlsx` tells whether yours is that one). A file that changed in between stands there twice. One that may hold keys has no hash. Not in the record is what a search showed of a file, what a command, a script or an MCP server read, and the [instructions files](customize.md#instructions) every session has. At the top is the Git commit the folder was at when the run began, and the files that were not as in it.
 
 What a command reaches cannot be told from the command. So each `run:` command that ran is listed as one that may have reached outside this computer, with its exit code; with `may: act outside` in the file, as one that did. Of an agent's step that may run commands, the record says that they are in its session.
 
@@ -198,5 +232,5 @@ Whole files, in [skills/create-flow/examples](../skills/create-flow/examples). C
 
 ## Where the files are
 
-- Flows: `.silo-harness/flows/` in the project, `~/.silo-harness/flows/` for all projects, and a plugin's `flows/` folder. The project's wins over yours of the same name, yours over a plugin's, and a plugin's over that of one it needs. The others stay there by whose they are too: `/flow claims-kit:claim` starts the one of the plugin claims-kit, `yours:claim` yours and `project:claim` the project's, in `silo run --flow` as well. Where yours runs instead of a plugin's, the first line of the run says so ("claim: yours, instead of the one of claims-kit"), and so do Settings and `silo plugin list`. A plugin that your organisation requires [as it was signed](enterprise.md#plugins-we-signed) goes before all of them, with its own agents. They are read again when they change; a run keeps the file it began with. In a project on [another machine](reference.md#another-machine), only yours and the plugins' are there.
-- Runs: `flows/<run>/` in the app's [data folder](reference.md#configuration), with `flow.md` (the file as it was), `journal.jsonl` (everything that happened, a line each) and `results/` (each step's result, each round). `silo run` keeps its own in `runs/flows/`, the newest 50.
+- Flows: `.silo-harness/flows/` in the project, `~/.silo-harness/flows/` for all projects, and a plugin's `flows/` folder. The project's wins over yours of the same name, yours over a plugin's, and a plugin's over that of one it needs. The others stay there by whose they are too: `/flow claims-kit:claim` starts the one of the plugin claims-kit, `yours:claim` yours and `project:claim` the project's, in `silo run --flow` as well. Where yours runs instead of a plugin's, the first line of the run says so ("claim: yours, instead of the one of claims-kit"), and so do Settings and `silo plugin list`. A plugin that your organisation allows [only as it was signed](enterprise.md#plugins-we-signed) goes before all of them, with its own agents and their skills. They are read again when they change; a run keeps the file it began with. In a project on [another machine](reference.md#another-machine), only yours and the plugins' are there.
+- Runs: `flows/<run>/` in the app's [data folder](reference.md#configuration), with `flow.md` (the file as it was), `journal.jsonl` (everything that happened, a line each) and `results/` (each step's result, each round). `silo run` keeps its own in `runs/flows/`: the newest 50, and every one that waits or that somebody signed. Those go only for their age, when you [set one](records.md#how-long-things-are-kept), and the audit log names each run that goes.

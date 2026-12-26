@@ -191,8 +191,26 @@ const { check, done } = checker();
     await app.evaluate('oc.sessions.current().then((s) => oc.abort(s.id))');
     await idle();
     t = await lastTurn();
-    check('interrupted: "Ran a command · Ns", open, nothing hidden', /^Ran a command · \d+s$/.test(t.label) && t.expanded === 'true' && t.nodes.every((n) => n.shown), t);
+    check('interrupted: "sleep 30 · stopped · Ns", open, nothing hidden', /^sleep 30 · stopped · \d+s$/.test(t.label) && t.expanded === 'true' && t.nodes.every((n) => n.shown), t);
     check('interrupted: the "Interrupted." line is there', t.nodes.some((n) => /system/.test(n.cls) && /Interrupted/.test(n.text) && n.shown));
+
+    const stopped = await app.evaluate(`(() => { const r = [...document.querySelectorAll('#messages .tool')].pop(); const m = r.querySelector('.tool-meta'); return { meta: m.textContent.trim(), red: Boolean(r.querySelector('summary .meta-err, summary .tool-status.err')), name: r.querySelector('.tool-arg').textContent }; })()`);
+    check('interrupted: the row keeps its name and says "stopped", not in red', /^stopped · /.test(stopped.meta) && !stopped.red && stopped.name === 'sleep 30', stopped);
+
+    // ---------- 5b. A single call is named by its header, with how it ended ----------
+    replies.push({ content: '', toolCalls: [{ id: 'f1', name: 'bash', args: { command: 'ls no-such-file' } }] });
+    replies.push({ content: 'There is no such file.' });
+    await app.send('Is there such a file?');
+    await idle();
+    t = await lastTurn();
+    check('one failed command: "ls no-such-file · exit 2 · Ns"', /^ls no-such-file · exit \d+ · \d+s$/.test(t.label) && t.expanded === 'false', t.label);
+    replies.push({ content: '', toolCalls: [{ id: 'f2', name: 'read_file', args: { path: 'note-1.txt' } }] });
+    replies.push({ content: 'It holds one line.' });
+    await app.send('What is in note-1.txt?');
+    await idle();
+    t = await lastTurn();
+    check('one read: "Read note-1.txt · Ns"', /^Read note-1\.txt · \d+s$/.test(t.label), t.label);
+    await app.screenshotThemes(path.join(shots, 'one-call'));
 
     // ---------- 6. A plain reply gets no header ----------
     replies.push({ content: 'Just an answer, no tools.' });

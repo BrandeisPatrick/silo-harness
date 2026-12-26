@@ -7,7 +7,7 @@ export { type ArtifactAction, type ArtifactCard, createArtifactCard } from './ar
 export { asArgs, inputProgressText, resetFileCache, statusVerb, toolLabel } from './labels.js';
 export { absolutePath, displayPath, forgetFile, setToolCwd } from './paths.js';
 export { cleanTasks, createTaskList } from './tasks.js';
-export { type ActivityCall, type ChangedFile, changedFiles, turnPhrases } from './tool-activity.js';
-export { type ToolCard, type ToolResult } from './tool-card.js';
+export { type ActivityCall, type ChangedFile, changedFiles, type OneCall, oneCall, turnPhrases } from './tool-activity.js';
+export { rowWords, type ToolCard, type ToolResult } from './tool-card.js';
 export { createToolGroups } from './tool-groups.js';
 export { setNameLookup } from './tool-labels.js';

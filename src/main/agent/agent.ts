@@ -41,7 +41,7 @@ import type { Checker } from './checker';
 import type { ClassifiedAction } from './classifier';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
 import { madeCall } from './flow-wall';
-import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan, type Allowed, type ApprovalOutcome, type PendingApproval } from './approvals';
+import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan, type Allowed, type ApprovalOutcome, type CardShows, type PendingApproval } from './approvals';
 import { Decisions } from './decided';
 import { Together } from './together';
 import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
@@ -50,7 +50,7 @@ import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueue
 import { SkillUse, type SkillOffer } from './skill-use';
 import { openRequest, overLimit, raiseIt, unpricedNote } from './spending';
 import { tidyCall } from './tool-args';
-import { inLane, outcomeOf, prepareTool, shareable, storedCalls } from './tool-run';
+import { inLane, outcomeOf, prepareTool, shareable, storedCalls, type ToolRunHost } from './tool-run';
 import type { AutoBlock } from '../../shared/auto-mode';
 import { concurrencyLimit, runSchedule } from './schedule';
 import { RunTimer, setBuiltInToolNames, shortId, TimingLog, timingLogOn, type Finish, type Outcome, type PermissionProbe, type RunRecord, type ToolTimer, type TurnTimer } from './perf';
@@ -223,6 +223,7 @@ export class Agent {
   refusedLast: { callId?: string; action: RefusedAction } | null = null;
   /** What the run's tool calls work with */
   private callContext: ToolContext | null = null;
+  readonly commands: ToolRunHost['commands'] = new Map();
   /** What let each call run or not, until it ends */
   readonly decisions = new Decisions();
   /** The calls of the reply at work, and a card's answer for several of them */
@@ -391,6 +392,11 @@ export class Agent {
     return hasQueued(this, id);
   }
 
+  /** The user puts a running command in the background, or every one that can go there; whether any did */
+  toBackground(call?: string): boolean {
+    return [...this.commands].filter(([id]) => !call || id === call).map(([, live]) => live.toBackground()).some(Boolean);
+  }
+
   /** The user's Stop: the run ends, and nothing follows it (a message on its way with "Send now" included). `why`: not the user (the app closes) */
   stop(why?: Error): void {
     takeBack(this);
@@ -490,8 +496,8 @@ export class Agent {
     return sessionList(this, map);
   }
 
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note?: string, together?: OneCard): Promise<ApprovalResult> {
-    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder, note, together);
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note?: string, together?: OneCard, shows?: CardShows): Promise<ApprovalResult> {
+    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder, note, together, shows);
   }
 
   private submitPlan(title: string, markdown: string): PlanInfo {

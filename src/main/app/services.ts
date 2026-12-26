@@ -73,7 +73,7 @@ export interface SubagentsService {
   merge(intoId: string, fromId: string): Promise<{ ok: boolean; error?: string }>;
   related(id: string): RelatedSessions;
   /** The custom agent `name` made ready for a session in `cwd` that `parentId` starts ('': no session does); throws an Error that says why it cannot */
-  prepare(parentId: string, cwd: string, name: string): Promise<{ agent: SessionAgent; model: SessionModel; mode?: { mode: PermissionMode }; notes: string[] }>;
+  prepare(parentId: string, cwd: string, name: string): Promise<{ agent: SessionAgent; model: SessionModel; mode?: { mode: PermissionMode }; notes: string[]; /** What its instructions were read from */ files: { file: string; as: 'agent' | 'skill' }[] }>;
   /** Adds a line of the app's own ("[…]") to a session, shown as a quiet notice. No run starts. */
   notice(sessionId: string, text: string): void;
   /** Resolves once neither the session nor a sub-session below it is at work, with every report taken in, or when `over` says so */
@@ -119,8 +119,19 @@ export interface FlowsService {
   unfinished(): { id: string; sessionId?: string }[];
   /** The newest run this session started, or the one it does a step of: the flow as it was, and what it was given. null: none */
   startedFrom(sessionId: string): { flow: FlowInfo; answers: Record<string, string> } | null;
-  /** Removes what is kept of runs that were over before `time`, the app's and those of `silo run --flow`; how many */
-  expire(time: number): number;
+  /** Removes what is kept of runs that were over before `time`, the app's and those of `silo run --flow`; how many. `say` hears of each before it goes */
+  expire(time: number, say: (run: GoneRun) => void): number;
+}
+
+/** A run of a flow that is no longer kept, as the audit log names it. `flow`: "claim · 1042"; none: its journal said nothing. */
+export interface GoneRun {
+  id: string;
+  flow?: string;
+  /** The plugin its flow was from, with the version it went by */
+  plugin?: string;
+  folder?: string;
+  /** Whether a person had a say in it: they approved something, or only ever sent it back */
+  signed: 'signed' | 'sent back' | 'not signed';
 }
 
 /** app.service<PrintService>('print'): only with the window; `silo run` has none */

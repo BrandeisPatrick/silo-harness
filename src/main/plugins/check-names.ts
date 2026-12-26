@@ -12,9 +12,9 @@ import { hooksOfPlugin, settingsLayer } from '../config';
 import { allSteps, didYouMean, parseFlow } from '../flows';
 import { matcherMatches, TOOL_EVENTS, toolMatchNames } from '../hooks';
 import { pluginServerConfig } from '../mcp';
-import { isRecord, OPTION_REF, optionVar, parseFrontmatter } from '../platform';
+import { isRecord, OPTION_REF, optionVar, parseFrontmatter, plain } from '../platform';
 import { agentsOfPlugin, allowsTool, builtinAgents, filesNamed, type InstalledPlugin, type PluginPackage, readTools, skillsOfPlugin } from '../workspace';
-import { plain } from './plain';
+import { SCRIPT } from './own-paths';
 
 /** The tools other parts of the app bring (app.tools.register) beside those of agent/tool-set.ts. test/plugin-make.js holds the two against the source. */
 export const BROUGHT_TOOLS = ['session_spawn', 'session_send', 'session_list', 'session_read', 'session_merge', 'session_rename', 'schedule_create', 'schedule_list', 'schedule_update', 'schedule_delete', 'flow_write', 'flow_start', 'history_search', 'history_read', 'propose_memory', 'propose_skill', 'propose_mod', 'withdraw_proposal', 'show_image', 'mod_check'];
@@ -22,8 +22,6 @@ export const BROUGHT_TOOLS = ['session_spawn', 'session_send', 'session_list', '
 const CLAUDE_ONLY = /^(?:Notebook\w+|SlashCommand|LSP|EnterPlanMode|(?:Enter|Exit)Worktree|Cron\w+|Team\w+|\w*McpResources?(?:Tool)?|PowerShell|TaskOutput|TaskStop|PushNotification|Workflow|Config|REPL)$/;
 /** … and those whose work a tool of another name does here, which a hook's matcher does not find by theirs */
 const ELSEWHERE = /^(?:MultiEdit|Task\w*|Agent|WebFetch|WebSearch|BashOutput|KillShell|Monitor|SendMessage|Artifact)$/;
-/** What a program that runs a file is given as one */
-const SCRIPT = /\.(?:[cm]?[jt]s|py|rb|sh|bash|pl|php)$/i;
 const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable', 'inherit'];
 const MAX_TEXT = 512 * 1024;
 
@@ -267,7 +265,8 @@ function agentsNamed(o: Names, p: Parameters<typeof agentsOfPlugin>[0]): string[
   const { agentModels } = json(o.pkg.settings);
   for (const name of Object.keys(isRecord(agentModels) ? agentModels : {})) {
     if (!names.some((n) => n.toLowerCase() === name.toLowerCase())) o.say(false, 'settings.json', lineOf(read(o.pkg.settings!), JSON.stringify(name)), `agentModels: "${plain(name)}" is no agent of ${who}, so it counts only for those who have one of that name.${didYouMean(name, names)}`);
-  }  return names;
+  }
+  return names;
 }
 
 // ---------- Cases ----------

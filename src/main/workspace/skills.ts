@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { SkillInfo } from '../../shared/types';
 import { leadsToSecret } from '../permissions';
-import { decodeText, parseFrontmatter, type FmValue } from '../platform';
+import { decodeText, didYouMean, parseFrontmatter, type FmValue } from '../platform';
 import { projectFolders } from './instructions';
 import { fillPluginText, type PluginParts, pluginsOn, pluginText, type PluginText } from './plugins';
 import { allowedTools, skillPaths } from './skill-rules';
@@ -254,6 +254,19 @@ export function findSkill(skills: Skill[], name: string): Skill | undefined {
   return skills.find((s) => s.name.toLowerCase() === key) ?? onlyPluginOne(skills, key);
 }
 
+/**
+ * The skill a name stands for where `agent` works. An agent of a plugin may mean its plugin's skill, or one of a plugin that
+ * one needs, by the bare name: after yours of that name, as everywhere, but before it where the organisation allows the
+ * plugin only as it was signed.
+ */
+export function skillFor(skills: Skill[], name: string, agent = ''): Skill | undefined {
+  const plugin = agent.includes(':') ? pluginsOn().find((p) => p.name === agent.slice(0, agent.indexOf(':'))) : undefined;
+  const key = name.trim().replace(/^\//, '').toLowerCase();
+  const of = (from: string): Skill | undefined => skills.find((s) => s.source === 'plugin' && s.name.toLowerCase() === `${from}:${key}`.toLowerCase());
+  const own = plugin && [plugin.name, ...plugin.pkg.needs.map((n) => n.name)].map(of).find((s) => s);
+  return plugin?.first && own ? own : (findSkill(skills, name) ?? own);
+}
+
 /** The one plugin skill or agent named `key` without its plugin's name; undefined for none, or several */
 export function onlyPluginOne<T extends { name: string; source: string }>(all: T[], key: string): T | undefined {
   const found = key ? all.filter((x) => x.source === 'plugin' && x.name.slice(x.name.indexOf(':') + 1).toLowerCase() === key) : [];
@@ -332,6 +345,21 @@ export function expandSlashCommand(text: string, skills: Skill[]): { content: st
   const { files, total } = supportingFiles(skill);
   const where = total ? `${folderLines(skill, files, total).join('\n')}\n\n` : '';
   return { content: `${text.trim()}\n\n<skill name="${skill.name}">\n${where}${body}\n</skill>`, skill };
+}
+
+/**
+ * What to say of a message that begins with a /word nothing knows, so that a slip of the keys does not go to the model
+ * as text; '' for any other message. A word with a second "/" in it is a path, and with a space before it, text.
+ * `names`: the commands there are beside the skills. `off`: AppConfig.skillsOff.
+ */
+export function unknownCommand(text: string, skills: Skill[], names: readonly string[], off?: unknown): string {
+  const word = SLASH_RE.exec(text)?.[1];
+  if (!word || names.includes(word.toLowerCase())) return '';
+  const skill = findSkill(skills, word);
+  if (skill && isSkillOff(skill.name, off)) return `/${skill.name} is turned off in Settings → Skills.`;
+  if (skill?.userInvocable) return '';
+  const known = [...names, ...skillsOn(skills, off).filter((s) => s.userInvocable).map((s) => s.name)];
+  return `No command /${word}.${didYouMean(`/${word}`, known.map((n) => `/${n}`))}`;
 }
 
 /** About 2% of a context window of `contextTokens`, in characters (4 per token) */

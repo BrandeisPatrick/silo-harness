@@ -2,7 +2,8 @@ import type { ApprovalScope, BrowserCardInfo, PermissionMode, SandboxMark } from
 import type { McpCallNames } from './mcp';
 import type { ImageInfo } from './images';
 import type { AutoBlock } from './auto-mode';
-import type { ArtifactInfo } from './workspace';
+import type { FlowChangeCard } from './flows';
+import type { ArtifactInfo, FileChange } from './workspace';
 import type { CompactionInfo, ContextInfo, ErrorHelp, MessageOrigin, PlanInfo, QuestionAnswer, QueuedMessage, SessionMeta, TaskItem, UserQuestion } from './session';
 import type { CallRecord, RunInfo, RunResult } from './history';
 import type { ToolDecision } from './records';
@@ -25,12 +26,18 @@ export type AgentEvent =
   | { type: 'thinking_delta'; text: string }
   | { type: 'thinking_done' }
   | { type: 'tool_start'; id: string; name: string; args: unknown; mcp?: McpCallNames }
+  /**
+   * What a command prints while it runs: the last lines so far, in place of those of the event before; a few times a
+   * second, and none in the first. `background`: the user can let it go on in the background now (sessions.toBackground).
+   */
+  | { type: 'tool_output'; id: string; text: string; background?: true }
   /** `halted`, when it was not its own doing that it did not go through. refused: the user, a rule, a hook, Auto mode's check or a flow's `may` said no. stopped: a stop ended it on its way. skipped: a stop came before it ran */
   /**
    * `decided`: what let it run or kept it from running; none when it never came to that (bad arguments, an unknown tool).
-   * `exit`: how a shell command ended, whatever a hook made of what it printed; none when it did not run
+   * `exit`: how a shell command ended, whatever a hook made of what it printed; none when it did not run.
+   * `change`: what write_file or edit_file did to the file, the same as its card showed
    */
-  | { type: 'tool_end'; id: string; name: string; result: string; ok: boolean; exit?: number | string; halted?: 'refused' | 'stopped' | 'skipped'; image?: string; durationMs?: number; sandbox?: SandboxMark; decided?: ToolDecision }
+  | { type: 'tool_end'; id: string; name: string; result: string; ok: boolean; exit?: number | string; halted?: 'refused' | 'stopped' | 'skipped'; image?: string; durationMs?: number; sandbox?: SandboxMark; change?: FileChange; decided?: ToolDecision }
   /** A call of the app's own that is in no conversation (a goal's command): no row, but the audit log has it */
   | { type: 'call_unseen'; name: string; args: unknown; ok: boolean; decided?: ToolDecision }
   /**
@@ -53,9 +60,10 @@ export type AgentEvent =
    * model's reason when it gave one, then for browser_eval a blank line and the code. `skill`: a skill in use whose
    * `allowed-tools` cover the action; the card can agree to all of them (scope 'skill'). `once`: why the card has no
    * lasting answer, where an organisation lets only its own rules count. `list`: the card is about this many things at
-   * once, which `detail` has as text.
+   * once, which `detail` has as text. `change`: what a write or an edit does to the file as it is on the disk; the write
+   * goes by it, or is refused when the file has changed by then.
    */
-  | { type: 'approval_request'; id: string; name: string; detail: string; mode: PermissionMode; reason?: string; alwaysLabel: string; projectLabel: string; note?: string; browser?: BrowserCardInfo; mcp?: McpCallNames; callId?: string; sandboxLine?: string; skill?: { name: string; tools: string[] }; once?: string; list?: ApprovalItem[] }
+  | { type: 'approval_request'; id: string; name: string; detail: string; mode: PermissionMode; reason?: string; alwaysLabel: string; projectLabel: string; note?: string; browser?: BrowserCardInfo; mcp?: McpCallNames; callId?: string; sandboxLine?: string; skill?: { name: string; tools: string[] }; once?: string; list?: ApprovalItem[]; change?: FileChange; flow?: FlowChangeCard }
   /** The model submitted a plan (plan mode). The run ends right after this with reason 'plan'. */
   | { type: 'plan_proposed'; plan: PlanInfo }
   /** Files changed in this session (snapshot or git) may have changed; `count` is the current number of changed files. */
@@ -162,7 +170,8 @@ export interface LiveState {
   text: string;
   thinking: string;
   /** Tool calls that have started and not finished */
-  tools: { id: string; name: string; args: unknown; mcp?: McpCallNames }[];
+  /** `output`: what a command has printed so far (tool_output) */
+  tools: { id: string; name: string; args: unknown; mcp?: McpCallNames; output?: { text: string; background?: true } }[];
   /** Approval cards waiting for an answer */
   approvals: Extract<AgentEvent, { type: 'approval_request' }>[];
   /** Question cards (ask_user) waiting for an answer; missing from an older main process */

@@ -5,13 +5,23 @@ import type { ChangeDiff, ChangeEntry, ChangePart, ChangesApi } from '../../shar
 import { basename, dirname, escapeHtml } from '../dom.js';
 import { lineDiff, numberRows, renderDiff, statHtml, type DiffRow } from '../widgets/index.js';
 import { icon, type IconName } from '../icons.js';
-import { type CommitSource, createCommitForm } from './commit-form.js';
+import { type CommitForm, type CommitSource, createCommitForm } from './commit-form.js';
 import { createDiffComments } from './diff-comments.js';
 import { createDiffUndo } from './diff-undo.js';
 
-export interface ConfirmOptions {
-  title: string;
+/** What a confirmation says of what will be done */
+export interface ConfirmWords {
   description?: string;
+  /** What it acts on, as a short list under the description */
+  items?: string[];
+  /** Further lists under that one, each with its own words */
+  more?: { text: string; items: string[] }[];
+  /** A choice the confirmation offers; after a confirm, `checked` holds the answer */
+  checkbox?: { label: string; checked: boolean };
+}
+
+export interface ConfirmOptions extends ConfirmWords {
+  title: string;
   confirmLabel: string;
   /** Red confirm button, the warning triangle, and Cancel has the focus; otherwise the accent button has it */
   danger?: boolean;
@@ -22,12 +32,8 @@ export interface ConfirmOptions {
    * in mono) or the message a rewind returns to
    */
   quote?: { text: string; label?: string; mono?: boolean };
-  /** What it acts on, as a short list under the description */
-  items?: string[];
-  /** Further lists under that one, each with its own words */
-  more?: { text: string; items: string[] }[];
-  /** A choice the confirmation offers; after a confirm, `checked` holds the answer */
-  checkbox?: { label: string; checked: boolean };
+  /** Ways to do it, with the words for each in place of the ones above; `chosen` has the focus, and after a confirm it holds the answer */
+  ways?: { chosen: string; list: (ConfirmWords & { id: string; label: string })[] };
   /** Something to know, not to decide: no Cancel */
   notice?: boolean;
   /** It runs something or is long: it is read before it is agreed to, so Return does not say yes */
@@ -55,6 +61,7 @@ export interface ChangesPaneOptions {
   commit: () => CommitSource;
   /** Opens a pull request's page */
   openLink: (url: string) => void;
+  focusComposer: () => void;
   /** Shows a document whose text is not compared: in the pane, or a PDF in the app for it */
   openPreview: (path: string) => Promise<void>;
 }
@@ -70,6 +77,8 @@ export interface ChangesPane {
   /** Session switched: forget the selection and reload */
   reset(): void;
   count(): number;
+  /** Opens the commit form (CommitForm.start) */
+  commit: CommitForm['start'];
 }
 
 const STATUS_WORD: Record<ChangeEntry['status'], string> = { added: 'Added', modified: 'Modified', deleted: 'Deleted' };
@@ -113,6 +122,7 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       void refresh();
     },
     openLink: o.openLink,
+    focusComposer: o.focusComposer,
     cleanError: o.cleanError,
   });
   // The list with its head, "3 changed files" and Commit
@@ -472,6 +482,7 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       void refresh();
     },
     count: () => total,
+    commit: commit.start,
   };
 }
 

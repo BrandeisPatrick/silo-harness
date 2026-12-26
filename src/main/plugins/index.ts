@@ -7,9 +7,10 @@
 // without it.
 export { pluginChanges } from './changes';
 export { checkPlugin } from './check';
+export { fromProject } from './from-project';
 export { needOf, newPlugin } from './make';
 export { Plugins } from './required';
 export { type PluginsOptions, REMOVED_DIR } from './service';
 export { signPlugin } from './signature';
 export { parseSource, type PluginSource, showSource } from './source';
-export { checkText, differenceText, editText, listText, partsLine, reviewText, settingLines, setText } from './terminal';
+export { checkText, differenceText, editText, fromText, listText, partsLine, reviewText, settingLines, setText } from './terminal';

@@ -1,17 +1,17 @@
 // A flow of yours with the name of a plugin's (docs/flows.md): whose runs is said, and either is there by whose it is.
-// Where an organisation requires the plugin and allows it only as it was signed, the plugin's runs, with its own agents:
+// Where an organisation allows the plugin only as it was signed, the plugin's runs, with its own agents and their skills:
 // a file beside it takes no signature out. With silo run, as a script starts it, and in /flow, the list and Settings.
 // Run: npm run build && node test/flows-plugin.js
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { flowApp, gives, dist, projectDir } = require('./support/flow-app.js');
+const { call, flowApp, gives, dist, projectDir } = require('./support/flow-app.js');
 const { tmp, silo, config, cwd, env, write, run, flow, mine, suite } = require('./support/flow-cli.js');
 const { check, same } = require('./support/check.js');
 const managed = require('./support/managed.js');
 const { signPlugin } = dist('plugins/index.js');
 
-const agent = (name, does) => `---\nname: ${name}\ndescription: Reads.\n---\n${does}\n`;
+const agent = (name, does, more = '') => `---\nname: ${name}\ndescription: Reads.\n${more}---\n${does}\n`;
 
 suite(async ({ state, script, settings }) => {
   const cli = (...args) => {
@@ -23,19 +23,21 @@ suite(async ({ state, script, settings }) => {
   const claims = kit(path.join(tmp, 'src', 'claims-kit'), 'claims-kit', {
     'flows/claim.md': SIGNED,
     'flows/other.md': flow('other', '## Draft\nWrite the letter.'),
-    'agents/reader.md': agent('reader', 'THE KIT READS'),
+    'agents/reader.md': agent('reader', 'THE KIT READS', 'skills: letter\n'),
     'skills/letter/SKILL.md': '---\nname: letter\ndescription: How a letter reads.\n---\nBe kind.\n',
     'cases/first.md': '---\ncontains: letter\n---\nWrite one.\n',
   });
   script.Draft = gives('The letter');
   script.Send = gives('Sent');
   settings();
+  const asked = () => JSON.stringify(state.requests.map((q) => q.payload));
   let r = cli('plugin', 'install', claims, '--yes');
   check('the kit is installed', r.code === 0, r);
 
   // ---------- Alone, by its own name and by the plugin's ----------
   r = await run('--flow', 'claim', '--yes');
-  check("the plugin's flow runs by its name, up to the signature", r.code === 4 && /claim, /.test(r.err) && !/instead/.test(r.err), r);
+  check("the plugin's flow runs by its name, up to the signature", r.code === 4 && /claim \(claims-kit 1\.0\.0\), /.test(r.err) && !/instead/.test(r.err), r);
+  check('… and its agent has the skill of the plugin that it names', /THE KIT READS/.test(asked()) && /Be kind/.test(asked()) && !/not available/.test(r.err), r.err);
   r = await run('--flow', 'claims-kit:claim', '--yes');
   check('… and by the plugin\'s and its own', r.code === 4 && r.out === 'The letter\n', r);
   r = await run('--flow', 'claims-kit:clam', '--yes');
@@ -51,7 +53,7 @@ suite(async ({ state, script, settings }) => {
   r = await run('--flow', 'claim', '--json');
   check('… --json too', JSON.parse(r.out).instead === 'yours, instead of the one of claims-kit', r);
   r = await run('--flow', 'Claims-Kit:claim', '--yes');
-  check("plugin:name is the plugin's", r.code === 4 && !/instead/.test(r.err) && /claims-kit:claim, /.test(r.err), r);
+  check("plugin:name is the plugin's", r.code === 4 && !/instead/.test(r.err) && /claims-kit:claim \(claims-kit 1\.0\.0\), /.test(r.err), r);
   r = await run('--agent', 'reader', 'hello');
   check('… and of an agent', r.err.startsWith('reader: yours, instead of the one of claims-kit\n') && !/instead/.test((await run('--agent', 'claims-kit:reader', 'hello')).err), r);
   let l = cli('plugin', 'list');
@@ -82,8 +84,17 @@ suite(async ({ state, script, settings }) => {
   state.requests.length = 0;
   r = await run('--flow', 'claim', '--yes');
   const said = JSON.stringify(state.requests.map((q) => q.payload));
-  check('the signed one runs, and waits for the signature, whatever lies beside it', r.code === 4 && r.err.includes('claim: the one of claims-kit, which your organisation requires, instead of this project\'s and yours\n') && /waits for a signature on "Sign" \(head of claims\)/.test(r.err), r);
+  check('the signed one runs, and waits for the signature, whatever lies beside it', r.code === 4 && r.err.includes('claim: the one of claims-kit, which your organisation allows only as signed, instead of this project\'s and yours\n') && /waits for a signature on "Sign" \(head of claims\)/.test(r.err), r);
   check('… with the agent it came with, not yours of that name', /THE KIT READS/.test(said) && !/MINE READS/.test(said));
+  check('… and the skill of the kit, not yours of that name', /Be kind/.test(said) && !/Be short/.test(said));
+  state.requests.length = 0;
+  script.Draft = ({ n }) => (n === 1 ? call('skill', { name: 'letter' }) : gives('The letter'));
+  r = await run('--flow', 'claim', '--yes');
+  script.Draft = gives('The letter');
+  check('… also when it asks for it by name', r.code === 4 && !/Be short/.test(asked()), r);
+  state.requests.length = 0;
+  r = await run('--agent', 'reader', 'hello');
+  check('an agent and a skill of yours keep their names outside its flows: they take no signature out', r.err.startsWith('reader: yours, instead of the one of claims-kit\n') && /MINE READS/.test(asked()), r);
   for (const name of ['CLAIM', ' claim ', 'claims-kit:claim']) check(`… also as "${name}"`, (await run('--flow', name, '--yes')).code === 4);
   // (a colon is no part of a name, so such a file starts nothing; nor may it stand before the one it calls itself after)
   const posing = path.join(cwd, '.silo-harness/flows/posing.md');
@@ -98,7 +109,7 @@ suite(async ({ state, script, settings }) => {
   r = await run('--flow', 'yours:claim');
   check('… and by whose it is', r.code === 0, r);
   l = cli('plugin', 'list');
-  check('the list says which goes first', /Its own goes before yours, as your organisation requires it \(yours is project:claim\): the flow claim/.test(l.out) && /Yours instead of its own \(its own is claims-kit:reader\): the case first/.test(l.out), l.out);
+  check('the list says which goes first', /Its own goes before yours, as your organisation allows the plugin only as signed \(yours is project:claim\): the flow claim/.test(l.out) && /Yours instead of its own \(its own is claims-kit:reader\): the case first/.test(l.out), l.out);
 
   // Files of yours over the plugin's own, and an agent of yours put in under the plugin's name
   write(path.join(config, 'plugins/local/claims-kit/flows/claim.md'), flow('claim', '## Draft\nWrite the letter.'));
@@ -115,7 +126,10 @@ suite(async ({ state, script, settings }) => {
   r = await run('--flow', 'claim', '--yes');
   check('allowed for its place: yours goes first', r.err.startsWith("claim: this project's, instead of"), r);
   org.write({ plugins: { keys: { 'FDE team': key } }, policy: { use: { plugin: { allow: [{ signedBy: 'FDE team' }] } } } });
-  check('not required: yours goes first', (await run('--flow', 'claim', '--yes')).err.startsWith("claim: this project's, instead of"));
+  r = await run('--flow', 'claim', '--yes');
+  check('not required, and allowed for who signed it alone: the signed one goes first', r.code === 4 && r.err.startsWith('claim: the one of claims-kit, which your organisation allows only as signed, instead of'), r);
+  org.write({ plugins: { keys: { 'FDE team': key } }, policy: { use: { plugin: { allow: [{ signedBy: 'FDE team' }, claims] } } } });
+  check('… and allowed for its place as well: yours goes first', (await run('--flow', 'claim', '--yes')).err.startsWith("claim: this project's, instead of"));
 
   // ---------- In the app ----------
   rules();
@@ -128,10 +142,10 @@ suite(async ({ state, script, settings }) => {
   t.open();
   const front = t.app.runtime.foregroundId();
   const all = (await t.rpc('flows.all', front)).map((f) => [f.name, f.source, f.instead]);
-  check('Settings lists both, each by a name of its own', same(all.filter(([n]) => /claim/.test(n)), [['claim', 'plugin', 'the one of claims-kit, which your organisation requires, instead of yours'], ['yours:claim', 'user', undefined]]), all);
+  check('Settings lists both, each by a name of its own', same(all.filter(([n]) => /claim/.test(n)), [['claim', 'plugin', 'the one of claims-kit, which your organisation allows only as signed, instead of yours'], ['yours:claim', 'user', undefined]]), all);
   const slash = (args) => t.rpc('commands.run', 'flow', args);
   const first = await slash('claim');
-  check('/flow claim shows what it runs, whose it is first', first.card.startsWith('**"claim" came with the plugin claims-kit. This is what it runs:**') && /- claim: the one of claims-kit, which your organisation requires, instead of yours/.test(first.card), first);
+  check('/flow claim shows what it runs, whose it is first', first.card.startsWith('**"claim" came with the plugin claims-kit. This is what it runs:**') && /- claim: the one of claims-kit, which your organisation allows only as signed, instead of yours/.test(first.card), first);
   t.script.Draft = gives('The letter');
   const started = await slash('yours:claim');
   check('… and yours is started by its mark', /Started the flow "yours:claim"/.test(started.notice), started);

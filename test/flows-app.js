@@ -216,7 +216,7 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
     t.flow('strange', flow('strange', '## Do\nDo.'), inProject);
     const by = say(s, { content: 'ok' }, call('flow_start', { name: 'strange' }));
     const c5 = await waitFor(() => t.events.filter((e) => e.sid === s && e.type === 'approval_request')[4], 5000, 'the card in Bypass');
-    check("in Bypass too, a project's flow is shown before its first start", c5.detail.includes('came with this project'), c5.detail);
+    check("in Bypass too, a project's flow is shown before its first start", c5.detail.includes('\n\nIt came with this project, and you have not started it as it is now'), c5.detail);
     t.app.runtime.respondApproval(c5.id, true);
     await by;
     await t.until((await last('strange')).id, 'done');
@@ -244,6 +244,20 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
     await waitFor(() => rests.length, 5000, 'its rest');
     check('a service for others: start, and hear how it went', r1.ok && same(rests, [['mine', 'done']]) && svc.run(r1.runId).state === 'done' && !svc.run(r1.runId).sessionId && svc.list(project).length > 5, rests);
     check('without the answers it says what is missing', /needs an answer/.test((await svc.start({ name: 'asks', cwd: project })).error));
+  }
+
+  // ---------- Its file changed while it waits ----------
+  {
+    const file = t.flow('waits', flow('waits', '## Do\nDo it.\n\n## Sign\n- person: you\nGood?'));
+    const { runId: id } = await t.rpc('flows.start', front, 'waits', {});
+    await t.until(id, 'waiting');
+    const { hash, flowNow } = t.run(id).signoff;
+    fs.appendFileSync(file, 'More.\n');
+    await t.rpc('flows.run', id);
+    const now = await waitFor(() => (t.run(id).signoff.flowNow && t.pushes.some((p) => p.channel === 'flows:run' && p.payload.signoff?.flowNow) ? t.run(id).signoff : null), 8000, 'the line, here and in the window');
+    check('whoever opens the page reads it there, before an answer', !flowNow && /goes by the flow file as it was .* has changed since/.test(now.flowNow) && now.hash !== hash && now.since === 'Its flow file changed', now);
+    check('an answer to what was there before does not count', !(await t.rpc('flows.sign', id, { step: 'Sign', hash, approve: true })).ok && t.run(id).state === 'waiting');
+    check('… and one to this does', (await t.sign(id, true)).ok && (await t.until(id, 'done')).state === 'done');
   }
 
   // ---------- What marks unread ----------

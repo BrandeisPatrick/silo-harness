@@ -1,5 +1,5 @@
 // Tool rows, and the runs of them that fold into one line. With Tool activity set to Summary (the default) every run of
-// calls in a turn, a single call included, is one quiet `.tool-group` line ("Ran a command", "Read 3 files, ran 2
+// calls in a turn, a single call included, is one quiet `.tool-group` line ("npm test", "Read 3 files, ran 2
 // commands"), with the thinking between the calls inside it; opened, it shows the rows (a lone row of a finished run
 // opens with it). An edit or a write stands on a line of its own that names its file ("Edited cart.js  +4 −2"): it never
 // folds into the calls around it, only the changes of one file in a row do (splitRun in tool-activity.ts). With Every
@@ -8,13 +8,14 @@
 // so a stored session folds the same way. An answered approval leaves no line of its own: the call's row says what was
 // decided.
 
-import type { AppConfig, SandboxMark } from '../../shared/types';
+import type { AppConfig, FileChange, SandboxMark } from '../../shared/types';
 import { statHtml } from '../widgets/index.js';
 import { icon, isIconName, type IconName } from '../icons.js';
-import { activityWords, CHANGES, fileName, splitRun } from './tool-activity.js';
+import { activityWords, CHANGES, fileName, oneCall, splitRun } from './tool-activity.js';
 import { createAnswers } from './answers.js';
 import { mcpParts } from './labels.js';
-import { createToolCard, type ToolCard } from './tool-card.js';
+import { showPrinted } from './live-output.js';
+import { createToolCard, rowWords, type ToolCard } from './tool-card.js';
 import { mcpFoldWords } from '../mcp/index.js';
 import { escapeHtml } from '../dom.js';
 
@@ -34,9 +35,11 @@ export interface ToolGroupsDeps {
    * null. Its element is not a .tool, so it never folds into a run of calls; the approval card attaches to it as usual.
    */
   ownRow?(name: string, args: unknown): ToolCard | null;
+  /** Lets the running command of this call go on in the background */
+  toBackground(call: string): void;
 }
 
-export function createToolGroups({ messages: messagesEl, config, running, addNode, endAssistant, finishThinking, scrollToBottom, ownRow }: ToolGroupsDeps) {
+export function createToolGroups({ messages: messagesEl, config, running, addNode, endAssistant, finishThinking, scrollToBottom, ownRow, toBackground }: ToolGroupsDeps) {
   /** The rows of the calls in flight, by call id */
   const toolCards = new Map<string, ToolCard>();
   let lastToolCard: ToolCard | null = null;
@@ -84,18 +87,19 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
     const tense = heading ? 'present' : 'past';
     const verb = group.querySelector<HTMLElement>(':scope > summary > .group-verb')!;
     const arg = group.querySelector<HTMLElement>(':scope > summary > .group-arg')!;
-    const words = activityWords(
-      cards.map((c) => ({
-        name: c.name,
-        path: typeof c.args.path === 'string' ? c.args.path : undefined,
-        created: c.created,
-        url: typeof c.args.url === 'string' ? c.args.url : undefined,
-        denied: c.outcome === 'denied',
-        notRun: c.outcome === 'not-run',
-        server: mcpParts(c.name)?.server,
-      })),
-      { tense },
-    );
+    const calls = cards.map((c) => ({
+      name: c.name,
+      path: typeof c.args.path === 'string' ? c.args.path : undefined,
+      created: c.created,
+      url: typeof c.args.url === 'string' ? c.args.url : undefined,
+      denied: c.outcome === 'denied',
+      notRun: c.outcome === 'not-run',
+      failed: c.outcome === 'failed',
+      stopped: c.outcome === 'interrupted',
+      server: mcpParts(c.name)?.server,
+      ...rowWords(c.el),
+    }));
+    const words = activityWords(calls, { tense });
     // A run of MCP calls from one or two servers: "Used docs and files", and "tracker needs sign-in" for its failure
     const mcpFold = mcpFoldWords(
       cards.map((c) => ({ server: mcpParts(c.name)?.server, outcome: c.outcome, problem: c.problem })),
@@ -105,6 +109,8 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
     // run is over, what the run did. The icon is the call in flight's while it is live, open or shut.
     const flight = live ? (cards.filter((c) => c.running).pop() ?? cards[cards.length - 1]) : undefined;
     const now = heading ? undefined : flight;
+    // One call: the line names it ("npm test", and "exit 1" on its right)
+    const one = !live && calls.length === 1 ? oneCall(calls[0]) : null;
     if (now) {
       const rowVerb = now.el.querySelector<HTMLElement>(':scope > summary > .tool-verb');
       const rowArg = now.el.querySelector<HTMLElement>(':scope > summary > .tool-arg');
@@ -112,6 +118,11 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
       verb.classList.toggle('mono', Boolean(rowVerb?.classList.contains('mono')));
       arg.textContent = rowArg?.textContent ?? '';
       arg.classList.toggle('mono', Boolean(rowArg?.classList.contains('mono')));
+    } else if (one) {
+      verb.textContent = one.verb;
+      verb.classList.remove('mono');
+      arg.textContent = one.what;
+      arg.classList.toggle('mono', !one.verb && !calls[0].server);
     } else {
       // The changes of one file name it
       const file = cards.every((c) => CHANGES.has(c.name)) && typeof cards[0]?.args.path === 'string' ? fileName(cards[0].args.path) : '';
@@ -121,6 +132,7 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
       arg.classList.remove('mono');
     }
     group.classList.toggle('live', live);
+    showPrinted(group.querySelector<HTMLElement>(':scope > summary')!, now?.printed);
     // The icon of the call in flight while the run goes on, then the first kind's
     const iconOf = (c: ToolCard | undefined) => c?.el.dataset.icon ?? '';
     const want = flight ? iconOf(flight) : iconOf(cards[0]);
@@ -144,14 +156,15 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
     }
     const meta: string[] = [];
     if (added || removed) meta.push(`<span class="group-stat">${statHtml(added, removed)}</span>`);
-    if (failed) meta.push(`<span class="group-failed meta-err">${escapeHtml(mcpFold.failed ?? `${failed} failed`)}</span>`);
+    if (failed) meta.push(`<span class="group-failed meta-err">${escapeHtml(mcpFold.failed ?? (one?.how || `${failed} failed`))}</span>`);
+    else if (one?.how) meta.push(`<span class="group-denied">${escapeHtml(one.how)}</span>`);
     if (words.denied) meta.push(`<span class="group-denied">${words.denied} denied</span>`);
     if (words.notRun) meta.push(`<span class="group-denied">${words.notRun} not run</span>`);
     // Auto mode's safety check of the call in flight (renderer.ts markChecking): the shut line says so, as its row does
     if (now?.el.classList.contains('checking')) meta.unshift('<span class="tool-check">Checking…</span>');
     group.querySelector(':scope > summary > .group-meta')!.innerHTML = meta.join(' ');
     const summary = group.querySelector<HTMLElement>(':scope > summary')!;
-    summary.setAttribute('aria-label', [now ? `${verb.textContent} ${arg.textContent}`.trim() : (mcpFold.text ?? words.text), ...meta.map((m) => m.replace(/<[^>]+>/g, ''))].join(', '));
+    summary.setAttribute('aria-label', [now || one ? `${verb.textContent} ${arg.textContent}`.trim() : (mcpFold.text ?? words.text), ...meta.map((m) => m.replace(/<[^>]+>/g, ''))].join(', '));
     syncCap(group);
   }
 
@@ -286,11 +299,11 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
     return card;
   }
 
-  function finishToolCard(ev: { id?: string; name: string; result: string; ok: boolean; image?: string; durationMs?: number; sandbox?: SandboxMark }, known?: ToolCard): void {
+  function finishToolCard(ev: { id?: string; name: string; result: string; ok: boolean; image?: string; durationMs?: number; sandbox?: SandboxMark; change?: FileChange }, known?: ToolCard): void {
     const card = known ?? (ev.id ? toolCards.get(ev.id) : undefined);
     if (!card) return;
     const group = card.el.closest('.tool-group');
-    card.finish({ result: ev.result, ok: ev.ok, image: ev.image, durationMs: ev.durationMs, ...(ev.sandbox ? { sandbox: ev.sandbox } : {}) });
+    card.finish({ result: ev.result, ok: ev.ok, image: ev.image, durationMs: ev.durationMs, ...(ev.sandbox ? { sandbox: ev.sandbox } : {}), ...(ev.change ? { change: ev.change } : {}) });
     if (ev.id) toolCards.delete(ev.id);
     // A row can leave (a shown image) or come out of hiding (an image that could not be shown): the run settles again
     if (card.el.isConnected) settleRun(card.el);
@@ -298,9 +311,26 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
     scrollToBottom();
   }
 
+  /** What a running command prints (tool_output), and whether it can go to the background by now */
+  function notePrinted(ev: { id: string; text: string; background?: true }): void {
+    const card = toolCards.get(ev.id);
+    if (!card?.notePrinted) return;
+    card.notePrinted({ text: ev.text, ...(ev.background ? { toBackground: () => toBackground(ev.id) } : {}) });
+    updateGroup(card.el.closest('.tool-group'));
+    scrollToBottom();
+  }
+
+  /** ⌃B: how every running command that can goes to the background; undefined when there is none */
+  function leaving(): (() => void) | undefined {
+    const ways = [...toolCards.values()].flatMap((c) => c.printed?.toBackground ?? []);
+    return ways.length ? () => ways.forEach((go) => go()) : undefined;
+  }
+
   return {
     summaryMode,
     foldable,
+    notePrinted,
+    leaving,
     settleRun,
     refoldAll,
     endLiveRun,

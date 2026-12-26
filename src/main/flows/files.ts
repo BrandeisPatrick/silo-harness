@@ -1,29 +1,32 @@
 // The flow files there are for a folder: the project's (.silo-harness/flows, the nearest folder first), the user's
 // (~/.silo-harness/flows) and the plugins' (a plugin before the ones it builds on). The first of a name has it; the others
 // go by whose they are as well ("claims-kit:claim", "yours:claim"). Before all of them come those of a plugin that an
-// organisation requires and allows only as it was signed: a file of the same name does not take a signature out of it.
+// organisation allows only as it was signed: a file of the same name does not take a signature out of it.
 // They are read when they are needed, so an edit counts from the next start on; a run keeps the file as it was.
-//
-// The flow of a project or a plugin names commands and agents that somebody else may have written. Before its first
-// start, and after each change of it or of an agent it names, the user sees what it runs and agrees
-// (config.flowsTrusted has the hash).
+// What the user agrees to of a flow that somebody else may have written is in consent.ts.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FlowInfo } from '../../shared/flows';
 import type { App } from '../app';
-import { contentHash, trustKey } from '../config';
+import { contentHash } from '../config';
 import { configDir, onMachine } from '../platform';
 import { wrongModel } from '../providers';
 import { type AgentFile, agentsOn, byNeeds, fillPluginText, findAgent, type InstalledPlugin, loadAgents, pluginsOn, pluginText, projectFolders } from '../workspace';
 import { allSteps, parseFlow } from './parse';
+import { releaseOf } from './release';
 
 /** Bigger than any flow a person would read */
 const MAX_BYTES = 200_000;
 
-export interface FlowFile {
+/** A flow as a text and as it reads, with the agents it names that are not the user's own */
+export interface FlowText {
   info: FlowInfo;
   raw: string;
+  agents: readonly { name: string; raw: string }[];
+}
+
+export interface FlowFile extends FlowText {
   /** Of the file and the agents it names that are not the user's own: what the user agrees to */
   hash: string;
   /** Named by its path, and neither of this project nor the user's own nor a plugin's */
@@ -98,17 +101,21 @@ const agentsFor = (app: App, cwd: string): AgentFile[] => agentsOn(loadAgents(cw
 /** What the parser takes for a name that is there: a plugin's agent goes by its own name too (findAgent) */
 const namesOf = (agents: AgentFile[]): string[] => agents.flatMap((a) => [a.name, ...(a.source === 'plugin' ? [a.name.split(':').pop()!] : [])]);
 
-function hashOf(raw: string, info: FlowInfo, agents: AgentFile[]): string {
-  const named = [...new Set(allSteps(info.steps).flatMap((s) => (s.agent ? [findAgent(agents, s.agent)] : [])))].filter((a) => a && a.source !== 'user');
-  return contentHash([raw, ...named.map((a) => read(a!.path) ?? '')].join('\0'));
+/** The agents it names that are not the user's own, as they are now */
+function agentsOf(info: FlowInfo, agents: AgentFile[]): FlowText['agents'] {
+  const named = new Set(allSteps(info.steps).flatMap((s) => (s.agent ? (findAgent(agents, s.agent) ?? []) : [])));
+  return [...named].filter((a) => a.source !== 'user').map((a) => ({ name: a.name, raw: read(a.path) ?? '' }));
 }
+
+export const hashOf = ({ raw, agents }: Pick<FlowText, 'raw' | 'agents'>): string => contentHash([raw, ...agents.map((a) => a.raw)].join('\0'));
 
 /** One text as a flow of this folder (a file that is not written yet, too) */
 export function readFlow(app: App, cwd: string, raw: string, file: string, source: FlowInfo['source'], agents = agentsFor(app, cwd), plugin?: InstalledPlugin): FlowFile {
   const info = parseFlow(raw, { file, source, agents: namesOf(agents), model: (spec) => wrongModel(app.configIn(cwd), spec) });
-  if (plugin) info.plugin = plugin.name;
+  if (plugin) Object.assign(info, { plugin: plugin.name, release: releaseOf(plugin) });
   if (plugin?.first) ownAgents(info, plugin, agents);
-  return { info, raw, hash: hashOf(raw, info, agents), ...(plugin ? { of: plugin } : {}) };
+  const text = { info, raw, agents: agentsOf(info, agents) };
+  return { ...text, hash: hashOf(text), ...(plugin ? { of: plugin } : {}) };
 }
 
 /** A flow that goes first has the agents its plugin came with, or one that plugin needs: none of yours stands in for them */
@@ -146,7 +153,7 @@ function named([first, ...others]: FlowFile[]): FlowFile[] {
   const from = rest.flatMap(({ info }) => info.plugin ?? []);
   const own = rest.filter(({ info }) => info.source !== 'plugin').map(({ info }) => (info.source === 'user' ? 'yours' : "this project's"));
   if (first.info.source !== 'plugin' && from.length) first.info.instead = `${first.info.source === 'user' ? 'yours' : "this project's"}, instead of the one of ${and(from)}`;
-  if (first.info.source === 'plugin' && own.length) first.info.instead = `the one of ${first.info.plugin}, which your organisation requires, instead of ${and(own)}`;
+  if (first.info.source === 'plugin' && own.length) first.info.instead = `the one of ${first.info.plugin}, which your organisation allows only as signed, instead of ${and(own)}`;
   for (const { info } of rest) info.name = `${markOf(info)}:${info.name}`;
   return [first, ...rest];
 }
@@ -201,36 +208,4 @@ export function placeFor(cwd: string, name: string, flows: readonly FlowFile[]):
   }
   if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${file} is a link.`);
   return { file, old };
-}
-
-// ---------- What the user agreed to ----------
-
-/** Where the answer is kept: by project, and for a plugin's flow once for all of them */
-const keyOf = (cwd: string, f: FlowFile): string => (f.info.source === 'plugin' ? 'plugins' : trustKey(cwd));
-
-/** Who brought it, for the sentence that asks */
-export const cameWith = (f: FlowFile): string => (f.elsewhere ? 'is a file of another folder' : `came with ${f.info.plugin ? `the plugin ${f.info.plugin}` : 'this project'}`);
-
-/** … under which name there: a plugin's by its plugin's too, since two plugins may have one of a name. The bare one is from before. */
-const agreedAs = ({ info: { plugin, name } }: FlowFile): string[] => (plugin ? [`${plugin}:${bareName(name)}`, bareName(name)] : [bareName(name)]);
-
-/** The hash they agreed to before */
-const agreedTo = (app: App, cwd: string, f: FlowFile): string[] => agreedAs(f).flatMap((n) => app.config().flowsTrusted?.[keyOf(cwd, f)]?.[n] ?? []);
-
-/** The user has seen what this flow runs, as it is now. Their own files need no question. */
-export function agreed(app: App, cwd: string, f: FlowFile): boolean {
-  return f.info.source === 'user' || agreedTo(app, cwd, f).includes(f.hash);
-}
-
-/** For those who start flows while nobody looks: why this one does not start, and how to agree to it. '': it may. */
-export function toAgreeTo(app: App, cwd: string, f: FlowFile): string {
-  if (agreed(app, cwd, f)) return '';
-  const { name } = f.info;
-  return `"${name}" ${cameWith(f)}, and ${agreedTo(app, cwd, f).length ? 'it changed since you agreed to what it runs' : 'you have not agreed yet to what it runs'}. Start it once yourself in this project: /flow ${name} shows what it runs, and asks.`;
-}
-
-export function agree(app: App, cwd: string, f: FlowFile): void {
-  if (agreed(app, cwd, f)) return;
-  const key = keyOf(cwd, f);
-  app.updateConfig((c) => ({ ...c, flowsTrusted: { ...c.flowsTrusted, [key]: { ...c.flowsTrusted?.[key], [agreedAs(f)[0]]: f.hash } } }));
 }

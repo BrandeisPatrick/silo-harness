@@ -2,7 +2,7 @@ import type { PermissionMode, SandboxMark } from './permissions';
 import type { ImageInfo } from './images';
 import type { NextStep } from './next-step';
 import type { AutoBlock } from './auto-mode';
-import type { ArtifactInfo } from './workspace';
+import type { ArtifactInfo, FileChange } from './workspace';
 import type { EffortLevel } from './providers';
 import type { PromptChanges } from './config';
 
@@ -304,7 +304,7 @@ export type TranscriptItem =
   | { role: 'assistant'; text: string; at?: number }
   /** The model's thinking before the reply or the calls that follow; ms: how long it took, when known */
   | { role: 'thinking'; text: string; ms?: number }
-  | { role: 'tool'; name: string; args: string; result: string; ok: boolean; sandbox?: SandboxMark }
+  | { role: 'tool'; name: string; args: string; result: string; ok: boolean; sandbox?: SandboxMark; change?: FileChange }
   /** A submit_plan call is shown as a plan card instead of a tool row */
   | { role: 'plan'; plan: PlanInfo }
   /** A create_artifact call is shown as an artifact card instead of a tool row */
@@ -337,6 +337,7 @@ export interface SessionsApi {
    * after it are restored to their content at that point (changes made by commands are not undone), the messages
    * from it on are removed, and its text comes back for the composer. Only between runs. A file that something else may
    * have changed since stays as it is, unless `agreed` names it as sessions.filesBack does.
+   * With `talkOnly` every file stays, and the agent is told which it had changed.
    */
-  rewind(session: string, turn: number, agreed?: string[]): Promise<RewindResult>;
+  rewind(session: string, turn: number, agreed?: string[], talkOnly?: boolean): Promise<RewindResult>;
 }

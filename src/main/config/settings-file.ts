@@ -13,6 +13,7 @@ import { between, bool, describe, headerMap, httpUrl, intBetween, kind, nonNegat
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
 import { configDir, onMachine, parseJson, projectConfigDir, projectFolder } from '../platform';
 import { fileCheck, noProxyCheck, proxyCheck } from '../platform';
+import { signersCheck } from './signers';
 import { SUBAGENT_LIMITS } from './subagent-limits';
 import { handlerLabel, hooksSchema, validateHooks } from '../hooks';
 import { fileRules, parseRule } from '../permissions';
@@ -274,6 +275,7 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
   },
   flows: {
     limits: describe(flowLimits, 'Where a run of a flow stops and asks, for what its file leaves out: usd (default 5), minutes of work (default 60) and tokens (default none). Your own settings.json only.'),
+    signers: describe(signersCheck, 'Which accounts of this computer may sign as what in a flow: what its file says after "person:", and the names, e.g. { "finance director": ["mriedel"] }. "*" is for everything the list does not name. An organisation\'s list counts instead of yours. Your own settings.json only.'),
   },
   network: {
     proxy: describe(proxyCheck, 'The HTTP proxy for everything the app asks of the network, e.g. "http://proxy.example.com:8080" (with name:password@ when it wants them), or "none" for no proxy at all. Without it: HTTPS_PROXY and HTTP_PROXY, else the one macOS uses. Your own settings.json only.'),

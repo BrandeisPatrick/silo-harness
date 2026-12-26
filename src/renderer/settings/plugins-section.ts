@@ -470,7 +470,7 @@ export function pluginsSection(ctx: Ctx): Section {
       ...(p.instead ?? []).map((i) => {
         const whose = i.whose === 'user' ? 'yours' : 'project';
         const mine = i.whose === 'user' ? `Your ${i.kind}` : `The project's ${i.kind}`;
-        const says = i.behind ? `Its ${i.kind} ${i.name} goes before ${i.whose === 'user' ? 'yours' : "the project's"}, as your organisation requires it. The other one is ${whose}:${i.name}.` : `${mine} ${i.name} is used instead of its own${i.kind === 'case' ? '' : `, which is ${p.name}:${i.name}`}.`;
+        const says = i.behind ? `Its ${i.kind} ${i.name} goes before ${i.whose === 'user' ? 'yours' : "the project's"}, as your organisation allows the plugin only as signed. The other one is ${whose}:${i.name}.` : `${mine} ${i.name} is used instead of its own${i.kind === 'case' ? '' : `, which is ${p.name}:${i.name}`}.`;
         return h('div', { class: 'sp-plug-kept' }, h('span', {}, says), revealButton(dirname(i.file).replace(/\/$/, ''), `Reveal ${i.whose === 'user' ? 'your' : "the project's"} ${i.kind} ${i.name}`));
       }),
       ...movedBlock(

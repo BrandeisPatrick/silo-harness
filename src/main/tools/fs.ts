@@ -8,10 +8,12 @@ import { allCrlf, asCrlf, BOM, encodeText, localPart, WORKTREES_DIR } from '../p
 import { isOffice, isOfficePath, type Shown } from '../office';
 import type { Tool, ToolContext } from './types';
 import { askToRead, LeftOut, othersNote } from './closed';
+import { fileChange, keptChange } from './file-change';
 import { closestLines, fuzzyMatch } from './find-text';
 import { cellSources, isNotebookPath, notebookView, withSources } from './notebook';
 import { isCsvPath, officeImage, officeText, tableOf, wantsCells } from './office-files';
 import { readPdf } from './pdf';
+import { partOf, partsOf, wasRead } from './reads';
 import { savedOutputDir } from './saved-output';
 import { likeBefore, textToEdit } from './text-kept';
 import { formatBytes, truncate } from './types';
@@ -203,6 +205,9 @@ async function kindOf({ disk, file }: Place): Promise<'text' | 'pdf' | 'office' 
   return head.includes(0) && !starts(0xff, 0xfe) && !starts(0xfe, 0xff) ? { other: 'a binary file' } : 'text';
 }
 
+/** What is counted of an office file (Shown) */
+const unitOf = (file: string): string => (/\.pptx?$/i.test(file) ? 'slides' : /\.docx?$/i.test(file) ? 'lines' : 'rows');
+
 /** A PDF's text; one of another machine is fetched for it */
 async function pdfText({ disk, file }: Place, pages: unknown, signal?: AbortSignal): ReturnType<typeof readPdf> {
   if (!disk.host) return readPdf(file, pages, signal);
@@ -210,8 +215,8 @@ async function pdfText({ disk, file }: Place, pages: unknown, signal?: AbortSign
   try {
     const copy = path.join(dir, path.basename(file));
     fs.writeFileSync(copy, await disk.read(file));
-    const { text, shown } = await readPdf(copy, pages, signal);
-    return { text: text.replaceAll(copy, file), shown };
+    const { text, shown, data } = await readPdf(copy, pages, signal);
+    return { text: text.replaceAll(copy, file), shown, data };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -241,7 +246,8 @@ export const readFile: Tool = {
     if (refused) return { content: refused };
     const kind = await kindOf(place);
     if (kind === 'pdf') {
-      const { text, shown } = await pdfText(place, args.pages, ctx.signal);
+      const { text, shown, data } = await pdfText(place, args.pages, ctx.signal);
+      wasRead(ctx.sessionId, key, data, { part: partsOf('pages', shown) });
       // (write_document may replace it, once all of it was read)
       await rememberShown(ctx.sessionId, key, shown);
       return { content: text };
@@ -250,18 +256,25 @@ export const readFile: Tool = {
       const bytes = await disk.read(file);
       if (args.image) {
         const picture = await officeImage(file, bytes, Number(args.image), ctx);
+        wasRead(ctx.sessionId, key, bytes, { part: `picture ${Number(args.image)}` });
         await rememberShown(ctx.sessionId, key, []);
         return picture;
       }
       const { text, shown } = await officeText(file, bytes, args, ctx.signal);
+      wasRead(ctx.sessionId, key, bytes, { part: args.range ? [args.sheet, args.range].filter(Boolean).join(' ') : partsOf(unitOf(file), shown) });
       // (for edit_document, which finds what this showed, and for write_document)
       await rememberShown(ctx.sessionId, key, shown);
       return { content: text };
     }
     if (kind !== 'text') throw new Error(`${file} is ${kind.other} (${formatBytes((await disk.stat(file))?.size ?? 0)}), not text.${/image/.test(kind.other) && !disk.host ? ' show_image shows it to the user.' : ''}`);
     const table = isCsvPath(file);
-    if (table && wantsCells(args)) return { content: (await officeText(file, await disk.read(file), args, ctx.signal)).text };
-    const raw = table ? tableOf(await disk.read(file)) : (await disk.read(file)).toString('utf8');
+    const bytes = await disk.read(file);
+    if (table && wantsCells(args)) {
+      const { text } = await officeText(file, bytes, args, ctx.signal);
+      wasRead(ctx.sessionId, key, bytes, { part: String(args.range ?? '') });
+      return { content: text };
+    }
+    const raw = table ? tableOf(bytes) : bytes.toString('utf8');
     const view = isNotebookPath(file) ? notebookView(raw) : null;
     const data = view ? view.text : raw;
     const lines = data.split('\n');
@@ -274,18 +287,32 @@ export const readFile: Tool = {
     // (at least one, so that a file of one huge line can be read to its end)
     const was = seenOf(ctx.sessionId, key);
     let to = was && same(was, await stat(key)) ? was.lines : 0;
-    if (start <= to + 1) {
-      let shown = 0;
-      for (let used = 0; shown < numbered.length && (shown === 0 || used + numbered[shown].length < SHOWN_CHARS); shown++) used += numbered[shown].length + 1;
-      to = Math.max(to, start - 1 + shown);
-    }
-    await remember(ctx.sessionId, key, to >= lines.length - (lines[lines.length - 1] === '' ? 1 : 0) ? Infinity : to, Boolean(view));
+    let shown = 0;
+    for (let used = 0; shown < numbered.length && (shown === 0 || used + numbered[shown].length < SHOWN_CHARS); shown++) used += numbered[shown].length + 1;
+    if (start <= to + 1) to = Math.max(to, start - 1 + shown);
+    const all = lines.length - (lines[lines.length - 1] === '' ? 1 : 0);
+    await remember(ctx.sessionId, key, to >= all ? Infinity : to, Boolean(view));
+    if (shown) wasRead(ctx.sessionId, key, bytes, { part: partOf('lines', start, Math.min(start - 1 + shown, all), all) });
     let out = numbered.join('\n');
     if (start - 1 + limit < lines.length) out += `\n…(${lines.length} lines total; continue with offset=${start + limit})`;
     if (view) out += `\n[Jupyter notebook, ${view.cells} cell${view.cells === 1 ? '' : 's'}. To change a cell, use edit_file with its text as shown here.]`;
     return { content: truncate(out) };
   },
 };
+
+/** What a write_file call will write, settled before anybody is asked: the bytes, and what they change in the file as it is now */
+async function planWrite(args: Record<string, unknown>, ctx: ToolContext) {
+  const { disk, file } = await placeOf(ctx, args.path);
+  const key = disk.full(file);
+  const content = String(args.content ?? '');
+  if (isOfficePath(file)) throw new Error(`Not written: ${path.basename(file)} would be a text file that its program cannot open. write_document makes Word and Excel files (load_tools: documents).`);
+  const refused = await overwriteError(ctx.sessionId, key);
+  if (refused) throw new Error(refused);
+  const before = await disk.stat(file);
+  const was = before ? await disk.read(file) : null;
+  const { data, kept } = was ? likeBefore(was, content) : { data: Buffer.from(content), kept: '' };
+  return { disk, file, key, content, before, was, data, kept, change: fileChange('write', was, data) };
+}
 
 export const writeFile: Tool = {
   name: 'write_file',
@@ -298,27 +325,57 @@ export const writeFile: Tool = {
     },
     required: ['path', 'content'],
   },
+  changeOf: async (args, ctx) => (await planWrite(args, ctx)).change,
   async run(args, ctx) {
-    const { disk, file } = await placeOf(ctx, args.path);
-    const key = disk.full(file);
-    const content = String(args.content ?? '');
-    if (isOfficePath(file)) throw new Error(`Not written: ${path.basename(file)} would be a text file that its program cannot open. write_document makes Word and Excel files (load_tools: documents).`);
-    const refused = await overwriteError(ctx.sessionId, key);
-    if (refused) throw new Error(refused);
-    const approval = await ctx.approve('write_file', `${file}\n(${content.length} characters)`, file);
+    const { disk, file, key, content, before, was, data, kept, change } = await planWrite(args, ctx);
+    const approval = await ctx.approve('write_file', `${file}\n(${content.length} characters)`, file, { change });
     if (!approval.ok) return { content: approval.message };
-    // The file changed, or someone made one there, while the card waited
+    // Those bytes are written, or nothing is: the file may have changed, or someone made one there, while the card waited
     const changed = await overwriteError(ctx.sessionId, key);
     if (changed) throw new Error(changed);
-    const existed = Boolean(await disk.stat(file));
-    const { data, kept } = existed ? likeBefore(await disk.read(file), content) : { data: Buffer.from(content), kept: '' };
+    const moved = `Not written: ${file} changed on disk before it could be written. Read it again first.`;
+    const now = await disk.stat(file);
+    if ((before || now) && !same(before, now)) throw new Error(moved);
     await ctx.beforeChange(key, data);
-    await disk.write(file, data);
+    if (!(await disk.swap(file, was, data))) throw new Error(moved);
     await remember(ctx.sessionId, key, Infinity);
     // "Created" or "Wrote": the window's summary of a run of calls says which
-    return { content: existed ? `Wrote ${data.length} bytes to ${file}${kept}` : `Created ${file} (${data.length} bytes)` };
+    return { content: was ? `Wrote ${data.length} bytes to ${file}${kept}` : `Created ${file} (${data.length} bytes)`, change: keptChange(change) };
   },
 };
+
+/** What an edit_file call will write, settled before anybody is asked (planWrite) */
+async function planEdit(args: Record<string, unknown>, ctx: ToolContext) {
+  const { disk, file } = await placeOf(ctx, args.path);
+  const key = disk.full(file);
+  const { edits, multi } = editList(args);
+  if (isOfficePath(file)) throw new Error(`${path.basename(file)} is not a text file. edit_document changes Word and Excel files (load_tools: documents).`);
+  const stale = await staleError(ctx.sessionId, key);
+  if (stale) throw new Error(stale);
+  const before = await disk.stat(file);
+  const was = await disk.read(file);
+  const { data, encoding } = textToEdit(was, file, edits.map((e) => e.oldStr + e.newStr).join(''));
+  // Every replacement is found and made in memory first: one that does not match writes nothing
+  let updated = data;
+  const done: Applied[] = [];
+  for (const [i, e] of edits.entries()) {
+    try {
+      const r = (isNotebookPath(file) && applyToCells(updated, e, file)) || applyEdit(updated, e, file);
+      updated = r.text;
+      done.push(r);
+    } catch (err) {
+      if (!multi) throw err;
+      throw new Error(`edits[${i}]: ${(err as Error).message} Nothing was written: none of the ${edits.length} edits was made.`);
+    }
+  }
+  // In words, for rules, hooks and Auto mode's check: one replacement as it is; several as the lines of the file they
+  // span, before and after
+  const shown = multi ? changedLines(data, updated) : { old: done[0].target, new: edits[0].newStr };
+  const max = multi ? 20_000 : 800;
+  const preview = `${file}\n--- old\n${truncate(shown.old, max)}\n+++ new\n${truncate(shown.new, max)}`;
+  const next = encodeText(updated, encoding)!;
+  return { disk, file, key, edits, multi, before, was, next, encoding, done, preview, change: fileChange('edit', was, next) };
+}
 
 export const editFile: Tool = {
   name: 'edit_file',
@@ -343,45 +400,21 @@ export const editFile: Tool = {
     },
     required: ['path'],
   },
+  changeOf: async (args, ctx) => (await planEdit(args, ctx)).change,
   async run(args, ctx) {
-    const { disk, file } = await placeOf(ctx, args.path);
-    const key = disk.full(file);
-    const { edits, multi } = editList(args);
-    if (isOfficePath(file)) throw new Error(`${path.basename(file)} is not a text file. edit_document changes Word and Excel files (load_tools: documents).`);
-    const stale = await staleError(ctx.sessionId, key);
-    if (stale) throw new Error(stale);
-    const before = await stat(key);
-    const { data, encoding } = textToEdit(await disk.read(file), file, edits.map((e) => e.oldStr + e.newStr).join(''));
-    // Every replacement is found and made in memory first: one that does not match writes nothing
-    let updated = data;
-    const done: Applied[] = [];
-    for (const [i, e] of edits.entries()) {
-      try {
-        const r = (isNotebookPath(file) && applyToCells(updated, e, file)) || applyEdit(updated, e, file);
-        updated = r.text;
-        done.push(r);
-      } catch (err) {
-        if (!multi) throw err;
-        throw new Error(`edits[${i}]: ${(err as Error).message} Nothing was written: none of the ${edits.length} edits was made.`);
-      }
-    }
-    // The card shows every change: one replacement as it is; several as the lines of the file they span, before and after
-    const shown = multi ? changedLines(data, updated) : { old: done[0].target, new: edits[0].newStr };
-    const max = multi ? 20_000 : 800;
-    const preview = `${file}\n--- old\n${truncate(shown.old, max)}\n+++ new\n${truncate(shown.new, max)}`;
-    const approval = await ctx.approve('edit_file', preview, file);
+    const { disk, file, key, edits, multi, before, was, next, encoding, done, preview, change } = await planEdit(args, ctx);
+    const approval = await ctx.approve('edit_file', preview, file, { change });
     if (!approval.ok) return { content: approval.message };
     // The file changed while the card waited
-    const after = await stat(key);
-    if (!same(after, before)) throw new Error(`${file} changed on disk since you read it; read it again before editing.`);
-    const next = encodeText(updated, encoding)!;
+    const moved = `${file} changed on disk since you read it; read it again before editing.`;
+    if (!same(await disk.stat(file), before)) throw new Error(moved);
     await ctx.beforeChange(key, next);
-    await disk.write(file, next);
-    const was = seenOf(ctx.sessionId, key);
-    await remember(ctx.sessionId, key, was?.lines ?? 0, was?.asCells);
+    if (!(await disk.swap(file, was, next))) throw new Error(moved);
+    const read = seenOf(ctx.sessionId, key);
+    await remember(ctx.sessionId, key, read?.lines ?? 0, read?.asCells);
     const count = done.reduce((n, r) => n + r.count, 0);
     const notes = [...done.map((r, i) => (r.note ? `${multi ? `edits[${i}] ` : ''}${r.note}` : '')), encoding === 'latin1' ? 'not UTF-8, so edited as Latin-1' : ''].filter(Boolean).map((n) => `; ${n}`).join('');
-    return { content: `Edited ${file} (${multi ? `${edits.length} edits, ` : ''}${count} replacement${count === 1 ? '' : 's'}${notes})` };
+    return { content: `Edited ${file} (${multi ? `${edits.length} edits, ` : ''}${count} replacement${count === 1 ? '' : 's'}${notes})`, change: keptChange(change) };
   },
 };
 

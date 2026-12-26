@@ -47,11 +47,12 @@ function parse(bytes: Buffer, first: number, last: number, signal?: AbortSignal)
 }
 
 /** The text of a PDF's pages with a mark before each, as many as fit, and where to go on; and which pages these are */
-export async function readPdf(file: string, pages: unknown, signal?: AbortSignal): Promise<{ text: string; shown: Shown[] }> {
+export async function readPdf(file: string, pages: unknown, signal?: AbortSignal): Promise<{ text: string; shown: Shown[]; data: Buffer }> {
   const { first, last } = pageRange(pages);
   const { size } = await fs.stat(file);
   if (size > MAX_BYTES) throw new Error(`${file} is a PDF of ${formatBytes(size)}; ${formatBytes(MAX_BYTES)} is the most that is read.`);
-  const a = await parse(await fs.readFile(file), first, last, signal);
+  const data = await fs.readFile(file);
+  const a = await parse(data, first, last, signal);
   if (a.error === 'password') throw new Error(`${file} is a PDF locked with a password. Ask the user for a copy without one.`);
   if (a.error) throw new Error(`${file} is not a PDF that can be read (it may be damaged).`);
   if (first > a.total) throw new Error(`${file} has ${a.total} page${a.total === 1 ? '' : 's'}; there is no page ${first}.`);
@@ -61,5 +62,5 @@ export async function readPdf(file: string, pages: unknown, signal?: AbortSignal
   const body = a.pages.map((t, i) => `--- page ${first + i} ---\n${t.trim() ? (t.length > ROOM ? `${t.slice(0, ROOM)}\n…(the rest of this page is left out)` : t) : '(no text on this page: a picture or a scan)'}`).join('\n');
   const empty = a.pages.every((t) => !t.trim()) ? '\n[None of these pages has text: this looks like a scan, and reading it needs text recognition (OCR).]' : '';
   const cut = a.pages.findIndex((t) => t.length > ROOM);
-  return { text: `${head}\n${body}${empty}${to < wanted ? `\n…(continue with pages="${to + 1}-${wanted}")` : ''}`, shown: [{ name: '', from: first, to: cut < 0 ? to : first + cut - 1, of: a.total }] };
+  return { text: `${head}\n${body}${empty}${to < wanted ? `\n…(continue with pages="${to + 1}-${wanted}")` : ''}`, shown: [{ name: '', from: first, to: cut < 0 ? to : first + cut - 1, of: a.total }], data };
 }
