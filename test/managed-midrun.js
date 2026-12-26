@@ -129,7 +129,8 @@ const made = (f) => fs.existsSync(path.join(cwd, f));
     const { createApp } = dist('app/app.js');
     const { ArtifactStore } = dist('outputs/index.js');
     console.warn = () => {};
-    const stored = testConfig({ provider: 'acme', providers: { acme: service, other: { ...service, model: 'another' } }, workingDirectory: cwd, permissionMode: 'bypass', autoTitles: false, autoCompact: false });
+    const stored = testConfig({ provider: 'acme', providers: { acme: service, other: { ...service, model: 'another' } }, workingDirectory: cwd, permissionMode: 'bypass', autoTitles: false, autoCompact: false, timingLog: false });
+    // (no timing log: nothing waits for its last line, which would come back into a folder that goes)
     const app = createApp({ userData: path.join(tmp, 'app'), appRoot: root, loadConfig: () => settingsLayer.load(stored), saveConfig: () => {}, artifacts: new ArtifactStore({ root: path.join(tmp, 'artifacts'), rendererDir: path.join(root, 'dist/renderer') }) });
     // (so seldom that only the run itself looks)
     const settings = setupSettings(app, { pollMs: 1_000_000 });
@@ -142,7 +143,6 @@ const made = (f) => fs.existsSync(path.join(cwd, f));
     check('the app: the same, by the run itself', !made('w1') && !offered().includes('write_file'), offered());
     check('… which keeps the model it began with', models.every((m) => m === 'mock-model') && app.config().provider === 'other', [models, app.config().provider]);
     settings.dispose();
-    // (what it has yet to write is written before its folder goes)
     await app.runQuit();
   }
 
