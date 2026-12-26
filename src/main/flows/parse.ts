@@ -79,9 +79,12 @@ function readShape(text: string): FlowStep['gives'] | null {
   return words.length > 1 ? { oneOf: words } : null;
 }
 
+/** A plugin's own folders, which are filled in where it is installed (workspace/plugins.ts) */
+const PLUGIN_FOLDER = /\$\{(?:CLAUDE_)?PLUGIN_(?:ROOT|DATA)\}/g;
+
 /** The {words} of a text and their lines; one in a code block is an example, not a word to fill in */
-function wordsIn(body: Part['body']): { word: string; line: number }[] {
-  return body.filter((l) => !l.code).flatMap((l) => [...l.text.matchAll(/\{([\w-]+)\}/g)].map((m) => ({ word: m[1], line: l.line })));
+function wordsIn(body: Part['body'], plugin: boolean): { word: string; line: number }[] {
+  return body.filter((l) => !l.code).flatMap((l) => [...(plugin ? l.text.replace(PLUGIN_FOLDER, '') : l.text).matchAll(/\{([\w-]+)\}/g)].map((m) => ({ word: m[1], line: l.line })));
 }
 
 /** Cuts the text after the front matter at its ## and ### headings, each with the settings right under it */
@@ -184,6 +187,7 @@ class Steps {
     private parts: Part[],
     private asks: string[],
     private bad: (line: number, text: string, warning?: boolean) => void,
+    private plugin = false,
   ) {
     parts.forEach((p, at) => {
       for (const part of [p, ...p.kids]) {
@@ -375,7 +379,7 @@ class Steps {
   /** Every {word} of a step's text stands for something */
   private words(p: Part, step: FlowStep): void {
     const known = [...this.asks, ...KNOWN_WORDS, ...(step.each ? [step.each.word] : [])];
-    for (const { word, line } of wordsIn(p.body)) if (!known.includes(word)) this.bad(line, `Nothing fills in {${word}}.${didYouMean(word, known)} Ask for it under "asks" at the top, or write it without the braces.`);
+    for (const { word, line } of wordsIn(p.body, this.plugin)) if (!known.includes(word)) this.bad(line, `Nothing fills in {${word}}.${didYouMean(word, known)} Ask for it under "asks" at the top, or write it without the braces.`);
     // A command runs as it is written: an answer put into it could be a command of its own
     if (step.command) for (const [all, word] of step.command.matchAll(/\{([\w-]+)\}/g)) if (this.asks.includes(word)) this.bad(p.set.run!.line, `run: ${all} is not filled in here, because a command runs as it is written. Let an agent run it: "- may: run commands" and the command in the text.`);
   }
@@ -405,8 +409,8 @@ export function parseFlow(raw: string, from: FlowSource): FlowInfo {
   const top = readTop(fm.data, lineOf, (line, text, warning) => (fm.error && warning ? undefined : bad(line, text, warning)), from.file);
   const { background, parts } = cut(lines, fm.present ? (end < 0 ? 1 : end + 1) : 0, bad);
   const asked = top.asks.map((a) => a.name);
-  for (const { word, line } of wordsIn(background)) if (!asked.includes(word) && !KNOWN_WORDS.includes(word)) bad(line, `Nothing fills in {${word}}.${didYouMean(word, [...asked, ...KNOWN_WORDS])} Ask for it under "asks" at the top, or write it without the braces.`);
-  const steps = new Steps(parts, asked, bad).read();
+  for (const { word, line } of wordsIn(background, from.source === 'plugin')) if (!asked.includes(word) && !KNOWN_WORDS.includes(word)) bad(line, `Nothing fills in {${word}}.${didYouMean(word, [...asked, ...KNOWN_WORDS])} Ask for it under "asks" at the top, or write it without the braces.`);
+  const steps = new Steps(parts, asked, bad, from.source === 'plugin').read();
   if (!steps.length) bad(lines.length, 'The flow has no steps. A step is a "## " heading with a text under it that says what to do.');
   if (from.agents) {
     for (const p of parts.flatMap((x) => [x, ...x.kids])) {
