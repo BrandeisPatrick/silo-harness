@@ -356,6 +356,27 @@ const items = () => (fs.existsSync(chain) ? JSON.parse(fs.readFileSync(chain, 'u
   check('8: a secret typed for one address does not go to another on the way back', saved() === 'secret-for-a', saved());
   await svc.remove('srv');
 
+  // ---------- 10. A plugin that brings the one it builds on ----------
+  const shelf = (kit = {}) => {
+    write(path.join(tmp, 'shelf', '.claude-plugin/marketplace.json'), { name: 'shelf', plugins: ['ground', 'floor', 'house'].map((name) => ({ name, source: `./${name}` })) });
+    write(path.join(tmp, 'shelf', 'ground/.claude-plugin/plugin.json'), { name: 'ground', version: '1.0.0' });
+    write(path.join(tmp, 'shelf', 'ground/settings.json'), { maxTurns: 10 });
+    write(path.join(tmp, 'shelf', 'floor/.claude-plugin/plugin.json'), { name: 'floor', version: '1.0.0', dependencies: ['ground'] });
+    write(path.join(tmp, 'shelf', 'floor/settings.json'), { maxTurns: 20 });
+    write(path.join(tmp, 'shelf', 'house/.claude-plugin/plugin.json'), { name: 'house', version: '1.0.0', dependencies: ['floor'] });
+    write(path.join(tmp, 'shelf', 'house/settings.json'), { maxTurns: 30, ...kit });
+    return path.join(tmp, 'shelf');
+  };
+  const before = load().maxTurns;
+  const { catalog } = await svc.fetch(shelf());
+  const card = await svc.pick(catalog.token, 'house');
+  const setsOf = (r) => r.sets.map((x) => [x.key, x.before, x.after, !!x.asks]);
+  check('10: the card holds a plugin against the base that comes with it', same(setsOf(card), [['maxTurns', '10', '30', true]]), card.sets);
+  check('10: … and that base against the one it brings', same(card.brings.map((b) => [b.name, ...setsOf(b)]), [['ground', ['maxTurns', String(before), '10', false]], ['floor', ['maxTurns', '10', '20', true]]]), card.brings.map((b) => b.sets));
+  await svc.install(card.token, {}, { agree: { house: ['maxTurns'], floor: [] } });
+  check('10: installed, what was asked is what waits', load().maxTurns === 30 && of('floor').sets[0].asks && !of('floor').sets[0].agreed && of('house').sets[0].agreed === true, [load().maxTurns, of('floor').sets, of('house').sets]);
+  for (const name of ['house', 'floor', 'ground']) await svc.remove(name);
+
   // ---------- 7. Two of Silo at once ----------
   const plugins = path.join(config, 'plugins');
   const lock = path.join(plugins, '.lock');

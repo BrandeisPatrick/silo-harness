@@ -32,7 +32,7 @@ A plugin can ask for an address, a token, a folder or a choice. The fields are o
 
 ### Plugins that need others
 
-What a plugin needs from its own marketplace is installed with it, and the card lays out each one in full. What it needs from elsewhere is named, with its link when the plugin gives one, for you to install. When one is missing, off, or another version than asked for, the row says so.
+What a plugin needs from its own marketplace is installed with it, and the card lays out each one in full, with every yes: what the plugin loosens of one that comes with it is asked as if that one were there. What it needs from elsewhere is named, with its link when the plugin gives one, for you to install. When one is missing, off, or another version than asked for, the row says so.
 
 ## From the terminal
 

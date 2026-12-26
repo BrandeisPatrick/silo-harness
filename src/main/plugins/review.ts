@@ -21,6 +21,8 @@ type Shown = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { local?:
 export interface Around {
   layer?: SettingsLayer;
   on?: readonly InstalledPlugin[];
+  /** Those that are on now, where some of `on` only come along with it */
+  here?: readonly InstalledPlugin[];
 }
 
 /** The settings as the window sees them: whether a secret is set, never what to */
@@ -46,9 +48,9 @@ function overBudget(text: string, name: string, on: readonly InstalledPlugin[]):
   return `INSTRUCTIONS.md is ${kb(text.length)}${others && text.length <= INSTRUCTIONS_BUDGET ? `, and with those of your other plugins ${kb(text.length + others)}` : ''}: a session is told ${kb(INSTRUCTIONS_BUDGET)} of instructions in all, your own included, so the end of it is left out`;
 }
 
-export function pluginFacts(p: Shown, { layer = settingsLayer, on = [] }: Around = {}): PluginFacts {
+export function pluginFacts(p: Shown, { layer = settingsLayer, on = [], here = on }: Around = {}): PluginFacts {
   const problems = [...p.pkg.problems];
-  const { sets, problems: wrong } = setsOf(p, layer, on);
+  const { sets, problems: wrong } = setsOf(p, layer, on, here);
   problems.push(...wrong);
   const instructions = pluginInstructions(p);
   const tooLong = overBudget(instructions, p.name, on);

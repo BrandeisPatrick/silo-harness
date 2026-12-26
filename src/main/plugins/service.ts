@@ -104,8 +104,9 @@ export class Plugins {
     });
   }
 
-  private facts(p: Parameters<typeof pluginFacts>[0], there = installedPlugins(this.dir)): ReturnType<typeof pluginFacts> {
-    return pluginFacts(p, { layer: this.o.layer, on: there.filter((x) => x.record.enabled) });
+  private facts(p: Parameters<typeof pluginFacts>[0], there = installedPlugins(this.dir), now = there): ReturnType<typeof pluginFacts> {
+    const [on, here] = [there, now].map((l) => l.filter((x) => x.record.enabled));
+    return pluginFacts(p, { layer: this.o.layer, on, here });
   }
 
   /** Fetches a link or a folder: one plugin's review, or the list to pick from. */
@@ -638,20 +639,22 @@ export class Plugins {
 
   private review(token: string, s: Staged): PluginReview {
     const old = this.installedAs(s.name);
-    const shown = (name: string, root: string, pkg: PluginPackage, record: Staged['record'] & Pick<PluginRecord, 'options' | 'agreed'>) => this.facts({ name, root, data: pluginData(name, this.dir), pkg, record, local: localLayer(this.dir, name) });
-    const own = (x: Staged) => {
+    const installed = installedPlugins(this.dir);
+    // As each will be there once this is installed. It is held against those that will be there with it: the one it
+    // builds on may come along, and what loosens that one is a question of this card
+    const will = (x: Staged): InstalledPlugin => {
       const had = this.installedAs(x.name);
-      return { ...x.record, ...(had && sameOrigin(had, x.record) ? { options: this.given(x), agreed: had.agreed } : {}) };
+      return { name: x.name, root: x.copy, data: pluginData(x.name, this.dir), pkg: x.pkg, record: { installedAt: 0, updatedAt: 0, ...x.record, enabled: had?.enabled ?? true, ...(had && sameOrigin(had, x.record) ? { options: this.given(x), agreed: had.agreed } : {}) } };
     };
+    const after = [...installed.filter((p) => !s.brings.some((b) => b.name === p.name)), ...s.brings.map(will)];
+    const shown = (p: InstalledPlugin, there = installed) => this.facts({ ...p, local: localLayer(this.dir, p.name) }, there, installed);
     const asks = <T extends Pick<PluginFacts, 'sets'>>(x: Staged, of: T): T => ({ ...of, sets: [...this.sent(x), ...of.sets] });
-    const facts = shown(s.name, s.copy, s.pkg, own(s));
-    const now: InstalledPlugin | undefined = old ? installedPlugins(this.dir).find((p) => p.name === s.name) : undefined;
-    // What will be there: its needs that this leaves unmet are said now
-    const after = [...installedPlugins(this.dir).filter((p) => !s.brings.some((b) => b.name === p.name)), ...s.brings.map((b) => ({ name: b.name, pkg: b.pkg, record: { ...b.record, enabled: true } as PluginRecord }))];
+    const facts = shown(will(s), after);
+    const now = installed.find((p) => p.name === s.name);
     facts.problems.push(...unmet(s.pkg.needs, after));
-    const brings = s.brings.map((b) => asks(b, shown(b.name, b.copy, b.pkg, own(b))));
+    const brings = s.brings.map((b) => asks(b, shown(will(b), after)));
     if (!old || !now) return { ...facts, token, brings, gone: [] };
-    const was = shown(now.name, now.root, now.pkg, now.record);
+    const was = shown(now);
     return { ...facts, ...asks(s, against(facts, was)), token, brings, replaces: { version: was.version, commit: was.commit, source: was.source }, ...(!s.brings.length && old.hash === s.record.hash && JSON.stringify(old.entry) === JSON.stringify(s.record.entry) ? { same: true } : {}) };
   }
 }
