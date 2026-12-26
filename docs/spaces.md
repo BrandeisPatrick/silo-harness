@@ -108,7 +108,7 @@ The receipt says what was removed and when, how many runs of flows went with it 
 
 | Command | |
 | --- | --- |
-| `silo space list` | Every space; `*` marks the one you are in |
+| `silo space list` | Every space, with its plugins and their versions; `*` marks the one you are in |
 | `silo space show [<name>]` | What one holds |
 | `silo space cost [<name>] [--month 2026-12]` | What each came to in a month (this one without `--month`): runs, model calls, tokens and dollars, to bill by |
 | `silo space new <name> [--colour C] [--git "Name <address>"] [--mine skills,agents,instructions,mcp]` | Makes one |

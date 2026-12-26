@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SpaceInfo } from '../../shared/spaces';
 import { isRecord, readJson, readSpace, spaceDataDir, spaceFolder, workedIn } from '../platform';
-import { readRecords } from '../workspace';
+import { pluginRefused, readPackage, readRecords } from '../workspace';
 import { fileKeys } from './file-keys';
 
 export interface SpaceContents {
@@ -86,6 +86,20 @@ export function signInsOf(name: string): string[] {
   for (const [plugin, r] of Object.entries(readRecords(path.join(spaceFolder(name), 'plugins')))) if (Object.keys(r.options ?? {}).length) out.push(`the settings of the plugin ${plugin}`);
   if (fs.existsSync(path.join(data, 'Partitions', 'browser'))) out.push('the sites the Browser pane is signed in to');
   return [...new Set(out)];
+}
+
+/** The plugins of a space: which version of each, and whether it is on. Another space's files are only read */
+export function pluginsOf(name: string): { name: string; version: string; on: boolean }[] {
+  const dir = path.join(spaceFolder(name), 'plugins');
+  return Object.entries(readRecords(dir)).map(([plugin, r]) => {
+    let version = '';
+    try {
+      version = readPackage(path.join(dir, plugin), { entry: r.entry, fallback: plugin }).version;
+    } catch {
+      /* the list in the space itself says what is wrong with it */
+    }
+    return { name: plugin, version, on: r.enabled && !pluginRefused(r) };
+  });
 }
 
 /** What a removal writes down before it deletes anything, until the space is gone */

@@ -42,7 +42,7 @@ export function newPlugin(dir: string, need?: PluginNeed): { name: string; files
     'settings.json': { $schema: SCHEMA, permissions: { deny: ['Read(**/.env)'] } },
     'INSTRUCTIONS.md': '- Say what you changed and how you checked it.\n',
     'skills/hello/SKILL.md': `---\nname: hello\ndescription: Says what this setup is for. Use it when somebody asks what ${name} does.\n---\n\nSay in two sentences what the plugin ${name} sets up. Replace this skill with one of your own.\n`,
-    'README.md': `# ${name}\n\nInstall it: \`silo plugin install <the Git link of this folder>\`\n\n- \`settings.json\`: settings for everyone who installs it. Their own go over them.\n- \`INSTRUCTIONS.md\`: what every session is told, beside the project's own files. Keep it short.\n- \`prompts/<part>.md\`: a part of the system prompt in your words.\n- \`skills/\`, \`agents/\`, \`flows/\`, \`hooks/hooks.json\`, \`.mcp.json\`: what else it brings.\n\nBefore you push: \`silo plugin check .\`\n`,
+    'README.md': `# ${name}\n\nInstall it: \`silo plugin install <the Git link of this folder>\`\n\n- \`settings.json\`: settings for everyone who installs it. Their own go over them.\n- \`INSTRUCTIONS.md\`: what every session is told, beside the project's own files. Keep it short.\n- \`prompts/<part>.md\`: a part of the system prompt in your words.\n- \`skills/\`, \`agents/\`, \`flows/\`, \`hooks/hooks.json\`, \`.mcp.json\`: what else it brings.\n- \`cases/\`: examples that show it works; \`silo cases\` tries them.\n\nBefore you push: \`silo plugin check .\`\n`,
   };
   for (const [f, content] of Object.entries(files)) {
     const at = path.join(dir, f);

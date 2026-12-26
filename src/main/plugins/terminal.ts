@@ -21,9 +21,12 @@ export function partsLine(p: Pick<PluginFacts, 'parts' | 'sets' | 'instructions'
 }
 
 /** A plugin's settings, a line each: the key, what it is set to, what it is */
-export function settingLines(settings: PluginSetting[]): string[] {
+export function settingLines(settings: PluginSetting[], given: Record<string, unknown> = {}): string[] {
   const wide = Math.max(0, ...settings.map((s) => s.key.length));
-  const shown = (s: PluginSetting) => (s.secret ? (s.set ? '(saved)' : '') : s.value === undefined ? '' : [s.value].flat().join(', ')) || (s.required ? '(needed)' : '(not set)');
+  const shown = (s: PluginSetting) => {
+    const value = given[s.key] || s.value;
+    return (s.secret ? (given[s.key] ? '(given)' : s.set ? '(saved)' : '') : value === undefined ? '' : [value].flat().join(', ')) || (s.required ? '(needed)' : '(not set)');
+  };
   const most = Math.min(30, Math.max(0, ...settings.map((s) => shown(s).length)));
   return settings.flatMap((s) => [`  ${s.key.padEnd(wide)}  ${shown(s).padEnd(most)}  ${s.title}${s.choices ? `: ${s.choices.join(', ')}` : ''}${s.secret ? ' (a secret)' : ''}${mark(s)}`, ...(s.says ? [`  ${' '.repeat(wide)}  ${s.says}`] : [])]);
 }
@@ -74,7 +77,7 @@ const changeText = (c: PluginFileChange): string => [`  ${c.file}  ${CHANGE[c.ki
 /** Whose key signed it, by the name its marketplace gives that key */
 const signedText = ({ signed: s }: Pick<PluginFacts, 'signed'>): string => (!s ? 'not signed' : s.by ? `signed by ${s.by}` : `signed, with a key that nobody here names (${s.key.slice(-12)})`);
 
-function factsText(r: PluginFacts & Partial<PluginReview>): string {
+function factsText(r: PluginFacts & Partial<PluginReview>, given: Record<string, unknown> = {}): string {
   const wide = Math.min(44, Math.max(0, ...r.parts.map((p) => p.name.length)));
   const line = (p: PluginPart) => {
     const text = p.kind === 'hook' || p.kind === 'server' ? p.detail : p.detail.length > 90 ? `${p.detail.slice(0, 89)}…` : p.detail;
@@ -97,7 +100,7 @@ function factsText(r: PluginFacts & Partial<PluginReview>): string {
     ...(r.parts.length || r.sets.length || r.instructions ? [] : ['', r.needs.length ? `Brings together ${r.needs.map((n) => n.name).join(', ')}.` : 'Holds nothing this app uses.']),
     ...setLines(r.sets),
     ...(told.length ? ['', 'Tells every session:', ...told.slice(0, MAX_TOLD).map((l) => `  ${l}`.trimEnd()), ...(told.length > MAX_TOLD ? [`  … and ${told.length - MAX_TOLD} more lines`] : [])] : []),
-    ...(r.settings.length ? ['', 'Its settings:', ...settingLines(r.settings)] : []),
+    ...(r.settings.length ? ['', 'Its settings:', ...settingLines(r.settings, given)] : []),
     ...(r.changes?.length ? ['', 'Its files that are not the same:', ...r.changes.map(changeText)] : []),
     ...(r.gone?.length ? ['', `No longer in it: ${r.gone.join(', ')}`] : []),
     ...(r.notes.length ? ['', `Not used here: ${r.notes.join('; ')}`] : []),
@@ -112,9 +115,9 @@ function placeText(was: NonNullable<PluginReview['replaces']>, r: Pick<PluginRev
   return was.other ? `${place} It is from somewhere else, so it does not get what you filled in and agreed to there.` : `${place} What is new or changed is marked.`;
 }
 
-/** What a fetched plugin holds, and before it the plugins it brings */
-export function reviewText(r: PluginReview): string {
-  return [...r.brings.map((b) => `${factsText(b)}\n\n--- needed by ${r.name}:\n`), factsText(r)].join('\n');
+/** What a fetched plugin holds, and before it the plugins it brings. `given`: values for its settings that came with the command */
+export function reviewText(r: PluginReview, given: Record<string, unknown> = {}): string {
+  return [...r.brings.map((b) => `${factsText(b)}\n\n--- needed by ${r.name}:\n`), factsText(r, given)].join('\n');
 }
 
 /** "the flow claim (~/.silo-harness/flows/claim.md)" */

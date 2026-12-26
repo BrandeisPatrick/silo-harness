@@ -232,6 +232,12 @@ const one = (r, file) => (r.mine ?? []).find((m) => m.file === file);
   check('9: silo plugin install: the same is the same, and a new address waits for a yes', asked.code === 0 && /is installed, and this is the same version/.test(asked.out) && went.code === 1 && /nothing was changed\. Add --yes to take it from there/.test(went.err) && mv().source === `${shop} · moving`, [asked, went]);
   const yes9 = silo('plugin', 'install', path.join(shop, 'moving'), '--yes');
   check('9: … and says where it was from and where it is from now', yes9.code === 0 && yes9.out.includes('moving comes from ~/shop/moving now, not from ~/shop · moving any more. The version is the same.') && mv().source === path.join(shop, 'moving') && same(readRecords(plugins).moving.options, whole.options), yes9);
+  // What is given with the command is in the review that it prints
+  tree(path.join(tmp, 'asks'), { '.claude-plugin/plugin.json': { name: 'asks', version: '1.0.0', ...FIELDS } });
+  process.env.MY_T = 'SECRET-U';
+  const gives = silo('plugin', 'install', path.join(tmp, 'asks'), '--yes', '--set', 'region=EU-1', '--set-env', 'token=MY_T');
+  check('10: the review shows a value given with --set, and that a secret is there', gives.code === 0 && /region +EU-1 +Region/.test(gives.out) && /token +\(given\) +Token/.test(gives.out) && !/needed/.test(gives.out) && !/SECRET-U/.test(gives.out), gives);
+  await svc.remove('asks');
   // Another one of that name is another plugin: nothing goes to it
   const stranger = tree(path.join(tmp, 'stranger'), { '.claude-plugin/plugin.json': { name: 'moving', version: '1.2.0', ...FIELDS } });
   r = (await svc.fetch(stranger)).review;

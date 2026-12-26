@@ -302,6 +302,17 @@ const silo = (args, { env = {}, input } = {}) => {
   // ---------- The command ----------
   const listed = silo(['space', 'list', '--json'], { env: { SILO_SPACE: 'acme' } });
   check('silo space list: every space, and the one it is in', listed.code === 0 && same(JSON.parse(listed.out).spaces.map((s) => [s.name, s.colour]), [['acme', 'blue'], ['globex', 'red']]) && JSON.parse(listed.out).here === 'acme', listed);
+  // Which customer has which version of a kit (all of it as it is on the disk: another space's files are only read)
+  const kitIn = (name, version, enabled) => {
+    write(at(`.silo-harness/spaces/${name}/plugins/claims-kit/.claude-plugin/plugin.json`), { name: 'claims-kit', version });
+    write(at(`.silo-harness/spaces/${name}/plugins/.installed.json`), { version: 1, plugins: { 'claims-kit': { source: 'https://x.example/kit.git', hash: 'x', enabled } } });
+  };
+  kitIn('acme', '1.1.0', true);
+  kitIn('globex', '1.0.0', false);
+  const beside = () => fs.readdirSync(at('.silo-harness/spaces/globex/plugins')).sort();
+  const [kits, kitsJson] = [silo(['space', 'list']), JSON.parse(silo(['space', 'list', '--json']).out)];
+  check('silo space list: the plugins of each with their versions', /^ +acme +blue +claims-kit 1\.1\.0$/m.test(kits.out) && /^ +globex +red +claims-kit 1\.0\.0 \(off\)$/m.test(kits.out) && same(kitsJson.spaces.map((s) => s.plugins), [[{ name: 'claims-kit', version: '1.1.0', on: true }], [{ name: 'claims-kit', version: '1.0.0', on: false }]]) && same(beside(), ['.installed.json', 'claims-kit']), [kits, kitsJson, beside()]);
+  for (const name of ['acme', 'globex']) fs.rmSync(at(`.silo-harness/spaces/${name}/plugins`), { recursive: true });
   const made = silo(['space', 'new', 'initech', '--colour', 'teal', '--git', 'Bo <bo@initech.example>', '--mine', 'skills, agents']);
   check('silo space new: colour, name for git and what it shares', made.code === 0 && same([P.readSpace('initech')].map(({ createdAt, ...s }) => s), [{ name: 'initech', colour: 'teal', git: { name: 'Bo', email: 'bo@initech.example' }, useMine: ['skills', 'agents'] }]), made);
   check('… and says what is wrong with them', [['space', 'new'], ['space', 'new', 'x', '--colour', 'mauve'], ['space', 'new', 'x', '--git', 'Bo'], ['space', 'new', 'x', '--mine', 'keys'], ['space', 'new', 'a', 'b'], ['space', 'show'], ['space', 'fly']].every((a) => silo(a).code !== 0) && P.listSpaces().length === 3);

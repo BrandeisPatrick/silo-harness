@@ -128,8 +128,10 @@ export async function removeSpace(name: string, was: SpaceContents, keepLog?: (b
   for (const f of [path.basename(removingFile(name)), ...(log ? ['audit'] : [])]) fs.rmSync(path.join(aside, 'data', f), { recursive: true, force: true });
 
   let movedTo = 'the Trash';
-  if (trashStandIn()) await trashItem(aside);
   // (or the app was quicker: then it is in the Trash)
+  if (trashStandIn()) await trashItem(aside).catch((err: unknown) => {
+    if (fs.existsSync(aside)) throw err;
+  });
   else if (!trashed(aside) && fs.existsSync(aside)) movedTo = `${path.dirname(aside)} (the app moves it to the Trash the next time it is open)`;
   return {
     receipt: `The space "${name}" was removed from this computer.`,

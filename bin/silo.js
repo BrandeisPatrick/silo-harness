@@ -248,7 +248,7 @@ The names "ollama" and "portkey" belong to the built-in providers.`,
   config: `Usage: silo config <path|get|set|unset> ...
 
   config path                  where settings.json (yours) and config.json (the window's) are
-  config get [<key>]           a field the app uses, or all of them; keys show as set / not set
+  config get [<key>]           a field the app uses, a block such as limits, or all of them; keys show as set / not set
   config set <key> <value>     e.g. config set theme dark, config set maxTurns 60, config set ollama.model qwen3:8b
   config set <key> --stdin     for a secret (portkey.apiKey, portkey.providerApiKey, env.SOME_KEY): read from standard input
   config unset <key>
@@ -772,6 +772,14 @@ async function configCmd(sub, pos, flags) {
         const shown = displayValue(key, v);
         emit(v === undefined ? `${key} is not set in your settings.json` : typeof shown === 'string' ? shown : JSON.stringify(shown), { key, value: shown === undefined ? null : shown, source: 'settings.json' });
         return;
+      }
+      // A block by its name ("limits"): the fields of it that are set
+      const block = fields.filter((f) => f.startsWith(`${key}.`));
+      if (block.length && !fields.includes(key)) {
+        const set = block.map((f) => [f.slice(key.length + 1), displayValue(f, getPath(cfg, f)), sourceOf(f)]).filter(([, v]) => v !== undefined && v !== 'not set');
+        if (!set.length) fail(`"${key}" is not set`);
+        const value = Object.fromEntries(set.map(([f, v]) => [f, v]));
+        return emit(JSON.stringify(value, null, 2), { key, value, source: [...new Set(set.map(([, , from]) => from))].join(', ') });
       }
       if (!fields.includes(key) && !/^providers\.[^.]+$/.test(key)) fail(`"${key}" is not a setting (see: silo config --help)`, 2);
       const v = displayValue(key, getPath(cfg, key));
@@ -1500,7 +1508,7 @@ async function agreeAndInstall(svc, r, verb, flags) {
   const { siloCommand } = load('platform/index.js');
   const values = settingsFrom(flags, r.settings);
   const reviewed = [...r.brings, r];
-  if (!JSON_OUT) process.stdout.write(`${reviewText(r)}\n\n`);
+  if (!JSON_OUT) process.stdout.write(`${reviewText(r, values)}\n\n`);
   const answers = answersFrom(flags, reviewed);
   const canAsk = process.stdin.isTTY && process.stdout.isTTY && !JSON_OUT;
   if (!flags.yes && !(canAsk && (await askYesNo(r.moves ? `Take ${r.name} from ${r.source} from now on?` : `${verb} ${r.name}?`)))) {
@@ -1580,6 +1588,7 @@ async function pluginCmd(sub, args, flags) {
   const only = (n, what) => {
     if (extra || (!name && n)) fail(`plugin ${sub} takes ${what} (see: silo plugin --help)`, 2);
   };
+  const find = () => svc.list().find((p) => p.name === name) ?? fail(`there is no plugin "${name}"`, 1);
   try {
     if (sub === 'list') {
       if (name) fail('plugin list takes no arguments', 2);
@@ -1674,8 +1683,6 @@ async function pluginCmd(sub, args, flags) {
     }
     if (sub === 'diff') {
       if (!name) fail('plugin diff takes a name, then the files you want to see (see: silo plugin --help)', 2);
-      const find = () => svc.list().find((p) => p.name === name);
-      if (!find()) fail(`there is no plugin "${name}"`, 1);
       for (const file of flags.take) await svc.useOwn(name, file);
       const moved = find().local?.moved ?? [];
       const files = [];
@@ -1692,16 +1699,12 @@ async function pluginCmd(sub, args, flags) {
     }
     if (sub === 'agree') {
       if (!name) fail('plugin agree takes a name, then the settings you say yes to (see: silo plugin --help)', 2);
-      const find = () => svc.list().find((p) => p.name === name);
-      if (!find()) fail(`there is no plugin "${name}"`, 1);
       for (const key of args.slice(1)) await svc.agree(name, key, !flags.undo);
       const sets = find().sets.filter((s) => s.asks);
       return emit(sets.length ? sets.map((s) => setText(s, Math.max(...sets.map((x) => x.key.length)))).join('\n') : `${name} asks for no yes.`, { name, sets });
     }
     if (sub === 'set') {
       if (!name) fail('plugin set takes a name, then <key>=<value> (see: silo plugin --help)', 2);
-      const find = () => svc.list().find((p) => p.name === name);
-      if (!find()) fail(`there is no plugin "${name}"`, 1);
       const values = settingsFrom(flags, find().settings, args.slice(1));
       if (Object.keys(values).length) await svc.setOptions(name, values);
       const { settings } = find();

@@ -143,7 +143,7 @@ silo provider test
 | `provider use <name> [--model ID]` | Selects it, and sets its model. Works for `ollama` and `portkey` too. |
 | `provider test [<name>]` | One tiny chat completion: `ok  OpenRouter · anthropic/claude-sonnet-4.5  (812 ms)`, or the service's error in plain words. |
 | `config path` | Where settings.json and config.json are. |
-| `config get [<key>]` | What the app uses: one field, or all of them. Keys show as `set` / `not set`. |
+| `config get [<key>]` | What the app uses: one field, a block by its name (`config get limits`), or all of them. Keys show as `set` / `not set`. |
 | `config set <key> <value>` | Sets a field in settings.json, checked by the app's own rules (`config set theme dark`, `config set maxTurns 60`, `config set dreaming.time 04:30`). |
 | `config set <key> --stdin` | For a secret (`portkey.apiKey`, `env.SOME_API_KEY`): the value is read from standard input. |
 | `config unset <key>` | Removes a field from settings.json. |

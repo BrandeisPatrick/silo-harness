@@ -133,10 +133,12 @@ module.exports = ({ load, fail, emit, json, askYesNo, appVersion, configJsonFile
     if (rest.length > 1) fail(`space ${sub} takes one name`, 2);
     if (flags.month !== undefined && sub !== 'cost') fail(`space ${sub ?? 'list'} does not take --month (see: silo space --help)`, 2);
     if (!sub || sub === 'list') {
-      const all = listSpaces();
+      const { pluginsOf } = load('spaces/index.js');
+      const all = listSpaces().map((s) => ({ ...s, plugins: pluginsOf(s.name) }));
       const here = currentSpace()?.name;
-      const wide = Math.max(0, ...all.map((s) => s.name.length));
-      return emit(all.length ? all.map((s) => `${s.name === here ? '*' : ' '} ${s.name.padEnd(wide)}  ${s.colour}`).join('\n') : NO_SPACES, { spaces: all, here: here ?? null });
+      const wide = (of) => Math.max(0, ...all.map((s) => of(s).length));
+      const kits = (s) => s.plugins.map((p) => `${[p.name, p.version].filter(Boolean).join(' ')}${p.on ? '' : ' (off)'}`).join(', ');
+      return emit(all.length ? all.map((s) => `${s.name === here ? '*' : ' '} ${s.name.padEnd(wide((x) => x.name))}  ${s.colour.padEnd(wide((x) => x.colour))}  ${kits(s)}`.trimEnd()).join('\n') : NO_SPACES, { spaces: all, here: here ?? null });
     }
     if (sub === 'new') {
       const colour = flags.colour ?? flags.color ?? 'grey';
