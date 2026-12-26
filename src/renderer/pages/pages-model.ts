@@ -339,6 +339,10 @@ export const MODE_LINES: Record<DreamMode, string> = {
   plan: 'Suggestions become one plan for you to approve.',
 };
 
+/** What Dreaming is, under its title, for somebody who sees the page for the first time */
+export const dreamingWords = (mode: DreamMode): string =>
+  `Reads your past sessions and suggests skills and notes to keep. ${{ auto: 'They apply right away, and you can undo them.', approve: 'You approve each one.', plan: 'You approve them together, as one plan.' }[mode]}`;
+
 const OPEN_STATES = ['waiting', 'planned'];
 
 /** Proposals of a dream that wait for the user (a running dream's do not count yet). */

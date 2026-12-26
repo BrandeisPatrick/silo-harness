@@ -20,6 +20,7 @@ import {
   PROJECT_FILTERS,
   PROJECT_SORTS,
   TRIGGER_WORDS,
+  dreamingWords,
   dreamProjects,
   dreamSummary,
   dreamWaiting,
@@ -255,7 +256,7 @@ export function createDreamingPage(d: DreamingPageDeps): DreamingPage {
     function draw(): void {
       keepFocus(col, () => {
         col.innerHTML = '';
-        col.append(pageHead('Dreaming'));
+        col.append(pageHead('Dreaming', { sub: dreamingWords(cfg()?.mode ?? 'approve') }));
         const waiting = state()?.waiting ?? 0;
         const tabs = pageTabs('Dreaming', [{ value: 'projects', label: 'Projects' }, { value: 'suggestions', label: 'Suggestions', count: waiting }], tab, (v) => {
           tab = v;
@@ -388,13 +389,11 @@ export function createDreamingPage(d: DreamingPageDeps): DreamingPage {
   }
 
   function projectCard(c: DreamProjectCard, host: PageHost): HTMLElement {
-    const conf = cfg();
-    const foot = projectFooter(c, conf);
-    const mode = MODE_WORDS[conf?.mode ?? 'approve'];
+    const foot = projectFooter(c, cfg());
     const b = h(
       'button',
-      { type: 'button', class: `pg-card project-card${c.waiting ? ' waiting' : ''}`, 'data-project': c.cwd, 'data-focus': `project:${c.cwd}`, 'aria-label': `${c.name}, ${mode}, ${foot}`, title: tilde(c.cwd) },
-      h('span', { class: 'pg-card-head' }, h('span', { class: 'pg-card-title' }, c.name), h('span', { class: 'pg-chip' }, mode)),
+      { type: 'button', class: `pg-card project-card${c.waiting ? ' waiting' : ''}`, 'data-project': c.cwd, 'data-focus': `project:${c.cwd}`, 'aria-label': `${c.name}, ${foot}`, title: tilde(c.cwd) },
+      h('span', { class: 'pg-card-head' }, h('span', { class: 'pg-card-title' }, c.name)),
       h('span', { class: 'pg-card-text' }, dreamSummary(c.dreams[0])),
       h('span', { class: 'pg-card-foot' }, c.running ? h('span', { class: 'spinner sm pg-card-spin', 'aria-hidden': 'true' }) : c.waiting ? h('span', { class: 'pg-dot attention', 'aria-hidden': 'true' }) : null, h('span', {}, foot)),
     );
@@ -439,7 +438,7 @@ export function createDreamingPage(d: DreamingPageDeps): DreamingPage {
           action.addEventListener('click', () => void run(route.cwd));
         }
         const sub = runningHere ? 'Dreaming now…' : c?.daily && s?.nextRunAt ? `Next dream: ${formatWhenAt(s.nextRunAt)}` : 'The daily dream is off';
-        col.append(pageHead(name, { chip: MODE_WORDS[c?.mode ?? 'approve'], sub, actions: h('div', { class: 'pg-head-actions' }, action) }));
+        col.append(pageHead(name, { sub, actions: h('div', { class: 'pg-head-actions' }, action) }));
         if (runNote) col.append(h('p', { class: 'pg-run-note', id: 'dream-run-note', role: 'status' }, runNote));
         col.append(h('hr', { class: 'pg-rule' }));
         const main = h('section', { class: 'pg-main', 'aria-labelledby': 'project-history-title' }, h('h2', { class: 'pg-h2', id: 'project-history-title' }, 'History'));
