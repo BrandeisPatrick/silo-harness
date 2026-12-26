@@ -630,6 +630,13 @@ export class Runner {
     return now === 'failed' || now === 'stuck' ? now : null;
   }
 
+  /** Another run goes on from it, with the changed flow: this one ends with that, if it is not over */
+  wentOn(run: string): void {
+    if (!this.over && !this.stop().ok) return;
+    this.tryWrite({ t: 'next', run, ...this.by() });
+    this.shut();
+  }
+
   /** The agent that started it was told how it stands */
   told(): void {
     this.tryWrite({ t: 'told' });

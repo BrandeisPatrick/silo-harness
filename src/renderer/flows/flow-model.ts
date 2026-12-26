@@ -196,7 +196,7 @@ function entriesOf(sessions: FlowSession[], each: boolean): Entry[] {
     .map((s) => ({
       session: s.id,
       text: each ? (s.label || `${(s.entry ?? 0) + 1}`) + (rounds ? `, round ${s.round}` : '') : s.label ? `Round ${s.round}: ${s.label}` : `Round ${s.round}`,
-      state: STATE_WORDS[s.state],
+      state: s.kept ? 'kept' : STATE_WORDS[s.state],
       mark: markOf(s.state),
     }));
 }
@@ -234,6 +234,8 @@ function stepCard(step: FlowStep, st: FlowStepRun | undefined, run: FlowRun | nu
   const later = !!st?.later && !st.sessions.some((s) => s.state === 'running');
   /** It is over, and nothing of it is done */
   const passed = state === 'done' && !!st?.through && st.through >= (st.progress?.of ?? 1);
+  /** All of it is of the run before: it took this one no time */
+  const whole = state === 'done' && !!st?.kept && st.kept >= (st.progress?.of ?? 1);
   const signs = !!run && signCard(run) === step.name;
   const stateWords = paused ? 'paused' : passed ? 'let through' : STATE_WORDS[state];
   const who = whoDoes(step);
@@ -241,7 +243,7 @@ function stepCard(step: FlowStep, st: FlowStepRun | undefined, run: FlowRun | nu
   const note = paused ? 'paused' : (signs || asked) && state === 'stuck' ? STATE_WORDS.stuck : st ? noteOf(st) : '';
   const sessions = st?.sessions ?? [];
   // A person's step has no time of its own: it is as long as the person took. One the run only reached has none yet.
-  const ran = st?.startedAt !== undefined && step.kind !== 'person' && state !== 'todo' && state !== 'skipped' && !paused;
+  const ran = st?.startedAt !== undefined && step.kind !== 'person' && state !== 'todo' && state !== 'skipped' && !paused && !whole;
   const time = ran ? clock((st.state === 'running' ? now : (st.endedAt ?? now)) - st.startedAt!) : '';
   const used = [st?.tokens ? `${formatCount(st.tokens)} tokens` : '', st?.usd ? `$${st.usd.toFixed(2)}` : ''].filter(Boolean).join(' · ');
   const back = loops.filter((l) => l.from === step.name).map((l) => `goes back to ${l.to} when it is not approved${l.max ? `, ${l.used} of ${l.max} used` : ''}`);

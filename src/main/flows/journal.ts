@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { FlowBatch, FlowInfo, FlowLimits, FlowOthers } from '../../shared/flows';
+import type { FlowBatch, FlowInfo, FlowLimits, FlowOthers, FlowSigned } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { isRecord } from '../platform';
 import type { Base, Shown } from './signature';
@@ -34,9 +34,26 @@ export interface UnitId {
   entry?: number;
 }
 
+/** A part of a step that was done in a run before, with all that says who did it, when, and on what (reuse.ts) */
+export interface KeptUnit {
+  entry?: number;
+  label?: string;
+  out: Out;
+  /** Of all it was given then (material.ts, inputOf): it is kept only if that is the same when this run comes to it */
+  input: string;
+  /** The run it was done in */
+  run: string;
+  session: string;
+  with?: DoneBy;
+  began: number;
+  at: number;
+}
+
 export type Fact =
-  /** `by`: the user account it was started in, `from` where. `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went. `batch`: others were started with it */
-  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: Base; tell?: true; batch?: FlowBatch }
+  /** `by`: the user account it was started in, `from` where. `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went. `batch`: others were started with it. `after`: it goes on from another run, after its flow was changed; `baseAt`: when `base`, which is that run's then, had been looked at */
+  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: Base; tell?: true; batch?: FlowBatch; after?: { run: string; startedAt: number; signed: FlowSigned[] }; baseAt?: number }
+  /** Of the run before, right after the start: what this step has of it already. `of`: how many parts it had there */
+  | { t: 'kept'; step: string; of: number; units: KeptUnit[] }
   /** copy: the worktree the run works in */
   | { t: 'copy'; path: string; branch: string; cwd: string; base: Base }
   /** The run came to this step */
@@ -79,7 +96,9 @@ export type Fact =
   /** The agent that started it has heard */
   | { t: 'told' }
   | { t: 'stop' }
-  | { t: 'end' };
+  | { t: 'end' }
+  /** Another run went on from it, with the changed flow. After a stop or an end */
+  | { t: 'next'; run: string; by?: string };
 
 /** Who does a part of a step, and how; a command has only the mode */
 export interface DoneBy {
@@ -112,7 +131,7 @@ export interface GoBack {
 export type Entry = Fact & { at: number; ms: number };
 
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
-const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'later', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'held', 'pause', 'resume', 'mode', 'taken', 'told', 'stop', 'end'] satisfies Fact['t'][]);
+const FACTS = new Set<string>(['start', 'kept', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'later', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'held', 'pause', 'resume', 'mode', 'taken', 'told', 'stop', 'end', 'next'] satisfies Fact['t'][]);
 /** Written often, and nothing is lost with the last one of them: they do not wait for the disk. (But the end of a wait does: a command that had its yes may have run) */
 const LIGHT = new Set<Fact['t']>(['spent', 'wait']);
 

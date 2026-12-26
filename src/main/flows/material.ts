@@ -1,7 +1,8 @@
 // What steps hand to each other: the results a step gets, the entries of its `each`, and what a person is shown before
 // signing. Results go on whole, never retold. Pure.
 
-import type { FlowFiles, FlowSignoff, FlowStep } from '../../shared/flows';
+import { createHash } from 'node:crypto';
+import type { FlowFiles, FlowKept, FlowSignoff, FlowStep } from '../../shared/flows';
 import { isRecord } from '../platform';
 import type { Out } from './journal';
 import type { RunState, StepState } from './state';
@@ -72,6 +73,12 @@ export function handed(state: RunState, step: FlowStep): Material[] {
   const before = state.flow.steps.slice(0, at).filter((s) => state.steps.get(s.name)!.phase !== 'skipped');
   const names = step.gets ?? (step.each || !before.length ? [] : [before[before.length - 1].name]);
   return names.flatMap((n) => membersOf(state, n)).map((s) => ({ from: s.step.name, text: resultOf(s) }));
+}
+
+/** All that a part of a step works from, as a hash: the text every step gets, its own, the results it gets and its entry */
+export function inputOf(state: RunState, step: FlowStep, given?: string): string {
+  const all = [fill(state.flow.background, state.words), fill(step.brief, state.words), step.command ?? null, handed(state, step), given ?? null];
+  return createHash('sha256').update(JSON.stringify(all)).digest('hex');
 }
 
 /** What an `each` step works through: the other step's list, or the results of its own entries */
@@ -170,6 +177,9 @@ export function shownFor(state: RunState, name: string, why: 'sign' | 'loop' | '
     ],
   };
 }
+
+/** "Read (118 of 120), Sort" */
+export const keptText = (kept: readonly FlowKept[]): string => kept.map(({ step, entries }) => (entries && entries.kept < entries.of ? `${step} (${entries.kept} of ${entries.of})` : step)).join(', ');
 
 /** What came out of the run: the result of the last step that made something. A check says that it is good, not what it is. */
 export function lastResult(state: RunState): { name: string; text: string } | null {

@@ -10,15 +10,18 @@ import { policy, subagentLimits } from '../config';
 import { narrower } from '../permissions';
 import { onMachine } from '../platform';
 import { providerNames, resolveProvider, withModel } from '../providers';
+import { readNotes, type Session, SessionStore } from '../sessions';
 import { markProject, whyNoWorktree } from '../workspace';
 import { aboutOf } from './about';
-import { Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
+import { type Entry, Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
 import { removeOver } from './kept';
 import { limitsFor } from './limits';
-import { FlowError } from './lock';
+import { FlowError, lockRun, workedOn } from './lock';
+import { outText } from './material';
 import { allSteps, mayStart } from './parse';
 import { type Answer, type LeaveOut, Runner, type RunnerHost, type RunNamed, type Signature } from './runner';
-import { keepBase, localUser, toldOf } from './signature';
+import { keepBase, localUser, sameBase, toldOf } from './signature';
+import { type Before, type GoOnWith, type Plan, planOf } from './reuse';
 import { replay, runOf, type RunState, summaryOf } from './state';
 import { CommandRuns } from './taken';
 import { noModelFor, specOf } from './models';
@@ -48,6 +51,8 @@ export interface StartInput {
   id?: string;
   /** It is one of several, each in a process or an app of its own (`silo run --each`) */
   batch?: FlowBatch;
+  /** It goes on from this run, and keeps what is as it was. `hash`: what they were shown of that (FlowGoOn), when they were */
+  keep?: { run: string; hash?: string };
 }
 
 /** `unheld`: its limit in dollars cannot hold, and why */
@@ -398,6 +403,86 @@ export class Runs {
     return r.ok ? { ok: true, runId: r.runs[0], notes: r.notes } : r;
   }
 
+  // ---------- Going on with a changed flow ----------
+
+  /** What is known of a run, wherever it is kept; null: nothing, or it is at work. `ours`: the lock on it is this process's */
+  before(id: string, ours = false): Before | null {
+    const going = this.going.get(id);
+    const dir = this.whereIs(id);
+    const entries = readJournal(dir);
+    const state = going?.now ?? replay(entries);
+    if (!state || (going?.run() ?? runOf(state)).state === 'running' || (!going && !ours && workedOn(dir))) return null;
+    // (a command's run has its sessions in its own folder)
+    let own: SessionStore | undefined;
+    const theirs = (id: string): Session | undefined => {
+      if (!fs.existsSync(path.join(dir, 'sessions'))) return undefined;
+      own ??= new SessionStore(path.join(dir, 'sessions'));
+      const s = own.get(id);
+      if (s) readNotes(s, own);
+      return s;
+    };
+    return { entries, state, session: (s) => this.app.store.get(s) ?? theirs(s) };
+  }
+
+  /** The new run is of the session the one before is of, unless who goes on with it is to hear of it (`tell`) */
+  async plan(before: Before, to: Pick<GoOnWith, 'flow' | 'answers'>, who: Pick<StartInput, 'sessionId' | 'tell'>): Promise<Plan & { sessionId?: string }> {
+    const first = before.entries[0] as Entry & { t: 'start' };
+    const sessionId = !who.tell && first.sessionId && this.app.store.get(first.sessionId) ? first.sessionId : who.sessionId;
+    const of = sessionId ? { sessionId } : {};
+    return { ...(await planOf(this.app, before, { ...to, ...of, cwd: first.cwd, now: this.host.now() })), ...of };
+  }
+
+  /** The start of a run that goes on from another */
+  private async startFrom(input: StartInput, keep: { run: string; hash?: string }, mode: PermissionMode, answers: Record<string, string>): Promise<Started> {
+    const { flow, cwd } = input;
+    const taken = this.take(keep.run);
+    if (taken) return no(taken.error ?? '');
+    let unlock = (): void => {};
+    try {
+      // (one of the app has no lock: this process alone works on those)
+      const locked = !this.commands && !this.going.has(keep.run) && runIds(this.root).includes(keep.run);
+      if (locked) unlock = lockRun(this.folderOf(keep.run));
+      const before = this.before(keep.run, locked);
+      if (!before) return no(runIds(this.root).includes(keep.run) ? 'That run is at work. Pause it or wait for it, then go on from it.' : `There is no run ${keep.run} to go on from.`);
+      const { state: old } = before;
+      const first = before.entries[0] as Entry & { t: 'start' };
+      if (first.cwd !== cwd) return no(`The run ${keep.run} works in ${first.cwd}. Go on with it there.`);
+      if (old.flow.name !== flow.name) return no(`The run ${keep.run} is one of "${old.flow.name}", not of "${flow.name}".`);
+      const plan = await this.plan(before, { flow, answers }, input);
+      if (keep.hash !== undefined && keep.hash !== plan.hash) return no('What is kept is something else by now. Look at it again, then go on.');
+      // Its files are the ones to begin from: what it wrote there is to be signed for in this run
+      const wrote = [...old.steps.values()].some((s) => s.sessions.length && s.step.may !== 'look');
+      const marked = flow.copy || (wrote && old.base) ? undefined : await markProject(cwd, [this.app.userData]);
+      if (this.closed) return no('The app is closing.');
+      const id = input.id ?? newRunId(this.host.now());
+      try {
+        this.begin(id, { ...input, sessionId: plan.sessionId, ...(old.tell ? { tell: true } : {}) }, mode, answers, marked, input.batch, { before, plan });
+      } catch (err) {
+        return no(`The run could not be written down, so it did not start: ${message(err)}`);
+      }
+      return { ok: true, runId: id, notes: [] };
+    } catch (err) {
+      if (err instanceof FlowError) return no(err.message);
+      throw err;
+    } finally {
+      unlock();
+    }
+  }
+
+  /** The run before ends, when it is not over, and says where it went on */
+  private wentOn(id: string, next: string): void {
+    const going = this.going.get(id);
+    if (going) return going.wentOn(next);
+    const state = replay(readJournal(this.folderOf(id)));
+    if (!state) return;
+    const by = this.host.who();
+    const journal = Journal.open(this.root, id);
+    if (!state.over) journal.add({ t: 'stop' }, this.host.now(), state.ms);
+    journal.add({ t: 'next', run: next, ...(by ? { by } : {}) }, this.host.now(), state.ms);
+    journal.close();
+    this.past.delete(id);
+  }
+
   /** A run for each of these answers, all of them looked at before the first one starts. They work as places are free, the first ones first. */
   async startEach(input: StartInput, each: Record<string, unknown>[]): Promise<StartedEach> {
     this.awake();
@@ -408,6 +493,10 @@ export class Runs {
     if ('error' in looked) return no(looked.error);
     const said = answersForEach(flow, each);
     if ('error' in said) return { ...no(said.error), ...(said.missing ? { asks: said.missing } : {}) };
+    if (input.keep) {
+      const r = await this.startFrom(input, input.keep, mode, said.each[0]);
+      return r.ok ? { ok: true, runs: [r.runId], notes: looked.notes } : r;
+    }
     // (what the project's files are now, for all of them: they begin at once)
     const marked = flow.copy ? undefined : await markProject(cwd, [this.app.userData]);
     if (this.closed) return no('The app is closing.');
@@ -429,18 +518,29 @@ export class Runs {
     return { ok: true, runs, ...(runs.length > 1 ? { batch } : {}), notes: looked.notes };
   }
 
-  private begin(id: string, { flow, raw, cwd, sessionId, limits, from, tell }: StartInput, mode: PermissionMode, answers: Record<string, string>, marked: Awaited<ReturnType<typeof markProject>> | undefined, batch?: FlowBatch): void {
+  private begin(id: string, { flow, raw, cwd, sessionId, limits, from, tell }: StartInput, mode: PermissionMode, answers: Record<string, string>, marked: Awaited<ReturnType<typeof markProject>> | undefined, batch?: FlowBatch, from1?: { before: Before; plan: Plan }): void {
     const by = this.host.who();
+    const old = from1?.before.state;
+    // (they are the run's own from here on, wherever that one is kept)
+    for (const u of from1?.plan.facts.flatMap((f) => f.units) ?? []) if (!this.app.store.get(u.session)) this.app.store.adopt(from1!.before.session(u.session)!);
     const journal = Journal.create(this.root, id, raw);
-    const base = marked && keepBase(this.folderOf(id), marked);
-    const entry = journal.add(
-      { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers, limits: limitsFor(flow.limits, limits), ...(by ? { by } : {}), ...(from ? { from } : {}), mode, ...(base ? { base } : {}), ...(tell ? { tell: true } : {}), ...(batch ? { batch } : {}) },
+    const base = marked ? keepBase(this.folderOf(id), marked) : old && !flow.copy ? sameBase(this.whereIs(old.id), this.folderOf(id), old.base) : undefined;
+    const entries = [journal.add(
+      { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers, limits: limitsFor(flow.limits, limits), ...(by ? { by } : {}), ...(from ? { from } : {}), mode, ...(base ? { base } : {}), ...(tell ? { tell: true } : {}), ...(batch ? { batch } : {}), ...(old ? { after: { run: old.id, startedAt: old.startedAt, signed: from1!.plan.signed }, ...(marked ? {} : { baseAt: old.baseAt }) } : {}) },
       this.host.now(),
       0,
-    );
+    )];
+    for (const fact of from1?.plan.facts ?? []) {
+      entries.push(journal.add(fact, this.host.now(), 0));
+      const number = allSteps(flow.steps).findIndex((s) => s.name === fact.step) + 1;
+      for (const u of fact.units) journal.result(fact.step, number, 1, u.entry, outText(u.out));
+    }
+    // (it goes on in the copy of the project that one worked in)
+    if (flow.copy && old?.worktree && old.base && fs.existsSync(old.cwd)) entries.push(journal.add({ t: 'copy', ...old.worktree, cwd: old.cwd, base: sameBase(this.whereIs(old.id), this.folderOf(id), old.base)! }, this.host.now(), 0));
     journal.close();
-    const run = new Runner(this.host, replay([entry])!);
+    const run = new Runner(this.host, replay(entries)!);
     this.going.set(id, run);
+    if (old) this.wentOn(old.id, id);
     this.host.changed(run);
     run.pump();
   }
@@ -500,7 +600,8 @@ export class Runs {
     journal.add({ t: 'mode', mode }, this.host.now(), state.ms);
     journal.close();
     for (const { step, sessions } of state.steps.values()) {
-      for (const { id: session } of sessions) {
+      for (const { id: session, kept } of sessions) {
+        if (kept) continue;
         const own = this.app.store.get(session)?.mode;
         if (own) this.app.runtime.setMode(session, own === state.mode && !step.agent ? mode : narrower(own, mode));
         this.app.runtime.tightenBelow(session, mode);

@@ -1,13 +1,13 @@
 // The Flow tab before anything runs: the list of flows (with this session's runs), and one flow's page above its
 // graph: what it is for, its mistakes by line, what it asks for, where it stops and what may act outside.
 
-import type { FlowConsent, FlowInfo, FlowRunSummary, FlowsRpc } from '../../shared/flows';
+import type { FlowConsent, FlowGoOn, FlowInfo, FlowRunSummary, FlowsRpc } from '../../shared/flows';
 import { escapeHtml, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { relativeTime } from '../transcript/index.js';
 import { limitsText, markOf, outsideText, runWords } from './flow-model.js';
 import { markHtml } from './flow-graph.js';
-import { manyOf, runNames } from './run-names.js';
+import { began, goOnRows, manyOf, runNames } from './run-names.js';
 
 export const mistakesOf = (f: FlowInfo): number => f.problems.filter((p) => !p.warning).length;
 
@@ -88,6 +88,10 @@ export interface StartDeps {
   start(): void;
   /** How many runs would start is another number now */
   counted(): void;
+  /** The answers are others now, on a page that goes on from a run: what is kept may be too */
+  typed(): void;
+  /** Not from that run after all */
+  anew(): void;
   /** The user has read what it runs: the hash of that */
   agree(hash: string): void;
   cancel(): void;
@@ -103,7 +107,7 @@ const linesOf = (text: string): string[] => text.replace(/^\s*\n|\n\s*$/g, '').s
 export type Held = NonNullable<ReturnType<FlowsRpc['flows.limits']>>;
 
 /** One flow, before a run: everything but its graph */
-export function createStartPage({ start, counted, agree, cancel }: StartDeps) {
+export function createStartPage({ start, counted, typed, anew, agree, cancel }: StartDeps) {
   const el = h('div', { class: 'flow-start' });
   const part = parts(el);
   let asked = '';
@@ -117,6 +121,8 @@ export function createStartPage({ start, counted, agree, cancel }: StartDeps) {
   let several = false;
   /** How many runs the page says would start */
   let said = 1;
+  /** What is kept of the run it goes on from */
+  let from: FlowGoOn | null = null;
 
   function field(ask: FlowInfo['asks'][number], at: number): HTMLElement {
     const id = `flow-ask-${at}`;
@@ -129,6 +135,7 @@ export function createStartPage({ start, counted, agree, cancel }: StartDeps) {
       answers[ask.name] = input.value;
       for (const i of inputs()) i.removeAttribute('aria-invalid');
       if (count() !== said) counted();
+      if (from) typed();
     };
     input.onkeydown = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || e.isComposing || (several && !(e.metaKey || e.ctrlKey))) return;
@@ -160,8 +167,21 @@ export function createStartPage({ start, counted, agree, cancel }: StartDeps) {
     return [h('p', { id: 'flow-consent-why' }, why), h('ul', {}, ...lines), h('div', { class: 'flow-actions' }, go, no)];
   }
 
-  /** `held`: not known yet when it is null, and then nothing is said of the limits */
-  function draw(next: FlowInfo, consent: FlowConsent | null, busy: boolean, held: Held | null): void {
+  /** It goes on from a run: what of that is kept, what is not and why, and who is asked again */
+  function kept(on: FlowGoOn): Node[] {
+    const now = Date.now();
+    const b = h('button', { type: 'button', class: 'flow-text-btn' }, 'Start from the beginning instead');
+    b.onclick = anew;
+    return [
+      h('p', {}, `Goes on from the run of ${began(on.startedAt, now)}${on.ends ? ', which ends with that' : ''}.`),
+      h('dl', {}, ...goOnRows(on, now).flatMap((r) => [h('dt', {}, r.name), h('dd', {}, r.text, r.why ? h('span', {}, r.why) : null)])),
+      b,
+    ];
+  }
+
+  /** `held`: not known yet when it is null, and then nothing is said of the limits. `on`: what it keeps of the run it goes on from */
+  function draw(next: FlowInfo, consent: FlowConsent | null, busy: boolean, held: Held | null, on: FlowGoOn | null): void {
+    from = on;
     if (name !== next.name) {
       answers = {};
       several = false;
@@ -175,6 +195,7 @@ export function createStartPage({ start, counted, agree, cancel }: StartDeps) {
     const box = el.firstElementChild as HTMLElement;
     for (const b of box.querySelectorAll('button')) b.disabled = busy;
     part('about', next.description, () => (next.description ? [h('p', {}, next.description)] : []));
+    part('kept', on ? on.hash : '', () => (on ? kept(on) : []));
     part('problems', JSON.stringify(next.problems), () => {
       if (!next.problems.length) return [];
       const line = (p: FlowInfo['problems'][number]): HTMLElement =>
@@ -184,8 +205,9 @@ export function createStartPage({ start, counted, agree, cancel }: StartDeps) {
       return [h('p', { class: n ? 'bad' : '' }, n ? `Fix ${n === 1 ? 'this' : `these ${n}`} in the file, then it can start.` : 'It can start. Look at this first.'), h('ul', {}, ...stops.map(line))];
     });
     part('asks', JSON.stringify([name, filled, several, next.asks]), () => next.asks.map(field));
-    part('several', next.asks.length && !consent ? String(several) : '', () => {
-      if (!next.asks.length || consent) return [];
+    const one = !next.asks.length || !!consent || !!on;
+    part('several', one ? '' : String(several), () => {
+      if (one) return [];
       const b = h('button', { type: 'button', class: 'flow-text-btn' }, several ? 'Start one run' : 'Start several at once');
       b.onclick = () => {
         several = !several;
@@ -215,6 +237,8 @@ export function createStartPage({ start, counted, agree, cancel }: StartDeps) {
       answers = { ...given };
       filled++;
     },
+    /** What the fields say now, those left empty as well */
+    given: (): Record<string, string> => Object.fromEntries(inputs().map((i) => [i.dataset.ask!, i.value.trim()])),
     /** What it runs came on screen: the keyboard, and a screen reader, go there and not to its button */
     showConsent(): void {
       const box = el.firstElementChild as HTMLElement;

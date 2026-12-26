@@ -11,7 +11,7 @@ const { parseFlow, mayStart } = at('parse.js');
 const { Journal, readJournal, newRunId, runIds } = at('journal.js');
 const { replay, apply, runOf, summaryOf } = at('state.js');
 const { nextMove } = at('next.js');
-const { handed, openProblems } = at('material.js');
+const { handed, inputOf, openProblems } = at('material.js');
 const { limitsFor, limitReached, badLimits, limitsTyped } = at('limits.js');
 const { readLimits } = at('parse.js');
 
@@ -347,6 +347,63 @@ const sign = '## Write\nx\n\n## Check\n- gets: Write\n- if not approved: back to
   check('paused, nothing starts, and the reason is there', q.go().state === 'paused' && q.run().reason === 'Because.' && q.began.length === 0 && q.step('A').state === 'waiting');
   q.add({ t: 'stop' });
   check('stopped, it says where', q.run().state === 'stopped' && q.run().reason === 'Stopped at "A".' && q.step('A').state === 'stopped' && nextMove(q.state, 0) === null);
+}
+
+// ---------- Going on from a run with a changed flow ----------
+{
+  /** What `p` gave in this step, as a run that goes on from it has it (reuse.ts) */
+  const kept = (p, name) => {
+    const { step, units } = p.state.steps.get(name);
+    return { t: 'kept', step: name, of: units.length, units: units.map((u) => ({ ...(u.entry === undefined ? {} : { entry: u.entry, label: u.label }), out: u.out, input: inputOf(p.state, step, u.given), run: p.id, session: u.session, began: 1, at: 2 })) };
+  };
+  const flow = (more = '') => `## List\n- gives: list of id\nDo.\n\n## Read\n- each: contract in List, at most 9\nRead {contract}.\n\n## Sort\n- gets: Read\nSort.\n\n## Sign\n- person: you\n- gets: Sort\n- if not approved: back to Sort\nGood?\n\n## Letter\n- gets: Sort\nWrite.\n${more}`;
+  const items = (...ids) => ({ text: 'the list', value: ids.map((id) => ({ id })) });
+  const script = { List: items('A', 'B', 'C'), Read: ({ entry }) => ({ text: `read ${entry}` }), Sort: { text: 'sorted' }, Letter: { text: 'a letter' }, Report: { text: 'a report' } };
+  const one = new Play(flow());
+  one.go(script);
+  one.sign(true, { by: 'ada' });
+  one.go(script);
+  const on = (text, names, of = one) => {
+    const p = new Play(text);
+    for (const n of names) p.add(kept(of, n));
+    return p;
+  };
+  const all = ['List', 'Read', 'Sort', 'Letter'];
+
+  const p = on(flow('\n## Report\nSay it.\n'), all);
+  let run = p.go(script);
+  check('what is kept is done without anybody doing it, up to the person', !p.began.length && run.state === 'waiting' && ['List', 'Read', 'Sort'].every((n) => p.step(n).note === 'kept') && p.step('Read').sessions.length === 3 && p.step('Read').sessions.every((s) => s.kept), [p.beganSteps(), run.steps]);
+  p.sign(true);
+  run = p.go(script);
+  check('after the signature the kept letter counts, and only what is new is done', p.beganSteps().join() === 'Report' && run.state === 'done' && p.step('Letter').note === 'kept', p.beganSteps());
+
+  const back = on(flow('\n## Report\nSay it.\n'), all);
+  back.go(script);
+  back.sign(false, { note: 'By date.' });
+  back.go({ ...script, Sort: { text: 'sorted by date' } });
+  back.sign(true);
+  back.go(script);
+  check('sent back: what was made of the order before is not kept', back.beganSteps().join() === 'Sort,Letter,Report' && back.step('Read').note === 'kept', back.beganSteps());
+
+  const other = on(flow().replace('Do.', 'Do it well.'), all.slice(1));
+  other.go({ ...script, List: items('A', 'X', 'C') });
+  check('a step before gives something else: the entry that it is keeps nothing, the others do', other.beganSteps().join() === 'List,Read#1,Sort' && other.step('Read').note === '2 of 3 kept', [other.beganSteps(), other.step('Read')]);
+
+  const same3 = on(flow().replace('Do.', 'Do it well.'), all.slice(1));
+  same3.go(script);
+  check('it gives the same: all of them do', same3.beganSteps().join() === 'List', same3.beganSteps());
+
+  const fewer = on(flow().replace('Do.', 'Do it well.'), all.slice(1));
+  fewer.go({ ...script, List: items('A') });
+  check('it gives fewer: what was made of all of them is made anew', fewer.beganSteps().join() === 'List,Sort' && fewer.step('Read').note === 'kept', [fewer.beganSteps(), fewer.step('Read')]);
+
+  // (the order is another, and with it the entry of each)
+  const moved = on(flow().replace('Do.', 'Do it well.'), all.slice(1));
+  moved.go({ ...script, List: items('C', 'B', 'A') });
+  check('an entry keeps what it gave when it is the same one in the same place', moved.beganSteps().filter((x) => x !== 'List').join() === 'Read#0,Read#2,Sort', moved.beganSteps());
+
+  one.add({ t: 'next', run: 'later', by: 'ada' });
+  check('the run before says where it went on, and stays what it was', one.run().next === 'later' && one.run().state === 'done');
 }
 
 // ---------- Limits ----------

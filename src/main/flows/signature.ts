@@ -10,7 +10,7 @@ import { type Changed, changedSince, contentHash, holds, type Listing, type mark
 import type { AskWhy } from './journal';
 import { shownFor, throughLines } from './material';
 import { type Others, othersOf } from './meanwhile';
-import type { RunState } from './state';
+import { type RunState, signedBefore } from './state';
 
 /** More names than anybody reads. The page has the whole list too, and the hash is of all of it */
 const MAX_NAMED = 200;
@@ -71,6 +71,18 @@ export function keepBase(dir: string, { mark, listing }: Awaited<ReturnType<type
     console.warn('[flows] could not keep the list of files:', err);
     return mark;
   }
+}
+
+/** The one another run began with, for a run that goes on from it; its list of files is copied, if that run has it still */
+export function sameBase(from: string, to: string, base: Base | undefined): Base | undefined {
+  if (base?.listing) {
+    try {
+      fs.copyFileSync(path.join(from, LISTING), path.join(to, LISTING));
+    } catch {
+      /* it is gone with the end of that run: the signature says what it does not cover */
+    }
+  }
+  return base;
 }
 
 export function dropListing(dir: string): void {
@@ -159,7 +171,8 @@ export async function whatIsShown(state: RunState, step: string, why: AskWhy, o:
   const changed = found.filter((f) => !isOut.has(named(state.cwd, f.path)) && !theirs.has(f.path));
   const { shows } = shownFor(state, step, why);
   const through = throughLines(state);
-  const hash = sum(JSON.stringify([step, why, shows, changed.map((f) => [f.path, f.hash]), ...(left.length ? [...left, ...refs] : uncovered ? [uncovered] : []), ...(out.length ? [{ out: [...isOut].sort() }] : []), ...(through.length ? [{ through }] : [])]));
+  const before = why === 'sign' ? signedBefore(state, step) : undefined;
+  const hash = sum(JSON.stringify([step, why, shows, changed.map((f) => [f.path, f.hash]), ...(left.length ? [...left, ...refs] : uncovered ? [uncovered] : []), ...(out.length ? [{ out: [...isOut].sort() }] : []), ...(through.length ? [{ through }] : []), ...(before ? [{ before }] : [])]));
   const { all, ...told } = arranged(changed, state.cwd, new Set(o.edited));
   const without = found.filter((f) => isOut.has(named(state.cwd, f.path))).map((f): Listed => ({ name: named(state.cwd, f.path), how: f.how, ignored: true, out: true, sum: '' }));
   const apart = found.filter((f) => theirs.has(f.path)).map((f): Listed => ({ name: named(state.cwd, f.path), how: f.how, ...(f.ignored === undefined ? {} : { ignored: true as const }), by: theirs.get(f.path)!, sum: '' }));

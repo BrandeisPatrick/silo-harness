@@ -12,11 +12,11 @@ import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason
 import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, overLimit, raiseIt, Refusals, unpricedNote } from './agent';
 import type { AppHost, SubagentsService } from './app';
 import { agreedInCopy, type CopyOf, normalizeConfig, policy, readStoredConfig, rulesAsIn, settingsLayer } from './config';
-import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, inApp, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, type RecordsWritten, runsIn, toAgree, toldFiles, writeRecord, writeRecords } from './flows';
+import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, inApp, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, type RecordsWritten, runsIn, signedText, toAgree, toldFiles, writeRecord, writeRecords } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
 import { actionLine, EDIT_TOOLS, modeWords, narrower, parseRule, probeSandbox, sandboxSettings } from './permissions';
-import { agentSession, hideKnown, scrub, siloCommand, tilde } from './platform';
+import { agentSession, hideKnown, scrub, shellWord, siloCommand, tilde } from './platform';
 import { mostRuns } from './records';
 import { tidyRecords } from './records/setup';
 import { type AgentFile, agentsOn, findAgent, insteadOf, loadAgents, withFolder } from './workspace';
@@ -591,7 +591,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     },
   });
   try {
-    const run = o.resume ? findCommandRun(root, o.resume, cwd, (id) => !host && inApp(o.dataDir, id)) : newCommandRun(root, mostRuns(cfg, Math.max(KEEP_FLOW_RUNS, o.batch?.of ?? 0)));
+    const run = o.resume ? findCommandRun(root, o.resume, cwd, (id) => !host && inApp(o.dataDir, id)) : newCommandRun(root, mostRuns(cfg, Math.max(KEEP_FLOW_RUNS, o.batch?.of ?? 0)), o.keep);
     dir = path.join(root, run);
     unlock = lockRun(dir);
     if (o.secrets === false) keepSecretsFromCommands();
@@ -618,7 +618,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       if (no) throw refusedBy(no);
       const ask = o.agree ? '' : await toAgree(app, flows, cwd, file, mode);
       if (ask) throw new SiloRunError(ask, true);
-      start = { file, answers: o.answers ?? {}, ...(o.batch ? { batch: o.batch } : {}) };
+      start = { file, answers: o.answers ?? {}, ...(o.batch ? { batch: o.batch } : {}), ...(o.keep === undefined ? {} : { keep: o.keep }) };
     }
 
     let ended: 'stopped' | 'timeout' | undefined;
@@ -678,7 +678,10 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       }
     }
     const why = now.state === 'done' || (o.end && now.state === 'stopped') ? '' : cut ? `${ended === 'timeout' ? `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).` : 'Stopped before it was done.'}\nTo go on: ${siloCommand(`run --resume ${run}`)}` : nextStep(now);
-    const error = [why, unwritten && `${unwritten} The run is kept: ${siloCommand(`flow record ${run} <file>`)}`].filter(Boolean).join('\n');
+    // (whoever changed the flow after this run began would not have to start from nothing)
+    const on = why && !host ? await flows.goOn(run) : null;
+    const changed = on?.changed && on.kept.length ? `The flow has changed since. To go on with it as it is now, and keep what did not change: ${siloCommand(`run --flow ${shellWord(on.flow)} --keep ${run}`)}` : '';
+    const error = [why, changed, unwritten && `${unwritten} The run is kept: ${siloCommand(`flow record ${run} <file>`)}`].filter(Boolean).join('\n');
     const result: SiloFlowResult = shown({
       ok: !error,
       result: came.text,
@@ -690,7 +693,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       ...(now.about ? { about: now.about } : {}),
       ...(now.flow.instead ? { instead: now.flow.instead } : {}),
       folder: cwd,
-      ...(signoff ? { waits: { step: signoff.step, person: signoff.person, text: signoff.text, ...(signoff.why ? { why: signoff.why } : {}), ...toldFiles(signoff), ...(signoff.uncovered ? { uncovered: signoff.uncovered } : {}), ...(changedOf(dir, signoff.hash)?.length ? { all: path.join(dir, CHANGED) } : {}) } } : {}),
+      ...(signoff ? { waits: { step: signoff.step, person: signoff.person, text: signoff.text, ...(signoff.why ? { why: signoff.why } : {}), ...toldFiles(signoff), ...(signoff.before ? { before: signedText(signoff.before) } : {}), ...(signoff.uncovered ? { uncovered: signoff.uncovered } : {}), ...(changedOf(dir, signoff.hash)?.length ? { all: path.join(dir, CHANGED) } : {}) } } : {}),
       steps: now.steps.map((s) => ({ step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}), ...(s.through ? { through: s.through } : {}) })),
       ...(now.through ? { through: now.through } : {}),
       spent: now.spent,

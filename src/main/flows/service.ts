@@ -1,7 +1,9 @@
 // What the window, /flow, the agent's tools, a schedule and the command line use: the files, consent to a project's,
 // and the runs. One way to start a flow, whoever asks.
 
-import type { FlowBatch, FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { FlowBatch, FlowFileChange, FlowGoOn, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App, FlowsService } from '../app';
 import { isSkillOff } from '../workspace';
@@ -11,6 +13,7 @@ import { commandRuns, openRuns, type OpenRun, removeOver } from './kept';
 import { limitsFor } from './limits';
 import { askModels, type Held, heldLimits } from './models';
 import { didYouMean, mayStart } from './parse';
+import { goOnLines } from './reuse';
 import type { LeaveOut, Signature } from './runner';
 import { answersFor, mistakesOf, type Runs, type Started, type StartedEach } from './runs';
 
@@ -28,6 +31,8 @@ export interface FlowStart {
   tell?: boolean;
   id?: string;
   batch?: FlowBatch;
+  /** StartInput.keep */
+  keep?: { run: string; hash?: string };
 }
 
 /** So many letters of a hash say which one it is */
@@ -142,9 +147,37 @@ export class Flows implements FlowsService {
       ...(input.tell ? { tell: true } : {}),
       ...(input.id ? { id: input.id } : {}),
       ...(input.batch ? { batch: input.batch } : {}),
+      ...(input.keep ? { keep: input.keep } : {}),
     };
     const r = await this.runs.startEach(start, each);
     return r.ok && unheld ? { ...r, unheld } : r;
+  }
+
+  /** What a run comes to that goes on with its flow as the file is now (FlowsRpc['flows.goOn']). `who` goes on with it; `as`: the file, when it is named by hand */
+  async goOn(id: string, answers?: Record<string, unknown>, { as, ...who }: Pick<FlowStart, 'sessionId' | 'tell'> & { as?: FlowFile } = {}): Promise<(FlowGoOn & { file: FlowFile; lines: string[] }) | null> {
+    const before = this.runs.before(id);
+    const first = before?.entries[0];
+    if (!before || first?.t !== 'start') return null;
+    const file = as ?? this.find(first.cwd, before.state.flow.name);
+    if (!file || !mayStart(file.info)) return null;
+    let raw = '';
+    try {
+      raw = fs.readFileSync(path.join(this.runs.whereIs(id), 'flow.md'), 'utf8');
+    } catch {
+      /* then nobody can say that it is the same */
+    }
+    // (an answer it no longer asks for is none; one it asks for since is still to be given)
+    const all: Record<string, unknown> = { ...first.answers, ...answers };
+    const said = Object.fromEntries(file.info.asks.flatMap((a) => (String(all[a.name] ?? '').trim() || a.default ? [[a.name, String(all[a.name] ?? '').trim() || a.default!]] : [])));
+    const { facts: _, sessionId: _of, ...plan } = await this.runs.plan(before, { flow: file.info, answers: said }, who);
+    return { ...plan, flow: file.info.name, changed: raw !== file.raw, file, lines: goOnLines(plan) };
+  }
+
+  /** The last run of this flow that a session started, when it is at rest and something of it would be kept now */
+  async lastToGoOnFrom(sessionId: string, name: string): Promise<string | undefined> {
+    const last = this.runs.list().find((r) => r.sessionId === sessionId && r.name === name);
+    const on = last && !this.run(last.id)?.next ? await this.goOn(last.id) : null;
+    return on?.changed && on.kept.length ? on.run : undefined;
   }
 
   run(id: string): FlowRun | null {

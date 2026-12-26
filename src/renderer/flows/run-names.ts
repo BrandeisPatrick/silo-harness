@@ -1,7 +1,7 @@
 // What a run of a flow is called in the window: the flow's name and what the run was started with. Where two in one list
 // would be called the same, each says when it began too. Pure.
 
-import type { FlowRun, FlowRunState, FlowRunSummary } from '../../shared/flows';
+import type { FlowGoOn, FlowKept, FlowRun, FlowRunState, FlowRunSummary, FlowSignoff } from '../../shared/flows';
 
 export type NamedRun = Pick<FlowRunSummary, 'id' | 'name' | 'about' | 'startedAt'>;
 
@@ -44,11 +44,28 @@ export const endAllQuestion = (name: string, n: number) => ({ title: n === 1 ? `
 export const endQuestion = (name: string) => ({ title: `End "${name}"?`, description: 'It cannot go on after that. What its steps gave stays, and so does what they changed in the project.', confirmLabel: 'End run', icon: 'flow' as const });
 
 /** "2:05 PM", or "Dec 24, 2:05 PM" when that was another day */
-function began(at: number, now: number): string {
+export function began(at: number, now: number): string {
   const d = new Date(at);
   const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   return d.toDateString() === new Date(now).toDateString() ? time : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
 }
+
+/** "List, Read (118 of 120)" */
+export const keptText = (kept: readonly FlowKept[]): string => kept.map(({ step, entries: e }) => (e && e.kept < e.of ? `${step} (${e.kept} of ${e.of})` : step)).join(', ');
+
+/** What going on with a changed flow comes to, for its start page: a name, and what goes with it */
+export function goOnRows({ kept, anew, first, signed }: FlowGoOn, now: number): { name: string; text: string; why?: string }[] {
+  const why = first ? `${first.step}${first.entry ? `, ${first.entry}` : ''}: ${first.why}.` : undefined;
+  return [
+    { name: 'Kept', text: keptText(kept) || 'Nothing', ...(anew.length || !why ? {} : { why }) },
+    ...(anew.length ? [{ name: 'Done anew', text: anew.join(', '), ...(why ? { why } : {}) }] : []),
+    ...(signed.length ? [{ name: 'Asked again', text: signed.map((s) => s.step).join(', '), why: `${signed.map((s) => `${signed.length > 1 ? `${s.step} was signed` : 'Signed'} ${s.by ? `by ${s.by}, ` : ''}${began(s.at, now)}.`).join(' ')} No signature is kept.` }] : []),
+  ];
+}
+
+/** Above a signature that was given in the run before */
+export const beforeText = ({ by, at, done }: NonNullable<FlowSignoff['before']>, now: number): string =>
+  `${by ?? 'Somebody'} signed this in the run before, ${began(at, now)}. It is asked again, since the flow has changed.${done ? ` Done after that, and not done again: ${done.join(', ')}.` : ''}`;
 
 /** The names of the runs of one list, by their ids */
 export function runNames(runs: NamedRun[], now: number = Date.now()): Map<string, string> {

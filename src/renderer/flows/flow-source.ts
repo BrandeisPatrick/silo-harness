@@ -18,7 +18,9 @@ export interface FlowSource {
   run(runId: string): Answer<'flows.run'>;
   /** The runs that were started at once, in their order */
   together(batch: string): Promise<FlowRunSummary[]>;
-  start(sessionId: string, name: string, answers: Record<string, string>, agreed?: string): Answer<'flows.start'>;
+  start(sessionId: string, name: string, answers: Record<string, string>, agreed?: string, keep?: { run: string; hash: string }): Answer<'flows.start'>;
+  /** What it comes to when a run goes on with its flow as the file is now */
+  goOn(sessionId: string, runId: string, answers?: Record<string, string>): Answer<'flows.goOn'>;
   startEach(sessionId: string, name: string, each: Record<string, string>[], agreed?: string): Answer<'flows.startEach'>;
   pause(runId: string): Answer<'flows.pause'>;
   stop(runId: string): Answer<'flows.stop'>;
@@ -44,7 +46,8 @@ export const appFlows: FlowSource = {
   limits: (id, name) => rpc('flows.limits', id, name),
   run: (id) => rpc('flows.run', id),
   together: (batch) => rpc('flows.runs').then((all) => ofBatch(all, batch)),
-  start: (id, name, answers, agreed) => rpc('flows.start', id, name, answers, agreed),
+  start: (id, name, answers, agreed, keep) => rpc('flows.start', id, name, answers, agreed, keep),
+  goOn: (id, run, answers) => rpc('flows.goOn', id, run, answers),
   startEach: (id, name, each, agreed) => rpc('flows.startEach', id, name, each, agreed),
   pause: (id) => rpc('flows.pause', id),
   stop: (id) => rpc('flows.stop', id),
@@ -78,6 +81,8 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
   let wanted: FlowConsent | null = null;
   /** The limits that hold, when they are not those of the file */
   let held: ReturnType<FlowsRpc['flows.limits']> = null;
+  /** What the run named in it would keep */
+  let goesOn: ReturnType<FlowsRpc['flows.goOn']> = null;
   const no = (): { ok: false; error: string } | null => {
     const error = refusal;
     refusal = null;
@@ -124,11 +129,13 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
     together: async (batch) => ofBatch(runs.map(lineOfRun), batch),
     limits: async (_session, name) => held ?? { limits: flows.find((f) => f.name === name)?.limits ?? {} },
     run: async (id) => copy(find(id) ?? null),
-    start: async (sessionId, name, answers, agreed) => {
-      calls.push(['start', name, answers, ...(agreed ? [agreed] : [])]);
+    start: async (sessionId, name, answers, agreed, keep) => {
+      calls.push(['start', name, answers, ...(agreed ? [agreed] : []), ...(keep ? [keep] : [])]);
+      if (keep && keep.hash !== goesOn?.hash) return { ok: false, error: 'What is kept is something else by now. Look at it again, then go on.' };
       const r = begin(sessionId, name, [answers], agreed);
       return r.ok ? { ok: true, runId: r.runs[0] } : r;
     },
+    goOn: async (_session, run, answers) => (calls.push(['goOn', run, ...(answers ? [answers] : [])]), goesOn?.run === run ? copy(goesOn) : null),
     startEach: async (sessionId, name, each, agreed) => {
       calls.push(['startEach', name, each, ...(agreed ? [agreed] : [])]);
       return begin(sessionId, name, each, agreed);
@@ -186,6 +193,10 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
     },
     files: (next: FlowInfo[]) => {
       flows = next;
+      onChanged();
+    },
+    goOn: (next: typeof goesOn) => {
+      goesOn = next;
       onChanged();
     },
     changed: (all: FlowFileChange[] | null) => {

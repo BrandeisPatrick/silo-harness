@@ -1,12 +1,12 @@
 // How a run stands, worked out from its journal and nothing else: replay() for the runner, runOf() for the window.
 // Pure, and the only place that knows what a line of the journal means.
 
-import type { FlowBatch, FlowInfo, FlowLater, FlowLeftOut, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowSignoff, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
+import type { FlowBatch, FlowInfo, FlowKept, FlowLater, FlowLeftOut, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowSigned, FlowSignoff, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { aboutOf } from './about';
-import type { AskWhy, Entry, GoBack, Out } from './journal';
+import type { AskWhy, Entry, GoBack, KeptUnit, Out } from './journal';
 import { raised, spentOf } from './limits';
-import { clip, entriesOf, fill, shownFor, throughLines, toldFiles } from './material';
+import { clip, entriesOf, fill, inputOf, shownFor, throughLines, toldFiles } from './material';
 import { allSteps } from './parse';
 import type { Base, Shown } from './signature';
 
@@ -38,10 +38,14 @@ export interface Unit {
   again?: Again;
   /** It was cut off in the middle: its session goes on where it was */
   cut?: true;
+  /** `out` is from a run before this one */
+  kept?: Pick<KeptUnit, 'run' | 'session' | 'with' | 'began' | 'at'>;
 }
 
 export interface StepState {
   step: FlowStep;
+  /** What the run before gave it, until it is opened */
+  before?: KeptUnit[];
   /** Which ## heading it is, or is under */
   top: number;
   /** refused: it is a check that sent the run back */
@@ -97,6 +101,10 @@ export interface RunState {
   /** The agent of the session it was started from is still to hear how it went */
   tell?: boolean;
   batch?: FlowBatch;
+  /** The run it goes on from, what it has of it, and what was signed there */
+  after?: { run: string; startedAt: number; signed: FlowSigned[]; kept: FlowKept[] };
+  /** The run that went on from this one */
+  next?: string;
   over?: 'done' | 'stopped';
 }
 
@@ -105,6 +113,9 @@ function dayOf(at: number): string {
   const d = new Date(at);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+
+/** What the {words} of a run that began then stand for */
+export const wordsOf = (at: number, answers: Record<string, string>): Record<string, string> => ({ today: dayOf(at), ...answers });
 
 /** The entries of a check are those of the step it sends back to, one for one: then only the refused ones go back */
 export function sameEntries(state: RunState, from: string, to: string): Set<string> | null {
@@ -129,13 +140,14 @@ export function replay(entries: readonly Entry[]): RunState | null {
     flow: first.flow,
     cwd: first.cwd,
     ...(first.sessionId ? { sessionId: first.sessionId } : {}),
-    words: { today: dayOf(first.at), ...first.answers },
+    words: wordsOf(first.at, first.answers),
     limits: first.limits,
     ...(first.mode ? { mode: first.mode } : {}),
     ...(first.base ? { base: first.base } : {}),
-    baseAt: first.at,
+    baseAt: first.baseAt ?? first.at,
     ...(first.tell ? { tell: true } : {}),
     ...(first.batch ? { batch: first.batch } : {}),
+    ...(first.after ? { after: { ...first.after, kept: [] } } : {}),
     startedAt: first.at,
     at: 0,
     steps,
@@ -158,6 +170,10 @@ export function apply(state: RunState, e: Entry): void {
     if (s) s.state = to;
   };
   switch (e.t) {
+    case 'kept':
+      step!.before = e.units;
+      state.after?.kept.push({ step: e.step, ...(step!.step.each ? { entries: { kept: e.units.length, of: e.of } } : {}) });
+      break;
     case 'copy':
       state.cwd = e.cwd;
       state.worktree = { path: e.path, branch: e.branch };
@@ -192,7 +208,7 @@ export function apply(state: RunState, e: Entry): void {
       break;
     case 'done':
       if (!unit) break;
-      Object.assign(unit, { state: e.out.stuck ? 'stuck' : 'done', out: e.out, waits: undefined, again: undefined, cut: undefined, why: undefined, own: undefined, through: undefined });
+      Object.assign(unit, { state: e.out.stuck ? 'stuck' : 'done', out: e.out, waits: undefined, again: undefined, cut: undefined, why: undefined, own: undefined, through: undefined, kept: undefined });
       step!.endedAt = e.at;
       mark(unit, e.out.stuck ? 'stuck' : e.out.approved === false ? 'refused' : 'done');
       break;
@@ -264,6 +280,11 @@ export function apply(state: RunState, e: Entry): void {
     case 'told':
       state.tell = undefined;
       break;
+    case 'next':
+      // (whoever is to hear how it went hears it of that one)
+      state.next = e.run;
+      state.tell = undefined;
+      break;
     case 'stop':
     case 'end':
       state.over = e.t === 'stop' ? 'stopped' : 'done';
@@ -292,12 +313,28 @@ function open(state: RunState, s: StepState, at: number): void {
   Object.assign(s, { phase: 'open', round: s.round + 1, startedAt: at, endedAt: undefined, why: undefined, signed: undefined, later: undefined });
   if (s.step.kind === 'group' || s.step.kind === 'person') return;
   if (!s.step.each) {
-    s.units = [s.units[0] ?? { state: 'todo' }];
-    return;
+    s.units = [has(state, s, s.units[0] ?? { state: 'todo' })];
+    return used(state, s);
   }
   const { entries, left, none } = entriesOf(state, s.step);
   Object.assign(s, { left, none });
-  s.units = entries.map((e, i) => ({ ...(s.units[i] ?? { state: 'todo' as const }), entry: i, label: e.label, given: e.text }));
+  s.units = entries.map((e, i) => has(state, s, { ...(s.units[i] ?? { state: 'todo' as const }), entry: i, label: e.label, given: e.text }));
+  used(state, s);
+}
+
+/** What it had from the run before is in its parts now. Is some of it not, then what it works from is another, and nothing after it is kept either */
+function used(state: RunState, s: StepState): void {
+  const lost = s.before?.some((k) => !s.units.find((u) => u.entry === k.entry)?.kept);
+  for (const x of lost ? state.steps.values() : [s]) if (x === s || x.top > s.top) x.before = undefined;
+}
+
+/** The part with its result, when the run before gave it one and all it works from is still the same */
+function has(state: RunState, s: StepState, unit: Unit): Unit {
+  const k = unit.state === 'todo' && !unit.out ? s.before?.find((x) => x.entry === unit.entry) : undefined;
+  if (!k || k.input !== inputOf(state, s.step, unit.given)) return unit;
+  const { out, run, session, began, at } = k;
+  s.sessions.push({ id: session, round: s.round, ...(unit.entry === undefined ? {} : { entry: unit.entry, label: unit.label }), state: out.approved === false ? 'refused' : 'done', kept: true });
+  return { ...unit, state: 'done', out, kept: { run, session, ...(k.with ? { with: k.with } : {}), began, at } };
 }
 
 /** The step is over, whatever a check may have said: a person approved it, or it approved */
@@ -323,6 +360,9 @@ function goBack(state: RunState, from: string, back: GoBack, at: number): void {
     if (check.step.kind !== 'person') state.used.delete(from);
   }
   if (back.by === 'check' || check.step.kind === 'person') state.used.set(from, (state.used.get(from) ?? 0) + 1);
+  // What the run before gave to later steps came of the files as they were: it holds only where nothing is done again but some entries that change none
+  const looks = back.entries && [...state.steps.values()].every((s) => s.top < to.top || s.top > check.top || s.step.may === 'look');
+  if (!looks) for (const s of state.steps.values()) s.before = undefined;
   for (const s of state.steps.values()) {
     if (s.top < to.top || s.top > check.top || (s.top === to.top && s !== to)) continue;
     const isTarget = s === to;
@@ -381,6 +421,8 @@ function noteOf(state: RunState, s: StepState, shown: FlowStepState): string | u
   if (open > 1 && (shown === 'failed' || shown === 'stuck')) return `${open} of ${units.length} could not be done`;
   const through = units.filter((u) => u.through);
   if (through.length && shown === 'done') return units.length > 1 ? `${units.length - through.length} of ${units.length}, ${through.length} let through` : `let through${through[0].through!.by ? ` by ${through[0].through!.by}` : ''}`;
+  const kept = units.filter((u) => u.kept && u.state === 'done').length;
+  if (kept && shown === 'done') return kept < units.length ? `${kept} of ${units.length} kept` : 'kept';
   const failed = units.find((u) => u.state === 'failed' && (shown === 'failed' || shown === 'stuck'));
   if (failed) return clip(failed.why ?? '', 200);
   const out = s.step.kind === 'command' ? s.units[0]?.out : undefined;
@@ -404,12 +446,14 @@ function stepRun(state: RunState, s: StepState): FlowStepRun {
   const waits = shown !== 'waiting' ? undefined : s.step.kind === 'person' ? ('signature' as const) : s.units.find((u) => u.waits)?.waits;
   const note = noteOf(state, s, shown);
   const through = s.units.filter((u) => u.through).length;
+  const kept = s.units.filter((u) => u.kept && u.state === 'done').length;
   return {
     step: s.step.name,
     state: shown,
     round: s.round,
     ...(note ? { note } : {}),
     ...(through ? { through } : {}),
+    ...(kept ? { kept } : {}),
     ...(s.startedAt === undefined ? {} : { startedAt: s.startedAt }),
     ...(s.endedAt === undefined || shown === 'running' || shown === 'waiting' ? {} : { endedAt: s.endedAt }),
     ...(spent.length ? { tokens: spent.reduce((n, x) => n + x.tokens, 0) } : {}),
@@ -460,7 +504,17 @@ const askOf = (e: Ask): Ask => ({ step: e.step, why: e.why, hash: e.hash, ...tol
 function signoffOf(state: RunState, ask: Ask): FlowSignoff {
   const { why, ...told } = askOf(ask);
   const through = throughLines(state);
-  return { ...told, ...shownFor(state, ask.step, why), ...(through.length ? { through } : {}) };
+  const before = why === 'sign' ? signedBefore(state, ask.step) : undefined;
+  return { ...told, ...shownFor(state, ask.step, why), ...(through.length ? { through } : {}), ...(before ? { before } : {}) };
+}
+
+/** What a person is told who said yes to this in the run before: that they did, and what was done after it and is not done again */
+export function signedBefore(state: RunState, step: string): FlowSignoff['before'] {
+  const was = state.after?.signed.find((s) => s.step === step);
+  if (!was) return undefined;
+  const { top } = state.steps.get(step)!;
+  const done = [...state.steps.values()].filter((s) => s.top > top && s.before?.length).map((s) => s.step.name);
+  return { ...(was.by ? { by: was.by } : {}), at: was.at, ...(done.length ? { done } : {}) };
 }
 
 /** The run as the window draws it */
@@ -492,6 +546,8 @@ export function runOf(state: RunState): FlowRun {
     ...(state.ask ? { signoff: signoffOf(state, state.ask) } : {}),
     ...(state.paused?.reached ? { reached: state.paused.reached } : {}),
     ...(raise ? { raise } : {}),
+    ...(state.after ? { after: { run: state.after.run, startedAt: state.after.startedAt, kept: state.after.kept } } : {}),
+    ...(state.next ? { next: state.next } : {}),
   };
 }
 

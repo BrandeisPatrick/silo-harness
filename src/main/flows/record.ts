@@ -11,7 +11,7 @@ import { limitsText } from './limits';
 import type { AskWhy, DoneBy, Entry } from './journal';
 import { exitOf, shownFor, throughLines, toldFiles } from './material';
 import type { Shown } from './signature';
-import { apply, replay, runOf, type RunState } from './state';
+import { apply, replay, runOf, type RunState, signedBefore } from './state';
 
 /** One session's work on a step in one round. With `each` there is one for every entry. */
 export interface RecordPart {
@@ -33,6 +33,8 @@ export interface RecordPart {
   /** Not there when the price of the model is unknown */
   usd?: number;
   outcome: 'done' | 'approved' | 'not approved' | 'stuck' | 'failed' | 'not finished';
+  /** It was done in this run, before the one the record is of, which kept the result: its times are of then */
+  keptFrom?: string;
   /** A person let the run go on without what it gave, or though it did not approve */
   letThrough?: { at: string; by?: string };
   /** A command */
@@ -79,6 +81,8 @@ export interface RecordAnswer {
   leftOut?: { file: string; at: string; by?: string; via?: 'phone' }[];
   /** Files that another run of a flow, or another session, wrote meanwhile, by whose they are: not signed for either */
   others?: FlowOthers[];
+  /** They had said yes to this step in the run before, and were told so; `done`: the steps after it that were done then, and are not done again */
+  before?: { by?: string; at: string; done?: string[] };
   /** What the run had gone on without by then: it stood above the buttons, and the hash covers it */
   letThrough?: string[];
   /** Which changes to files it does not cover, and why; not there when it covers all of them (but see `proves`) */
@@ -122,6 +126,10 @@ export interface FlowRecord {
   startedFrom?: string;
   endedAt?: string;
   folder: string;
+  /** Its flow was changed after another run, and it went on from that: what it kept of it, by step */
+  goesOnFrom?: { run: string; startedAt: string; kept: { step: string; entries?: { kept: number; of: number } }[] };
+  /** The run that went on from this one, with a changed flow */
+  wentOnAs?: string;
   /** It worked in a copy of the project: the worktree and its branch */
   copy?: { path: string; branch: string };
   mode?: PermissionMode;
@@ -304,8 +312,19 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
       case 'stop':
         happened(e, 'It was stopped.');
         break;
+      case 'next':
+        happened(e, `It went on as the run ${e.run}, with the changed flow${e.by ? `, ${e.by} said so` : ''}.`);
+        break;
     }
     apply(state, e);
+    if (e.t === 'open') {
+      const { round, units, step } = state.steps.get(e.step)!;
+      for (const { kept, entry, label, out } of units) {
+        if (!kept || !out) continue;
+        const cost = step.kind === 'command' && out.exit !== undefined ? { exit: out.exit } : {};
+        steps.get(e.step)!.parts.push({ round, ...(entry === undefined ? {} : { entry: entry + 1, ...(label ? { of: label } : {}) }), session: kept.session, keptFrom: kept.run, ...whoOf(kept.with), startedAt: stamp(kept.began), endedAt: stamp(kept.at), outcome: out.approved === undefined ? 'done' : 'approved', ...cost, result: out.text, ...(out.problems?.length ? { problems: out.problems } : {}) });
+      }
+    }
     if (e.t === 'accept' || e.t === 'go')
       for (const { units } of state.steps.values())
         for (const u of units) {
@@ -337,6 +356,8 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
     ...(first.from ? { startedFrom: first.from } : {}),
     ...(run.endedAt === undefined ? {} : { endedAt: stamp(run.endedAt) }),
     folder: first.cwd,
+    ...(run.after ? { goesOnFrom: { ...run.after, startedAt: stamp(run.after.startedAt) } } : {}),
+    ...(run.next ? { wentOnAs: run.next } : {}),
     ...(run.worktree ? { copy: run.worktree } : {}),
     ...(first.mode ? { mode: first.mode } : {}),
     answers: first.answers,
@@ -360,6 +381,7 @@ function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & S
   const { text, person, shows } = shownFor(state, step, why);
   const { out, mayLeave: _, ...told } = toldFiles(e);
   const letThrough = throughLines(state);
+  const before = why === 'sign' ? signedBefore(state, step) : undefined;
   return {
     step,
     what: why === 'sign' ? 'signature' : 'decision',
@@ -371,6 +393,7 @@ function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & S
     ...told,
     ...(out ? { leftOut: out.map((x) => ({ file: x.name, at: stamp(x.at), ...(x.by ? { by: x.by } : {}), ...(x.via ? { via: x.via } : {}) })) } : {}),
     ...(letThrough.length ? { letThrough } : {}),
+    ...(before ? { before: { ...before, at: stamp(before.at) } } : {}),
     ...(e.uncovered ? { uncovered: e.uncovered } : {}),
     hash: e.hash,
     answer: 'not answered',

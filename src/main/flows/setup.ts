@@ -110,9 +110,9 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     void runs.look(id(runId));
     return runs.run(id(runId));
   });
-  app.rpc.handle('flows.start', async (sessionId, name, answers, agreed) => {
+  app.rpc.handle('flows.start', async (sessionId, name, answers, agreed, keep) => {
     const session = id(sessionId);
-    const r = await flows.start({ sessionId: session, cwd: flows.cwdOf(session), name: id(name), answers, ...(agreed ? { agreed: id(agreed) } : {}) });
+    const r = await flows.start({ sessionId: session, cwd: flows.cwdOf(session), name: id(name), answers, ...(agreed ? { agreed: id(agreed) } : {}), ...(keep ? { keep: { run: id(keep.run), hash: id(keep.hash) } } : {}) });
     return r.ok ? { ok: true, runId: r.runId } : { ok: false, error: r.error, ...(r.consent ? { consent: r.consent } : {}) };
   });
   app.rpc.handle('flows.startEach', async (sessionId, name, each, agreed) => {
@@ -124,6 +124,12 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     return r.ok ? { ok: true, runs: r.runs, ...(r.batch ? { batch: r.batch } : {}), ...(r.missed ? { missed: r.missed } : {}) } : { ok: false, error: r.error, ...(r.consent ? { consent: r.consent } : {}) };
   });
   app.rpc.handle('flows.pause', (runId) => runs.pause(id(runId)));
+  app.rpc.handle('flows.goOn', async (sessionId, runId, answers) => {
+    const on = await flows.goOn(id(runId), answers && typeof answers === 'object' ? answers : undefined, { sessionId: id(sessionId) });
+    if (!on) return null;
+    const { file: _, lines: __, ...plan } = on;
+    return plan;
+  });
   app.rpc.handle('flows.answers', (runId) => runs.begunWith(id(runId))?.answers ?? null);
   app.rpc.handle('flows.stop', (runId) => runs.stop(id(runId)));
   app.rpc.handle('flows.resume', (runId, limits) => runs.resume(id(runId), limits));

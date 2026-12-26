@@ -1,6 +1,6 @@
 // A flow and a run in words, for cards, /flow and the command line. Pure.
 
-import type { FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
+import type { FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowSignoff, FlowStep } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { modeWords } from '../permissions';
 import { titleOf } from './about';
@@ -67,6 +67,12 @@ export function whatItRuns(flow: FlowInfo, { limits, unheld }: { limits: FlowLim
 export const problemLines = (flow: FlowInfo): string[] => flow.problems.map((p) => `Line ${p.line}${p.warning ? ' (it can run, but look at this)' : ''}: ${p.text}`);
 
 export const STATE: Record<FlowRun['state'], string> = { running: 'at work', waiting: 'waits for you', paused: 'paused', done: 'done', stuck: 'stuck: you decide', failed: 'ended in an error', stopped: 'stopped' };
+
+/** Above a signature that was given in the run before, on the command line (the window has it in run-names.ts) */
+export function signedText({ by, at, done }: NonNullable<FlowSignoff['before']>): string {
+  const when = new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  return `${by ?? 'Somebody'} signed this in the run before, ${when}. It is asked again, since the flow has changed.${done ? ` Done after that, and not done again: ${done.join(', ')}.` : ''}`;
+}
 
 /** 'waits for you, at "Sign"' */
 export const stateLine = (r: FlowRunSummary): string => `${r.state === 'running' && r.later ? laterText(r.later) : STATE[r.state]}${r.through ? `, ${r.through} let through` : ''}${r.at && r.state !== 'done' ? `, at "${r.at}"` : ''}`;

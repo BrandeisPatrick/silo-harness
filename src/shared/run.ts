@@ -117,7 +117,10 @@ export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' 
   mode?: PermissionMode;
   /** The flow to start: its name, or a file */
   flow?: string;
+  /** With an answer missing, that of the run in `keep` */
   answers?: Record<string, string>;
+  /** It goes on from this run of the flow (its name, or `last`), and keeps what did not change since */
+  keep?: string;
   /** The user agrees to what the flow of a project or a plugin runs */
   agree?: boolean;
   /** Go on with this run (its name, or `last` for the newest of this folder that is not over) */
@@ -164,7 +167,7 @@ export interface SiloFlowResult {
   instead?: string;
   folder: string;
   /** Who has to sign or decide, and on what. `all`: the file with every changed file, a line each; the others only name some of them */
-  waits?: { step: string; person: string; text: string; /** Not for a signature: a check that still says no (loop), or what could not be done (stuck) */ why?: 'loop' | 'stuck'; uncovered?: string; all?: string } & FlowFiles;
+  waits?: { step: string; person: string; text: string; /** Not for a signature: a check that still says no (loop), or what could not be done (stuck) */ why?: 'loop' | 'stuck'; /** Who signed it in the run this one goes on from */ before?: string; uncovered?: string; all?: string } & FlowFiles;
   /** What a person let through, a line each: "Let through without a result: Rules: C-050, by ada" */
   through?: string[];
   steps: { step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string; through?: number }[];
@@ -180,7 +183,7 @@ export interface SiloFlowResult {
 }
 
 /** `silo run --flow --each`: a run for each file, or for each line of a list (docs/flows.md). `record` is a folder, with a file for each. */
-export interface SiloEachOptions extends Omit<SiloFlowOptions, 'resume' | 'sign' | 'end' | 'limits' | 'batch'> {
+export interface SiloEachOptions extends Omit<SiloFlowOptions, 'resume' | 'sign' | 'end' | 'limits' | 'batch' | 'keep'> {
   /** "contract=contracts/*.docx", "claim=@claims.txt" (a line for each run) or "claims.csv" (its first line names what the flow asks for) */
   each: string;
   /** So many at once */

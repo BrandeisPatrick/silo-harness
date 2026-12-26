@@ -1701,7 +1701,7 @@
     if (files) body.append(files);
     if (s.others) body.append(signOthers(s.others));
     // (the last to read above the buttons: what the run went on without, and what is not covered)
-    const last = [...(s.through || []), ...(s.uncovered ? [s.uncovered] : [])];
+    const last = [...(s.before ? [signedBefore(s.before)] : []), ...(s.through || []), ...(s.uncovered ? [s.uncovered] : [])];
     $('sign-uncovered').innerHTML = last.map((x) => `<span>${esc(x)}</span>`).join('');
     $('sign-uncovered').hidden = !last.length;
     body.scrollTop = 0;
@@ -1711,6 +1711,10 @@
     // (a note that was begun stays)
     answering($('sign-note').hidden ? '' : 'back');
   }
+
+  /** They signed it in the run this one goes on from (src/renderer/flows/run-names.ts has the same words) */
+  const signedBefore = ({ by, at, done }) =>
+    `${by || 'Somebody'} signed this in the run before, ${new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. It is asked again, since the flow has changed.${done ? ` Done after that, and not done again: ${done.join(', ')}.` : ''}`;
 
   /** Files git ignores: those a program keeps writing may be left out, and what was left out is said */
   function signLeave(s) {

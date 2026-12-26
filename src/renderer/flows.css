@@ -194,6 +194,11 @@
 .flow-part-consent ul { margin: 8px 0 12px; padding: 8px 0 0; border-top: 1px solid var(--border-subtle); list-style: none; font-size: var(--fs-small); line-height: 19px; color: var(--text-200); }
 .flow-part-consent li { padding: 1px 0; overflow-wrap: anywhere; }
 .flow-part-consent li.in { padding-left: 18px; }
+.flow-part-kept:not(:empty) { padding: 12px 0; border: solid var(--border-subtle); border-width: 1px 0; color: var(--text-200); }
+.flow-part-kept dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin: 8px 0 4px; font-size: var(--fs-small); line-height: var(--lh-small); }
+.flow-part-kept dt { color: var(--text-400); }
+.flow-part-kept dd { margin: 0; color: var(--text-100); overflow-wrap: anywhere; }
+.flow-part-kept dd span { display: block; color: var(--text-400); }
 .flow-part-asks { display: flex; flex-direction: column; gap: 12px; }
 .flow-part-facts { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .flow-part-problems { font-size: var(--fs-small); line-height: var(--lh-small); }

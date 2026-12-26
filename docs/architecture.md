@@ -143,7 +143,7 @@ dreaming/      dreams (below); setup.ts: setupDreaming
 flows/         several agents working together after a file (docs/flows.md): the reader (parse.ts, pure), the journal of a run
                (journal.ts) and what is worked out from it (state.ts, and next.ts: what comes next; both pure), one run (runner.ts),
                all of them (runs.ts), one step's session (step.ts) with what it is told (brief.ts, material.ts) and the tool it hands
-               over with (finish.ts), signatures (signature.ts) and what others changed meanwhile (meanwhile.ts; elsewhere.ts: the runs and sessions of other processes), limits.ts and clock.ts, how long it waits for a provider (patience.ts), the models looked at before the start (models.ts), the files and consent to them (files.ts),
+               over with (finish.ts), signatures (signature.ts) and what others changed meanwhile (meanwhile.ts; elsewhere.ts: the runs and sessions of other processes), limits.ts and clock.ts, how long it waits for a provider (patience.ts), what a run of a changed flow keeps of the one before (reuse.ts), the models looked at before the start (models.ts), the files and consent to them (files.ts),
                the way to start one for everybody (service.ts), what Settings writes (edit.ts), /flow (commands.ts), flow_write and flow_start (tools.ts), the one
                message to the agent that started it (tell.ts; origin.ts and remote/app.js read its first line for the chat), a run for `silo run --flow` (unattended.ts), who works on it (lock.ts) and how the
                app lists one that waits and takes it over (taken.ts), what is kept of one
@@ -665,7 +665,7 @@ bars/             header.ts (the mode and model chips and their menus, applyConf
 flows/            the Flow tab: flow-panel.ts (what is on screen and why: a run, a flow before it runs, the list, or the
                   sub-sessions), flow-model.ts (pure, test/flow-panel.js: a FlowRun and a width become cards, boxes, lines and
                   their texts), flow-graph.ts (draws them; every card keeps its element, only what changed is written),
-                  flow-start.ts (the list and a flow's page), flow-sign.ts (the signature), flow-source.ts (the RPC `flows.*`,
+                  flow-start.ts (the list and a flow's page), flow-batch.ts (runs started at once), flow-go-on.ts (a run whose flow changed), flow-meters.ts, flow-sign.ts (the signature), flow-source.ts (the RPC `flows.*`,
                   or a stand-in in memory: `__oc_debug.flow.mock`); contract src/shared/flows.ts
 side-pane/        side-pane.ts (the pane's one strip: page tabs, and Diff, Terminal, Flow and the mods' panes as tabs; the toggle,
                   the URL bar, the native browser view's bounds), pane-resizer.ts (the rail that sets its width), browser-pane.ts (the browser's page tabs, popups,

@@ -5,6 +5,7 @@ import type { FlowRunState, FlowStepState } from '../../shared/flows';
 import { modeWords } from '../permissions';
 import { titleOf } from './about';
 import { limitsText } from './limits';
+import { keptText } from './material';
 import type { FlowRecord, RecordAction, RecordAnswer, RecordPart, RecordStep } from './record';
 
 /** More backticks than the text has in a row, and at least `least` */
@@ -74,7 +75,7 @@ function partText(p: RecordPart): string {
   const entry = p.entry === undefined ? '' : `, entry ${p.entry}${p.of ? ` (${line(p.of)})` : ''}`;
   const who = p.agent || p.model ? `By: ${by}` : by && `In the ${by}`;
   const facts = [`${when(p.startedAt)}${p.endedAt ? ` to ${when(p.endedAt)}` : ''}${p.seconds === undefined ? '' : `, ${number(p.seconds)} s of work`}`, who, cost(p) && `Used: ${cost(p)}`, `Session: ${p.session}`];
-  const out = [`#### Round ${p.round}${entry}: ${p.outcome}${p.exit === undefined ? '' : `, exit code ${p.exit}`}${p.letThrough ? `, let through${p.letThrough.by ? ` by ${line(p.letThrough.by)}` : ''}` : ''}`, facts.filter(Boolean).map((f) => `- ${f}`).join('\n')];
+  const out = [`#### Round ${p.round}${entry}: ${p.outcome}${p.keptFrom ? `, kept from the run ${p.keptFrom}` : ''}${p.exit === undefined ? '' : `, exit code ${p.exit}`}${p.letThrough ? `, let through${p.letThrough.by ? ` by ${line(p.letThrough.by)}` : ''}` : ''}`, facts.filter(Boolean).map((f) => `- ${f}`).join('\n')];
   if (p.result) out.push(p.outcome === 'failed' || p.outcome === 'stuck' ? 'Why:' : p.exit === undefined ? 'Result:' : 'What it printed:', block(p.result));
   if (p.problems) out.push('Problems:', list(p.problems));
   return out.join('\n\n');
@@ -104,6 +105,7 @@ function answerText(a: RecordAnswer): string {
     ...(a.leftOut ?? []).map((x) => `Left out${x.by ? ` by ${line(x.by)}` : ''}, ${when(x.at)}${x.via ? `, on a ${x.via}` : ''}: ${code(x.file)}. Git ignores it, and the signature does not cover what is in it`),
     ...(a.others ?? []).map((x) => `Changed meanwhile by ${line(x.by)}, and not signed for: ${x.files.map(code).join(', ')}${x.more ? ` and ${x.more} more` : ''}`),
     ...(a.letThrough ?? []).map(line),
+    a.before ? `Signed in the run before too${a.before.by ? `, by ${line(a.before.by)}` : ''}, ${when(a.before.at)}, which does not count here${a.before.done ? `. Done after it then, and not again: ${a.before.done.map(line).join(', ')}` : ''}` : '',
     a.uncovered ? line(a.uncovered) : '',
     `Hash of what was shown: ${a.hash}`,
     a.at ? `Answer: ${answer}${a.by ? `, by ${line(a.by)}` : ''}, ${when(a.at)}${a.via ? `, on a ${a.via}` : ''}` : '',
@@ -126,6 +128,9 @@ export function recordText(r: FlowRecord): string {
     ['Let through', r.letThrough?.map((x) => line(x.replace(/^Let through (\w)/, (_, c: string) => c.toUpperCase()))).join('. ')],
     ['Started', `${when(r.startedAt)}${r.startedBy ? `, by ${line(r.startedBy)}` : ''}${r.startedFrom ? `, from ${line(r.startedFrom)}` : ''}`],
     ['Ended', r.endedAt && when(r.endedAt)],
+    ['Goes on from', r.goesOnFrom && `the run ${r.goesOnFrom.run} of ${when(r.goesOnFrom.startedAt)}, whose flow was changed since`],
+    ['Kept from it', r.goesOnFrom && (line(keptText(r.goesOnFrom.kept)) || 'nothing')],
+    ['Went on as', r.wentOnAs && `the run ${r.wentOnAs}, with the changed flow`],
     ['Folder', code(r.folder)],
     ['In a copy', r.copy && `${code(r.copy.path)}, branch ${code(r.copy.branch)}`],
     ['Permission mode', r.mode && modeWords(r.mode).name],

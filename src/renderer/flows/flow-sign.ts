@@ -7,6 +7,7 @@ import type { FlowFileChange, FlowSignoff } from '../../shared/flows';
 import { basename, dirname, escapeHtml, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { renderMarkdown } from '../markdown.js';
+import { beforeText } from './run-names.js';
 
 /** A result higher than this is folded */
 const FOLD = 240;
@@ -54,6 +55,8 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
   const cancel = h('button', { type: 'button', class: 'btn sm' }, 'Cancel');
   const form = h('form', { class: 'flow-back field' }, note, h('div', { class: 'flow-actions' }, send, cancel));
   const error = h('p', { class: 'flow-error', role: 'alert' });
+  /** They signed this in the run before, which does not count here */
+  const before = h('p', { class: 'flow-through' });
   /** What the run went on without: above every signature after that */
   const through = h('div', { class: 'flow-through' });
   /** Above the buttons: the last thing to read before a signature */
@@ -66,7 +69,7 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
   /** What others changed meanwhile. It may grow while one reads, and is nothing they sign for */
   const others = h('div', { class: 'flow-others' });
   let othersKey = '';
-  const el = h('div', { class: 'flow-sign' }, changed, may, body, others, out, through, uncovered, form, actions, error);
+  const el = h('div', { class: 'flow-sign' }, changed, may, body, others, out, before, through, uncovered, form, actions, error);
   form.hidden = error.hidden = changed.hidden = may.hidden = others.hidden = out.hidden = uncovered.hidden = true;
 
   /** The question is what becomes of a step that could not be done */
@@ -286,6 +289,8 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
       );
       through.replaceChildren(...(next.through ?? []).map((line) => h('p', {}, line)));
       through.hidden = !next.through;
+      before.textContent = next.before ? beforeText(next.before, Date.now()) : '';
+      before.hidden = !next.before;
       uncovered.textContent = next.uncovered ?? '';
       uncovered.hidden = !next.uncovered;
       name();

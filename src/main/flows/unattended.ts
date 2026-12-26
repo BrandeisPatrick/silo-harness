@@ -26,9 +26,9 @@ import { replay, runOf } from './state';
 /** How many runs of flows are kept */
 export const KEEP_FLOW_RUNS = 50;
 
-/** A name for a new run, with its folder; the oldest that are over go, past `most` */
-export function newCommandRun(root: string, most = KEEP_FLOW_RUNS): string {
-  const old = runIds(root).slice(most - 1).filter((id) => ((s) => !s || s.over !== undefined)(replay(readJournal(path.join(root, id)))));
+/** A name for a new run, with its folder; the oldest that are over go, past `most`, but not `spare`: the new one goes on from that */
+export function newCommandRun(root: string, most = KEEP_FLOW_RUNS, spare?: string): string {
+  const old = runIds(root).slice(most - 1).filter((id) => id !== spare && ((s) => !s || s.over !== undefined)(replay(readJournal(path.join(root, id)))));
   for (const id of old) fs.rmSync(path.join(root, id), { recursive: true, force: true });
   const id = newRunId(Date.now());
   fs.mkdirSync(path.join(root, id), { recursive: true, mode: 0o700 });
@@ -42,8 +42,16 @@ export function findCommandRun(root: string, name: string, cwd: string, taken: (
   const s = found && state(found);
   if (!s && taken(name)) throw new FlowError(`The run ${name} is in the app: answer it and go on with it there.`);
   if (!found || !s) throw new FlowError(name === 'last' ? `No run of a flow in ${cwd} waits to go on.` : `There is no run ${name} of a flow to go on with. (One the app started goes on in the app.)`);
-  if (s.over) throw new FlowError(`The run ${found} of "${s.flow.name}" is over (${s.over}). Start the flow again.`);
+  if (s.over) throw new FlowError(`The run ${found} of "${s.flow.name}" is over (${s.over}). Start the flow again. To keep what did not change: ${siloCommand(`run --flow ${shellWord(s.flow.name)} --keep ${found}`)}`);
   if (s.cwd !== cwd) throw new FlowError(`The run ${found} works in ${s.cwd}. Go on with it there, or give that folder with --cwd.`);
+  return found;
+}
+
+/** The run `--keep` names, for a start of this flow; `last`: its newest in this folder, over or not */
+function runToKeep(root: string, name: string, cwd: string, flow: string): string {
+  if (name !== 'last') return name;
+  const found = runIds(root).find((id) => ((s) => s?.cwd === cwd && s.flow.name === flow)(replay(readJournal(path.join(root, id)))));
+  if (!found) throw new FlowError(`There is no run of "${flow}" in ${cwd} to go on from.`);
   return found;
 }
 
@@ -93,7 +101,8 @@ export interface Drive {
   /** The run's name (newCommandRun, findCommandRun) */
   id: string;
   cwd: string;
-  start?: { file: FlowFile; answers: Record<string, string>; batch?: FlowBatch };
+  /** `keep`: the run it goes on from, with the flow as it is now */
+  start?: { file: FlowFile; answers: Record<string, string>; batch?: FlowBatch; keep?: string };
   /** What a person has to sign is approved as it comes, and the run goes on: a case that says so (docs/cases.md) */
   signs?: boolean;
   resume?: { sign?: { approve: boolean; note?: string; leaveOut?: string[] }; limits?: string; end?: boolean };
@@ -161,12 +170,23 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
   ];
   try {
     if (d.start) {
-      const { file, answers, batch } = d.start;
+      const { file, batch } = d.start;
+      let { answers } = d.start;
       if (!mayStart(file.info)) throw new FlowError(`${file.info.file} has mistakes:\n${problemLines(file.info).map((l) => `  ${l}`).join('\n')}`);
+      let keep: { run: string; hash?: string } | undefined;
+      if (d.start.keep !== undefined) {
+        const run = runToKeep(runs.root, d.start.keep, d.cwd, file.info.name);
+        const on = await flows.goOn(run, answers, { as: file });
+        // (as --end does)
+        if (on?.ends && agentSession()) throw new FlowError(`The run ${run} is not over, and would end with this. A person ends a run: run this in a terminal of your own.`);
+        if (on) ({ answers } = on);
+        for (const line of on?.lines ?? []) d.notice(line);
+        keep = { run, ...(on ? { hash: on.hash } : {}) };
+      }
       const said = answersFor(file.info, answers);
       if ('error' in said) throw new FlowError(`${said.error}${said.missing ? ` Answer with ${said.missing.map((a) => `--answer ${a.name}="…"`).join(' ')}` : ''}`);
       runs.open(null);
-      const r = await flows.startFile(file, { cwd: d.cwd, answers, agreed: file.hash, id, mode: d.mode, from: 'silo run', ...(batch ? { batch } : {}) });
+      const r = await flows.startFile(file, { cwd: d.cwd, answers, agreed: file.hash, id, mode: d.mode, from: 'silo run', ...(batch ? { batch } : {}), ...(keep ? { keep } : {}) });
       if (!r.ok) throw new FlowError(r.error, false);
       if (r.unheld) d.warn(r.unheld);
       for (const n of r.notes) d.notice(n);

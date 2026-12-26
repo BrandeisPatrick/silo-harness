@@ -19,7 +19,7 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
   }
   fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
   const M = await import(pathToFileURL(path.join(dir, 'flows/flow-model.js')).href);
-  const { lineOfRun, manyOf, nextOf, runName, runNames } = await import(pathToFileURL(path.join(dir, 'flows/run-names.js')).href);
+  const { beforeText, goOnRows, lineOfRun, manyOf, nextOf, runName, runNames } = await import(pathToFileURL(path.join(dir, 'flows/run-names.js')).href);
   fs.rmSync(dir, { recursive: true, force: true });
 
   // ---------- What a run is called ----------
@@ -44,6 +44,25 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
     check('the next that waits is the one after this in the list, then from its top', next('r2') === '{"more":3,"next":"r3"}' && next('r4') === '{"more":2,"next":"r1"}' && next('r5') === '{"more":3,"next":"r1"}' && next() === '{"more":3,"next":"r1"}' && nextOf(of('waiting', 'done'), 'r1') === null, [next('r2'), next('r4'), next('r5'), next()]);
     const line = lineOfRun({ ...auditRun('signing', { now: 1000, session: 's' }), batch: { id: 'b', nr: 2, of: 3 }, command: true });
     check('a run as the lists have it keeps with whom it was started, and where', line.batch.nr === 2 && line.command === true && line.state === 'waiting' && !!line.at, line);
+  }
+
+  // ---------- Going on with a changed flow ----------
+  {
+    const at = (h) => new Date(2026, 11, 26, h, 5).getTime();
+    const on = { flow: 'claim', changed: true, run: 'a', startedAt: at(9), kept: [{ step: 'List' }, { step: 'Read', entries: { kept: 38, of: 40 } }, { step: 'Law', entries: { kept: 3, of: 3 } }], anew: ['Read', 'Sort'], first: { step: 'Read', entry: 'C-7', why: 'contracts/C-7.pdf changed since it was read' }, signed: [], answers: {}, hash: 'x' };
+    const rows = (more = {}) => goOnRows({ ...on, ...more }, at(18)).map((r) => [r.name, r.text, r.why ?? ''].join('|'));
+    check('the start page says what is kept, what is not and the first reason', rows().join('\n') === 'Kept|List, Read (38 of 40), Law|\nDone anew|Read, Sort|Read, C-7: contracts/C-7.pdf changed since it was read.', rows());
+    const [, , ada] = rows({ signed: [{ step: 'Sign', by: 'ada', at: at(14) }] });
+    check('who signed is asked again, and it says when that was', /^Asked again\|Sign\|Signed by ada, 0?(2|14):05.*\. No signature is kept\.$/.test(ada), ada);
+    const [, , both] = rows({ signed: [{ step: 'Sign', by: 'ada', at: at(14) }, { step: 'Legal', at: at(15) }] });
+    check('… each of several', /^Asked again\|Sign, Legal\|Sign was signed by ada, .*\. Legal was signed .*\. No signature is kept\.$/.test(both), both);
+    check('nothing kept is said, with why', rows({ kept: [], anew: [], first: { step: 'Sign', why: 'its text changed' } }).join() === 'Kept|Nothing|Sign: its text changed.', rows({ kept: [], anew: [], first: { step: 'Sign', why: 'its text changed' } }));
+    check('above the signature: that it was given before, and what is not done again', /^ada signed this in the run before, .*:05.*\. It is asked again, since the flow has changed\. Done after that, and not done again: Letter, Send\.$/.test(beforeText({ by: 'ada', at: at(14), done: ['Letter', 'Send'] }, at(18))) && /^Somebody signed .* has changed\.$/.test(beforeText({ at: at(14) }, at(18))));
+    const run = auditRun('signing', { now: at(18) });
+    Object.assign(run.steps.find((s) => s.step === 'Fix'), { note: 'kept', kept: 1 });
+    run.steps.find((s) => s.step === 'Fix').sessions[0].kept = true;
+    const card = M.pictureOf(run.flow, run, at(18)).rows.flatMap((r) => ('card' in r ? [r.card] : r.cards)).find((c) => c.id === 'Fix');
+    check('the card of a step that is kept says so, and no time', card.note === 'kept' && card.time === '' && card.mark === 'done', card);
   }
 
   const NOW = 1_000_000_000;

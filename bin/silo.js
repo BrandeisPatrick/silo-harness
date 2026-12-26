@@ -163,6 +163,7 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
 
   silo run --flow weekly-report --answer week="week 51"
   silo run --flow claim --each "claim=claims/*.pdf"
+  silo run --flow claim --keep last
   silo run --resume <run> --approve
   silo run --resume <run> --send-back "The second table is last month's."
   silo run --resume <run> --approve --leave-out dev.log
@@ -174,6 +175,8 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
                       "claim=@claims.txt". From a table, whose first line names what the flow asks for: claims.csv.
                       Each has its own limits and signature; there is one table and one exit code, that of the worst
   --parallel <n>      with --each: how many at once (3)
+  --keep <run>        the flow has changed since that run (or "last"): start it, and keep the results of the steps whose text,
+                      settings and inputs are the same. What is kept is said; who signed is asked again
   --yes               agree to what a flow runs that is not in your own flows folder; without it, that is shown and nothing starts
   --resume <run>      go on with the run of a flow; with --approve, or --send-back "<note>", when it waits for a person.
                       Where something could not be done: --again, --approve (go on without it) or --end (the run is over)
@@ -344,11 +347,11 @@ function helpFor(topic) {
 // ---------- Arguments ----------
 
 /** What only `silo run` takes, and what it takes of the others */
-const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'leave-out', 'limits', 'record', 'audit', 'agent', 'each', 'parallel'];
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'leave-out', 'limits', 'record', 'audit', 'agent', 'each', 'parallel', 'keep'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve', 'again', 'end', 'show-prompt'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes']);
 /** Those only a flow takes, and those it does not */
-const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'again', 'end', 'leave-out', 'limits', 'record', 'yes', 'each', 'parallel'];
+const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'again', 'end', 'leave-out', 'limits', 'record', 'yes', 'each', 'parallel', 'keep'];
 const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens', 'show-prompt', 'agent'];
 /** What `silo cases` takes */
 const CASES_FLAGS = new Set(['tries', 'parallel', 'model', 'against', 'report', 'mode', 'allow', 'deny', 'provider', 'cwd', 'no-mcp', 'no-secrets', 'sandbox', 'quiet', 'yes']);
@@ -1162,13 +1165,14 @@ function flowOptions(words, flags, given) {
   if (given('resume') && (given('answer') || given('yes'))) fail(`--${given('yes') ? 'yes' : 'answer'} is for the start of a flow: silo run --flow <name>`, 2);
   if (given('resume') && given('each')) fail('--each starts new runs: silo run --flow <name> --each "…"', 2);
   if (given('parallel') && !given('each')) fail('--parallel goes with --each', 2);
+  if (given('keep') && !(given('flow') && !given('each'))) fail(`--keep goes on from one run with a flow that changed: silo run --flow <name> --keep <run>`, 2);
   const answers = {};
   for (const a of flags.answer) {
     const at = a.indexOf('=');
     if (at < 1) fail(`--answer: expected name=value, got "${a}"`, 2);
     answers[a.slice(0, at).trim()] = a.slice(at + 1);
   }
-  return { flow: flags.flow, answers, agree: flags.yes === true, limits: flags.limits, ...(given('end') ? { end: true } : {}), ...(given('record') ? { record: flags.record && path.resolve(flags.record) } : {}), ...(sign ? { sign: { approve: flags.approve === true, ...(given('send-back') ? { note: flags['send-back'] } : {}), ...(given('leave-out') ? { leaveOut: flags['leave-out'] } : {}) } } : {}) };
+  return { flow: flags.flow, answers, ...(given('keep') ? { keep: flags.keep } : {}), agree: flags.yes === true, limits: flags.limits, ...(given('end') ? { end: true } : {}), ...(given('record') ? { record: flags.record && path.resolve(flags.record) } : {}), ...(sign ? { sign: { approve: flags.approve === true, ...(given('send-back') ? { note: flags['send-back'] } : {}), ...(given('leave-out') ? { leaveOut: flags['leave-out'] } : {}) } } : {}) };
 }
 
 /** The flow as a person follows it, on standard error: a line for each step that begins or ends */
@@ -1210,6 +1214,7 @@ function flowSummary(r) {
     ...changedLines(r.waits),
     ...(r.waits?.others ?? []).map((x) => `Changed meanwhile by ${x.by}, so not signed for: ${x.files.join(', ')}${x.more ? ` and ${x.more.toLocaleString('en-US')} more` : ''}`),
     ...(r.waits?.out ? [`Left out, so not signed for: ${r.waits.out.map((x) => x.name).join(', ')}`] : []),
+    ...(r.waits?.before ? [r.waits.before] : []),
     ...(r.through ?? []),
     ...(r.waits?.uncovered ? [r.waits.uncovered] : []),
     ...refusedLines(r.refused),
