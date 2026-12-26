@@ -202,6 +202,25 @@ export function parseInteger(text: string, min: number, max: number): Parsed<num
   return { ok: true, value: n };
 }
 
+/** The one name of maxTurns, for you and for a project */
+export const MODEL_CALLS = 'Model calls a request';
+
+/** "5", "$2.50"; empty: no limit */
+export function parseDollars(text: string): Parsed<number | undefined> {
+  const t = String(text ?? '').replace(/[$\s]/g, '');
+  if (!t) return { ok: true, value: undefined };
+  return /^\d+(\.\d{1,2})?$/.test(t) && Number(t) > 0 ? { ok: true, value: Number(t) } : { ok: false, error: 'Enter an amount above 0, such as 5 or 2.50.' };
+}
+
+/** "4000000", "4,000,000", "500k", "4M"; empty: no limit */
+export function parseTokens(text: string): Parsed<number | undefined> {
+  const t = String(text ?? '').replace(/[,\s]/g, '');
+  if (!t) return { ok: true, value: undefined };
+  const m = /^(\d+(?:\.\d+)?)([km]?)$/i.exec(t);
+  const n = m ? Math.round(Number(m[1]) * ({ k: 1e3, m: 1e6 }[m[2].toLowerCase()] ?? 1)) : 0;
+  return n > 0 ? { ok: true, value: n } : { ok: false, error: 'Enter a number of tokens above 0, such as 500k or 4,000,000.' };
+}
+
 /**
  * The limits on sub-sessions, as Settings → Agents lists them. `most` is the main process's (config/subagent-limits.ts);
  * test/settings-page.js checks that the two agree.

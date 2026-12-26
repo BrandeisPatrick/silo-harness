@@ -6,11 +6,14 @@ import type { PowerStatus } from '../../shared/schedules';
 import { h } from '../dom.js';
 import { MODES } from '../bars/index.js';
 import { onPush } from '../rpc.js';
-import { COMPACT_AT, KEEP_AWAKE, nearestCompactStep, parseInteger, TOOL_ACTIVITY, TOOL_SET, type Parsed } from './model.js';
+import { COMPACT_AT, KEEP_AWAKE, MODEL_CALLS, nearestCompactStep, parseDollars, parseInteger, parseTokens, TOOL_ACTIVITY, TOOL_SET, type Parsed } from './model.js';
 import { advanced, button, card, type Choice, pathDesc, row, sectionTitle, switchControl, type Row } from './ui.js';
 import type { Ctx, Section } from './ctx.js';
 import { learnedAnswers, recentlyBlocked } from './auto-blocked.js';
 import { homeDir } from '../home.js';
+
+/** What somebody looks for who means any of the limits */
+const SPEND = 'spend spending budget cost money maximum max request';
 
 export function generalSection(ctx: Ctx): Section {
   const el = h('section', {}, sectionTitle('General'));
@@ -76,13 +79,18 @@ export function generalSection(ctx: Ctx): Section {
       updatesRow,
       keys,
     ),
+    card(
+      'Limits of a request',
+      ctx.textField({ id: 'maxTurns', inputId: 'maxTurns', title: MODEL_CALLS, desc: 'Then it stops and asks you to go on.', keywords: `limits steps turns iterations ${SPEND}`, field: 'maxTurns', type: 'number', width: 96, parse: (t) => parseInteger(t, 1, 500) }),
+      ctx.textField({ id: 'limits-usd', inputId: 'limits-usd', title: 'Spending limit a request ($)', desc: 'Its sub-sessions included. It counts models whose price is known; for others, limit the tokens.', keywords: `limits dollars price ${SPEND}`, field: 'limits.usd', placeholder: 'None', width: 96, parse: parseDollars }),
+      ctx.textField({ id: 'limits-tokens', inputId: 'limits-tokens', title: 'Token limit a request', desc: 'All it reads and writes, for any model.', keywords: `limits ${SPEND}`, field: 'limits.tokens', placeholder: 'None', width: 96, format: (v) => (typeof v === 'number' ? v.toLocaleString('en-US') : ''), parse: parseTokens }),
+    ),
     advanced(
       'general',
       card(
         null,
         ctx.switchField({ id: 'autoTitles', title: 'Generated titles', desc: 'Name sessions from their first exchange.', keywords: 'session name rename title', field: 'autoTitles' }),
         ctx.segField({ id: 'toolActivity', title: 'Tool activity', desc: 'How tool calls show in chat.', keywords: 'tools calls rows fold collapse group summary quiet verbose conversation', field: 'toolActivity', choices: TOOL_ACTIVITY }),
-        ctx.textField({ id: 'maxTurns', inputId: 'maxTurns', title: 'Max tool turns', desc: 'Model calls before it stops to ask.', keywords: 'limit steps iterations request', field: 'maxTurns', type: 'number', width: 96, parse: (t) => parseInteger(t, 1, 500) }),
       ),
     ),
   );

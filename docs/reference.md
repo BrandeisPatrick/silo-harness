@@ -488,7 +488,7 @@ While a run goes on, the status line shows what the session has cost so far besi
 
 ### A spending limit
 
-`limits` in your own [settings.json](configure.md#the-other-settings) says what one request may cost: `"limits": { "usd": 5, "tokens": 4000000 }`, either or both. It is off until you set it.
+Settings → General → **Limits of a request** says what one request may cost: a limit in dollars, one in tokens, either or both. They are off until you set them. In your own [settings.json](configure.md#the-other-settings) they are `"limits": { "usd": 5, "tokens": 4000000 }`. Beside them is **Model calls a request** (`maxTurns`), after which it stops and asks in any case.
 
 - **What counts.** Every model call made for your message: what the list above counts, a [goal](#goals)'s rounds, and what the sub-sessions it started cost, whose reports go on with the same request. Tokens are all that are read and written, those from the prompt cache too.
 - **What happens.** The limit is looked at before each model call, so the last call may go a little over it. The run then ends and says so. Your next message is a new request with the whole limit again; so is a message you sent while the run was at its last call.

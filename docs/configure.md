@@ -597,7 +597,7 @@ What a project's file may set of these: [above](#what-a-projects-file-may-set).
 
 `guards` (`continuations`, 0 to 20, default 2; `repeatWarn`, 2 to 50, default 3; `repeatStop`, 3 to 50, default 5; in your own file only): how often a reply cut at the output limit is continued, and after how many identical calls in a row with the same result the agent is told to try something else and then stopped. See [Retries](reference.md#retries).
 
-`limits` (`usd`, `tokens`, both off unless set; in your own file only): what one request may cost, its sub-sessions included, before it stops and waits for you, e.g. `"limits": { "usd": 5 }`. See [A spending limit](reference.md#a-spending-limit).
+`limits` (`usd`, `tokens`, both off unless set; yours alone): what one request may cost, its sub-sessions included, before it stops and waits for you, e.g. `"limits": { "usd": 5 }`, or in Settings → General. A project's file may not set it, only lower `maxTurns`, the model calls of a request. See [A spending limit](reference.md#a-spending-limit).
 
 `audit.off` (default `false`; in your own file only): `true` keeps no [audit log](records.md#the-audit-log).
 

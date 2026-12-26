@@ -63,7 +63,7 @@ const { check, done } = require('./support/check.js');
 
   // --- validators ---------------------------------------------------------------
   let p = m.parseInteger('0', 1, 500);
-  check('max tool turns 0 is refused', !p.ok && /from 1 to 500/.test(p.error), p);
+  check('0 model calls a request are refused', !p.ok && /from 1 to 500/.test(p.error), p);
   p = m.parseInteger('abc', 2048, 1048576);
   check('"abc" is not a number', !p.ok && /whole number/.test(p.error), p);
   p = m.parseInteger('16,384', 2048, 1048576);
@@ -72,6 +72,9 @@ const { check, done } = require('./support/check.js');
   check("the page's limits on sub-sessions are the main process's", JSON.stringify(m.SUB_SESSION_LIMITS.map((l) => [l.key, l.most]).sort()) === JSON.stringify(Object.entries(SUBAGENT_LIMITS).map(([k, l]) => [k, l.most]).sort()), m.SUB_SESSION_LIMITS.map((l) => [l.key, l.most]));
   check('decimals are refused for whole numbers', !m.parseInteger('12.5', 1, 100).ok);
   check('an empty number is refused', !m.parseInteger(' ', 1, 100).ok);
+  const each = (parse, texts) => texts.map((t) => ((r) => (r.ok ? r.value : r.error))(parse(t)));
+  check('a spending limit: dollars, nothing for none, and never 0', JSON.stringify(each(m.parseDollars, ['5', '$2.50', ' '])) === '[5,2.5,null]' && each(m.parseDollars, ['0', '-1', 'five', '1.234']).every((x) => /amount above 0/.test(x)), each(m.parseDollars, ['5', '$2.50', '0']));
+  check('a limit of tokens: as people write them', JSON.stringify(each(m.parseTokens, ['4,000,000', '500k', '1.5M', ''])) === '[4000000,500000,1500000,null]' && each(m.parseTokens, ['0', 'many']).every((x) => /number of tokens/.test(x)), each(m.parseTokens, ['4,000,000', '500k', '1.5M', '']));
   p = m.parseUrl('http://localhost:11434/v1/');
   check('a URL keeps its path without the trailing slash', p.ok && p.value === 'http://localhost:11434/v1', p);
   check('a URL needs http(s)', !m.parseUrl('ftp://x').ok && !m.parseUrl('localhost:11434').ok && !m.parseUrl('').ok);

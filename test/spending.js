@@ -40,7 +40,7 @@ const K = 1000;
   rt.send(S, 'go');
   await idle(S);
   check('1: no call after the one that reached the limit', same(ends(S), ['max_spend']) && calls() === 3, [ends(S), calls()]);
-  check('1: … and why is said', same(notices(S), ['notice: Stopped at the spending limit: this request cost $1.20 of $1.00. Write again to go on, or raise "limits" in settings.json.']), notices(S));
+  check('1: … and why is said', same(notices(S), ['notice: Stopped at the spending limit: this request cost $1.20 of $1.00. Write again to go on, or raise it in Settings → General.']), notices(S));
   const kept = r.dist('sessions/sessions.js').toTranscript(rt.get(S)).filter((i) => i.role === 'note');
   check('1: … in the session too, once, and it is no failure', kept.length === 1 && kept[0].level === 'notice' && /^Stopped at the spending limit/.test(kept[0].text) && rt.get(S).lastRun.reason === 'max_spend' && !rt.status(S).failed, kept);
   const last = rt.get(S).messages.slice(-2);

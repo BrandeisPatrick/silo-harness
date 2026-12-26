@@ -710,7 +710,7 @@ export class Agent {
           // A message of the user's that waits is a request of its own; any other is there for the next one
           if ((await this.deliver(signal, skills)) !== 'request') {
             reason = signal.aborted ? 'aborted' : 'max_spend';
-            if (!signal.aborted) this.emit({ type: 'error', kind: 'notice', message: this.opts.unattended ? over : `${over} Write again to go on, or raise "limits" in settings.json.` });
+            if (!signal.aborted) this.emit({ type: 'error', kind: 'notice', message: this.opts.unattended ? over : `${over} Write again to go on, or raise it in Settings → General.` });
             break;
           }
           guards.newMessage();
