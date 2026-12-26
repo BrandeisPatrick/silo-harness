@@ -53,6 +53,7 @@ export interface ChangesPaneOptions {
   commit: () => CommitSource;
   /** Opens a pull request's page */
   openLink: (url: string) => void;
+  focusComposer: () => void;
   /** Shows a document whose text is not compared: in the pane, or a PDF in the app for it */
   openPreview: (path: string) => Promise<void>;
 }
@@ -113,6 +114,7 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       void refresh();
     },
     openLink: o.openLink,
+    focusComposer: o.focusComposer,
     cleanError: o.cleanError,
   });
   // The list with its head, "3 changed files" and Commit

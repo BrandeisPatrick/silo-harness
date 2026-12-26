@@ -121,6 +121,7 @@
 
 ### Fixed
 
+- **After a commit you are back in the chat bar.** The words typed next went nowhere before; `Esc` out of a form opened with `/commit` goes there too ([details](docs/reference.md#committing)).
 - **Esc and ⌘↵ answer a card from the chat only.** In the sidebar's search and in the right pane they no longer deny or allow the one that waits beside it; opening a session puts the focus into its chat bar ([details](docs/reference.md#approval-cards)).
 - **What a flow runs, before you agree.** The card of `/flow` said that a flow "came with came with a plugin"; it names the plugin.
 - **A printed command does it in the space you are in.** What `silo plugin`, `silo provider`, `silo config` and `silo doctor` print to be pasted has `--space <name>` in a space. Without it, a pasted `silo plugin agree` was for your own setup, outside the space.

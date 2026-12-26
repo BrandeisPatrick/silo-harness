@@ -116,6 +116,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false',
     await app.realClick(`document.querySelector('.commit-go')`);
     await app.waitFor(`/^Committed 1 file to limit-from-env/.test(document.querySelector('.commit-bar .du-said').textContent) && document.querySelector('.commit-form').hidden`, 8000, 'the commit');
     check('Commit alone: said, with the pull request as the next step', (await text('.commit-bar-go')) === 'Open pull request' && git(remote, 'log', '-1', '--format=%s', 'limit-from-env') !== 'Say how to set the limit');
+    check('… and the next words go into the chat bar', await ev(`document.activeElement?.id === 'input'`), await ev(`document.activeElement?.outerHTML.slice(0, 120)`));
 
     // The keyboard
     await app.waitFor(`document.querySelectorAll('#change-list .change-item').length === 1`, 5000, 'the last file');
@@ -126,6 +127,13 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false',
     check('only .env is left, and it is not ticked: nothing to commit yet', js(await ticks()) === js(['.env:no']) && (await ev(`document.querySelector('.commit-go').disabled`)));
     await app.key('Escape');
     check('Esc closes the form and goes back to the button', (await ev(`document.querySelector('.commit-form').hidden && document.activeElement.matches('.commit-open')`)));
+    await ev(`document.querySelector('#input').focus()`);
+    await app.cdp('Input.insertText', { text: '/commit' });
+    await app.key('Escape');
+    await app.key('Enter');
+    await app.waitFor(`document.activeElement?.id === 'commit-message'`, 5000, 'the form from the chat');
+    await app.key('Escape');
+    check('opened from the chat, Esc goes back to the chat bar', await ev(`document.querySelector('.commit-form').hidden && document.activeElement?.id === 'input'`), await ev(`document.activeElement?.outerHTML.slice(0, 120)`));
 
     // Nothing to commit, but a commit that is not in the pull request yet
     fs.rmSync(path.join(project, '.env'));
